@@ -8,7 +8,7 @@
 //! the programme's own houses role (a house → `dwelling`, a tenement →
 //! `communal_dwelling`, a shop → `mixed_residential`) when the lot holds any
 //! source of that role. Same envelope test (`parcel_envelope`, 0.6 m clearance).
-use super::lot_envelopes::parcel_envelope;
+use super::lot_envelopes::has_parcel_envelope;
 use crate::urban::Parcel;
 use std::sync::OnceLock;
 
@@ -131,7 +131,7 @@ fn fitting<'a>(
             if let Some(&(_, fits)) = tried.iter().find(|(k, _)| *k == key) {
                 return fits;
             }
-            let fits = parcel_envelope(&p, s.envelope[0], s.envelope[1], s.access).is_some();
+            let fits = has_parcel_envelope(&p, s.envelope[0], s.envelope[1], s.access);
             tried.push((key, fits));
             fits
         })

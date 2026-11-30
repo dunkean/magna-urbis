@@ -231,15 +231,13 @@ pub(in super::super) fn parcel_mapping(
                     .is_some_and(|e| super::super::parcels::witnessed_by(e, a))
             };
             let full = &m.admissibility;
-            let fits_full = stored(full)
-                || super::super::parcels::parcel_envelope(
+            if stored(&small) || (!stored(full)
+                && !super::super::parcels::has_parcel_envelope(
                     p,
                     full.min_frontage,
                     full.min_depth,
                     full.min_access_width,
-                )
-                .is_some();
-            if stored(&small) || !fits_full {
+                )) {
                 m.admissibility = small;
             }
         }

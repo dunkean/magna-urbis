@@ -2,7 +2,7 @@
 //! quarter edits alike: dry streets, informal housing, harbour furniture and
 //! the closing of unused gates.
 use super::Town;
-use super::plan::formal;
+use super::plan::{Formal, formal};
 use crate::urban::kinds::Kind;
 use crate::urban::network;
 use crate::urban::profile::Lap;
@@ -10,7 +10,7 @@ use crate::urban::{LayoutConfig, Layout, edits, fortification, harbour_furniture
 
 /// A formal plan at `config`, completed: one rung of the later ladders.
 pub(super) fn lay(town: &Town<'_>, config: &LayoutConfig) -> Result<Layout, String> {
-    formal(town, config).map(|(layout, baseline)| complete(town, layout, baseline, config))
+    formal(town, config).map(|Formal { layout, baseline, .. }| complete(town, layout, baseline, config))
 }
 
 /// Complete a formal plan made at `config`, and the baseline its quarter edits keep.

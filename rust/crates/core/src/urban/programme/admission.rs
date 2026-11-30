@@ -23,7 +23,7 @@ fn block_witness(layout: &Layout, shape: &Shape, width: f64, depth: f64) -> bool
 /// Witness rectangle, checked against all holes and edges. Several deterministic
 /// stations prevent a concave centre from being mistaken for buildable width.
 pub fn has_envelope(p: &Parcel, width: f64, depth: f64) -> bool {
-    crate::urban::parcels::parcel_envelope(p, width, depth, 0.8).is_some()
+    crate::urban::parcels::has_parcel_envelope(p, width, depth, 0.8)
 }
 #[cfg(test)]
 pub(super) fn public_open_access(p: &Parcel, minimum: f64) -> bool {
@@ -120,10 +120,10 @@ impl ReservedFor {
 pub(super) struct Memo {
     camp_sources: FastMap<(usize, String, String), bool>,
     /// Court and compound lots without a parcel index (tests): per lot.
-    mappings: FastMap<(usize, String, &'static str), Option<CultureMapping>>,
+    mappings: FastMap<(usize, String), Option<CultureMapping>>,
     /// Court and compound lots choose their profile per lot (full court house
-    /// or the pack's compact house), so they are memoised per lot.
-    lots: FastMap<(usize, &'static str), Option<CultureMapping>>,
+    /// or the pack's compact house) independently of the requested function.
+    lots: FastMap<usize, Option<CultureMapping>>,
     /// Other families: per (block, function class), the mapping of each family.
     by_family: FastMap<(usize, &'static str), Vec<(String, Option<CultureMapping>)>>,
     envelopes: FastMap<(usize, u64, u64), bool>,
@@ -245,7 +245,7 @@ impl Memo {
             if pi != usize::MAX {
                 return self
                     .lots
-                    .entry((pi, class))
+                    .entry(pi)
                     .or_insert_with(|| {
                         crate::urban::culture::parcel_mapping(layout, p, parcel_culture(layout, p), function)
                     })
@@ -253,7 +253,7 @@ impl Memo {
             }
             return self
                 .mappings
-                .entry((p.block, format!("{}\u{1}{}", p.family, p.id), class))
+                .entry((p.block, format!("{}\u{1}{}", p.family, p.id)))
                 .or_insert_with(|| {
                     crate::urban::culture::parcel_mapping(layout, p, parcel_culture(layout, p), function)
                 })
@@ -291,7 +291,7 @@ impl Memo {
                     .or_insert_with(|| crate::urban::parcels::envelope_memo(p, fronts));
                 match shared {
                     Some(m) => m.has(p, fronts, width, depth, 0.8),
-                    None => crate::urban::parcels::parcel_envelope_with(p, fronts, width, depth, 0.8).is_some(),
+                    None => crate::urban::parcels::has_parcel_envelope_with(p, fronts, width, depth, 0.8),
                 }
             }
         };

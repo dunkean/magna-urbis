@@ -131,8 +131,8 @@ fn preview_site(
             };
             if !fits(&culture.admissibility)
                 && (fits(&small)
-                    || super::super::parcels::parcel_envelope(parcel, culture.admissibility.min_frontage,
-                        culture.admissibility.min_depth, culture.admissibility.min_access_width).is_none())
+                    || !super::super::parcels::has_parcel_envelope(parcel, culture.admissibility.min_frontage,
+                        culture.admissibility.min_depth, culture.admissibility.min_access_width))
             {
                 culture.admissibility = small;
             }
@@ -156,6 +156,39 @@ fn preview_site(
             })
         };
         let Some((zone, morph)) = tissue.as_ref() else { return Ok(None) };
+        let wealth = programme["wealth"].as_f64().unwrap_or(0.5);
+        let role = programme["role"].as_str().unwrap_or("").to_string();
+        // `activity` intent: the whole yard stands in the lot (request_one builds it).
+        if pr.context.intent == "activity" && role == "craft.activity" {
+            return Ok(Some(parcel.id.clone()));
+        }
+        let mut occupancy = super::super::parcels::Occupancy {
+            morph,
+            zone: zone.as_str(),
+            function: &allocation.function,
+            role: &role,
+            landmark: programme["landmark"].as_bool().unwrap_or(false),
+            party_walls: culture.admissibility.party_walls,
+            wealth,
+            seed: &site_seed,
+            pack: &culture.architecture_pack,
+            court_lot: false,
+            court_kept: None,
+        };
+        // Only a court or insula consumes the native court choice while drawing.
+        // Other forms need source feasibility only if their holes require a
+        // second preview in the final programme composition.
+        use super::super::parcels::OccupationKind::{Court, Insula};
+        let preliminary = if matches!(super::super::parcels::occupation_kind(&occupancy), Court | Insula) {
+            None
+        } else {
+            let preview = super::super::parcels::occupation_preview(parcel, &occupancy);
+            if preview.0.is_empty() { return Ok(None); }
+            if !topology || preview.0.iter().all(|(s, _)| s.holes.is_empty()) {
+                return Ok(Some(parcel.id.clone()));
+            }
+            Some(preview)
+        };
         let mode = super::super::culture::houses_mode(&pr.context.mode);
         let floors = typical_floors(&culture, &allocation.function, pr.population, parcel.pressure);
         let floors = if zone == "village"
@@ -171,8 +204,6 @@ fn preview_site(
                 .unwrap_or_else(|| lo + ((hi.saturating_sub(lo)) as f64 * parcel.pressure).round() as u32)
                 .clamp(culture.admissibility.floors[0], culture.admissibility.floors[1])
         };
-        let wealth = programme["wealth"].as_f64().unwrap_or(0.5);
-        let role = programme["role"].as_str().unwrap_or("").to_string();
         let functional = super::super::culture::functional_programme(&culture.architecture_pack, &role,
             &allocation.function, &pr.context.period, mode);
         let domestic = matches!(allocation.function.as_str(), "domestic" | "mixed");
@@ -222,24 +253,9 @@ fn preview_site(
         };
         let court_kept = feasible.then(|| asked("courtyard") == "courtyard");
         let court_lot = collective_home && fits.iter().any(|p| court_layout(p)) && court_kept != Some(false);
-        let occupancy = super::super::parcels::Occupancy {
-            morph,
-            zone: zone.as_str(),
-            function: &allocation.function,
-            role: &role,
-            landmark: programme["landmark"].as_bool().unwrap_or(false),
-            party_walls: culture.admissibility.party_walls,
-            wealth,
-            seed: &site_seed,
-            pack: &culture.architecture_pack,
-            court_lot,
-            court_kept,
-        };
-        // `activity` intent: the whole yard stands in the lot (request_one builds it).
-        if pr.context.intent == "activity" && role == "craft.activity" {
-            return Ok(Some(parcel.id.clone()));
-        }
-        let (parts, realized) = super::super::parcels::occupation_preview(parcel, &occupancy);
+        occupancy.court_lot = court_lot;
+        occupancy.court_kept = court_kept;
+        let (parts, realized) = preliminary.unwrap_or_else(|| super::super::parcels::occupation_preview(parcel, &occupancy));
         if parts.is_empty() {
             return Ok(None);
         }

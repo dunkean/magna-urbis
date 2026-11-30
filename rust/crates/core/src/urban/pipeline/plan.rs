@@ -20,10 +20,25 @@ pub(super) struct Attempt<'t, 'a> {
     morph: Morph,
 }
 
+pub(super) struct Formal {
+    pub layout: Layout,
+    pub baseline: Option<Layout>,
+    /// Identity of the actual retained formal output, when the plain plan
+    /// path stored one. A weak reference prevents address reuse without
+    /// keeping the whole layout alive.
+    pub retained: Option<Weak<Layout>>,
+}
+
+impl Formal {
+    pub(super) fn shares_retained_layout(&self, normal: Option<&Weak<Layout>>) -> bool {
+        normal.zip(self.retained.as_ref()).is_some_and(|(a, b)| a.ptr_eq(b))
+    }
+}
+
 /// The finished formal plan at `config` and, with structural quarter edits,
 /// the baseline plan they were spliced from (`edits::with_quarter_edits`):
 /// without edits this is the quarter pass then the finish.
-pub(super) fn formal(town: &Town<'_>, config: &LayoutConfig) -> Result<(Layout, Option<Layout>), String> {
+pub(super) fn formal(town: &Town<'_>, config: &LayoutConfig) -> Result<Formal, String> {
     // The kind the attempt asks for: `effective` wrote the resolved kind to
     // `settlement_form`; the household ladder may gather a hamlet or a string
     // that found no ground into a clustered plan.
@@ -40,16 +55,17 @@ pub(super) fn formal(town: &Town<'_>, config: &LayoutConfig) -> Result<(Layout, 
         && config.quarter_edits.is_none() && crate::urban::probe_cache::enabled()
     {
         edits::validate_quarters(config)?;
-        return finish_plain(at).map(|layout| (layout, None));
+        return finish_plain(at);
     }
     edits::with_quarter_edits(config, |c| plan(&at, c), |l| finish(&at, l))
+        .map(|(layout, baseline)| Formal { layout, baseline, retained: None })
 }
 
 /// The formal continuation of one retained drawing, in the same town.
 #[derive(Default)]
 pub(super) struct FinishedRetry(Mutex<Option<(Weak<Layout>, Arc<Layout>)>>);
 
-fn finish_plain(at: Attempt<'_, '_>) -> Result<Layout, String> {
+fn finish_plain(at: Attempt<'_, '_>) -> Result<Formal, String> {
     let town = at.town;
     let mut laps = Lap::new("tail");
     let quarters::Drawing { layout, retry_source } = lay_quarters(&at, at.config, town.site)?;
@@ -57,7 +73,7 @@ fn finish_plain(at: Attempt<'_, '_>) -> Result<Layout, String> {
     let Some(source) = retry_source else {
         let mut layout = finish_quarter_pass(&at, at.config, town.site, layout, laps);
         finish(&at, &mut layout)?;
-        return Ok(layout);
+        return Ok(Formal { layout, baseline: None, retained: None });
     };
     let identity = Arc::downgrade(&source);
     let previous = town.finished_retry.0.lock().unwrap_or_else(|e| e.into_inner())
@@ -69,7 +85,11 @@ fn finish_plain(at: Attempt<'_, '_>) -> Result<Layout, String> {
             eprintln!("  quarters.formal_retry.hit");
         }
         if !verify {
-            return Ok((**previous).clone());
+            return Ok(Formal {
+                layout: (**previous).clone(),
+                baseline: None,
+                retained: Some(Arc::downgrade(previous)),
+            });
         }
     }
     // Capacity controls are inputs to drawing. The continuation takes its
@@ -84,12 +104,19 @@ fn finish_plain(at: Attempt<'_, '_>) -> Result<Layout, String> {
                 == serde_json::to_vec(&layout).expect("serialisable recalculated layout"),
             "formal continuation of the same drawing must be identical",
         );
+        // Verification already recomputed this continuation. Keep the same
+        // identity so its downstream score can be checked too.
+        return Ok(Formal { layout, baseline: None, retained: Some(Arc::downgrade(previous)) });
     }
-    if layout.blocks.len() <= 1500 && layout.streets.len() <= 4000 {
+    let retained = if layout.blocks.len() <= 1500 && layout.streets.len() <= 4000 {
         let saved = Arc::new(layout.clone());
+        let retained = Arc::downgrade(&saved);
         *town.finished_retry.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((identity, saved));
-    }
-    Ok(layout)
+        Some(retained)
+    } else {
+        None
+    };
+    Ok(Formal { layout, baseline: None, retained })
 }
 
 /// The quarter pass at `config` (the attempt's, or a quarter edits variant of
@@ -223,5 +250,37 @@ fn retrim(layout: &mut Layout, config: &LayoutConfig, site: &Site, town: &Town<'
         fortification::settle(layout, town.surface);
         laps.lap("fortification.settle.2");
         fortification::trace_gates("fortification.settle.2", &layout);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_densification_draw_requires_the_same_retained_formal_result() {
+        let layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "same-formal-result",
+            "culture": "european-organic",
+            "center": { "x": 100.0, "y": 100.0 },
+            "quarters": [], "streets": [], "blocks": [], "warnings": [],
+        })).unwrap();
+        let saved = Arc::new(layout.clone());
+        let unrelated = Arc::new(layout.clone());
+        let normal = Arc::downgrade(&saved);
+        let replay = Formal {
+            layout: layout.clone(), baseline: None, retained: Some(Arc::downgrade(&saved)),
+        };
+        // A later drawing can replace the stored result. The old token still
+        // identifies only its old allocation, even after the layout is freed.
+        drop(saved);
+        let drawn_again = Formal {
+            layout: layout.clone(), baseline: None, retained: Some(Arc::downgrade(&unrelated)),
+        };
+        let uncached = Formal { layout, baseline: None, retained: None };
+        assert!(replay.shares_retained_layout(Some(&normal)));
+        assert!(!drawn_again.shares_retained_layout(Some(&normal)));
+        assert!(!uncached.shares_retained_layout(Some(&normal)));
+        assert!(!replay.shares_retained_layout(None));
     }
 }

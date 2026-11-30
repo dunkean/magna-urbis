@@ -55,22 +55,11 @@ pub(super) fn consolidate_cadastre(layout: Option<&Layout>, part: &mut Partition
             owners[i] = neighbours[i].iter().copied().find(|&j|allocations.get(part.parcels[j].id.as_str()).is_some_and(|a|a.role != "open.garden"));
         }
     }
-    let passage: Vec<_> = part.parcels.iter().map(|p| matches!(p.use_kind.as_str(), "court" | "path")).collect();
-    // Shared courts connect a compound's rear land too; streets never do.
-    // Each round reads the owners of the previous one only: its lots are
-    // resolved in parallel, in index order.
-    loop {
-        let open_lots: Vec<usize> = (0..spare.len()).filter(|&i| (spare[i] || passage[i]) && owners[i].is_none()).collect();
-        let owners_now = &owners;
-        let next: Vec<_> = super::super::par::map(&open_lots, |_, &i| {
-            neighbours[i].iter().copied().filter(|&j| (part.parcels[j].block == part.parcels[i].block || wall_land[i] || wall_land[j]) && owners_now[j].is_some())
-                .max_by(|&a,&b| shared(&part.parcels[i].shape, &part.parcels[a].shape)
-                    .total_cmp(&shared(&part.parcels[i].shape, &part.parcels[b].shape)).then_with(|| b.cmp(&a)))
-                .map(|j| (i, owners_now[j].unwrap()))
-        }).into_iter().flatten().collect();
-        if next.is_empty() { break; }
-        for (i, owner) in next { owners[i] = Some(owner); }
-    }
+    let eligible: Vec<_> = part.parcels.iter().zip(&spare)
+        .map(|(p, &spare)| spare || matches!(p.use_kind.as_str(), "court" | "path")).collect();
+    propagate_owners(&mut owners, &neighbours, &eligible,
+        |i, j| part.parcels[i].block == part.parcels[j].block || wall_land[i] || wall_land[j],
+        |i, j| shared(&part.parcels[i].shape, &part.parcels[j].shape));
     let fields: BTreeSet<_> = (0..spare.len()).filter(|&i|layout.is_some() && spare[i] && owners[i].is_none() && !inside(&part.parcels[i]))
         .map(|i|part.parcels[i].id.clone()).collect();
     drop(allocations);
@@ -181,4 +170,76 @@ pub(super) fn consolidate_cadastre(layout: Option<&Layout>, part: &mut Partition
     }
     pr.adjacency = graph(part).0;
     part.programme = Some(pr);
+}
+
+/// Shared courts can carry a compound's owner into its rear land. An
+/// unassigned lot only becomes reachable when a neighbour gets an owner.
+/// Advance one frontier per original synchronous round, retaining the same
+/// neighbour tie-breaks, including which of two owners first reaches a lot.
+fn propagate_owners(
+    owners: &mut [Option<usize>],
+    neighbours: &[Vec<usize>],
+    eligible: &[bool],
+    connected: impl Fn(usize, usize) -> bool + Sync,
+    overlap: impl Fn(usize, usize) -> f64 + Sync,
+) {
+    let mut frontier: Vec<_> = (0..eligible.len()).filter(|&i| eligible[i] && owners[i].is_none()
+        && neighbours[i].iter().any(|&j| owners[j].is_some() && connected(i, j))).collect();
+    let mut queued = vec![false; eligible.len()];
+    for &i in &frontier { queued[i] = true; }
+    while !frontier.is_empty() {
+        let snapshot = &*owners;
+        let next = super::super::par::map(&frontier, |_, &i| {
+            let mut candidates = neighbours[i].iter().copied().filter(|&j| snapshot[j].is_some() && connected(i, j));
+            let first = candidates.next().expect("frontier lots reach an owner");
+            let best = if let Some(second) = candidates.next() {
+                [first, second].into_iter().chain(candidates).map(|j| (j, overlap(i, j)))
+                    .max_by(|(a, x), (b, y)| x.total_cmp(y).then_with(|| b.cmp(a))).unwrap().0
+            } else { first };
+            snapshot[best]
+        });
+        for (&i, owner) in frontier.iter().zip(next) { owners[i] = owner; }
+
+        let mut later = Vec::new();
+        for &j in &frontier {
+            for &i in &neighbours[j] {
+                if eligible[i] && !queued[i] && owners[i].is_none() && connected(i, j) {
+                    queued[i] = true;
+                    later.push(i);
+                }
+            }
+        }
+        later.sort_unstable();
+        frontier = later;
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn yard_frontiers_match_synchronous_scans_with_ambiguous_and_unreachable_lots() {
+    let mut neighbours = vec![Vec::new(); 80];
+    for (a, b) in (0..73).map(|i| (i, i + 1)).chain([(12, 14), (42, 45), (7, 21), (15, 16), (75, 76), (76, 77)]) {
+        neighbours[a].push(b);
+        neighbours[b].push(a);
+    }
+    let connected = |a: usize, b: usize| !(a < 60 && b >= 60 || b < 60 && a >= 60);
+    let overlap = |a: usize, b: usize| (((a + 2 * b) % 7) + 1) as f64;
+    let eligible: Vec<_> = (0..neighbours.len()).map(|i| i != 62 && i != 23).collect();
+    let mut expected = vec![None; neighbours.len()];
+    expected[0] = Some(0);
+    expected[61] = Some(61);
+    expected[40] = Some(40);
+    let mut actual = expected.clone();
+    loop {
+        let next: Vec<_> = (0..expected.len()).filter(|&i| eligible[i] && expected[i].is_none())
+            .filter_map(|i| neighbours[i].iter().copied().filter(|&j| expected[j].is_some() && connected(i, j))
+                .max_by(|&a, &b| overlap(i, a).total_cmp(&overlap(i, b)).then_with(|| b.cmp(&a)))
+                .map(|j| (i, expected[j]))).collect();
+        if next.is_empty() { break; }
+        for (i, owner) in next { expected[i] = owner; }
+    }
+    propagate_owners(&mut actual, &neighbours, &eligible, connected, overlap);
+    assert_eq!(actual, expected);
+    assert_eq!(actual[8], Some(0));
+    assert_eq!(actual[77], None);
 }

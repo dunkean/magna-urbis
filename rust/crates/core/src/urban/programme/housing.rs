@@ -488,12 +488,18 @@ pub(super) fn scatter_households(
             donors.entry(di).or_default().push((households[j] as u64,Reverse(j)));
         }
     }
+    if donors.is_empty() {
+        return;
+    }
     // Enclosed frontages first, from the centre outward, then the open street fronts.
-    let mut vacant: Vec<usize> = (0..parcels.len()).collect();
+    // Each slot is visited once and only the current slot is assigned, so
+    // those already occupied at this point cannot enter the ranking later.
+    let mut vacant: Vec<usize> = (0..parcels.len()).filter(|&pi| {
+        assignments[pi].is_none() && !retained(pi) && (public_street(&parcels[pi]) || enclosed[pi])
+    }).collect();
     vacant.sort_by(|&a, &b| enclosed[b].cmp(&enclosed[a])
         .then(if enclosed[a] && enclosed[b] { center_distances[a].total_cmp(&center_distances[b]) } else { std::cmp::Ordering::Equal }));
     for pi in vacant {
-        if assignments[pi].is_some() || retained(pi) || !public_street(&parcels[pi]) && !enclosed[pi] { continue; }
         let Some(di) = dwelling.iter().copied().filter(|&di|admission[di][pi] && donors.get(&di).is_some_and(|h|!h.is_empty()))
             .max_by_key(|di|donors[di].peek().copied()) else { continue };
         let (_,Reverse(j)) = donors.get_mut(&di).unwrap().pop().unwrap();
@@ -570,12 +576,15 @@ pub(super) fn spread_households(caps: &[f64], pressure: &[f64], free: &[bool], w
         }
         return out;
     }
-    let share = |i: usize, f: f64| spare(i).min(weight(i) * f);
+    // The sixty sums visit the same vacancies in the same order. Compute
+    // their invariant weights and capacities once, preserving each sum.
+    let weights: Vec<_> = open.iter().map(|&i| (spare(i), weight(i))).collect();
+    let share = |(spare, weight): (f64, f64), f: f64| spare.min(weight * f);
     // Land weights are small numbers: their fill factor needs a wider bracket.
     let (mut lo, mut hi) = (0.0, if land.is_some() { 1.0e4 } else { 50.0 });
     for _ in 0..60 {
         let mid = 0.5 * (lo + hi);
-        if open.iter().map(|&i| share(i, mid)).sum::<f64>() < extra {
+        if weights.iter().map(|&w| share(w, mid)).sum::<f64>() < extra {
             lo = mid;
         } else {
             hi = mid;
@@ -583,12 +592,12 @@ pub(super) fn spread_households(caps: &[f64], pressure: &[f64], free: &[bool], w
     }
     let mut rest = extra;
     let mut remainders = Vec::with_capacity(open.len());
-    for &i in &open {
-        let x = share(i, hi);
+    for (&i, &w) in open.iter().zip(&weights) {
+        let x = share(w, hi);
         let whole = x.floor();
         out[i] += whole;
         rest -= whole;
-        if whole < spare(i) {
+        if whole < w.0 {
             remainders.push((x - whole, i));
         }
     }

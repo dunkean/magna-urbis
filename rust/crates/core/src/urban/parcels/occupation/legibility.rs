@@ -131,13 +131,13 @@ pub(super) fn inscribed(ring: &[Point], f: &Frame) -> Option<[f64; 4]> {
 }
 /// `inscribed` for the best `score` of a rectangle's width and depth.
 pub(super) fn inscribed_by(ring: &[Point], f: &Frame, score: impl Fn(f64, f64) -> f64) -> Option<[f64; 4]> {
-    let (s0, s1, t0, t1) = f.range(ring);
-    let levels: Vec<f64> = (0..=11).map(|i| t0 + (t1 - t0) * i as f64 / 11.0).collect();
+    let mut fit = super::frontage::BandFit::new(ring, f);
+    let levels = fit.levels;
     let mut best: Option<([f64; 4], f64)> = None;
     for i in 0..levels.len() {
         for j in i + 1..levels.len() {
             let (a, b) = (levels[i], levels[j]);
-            if let Some((l, r)) = fit_any(ring, f, a, b, 0.5 * (s0 + s1)) {
+            if let Some((l, r)) = fit.fit_any(i, j) {
                 let v = score(r - l, b - a);
                 if best.is_none_or(|(_, x)| v > x) {
                     best = Some(([l, r, a, b], v));
@@ -146,6 +146,60 @@ pub(super) fn inscribed_by(ring: &[Point], f: &Frame, score: impl Fn(f64, f64) -
         }
     }
     best.map(|(r, _)| r)
+}
+
+#[cfg(test)]
+mod band_fit_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn inscribed_bands_match_uncached_fits_bit_for_bit() {
+        let ring = |points: &[(f64, f64)]| points.iter().map(|&(x, y)| Point { x, y }).collect::<Vec<_>>();
+        let axis = Frame { u: Point { x: 1.0, y: 0.0 }, n: Point { x: 0.0, y: 1.0 }, t0: 0.0 };
+        let diagonal = Frame { u: Point { x: 0.6, y: 0.8 }, n: Point { x: -0.8, y: 0.6 }, t0: 0.0 };
+        let convex = ring(&[(0.0, -0.0), (10.0, 0.0), (8.0, 17.0), (2.0, 16.0)]);
+        let concave = ring(&[(0.0, 0.0), (12.0, 0.0), (12.0, 12.0), (9.0, 12.0),
+                             (9.0, 3.0), (3.0, 3.0), (3.0, 12.0), (0.0, 12.0)]);
+        let rotated: Vec<_> = concave.iter().map(|p| Point {
+            x: 82.12 + diagonal.u.x * p.x + diagonal.n.x * p.y,
+            y: 53.36 + diagonal.u.y * p.x + diagonal.n.y * p.y,
+        }).collect();
+        let close = ring(&[(0.0, 0.0), (9.0, 0.0), (9.0, 22e-6), (5.0, 22e-6),
+                           (5.0, 10e-6_f64.next_up()), (4.0, 10e-6_f64.next_down()), (0.0, 22e-6)]);
+        let thin = ring(&[(0.0, 0.0), (9.0, 0.0), (9.0, 0.9e-6), (0.0, 0.9e-6)]);
+
+        let mut exercised_fallback = false;
+        for (ring, frame) in [(&convex, axis), (&concave, axis), (&rotated, diagonal), (&close, axis), (&thin, axis)] {
+            let mut prepared = super::super::frontage::BandFit::new(ring, &frame);
+            let (s0, s1, t0, t1) = frame.range(ring);
+            let levels: Vec<_> = (0..=11).map(|i| t0 + (t1 - t0) * i as f64 / 11.0).collect();
+            let anchor = 0.5 * (s0 + s1);
+            let mut ordered_scores = Vec::new();
+            let mut first = None;
+            for i in 0..12 {
+                for j in i + 1..12 {
+                    let (a, b) = (levels[i], levels[j]);
+                    let expected = fit_any(ring, &frame, a, b, anchor);
+                    let bits = |(lo, hi): (f64, f64)| (lo.to_bits(), hi.to_bits());
+                    assert_eq!(prepared.fit_any(i, j).map(bits), expected.map(bits), "band {i}–{j}");
+                    if let Some((lo, hi)) = expected {
+                        exercised_fallback |= fit(ring, &frame, a, b, anchor).is_none();
+                        ordered_scores.push(((hi - lo).to_bits(), (b - a).to_bits()));
+                        first.get_or_insert([lo, hi, a, b].map(f64::to_bits));
+                    }
+                }
+            }
+            let scored = RefCell::new(Vec::new());
+            let result = inscribed_by(ring, &frame, |w, d| {
+                scored.borrow_mut().push((w.to_bits(), d.to_bits()));
+                1.0
+            });
+            assert_eq!(scored.into_inner(), ordered_scores);
+            assert_eq!(result.map(|r| r.map(f64::to_bits)), first);
+        }
+        assert!(exercised_fallback);
+    }
 }
 
 /// Every convex corner of the ring (edges of 0.8 m or more, sub-decimetre

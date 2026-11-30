@@ -207,3 +207,36 @@ fn a_lake_between_built_shores_gets_no_deck_and_a_river_keeps_its_bridge() {
     assert!(!decks.is_empty() && !wet, "river: decks {decks:?}, wet street {wet}");
     assert!(decks.iter().all(|&l| l <= 2.5 * 25.0 + 2.0 * 20.0), "river decks {decks:?}");
 }
+
+#[test]
+fn bank_detour_keeps_the_first_shortest_dry_corner() {
+    use crate::urban::{Block, Layout, Shape, Surface};
+    let n = 100;
+    let height = vec![20.0; n * n];
+    for (wet_above, expected_y) in [(false, 37.0), (true, 63.0)] {
+        let water: Vec<_> = (0..n*n).map(|i| u8::from(wet_above && i/n < 45)).collect();
+        let surface = Surface { geometry: None, width: 100.0, n, height: &height, water: &water, interpolation: Default::default() };
+        let mut layout: Layout = serde_json::from_value(serde_json::json!({
+            "key":"detour", "culture":"bastide", "center":{"x":50.0,"y":50.0},
+            "streets":[], "quarters":[], "blocks":[], "warnings":[]
+        })).unwrap();
+        layout.streets = vec![
+            street(&[(10., 50.), (30., 50.)], "street"),
+            street(&[(70., 50.), (90., 50.)], "street"),
+            street(&[(5., 5.), (7., 5.)], "bridge"),
+        ];
+        layout.blocks.push(Block {
+            shape: Shape {
+                outer: [(50., 40.), (52., 50.), (50., 60.), (48., 50.)]
+                    .into_iter().map(|(x,y)| Point { x, y }).collect(),
+                holes: vec![],
+            },
+            quarter: 0, kind: "block".into(), axis: Point { x: 1., y: 0. }, zone: "core".into(), phase: None,
+        });
+        super::super::banks::join_bank_networks(&mut layout, surface);
+        assert_eq!(layout.streets.len(), 4);
+        let path = &layout.streets[3].path;
+        assert_eq!(path.len(), 3);
+        assert_eq!((path[1].x, path[1].y), (50.0, expected_y));
+    }
+}

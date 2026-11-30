@@ -1,6 +1,6 @@
 //! Fit contour, village, hill, square and bastioned curtains to their founding outlines.
 
-use crate::urban::{Point, Shape, Surface, composition, geometry as g};
+use crate::urban::{Point, Shape, Surface, composition, geometry as g, par};
 use super::geometry::{Cut, add, area, buffer, closed, dir, dist, pt, turn_at, unit};
 use super::pockets::without_invaginations;
 use super::style::{data, num};
@@ -39,8 +39,14 @@ fn thinned(s: Shape) -> Shape {
     if thin.outer.len() >= 3 && g::simple(&thin) { thin } else { s }
 }
 pub(in super::super) fn trace_enclosures(shapes: Vec<Shape>, occupied: &[Shape], surface: Surface<'_>) -> Vec<Shape> {
-    let traced: Vec<_> = shapes.iter().flat_map(|s| occupied_banks(s, occupied, surface))
-        .map(|s| without_invaginations(&thinned(s), surface)).collect();
+    // Bank clipping is independent for each candidate ring. Keep both source
+    // and clipped bank order when merging the repaired contours.
+    let traced = par::map(&shapes, |_, shape| {
+        occupied_banks(shape, occupied, surface)
+            .into_iter()
+            .map(|bank| without_invaginations(&thinned(bank), surface))
+            .collect::<Vec<_>>()
+    }).into_iter().flatten().collect::<Vec<_>>();
     #[cfg(test)]
     TRACE_PAIRS.with(|pairs| {
         if let Some(pairs) = &mut *pairs.borrow_mut() { pairs.push((shapes, traced.clone())); }

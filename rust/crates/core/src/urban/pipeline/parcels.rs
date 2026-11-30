@@ -86,11 +86,17 @@ pub(in crate::urban) fn cut_parcels(seed: &str, input: &Layout, config: &ParcelC
 /// cut, edit reconciliation and informal settlement chain, but omit the
 /// block coverage overlay and reallocate the owned partition in place.
 pub(in crate::urban) fn slope_parcels(seed: &str, input: &Layout) -> Result<Partition, String> {
-    let config = ParcelConfig::default();
-    validate_parcels(&config)?;
-    let mut partition = cut_parcels_inner(seed, input, &config, false)?;
+    let mut partition = trim_parcels(seed, input)?;
     programme::reallocate_one(input, &mut partition);
     Ok(partition)
+}
+
+/// The complete default partition used for occupied frontages. Trim consumes
+/// the lots and their programme, so it can omit the block coverage overlay.
+pub(in crate::urban) fn trim_parcels(seed: &str, input: &Layout) -> Result<Partition, String> {
+    let config = ParcelConfig::default();
+    validate_parcels(&config)?;
+    cut_parcels_inner(seed, input, &config, false)
 }
 
 fn cut_parcels_inner(seed: &str, input: &Layout, config: &ParcelConfig, coverage: bool) -> Result<Partition, String> {

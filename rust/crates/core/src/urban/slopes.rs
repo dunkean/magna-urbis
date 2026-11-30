@@ -105,7 +105,9 @@ pub(super) fn households(seed: &str, layout: &Layout) -> Option<(f64, f64)> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn complete(
     seed: &str, site: &Site, cfg: &LayoutConfig, surface: Surface<'_>, roads: &[Street], others: &[Point],
-    normal: Layout, lay: impl Fn(&LayoutConfig) -> Result<Layout, String>,
+    normal: Layout,
+    densify: impl FnOnce(&LayoutConfig) -> Option<(Layout, bool)>,
+    lay: impl Fn(&LayoutConfig) -> Result<Layout, String>,
     retail: impl Fn(&mut Layout, &ProgrammeContext, bool) -> Result<(), String>,
 ) -> Result<Layout, Layout> {
     let Some((wanted, mut housed)) = households(seed, &normal) else { return Err(normal) };
@@ -119,8 +121,15 @@ pub(super) fn complete(
     let mut base = cfg.clone();
     base.capacity_floor = 1.0;
     let mut densified = false;
-    if let Ok(candidate) = lay(&base) && let Some(found) = better(&candidate, housed) {
-        (best, housed, densified) = (candidate, found, true);
+    if let Some((candidate, verify_same)) = densify(&base) {
+        let score = households(seed, &candidate);
+        if verify_same {
+            let bits = |(w, h): (f64, f64)| (w.to_bits(), h.to_bits());
+            assert_eq!(score.map(bits), Some(bits((wanted, housed))), "equal formal plans give equal slope scores");
+        }
+        if let Some((_, found)) = score.filter(|&(_, found)| found >= housed + gain) {
+            (best, housed, densified) = (candidate, found, true);
+        }
     }
     if !densified { base = cfg.clone(); }
     // Then the culture streets with relaxed house gates, while the gates

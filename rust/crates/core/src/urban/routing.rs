@@ -41,9 +41,20 @@ const DIRS: [(isize, isize); 16] = [
     (2, -1),
 ];
 const HEADINGS: usize = DIRS.len();
+const HALF_HEADINGS: usize = HEADINGS / 2;
 const NONE: usize = usize::MAX;
 /// Route cost of one switchback hairpin, in metres of ordinary road.
 const HAIRPIN: f64 = 45.0;
+
+#[inline]
+fn grade_slot<const COMPACT: bool>(cell: usize, next: usize, dir: usize) -> usize {
+    if COMPACT {
+        let owner = if dir < HALF_HEADINGS { cell } else { next };
+        owner * HALF_HEADINGS + dir % HALF_HEADINGS
+    } else {
+        cell * HEADINGS + dir
+    }
+}
 
 pub(super) struct Profile(Option<std::time::Instant>, &'static str);
 impl Profile {
@@ -123,7 +134,33 @@ fn inspect_segment(surface: Surface<'_>, a: Point, b: Point, dry: bool) -> Optio
 /// Above the caller's limit neither the exact peak nor later wet intervals can
 /// make the segment acceptable. Below it the samples and their order are unchanged.
 fn inspect_until(surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64) -> Option<f64> {
-    if !valid_surface(surface) || !on_map(surface, a) || !on_map(surface, b) {
+    if !valid_surface(surface) {
+        return None;
+    }
+    let half = surface.width / surface.height_resolution() as f64 * 0.5;
+    inspect_samples(surface, a, b, dry, limit, half, |point, _| surface.height_at(point))
+}
+
+#[derive(Clone, Copy)]
+enum EdgeSample {
+    Start,
+    Interior,
+    End,
+}
+
+/// The surface has already been validated, and `half` is its half-cell width.
+fn inspect_samples(
+    surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64, half: f64,
+    height_at: impl FnMut(Point, EdgeSample) -> f64,
+) -> Option<f64> {
+    inspect_steps::<true>(surface, a, b, dry, limit, half, height_at)
+}
+
+fn inspect_steps<const CHECK_HEIGHT: bool>(
+    surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64, half: f64,
+    mut height_at: impl FnMut(Point, EdgeSample) -> f64,
+) -> Option<f64> {
+    if !on_map(surface, a) || !on_map(surface, b) {
         return None;
     }
     if dry && surface.geometry.is_some_and(|g| !g.segment_dry(a, b)) {
@@ -133,7 +170,6 @@ fn inspect_until(surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64
     if distance < 1e-8 {
         return (!dry || !surface.wet(a)).then_some(0.0);
     }
-    let half = surface.width / surface.height_resolution() as f64 * 0.5;
     let crossing = |origin: f64, delta: f64| {
         if delta.abs() < 1e-12 {
             return (f64::INFINITY, f64::INFINITY);
@@ -148,7 +184,7 @@ fn inspect_until(surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64
     let (mut tx, sx) = crossing(a.x, b.x - a.x);
     let (mut ty, sy) = crossing(a.y, b.y - a.y);
     let mut t0 = 0.0;
-    let mut h0 = surface.height_at(a);
+    let mut h0 = if CHECK_HEIGHT { height_at(a, EdgeSample::Start) } else { 0.0 };
     let mut steepest = 0.0_f64;
     while t0 < 1.0 {
         let t1 = tx.min(ty).min(1.0);
@@ -156,19 +192,28 @@ fn inspect_until(surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64
         if dry && surface.wet(mid) {
             return None;
         }
-        let h1 = surface.height_at(lerp(a, b, t1));
-        let hm = surface.height_at(mid);
-        let run = (t1 - t0) * distance;
-        if run > 1e-8 {
-            let entry = (4.0 * hm - 3.0 * h0 - h1) / run;
-            let exit = (3.0 * h1 + h0 - 4.0 * hm) / run;
-            steepest = steepest.max(entry.abs()).max(exit.abs());
-            if steepest > limit {
+        if CHECK_HEIGHT {
+            let point = lerp(a, b, t1);
+            let sample = if t1 == 1.0 && point.x.to_bits() == b.x.to_bits() && point.y.to_bits() == b.y.to_bits() {
+                EdgeSample::End
+            } else {
+                EdgeSample::Interior
+            };
+            let h1 = height_at(point, sample);
+            let hm = height_at(mid, EdgeSample::Interior);
+            let run = (t1 - t0) * distance;
+            if run > 1e-8 {
+                let entry = (4.0 * hm - 3.0 * h0 - h1) / run;
+                let exit = (3.0 * h1 + h0 - 4.0 * hm) / run;
+                steepest = steepest.max(entry.abs()).max(exit.abs());
+                if steepest > limit {
+                    return None;
+                }
+            }
+            if !h0.is_finite() || !h1.is_finite() || !hm.is_finite() {
                 return None;
             }
-        }
-        if !h0.is_finite() || !h1.is_finite() || !hm.is_finite() {
-            return None;
+            h0 = h1;
         }
         if tx <= t1 + 1e-12 {
             tx += sx;
@@ -177,7 +222,6 @@ fn inspect_until(surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64
             ty += sy;
         }
         t0 = t1;
-        h0 = h1;
     }
     Some(steepest)
 }
@@ -191,6 +235,24 @@ pub(super) fn segment_grade(surface: Surface<'_>, a: Point, b: Point) -> f64 {
 /// touch a wet raster cell, but no positive-length interval may run inside it.
 pub(super) fn segment_clear(surface: Surface<'_>, a: Point, b: Point, max_grade: f64) -> bool {
     let limit = max_grade + 1e-8;
+    if limit == f64::INFINITY
+        && let super::HeightInterpolation::PreparedBSpline(spline) = surface.interpolation
+        && std::ptr::eq(spline.height(), surface.height)
+        && spline.floor().is_finite()
+        && (1.0..=1e7).contains(&surface.width)
+        && valid_surface(surface)
+    {
+        let side = surface.height_resolution();
+        if side <= 8192 {
+            // The prepared field owns validated finite f32 controls. In this
+            // world range the cubic weights and shoreline arithmetic on
+            // those controls stay finite in f64. An infinite limit then
+            // only tests water, on exactly the same half-cell walk. `wet`
+            // still reads physical heights when its own shoreline test does.
+            let half = surface.width / side as f64 * 0.5;
+            return inspect_steps::<false>(surface, a, b, true, limit, half, |_, _| 0.0).is_some();
+        }
+    }
     inspect_until(surface, a, b, true, limit).is_some_and(|g| g <= limit)
 }
 
@@ -397,6 +459,17 @@ struct Entry {
     cost: f64,
     state: usize,
 }
+
+#[derive(Clone, Copy)]
+struct ExpandedArrival {
+    cost: f64,
+    heading: usize,
+}
+
+struct LatticeHeights {
+    half: f64,
+    values: Vec<f64>,
+}
 impl PartialEq for Entry {
     fn eq(&self, rhs: &Self) -> bool {
         self.estimate == rhs.estimate && self.state == rhs.state
@@ -544,8 +617,11 @@ pub(super) struct RoutePlanner<'a> {
     nx: usize,
     ny: usize,
     /// Grade of each lattice edge, the same for both of its directions: the value inspected from
-    /// the end a search first read it from.
+    /// the end a search first read it from. Large single-use bank searches
+    /// keep one canonical slot for the two directions of each edge.
     grades: Vec<f64>,
+    /// Heights of the exact lattice vertices for single-use bank searches.
+    lattice_heights: Option<LatticeHeights>,
     /// Grade of each lattice edge inspected from its own cell towards the next (the two
     /// directions of an edge can differ in their last bits). Filled by the reachability flood
     /// and read by `edge_grade`; empty until a flood runs.
@@ -566,6 +642,8 @@ pub(super) struct RoutePlanner<'a> {
     /// Test reference: every search runs when asked, with no flood and no remembered answer.
     #[cfg(test)]
     plain: bool,
+    #[cfg(test)]
+    dominated_moves: u64,
     /// Answers given for (start, end, grade limit) without a corridor. A repeated query takes the
     /// same steps over edges the first one already cached, so it returns the same route.
     answers: HashMap<[u64; 5], Option<Vec<Point>>>,
@@ -597,6 +675,7 @@ impl<'a> RoutePlanner<'a> {
             nx,
             ny,
             grades: vec![],
+            lattice_heights: None,
             directed: vec![],
             slots: vec![],
             epoch: 0,
@@ -607,6 +686,8 @@ impl<'a> RoutePlanner<'a> {
             rerunning: false,
             #[cfg(test)]
             plain: false,
+            #[cfg(test)]
+            dominated_moves: 0,
             answers: HashMap::new(),
             stop: None,
         }
@@ -675,7 +756,23 @@ impl<'a> RoutePlanner<'a> {
     fn directed_grade(&mut self, cell: usize, next: usize, dir: usize) -> f64 {
         if self.directed.is_empty() {
             if let Some(limit) = self.edge_limit {
-                return inspect_until(self.surface, self.position(cell), self.position(next), true, limit)
+                let (a, b) = (self.position(cell), self.position(next));
+                let surface = self.surface;
+                if let Some(cache) = self.lattice_heights.as_mut() {
+                    return inspect_samples(surface, a, b, true, limit, cache.half, |point, sample| {
+                        let index = match sample {
+                            EdgeSample::Start => cell,
+                            EdgeSample::End => next,
+                            EdgeSample::Interior => return surface.height_at(point),
+                        };
+                        let height = &mut cache.values[index];
+                        if height.is_nan() {
+                            *height = surface.height_at(point);
+                        }
+                        *height
+                    }).unwrap_or(f64::INFINITY);
+                }
+                return inspect_until(surface, a, b, true, limit)
                     .unwrap_or(f64::INFINITY);
             }
             return self.inspect(self.position(cell), self.position(next)).unwrap_or(f64::INFINITY);
@@ -687,14 +784,20 @@ impl<'a> RoutePlanner<'a> {
         self.directed[edge]
     }
 
-    fn edge_grade(&mut self, cell: usize, next: usize, dir: usize) -> f64 {
-        let edge = cell * HEADINGS + dir;
-        if self.grades[edge].is_nan() {
-            let grade = self.directed_grade(cell, next, dir);
-            self.grades[edge] = grade;
-            self.grades[next * HEADINGS + (dir + HEADINGS / 2) % HEADINGS] = grade;
+    fn edge_grade<const COMPACT: bool>(&mut self, cell: usize, next: usize, dir: usize) -> f64 {
+        let edge = grade_slot::<COMPACT>(cell, next, dir);
+        let cached = self.grades[edge];
+        if !cached.is_nan() {
+            return cached;
         }
-        self.grades[edge]
+        // The canonical owner is a storage choice. Inspect from whichever
+        // end the connectivity check or search reached first.
+        let grade = self.directed_grade(cell, next, dir);
+        self.grades[edge] = grade;
+        if !COMPACT {
+            self.grades[next * HEADINGS + (dir + HALF_HEADINGS) % HEADINGS] = grade;
+        }
+        grade
     }
 
     /// Whether no chain of passable lattice edges joins an origin to a goal. An edge is passable
@@ -793,7 +896,7 @@ impl<'a> RoutePlanner<'a> {
     // A wrong-bank ramp has no path. Prove that on cells before expanding
     // sixteen incoming headings at every reachable cell. Ignoring turns is
     // conservative: it can admit a search, never reject a possible route.
-    fn connected(&mut self, origins: &[(usize, f64)], goals: &[(usize, f64)], max_grade: f64) -> bool {
+    fn connected<const COMPACT: bool>(&mut self, origins: &[(usize, f64)], goals: &[(usize, f64)], max_grade: f64) -> bool {
         let mut seen = vec![0_u8; self.nx * self.ny];
         for &(cell, _) in goals { seen[cell] = 2; }
         let mut stack = vec![];
@@ -809,7 +912,7 @@ impl<'a> RoutePlanner<'a> {
                 let (xx, yy) = (x + dx, y + dy);
                 if xx < 0 || yy < 0 || xx >= self.nx as isize || yy >= self.ny as isize { continue; }
                 let next = yy as usize * self.nx + xx as usize;
-                if seen[next] == 1 || self.edge_grade(cell, next, dir) > max_grade + 1e-8 { continue; }
+                if seen[next] == 1 || self.edge_grade::<COMPACT>(cell, next, dir) > max_grade + 1e-8 { continue; }
                 if seen[next] == 2 { return true; }
                 seen[next] = 1; stack.push(next);
             }
@@ -917,7 +1020,7 @@ impl<'a> RoutePlanner<'a> {
         max_grade: f64,
         shape: Option<&Shape>,
     ) -> Option<Vec<Point>> {
-        debug_assert!(!INDEXED || self.bank && shape.is_none() && self.slots.is_empty());
+        debug_assert!(!INDEXED || self.bank && shape.is_none() && self.grades.is_empty() && self.slots.is_empty());
         let index = shape.map(InsideIndex::new);
         let shape = index.as_ref();
         if !valid_surface(self.surface)
@@ -959,9 +1062,16 @@ impl<'a> RoutePlanner<'a> {
         self.run_put_off();
         TALLY[SEARCHED].fetch_add(1, Relaxed);
         if self.grades.is_empty() {
-            self.grades.resize(self.nx * self.ny * HEADINGS, f64::NAN);
+            let stride = if INDEXED { HALF_HEADINGS } else { HEADINGS };
+            self.grades.resize(self.nx * self.ny * stride, f64::NAN);
         }
-        if self.bank && !self.connected(&origins, &goals, max_grade) { return None; }
+        if INDEXED && self.edge_limit.is_some() {
+            self.lattice_heights = Some(LatticeHeights {
+                half: self.surface.width / self.surface.height_resolution() as f64 * 0.5,
+                values: vec![f64::NAN; self.nx * self.ny],
+            });
+        }
+        if self.bank && !self.connected::<INDEXED>(&origins, &goals, max_grade) { return None; }
         if self.slots.is_empty() {
             // Most streets on level ground use the direct fast path and never
             // need the search lattice or its per-heading cache.
@@ -987,10 +1097,10 @@ impl<'a> RoutePlanner<'a> {
         }
         let epoch = self.epoch;
         let mut constraint_edges = shape.map(|_| vec![0_u8; self.grades.len()]);
-        // Per incoming heading, the turn cosine and the bend cost towards each outgoing heading,
-        // and the length of a step along each heading: constants of the lattice, computed once
-        // per search with the expressions the expansion uses.
-        let mut turns = [[(0.0_f64, 0.0_f64); HEADINGS]; HEADINGS];
+        // The allowed turns, their bend costs, and the lattice step lengths
+        // are fixed throughout a search.
+        let mut allowed = [0_u16; HEADINGS];
+        let mut bends = [[0.0_f64; HEADINGS]; HEADINGS];
         let mut lengths = [0.0_f64; HEADINGS];
         for (dir, &(dx, dy)) in DIRS.iter().enumerate() {
             lengths[dir] = self.step * ((dx * dx + dy * dy) as f64).sqrt();
@@ -1003,9 +1113,39 @@ impl<'a> RoutePlanner<'a> {
                 // space): it costs a fixed run of road, so a climb uses few
                 // hairpins and long legs instead of a lattice-sized sawtooth.
                 let hairpin = if cosine < -0.1 { HAIRPIN } else { 0.0 };
-                turns[from][dir] = (cosine, self.step * 0.35 * (1.0 - cosine).powi(2) + hairpin);
+                bends[from][dir] = self.step * 0.35 * (1.0 - cosine).powi(2) + hairpin;
+                // A tight switchback can be necessary on a uniformly steep flank.
+                if cosine >= -0.71 {
+                    allowed[from] |= 1 << dir;
+                }
             }
         }
+        let mut dominated = [[0_u16; HEADINGS]; HEADINGS];
+        let mut expanded = Vec::new();
+        if INDEXED {
+            expanded.resize(self.nx * self.ny, ExpandedArrival { cost: f64::INFINITY, heading: 0 });
+            for earlier in 0..HEADINGS {
+                for later in 0..HEADINGS {
+                    let shared = allowed[earlier] & allowed[later];
+                    for dir in 0..HEADINGS {
+                        if shared & (1 << dir) != 0 && bends[earlier][dir] <= bends[later][dir] {
+                            dominated[earlier][later] |= 1 << dir;
+                        }
+                    }
+                }
+            }
+        }
+        let axis_moves = |side: usize, axis: fn((isize, isize)) -> isize| -> Vec<u16> {
+            (0..side).map(|coord| {
+                DIRS.iter().copied().enumerate().fold(0, |mask, (dir, delta)| {
+                    let next = coord as isize + axis(delta);
+                    mask | (u16::from(next >= 0 && next < side as isize) << dir)
+                })
+            }).collect()
+        };
+        let x_moves = axis_moves(self.nx, |(x, _)| x);
+        let y_moves = axis_moves(self.ny, |(_, y)| y);
+        let offsets = DIRS.map(|(x, y)| y * self.nx as isize + x);
         // Straight distance from each cell to the end, computed when first needed.
         let mut ahead = vec![f64::NAN; self.nx * self.ny];
         let mut heap = SearchHeap::<INDEXED>::default();
@@ -1025,7 +1165,7 @@ impl<'a> RoutePlanner<'a> {
         }
         let mut best = (f64::INFINITY, NONE);
         let profile = std::env::var_os("URBAN_PROFILE").is_some();
-        let (mut popped, mut stale) = (0_u64, 0_u64);
+        let (mut popped, mut stale, mut omitted) = (0_u64, 0_u64, 0_u64);
         let mut cancelled = false;
         while let Some(entry) = heap.pop(&mut self.slots) {
             popped += 1;
@@ -1044,21 +1184,31 @@ impl<'a> RoutePlanner<'a> {
             if entry.cost + tails[cell] < best.0 {
                 best = (entry.cost + tails[cell], entry.state);
             }
-            let turn = &turns[entry.state % HEADINGS];
-            let x = (cell % self.nx) as isize;
-            let y = (cell / self.nx) as isize;
-            for (dir, &(dx, dy)) in DIRS.iter().enumerate() {
-                let (xx, yy) = (x + dx, y + dy);
-                if xx < 0 || yy < 0 || xx >= self.nx as isize || yy >= self.ny as isize {
-                    continue;
+            let heading = entry.state % HEADINGS;
+            let mut moves = allowed[heading] & x_moves[cell % self.nx] & y_moves[cell / self.nx];
+            if INDEXED && entry.cost.is_finite() {
+                let earlier = &mut expanded[cell];
+                if entry.cost < earlier.cost {
+                    *earlier = ExpandedArrival { cost: entry.cost, heading };
+                } else {
+                    // Each of these moves has the same edge and successor as
+                    // the earlier arrival. Its grade was already read, and
+                    // monotonicity of the two additions makes its candidate
+                    // no cheaper. The original strict relaxation would do
+                    // nothing, including on a rounded tie.
+                    let dominated = moves & dominated[earlier.heading][heading];
+                    moves &= !dominated;
+                    if profile || cfg!(test) {
+                        omitted += u64::from(dominated.count_ones());
+                    }
                 }
-                let (cosine, bend) = turn[dir];
-                // Allow a tight switchback on a uniformly steep flank; forcing
-                // a wider bend would require an over-grade uphill segment.
-                if cosine < -0.71 {
-                    continue;
-                }
-                let next = yy as usize * self.nx + xx as usize;
+            }
+            // The least set bit visits surviving edges in their original order.
+            while moves != 0 {
+                let dir = moves.trailing_zeros() as usize;
+                moves &= moves - 1;
+                let next = (cell as isize + offsets[dir]) as usize;
+                let bend = bends[heading][dir];
                 let edge = cell * HEADINGS + dir;
                 if let (Some(shape), Some(valid)) = (shape, constraint_edges.as_mut()) {
                     if valid[edge] == 0 {
@@ -1074,7 +1224,7 @@ impl<'a> RoutePlanner<'a> {
                         continue;
                     }
                 }
-                let grade = self.edge_grade(cell, next, dir);
+                let grade = self.edge_grade::<INDEXED>(cell, next, dir);
                 if grade > max_grade + 1e-8 {
                     continue;
                 }
@@ -1090,8 +1240,12 @@ impl<'a> RoutePlanner<'a> {
             }
         }
         if profile {
-            eprintln!("  route.heap grid={}x{} bank={} from={},{} to={},{} popped={} stale={} remaining={} cancelled={} goal_seen={} indexed={} decreases={}",
-                self.nx, self.ny, self.bank, start.x, start.y, end.x, end.y, popped, stale, heap.len(), cancelled, best.1 != NONE, INDEXED, heap.indexed.decreases);
+            eprintln!("  route.heap grid={}x{} bank={} from={},{} to={},{} popped={} stale={} remaining={} cancelled={} goal_seen={} indexed={} decreases={} dominated={}",
+                self.nx, self.ny, self.bank, start.x, start.y, end.x, end.y, popped, stale, heap.len(), cancelled, best.1 != NONE, INDEXED, heap.indexed.decreases, omitted);
+        }
+        #[cfg(test)]
+        {
+            self.dominated_moves = omitted;
         }
         if cancelled || best.1 == NONE {
             return None;
@@ -1266,6 +1420,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unlimited_grade_walk_keeps_vector_and_raster_water_at_half_cell_boundaries() {
+        use crate::urban::{Geography, HeightInterpolation, PreparedSpline, VectorGeography};
+
+        let (width, n, side) = (128.0, 4, 8);
+        let p = |x, y| Point { x, y };
+        let water = [0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0];
+        let geography = Geography::new(VectorGeography {
+            land: vec![g::rectangle(0.0, 0.0, width, width).outer],
+            water: vec![vec![g::rectangle(61.7, 12.0, 62.2, 100.0).outer]],
+            ..Default::default()
+        }, width).unwrap();
+        let points = [p(-0.0, 0.0), p(0.001, 0.0), p(7.0, 7.0), p(8.0_f64.next_down(), 15.0),
+            p(8.0, 15.0), p(8.0_f64.next_up(), 15.0), p(31.999, 64.0), p(32.0, 32.0),
+            p(61.67, 50.0), p(61.8, 50.0), p(62.25, 50.0), p(104.0, 85.0),
+            p(128.0_f64.next_down(), 127.0), p(width, 85.0), p(f64::NAN, 1.0), p(-0.01, 33.0)];
+        for shore in [false, true] {
+            let heights: Vec<f32> = (0..side * side).map(|i| match i % 9 {
+                0 => f32::MAX, 1 => -f32::MAX, _ => (i % side) as f32 - 4.0,
+            }).collect();
+            let spline = PreparedSpline::new(heights, width, side, -4.0, shore);
+            for geometry in [None, Some(&geography)] {
+                let surface = Surface { geometry, width, n, water: &water,
+                    height: spline.height(), interpolation: HeightInterpolation::PreparedBSpline(&spline) };
+                let mut decisions = [0, 0];
+                for a in points {
+                    for b in points {
+                        let expected = inspect_until(surface, a, b, true, f64::INFINITY).is_some();
+                        assert_eq!(segment_clear(surface, a, b, f64::INFINITY), expected, "{a:?}, {b:?}");
+                        decisions[usize::from(expected)] += 1;
+                    }
+                }
+                assert!(decisions.into_iter().all(|n| n > 0));
+            }
+        }
+    }
+
+    #[test]
+    fn unlimited_grade_still_rejects_invalid_unprepared_or_unmatched_heights() {
+        use crate::urban::{HeightInterpolation, PreparedSpline};
+
+        let a = Point { x: 15.0, y: 18.0 };
+        let b = Point { x: 23.0, y: 24.0 };
+        let water = [0; 16];
+        let spline = PreparedSpline::new(vec![0.0; 16], 128.0, 4, -10.0, false);
+        let unusable_floor = PreparedSpline::new(vec![0.0; 16], 128.0, 4, f32::INFINITY, false);
+        let infinite = [f32::INFINITY; 16];
+        let nan = [f32::NAN; 16];
+        let short = [0.0; 15];
+        for (height, interpolation) in [
+            (&nan[..], HeightInterpolation::Bilinear),
+            (&infinite[..], HeightInterpolation::PreparedBSpline(&spline)),
+            (&short[..], HeightInterpolation::PhysicalBilinear),
+            (unusable_floor.height(), HeightInterpolation::PreparedBSpline(&unusable_floor)),
+        ] {
+            let surface = Surface { geometry: None, width: 128.0, n: 4, height, water: &water, interpolation };
+            assert!(!inspect_until(surface, a, b, true, f64::INFINITY).is_some());
+            assert!(!segment_clear(surface, a, b, f64::INFINITY));
+            assert_eq!(segment_clear(surface, a, a, f64::INFINITY), inspect_until(surface, a, a, true, f64::INFINITY).is_some());
+        }
+    }
+
+    #[test]
     fn indexed_heap_matches_useful_pops_through_ties_and_reinsertion() {
         let mut regular = SearchHeap::<false>::default();
         let mut indexed = SearchHeap::<true>::default();
@@ -1340,12 +1556,59 @@ mod tests {
             let actual = indexed.search_with_heap::<true>(a, b, grade, None).unwrap();
             assert!(expected.len() > 2);
             assert!(actual.iter().map(bits).eq(expected.iter().map(bits)));
+            assert!(indexed.dominated_moves > 0);
+            assert!(indexed.lattice_heights.as_ref().unwrap().values.iter().any(|v| v.is_finite()));
             assert!(regular.grades.iter().any(|g| g.is_finite() && *g > 0.0));
-            assert!(indexed.grades.iter().map(|g| g.to_bits()).eq(regular.grades.iter().map(|g| g.to_bits())));
+            assert_eq!(indexed.grades.len() * 2, regular.grades.len());
+            for y in 0..indexed.ny {
+                for x in 0..indexed.nx {
+                    let cell = y * indexed.nx + x;
+                    for (dir, &(dx, dy)) in DIRS.iter().enumerate() {
+                        let (xx, yy) = (x as isize + dx, y as isize + dy);
+                        if xx < 0 || yy < 0 || xx >= indexed.nx as isize || yy >= indexed.ny as isize {
+                            continue;
+                        }
+                        let next = yy as usize * indexed.nx + xx as usize;
+                        let packed = indexed.grades[grade_slot::<true>(cell, next, dir)];
+                        let plain = regular.grades[grade_slot::<false>(cell, next, dir)];
+                        assert_eq!(packed.to_bits(), plain.to_bits(), "edge {cell}–{next}");
+                    }
+                }
+            }
             assert_eq!(indexed.slots.len(), regular.slots.len());
             for (a, b) in indexed.slots.iter().zip(&regular.slots) {
                 assert_eq!((a.epoch != 0, a.parent, a.cost.to_bits()), (b.epoch != 0, b.parent, b.cost.to_bits()));
             }
+        }
+    }
+
+    #[test]
+    fn an_inexact_lerp_endpoint_is_read_at_its_original_coordinate() {
+        let n = 4;
+        let width = 128.0;
+        let height: Vec<_> = (0..n*n).map(|i| (i % n + i / n) as f32).collect();
+        let water = vec![0; n*n];
+        let surface = Surface { geometry: None, width, n, height: &height, water: &water, interpolation: Default::default() };
+        let a = Point { x: 100.0, y: 36.0 };
+        let b = Point { x: 0.001, y: 72.0 };
+        let end = lerp(a, b, 1.0);
+        assert_ne!(end.x.to_bits(), b.x.to_bits());
+        for (origin, destination) in [(a, b), (b, a)] {
+            let mut cached_end = false;
+            let mut rounded_end = false;
+            let grade = inspect_samples(surface, origin, destination, true, f64::INFINITY, 16.0, |p, sample| {
+                if matches!(sample, EdgeSample::End) { cached_end = true; }
+                let rounded = lerp(origin, destination, 1.0);
+                if matches!(sample, EdgeSample::Interior) && p.x.to_bits() == rounded.x.to_bits()
+                    && p.y.to_bits() == rounded.y.to_bits()
+                {
+                    rounded_end = true;
+                }
+                surface.height_at(p)
+            });
+            assert_eq!(grade.map(f64::to_bits), inspect_segment(surface, origin, destination, true).map(f64::to_bits));
+            assert_eq!(cached_end, origin.x == b.x);
+            assert_eq!(rounded_end, origin.x == a.x);
         }
     }
 

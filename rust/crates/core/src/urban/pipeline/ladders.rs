@@ -3,13 +3,14 @@
 //! formal plan (`plan::formal`) or a completed one (`complete::lay`); a rung
 //! that errors is a rejected candidate.
 use super::Town;
-use super::complete::lay;
-use super::plan::formal;
+use super::complete::{complete, lay};
+use super::plan::{Formal, formal};
 use super::probe_parcels;
 use crate::urban::{
     LayoutConfig, Layout, Point, ProgrammeContext, access, culture, footprint, fortification, geometry, kinds,
     profiles, programme, roles, slopes, springs, trim, warnings,
 };
+use std::sync::Weak;
 
 /// The household invariant of the pipeline covers hamlets and villages: from
 /// the hamlet floor (a farmstead is one reserved farm) to the town floor (a
@@ -21,6 +22,7 @@ const HOUSED_BELOW: u32 = 1000;
 pub(super) struct Relaxed {
     pub layout: Layout,
     pub baseline: Option<Layout>,
+    pub retained: Option<Weak<Layout>>,
     /// The configuration of the chosen rung.
     pub chosen: LayoutConfig,
     /// The configuration of the first rung (the relaxation read ahead).
@@ -77,7 +79,7 @@ pub(super) fn relax_slopes(town: &Town<'_>) -> Result<Relaxed, String> {
         // Verify the forecast against the actual street-cut block and reserve
         // areas. With no missing households the candidate wins even a tie on
         // capacity when only its relaxed gate reaches the land goal.
-        let verified = result.as_ref().is_ok_and(|(layout, _)| {
+        let verified = result.as_ref().is_ok_and(|Formal { layout, .. }| {
             if !footprint::capacity::of(layout).is_some_and(|p| p.shortfall == 0.0) { return false; }
             let [strict, relaxed] = housable_shares(layout, [0.0, half]);
             #[cfg(not(target_arch = "wasm32"))]
@@ -87,18 +89,18 @@ pub(super) fn relax_slopes(town: &Town<'_>) -> Result<Relaxed, String> {
             strict < profiles::SLOPE_RELAX_GOAL && relaxed >= profiles::SLOPE_RELAX_GOAL
         });
         if verified {
-            let (mut layout, baseline) = result?;
+            let Formal { mut layout, baseline, retained } = result?;
             #[cfg(not(target_arch = "wasm32"))]
             if std::env::var("URBAN_PROFILE").is_ok() {
                 eprintln!("  slope_relax.ahead: {half} (verified on blocks)");
             }
             layout.warnings.push(warnings::house_slope_relaxed(half * 100.0));
-            return Ok(Relaxed { layout, baseline, chosen: candidate, first, ahead });
+            return Ok(Relaxed { layout, baseline, retained, chosen: candidate, first, ahead });
         }
         trial = Some(result);
     }
     let mut chosen = first.clone();
-    let (mut layout, mut baseline) = formal(town, &first)?;
+    let Formal { mut layout, mut baseline, mut retained } = formal(town, &first)?;
     if relaxable {
         let shortfall = |l: &Layout| footprint::capacity::of(l).map_or(0.0, |p| p.shortfall);
         let mut share = housable_share(&layout);
@@ -114,24 +116,27 @@ pub(super) fn relax_slopes(town: &Town<'_>) -> Result<Relaxed, String> {
             let mut relaxed = config.clone();
             relaxed.programme.slope_relax = relax;
             let result = trial.take().unwrap_or_else(|| formal(town, &relaxed));
-            let Ok((next, next_baseline)) = result else { continue };
+            let Ok(Formal { layout: next, baseline: next_baseline, retained: next_retained }) = result else { continue };
             let (next_share, next_missing) = (housable_share(&next), shortfall(&next));
             if next_missing < missing || (next_missing == missing && next_share > share) {
                 (layout, baseline, share, missing, chosen) = (next, next_baseline, next_share, next_missing, relaxed);
+                retained = next_retained;
             }
         }
         if chosen.programme.slope_relax > 0.0 {
             layout.warnings.push(warnings::house_slope_relaxed(chosen.programme.slope_relax * 100.0));
         }
     }
-    Ok(Relaxed { layout, baseline, chosen, first, ahead })
+    Ok(Relaxed { layout, baseline, retained, chosen, first, ahead })
 }
 
 /// A relaxed footprint can meet the land goal and still lack homes: an
 /// eligible slope town counts its formal parcel allocations and adds slope
 /// wards (`slopes::complete`). Informal pockets can cover a remaining deficit
 /// on the household ladder.
-pub(super) fn slope_wards(town: &Town<'_>, layout: Layout, chosen: &LayoutConfig, ahead: f64) -> Layout {
+pub(super) fn slope_wards(
+    town: &Town<'_>, layout: Layout, chosen: &LayoutConfig, ahead: f64, retained: Option<&Weak<Layout>>,
+) -> Layout {
     let (site, config) = (town.site, town.config);
     if !(slopes::eligible(site, config, town.surface, town.kind)
         && (slopes::short(&layout)
@@ -158,7 +163,24 @@ pub(super) fn slope_wards(town: &Town<'_>, layout: Layout, chosen: &LayoutConfig
         Ok(())
     };
     let others: Vec<Point> = town.sites.iter().filter(|s| s.key != site.key).map(|s| s.center).collect();
-    match slopes::complete(town.seed, site, chosen, town.surface, town.roads, &others, layout, |c| lay(town, c), retail) {
+    let densify = |c: &LayoutConfig| {
+        let candidate = formal(town, c).ok()?;
+        // This rung changes only the internal capacity floor. The formal
+        // result is the same stored drawing, and the slope warning appended
+        // to the accepted layout is diagnostic only. Completion and the
+        // parcel score read the same geometry, config and programme.
+        let same = candidate.shares_retained_layout(retained);
+        let verify = std::env::var_os("URBAN_VERIFY_MEMO").is_some_and(|v| v == "1");
+        if same && !verify {
+            #[cfg(not(target_arch = "wasm32"))]
+            if std::env::var_os("URBAN_PROFILE").is_some() {
+                eprintln!("  slope_wards.densify.same_drawing");
+            }
+            return None;
+        }
+        Some((complete(town, candidate.layout, candidate.baseline, c), same))
+    };
+    match slopes::complete(town.seed, site, chosen, town.surface, town.roads, &others, layout, densify, |c| lay(town, c), retail) {
         Ok(done) | Err(done) => done,
     }
 }

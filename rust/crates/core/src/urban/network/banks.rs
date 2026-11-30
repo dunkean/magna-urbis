@@ -5,7 +5,8 @@ use super::curtains::Curtains;
 use super::spatial::{BoxGrid, EPS, distance, key, lerp, segment_box};
 use super::street::{private, width};
 use crate::urban::{Layout, LayoutConfig, Point, Street, Surface};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::OnceLock;
 
 /// `streetFrontage`: one street network per bank. Where the plan has a water
 /// crossing, a dry fragment on the same bank as another network (often the
@@ -30,6 +31,12 @@ pub(in crate::urban) fn join_bank_networks(layout: &mut Layout, surface: Surface
         points[c].extend(s.path.iter().copied());
         segments[c].extend(s.path.windows(2).map(|w| (w[0], w[1])));
     }
+    // A repeated vertex in the same network has the same nearest segment,
+    // water and block tests. The incumbent only improves between occurrences.
+    for vertices in &mut points {
+        let mut seen = HashSet::new();
+        vertices.retain(|p| seen.insert((p.x.to_bits(), p.y.to_bits())));
+    }
     let boxes: Vec<_> = points.iter().map(|ps| ps.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN),
         |b, p| (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y)))).collect();
     let near = |a: usize, b: usize| boxes[a].0 - REACH <= boxes[b].2 && boxes[b].0 - REACH <= boxes[a].2
@@ -46,19 +53,36 @@ pub(in crate::urban) fn join_bank_networks(layout: &mut Layout, surface: Surface
     fn root(set: &mut [usize], mut i: usize) -> usize { while set[i] != i { set[i] = set[set[i]]; i = set[i]; } i }
     let dry_leg = |a: Point, b: Point| routing::water_intervals(surface, a, b).is_empty() && !blocked(a, b);
     // A link a lot stands in the way of goes round it, by one of its corners (3 m out).
-    let detour = |p: Point, q: Point| -> Option<Vec<Point>> {
-        // Only the blocks whose box meets the link (with a metre of slack for
-        // the tolerance of `segment_hit`), in block order.
+    let corners: Vec<OnceLock<Vec<Point>>> = (0..blocks.len()).map(|_| OnceLock::new()).collect();
+    let detour = |p: Point, q: Point, incumbent: f64| -> Option<Vec<Point>> {
         let (x0, y0, x1, y1) = segment_box(p, q, 1.0);
-        block_grid.query(x0, y0, x1, y1).into_iter().map(|k| blocks[k].1)
-            .filter(|shape| shape.outer.iter().zip(shape.outer.iter().cycle().skip(1)).any(|(&c, &d)| g::segment_hit(p, q, c, d).is_some()))
-            .flat_map(|shape| {
+        let mut candidates = Vec::new();
+        for k in block_grid.query(x0, y0, x1, y1) {
+            let shape = blocks[k].1;
+            if !shape.outer.iter().zip(shape.outer.iter().cycle().skip(1))
+                .any(|(&c, &d)| g::segment_hit(p, q, c, d).is_some()) {
+                continue;
+            }
+            let expanded = corners[k].get_or_init(|| {
                 let o = g::centroid(shape);
-                shape.outer.iter().map(move |&c| { let l = distance(c, o).max(1e-9); Point { x: c.x + (c.x - o.x) / l * 3.0, y: c.y + (c.y - o.y) / l * 3.0 } })
-            })
-            .filter(|&c| dry_leg(p, c) && dry_leg(c, q))
-            .min_by(|&c, &e| (distance(p, c) + distance(c, q)).total_cmp(&(distance(p, e) + distance(e, q))))
-            .map(|c| vec![p, c, q])
+                shape.outer.iter().map(|&c| {
+                    let l = distance(c, o).max(1e-9);
+                    Point { x: c.x + (c.x - o.x) / l * 3.0, y: c.y + (c.y - o.y) / l * 3.0 }
+                }).collect()
+            });
+            for &c in expanded {
+                let length = distance(p, c) + distance(c, q);
+                if length.is_nan() || (length <= REACH * 1.25 && length < incumbent) {
+                    candidates.push((length, c));
+                }
+            }
+        }
+        // The first admissible corner in stable length order is precisely
+        // the old minimum over all dry corners, including ties. A longer
+        // one never needs a pair of exact water and polygon queries.
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        candidates.into_iter().find(|&(_, c)| dry_leg(p, c) && dry_leg(c, q))
+            .map(|(_, c)| vec![p, c, q])
     };
     // The shortest admissible link from network `a` to network `b` (the
     // first of `a`'s points on a tie). It does not depend on the links
@@ -82,7 +106,9 @@ pub(in crate::urban) fn join_bank_networks(layout: &mut Layout, surface: Surface
                 .map(|k| { let (u, v) = segments[b][k]; let (d, _, q) = g::distance(p, u, v); (d, q) })
                 .min_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
             if d < 1.0 || d > REACH || best.as_ref().is_some_and(|x| d >= x.0) { continue; }
-            let path = if dry_leg(p, q) { Some(vec![p, q]) } else if routing::water_intervals(surface, p, q).is_empty() { detour(p, q) } else { None };
+            if !routing::water_intervals(surface, p, q).is_empty() { continue; }
+            let path = if blocked(p, q) { detour(p, q, best.as_ref().map_or(f64::INFINITY, |x| x.0)) }
+                else { Some(vec![p, q]) };
             let Some(path) = path else { continue };
             let length: f64 = path.windows(2).map(|w| distance(w[0], w[1])).sum();
             if length <= REACH * 1.25 && best.as_ref().is_none_or(|x| length < x.0) { best = Some((length, path)); }

@@ -2,7 +2,7 @@
 
 use super::contacts::{Front, parcel_fronts};
 use super::contacts;
-use super::cut_geometry::{add, bounds, distance, dot, length, normal, scale, sub, unit};
+use super::cut_geometry::{add, bounds, dot, length, normal, scale, sub, unit};
 use crate::urban::point_index::PointIndex;
 use crate::urban::{Parcel, Point, Shape};
 
@@ -53,10 +53,27 @@ pub(in crate::urban) fn parcel_envelope_with(
     parcel_envelope_search::<false>(p, fronts, width, depth, access_width)
 }
 
+/// Admission callers need a witness to exist. They can stop on the first
+/// admissible rectangle and share the exact answer across programme passes.
+pub(in crate::urban) fn has_parcel_envelope(p: &Parcel, width: f64, depth: f64, access_width: f64) -> bool {
+    let fronts = envelope_fronts(p);
+    match envelope_memo(p, &fronts) {
+        Some(memo) => memo.has(p, &fronts, width, depth, access_width),
+        None => has_parcel_envelope_with(p, &fronts, width, depth, access_width),
+    }
+}
+
+pub(in crate::urban) fn has_parcel_envelope_with(
+    p: &Parcel, fronts: &[Front], width: f64, depth: f64, access_width: f64,
+) -> bool {
+    parcel_envelope_search::<true>(p, fronts, width, depth, access_width).is_some()
+}
+
 fn parcel_envelope_search<const ANY: bool>(
     p: &Parcel, fronts: &[Front], width: f64, depth: f64, access_width: f64,
 ) -> Option<Shape> {
-    envelope(&p.shape, fronts, width, depth, access_width).or_else(|| {
+    let contacts = contacts::boundary_contacts(&p.shape, fronts);
+    envelope_from_contacts(&p.shape, &contacts, width, depth, access_width).or_else(|| {
         // A lot of odd ground (`polygonal-lot`) was admitted by a rectangle at
         // any orientation; allocation and sites ask the same question.
         let degenerate = p.provenance.iter().any(|x| x == DEGENERATE);
@@ -65,15 +82,9 @@ fn parcel_envelope_search<const ANY: bool>(
         }
         // A degenerate lot keeps the largest body of the admission shape it holds.
         let scales: &[f64] = if degenerate { &DEGENERATE_SCALES } else { &[1.0] };
+        let served = served_contacts(&contacts, access_width);
         scales.iter().copied().find_map(|k| {
-            search_contacts::<ANY>(
-                &p.shape,
-                fronts,
-                width * k,
-                depth * k,
-                access_width,
-                POLYGONAL_REACH,
-            )
+            search_served::<ANY>(&p.shape, &served, width * k, depth * k, POLYGONAL_REACH)
         })
     })
 }
@@ -116,7 +127,7 @@ impl EnvelopeMemo {
         if let Some(&hit) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return hit;
         }
-        let ok = parcel_envelope_search::<true>(p, fronts, width, depth, access_width).is_some();
+        let ok = has_parcel_envelope_with(p, fronts, width, depth, access_width);
         self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(key, ok);
         ok
     }
@@ -260,6 +271,9 @@ fn rect_within_chunks(
             } else {
                 exit = exit.min(qk / pk);
             }
+            if enter > exit {
+                return false;
+            }
         }
         enter <= exit
     };
@@ -306,9 +320,15 @@ pub(super) fn envelope(
     access_width: f64,
 ) -> Option<Shape> {
     let contacts = contacts::boundary_contacts(shape, fronts);
+    envelope_from_contacts(shape, &contacts, width, depth, access_width)
+}
+
+fn envelope_from_contacts(
+    shape: &Shape, contacts: &[Front], width: f64, depth: f64, access_width: f64,
+) -> Option<Shape> {
     let mut candidates: Vec<_> = contacts
         .iter()
-        .zip(contacts::support_spans(&contacts))
+        .zip(contacts::support_spans(contacts))
         .map(|(f, (lo, hi))| (*f, lo, hi))
         .filter(|(f, lo, hi)| hi - lo + 1e-6 >= if f.gate { access_width } else { width })
         .collect();
@@ -321,6 +341,17 @@ pub(super) fn envelope(
             .then(a.0.a.x.total_cmp(&b.0.a.x))
             .then(a.0.a.y.total_cmp(&b.0.a.y))
     });
+    // A single successful door trial needs no index. Complex outlines that
+    // take several attempts reuse the same boundary chunks and centre index.
+    let mut attempts = 0;
+    let mut index = None;
+    let mut fits = |a, u, v| {
+        if attempts == 4 && !crate::urban::geometry::reference_search() {
+            index = Some(RectangleIndex::new(shape));
+        }
+        attempts += 1;
+        rect_within_chunks(shape, a, u, v, width, depth, index.as_ref())
+    };
     for (f, lo, hi) in candidates.into_iter().take(12) {
         let u = unit(sub(f.b, f.a));
         let v = normal(u);
@@ -333,7 +364,7 @@ pub(super) fn envelope(
             let along = lo + (len - width) * t;
             for setback in [0.0, 0.5, 1.5, 3.0] {
                 let a = add(add(f.a, scale(u, along)), scale(v, setback));
-                if rect_within(shape, a, u, v, width, depth) {
+                if fits(a, u, v) {
                     return Some(rect(a, u, v, width, depth));
                 }
             }
@@ -348,7 +379,7 @@ pub(super) fn envelope(
                             scale(u, u0 + (u1 - u0 - width) * along),
                             scale(v, v0 + (v1 - v0 - depth) * across),
                         );
-                        if rect_within(shape, a, u, v, width, depth) {
+                        if fits(a, u, v) {
                             return Some(rect(a, u, v, width, depth));
                         }
                     }
@@ -373,27 +404,30 @@ pub(super) fn free_envelope(
     access_width: f64,
     reach: f64,
 ) -> Option<Shape> {
-    search_contacts::<false>(shape, fronts, width, depth, access_width, reach)
+    let contacts = contacts::boundary_contacts(shape, fronts);
+    let served = served_contacts(&contacts, access_width);
+    search_served::<false>(shape, &served, width, depth, reach)
 }
 
-fn search_contacts<const ANY: bool>(
-    shape: &Shape, fronts: &[Front], width: f64, depth: f64, access_width: f64, reach: f64,
-) -> Option<Shape> {
-    let contacts = contacts::boundary_contacts(shape, fronts);
-    let served: Vec<(Point, Point)> = contacts
-        .iter()
+fn served_contacts(contacts: &[Front], access_width: f64) -> Vec<(Point, Point)> {
+    contacts.iter()
         .enumerate()
         .filter(|&(i, _)| {
-            let (lo, hi) = contacts::support_span(&contacts, i);
+            let (lo, hi) = contacts::support_span(contacts, i);
             hi - lo + 1e-6 >= access_width
         })
         .map(|(_, f)| (f.a, f.b))
-        .collect();
+        .collect()
+}
+
+fn search_served<const ANY: bool>(
+    shape: &Shape, served: &[(Point, Point)], width: f64, depth: f64, reach: f64,
+) -> Option<Shape> {
     if served.is_empty() {
         return None;
     }
-    let search = || grid_envelope::<ANY>(shape, &served, width, depth, reach, !crate::urban::geometry::reference_search());
-    if ANY { search() } else { super::cadastre::memo_free_witness(shape, &served, width, depth, reach, search) }
+    let search = || grid_envelope::<ANY>(shape, served, width, depth, reach, !crate::urban::geometry::reference_search());
+    if ANY { search() } else { super::cadastre::memo_free_witness(shape, served, width, depth, reach, search) }
 }
 
 /// At a fixed orientation, a served point can be close to a rectangle only
@@ -465,6 +499,37 @@ impl ContactBand {
     }
 }
 
+/// The same two-tier minimum as the scalar scan. The squared minimum only
+/// decreases, so an offset outside the current cut cannot re-enter the final
+/// cut. Keep the candidate offsets and reuse them for the exact norms.
+fn reach_gap(marks: &[Point], corners: &[Point; 4], candidates: &mut Vec<(f64, Point)>) -> f64 {
+    let edges: [(Point, Point, f64); 4] = std::array::from_fn(|i| {
+        let start = corners[i];
+        let delta = sub(corners[(i + 1) % 4], start);
+        (start, delta, dot(delta, delta).max(1e-12))
+    });
+    let cut = |least: f64| least * (1.0 + 1e-9) + 1e-300;
+    candidates.clear();
+    let mut least = f64::INFINITY;
+    for &mark in marks {
+        for &(start, delta, denominator) in &edges {
+            let t = (dot(sub(mark, start), delta) / denominator).clamp(0.0, 1.0);
+            let offset = sub(mark, add(start, scale(delta, t)));
+            if offset.x == 0.0 && offset.y == 0.0 {
+                return 0.0;
+            }
+            let squared = offset.x * offset.x + offset.y * offset.y;
+            least = least.min(squared);
+            if squared <= cut(least) {
+                candidates.push((squared, offset));
+            }
+        }
+    }
+    let threshold = cut(least);
+    candidates.iter().filter(|&&(squared, _)| squared <= threshold)
+        .map(|&(_, offset)| length(offset)).fold(f64::INFINITY, f64::min)
+}
+
 fn grid_envelope<const ANY: bool>(
     shape: &Shape, served: &[(Point, Point)], width: f64, depth: f64, reach: f64, prune: bool,
 ) -> Option<Shape> {
@@ -500,45 +565,22 @@ fn grid_envelope<const ANY: bool>(
             axes.push(d);
         }
     }
-    // The smallest mark-to-side distance (`distance`, a hypot). Squared
-    // lengths of the same offset vectors rank the pairs first; only pairs
-    // within a relative 1e-9 of the smallest take the exact hypot, so the
-    // value is the original minimum bit for bit.
-    let gap = |c: &[Point; 4]| {
-        let offset = |m: Point, a: Point, b: Point| {
-            let d = sub(b, a);
-            sub(m, add(a, scale(d, (dot(sub(m, a), d) / dot(d, d).max(1e-12)).clamp(0.0, 1.0))))
-        };
-        let mut least = f64::INFINITY;
-        for &m in &marks {
-            for k in 0..4 {
-                let o = offset(m, c[k], c[(k + 1) % 4]);
-                least = least.min(o.x * o.x + o.y * o.y);
-            }
-        }
-        let cut = least * (1.0 + 1e-9) + 1e-300;
-        let mut g = f64::INFINITY;
-        for &m in &marks {
-            for k in 0..4 {
-                let o = offset(m, c[k], c[(k + 1) % 4]);
-                if o.x * o.x + o.y * o.y <= cut {
-                    g = g.min(distance(m, c[k], c[(k + 1) % 4]));
-                }
-            }
-        }
-        g
-    };
+    let mut gap_candidates = Vec::new();
     let mut best: Option<(f64, [Point; 4])> = None;
     let mut swapped = false;
     let index = RectangleIndex::new(shape);
+    let dimensions = [(width, depth), (depth, width)];
+    let dimensions = if width.to_bits() == depth.to_bits() { &dimensions[..1] } else { &dimensions[..] };
     for u in axes {
         let v0 = normal(u);
-        for (w, d) in [(width, depth), (depth, width)] {
+        let transverse = [1.0, -1.0].map(|sign| {
+            let v = scale(v0, sign);
+            (v, bounds(shape, v))
+        });
+        let (s0, s1) = bounds(shape, u);
+        for &(w, d) in dimensions {
             let turned = w != width;
-            for sign in [1.0, -1.0] {
-                let v = scale(v0, sign);
-                let (s0, s1) = bounds(shape, u);
-                let (t0, t1) = bounds(shape, v);
+            for (v, (t0, t1)) in transverse {
                 if s1 - s0 + 1e-6 < w || t1 - t0 + 1e-6 < d {
                     continue;
                 }
@@ -560,7 +602,7 @@ fn grid_envelope<const ANY: bool>(
                         let a = add(scale(u, s), scale(v, t));
                         if rows & 1 != 0 && rect_within_chunks(shape, a, u, v, w, d, Some(&index)) {
                             let c = corners(a, u, v, w, d);
-                            let g = gap(&c);
+                            let g = reach_gap(&marks, &c, &mut gap_candidates);
                             if g <= reach && best.as_ref().is_none_or(|(b, _)| g < *b - 1e-9) {
                                 // No nonnegative gap can beat this witness under
                                 // the original strict improvement rule.
@@ -607,6 +649,57 @@ fn corners(a: Point, u: Point, v: Point, width: f64, depth: f64) -> [Point; 4] {
 mod rectangle_tests {
     use super::*;
     use crate::urban::geometry::{contains, rectangle};
+
+    #[test]
+    fn shared_contacts_keep_the_anchored_or_degenerate_witness() {
+        let point = |x, y| Point { x, y };
+        let mut shape = Shape { outer: vec![point(0.0, 0.0), point(13.5, 0.0), point(12.0, 3.8),
+            point(9.0, 8.0), point(3.0, 9.0), point(0.0, 7.0)], holes: vec![] };
+        shape.holes.push(rectangle(3.5, 3.3, 5.4, 5.1).outer);
+        let fronts = [Front { a: point(0.0, 0.0), b: point(13.5, 0.0), rank: 2, street: 0,
+            shared: false, gate: true }];
+        let mut parcel = super::super::identity::parcel(shape.clone(), 0, point(1.0, 0.0), &fronts, "plot");
+        for provenance in [POLYGONAL, DEGENERATE, "ordinary"] {
+            parcel.provenance = vec![provenance.into()];
+            for (w, d, access) in [(3.0, 3.0, 0.8), (6.5, 4.5, 3.0), (7.0, 11.0, 0.8), (2.5, 6.5, 16.0)] {
+                let expected = envelope(&shape, &fronts, w, d, access).or_else(|| {
+                    let scales = match provenance { POLYGONAL => &[1.0][..], DEGENERATE => &DEGENERATE_SCALES[..], _ => &[] };
+                    scales.iter().find_map(|&s| free_envelope(&shape, &fronts, w * s, d * s, access, POLYGONAL_REACH))
+                });
+                let expected_bits = serde_json::to_vec(&expected).unwrap();
+                assert_eq!(serde_json::to_vec(&parcel_envelope_with(&parcel, &fronts, w, d, access)).unwrap(), expected_bits);
+                assert_eq!(has_parcel_envelope_with(&parcel, &fronts, w, d, access), expected.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn retained_contact_offsets_match_two_pass_gap_bits() {
+        let mut scratch = Vec::new();
+        for factor in [1e-159, 1.0, 1e100, 1e155] {
+            let p = |x, y| Point { x: x * factor, y: y * factor };
+            let corners = [p(-2.0, 1.0), p(4.0, 2.0), p(3.0, 8.0), p(-3.0, 7.0)];
+            let finite = [p(2.0, 1.1), p(5.0, 2.0), p(0.5, 5.0), p(0.4, 4.7), p(-20.0, -20.0),
+                p(3.0, 8.0 + 1e-7)];
+            let exact = [corners[2], corners[0]];
+            let invalid = [Point { x: f64::NAN, y: 0.0 }, Point { x: f64::INFINITY, y: 1.0 }];
+            for marks in [&finite[..], &exact[..], &invalid[..], &[][..]] {
+                let squared = |m: Point, k: usize| {
+                    let (a, b) = (corners[k], corners[(k + 1) % 4]);
+                    let d = sub(b, a);
+                    let o = sub(m, add(a, scale(d, (dot(sub(m, a), d) / dot(d, d).max(1e-12)).clamp(0.0, 1.0))));
+                    o.x * o.x + o.y * o.y
+                };
+                let pairs = || marks.iter().flat_map(|&m| (0..4).map(move |k| (m, k)));
+                let min = pairs().map(|(m, k)| squared(m, k)).fold(f64::INFINITY, f64::min);
+                let cut = min * (1.0 + 1e-9) + 1e-300;
+                let expected = pairs().filter(|&(m, k)| squared(m, k) <= cut)
+                    .map(|(m, k)| super::super::cut_geometry::distance(m, corners[k], corners[(k + 1) % 4]))
+                    .fold(f64::INFINITY, f64::min);
+                assert_eq!(reach_gap(marks, &corners, &mut scratch).to_bits(), expected.to_bits());
+            }
+        }
+    }
 
     #[test]
     fn contact_bands_keep_the_exhaustive_winner() {

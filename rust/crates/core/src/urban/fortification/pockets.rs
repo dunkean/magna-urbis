@@ -20,6 +20,7 @@ impl PocketLimits {
             min_depth: num(v, "minDepthM", 12.0), fold_gap: num(v, "foldGapM", 10.0) }
     }
 }
+#[derive(Clone, Copy)]
 pub(super) struct Pocket {
     start: usize,
     end: usize,
@@ -119,12 +120,130 @@ fn bridged(shape: &Shape, p: &Pocket, base: Option<&Sides>) -> Option<Shape> {
 #[cfg(test)]
 pub(super) fn pockets(shape: &Shape, limits: PocketLimits) -> Vec<Pocket> {
     let base = g::simple(shape).then(|| sides(&shape.outer));
-    candidates(shape, limits).into_iter().filter(|p| bridged(shape, p, base.as_ref()).is_some()).collect()
+    candidates(shape, limits, None, true).0
+        .into_iter().filter(|p| bridged(shape, p, base.as_ref()).is_some()).collect()
 }
+type EdgeBox = [f64; 4];
+
+fn box_gap(a: EdgeBox, b: EdgeBox) -> f64 {
+    (a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3])
+}
+
+/// A hierarchy over the ring's edge intervals. Each parent is the exact box
+/// of its children's union. Its gap lower-bounds the original edge-box test,
+/// so a pair rejected by the parent never reaches the more expensive search.
+/// Left-first visitation returns edge indices in their original order.
+struct EdgeBoxes {
+    bounds: Vec<EdgeBox>,
+    first_leaf: usize,
+    edges: usize,
+}
+
+impl EdgeBoxes {
+    fn new(boxes: &[EdgeBox]) -> Option<Self> {
+        if boxes.iter().flatten().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let first_leaf = boxes.len().next_power_of_two();
+        let mut bounds = vec![[f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]; first_leaf * 2];
+        bounds[first_leaf..first_leaf + boxes.len()].copy_from_slice(boxes);
+        for i in (1..first_leaf).rev() {
+            let (left, right) = (bounds[2 * i], bounds[2 * i + 1]);
+            bounds[i] = [
+                left[0].min(right[0]), left[1].min(right[1]),
+                left[2].max(right[2]), left[3].max(right[3]),
+            ];
+        }
+        Some(Self { bounds, first_leaf, edges: boxes.len() })
+    }
+
+    fn nearby(&self, query: EdgeBox, limit: f64, visit: &mut impl FnMut(usize)) {
+        self.visit(1, query, limit, visit);
+    }
+
+    fn visit(&self, node: usize, query: EdgeBox, limit: f64, visit: &mut impl FnMut(usize)) {
+        if box_gap(query, self.bounds[node]) > limit {
+            return;
+        }
+        if node < self.first_leaf {
+            self.visit(node * 2, query, limit, visit);
+            self.visit(node * 2 + 1, query, limit, visit);
+        } else {
+            let edge = node - self.first_leaf;
+            if edge < self.edges {
+                visit(edge);
+            }
+        }
+    }
+}
+
+struct FoldPair {
+    end: usize,
+    pockets: Vec<Pocket>,
+}
+
+struct PreviousFolds {
+    ring: Vec<Point>,
+    rows: Vec<Vec<FoldPair>>,
+}
+
+impl PreviousFolds {
+    fn matching_runs(&self, ring: &[Point]) -> Vec<(usize, usize)> {
+        // A vertex with ambiguous identity is never used to certify a chain.
+        // Include exact coordinate bits, including the sign of zero.
+        let bits = |p: Point| (p.x.to_bits(), p.y.to_bits());
+        let mut old = std::collections::HashMap::with_capacity(self.ring.len());
+        for (i, &p) in self.ring.iter().enumerate() {
+            old.entry(bits(p)).and_modify(|v| *v = usize::MAX).or_insert(i);
+        }
+        let mut runs: Vec<_> = ring.iter().map(|&p| {
+            (old.get(&bits(p)).copied().unwrap_or(usize::MAX), 0)
+        }).collect();
+        // Read twice around the new ring to include runs that pass its seam.
+        // A run extends only if every following old vertex is consecutive too.
+        let (mut next, mut run) = (usize::MAX, 0);
+        for k in (0..2 * ring.len()).rev() {
+            let i = k % ring.len();
+            let current = runs[i].0;
+            run = if current == usize::MAX {
+                0
+            } else if (current + 1) % self.ring.len() == next {
+                run + 1
+            } else {
+                1
+            };
+            if k < ring.len() {
+                runs[i].1 = run;
+            }
+            next = current;
+        }
+        runs
+    }
+
+    fn get(&self, runs: &[(usize, usize)], i: usize, j: usize) -> Option<&[Pocket]> {
+        let (start, count) = runs[i];
+        let span = (j + runs.len() - i) % runs.len();
+        // Projection reads both segments, and each predicate reads the chain
+        // between them. The matched interval must reach the far segment's end.
+        if span >= self.ring.len() || count < span + 2 {
+            return None;
+        }
+        let end = (start + span) % self.ring.len();
+        let row = &self.rows[start];
+        let slot = row.binary_search_by_key(&end, |pair| pair.end).ok()?;
+        Some(&row[slot].pockets)
+    }
+}
+
 /// Every pocket candidate in discovery order (corner pairs, then folds).
-fn candidates(shape: &Shape, limits: PocketLimits) -> Vec<Pocket> {
+fn candidates(
+    shape: &Shape,
+    limits: PocketLimits,
+    previous: Option<&PreviousFolds>,
+    indexed: bool,
+) -> (Vec<Pocket>, Vec<Vec<FoldPair>>) {
     let r = &shape.outer;
-    if r.len() < 4 { return vec![]; }
+    if r.len() < 4 { return (vec![], vec![]); }
     let n = r.len();
     // Twice-around prefix of the shoelace terms: the signed area of the chain
     // r[i..=j] closed by its chord in O(1). A chain clearly positive (> 1 m²)
@@ -161,23 +280,53 @@ fn candidates(shape: &Shape, limits: PocketLimits) -> Vec<Pocket> {
     // closer than it: skipped.
     let boxes: Vec<[f64; 4]> = (0..n).map(|i| { let (a, b) = (r[i], r[(i + 1) % n]);
         [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)] }).collect();
-    let folds = par::map(&boxes, |i, _| {
+    let bounds = indexed.then(|| EdgeBoxes::new(&boxes)).flatten();
+    let matching = previous.map(|old| old.matching_runs(r));
+    const RETAINED_PAIRS: usize = 65_536;
+    let per_row = if indexed { RETAINED_PAIRS / n } else { 0 };
+    let folds = par::map(&boxes, |i, &bounds_i| {
         let mut found = Vec::new();
-        for j in 0..r.len() {
-            if i == j || (i + 1) % r.len() == j || (j + 1) % r.len() == i { continue; }
-            let (p, q) = (boxes[i], boxes[j]);
-            if (p[0] - q[2]).max(q[0] - p[2]).max(p[1] - q[3]).max(q[1] - p[3]) > limits.fold_gap { continue; }
-            let (a, b) = (r[i], r[(i + 1) % r.len()]);
-            let (c, d) = (r[j], r[(j + 1) % r.len()]);
-            let candidates = [(a, g::distance(a, c, d).2), (b, g::distance(b, c, d).2),
-                (g::distance(c, a, b).2, c), (g::distance(d, a, b).2, d)];
-            for (a, b) in candidates {
-                if let Some(p) = pocket_candidate(shape, i, j, a, b, limits, None) { found.push(p); }
+        let mut row = Vec::new();
+        let mut consider = |j| {
+            if i == j || (i + 1) % n == j || (j + 1) % n == i {
+                return;
+            }
+            let reused = previous.zip(matching.as_deref()).and_then(|(old, runs)| old.get(runs, i, j));
+            let pockets: Vec<Pocket> = if let Some(pockets) = reused {
+                pockets.iter().map(|p| Pocket { start: i, end: j, ..*p }).collect()
+            } else {
+                let (a, b) = (r[i], r[(i + 1) % n]);
+                let (c, d) = (r[j], r[(j + 1) % n]);
+                [(a, g::distance(a, c, d).2), (b, g::distance(b, c, d).2),
+                    (g::distance(c, a, b).2, c), (g::distance(d, a, b).2, d)]
+                    .into_iter()
+                    .filter_map(|(a, b)| pocket_candidate(shape, i, j, a, b, limits, None))
+                    .collect()
+            };
+            if row.len() < per_row {
+                found.extend(pockets.iter().copied());
+                row.push(FoldPair { end: j, pockets });
+            } else {
+                found.extend(pockets);
+            }
+        };
+        if let Some(bounds) = &bounds {
+            bounds.nearby(bounds_i, limits.fold_gap, &mut consider);
+        } else {
+            for j in 0..n {
+                if !(box_gap(bounds_i, boxes[j]) > limits.fold_gap) {
+                    consider(j);
+                }
             }
         }
-        found
+        (found, row)
     });
-    corners_found.into_iter().chain(folds).flatten().collect()
+    let mut repairs: Vec<_> = corners_found.into_iter().flatten().collect();
+    let rows = folds.into_iter().map(|(pockets, row)| {
+        repairs.extend(pockets);
+        row
+    }).collect();
+    (repairs, rows)
 }
 /// Keep the founding trace except at a deep re-entrant bay or narrow fold.
 /// Each round repairs the shortest valid pocket: candidates are sorted by
@@ -212,6 +361,10 @@ fn dry_pocket(chain: &[Point], surface: Surface<'_>) -> bool {
     wet < 1.0
 }
 fn fill_pockets(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn Fn(&[Point]) -> bool) -> Shape {
+    fill_pockets_inner(shape, limits, max_span, fits, true)
+}
+
+fn fill_pockets_inner(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn Fn(&[Point]) -> bool, reuse: bool) -> Shape {
     if !g::simple(shape) { return shape.clone(); }
     let mut trace = shape.clone();
     // The test of a pocket, by its exact chord and chain: the cut piece is the
@@ -223,8 +376,9 @@ fn fill_pockets(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn F
     // same neighbours makes the same new sides (keyed by chain and
     // neighbours), and a side that survives a repair is no neighbour of them.
     let mut crossed: std::collections::HashMap<Vec<u64>, [u64; 4]> = Default::default();
+    let mut previous = None;
     loop {
-        let mut repairs = candidates(&trace, limits);
+        let (mut repairs, folds) = candidates(&trace, limits, previous.as_ref(), reuse);
         repairs.retain(|p| p.span <= max_span);
         repairs.sort_by(|a, b| a.length.total_cmp(&b.length));
         // The trace is simple (checked above, then kept by every repair).
@@ -256,7 +410,9 @@ fn fill_pockets(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn F
             let ok = *tested.entry(key).or_insert_with(|| fits(&chain));
             ok.then_some(next)
         }) else { return trace; };
-        trace = next;
+        let old = std::mem::replace(&mut trace, next);
+        // Keep one round only; enumeration caps the number of stored pairs.
+        previous = reuse.then_some(PreviousFolds { ring: old.outer, rows: folds });
     }
 }
 
@@ -264,6 +420,53 @@ fn fill_pockets(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn F
 mod tests {
     use super::*;
     use crate::urban::fortification::geometry::pt;
+
+    #[test]
+    fn fold_edge_boxes_match_the_ordered_scalar_scan_at_the_gap() {
+        let gap = 10.0_f64;
+        let boxes = [
+            [0.0, 0.0, 1.0, 1.0],
+            [11.0_f64.next_up(), 0.0, 13.0, 5.0],
+            [11.0, 1.0, 12.0, 5.0],
+            [11.0_f64.next_down(), 0.0, 14.0, 3.0],
+            [-35.0, -28.0, -9.0, -2.0],
+        ];
+        let tree = EdgeBoxes::new(&boxes).unwrap();
+        for q in boxes {
+            let want: Vec<_> = boxes.iter().enumerate()
+                .filter_map(|(i, &b)| (box_gap(q, b) <= gap).then_some(i))
+                .collect();
+            let mut found = Vec::new();
+            tree.nearby(q, gap, &mut |i| found.push(i));
+            assert_eq!(found, want);
+        }
+    }
+
+    #[test]
+    fn carried_folds_match_full_search_through_successive_bridges() {
+        let original = [
+            (0.0, 0.0), (300.0, 0.0), (300.0, 180.0),
+            (270.0, 180.0), (270.0, 90.0), (264.0, 90.0), (264.0, 180.0),
+            (223.0, 180.0), (223.0, 78.0), (215.0, 78.0), (215.0, 180.0),
+            (110.0, 180.0), (110.0, 72.0), (103.0, 72.0), (103.0, 180.0),
+            (0.0, 180.0),
+        ];
+        let limits = PocketLimits { depth_span: 0.4, min_depth: 12.0, fold_gap: 10.0 };
+        for shift in 0..original.len() {
+            let mut outer = original.map(|(x, y)| pt(x, y)).to_vec();
+            outer.rotate_left(shift);
+            let shape = Shape { outer, holes: vec![] };
+            for dry_only in [false, true] {
+                let fit = |chain: &[Point]| !dry_only || chain.iter().all(|p| p.x > 125.0);
+                // Limit the mouth width so the three narrow folds cannot all
+                // be replaced by one broad bridge in a single round.
+                let scalar = fill_pockets_inner(&shape, limits, 12.0, &fit, false);
+                let reused = fill_pockets_inner(&shape, limits, 12.0, &fit, true);
+                assert!(g::area(&scalar) > g::area(&shape) + 1200.0);
+                assert_eq!(serde_json::to_vec(&reused).unwrap(), serde_json::to_vec(&scalar).unwrap());
+            }
+        }
+    }
 
     #[test]
     fn chain_duplicates_match_hypot_at_the_boundary() {

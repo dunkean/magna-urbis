@@ -220,11 +220,10 @@ pub(super) fn cut_quarters(
         );
         let reshaped = edited.is_some() || borrowed;
         let edited_phase = edited.and_then(|e| e.1);
-        // Per-quarter memo and bins: nothing mutable is shared between threads.
-        let regional = RegionalIndex::new(roads, nucleus_radius * 1.5);
+        // Streets added by a cut stay local. Regional bearings use the
+        // same immutable roads and reach in every cut and recut.
         let bins = std::sync::Mutex::new(Bins::new(20.0, usize::MAX));
         let local_field = Field {
-            regional: &regional,
             bins: &bins,
             others,
             reads,

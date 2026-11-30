@@ -71,7 +71,7 @@ impl TraceParams {
 }
 
 pub(super) struct Field<'a> {
-    pub(super) regional: &'a RegionalIndex<'a>,
+    pub(super) regional: &'a RegionalIndex,
     pub(super) align_regional: bool,
     pub(super) adaptation: f64,
     pub(super) p: &'a Morph,

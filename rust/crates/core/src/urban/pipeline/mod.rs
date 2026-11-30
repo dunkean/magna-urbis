@@ -26,7 +26,7 @@ mod plan;
 mod validate;
 
 pub(super) use ladders::{HOUSED_FROM, housable_share};
-pub(super) use parcels::{cut_parcels, probe_parcels, slope_parcels, validate_parcels};
+pub(super) use parcels::{cut_parcels, probe_parcels, slope_parcels, trim_parcels, validate_parcels};
 pub(super) use validate::{valid_sites, validate};
 
 use super::geography::StiltGround;
@@ -145,7 +145,7 @@ pub(super) fn lay_out(
     };
     let relaxed = ladders::relax_slopes(&town)?;
     let layout = complete::complete(&town, relaxed.layout, relaxed.baseline, &relaxed.chosen);
-    let layout = ladders::slope_wards(&town, layout, &relaxed.chosen, relaxed.ahead);
+    let layout = ladders::slope_wards(&town, layout, &relaxed.chosen, relaxed.ahead, relaxed.retained.as_ref());
     let layout = ladders::house_households(&town, layout, &relaxed.first);
     Ok(settle_neighbours(&town, layout))
 }

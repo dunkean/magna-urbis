@@ -41,19 +41,15 @@ impl Frame {
         ]
     }
     pub(super) fn range(&self, ring: &[Point]) -> (f64, f64, f64, f64) {
-        ring.iter().fold(
-            (
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-            ),
-            |(a, b, c, d), &p| {
-                let (s, t) = (self.s(p), self.t(p));
-                (a.min(s), b.max(s), c.min(t), d.max(t))
-            },
-        )
+        projected_range(ring.iter().map(|&p| (self.s(p), self.t(p))))
     }
+}
+
+fn projected_range(points: impl Iterator<Item = (f64, f64)>) -> (f64, f64, f64, f64) {
+    points.fold(
+        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
+        |(a, b, c, d), (s, t)| (a.min(s), b.max(s), c.min(t), d.max(t)),
+    )
 }
 
 pub(super) fn frame_of(run: &[Front], shape: &Shape) -> Frame {
@@ -227,16 +223,44 @@ pub(super) fn largest(parts: Vec<Vec<Point>>) -> Vec<Point> {
         .unwrap_or_default()
 }
 
+const SLICE_EPS: f64 = 1e-6;
+
+fn section(pts: &[(f64, f64)], level: f64, xs: &mut Vec<f64>) {
+    xs.clear();
+    let n = pts.len();
+    for i in 0..n {
+        let (sa, ta) = pts[i];
+        let (sb, tb) = pts[(i + 1) % n];
+        if (ta <= level) != (tb <= level) {
+            xs.push(sa + (sb - sa) * (level - ta) / (tb - ta));
+        }
+    }
+    xs.sort_by(f64::total_cmp);
+}
+
+fn span_at(xs: &[f64], anchor: f64) -> Option<(f64, f64)> {
+    let span = xs.chunks_exact(2).find(|c| c[0] <= anchor && anchor <= c[1])?;
+    Some((span[0], span[1]))
+}
+
+fn nearest_anchor(xs: &[f64], anchor: f64) -> Option<f64> {
+    let near = xs.chunks_exact(2).min_by(|a, b| {
+        let d = |c: &[f64]| (0.5 * (c[0] + c[1]) - anchor).abs();
+        d(a).total_cmp(&d(b))
+    })?;
+    Some(0.5 * (near[0] + near[1]))
+}
+
 /// The widest frame interval `[L, R]` around `anchor` such that the rectangle
 /// `[L, R] x [t0, t1]` lies inside `ring`. Exact: the boundary is linear between
 /// vertex levels, so slices just inside the band ends and on both sides of every
 /// vertex level inside it bound the interval.
 pub(super) fn fit(ring: &[Point], f: &Frame, t0: f64, t1: f64, anchor: f64) -> Option<(f64, f64)> {
-    if t1 - t0 < 1e-6 || ring.len() < 3 {
+    if t1 - t0 < SLICE_EPS || ring.len() < 3 {
         return None;
     }
     let pts: Vec<(f64, f64)> = ring.iter().map(|&p| (f.s(p), f.t(p))).collect();
-    let eps = 1e-6;
+    let eps = SLICE_EPS;
     let mut levels = vec![t0 + eps, t1 - eps];
     for &(_, t) in &pts {
         if t > t0 && t < t1 {
@@ -245,23 +269,12 @@ pub(super) fn fit(ring: &[Point], f: &Frame, t0: f64, t1: f64, anchor: f64) -> O
         }
     }
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
-    let n = pts.len();
     let mut xs = Vec::with_capacity(8);
     for level in levels {
-        xs.clear();
-        for i in 0..n {
-            let (sa, ta) = pts[i];
-            let (sb, tb) = pts[(i + 1) % n];
-            if (ta <= level) != (tb <= level) {
-                xs.push(sa + (sb - sa) * (level - ta) / (tb - ta));
-            }
-        }
-        xs.sort_by(f64::total_cmp);
-        let span = xs
-            .chunks(2)
-            .find(|c| c.len() == 2 && c[0] <= anchor && anchor <= c[1])?;
-        lo = lo.max(span[0]);
-        hi = hi.min(span[1]);
+        section(&pts, level, &mut xs);
+        let (left, right) = span_at(&xs, anchor)?;
+        lo = lo.max(left);
+        hi = hi.min(right);
         if hi <= lo {
             return None;
         }
@@ -274,21 +287,116 @@ pub(super) fn fit_any(ring: &[Point], f: &Frame, t0: f64, t1: f64, anchor: f64) 
     fit(ring, f, t0, t1, anchor).or_else(|| {
         let level = 0.5 * (t0 + t1);
         let pts: Vec<(f64, f64)> = ring.iter().map(|&p| (f.s(p), f.t(p))).collect();
-        let n = pts.len();
-        let mut xs: Vec<f64> = (0..n)
-            .filter_map(|i| {
-                let (sa, ta) = pts[i];
-                let (sb, tb) = pts[(i + 1) % n];
-                ((ta <= level) != (tb <= level)).then(|| sa + (sb - sa) * (level - ta) / (tb - ta))
-            })
-            .collect();
-        xs.sort_by(f64::total_cmp);
-        let near = xs.chunks(2).filter(|c| c.len() == 2).min_by(|a, b| {
-            let d = |c: &[f64]| (0.5 * (c[0] + c[1]) - anchor).abs();
-            d(a).total_cmp(&d(b))
-        })?;
-        fit(ring, f, t0, t1, 0.5 * (near[0] + near[1]))
+        let mut xs = Vec::new();
+        section(&pts, level, &mut xs);
+        fit(ring, f, t0, t1, nearest_anchor(&xs, anchor)?)
     })
+}
+
+#[derive(Clone, Copy)]
+struct CutLevel {
+    t: f64,
+    slot: usize,
+}
+
+#[derive(Default)]
+enum Cut {
+    #[default]
+    Unread,
+    Empty,
+    Span([f64; 2]),
+    Spans(Box<[f64]>),
+}
+
+/// All the exact levels needed by the inscribed rectangle's repeated band
+/// searches. Each cut is loaded on its first visit. A single span stays inline.
+pub(super) struct BandFit {
+    pub(super) levels: [f64; 12],
+    points: Vec<(f64, f64)>,
+    anchor: f64,
+    bounds: [[CutLevel; 2]; 12],
+    vertices: Vec<[CutLevel; 2]>,
+    cuts: Vec<Cut>,
+    xs: Vec<f64>,
+    multi_cut_budget: usize,
+}
+
+impl BandFit {
+    pub(super) fn new(ring: &[Point], frame: &Frame) -> Self {
+        use std::collections::HashMap;
+
+        let points: Vec<_> = ring.iter().map(|&p| (frame.s(p), frame.t(p))).collect();
+        let (s0, s1, t0, t1) = projected_range(points.iter().copied());
+        let levels = std::array::from_fn(|i| t0 + (t1 - t0) * i as f64 / 11.0);
+        // Intern levels once. Band searches address cuts by integer slot.
+        // Keep f64 bit patterns, including distinct signs of zero.
+        let mut slots = HashMap::with_capacity(24 + 2 * points.len());
+        let mut intern = |t: f64| {
+            let next = slots.len();
+            CutLevel { t, slot: *slots.entry(t.to_bits()).or_insert(next) }
+        };
+        let bounds = levels.map(|t| [intern(t + SLICE_EPS), intern(t - SLICE_EPS)]);
+        let vertices = points.iter().map(|&(_, t)| [intern(t - SLICE_EPS), intern(t + SLICE_EPS)]).collect();
+        let cuts = (0..slots.len()).map(|_| Cut::Unread).collect();
+        // Keep retained data linear even for a deeply serrated polygon.
+        let multi_cut_budget = points.len().saturating_mul(16).max(64);
+        Self { levels, points, anchor: 0.5 * (s0 + s1), bounds, vertices, cuts, xs: Vec::with_capacity(8), multi_cut_budget }
+    }
+
+    pub(super) fn fit_any(&mut self, i: usize, j: usize) -> Option<(f64, f64)> {
+        let (t0, t1) = (self.levels[i], self.levels[j]);
+        if t1 - t0 < SLICE_EPS || self.points.len() < 3 {
+            return None;
+        }
+        self.fit(i, j, self.anchor).or_else(|| {
+            section(&self.points, 0.5 * (t0 + t1), &mut self.xs);
+            let anchor = nearest_anchor(&self.xs, self.anchor)?;
+            self.fit(i, j, anchor)
+        })
+    }
+
+    fn fit(&mut self, i: usize, j: usize, anchor: f64) -> Option<(f64, f64)> {
+        let (t0, t1) = (self.levels[i], self.levels[j]);
+        let (below, above) = (self.bounds[i][0], self.bounds[j][1]);
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        let mut intersect = |level: CutLevel| {
+            let cut = &mut self.cuts[level.slot];
+            if matches!(cut, Cut::Unread) {
+                section(&self.points, level.t, &mut self.xs);
+                *cut = match self.xs.as_slice() {
+                    [a, b] => Cut::Span([*a, *b]),
+                    xs if xs.len() > self.multi_cut_budget => Cut::Unread,
+                    xs if xs.len() >= 2 => {
+                        self.multi_cut_budget -= xs.len();
+                        Cut::Spans(xs.into())
+                    }
+                    _ => Cut::Empty,
+                };
+            }
+            let xs: &[f64] = match cut {
+                Cut::Span(xs) => xs,
+                Cut::Spans(xs) => xs,
+                Cut::Unread => &self.xs,
+                Cut::Empty => &[],
+            };
+            let (left, right) = span_at(xs, anchor)?;
+            lo = lo.max(left);
+            hi = hi.min(right);
+            if hi <= lo { None } else { Some(()) }
+        };
+
+        intersect(below)?;
+        intersect(above)?;
+        for (&(_, t), &[lower, upper]) in self.points.iter().zip(&self.vertices) {
+            if t > t0 && t < t1 {
+                let low = lower.t.max(below.t);
+                let high = upper.t.min(above.t);
+                intersect(if low.to_bits() == below.t.to_bits() { below } else { lower })?;
+                intersect(if high.to_bits() == above.t.to_bits() { above } else { upper })?;
+            }
+        }
+        Some((lo, hi))
+    }
 }
 
 /// Every significant edge (>= 0.8 m) off the street frontage runs within

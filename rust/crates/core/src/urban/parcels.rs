@@ -55,8 +55,8 @@ pub(super) use contacts::{
     continuous_frontage, network_contacts,
 };
 pub(super) use lot_envelopes::{
-    EnvelopeMemo, contact_envelope, envelope_fronts, envelope_memo, parcel_envelope,
-    parcel_envelope_with,
+    EnvelopeMemo, contact_envelope, envelope_fronts, envelope_memo, has_parcel_envelope,
+    has_parcel_envelope_with, parcel_envelope, parcel_envelope_with,
 };
 #[cfg(test)]
 pub(super) use pressure::occupation_pressures;

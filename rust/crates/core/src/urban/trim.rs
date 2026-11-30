@@ -13,7 +13,7 @@
 //! paths; bridges, quays and gate connections remain. It runs before the fortification is settled,
 //! and the footprint outline follows the built blocks (`footprint`).
 use crate::urban::warnings;
-use super::{Layout, LayoutConfig, ParcelConfig, Point, Shape, Street, Surface, access, geometry as g, programme};
+use super::{Layout, LayoutConfig, Point, Shape, Street, Surface, access, geometry as g, programme};
 use std::collections::{HashMap, HashSet};
 
 /// Metres of frontage streets, for the `URBAN_PROFILE` pass lines.
@@ -811,13 +811,13 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
     let mut laps = super::profile::Lap::new(if bridgeheads { "tail.trim.bridgeheads" } else { "tail.trim.finish" });
     for pass in 0..super::generation_limits::REFINEMENT_PASSES {
         let before = if profiled() { frontage_length(layout) } else { 0.0 };
-        let found = super::generate_parcels(seed,std::slice::from_ref(layout),&ParcelConfig::default());
+        let found = super::pipeline::trim_parcels(seed, layout);
         laps.lap("generate_parcels");
-        let Ok(parts) = found else { break };
-        let Some(part) = parts.first() else { break };
+        let Ok(ref part) = found else { break };
+        let parts = std::slice::from_ref(part);
         let layouts = std::slice::from_ref(&*layout);
         let walls = walls(layout);
-        let prepared = super::building_sites::BuildingSiteIndex::prepare(layouts,&parts,&[0]);
+        let prepared = super::building_sites::BuildingSiteIndex::prepare(layouts,parts,&[0]);
         laps.lap("site_index");
         let Ok(index) = prepared else { break };
         if bridgeheads || layout.config.as_ref().is_some_and(|c| c.street_frontage) {
@@ -829,7 +829,7 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
                     && matches!(a.function.as_str(),"market"|"common")
                     && by_id.get(a.parcel_id.as_str()).is_some_and(|p| street_use(p,&a.role,layout,&walls)))
                     .map(|a|a.parcel_id.as_str()).collect();
-            let previewed = super::building_sites::previewed_parcels(&index,seed,layouts,&parts,None);
+            let previewed = super::building_sites::previewed_parcels(&index,seed,layouts,parts,None);
             laps.lap("previews");
             let Ok(shown) = previewed else { return built };
             let shown: HashSet<&str> = shown.iter().map(String::as_str).collect();
@@ -875,7 +875,7 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
         // They are previewed lazily: a street needs one occupied lot in reach.
         // Every site is previewed up front, in parallel: the same answers as
         // the lazy per-lot `SitePreviews`, failing exactly when it would.
-        let previewed = super::building_sites::previewed_parcels(&index,seed,layouts,&parts,None);
+        let previewed = super::building_sites::previewed_parcels(&index,seed,layouts,parts,None);
         laps.lap("previews");
         let Ok(shown) = previewed else { return built };
         let shown: HashSet<&str> = shown.iter().map(String::as_str).collect();
@@ -1033,6 +1033,7 @@ pub(super) fn footprint(layout: &mut Layout) {
 mod tests {
     use super::*;
     use serde_json::json;
+    use crate::urban::ParcelConfig;
 
     const FRINGE_CASES: &[(&str, u32)] = &[
         ("al-andalus",500),("barbarian",500),("mississippian",500),("oasis-caravan",500),
