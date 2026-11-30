@@ -89,13 +89,7 @@ Native Clippy with warnings denied, targeted rustfmt checks and TypeScript
 typecheck passed. The standalone application and bench builds passed. Both
 WASM and Local/Rust completed the dense Chinese and independent tentacular
 cases without JavaScript errors. Local/Rust also completed a 200-person Chinese
-village; the current script checks all three cases and preserves planning
-population through style changes:
-
-```sh
-node scripts/urban_settlement_styles_ui_check.mjs
-node scripts/urban_workshop_ui_check.mjs http://127.0.0.1:5173/urbanbench.html?profile=local
-```
+village. To preview these inputs today, use **Cities** in the [V2 preview](../../rust/desktop-v2/README.md).
 
 The native API check also verified retained terrain, programme allocation,
 placement, exact chunk-size invariance and detailed enrichment. All 53 declared

@@ -8,7 +8,7 @@ import { GroundShape, SHAPE_STEP } from '../src/render/world/groundShape';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import type { LiveFrame } from '../src/render/live/contract';
 import type { Building3dScene } from '../src/render/urbanBuildingGeometry';
-import type { TreeInputs } from '../src/ui/terrain3dTrees';
+import type { TreeInputs } from '../src/render/terrain3dTrees';
 
 function stand(): TreeInputs {
   const n = 128,

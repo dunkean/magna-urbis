@@ -164,8 +164,6 @@ export function townPlanOf(c: CompositionRecipe): TownPlan {
 const townPlanLayers = (t: TownPlan): Pick<CityLayers, 'quarters' | 'blocks' | 'parcels' | 'parcelOverlay'> => ({ quarters: t.districts, blocks: t.blocks, parcels: t.parcels, parcelOverlay: t.parcels });
 /** Styles kept in the code but removed from every selector until they are tuned: the single switch. */
 export const HIDDEN_STYLE_IDS: readonly StyleId[] = ['illustration'];
-/** Minimal is exclusive to the dedicated V2 renderer until benches can share its retained input. */
-export const styleAvailableOnPage = (id: string, page: 'v2' | 'bench'): boolean => page === 'v2' || id !== 'minimal';
 export const isHiddenPreset = (id: PresetId): boolean => (HIDDEN_STYLE_IDS as readonly string[]).includes(id);
 /** A saved recipe that asks for a hidden style falls back to the default preset. */
 export function withoutHiddenStyle(recipe: CompositionRecipe | undefined): CompositionRecipe | undefined {

@@ -2,8 +2,8 @@ import type { NativeBuildingProjectionScene, NativeBuildingProjectionRefusal } f
 import { projectNativeBuildingChunk } from './urbanBuildingProjection';
 import { iterateUrbanBuildingChunks, openUrbanBuildingChunks, type BuildingChunkBackend } from './urbanBuildingChunkStore';
 import type { UrbanColdSceneResponse } from './urbanScene';
-import type { UrbanColdBuildingState } from './urbanBuildingsPanel';
-import { translateBuilding } from './urbanSnapshot';
+import type { UrbanColdBuildingState } from './urbanSnapshot';
+import { translateBuilding } from '../render/translateTown';
 import type { BuildingChunkRead } from './urbanBuildingChunkStore';
 import { beginDerivedWrite, openDerivedCache } from './urbanBuildingDerivedCache';
 import { translateSiteVisuals, type UrbanSiteVisual } from './urbanSiteStore';

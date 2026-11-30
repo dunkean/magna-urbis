@@ -1,5 +1,5 @@
 /** The V2 inspector describes the native contract, not a reduced V2-specific grammar.
- * Morphology fields and their shapes are read from the same catalogue as City Bench. */
+ * The engine catalogue supplies the morphology fields and their shapes. */
 import { cityCultureCatalogue } from '../render/cityCultureCatalogue';
 import { contributorCultureLabels } from '../gen/contributorCultures';
 import { urbanRoleChoices } from './urbanRoleNames';
@@ -339,7 +339,7 @@ export const urbanChoiceNames: Record<string, readonly [string, string]> = {
   ...urbanExtraChoiceNames,
 };
 const choices = (values: readonly string[]) => values.map(value => ({ value, label: urbanChoiceNames[value]?.[0] ?? contributorCultureLabels.get(value) ?? pretty(value) }));
-/** Cultures offered by every culture select of the urban controls (V2 and City Bench). */
+/** Cultures offered by the urban controls. */
 export const urbanCultureChoices = (): { value: string; label: string }[] => choices(Object.keys(urbanCatalogue.cultures));
 const enums: Record<string, readonly string[]> = {
   axisAlignment: ['regional', 'culture'],

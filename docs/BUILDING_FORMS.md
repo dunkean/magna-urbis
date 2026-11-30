@@ -218,4 +218,4 @@ The piece entry `programme.massing[i]` of a style with a palette also carries `t
 
 ## Tests
 
-`cargo test -p magna-urbis-core --lib urban::forms::` (roofs, roles, kits, plans, style sheet), `urban::massing::`, `urban::parcels::`, `urban::activities::`, `settlements::remote::` (remote places). Web: `tests/v2/cityParity.test.ts`.
+`cargo test -p magna-urbis-core --lib urban::forms::` (roofs, roles, kits, plans, style sheet), `urban::massing::`, `urban::parcels::`, `urban::activities::`, `settlements::remote::` (remote places). Web: `tests/v2/cityGenerationDisplay.test.ts`.

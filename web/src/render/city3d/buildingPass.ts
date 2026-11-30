@@ -2,7 +2,7 @@
  * The WebGL2 building pass of a standalone 3D view: a building scene in sectors of 256 m with levels of detail, the
  * flat-colour, textured and crafted-house programs, the town grove and ray picking. It builds its vertex groups with
  * buildingBatches (world/buildingsMesh.ts) and the shared shader snippets (world/buildingsShader.ts), like the V2 world
- * view. Used by the V2 building window (v2/buildingPreview.ts) and City Bench's 3D view.
+ * view. Used by the V2 building window (v2/buildingPreview.ts).
  */
 import { HOUSE_SURFACE_GLSL, HOUSE_SURFACE_VERTEX_GLSL, HouseSurfaceTexture } from '../houseSurfaceTexture';
 import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
@@ -210,7 +210,7 @@ export const SOFT_LAYER_FROM = Math.min(
     .filter(([k]) => k !== 'wall')
     .map(([, v]) => v),
 );
-/** GLSL sources translated to WGSL for the WebGPU backend (web/scripts/wgsl_shaders_3d.ts). */
+/** GLSL sources for the building preview. */
 export const BUILDING_3D_GLSL = { colorVertex: vertexColor, colorFragment: fragmentColor, texVertex, texFragment };
 function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
   const p = gl.createProgram()!;

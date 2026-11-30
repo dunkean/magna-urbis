@@ -7,7 +7,7 @@
  */
 import { applyAppearancePatch, type AppearancePatch } from '../../render/appearanceRecipe';
 import { isTilted } from '../../render/world/camera';
-import { TREE_DISTANCE_MIN, TREE_DISTANCE_MAX, clampTreeDistance } from '../../ui/terrain3dTrees';
+import { TREE_DISTANCE_MIN, TREE_DISTANCE_MAX, clampTreeDistance } from '../../render/terrain3dTrees';
 import { machineDecision, onMachineDecision } from '../machineTier';
 import { machineViewDefaults } from '../machineView';
 import { resolveSettingsAppearance } from '../appearance';

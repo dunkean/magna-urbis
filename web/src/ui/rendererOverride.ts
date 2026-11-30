@@ -1,9 +1,4 @@
-/**
- * `?renderer=webgl|webgpu`: forces the map and 3D view backends (terrainRenderer.ts, terrain3dRenderer.ts).
- * Read once, when the page loads: the benches rewrite their query afterwards (saved state, decor loads),
- * and the override holds for the session. Reloads that rebuild the query (openBench, situations, the
- * benches' saved URL) put it back with keepRendererOverride.
- */
+/** `?renderer=webgl|webgpu` sets the ground backend for the page session. */
 export type RendererOverride = 'webgl' | 'webgpu';
 
 const initial = ((): RendererOverride | undefined => {

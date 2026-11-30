@@ -1,3 +1,4 @@
+import { require4090 } from './v2_browser_driver.mjs';
 /** A single headless check against the real built app and same-origin publication chunks. No Rust builds. */
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import { resolve, sep, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageNeuralPublication } from './neural_publication.mjs';
 
-process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2b85';
+process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2684';
 const web = fileURLToPath(new URL('..', import.meta.url)),
   output = resolve(web, 'dist-v2');
 const manifest = await stageNeuralPublication(resolve(web, '../rust/pkg/neural-web'), resolve(output, 'neural'));
@@ -47,13 +48,14 @@ try {
     headless: true,
     executablePath: process.env.MAGNA_NEURAL_CHROME || undefined,
     args: ['--use-angle=d3d11', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'],
-    env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2b85' },
+    env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' },
   });
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
   page = await context.newPage();
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => result.errors.push(error.message));
   await page.goto(`${base}?test=1&lang=en`, { waitUntil: 'networkidle' });
+  await require4090(page);
   await page.waitForFunction(() => !!window.__v2Test);
   result.gpu = await page.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });

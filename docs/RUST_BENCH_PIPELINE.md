@@ -1,6 +1,6 @@
 # Rust workshop workflow
 
-[English original](RUST_BENCH_PIPELINE.md). This document records the workflow as described in that source; workshop routes and labels may evolve.
+This archive describes the Rust workshop before its removal on November 30, 2026. For setup, generation and inspection, use the [V2 launch guide](../rust/desktop-v2/README.md). See the [French archive](RUST_BENCH_PIPELINE_FR.md) for the original wording.
 
 The `/rustbench.html` container offers separate, successive sessions. Direct HTTP addresses for the workshops (`/terrainbench.html`, `/urbanbench.html`, `/housebench.html`) enter this container while retaining their parameters, including the 3D camera and drawn zones. The tab bar is available in both 2D and 3D. “Open ↗” uses `standalone=1` to deliberately open a workshop on its own. HTML files opened without a server remain self-contained.
 
@@ -44,4 +44,4 @@ The existing `.decor` container remains `magna-decor`, version 1: UTF-8 JSON hea
 
 The `web/scripts/export_decors.mjs` batch explicitly uses `pipeline=legacy` to retain its previous automatic terrain → settlements → roads workflow. TypeScript build commands remain independent of Rust compilation.
 
-The full browser workflow check runs from `web/` with `node scripts/rust_pipeline_ui_check.mjs http://127.0.0.1:5173` after starting `npm run dev:benches`. It verifies the terrain crop, selection of another city, the transferred plan, parcels, reimport into empty storage, reload and compatibility of the historical batch. `node scripts/bench_context_ui_check.mjs http://127.0.0.1:5173` checks the four tabs, history navigation, drafts, camera, selection, restoration of applied settings and drafts after reload, and a new transfer.
+The retired browser checks covered terrain crops, city selection, plan transfer, parcels, reload and historical recipe compatibility. They also checked tab navigation, drafts, camera, selection and restoration of applied settings.

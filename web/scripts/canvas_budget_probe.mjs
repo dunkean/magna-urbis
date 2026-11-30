@@ -2,7 +2,7 @@ import { chromium } from '../node_modules/playwright/index.mjs';
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { routeDecors } from '../out/planches-styles-v7/v2drive.mjs';
+import { require4090 } from './v2_browser_driver.mjs';
 
 const label = process.argv[2] ?? 'after',
   village = process.argv.includes('--village');
@@ -10,7 +10,7 @@ const out = resolve('out/canvas-budget-20261111');
 mkdirSync(out, { recursive: true });
 const tag = `mu-canvas-budget-${label}-${Date.now()}`,
   udd = resolve(out, tag);
-process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2b85';
+process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2684';
 execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = 0xFFFE00`]);
 const samples = [],
   phases = {},
@@ -61,7 +61,6 @@ try {
     }
   });
   const page = browser.pages()[0];
-  await routeDecors(page);
   await page.route('**/src/render/canvas.ts*', async route => {
     const response = await route.fetch();
     let body = await response.text();
@@ -82,6 +81,7 @@ try {
   }, 600000);
   try {
     await page.goto('http://127.0.0.1:5199/v2.html?test=1&quality=full&lang=en&source=procedural&profile=local&localServer=http://127.0.0.1:8791', { waitUntil: 'domcontentloaded', timeout: 120000 });
+    await require4090(page);
     await page.waitForFunction(() => window.__v2Test?.ready, null, { timeout: 120000 });
     mark('ready');
     const request = village

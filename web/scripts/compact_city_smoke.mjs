@@ -7,11 +7,11 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { launchV2Chrome, openV2, prepareV2City, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const option = (key, fallback) => process.argv.find(arg => arg.startsWith(`--${key}=`))?.slice(key.length + 3) ?? fallback;
 const executable = resolve(option('exe', '../rust/target/debug/magna-urbis-local.exe'));
-const vite = option('vite', 'http://127.0.0.1:5173');
+const vite = option('vite', V2_BASE);
 const output = resolve(option('out', '../web/out/work/compact-city-smoke'));
 await mkdir(output, { recursive: true });
 const executableStat = await stat(executable);
@@ -150,108 +150,25 @@ async function nativeRoundTrip() {
   }
 }
 async function citySmoke() {
-  // One small actual settlement, on the user's existing river-plain decor.
-  const url = new URL('/citybench.html', vite);
-  const settlements = {
-    enabled: true,
-    showPoints: true,
-    config: {
-      mode: 'list',
-      distribution: 'classes',
-      main: { key: 'main', name: '', population: 300, culture: 'european-organic', kind: 'settlement', siteType: 'auto', sitePrefs: {} },
-      counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 },
-      list: [{ key: 'city', name: 'Compact smoke · 300 habitants', population: 300, culture: 'european-organic', kind: 'settlement', siteType: 'auto', sitePrefs: {}, position: { x: 8000, y: 8000 } }],
-      relief: 'flat',
-      density: 1,
-    },
-  };
-  const urban = {
-    enabled: true,
-    parcelEnabled: true,
-    target: 'city',
-    quarterSeed: 'compact-smoke',
-    parcelSeed: 'compact-smoke',
-    layoutConfig: { scope: 'settlement', culture: 'site', preset: 'culture', recipe: 'auto', zone: 'auto', density: 1 },
-    parcelConfig: { preset: 'culture', culture: 'site', recipe: 'auto', zone: 'auto', density: 1 },
-    render: { view: 'parcels' },
-    buildingState: { visible: true, generated: false, seed: 'compact-smoke', appearance: { style: 'cartographic', diagnostic: 'none' } },
-    architecture: 'silhouette',
-  };
-  for (const [key, value] of Object.entries({ artifact: 'city-01-river-plain-l', settlements: JSON.stringify(settlements), urban: JSON.stringify(urban), profile: 'local', localServer: base, standalone: '1' })) url.searchParams.set(key, value);
-  report.city = { url: url.href, errors: [], consoleErrors: [], planHttpResponses: [] };
-  browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : undefined) });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
-  await context.addInitScript(() => {
-    const WorkerClass = window.Worker;
-    window.Worker = class extends WorkerClass {
-      constructor(...args) {
-        super(...args);
-        this.addEventListener('message', event => {
-          if (event.data?.scene) window.__compactSmokeScene = event.data.scene;
-          if (event.data?.settlements) window.__compactSmokeSettledAt = performance.now();
-          if (event.data?.partitions) window.__compactSmokeParcelsAt = performance.now();
-        });
-      }
-    };
-  });
-  context.on('response', response => {
-    if (response.url().endsWith('/houses/plans')) report.city.planHttpResponses.push({ status: response.status(), url: response.url() });
-  });
-  page = await context.newPage();
+  report.city = { errors: [], consoleErrors: [] };
+  browser = await launchV2Chrome({ gpu: false });
+  page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
   page.on('pageerror', error => report.city.errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error') report.city.consoleErrors.push(message.text());
   });
-  await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.magnaBenchContext?.ready(), null, { timeout: 60_000 });
-  await page.locator('[data-city-architecture]').waitFor({ state: 'attached', timeout: 30_000 });
-  await page.locator('[data-city-architecture]').evaluate(select => {
-    for (let node = select.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
-  });
-  // The action remains enabled while the preceding city stages are working;
-  // wait for the new settlement's actual parcel reply, not button enablement.
-  await page.waitForFunction(
-    () =>
-      window.__compactSmokeParcelsAt > window.__compactSmokeSettledAt && /^Rust · \d+ parcelles/.test(document.querySelector('#urbanParcelStage [data-status]')?.textContent ?? '') && document.querySelector('#urbanParcelStage [data-apply]')?.getAttribute('aria-busy') !== 'true',
-    null,
-    { timeout: 60_000 },
-  );
-  await page.locator('[data-city-architecture]').selectOption('compact');
-  await page.locator('[data-buildings-generate]').click();
-  await page.waitForFunction(() => /^(?:[\d\s,.]+ bâtiments ·|Error:|Erreur)/.test(document.querySelector('[data-buildings-status]')?.textContent ?? ''), null, { timeout: 60_000 });
-  const status = await page.locator('[data-buildings-status]').textContent();
-  report.city.status = status;
-  assert(!/^(Error:|Erreur)/.test(status), status);
-  await page.locator('#focusCity').click();
-  await page.locator('[data-city-canvas] canvas').waitFor({ state: 'attached', timeout: 10_000 });
-  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  Object.assign(
-    report.city,
-    await page.evaluate(() => {
-      const scene = window.__compactSmokeScene;
-      const canvas = document.querySelector('[data-city-canvas] canvas');
-      const pixels = canvas?.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-      let paintedPixels = 0;
-      for (let i = 3; pixels && i < pixels.length; i += 4) if (pixels[i]) paintedPixels++;
-      return {
-        architecture: document.querySelector('[data-city-architecture]')?.value,
-        counts: document.querySelector('[data-city-building-counts]')?.textContent,
-        frame: document.querySelector('[data-city-frame]')?.textContent,
-        buildings: scene?.buildings.length,
-        compactBuildings: scene?.buildings.filter(building => building.simplification === 'architectural_plan').length,
-        refusals: scene?.refusals.length,
-        archiveCount: Object.keys(scene?.plan_archives ?? {}).length,
-        svgBuildingNodes: document.querySelectorAll('[data-urban-building]').length,
-        canvas: canvas && { width: canvas.width, height: canvas.height, paintedPixels },
-      };
-    }),
-  );
-  await page.screenshot({ path: resolve(output, 'city-compact.png'), fullPage: true });
-  assert.equal(report.city.architecture, 'compact');
-  assert(report.city.compactBuildings > 0, 'City did not publish an accepted native compact building.');
-  assert(report.city.canvas?.paintedPixels > 0, 'City canvas is blank.');
-  assert.equal(report.city.svgBuildingNodes, 0, 'City inserted individual building SVG nodes.');
-  assert.equal(report.city.errors.length, 0, `Browser errors: ${report.city.errors.join('; ')}`);
+  await openV2(page, vite, { profile: 'local', localServer: base, quality: 'full' });
+  report.city.url = page.url();
+  await prepareV2City(page, 'city-01-river-plain-l', { population: 300, culture: 'european-organic', seed: 'compact-smoke', position: { x: 8000, y: 8000 }, architecture: 'compact' });
+  for (const stage of ['region', 'settlements', 'city-parcels']) await runV2Stage(page, stage);
+  const { buildings } = await runV2Stage(page, 'city-buildings');
+  assert.equal(buildings?.architecture, 'compact');
+  assert(buildings.admitted > buildings.silhouettes, 'City rendered no accepted native compact buildings');
+  await page.evaluate(() => window.__v2Test.view('2d'));
+  await settleV2(page);
+  assert.equal(report.city.errors.length, 0, report.city.errors.join('; '));
+  Object.assign(report.city, buildings);
+  await page.locator('#map').screenshot({ path: resolve(output, 'city-compact.png') });
 }
 try {
   await ready;
@@ -264,7 +181,6 @@ try {
   if (page) {
     try {
       report.city.failureUi = await page.locator('body').innerText();
-      await page.screenshot({ path: resolve(output, 'city-blocked.png'), fullPage: true });
     } catch {
       /* The original error remains primary. */
     }
@@ -277,27 +193,4 @@ try {
   await writeFile(resolve(output, 'report.json'), JSON.stringify(report, null, 2));
   await writeFile(resolve(output, 'server.log'), serverLog);
 }
-console.log(
-  JSON.stringify(
-    {
-      ok: report.ok,
-      executableModified: report.executableModified,
-      native: report.native,
-      city: report.city && {
-        status: report.city.status,
-        architecture: report.city.architecture,
-        buildings: report.city.buildings,
-        compactBuildings: report.city.compactBuildings,
-        refusals: report.city.refusals,
-        archiveCount: report.city.archiveCount,
-        canvas: report.city.canvas,
-        frame: report.city.frame,
-        errors: report.city.errors,
-      },
-      errors: report.errors,
-      report: resolve(output, 'report.json'),
-    },
-    null,
-    2,
-  ),
-);
+console.log(JSON.stringify({ ok: report.ok, executableModified: report.executableModified, native: report.native, city: report.city, errors: report.errors, report: resolve(output, 'report.json') }, null, 2));

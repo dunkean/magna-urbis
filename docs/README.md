@@ -10,7 +10,7 @@ Start with the [project README](../README.md), the illustrated atlas [How it wor
 - [V2 desktop and web setup](../rust/desktop-v2/README.md).
 - [Web publication and custom domains](WEB_PUBLICATION_FR.md).
 - [Repeatable desktop releases with GitHub Actions](DESKTOP_RELEASE.md).
-- [Rust engine](../rust/README.md) and [workshop workflow](RUST_BENCH_PIPELINE.md).
+- [Rust engine](../rust/README.md) and [V2 launch guide](../rust/desktop-v2/README.md).
 - [Generation and rendering methods](methods/README.md).
 - [Stage registry contract](stage-registry-contract.md).
 - [Rendering styles and layers](RENDERING.md), [render settings](render-settings.md) and [sharing recipes](MAP_RECIPES.md).

@@ -424,7 +424,6 @@ export function createUrbanSceneClient() {
     run(input: Omit<UrbanSceneRequest, 'id' | 'progressive'>, progress?: (completed: number, total: number) => void, onBatch?: UrbanSceneBatchCallback): Promise<UrbanSceneResponse> {
       let request: UrbanSceneRequest;
       try {
-        if (input.parentSession) throw new Error('Native parent city generation requires the parent source receiver; legacy Single consumer refused.');
         request = urbanSceneTransport({ ...input, id: nextId + 1, progressive: Boolean(onBatch) });
       } catch (error) {
         return Promise.reject(error);

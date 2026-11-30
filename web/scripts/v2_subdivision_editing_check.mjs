@@ -47,7 +47,7 @@ try {
   });
   let base = process.env.MAGNA_V2_URL;
   if (!base) {
-    dev = await createServer({ mode: 'rustbench', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
+    dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
     await dev.listen();
     base = `http://127.0.0.1:${dev.httpServer.address().port}`;
   }

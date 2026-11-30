@@ -1,6 +1,6 @@
 /**
  * Render passes of the composite V2 renderer: what each reads, owns and when it re-runs.
- * Keys are pure (resolved appearance + scene revisions + export layers); BenchRenderer runs a pass only when its key moved.
+ * Keys are pure (resolved appearance + scene revisions + export layers); MapRenderer runs a pass only when its key moved.
  */
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { ExportLayers } from '../../render/exportLayers';

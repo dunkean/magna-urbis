@@ -6,8 +6,8 @@ import { underdarkSceneLook } from '../render/underdarkLighting';
 import { cityGroundSettings } from '../render/cityEnvironment';
 import type { World } from '../gen/types';
 import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
-import type { City3dGround } from '../ui/city3d';
-import type { Terrain3dGroundSettings } from '../ui/terrain3d';
+import type { CityGround } from '../render/cityGroundModes';
+import type { Terrain3dGroundSettings } from '../render/terrain3dGround';
 import { renderScene } from './renderScene';
 import { nativeCitiesOf } from './nativeProducts';
 import { resolveSettingsAppearance } from './appearance';
@@ -72,8 +72,8 @@ export function withV2ActivityScene(scene: PlacementBatch | undefined, activitie
     ...(Object.keys(plan_archives).length ? { plan_archives } : {}),
   };
 }
-/** The material ground under the volumes: the display-only recipe City Bench gives its 3D view (cityGroundSettings). */
-export function v2Terrain3dGround(world: World, settings: V2Settings, ground: City3dGround): Terrain3dGroundSettings | undefined {
+/** Display settings for the material ground under the town meshes. */
+export function v2Terrain3dGround(world: World, settings: V2Settings, ground: CityGround): Terrain3dGroundSettings | undefined {
   const config = displayTerrainSettings(settings, world.mapSize),
     r = v2Resolved3d(settings, world),
     native = renderScene(world, settings).nativeTerrain;

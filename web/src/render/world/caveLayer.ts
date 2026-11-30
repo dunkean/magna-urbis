@@ -4,7 +4,7 @@
  *
  * The roof is the lid of the cave's section model (render/underdarkCavern.ts cavernRoofMesh): one mesh per map, cut
  * away around the target of the orbit camera so the chambers show, whole overhead for a walking or flying eye. The
- * mushrooms are the instance stream of ui/terrain3dFungi.ts (shared with City Bench's separate 3D view), built around
+ * mushrooms are the instance stream of render/terrain3dFungi.ts, built around
  * the target in work slices and built again when the target has moved a third of the near radius.
  *
  * Both draw with the programs of those modules, whose space is east, up, south: the frame's projection is given to them
@@ -15,7 +15,7 @@
  */
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { CAVERN_ROOF_GLSL, cavernRoofMesh, type CavernField } from '../underdarkCavern';
-import { FUNGUS_3D_GLSL, FUNGUS_FAR, FUNGUS_LOD_VERTICES, FUNGUS_NEAR, FUNGUS_STRIDE, buildFungiSteps, type FungusStream } from '../../ui/terrain3dFungi';
+import { FUNGUS_3D_GLSL, FUNGUS_FAR, FUNGUS_LOD_VERTICES, FUNGUS_NEAR, FUNGUS_STRIDE, buildFungiSteps, type FungusStream } from '../terrain3dFungi';
 import { caveFogRange, caveLamps, caveReveal, type WorldCave } from './cave';
 import type { TerrainHeights } from './heights';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';

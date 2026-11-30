@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Decor } from '../src/ui/decor';
 import { encodeWaterField } from '../src/render/terrainWater';
-import { cropTerrain } from '../src/ui/benchTerrainTransfer';
+import { cropTerrain } from '../src/render/decorTerrainTransfer';
 import { compileFromDecor, exportSurfacePacket } from '../src/surface/adapters/export';
 import { resolveSurfaceFrame, assertSurfaceLiveFrame } from '../src/surface/adapters/frame';
 import { createTiltedStrataScenario } from '../src/surface/geologyScenario';

@@ -1,6 +1,6 @@
 /** Modelled world trees in view-independent blocks. Every distance draws ranges of the same shuffled array.
  * Detail and thinning follow the projected size of a stand tree in CSS pixels. */
-import { buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../../ui/terrain3dTrees';
+import { buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../terrain3dTrees';
 import type { TreeBuildings } from './treesBuildings';
 import type { TreeSamples } from './treesContent';
 

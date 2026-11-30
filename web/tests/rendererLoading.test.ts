@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RetainedBudget } from '../src/render/retainedBudget';
 import { StepwisePaint } from '../src/render/stepwisePaint';
 import { RenderReadiness } from '../src/render/renderReadiness';
-import { projectedTexturePixels } from '../src/ui/terrain3dTextureSize';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -122,16 +121,5 @@ describe('progressive completion', () => {
     expect(measures[0].detail).toEqual({ request: preview.id, target: '2d' });
     expect(capture.id).not.toBe(preview.id);
     expect(capture.has('visible-complete')).toBe(false);
-  });
-});
-
-describe('projected material density', () => {
-  it('sizes resting textures to the footprint, keeps stable density buckets and respects DPR', () => {
-    expect(projectedTexturePixels(1024, 40, 1)).toBe(128);
-    expect(projectedTexturePixels(1024, 100, 1)).toBe(256);
-    expect(projectedTexturePixels(1024, 150, 1)).toBe(256);
-    expect(projectedTexturePixels(1024, 150, 2)).toBe(512);
-    expect(projectedTexturePixels(1024, 2000, 2)).toBe(1024);
-    expect(projectedTexturePixels(1024, 40, 1, true)).toBe(1024);
   });
 });

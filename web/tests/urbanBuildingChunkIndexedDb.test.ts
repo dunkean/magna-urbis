@@ -269,7 +269,7 @@ it('upgrades v1 by adding derivative/overview stores without changing native sto
   vi.stubGlobal('indexedDB', { open });
   const backend = await createIndexedDbBuildingChunkBackend('old-native-store');
   expect(open).toHaveBeenCalledWith('old-native-store', 4);
-  expect(added).toEqual(['derivedScenes', 'derivedChunks', 'derivedOrigins', 'parentVisualChunks', 'parentScenes', 'parentChunks', 'parentIndex', 'memberIndex', 'coldOverviews']);
+  expect(added).toEqual(['derivedScenes', 'derivedChunks', 'derivedOrigins', 'coldOverviews']);
   expect([...names]).toEqual(['scenes', 'meta', 'chunks', 'buildings', ...added]);
   db.onversionchange?.();
   expect(db.close).toHaveBeenCalledTimes(1);
@@ -327,7 +327,7 @@ it('aborts overview publication without changing native/derived parents or expos
   expect(db.records.derivedScenes.get('new')).toMatchObject({ manifest: derivedManifest });
   backend.close();
 });
-it('upgrades v2 additively with overview and parent stores; existing native and A2 stores remain readable', async () => {
+it('upgrades v2 with the overview store while keeping native and derivative stores readable', async () => {
   const names = new Set(['scenes', 'meta', 'chunks', 'buildings', 'derivedScenes', 'derivedChunks', 'derivedOrigins']);
   const create = vi.fn((name: string) => {
     names.add(name);
@@ -345,8 +345,8 @@ it('upgrades v2 additively with overview and parent stores; existing native and 
     },
   });
   const backend = await createIndexedDbBuildingChunkBackend();
-  expect(create).toHaveBeenCalledTimes(6);
+  expect(create).toHaveBeenCalledOnce();
   expect(create).toHaveBeenCalledWith('coldOverviews', { keyPath: ['sceneId', 'key'] });
-  expect(names.size).toBe(13);
+  expect([...names]).toEqual(['scenes', 'meta', 'chunks', 'buildings', 'derivedScenes', 'derivedChunks', 'derivedOrigins', 'coldOverviews']);
   backend.close();
 });

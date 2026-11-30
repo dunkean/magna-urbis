@@ -1,5 +1,5 @@
 /** Weighted culture mixes: one row editor shared by the house-style mixtures and the style sheet of hybrid
- * cities (`LayoutConfig.styleSheet`), on the V2 urban controls and on City Bench. */
+ * cities (`LayoutConfig.styleSheet`). */
 import { STYLE_FACETS, type StyleFacet, type StyleMix, type StyleSheet } from '../../../rust/bridge/urbanConfig';
 import { bindTree, registerMessages, setText, translate } from './i18n';
 import { URBAN_ZONES, urbanCultureChoices } from './urbanControlSchema';

@@ -13,7 +13,7 @@ import type { ArchitectureFunction, PlacedBuilding, PlacementBatch, PlacementReq
 import type { BuildingStyleIndex } from '../../../../rust/bridge/buildingStyles';
 import type { ExecutionRuntime } from '../../ui/executionProfile';
 import { applyHouseEdit, mergeHouseEdits, type HouseEditConfig } from '../../../../rust/bridge/urbanHouseEdits';
-import { insertHTML, numberLocale, onLanguageChange, registerMessages, translate } from '../i18n';
+import { getLanguage, insertHTML, numberLocale, onLanguageChange, registerMessages, translate } from '../i18n';
 import { displayUnit, formatDistance, getDistanceUnit, unitFactor } from '../units';
 import { describeUrbanBuilding } from '../../render/buildingInspection';
 import { city3dKind, city3dScene } from '../../render/city3d/scene';
@@ -26,6 +26,8 @@ import { entityFacts } from '../entityFacts';
 import type { Entity, TownHit } from '../entityPick';
 import { buildingTypeOf, compatibleBuildingTypes } from '../urbanEditOptions';
 import { mountUrbanControls, catalogueChoiceLabel, type UrbanControls } from '../urbanControls';
+import { catalogueIdName } from '../urbanControlSchema';
+import { houseModelLabel, houseVariantLabel } from '../houseCatalogueNames';
 import { urbanCultureLabel } from '../urbanLabelNames';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { architecturePacksOf } from '../activitySites';
@@ -116,6 +118,12 @@ function lotOf(culture: string, role: string): [number, number] {
   const side = Math.sqrt(((buildingTypeOf(culture, role).area ?? 600) / 2) * 1.6);
   return [Math.max(10, Math.round(side)), Math.max(16, Math.round(side * 1.3))];
 }
+/** A house model's name and its variant's, in the page language (the style index and catalogue labels are French). */
+function modelName(info: ReturnType<typeof describeUrbanBuilding>): string {
+  const language = getLanguage(),
+    variant = info.variantLabel ? houseVariantLabel(info.variantLabel, language) : info.variantId !== 'default' ? info.variantId : '';
+  return `${houseModelLabel(info.recipeId, info.label ?? catalogueIdName(info.recipeId), language)}${variant ? ` · ${variant}` : ''}`;
+}
 const INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint']);
 const roleLabel = (role: string): string => translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role);
 const rectangle = (width: number, depth: number): Polygon => {
@@ -141,6 +149,7 @@ interface Shown {
   type: string;
   facts: [string, string][];
   scene?: PlacementBatch;
+  /** `role`: the building type id when the building does not carry its programme. */
   rows?: { index?: BuildingStyleIndex; skip?: ReadonlySet<string>; role?: string };
   detail?: PlacedBuilding;
   plan?: BuildingPlan;
@@ -294,14 +303,15 @@ function openWindow(state: PageState, actions: PageActions, closed: () => void):
     if (!building || !shown.rows) return [];
     const { index, skip = new Set(), role } = shown.rows,
       info = describeUrbanBuilding(building, index),
+      typeId = role ?? info.programme?.role ?? undefined,
       g = info.geometry,
       catalogue = { packs: [], recipes: [], materials: shown.scene?.materials ?? [] };
     const rows: [string, string | undefined][] = [
       ['Culture', urbanCultureLabel(info.culture.culture)],
       ['Architecture pack', catalogueChoiceLabel(catalogue, 'pack', info.culture.pack)],
-      ['Building type', role ?? (info.programme?.role ? roleLabel(info.programme.role) : undefined)],
+      ['Building type', typeId && roleLabel(typeId)],
       ['Function', translate(FUNCTION_NAMES[info.function] ?? info.function)],
-      ['Model', info.validation === 'preview' ? undefined : `${info.label ?? catalogueChoiceLabel(catalogue, 'recipe', info.recipeId)}${info.variantLabel ? ` · ${info.variantLabel}` : info.variantId !== 'default' ? ` · ${info.variantId}` : ''}`],
+      ['Model', info.validation === 'preview' ? undefined : modelName(info)],
       ['Detail', translate(info.validation === 'preview' ? 'City volume' : shown.detail || info.validation === 'native' ? 'Detailed' : 'Architectural plan')],
       ['Floors', g.floors === null ? undefined : number(g.floors)],
       ['Height', g.heightM === null ? undefined : metres(g.heightM)],
@@ -345,6 +355,8 @@ function openWindow(state: PageState, actions: PageActions, closed: () => void):
       detail.textContent = value;
       facts.append(term, detail);
     }
+    // Without WebGL2 the 3D area goes: the note says why.
+    q<HTMLElement>('.building-window-3d').hidden = !!turntableError;
     const message = turntableError ? translate('3D preview unavailable: {error}').replace('{error}', turntableError) : shown?.note;
     note.hidden = !message;
     note.textContent = message ?? '';
@@ -394,11 +406,10 @@ function openWindow(state: PageState, actions: PageActions, closed: () => void):
       const [batch, index] = await Promise.all([planUrbanBuildings({ schema_version: '1', requests: [request] }, runtime()), styleIndex()]);
       if (call !== generation || !alive) return;
       const building = batch.buildings[0];
-      const typeLabel = roleLabel(kind);
       if (!building) {
         const refusal = batch.refusals[0];
         generated = {
-          title: typeLabel,
+          title: roleLabel(kind),
           type: translate('Generated building'),
           facts: [],
           note: translate('No building on this lot: {reason}').replace('{reason}', refusal ? refusal.message : translate('The engine left this lot open.')),
@@ -406,12 +417,17 @@ function openWindow(state: PageState, actions: PageActions, closed: () => void):
         };
       } else {
         const info = describeUrbanBuilding(building, index);
+        // Names follow the page language: read when drawn.
         generated = {
-          title: info.label ?? typeLabel,
-          type: translate('Generated building'),
+          get title() {
+            return houseModelLabel(info.recipeId, info.label ?? roleLabel(kind), getLanguage());
+          },
+          get type() {
+            return translate('Generated building');
+          },
           facts: [],
           scene: { ...batch, buildings: [building] },
-          rows: { index, role: typeLabel },
+          rows: { index, role: kind },
           plan: { footprint: building.footprint, roof: building.roof_footprint, courtyards: building.courtyards, ridges: building.cartographic?.ridges, parcel: lot, entrance: building.entrance, function: building.function },
         };
       }

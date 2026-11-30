@@ -5,5 +5,5 @@
     "lib": ["ES2022", "DOM", "WebWorker"], "types": ["node", "vite/client", "@webgpu/types"],
     "noEmit": true, "isolatedModules": true, "resolveJsonModule": true
   },
-  "include": ["src", "scripts", "tests", "vite.config.ts", "vitest.config.ts", "vitest.workspace.ts"]
+  "include": ["src", "scripts", "tests", "vite.config.ts", "vite.v1.config.ts", "vitest.config.ts", "vitest.workspace.ts"]
 }

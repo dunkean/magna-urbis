@@ -10,7 +10,7 @@ await mkdir(out, { recursive: true });
 const bytes = [1, 2, 3, 4],
   sha256 = createHash('sha256').update(Buffer.from(bytes)).digest('hex');
 const manifest = { profile: 'setup-test', engineRevision: 'test', runtimeSha256: 'a'.repeat(64), models: Object.fromEntries(['coarse', 'base', 'decoder'].map(name => [name, { file: `${name}.bin`, bytes: bytes.length, sha256 }])) };
-const dev = await createServer({ mode: 'rustbench', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
+const dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
 await dev.listen();
 const args = ['--enable-unsafe-webgpu'];
 if (process.env.MAGNA_TEST_ADAPTER_LUID) args.push(`--use-adapter-luid=${process.env.MAGNA_TEST_ADAPTER_LUID}`);

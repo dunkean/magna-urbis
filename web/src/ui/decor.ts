@@ -35,14 +35,14 @@ export interface DecorMeta {
   waterMaterial?: RetainedWaterMaterial;
   terrainDisplay?: { referenceWidth?: number; floor: number; sourceCell: number; refine: boolean; globalMinHeight: number; globalMaxHeight: number; motifSize: number };
   stats: { land: number; minHeight: number; maxHeight: number; riverKm: number; roadKm: number };
-  /** Optional staged-bench snapshot. Old .decor files remain readable. Coordinates are local metres. */
+  /** Optional snapshot in local metres. */
   pipeline?: {
     stage: 'terrain' | 'settlements' | 'urban';
     parent?: string;
     syncSource?: string;
     crop?: { x: number; y: number; width: number; sourceWidth: number };
-    urban?: import('./testbenchUrban').WorkshopState;
-    urbanDraft?: Omit<import('./testbenchUrban').WorkshopState, 'layouts' | 'partitions'>;
+    urban?: import('./urbanSnapshot').WorkshopState;
+    urbanDraft?: Omit<import('./urbanSnapshot').WorkshopState, 'layouts' | 'partitions'>;
     city?: string;
   };
 }
@@ -106,15 +106,11 @@ function decorBytes(decor: Decor): Uint8Array {
 export function decorColdStates(decor: Decor) {
   return [decor.meta.pipeline?.urban?.buildingState?.cold, decor.meta.pipeline?.urbanDraft?.buildingState?.cold].filter((state): state is NonNullable<typeof state> => !!state);
 }
-export function decorHasParents(decor: Decor): boolean {
-  return !!(decor.meta.pipeline?.urban?.buildingState?.parent || decor.meta.pipeline?.urbanDraft?.buildingState?.parent);
-}
 export interface DecorCodecOptions {
   /** Same-origin history or the metadata header of a complete cold export only. */
   localReferences?: true;
 }
 function requirePortable(decor: Decor, options?: DecorCodecOptions): void {
-  if (decorHasParents(decor) && !options?.localReferences) throw new Error('Les archives parent nécessitent leur export natif dédié ; ce décor portable ne les contient pas.');
   if (!options?.localReferences && decorColdStates(decor).length) throw new Error('Une ville conservée à froid doit être exportée avec ses blocs natifs via downloadDecorFile.');
 }
 export function encodeDecor(decor: Decor, options?: DecorCodecOptions): Uint8Array {

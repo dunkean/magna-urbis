@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { FUNGUS_FORM as F, FUNGUS_PROFILES } from '../src/render/fungusForms';
 import { cavernField } from '../src/render/underdarkCavern';
 import { FUNGUS_BED } from '../src/ui/forestOccupation';
-import { buildFungi, FUNGUS_STRIDE, type FungusInputs } from '../src/ui/terrain3dFungi';
+import { buildFungi, FUNGUS_STRIDE, type FungusInputs } from '../src/render/terrain3dFungi';
 
 it('keeps the full footprint of mushrooms, stalactites and stalagmites inside the map', () => {
   const n = 24,

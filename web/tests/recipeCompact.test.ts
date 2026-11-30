@@ -110,7 +110,7 @@ describe('MU2 sparse recipes', () => {
   it('round-trips camera, notes and pins using the same format without a timestamp', async () => {
     const situation = { v: 1 as const, q: query(), pins: [{ x: 123.123456789, y: 5, note: 'café, toit ; 🏠' }], view: { cx: 100, cy: 200, scale: 0.4123 }, note: 'Observation' };
     const code = await encodeSituation(situation);
-    const restored = await decodeSituation('https://example.com/citybench.html?situation=' + code);
+    const restored = await decodeSituation('https://example.com/?situation=' + code);
     expect(restored.pins).toEqual(situation.pins);
     expect(restored.view).toEqual(situation.view);
     expect(restored.note).toBe(situation.note);

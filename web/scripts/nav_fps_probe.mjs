@@ -2,6 +2,7 @@
 // See --help. Uncapped rAF throughput and compositor GPU timers measure different things; neither is scan-out FPS.
 // Browser scripts must bound every wait, close in finally, and stop only processes they started; never use a shell timeout.
 // The full scenario stays in one runner so its page-local measurements and cleanup share a single browser lifetime.
+import { require4090 } from './v2_browser_driver.mjs';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -60,8 +61,8 @@ export async function runNavigationProbe({ label, ...options }) {
   mkdirSync(OUT, { recursive: true });
   // Ignore overrides during this run that could silently select the display GPU or an obsolete LUID.
   const gpuEnvironment = Object.fromEntries(['VK_LOADER_DEVICE_ID_FILTER', 'MAGNA_GPU_DEVICE_ID', 'MAGNA_TEST_ADAPTER_LUID'].map(key => [key, process.env[key]]));
-  process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2b85';
-  process.env.MAGNA_GPU_DEVICE_ID = '0x2b85';
+  process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2684';
+  process.env.MAGNA_GPU_DEVICE_ID = '0x2684';
   delete process.env.MAGNA_TEST_ADAPTER_LUID;
   const chromeArgs = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--enable-gpu-rasterization'];
   const t00 = Date.now(),
@@ -144,7 +145,7 @@ export async function runNavigationProbe({ label, ...options }) {
           headed: options.headed,
           scenario: options.scenario,
           chromeArgs,
-          gpuDevice: '0x2b85',
+          gpuDevice: '0x2684',
           gestures: {},
           rest: {},
           movingShots: {},
@@ -233,6 +234,7 @@ export async function runNavigationProbe({ label, ...options }) {
         else url.searchParams.delete('profile');
         report.url = url.href;
         await op(page.goto(url.href, { waitUntil: 'commit' }), 'navigate', 35000);
+        await op(require4090(page), 'verify RTX 4090', 35000);
         await op(page.locator('#run-chain').waitFor());
         await delay(2500);
         const origin0 = await op(page.evaluate(() => performance.timeOrigin));
@@ -324,7 +326,7 @@ export async function runNavigationProbe({ label, ...options }) {
         ));
         if (!Number.isFinite(world.mapSize)) throw new Error('Seeded chain produced no world');
         log(`world ${JSON.stringify(world)}`);
-        // Refuse a wrong adapter rather than publish numbers from the display GPU or a software renderer.
+        // Refuse a wrong adapter before accepting any measurements.
         report.adapter = await op(
           page.evaluate(async () => {
             const gl = document.createElement('canvas').getContext('webgl2'),
@@ -334,7 +336,7 @@ export async function runNavigationProbe({ label, ...options }) {
           }),
           'verify adapter',
         );
-        if (!/5090/.test(report.adapter.webgl ?? '')) throw new Error(`Expected RTX 5090: ${JSON.stringify(report.adapter)}`);
+        if (!/4090/.test(report.adapter.webgl ?? '')) throw new Error(`Expected RTX 4090: ${JSON.stringify(report.adapter)}`);
         const town = world.town ?? { x: world.mapSize / 2, y: world.mapSize / 2 };
         const townView = { cx: town.x, cy: town.y, scale: 0.8 },
           closeView = { cx: town.x, cy: town.y, scale: 4 };

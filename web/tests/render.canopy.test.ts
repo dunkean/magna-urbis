@@ -7,7 +7,7 @@ import { TileIndex, boxesOf } from '../src/render/tileindex';
 import { insideArea, type TextureLayer } from '../src/render/scene';
 import { fakeWorld } from '../scripts/fakeworld';
 
-import { buildNearTrees, buildNearTreesSteps, TREE_STRIDE, treeLimits, type TreeInputs } from '../src/ui/terrain3dTrees';
+import { buildNearTrees, buildNearTreesSteps, TREE_STRIDE, treeLimits, type TreeInputs } from '../src/render/terrain3dTrees';
 import { forestOccupation } from '../src/ui/forestOccupation';
 import { withLandDetail } from '../src/ui/landDetail';
 import { ForestRoom } from '../src/render/forestRoom';

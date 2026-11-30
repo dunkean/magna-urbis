@@ -1,9 +1,27 @@
 import { CULTURES } from '../gen/urban/culture';
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import type { View } from '../render/view';
-import type { Terrain3dCamera } from './terrain3d';
 import { groundFrame } from '../../../illustration/web/framing.mjs';
 import type { TerrainLayer } from '../gen/types';
+
+export interface IllustrationCamera {
+  x: number;
+  y: number;
+  distance: number;
+  yaw: number;
+  pitch: number;
+  exaggeration: number;
+  /** In walk mode x/y locate the walker; pitch is the downward viewing angle. */
+  navigation?: 'orbit' | 'walk' | 'fly';
+  /** Absolute physical altitude in free-flight mode, in world metres. */
+  flightAltitude?: number;
+  /** Capture-only measurements from the actual eye, including terrain clearance. */
+  heightAboveTargetMetres?: number;
+  altitudeMetres?: number;
+  viewAngleDegrees?: number;
+  azimuthDegrees?: number;
+  verticalFovDegrees?: number;
+}
 
 /** Retained decor queries contain climate/relief even when their free-form tags do not. */
 export function illustrationTerrainFromDecor(meta: { query: string; tags: Record<string, string>; stats: { minHeight: number; maxHeight: number } }) {
@@ -26,7 +44,7 @@ export function illustrationContext(options: {
   view?: View;
   width?: number;
   height?: number;
-  camera?: Terrain3dCamera;
+  camera?: IllustrationCamera;
   terrain?: { relief?: string; climate?: string; biome?: string; environment?: string; temperature?: number; precipitation?: number; minHeight?: number; maxHeight?: number; ambience?: string };
   settlements?: readonly { name?: string; culture?: string; population: number; center: { x: number; y: number }; radius: number; archetype?: string }[];
   buildings?: Building3dScene;

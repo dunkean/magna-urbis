@@ -9,7 +9,7 @@
  *                   town paint);
  *   the products  : `stats.gpuFallback`, `stats.cartographyUpdate`, `stats.resourcesError`, `passes.reset` (a product
  *                   that must be made again);
- *   benchRenderer : `disposed`, `resourceSource`.
+ *   mapRenderer : `disposed`, `resourceSource`.
  *
  * It also carries the three ways the display asks the page for an animation frame, which differ in what they make
  * due:

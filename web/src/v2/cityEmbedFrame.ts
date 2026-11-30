@@ -1,6 +1,6 @@
 import { sameFrame } from './display/viewMotion';
 import type { ViewFrame } from './display/contract';
-import type { BenchRenderer } from './benchRenderer';
+import type { MapRenderer } from './mapRenderer';
 import type { View } from '../render/view';
 
 type Picture = ViewFrame & { canvas: HTMLCanvasElement };
@@ -34,7 +34,7 @@ export class CityEmbedFrame {
   private stale = true;
   private error?: unknown;
 
-  constructor(private readonly source: BenchRenderer, private readonly invalidate: () => void) {
+  constructor(private readonly source: MapRenderer, private readonly invalidate: () => void) {
     this.element.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
     this.source.element.style.cssText = pictureStyle + ';overflow:hidden';
     this.element.append(source.element);

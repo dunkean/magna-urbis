@@ -4,7 +4,6 @@ import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 import { city3dProjectionScene, projectionDetailMatches, surfaceArea } from '../src/render/city3dMeshes';
 import { building3dHeight, buildingRayDistance, eachBuildingTriangle, type BuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { projectNativeBuildingRecords } from '../src/ui/urbanBuildingProjection';
-import { UrbanBuildingGround } from '../src/ui/urbanBuildingGround';
 import { withBuildingOccupation } from '../src/ui/forestOccupation';
 
 const chunks = fixture.chunks.map(chunk => chunk.delta as unknown as PlacementBatch);
@@ -44,30 +43,21 @@ it('keeps all six real C accepted-plan projections typed, with exact roofs, heig
   expect(city3dProjectionScene(refreshed, { details: new Map([[buildings[0].id, buildings[0]]]) }).buildings[0]).toBe(refreshed.buildings[0]);
 });
 
-it('keeps terrain ground and forest occupation identical for real C circulation and structural surfaces', () => {
+it('keeps forest occupation identical for real C circulation and structural surfaces', () => {
   const b = buildings[1];
   expect(b.circulation.length).toBeGreaterThan(0);
   expect(b.structural_features.length).toBeGreaterThan(0);
   const native = { buildings: [b] },
     projection = projectNativeBuildingRecords([b]);
-  const before = new UrbanBuildingGround(native),
-    after = new UrbanBuildingGround(projection);
-  for (const shape of [...b.footprint, ...b.circulation])
-    for (const p of shape.outer) {
-      for (const dx of [-0.1, 0, 0.1]) expect(after.constrain(p.x + dx, p.y, b.ground_z_m + 50)).toBe(before.constrain(p.x + dx, p.y, b.ground_z_m + 50));
-    }
   const originalOccupation = withBuildingOccupation(undefined, native),
     projectedOccupation = withBuildingOccupation(undefined, projection);
   expect(projectedOccupation).toEqual(originalOccupation);
   expect(projection.buildings[0].occupation_surfaces[2]).toBe(b.structural_features[0].surface);
-  // Visual cache overlays do not replace the accepted ground/occupation input
+  // Visual cache overlays do not replace the accepted occupation input
   // during a later full display rebuild (e.g. material-color change).
   const display = city3dProjectionScene(projection);
   display.buildings = [];
   expect(withBuildingOccupation(undefined, display)).toEqual(originalOccupation);
-  const restoredGround = new UrbanBuildingGround(display),
-    p = b.footprint[0].outer[0];
-  expect(restoredGround.constrain(p.x, p.y, b.ground_z_m + 50)).toBe(before.constrain(p.x, p.y, b.ground_z_m + 50));
 });
 
 it('preserves a projection courtyard in the cap and shared ray geometry', () => {

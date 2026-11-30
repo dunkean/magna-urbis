@@ -1073,18 +1073,6 @@ fn urban_reply(input: Value, state: &mut Session, session: &str) -> ApiResult<Re
 }
 
 fn houses_reply(path: &str, body: &[u8]) -> ApiResult<Reply> {
-    use magna_urbis_houses::plans::parent_session::{self,ParentSessionOperation as Op};
-    let operation=match path{
-        "/houses/begin-parent-session"=>Some(Op::Begin),"/houses/plan-parent-session"=>Some(Op::Plan),
-        "/houses/ack-parent-session"=>Some(Op::Ack),"/houses/abort-parent-session"=>Some(Op::Abort),
-        "/houses/release-parent-session"=>Some(Op::Release),_=>None,
-    };
-    if let Some(operation)=operation{
-        // Exact cached native reply, BEFORE historical Value/json_reply.
-        let raw=parent_session::host_runtime().json(operation,body,parent_session::host_clock_ms());
-        return Ok(Reply{kind:"application/json",body:(*raw).clone()});
-    }
-
     let result = (|| -> ApiResult<Value> {
         match path {
             "/houses/catalogue" => Ok(
@@ -1171,7 +1159,7 @@ fn houses_reply(path: &str, body: &[u8]) -> ApiResult<Reply> {
     match result {
         Ok(data) => {
             let reply=json_reply(json!({"ok": true, "data": data}))?;
-            if (path.ends_with("assembly") || path=="/houses/assemble-pair" || matches!(path,"/houses/plan-parent-batch"|"/houses/unpack-parent"|"/houses/realize-parent"|"/houses/unpack-parent-batch"|"/houses/begin-parent-session"|"/houses/plan-parent-session"|"/houses/ack-parent-session"|"/houses/abort-parent-session"|"/houses/release-parent-session")) && reply.body.len()>64*1024*1024 {
+            if (path.ends_with("assembly") || path=="/houses/assemble-pair" || matches!(path,"/houses/plan-parent-batch"|"/houses/unpack-parent"|"/houses/realize-parent"|"/houses/unpack-parent-batch")) && reply.body.len()>64*1024*1024 {
                 return json_reply(json!({"ok":false,"error":{"code":"output_budget","field":null,"message":"Native assembly response exceeds 64 MiB"}}));
             }
             Ok(reply)
@@ -1235,7 +1223,7 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
         return json_reply(
             json!({"ok": true, "service": "magna-urbis-local", "backend": "rust-native", "version": 1, "build": engine_build(),
                 "capabilities": ["landuse.stage-v1", "terrain.water-v1", "terrain.relief-session-v1","site.choose-v1", "terrain.forest-v1", "urban.programme", "urban.programme-functions-v1", "urban.building-sites", "urban.building-site-pages", "urban.building-site-read", "urban.built-capacity", "urban.architecture-culture", "urban.house-mix", "urban.retained-source", "urban.display-buffers", "urban.parcel-pack-v1", "urban.site-visuals-v2",
-                    "houses.placement", "houses.profiles", "houses.enrich", "houses.config-template", "houses.workshop-template", "houses.parcel-fit", "houses.compact-plans", "houses.style-index", "houses.native-minimum-candidates-v1", "houses.functional-choices-v1", "houses.native-assembly-pair-1", "houses.native-assembly-std-json-v1", "houses.native-parent-batch-1", "houses.native-parent-session-1"]}),
+                    "houses.placement", "houses.profiles", "houses.enrich", "houses.config-template", "houses.workshop-template", "houses.parcel-fit", "houses.compact-plans", "houses.style-index", "houses.native-minimum-candidates-v1", "houses.functional-choices-v1", "houses.native-assembly-pair-1", "houses.native-assembly-std-json-v1", "houses.native-parent-batch-1"]}),
         );
     }
     if path == "/raster" {
@@ -1434,7 +1422,7 @@ fn respond(stream: &mut TcpStream, status: &str, origin: &str, reply: Reply) -> 
 }
 const MAX_NATIVE_ASSEMBLY_BODY:usize=32*1024*1024;
 fn native_assembly_body_budget(path:&str,length:usize)->bool {
-    !matches!(path,"/houses/assemble-pair"|"/houses/unpack-assembly"|"/houses/realize-assembly"|"/houses/native-assembly-capability"|"/houses/plan-parent-batch"|"/houses/unpack-parent"|"/houses/realize-parent"|"/houses/unpack-parent-batch"|"/houses/begin-parent-session"|"/houses/plan-parent-session"|"/houses/ack-parent-session"|"/houses/abort-parent-session"|"/houses/release-parent-session")
+    !matches!(path,"/houses/assemble-pair"|"/houses/unpack-assembly"|"/houses/realize-assembly"|"/houses/native-assembly-capability"|"/houses/plan-parent-batch"|"/houses/unpack-parent"|"/houses/realize-parent"|"/houses/unpack-parent-batch")
         ||length<=MAX_NATIVE_ASSEMBLY_BODY
 }
 fn respond_result(stream: &mut TcpStream, origin: &str, result: ApiResult<Reply>) {

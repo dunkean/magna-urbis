@@ -62,7 +62,6 @@ From `web/`, run:
 
 ```sh
 npx vitest run --project fast tests/fantasyPainting.test.ts tests/fantasyUrban.test.ts
-node scripts/fantasy_occupation_ui_check.mjs http://127.0.0.1:5173/terrainbench.html
 ```
 
 On 2026-10-21, all 11 focused tests passed. Fixtures include seed `fantasy-42`,
@@ -70,7 +69,7 @@ On 2026-10-21, all 11 focused tests passed. Fixtures include seed `fantasy-42`,
 beside low forest, a concave polygon with a hole, overlapping crop replay,
 water/quarter exclusion, and terrain-input preservation.
 
-The Chrome check also passed on an isolated working copy with the retained
+The historical Terrain Bench Chrome check also passed on an isolated working copy with the retained
 `d001-hills-inland-hamlet` decor: hiding occupation preserves the brush scene,
 display filters do not regenerate occupation, settings survive a reload, SVG
 embeds the displayed occupation canvas and opacity, and the bundled method

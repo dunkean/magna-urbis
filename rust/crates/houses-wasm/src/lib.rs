@@ -114,7 +114,6 @@ pub fn architecture_capabilities_json() -> String {
         "houses.native-assembly-pair-1",
         "houses.native-assembly-std-json-v1",
         "houses.native-parent-batch-1",
-        "houses.native-parent-session-1",
     ])
 }
 
@@ -181,54 +180,6 @@ pub fn realize_plan_json(input: &str) -> String {
         Ok(batch) => success(batch), Err(error) => failure("realization_refused", None, &error),
     }
 }
-
-
-#[cfg(target_arch="wasm32")]
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace=crypto,js_name=randomUUID,catch)]
-    fn parent_session_admin_nonce()->Result<String,JsValue>;
-    #[wasm_bindgen(js_namespace=performance,js_name=now)]
-    fn parent_session_monotonic_ms()->f64;
-}
-fn parent_session_runtime()->Result<&'static magna_urbis_houses::plans::parent_session::ParentSessionRuntime,String>{
-    #[cfg(not(target_arch="wasm32"))]
-    {Ok(magna_urbis_houses::plans::parent_session::host_runtime())}
-    #[cfg(target_arch="wasm32")]
-    {
-        static RUNTIME:std::sync::OnceLock<Result<magna_urbis_houses::plans::parent_session::ParentSessionRuntime,String>>=std::sync::OnceLock::new();
-        RUNTIME.get_or_init(||{
-            let nonce=parent_session_admin_nonce().map_err(|_|"A fresh crypto engine incarnation is required for native sessions".to_string())?;
-            magna_urbis_houses::plans::parent_session::ParentSessionRuntime::new(format!("wasm-{nonce}"))
-        }).as_ref().map_err(Clone::clone)
-    }
-}
-fn parent_session_json(op:magna_urbis_houses::plans::parent_session::ParentSessionOperation,input:&str)->String{
-    if input.len()>32*1024*1024{return failure("input_budget",None,"Native session input exceeds32MiB");}
-    let runtime=match parent_session_runtime(){Ok(r)=>r,Err(e)=>return failure("parent_session_unavailable",None,&e)};
-    #[cfg(not(target_arch="wasm32"))]
-    let now=magna_urbis_houses::plans::parent_session::host_clock_ms();
-    #[cfg(target_arch="wasm32")]
-    let now={let v=parent_session_monotonic_ms();if !v.is_finite()||v<0.{return failure("parent_session_clock",None,"Monotonic session clock unavailable");}v as u64};
-    let raw=runtime.json(op,input.as_bytes(),now);
-    // UTF8 was produced by native serde; no Value decode/reserialization.
-    String::from_utf8((*raw).clone()).expect("native JSON UTF8")
-}
-
-#[wasm_bindgen]
-pub fn begin_parent_session_json(input:&str)->String{parent_session_json(magna_urbis_houses::plans::parent_session::ParentSessionOperation::Begin,input)}
-
-#[wasm_bindgen]
-pub fn plan_parent_session_json(input:&str)->String{parent_session_json(magna_urbis_houses::plans::parent_session::ParentSessionOperation::Plan,input)}
-
-#[wasm_bindgen]
-pub fn ack_parent_session_json(input:&str)->String{parent_session_json(magna_urbis_houses::plans::parent_session::ParentSessionOperation::Ack,input)}
-
-#[wasm_bindgen]
-pub fn abort_parent_session_json(input:&str)->String{parent_session_json(magna_urbis_houses::plans::parent_session::ParentSessionOperation::Abort,input)}
-
-#[wasm_bindgen]
-pub fn release_parent_session_json(input:&str)->String{parent_session_json(magna_urbis_houses::plans::parent_session::ParentSessionOperation::Release,input)}
 
 #[wasm_bindgen]
 pub fn plan_parent_batch_json(input:&str)->String {

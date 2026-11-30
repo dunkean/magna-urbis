@@ -177,6 +177,8 @@ npm run app:v2:build   # application de bureau et installateur pour cet OS
 npm run test:v2        # tests V2
 ```
 
+Pour lancer la carte V1 d’origine avec les paquets WASM préparés, exécutez `npm run dev:v1` depuis `web/` et ouvrez `http://127.0.0.1:5173/index.html`. La commande `npm run build:v1` génère le site statique dans `web/dist`.
+
 Le [guide de lancement et de packaging V2](rust/desktop-v2/README.md) couvre le moteur natif, le relief neuronal du navigateur et les modules Python facultatifs. Le [README Rust](rust/README.md) décrit les crates du moteur. Les versions suivent le [guide de release desktop](docs/DESKTOP_RELEASE.md) ; la version web suit le [guide de publication web](docs/WEB_PUBLICATION_FR.md).
 
 ```text

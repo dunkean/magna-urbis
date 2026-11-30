@@ -61,6 +61,12 @@
   background: radial-gradient(circle at 50% 35%, #ffffff14, #00000026);
   overflow: hidden;
 }
+.building-window-3d[hidden] {
+  display: none;
+}
+.building-window-views:has(> .building-window-3d[hidden]) {
+  grid-template-columns: 96px;
+}
 .building-window-3d canvas {
   display: block;
   width: 100%;

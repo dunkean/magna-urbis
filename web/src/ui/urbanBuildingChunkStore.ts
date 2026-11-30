@@ -1,4 +1,3 @@
-import type { ParentChunkBackend } from './urbanParentChunkStore';
 /** Cold retained architecture. This module does not publish UI state or ACKs.
  * Await stage.append before ACK; await stage.commit before replacing a scene.
  * Budgets below count encoded bytes, never measured JS heap. */
@@ -52,8 +51,6 @@ export interface BuildingChunkIndex {
   tiles: string[];
 }
 export interface BuildingChunkBackend {
-  /** Versioned real parent source sharing the active generation pointer. */
-  parents?: ParentChunkBackend;
   /** Optional authenticated raster/count child cache; excluded from native export. */
   overview?: ColdOverviewBackend;
   /** Optional disposable derivative. Never included in native export/import. */

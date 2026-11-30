@@ -28,12 +28,10 @@ cross-origin isolated (Vite sends COOP/COEP; on github.io `coi-serviceworker.js`
 does it), otherwise single thread; `pool` spreads independent urban work over
 several single-thread workers. `window.magnaWasmThreads` shows the mode in use.
 
-Two execution profiles are available: **web** uses WASM/WebGPU, while **local**
-uses the optimized native Rust service with browser GPU stages. From `web/`, run
-`npm run start:local` on Windows or Linux. `npm run app:dev` opens the same
-workshops in a desktop window; `npm run app:build` packages an application for
-the current OS. Shared defaults are in `../config/execution.json`. See the
-[desktop/local instructions](desktop/README.md) for dependencies and options.
+Two execution profiles are available. The web profile uses WASM and browser graphics. The local
+profile connects V2 to the native Rust service. From `web/`, run `npm run dev:v2` for the browser
+or `npm run dev:v2:local` for the local profile. The [V2 setup guide](desktop-v2/README.md) covers
+the desktop commands and optional runtimes.
 
 `crates/core/` contains the engine without browser dependencies; `crates/wasm/` exposes bindings; `bridge/` temporarily adapts output to the existing interface and renderer. The current renderer is provisional, and the TypeScript model is not imposed as the permanent Rust engine model.
 
@@ -43,81 +41,16 @@ junctions, street chains, widths and bridge landings. The snapshot uses the stre
 cleaner's noding rules and keeps handles local to that snapshot. The feature is
 off by default, and generation never builds a snapshot automatically.
 
-## Shared benches page
+## Decor catalogue
 
-On Windows, run `start-terrainbench.bat` from the repository root (or
-`npm run start:benches` from `web/`). It stops existing project instances,
-starts the shared site on port 5173, the native Rust engine on port 8791 and
-the Python/CUDA service on port 8793 in the background, and waits for all three
-services to respond. Its launch link selects Local/Rust, neural Python and a
-2.4 km map. Fresh terrain maps use the profile's neural method and that small
-extent. Loopback workshop URLs also default to Local/Rust and Python/CUDA;
-an old `profile=web` inside the map fragment cannot override that startup.
-The selector can still choose Web explicitly through `?profile=web` on the host.
-Explicit shared map settings remain applied. Legacy `source=neural` links
-without an explicit endpoint now use Python/CUDA. To replay the native neural
-reference, retain `source=neural&neural=http://127.0.0.1:8792`.
-Re-running the launcher restarts the services. Use `stop-terrainbench.bat` or `npm run stop:benches`
-to stop them and their child processes. Logs are in
-`web/out/benches-runtime/`. An unrelated program occupying either port is
-reported without being killed. Existing WASM packages and npm dependencies
-are required, along with the release engine (`npm run build:local` once).
-`MAGNA_LOCAL_BIN` overrides the engine executable. Python runs directly in Neural Earth's virtual environment;
-`MAGNA_NEURAL_PYTHON` overrides that executable. There is no Docker or compilation
-at startup; neural weights load on the first Python generation. To run just the
-site for procedural/browser inference, pass `-NeuralBackend none` to the launcher.
-`-NeuralBackend native` retains the old native Rust service for legacy URLs and
-reference checks, with optional `-Warmup`. Use `npm run build:neural` to rebuild
-that reference binary explicitly.
+The V2 dev server serves `web/decors/` as `/decors/`. From `web/`, run
+`node scripts/export_decors.mjs --set city` to generate the city catalogue or
+`node scripts/export_decors.mjs --set biome` for the climate-zone catalogue.
+Use `--index` to rebuild only the index. Neural recipes require the configured neural service.
+The catalogue uses the same Rust terrain, settlement and road bridge as the application.
 
-From `web/`, `npm run dev:benches` serves `/rustbench.html` (also reached from `/`), a shared container
-for Terrain (stages 1–3), Settlements (regional roads and quarters), Urban and Houses. Each bench loads on its first
-visit and retains its settings and results while switching tabs. **Lien** copies
-a container link with the active bench's shared settings; **Ouvrir** opens that
-bench independently. Reloading the container closes its live sessions; explicitly
-saved exports remain in the browser's IndexedDB history. Terrain can send its whole
-surface or a square crop to Settlements. A selected city opens directly in Urban's
-quarter/parcel workshop with its computed streets and blocks. Parcels are off by
-default in Settlements. Urban contains the quarter/parcel workshop only. The existing decor catalogue,
-terrain import and territory occupation options live in Settlements. City transfers
-include a local relief/water/road crop; shared settings synchronize between live
-sessions, and returning restores the full regional map. See [the staged workflow and portable format](../docs/RUST_BENCH_PIPELINE.md).
-
-In Settlements and Urban, **Style d’agglomération** prepares cultural defaults,
-a dense walled/open core, a growing town or an open village. **Générer la ville
-complète** applies streets, parcels and buildings together. Changing the main
-culture resets stale overrides across these stages; population and seeds remain
-editable. Afterwards shape/growth, parcel density/operator and building culture
-can be changed independently. For example: a tentacular settlement, no suburbs,
-dense frontage parcels and Chinese buildings. Building dimensions can optionally
-fit the lot in inspired/fantasy mode; exact Houses models retain their own plan.
-See the bundled [style and propagation method](../docs/methods/urban-settlement-styles.md).
-
-**Ville** (`citybench.html`, tab `#city`) is the Settlements page reduced to one city, for exploring and
-debugging city generation. It loads only the City Bench maps: 15 contrasted environments (climate, relief,
-coast, rivers and lakes) in two sizes, 4 km for towns up to 10,000 inhabitants and 16 km for cities up to
-400,000, each with one settlement at the centre. Generate them from `web/` with
-`node scripts/export_decors.mjs --set city` (Python/CUDA neural service on :8793 and a dev server with
-`profile=web`; set `CUDA_VISIBLE_DEVICES` to choose the GPU of the service). They land in the git-ignored
-`web/decors/`. The page groups every option once, by theme: city (size, culture, position), roads,
-plan, footprint and growth, streets and blocks, enclosure/exits/influences, parcels, programme,
-buildings and display. Native keys shared by both stages (`streetOp`, `plotDepth`) are edited on the
-plan and applied to parcels too. **Nouvelle graine**, **Motif au hasard** and **Tirage précédent** explore
-patterns; **◀ / ▶ Culture** steps through the 53 catalogue cultures. Buildings are flat silhouettes taken
-from the native lot requests (`urbanSilhouettes.ts`), without the house generator.
-
-`npm run build:benches` assembles the container and all benches in
-`rust/out/benches/index.html`. It uses the existing terrain and houses WASM
-packages; build them with `npm run wasm:terrain` and `npm run wasm:houses` if
-needed. This command does not compile Rust. The generated folder can be served
-statically or opened locally. For Urban Bench without a decor server, load a
-`.decor` file manually. Python relief requires its service; browser neural
-relief requires HTTPS or localhost and WebGPU. Neural runtime and model files
-are separate assets in the generated `neural/` folder, not embedded in HTML.
-When local file permissions prevent reading an embedded bench's current URL,
-the container disables **Lien**; open the bench independently to share from it.
-The development container reloads when generated WASM changes; use the existing
-terrain/houses development commands when automatic Rust compilation is needed.
+The V2 automation entry is `v2.html?test=1`. See `web/src/v2/testHook.ts` for
+generation, stage inspection and frame-readiness calls.
 
 ## Neural relief
 
@@ -156,40 +89,20 @@ Tile40 flow and requires Coarse2; incompatible combinations are disabled.
 The original large base remains external. Browser inference retains its pinned
 coarse4/NF4 B75/decoder profile; these Python choices do not relabel that runtime.
 
-The neural controls live in `terrainbench.html`, including sketch, climate,
-conditioning noise, coarse steps, local relief passed to base, histogram and
-decoder detail. The obsolete standalone neural bench has been removed;
-Use `terrainbench.html?source=neural-wasm` or `?source=neural-python`.
-Existing `source=neural` URLs retain the old native Rust backend on port 8792;
-that compatibility choice only appears when such a link is opened. Existing
-container links using `#neural` enter the same World session.
+Start V2 from `web/` with `npm run dev:v2` and open `http://127.0.0.1:5174/v2.html`. Select the neural source in **Relief**. The [V2 launch guide](desktop-v2/README.md) covers the browser and Python/CUDA runtimes.
 
 ## Neural Earth display style
 
-Choose **Render · Neural Earth** in the terrain bench's style menu (`style=render`
-in shared links). The material compositor is copied from Infinite Map's Neural
-Earth and translated from WGSL to GLSL: continuous grass and forest coverage,
-exposed rock, snow and beaches. Water uses a shared shore-distance palette for seas and lakes. It works with both terrain
-sources and the existing lighting, water, contours and exports. Display and SVG
-raster preparation share the material shader and require WebGL2.
-
-The bench supplies its regional temperature and rainfall. Material settings use
-Neural Earth's defaults (summer); the soil and seasonal climate inputs are local
-approximations because its geographic pedology/climate atlases are absent here.
-Styles, visible layers, diagnostics and generation masks have separate roles.
-Altitude is a diagnostic; selecting it retains the chosen style. Water appearance
-and its original map scale travel with retained decors and city workshops.
-See [the shared rendering contract](../docs/RENDERING.md).
-
-Terrain generation is unchanged. The port lives in `bridge/terrainMaterial.ts`
-and remains part of the temporary renderer, outside the Rust engine.
+Select the satellite appearance in V2 to inspect procedural ground materials, water, vegetation and lighting. See the [shared rendering contract](../docs/RENDERING.md).
 
 ### Terrain flyover
 
 See the [scientific method note](../docs/methods/render3d-ground.md) for equations,
 units, the implemented approximations and their primary references.
 
-In the Terrain workshop only, **3D** projects the selected map style, water,
+In V2, click **3D** to tilt the map. See the [view controls](../docs/V2_ATELIER_FR.md) for navigation.
+
+The former terrain workshop’s **3D** view projected the selected map style, water,
 contours and Fantasy illustrations onto a perspective mesh of the retained
 Rust/WASM elevations. Drag to move, right-drag or Shift-drag to rotate and
 tilt, and use the wheel to approach the ground. Arrow keys move the view;
@@ -252,7 +165,7 @@ surface, palette and refinement behavior.
 
 ## Painted terrain operations
 
-**Zones de génération** in Terrainbench paints semantic masks in the main map:
+Generation masks describe semantic regions:
 sea, plains, hills, mountains and high mountains. The brush stores operation
 weights, not elevations. Brush radius and transition width shape the regions;
 the eraser returns to the selected automatic background. **Exemple : côte et
@@ -290,12 +203,10 @@ older running services are rejected for zoned conditioning.
 
 ## Settlement points and regional roads
 
-Terrainbench has two stages after hydrology. **4 · Settlements** places points on
-the completed map; **5 · Roads** links them. They are separate Rust calls on one
+In V2, **Settlements** places points on the completed map and **Roads** links them. They are separate Rust calls on one
 `settlements::Terrain` handle (kept by the WASM worker as `SettlementTerrain`):
 road options never move a settlement, and moving a settlement only reroutes.
-Neither stage regenerates terrain or water. The standalone HTML falls back to the
-same engine on the page when the browser refuses a worker opened from `file://`.
+Both stages reuse the current terrain and water.
 
 **Settlements** (`crates/core/src/settlements/placement.rs`) ports the legacy
 planner's suitability scores, central-place spacing and extent exclusions.
@@ -334,41 +245,25 @@ curves, casing and bridges. It is saved in the shared link.
 Lakes, sea and cavern rock block roads except causeway cultures. The routing
 raster is capped at 512², independently of camera zoom.
 
-Validation from `web/`: `npm run typecheck`,
-`npx vitest run --project fast tests/terrainSettlements.raster.test.ts`, and
-`node scripts/terrain_settlements_ui_check.mjs` against a running terrainbench
-(defaults to port 5174; `PLAYWRIGHT_CHANNEL` selects the browser).
-Add `--water` after the URL for both water engines, or `--vector-water` for
-the vector chain only. Pass the standalone HTML's `file:///…` URL to verify
-offline editing and sharing.
+For browser validation, start V2 and use the V2 road review driver, `node scripts/terrain_roads_visual.mjs` from `web/`.
+
 Native invariants (no doubled roads, junctions at every crossing, grades with
 switchbacks, culture and level typing, causeways, rank-size law) run from `rust/`
-with `cargo test --release -p magna-urbis-core --test settlements`. For a bench map,
+with `cargo test --release -p magna-urbis-core --test settlements`. For a V2 map,
 `DUMP=1 node scripts/terrain_roads_visual.mjs` (from `web/`) writes screenshots
 and the adapted raster; `cargo run --release -p magna-urbis-core --example
 roads_inspect -- <dump.json>` then reports grade bands, doubled length,
 switchback shape (hairpins, leg length and spacing, hatched length) and the
 steepest stretches.
 
-## Urban stages in Terrain Bench
+## Urban stages
 
 **6 · Quartiers et îlots** and **7 · Parcelles** extend the settlement and road
 stages with independent native Rust generation calls. Select one settlement
 (largest first), or **All**; cultural recipes, fine generation parameters,
 separate seeds and display controls are available. Parcel edits retain streets.
-See the [urban-stage contract and controls](crates/core/src/urban/README.md), also available [in English](crates/core/src/urban/README.md).
+See the [urban engine notes](crates/core/src/urban/README.md) and open **Cities** in V2 to inspect the stages.
 
-## Houses bench
+## Houses
 
-The independent `crates/houses/` engine generates domestic buildings and compounds from the architectural catalogue, with a separate free workshop for geometric primitives. `crates/houses-wasm/` provides coarse JSON calls; `bridge/houseRender.ts` is a temporary SVG adapter. The [houses guide](crates/houses/README.md) explains the controls, historical modes, native levels, source confidence, replay links and SVG/JSON exports; it is also available [in English](crates/houses/README.md). Catalogue coverage records do not guarantee every recipe or configuration can be generated; the bench reports native errors.
-
-From `web/`:
-
-```sh
-npm run dev:houses    # Rust watcher and /housebench.html
-npm run wasm:houses   # Development WASM package only
-npm run build:houses  # Standalone rust/out/houses/housebench.html
-npm run check:houses  # Native, WASM and contract checks
-```
-
-The standalone HTML embeds its WASM and works offline in a modern browser. Generated packages stay in ignored `rust/pkg/houses/`. The ordinary TypeScript application commands remain independent of Rust. See the [WASM boundary](crates/houses-wasm/README.md) for the API and limits.
+The [house engine](crates/houses/README.md) generates buildings and compounds from the architectural catalogue. Open the building window in V2 to generate or inspect a building. The [WASM crate guide](crates/houses-wasm/README.md) lists the available build and check commands.

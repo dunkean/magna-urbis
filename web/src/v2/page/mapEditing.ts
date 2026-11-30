@@ -19,7 +19,7 @@ import { chooseAction } from '../actionDialog';
 import { validateSettings } from '../project';
 import type { RustTownSnapshot } from '../rustUrban';
 import { atTopView } from './editingToolbar';
-import { translateLand } from '../../ui/urbanSnapshot';
+import { translateLand } from '../../render/translateTown';
 import { renameMap } from '../mapNaming';
 import { $ } from './dom';
 import { mountSettlementAdd } from './settlementAdd';

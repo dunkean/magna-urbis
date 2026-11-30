@@ -32,8 +32,6 @@ pub mod assembly;
 #[path="native_parent_batch.rs"]
 pub mod parent_batch;
 
-#[path="native_parent_session.rs"]
-pub mod parent_session;
 
 #[path = "plan_programme_outcome.rs"]
 mod plan_programme_outcome;
@@ -746,13 +744,12 @@ fn proposed_access_with_facade(
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.3.cmp(&b.3)));
     for (_, entry, contact, id, facade, street) in candidates.into_iter().take(64) {
         let path = corridor(entry, contact, 0.8);
-        if contains(&walk, &path) && area(&intersection(&path, footprint)) < 0.002 && parent_session::land_clear(&r.id,&path).is_ok() {
+        if contains(&walk, &path) && area(&intersection(&path, footprint)) < 0.002 {
             return Ok((entry, id, path, contact));
         }
         if align_caps
             && let Some(path) = edge_capped_corridor(entry, contact, facade, street)
             && contains(&walk, &path) && area(&intersection(&path, footprint)) < 0.002
-            && parent_session::land_clear(&r.id,&path).is_ok()
         {
             return Ok((entry, id, path, contact));
         }
@@ -828,7 +825,7 @@ fn proposed_native_access_to_targets(
     let passage = map_surface(&native.passage, transform);
     let walk = difference(&difference(&r.cadastral, &r.reserves), occupied);
     let solids = map_surface(local_solids, transform);
-    if !contains(&walk, &passage) || area(&intersection(&passage, &solids)) > 0.0001 || parent_session::land_clear(&r.id,&passage).is_err() {
+    if !contains(&walk, &passage) || area(&intersection(&passage, &solids)) > 0.0001 {
         return Err(
             "Native budget passage crosses a reserve, neighbour or structural support.".into(),
         );
@@ -893,7 +890,6 @@ fn proposed_native_access_to_targets(
                     && area(&intersection(&path, &solids)) < 0.0001
                     && area(&difference(&intersection(&path, footprint), &passage)) < 0.002
                     && area(&intersection(&path, &passage)) > 0.005
-                    && parent_session::land_clear(&r.id,&union(&path,&passage)).is_ok()
                 {
                     return Ok((entry, access.id.clone(), union(&path, &passage), contact));
                 }
@@ -927,7 +923,6 @@ fn proposed_native_access_to_targets(
                 && area(&intersection(&path, &solids)) < 0.0001
                 && area(&difference(&intersection(&path, footprint), &passage)) < 0.002
                 && area(&intersection(&path, &passage)) > 0.005
-                && parent_session::land_clear(&r.id,&union(&path,&passage)).is_ok()
             {
                 return Ok((entry, access.id.clone(), union(&path, &passage),
                     transform_point(route.contact, transform)));
@@ -1455,13 +1450,6 @@ fn visual_with_connection_prepared_reported(
     } else {
         None
     };
-    let _prefix_candidate=parent_session::candidate_land(&r.id,||{
-        let mut parts=vec![all.clone()];
-        if let Some(physical)=native_foundation{
-            parts.extend(physical.occupation_parts.iter().map(|s|map_surface(s,&transform)));
-            if let Some(entry)=physical.entry.as_ref(){parts.extend(entry.retained_passages.iter().map(|s|map_surface(s,&transform)));}
-        }unite(&parts)
-    })?;
     let bearing = if let Some(physical) = native_foundation {
         // The native constructor may add required gallery posts or walls that
         // a lightweight plan has not stored yet. Their occupied land must pass

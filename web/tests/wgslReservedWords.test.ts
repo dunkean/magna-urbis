@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as generated from '../src/ui/terrainWgsl.generated';
-import * as generated3d from '../src/ui/terrain3dWgsl.generated';
 
 // WGSL reserved words (spec "Reserved Words"): an identifier spelled like one fails to compile on recent
 // Tint ("'from' is a reserved keyword"), so no shader may use them as variable, parameter, member or function names.
@@ -31,13 +30,12 @@ function reservedTokens(code: string): string[] {
   return hits;
 }
 
-/** Every WGSL source the app compiles: hand-written modules, generated map/3D modules and inline WGSL literals. */
+/** Every WGSL source the app compiles: hand-written modules, generated map modules and inline WGSL literals. */
 function sources(): [string, string][] {
   const out: [string, string][] = [];
   const bridge = join(root, 'rust', 'bridge');
   for (const name of readdirSync(bridge).filter(file => file.endsWith('.wgsl'))) out.push([`rust/bridge/${name}`, readFileSync(join(bridge, name), 'utf8')]);
   for (const [name, value] of Object.entries(generated)) if (typeof value === 'string') out.push([`terrainWgsl.generated:${name}`, value]);
-  for (const [name, value] of Object.entries(generated3d)) if (typeof value === 'string') out.push([`terrain3dWgsl.generated:${name}`, value]);
   const inline = [join(root, 'rust', 'bridge'), join(root, 'web', 'src')];
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? walk(join(dir, entry.name)) : entry.name.endsWith('.ts') && !entry.name.includes('.generated.') ? [join(dir, entry.name)] : []));
   for (const file of inline.flatMap(walk)) {
@@ -54,7 +52,7 @@ describe('WGSL reserved words', () => {
     shaders = sources();
   });
   it('finds the WGSL sources', () => {
-    expect(shaders.length).toBeGreaterThan(20);
+    expect(shaders.map(([name]) => name)).toEqual(expect.arrayContaining(['terrainWgsl.generated:terrainVs', 'terrainWgsl.generated:terrainFs', 'terrainWgsl.generated:waterFs']));
   });
   it('no shader uses a reserved word as an identifier', () => {
     const bad = shaders.flatMap(([name, code]) => reservedTokens(code).map(hit => `${name}:${hit}`));

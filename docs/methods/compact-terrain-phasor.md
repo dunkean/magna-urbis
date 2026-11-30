@@ -2,7 +2,7 @@
 
 The compact preset of the unified procedural pipeline combines the existing noise and erosion
 kernels with a smaller regional simulation and a fused Phasor detail pass. It
-requires no neural checkpoint or Python server. Select **Procedural → Compact** and enable **Phasor detail** in Magna Urbis V2, Terrainbench or Rustbench → Terrain. Classic remains a preset of the same scheduler; neural sources remain available.
+requires no neural checkpoint or Python server. Select **Procedural → Compact** and enable **Phasor detail** in Magna Urbis V2. Classic and the neural sources remain available.
 The old `procedural-phasor` source name is kept as a saved-recipe alias.
 
 ## Inputs and physical scale

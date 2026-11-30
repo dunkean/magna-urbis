@@ -3,7 +3,7 @@ import { defaultProgrammeContext, defaultLayoutConfig, defaultParcelConfig, norm
 import { programmeAxesDraft, applyProgrammeAxesDraft, programmeFunctionEffects, programmeFunctionControlsHtml, bindProgrammeFunctionControls } from '../src/ui/urbanProgrammeFunctions';
 import { appliedWorkshopSnapshot, workshopSettings } from '../src/ui/urbanSnapshot';
 import { encodeRecipe, decodeRecipe } from '../src/ui/recipe';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 
 it('round-trips every intent with automatic or explicit functions; there is no role field', () => {
   for (const intent of ['settlement', 'isolated-farm', 'roadside-temple', 'isolated-shrine', 'isolated-mill', 'isolated-inn', 'isolated-tower'] as const) {

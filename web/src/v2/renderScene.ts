@@ -6,7 +6,7 @@ import type { World, Settlement, NamesLayer, LandUseLayer } from '../gen/types';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import type { Decor } from '../ui/decor';
 import type { RenderCapabilities } from '../render/appearanceRecipe';
-import { terrainFromDecor } from '../ui/benchTerrainTransfer';
+import { terrainFromDecor } from '../render/decorTerrainTransfer';
 import type { V2Settings } from './contracts';
 import type { RustTownSnapshot } from './rustUrban';
 import { nativeCityRecords, nativeCitiesOf, nativeTerrainOf, worldCapabilities } from './nativeProducts';

@@ -4,7 +4,7 @@ import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { TREE_MAX_BLOCKS, treeMemoryBudget, treeTriangleBudget } from '../src/render/world/treesRange';
-import { TREE_DISTANCE_DEFAULT, TREE_DISTANCE_MAX, clampTreeDistance, type TreeInputs } from '../src/ui/terrain3dTrees';
+import { TREE_DISTANCE_DEFAULT, TREE_DISTANCE_MAX, clampTreeDistance, type TreeInputs } from '../src/render/terrain3dTrees';
 
 function glMock(): WebGL2RenderingContext {
   return new Proxy({} as WebGL2RenderingContext, {

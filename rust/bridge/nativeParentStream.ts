@@ -1,4 +1,3 @@
-import type { ParentSessionReceipt, NativeParentSessionEvidence } from './nativeParentSessionContract';
 import { fillCanonicalParentPrefix } from './nativeParentSourceBuffer';
 /** Shared worker AND main-thread fallback parent pipeline. Canonical boundaries
  * depend on native inputs/context, never on transport pages or response timing. */
@@ -14,7 +13,6 @@ export interface ParentBatchBoundary {
   floatSlots: number;
   rewrittenBytes: number;
   inputSha256: string;
-  sessionReceipt?: ParentSessionReceipt;
   emptySessionId?: string;
 }
 export interface NativeParentStreamSummary {
@@ -22,7 +20,6 @@ export interface NativeParentStreamSummary {
   generator_version: string;
   counts: NativeParentCounts;
   boundaries: ParentBatchBoundary[];
-  session?: NativeParentSessionEvidence;
 }
 export interface NativeParentStreamOptions {
   cancelled?(): boolean;

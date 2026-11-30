@@ -5,12 +5,12 @@ import { TerrainHeights } from '../src/render/world/heights';
 import type { TreeBlock } from '../src/render/world/treesBlocks';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { treeTriangleBudget } from '../src/render/world/treesRange';
-import { TREE_STRIDE, type TreeInputs } from '../src/ui/terrain3dTrees';
+import { TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 
 // Use dense blocks to exercise the triangle ceiling while the real layer streams one block per slice.
 vi.mock('../src/render/world/treesBlocks', async importOriginal => {
   const original = await importOriginal<typeof import('../src/render/world/treesBlocks')>();
-  const { TREE_STRIDE } = await import('../src/ui/terrain3dTrees');
+  const { TREE_STRIDE } = await import('../src/render/terrain3dTrees');
   const count = 6000,
     data = new Float32Array(count * TREE_STRIDE);
   for (let i = 0; i < count; i++) data.set([i % 96, Math.floor(i / 96), 20, 2, 15], i * TREE_STRIDE);

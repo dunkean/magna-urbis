@@ -7,7 +7,6 @@ import type { Point, Surface } from '../../rust/bridge/housesContract';
 import type { PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { ForestOccupation } from '../../rust/bridge/terrainForest';
 import { withBuildingOccupation } from '../src/ui/forestOccupation';
-import { UrbanBuildingGround } from '../src/ui/urbanBuildingGround';
 
 // Original full boundary traversal. Keep this independent of the sweep so
 // the ordered Float64 comparison also checks interpolation and triangle order.
@@ -300,14 +299,5 @@ describe('applied building display geometry', () => {
     ])
       expect(at(x, y)[1]).toBeGreaterThan(128);
     expect(rgba).toEqual(before);
-    scene.buildings[0].structural_foundations = [{ footprint: [{ outer: rectangle(36, 12, 0.15, 16), holes: [] }], z_min_m: 9, z_max_m: 12 }];
-    const ground = new UrbanBuildingGround(scene);
-    expect(ground.constrain(14, 14, 20)).toBe(12);
-    // The footing collar (0e03fcb1) holds the ground at the footing within 2 m of any facade, courtyard walls included:
-    // the centre of this 4 m courtyard is 2 m from them. Beyond the 8 m blend the relief is untouched.
-    expect(ground.constrain(20, 20, 20)).toBe(12);
-    expect(ground.constrain(4, 4, 20)).toBe(20);
-    expect(ground.constrain(36.1, 20, 20)).toBe(12);
-    expect(scene.buildings[0].ground_z_m).toBe(12);
   });
 });

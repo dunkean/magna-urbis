@@ -5,7 +5,7 @@ import { DIRECT_SMALL_KINDS, DIRECT_QUARTER_FIELDS, ISOLATED_INTENTS, requestedC
 import fixture from './fixtures/urban-control-relevance-native.json';
 import { workshopSettings } from '../src/ui/urbanSnapshot';
 import { encodeRecipe, decodeRecipe } from '../src/ui/recipe';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 import { emptyEdits, layoutWithEdits } from '../src/ui/cityEdits';
 
 it('direct-small and isolated lists match the real native consumers; fallback is explicit rather than assumed impossible', () => {
@@ -18,7 +18,7 @@ it('direct-small and isolated lists match the real native consumers; fallback is
   const services = JSON.parse(readFileSync(new URL('../../rust/crates/core/src/urban/services.json', import.meta.url), 'utf8'));
   expect([...ISOLATED_INTENTS].sort()).toEqual(Object.keys(services.isolated).sort());
   const native = readFileSync(new URL('../../rust/crates/core/src/urban/pipeline/plan.rs', import.meta.url), 'utf8');
-  expect(native).toMatch(/Some\(layout\)\s*=>\s*Ok\(layout\),\s*None\s*=>\s*quarters::generate/);
+  expect(native).toMatch(/match small\s*\{\s*Some\(layout\)\s*=>\s*Ok\(layout.into\(\)\),\s*None\s*=>\s*\{[^}]*quarters::generate/);
   expect(native).toContain('at.kind.small() && own_plan && config.footprint.mechanism != "legacy"');
 });
 it('explicit kinds take priority over an isolated intent, while nucleated-village is correctly a quarter grammar', () => {
@@ -141,12 +141,4 @@ it('actual snapshot/MU/import/normalization and request-config preparation keep 
   expect(restored.quarterSeed).toBe('Q-exact');
   expect(restored.parcelSeed).toBe('P-exact');
   expect(restored.parcelConfig).toEqual(state.parcelConfig);
-});
-it('production themed roots bind refresh for actual draft read, programme apply and retained draw; no generation route is replaced', () => {
-  const source = readFileSync(new URL('../src/ui/terrainUrban.ts', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-  expect(source).toContain("plan.controls.insertAdjacentHTML('beforeend', controlRelevanceControlsHtml())");
-  expect(source).toContain("controlRelevance = bindControlRelevance(one<HTMLElement>('quarters', '[data-control-relevance]'))");
-  expect(source).toContain("if (kind === 'quarters') { controlRelevance?.sync(layoutConfig, layouts); generationControls(); }");
-  expect(source).toContain('layoutConfig.programme = clone(programme); controlRelevance?.sync(layoutConfig, layouts)');
-  expect(source).toContain('compositionReport(); parcelReport(); controlRelevance?.sync(layoutConfig, layouts)');
 });

@@ -5,7 +5,6 @@ import { packPlan, buildFillMeshSync } from '../src/render/cityGlBuild';
 import { DEFAULT_LAYERS, planColors } from '../src/render/cityGlStyle';
 import { city3dQuays, kerbApron } from '../src/render/city3dQuays';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
-import { UrbanBuildingGround } from '../src/ui/urbanBuildingGround';
 import { HARBOUR_TYPES, HARBOUR_TYPE_NAMES, harbourPaint, harbourPrism, harbourShown } from '../src/render/harbourStyle';
 import { quayFill } from '../src/render/roadStyle';
 import { defaultLayoutConfig } from '../../rust/bridge/urbanConfig';
@@ -127,9 +126,6 @@ describe('harbour vocabulary shared by the plan and the 3D city', () => {
       expect(wet.z).toBeLessThanOrEqual(bank(land.x, land.y) + 0.3);
       expect(bottom.z).toBeLessThanOrEqual(Math.min(water(wet.x), bank(wet.x, wet.y)));
     }
-    const terrain = new UrbanBuildingGround({ buildings });
-    expect(terrain.constrain(10, 4.5, 3.2)).toBe(3.2);
-    expect(terrain.constrain(10, 6, 3.2)).toBe(3.2);
     // The far representation retains the same sloping deck and wall, without a flat cap.
     const counts = [false, true].map(overview => {
       let n = 0;

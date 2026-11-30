@@ -23,7 +23,7 @@ export interface V2UrbanControls {
   seed?: string;
   seeds?: Partial<Record<UrbanSeedStage, string>>;
   through?: V2TownStage;
-  /** Building architecture (render/cityContract.ts); absent = city volumes, as in City Bench. */
+  /** Building architecture (render/cityContract.ts); absent = city volumes. */
   architecture?: import('../render/cityContract').CityArchitecture;
   layout?: Partial<LayoutConfig>;
   parcels?: Partial<ParcelConfig>;

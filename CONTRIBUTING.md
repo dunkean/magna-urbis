@@ -29,13 +29,13 @@ Keep changes focused and explain the behavior they affect. Include reproduction 
 
 From `web/`, run `npm run typecheck` and the tests relevant to the change (`npm run test:v2` for V2, or `npx vitest run <test-file>` for a focused suite). For Rust, run the affected crate's tests from `rust/`; consult its README for build requirements. Avoid concurrent Rust builds sharing `rust/target`.
 
-V2 and the benches must share generation and rendering decisions. Update shared modules rather than applying the same behavior separately in each page. Document new generation methods, sources and limitations in `docs/methods/`.
+Preview and debug generation and rendering changes in V2. Document new generation methods, sources and limitations in `docs/methods/`.
 
 ## Pull request CI
 
 The [PR CI workflow](.github/workflows/pr-ci.yml) runs on pull requests to `main`, pushes to `main`, merge queue checks and manual dispatch. It uses hosted Linux runners and read-only repository permissions; it needs no repository secrets or local services.
 
-- Web: formatting, freshly built procedural/house WASM with locked dependencies, TypeScript, `npm run test:fast` (including V2 and bench parity), and the V2 static build.
+- Web: formatting, freshly built procedural/house WASM with locked dependencies, TypeScript, `npm run test:fast`, and the V2 static build.
 - Rust: library, integration and documentation tests for random, terrain, core, houses and the native procedural service in one Cargo invocation.
 - Tooling: desktop version alignment, model manifest handling, public asset names/checksums, portable packaging and optional Python runtime management using fixtures.
 

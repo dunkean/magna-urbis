@@ -37,7 +37,7 @@ import { mergeHouseEdits, type HouseEditConfig } from '../../../rust/bridge/urba
 import { culturalChoice } from '../../../rust/bridge/culturalChoices';
 import { resetUrbanChildren, urbanParentControls } from './generationEdits';
 import { compatibleBuildingTypes } from './urbanEditOptions';
-import { housePackLabel, houseMaterialLabel, houseArchetypeLabel } from '../ui/houseCatalogueLocale';
+import { housePackLabel, houseMaterialLabel, houseModelLabel } from './houseCatalogueNames';
 
 const architectureNames: Record<CityArchitecture, string> = { silhouette: 'City volumes', compact: 'Compact plans (houses generator)', detailed: 'Detailed houses (houses generator)' };
 const houseCatalogues = new Map<string, Promise<CatalogueBundle>>();
@@ -418,7 +418,7 @@ export function catalogueChoiceLabel(catalogue: Pick<CatalogueBundle['catalogue'
   }
   if (key === 'recipe') {
     const label = catalogue.recipes.find(r => r.id === id)?.label;
-    return houseArchetypeLabel(id, label ?? catalogueIdName(id), language);
+    return houseModelLabel(id, label ?? catalogueIdName(id), language);
   }
   if (key === 'roof') return translate(ROOF_SYSTEM_NAMES[id]?.[0] ?? catalogueIdName(id));
   const material = catalogue.materials.find(m => m.id === id)?.label;

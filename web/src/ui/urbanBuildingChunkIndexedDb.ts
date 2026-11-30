@@ -1,5 +1,3 @@
-import type { ParentChunkBackend } from './urbanParentChunkStore';
-import { upgradeParentChunkStores, createParentChunkIndexedDbAdapter } from './urbanParentChunkIndexedDb';
 /** Real IndexedDB adapter. Transactions finish before append/commit resolve.
  * Browser quota and transaction lifetime require browser integration validation;
  * the memory-backend tests do not provide that evidence. */
@@ -18,7 +16,7 @@ type StoredChunk = StoredBuildingChunk & { sceneId: string };
 type StoredIndex = BuildingChunkIndex & { sceneId: string; spatialKeys: string[] };
 const SPATIAL = (sceneId: string, tile: string) => `${sceneId}\0${tile}`;
 
-export async function createIndexedDbBuildingChunkBackend(name = 'magna-urban-building-chunks-v1'): Promise<BuildingChunkBackend & { parents: ParentChunkBackend; close(): void }> {
+export async function createIndexedDbBuildingChunkBackend(name = 'magna-urban-building-chunks-v1'): Promise<BuildingChunkBackend & { close(): void }> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable for retained building chunks.');
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(name, 4);
@@ -44,7 +42,6 @@ export async function createIndexedDbBuildingChunkBackend(name = 'magna-urban-bu
           store.createIndex('cache', 'cacheKey');
         }
       }
-      upgradeParentChunkStores(db);
       if (!db.objectStoreNames.contains('coldOverviews')) db.createObjectStore('coldOverviews', { keyPath: ['sceneId', 'key'] });
     };
     request.onsuccess = () => {
@@ -253,10 +250,9 @@ export async function createIndexedDbBuildingChunkBackend(name = 'magna-urban-bu
       );
     },
   };
-  const backend: BuildingChunkBackend & { parents: ParentChunkBackend; close(): void } = {
+  const backend: BuildingChunkBackend & { close(): void } = {
     overview,
     derived,
-    parents: createParentChunkIndexedDbAdapter(db),
     begin(sceneId) {
       return transaction(['scenes'], 'readwrite', (tx, done) => {
         tx.objectStore('scenes').add({ sceneId, state: 'staging', chunks: 0 } satisfies SceneRecord);
@@ -312,7 +308,6 @@ export async function createIndexedDbBuildingChunkBackend(name = 'magna-urban-bu
     },
     async active() {
       const pointer = await get<{ sceneId: string; format?: string }>('meta', 'active');
-      if (pointer?.format && pointer.format !== 'urban-building-chunks-1') throw new Error('Active city contains native parent archives; use the parent scene reader.');
       return pointer ? backend.manifest(pointer.sceneId) : undefined;
     },
     async manifest(sceneId) {

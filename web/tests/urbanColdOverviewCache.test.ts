@@ -14,7 +14,7 @@ import { OverviewTestBackend } from './helpers/urbanOverviewTestBackend';
 import { deferred } from './helpers/urbanBuildingColdTestBackend';
 import { buildingPaint } from '../src/render/urbanBuildingStyle';
 import { projectNativeBuildingChunk } from '../src/ui/urbanBuildingProjection';
-import { translateBuilding } from '../src/ui/urbanSnapshot';
+import { translateBuilding } from '../src/render/translateTown';
 
 let chunks: PlacementBatch[];
 beforeAll(async () => {

@@ -3,15 +3,12 @@
  * that stand on the terrain (bridges, walls, quays and canals, boardwalks), the farm buildings and stand-in houses,
  * and the scene with those added. No state: each function is one derivation.
  *
- * Called by the two views that show a town in volume, each with its own ground and its own caches: the separate 3D
- * view (ui/view3d/cityBuildings.ts, which also keeps statistics and its detail swaps) and the tilted world view
- * (v2/display/worldVolumes.ts, for render/world/buildingsLayer.ts).
+ * The V2 volume layers use these products through v2/display/worldVolumes.ts.
  */
 import type { Farmstead } from '../../gen/types';
 import type { Layout, Street } from '../../../../rust/bridge/urban';
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { NativeBuildingProjectionScene } from '../../ui/urbanBuildingProjection';
-import type { Parent3dScene } from '../../ui/urbanParent3d';
 import { city3dBoardwalks } from '../city3dBoardwalks';
 import { city3dQuays, city3dWaterways } from '../city3dQuays';
 import { cityBridgeStreets } from '../cityBridges';
@@ -28,7 +25,7 @@ import { city3dWalls } from './walls';
 
 /** The buildings of a source scene (a placement batch, or a projection of accepted plans) as display meshes, each on
  * the ground under it; `waterAt` lifts stilt houses over the water, `details` are the exact meshes already made. */
-export function city3dBuildings(scene: PlacementBatch | NativeBuildingProjectionScene | Parent3dScene | undefined, options: City3dSceneOptions): City3dDisplayScene | undefined {
+export function city3dBuildings(scene: PlacementBatch | NativeBuildingProjectionScene | undefined, options: City3dSceneOptions): City3dDisplayScene | undefined {
   return scene ? ('projection' in scene ? city3dProjectionScene(scene, { details: options.details }) : city3dScene(scene, options)) : undefined;
 }
 
@@ -121,7 +118,7 @@ export type City3dReuse = WeakMap<PlacedBuilding, { building: PlacedBuilding; ki
  * dwellings it is given; above the threshold the tree dwellings go in steps of more than it, so each step decides as
  * the whole town would. `reuse` (the caller's, valid for one ground and options) gives back the meshes of the source
  * buildings already made, and keeps those made here; light tree dwellings are always made again (their steps count them). */
-export function* city3dBuildingsSteps(scene: PlacementBatch | NativeBuildingProjectionScene | Parent3dScene | undefined, options: City3dSceneOptions, reuse?: City3dReuse): Generator<void, City3dDisplayScene | undefined> {
+export function* city3dBuildingsSteps(scene: PlacementBatch | NativeBuildingProjectionScene | undefined, options: City3dSceneOptions, reuse?: City3dReuse): Generator<void, City3dDisplayScene | undefined> {
   if (!scene || 'projection' in scene) return city3dBuildings(scene, options);
   const trees = scene.buildings.filter(isTreeDwelling),
     light = trees.length > LIGHT_TREES_FROM,

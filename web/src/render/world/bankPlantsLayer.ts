@@ -5,7 +5,7 @@
  * smaller on screen, each sinking into the ground before it goes. A frame sets uniforms and issues draws only.
  */
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
-import { treeLimits, type TreeInputs } from '../../ui/terrain3dTrees';
+import { treeLimits, type TreeInputs } from '../terrain3dTrees';
 import type { Building3dScene } from '../urbanBuildingGeometry';
 import { BANK_BLOCK, BANK_SIZE_M, BANK_STRIDE, bankBlockSteps, bankDrawShare, bankFullShare, type BankBlock } from './bankPlants';
 import type { GroundShape } from './groundShape';

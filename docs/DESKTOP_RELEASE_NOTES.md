@@ -1,6 +1,9 @@
 ## Alpha 0.3.11
 
 - Town generation spends less time fitting parcels, measuring deep blocks and testing routes along the shore.
+- City generation, building previews and render inspection now use V2. The standalone bench pages have been removed.
+- The original V1 map has dedicated local run and build commands.
+
 - Town planning avoids repeated fits and redraws when a steep or coastal site needs another capacity check.
 - Detailed town walls and moats render faster on large maps. Moat generation also avoids repeated shoreline checks.
 - Import a local OpenStreetMap extract, choose the area to keep and fetch its AWS elevation. The OpenStreetMap dialog also provides the query for downloading the data yourself.

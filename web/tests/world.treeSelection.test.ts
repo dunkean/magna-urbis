@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { treeBlockSteps } from '../src/render/world/treesBlocks';
-import { TREE_STRIDE } from '../src/ui/terrain3dTrees';
+import { TREE_STRIDE } from '../src/render/terrain3dTrees';
 import { TreeSelection } from '../src/render/world/treeSelection';
 
 // Decode the open-addressed buckets sampled by the draped ground.

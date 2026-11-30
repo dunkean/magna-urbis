@@ -155,10 +155,6 @@ fn decode<T:DeserializeOwned>(bytes:&[u8])->Result<T,String>{
 pub fn parse_pair_request(bytes:&[u8])->Result<AssemblePairRequest,String>{decode(bytes)}
 
 
-pub fn parse_parent_session_begin(bytes:&[u8])->Result<super::super::parent_session::BeginParentSessionRequest,String>{decode(bytes)}
-pub fn parse_parent_session_plan(bytes:&[u8])->Result<super::super::parent_session::PlanParentSessionRequest,String>{decode(bytes)}
-pub fn parse_parent_session_ack(bytes:&[u8])->Result<super::super::parent_session::AckParentSessionRequest,String>{decode(bytes)}
-pub fn parse_parent_session_close(bytes:&[u8])->Result<super::super::parent_session::CloseParentSessionRequest,String>{decode(bytes)}
 pub fn parse_parent_batch_request(bytes:&[u8])->Result<super::super::parent_batch::ParentPlanBatchRequest,String>{decode(bytes)}
 pub fn parse_parent_archive(bytes:&[u8])->Result<super::super::parent_batch::NativeParentArchive,String>{decode(bytes)}
 pub fn parse_parent_realize_request(bytes:&[u8])->Result<super::super::parent_batch::RealizeParentRequest,String>{decode(bytes)}

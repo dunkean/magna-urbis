@@ -21,7 +21,7 @@ import { WATER_FRESH_ICE_GLSL, WATER_REGIME_GLSL } from '../../../render/waterRe
 import { SATELLITE_FRESH_WATER_GLSL } from '../../../render/waterPalette';
 import { RIVER_NOISE_GLSL } from '../../../render/riverSurface';
 import { LAKE_GLSL } from '../../lakeGeometry';
-import { TERRAIN_3D_NOISE_GLSL } from '../../terrain3dNoise';
+import { TERRAIN_3D_NOISE_GLSL } from '../../../render/terrain3dNoise';
 
 export const TERRAIN_VS = `#version 300 es
 precision highp float;

@@ -18,15 +18,15 @@ Copy the [market hall manifest](../contributions/models/market-hall.json) to a n
 
 Use indexed triangles in metres. Put the origin at the centre of the footprint at ground level, with X along the long side, positive Y facing the entrance, and Z pointing up. Set `footprintM` to `[width, depth]` and `heightM` to the overall height. Each triangle contains three zero-based vertex indices in counterclockwise order as seen from outside, followed by a key from `materials`. Use [built-in city materials](../web/src/render/city3d/materials.ts) and remove unused vertices. Give `near` and `overview` the same overall extents. Keep at most 128 triangles in `near` and 48 in `overview`, and use fewer triangles for `overview`. Simplify small trim and openings in `overview` while preserving the roofline and footprint. The hall uses 48 and 14 triangles respectively.
 
-Open `http://127.0.0.1:5174/v2.html?model-preview=market-hall` to see the authored hall on the left and the ordinary silhouette on the right. Both use a fixed preview scene on flat ground. Replace `market-hall` in the URL with your model’s ID. To compare City Bench, run `npm run dev:benches` in `web/` and use `http://127.0.0.1:5173/citybench.html?standalone=1&model-preview=market-hall`. Append `&model-lod=overview` to either URL to start from the distant view.
+Open `http://127.0.0.1:5174/v2.html?model-preview=market-hall` to see the authored hall on the left and the ordinary silhouette on the right. Both use a fixed preview scene on flat ground. Replace `market-hall` in the URL with your model’s ID. Append `&model-lod=overview` to start from the distant view.
 
 Also check the model in a generated settlement. The 3D renderer fits the model to a walled, single-level rectangular silhouette body without holes when its culture and role match. Width, depth and height can each scale from 0.65× to 1.75×. If the model cannot fit, the renderer uses the regular building silhouette. The generated scene supplies the footprint, foundations and other building parts.
 
 ## Add a renderer variation
 
-In the [market hall manifest](../contributions/models/market-hall.json), change `materials.roof` from `city3d:cover:metal@628b79` to `city3d:cover:metal@a66645`. The suffix is a six-digit sRGB tint. Both meshes use the `roof` key, so the main roof changes colour at both levels of detail. Reload the V2 and City Bench preview URLs and compare the roofs under the same camera and lighting.
+In the [market hall manifest](../contributions/models/market-hall.json), change `materials.roof` from `city3d:cover:metal@628b79` to `city3d:cover:metal@a66645`. The suffix is a six-digit sRGB tint. Both meshes use the `roof` key, so the main roof changes colour at both levels of detail. Reload the V2 preview and compare the roofs under the same camera and lighting.
 
-For a behaviour change shared by several models, make the change in the shared renderer and keep the pages’ settings the same when checking it. The coordinate, material and rendering conventions are documented in [how urban buildings are drawn](methods/urban-buildings-rendering.md).
+For a behaviour change shared by several models, make the change in the shared renderer and compare results in V2 with the same settings. The coordinate, material and rendering conventions are documented in [how urban buildings are drawn](methods/urban-buildings-rendering.md).
 
 ## Verify in V2
 
@@ -34,10 +34,10 @@ Keep the seed, terrain, population, map style, camera and building detail level 
 
 Check a street close up, then look at the full settlement from overhead and in the tilted 3D view. Check that the street-facing entrance and roof read at street scale, buildings stay within their allotted sites, and courtyards and gaps remain visible. Compare near and distant views for missing pieces, changing silhouettes and flicker. If you changed geometry, record the triangle count at each level of detail. Check responsiveness while panning and tilting over a dense block, where repeated instances can make small mesh costs add up.
 
-V2 is the reference. Use City Bench to debug the same inputs. Keep choices consumed by both pages in the [shared city contract](../web/src/render/cityContract.ts) or the relevant shared renderer. From `web/`, run the culture, model and parity checks against the current WASM packages.
+Keep shared city settings in the [city contract](../web/src/render/cityContract.ts) or the relevant shared renderer. From `web/`, run the culture, model and city display checks against the current WASM packages.
 
 ```sh
-npm test -- --project fast tests/v2/contributorCultures.test.ts tests/v2/contributorModels.test.ts tests/v2/cityParity.test.ts
+npm test -- --project fast tests/v2/contributorCultures.test.ts tests/v2/contributorModels.test.ts tests/v2/cityGenerationDisplay.test.ts
 ```
 
 Include the recipe or seed, before and after screenshots, check results, and any measured performance change with your contribution. Give the source and license for each asset you distribute, including textures. Use the project [license](../LICENSE) and [third-party notices](../THIRD_PARTY_NOTICES.md) when checking redistribution terms. Add user-visible changes under the upcoming version in the [desktop release notes](DESKTOP_RELEASE_NOTES.md).

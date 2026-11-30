@@ -9,7 +9,7 @@ import { SETTLEMENT_KINDS, settlementPopulationChoices, withSettlementKind } fro
 import { morphologyOptions, morphologyEvidenceRows, morphologyEvidenceHtml, resetMorphology, MORPHOLOGY_LABELS } from '../src/ui/urbanMorphology';
 import { appliedWorkshopSnapshot, workshopSettings } from '../src/ui/urbanSnapshot';
 import { encodeRecipe, decodeRecipe } from '../src/ui/recipe';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 
 const native = (population: number, archetype: SettlementKind, form: LayoutConfig['settlementForm'] = 'auto'): Layout => ({
   key: 'city',

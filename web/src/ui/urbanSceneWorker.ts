@@ -1,6 +1,3 @@
-import { produceUrbanParentScene } from './urbanParentSceneProducer';
-import { sameParentSessionReceipt } from '../../../rust/bridge/nativeParentSessionContract';
-import type { UrbanParentWorkerAck } from './urbanParentSceneProtocol';
 import { prepareUrbanOpenDeficits } from '../../../rust/bridge/urbanOpenDeficits';
 import { createUrbanEngine } from '../../../rust/bridge/urban';
 import { partitionsFromPack } from '../../../rust/bridge/urbanParcelPack';
@@ -23,30 +20,12 @@ let pending: UrbanSceneRequest | undefined,
   running = false,
   cancelledThrough = 0;
 let acknowledgement: { id: number; completed: number; resolve(): void; reject(error: Error): void } | undefined;
-let parentAcknowledgement: { expected: UrbanParentWorkerAck; resolve(): void; reject(error: Error): void } | undefined;
 function cancelAcknowledgement(): void {
-  const parentWaiting = parentAcknowledgement;
-  parentAcknowledgement = undefined;
-  parentWaiting?.reject(new DOMException('Native parent city replaced', 'AbortError'));
   const waiting = acknowledgement;
   acknowledgement = undefined;
   waiting?.reject(new DOMException('Calcul remplacé', 'AbortError'));
 }
 self.onmessage = (event: MessageEvent<UrbanSceneWorkerMessage>) => {
-  if ('parentAck' in event.data) {
-    const actual = event.data.parentAck,
-      waiting = parentAcknowledgement;
-    if (
-      waiting &&
-      actual.id === waiting.expected.id &&
-      actual.sessionId === waiting.expected.sessionId &&
-      ((actual.receipt === null && waiting.expected.receipt === null) || (actual.receipt && waiting.expected.receipt && sameParentSessionReceipt(actual.receipt, waiting.expected.receipt)))
-    ) {
-      parentAcknowledgement = undefined;
-      waiting.resolve();
-    }
-    return;
-  }
   if ('ack' in event.data) {
     const ack = event.data.ack;
     if (acknowledgement?.id === ack.id && acknowledgement.completed === ack.completed) {
@@ -58,12 +37,11 @@ self.onmessage = (event: MessageEvent<UrbanSceneWorkerMessage>) => {
   }
   if ('cancel' in event.data) {
     cancelledThrough = Math.max(cancelledThrough, event.data.cancel);
-    if ((acknowledgement && acknowledgement.id <= cancelledThrough) || (parentAcknowledgement && parentAcknowledgement.expected.id <= cancelledThrough)) cancelAcknowledgement();
+    if (acknowledgement && acknowledgement.id <= cancelledThrough) cancelAcknowledgement();
     return;
   }
-  if (pending?.parentSession && pending.id !== event.data.id) self.postMessage({ id: pending.id, parentDrained: { state: 'not_started' } } satisfies UrbanSceneResponse);
   pending = event.data;
-  if ((acknowledgement && acknowledgement.id !== pending.id) || (parentAcknowledgement && parentAcknowledgement.expected.id !== pending.id)) cancelAcknowledgement();
+  if (acknowledgement && acknowledgement.id !== pending.id) cancelAcknowledgement();
   if (!running) void drain();
 };
 async function drain(): Promise<void> {
@@ -72,51 +50,9 @@ async function drain(): Promise<void> {
     const request = pending;
     pending = undefined;
     const cancelled = (): boolean => request.id <= cancelledThrough || Boolean(pending && pending.id !== request.id);
-    if (cancelled()) {
-      if (request.parentSession) self.postMessage({ id: request.id, parentDrained: { state: 'not_started' } } satisfies UrbanSceneResponse);
-      continue;
-    }
+    if (cancelled()) continue;
     try {
       validateProjectedSiteStream(request);
-      if (request.parentSession) {
-        let terminalError: string | undefined;
-        try {
-          await produceUrbanParentScene(request, {
-            cancelled,
-            acknowledged: parentAcknowledged => {
-              if (!cancelled()) self.postMessage({ id: request.id, parentAcknowledged } satisfies UrbanSceneResponse);
-            },
-            begin: parentBegin => {
-              if (!cancelled()) self.postMessage({ id: request.id, parentBegin } satisfies UrbanSceneResponse);
-            },
-            batch: parentBatch =>
-              new Promise<void>((resolve, reject) => {
-                if (cancelled()) {
-                  reject(new DOMException('Native parent city replaced', 'AbortError'));
-                  return;
-                }
-                parentAcknowledgement = { expected: { id: request.id, sessionId: parentBatch.sessionId, receipt: parentBatch.receipt }, resolve, reject };
-                try {
-                  self.postMessage({ id: request.id, parentBatch } satisfies UrbanSceneResponse);
-                } catch (e) {
-                  parentAcknowledgement = undefined;
-                  reject(e);
-                }
-              }),
-            complete: parentComplete => {
-              if (!cancelled()) self.postMessage({ id: request.id, parentComplete } satisfies UrbanSceneResponse);
-            },
-          });
-        } catch (error) {
-          terminalError = String(error);
-          throw error;
-        } finally {
-          // Cancellation/staleness MUST NOT suppress this lifecycle receipt.
-          // Native calls have settled and their finally has attempted cleanup.
-          self.postMessage({ id: request.id, parentDrained: { state: 'settled', ...(terminalError ? { error: terminalError } : {}) } } satisfies UrbanSceneResponse);
-        }
-        continue;
-      }
       if (engineRuntime !== sceneRuntimeKey(request.runtime)) {
         engine = undefined;
         raster = undefined;

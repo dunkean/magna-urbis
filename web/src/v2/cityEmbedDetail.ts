@@ -2,7 +2,7 @@
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
 import { presetComposition } from '../render/composition';
 import { resolveSettingsAppearance } from './appearance';
-import { BenchRenderer } from './benchRenderer';
+import { MapRenderer } from './mapRenderer';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import type { World } from '../gen/types';
@@ -13,7 +13,7 @@ import { isFirefox } from '../ui/firefox';
 import { CityEmbedFrame } from './cityEmbedFrame';
 import { cityEmbedShowsStreet } from './cityEmbedStreets';
 
-export function detailedCityMap(data: DetailedCityResult, invalidate: () => void, previous?: { source: BenchRenderer; renderer: BenchRenderer | CityEmbedFrame; world: World }) {
+export function detailedCityMap(data: DetailedCityResult, invalidate: () => void, previous?: { source: MapRenderer; renderer: MapRenderer | CityEmbedFrame; world: World }) {
   const world = unpackWorldPartitions(unpackWorldLanduse(data.world));
   if (previous) {
     // A worker hop clones these immutable products. Preserve their render revisions on a house upgrade.
@@ -31,7 +31,7 @@ export function detailedCityMap(data: DetailedCityResult, invalidate: () => void
       city.layouts = oldCity.layouts;
     }
   }
-  const firefox = isFirefox(), source = previous?.source ?? new BenchRenderer(invalidate);
+  const firefox = isFirefox(), source = previous?.source ?? new MapRenderer(invalidate);
   source.usePlanarTown();
   source.townStreetFilter = cityEmbedShowsStreet;
   const renderer = previous?.renderer ?? (firefox ? new CityEmbedFrame(source, invalidate) : source);

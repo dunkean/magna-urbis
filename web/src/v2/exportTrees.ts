@@ -1,5 +1,5 @@
 import type { ExportRect } from '../ui/exportCropGeometry';
-import { TREE_BLOCK, TREE_STRIDE, buildNearTreesSteps, type TreeInputs } from '../ui/terrain3dTrees';
+import { TREE_BLOCK, TREE_STRIDE, buildNearTreesSteps, type TreeInputs } from '../render/terrain3dTrees';
 import { TREE_MESHES, PAINTED_TREES, SATELLITE_TREES } from '../render/world/treesShader';
 import { treeBuildings } from '../render/world/treesBuildings';
 import type { Building3dScene, BuildingVector } from '../render/urbanBuildingGeometry';

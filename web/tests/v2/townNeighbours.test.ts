@@ -4,7 +4,7 @@ import type { Claim } from '../../../rust/bridge/urban';
 import type { V2Settings } from '../../src/v2/contracts';
 import { claimReaches, compareTowns, emptyTownWarningKeys, isNeighbourWarning, nameNeighbourWarning, neighbourClaimsOf, neighbourFingerprint, neighbourReach, planTownRun, type TownSeat } from '../../src/v2/townNeighbours';
 import { extentRadius } from '../../src/gen/settlements/planner';
-import { translateLand } from '../../src/ui/urbanSnapshot';
+import { translateLand } from '../../src/render/translateTown';
 
 const square = (x: number, y: number, half: number) => ({
   outer: [

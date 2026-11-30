@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { urbanControlFields } from '../src/v2/urbanControlSchema';
 vi.mock('../../rust/pkg/wasm/magna_urbis_wasm.js', () => ({ default: vi.fn(), SettlementTerrain: class {} }));
 import { createUrbanEngine, defaultLayoutConfig, normalizeLayoutConfig, type UrbanRequest } from '../../rust/bridge/urban';
 import { encodeSituation, decodeSituation } from '../src/ui/citySituation';
@@ -40,10 +40,7 @@ it('keeps disabled native payloads identical to missing options and sends explic
   }
 });
 
-it('puts all three checkboxes in the shared Reddit group with explanatory titles', () => {
-  const source = readFileSync(new URL('../src/ui/terrainUrban.ts', import.meta.url), 'utf8');
-  const group = source.slice(source.indexOf('const wallRedditControls'), source.indexOf('const enclosureControls'));
-  expect(group).toContain('Options Reddit (27/10)');
-  for (const key of keys) expect(group).toContain(`['${key}',`);
-  expect(group).toContain('title="${title}"');
+it('exposes the site options as street controls with help text', () => {
+  const fields = urbanControlFields();
+  for (const key of keys) expect(fields.find(field => field.path === `layout.${key}`)).toMatchObject({ type: 'boolean', section: 'streets', help: expect.any(String) });
 });

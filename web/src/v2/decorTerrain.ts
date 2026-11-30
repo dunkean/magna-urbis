@@ -1,7 +1,7 @@
-// A saved decor (web/decors/<id>.decor, the file City Bench opens with `artifact=`) as the V2 world's terrain.
+// A saved decor (web/decors/<id>.decor) as the V2 world's terrain.
 // Relief, water mask, water levels and river widths are the decor's own cells; nothing is regenerated.
 // The decor raster itself stays on the terrain (`v2DecorRaster`): placement, roads and towns read it as is
-// (rustSettlementRaster), so the V2 builds its city on exactly the ground City Bench uses.
+// (rustSettlementRaster).
 import type { TerrainLayer, River, Polygon } from '../gen/types';
 import { CAVE_ROCK_DEPTH, type SettlementRaster } from '../../../rust/bridge/settlements';
 import { slopeGrid } from '../gen/core/grid';
@@ -222,5 +222,5 @@ export function settingsDecorTerrain(decor: { id: string; bytes: Uint8Array }): 
   return decorTerrainLayer(decodeDecor(decor.bytes), decor.id);
 }
 
-/** Original retained geometry, shared with City Bench without reconstructing river banks. */
+/** Original decor geometry, preserving the river banks. */
 export const retainedDecorOf = (terrain: TerrainLayer): Decor | undefined => (terrain as DecorTerrainLayer).v2Decor;

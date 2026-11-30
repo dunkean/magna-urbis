@@ -1,4 +1,4 @@
-# House engine and bench
+# House engine
 
 The Rust engine produces houses and domestic compounds from the project's architectural catalogue. It is independent of terrain, browser and rendering. The web bench uses a temporary SVG adapter; its model is not imposed on the engine.
 
@@ -6,21 +6,11 @@ The catalogue explicitly maps recipes to the 32 packs and to entries in [archite
 
 This checkpoint remains a prototype under validation. Public access for GreatHouse and Himalayan Compound, and final native/WASM/browser QA after their correction, remain unfinished. Medieval lean-tos have been checked in varied batches and the web bench. Some complex compounds exceed a batch's geometry budget; the refusal is explicit. Functional mappings connect companion-catalogue uses to available morphotypes.
 
-## Open the bench
+## Preview in V2
 
-Install the toolchain in `rust/rust-toolchain.toml`, the `wasm32-unknown-unknown` target, `wasm-pack` and the npm dependencies in `web/`. From `web/`:
+Follow the [V2 setup](../../desktop-v2/README.md). Open the house icon beside the Select tool to generate one building or to inspect a building selected on the map. From `web/`, use `npm run build:houses` to produce the release bindings in `rust/pkg/houses/` or `npm run check:houses` for the house engine checks.
 
-```sh
-npm run dev:houses
-# http://localhost:5173/housebench.html
-npm run build:houses
-# ../rust/out/houses/housebench.html
-npm run check:houses
-```
-
-`dev:houses` compiles WASM and then watches house sources. `build:houses` produces a standalone page containing JavaScript and WASM, openable offline in a modern browser. Packages and outputs are ignored in `rust/pkg/houses/` and `rust/out/houses/`. Ordinary `npm run dev`, `npm run typecheck` and `npm run build` remain independent of Rust and the generated package.
-
-## Generate and inspect houses
+## Historical house workshop
 
 The bench starts with seed `42` and a requested batch of ten units. Choose a pack, optionally a specific recipe, then **Generate houses**. Changing settings starts native preflight: it reports admissible recipes and estimated budgets without promising that every geometry stage will succeed. On error, the last successful batch remains displayed; its settings are retained for exports.
 

@@ -50,7 +50,7 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   // Explicit links/tests win. Previous-map restoration is opt-in; ordinary openings propose a new landscape, except a
   // phone or tablet without a stored preference, which resumes a map left recently (see `startupPlan`).
   // Never awaited here: the entry module (main.ts awaits this function) must finish evaluating before the restored run
-  // draws its map. In the build, the lazy renderer chunk imports the entry chunk, so `import('./benchRenderer')` waited
+  // draws its map. In the build, the lazy renderer chunk imports the entry chunk, so `import('./mapRenderer')` waited
   // for the entry module, which waited for the run.
   void (async () => {
     const explicit = new URLSearchParams(location.hash.slice(1)).has('city') || new URLSearchParams(location.search).get('test') === '1';

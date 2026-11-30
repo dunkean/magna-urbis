@@ -97,7 +97,7 @@ export interface NativeCityMap {
 interface Entry {
   plan: CityScene;
   buildings: CityBuildings;
-  /** Native house plans (houses crate); city volumes have none and draw as plan silhouettes, like City Bench. */
+  /** Native house plans (houses crate); city volumes have none and draw as plan silhouettes. */
   houses?: () => UrbanBuildingLodRenderer;
   materials: ReadonlyMap<string, HouseMaterial>;
   refused: ReadonlySet<string>;
@@ -377,7 +377,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     });
   };
   // WebGL2: every city in one GL scene (one context, one upload), built on the first GL frame.
-  // Native house plans stay on Canvas 2D over it, as in City Bench.
+  // Native house plans stay on Canvas 2D over it.
   let gl: CityGlComposite | undefined, glScene: ReturnType<typeof mergeCityPlans> | undefined;
   const offRenderMode = onRenderMode(invalidate);
   /** Why this frame cannot use WebGL2 before any upload (null: it can). Partial exports (streets only,

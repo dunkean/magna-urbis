@@ -1,8 +1,5 @@
-/** WebGL2 city view shared by City Bench (cityGlHost) and the V2 2D map (nativeCityMap).
- * One place builds the cityGl frame options and decides what the Canvas 2D overlay still paints
- * over a GL frame, so both pages draw the same pixels. The V2 has no DOM GL layer of its own: it
- * draws cityGl on an offscreen canvas and composites it into its Canvas 2D frame (CityGlComposite),
- * with every city of the map merged into one GL scene (one context, one upload). */
+/** Builds the V2 city WebGL2 frame and chooses the Canvas 2D overlays. CityGlComposite renders all visible cities into
+ * an offscreen canvas using one scene and composites that image into the displayed map. */
 import { mergePlanGeometrySteps } from './city/gl/mergePlan';
 import { groupBuildings, type BuildingSet } from './city/gl/buildingSet';
 import { SpatialBins, type Box, type CityBuildings, type CityLayers, type CityLod, type CityPalette, type CityRoofs, type CityScene, type CityView } from './cityCanvas';

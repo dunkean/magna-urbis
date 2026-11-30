@@ -3,7 +3,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { decideMachineTier, decidePerformance, forcedMachineTier, machineDefaultPreset, handheldStart, handheldWindowStep, prefersCpuSatelliteGround, type LearnedPerformance } from '../src/v2/machineTier';
 import { machineViewDefaults, performanceKnobs } from '../src/v2/machineView';
-import { TREE_DISTANCE_MIN, TREE_DISTANCE_DEFAULT } from '../src/ui/terrain3dTrees';
+import { TREE_DISTANCE_MIN, TREE_DISTANCE_DEFAULT } from '../src/render/terrain3dTrees';
 import { VIEW_DEPTH_DEFAULT } from '../src/render/world/viewDepth';
 afterEach(() => vi.unstubAllGlobals());
 function memoryStorage(entries: Record<string, string> = {}) {

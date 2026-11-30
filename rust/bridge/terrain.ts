@@ -411,7 +411,7 @@ async function fetchNeuralRelief(settings: TerrainSettings, progress?: (text: st
   if (settings.source === 'neural-python') {
     if (settings.zones) {
       const capability = (await fetch(`${server}/status`, { cache: 'no-store' }).then(response => response.json())) as { zoneConditioning?: number };
-      if (capability.zoneConditioning !== 1) throw new Error('The running Python service predates zone masks. Restart start-terrainbench.bat or npm run neural:python, then regenerate.');
+      if (capability.zoneConditioning !== 1) throw new Error('The running Python service predates zone masks. Restart npm run neural:python, then regenerate.');
     }
     if (!settings.neuralAssets) throw new Error('Neural conditioning runtime URL missing.');
     const module = await neuralModule(settings.neuralAssets);

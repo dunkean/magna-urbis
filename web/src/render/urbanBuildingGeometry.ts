@@ -2,7 +2,6 @@ import type { MaterialSlots, Point, Surface } from '../../../rust/bridge/housesC
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { HouseMaterial } from '../../../rust/bridge/housesContract';
 import type { NativeBuildingProjection } from '../ui/urbanBuildingProjection';
-import type { ParentMember3dVisual } from '../ui/urbanParent3d';
 import { retainBuildingFeature, type BuildingFeatureLod } from './urbanBuildingFeatureLod';
 import { earcut } from './cityGlEarcut';
 import type { RoofMesh } from './city3d/types';
@@ -92,7 +91,7 @@ export interface BuildingWalkSolid {
   z_max_m: number;
 }
 /** A cartographic projection is never a PlacedBuilding or a realization input. */
-export type Building3dVisual = (PlacedBuilding | NativeBuildingProjection | ParentMember3dVisual) & { walkSolids?: readonly BuildingWalkSolid[] };
+export type Building3dVisual = (PlacedBuilding | NativeBuildingProjection) & { walkSolids?: readonly BuildingWalkSolid[] };
 export interface Building3dScene {
   grove?: import('./city3d/groveInstances').GroveInstances;
   buildings: readonly Building3dVisual[];
@@ -105,8 +104,8 @@ export interface Building3dScene {
 export interface FootedProjection {
   base_z_m?: number;
 }
-export function isBuildingProjection(building: Building3dVisual): building is NativeBuildingProjection | ParentMember3dVisual {
-  return 'projection' in building && (building.projection === 'native-building-visual-1' || building.projection === 'native-parent-member-3d-1');
+export function isBuildingProjection(building: Building3dVisual): building is NativeBuildingProjection {
+  return 'projection' in building && building.projection === 'native-building-visual-1';
 }
 export function building3dHeight(building: Building3dVisual): number {
   if (isBuildingProjection(building)) return building.height_m;

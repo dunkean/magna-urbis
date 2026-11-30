@@ -12,8 +12,7 @@ const PATHS = [
   'viewer-local/profiles',
   'web/src',
   'web/scripts',
-  'web/terrainbench.html',
-  'web/vite.config.ts',
+  'web/vite.v2.config.ts',
   'rust/bridge',
   'viewer-local/native-height',
   'surface/materials/catalogue.json',
@@ -37,12 +36,19 @@ export async function captureSurfaceRepositorySnapshot(root) {
   if (!names.length) throw new Error('No tracked surface source files in selected repository');
   const files = Object.fromEntries(
     await Promise.all(
-      names.map(async name => [
-        name,
-        createHash('sha256')
-          .update(await readFile(resolve(root, name)))
-          .digest('hex'),
-      ]),
+      names.map(async name => {
+        try {
+          return [
+            name,
+            createHash('sha256')
+              .update(await readFile(resolve(root, name)))
+              .digest('hex'),
+          ];
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          return [name, null];
+        }
+      }),
     ),
   );
   return { root, head: git(['rev-parse', 'HEAD']).trim(), status: git(['status', '--porcelain', '--untracked-files=normal']).trim(), files };

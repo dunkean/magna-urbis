@@ -3,7 +3,7 @@ import type { Polygon } from '../../rust/bridge/housesContract';
 import type { Building3dScene } from '../src/render/urbanBuildingGeometry';
 import { treeBuildings } from '../src/render/world/treesBuildings';
 import { treeBlockSteps, TREES_BLOCK } from '../src/render/world/treesBlocks';
-import { TREE_STRIDE, type TreeInputs } from '../src/ui/terrain3dTrees';
+import { TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 
 const square = (x: number, y: number, size: number) => [
   { x, y },

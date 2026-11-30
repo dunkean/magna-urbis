@@ -1,4 +1,3 @@
-import { NATIVE_PARENT_SESSION_CAPABILITY, NATIVE_PARENT_SESSION_SCHEMA, type NativeParentSessionApi, type NativeParentEngineStatus } from './nativeParentSessionContract';
 import { NATIVE_PARENT_CAPABILITY, NATIVE_PARENT_SCHEMA, type NativeParentApi } from './nativeParentContract';
 import { parentWire, PARENT_LIMITS } from './nativeParentBudget';
 import { NATIVE_ASSEMBLY_CAPABILITY, NATIVE_ASSEMBLY_RUNTIME_CAPABILITY, NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY, type NativeAssemblyApi } from './nativeAssemblyContract';
@@ -67,7 +66,7 @@ const isAssemblyCall = (kind: ArchitectureCall) => kind === 'assemble-pair' || k
 const isParentCall = (kind: ArchitectureCall) => kind === 'plan-parent-batch' || kind === 'unpack-parent' || kind === 'unpack-parent-batch' || kind === 'realize-parent';
 /** Fresh capability check, never borrowed from a cached Single status. This is
  * also called before reading a selected site's native constraints. */
-export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime, parent = false, session = false, qualified?: (value: NativeParentEngineStatus) => void): Promise<void> {
+export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime, parent = false): Promise<void> {
   if (runtime?.profile === 'local') {
     const response = await nativeFetch(runtime, '/status', { cache: 'no-store' }, 4000);
     if (!response.ok) throw new Error('Moteur natif inaccessible pour les assemblages.');
@@ -77,15 +76,13 @@ export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime
       !Array.isArray(status.capabilities) ||
       !status.capabilities.includes(NATIVE_ASSEMBLY_RUNTIME_CAPABILITY) ||
       !status.capabilities.includes(NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY) ||
-      (parent && !status.capabilities.includes(NATIVE_PARENT_CAPABILITY)) ||
-      (session && !status.capabilities.includes(NATIVE_PARENT_SESSION_CAPABILITY))
+      (parent && !status.capabilities.includes(NATIVE_PARENT_CAPABILITY))
     )
       throw new Error(
-        `Moteur ancien : capabilities ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''}${session ? ` et ${NATIVE_PARENT_SESSION_CAPABILITY}` : ''} requises ; aucun appel d’assemblage effectué.`,
+        `Moteur ancien : capabilities ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''} requises ; aucun appel d’assemblage effectué.`,
       );
     const pair = await nativeFetch(runtime, '/houses/native-assembly-capability', { cache: 'no-store' }, 4000);
     if (!pair.ok || parseArchitectureResult<string>(await pair.text()) !== NATIVE_ASSEMBLY_CAPABILITY) throw new Error(`Contrat natif incohérent : ${NATIVE_ASSEMBLY_CAPABILITY} attendu ; aucune lecture/assemblage effectué.`);
-    qualified?.({ profile: 'local', service: status.service ?? null, capabilities: status.capabilities.filter((v: unknown): v is string => typeof v === 'string') });
     return;
   }
   ready ??= compileHousesModule().then(module => init({ module_or_path: module }));
@@ -97,13 +94,6 @@ export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime
     !capabilities.includes(NATIVE_ASSEMBLY_RUNTIME_CAPABILITY) ||
     !capabilities.includes(NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY) ||
     (parent && (!capabilities.includes(NATIVE_PARENT_CAPABILITY) || typeof api.plan_parent_batch_json !== 'function' || typeof api.unpack_parent_json !== 'function' || typeof api.unpack_parent_batch_json !== 'function' || typeof api.realize_parent_json !== 'function')) ||
-    (session &&
-      (!capabilities.includes(NATIVE_PARENT_SESSION_CAPABILITY) ||
-        typeof api.begin_parent_session_json !== 'function' ||
-        typeof api.plan_parent_session_json !== 'function' ||
-        typeof api.ack_parent_session_json !== 'function' ||
-        typeof api.abort_parent_session_json !== 'function' ||
-        typeof api.release_parent_session_json !== 'function')) ||
     typeof api.native_assembly_capability_json !== 'function' ||
     typeof api.assemble_pair_json !== 'function' ||
     typeof api.unpack_assembly_json !== 'function' ||
@@ -111,9 +101,8 @@ export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime
     parseArchitectureResult<string>(api.native_assembly_capability_json()) !== NATIVE_ASSEMBLY_CAPABILITY
   )
     throw new Error(
-      `Module maisons ancien : ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''}${session ? ` et ${NATIVE_PARENT_SESSION_CAPABILITY}` : ''} requis ; aucun appel d’assemblage effectué.`,
+      `Module maisons ancien : ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''} requis ; aucun appel d’assemblage effectué.`,
     );
-  qualified?.({ profile: 'web', service: null, capabilities: capabilities.filter((v: unknown): v is string => typeof v === 'string') });
 }
 export interface ArchitectureCallOptions {
   signal?: AbortSignal;
@@ -225,82 +214,4 @@ export function nativeParentApi(runtime?: ExecutionRuntime): NativeParentApi {
     unpackBatch: archives => callArchitecture('unpack-parent-batch', { schema_version: NATIVE_PARENT_SCHEMA, archives }, runtime),
     realize: (archive, interiors = false) => callArchitecture('realize-parent', { parent: archive, interiors }, runtime),
   };
-}
-
-/** One new API per generation run. Qualification is fresh before begin only;
- * all pages are pinned to the native incarnation+run nonce. No reconnect/rebegin
- * or legacy downgrade after failure; close calls ignore UI cancellation. */
-export function nativeParentSessionApi(runtime?: ExecutionRuntime): NativeParentSessionApi {
-  let qualification: Promise<void> | undefined,
-    engine: NativeParentEngineStatus | null = null;
-  const require = () =>
-    (qualification ??= requireNativeAssemblyCapability(runtime, true, true, value => {
-      engine = value;
-    }));
-  const call = async <T>(kind: 'begin' | 'plan' | 'ack' | 'abort' | 'release', input: unknown): Promise<T> => {
-    await require();
-    const wire = parentWire(input);
-    if (wire.bytes > PARENT_LIMITS.bytes || wire.floatSlots > PARENT_LIMITS.floatSlots || wire.rewrittenBytes > PARENT_LIMITS.rewrittenBytes) throw new Error('Native parent session input exceeds transport limits; complete call refused.');
-    if (runtime?.profile === 'local') {
-      const response = await nativeRequest(runtime, `/houses/${kind}-parent-session`, wire.json);
-      // Bound BEFORE decoding/parsing; close does not abort dispatched Rust CPU.
-      const reader = response.body?.getReader();
-      if (!reader) throw new Error('Empty native parent session response.');
-      const decoder = new TextDecoder('utf-8', { fatal: true });
-      let bytes = 0,
-        text = '';
-      try {
-        for (;;) {
-          const piece = await reader.read();
-          if (piece.done) break;
-          bytes += piece.value.byteLength;
-          if (bytes > 64 * 1024 * 1024) {
-            await reader.cancel();
-            throw new Error('Native parent session output exceeds64MiB.');
-          }
-          text += decoder.decode(piece.value, { stream: true });
-        }
-        text += decoder.decode();
-      } finally {
-        reader.releaseLock();
-      }
-      return parseArchitectureResult<T>(text);
-    }
-    const api = wasm as ArchitectureWasm;
-    const method = kind === 'begin' ? api.begin_parent_session_json : kind === 'plan' ? api.plan_parent_session_json : kind === 'ack' ? api.ack_parent_session_json : kind === 'abort' ? api.abort_parent_session_json : api.release_parent_session_json;
-    if (typeof method !== 'function') throw new Error('Native parent session export is unavailable.');
-    return parseArchitectureResult<T>(method(wire.json));
-  };
-  return {
-    require,
-    qualification: () => engine && { ...engine, capabilities: [...engine.capabilities] },
-    begin: input => call('begin', input),
-    plan: input => call('plan', input),
-    ack: receipt => call('ack', { schema_version: NATIVE_PARENT_SESSION_SCHEMA, receipt }),
-    abort: input => call('abort', input),
-    release: input => call('release', input),
-  };
-}
-
-/** Auto-routing probe only; missing capabilities are qualified legacy support,
- * while inaccessible/incoherent engines remain errors (no silent downgrade). */
-export async function nativeParentSessionSupport(runtime?: ExecutionRuntime): Promise<{ supported: boolean; reason: string }> {
-  const required = [NATIVE_ASSEMBLY_RUNTIME_CAPABILITY, NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY, NATIVE_PARENT_CAPABILITY, NATIVE_PARENT_SESSION_CAPABILITY];
-  if (runtime?.profile === 'local') {
-    const response = await nativeFetch(runtime, '/status', { cache: 'no-store' }, 4000);
-    if (!response.ok) throw new Error('Moteur local inaccessible pour qualifier la génération architecturale.');
-    const status = (await response.json()) as { service?: string; capabilities?: unknown };
-    if (status.service !== 'magna-urbis-local' || !Array.isArray(status.capabilities)) throw new Error('Statut natif invalide ; aucune génération de remplacement.');
-    const capabilities = status.capabilities;
-    const missing = required.filter(value => !capabilities.includes(value));
-    if (missing.length) return { supported: false, reason: `Moteur sans ${missing.join(', ')} : génération héritée sans contrat d’assemblage des villes.` };
-    return { supported: true, reason: 'Contrat parent/session natif disponible ; qualification figée à l’ouverture du run.' };
-  }
-  ready ??= compileHousesModule().then(module => init({ module_or_path: module }));
-  await ready;
-  const api = wasm as ArchitectureWasm;
-  const capabilities: unknown = typeof api.architecture_capabilities_json === 'function' ? parseArchitectureResult(api.architecture_capabilities_json()) : [];
-  if (!Array.isArray(capabilities)) throw new Error('Catalogue de capacités du module maisons invalide.');
-  const missing = required.filter(value => !capabilities.includes(value));
-  return missing.length ? { supported: false, reason: `Module sans ${missing.join(', ')} : génération héritée, assemblages de villes non pris en charge.` } : { supported: true, reason: 'Contrat parent/session du module disponible.' };
 }

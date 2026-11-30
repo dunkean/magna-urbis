@@ -1,4 +1,4 @@
-// One-city placement rule shared by City Bench (terrainSettlements, citybench) and the V2 (v2/testHook.ts).
+// One-city placement rule of the V2 test hook (v2/testHook.ts) and its decor exports.
 // The site itself is chosen by the Rust settlement engine (`settlements::place`, list mode); this module only
 // writes the request both pages send: the culture's site preferences and the edge margin that keeps the framed town on the map.
 import { getCulture } from '../gen/urban/culture';

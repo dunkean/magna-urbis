@@ -7,7 +7,7 @@ import { openColdVisualWindow } from './urbanColdVisualWindow';
 import { UrbanBuildingLodRenderer, type BuildingDrawOptions, type BuildingViewport } from '../render/urbanBuildingLod';
 import type { NativeBuildingProjection } from './urbanBuildingProjection';
 import type { ContourPreview } from './urbanColdOverviewCache';
-import { translateBuilding } from './urbanSnapshot';
+import { translateBuilding } from '../render/translateTown';
 
 export interface DecodedContourImage {
   source: CanvasImageSource;

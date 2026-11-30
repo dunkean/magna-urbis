@@ -9,7 +9,6 @@ import { parseProject, serializeProject, validateSettings } from '../src/v2/proj
 import { terrainCacheKey } from '../src/v2/engine';
 import { appearanceDisplayOptions, resolveSettingsAppearance, svgOptionsForDisplay } from '../src/v2/appearance';
 import { sameDisplay } from '../src/v2/displayState';
-import { readRenderColorsQuery, writeRenderColorsQuery } from '../src/ui/benchRenderColors';
 import { v2DisplayForest, v2DisplayForestAsync } from '../src/v2/displayForest';
 import type { World } from '../src/gen/types';
 import { displayWorld } from '../src/render/displayWorld';
@@ -72,18 +71,6 @@ describe('shared render customization', () => {
     expect(exported.buildings).toBe(false);
     expect(sameDisplay(display, { ...display, colors: { ...display.colors, road: '#ffffff' } })).toBe(false);
     expect(sameDisplay(display, { ...display, colors: Object.fromEntries(Object.entries(display.colors!).reverse()) })).toBe(true);
-  });
-  it('round trips bench colour tokens without dropping unrelated query settings or retaining resets', () => {
-    const query = new URLSearchParams('seed=42&color_road=%23112233');
-    const colors = readRenderColorsQuery(query);
-    expect(colors).toEqual({ road: '#112233' });
-    delete colors.road;
-    colors.contour = '#abcdef';
-    writeRenderColorsQuery(query, colors);
-    expect(query.get('seed')).toBe('42');
-    expect(query.has('color_road')).toBe(false);
-    expect(readRenderColorsQuery(query)).toEqual(colors);
-    expect(readRenderColorsQuery(new URLSearchParams('color_road=red&color_paper=%22%3E'))).toEqual({});
   });
   it('rejects malformed or unknown colour tokens at the project boundary', () => {
     for (const value of [[], null, { road: 'red' }, { road: '#fff' }, { road: 'url(#paint)' }, { imaginary: '#123456' }]) expect(() => validateRenderColors(value)).toThrow();

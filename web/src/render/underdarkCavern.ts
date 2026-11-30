@@ -410,7 +410,7 @@ export function cavernReveal(x: number, y: number, orbitDistance: number, exagge
   const radius = Math.max(220, (1.1 * orbitDistance) / Math.max(exaggeration, 0.2));
   return [x, y, radius, radius * 0.02];
 }
-/** The roof (lid) of the cave, cut away around the focus. Translated to WGSL by web/scripts/wgsl_shaders_3d.ts. */
+/** The roof (lid) of the cave, cut away around the focus. */
 export const CAVERN_ROOF_GLSL = {
   vertex: `#version 300 es
 precision highp float;

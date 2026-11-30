@@ -1,4 +1,4 @@
-/** RPG pins in the Names and labels panel (the City Bench RPG labels): a switch, a pin type and its text, "Place on map", and the
+/** RPG pins in the Names and labels panel: a switch, a pin type and its text, "Place on map", and the
  * list of placed pins (rename, frame, delete). Pins are `settings.naming.rpgPins`; the map label layer draws them
  * (v2/mapLabels.ts applyRpgPins, render/mapLabels.ts buildMapLabels). */
 import type { Vec2 } from '../gen/types';

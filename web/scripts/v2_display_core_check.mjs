@@ -43,12 +43,12 @@ try {
     };
     // Vite appends HMR revision queries to dependencies; instrument the exact same module instance.
     const source = await (await fetch(root + '/v2/client.ts')).text();
-    const url = source.match(/import\((["'])([^"']*\/benchRenderer\.ts[^"']*)\1\)/)?.[2] ?? root + '/v2/benchRenderer.ts';
-    const { BenchRenderer } = await import(url);
+    const url = source.match(/import\((["'])([^"']*\/mapRenderer\.ts[^"']*)\1\)/)?.[2] ?? root + '/v2/mapRenderer.ts';
+    const { MapRenderer } = await import(url);
     for (const name of ['draw', 'drawLive']) {
-      const draw = BenchRenderer.prototype[name];
+      const draw = MapRenderer.prototype[name];
       if (!draw) continue;
-      BenchRenderer.prototype[name] = function (...args) {
+      MapRenderer.prototype[name] = function (...args) {
         window.__activeBench = this;
         const t = performance.now(),
           result = draw.apply(this, args);

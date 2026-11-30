@@ -11,7 +11,7 @@
  * --viewer-water-vector-tint uniform opts into one untyped-vector fill/stroke tint; source-classes remains the default.
  * --viewer-water-symbol-width-px 1.25 explicitly opts into nonphysical all-water map symbols.
  * --viewer-resolution 2048x1280. Browser/SSE/worker stay alive until the seven-level tour exits. */
-import { chromium } from 'playwright';
+import { launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -43,7 +43,7 @@ const option = (name, fallback) => {
   if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`${name} requires a value`);
   return args[index + 1];
 };
-const base = option('--url', 'http://127.0.0.1:5197').replace(/\/$/, '');
+const base = option('--url', V2_BASE).replace(/\/$/, '');
 const neural = option('--neural', 'http://127.0.0.1:8893').replace(/\/$/, '');
 const width = Number(option('--width', '40000')),
   seed = option('--seed', 'surface-proof-40km');
@@ -727,8 +727,7 @@ const summarizeBody = value => {
 };
 report.initialService = await serviceStatus();
 await save();
-const cachedBrowser = process.env.LOCALAPPDATA && resolve(process.env.LOCALAPPDATA, 'ms-playwright/chromium_headless_shell-1208/chrome-headless-shell-win64/chrome-headless-shell.exe');
-const browser = await chromium.launch({ ...(cachedBrowser && existsSync(cachedBrowser) ? { executablePath: cachedBrowser } : { channel: option('--channel', 'msedge') }), headless: true, args: ['--use-angle=swiftshader'] });
+const browser = await launchV2Chrome();
 const interrupted = () => {
   report.interrupted = true;
   stopViewer();
@@ -929,6 +928,7 @@ try {
     network.push(entry);
     console.error(`${entry.url}: ${entry.message}`);
   });
+  let neuralCapture;
   page.on('response', async response => {
     if (response.url().startsWith(`${base}/surface-live/reply/`)) {
       const request = response.request();
@@ -950,21 +950,27 @@ try {
     try {
       const metadata = response.headers()['x-neural-meta'];
       if (metadata) entry.meta = JSON.parse(metadata);
-      if (response.url().includes('/generate?') && response.ok() && !report.neuralOutput) {
-        const bodyBytes = await response.body();
-        if (bodyBytes.length !== 1024 * 1024 * 4) throw new Error('Fresh neural output is not a 1024² FP32 heightfield');
-        await writeFile(paths.neuralHeightfield, bodyBytes);
-        report.neuralOutput = {
-          path: paths.neuralHeightfield,
-          bytes: bodyBytes.length,
-          width: 1024,
-          height: 1024,
-          extentM: 40000,
-          sampleSpacingM: 40000 / 1024,
-          sourceStage: 'raw Python neural response before Magna reconstruction/hydrology',
-          sha256: createHash('sha256').update(bodyBytes).digest('hex'),
-          meta: entry.meta,
-        };
+      if (response.url().includes('/generate?') && response.ok() && !neuralCapture) {
+        neuralCapture = (async () => {
+          const bodyBytes = await response.body();
+          const { resolution: n, extent } = entry.meta ?? {};
+          if (!Number.isSafeInteger(n) || n < 2 || extent !== width || bodyBytes.length !== n * n * Float32Array.BYTES_PER_ELEMENT) throw new Error('Fresh neural response does not match its FP32 grid metadata');
+          await writeFile(paths.neuralHeightfield, bodyBytes);
+          report.neuralOutput = {
+            path: paths.neuralHeightfield,
+            bytes: bodyBytes.length,
+            width: n,
+            height: n,
+            extentM: extent,
+            sampleSpacingM: extent / n,
+            sourceStage: 'raw Python neural response before Magna reconstruction/hydrology',
+            sha256: createHash('sha256').update(bodyBytes).digest('hex'),
+            meta: entry.meta,
+          };
+        })().catch(error => {
+          entry.captureError = String(error);
+        });
+        await neuralCapture;
       }
       if (response.url().includes('/refinement/register')) entry.registration = await response.json();
       const body = response.request().postData();
@@ -975,46 +981,52 @@ try {
       entry.captureError = String(error);
     }
   });
-  const query = new URLSearchParams({ standalone: '1', profile: 'web', source: 'neural-python', neural, width: String(width), seed, relief: 'mountains', climate: 'temperate', auto: '0', render: 'svg' });
+  const query = new URLSearchParams({ source: 'neural-python', neural, width: String(width), seed, relief: 'mountains', climate: 'temperate' });
   if (decoderModel) query.set('decoderModel', decoderModel);
   if (geologyScenario) query.set('surface_geology', geologyScenario);
-  report.url = `${base}/terrainbench.html?${query}`;
+  await openV2(page, base, { profile: 'web', quality: 'full' });
+  report.url = page.url();
+  report.renderer = await require4090(page);
   console.log(`Generating fresh ${width / 1000} × ${width / 1000} km source ${seed}…`);
-  await page.goto(report.url, { waitUntil: 'domcontentloaded', timeout: 120000 });
   report.status = 'generating';
   await save();
-  let generated = false;
-  while (Date.now() - began < timeoutMs) {
-    const state = await page.evaluate(() => ({
-      ready: typeof window.magnaBenchContext?.ready === 'function' && window.magnaBenchContext.ready(),
-      neuralState: document.querySelector('#neuralState')?.textContent ?? '',
-      status: document.querySelector('#status')?.textContent ?? '',
-      pipelineStatus: document.querySelector('#pipelineStatus')?.textContent ?? '',
-      hydroStatus: document.querySelector('#hydroStatus')?.textContent ?? '',
-      exportPresent: !!document.querySelector('#pipelineSurface'),
-    }));
-    const entry = { elapsedMs: Date.now() - began, ...state, service: await serviceStatus() };
+  await page.evaluate(
+    ({ width, seed, neural, decoderModel }) =>
+      window.__v2Test.prepareRegion({
+        extent: width,
+        options: { seed, coast: 'none' },
+        generation: 'neural',
+        runtime: { backend: 'rust', source: 'neural-python', compute: 'auto', pythonServer: neural },
+        terrain: { relief: 'mountains', climate: 'temperate', coastMask: 0, neuralFit: 'crop', compute: 'wasm', ...(decoderModel ? { decoderModel } : {}) },
+      }),
+    { width, seed, neural, decoderModel },
+  );
+  let generation;
+  const running = runV2Stage(page, 'region').then(
+    result => {
+      generation = { result };
+    },
+    error => {
+      generation = { error };
+    },
+  );
+  while (!generation && Date.now() - began < timeoutMs) {
+    await Promise.race([running, new Promise(resolve => setTimeout(resolve, 5000))]);
+    const entry = { elapsedMs: Date.now() - began, status: await page.locator('#job-log').textContent(), service: await serviceStatus() };
     progress.push(entry);
-    await writeFile(paths.progress, JSON.stringify(entry, null, 2));
+    await writeFile(paths.progress, JSON.stringify(progress, null, 2));
     await save();
     console.log(JSON.stringify({ progress: entry }));
-    if (state.ready && state.exportPresent && entry.service.generated > report.initialService.generated) {
-      generated = true;
-      break;
-    }
-    if (state.ready && /Rust engine error:|runtime unavailable|Service unavailable|generation failed/i.test(state.status)) throw new Error(`Fresh generation failed: ${state.status}`);
     if (entry.service.state === 'error') throw new Error(`Neural source failed: ${entry.service.message}`);
     if (errors.some(error => error.type === 'pageerror')) throw new Error('Fresh terrain generation reported a browser runtime error');
-    await new Promise(resolve => setTimeout(resolve, 5000));
   }
-  if (!generated || !(await page.evaluate(() => window.magnaBenchContext?.ready()))) throw new Error('Fresh source generation timed out without an actual completed source calculation');
+  if (generation?.error) throw generation.error;
+  if (!generation?.result || !((await serviceStatus()).generated > report.initialService.generated)) throw new Error('Fresh source generation did not produce a new neural result');
+  await neuralCapture;
+  await settleV2(page);
   await page.screenshot({ path: paths.screenshot, fullPage: false });
-  const optionsSummary = page.locator('#pipelineTransfer details > summary');
-  if (await optionsSummary.count()) await optionsSummary.click();
   console.log('Exporting fresh source as MUFSURF1…');
-  const downloadPromise = page.waitForEvent('download', { timeout: 240000 });
-  await page.locator('#pipelineSurface').click();
-  const download = await downloadPromise;
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 240000 }), page.evaluate(query => window.__v2Test.exportSurface(query, 'fresh-source.surfacebin'), query.toString())]);
   await download.saveAs(paths.source);
   const sourceBytes = await readFile(paths.source),
     packet = decodeSurfaceBinary(sourceBytes);
@@ -1061,10 +1073,8 @@ try {
   if (args.includes('--native-packet')) {
     if (!report.neuralOutput) throw new Error('Cannot export a native packet without the actual captured neural response');
     const beganNative = performance.now(),
-      raw = await readFile(paths.neuralHeightfield),
-      n = 1024,
-      spacingM = 40000 / n;
-    const meta = report.neuralOutput.meta;
+      raw = await readFile(paths.neuralHeightfield);
+    const { width: n, extentM, sampleSpacingM: spacingM, meta } = report.neuralOutput;
     const world = compileSurfaceWorld({
       seed: parseInt(hashString(seed), 16),
       terrain: {
@@ -1080,7 +1090,7 @@ try {
           sourceLOD: 0,
           sourceLODKnown: false,
           nativeSpacingM: spacingM,
-          provenance: `Exact fresh Python /generate 1024² FP32 response over 40 km, before Magna reconstruction/hydrology; sha256=${report.neuralOutput.sha256}; model=${JSON.stringify(meta.selectedModels)}`,
+          provenance: `Exact fresh Python /generate ${n}² FP32 response over ${extentM} m, before Magna reconstruction/hydrology; sha256=${report.neuralOutput.sha256}; model=${JSON.stringify(meta.selectedModels)}`,
         },
       },
       climate: packet.world.climate,
@@ -1095,7 +1105,7 @@ try {
       urban: { buildings: [], occupationBuildings: [], roads: [] },
       candidates: [],
       source: {
-        meta: { id: `raw-neural-${seed}`, seed, width: 40000, created: new Date().toISOString(), query: new URL(report.url).search.slice(1) },
+        meta: { id: `raw-neural-${seed}`, seed, width: extentM, created: new Date().toISOString(), query: query.toString() },
         generation: meta,
         sourceStage: report.neuralOutput.sourceStage,
         heightfieldSha256: copiedHash,
@@ -1103,7 +1113,7 @@ try {
       },
     };
     const nativeBytes = encodeSurfaceBinary(nativePacket),
-      path = resolve(out, 'raw-neural-1024.surfacebin');
+      path = resolve(out, `raw-neural-${n}.surfacebin`);
     await writeFile(path, nativeBytes);
     report.nativePacket = { path, bytes: nativeBytes.length, grid: { width: n, height: n, spacingM }, sha256: copiedHash, durationMs: performance.now() - beganNative };
     console.log(JSON.stringify({ nativePacket: report.nativePacket }));
@@ -1177,6 +1187,7 @@ try {
   report.finalService = await serviceStatus();
   report.status = 'complete';
   report.durationMs = Date.now() - began;
+  await settleV2(page);
   await page.screenshot({ path: resolve(out, 'fresh-source-after-refinement.png') });
   await save();
   console.log(JSON.stringify({ result: { status: report.status, durationMs: report.durationMs, widthM: width, sourceBytes: report.source.bytes, neuralOutput: report.neuralOutput, live: report.live, paths, errors } }));

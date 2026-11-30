@@ -283,15 +283,6 @@ fn build(r:&PlacementRequest,occupied_parts:&[Surface],occupied_roof_parts:&[Sur
     let physical_entry=old_physical.entry.as_ref().unwrap();
     let mut cached_public_contact=None;
     if frontage_selection_enabled()&&r.accesses.iter().filter(|a|a.kind=="public"&&a.id==old.access_id).count()>1{
-        // The original connector's complete native candidate base, installed
-        // before path choice. The ordinary readmission repeats its own guards.
-        // This scope retains no city graph and changes no query/collision caps.
-        let _prefix_candidate=super::super::parent_session::candidate_land(&r.id,||{
-            let mut parts=vec![map_surface(&old_prepared.plan_local,&old.transform)];
-            parts.extend(old_physical.occupation_parts.iter().map(|s|map_surface(s,&old.transform)));
-            parts.extend(physical_entry.retained_passages.iter().map(|s|map_surface(s,&old.transform)));
-            unite(&parts)
-        })?;
         // Move/cache the SECOND existing connector evaluation; do not add one.
         // No pose, segment admission, source resolution or RNG draw occurs.
         report.incumbent_connector_evaluations+=1;
@@ -348,8 +339,6 @@ fn build(r:&PlacementRequest,occupied_parts:&[Surface],occupied_roof_parts:&[Sur
         }else if area(&intersection(&roof,&obstacles))>0.0001{Some("necessary roof intersects retained land/portal or external occupation".into())
         }else if area(&intersection(&old.roof_footprint,&body))>0.0001{Some("necessary body intersects incumbent roof".into())
         }else if area(&intersection(&occupied_roofs,&body))>0.0001{Some("necessary body intersects another retained roof".into())
-        }else if let Err(error)=super::super::parent_session::necessary_clear(&r.id,&body,&roof){
-            Some(format!("necessary native prefix: {error}"))
         }else{
             report.necessary_terrain_checks+=1;
             match r.terrain.foundation_bounds(&body){
@@ -385,8 +374,6 @@ fn build(r:&PlacementRequest,occupied_parts:&[Surface],occupied_roof_parts:&[Sur
                 }else if area(&intersection(&roof,&obstacles))>0.0001{Some("owned roof intersects retained land/portal or external occupation".into())
                 }else if area(&intersection(&old.roof_footprint,&occupation))>0.0001{Some("owned occupation intersects incumbent roof".into())
                 }else if area(&intersection(&occupied_roofs,&occupation))>0.0001{Some("owned occupation intersects another retained roof".into())
-                }else if let Err(error)=super::super::parent_session::necessary_clear(&r.id,&occupation,&roof){
-                    Some(format!("owned native prefix: {error}"))
                 }else{
                     report.necessary_terrain_checks+=1;
                     let bearing=unite(&old_physical.bearing_parts.iter().map(|p|map_surface(p,&transform)).collect::<Vec<_>>());
@@ -433,7 +420,6 @@ fn build(r:&PlacementRequest,occupied_parts:&[Surface],occupied_roof_parts:&[Sur
     let internal=InternalAccessTarget{branch_id:&first.id,path:&first.path,occupied:&route_occupied,support_roof_world:&old.roof_footprint,
         observed:std::cell::RefCell::new(None),evaluations:std::cell::Cell::new(0)};
     let mut child=r.clone();child.id=format!("{}/native-member/1",r.id);
-    super::super::parent_session::register_member(&r.id,&child.id)?;
     let mut added=None;
     for (_,axis,_,transform) in poses.into_iter().take(4){
         report.new_admissions+=1;

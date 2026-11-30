@@ -1,4 +1,6 @@
-# Neighborhoods and parcels in Terrain Bench
+# Neighborhoods and parcels
+
+Open **Cities** in the [V2 preview](../../../../desktop-v2/README.md) to generate and inspect plans, parcels and buildings. The Terrain Bench and Urban Bench descriptions below record the earlier prototype.
 
 ## Dispersion and gaps — October 20, 2026
 
@@ -15,7 +17,7 @@ Propagation can cross a cell without allocating it to the city. Gaps follow a de
 
 Initial values remain moderate. For a stronger effect: cohesion 0.6, satellites 0.5, branches 0.6 and gaps 100 m. Settings are retained in links, decors and workshops; drafts do not replace applied values. Old links without these fields retain 1 / 0 / 0 and their previous growth. Explicitly imposed geometric foundations and vector strips retain their behavior. This is bounded procedural growth, not an economic simulation or complete urban history; dendritic guides remain suggestions of form.
 
-Targeted checks: `cargo test -p magna-urbis-core --lib urban::footprint`, `npx vitest run --project fast tests/urbanRust.bridge.test.ts` and `node scripts/urban_sparse_ui_check.mjs` from `web/` for the last two. Validation recorded 57 native urban and 7 bridge tests passing; browser check without error, exact replay and preservation of the plan during parcel recomputation. Strict Clippy, WASM compilation, typecheck and builds passed.
+Targeted checks: `cargo test -p magna-urbis-core --lib urban::footprint`, `npx vitest run --project fast tests/urbanRust.bridge.test.ts` from `web/` for the bridge tests. Validation recorded 57 native urban and 7 bridge tests passing; browser check without error, exact replay and preservation of the plan during parcel recomputation. Strict Clippy, WASM compilation, typecheck and builds passed.
 
 ## October 13, 2026 redesign
 
@@ -31,7 +33,7 @@ Parceling offers cultural recipes, strips, oriented subdivision, competing front
 
 **Reserve**, **Allocated land**, **Centers and identities**, **Access** and **Growth phases** layers do not rerun the engine. Rural occupation and regional-network substitution use allocated land. Old links without `footprint` remain in **Legacy** mode; only applied settings are shared.
 
-Native corpus: `cargo run --release -p magna-urbis-core --example urban_refonte -- --repeat --out out/urban-refonte.json`. Options `--case`, `--population`, `--seed` and `--geometry` allow replay and measurements on fixed inputs. Browser: `node scripts/urban_refactor_ui_check.mjs http://localhost:5173/urbanbench.html` from `web/`. To compare footprints on plain and valley: `node scripts/urban_natural_scenes_check.mjs`. Replay of the reported site uses `node scripts/urban_natural_ui_check.mjs` and its local decor.
+Native corpus: `cargo run --release -p magna-urbis-core --example urban_refonte -- --repeat --out out/urban-refonte.json`. Options `--case`, `--population`, `--seed` and `--geometry` allow replay and measurements on fixed inputs.
 
 See the [implementation note](../../../../../docs/REFONTE_URBAINE_IMPLEMENTATION_2026-10-13.md) for validation and limits. History remains a light chronology of footprints and mergers; houses and a complete economic simulation remain independent stages. Water precision still depends on the terrain-provided raster, up to 512².
 
@@ -53,13 +55,13 @@ In Terrain Bench, **Auto** applies urban menus after a short pause without recal
 
 An exported decor passes **applied** urban settings, seeds and targeted settlement to Urban Bench. Without its own urban parameters in the link, Urban Bench uses that configuration instead of defaults. Stages are enabled there for working on catalogue decors exported without city generation. An explicit Urban Bench link takes priority over the decor, including road settings. Reattaching the same file also retains current road settings. **Open Terrain Bench** carries current urban and road settings, selection and disabled-road state when roads are removed. With identical terrain, city, roads, options and seeds, both benches produce the same streets, blocks and parcels.
 
-Changing style also restores regional roads when SVG rendering rebuilds layers. Both benches' Fantasy styles use the same mask: native allocated land with holes retained and regional approaches replaced by urban roads. Smoothing preserves small-neighborhood area and locally repairs protected cells without restoring the entire stair-step contour. Check: `node scripts/urban_styles_ui_check.mjs` (Terrain SVG/WebGL styles, Urban styles and five road renderings).
+Changing style also restores regional roads when SVG rendering rebuilds layers. Both benches' Fantasy styles use the same mask: native allocated land with holes retained and regional approaches replaced by urban roads. Smoothing preserves small-neighborhood area and locally repairs protected cells without restoring the entire stair-step contour. The prototype browser check covered its SVG and WebGL styles and five road renderings.
 
 A spatial index accelerates frontage lookup without changing selection. Deep residential parcels are bounded by their cultural depth; inaccessible backland remains garden, even in a large block that terrain prevents subdividing. A block without retained frontage does not produce fictitiously accessible residential parcels.
 
 The worker retains Rust terrain between calls. A browser refusing workers uses the same WASM calls on the page. A terrain, settlement or road change invalidates dependent neighborhoods. Stale responses do not replace current generation.
 
-Checks from `rust/`: `cargo test -p magna-urbis-core urban --lib`, `cargo clippy -p magna-urbis-core -p magna-urbis-wasm --all-targets -- -D warnings`, `cargo check -p magna-urbis-core -p magna-urbis-wasm --target wasm32-unknown-unknown`. From `web/`: `npm run typecheck`, `npm run build`, `npm run build:terrain`. The shared browser check runs from `web/` with `node scripts/urban_workshop_ui_check.mjs http://localhost:5173/urbanbench.html path/to/map.decor`. It checks isolated scenes, exact replay, plan import and return to the map. A `file:///.../rust/out/browser/urbanbench.html` URL checks the same offline flow, with `testbench.html` in the same directory. `node scripts/urban_composition_ui_check.mjs http://localhost:5173/urbanbench.html` checks on a frozen flat intersection the clustered village with suburbs, town phases, enclosures, unapplied settings and exact replay. Captures and `.decor` file are written to `web/out/urban-composition/`.
+For current browser coverage, run `npm run test:v2` from `web/`. Native urban tests run from `rust/` with `cargo test -p magna-urbis-core urban --lib`.
 
 During October 13 validation, the frontage index alone was measured on six fixed layouts: 1.20× to 11.72× faster, 4.72× on the sum of medians, with bit-identical outputs. This isolates the index before morphology and depth changes; it does not measure an overall gain on different cities. Frozen inputs, captures and measurements from that session are in `web/out/urban-audit-frozen/` (ignored local outputs).
 
@@ -73,13 +75,8 @@ Neighborhoods and blocks inherit their phase; **Recipes · By phase** passes tha
 
 This stage restores complete-settlement composition to evaluate neighborhoods and blocks in context. Local routing and subdivision remain the existing native operators; it adds neither houses nor a monument generator.
 
-`web/src/ui/urbanbench.html` (`http://localhost:5173/urbanbench.html` with `npm run dev:terrain`) prototypes the same stages 6 and 7 without the terrain → water → settlements → roads pipeline. It loads **decors**: the exact raster passed to Rust by Terrain Bench, settlements, roads and vector water from a map, in `.decor` format (`web/src/ui/decor.ts`).
+Urban Bench loaded **decors** containing the retained raster, settlements, roads and vector water in the `.decor` format (`web/src/ui/decor.ts`). Its isolated workshop could import a plan, recompute parcels and send the result back to the map.
 
-- Export the current map: **Export decor** in the Settlements stage.
-- Export a varied batch (terrain, coasts, rivers, roads, sizes, cultures): `node scripts/export_decors.mjs [--count 100] [--force]` from `web/`, with the development server running. Files go to `web/decors/` (ignored by Git) with `index.json`; `--index` rebuilds the index after manual removal.
-- City seed: a decor place (same roads, seed and neighborhoods as Terrain Bench) or a free seed placed on the map (P), with population, culture and radius. Regional roads can be recomputed with the seed.
-- The offline-built bench (`npm run build:terrain`) opens or receives `.decor` files by drag and drop.
-- **Neighborhood / parcel workshop** opens the historical editor with the same Rust calls as the map. It supports isolated scenes, reference parcel shapes and import of the exact plan displayed on the map. Recomputing parcels retains blocks; **Apply settings to map** transfers settings. The link stores both spaces. The workshop alone opens at `urbanbench.html?space=workshop`; `testbench.html?engine=rust` redirects there. The original TypeScript testbench remains independent of Rust.
 - **8 · Land use** reuses `gen/landuse/rural.ts` and the TypeScript application's Canvas 2D rendering: fields and furrows, hedges, farm tracks, orchards, gardens, meadows, woods and marshes. Decor terrain, water levels and roads feed a temporary adapter (`ui/urbanLanduseData.ts`). Neighborhoods reserve their exact footprint even without houses; other decor places retain projected reserves. Farm buildings also await house integration. Calculation runs in a Worker with local fallback. Moving the city or regenerating neighborhoods recomputes landscapes; changing parcels, style, textures or opacity retains geometry. Biome, seed and display are saved in the link. **Land use** hides the layer. The **Generate land use** checkbox in stage 8 also disables calculations, including ongoing ones; its state is saved in the link. Rust rendering and the native urban model are unchanged.
 
   Canvas follows the SVG camera using TypeScript-engine LODs and caches. Retained terrain is the background for color blending. **Foliage and canopy** replaces circles with irregular, shaded crowns that join in forest and align in orchards; **Classic symbols** allows comparison. Painted textures remain available. Foliage patterns are vector, deterministic and shared with SVG export. Trees are placed individually with minimum spacing and subtle shades, without a repeating tile. Their centers belong to the wooded area; crowns remain whole and may extend outside its boundary. Orchards retain rows. Furrows use the city's TypeScript preset scale independently of loaded decor width.
@@ -96,7 +93,7 @@ Stage 6 offers a second culture, its area share and two distributions: `mixMode=
 
 `siteAdaptation` (0–2, default 1) strengthens local following of contours and shores, including for grids. Axes generated on slopes compare detours with the direct route even when it respects maximum grade; simplification retains the detour's benefit. Imported regional roads and bridges retain their paths. Old Legacy-mode links without these fields retain previous behavior; modern plans receive new defaults.
 
-Targeted validation: `cargo test -p magna-urbis-core urban --lib`, usual Clippy/WASM checks, and from `web/`: `node scripts/urban_influences_ui_check.mjs` (plain), then `node scripts/urban_influences_ui_check.mjs http://127.0.0.1:5173/urbanbench.html --terrain` (slope and river). These also check unapplied drafts and exact replay. Captures remain in `web/out/urban-influences*/`.
+Historical runs covered flat land, slopes, rivers, unapplied drafts and exact replay. Captures remain in `web/out/urban-influences*/`.
 
 `axisAlignment=regional` (new default) aligns the foundation, major axes and local street field with the tangent of incoming major regional roads. Rank, width and proximity prioritize major axes over tracks; artificial footprint guides do not drive this selection. Terrain and shores then adapt the alignment. The `culture` choice and explicit orientation overrides retain priority. The browser check also accepts `--aligned` for a principal axis at 27°.
 
@@ -104,7 +101,7 @@ The panel keeps shape, growth, fabric and accessibility visible. Regeneration is
 
 Regional roads crossing the core are the place's framework: cultural axes no longer duplicate those branches and extend only missing directions, with their tangent and width. Accessible growth favors dry shores according to cultural affinities; accretion shifts its land budget toward water without moving roads or building on water.
 
-Width transitions are handled before reserving streets in blocks. Drawing uses the same tapered strips as Rust. Peripheral roads now border allocated land and reuse nearby parallel corridors. A road at the foot of the inner enclosure often appears; other draws let parcels reach the wall. Impassable terrain or slopes interrupt this road without inventing a crossing. The reported Swahili case is checked by `node scripts/urban_junctions_ui_check.mjs`.
+Width transitions are handled before reserving streets in blocks. Drawing uses the same tapered strips as Rust. Peripheral roads now border allocated land and reuse nearby parallel corridors. A road at the foot of the inner enclosure often appears; other draws let parcels reach the wall. Impassable terrain or slopes interrupt this road without inventing a crossing. The prototype junction check included the reported Swahili case.
 
 Planned growth is no longer offered in the panel; old links fall back to automatic mode. Explicit square, rectangular, polygonal and circular forms remain available. A square cultural enclosure retains its straight foundation; an open city regains natural growth.
 
@@ -117,10 +114,10 @@ Worker results are immutable snapshots: SVG path and road-cut caches are invalid
 Reproducible measurements from `web/`, with an active Vite server and Chrome:
 
 ```sh
-node scripts/generation_perf.mjs http://localhost:5173/urbanbench.html out/perf.json
-node scripts/generation_perf.mjs http://localhost:5173/urbanbench.html out/perf-after.json out/perf.json
+node scripts/generation_perf.mjs http://127.0.0.1:5174/v2.html out/perf.json
+node scripts/generation_perf.mjs http://127.0.0.1:5174/v2.html out/perf-after.json out/perf.json
 npx tsx scripts/ts_generation_perf.ts 3
 node scripts/ts_generation_browser_perf.mjs http://localhost:5173
 ```
 
-The first check measures three native browser scenes, worker transfer, rendering completion and palette changes. It compares complete geometries and SVG (attribute order normalized). Compare WASM builds with the same profile on the same machine; times are not test thresholds. The last script also accepts a reference TypeScript module URL and report path to alternate before/after measurements. The existing native corpus `urban_refonte --geometry` exports complete inputs and outputs for byte-equality checks, including coasts, rivers and relief. With `TS_PERF_APP=town` or `city`, the browser TypeScript script measures generation of the whole application; the reference module must then export `generate`. `World` comparison excludes only duration diagnostics. `TS_PERF_RUNS` sets the number of measured runs after a warmup run.
+Use a running V2 dev server for the first two commands. They compare stage timings and geometry hashes on fixed scenes. Use a running V1 dev server for the last command. Compare WASM builds with the same profile on the same machine; times are not test thresholds. The last script also accepts a reference TypeScript module URL and report path to alternate before/after measurements. The existing native corpus `urban_refonte --geometry` exports complete inputs and outputs for byte-equality checks, including coasts, rivers and relief. With `TS_PERF_APP=town` or `city`, the browser TypeScript script measures generation of the whole application; the reference module must then export `generate`. `World` comparison excludes only duration diagnostics. `TS_PERF_RUNS` sets the number of measured runs after a warmup run.

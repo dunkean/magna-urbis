@@ -1,0 +1,110 @@
+[
+  {
+    "culture": "european-organic",
+    "scale": "village-sel",
+    "map": "city-01-river-plain-s",
+    "site": "plain"
+  },
+  {
+    "culture": "medina",
+    "scale": "village-sel",
+    "map": "city-05-arid-plateau-s",
+    "site": "hilltop"
+  },
+  {
+    "culture": "chinese",
+    "scale": "village-sel",
+    "map": "city-continental-river-s",
+    "site": "meander"
+  },
+  {
+    "culture": "aztec",
+    "scale": "village-sel",
+    "map": "city-snow-river-s",
+    "site": "hilltop"
+  },
+  {
+    "culture": "barbarian-norse",
+    "scale": "village-sel",
+    "map": "city-09-boreal-river-s",
+    "site": "valley"
+  },
+  {
+    "culture": "sahel",
+    "scale": "village-sel",
+    "map": "city-savanna-coast-s",
+    "site": "estuary"
+  },
+  {
+    "culture": "european-organic",
+    "scale": "village2k",
+    "map": "city-13-temperate-valley-s",
+    "site": "valley"
+  },
+  {
+    "culture": "bastide",
+    "scale": "village2k",
+    "map": "city-01-river-plain-s",
+    "site": "plain"
+  },
+  {
+    "culture": "medina",
+    "scale": "village2k",
+    "map": "city-06-desert-valley-s",
+    "site": "meander"
+  },
+  {
+    "culture": "chinese",
+    "scale": "village2k",
+    "map": "city-continental-river-s",
+    "site": "confluence"
+  },
+  {
+    "culture": "japanese-jokamachi",
+    "scale": "village2k",
+    "map": "city-14-oceanic-archipelago-s",
+    "site": "island"
+  },
+  {
+    "culture": "roman-core",
+    "scale": "village2k",
+    "map": "city-04-mountain-bay-s",
+    "site": "harbor"
+  },
+  {
+    "culture": "elven",
+    "scale": "village2k",
+    "map": "city-15-lake-plateau-s",
+    "site": "lakeshore"
+  },
+  {
+    "culture": "dwarven",
+    "scale": "village2k",
+    "map": "city-08-cold-peaks-s",
+    "site": "pass"
+  },
+  {
+    "culture": "venetian-lagoon",
+    "scale": "village2k",
+    "map": "city-wetland-coast-s",
+    "site": "estuary"
+  },
+  {
+    "culture": "maya",
+    "scale": "village2k",
+    "map": "city-12-rainforest-ridges-s",
+    "site": "spur"
+  },
+  {
+    "culture": "swahili-stone-town",
+    "scale": "village2k",
+    "map": "city-savanna-coast-s",
+    "site": "harbor"
+  },
+  {
+    "culture": "russian-kremlin",
+    "scale": "village2k",
+    "map": "city-09-boreal-river-s",
+    "site": "hilltop"
+  }
+]

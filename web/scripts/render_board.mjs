@@ -1,8 +1,11 @@
+// Default V2 rows, in order: Atlas, Cadastre, Topographic, Satellite, Satellite Painted, Parchment.
+// Illustration is hidden in V2. Compare boards by the style ID and zoom in meta.json, since row order can change.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { chromium } from 'playwright';
+import { launchWebGpuChrome } from './webgpu_headless.mjs';
+import { launchV2Chrome, openV2, require4090, runV2Stage, settleV2, setV2GroundVariant, assertV2GroundVariant } from './v2_browser_driver.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2),
@@ -11,14 +14,17 @@ const args = process.argv.slice(2),
     return i < 0 ? fallback : args[i + 1];
   };
 const port = Number(arg('port', '')),
-  label = arg('label', '');
+  label = arg('label', ''),
+  referenceLabel = arg('compare-to', '');
 if (!Number.isInteger(port) || port < 5191 || port > 5199 || !/^[\w.-]+$/.test(label))
-  throw Error('Usage: --port 5191..5199 --label name [--styles a,b] [--zooms far,mid,near] [--three-d] [--season s] [--climate zone] [--relief-climate zone] [--camera-from label] [--recipe-patch json] [--page v2.html]');
-const styles = arg('styles', 'atlas,cadastre,topographic,satellite,parchment,illustration').split(',');
+  throw Error('Usage: --port 5191..5199 --label name [--styles a,b] [--zooms far,mid,near] [--three-d] [--season s] [--climate zone] [--relief-climate zone] [--camera-from label] [--compare-to label] [--recipe-patch json] [--variant id]');
+const styles = arg('styles', 'atlas,cadastre,topographic,satellite,satellite-2,parchment').split(',');
 const zooms = arg('zooms', 'far,mid,near').split(','),
   steps = { far: 0, mid: 5, near: 9 };
 for (const z of zooms) if (!(z in steps)) throw Error(`Unknown zoom ${z}`);
 const out = path.join(web, 'out/render-board', label);
+if (referenceLabel && (!/^[\w.-]+$/.test(referenceLabel) || ['.', '..', label].includes(referenceLabel))) throw Error(`Invalid reference board ${referenceLabel}`);
+const reference = referenceLabel ? JSON.parse(fs.readFileSync(path.join(web, 'out/render-board', referenceLabel, 'meta.json'), 'utf8')) : undefined;
 fs.mkdirSync(out, { recursive: true });
 const start = Date.now(),
   elapsed = () => Date.now() - start;
@@ -26,10 +32,10 @@ const meta = {
   label,
   commit: process.env.RENDER_BOARD_COMMIT || null,
   started: new Date().toISOString(),
-  page: arg('page', 'v2.html'),
+  page: 'v2.html',
   viewport: { width: 1400, height: 1000 },
   seed: 'magna-urbis-v2',
-  source: 'procedural',
+  reference: referenceLabel || undefined,
   styles,
   zooms,
   wheel: { point: { x: 680, y: 200 }, deltaY: -240, steps },
@@ -45,15 +51,18 @@ function save() {
   meta.timings.totalMs = elapsed();
   fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify(meta, null, 2));
   const cols = [...zooms, ...(args.includes('--three-d') ? ['3d'] : [])];
+  const source = meta.source === 'neural' ? 'Neural' : meta.source === 'procedural' ? 'Procedural' : 'Source unavailable';
   fs.writeFileSync(
     path.join(out, 'index.html'),
-    `<!doctype html><meta charset="utf-8"><title>${esc(label)} render board</title><style>body{font:14px system-ui;background:#181b20;color:#eee;margin:24px}table{border-collapse:collapse;width:100%}td,th{padding:8px;border:1px solid #424750}img{width:100%;min-width:180px}th{position:sticky;top:0;background:#252a32}a{color:#abd7ff}td:first-child{font-weight:bold}small{color:#bdc5d0}</style><h1>${esc(label)}</h1><p>Procedural · ${meta.seed} · 1400×1000 · one chain · <a href="meta.json">metadata</a></p><p><small>Wheel: (${meta.wheel.point.x}, ${meta.wheel.point.y}), −240 px × 0 / 5 / 9. 3D: default fitted camera retained across styles.</small></p><table><thead><tr><th>Style</th>${cols.map(z => `<th>${z}</th>`).join('')}</tr></thead><tbody>${styles
+    `<!doctype html><meta charset="utf-8"><title>${esc(label)} render board</title><style>body{font:14px system-ui;background:#181b20;color:#eee;margin:24px}table{border-collapse:collapse;width:100%}td,th{padding:8px;border:1px solid #424750}img{width:100%;min-width:180px}th{position:sticky;top:0;background:#252a32}a{color:#abd7ff}td:first-child{font-weight:bold}small{color:#bdc5d0}</style><h1>${esc(label)}</h1><p>${source} · ${esc(meta.seed)} · 1400×1000 · one chain · <a href="meta.json">metadata</a></p><p><small>Wheel: (${meta.wheel.point.x}, ${meta.wheel.point.y}), −240 px × 0 / 5 / 9. 3D: default fitted camera retained across styles.</small></p><table><thead><tr><th>Style</th>${cols.map(z => `<th>${z}</th>`).join('')}</tr></thead><tbody>${styles
       .map(
         s =>
           `<tr><td>${esc(s)}</td>${cols
             .map(z => {
               const shot = meta.shots.find(i => i.style === s && i.zoom === z);
-              return `<td>${shot ? `<a href="${shot.file}"><img loading="lazy" src="${shot.file}" alt="${esc(s)} ${z}"></a><small>${esc(shot.option)} · ${esc(shot.scaleLabel ?? '3D')}</small>` : '—'}</td>`;
+              const baseline = reference?.shots.find(i => i.style === s && i.zoom === z);
+              const comparison = baseline ? ` · <a href="../${encodeURIComponent(referenceLabel)}/${encodeURIComponent(path.basename(baseline.file))}">reference</a>` : '';
+              return `<td>${shot ? `<a href="${shot.file}"><img loading="lazy" src="${shot.file}" alt="${esc(s)} ${z}"></a><small>${esc(shot.option)} · ${esc(shot.scaleLabel ?? '3D')}${comparison}</small>` : '—'}</td>`;
             })
             .join('')}</tr>`,
       )
@@ -67,12 +76,7 @@ const timer = setTimeout(() => {
   browser?.close().finally(() => process.exit(2));
 }, 600000);
 try {
-  browser = await chromium.launch({
-    channel: 'chrome',
-    headless: true,
-    env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2b85' },
-    args: args.includes('--webgpu') ? ['--use-angle=d3d11', '--enable-unsafe-webgpu', '--use-webgpu-adapter=d3d12', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'] : ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'],
-  });
+  browser = args.includes('--webgpu') ? await launchWebGpuChrome() : await launchV2Chrome();
   // Restrict only processes launched by this browser. Never select by image name.
   if (process.platform === 'win32') {
     try {
@@ -142,64 +146,36 @@ try {
         );
       };
     });
-  await page.goto(`http://127.0.0.1:${port}/${meta.page}?test=1&quality=full&lang=fr&source=procedural${args.includes('--webgpu') ? '&renderer=webgpu' : ''}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await openV2(page, `http://127.0.0.1:${port}`, { quality: 'full', lang: 'fr', source: 'procedural', ...(args.includes('--webgpu') ? { renderer: 'webgpu' } : {}) });
+  meta.renderer = await require4090(page);
   await page.locator('#map-style').waitFor();
-  await page.waitForTimeout(6000);
-  const proc = page.locator('button', { hasText: /^\s*Proc/ }).first();
-  if (await proc.count()) {
-    await proc.click();
-    await page.waitForTimeout(1500);
-    meta.notes.push('Clicked procedural source');
-  } else throw Error('Procedural source button missing; refusing an unverified generation');
-  await page.locator('#seed').fill(meta.seed);
-  await page.locator('#seed').dispatchEvent('change');
-  await page.locator('#expert-open').click();
-  meta.recipe = JSON.parse(await page.locator('#expert-json').inputValue());
-  // --climate <zone> edits the recipe like the climate strip does (zone + its classic biome); every other parameter stays.
-  // --relief-climate <zone> keeps that zone's landforms and water (default map: temperate) under the new climate.
-  // --recipe-patch '<json>' deep-merges into the recipe (e.g. an underdark map: {"options":{"biome":"underdark"},"terrain":{"relief":"cavern"}}).
+  meta.recipe = await page.evaluate(() => window.__v2Test.settings());
+  meta.recipe.options.seed = meta.seed;
   const recipePatch = arg('recipe-patch', '') ? JSON.parse(arg('recipe-patch', '')) : null;
   if (recipePatch) {
-    const merge = (a, b) => {
-      for (const [k, v] of Object.entries(b)) a[k] = v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object' ? merge(a[k], v) : v;
-      return a;
+    const merge = (base, patch) => {
+      for (const [key, value] of Object.entries(patch)) {
+        base[key] = value && typeof value === 'object' && !Array.isArray(value) ? merge(base[key] ?? {}, value) : value;
+      }
+      return base;
     };
     merge(meta.recipe, recipePatch);
-    meta.recipePatch = recipePatch;
-    await page.locator('#expert-json').fill(JSON.stringify(meta.recipe));
-    await page.locator('#expert-apply').click();
-    await page.waitForTimeout(500);
-    const refused = await page.locator('#expert-error').textContent();
-    if (refused) throw Error(`Recipe refused: ${refused}`);
-    await page.locator('#expert-open').click();
-    meta.recipe = JSON.parse(await page.locator('#expert-json').inputValue());
   }
-  if (arg('climate', '') || arg('relief-climate', '')) {
-    const zoneBiome = { temperate: 'temperate', mediterranean: 'temperate', continental: 'forest', nordic: 'forest', alpine: 'forest', arctic: 'tundra', steppe: 'steppe', desert: 'desert', savanna: 'steppe', tropical: 'tropical', wetland: 'temperate' }; // src/gen/biomes.ts climateZoneBiome
-    const zone = arg('climate', ''),
-      relief = arg('relief-climate', '');
-    for (const z of [zone, relief].filter(Boolean)) if (!(z in zoneBiome)) throw Error(`Unknown climate zone ${z}`);
-    meta.climate = { zone: zone || null, reliefClimate: relief || null, defaultBiome: meta.recipe.options.biome };
-    meta.recipe.terrain = { ...meta.recipe.terrain, ...(zone ? { climate: zone } : {}), ...(relief ? { reliefClimate: relief } : {}) };
-    if (zone) meta.recipe.options.biome = zoneBiome[zone];
-    await page.locator('#expert-json').fill(JSON.stringify(meta.recipe));
-    await page.locator('#expert-apply').click();
-    await page.waitForTimeout(500);
-    const refused = await page.locator('#expert-error').textContent();
-    if (refused) throw Error(`Recipe refused: ${refused}`);
-    await page.locator('#expert-open').click();
-    meta.recipe = JSON.parse(await page.locator('#expert-json').inputValue());
+  const zone = arg('climate', '');
+  const reliefClimate = arg('relief-climate', '');
+  if (zone || reliefClimate) {
+    const zoneBiome = { temperate: 'temperate', mediterranean: 'temperate', continental: 'forest', nordic: 'forest', alpine: 'forest', arctic: 'tundra', steppe: 'steppe', desert: 'desert', savanna: 'steppe', tropical: 'tropical', wetland: 'temperate' };
+    meta.recipe.terrain = { ...meta.recipe.terrain, ...(zone ? { climate: zone } : {}), ...(reliefClimate ? { reliefClimate } : {}) };
+    if (zoneBiome[zone]) meta.recipe.options.biome = zoneBiome[zone];
   }
-  await page.evaluate(() => document.querySelector('#expert-dialog').close());
-  if (!args.includes('--neural') && (meta.recipe.generation !== 'procedural' || !String(meta.recipe.runtime?.source).startsWith('procedural'))) throw Error('Recipe did not confirm procedural source');
-  if (args.includes('--neural')) meta.source = String(meta.recipe.runtime?.source);
-  meta.timings.readyMs = elapsed();
-  await page.locator('#run-chain').click();
-  await page.waitForTimeout(1500);
-  await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false', null, { timeout: 330000 });
-  await page.waitForTimeout(6000);
-  if (await page.locator('#map-canvas').isHidden()) throw Error(`Generation failed: ${await page.locator('#toast').textContent()}`);
-  meta.timings.chainDoneMs = elapsed();
+  await page.evaluate(recipe => window.__v2Test.loadSettings(recipe), meta.recipe);
+  meta.recipe = await page.evaluate(() => window.__v2Test.settings());
+  meta.seed = meta.recipe.options.seed;
+  meta.source = meta.recipe.generation;
+  meta.stages = {};
+  for (const stage of ['region', 'settlements', 'cities']) meta.stages[stage] = await runV2Stage(page, stage);
+  await settleV2(page);
+  meta.timings.generated = elapsed();
   meta.status = await page.locator('#footer-status').textContent();
   meta.jobLog = await page.locator('#job-log').textContent();
   meta.generationToast = await page.locator('#toast').textContent();
@@ -223,57 +199,39 @@ try {
   console.log('HEIGHTMAP', JSON.stringify(meta.heightmap));
   meta.options = await page.locator('#map-style option').evaluateAll(os => os.map(o => ({ value: o.value, label: o.textContent, disabled: o.disabled })));
   console.log('OPTIONS', JSON.stringify(meta.options));
-  const aliases = {
-    atlas: ['atlas'],
-    cadastre: ['cadastre', 'plan', 'cadastral'],
-    topographic: ['topographic', 'topo', 'topography'],
-    satellite: ['satellite', 'natural', 'render-v2', 'render3d'],
-    natural: ['natural', 'satellite', 'render-v2', 'render3d'],
-    parchment: ['parchment'],
-    illustration: ['illustration', 'illustrated', 'fantasy'],
-  };
   function resolveStyle(style) {
-    const list = aliases[style] ?? [style];
-    for (const id of list) if (meta.options.some(o => o.value === id && !o.disabled)) return id;
-    const words = { atlas: /atlas/i, cadastre: /cadastre|plan|cadastr/i, topographic: /topo/i, satellite: /satellite|natural|render v2/i, parchment: /parch/i, illustration: /illustr/i };
-    const match = meta.options.find(o => !o.disabled && (words[style] ?? new RegExp(style, 'i')).test(o.label));
-    if (!match) throw Error(`No style alias for ${style}`);
-    meta.notes.push(`Closest style: ${style} -> ${match.value}`);
-    return match.value;
+    if (!meta.options.some(option => option.value === style && !option.disabled)) throw new Error(`Map style unavailable: ${style}`);
+    return style;
   }
   await page.addStyleTag({
     content: `html,body,#app{width:100%!important;height:100%!important;overflow:hidden!important}.app-header,#sidebar,.mobile-toggle,.map-topbar,.map-bottom,.map-compass,.map-tools,.map-hint,.inspector-mode,.places-panel,.inspector,.toast,.hint,.legend-strip,.progress-card,.city3d-bar,.city3d-info,.city3d-help,#editor-dock,#header-menu,*:has(#scene-controls):not(:has(#map-canvas)),*:has(#editor-dock):not(:has(#map-canvas)){visibility:hidden!important;pointer-events:none!important}.workspace{display:block!important;position:fixed!important;inset:0!important;height:100vh!important}.map-area{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}.city3d{position:absolute!important;inset:0!important}`,
   });
   await page.waitForTimeout(1000);
-  const settle = async (delay = 3000) => {
-    await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') !== 'true' && document.querySelector('#render-status')?.hidden !== false, null, { timeout: 240000 });
-    await page.waitForTimeout(delay);
-  };
+  const settle = () => settleV2(page);
+  const variant = arg('variant');
   async function shot(style, option, zoom) {
     if (!(await page.locator('#map-canvas').count())) throw Error(`Map DOM disappeared before ${style}-${zoom}`);
+    const frame = await settle();
+    await assertV2GroundVariant(page, variant);
     const scaleLabel = zoom === '3d' ? null : await page.locator('#scale-label').textContent();
     const record = {
       style,
       option,
+      variant,
       zoom,
       file: `${style}-${zoom}.png`,
       scaleLabel,
       approxPixelsPerMetre: scaleLabel ? 80 / Number(scaleLabel.replace(/[^\d]/g, '')) : null,
       ...(zoom === '3d' ? { camera: 'Default fitted orbit camera, retained across styles; no navigation input' } : {}),
-      renderStatus: await page
-        .locator('#render-status')
-        .textContent()
-        .catch(() => null),
+      frame,
       ms: elapsed(),
     };
-    await page.evaluate(() => window.__v2Test?.prepareCapture());
     await page.screenshot({ timeout: 200000, path: path.join(out, record.file) });
     meta.shots.push(record);
     console.log('SHOT', JSON.stringify(record));
     save();
   }
-  // Warm the painted 3D shaders early; keep the requested contact-sheet row order.
-  meta.captureOrder = args.includes('--three-d') && styles.includes('illustration') ? ['illustration', ...styles.filter(s => s !== 'illustration')] : styles;
+  meta.captureOrder = styles;
   for (const style of meta.captureOrder) {
     const option = resolveStyle(style);
     await page.evaluate(value => {
@@ -281,7 +239,8 @@ try {
       select.value = value;
       select.dispatchEvent(new Event('change', { bubbles: true }));
     }, option);
-    await settle(5000);
+    if (variant) await setV2GroundVariant(page, variant);
+    await settle();
     if (args.includes('--no-text')) {
       await page.evaluate(() => {
         const box = document.querySelector('[data-setting-path="appearance.composition.text.visible"]');
@@ -290,7 +249,7 @@ try {
         box.dispatchEvent(new Event('input', { bubbles: true }));
         box.dispatchEvent(new Event('change', { bubbles: true }));
       });
-      await settle(1500);
+      await settle();
     }
     if (arg('season', '')) {
       const named = { winter: 0, spring: 0.25, summer: 0.5, autumn: 0.75 },
@@ -304,7 +263,7 @@ try {
         box.dispatchEvent(new Event('input', { bubbles: true }));
         box.dispatchEvent(new Event('change', { bubbles: true }));
       }, v);
-      await settle(2500);
+      await settle();
     }
     await page.evaluate(() => document.querySelector('#fit-map').click());
     await settle();
@@ -327,18 +286,18 @@ try {
     if (args.includes('--three-d')) {
       await page.evaluate(() => document.querySelector('#view3d').click());
       await page.waitForFunction(() => document.querySelector('#view3d')?.getAttribute('aria-pressed') === 'true', null, { timeout: 60000 });
-      await settle(6000);
+      await settle();
       if (cameraFrom && !meta.cameraRestored) {
         if (!Number.isFinite(cameraFrom.scale)) throw Error('The --camera-from board holds the camera of the removed separate 3D view');
         await page.evaluate(c => window.__v2Test.setCamera3d(c), cameraFrom);
         meta.cameraRestored = arg('camera-from', '');
-        await settle(4000);
+        await settle();
       }
       meta.camera3d ??= await page.evaluate(() => window.__v2Test?.camera3d());
       if (arg('hold')) await page.waitForTimeout(Number(arg('hold')));
       await shot(style, option, '3d');
       await page.evaluate(() => document.querySelector('#view3d').click());
-      await settle(1000);
+      await settle();
     }
   }
   meta.completed = true;
@@ -348,7 +307,6 @@ try {
   process.exitCode = 1;
   if (page && !page.isClosed()) {
     meta.failureUrl = page.url();
-    await page.screenshot({ path: path.join(out, 'failure.png'), timeout: 5000 }).catch(() => {});
     await page
       .content()
       .then(html => fs.writeFileSync(path.join(out, 'failure.html'), html))

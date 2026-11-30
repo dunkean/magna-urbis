@@ -138,7 +138,7 @@ pub(super) fn finish(r:&PlacementRequest,occupied:&Surface,old:PlanBuilding,targ
         let body=map_surface(&rectangle(0.,0.,dims[0],dims[1]),&transform);
         let roof=map_surface(&rectangle(-eave,-eave,dims[0]+2.*eave,dims[1]+2.*eave),&transform);
         if !contains(&allowed_body,&body)||!contains(&land,&body)||!contains(&roof_rights,&roof)
-            ||area(&intersection(&body,&neighbors))>0.0001||area(&intersection(&roof,&neighbors))>0.0001||parent_session::necessary_clear(&r.id,&body,&roof).is_err() {
+            ||area(&intersection(&body,&neighbors))>0.0001||area(&intersection(&roof,&neighbors))>0.0001 {
             update(|report|report.last_necessary_refusal=Some("necessary cadastral/buildable/roof/occupation guard".into()));return None;
         }
         update(|report|report.terrain_evaluations+=1);

@@ -7,7 +7,6 @@ import { beginUrbanBuildingStage, exportUrbanBuildingChunks, importUrbanBuilding
 import { openColdCityViewport, type ColdCityViewport } from '../src/ui/urbanColdCityViewport';
 import { createColdStreamWindow } from '../src/ui/urbanColdStreamWindow';
 import { projectNativeBuildingChunk } from '../src/ui/urbanBuildingProjection';
-import { createUrbanBuildingPanelState } from '../src/ui/urbanBuildingsPanel';
 import { createNativeSiteStore, createUnboundSiteStore, projectUrbanSite } from '../src/ui/urbanSiteStore';
 import { SvgOverviewRaster } from './helpers/urbanSvgOverviewRaster';
 import { OverviewTestBackend } from './helpers/urbanOverviewTestBackend';
@@ -153,26 +152,6 @@ it('warms restored architectural cache without a global child scan and uses mani
   expect(c.backend.reads).toEqual([]);
   view.dispose();
   expect(view.stats.residentBuildings).toBe(0);
-});
-it('actual selected-building panel reads one exact archived context by ID without constructing a full session or granting editing', async () => {
-  const c = await city(),
-    view = await openColdCityViewport(c.backend, c.state, options);
-  const panel = createUrbanBuildingPanelState({ seed: 'B4', visible: true, appearance: { style: 'cartographic', diagnostic: 'none' }, cold: c.state }, { readColdBuilding: (_state, id) => view.read(id, 'selection') });
-  const actual = chunks[1].buildings[0];
-  panel.select(actual.id);
-  await panel.whenSelectionIdle();
-  expect(panel.selection.status).toBe('ready');
-  let opened = false;
-  await panel.openSelected(async (b, scene) => {
-    opened = true;
-    expect(b).toEqual(actual);
-    expect(await resolveArchivedPlan(b, scene!)).toEqual(await resolveArchivedPlan(actual, chunks[1]));
-  });
-  expect(opened).toBe(true);
-  expect(c.backend.reads).toEqual([1]);
-  expect(view.originBinding).toBe('unbound');
-  await settled(view);
-  view.dispose();
 });
 it('preserves exact native exports/imports/snapshot fields while viewport cache and explicit inspection change only disposable children', async () => {
   const c = await city();

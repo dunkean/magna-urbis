@@ -1,6 +1,3 @@
-import { mountTextOverlay3d } from '../src/ui/textOverlay3d';
-import type { Terrain3d } from '../src/ui/terrain3d';
-import { TerrainProjection } from '../src/ui/view3d/terrain/projection';
 import { TEXT_GROUPS } from '../src/render/textLayer';
 import { buildMapLabels, placeMapLabels, estimateWidth, type MapLabelWorld } from '../src/render/mapLabels';
 import { placedMapLabelsSvg } from '../src/render/svgLabels';
@@ -316,71 +313,4 @@ describe('independent text composition', () => {
     drawTileRoads(ctx as unknown as CanvasRenderingContext2D, [road], box, 1);
     expect(ctx.strokes).toBe(2);
   });
-});
-
-it('caps and throttles 3D placement, then does no work for a still camera', () => {
-  vi.useFakeTimers();
-  try {
-    const ctx = { font: '', setTransform: vi.fn(), clearRect: vi.fn(), measureText: vi.fn(() => ({ width: 7 })), strokeText: vi.fn(), fillText: vi.fn() };
-    const canvas = { width: 0, height: 0, style: {}, setAttribute() {}, getContext: () => ctx, remove() {} };
-    vi.stubGlobal('document', { createElement: () => canvas });
-    vi.stubGlobal('devicePixelRatio', 1);
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
-    const host = { clientWidth: 1024, clientHeight: 800, append() {} } as unknown as HTMLElement;
-    const projector = vi.fn(() => ({ scale: 1, project: (x: number, y: number) => [x, y] as [number, number] }));
-    const overlay = mountTextOverlay3d(host, () => ({ labelProjector: projector }) as unknown as Terrain3d);
-    const text = presetComposition('parchment').text;
-    text.density = 'low';
-    text.levels = { ...text.levels, places: 100 };
-    const world: MapLabelWorld = { names: { family: 'french', town: '', entries: Array.from({ length: 1000 }, (_, i) => ({ id: String(i), kind: 'farm', text: 'a', rank: 0, anchor: { x: (i % 30) * 32 + 20, y: Math.floor(i / 30) * 22 + 20 } })) } };
-    const labels = buildMapLabels(world, 'parchment', PALETTES.parchment, text);
-    overlay.set({ labels, text, palette: PALETTES.parchment });
-    vi.runOnlyPendingTimers();
-    expect(ctx.fillText).toHaveBeenCalledTimes(90);
-    expect(projector).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
-    const measured = ctx.measureText.mock.calls.length;
-    vi.advanceTimersByTime(1000);
-    expect(projector).toHaveBeenCalledTimes(1);
-    expect(ctx.measureText).toHaveBeenCalledTimes(measured);
-    overlay.invalidate();
-    overlay.invalidate();
-    overlay.invalidate();
-    expect(vi.getTimerCount()).toBe(1);
-    vi.runOnlyPendingTimers();
-    expect(projector).toHaveBeenCalledTimes(2);
-    expect(ctx.measureText).toHaveBeenCalledTimes(measured);
-    overlay.dispose();
-    expect(vi.getTimerCount()).toBe(0);
-  } finally {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('projects 3D anchors using terrain heights and rejects the frustum and terrain horizon', () => {
-  const view = {
-    layer: { x: 0, y: 0, width: 1000 },
-    active: true,
-    width: 800,
-    height: 600,
-    heightRange: 100,
-    camera: { x: 0, y: 0, exaggeration: 1, distance: 1000 },
-    heightAt: () => 0,
-    surface: (_x: number, _y: number) => 0,
-    frameGeometry: () => ({ eye: [0, 10, 0], targetHeight: 0, forward: [0, 0, 1], right: [1, 0, 0], up: [0, 1, 0], focal: 300 }),
-  };
-  const projector = () => new TerrainProjection(view, view as never, view as never, () => []).labelProjector();
-  const projection = projector()!;
-  expect(projection.project(0, 100)?.[0]).toBe(400);
-  expect(projection.project(0, -100)).toBeNull();
-  expect(projection.project(1000, 100)).toBeNull();
-  view.surface = (_x, y) => (y > 40 && y < 60 ? 20 : 0);
-  expect(projector()!.project(0, 100)).toBeNull();
 });

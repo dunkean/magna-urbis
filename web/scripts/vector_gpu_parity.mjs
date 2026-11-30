@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { chromium } from 'playwright';
+import { launchV2Chrome, require4090 } from './v2_browser_driver.mjs';
+import { launchWebGpuChrome } from './webgpu_headless.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2),
@@ -142,12 +143,7 @@ const timer = setTimeout(() => {
   browser?.close().finally(() => process.exit(2));
 }, 1200000);
 try {
-  browser = await chromium.launch({
-    channel: 'chrome',
-    headless: true,
-    env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2b85' },
-    args: args.includes('--webgpu') ? ['--use-angle=d3d11', '--enable-unsafe-webgpu', '--use-webgpu-adapter=d3d12', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'] : ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'],
-  });
+  browser = args.includes('--webgpu') ? await launchWebGpuChrome() : await launchV2Chrome();
   // Restrict only processes launched by this browser. Never select by image name.
   if (process.platform === 'win32') {
     try {
@@ -181,6 +177,7 @@ try {
     }),
   );
   await page.goto(`http://127.0.0.1:${port}/${meta.page}?test=1${args.includes('--plain') ? '' : '&quality=full'}&lang=fr&source=procedural${args.includes('--webgpu') ? '&renderer=webgpu' : ''}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  meta.renderer = await require4090(page);
   await page.locator('#map-style').waitFor();
   await page.waitForTimeout(6000);
   if (!(await page.evaluate(() => !!globalThis.__muVectorEngine?.get))) throw Error('globalThis.__muVectorEngine is missing on this page: build/serve a tree with src/render/vectorEngine.ts registered (see web/out/vector-gpu-2026-11-12/DESIGN.md)');

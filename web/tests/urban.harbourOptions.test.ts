@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { urbanControlFields } from '../src/v2/urbanControlSchema';
 vi.mock('../../rust/pkg/wasm/magna_urbis_wasm.js', () => ({ default: vi.fn(), SettlementTerrain: class {} }));
 import { createUrbanEngine, defaultLayoutConfig, layoutExtent, normalizeLayoutConfig, type Layout, type UrbanRequest } from '../../rust/bridge/urban';
 import { encodeSituation, decodeSituation } from '../src/ui/citySituation';
@@ -88,11 +88,8 @@ it('puts numeric port controls in their theme and migrates old toggles', async (
   expect(normalizeLayoutConfig({ shelteredHarbour: true, portShelter: 0 }, true).portShelter).toBe(0);
   expect(defaultLayoutConfig().portDetachment).toBe(1);
   expect(defaultLayoutConfig().portShelter).toBe(0);
-  const source = readFileSync(new URL('../src/ui/terrainUrban.ts', import.meta.url), 'utf8');
-  const controls = source.slice(source.indexOf('const portControls'), source.indexOf('const wallParameter'));
-  for (const key of ['portDetachment', 'portShelter']) expect(controls).toContain(`data-config="${key}" type="range"`);
-  expect(controls).toContain('<summary>Port</summary>');
-  expect(controls).toContain('title="0 :');
+  const fields = urbanControlFields();
+  for (const key of ['portDetachment', 'portShelter']) expect(fields.find(field => field.path === `layout.${key}`)).toMatchObject({ type: 'number', section: 'ports', min: 0, help: expect.any(String) });
   for (const value of [0, 0.5, 1]) {
     const layoutConfig = { ...defaultLayoutConfig(), portDetachment: value, portShelter: 1 - value };
     const q = new URLSearchParams({ urban: JSON.stringify({ layoutConfig }) }).toString();

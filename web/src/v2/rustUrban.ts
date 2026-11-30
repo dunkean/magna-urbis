@@ -164,7 +164,7 @@ export function urbanBackend(settings: V2Settings): 'typescript' | 'rust' | 'nat
 export function rustSettlementRaster(world: World): SettlementRaster {
   const terrain = world.terrain,
     grid = terrain.height;
-  // A world opened from a saved decor keeps the decor's own raster: placement, roads and towns read City Bench's exact ground.
+  // A world opened from a saved decor keeps the decor's own raster: placement, roads and towns all read the same ground.
   const decor = (terrain as typeof terrain & { v2DecorRaster?: SettlementRaster }).v2DecorRaster;
   if (decor && decor.width === world.mapSize) return decor;
   const native = (terrain as typeof terrain & { v2NativeTerrain?: import('../../../rust/bridge/terrain').TerrainData }).v2NativeTerrain;
@@ -283,7 +283,7 @@ export function cityGroundOf(world: World): CityGroundRaster {
 }
 
 /** Regional roads of a V2 town, for its generation and its 3D bridges: the retained native network split at its
- * crossings and ranked by class, exactly as City Bench sends it (`cityTownRoads`). A TypeScript region has no
+ * crossings and ranked by class (`cityTownRoads`). A TypeScript region has no
  * native network and keeps its projected roads. */
 const townRoads = new WeakMap<object, Street[]>();
 const NO_ROADS: NonNullable<World['roads']> = [];
@@ -300,7 +300,7 @@ export function townRoadStreets(world: World): Street[] {
   if (!streets) townRoads.set(roads, (streets = roads.filter(r => !r.urban).map(road => ({ path: road.path, widths: road.path.map(() => road.width), rank: road.kind === 'major' ? 1 : road.kind === 'minor' ? 2 : 3, role: 'regional' }))));
   return streets;
 }
-/** Site archetype of a V2 town (layout `siteArchetypes`), from its native placement record as City Bench reads it. */
+/** Site archetype of a V2 town (layout `siteArchetypes`), from its native placement record. */
 export function townSiteArchetypes(world: World, key: string, explicit?: Record<string, string>): Record<string, string> {
   const placed = (world.debug?.v2RustRegion as RustRegionSnapshot | undefined)?.placement?.settlements.find(s => s.key === key);
   const place = world.settlements?.find(s => s.key === key);
@@ -429,7 +429,7 @@ export async function generateRustTown(
   const options = { ...settings.options, ...settings.local[key], culture: settings.local[key]?.culture ?? String(world.stats['v2.culture:' + key] ?? place.culture), population };
   const resolved = resolveRustUrbanControls(settings, key, options),
     local = settings.urban?.local?.[key];
-  // Same site archetype as City Bench's quarters request (kinds.rs reads it for the village form and the defences).
+  // kinds.rs uses the placed archetype for the village form and defences.
   const geometry = geometryConfigs(resolved.layout, resolved.parcels);
   const config = { ...resolved, ...geometry, layout: { ...geometry.layout, siteArchetypes: townSiteArchetypes(world, key, resolved.layout.siteArchetypes), fixedSites: cityFixedSites([place]) } };
   const target = through ?? local?.through ?? settings.urban?.through ?? 'buildings';
@@ -840,7 +840,7 @@ export async function generateRustTown(
   if (stageIndex >= 3) {
     const styleOnlyChange = !!snapshot.scene && snapshot.siteBaseKey === siteBaseKey && snapshot.requestKey !== requestKey;
     const { styleEditScope, withSiteSeeds, blockPartitions, siteBlocks, mergeSites, blockCount } = editScope;
-    // Same default as City Bench and the v7 sheets: city volumes raised by urban/massing.rs.
+    // The default city volumes come from urban/massing.rs.
     // The houses crate only runs for the compact/detailed architectures and for edited houses.
     const sitePartitions = (): Partition[] => (snapshot.programmePartitions ?? snapshot.partitions)!;
     const seeded = (partitions: Partition[]): Partition[] => withSiteSeeds(partitions, siteSeeds, snapshot.sites ?? previous?.sites, config.parcels);
@@ -1003,7 +1003,7 @@ export async function generateRustTown(
       snapshot.partitions = snapshot.programmePartitions ?? snapshot.partitions;
       snapshot.houseOverrides = structuredClone(relevantOverrides);
       snapshot.buildingKey = buildingKey;
-      // As in City Bench, volumes keep the programme's own capacities (no built-capacity balance).
+      // City volumes keep the programme's capacities.
       snapshot.capacityKey = buildingKey;
     } else if (architecture === 'silhouette') {
       snapshot.lastBuildingRequests = 0;

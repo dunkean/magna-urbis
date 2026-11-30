@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import type { World } from '../../src/gen/types';
-import type { TreeInputs } from '../../src/ui/terrain3dTrees';
+import type { TreeInputs } from '../../src/render/terrain3dTrees';
 import { exportTreeParts } from '../../src/v2/exportTrees';
 import { mapMetadata } from '../../src/v2/exportMetadata';
 import { encodeMapMesh, mapGlb } from '../../src/v2/meshFormats';

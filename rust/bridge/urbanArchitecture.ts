@@ -294,11 +294,6 @@ export interface ArchitectureWasm {
   realize_plan_json?(input: string): string;
   architecture_style_index_json?(): string;
   native_assembly_capability_json?(): string;
-  begin_parent_session_json?(input: string): string;
-  plan_parent_session_json?(input: string): string;
-  ack_parent_session_json?(input: string): string;
-  abort_parent_session_json?(input: string): string;
-  release_parent_session_json?(input: string): string;
   plan_parent_batch_json?(input: string): string;
   unpack_parent_json?(input: string): string;
   unpack_parent_batch_json?(input: string): string;

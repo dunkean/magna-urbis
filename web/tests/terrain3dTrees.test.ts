@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNearTrees, buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../src/ui/terrain3dTrees';
+import { buildNearTrees, buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateZone } from '../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, forestGiant, forestSocial, type ForestSocial } from '../../rust/bridge/terrainForestStature';
 import { forestHash } from '../../rust/bridge/terrainForest';

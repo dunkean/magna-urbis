@@ -1,5 +1,5 @@
 /**
- * The 2D view of the map on screen: one frame per animation frame the page asks for (BenchRenderer.drawLive).
+ * The 2D view of the map on screen: one frame per animation frame the page asks for (MapRenderer.drawLive).
  *
  * It presents each frame through the composed view (composedView.ts, the live compositor) or, when that cannot draw
  * the frame or `?display=fallback` forces it, through the fallback view (fallback/fallbackView.ts): this is the only

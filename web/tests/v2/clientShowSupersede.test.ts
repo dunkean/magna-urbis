@@ -17,8 +17,8 @@ vi.mock('../../src/ui/renderWorker?worker', () => ({
   },
 }));
 vi.mock('../../../rust/bridge/renderGeometry', () => ({ renderGeometryReady: () => true, loadRenderGeometry: async () => {} }));
-vi.mock('../../src/v2/benchRenderer', () => ({
-  BenchRenderer: class {
+vi.mock('../../src/v2/mapRenderer', () => ({
+  MapRenderer: class {
     element = {};
     set(_world: unknown, settings: { look: string }): Promise<void> {
       bench.looks.push(settings.look);
@@ -46,7 +46,7 @@ function makeClient(paths: Record<string, string>) {
     viewer,
     render: { postMessage: vi.fn() },
     world: null,
-    benchActive: false,
+    mapActive: false,
     benchPreparing: 0,
     minimalActive: false,
     showRequest: 0,
@@ -75,11 +75,11 @@ describe('StudioClient.show', () => {
     bench.releases[0]();
     await satellite;
     expect(viewer.setDirectSource).not.toHaveBeenCalled();
-    expect(state.benchActive).toBe(false);
+    expect(state.mapActive).toBe(false);
     clearTimeout((state.pendingDraw as { timer: ReturnType<typeof setTimeout> } | null)?.timer);
   });
 
-  it('runs bench sets one at a time and ends on the newest look', async () => {
+  it('runs map sets one at a time and ends on the newest look', async () => {
     const { client, viewer, state } = makeClient({ satellite: 'composite', parchment: 'composite' });
     const satellite = client.show(world, true);
     await vi.waitFor(() => expect(bench.looks).toEqual(['satellite']));
@@ -93,6 +93,6 @@ describe('StudioClient.show', () => {
     bench.releases[1]();
     await parchment;
     expect(viewer.setDirectSource).toHaveBeenCalledTimes(1);
-    expect(state.benchActive).toBe(true);
+    expect(state.mapActive).toBe(true);
   });
 });

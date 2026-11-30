@@ -5,7 +5,7 @@ import { bindProgrammeConditionControls, programmeConditionControlsHtml, program
 import { applyProgrammeAxesDraft, programmeAxesDraft } from '../src/ui/urbanProgrammeFunctions';
 import { workshopSettings, appliedWorkshopSnapshot } from '../src/ui/urbanSnapshot';
 import { encodeRecipe, decodeRecipe } from '../src/ui/recipe';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 import type { UrbanRequest } from '../../rust/bridge/urban';
 vi.mock('../../rust/pkg/wasm/magna_urbis_wasm.js', () => ({ default: vi.fn(), SettlementTerrain: class {} }));
 import { createUrbanEngine } from '../../rust/bridge/urban';
@@ -205,15 +205,10 @@ it('applied report uses only the returned/imported context and never supplies a 
   expect(invalid).toContain('&lt;img&gt;');
   expect(invalid).not.toContain('<script>');
 });
-it('state choices match actual native services and the real panel wires read/reset/report outside generic programme string assignment', () => {
+it('state choices match native services and use dedicated condition controls', () => {
   const services = JSON.parse(readFileSync(new URL('../../rust/crates/core/src/urban/services.json', import.meta.url), 'utf8'));
   expect(Object.keys(PROGRAMME_STATE_LABELS).sort()).toEqual(Object.keys(services.states).sort());
-  const source = readFileSync(new URL('../src/ui/urbanBuildingsPanel.ts', import.meta.url), 'utf8'),
-    html = programmeConditionControlsHtml();
+  const html = programmeConditionControlsHtml();
   expect(html).not.toContain('data-programme="state"');
   expect(html).not.toContain('data-programme="decay"');
-  expect(source).toContain('conditionControls.sync(context)');
-  expect(source).toContain('options.applyProgramme(conditionControls.read(');
-  expect(source).toContain("'[data-condition-reset]'");
-  expect(source).toContain('${programmeConditionEvidenceHtml(p)}');
 });

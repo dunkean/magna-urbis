@@ -1,5 +1,5 @@
 /**
- * The parametric mushroom family shared by the Underdark's wild mushrooms (ui/terrain3dFungi.ts) and the myconid
+ * The parametric mushroom family shared by the Underdark's wild mushrooms (render/terrain3dFungi.ts) and the myconid
  * dwellings (render/city3dMushroom.ts), so the town and the groves belong together.
  *
  * Each form is nine rings from the foot to the apex (a stalactite from its tip to the roof): (stem factor, cap factor,

@@ -49,16 +49,7 @@ A parcel change does not need to recompute terrain. The camera samples the retai
 
 ### Exploring the implementations
 
-After installing the tools listed in the [Rust README](../rust/README.md), run these commands from `web/`. Choose the bench to inspect; the neural service runs in a separate terminal when that source is used.
-
-| Command | Entry point |
-| --- | --- |
-| `npm run dev` | TypeScript reference application |
-| `npm run dev:terrain` | WASM build and `terrainbench.html` / `urbanbench.html` benches |
-| `npm run dev:houses` | Independent house engine, `housebench.html` |
-| `npm run neural:serve` | Optional native neural-terrain service |
-
-To reproduce a result, retain the seed, applied parameters and versions of the engine, catalogs and weights. The [house bench instructions](../rust/crates/houses/README.md) specify inputs and rejected configurations.
+For the original TypeScript map, run `npm run dev:v1` from `web/`. For Rust terrain, towns and buildings, use the [V2 launch guide](../rust/desktop-v2/README.md). To reproduce a result, retain the seed, applied parameters and versions of the engine, catalogs and weights.
 
 ## 2. Procedural terrain: noise, patterns and scales
 

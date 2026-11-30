@@ -42,7 +42,7 @@ export function assemblyNeighborParts(buildings: readonly PlacedBuilding[], pare
 
 /** Native-only bounded reader. Never opens the legacy cold session, derivative
  * repair, global overview or projection accumulator, even on cache miss. */
-export async function readBoundedAssemblyNeighbors(backend: import('./urbanBuildingChunkStore').BuildingChunkBackend, state: Pick<import('./urbanBuildingsPanel').UrbanColdBuildingState, 'store' | 'counts' | 'offset'>, box: AssemblyBounds): Promise<PlacedBuilding[]> {
+export async function readBoundedAssemblyNeighbors(backend: import('./urbanBuildingChunkStore').BuildingChunkBackend, state: Pick<import('./urbanSnapshot').UrbanColdBuildingState, 'store' | 'counts' | 'offset'>, box: AssemblyBounds): Promise<PlacedBuilding[]> {
   if ((state.offset?.x ?? 0) !== 0 || (state.offset?.y ?? 0) !== 0) throw new Error('Coordonnées natives translatées non prises en charge.');
   const { openUrbanBuildingChunks } = await import('./urbanBuildingChunkStore');
   const reader = await openUrbanBuildingChunks(backend, state.store.sceneId, { maxCachedChunks: 1, maxCacheBytes: 8 * 1024 * 1024 });

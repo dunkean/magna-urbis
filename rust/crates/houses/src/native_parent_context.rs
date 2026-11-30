@@ -51,7 +51,6 @@ fn check(state:&State,b:&PlanBuilding,land:&Surface)->Result<(),String>{
 /// Common ordinary admission and minimum witness admission call AFTER all real
 /// paths/features exist. Rejection continues their existing bounded search.
 pub(crate) fn admission_guard(b:&PlanBuilding)->Result<(),String>{
-    super::super::parent_session::guard_building(b)?;
     CURRENT.with(|cell|{
         if cell.borrow().is_none(){return Ok(());}
         let land=unite(&land_parts(b));let key=geometry_key(b)?;

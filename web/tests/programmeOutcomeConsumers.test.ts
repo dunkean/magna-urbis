@@ -9,11 +9,9 @@ import { describeUrbanBuilding } from '../src/render/buildingInspection';
 import { beginUrbanBuildingStage, openUrbanBuildingChunks } from '../src/ui/urbanBuildingChunkStore';
 import { ColdTestBackend } from './helpers/urbanBuildingColdTestBackend';
 vi.mock('../src/ui/methodNotes', () => ({ openMethodNote: vi.fn() }));
-vi.mock('../src/ui/benchHistory', () => ({ openBench: vi.fn() }));
 vi.mock('../src/ui/cityShapeEditor', () => ({ ensureEditStyles: vi.fn() }));
 // This fixture inspects the source markup without mounting a browser translation observer.
 vi.mock('../src/ui/cityInspectorLocale', async importOriginal => ({ ...(await importOriginal<typeof import('../src/ui/cityInspectorLocale')>()), localizeCityInspector: vi.fn(() => () => {}) }));
-import { urbanBuildingPanelProgrammeOutcomeHtml, urbanBuildingPanelCapacity } from '../src/ui/urbanBuildingsPanel';
 import { renderCityInspector, type CityInspectorHooks } from '../src/ui/cityInspector';
 import type { CityScene } from '../src/render/cityCanvas';
 
@@ -22,28 +20,12 @@ const old = frozen.retained_building as unknown as PlacedBuilding;
 // separately replays native planning before promoting production Rust.
 const report = expected.programme_outcome as PlanProgrammeOutcome;
 const selected = (): PlacedBuilding => ({ ...structuredClone(old), programme_outcome: structuredClone(report) });
-const state = (building: PlacedBuilding) => ({
-  seed: 'same',
-  visible: true,
-  appearance: { style: 'cartographic' as const, diagnostic: 'none' as const },
-  scene: { schema_version: '1' as const, generator_version: 'architectural-plans-2', buildings: [building], refusals: [], open_spaces: [] },
-});
-
 it('displays C1358 native report scalars without crediting requested households or useful-area proxies', () => {
   const building = selected(),
     before = structuredClone(building),
-    info = describeUrbanBuilding(building),
-    html = urbanBuildingPanelProgrammeOutcomeHtml(building);
+    info = describeUrbanBuilding(building);
   expect(info.programmeOutcome).toEqual(report);
   expect(info.capacity).toEqual({ status: 'unknown', domesticUnits: null, usefulAreaM2: null });
-  expect(html).toContain('617.90 m²');
-  expect(html).toContain('4.06 m²');
-  expect(html).toContain('613.84 m² / 0.00 m²');
-  expect(html).toContain('Déficit hors tolérance de ±10 % d’emprise');
-  expect(html).toContain('<dd>3</dd>');
-  expect(html).toContain('Ménages logés</dt><dd>Inconnus (capacité non évaluée)');
-  expect(html).toContain(PROGRAMME_OUTCOME_SCOPE);
-  expect(urbanBuildingPanelCapacity(state(building), building)).toBe('capacité non évaluée');
   expect(building).toEqual(before);
 });
 
@@ -53,11 +35,6 @@ it('keeps old, absent and null reports unknown without deriving target from prog
   building.domestic_units = 999;
   expect(describeUrbanBuilding(building).programmeOutcome).toBeNull();
   expect(projectNativeBuilding(building)).not.toHaveProperty('programme_outcome');
-  const html = urbanBuildingPanelProgrammeOutcomeHtml(building);
-  expect(html).toContain('Inconnue (rapport natif absent ou non reconnu)');
-  expect(html).not.toContain('2000');
-  expect(html).not.toContain('999');
-  expect(html).toContain('Ménages logés</dt><dd>Inconnus');
   building.programme_outcome = null;
   expect(retainedProgrammeOutcome(building.programme_outcome)).toBeNull();
 });

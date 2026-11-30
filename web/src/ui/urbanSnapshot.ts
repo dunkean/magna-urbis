@@ -1,11 +1,51 @@
 /** Exact applied urban snapshots. Geometry is translated; architectural plans in
  * `resolved` remain opaque local data and are never rewritten by the UI. */
-import type { Point, Shape } from '../../../rust/bridge/urban';
-import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
+import type { PlacementBatch, PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
 import { isArchivedPlan, registerPlanArchives } from '../../../rust/bridge/compactPlanArchive';
-import type { WorkshopState } from './testbenchUrban';
-import type { UrbanBuildingState } from './urbanBuildingsPanel';
+import { translatePoint, translateLand, translateBuildingScene } from '../render/translateTown';
+import type { Layout, LayoutConfig, ParcelConfig, Partition } from '../../../rust/bridge/urban';
+import type { UrbanBuildingAppearance } from '../render/urbanBuildingStyle';
+import type { UrbanColdSceneResponse } from './urbanScene';
+import type { IllustrationCamera } from './illustrationContext';
 
+export type UrbanColdBuildingState = Pick<UrbanColdSceneResponse, 'store' | 'counts'> & { offset?: { x: number; y: number }; cityKey?: string };
+
+export interface UrbanBuildingState {
+  seed: string;
+  visible: boolean;
+  appearance: UrbanBuildingAppearance;
+  scene?: PlacementBatch;
+  cold?: UrbanColdBuildingState;
+  generated?: boolean;
+  settings?: PlacementBatchSettings;
+  selected?: string;
+  projection?: boolean;
+  camera?: IllustrationCamera;
+}
+
+export interface UrbanCitySettings {
+  layoutConfig: LayoutConfig;
+  parcelConfig: ParcelConfig;
+  quarterSeed: string;
+  parcelSeed: string;
+  building?: Pick<UrbanBuildingState, 'seed' | 'settings' | 'generated'>;
+}
+export interface WorkshopState {
+  citySettings?: Record<string, UrbanCitySettings>;
+  /** Display preference transported with the plan; never an engine option. */
+  style?: import('../render/terrainStyle').TerrainStyle;
+  /** Applied planning population of one identified site, independent of drafts. */
+  population?: number;
+  siteKey?: string;
+  view?: 'tissue' | 'uses' | 'parcels' | 'buildings';
+  layoutConfig: LayoutConfig;
+  parcelConfig: ParcelConfig;
+  quarterSeed: string;
+  parcelSeed: string;
+  layouts?: Layout[];
+  partitions?: Partition[];
+  buildingState?: UrbanBuildingState;
+}
 /** Only an explicitly applied population edits the identified city's metadata.
  * A multi-city snapshot without a target never broadcasts one population. */
 export function applyWorkshopPopulation<T extends { key: string; population: number }>(sites: T[], state: Pick<WorkshopState, 'siteKey' | 'population' | 'layouts'>): T[] {
@@ -14,10 +54,10 @@ export function applyWorkshopPopulation<T extends { key: string; population: num
   if (!key || population === undefined || !Number.isInteger(population) || population < 1 || population > 5_000_000) return sites;
   return sites.map(site => (site.key === key ? { ...site, population } : site));
 }
-export function buildingSettings(state?: UrbanBuildingState): Omit<UrbanBuildingState, 'scene' | 'cold' | 'parent'> | undefined {
+export function buildingSettings(state?: UrbanBuildingState): Omit<UrbanBuildingState, 'scene' | 'cold'> | undefined {
   if (!state) return undefined;
-  const { scene, cold, parent, parentSelected: _parentSelected, ...settings } = state;
-  return { ...settings, generated: settings.generated ?? !!(scene || cold || parent) };
+  const { scene, cold, ...settings } = state;
+  return { ...settings, generated: settings.generated ?? !!(scene || cold) };
 }
 export function workshopSettings(state: WorkshopState): Omit<WorkshopState, 'layouts' | 'partitions'> {
   const { layouts: _layouts, partitions: _partitions, ...settings } = state;
@@ -27,50 +67,7 @@ export function workshopSettings(state: WorkshopState): Omit<WorkshopState, 'lay
  * exact geometry objects for serialization and the single iframe message copy. */
 export function appliedWorkshopSnapshot(state: WorkshopState): WorkshopState {
   const settings = structuredClone(workshopSettings(state));
-  return { ...settings, layouts: state.layouts?.slice(), partitions: state.partitions?.slice(), buildingState: settings.buildingState && { ...settings.buildingState, scene: state.buildingState?.scene, cold: state.buildingState?.cold, parent: state.buildingState?.parent } };
-}
-const point = <T extends Point>(p: T, dx: number, dy: number): T => ({ ...p, x: p.x + dx, y: p.y + dy });
-const shape = (s: Shape, dx: number, dy: number): Shape => ({ ...s, outer: s.outer.map(p => point(p, dx, dy)), holes: s.holes.map(h => h.map(p => point(p, dx, dy))) });
-const surface = (s: Shape[], dx: number, dy: number): Shape[] => s.map(p => shape(p, dx, dy));
-
-export function translateBuilding(building: PlacedBuilding, dx: number, dy: number): PlacedBuilding {
-  return {
-    ...building,
-    transform: { ...building.transform, origin: point(building.transform.origin, dx, dy) },
-    footprint: surface(building.footprint, dx, dy),
-    roof_footprint: surface(building.roof_footprint, dx, dy),
-    courtyards: surface(building.courtyards, dx, dy),
-    circulation: surface(building.circulation, dx, dy),
-    entrance: point(building.entrance, dx, dy),
-    ...(building.cartographic && { cartographic: { ...building.cartographic, ridges: building.cartographic.ridges.map(([a, b]) => [point(a, dx, dy), point(b, dx, dy)] as [Point, Point]) } }),
-    structural_foundations: building.structural_foundations?.map(foundation => ({ ...foundation, footprint: surface(foundation.footprint, dx, dy) })),
-    structural_features: building.structural_features.map(feature => ({
-      ...feature,
-      surface: surface(feature.surface, dx, dy),
-      vertices3d: feature.vertices3d.map(p => point(p, dx, dy)),
-      roof: feature.roof && { ...feature.roof, domain: surface(feature.roof.domain, dx, dy), arms: feature.roof.arms.map(arm => ({ ...arm, origin: point(arm.origin, dx, dy), domain: surface(arm.domain, dx, dy) })) },
-    })),
-    volumes: building.volumes.map(volume => ({
-      ...volume,
-      foundation: { ...volume.foundation, footprint: surface(volume.foundation.footprint, dx, dy) },
-      footprint: surface(volume.footprint, dx, dy),
-      levels: volume.levels.map(level => ({ ...level, footprint: surface(level.footprint, dx, dy) })),
-      roof_mesh: { ...volume.roof_mesh, vertices: volume.roof_mesh.vertices.map(p => point(p, dx, dy)), groups: volume.roof_mesh.groups?.map(group => ({ ...group, domain: surface(group.domain, dx, dy) })) },
-    })),
-  };
-}
-export function translateBuildingScene(scene: PlacementBatch, dx: number, dy: number): PlacementBatch {
-  return { ...scene, buildings: scene.buildings.map(building => translateBuilding(building, dx, dy)), open_spaces: scene.open_spaces.map(space => ({ ...space, surface: surface(space.surface, dx, dy) })) };
-}
-/** Layout and cadastral contracts contain points plus axis vectors. All coordinates
- * in programmes/reservations/contacts/envelopes obey the same local metric frame. */
-export function translateLand<T>(value: T, dx: number, dy: number): T {
-  if (!value || typeof value !== 'object') return value;
-  if (ArrayBuffer.isView(value)) return value;
-  if (Array.isArray(value)) return value.map(child => translateLand(child, dx, dy)) as T;
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.x === 'number' && typeof obj.y === 'number') return point(obj as unknown as Point, dx, dy) as T;
-  return Object.fromEntries(Object.entries(obj).map(([key, child]) => [key, ['axis', 'dir', 'direction', 'resolved', 'densityGrid'].includes(key) ? child : translateLand(child, dx, dy)])) as T;
+  return { ...settings, layouts: state.layouts?.slice(), partitions: state.partitions?.slice(), buildingState: settings.buildingState && { ...settings.buildingState, scene: state.buildingState?.scene, cold: state.buildingState?.cold } };
 }
 export function translateWorkshopState(state: WorkshopState, dx: number, dy: number): WorkshopState {
   const built = state.buildingState;
@@ -80,8 +77,7 @@ export function translateWorkshopState(state: WorkshopState, dx: number, dy: num
     partitions: translateLand(state.partitions, dx, dy),
     buildingState: built && {
       ...built,
-      camera: built.camera && point(built.camera, dx, dy),
-      parent: built.parent && { ...built.parent, offset: { x: (built.parent.offset?.x ?? 0) + dx, y: (built.parent.offset?.y ?? 0) + dy } },
+      camera: built.camera && translatePoint(built.camera, dx, dy),
       cold: built.cold && { ...built.cold, offset: { x: (built.cold.offset?.x ?? 0) + dx, y: (built.cold.offset?.y ?? 0) + dy } },
       scene: built.scene && translateBuildingScene(built.scene, dx, dy),
     },
@@ -111,7 +107,6 @@ export function cityWorkshopState(state: WorkshopState, key: string): WorkshopSt
   const ids = parcelIds(state, key),
     settings = state.citySettings?.[key],
     built = state.buildingState;
-  if (built?.parent && (built.parent.cityKey ?? (state.layouts?.length === 1 ? state.layouts[0].key : undefined)) !== key) throw new Error('Les archives parent doivent appartenir à la ville sélectionnée.');
   if (built?.cold && (built.cold.cityKey ?? (state.layouts?.length === 1 ? state.layouts[0].key : undefined)) !== key) throw new Error('Le stockage des maisons doit appartenir à la ville sélectionnée.');
   if (built?.scene && (built.scene.buildings.length || built.scene.refusals.length || built.scene.open_spaces.length) && ids.size === 0) throw new Error('La scène bâtie exige les identifiants des parcelles appliquées pour transférer cette ville.');
   return {
@@ -132,13 +127,6 @@ export function mergeCityWorkshop(previous: WorkshopState | undefined, incoming:
   const moved = dx === 0 && dy === 0 ? incoming : translateWorkshopState(incoming, dx, dy),
     oldScene = previous?.buildingState?.scene;
   const ids = new Set([...(previous ? parcelIds(previous, key) : []), ...parcelIds(moved, key)]);
-  const previousParent = previous?.buildingState?.parent,
-    incomingParent = moved.buildingState?.parent;
-  if (previousParent || incomingParent) {
-    if ((incomingParent?.cityKey ?? previousParent?.cityKey) !== key || previous?.layouts?.some(l => l.key !== key) || moved.layouts?.some(l => l.key !== key) || previous?.buildingState?.cold || moved.buildingState?.cold)
-      throw new Error('La fusion multi-ville ou mixte des archives parent n’est pas prise en charge ; aucun parent n’est supprimé silencieusement.');
-    return { ...moved, citySettings: { ...previous?.citySettings, ...moved.citySettings }, buildingState: moved.buildingState && { ...moved.buildingState, ...(incomingParent ? { parent: { ...incomingParent, cityKey: key }, scene: undefined, cold: undefined } : {}) } };
-  }
   const previousCold = previous?.buildingState?.cold,
     incomingCold = moved.buildingState?.cold;
   if (previousCold && (previousCold.cityKey ?? (previous?.layouts?.length === 1 ? previous.layouts[0].key : undefined)) !== key) throw new Error('La fusion de plusieurs stockages de maisons distincts doit être conservée avant remplacement.');

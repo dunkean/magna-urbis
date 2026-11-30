@@ -12,11 +12,9 @@ import { repairColdDerivedCache } from '../src/ui/urbanColdDerivedRepair';
 import { openColdVisualSource } from '../src/ui/urbanColdVisualWindow';
 import { DerivedTestBackend } from './helpers/urbanDerivedTestBackend';
 vi.mock('../src/ui/methodNotes', () => ({ openMethodNote: vi.fn() }));
-vi.mock('../src/ui/benchHistory', () => ({ openBench: vi.fn() }));
 vi.mock('../src/ui/cityShapeEditor', () => ({ ensureEditStyles: vi.fn() }));
 // The inspector translates its host through a DOM MutationObserver (f18553c1); this node test reads the French source text.
 vi.mock('../src/ui/cityInspectorLocale', async importOriginal => ({ ...(await importOriginal<typeof import('../src/ui/cityInspectorLocale')>()), localizeCityInspector: vi.fn(() => () => {}) }));
-import { urbanBuildingPanelProgrammeOutcomeHtml } from '../src/ui/urbanBuildingsPanel';
 import { renderCityInspector, type CityInspectorHooks } from '../src/ui/cityInspector';
 import type { CityScene } from '../src/render/cityCanvas';
 
@@ -58,11 +56,6 @@ it('keeps the actually measured Java housing report and immutable recorded model
     expect(visible['Richesse / facteur / besoin unitaire appliqués']).toContain(String(value.need_model.model.wealth_factor));
     expect(visible['Hypothèses enregistrées du modèle']).toContain('4.5 personnes/ménage (hypothèse)');
     expect(visible['Capacité résidentielle certifiée']).toContain('Inconnue');
-    const panel = urbanBuildingPanelProgrammeOutcomeHtml(b);
-    expect(panel).toContain(value.need_model.version);
-    expect(panel).toContain(value.version);
-    expect(panel).toContain('Surface brute mesurée');
-    expect(panel).toContain('Niveaux enregistrés par corps');
     const host = { innerHTML: '', querySelectorAll: () => [] } as unknown as HTMLElement;
     renderCityInspector(host, { built: b }, { layouts: [] } as unknown as CityScene, hooks);
     expect(host.innerHTML).toContain('Besoin utile indicatif');
@@ -80,7 +73,6 @@ it('does not infer housing models or composition for old imports from current co
   old.domestic_units = 999;
   expect(retainedProgrammeOutcome(old.programme_outcome)).toBeNull();
   expect(rows(old)['Besoin utile indicatif (modèle)']).toBe('Inconnu');
-  expect(urbanBuildingPanelProgrammeOutcomeHtml(old)).not.toContain('999');
   expect(retainedBodyInventoryRows(old)[0][1]).toContain('non archivée');
   // A changed current/source-side preference is deliberately not a retained
   // requested/resolved composition contract for an old native plan.

@@ -4,7 +4,6 @@ import raw from './fixtures/native-assembly-positive-consumer.json';
 import type { NativeAssemblyApi, NativeAssemblyArchive, RetainedNativeAssembly, RealizedNativeAssembly } from '../../rust/bridge/nativeAssemblyContract';
 import { ASSEMBLY_ARTIFACT_VERSION, parseAssemblyArtifact, readNativeAssemblyArtifact, stageNativeAssembly, type NativeAssemblyArtifact, type NativeAssemblyArtifactBackend, type StoredNativeAssemblyArtifact } from '../src/ui/nativeAssemblyStore';
 import { nativeAssemblyWindow } from '../src/ui/nativeAssemblyProjection';
-import { assemblyParentRows } from '../src/ui/nativeAssemblyBench';
 import { publishSelectedAssemblyProposal } from '../src/ui/nativeAssemblyExperiment';
 // Real native output on a SYNTHETIC site; physical tests ran separately in root.
 // This suite replays those authoritative records, not a real HTTP/native run.
@@ -87,15 +86,6 @@ it('stage -> durable archive -> cold native unpack -> member projections -> pare
   expect(realized.members.map(m => m.key)).toEqual(f.exterior.members.map(m => m.key));
   expect(realized.members.every(m => m.architecture.units.length === 1)).toBe(true);
   expect(api.assemble).not.toHaveBeenCalled();
-});
-it('shows only persisted parent model/need/composition and keeps residential capacity unknown', () => {
-  const { f } = setup(),
-    rows = assemblyParentRows(f.assembly);
-  expect(rows.find(([k]) => k === 'Ménages demandés du modèle')?.[1]).toBe('3');
-  expect(rows.find(([k]) => k === 'Composition demandée conservée')?.[1]).toBe('compound');
-  expect(rows.find(([k]) => k === 'Modèle conservé')?.[1]).toContain('not-culture-calibrated');
-  expect(rows.find(([k]) => k === 'Capacité résidentielle / utile réel')?.[1]).toContain('inconnus');
-  expect(rows.filter(([k]) => k === 'Programme parent')).toHaveLength(1);
 });
 it('rejects stale stages and wrong parent/archive association without replacing saved authority', async () => {
   const { backend, artifact, api } = setup();

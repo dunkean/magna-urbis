@@ -1,6 +1,6 @@
 import { FRACTAL_ROTATIONS } from '../../../rust/bridge/terrainAdjust';
 import type { HeightLayer, TerrainLook } from './terrain/contract';
-import { createTerrain3dNoiseSampler } from './terrain3dNoise';
+import { createTerrain3dNoiseSampler } from '../render/terrain3dNoise';
 import { floatPyramid } from '../render/floatPyramid';
 
 /** Box-filtered pyramid of a square grid, largest first (the engine's Surface). */

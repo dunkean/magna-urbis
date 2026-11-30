@@ -177,6 +177,8 @@ npm run app:v2:build   # desktop app and installer for this OS
 npm run test:v2        # V2 tests
 ```
 
+To run the original standalone V1 map with the prepared WASM packages, use `npm run dev:v1` from `web/` and open `http://127.0.0.1:5173/index.html`. Use `npm run build:v1` to build the static site in `web/dist`.
+
 The [V2 launch and packaging guide](rust/desktop-v2/README.md) covers the native engine, browser neural relief and the optional Python modules. The [Rust README](rust/README.md) describes the engine crates. Releases follow the [desktop release guide](docs/DESKTOP_RELEASE.md); the web build follows the [web publication guide](docs/WEB_PUBLICATION_FR.md).
 
 ```text

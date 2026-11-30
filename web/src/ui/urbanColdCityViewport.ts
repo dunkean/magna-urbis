@@ -7,7 +7,7 @@ import { openColdVisualSource, coldVisualVertices, type ColdVisualOptions, type 
 import { loadColdOverview, type ContourPreview, type OverviewRasterFactory } from './urbanColdOverviewCache';
 import { decodeBrowserContour, type ContourDecoder, type DecodedContourImage } from './urbanColdWindowLod';
 import { openUrbanBuildingChunks, type BuildingChunkBackend, type BuildingChunkRead, type ChunkBounds } from './urbanBuildingChunkStore';
-import { translateBuilding } from './urbanSnapshot';
+import { translateBuilding } from '../render/translateTown';
 import { UrbanBuildingLodRenderer, type BuildingDrawOptions } from '../render/urbanBuildingLod';
 import { UrbanBuildingDetailController, type BuildingDetailOptions } from '../render/urbanBuildingDetails';
 import type { NativeBuildingProjection } from './urbanBuildingProjection';

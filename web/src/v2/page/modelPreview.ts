@@ -1,4 +1,4 @@
-import { terrainFromDecor } from '../../ui/benchTerrainTransfer';
+import { terrainFromDecor } from '../../render/decorTerrainTransfer';
 import { modelPreviewFixture, modelPreviewView } from '../../render/city3d/modelPreview';
 import type { World } from '../../gen/types';
 import { type RustTownSnapshot } from '../rustUrban';

@@ -50,7 +50,6 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
     map.setAttribute('data-i18n-aria-label', 'Generated map: drag to pan, pinch to zoom');
     map.setAttribute('aria-label', translate('Generated map: drag to pan, pinch to zoom'));
   }
-  // The class of City Bench's 3D bar (ui/view3d/cityDom.ts); its look in the toolbar is in workbenchLayout.css.
   insertHTML(
     $('#view3d'),
     'afterend',

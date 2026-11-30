@@ -14,4 +14,3 @@ export { drawCity, drawCitySteps } from './city/canvas/town';
 export { stairStreetColor, type StairPaintOptions } from './city/streetLook';
 export { drawRoofedBuildings } from './city/canvas/roofs';
 export { landmarkGlyph } from './city/canvas/glyphs';
-export { CityCanvasLayer, clearCanvas2d, type CityCanvasFrame } from './city/canvas/host';

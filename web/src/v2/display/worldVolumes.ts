@@ -9,13 +9,10 @@
  * buildings per step, city3dBuildingsSteps); the layers read what the last finished one left, the same objects while
  * the map does not change.
  *
- * The town is the display scene of City Bench's 3D view, from the same parts (render/city3d/display.ts) and the same
- * appearance (the 3D resolution of the settings), on the relief of the tilted map and the ground the towns shape on it
- * (render/world/groundShape.ts: buildings sunk into the slopes, hillside lots levelled, moats dug), made first and hung on the relief: buildings of the
- * towns and of the activity sites, bridges, walls, quays, boardwalks, lot boundaries, groves, underdark ornaments, farms and stand-in
- * houses. It differs from that view where the page has no equivalent yet: no water level under bridges, quays and
- * stilt houses (they stand on the ground), no exact meshes swapped in by the detail service, canals without their own
- * water surface (the map drape shows it).
+ * The town uses the resolved 3D appearance and rests on the terrain shaped by its buildings, hillside lots and moats
+ * (render/world/groundShape.ts). The display scene (render/city3d/display.ts) includes town and activity buildings,
+ * bridges, walls, quays, boardwalks, lot boundaries, groves, Underdark ornaments, farms and stand-in houses.
+ * The draped ground supplies the canal water surface.
  *
  * The trees are the near trees of the satellite looks (worldTreesAvailable), shown when the appearance's `trees3d` is
  * on, at its `treeDistance`: the "3D trees" switch and the distance of the map toolbar while the view is tilted
@@ -50,11 +47,11 @@ import { UNDERDARK_CAVERN_DEFAULTS, type CavernField } from '../../render/underd
 import { riverCover } from '../../render/world/treesWater';
 import { PAINTED_TREES, SATELLITE_TREES, type TreePalette } from '../../render/world/treesShader';
 import { treeInputsKey } from '../../render/world/treesBlocks';
-import type { City3dGround } from '../../ui/city3d';
+import type { CityGround } from '../../render/cityGroundModes';
 import { UrbanGroundCuts } from '../../ui/urbanGroundCuts';
 import { blockOutlines, groundShapeLots } from '../../ui/urbanGroundShape';
 import type { Building3dVisual } from '../../render/urbanBuildingGeometry';
-import { clampTreeDistance, TREE_DISTANCE_DEFAULT, type TreeInputs } from '../../ui/terrain3dTrees';
+import { clampTreeDistance, TREE_DISTANCE_DEFAULT, type TreeInputs } from '../../render/terrain3dTrees';
 import { renderV2ZoneUniform } from '../../../../rust/bridge/terrainRenderV2Zones';
 import { activityScene } from '../activitySites';
 import { resolveSettingsAppearance } from '../appearance';
@@ -112,7 +109,7 @@ const treesInLook = (ground: Ground, resolved: ResolvedAppearance): ground is No
 export function worldTreesAvailable(world: World | undefined, settings: V2Settings | undefined): boolean {
   if (!world || !settings) return false;
   const resolved = resolveSettingsAppearance(settings, world, 'view2d');
-  return treesInLook(v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as City3dGround) : 'map'), resolved);
+  return treesInLook(v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'), resolved);
 }
 /** Time a composition slice may take (ms), and how long an idle callback may wait before it runs anyway. */
 const SLICE_MS = 4,
@@ -290,7 +287,7 @@ export class WorldVolumes {
     }
     // The appearance of the volumes is the 3D resolution of the settings; the ground they stand on is the look on screen.
     const r = v2Resolved3d(settings, world),
-      ground = v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as City3dGround) : 'map'),
+      ground = v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'),
       buildingsOnly = ['atlas', 'cadastre', 'topographic', 'white'].includes(r.composition.recipe.ground.look),
       shown = r.city.buildingStyle !== 'silhouette' && r.composition.buildings.visible && r.composition.buildings.meshes !== 'none';
     this.yardMeshes = !!city && shown && !buildingsOnly && r.city.layers.lotEnclosures !== false;

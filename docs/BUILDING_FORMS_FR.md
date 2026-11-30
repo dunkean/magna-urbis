@@ -218,4 +218,4 @@ L'entrée de pièce `programme.massing[i]` d'un style doté d'une palette porte 
 
 ## Tests
 
-`cargo test -p magna-urbis-core --lib urban::forms::` (toits, rôles, kits, plans, feuille de styles), `urban::massing::`, `urban::parcels::`, `urban::activities::`, `settlements::remote::` (lieux reculés). Web : `tests/v2/cityParity.test.ts`.
+`cargo test -p magna-urbis-core --lib urban::forms::` (toits, rôles, kits, plans, feuille de styles), `urban::massing::`, `urban::parcels::`, `urban::activities::`, `settlements::remote::` (lieux reculés). Web : `tests/v2/cityGenerationDisplay.test.ts`.

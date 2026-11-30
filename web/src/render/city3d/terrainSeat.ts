@@ -94,7 +94,7 @@ export interface SeatGround {
   cut: boolean;
   blockAt?: (x: number, y: number) => readonly Point[] | undefined;
 }
-/** A building whose floor is cut into ground shaped to it: nothing else digs that ground around its walls (ui/urbanBuildingGround.ts). */
+/** A building whose floor is cut into ground shaped to it: the ground is shaped around its walls. */
 export interface CutBuilding {
   cutGround?: boolean;
 }

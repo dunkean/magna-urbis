@@ -6,7 +6,7 @@ import { applySeason, seasonPaint, waterSeasonUniforms } from '../src/render/sea
 import { encodeWaterField, decodeWaterField, lakeDistances, waterMaterialPixels } from '../src/render/terrainWater';
 import { diagnosticDefinition, diagnosticAvailable } from '../src/render/displayDiagnostics';
 import { decorWaterSvg } from '../src/ui/decorWater';
-import { cropTerrain, terrainFromDecor } from '../src/ui/benchTerrainTransfer';
+import { cropTerrain, terrainFromDecor } from '../src/render/decorTerrainTransfer';
 import type { Decor } from '../src/ui/decor';
 
 function fixture(): Decor {

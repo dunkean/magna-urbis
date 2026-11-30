@@ -1,8 +1,9 @@
-// Capture the actual Canvas application from its self-contained build.
-// Run npm run build first, then node scripts/readme_screenshots.mjs from web/.
+// Capture the V1 Canvas application from its static build.
+// From web/, run npm run build:v1, then npx vite preview --config vite.v1.config.ts.
+// Run node scripts/readme_screenshots.mjs in another terminal.
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const web = fileURLToPath(new URL('..', import.meta.url));
@@ -26,7 +27,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const query = new URLSearchParams({ ...settings, coast: 'none', labels: '0', legend: '0' });
-    const url = pathToFileURL(path.join(web, 'dist/index.html'));
+    const url = new URL('/index.html', process.env.V1_URL ?? 'http://127.0.0.1:4173');
     url.search = query.toString();
     await page.goto(url.href);
     await page.waitForFunction(() => window.__magnaUrbis?.rendering().gen > 0 && window.__magnaUrbis.rendering().ready, null, { timeout: 300000 });

@@ -3,7 +3,7 @@ import type { ForestOccupation } from '../../rust/bridge/terrainForest';
 import type { LandUseLayer } from '../src/gen/types';
 import { forestOccupation, withOccupationShapes } from '../src/ui/forestOccupation';
 import { fortificationClearings, forestClearingDistance, ForestClearingRoom } from '../src/render/forestClearance';
-import { buildNearTrees, TREE_STRIDE } from '../src/ui/terrain3dTrees';
+import { buildNearTrees, TREE_STRIDE } from '../src/render/terrain3dTrees';
 import { OccupationPreparation } from '../src/ui/occupationPreparation';
 import { packOccupationLanduse } from '../src/ui/occupationLanduse';
 

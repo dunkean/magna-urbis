@@ -3,8 +3,8 @@ import { NEAR_SCALE, TEXTURE_SCALE } from './lod';
 import type { ResolvedAppearance } from './appearanceRecipe';
 import type { LandKind } from '../gen/types';
 import { LAND_ORDER } from './scene';
-import type { Terrain3dGroundSettings } from '../ui/terrain3d';
-import type { City3dGround } from '../ui/city3d';
+import type { Terrain3dGroundSettings } from './terrain3dGround';
+import type { CityGround } from './cityGroundModes';
 import { DEFAULT_FOREST_SETTINGS } from '../../../rust/bridge/terrainForest';
 import type { ForestFieldInput } from '../../../rust/bridge/terrainForest';
 import { seedHash } from '../../../rust/bridge/terrainAdjust';
@@ -25,7 +25,7 @@ export const cityGroundLook = (r: ResolvedAppearance) => ({
 
 export function cityGroundSettings(
   r: ResolvedAppearance,
-  ground: City3dGround,
+  ground: CityGround,
   source: Pick<Terrain3dGroundSettings, 'climate' | 'climateZone' | 'sourceCell' | 'underdark' | 'townGlow' | 'townSites' | 'farmBeds'> & { seed: string; relief: string },
 ): Terrain3dGroundSettings | undefined {
   if (ground === 'map' || !r.ground.layers.relief || !r.ground.layers.hypsometry) return;

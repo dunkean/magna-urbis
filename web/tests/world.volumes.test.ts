@@ -25,7 +25,7 @@ import { TREE_MESHES } from '../src/render/world/treesShader';
 import { buildingTriangleBudget, clampViewDepth, setViewDepth, VIEW_DEPTH_DEFAULT, VIEW_DEPTH_MAX } from '../src/render/world/viewDepth';
 import { hazeDistance } from '../src/render/world/volumes';
 import type { View } from '../src/render/view';
-import { buildNearTrees, TREE_STRIDE, type TreeInputs } from '../src/ui/terrain3dTrees';
+import { buildNearTrees, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 
 beforeEach(() => vi.stubGlobal('__muLayerDiagnostics', true));
 afterEach(() => {

@@ -1,13 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { bindCityPlanCulture, bindCityPlaceCulture, withCityPlanCulture } from '../src/ui/cityPlanCulture';
 import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig, normalizeParcelConfig } from '../../rust/bridge/urbanConfig';
 import { defaultSettlementSpec } from '../../rust/bridge/settlements';
 import { encodeRecipe, decodeRecipe } from '../src/ui/recipe';
 import { workshopSettings } from '../src/ui/urbanSnapshot';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 import { emptyEdits, layoutWithEdits, parcelWithEdits } from '../src/ui/cityEdits';
-import type { UrbanBuildingState } from '../src/ui/urbanBuildingsPanel';
+import type { UrbanBuildingState } from '../src/ui/urbanSnapshot';
 import type { PlacementBatchSettings } from '../../rust/bridge/urbanArchitecture';
 import type { LayoutConfig, ParcelConfig } from '../../rust/bridge/urbanConfig';
 import type { Layout, UrbanRequest } from '../../rust/bridge/urban';
@@ -205,16 +204,4 @@ it('real urban engine transport keeps place, plan, parcel and architecture choic
   expect(state.building.settings.culture).toBe('halfling');
   expect(sent[1]).not.toHaveProperty('settings');
   expect(state.layout.culture).toBe('roman-core');
-});
-it('production CityBench keeps the original select inside its real roots and removes both unconditional override resets', () => {
-  const urban = readFileSync(new URL('../src/ui/terrainUrban.ts', import.meta.url), 'utf8');
-  const place = readFileSync(new URL('../src/ui/terrainSettlements.ts', import.meta.url), 'utf8');
-  expect(urban).not.toContain("layoutConfig.culture = 'site'");
-  expect(urban).not.toContain('adoptSiteCulture');
-  expect(place).not.toContain('adoptSiteCulture');
-  expect(urban).toContain('[label(\'[data-config="culture"]\')]');
-  expect(urban).toContain('plan.controls.append(planCulture)');
-  expect(urban).toContain('cityPlanCulture = bindCityPlanCulture(');
-  expect(place).toContain('bindCityPlaceCulture(cultureSelect, edit)');
-  expect(urban).toContain('installSettlementStyles('); // deliberate global reset remains a separate advertised action
 });

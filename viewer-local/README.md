@@ -65,7 +65,7 @@ The camera retains canonical coordinates in double precision. Origin subtraction
 
 Shaders reconstruct weights for both materials of each of the context's four neighbors. Color means are linear. PBR maps use linear RGBA16F color/height and normal/roughness, in 1024² arrays with mips. Transforms and stochastic weights are shared across maps; OpenGL normals rotate in the same frame. Color variation is centered on the mean and bounded without amplifying dark targets. Derivatives are computed before branches; macro noise is filtered by footprint.
 
-`--live-url http://127.0.0.1:PORT/surface-live/terrain` uses the active Terrain Bench browser and its real engine. `--session-id` optionally selects its session, not a world. Requests specify a minimum origin, extent and resolution and remain within the retained context footprint. `knownContextId` and `knownSceneContextId` avoid retransmitting unchanged context and city. Parents remain visible during loading; a provider error retains the last valid world and provenance. The viewer never replaces a decoder error with terrain noise.
+`--live-url http://127.0.0.1:PORT/surface-live/terrain` uses the active V2 surface session and its engine. `--session-id` optionally selects that session. Requests specify a minimum origin, extent and resolution and remain within the retained context footprint. `knownContextId` and `knownSceneContextId` avoid retransmitting unchanged context and city. Parents remain visible during loading. A provider error retains the last valid world and provenance.
 
 `--stream-dir <directory>` also permits file-based requests/responses; the provider must publish responses atomically. An offline export does not prove source refinement was generated on demand.
 

@@ -4,16 +4,14 @@ import { expect, it, vi } from 'vitest';
 const { readDecor } = vi.hoisted(() => ({ readDecor: vi.fn() }));
 vi.mock('node:fs', async importOriginal => ({ ...(await importOriginal<typeof import('node:fs')>()), readFileSync: readDecor }));
 
-// The sheet runner is a local artifact. Exercise it with a mock page when present.
-const path = '../out/planches-styles-v7/v2drive.mjs';
-const drivers = import.meta.glob<{ shootV2(ctx: unknown): Promise<void> }>('../out/planches-styles-v7/v2drive.mjs');
+const drivers = import.meta.glob<{ shootV2(ctx: unknown): Promise<void> }>('../scripts/sheets/v2drive.mjs');
 
-it.skipIf(!drivers[path])('times out a stuck flat capture and skips further views', async () => {
+it('times out a stuck flat capture and skips further views', async () => {
   const meta = Buffer.from(JSON.stringify({ meta: { seed: 'grove' } })),
     header = Buffer.alloc(12);
   header.writeUInt32LE(meta.length, 8);
   readDecor.mockReturnValue(gzipSync(Buffer.concat([header, meta])));
-  const { shootV2 } = await drivers[path]();
+  const { shootV2 } = await drivers['../scripts/sheets/v2drive.mjs']();
   const noOp = async () => {};
   const summary = { town: { x: 1, y: 2, buildings: 10 } };
   const hangingView = vi.fn(() => new Promise(() => {}));
@@ -26,6 +24,7 @@ it.skipIf(!drivers[path])('times out a stuck flat capture and skips further view
     evaluate: async (callback: () => unknown, arg?: unknown) => {
       if (arg === '2d') return hangingView();
       const source = callback.toString();
+      if (source.includes('UNMASKED_RENDERER_WEBGL')) return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684))';
       if (source.includes('.prepare(')) return { options: [] };
       if (source.includes('.summary(')) return summary;
       if (source.includes('.view(')) return { cx: 1, cy: 2, scale: 0.5 };

@@ -3,7 +3,7 @@
  * Hidden views retain their cache. New map terrain retires all blocks before the next draw. */
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
-import { TREE_STRIDE, treeBiomeKey, treeLimits, type TreeInputs, type TreeLimits } from '../../ui/terrain3dTrees';
+import { TREE_STRIDE, treeBiomeKey, treeLimits, type TreeInputs, type TreeLimits } from '../terrain3dTrees';
 import type { TerrainHeights } from './heights';
 import { TREE_PAINT_PAGES, type TreePaintPage, type TreePaintSource } from './treePaint';
 import type { GroundShape } from './groundShape';
@@ -19,7 +19,7 @@ import { TreeCoverage } from './treesVisibility';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumesDrawn, type VolumeLayer } from './volumes';
 
 export interface WorldTreesOptions {
-  /** The inputs of the near trees of the satellite looks (ui/terrain3dTrees.ts TreeInputs, made by v2/display/worldVolumes.ts),
+  /** The inputs of the near trees of the satellite looks (render/terrain3dTrees.ts TreeInputs, made by v2/display/worldVolumes.ts),
    * without `height` (the trees stand on `terrain`); undefined: no modelled trees (another look, or switched off). A
    * publication triggers local content checks in work slices (TreeContent), without dropping installed blocks. */
   inputs(): Omit<TreeInputs, 'height'> | undefined;

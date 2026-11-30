@@ -15,7 +15,7 @@ import { nativeCitiesOf, nativeTerrainOf } from './nativeProducts';
 import { activityScene } from './activitySites';
 import { combineV2NativeScenes, withV2ActivityScene } from './urban3d';
 import { townRoadStreets } from './rustUrban';
-import type { TreeInputs } from '../ui/terrain3dTrees';
+import type { TreeInputs } from '../render/terrain3dTrees';
 import { exportTreeParts } from './exportTrees';
 import type { MapMetadata } from './exportMetadata';
 

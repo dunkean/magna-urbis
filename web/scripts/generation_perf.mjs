@@ -1,61 +1,25 @@
-// From web/: node scripts/generation_perf.mjs [page URL] [report.json] [reference.json]
-// Use the same release build, browser and machine for both reports. Geometry and
-// SVG hashes are assertions; timings are observations, never CI thresholds.
-import { chromium } from 'playwright';
+// Repeatable V2 stage timings and geometry hashes on a deterministic decor.
+// From web/: node scripts/generation_perf.mjs [V2 base URL] [report.json] [reference.json]
+import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
-import assert from 'node:assert/strict';
+import { basename, dirname, join } from 'node:path';
+import { launchV2Chrome, openV2, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
-const base = new URL(process.argv[2] ?? 'http://localhost:5173/urbanbench.html');
+const base = process.argv[2] ?? V2_BASE;
 const output = process.argv[3] ?? 'out/generation-perf/current.json';
 const reference = process.argv[4] ? JSON.parse(readFileSync(process.argv[4], 'utf8')) : undefined;
+const hash = data =>
+  createHash('sha256')
+    .update(JSON.stringify(data, (key, value) => (key === 'ms' || key === 'timings' ? undefined : value)))
+    .digest('hex');
 mkdirSync(dirname(output), { recursive: true });
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? 'chrome', headless: true });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
-const errors = [];
-page.on('pageerror', error => errors.push(error.message));
-await page.addInitScript(() => {
-  const Base = window.Worker;
-  window.measurements = [];
-  window.completed = 0;
-  window.Worker = class extends Base {
-    constructor(...args) {
-      super(...args);
-      this.starts = new Map();
-      this.addEventListener('message', event => {
-        const response = event.data,
-          start = this.starts.get(response.id);
-        if (!response.layouts && !response.partitions) return;
-        if (response.layouts) window.layouts = response.layouts;
-        if (response.partitions) {
-          window.partitions = response.partitions;
-          window.completed++;
-        }
-        const timing = { kind: response.layouts ? 'quarters' : 'parcels', engine: response.ms, roundTrip: start ? performance.now() - start.at : null, post: start?.post };
-        window.measurements.push(timing);
-        requestAnimationFrame(() => {
-          timing.mainAfterReply = performance.now() - (start.at + timing.roundTrip);
-        });
-      });
-    }
-    postMessage(message, ...args) {
-      const start = { at: performance.now(), post: 0 };
-      if (message.kind === 'quarters' || message.kind === 'parcels') this.starts.set(message.id, start);
-      super.postMessage(message, ...args);
-      start.post = performance.now() - start.at;
-    }
-  };
-});
-const hash = value => createHash('sha256').update(value).digest('hex');
-const ready = async after => {
-  await page.waitForFunction(after => window.completed > after && document.querySelector('#urbanParcelStage [data-apply]')?.getAttribute('aria-busy') === 'false', after, { timeout: 180000 });
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-};
+const browser = await launchV2Chrome({ gpu: false });
 try {
-  const empty = new URL(base);
-  empty.searchParams.set('city', '{"removed":true}');
-  await page.goto(empty.href);
+  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await openV2(page, base, { profile: 'web', threads: 'off' });
   // A portable, deterministic decor avoids the neural service and GPU variance.
   const bytes = await page.evaluate(
     async moduleUrl => {
@@ -102,70 +66,40 @@ try {
     ['organic-city', 10000, 'european-organic', 'organic'],
     ['grid-town', 4000, 'chinese', 'grid'],
   ]) {
-    const url = new URL(base);
-    url.searchParams.set('decor', 'generation-perf');
-    url.searchParams.set('city', JSON.stringify({ key: 'perf-city', name: 'Performance', population, culture, center: { x: 1600, y: 1600 }, radius: 400, site: '', roads: 'decor' }));
-    url.searchParams.set('landuse', '{"enabled":false}');
-    url.searchParams.set(
-      'urban',
-      JSON.stringify({ target: 'perf-city', quarterSeed: 'quarters-42', parcelSeed: 'parcels-42', layoutConfig: { scope: 'settlement', culture, tissue, fortification: 'none', footprint: { mechanism: 'auto', family: 'compact', budget: 'population' } } }),
-    );
-    await page.goto(url.href);
-    await ready(0);
+    const request = { decor: 'generation-perf', culture, population, seed: 'generation-perf', footprint: 'compact', fortification: 'none', params: { tissue } };
     const runs = [];
-    // First page load warms WASM. Three subsequent identical generations.
-    for (let i = 0; i < 3; i++) {
-      const before = await page.evaluate(() => window.completed);
-      await page.evaluate(() => {
-        window.measurements = [];
-        window.runStart = performance.now();
-        document.querySelector('#urbanQuarterStage [data-apply]').click();
-      });
-      await ready(before);
-      runs.push(await page.evaluate(() => ({ total: performance.now() - window.runStart, stages: window.measurements })));
+    let hashes, counts;
+    // Repeat the same recipe in a fresh page realm. The first run warms browser and WASM caches.
+    for (let i = 0; i < 4; i++) {
+      await openV2(page, base, { profile: 'web', threads: 'off' });
+      await page.evaluate(request => window.__v2Test.prepare(request), request);
+      const stages = [];
+      for (const id of ['region', 'settlements', 'city-quarters', 'city-parcels']) stages.push(await runV2Stage(page, id));
+      await settleV2(page);
+      const { layouts, partitions } = await page.evaluate(() => window.__v2Test.cityProbe());
+      const actual = { layouts: hash(layouts), parcels: hash(partitions) };
+      assert(stages.at(-1).counts.parcels > 0, `${name}: no parcels`);
+      if (hashes) assert.deepEqual(actual, hashes, `${name}: repeated generation changed geometry`);
+      if (i) runs.push(stages);
+      hashes = actual;
+      counts = stages.at(-1).counts;
     }
-    const data = await page.evaluate(() => {
-      const svg = selector => {
-        const source = document.querySelector(selector);
-        if (!source) return '';
-        const copy = source.cloneNode(true);
-        // DOM attribute insertion order has no visual meaning (opacity can now
-        // update in place). Compare all attributes/paths in canonical order.
-        for (const node of [copy, ...copy.querySelectorAll('*')]) {
-          const attrs = [...node.attributes].map(a => [a.name, a.value]).sort(([a], [b]) => a.localeCompare(b));
-          for (const [key] of attrs) node.removeAttribute(key);
-          for (const [key, value] of attrs) node.setAttribute(key, value);
-        }
-        return copy.outerHTML;
-      };
-      return {
-        layouts: JSON.stringify(window.layouts),
-        partitions: JSON.stringify(window.partitions),
-        svg: svg('#urbanOverlay'),
-        roads: svg('#roadOverlay'),
-        counts: { blocks: window.layouts.reduce((n, l) => n + l.blocks.length, 0), parcels: window.partitions.reduce((n, p) => n + p.parcels.length, 0) },
-      };
-    });
-    const redraws = await page.evaluate(() => {
-      const palette = document.querySelector('[data-render="palette"]'),
-        runs = [];
-      for (const value of ['ink', 'atlas', 'growth']) {
-        const start = performance.now();
-        palette.value = value;
-        palette.dispatchEvent(new Event('change'));
-        runs.push(performance.now() - start);
-      }
-      return runs;
-    });
-    const result = { name, counts: data.counts, hashes: { layouts: hash(data.layouts), parcels: hash(data.partitions), svg: hash(data.svg), roads: hash(data.roads ?? '') }, runs, redraws };
-    writeFileSync(`${dirname(output)}/${basename(output, '.json')}-${name}.svg`, data.svg);
+    await setV2Style(page, 'atlas');
+    await settleV2(page);
+    await page.locator('#export-open').click();
+    await page.locator('#export-format').selectOption('svg');
+    await page.locator('#export-crop').uncheck();
+    const [svg] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.locator('#export-go').click()]);
+    const svgPath = join(dirname(output), `${basename(output, '.json')}-${name}.svg`);
+    await svg.saveAs(svgPath);
+    hashes.svg = createHash('sha256').update(readFileSync(svgPath)).digest('hex');
+    const result = { name, counts, hashes, runs };
+    if (reference) assert.deepEqual(result.hashes, reference.cases.find(row => row.name === name)?.hashes, `${name}: geometry changed`);
     cases.push(result);
-    if (reference) assert.deepEqual(result.hashes, reference.cases.find(c => c.name === name).hashes, `${name}: complete geometry and rendered paths must be identical`);
     console.log(JSON.stringify(result));
   }
   assert.deepEqual(errors, []);
-  mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, JSON.stringify({ browser: await browser.version(), cases, errors }, null, 2));
+  writeFileSync(output, JSON.stringify({ browser: browser.version(), cases, errors }, null, 2));
 } finally {
   await browser.close();
 }

@@ -1,6 +1,6 @@
 import type { World, Vec2, UrbanLayer } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
-import { translateLand, translateBuildingScene } from '../ui/urbanSnapshot';
+import { translateLand, translateBuildingScene } from '../render/translateTown';
 import type { RustTownSnapshot } from './rustUrban';
 import { setRoadPath } from './networkEdits';
 import { urbanStreetId, editableUrbanRoads } from './urbanRoadEditing';

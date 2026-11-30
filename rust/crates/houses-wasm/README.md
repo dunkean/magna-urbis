@@ -1,6 +1,6 @@
 # House WASM boundary
 
-Bundled bindings for the [house engine](../houses/README.md), with no terrain or rendering dependency. The generated package is in `rust/pkg/houses/`. The engine README describes the bench, its modes, replays and exports.
+Bundled bindings for the [house engine](../houses/README.md), with no terrain or rendering dependency. The generated package is in `rust/pkg/houses/`. The engine README describes the catalogue and native generation.
 
 Three exports return a JSON string with a `{ok:true,data}` or `{ok:false,error:{code,field,message}}` envelope:
 
@@ -18,13 +18,12 @@ From `web/`:
 
 ```sh
 npm run wasm:houses    # Development WASM package only
-npm run dev:houses     # Compile, watch Rust and open Vite
-npm run build:houses   # Release WASM and standalone HTML
+npm run build:houses   # Release WASM package
 npm run check:houses   # Native, WASM and contract checks
 ```
 
-The development page is `/housebench.html`. The build is `rust/out/houses/housebench.html`, with embedded WASM and no network request required for offline generation. The UI sends a configuration to a Worker and receives a complete batch; tickets discard stale responses. A fatal Worker is recreated before retrying.
+V2 uses these bindings in the browser. The [V2 launch guide](../../desktop-v2/README.md) covers setup and local preview.
 
-`rust/bridge/housesContract.ts` supplies manual types and scene validation. `rust/bridge/houseRender.ts` is a temporary SVG adapter. Ordinary `web/` development, typecheck and build commands do not compile Rust and do not require the ignored package.
+`rust/bridge/housesContract.ts` supplies manual types and scene validation. `rust/bridge/houseRender.ts` is a temporary SVG adapter. Prepare the package before running or building the V2 browser app.
 
 Contract: [native model](../houses/src/model.rs) and [TypeScript validator](../../bridge/housesContract.ts).

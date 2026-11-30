@@ -1,5 +1,5 @@
 // Screenshots and layout facts of the V2 page on an emulated phone (portrait, landscape) and on a desktop control,
-// one page at a time on the RTX 5090. It checks layout and wiring; it does not measure a phone's speed or memory.
+// one page at a time on the RTX 4090. It checks layout and wiring; it does not measure a phone's speed or memory.
 // Usage: node web/scripts/v2_phone_shots.mjs [--url http://127.0.0.1:5174/v2.html] [--out web/out/phone-shots] [--only portrait,landscape,desktop] [--lang en]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';

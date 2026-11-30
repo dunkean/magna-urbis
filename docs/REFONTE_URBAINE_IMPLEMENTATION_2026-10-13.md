@@ -71,10 +71,6 @@ npm run typecheck
 npx vitest run --project fast tests/urbanRust.bridge.test.ts tests/terrainSettlements.raster.test.ts
 npm run build
 npm run build:terrain
-node scripts/urban_refactor_ui_check.mjs http://localhost:5173/urbanbench.html
-node scripts/urban_composition_ui_check.mjs http://localhost:5173/urbanbench.html
-node scripts/urban_natural_scenes_check.mjs
-node scripts/urban_natural_ui_check.mjs
 ```
 
 The example corpus supports `--case`, `--population`, `--seed`, `--repeat`, `--out` and `--geometry`. Generated reports and captures remain in ignored directories. Read native and WASM timings alongside each case's population, block/parcel counts and parameters; they do not establish a gain over an engine producing a different level of detail.

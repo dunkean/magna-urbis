@@ -1,4 +1,5 @@
-// Shoot a V2 map from a short city code (headless Chrome, RTX 5090, ANGLE Vulkan, native :8791 engine).
+import { require4090 } from './v2_browser_driver.mjs';
+// Shoot a V2 map from a short city code (headless Chrome, RTX 4090, ANGLE Vulkan, native :8791 engine).
 //   node scripts/v2_code_shot.mjs --code "<code>" --out out/<dir> [--port 5173] [--zooms 0,4,8] [--style satellite|parchment] [--view 2d|3d] [--trees] [--source neural-python]
 // Waits for the V2 to be idle, then saves one screenshot per wheel-zoom level centred on the map.
 import { chromium } from 'playwright';
@@ -24,7 +25,7 @@ fs.mkdirSync(out, { recursive: true });
 
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: true, env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2b85' }, args: ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'] });
+  browser = await chromium.launch({ channel: 'chrome', headless: true, env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' }, args: ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
   const logs = [];
   page.on('console', m => {
@@ -35,6 +36,7 @@ try {
   const params = new URLSearchParams({ city: code });
   // profile=local runs the chain on the native :8791 engine instead of WASM.
   await page.goto(`http://127.0.0.1:${BASEPORT}/v2.html?test=1&quality=full&profile=local#${params}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await require4090(page);
   const settle = async (delay = 3000) => {
     await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false', null, { timeout: 600000 });
     await page.waitForTimeout(delay);

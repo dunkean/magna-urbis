@@ -23,7 +23,7 @@ let engineUrl = '',
 let modelIdentity = '';
 
 export function neuralModule(assets: string, manifest?: NeuralManifest): Promise<NeuralModule> {
-  if (new URL(assets).protocol === 'file:') return Promise.reject(new Error('Open the site through http://127.0.0.1:5173/rustbench.html: neural runtime assets require HTTP or HTTPS.'));
+  if (new URL(assets).protocol === 'file:') return Promise.reject(new Error('Open the site through http://127.0.0.1:5174/v2.html: neural runtime assets require HTTP or HTTPS.'));
   const identity = assets + (manifest?.runtimeSha256 ?? '') + (manifest?.runtimeJsSha256 ?? '');
   if (moduleUrl !== identity || !moduleReady) {
     moduleUrl = identity;

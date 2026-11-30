@@ -6,7 +6,6 @@
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { isBuildingProjection, type Building3dScene, type Building3dVisual } from '../urbanBuildingGeometry';
 import type { NativeBuildingProjection, NativeBuildingProjectionScene } from '../../ui/urbanBuildingProjection';
-import type { ParentMember3dVisual, Parent3dScene } from '../../ui/urbanParent3d';
 import { City3dHeight } from './types';
 import { silhouetteBuilding, silhouetteSeats } from './silhouette';
 import { compactBuilding } from './compact';
@@ -24,8 +23,7 @@ export interface City3dDisplayScene extends Building3dScene {
 export const city3dDisplayKind = (building: Building3dVisual): City3dKind => (isBuildingProjection(building) ? 'compact' : city3dKind(building));
 
 /** A shared exterior belongs to this exact indexed accepted-plan projection. */
-export function projectionDetailMatches(base: NativeBuildingProjection | ParentMember3dVisual, detail: PlacedBuilding): boolean {
-  if (base.projection === 'native-parent-member-3d-1') return false;
+export function projectionDetailMatches(base: NativeBuildingProjection, detail: PlacedBuilding): boolean {
   return (
     detail.id === base.id &&
     detail.parcel_id === base.parcel_id &&
@@ -40,7 +38,7 @@ export function projectionDetailMatches(base: NativeBuildingProjection | ParentM
 
 /** Cold accepted plans stay typed projections. Geometry/picking display their
  * exact contours and recorded height; no guessed roof/native record is made. */
-export function city3dProjectionScene(scene: NativeBuildingProjectionScene | Parent3dScene, options: { details?: ReadonlyMap<string, PlacedBuilding> } = {}): City3dDisplayScene {
+export function city3dProjectionScene(scene: NativeBuildingProjectionScene, options: { details?: ReadonlyMap<string, PlacedBuilding> } = {}): City3dDisplayScene {
   const kinds: Record<City3dKind, number> = { silhouette: 0, compact: 0, detailed: 0 };
   const buildings = scene.buildings.map(base => {
     const detail = options.details?.get(base.id);

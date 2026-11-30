@@ -1,13 +1,11 @@
 // Physical definition check: one seed and width, sources from 256² to 4096², real browser WebGPU.
-// Run from web/ with the dev server up: node scripts/terrain_definition_check.mjs [--page=terrainbench|v2]
-// Both pages run the same bridge module. `terrainbench` also saves one screenshot per case; V2 takes
-// no settings from its URL, so `v2` saves a single page screenshot. Ports 5173 and 5174; MAGNA_BENCH_ORIGIN overrides.
-import { chromium } from 'playwright';
+// Run from web/ against the V2 dev server, with the RTX 4090 available.
+import { openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
+import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const page_ = process.argv.find(arg => arg.startsWith('--page='))?.slice(7) ?? 'terrainbench';
-const origin = process.env.MAGNA_BENCH_ORIGIN ?? `http://127.0.0.1:${page_ === 'v2' ? 5174 : 5173}`;
+const origin = V2_BASE;
 const root = fileURLToPath(new URL('../..', import.meta.url))
   .replaceAll('\\', '/')
   .replace(/\/$/, '');
@@ -125,20 +123,15 @@ function compare(reference, item, limits, label, failures) {
 }
 const withoutField = ({ common: _common, ...rest }) => rest;
 
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'chrome', headless: true, args: ['--no-proxy-server', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-webgpu-adapter=d3d12'] });
-const report = { origin, page: page_, width: WIDTH, motif: MOTIF, seed: SEED, limits: LIMITS, cases: [], comparisons: {}, failures: [] },
+const browser = await launchWebGpuChrome({ args: ['--no-proxy-server'] });
+const report = { origin, page: 'v2', width: WIDTH, motif: MOTIF, seed: SEED, limits: LIMITS, cases: [], comparisons: {}, failures: [] },
   failures = report.failures;
-const benchUrl = settings =>
-  `${origin}/terrainbench.html?${new URLSearchParams({ standalone: '1', profile: 'web', engine: 'rust', seed: settings.seed, width: String(settings.width), sampleSpacing: String(settings.sampleSpacing), motif: String(settings.motifSize), relief: settings.relief, erosion: '1', source: 'procedural', render: 'svg', compute: 'gpu-f32', generation: 'gpu-erosion', hydro_enabled: '0', forest: '0' })}`;
-const ready = page => page.waitForFunction(() => window.magnaBenchContext?.ready() && document.querySelector('#terrainLoading')?.hidden, undefined, { timeout: 600000 });
 try {
   const host = await browser.newPage({ viewport: { width: 1600, height: 1100 } }),
     pageErrors = [];
   host.on('pageerror', error => pageErrors.push(error.message));
-  await host.goto(page_ === 'v2' ? `${origin}/v2.html` : benchUrl(settingsFor('hills', 256)), { waitUntil: 'domcontentloaded', timeout: 120000 });
-  if (page_ === 'v2') await host.waitForTimeout(5000);
-  else await ready(host);
-  await host.screenshot({ path: `${out}/${page_}-page.png` });
+  await openV2(host, origin);
+  report.renderer = await require4090(host);
   report.adapter = await host.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     return adapter && { info: { vendor: adapter.info.vendor, architecture: adapter.info.architecture, description: adapter.info.description }, maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize };
@@ -160,16 +153,6 @@ try {
       rows.set(n, row);
       report.cases.push({ relief, ...withoutField(row) });
       console.log(`${relief} ${n}²: ${row.timeMs.first.toFixed(0)} ms, next seed ${row.timeMs.nextSeed?.toFixed(0)} ms, erosion ${row.erosionSpacing?.toFixed(2)} m, height p99 ${row.height.p99.toFixed(1)} m, slope p90 ${row.slopeCommon.p90.toFixed(3)}`);
-      if (page_ === 'terrainbench') {
-        const shot = await browser.newPage({ viewport: { width: 1600, height: 1100 } }),
-          started = Date.now();
-        await shot.goto(benchUrl(settings), { waitUntil: 'domcontentloaded', timeout: 120000 });
-        await ready(shot);
-        report.cases.at(-1).pageMs = Date.now() - started;
-        report.cases.at(-1).status = await shot.locator('#status').textContent();
-        await shot.screenshot({ path: `${out}/${relief}-${n}.png` });
-        await shot.close();
-      }
     }
     const reference = rows.get(REFERENCE);
     if (!reference) {

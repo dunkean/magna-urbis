@@ -1,6 +1,6 @@
 /** Capacity of the block-based world trees (treesLayer). The distance slider pays for a larger forest without
  * changing the 600 m default; the separate 3D view's fixed-lathe instance ceiling remains in terrain3dTrees. */
-import { TREE_DISTANCE_MAX, clampTreeDistance } from '../../ui/terrain3dTrees';
+import { TREE_DISTANCE_MAX, clampTreeDistance } from '../terrain3dTrees';
 import { TREES_BLOCK } from './treesBlocks';
 
 /** Two discs (target and eye ground point), including the blocks straddling each boundary. */

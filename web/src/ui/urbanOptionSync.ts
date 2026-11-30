@@ -1,4 +1,4 @@
-import type { WorkshopState } from './testbenchUrban';
+import type { WorkshopState } from './urbanSnapshot';
 import { buildingSettings } from './urbanSnapshot';
 import { normalizeLayoutConfig, normalizeParcelConfig } from '../../../rust/bridge/urbanConfig';
 type Settings = Omit<WorkshopState, 'layouts' | 'partitions'>;

@@ -29,7 +29,7 @@ try {
     });
     engine.once('error', reject);
   });
-  dev = await createServer({ mode: 'rustbench', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
+  dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
   await dev.listen();
   browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });

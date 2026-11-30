@@ -1,7 +1,7 @@
 /** Local content signatures for tree blocks. Raster halos cover bilinear reads and occupation gradients; exact
  * geometry is indexed once per input. Water/height callbacks are checked at the actual queries recorded by the
  * builder, including rejected water candidates, so callback identity never invalidates an unchanged stand. */
-import type { TreeInputs } from '../../ui/terrain3dTrees';
+import type { TreeInputs } from '../terrain3dTrees';
 import type { ForestCorridor } from '../forestRoom';
 import type { TreeBuildings } from './treesBuildings';
 import { TREES_BLOCK } from './treesBlocks';

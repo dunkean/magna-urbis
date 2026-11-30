@@ -1,7 +1,7 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
 import { GROUND_PAGE_LAYERS } from './contract';
 import { TREE_PAINT_PAGES } from './treePaint';
-import { TREE_PROFILE_GLSL } from '../../ui/terrain3dTrees';
+import { TREE_PROFILE_GLSL } from '../terrain3dTrees';
 
 interface TreeMesh {
   segments: number;

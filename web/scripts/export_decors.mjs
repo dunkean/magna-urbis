@@ -1,22 +1,23 @@
-// Batch export of Urban Bench decors: neural relief + Rust rivers, settlements and roads.
+// Batch export of V2 catalogue decors: neural relief + Rust rivers, settlements and roads.
 // covering reliefs, coasts, rivers, road networks and settlement sizes.
 //
-//   npm run dev:terrain                      (in another terminal)
+//   npm run dev:v2                      (in another terminal)
 //   npm run neural:serve                     (native neural service, in another terminal)
-//   node scripts/export_decors.mjs [--count 100] [--from 0] [--force] [--headed] [--cpu]
-//                                  [--url http://127.0.0.1:5173] [--out decors] [--only d004]
+//   node scripts/export_decors.mjs [--count 100] [--from 0] [--force] [--cpu]
+//                                  [--url http://127.0.0.1:5174] [--out decors] [--only d004]
 //                                  [--neural http://127.0.0.1:8792]
 //   node scripts/export_decors.mjs --index   (rebuild decors/index.json only)
-//   node scripts/export_decors.mjs --set city   (City Bench: 15 environments × 2 sizes,
+//   node scripts/export_decors.mjs --set city   ( 15 environments × 2 sizes,
 //        one city at the map centre, neural relief from the Python/CUDA service on :8793)
-//   node scripts/export_decors.mjs --set biome  (City Bench: 11 climate zones × coast/river × 2 sizes,
+//   node scripts/export_decors.mjs --set biome  ( 11 climate zones × coast/river × 2 sizes,
 //        ids city-<zone>-<coast|river>-<s|l>; --only takes a comma list of id prefixes)
 //   node scripts/export_decors.mjs --set biome --rows rows.json  (v7 regeneration: one decor per row,
 //        [{decorId, zone, site: coast|river, size: s|l, source: neural|procedural, seed, culture, relief?}], fresh relief per row)
 //
-// Decors land in web/decors/ (ignored by git) with an index.json read by urbanbench.html.
+// Decors land in web/decors/ (ignored by git) with a catalogue index.
 // The variation list is deterministic: the same --count gives the same decors.
-import { chromium } from 'playwright';
+import { launchWebGpuChrome } from './webgpu_headless.mjs';
+import { launchV2Chrome, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ const option = (name, fallback) => {
 };
 const web = fileURLToPath(new URL('..', import.meta.url));
 const out = resolve(web, option('out', 'decors'));
-const base = option('url', 'http://127.0.0.1:5173').replace(/\/$/, '');
+const base = option('url', V2_BASE).replace(/\/$/, '');
 const set = option('set', 'urban'),
   biome = set === 'biome',
   city = set === 'city' || biome;
@@ -350,130 +351,129 @@ if (flag('index')) {
   process.exit(0);
 }
 
-// Fail before starting a batch when the required native service is unavailable.
-const service = await fetch(`${neural}/status`, { signal: AbortSignal.timeout(10000) });
-if (!service.ok) throw new Error(`Neural service: HTTP ${service.status}. Run npm run neural:serve.`);
-
-// ---------------------------------------------------------------- export
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? 'msedge', headless: !flag('headed'), args: ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', `--use-angle=${process.env.ANGLE ?? 'd3d11'}`] });
-// A crashed page stays crashed: the next attempt opens a new one.
+const browser = flag('cpu') ? await launchV2Chrome({ gpu: false }) : await launchWebGpuChrome();
+let page;
 const newPage = async () => {
-  const p = await browser.newPage({ viewport: { width: 1400, height: 900 } });
-  p.on('pageerror', error => console.warn(`  page error: ${error.message}`));
-  return p;
+  const page = await browser.newPage({ acceptDownloads: true });
+  try {
+    await openV2(page, base);
+    if (!flag('cpu')) console.log(await require4090(page));
+    return page;
+  } catch (error) {
+    await page.close();
+    throw error;
+  }
 };
-let page = await newPage();
 let done = 0,
   failed = 0;
-for (let i = from; i < from + count; i++) {
-  const make = city ? cityVariation : variation;
-  const first = make(i),
-    file = `${first.id}.decor`;
-  if (only && !only.split(',').some(o => first.id.startsWith(o))) continue;
-  if (!flag('force') && existsSync(join(out, file))) {
-    const previous = readHeader(join(out, file));
-    if (ROWS && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust') {
-      console.log(`${first.id}: exists (${first.tags.source} + Rust)`);
-      continue;
-    }
-    if (previous.tags?.source?.startsWith('neural') && previous.tags?.hydrology === 'rust') {
-      console.log(`${first.id}: exists (neural + Rust)`);
-      continue;
-    }
-    console.log(`${first.id}: replacing old generators`);
-  }
-  // Another terrain seed when placement fails (steep or drowned maps) or generation stalls.
-  // A central-area site must still hold a town: Rust placement falls back to the best-ranked dry land
-  // when nothing passes its slope and buildable limits (v7 regen: kremlin at 0 % / 32°, gord at 28 % / 31°, both empty).
-  // Such a site moves on to the next seed; after the last one the best site seen is kept.
-  const MIN_BUILDABLE = 0.3,
-    MAX_SLOPE = 0.3;
-  let central = false,
-    best;
-  const keepBest = v => {
-    writeFileSync(join(out, file), best.bytes);
-    done++;
-    console.log(`${v.id}: no seed gives a buildable site; keeping the best one (${(best.bf * 100).toFixed(0)} % buildable, slope ${best.slope.toFixed(2)}, seed ${best.seed})`);
-  };
-  // City maps: seeds 3 and later place on the whole map (a neural window can be all sea for several seeds: v7 hausa-kano).
-  const LAST = city ? 5 : 3;
-  for (let attempt = 0; attempt <= LAST; attempt++) {
-    const v = make(i, attempt, central),
-      start = Date.now();
-    try {
-      // standalone=1: benchEntry otherwise moves direct links into the rustbench.html shell.
-      await page.goto(`${base}/terrainbench.html?${v.query}&pipeline=legacy&standalone=1`, { timeout: 240000 });
-      // Ready twice in a row: placement answered and roads routed for the latest request.
-      let stable = 0;
-      while (stable < 2) {
-        if (Date.now() - start > 300000) throw new Error('timeout');
-        await page.waitForTimeout(700);
-        const state = await page.evaluate(() => ({ ready: !!window.magnaDecor?.ready(), error: document.getElementById('status')?.dataset.error === 'true' ? document.getElementById('status').textContent : '' }));
-        if (state.error) throw new Error(state.error);
-        stable = state.ready ? stable + 1 : 0;
-      }
-      const { base64, entry } = await page.evaluate(([file, extra]) => window.magnaDecor.export(file, extra), [file, { id: v.id, label: v.label, tags: v.tags, query: v.query, ...(ROWS ? { planning: ROW_PLANNING } : {}) }]);
-      if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
-      const wanted = city ? 1 : 2;
-      if (entry.settlements < wanted && attempt < LAST) {
-        console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
-        central = false;
+try {
+  page = await newPage();
+  for (let i = from; i < from + count; i++) {
+    const make = city ? cityVariation : variation;
+    const first = make(i),
+      file = `${first.id}.decor`;
+    if (only && !only.split(',').some(o => first.id.startsWith(o))) continue;
+    if (!flag('force') && existsSync(join(out, file))) {
+      const previous = readHeader(join(out, file));
+      if (ROWS && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust') {
+        console.log(`${first.id}: exists (${first.tags.source} + Rust)`);
         continue;
       }
-      if (entry.settlements < wanted && best) {
-        keepBest(v);
-        break;
+      if (!ROWS && previous.tags?.source?.startsWith('neural') && previous.tags?.hydrology === 'rust') {
+        console.log(`${first.id}: exists (neural + Rust)`);
+        continue;
       }
-      if (entry.settlements < wanted) throw new Error(`Fewer than ${wanted} settlement(s) after all retries`);
-      const bytes = Buffer.from(base64, 'base64');
-      // A city map must start on buildable land: same terrain, best site of the central area.
-      const header = city && headerOf(bytes),
-        site = header && header.settlements[0];
-      if (site) {
-        const bf = site.scores.buildableFraction,
-          slope = site.scores.slope ?? 0;
-        // v7 rows: the whole town and its 2D frame (about 1.2 radius) must stay on the map. The Rust fallback
-        // (best-ranked dry land when no site passes) ignores the edge margin: v7 village barbarian sat 105 m from the edge.
-        const c = site.center,
-          edge = Math.min(c.x, c.y, header.width - c.x, header.width - c.y),
-          inside = !ROWS || edge >= 1.25 * site.radius + 60;
-        const good = inside && (central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
-        if (!good) {
-          if (!inside) console.log(`${v.id}: site ${Math.round(edge)} m from the map edge (radius ${Math.round(site.radius)} m)`);
-          // A site with no buildable land gives an empty town: rank it below a site close to the edge.
-          const rank = bf - slope - (inside ? 0 : 1) - (bf < 0.05 ? 20 : 0);
-          if (!best || rank > best.rank) best = { bytes, bf, slope, rank, seed: v.tags.seed };
-          if (!central && attempt < 3) {
-            console.log(`${v.id}: centre ${(bf * 100).toFixed(0)} % buildable, placing in the central area`);
-            central = true;
-            attempt--;
-            continue;
-          }
-          if (attempt < LAST) {
-            console.log(`${v.id}: central site ${(bf * 100).toFixed(0)} % buildable, slope ${slope.toFixed(2)} with seed ${v.tags.seed}, retrying`);
-            central = false;
-            continue;
-          }
+      console.log(`${first.id}: replacing old generators`);
+    }
+    // Another terrain seed when placement fails (steep or drowned maps) or generation stalls.
+    // A central-area site must still hold a town: Rust placement falls back to the best-ranked dry land
+    // when nothing passes its slope and buildable limits (v7 regen: kremlin at 0 % / 32°, gord at 28 % / 31°, both empty).
+    // Such a site moves on to the next seed; after the last one the best site seen is kept.
+    const MIN_BUILDABLE = 0.3,
+      MAX_SLOPE = 0.3;
+    let central = false,
+      best;
+    const keepBest = v => {
+      writeFileSync(join(out, file), best.bytes);
+      done++;
+      console.log(`${v.id}: no seed gives a buildable site; keeping the best one (${(best.bf * 100).toFixed(0)} % buildable, slope ${best.slope.toFixed(2)}, seed ${best.seed})`);
+    };
+    // City maps: seeds 3 and later place on the whole map (a neural window can be all sea for several seeds: v7 hausa-kano).
+    const LAST = city ? 5 : 3;
+    for (let attempt = 0; attempt <= LAST; attempt++) {
+      const v = make(i, attempt, central),
+        start = Date.now();
+      try {
+        const query = new URLSearchParams(v.query);
+        query.set('localServer', option('server', 'http://127.0.0.1:8791'));
+        const [download, entry] = await Promise.all([
+          page.waitForEvent('download', { timeout: 300000 }),
+          page.evaluate(([query, file, extra]) => window.__v2Test.exportDecor(query, file, extra), [query.toString(), file, { id: v.id, label: v.label, tags: v.tags, ...(ROWS ? { planning: ROW_PLANNING } : {}) }]),
+        ]);
+        const bytes = readFileSync(await download.path());
+        await download.delete();
+        if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
+        const wanted = city ? 1 : 2;
+        if (entry.settlements < wanted && attempt < LAST) {
+          console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
+          central = false;
+          continue;
+        }
+        if (entry.settlements < wanted && best) {
           keepBest(v);
           break;
         }
+        if (entry.settlements < wanted) throw new Error(`Fewer than ${wanted} settlement(s) after all retries`);
+        // A city map must start on buildable land: same terrain, best site of the central area.
+        const header = city && headerOf(bytes),
+          site = header && header.settlements[0];
+        if (site) {
+          const bf = site.scores.buildableFraction,
+            slope = site.scores.slope ?? 0;
+          // v7 rows: the whole town and its 2D frame (about 1.2 radius) must stay on the map. The Rust fallback
+          // (best-ranked dry land when no site passes) ignores the edge margin: v7 village barbarian sat 105 m from the edge.
+          const c = site.center,
+            edge = Math.min(c.x, c.y, header.width - c.x, header.width - c.y),
+            inside = !ROWS || edge >= 1.25 * site.radius + 60;
+          const good = inside && (central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
+          if (!good) {
+            if (!inside) console.log(`${v.id}: site ${Math.round(edge)} m from the map edge (radius ${Math.round(site.radius)} m)`);
+            // A site with no buildable land gives an empty town: rank it below a site close to the edge.
+            const rank = bf - slope - (inside ? 0 : 1) - (bf < 0.05 ? 20 : 0);
+            if (!best || rank > best.rank) best = { bytes, bf, slope, rank, seed: v.tags.seed };
+            if (!central && attempt < 3) {
+              console.log(`${v.id}: centre ${(bf * 100).toFixed(0)} % buildable, placing in the central area`);
+              central = true;
+              attempt--;
+              continue;
+            }
+            if (attempt < LAST) {
+              console.log(`${v.id}: central site ${(bf * 100).toFixed(0)} % buildable, slope ${slope.toFixed(2)} with seed ${v.tags.seed}, retrying`);
+              central = false;
+              continue;
+            }
+            keepBest(v);
+            break;
+          }
+        }
+        writeFileSync(join(out, file), bytes);
+        done++;
+        console.log(`${v.id}: ${entry.settlements} places · ${entry.roadKm.toFixed(1)} km roads · ${entry.riverKm.toFixed(1)} km rivers · ${(bytes.length / 1e6).toFixed(2)} MB · ${((Date.now() - start) / 1000).toFixed(0)} s · seed ${v.tags.seed}`);
+        break;
+      } catch (error) {
+        console.warn(`${v.id}: FAILED ${String(error.message ?? error).split('\n')[0]}`);
+        if (/crash|closed|timeout/i.test(String(error.message ?? error))) {
+          await page.close().catch(() => {});
+          page = await newPage();
+        }
+        if (attempt === LAST && best) keepBest(v);
+        else if (attempt === LAST) failed++;
       }
-      writeFileSync(join(out, file), bytes);
-      done++;
-      console.log(`${v.id}: ${entry.settlements} places · ${entry.roadKm.toFixed(1)} km roads · ${entry.riverKm.toFixed(1)} km rivers · ${(bytes.length / 1e6).toFixed(2)} MB · ${((Date.now() - start) / 1000).toFixed(0)} s · seed ${v.tags.seed}`);
-      break;
-    } catch (error) {
-      console.warn(`${v.id}: FAILED ${String(error.message ?? error).split('\n')[0]}`);
-      if (/crash|closed/i.test(String(error.message ?? error))) {
-        await page.close().catch(() => {});
-        page = await newPage();
-      }
-      if (attempt === LAST && best) keepBest(v);
-      else if (attempt === LAST) failed++;
     }
   }
+} finally {
+  await browser.close();
 }
-await browser.close();
-if (!ROWS || flag('index-after')) writeIndex(); // rows: City Bench reads decors/<id>.decor directly; the launcher rebuilds the index once
+if (!ROWS || flag('index-after')) writeIndex();
 console.log(`${done} exported, ${failed} failed`);
 if (failed) process.exitCode = 1;

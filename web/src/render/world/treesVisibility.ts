@@ -2,7 +2,7 @@ import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
 /** Camera-dependent coverage of modelled trees. treesLayer uses it before selection and work; the terrain's painted
  * crowns take over when the visible ground around the target outgrows the modelled radius. No geometry changes. */
 import type { LiveFrame } from '../live/contract';
-import { clampTreeDistance } from '../../ui/terrain3dTrees';
+import { clampTreeDistance } from '../terrain3dTrees';
 import { createCameraPose, groundHit } from './camera';
 import type { WorldRelief } from './contract';
 

@@ -8,7 +8,7 @@
  * - terrain schema paths as written in terrainControlSchema.ts (`terrain.*`, `runtime.*`, `options.*`),
  *   plus the procedural stage recipe (`terrain.procedural.*`, see terrainProceduralStageFields);
  * - `region.<path>` for regionControlFields;
- * - `urban-section:<section>` / `urban-extra:<block>` for the City Bench forms (urbanControlSchema sections);
+ * - `urban-section:<section>` / `urban-extra:<block>` for the urban control forms (urbanControlSchema sections);
  * - `render-section:<section>` for the appearance panel sections (renderControls.ts);
  * - `main:<id>` for the settlement/city fields owned by main.ts;
  * - `widget:<id>` for composite widgets (extent, coasts, painted mask, heightmap library…).

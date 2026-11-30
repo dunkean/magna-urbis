@@ -3,7 +3,6 @@ import raw from './fixtures/open-deficit-roman04-bridge-native.json';
 import type { Partition } from '../../rust/bridge/urban';
 import type { PlacementBatch, PlacementRequest } from '../../rust/bridge/urbanArchitecture';
 import { carryUrbanOpenDeficits } from '../../rust/bridge/urbanOpenDeficits';
-import { urbanBuildingPanelOpenDeficitsHtml } from '../src/ui/urbanBuildingsPanel';
 // Trusted bounded native fixture rows, not a DTO converted into a native plan.
 function fixture(): { partitions: Partition[]; requests: PlacementRequest[]; scene: PlacementBatch } {
   return JSON.parse(JSON.stringify(raw));
@@ -105,15 +104,9 @@ it('leaves old intended market/common outcomes unchanged and does not add fake d
     expect(carryUrbanOpenDeficits(partitions, scene, [])).toBe(scene);
   }
 });
-it('survives exact JSON export/import with the explicit marker and shows declarations without capacity/population conversion', () => {
+it('survives exact JSON export/import with the explicit marker', () => {
   const { partitions, requests, scene } = fixture(),
     carried = carryUrbanOpenDeficits(partitions, scene, requests);
   const restored: PlacementBatch = JSON.parse(JSON.stringify(carried));
   expect(carryUrbanOpenDeficits(partitions, restored, requests)).toBe(restored);
-  const html = urbanBuildingPanelOpenDeficitsHtml({ seed: '', visible: true, appearance: { style: 'silhouette', diagnostic: 'none' }, scene: restored });
-  expect(html).toContain('storage.horreum');
-  expect(html).toContain('worship.temple');
-  expect(html).toContain('déclaration');
-  expect(html).toContain('aucune capacité');
-  expect(html).not.toContain('ménages logés');
 });

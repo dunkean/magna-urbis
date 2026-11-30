@@ -7,7 +7,7 @@ import { moatBankRise, moatForm, moatSpec, type MoatForm } from '../render/moatM
 /** Ground cuts of the 3D terrain: the moats of the town circuits, dug from the stations of their runs (render/moatLine.ts) in
  * the form of the circuit (render/moatModel.ts: V ditch, earth scarps, revetted flat bottom, double ditch). Built once per set
  * of circuits (`city3d.ts` hands it to the terrain with `setGroundCuts`); the terrain lowers its heights through `lower`, as it
- * raises or lowers building footings (urbanBuildingGround.ts). Walls, bridges and quays keep the undug ground.
+ * raises or lowers building footings. Walls, bridges and quays keep the undug ground.
  *
  * Inside a station quad the ground is lowered to the section of the form: a level bottom across, smooth along, each scarp
  * rising to its own lip. With the undug ground sampler `ground`, the bed is the engine's, carried onto that ground

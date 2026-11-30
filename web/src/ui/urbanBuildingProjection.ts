@@ -4,7 +4,6 @@ import type { HouseMaterial, MaterialSlots, Surface } from '../../../rust/bridge
 import type { ArchitectureCulture, PlacementBatch, PlacedBuilding, PlacementRefusal } from '../../../rust/bridge/urbanArchitecture';
 import type { BuildingLodScene, CompactBuildingVisual } from '../render/urbanBuildingLod';
 import { retainedProgrammeOutcome, type RetainedProgrammeOutcome } from '../render/programmeOutcome';
-import type { ParentMember3dVisual } from './urbanParent3d';
 
 export interface NativeBuildingProjection extends CompactBuildingVisual {
   readonly projection: 'native-building-visual-1';
@@ -29,10 +28,10 @@ export interface NativeBuildingProjection extends CompactBuildingVisual {
   readonly structural_features?: never;
 }
 /** Preserve legacy terrain/forest inputs using only child surfaces/scalars. */
-export function buildingOccupationSurfaces(building: PlacedBuilding | NativeBuildingProjection | ParentMember3dVisual): readonly Surface[] {
+export function buildingOccupationSurfaces(building: PlacedBuilding | NativeBuildingProjection): readonly Surface[] {
   return 'projection' in building ? building.occupation_surfaces : [building.footprint, building.circulation, ...(building.structural_features ?? []).map(f => f.surface)];
 }
-export function buildingGroundConstraints(building: PlacedBuilding | NativeBuildingProjection | ParentMember3dVisual): readonly { readonly footprint: Surface; readonly height_m: number }[] {
+export function buildingGroundConstraints(building: PlacedBuilding | NativeBuildingProjection): readonly { readonly footprint: Surface; readonly height_m: number }[] {
   // Harbour bottoms and bridge deck undersides are not land footings. Cutting
   // banks/roads to them exposes the quay's land face or disconnects an abutment.
   // A flight of stairs spans its whole slope: its lowest point is no floor for the ground under it.

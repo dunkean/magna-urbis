@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { surfaceLivePlugin } from './scripts/surface_live_plugin';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { cp, mkdir, rename } from 'node:fs/promises';
@@ -69,6 +70,7 @@ function v2Resources(): Plugin {
     { prefix: '/scientific/', directory: resolve(root, 'docs/scientific') },
     { prefix: '/neural/', directory: resolve(root, 'rust/pkg/neural-web') },
   ];
+  const devSources = [...sources, { prefix: '/decors/', directory: resolve(web, 'decors') }];
   return {
     name: 'v2-resources',
     configurePreviewServer(server) {
@@ -83,7 +85,7 @@ function v2Resources(): Plugin {
           res.end();
           return;
         }
-        for (const source of sources) {
+        for (const source of devSources) {
           if (!pathname.startsWith(source.prefix)) continue;
           let relative: string;
           try {
@@ -104,6 +106,7 @@ function v2Resources(): Plugin {
               extension ?? ''
             ] ?? 'application/octet-stream',
           );
+          if (source.prefix === '/decors/') res.setHeader('Cache-Control', 'no-store');
           createReadStream(path).pipe(res);
           return;
         }
@@ -141,9 +144,10 @@ try {
 export default defineConfig({
   define: { 'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate), 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit) },
   root: resolve(web, 'src/ui'),
+  appType: 'mpa',
   base: './',
   cacheDir: resolve(web, 'out/.vite-v2'),
-  plugins: [externalAssets(), devWasmUrl(), v2Resources(), wasmReload()],
+  plugins: [externalAssets(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
   esbuild: { legalComments: 'inline' },
   // Cross-origin isolation for the WASM threads package (static hosting: public/coi-serviceworker.js).
   server: { host: '127.0.0.1', port: 5174, strictPort: true, fs: { allow: [root] }, headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' } },

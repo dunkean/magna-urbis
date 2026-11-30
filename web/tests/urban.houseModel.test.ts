@@ -12,7 +12,7 @@ describe('existing Houses models applied to an urban batch', () => {
     config.overrides.floors = 2;
     config.size = 0.8;
     const code = encodeHouseReplay(config, view, 'houses-test');
-    for (const text of [code, `replay=${code}`, `http://localhost:5173/housebench.html?houses=v1&replay=${code}`, `http://localhost:5173/rustbench.html#houses?houses=v1&replay=${code}`]) {
+    for (const text of [code, `replay=${code}`, `http://localhost:5173/?houses=v1&replay=${code}`, `http://localhost:5173/#houses?houses=v1&replay=${code}`]) {
       const decoded = readUrbanHouseModel(text);
       expect(decoded).toEqual(config);
       expect(decoded).not.toBe(config);
@@ -22,7 +22,7 @@ describe('existing Houses models applied to an urban batch', () => {
   it('clears only on an explicit empty applied input and requires explicit applied Fantasy for free presets and rejects invalid replay sources', () => {
     expect(readUrbanHouseModel('  ')).toBeUndefined();
     expect(() => readUrbanHouseModel('bad replay')).toThrow();
-    expect(() => readUrbanHouseModel('http://localhost/housebench.html')).toThrow(/code replay/);
+    expect(() => readUrbanHouseModel('http://localhost/')).toThrow(/code replay/);
     const config = defaultHouseConfig();
     config.workshop = { preset_id: 'free', footprint: null, roof: null, width_m: null, depth_m: null, roof_frame: null, base: null, support: null };
     expect(() => readUrbanHouseModel(encodeHouseReplay(config, view, 'houses-test'), 'fantasy')).toThrow(/house_config_workshop_mode/);

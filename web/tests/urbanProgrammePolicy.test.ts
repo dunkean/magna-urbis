@@ -7,7 +7,7 @@ import { bindProgrammePolicyControls, PROGRAMME_POLICY_HOUSES, PROGRAMME_CATALOG
 import { defaultProgrammeContext, normalizeLayoutConfig, type ProgrammeContext } from '../../rust/bridge/urbanConfig';
 import { workshopSettings } from '../src/ui/urbanSnapshot';
 import { encodeRecipe, decodeRecipe } from '../src/ui/recipe';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 import { defaultLayoutConfig, defaultParcelConfig } from '../../rust/bridge/urban';
 // Structural browser-select model: assigning a value without an option yields
 // empty, the concrete failure being corrected. These are NOT native DTOs.

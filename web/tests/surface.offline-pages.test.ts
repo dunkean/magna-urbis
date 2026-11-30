@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exportSurfaceInputPacket, exportSurfacePacket } from '../src/surface/adapters/export';
-import { cropTerrain } from '../src/ui/benchTerrainTransfer';
+import { cropTerrain } from '../src/render/decorTerrainTransfer';
 import { encodeWaterField } from '../src/render/terrainWater';
 import { createSurfaceWorkerProcessor } from '../src/surface/workerProcessor';
 import { SURFACE_WORKER_PROTOCOL, type PreparedSurfaceWorkerSource } from '../src/surface/workerProtocol';

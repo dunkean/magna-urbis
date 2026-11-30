@@ -2,11 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ArchitectureVolume, PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { Shape } from '../../rust/bridge/urban';
 import { defaultLayoutConfig, defaultParcelConfig } from '../../rust/bridge/urbanConfig';
-import type { WorkshopState } from '../src/ui/testbenchUrban';
+import type { WorkshopState } from '../src/ui/urbanSnapshot';
 import type { Decor } from '../src/ui/decor';
 import { encodeDecor, decodeDecor, encodeDecorAsync, decodeDecorAsync } from '../src/ui/decor';
-import { cropCityDecor, terrainFromDecor } from '../src/ui/benchTerrainTransfer';
-import { encodeWaterField } from '../src/render/terrainWater';
+import { terrainFromDecor } from '../src/render/decorTerrainTransfer';
 import { applyWorkshopPopulation, appliedWorkshopSnapshot, buildingSettings, cityWorkshopState, mergeCityWorkshop, mergeWorkshopCities, translateWorkshopState, workshopSettings } from '../src/ui/urbanSnapshot';
 import { portableRecipe } from '../src/ui/recipeSharing';
 import { captureDecor, captureDecorData } from '../src/ui/decorCapture';
@@ -292,21 +291,6 @@ describe('applied urban scene transfers', () => {
     expect(b.volumes[0].roof_mesh.faces[0].normal).toEqual([0, 1, 0]);
     expect(moved.layouts![0].blocks[0].axis).toEqual({ x: 1, y: 0 });
     expect(translateWorkshopState(moved, -100, -200)).toEqual(original);
-  });
-  it('crops a city with its exact scene and merges it back without changing the other city', () => {
-    const source = decor();
-    // A crop carries the retained water material (benchTerrainTransfer.ts cropTerrain, required since 2684a88c): a dry one here.
-    source.meta.waterMaterial = { field: encodeWaterField(new Float32Array(32 * 32).fill(1)), n: 32, width: 3200, referenceWidth: 3200, path: '' };
-    const cropped = cropCityDecor(source, 'city'),
-      crop = cropped.meta.pipeline!.crop!,
-      local = cropped.meta.pipeline!.urban!;
-    expect(local.buildingState!.scene!.buildings.map(b => b.parcel_id)).toEqual(['city/a']);
-    expect(cropped.raster.n).toBeGreaterThanOrEqual(16);
-    expect(local.buildingState!.scene!.buildings[0].entrance).toEqual({ x: 500 - crop.x, y: 610 - crop.y });
-    const merged = mergeCityWorkshop(source.meta.pipeline!.urban, local, 'city', crop.x, crop.y);
-    expect(merged.buildingState!.scene!.buildings.find(b => b.parcel_id === 'city/a')).toEqual(source.meta.pipeline!.urban!.buildingState!.scene!.buildings[0]);
-    expect(merged.buildingState!.scene!.buildings.find(b => b.parcel_id === 'other/b')).toEqual(source.meta.pipeline!.urban!.buildingState!.scene!.buildings[1]);
-    expect(decodeDecor(encodeDecor(cropped)).meta.pipeline!.urban).toEqual(local);
   });
   it('removes an invalidated city scene but preserves unrelated buildings and keeps URLs as settings only', () => {
     const original = state(),

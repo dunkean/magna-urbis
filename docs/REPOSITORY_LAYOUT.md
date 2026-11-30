@@ -37,8 +37,7 @@ Procedural use requires neither Python nor model downloads. Building the optiona
 
 | Location | Status and entry point |
 | --- | --- |
-| Workshop HTML and scripts under `web/src/ui/` | Development/debugging interfaces; `npm run dev:benches` |
-| `rust/desktop/` | Separate bench/local Tauri shell; `npm run app:dev`; not the V2 release application |
+| `rust/desktop/` | Retired Tauri shell source for the former workshops |
 | `web/src/surface/`, `surface/` | Surface interchange contracts, adapters and asset preparation for renderer experiments |
 | `viewer-local/` | Experimental Godot/Terrain3D SurfaceWorld viewer; see its [README](../viewer-local/README.md) |
 | `godot-render/` | Separate Godot rendering experiment, launched by `Test-Render.ps1` |

@@ -202,7 +202,7 @@ export function mountIllustration({ host, capture, prepareBattlemap, navigation,
     const { timeoutMs = 12000, ...request } = options;
     try { response = await fetch(server + path, { ...request, headers: { 'Content-Type': 'application/json', ...request.headers }, signal: AbortSignal.timeout(timeoutMs) }); }
     catch (error) {
-      throw Error(`Connecteur d’illustration injoignable à ${server}. Depuis web/, lancez npm run illustration:serve, ou relancez start-terrainbench.bat. ${error.name === 'TimeoutError' ? 'Délai de connexion dépassé.' : 'Vérifiez aussi l’autorisation d’accès au réseau local du navigateur.'}`);
+      throw Error(`Connecteur d’illustration injoignable à ${server}. Depuis web/, lancez npm run illustration:serve. ${error.name === 'TimeoutError' ? 'Délai de connexion dépassé.' : 'Vérifiez aussi l’autorisation d’accès au réseau local du navigateur.'}`);
     }
     const result = await response.json(); if (!response.ok) throw Error(result.error || `Service HTTP ${response.status}`); return result;
   };

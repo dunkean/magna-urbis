@@ -3,14 +3,14 @@ import { machineViewDefaults } from './machineView';
 import { cityForestSettings } from '../render/cityEnvironment';
 import { defaultCityLayoutConfig } from '../render/cityGeneration';
 import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDetails';
-// Test hook of the V2 page: the v7 review sheet (web/out/planches-styles-v7/run.mjs, v2drive.mjs) drives v2.html through it.
+// Test hook of the V2 page: the v7 review sheet (web/scripts/sheets/run.mjs, v2drive.mjs) drives v2.html through it.
 // Active only with `?test=1`; it installs `window.__v2Test` and changes nothing else.
 //
 //   v2.html?test=1&lang=en&profile=local&localServer=http://127.0.0.1:8791
 //   await __v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 500, seed: 'v7-european-organic',
 //                            autoPosition: true, site: 'plain', options: ['townMainRoad'], params: { density: '1.2' } })
 //   await __v2Test.run()                       // the decor as the whole world -> placement and roads -> the town
-//   await __v2Test.view('2d' | '2d-core' | '2d-b')   // frame the town as City Bench's "City" button does, in the real viewport
+//   await __v2Test.view('2d' | '2d-core' | '2d-b')   // frame the town in the current viewport
 //   await __v2Test.code()                      // the short generation code of the prepared town (V2 Share dialog)
 //   __v2Test.summary()                         // town, site scores, shore distances, camp extent, activity yard
 //   __v2Test.camera3d() / __v2Test.setCamera3d(camera)   // the tilt of the map's camera: { x, y, scale, pitch, yaw, navigation, eye? },
@@ -18,7 +18,11 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                          // set. navigation 'orbit' | 'walk' | 'fly'; a free eye stands at (x, y) at
 //                                                          // altitude `eye` (metres as drawn) and its pitch may pass the horizon.
 //
-// Instrumentation (what City Bench offered; full guide in web/out/v2-only-1128/v2-instrumentation.md):
+// Instrumentation (full guide in web/out/v2-only-1128/v2-instrumentation.md):
+//   await __v2Test.prepareRegion(patch)             // configure a fresh world before running stages
+//   await __v2Test.exportDecor(query, file, extra)  // catalogue recipe, Rust terrain/roads, .decor download
+//   await __v2Test.exportSurface(query, file)       // export fresh neural terrain and register its live source
+//   await __v2Test.exportRetainedSurface(file)      // export the decor on screen as .surfacebin
 //   prepare({ ..., population: 1000000, site: 'bridge', autoPosition: true, edgeMargin?: 0.13, architecture: 'silhouette' | 'detailed',
 //             mix: { culture: 'elven', mode: 'phases' | 'sectors', share: 0.55 }, footprint: { nuclei: 3, separation: 1.6 } })
 //   await __v2Test.runStage(id, { reroll? })          // what the sidebar button of a family ('region', 'settlements', 'cities') or of
@@ -28,7 +32,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                      // land use runs after every town stage -> StageReport: status, error, wallMs,
 //                                                      // engine timings, counts (blocks, parcels, sites, buildings, refusals...)
 //   __v2Test.stageReport(town?)                       // the same report of the world on screen, without running anything
-//   await __v2Test.cityProbe({ town?, raster? })      // City Bench's magnaCityProbe(): { layouts, partitions, raster? } of one town
+//   await __v2Test.cityProbe({ town?, raster? })      // { layouts, partitions, raster? } of one town
 //   __v2Test.captureRequests(on = true)               // keep the engine requests of the next runs (off: no cost)
 //   __v2Test.captured()                               // [{ stage, town?, fields }] of the last run
 //   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
@@ -37,17 +41,17 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
 // `?debug=display` (any page load) shows the display report in a corner overlay.
 //
-// The world is the saved decor (web/decors/<id>.decor, City Bench `artifact=`): relief, sea, lakes and rivers with their widths
-// are its own cells (settings.decor, v2/decorTerrain.ts). The town is placed by the same rule as City Bench (ui/cityPlacementRule.ts):
+// The world is the saved decor (web/decors/<id>.decor): relief, sea, lakes and rivers with their widths
+// are its own cells (settings.decor, v2/decorTerrain.ts). Town placement uses ui/cityPlacementRule.ts.
 // a Rust site search with the site archetype and the framing edge margin (autoPosition), else the decor's own settlement position.
-// Placement and road seeds are the decor's seed, as in City Bench; the town seed is `seed`.
+// Placement and road seeds use the decor's seed. The town seed is `seed`.
 // The page imports this module only with `?test=1` (page/bootstrap.ts); its value modules load on the first call.
 import type { SettlementSpec, SettlementOutput } from '../../../rust/bridge/settlements';
 import type { LayoutConfig, ParcelConfig } from '../../../rust/bridge/urbanConfig';
-import { setStepSeed } from '../../../rust/bridge/generationSeed';
+import { setStepSeed, stepSeed } from '../../../rust/bridge/generationSeed';
 import type { View } from '../render/view';
 import type { World } from '../gen/types';
-import type { V2Settings } from './contracts';
+import type { UrbanSeedStage, V2Settings, V2UrbanControls } from './contracts';
 import type { RustTownSnapshot } from './rustUrban';
 import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
@@ -87,29 +91,47 @@ export interface V2TestBindings {
   setCapture(on: boolean): void;
   captured(): CapturedRequest[] | undefined;
 }
+interface V2TestRegionPatch {
+  options?: Record<string, unknown>;
+  extent?: number;
+  settlementCount?: number;
+  generation?: 'procedural' | 'neural';
+  runtime?: Record<string, unknown>;
+  terrain?: Record<string, unknown>;
+  /** 'all' (default) builds every place; 'main' builds the main town only and leaves the others lazy. */
+  places?: 'all' | 'main';
+  /** Regional settings merged over the page's, e.g. `{ autoBuildPopulation: 0 }` to keep secondary places lazy. */
+  region?: Record<string, unknown>;
+}
+
 export interface V2TestRequest {
   decor: string;
-  culture: string;
-  population: number;
-  seed: string;
-  /** City Bench "Automatic position": Rust site search with `site` and the framing edge margin. Otherwise the decor's settlement position. */
+  /** Defaults to the first settlement and seed of the decor. */
+  culture?: string;
+  population?: number;
+  seed?: string;
+  seeds?: Partial<Record<UrbanSeedStage, string>>;
+  /** Uses the Rust site search with `site` and the framing edge margin. Otherwise the decor's settlement position. */
   autoPosition?: boolean;
   site?: string;
-  /** Review options (City Bench "Reddit" checkbox keys) and layout/parcel parameters (City Bench `data-config` key = value). */
+  sitePrefs?: SettlementSpec['sitePrefs'];
+  position?: { x: number; y: number };
+  /** Review option keys and layout or parcel parameters. */
   options?: string[];
   params?: Record<string, string>;
+  /** Structured inputs for scenarios that specify layout, parcel and house settings separately. */
+  urban?: Pick<V2UrbanControls, 'layout' | 'parcels' | 'houses'>;
   /** Programme intent (`activity` with an activities.json template, or an `isolated-*` intent) and settlement condition. */
   programme?: { intent: string; template?: string };
   state?: string;
   /** Footprint family (sheet `formes`), or footprint fields (megacities: `{ nuclei, separation }`), and fortification override. */
   footprint?: string | Record<string, string | number>;
   fortification?: string;
-  /** Building architecture (render/cityContract.ts): absent keeps the page's own; `silhouette` is City Bench's "Volumes",
-   * `detailed` draws native detailed houses. */
+  /** Building architecture from render/cityContract.ts. Omit to keep the current page setting. */
   architecture?: import('../render/cityContract').CityArchitecture;
-  /** Culture mix (City Bench `mixCulture`, `mixMode`, `mixShare`): the second culture, phases or sectors, its share (0-1). */
+  /** Second culture, its distribution across phases or sectors, and share from 0 to 1. */
   mix?: { culture: string; mode?: 'phases' | 'sectors'; share?: number };
-  /** Placement edge margin, share of the map width (City Bench `edgeMargin`). Default: the framed margin of the population
+  /** Placement edge margin as a share of the map width. Default: the framed margin of the population
    * with `autoPosition` (cityPlacementRule.ts), else the placement default. */
   edgeMargin?: number;
 }
@@ -127,9 +149,9 @@ export interface V2StageReport {
    * (`town.quarters`, `town.parcels`, `town.programme`, `town.buildingSites`, `town.builtCapacity`, `town.townProjection`...). */
   timings: Record<string, number>;
   counts: { settlements: number; roads: number; quarters: number; blocks: number; parcels: number; sites: number; buildings: number; refusals: number; openSpaces: number };
-  /** The town's building pass as numbers (City Bench's "N admitted parents · … refusals" status line). */
+  /** Counts for the town building pass. */
   buildings?: { architecture: string; stage: string; requests: number; admitted: number; silhouettes: number; refusals: number; openSpaces: number; regenerated: number; refusalCodes: Record<string, number> };
-  backend?: { region?: string; urban?: string; terrain?: string };
+  backend?: { region?: string; urban?: string; terrain?: string; generation?: string };
   warnings: string[];
 }
 
@@ -139,7 +161,7 @@ const RURAL_FLAGS: readonly string[] = RURAL_DETAIL_OPTIONS;
 /** Review options that are other V2 display settings: `appearance.city.readableGardens`, `naming.rpgLabels`. */
 const DISPLAY_FLAGS = ['readableGardens', 'rpgLabels'];
 
-/** City Bench `data-config` value, typed by the default of the field it sets. */
+/** Parse a parameter according to its field default. */
 function typed(defaults: Record<string, unknown>, key: string, raw: string): unknown {
   const base = defaults[key];
   if (typeof base === 'boolean') return raw === 'true' || raw === '1' || raw === 'on';
@@ -234,7 +256,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
             },
           }
         : {}),
-      backend: { region: stats['v2.regionBackend'] as string | undefined, urban: (stats[`v2.urbanBackend:${key}`] ?? stats['v2.urbanBackend']) as string | undefined, terrain: stats.backend as string | undefined },
+      backend: { region: stats['v2.regionBackend'] as string | undefined, urban: (stats[`v2.urbanBackend:${key}`] ?? stats['v2.urbanBackend']) as string | undefined, terrain: stats.backend as string | undefined, generation: stats.generationBackend as string | undefined },
       warnings: String(stats[`v2.urbanWarnings:${key}`] ?? '')
         .split(' | ')
         .filter(Boolean),
@@ -265,12 +287,31 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       }
     return best;
   };
+  async function prepareRegion(patch: V2TestRegionPatch): Promise<void> {
+    const settings = structuredClone(bindings.getSettings());
+    Object.assign(settings.options, patch.options ?? {});
+    if (patch.region) settings.region = { ...settings.region, ...patch.region } as V2Settings['region'];
+    if (patch.runtime) settings.runtime = { ...settings.runtime, ...patch.runtime } as V2Settings['runtime'];
+    if (patch.terrain) settings.terrain = { ...settings.terrain, ...patch.terrain } as V2Settings['terrain'];
+    if (patch.extent) settings.extent = patch.extent;
+    if (patch.settlementCount) settings.settlementCount = patch.settlementCount;
+    if (patch.generation) settings.generation = patch.generation;
+    request = undefined;
+    await bindings.load({ settings, mods: [] });
+  }
   const api = {
     ready: true,
     /** Resolved hardware tier (including ?machine= overrides); independent of explicit style protection. */
     machine: () => {
       const decision = machineDecision();
       return { ...decision, available3d: machineViewDefaults(decision.tier).available };
+    },
+    settings: () => structuredClone(bindings.getSettings()),
+    loadSettings: (settings: V2Settings) => bindings.load({ settings, mods: [] }),
+    groundVariant: () => bindings.getSettings().appearance?.composition?.ground.variant,
+    /** Generates a catalogue terrain using the shared Rust bridge and exports it without rendering. */
+    async exportDecor(query: string, file: string, extra?: import('./testTerrainExport').CatalogDecorOptions) {
+      return (await import('./testTerrainExport')).exportCatalogDecor(query, file, extra);
     },
     async prepare(req: V2TestRequest): Promise<{ mapSize: number; options: string[]; edgeMargin: number; position?: { x: number; y: number } }> {
       const [{ decodeDecor }, { decorBiome, decorClimate, decorClimateZone }, { cityPlacementRequest, framedEdgeMargin }, { defaultSettlementConfig }, { defaultLayoutConfig, defaultParcelConfig }] = await Promise.all([
@@ -280,7 +321,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         import('../../../rust/bridge/settlements'),
         import('../../../rust/bridge/urbanConfig'),
       ]);
-      const response = await fetch(`/decors/${req.decor}.decor`);
+      const response = await fetch(`/decors/${encodeURIComponent(req.decor)}.decor`);
       if (!response.ok) throw new Error(`Decor not found: ${req.decor}`);
       const bytes = new Uint8Array(await response.arrayBuffer()),
         decor = decodeDecor(bytes),
@@ -288,14 +329,20 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         width = decor.raster.width;
       const query = new URLSearchParams(meta.query),
         relief = query.get('relief') ?? meta.tags.relief ?? 'flat';
+      const original = meta.settlements[0],
+        culture = req.culture ?? original?.culture ?? 'european-organic',
+        population = req.population ?? original?.population ?? 500,
+        seed = req.seed ?? meta.seed;
       const settings = structuredClone(bindings.getSettings());
       delete settings.options.importedHeight;
       delete settings.options.center;
       settings.decor = { id: req.decor, bytes };
       settings.generation = 'procedural';
-      // City Bench places and routes with the decor's seed; the town keeps its own seed.
-      const placementSeed = meta.seed || req.seed;
-      Object.assign(settings.options, { seed: setStepSeed(setStepSeed(req.seed, 'settle-sites', placementSeed), 'settle-roads', placementSeed), culture: req.culture, population: req.population, workflow: 'list', mapSize: width, biome: decorBiome(meta) });
+      // Placement and routes use the decor seed. The town keeps its own seed.
+      const placementSeed = meta.seed || seed;
+      let draws = setStepSeed(setStepSeed(seed, 'settle-sites', placementSeed), 'settle-roads', placementSeed);
+      for (const [stage, draw] of Object.entries(req.seeds ?? {})) draws = setStepSeed(draws, `city/*/${stage}`, draw);
+      Object.assign(settings.options, { seed: draws, culture, population, workflow: 'list', mapSize: width, biome: decorBiome(meta) });
       // The decor relief goes to terrain.relief (options.relief only takes the legacy families, as in cityCode).
       settings.terrain = {
         ...settings.terrain,
@@ -307,25 +354,24 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       settings.extent = width;
       settings.settlementCount = 1;
       settings.local = {};
-      // Placement: the shared City Bench rule.
-      const original = meta.settlements[0];
+      // Place the town using the requested site criteria.
       const spec: SettlementSpec = {
         key: original?.key ?? 'main',
         name: original?.name ?? '',
-        population: req.population,
-        culture: req.culture,
-        sitePrefs: {},
-        siteType: req.autoPosition ? (req.site ?? 'auto') : (original?.siteType ?? 'auto'),
-        ...(req.autoPosition ? {} : { position: original ? { ...original.center } : { x: width / 2, y: width / 2 } }),
+        population,
+        culture,
+        sitePrefs: req.sitePrefs ?? {},
+        siteType: req.autoPosition ? (req.site ?? 'auto') : (req.position && req.site) || original?.siteType || 'auto',
+        ...(req.autoPosition ? {} : { position: req.position ?? (original ? { ...original.center } : { x: width / 2, y: width / 2 }) }),
       };
-      const edgeMargin = req.edgeMargin ?? (req.autoPosition ? framedEdgeMargin(req.population, width) : defaultSettlementConfig().edgeMargin);
+      const edgeMargin = req.edgeMargin ?? (req.autoPosition ? framedEdgeMargin(population, width) : defaultSettlementConfig().edgeMargin);
       settings.options.cultureMix = req.mix ? { id: req.mix.culture, mode: req.mix.mode ?? 'phases', t: req.mix.share ?? 0.5 } : undefined;
       const placement = cityPlacementRequest({ ...defaultSettlementConfig(), mode: 'list', relief: (TERRAIN_RELIEFS as readonly string[]).includes(relief) ? relief : 'flat', main: spec, list: [spec], edgeMargin });
       // Saved decors keep the road options of their time; exits are now per class and chosen from the region (auto).
       const savedRoads = meta.roadConfig ? (({ exits: _exits, ...rest }) => rest)(meta.roadConfig) : undefined;
       settings.region = { placement, ...(savedRoads ? { roads: savedRoads } : {}), resolution: Math.max(64, Math.min(1024, decor.raster.n)) };
       const urban = urbanSettings(req, defaultCityLayoutConfig() as unknown as Record<string, unknown>, defaultParcelConfig() as unknown as Record<string, unknown>);
-      settings.urban = { ...settings.urban, layout: urban.layout, parcels: urban.parcels, ...(req.architecture ? { architecture: req.architecture } : {}) };
+      settings.urban = { ...settings.urban, layout: urban.layout, parcels: urban.parcels, ...req.urban, ...(req.architecture ? { architecture: req.architecture } : {}) };
       // Rural details are display settings: outside the composition, so the sheet's later preset switch keeps them.
       settings.appearance = { ...(settings.appearance ?? { style: settings.options.style }), rural: urban.rural };
       settings.appearance.city = { ...settings.appearance.city, readableGardens: urban.options.includes('readableGardens') };
@@ -354,7 +400,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         );
       if (world.stats.decor !== request.decor) throw new Error(`The world is not the saved decor ${request.decor} (terrain backend ${world.stats.backend})`);
     },
-    /** Frames the town in the real viewport (#map size): City Bench's "City" rule, its core at 1.4 px/m, an activity yard at 7 px/m. */
+    /** Frames the town in the real viewport (#map size): the whole town, its core at 1.4 px/m, an activity yard at 7 px/m. */
     async view(kind: '2d' | '2d-core' | '2d-b'): Promise<View> {
       const { world, place, snapshot } = town();
       if (!world || !place) throw new Error('No town');
@@ -419,33 +465,33 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         focus,
       };
     },
-    /** A whole procedural region from the page's own settings, patched by `options` (seed, culture, population, relief, biome...),
-     * `extent` and `settlementCount`: several towns and their road network, no saved decor. */
-    async runRegion(patch: {
-      options?: Record<string, unknown>;
-      extent?: number;
-      settlementCount?: number;
-      generation?: 'procedural' | 'neural';
-      runtime?: Record<string, unknown>;
-      terrain?: Record<string, unknown>;
-      /** 'all' (default) builds every place; 'main' builds the main town only and leaves the others lazy. */
-      places?: 'all' | 'main';
-      /** Regional settings merged over the page's, e.g. `{ autoBuildPopulation: 0 }` to keep secondary places lazy. */
-      region?: Record<string, unknown>;
-    }): Promise<void> {
-      const settings = structuredClone(bindings.getSettings());
-      Object.assign(settings.options, patch.options ?? {});
-      if (patch.region) settings.region = { ...settings.region, ...patch.region } as V2Settings['region'];
-      if (patch.runtime) settings.runtime = { ...settings.runtime, ...patch.runtime } as V2Settings['runtime'];
-      if (patch.terrain) settings.terrain = { ...settings.terrain, ...patch.terrain } as V2Settings['terrain'];
-      if (patch.extent) settings.extent = patch.extent;
-      if (patch.settlementCount) settings.settlementCount = patch.settlementCount;
-      if (patch.generation) settings.generation = patch.generation;
-      request = undefined;
-      await bindings.load({ settings, mods: [] });
+    /** Apply test settings without running generation. Use runStage for staged generation. */
+    prepareRegion,
+    /** Generates a whole region with the page's runtime, optionally building only its main town. */
+    async runRegion(patch: V2TestRegionPatch): Promise<void> {
+      await prepareRegion(patch);
       await bindings.run(patch.places);
       await bindings.displaySettled?.();
       if (!bindings.getWorld()?.settlements?.length) throw new Error('The region has no placed town');
+    },
+    async exportSurface(query: string, file: string) {
+      const world = bindings.getWorld();
+      if (!world) throw new Error('Generate terrain before exporting a surface');
+      await (await import('./testTerrainExport')).exportSurfaceSource(world, bindings.getSettings(), query, file);
+    },
+    /** The regional Rust roads as routed, including their paths and grades. */
+    async regionalRoads() {
+      const world = bindings.getWorld();
+      if (!world) throw new Error('Generate a region before reading its roads');
+      return (await import('./roadEditing')).roadOutput(world);
+    },
+    async exportRetainedSurface(file: string) {
+      const world = bindings.getWorld();
+      if (!world) throw new Error('Open a retained terrain before exporting its surface');
+      const { retainedDecorOf } = await import('./decorTerrain');
+      const decor = retainedDecorOf(world.terrain);
+      if (!decor) throw new Error('The V2 map is not a saved decor');
+      await (await import('./testTerrainExport')).downloadSurface(decor, file);
     },
     /** Generates the recipe as loaded (a shared #city= code with its edits), without reloading it. */
     async generateLoaded(places?: 'all' | 'main'): Promise<void> {
@@ -494,7 +540,23 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     },
     /** The stage report of the world on screen (timings of its last runs, counts), without running anything. */
     stageReport: (town?: string): V2StageReport => report(town),
-    /** City Bench's `magnaCityProbe()` for one town (default: the main one): its quarter layouts (center, centers, blocks,
+    /** Resolved inputs for the visual capture of the main town. */
+    async cityInputs() {
+      const { world, place } = town();
+      if (!world || !place) throw new Error('No town');
+      const settings = bindings.getSettings();
+      const [{ resolveRustUrbanControls }, { URBAN_SEED_STAGES, urbanSeed }] = await Promise.all([import('./rustUrban'), import('./urbanSeeds')]);
+      return {
+        decor: world.stats.decor,
+        decorSeed: stepSeed(settings.options.seed, 'settle-sites'),
+        culture: place.culture,
+        population: place.population,
+        center: place.center,
+        seeds: Object.fromEntries(URBAN_SEED_STAGES.map(stage => [stage, urbanSeed(settings, place.key, stage)])),
+        urban: resolveRustUrbanControls(settings, place.key, { ...settings.options, culture: place.culture, population: place.population }),
+      };
+    },
+    /** Reports one town (default: the main one): its quarter layouts (center, centers, blocks,
      * quays, phases...), its parcels, and with `raster` the settlement raster they sit on. */
     async cityProbe(options: { town?: string; raster?: boolean } = {}) {
       const world = bindings.getWorld(),
@@ -558,9 +620,11 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         waiting = 'display work pending';
         await bindings.displaySettled?.(signal);
         // Two animation frames in a row with nothing missing: the frame on screen is the final one.
-        const wanted = { view: options.view ?? bindings.getViewer().getView(), request: bindings.renderRequest() };
+        const renderRequest = bindings.renderRequest();
         for (let clean = 0; ;) {
           const state = bindings.frameState(),
+            // The viewer can still be easing to a new camera after the display work completes.
+            wanted = { view: options.view ?? bindings.getViewer().getView(), request: renderRequest },
             problems = state ? frameProblems(state, wanted) : [];
           if (bindings.isBusy()) problems.push('generation running');
           if (state?.programError) throw Object.assign(new Error(`settled(): ${state.programError}`), { state, problems });

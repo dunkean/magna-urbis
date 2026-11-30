@@ -90,14 +90,10 @@ Checks from Magna Urbis `web/`:
 ```sh
 npm run typecheck
 npx vitest run --project fast tests/fantasyPainting.test.ts
-node scripts/fantasy_ui_check.mjs
-node scripts/fantasy_urban_ui_check.mjs
 node scripts/fantasy_assets_check.mjs
 node scripts/fantasy_neural_check.mjs
 node scripts/fantasy_gpu_check.mjs
-npm run build
-npx vite build --mode terrainbench --emptyOutDir false
-npx vite build --mode urbanbench
+npm run build:v2
 ```
 
 Browser checks use Chrome with WebGPU enabled. Screenshots/downloads go in
@@ -130,3 +126,5 @@ painted interiors and transparent exterior, refined miniature silhouettes.
 The initial mixed atlas prompts above describe the prototypes. The active per-family
 prompt set in `families/prompts.json` explicitly requests eight distinct outlines
 repeated as ink and watercolor, one family per sheet, with safe transparent gutters.
+
+Use the V2 map to inspect the Fantasy appearance on a generated region. [V2 launch guide](../rust/desktop-v2/README.md)

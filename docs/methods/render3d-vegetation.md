@@ -914,18 +914,8 @@ other third-party code.
   A new graphics context can incur this cost again; changing forest settings
   within an existing renderer does not recompile its shader.
 
-## Reproduction
+## Reproduction in V2
 
-1. Open `terrainbench.html` with `style=render3d`, a fixed `seed` and a climate
-   preset.
-2. Toggle `forest`, `forestDensity` and `forestClearings`. Compare the top-down
-   view (zoom up to 128 px/m) with the perspective view at the same world
-   point. Compare `style=render` at 40, 10, 3 and 0.25 m/px: the overview
-   should match, rock-coloured slopes should stay treeless.
-3. In the Settlements stage, load a retained terrain artifact, then generate
-   the settlements and the land use (`landuseEnabled`). With Render3D, the
-   Canvas woods disappear and the fields cut into the material forest. Other
-   styles keep the drawn woods.
-4. For the calibration, run the commands in
-   `rust/experiments/forest-chm/README.md`. The raw windows go to
-   `web/out/render3d-forest/chm/`.
+1. Start V2 and generate a region with a fixed seed and climate. Choose the satellite appearance.
+2. Compare overhead and tilted views at the same world point. Keep the recipe and camera fixed when comparing forest cover or land use.
+3. For calibration, run the commands in [the forest CHM experiment](../../rust/experiments/forest-chm/README.md). The raw windows go to `web/out/render3d-forest/chm/`.

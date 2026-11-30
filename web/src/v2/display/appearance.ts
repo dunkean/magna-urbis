@@ -7,7 +7,7 @@
  *   cartography, overlays, semantic  : cartographyProducts.ts
  *   city                             : townProducts.ts
  *
- * Called by BenchRenderer.set for the page's map and for each export renderer. It is the one caller of the pass
+ * Called by MapRenderer.set for the page's map and for each export renderer. It is the one caller of the pass
  * methods, which is why it holds the product objects themselves and not their read-only contract. The view on screen
  * is told when the passes begin and end (it keeps the previous picture meanwhile) and which of them ran.
  */
