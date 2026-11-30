@@ -614,6 +614,18 @@ mod tests {
         assert_eq!(retry_lengths, [6, 5]);
     }
 
+    fn assert_small_overlay_matches_geo(subject: &Polygon<f64>, clip: &Polygon<f64>) {
+        for op in [OpType::Difference, OpType::Intersection] {
+            let fresh = shapes(subject.boolean_op(clip, op));
+            let reused = binary_overlay(subject, clip, op);
+            assert_eq!(
+                serde_json::to_vec(&fresh).unwrap(),
+                serde_json::to_vec(&reused).unwrap(),
+                "{op:?} with subject {subject:?} and clip {clip:?}",
+            );
+        }
+    }
+
     #[test]
     fn small_overlay_reuse_matches_geo_across_adapters_and_operations() {
         // Alternate extents in the same worker. Difference can return two
@@ -636,12 +648,88 @@ mod tests {
                 rectangle(x - size, y - size, x + size * 2.0, y + size * 2.0),
             ] {
                 let clip = polygon(&clip);
-                for op in [OpType::Difference, OpType::Intersection] {
-                    assert_eq!(
-                        serde_json::to_vec(&binary_overlay(&subject, &clip, op)).unwrap(),
-                        serde_json::to_vec(&shapes(subject.boolean_op(&clip, op))).unwrap(),
-                    );
+                assert_small_overlay_matches_geo(&subject, &clip);
+            }
+        }
+    }
+
+    #[test]
+    fn small_overlay_reuse_preserves_oblique_notches_and_grid_contacts() {
+        use i_overlay::i_float::adapter::FloatPointAdapter;
+
+        // The subject has two prongs. Shear both axes so shared edges and
+        // narrow slivers are oblique to the overlay's integer grid.
+        for (x, y, scale) in [
+            (0.0, 0.0, 1.0),
+            (1.0e6, -2.0e6, 0.5),
+            (-8.0e6, 3.0e6, 128.0),
+        ] {
+            let shape = |ring: &[(f64, f64)]| Shape {
+                outer: ring
+                    .iter()
+                    .map(|&(u, v)| Point {
+                        x: x + scale * (u + 0.25 * v),
+                        y: y + scale * (v - 0.125 * u),
+                    })
+                    .collect(),
+                holes: vec![],
+            };
+            let subject = polygon(&shape(&[
+                (0., 0.),
+                (16., 0.),
+                (16., 12.),
+                (12., 12.),
+                (12., 4.),
+                (4., 4.),
+                (4., 12.),
+                (0., 12.),
+            ]));
+            let mut crossbar = shape(&[
+                (-2., 5.),
+                (18., 5.),
+                (18., 10.),
+                (9., 10.),
+                (9., 8.),
+                (7., 8.),
+                (7., 10.),
+                (-2., 10.),
+            ]);
+            // Two separate polygons must keep their order and ring starts,
+            // including when the concave clip's own starting vertex changes.
+            assert_eq!(subject.intersection(&polygon(&crossbar)).0.len(), 2);
+            for _ in 0..2 {
+                assert_small_overlay_matches_geo(&subject, &polygon(&crossbar));
+                crossbar.outer.reverse();
+                crossbar.outer.rotate_left(3);
+            }
+            for ring in [
+                // Touch only the tip of a prong, or share part of its top edge.
+                [(4., 12.), (6., 13.), (5., 15.), (3., 14.)],
+                [(2., 12.), (4., 12.), (4., 14.), (2., 14.)],
+                // A thin through-cut leaves a substantial region on both sides.
+                [(1., -1.), (1.03125, -1.), (1.0625, 13.), (1.03125, 13.)],
+            ] {
+                assert_small_overlay_matches_geo(&subject, &polygon(&shape(&ring)));
+            }
+
+            // The bar's lower edge coincides with the bottom of the notch.
+            // Its span in x fixes the joint adapter scale as it moves in y.
+            // Test offsets on both sides of a half-step and a full step.
+            let bar = shape(&[(-2., 4.), (18., 4.), (18., 9.), (-2., 9.)]);
+            let extent: Vec<[f64; 2]> = subject
+                .exterior()
+                .0
+                .iter()
+                .map(|c| [c.x, c.y])
+                .chain(bar.outer.iter().map(|p| [p.x, p.y]))
+                .collect();
+            let step = FloatPointAdapter::with_iter(extent.iter()).inv_scale;
+            for offset in [-1.01, -0.51, -0.49, 0.0, 0.49, 0.51, 1.01] {
+                let mut moved = bar.clone();
+                for point in &mut moved.outer {
+                    point.y += offset * step;
                 }
+                assert_small_overlay_matches_geo(&subject, &polygon(&moved));
             }
         }
     }
