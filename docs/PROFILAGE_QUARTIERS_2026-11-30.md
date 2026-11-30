@@ -1,5 +1,8 @@
 # Génération des quartiers après optimisation
 
+La campagne suivante ramène les quartiers à 45,34 s sur les mêmes dix villes. [Mesures et parité du candidat suivant](OPTIMISATION_QUARTIERS_2026-11-30.md)
+
+
 30 novembre 2026. Sur les dix scénarios du profilage natif, la génération des quartiers passe de **64,15 à 59,08 s** au total (**−7,9 %**). Le processus consomme **577,66 → 502,85 milliards de cycles** sur cette étape (**−13,0 %**). Le temps cumulé des cinq requêtes passe de **71,78 à 66,57 s** (**−7,3 %**).
 
 Les quatre cas lourds gagnent ensemble **4,67 s** sur les **5,07 s** économisées dans les quartiers. Le romain côtier gagne **2,02 s** à lui seul. La part médiane de `quarters` passe de **86,7 % à 86,1 %**. Le temps absolu diminue, mais cette étape reste de loin le principal coût de génération.
