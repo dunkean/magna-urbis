@@ -116,3 +116,105 @@ fn foundation_sweep_matches_the_reference_search_bit_for_bit() {
         }
     }
 }
+
+fn witness_with_footing(bearing: Bearing, nominal: [f64; 2]) -> Witness {
+    Witness {
+        style_id: if bearing == Bearing::Body { "body".into() } else { "ring".into() },
+        recipe_id: String::new(),
+        pack: String::new(),
+        layout: String::new(),
+        morphology: String::new(),
+        role: String::new(),
+        floors: [1, 1],
+        envelope: nominal,
+        access: 0.0,
+        nominal: Some(nominal),
+        bearing,
+        ground: true,
+        supported: false,
+        eras: Vec::new(),
+        tradition: None,
+        inspired_only: false,
+    }
+}
+
+#[test]
+fn prepared_foundation_sweep_keeps_full_range_and_directed_thresholds() {
+    use crate::urban::{HeightInterpolation, PreparedSpline};
+
+    let n = 32;
+    let width = 320.0;
+    let water = vec![1; 16 * 16];
+    let point = |x, y| Point { x, y };
+    let outer = [point(60.0, 70.0), point(110.0, 70.0), point(110.0, 108.0), point(60.0, 108.0)];
+    let shape = Shape {
+        outer: outer.to_vec(),
+        holes: vec![vec![point(76.0, 86.0), point(86.0, 86.0), point(86.0, 96.0), point(76.0, 96.0)]],
+    };
+    let source_heights: Vec<f32> = (0..n * n).map(|i| {
+        let (x, y) = ((i % n) as f64, (i / n) as f64);
+        (30.0 + 0.6 * x + 0.45 * y + 0.04 * (x * 0.3).sin()) as f32
+    }).collect();
+    let spline = PreparedSpline::new(source_heights.clone(), width, n, 0.0, true);
+    let source = Surface {
+        geometry: None, width, n: 16, height: &source_heights, water: &water,
+        interpolation: HeightInterpolation::BSpline { floor: 0.0, shore: true },
+    };
+    let prepared = Surface {
+        height: spline.height(), interpolation: HeightInterpolation::PreparedBSpline(&spline), ..source
+    };
+    let dirs = [point(0.6, 0.8), point(-0.8, 0.6), point(1.0, 0.0)];
+    assert_eq!(prepared.foundation_sample_axes(outer, dirs[0], [10.0, 8.0], 4, Some(0.2)), ([true; 2], true));
+    assert_eq!(prepared.foundation_sample_axes(outer, dirs[0], [10.0, 8.0], 4, Some(100.0)), ([true; 2], false));
+
+    let narrow = witness_with_footing(Bearing::Ring, [1.25, 10.0]);
+    if !super::super::round7() {
+        assert!(pose_lower_bound_sweep(prepared, &shape, &dirs, &narrow, -1.0, 1.0, f64::INFINITY).is_none());
+    }
+    let expected = pose_lower_bound_step_mode(source, &shape, &dirs, &narrow, -1.0, 1.0, false);
+    let actual = pose_lower_bound_step(prepared, &shape, &dirs, &narrow, -1.0, 1.0, f64::INFINITY);
+    assert_eq!(actual.to_bits(), expected.to_bits());
+
+    for bearing in [Bearing::Body, Bearing::Ring] {
+        let w = &witness_with_footing(bearing, [8.75, 11.25]);
+        for step in [0.5, 1.0] {
+            let min = pose_lower_bound_step_mode(source, &shape, &dirs, w, -1.0, step, false);
+            assert!(min.is_finite() && min > 0.0);
+            for stop in [-1.0, min.next_down(), min, min.next_up(), 2.0] {
+                let expected = pose_lower_bound_step_mode(source, &shape, &dirs, w, stop, step, false);
+                let actual = pose_lower_bound_sweep(prepared, &shape, &dirs, w, stop, step, f64::INFINITY).unwrap();
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{} at {step} m, threshold {stop}", w.style_id);
+                let found = pose_lower_bound_sweep(prepared, &shape, &dirs, w, stop, step, stop.next_up()).unwrap() <= stop;
+                assert_eq!(found, expected <= stop, "{} at {step} m, threshold {stop}", w.style_id);
+            }
+        }
+    }
+}
+
+#[test]
+fn large_boolean_foundation_sweep_matches_serial_on_late_success_and_no_pose() {
+    let (width, n) = (256.0, 64);
+    let water = vec![0; n * n];
+    let mut shape = geometry::rectangle(48.25, 52.75, 232.25, 224.75);
+    shape.holes.push(geometry::rectangle(103.25, 85.75, 140.25, 194.75).outer);
+    let early = geometry::rectangle(48.25, 52.75, 96.25, 224.75);
+    let dirs = [Point { x: 1.0, y: 0.0 }];
+    let witness = witness_with_footing(Bearing::Body, [8.75, 11.25]);
+    let limit: f64 = 0.5;
+    for later_flat in [true, false] {
+        // The graded frontage has no feasible pose. A level stretch starts
+        // more than a hundred columns in, well beyond the first chunk.
+        let height: Vec<f32> = (0..n * n).map(|k| {
+            let x = k % n;
+            if later_flat { x.min(42) as f32 } else { x as f32 }
+        }).collect();
+        let surface = Surface { geometry: None, width, n, height: &height, water: &water,
+            interpolation: Default::default() };
+        let reference = |lot| pose_lower_bound_step_mode(surface, lot, &dirs, &witness, limit, 1.0, false) <= limit;
+        assert!(!reference(&early));
+        assert_eq!(reference(&shape), later_flat);
+        let sweep = || pose_lower_bound_sweep(surface, &shape, &dirs, &witness, limit, 1.0, limit.next_up()).unwrap() <= limit;
+        assert_eq!(crate::urban::par::with_threads(1, sweep), later_flat);
+        assert_eq!(crate::urban::par::with_threads(4, sweep), later_flat);
+    }
+}

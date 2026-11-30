@@ -4,7 +4,7 @@ use super::{camp, contacts, families, organic, tidy};
 use super::block_preparation::{Preparation, PreparedBlock};
 use super::cadastre::{BlockCut, ProbeInputs, cut_with_memo};
 use super::consolidation::merge_lots;
-use super::contacts::{Front, FrontageIndex, frontage, frontages, network_contacts};
+use super::contacts::{Front, contact_records, frontage};
 use super::court_pairs::{COURT_PAIR_SHARE, pair_courts};
 use super::cut_geometry::{dot, length, sub, unit};
 use super::depth::{bound_frontage_depth, lot_depth, maximum_plot_depth};
@@ -21,7 +21,7 @@ use crate::urban::geometry::area;
 pub(super) fn cut_block(
     seed: &str,
     preparation: &Preparation<'_>,
-    index: &FrontageIndex,
+    block_fronts: &[Front],
     root: &Rng,
     bi: usize,
     block: &Block,
@@ -49,7 +49,7 @@ pub(super) fn cut_block(
             provenance: vec!["preserved-reserve".into()],
             family: "reserve".into(),
             reason: block.kind.clone(),
-            contacts: network_contacts(&block.shape, layout, index),
+            contacts: contact_records(block_fronts, layout),
             shape: block.shape.clone(),
             block: bi,
             axis: block.axis,
@@ -69,23 +69,21 @@ pub(super) fn cut_block(
     if let Some(salt) = block_edit.and_then(|e| e.salt).filter(|s| *s > 0) { fork_label.push_str(&format!("/block-salt:{salt}")); }
     // Probe memo (`probe_cache`): the cut below reads exactly the inputs
     // keyed here. Camps read the whole layout and are never memoised.
-    let block_fronts = frontages(&block.shape, layout, index);
     let memoise = crate::urban::probe_cache::enabled() && !(operator.as_str() == "culture" && camp::enabled(morph));
     let inputs = ProbeInputs {
-        seed, cfg, layout, fronts: &block_fronts, bi, block, block_id: &block_id,
+        seed, cfg, layout, fronts: block_fronts, bi, block, block_id: &block_id,
         fork_label: &fork_label, culture, block_culture, period, route_op,
         operator, zone, dense_souk: *dense_souk, occupation: *occupation,
         morph, faces, plan, borrowed: *borrowed,
     };
     cut_with_memo(inputs, memoise, covered, || {
-        cut_regular(preparation, &prepared, index, block, bi, &block_id, root, &fork_label, &block_fronts)
+        cut_regular(preparation, &prepared, block, bi, &block_id, root, &fork_label, block_fronts)
     })
 }
 
 fn cut_regular(
     preparation: &Preparation<'_>,
     prepared: &PreparedBlock<'_>,
-    index: &FrontageIndex,
     block: &Block,
     bi: usize,
     block_id: &str,
@@ -121,7 +119,7 @@ fn cut_regular(
         retained.reason = "unsupported-period-profile".into();
         retained.family = families::family(morph.text("plotOp")).into();
         retained.pressure = occupation;
-        retained.contacts = network_contacts(&block.shape, layout, index);
+        retained.contacts = contact_records(block_fronts, layout);
         retained
             .provenance
             .push("period-admission-unavailable".into());

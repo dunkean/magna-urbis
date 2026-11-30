@@ -169,10 +169,22 @@ fn first_routed(layout: &Layout, surface: Surface<'_>, grade: f64, trials: &[Tri
             return None;
         };
         // No paths through an enclosure wall or another source building.
-        let mut obstacles=layout.enclosures.iter().flat_map(|e|&e.reserve)
+        let obstacles=layout.enclosures.iter().flat_map(|e|&e.reserve)
             .chain(sites(layout).iter().map(|s|&s.shape));
         let corridor=g::ribbon(&path,&[rules().path_width_m]);
-        if obstacles.any(|s|corridor.iter().any(|p|overlaps(p,s))) {log("obstacle"); return None;}
+        if let Some((obstacle, shape)) = obstacles.enumerate()
+            .find(|(_, shape)| corridor.iter().any(|piece| overlaps(piece, shape))) {
+            if profile {
+                let enclosure_count: usize = layout.enclosures.iter().map(|e| e.reserve.len()).sum();
+                let kind = if obstacle < enclosure_count { "enclosure" } else { "spring" };
+                let index = if obstacle < enclosure_count { obstacle } else { obstacle - enclosure_count };
+                eprintln!("  spring.blocked from={},{} to={},{} kind={} index={} door_inside={} goal_inside={} bbox={:?}",
+                    trial.door.x, trial.door.y, trial.goal.x, trial.goal.y, kind, index,
+                    g::contains(shape, trial.door), g::contains(shape, trial.goal), g::bbox(shape));
+            }
+            log("obstacle");
+            return None;
+        }
         accepted.fetch_min(i,Relaxed);
         log("admissible");
         Some(path)

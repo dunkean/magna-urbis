@@ -49,7 +49,7 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     fortification::prepare_options(layout, config, surface);
     laps.lap("prepare_options");
     fortification::trace_gates("prepare_options", &layout);
-    programme::prepare(layout, site.population, &config.programme, surface)?;
+    programme::prepare_with_terrain(layout, site.population, &config.programme, &town.block_terrain)?;
     laps.lap("programme.prepare.1");
     fortification::trace_gates("programme.prepare.1", &layout);
     fortification::finish_options(layout, config, surface);
@@ -116,7 +116,7 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     let reserved_sources = springs::reserve(layout, site, physical, config);
     laps.lap("springs.reserve");
     if reserved_sources {
-        programme::prepare(layout, site.population, &config.programme, surface)?;
+        programme::prepare_with_terrain(layout, site.population, &config.programme, &town.block_terrain)?;
         laps.lap("programme.prepare.2");
     }
     Ok(())
@@ -146,7 +146,7 @@ fn refit_built_circuits(at: &Attempt<'_, '_>, layout: &mut Layout, built: &[Shap
     if layout.enclosures.iter().map(|e| &e.path).ne(before.iter()) {
         fortification::settle(layout, town.surface);
         access::summarize(layout, config);
-        programme::prepare(layout, town.site.population, &config.programme, town.surface)?;
+        programme::prepare_with_terrain(layout, town.site.population, &config.programme, &town.block_terrain)?;
     }
     Ok(())
 }

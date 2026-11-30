@@ -284,6 +284,7 @@ pub(super) struct Composition {
     pub nucleus_radius: f64,
 }
 
+#[cfg(test)]
 pub(super) fn generate(
     seed: &str,
     site: &Site,
@@ -292,9 +293,21 @@ pub(super) fn generate(
     roads: &[Street],
     radius: f64,
 ) -> Result<Composition, String> {
+    generate_on(seed, site, cfg, footprint::GrowthGround::Direct(surface), roads, radius)
+}
+
+pub(super) fn generate_on(
+    seed: &str,
+    site: &Site,
+    cfg: &LayoutConfig,
+    ground: footprint::GrowthGround<'_>,
+    roads: &[Street],
+    radius: f64,
+) -> Result<Composition, String> {
     if cfg.footprint.mechanism != "legacy" {
-        return generate_modern(seed, site, cfg, surface, roads, radius);
+        return generate_modern(seed, site, cfg, ground, roads, radius);
     }
+    let surface = ground.surface();
     let culture = if cfg.culture == "site" {
         &site.culture
     } else {

@@ -646,6 +646,14 @@ fn pose_lower_bound_step(
         .unwrap_or_else(|| pose_lower_bound_step_mode(surface, lot, dirs, w, stop_below, step, true))
 }
 
+#[derive(Default)]
+struct FoundationColumn {
+    certain: Vec<i32>,
+    possible: Vec<i32>,
+    crossings: Vec<Vec<f64>>,
+    inside: Vec<bool>,
+}
+
 /// `pose_lower_bound_step_mode`, bit for bit, with the position grid swept
 /// one column (fixed `a`) at a time. Per column, each boundary edge clipped
 /// to the rectangle's band gives the interval of `b` it blocks, and the
@@ -656,6 +664,8 @@ fn pose_lower_bound_step(
 /// Height samples go corners first and stop once the position cannot lower
 /// the bound. `None` for inputs the sweep does not cover (the caller then
 /// runs the reference search).
+/// A boolean caller starts at `stop_below.next_up()` and only reads the
+/// comparison, so a large boolean sweep may return any qualifying bound.
 fn pose_lower_bound_sweep(
     surface: Surface<'_>,
     lot: &Shape,
@@ -680,6 +690,12 @@ fn pose_lower_bound_sweep(
     }
     let inset = half
         + if w.bearing == Bearing::Ring && !super::round7() {
+            // A legacy ring samples an extra metre inside the footing. With
+            // a very narrow side that offset can leave the projected domain
+            // used by the terrain certificate. Use the original pose search.
+            if width < step + 1.0 || depth < step + 1.0 {
+                return None;
+            }
             1.0
         } else {
             0.0
@@ -702,13 +718,12 @@ fn pose_lower_bound_sweep(
             }
         }
     }
-    let samples: Vec<(f64, f64)> = samples
-        .into_iter()
-        .map(|(i, j)| (iw * i as f64 / n as f64, id * j as f64 / n as f64))
-        .collect();
-    let (mut certain, mut possible, mut crossings, mut inside) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let offsets = |(i, j): (usize, usize)| (iw * i as f64 / n as f64, id * j as f64 / n as f64);
+    let all_samples: Vec<_> = samples.iter().copied().map(offsets).collect();
+    let mut end_samples = Vec::new();
+    let mut scratch = FoundationColumn::default();
     let mut best = initial_bound;
+    let boolean_query = initial_bound.is_finite() && initial_bound == stop_below.next_up();
     let mut seen: Vec<Point> = Vec::new();
     for &u in dirs {
         // A repeated direction repeats the same positions and samples.
@@ -741,10 +756,36 @@ fn pose_lower_bound_sweep(
             bs.push(b);
             b += step;
         }
+        let estimated_columns = (u1 - u0 - width) / step;
+        let estimated_positions = estimated_columns * bs.len() as f64;
+        let bounded_projection = step <= 2.0
+            && u.x.abs().max(u.y.abs()) <= 1.5
+            && [u0, u1, v0, v1, width, depth].into_iter().all(|v| v.abs() <= 1e6);
+        let mut sample_offsets = all_samples.as_slice();
+        if w.bearing != Bearing::Extent && estimated_positions >= 128.0 && bounded_projection {
+            // In this domain evaluating each projected endpoint takes fewer
+            // than ten bounded operations (maximum intermediate below 4e6).
+            // Including the loop's 1e-9 tolerance and conversion to physical
+            // cells, the world-coordinate error is below one micrometre.
+            let corners = [at(u0, v0), at(u1, v0), at(u0, v1), at(u1, v1)];
+            let limit = boolean_query.then_some(stop_below);
+            let ([monotone_u, monotone_v], reject) = surface.foundation_sample_axes(corners, u, [iw, id], n, limit);
+            if reject {
+                // Only a boolean feasibility query can discard the entire
+                // direction without knowing if a rectangle fits the lot.
+                continue;
+            }
+            if monotone_u || monotone_v {
+                end_samples.clear();
+                end_samples.extend(samples.iter().copied().filter(|&(i, j)| {
+                    (!monotone_u || i == 0 || i == n) && (!monotone_v || j == 0 || j == n)
+                }).map(offsets));
+                sample_offsets = &end_samples;
+            }
+        }
         let ps: Vec<f64> = bs.iter().map(|b| b + half).collect();
         let edges = geometry::band_edges(lot, v, u);
-        let mut a = u0 - half;
-        while a + width <= u1 + half + 1e-9 {
+        let sweep_column = |a: f64, scratch: &mut FoundationColumn, best: &mut f64| {
             geometry::band_within(
                 &edges,
                 a + half,
@@ -752,33 +793,88 @@ fn pose_lower_bound_sweep(
                 sd,
                 &ps,
                 |k| rect_within_search(lot, at(a + half, bs[k] + half), u, v, sw, sd, None, &mut None),
-                &mut certain,
-                &mut possible,
-                &mut crossings,
-                &mut inside,
+                &mut scratch.certain,
+                &mut scratch.possible,
+                &mut scratch.crossings,
+                &mut scratch.inside,
             );
             for (k, &b) in bs.iter().enumerate() {
-                let contained = inside[k];
-                if !contained {
+                if !scratch.inside[k] {
                     continue;
                 }
                 if w.bearing == Bearing::Extent {
-                    return Some(0.0);
+                    *best = 0.0;
+                    return true;
                 }
                 let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
                 let (x, y) = (a + inset, b + inset);
-                for &(di, dj) in &samples {
+                for &(di, dj) in sample_offsets {
                     let h = surface.height_at(at(x + di, y + dj));
                     lo = lo.min(h);
                     hi = hi.max(h);
-                    if hi - lo >= best {
+                    if hi - lo >= *best {
                         break;
                     }
                 }
-                best = best.min(hi - lo);
-                if best <= stop_below {
-                    return Some(best);
+                *best = (*best).min(hi - lo);
+                if *best <= stop_below {
+                    return true;
                 }
+            }
+            false
+        };
+        let mut a = u0 - half;
+        let last = u1 + half + 1e-9;
+        let workers = if boolean_query && w.bearing != Bearing::Extent && bounded_projection
+            && step == 1.0 && estimated_positions >= 20_000.0
+        {
+            crate::urban::par::threads()
+        } else {
+            1
+        };
+        if workers > 1 && a + width <= last {
+            // Most level blocks succeed immediately. Try the first column
+            // before dividing a deep search among workers.
+            if sweep_column(a, &mut scratch, &mut best) {
+                return Some(best);
+            }
+            a += step;
+            let chunk_width = (estimated_columns as usize / (workers * 4)).max(8);
+            let mut chunks = Vec::new();
+            while a + width <= last {
+                let start = a;
+                let mut count = 0;
+                while count < chunk_width && a + width <= last {
+                    a += step;
+                    count += 1;
+                }
+                chunks.push((start, count));
+            }
+
+            use std::sync::atomic::{AtomicBool, Ordering};
+            let found = AtomicBool::new(false);
+            crate::urban::par::map(&chunks, |_, &(mut a, count)| {
+                let mut scratch = FoundationColumn::default();
+                let mut best = initial_bound;
+                for _ in 0..count {
+                    if found.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if sweep_column(a, &mut scratch, &mut best) {
+                        found.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    a += step;
+                }
+            });
+            if found.into_inner() {
+                return Some(stop_below);
+            }
+            continue;
+        }
+        while a + width <= last {
+            if sweep_column(a, &mut scratch, &mut best) {
+                return Some(best);
             }
             a += step;
         }

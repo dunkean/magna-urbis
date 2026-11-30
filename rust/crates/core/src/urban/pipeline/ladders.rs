@@ -51,7 +51,7 @@ pub(super) fn relax_slopes(town: &Town<'_>) -> Result<Relaxed, String> {
     let mountain_village = (15..1000).contains(&site.population) && slopes::eligible(site, config, town.surface, kind);
     // The look-ahead reads the quarter grammar: a fixed single structure keeps its own plot (`plan::lay_quarters`).
     let start = if relaxable && (!kind.small() || (town.fixed && !town.single_structure()) || mountain_village) {
-        footprint::slope_relax_ahead(&town.key_seed, site, config, town.surface, town.roads, &town.raster_shoreline)
+        footprint::slope_relax_ahead(&town.key_seed, site, config, town.roads, &town.footprint_growth)
     } else {
         footprint::SlopeStart::Level(0.0)
     };
@@ -148,12 +148,12 @@ pub(super) fn slope_wards(town: &Town<'_>, layout: Layout, chosen: &LayoutConfig
     let retail = |layout: &mut Layout, context: &ProgrammeContext, last: bool| -> Result<(), String> {
         if !last {
             access::summarize(layout, config);
-            return programme::prepare(layout, site.population, context, town.surface);
+            return programme::prepare_with_terrain(layout, site.population, context, &town.block_terrain);
         }
         fortification::sync_gates(layout, town.surface);
         trim::footprint(layout);
         if springs::reserve(layout, site, town.physical, config) {
-            programme::prepare(layout, site.population, context, town.surface)?;
+            programme::prepare_with_terrain(layout, site.population, context, &town.block_terrain)?;
         }
         Ok(())
     };

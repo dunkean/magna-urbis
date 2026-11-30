@@ -11,7 +11,7 @@ use super::street_finish::{finish_connections, finish_streets};
 use super::vacancy::leave_fringe_fields;
 use crate::rng::Rng;
 use crate::urban::{
-    Layout, LayoutConfig, Morph, Point, Shape, Site, Street, Surface, edits, footprint::capacity,
+    Layout, LayoutConfig, Morph, Point, Shape, Site, Street, edits, footprint::{GrowthGround, capacity},
     generation_limits, geometry as g, influences, macroplan, network, profiles, warnings,
 };
 
@@ -20,9 +20,10 @@ pub(super) fn generate_once(
     site: &Site,
     cfg: &LayoutConfig,
     m: &Morph,
-    surface: Surface<'_>,
+    ground: GrowthGround<'_>,
     roads: &[Street],
 ) -> Result<Layout, String> {
+    let surface = ground.surface();
     // Stairs are a cultural answer to slopes (hill towns, terraces), not a
     // universal repair: elsewhere every street and quarter keeps street grade.
     let applied = cfg;
@@ -61,7 +62,7 @@ pub(super) fn generate_once(
         archetype,
         radius,
         angle,
-    } = initial_plan(seed, site, cfg, m, surface, roads, &rng)?;
+    } = initial_plan(seed, site, cfg, m, ground, roads, &rng)?;
     lap("composition.plan");
     if cfg.placement == "center"
         && let Some(w) = serve_quarters(

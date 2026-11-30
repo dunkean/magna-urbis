@@ -2,7 +2,6 @@
 
 use super::{pressure, tidy};
 use super::admission::compact_fallback;
-use super::pressure::occupation_pressures;
 use super::wall_lots::wall_faces;
 use crate::rng::Rng;
 use crate::urban::{Block, BlockOverride, CapacityPlan, GrowthPhase, Layout, Morph, ParcelConfig, Point};
@@ -148,7 +147,7 @@ fn quarter_edit(layout: &Layout, cfg: &ParcelConfig, block: &Block) -> Option<Qu
 }
 
 impl<'a> Preparation<'a> {
-    pub(super) fn new(layout: &'a Layout, cfg: &'a ParcelConfig, morph: &'a Morph) -> Result<Self, String> {
+    pub(super) fn new(layout: &'a Layout, cfg: &'a ParcelConfig, morph: &'a Morph, pressures: Vec<f64>) -> Result<Self, String> {
         // The first environment entry of each block, found in one pass.
         let mut first_environment: Vec<Option<&crate::urban::programme::BlockEnvironment>> = vec![None; layout.blocks.len()];
         for e in layout.programme.iter().flat_map(|pr| &pr.environment) {
@@ -158,7 +157,7 @@ impl<'a> Preparation<'a> {
                 *slot = Some(e);
             }
         }
-        let road_pressures = crate::urban::composition::gate_pressures(layout, occupation_pressures(layout).into_iter()
+        let road_pressures = crate::urban::composition::gate_pressures(layout, pressures.into_iter()
             .enumerate().map(|(bi,p)|first_environment.get(bi).copied().flatten().map_or(p,|e|e.pressure)).collect());
         // Quarters and blocks have their own character around the access
         // gradient (« des quartiers variables »): a denser, taller quarter here,

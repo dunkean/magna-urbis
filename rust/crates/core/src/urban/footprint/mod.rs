@@ -16,12 +16,61 @@ mod survey;
 mod terrain;
 
 pub(super) use epochs::{enclosed, epoch_densities, epoch_zone, planned_land};
+#[cfg(test)]
 pub(super) use generate::generate;
+pub(super) use generate::generate_on;
 pub(super) use geometry::union;
 pub(super) use site::orientation;
 pub(super) use survey::{SlopeStart, slope_relax_ahead};
 
-use crate::urban::{Shape, Street, UrbanStructure};
+use crate::urban::{Shape, Street, Surface, UrbanStructure, geography, probe_cache};
+use std::sync::{Arc, OnceLock};
+
+/// A town's physical inputs and its retained growth windows. The shoreline
+/// once derived here is also the surface every cached drawing receives.
+pub(super) struct TownGrowth<'a> {
+    surface: Surface<'a>,
+    shoreline: OnceLock<Option<geography::Geography>>,
+    windows: probe_cache::Memo<Arc<growth::Preparation>>,
+}
+
+impl<'a> TownGrowth<'a> {
+    pub(super) fn new(surface: Surface<'a>) -> Self {
+        Self { surface, shoreline: OnceLock::new(), windows: probe_cache::Memo::new() }
+    }
+
+    fn drawn_surface(&self) -> Surface<'_> {
+        self.shoreline
+            .get_or_init(|| geography::raster_shoreline(&self.surface))
+            .as_ref()
+            .map_or(self.surface, |shore| shore.surface(self.surface))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum GrowthGround<'a> {
+    #[cfg(test)]
+    Direct(Surface<'a>),
+    Town(&'a TownGrowth<'a>),
+}
+
+impl<'a> GrowthGround<'a> {
+    pub(super) fn surface(self) -> Surface<'a> {
+        match self {
+            #[cfg(test)]
+            Self::Direct(surface) => surface,
+            Self::Town(town) => town.drawn_surface(),
+        }
+    }
+
+    fn memo(self) -> Option<&'a TownGrowth<'a>> {
+        match self {
+            #[cfg(test)]
+            Self::Direct(_) => None,
+            Self::Town(town) => probe_cache::enabled().then_some(town),
+        }
+    }
+}
 
 pub(super) struct Footprint {
     pub structure: UrbanStructure,

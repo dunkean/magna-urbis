@@ -46,7 +46,8 @@ fn improving_edge_distance(edges: &mut [(Point, Point)], p: Point, best: f64) ->
     (radius > best).then_some(radius)
 }
 /// Radius (m) of about the largest circle inside `s`, on a grid.
-pub(super) fn inscribed_radius(s: &Shape) -> f64 {
+#[cfg(test)]
+fn inscribed_radius(s: &Shape) -> f64 {
     let (x0, y0, x1, y1) = g::bbox(s);
     let grid = (g::area(s).sqrt() / 40.0).clamp(2.0, 8.0);
     let mut best = 0.0_f64;
@@ -59,6 +60,33 @@ pub(super) fn inscribed_radius(s: &Shape) -> f64 {
         }
     }
     best
+}
+
+/// The reservation gate on the original inscribed-radius grid. It only
+/// needs one qualifying sample. Try the middle sample first and stop on a
+/// witness, retaining the exact floating-point area comparison at each edge.
+pub(super) fn inscribed_square_reaches(s: &Shape, minimum: f64) -> bool {
+    let below = |radius: f64| 4.0 * radius * radius < minimum;
+    if !below(0.0) {
+        return true;
+    }
+    let grid = (g::area(s).sqrt() / 40.0).clamp(2.0, 8.0);
+    let mut samples = super::generation_limits::samples(g::bbox(s), grid, 16_384);
+    let Some(middle) = samples.get(samples.len() / 2) else { return false };
+    let first = samples.partition_point(|p| p.y < middle.y);
+    let end = samples.partition_point(|p| p.y <= middle.y);
+    let center = samples.swap_remove(first + (end - first) / 2);
+    let mut boundary: Vec<_> = edges(s).collect();
+    std::iter::once(center).chain(samples).any(|p| {
+        // As in the maximum-radius scan, remember an edge that disproved
+        // the previous sample. min(MAX, distance) preserves its NaN and
+        // infinite-distance handling even for degenerate boundaries.
+        if let Some(i) = boundary.iter().position(|&(a, b)| below(f64::MAX.min(g::distance(p, a, b).0))) {
+            boundary.swap(0, i);
+            return false;
+        }
+        !below(f64::MAX) && g::contains(s, p)
+    })
 }
 /// Distance along `d` from `p` to the first boundary crossing, within `reach`.
 fn ray(s: &Shape, p: Point, d: Point, reach: f64) -> Option<f64> {
@@ -320,6 +348,25 @@ mod tests {
                 let expected = (distance > best).then_some(distance.to_bits());
                 let actual = improving_edge_distance(&mut boundary, point, best).map(f64::to_bits);
                 assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn reservation_square_matches_the_sampled_maximum_at_and_around_its_threshold() {
+        let mut holed = g::rectangle(-0.0, 0.0, 73.0, 34.0);
+        holed.holes.push(g::rectangle(10.0, 2.0, 60.0, 31.0).outer);
+        holed.outer.insert(1, holed.outer[0]);
+        for shape in [holed, g::rectangle(1e9, 1e9, 1e9 + 99.0, 1e9 + 5.0),
+            g::rectangle(0.0, 0.0, 1500.0, 60.0), Shape { outer: vec![], holes: vec![] }]
+        {
+            let radius = inscribed_radius(&shape);
+            let square = 4.0 * radius * radius;
+            for minimum in [f64::NAN, -0.0, 0.3 * g::area(&shape), square.next_down(), square,
+                square.next_up(), f64::INFINITY]
+            {
+                assert_eq!(inscribed_square_reaches(&shape, minimum), !(square < minimum),
+                    "threshold {minimum}, sampled square {square}");
             }
         }
     }

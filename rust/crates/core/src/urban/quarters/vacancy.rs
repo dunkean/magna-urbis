@@ -3,7 +3,7 @@
 use crate::rng::Rng;
 use crate::urban::{
     Block, CapacityPlan, Enclosure, GrowthPhase, Layout, LayoutConfig, Point, Quarter, Shape, Site, Street,
-    Surface, UrbanStructure, footprint::capacity, geometry as g, warnings,
+    Surface, UrbanStructure, footprint::capacity, geometry as g, programme::BlockTerrain, warnings,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -71,11 +71,12 @@ pub(super) fn leave_fringe_fields(
         // The homes the rule asks plus the housing margin (`p.required`),
         // before the block loss: no estimator margin stacked on top.
         let required = p.required / (1.0 - capacity::BLOCK_LOSS);
+        let terrain = (p.densify < 1.0).then(|| BlockTerrain::new(surface));
         let run = |p: &CapacityPlan, probe: &mut Layout| {
             if let Some(s) = probe.structure.as_mut() {
                 s.metrics.capacity = Some(p.clone());
             }
-            capacity::measure(probe, seed, cfg, site.population, surface)
+            capacity::measure(probe, seed, cfg, site.population, surface, terrain.as_ref())
         };
         let mut found = run(p, &mut probe);
         let total = |m: &Option<capacity::Measure>| {

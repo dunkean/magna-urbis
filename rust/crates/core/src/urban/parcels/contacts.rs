@@ -370,15 +370,18 @@ pub(in crate::urban) fn network_contacts(
     layout: &Layout,
     index: &FrontageIndex,
 ) -> Vec<crate::urban::ParcelContact> {
-    frontages(shape, layout, index)
-        .into_iter()
+    contact_records(&frontages(shape, layout, index), layout)
+}
+
+pub(super) fn contact_records(fronts: &[Front], layout: &Layout) -> Vec<crate::urban::ParcelContact> {
+    fronts.iter()
         .map(|f| crate::urban::ParcelContact {
             a: f.a,
             b: f.b,
             street: f.street,
             rank: f.rank,
             length: length(sub(f.b, f.a)),
-            kind: access_kind(&f, layout).into(),
+            kind: access_kind(f, layout).into(),
         })
         .collect()
 }

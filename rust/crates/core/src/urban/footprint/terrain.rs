@@ -134,12 +134,15 @@ pub(super) fn survey(surface: Surface<'_>, cells: &[Point], half: f64, gate: Gat
 }
 /// Shares of dry sample points (equal land each) within the gate's limits.
 pub(super) fn tally(surface: Surface<'_>, points: impl Iterator<Item = Point>, gate: Gate) -> Option<Survey> {
+    tally_slopes(points.map(|p| block_slope(surface, p, gate.reach)), gate)
+}
+
+pub(super) fn tally_slopes(slopes: impl Iterator<Item = f64>, gate: Gate) -> Option<Survey> {
     let limits = [gate.at(LEVELS[0]), gate.at(LEVELS[1]), gate.at(LEVELS[2]), gate.at(LEVELS[3]), gate.limit];
     let mut counts = [0usize; 5];
     let mut samples = 0;
-    for p in points {
+    for s in slopes {
         samples += 1;
-        let s = block_slope(surface, p, gate.reach);
         for (count, &limit) in counts.iter_mut().zip(&limits) {
             *count += usize::from(s <= limit);
         }

@@ -8,10 +8,11 @@ pub(super) fn generate_modern(
     seed: &str,
     site: &Site,
     cfg: &LayoutConfig,
-    surface: Surface<'_>,
+    ground: footprint::GrowthGround<'_>,
     roads: &[Street],
     radius: f64,
 ) -> Result<Composition, String> {
+    let surface = ground.surface();
     let culture = if cfg.culture == "site" {
         &site.culture
     } else {
@@ -47,7 +48,7 @@ pub(super) fn generate_modern(
     );
     #[cfg(not(target_arch = "wasm32"))]
     let tick = std::time::Instant::now();
-    let mut footprint = footprint::generate(seed, site, cfg, &morph, surface, roads, radius);
+    let mut footprint = footprint::generate_on(seed, site, cfg, &morph, ground, roads, radius);
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var("URBAN_PROFILE").is_ok() {
         eprintln!(

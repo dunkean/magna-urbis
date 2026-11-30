@@ -24,7 +24,9 @@ mod vacancy;
 #[cfg(test)]
 mod stage_tests;
 
-pub(super) use capacity::{Drawing, RetryMemo, generate, probe_quarter};
+pub(super) use capacity::{Drawing, RetryMemo, generate_on, probe_quarter};
+#[cfg(test)]
+pub(super) use capacity::generate;
 pub(super) use frames::outline_frame;
 #[cfg(test)]
 pub(super) use frames::enclosure_frame;

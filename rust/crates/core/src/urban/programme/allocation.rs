@@ -292,12 +292,16 @@ pub fn reallocate(layouts: &[Layout], partitions: &[Partition]) -> Result<Vec<Pa
             .iter()
             .find(|l| l.key == p.key)
             .ok_or("Partition has no retained layout")?;
-        if p.prepared.is_some() {
-            let prepared = crate::urban::partition_layout(layout, p);
-            allocate(&prepared, p);
-        } else {
-            allocate(layout, p);
-        }
+        reallocate_one(layout, p);
     }
     Ok(out)
+}
+
+pub(in crate::urban) fn reallocate_one(layout: &Layout, partition: &mut Partition) {
+    if partition.prepared.is_some() {
+        let prepared = crate::urban::partition_layout(layout, partition);
+        allocate(&prepared, partition);
+    } else {
+        allocate(layout, partition);
+    }
 }

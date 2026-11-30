@@ -322,6 +322,33 @@ pub(in super::super) fn functional_mapping(culture: &str, role: &str, function: 
         eras:programme.eras.clone(),tradition_id:None,inspired_only:mode!="historical_strict" };
     Some(from_profile(culture,family,pack,borrowed,functions,architecture_family,&profile))
 }
+
+#[cfg(test)]
+#[test]
+fn every_functional_admission_bypasses_native_foundation_search() {
+    let registry = &admission_catalogue().functional_programmes.programmes;
+    let mut checked = 0;
+    for culture in MAPPINGS.iter().map(|m| m.0)
+        .chain(crate::urban::contributor_cultures::styles().keys().map(String::as_str))
+    {
+        let Some(pack) = architecture_pack(culture) else { continue };
+        for programme in registry.iter().filter(|p| p.pack_id == pack) {
+            for role in &programme.urban_roles {
+                for mode in &programme.modes {
+                    for era in ["", "any"].into_iter().chain(programme.eras.iter().map(String::as_str)) {
+                        if functional_mapping(culture, role, &programme.function, era, mode).is_some() {
+                            assert!(functional_role_resolved(culture, pack, role, &programme.function),
+                                "{culture} {pack} {role} {mode} {era}");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 0, "the catalogue must exercise a functional admission");
+}
+
 fn admission_catalogue() -> &'static AdmissionCatalogue {
     static PROFILES: OnceLock<AdmissionCatalogue> = OnceLock::new();
     PROFILES.get_or_init(|| {

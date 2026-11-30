@@ -1,9 +1,9 @@
 //! Coarse terrain sampling for epoch capacity and advance slope relaxation.
 use super::epochs::{budget, enclosed, epoch_densities, epoch_fractions, epoch_zone};
 use super::site::{buildable_grade, slope};
-use super::{capacity, generate, growth::Taken, terrain};
+use super::{GrowthGround, TownGrowth, capacity, generate_on, growth::Taken, terrain};
 use crate::urban::{
-    LayoutConfig, Morph, Point, Shape, Site, Street, Surface, composition, culture, geography, profiles, programme,
+    LayoutConfig, Morph, Point, Shape, Site, Street, Surface, composition, culture, profiles, programme,
     with_tissue,
 };
 use std::f64::consts::PI;
@@ -132,9 +132,10 @@ fn block_shares(taken: &Taken, gate: terrain::Gate, surface: Surface<'_>) -> [f6
 /// its houses may use `profiles::SLOPE_RELAX_GOAL` of the land
 /// (`terrain::Survey::relaxation`) and the lowest at which that land houses
 /// the town (`housing_relaxation`).
-pub(in crate::urban) fn slope_relax_ahead(seed: &str, site: &Site, cfg: &LayoutConfig, surface: Surface<'_>, roads: &[Street],
-    raster_shoreline: &std::sync::OnceLock<Option<geography::Geography>>,
+pub(in crate::urban) fn slope_relax_ahead(seed: &str, site: &Site, cfg: &LayoutConfig, roads: &[Street],
+    growth: &TownGrowth<'_>,
 ) -> SlopeStart {
+    let surface = growth.surface;
     let culture = if cfg.culture == "site" { &site.culture } else { &cfg.culture };
     let small = crate::settlements::demographics::below(site.population, "town");
     // The morph the footprint is sized with (`composition`): the founding recipe.
@@ -164,9 +165,9 @@ pub(in crate::urban) fn slope_relax_ahead(seed: &str, site: &Site, cfg: &LayoutC
     // The first pass's inputs (`quarters::generate_once`): stairs as the
     // culture allows them, water at its raster shoreline.
     let first = LayoutConfig { allow_stairs: profiles::stairs_allowed(cfg, culture), ..cfg.clone() };
-    let shoreline = raster_shoreline.get_or_init(|| geography::raster_shoreline(&surface));
-    let drawn_surface = shoreline.as_ref().map_or(surface, |s| s.surface(surface));
-    let footprint = generate(seed, site, &first, &morph, drawn_surface, roads, radius);
+    let ground = GrowthGround::Town(growth);
+    let drawn_surface = ground.surface();
+    let footprint = generate_on(seed, site, &first, &morph, ground, roads, radius);
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var("URBAN_PROFILE").is_ok() {
         eprintln!("  terrain.ahead: coarse {:?} land {:?}", coarse.levels, footprint.land.as_ref().map(|(s, _)| s.levels));
@@ -176,7 +177,11 @@ pub(in crate::urban) fn slope_relax_ahead(seed: &str, site: &Site, cfg: &LayoutC
         return SlopeStart::Level(0.0);
     }
     let allocated = footprint.structure.metrics.allocated_area;
-    let cells = if shoreline.is_some() { nominal_cells(site, &first, nominal, drawn_surface).0 } else { cells };
+    let cells = if surface.geometry.is_none() && drawn_surface.geometry.is_some() {
+        nominal_cells(site, &first, nominal, drawn_surface).0
+    } else {
+        cells
+    };
     let mut epochs = capacity_epochs(site, &first, &morph, nominal, &cells);
     let shortfall = |share: f64| {
         for e in &mut epochs {

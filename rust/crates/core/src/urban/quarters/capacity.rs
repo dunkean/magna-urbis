@@ -8,8 +8,8 @@ use super::street_index::{Bins, RegionalIndex};
 use super::subdivision::split_quarter;
 use super::vacancy::{drop_vacant_quarters, peel_vacant_edges};
 use crate::urban::{
-    Block, Layout, LayoutConfig, Morph, Point, Quarter, Shape, Site, Street, Surface, edits,
-    footprint::capacity, fortification, geometry as g, kinds, macroplan, par, profile::Lap, roles, warnings,
+    Block, Layout, LayoutConfig, Morph, Point, Quarter, Shape, Site, Street, edits,
+    footprint::{GrowthGround, capacity}, fortification, geometry as g, kinds, macroplan, par, profile::Lap, roles, warnings,
 };
 use crate::{noise::Noise, rng::Rng};
 use std::sync::{Arc, Mutex};
@@ -34,7 +34,7 @@ impl From<Layout> for Drawing {
 impl RetryMemo {
     fn draw(
         &self, seed: &str, site: &Site, cfg: &LayoutConfig, morph: &Morph,
-        surface: Surface<'_>, roads: &[Street],
+        ground: GrowthGround<'_>, roads: &[Street],
     ) -> Result<Drawing, String> {
         // Serde omits the internal capacity settings and the signs of the two
         // optional variations at zero. Keep their original bits in the key.
@@ -53,7 +53,7 @@ impl RetryMemo {
             }
             return Ok(Drawing { layout: (*layout).clone(), retry_source: Some(layout) });
         }
-        let layout = generate_once(seed, site, cfg, morph, surface, roads)?;
+        let layout = generate_once(seed, site, cfg, morph, ground, roads)?;
         // Retain at most one drawing. Large plans can use the same path
         // without keeping an extra street and block graph in memory.
         let retry_source = if layout.blocks.len() <= 1500 && layout.streets.len() <= 4000 {
@@ -68,6 +68,20 @@ impl RetryMemo {
 }
 
 
+#[cfg(test)]
+pub(in crate::urban) fn generate(
+    seed: &str,
+    site: &Site,
+    cfg: &LayoutConfig,
+    m: &Morph,
+    surface: crate::urban::Surface<'_>,
+    roads: &[Street],
+    stilt_grounded: bool,
+    retry: Option<&RetryMemo>,
+) -> Result<Drawing, String> {
+    generate_on(seed, site, cfg, m, GrowthGround::Direct(surface), roads, stilt_grounded, retry)
+}
+
 /// Quarters of one site. Closed loop of the adaptive capacity: when the
 /// measure of the real blocks falls short of the plan by more than 5 % (10 %
 /// for a town walled along water; the probe over-predicted the tissue), the
@@ -75,19 +89,19 @@ impl RetryMemo {
 /// probed yields scaled by measured / predicted, so the footprint, the
 /// densification and any borrowing are sized on the measured yield. The
 /// better of the two drawings is kept; the shortfall stays explicit.
-pub(in crate::urban) fn generate(
+pub(in crate::urban) fn generate_on(
     seed: &str,
     site: &Site,
     cfg: &LayoutConfig,
     m: &Morph,
-    surface: Surface<'_>,
+    ground: GrowthGround<'_>,
     roads: &[Street],
     stilt_grounded: bool,
     retry: Option<&RetryMemo>,
 ) -> Result<Drawing, String> {
     let mut laps = Lap::new("quarters");
     let Drawing { mut layout, mut retry_source } =
-        generate_planned(seed, site, cfg, m, surface, roads, stilt_grounded, retry)?;
+        generate_planned(seed, site, cfg, m, ground, roads, stilt_grounded, retry)?;
     laps.lap("planned");
     // A minimum of one household per enclosed block must fit the +30 %
     // programme. Replan the land budget; wall tracing remains unchanged.
@@ -109,7 +123,7 @@ pub(in crate::urban) fn generate(
         let mut smaller = cfg.clone();
         smaller.footprint.budget = "population".into();
         smaller.footprint.gross_density = site.population as f64 * 10_000.0 / target;
-        let mut next = generate_planned(seed, site, &smaller, m, surface, roads, stilt_grounded, retry)?.layout;
+        let mut next = generate_planned(seed, site, &smaller, m, ground, roads, stilt_grounded, retry)?.layout;
         let next_count = enclosed_blocks(&next);
         if next_count >= count { break; }
         next.warnings.push(warnings::walled_land_reduced());
@@ -133,11 +147,12 @@ fn generate_planned(
     site: &Site,
     cfg: &LayoutConfig,
     m: &Morph,
-    surface: Surface<'_>,
+    ground: GrowthGround<'_>,
     roads: &[Street],
     stilt_grounded: bool,
     retry: Option<&RetryMemo>,
 ) -> Result<Drawing, String> {
+    let surface = ground.surface();
     let original_site = site;
     // The common entry already owns the stilt site/surface. Preserve the
     // existing priority of that shore over a second harbour relocation.
@@ -151,11 +166,11 @@ fn generate_planned(
     // block (a bank no street reaches) keeps the settlement on its own site.
     let (first, site) = match &harboured {
         Some(moved) => {
-            let there = generate_once(seed, moved, cfg, m, surface, roads)?;
+            let there = generate_once(seed, moved, cfg, m, ground, roads)?;
             // Households the plan can lodge (blocks when no capacity plan).
             let housed = |l: &Layout| if l.blocks.is_empty() { 0.0 } else { capacity::of(l).map_or(1.0, |p| p.predicted) };
             let poor = there.blocks.is_empty() || capacity::of(&there).is_some_and(|p| p.predicted < 0.25 * p.required);
-            let here = if poor { Some(generate_once(seed, site, cfg, m, surface, roads)?) } else { None };
+            let here = if poor { Some(generate_once(seed, site, cfg, m, ground, roads)?) } else { None };
             match here {
                 Some(mut here) if housed(&here) > housed(&there) => {
                     here.warnings.push(warnings::landing_abandoned());
@@ -164,7 +179,7 @@ fn generate_planned(
                 _ => (there, moved),
             }
         }
-        None => (generate_once(seed, site, cfg, m, surface, roads)?, site),
+        None => (generate_once(seed, site, cfg, m, ground, roads)?, site),
     };
     // Villages move to their landing; towns retain their nucleus and grow a
     // connected waterfront nucleus (footprint), with the same total demand.
@@ -214,9 +229,9 @@ fn generate_planned(
         && std::ptr::eq(site, original_site)
         && crate::urban::probe_cache::enabled()
     {
-        retry.draw(seed, site, &again, m, surface, roads)?
+        retry.draw(seed, site, &again, m, ground, roads)?
     } else {
-        generate_once(seed, site, &again, m, surface, roads)?.into()
+        generate_once(seed, site, &again, m, ground, roads)?.into()
     };
     let short = |l: &Layout| capacity::of(l).map_or(f64::INFINITY, |p| p.shortfall);
     Ok(if short(&second.layout) < short(&first) {
@@ -273,7 +288,7 @@ pub(in crate::urban) fn probe_quarter(
     let width = 4.0 * (offset + w + h + 1000.0);
     let heights = [0.0_f32; 4];
     let water = [0_u8; 4];
-    let surface = Surface {
+    let surface = crate::urban::Surface {
         geometry: None,
         width,
         n: 2,

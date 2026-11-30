@@ -65,15 +65,68 @@ impl Coverage {
 /// Memoised cuts of ordinary blocks across the probes of one quarters run.
 static BLOCK_CUTS: crate::urban::probe_cache::Memo<std::sync::Arc<StoredCut>> =
     crate::urban::probe_cache::Memo::new();
+/// The same odd-ground search is used during a block cut and when allocating
+/// uses to the resulting properties. Cache the search after contacts have
+/// been clipped and checked for access. At that point only their ordered
+/// endpoints affect the search, even when street numbers or roles changed.
+static FREE_WITNESSES: crate::urban::probe_cache::Memo<Option<Shape>> =
+    crate::urban::probe_cache::Memo::new();
+
+fn free_witness_key(
+    shape: &Shape,
+    served: &[(Point, Point)],
+    width: f64,
+    depth: f64,
+    reach: f64,
+) -> crate::urban::probe_cache::Key {
+    let mut key = crate::urban::probe_cache::Key::new("parcels.free_witness/v1");
+    key.shape(shape).f64(width).f64(depth).f64(reach).usize(served.len());
+    for &(a, b) in served {
+        key.point(a).point(b);
+    }
+    key
+}
+
+pub(super) fn memo_free_witness(
+    shape: &Shape,
+    served: &[(Point, Point)],
+    width: f64,
+    depth: f64,
+    reach: f64,
+    search: impl FnOnce() -> Option<Shape>,
+) -> Option<Shape> {
+    use crate::urban::probe_cache;
+
+    if !probe_cache::enabled() {
+        return search();
+    }
+    let key = free_witness_key(shape, served, width, depth, reach);
+    if let Some(hit) = FREE_WITNESSES.get(&key) {
+        FREE_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if probe_cache::verify() {
+            let exact = |value: &Option<Shape>| {
+                let mut key = probe_cache::Key::new("witness");
+                if let Some(shape) = value {
+                    key.shape(shape);
+                }
+                key
+            };
+            assert!(exact(&hit) == exact(&search()), "MEMO MISMATCH free cadastral witness");
+        }
+        return hit;
+    }
+    FREE_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let found = search();
+    FREE_WITNESSES.put_bounded(key, found.clone(), 16_384, 4_096);
+    found
+}
+
 /// Block cuts served by the memo and block cuts computed since the last
 /// `URBAN_PROFILE` line.
 static MEMO_HITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static MEMO_MISSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// `URBAN_VERIFY_MEMO=1`: every memo hit is also recomputed and compared.
-fn verify_memo() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("URBAN_VERIFY_MEMO").is_ok())
-}
+static FREE_HITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static FREE_MISSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Everything the cut of an ordinary (non-camp) block reads, after its
 /// morphology has been resolved. The layout is only read through these: the
@@ -234,7 +287,7 @@ pub(super) fn cut_with_memo(
     if let Some((key, streets)) = &probe {
         if let Some(hit) = BLOCK_CUTS.get(key) && let Some(mut cut) = hit.replay(streets, bi) {
             MEMO_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if !verify_memo() {
+            if !crate::urban::probe_cache::verify() {
                 if covered {
                     // The replayed lots have the stored shapes, in order.
                     let coverage = *hit.coverage.get_or_init(|| Coverage::of(&cut.parcels, block));
@@ -250,7 +303,7 @@ pub(super) fn cut_with_memo(
     let mut cut = run();
     if let Some(r) = replayed {
         let text = |c: &BlockCut| serde_json::to_string(&(&c.parcels, &c.warnings, &c.diagnostics)).unwrap();
-        if text(&r) != text(&cut) { eprintln!("MEMO MISMATCH block {bi}"); }
+        assert!(text(&r) == text(&cut), "MEMO MISMATCH block {bi}");
     }
     let coverage = (covered && cut.uncovered.is_some()).then(|| Coverage::of(&cut.parcels, block));
     if let Some((key, streets)) = probe {
@@ -264,8 +317,33 @@ pub(super) fn cut_with_memo(
 
 pub(super) fn clear_block_cache() {
     BLOCK_CUTS.clear();
+    FREE_WITNESSES.clear();
 }
 
 pub(super) fn profile_memo() {
     eprintln!("  parcels.cut.memo: hits={} misses={}", MEMO_HITS.swap(0, std::sync::atomic::Ordering::Relaxed), MEMO_MISSES.swap(0, std::sync::atomic::Ordering::Relaxed));
+    eprintln!("  parcels.free_witness.memo: hits={} misses={}", FREE_HITS.swap(0, std::sync::atomic::Ordering::Relaxed), FREE_MISSES.swap(0, std::sync::atomic::Ordering::Relaxed));
+}
+
+#[cfg(test)]
+mod free_witness_tests {
+    use super::*;
+
+    #[test]
+    fn free_witness_key_retains_exact_shape_order_access_and_dimensions() {
+        let mut shape = crate::urban::geometry::rectangle(-0.0, 0.0, 20.0, 10.0);
+        shape.holes.push(crate::urban::geometry::rectangle(5.0, 2.0, 6.0, 3.0).outer);
+        let mut served = [(shape.outer[0], shape.outer[1]), (shape.outer[1], shape.outer[2])];
+        let original = free_witness_key(&shape, &served, 4.0, 5.0, 3.0);
+        assert!(original != free_witness_key(&shape, &served, 5.0, 4.0, 3.0));
+        assert!(original != free_witness_key(&shape, &served, 4.0, 5.0, 3.0_f64.next_up()));
+        served.swap(0, 1);
+        assert!(original != free_witness_key(&shape, &served, 4.0, 5.0, 3.0));
+        served.swap(0, 1);
+        shape.holes[0].rotate_left(1);
+        assert!(original != free_witness_key(&shape, &served, 4.0, 5.0, 3.0));
+        shape.holes[0].rotate_right(1);
+        shape.outer[0].x = -shape.outer[0].x;
+        assert!(original != free_witness_key(&shape, &served, 4.0, 5.0, 3.0));
+    }
 }

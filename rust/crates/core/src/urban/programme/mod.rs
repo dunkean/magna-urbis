@@ -30,9 +30,9 @@ mod reservations;
 mod services;
 
 pub use admission::has_envelope;
-pub(super) use environment::{block_is_wet, block_slope};
+pub(super) use environment::{BlockTerrain, block_is_wet, block_slope};
 pub use allocation::{allocate, reallocate};
-pub(super) use allocation::{allocate_from_reference, consolidate, consolidate_cadastre, finish_cadastre};
+pub(super) use allocation::{allocate_from_reference, consolidate, consolidate_cadastre, finish_cadastre, reallocate_one};
 pub use built_capacity::{
     BuiltCapacity, BuiltDeficit, BuiltOpenSpace, BuiltRefusal, BuiltScene, carry_open_deficits,
     reconcile_built,
@@ -40,6 +40,7 @@ pub use built_capacity::{
 pub use functions::{ProgrammeFunctions, PROGRAMME_FUNCTIONS_VERSION};
 pub use model::{Adjacency, Allocation, BlockEnvironment, CountOutcome, Demand, ProgrammeContext, Reservation, UrbanProgramme};
 pub use preparation::prepare;
+pub(super) use preparation::prepare_with_terrain;
 pub(super) use reservations::clear_probe_cache;
 
 #[cfg(test)]

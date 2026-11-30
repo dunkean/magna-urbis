@@ -47,7 +47,7 @@ struct Input {
     water: Vec<u8>,
     /// Water level plane of a capture (the hydrology's level on wet cells).
     water_level: Option<Vec<f32>>,
-    interpolation: HeightInterpolation,
+    interpolation: HeightInterpolation<'static>,
     geometry: Option<Value>,
     source: Source,
 }

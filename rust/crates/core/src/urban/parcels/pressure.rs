@@ -1,18 +1,16 @@
 //! Smooth occupation pressure on the retained pedestrian network. No street,
 //! reserve or wall is created or moved by this calculation.
 
-use super::contacts::{FrontageIndex, frontages, network_contacts, retain_block_contacts};
+use super::contacts::{Front, FrontageIndex, contact_records, frontages, retain_block_contacts};
 use super::cut_geometry::{add, dot, length, scale, sub};
 use crate::urban::{Layout, Morph, ParcelContact, Point, Shape};
 use crate::urban::geometry::area;
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::Arc;
 
-fn for_layout<I>(layout: &Layout, block_fronts: impl Fn(usize) -> I + Sync) -> Vec<f64>
-where
-    I: IntoIterator<Item = (Point, Point, usize)>,
-{
+fn for_layout(layout: &Layout, block_fronts: &[Vec<Front>]) -> Vec<f64> {
     let mut nodes = Vec::<Point>::new();
     // Node interning only (never iterated): a hash map gives the same ids.
     let mut ids = std::collections::HashMap::<(i64, i64), usize>::new();
@@ -118,7 +116,7 @@ where
     // Pure per block: measured in parallel, returned in block order.
     super::super::par::map(&layout.blocks, |i, _| {
             let mut access = f64::INFINITY;
-            for (a, b, street) in block_fronts(i) {
+            for &Front { a, b, street, .. } in &block_fronts[i] {
                 let midpoint = scale_point(add(a, b), 0.5);
                 for (k, segment) in layout.streets[street].path.windows(2).enumerate() {
                     let direction = sub(segment[1], segment[0]);
@@ -231,6 +229,43 @@ mod enclosure_tests {
         l.enclosures[0].purpose = "citadel".into();
         assert_eq!(super::super::occupation_pressures(&l), open);
     }
+
+    #[test]
+    fn network_memo_preserves_raw_order_and_reacts_to_roads_and_outlines() {
+        use super::*;
+
+        let mut layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "contact-replay", "culture": "roman", "center": {"x": 50.0, "y": 20.0},
+            "quarters": [], "warnings": [],
+            "blocks": [{"shape": crate::urban::geometry::rectangle(10.0, 24.0, 70.0, 38.0),
+                "quarter": 0, "kind": "block", "zone": "middle", "axis": {"x": 1.0, "y": 0.0}}],
+            "streets": [
+                {"path": [{"x": 0.0, "y": 20.0}, {"x": 80.0, "y": 20.0}], "widths": [8.0, 8.0], "rank": 2, "role": "bridge"},
+                {"path": [{"x": 0.0, "y": 20.0}, {"x": 80.0, "y": 20.0}], "widths": [8.0, 8.0], "rank": 1, "role": "derb"}
+            ]
+        })).unwrap();
+        let _scope = crate::urban::probe_cache::Scope::open();
+        let check = |layout: &Layout| {
+            let network = network_facts(layout, &|_| {});
+            let reference = FrontageIndex::new(layout);
+            let fields = |fronts: &[Front]| fronts.iter().map(|f| (
+                f.a.x.to_bits(), f.a.y.to_bits(), f.b.x.to_bits(), f.b.y.to_bits(),
+                f.street, f.rank, f.gate, f.shared,
+            )).collect::<Vec<_>>();
+            let independent = frontages(&layout.blocks[0].shape, layout, &reference);
+            let actual = fields(&network.fronts[0]);
+            assert_eq!(actual, fields(&independent));
+            actual
+        };
+        let first = check(&layout);
+        assert!(!first.is_empty());
+        layout.blocks[0].kind = "reserve".into();
+        assert_eq!(check(&layout), first);
+        layout.streets.swap(0, 1);
+        assert_ne!(check(&layout), first);
+        layout.blocks[0].shape = crate::urban::geometry::rectangle(10.0, 50.0, 70.0, 58.0);
+        assert!(check(&layout).is_empty());
+    }
 }
 
 /// Invariant (« gradient régulier »): density follows the access pressure
@@ -338,15 +373,19 @@ pub(super) fn adjusted(
     out
 }
 
-/// Network pressures, memoised across the probes of one quarters run: the
-/// programme and the cadastre of one probe ask for the same network.
-static PRESSURES: crate::urban::probe_cache::Memo<std::sync::Arc<Vec<f64>>> = crate::urban::probe_cache::Memo::new();
+/// A pass's raw block contacts and pressure on the same street graph.
+/// A programme pass and the cut of that layout share both measurements.
+pub(super) struct NetworkFacts {
+    pub(super) fronts: Vec<Vec<Front>>,
+    pub(super) pressure: Vec<f64>,
+}
+
+static NETWORK_FACTS: crate::urban::probe_cache::Memo<Arc<NetworkFacts>> = crate::urban::probe_cache::Memo::new();
+
+#[cfg(test)]
 pub(in crate::urban) fn occupation_pressures(layout: &Layout) -> Vec<f64> {
-    occupation_pressures_using(layout, || {
-        let index = FrontageIndex::new(layout);
-        for_layout(layout, |i| frontages(&layout.blocks[i].shape, layout, &index)
-            .into_iter().map(|f| (f.a, f.b, f.street)))
-    })
+    let network = network_facts(layout, &|_| {});
+    pressures_with_walls(layout, &network.pressure)
 }
 
 /// Pressure reads every network contact. Only then discard bridges and boundaries
@@ -355,25 +394,22 @@ pub(in crate::urban) fn pressures_and_contacts(
     layout: &Layout,
     lap: &impl Fn(&str),
 ) -> (Vec<f64>, Vec<Vec<ParcelContact>>) {
-    let index = FrontageIndex::new(layout);
-    let mut contacts = crate::urban::par::map(&layout.blocks, |_, b| network_contacts(&b.shape, layout, &index));
-    lap("contacts");
-    let pressures = occupation_pressures_using(layout, || {
-        for_layout(layout, |i| contacts[i].iter().map(|c| (c.a, c.b, c.street)))
+    let network = network_facts(layout, lap);
+    let contacts = crate::urban::par::map(&network.fronts, |_, fronts| {
+        let mut contacts = contact_records(fronts, layout);
+        retain_block_contacts(layout, &mut contacts);
+        contacts
     });
-    for block in &mut contacts {
-        retain_block_contacts(layout, block);
-    }
+    let pressures = pressures_with_walls(layout, &network.pressure);
     lap("pressures");
     (pressures, contacts)
 }
 
-fn occupation_pressures_using(layout: &Layout, compute_network: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
+pub(super) fn pressures_with_walls(layout: &Layout, network: &[f64]) -> Vec<f64> {
     // Circuits indexed by ordinate (same even/odd arithmetic as `contains`):
     // a town wall has thousands of vertices and every block asks.
     let rings: Vec<_> = layout.enclosures.iter().filter(|e| e.purpose.is_empty())
         .map(|e| crate::urban::geometry::ContainmentIndex::new(&Shape { outer:e.path.clone(), holes:vec![] })).collect();
-    let network = network_pressures(layout, compute_network);
     // Pure per block: in parallel, in block order.
     crate::urban::par::range(network.len().min(layout.blocks.len()), |i| {
         let (p, b) = (network[i], &layout.blocks[i]);
@@ -383,13 +419,20 @@ fn occupation_pressures_using(layout: &Layout, compute_network: impl FnOnce() ->
         } else { p }
     })
 }
-fn network_pressures(layout: &Layout, compute: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
+pub(super) fn network_facts(layout: &Layout, lap: &impl Fn(&str)) -> Arc<NetworkFacts> {
+    let compute = || {
+        let index = FrontageIndex::new(layout);
+        let fronts = crate::urban::par::map(&layout.blocks, |_, block| frontages(&block.shape, layout, &index));
+        lap("contacts");
+        let pressure = for_layout(layout, &fronts);
+        Arc::new(NetworkFacts { fronts, pressure })
+    };
     if !crate::urban::probe_cache::enabled() {
         return compute();
     }
-    // `for_layout` reads the streets (geometry, widths, rank, role), the
-    // centres and the block outlines; nothing else of the layout.
-    let mut k = crate::urban::probe_cache::Key::new("parcels.pressures/v1");
+    // Street numbers and tie-breaks keep their exact ordering. The network
+    // reads street geometry, widths, ranks and roles, centres and outlines.
+    let mut k = crate::urban::probe_cache::Key::new("parcels.network_facts/v1");
     k.usize(layout.streets.len());
     for s in &layout.streets {
         k.ring(&s.path).usize(s.widths.len());
@@ -413,14 +456,15 @@ fn network_pressures(layout: &Layout, compute: impl FnOnce() -> Vec<f64>) -> Vec
     for b in &layout.blocks {
         k.shape(&b.shape);
     }
-    if let Some(hit) = PRESSURES.get(&k) {
-        return hit.as_ref().clone();
+    if let Some(hit) = NETWORK_FACTS.get(&k) {
+        lap("contacts");
+        return hit;
     }
-    let pressures = compute();
-    PRESSURES.put(k, std::sync::Arc::new(pressures.clone()));
-    pressures
+    let network = compute();
+    NETWORK_FACTS.put(k, Arc::clone(&network));
+    network
 }
 
 pub(super) fn clear_probe_cache() {
-    PRESSURES.clear();
+    NETWORK_FACTS.clear();
 }

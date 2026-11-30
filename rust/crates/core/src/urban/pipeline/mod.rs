@@ -26,11 +26,10 @@ mod plan;
 mod validate;
 
 pub(super) use ladders::{HOUSED_FROM, housable_share};
-pub(super) use parcels::{cut_parcels, probe_parcels, validate_parcels};
+pub(super) use parcels::{cut_parcels, probe_parcels, slope_parcels, validate_parcels};
 pub(super) use validate::{valid_sites, validate};
 
 use super::geography::StiltGround;
-use std::sync::OnceLock;
 use super::kinds::{self, Kind};
 use super::{LayoutConfig, Layout, ParcelConfig, Site, Street, Surface, edits, geography, neighbours};
 
@@ -57,11 +56,12 @@ pub(super) struct Town<'a> {
     pub culture: &'a str,
     /// The planning ground: the stilt platform's surface when there is one.
     pub surface: Surface<'a>,
+    pub block_terrain: super::programme::BlockTerrain<'a>,
     /// The physical terrain.
     pub physical: Surface<'a>,
-    /// Constructed on demand from the fixed planning raster, shared by its
-    /// slope survey, quarter edits and retries. Other stages keep their surface.
-    pub raster_shoreline: OnceLock<Option<geography::Geography>>,
+    /// The drawn shoreline and growth work shared by the slope survey,
+    /// quarter edits and retries. Other stages keep the planning surface.
+    pub footprint_growth: super::footprint::TownGrowth<'a>,
     pub quarter_retry: super::quarters::RetryMemo,
     pub finished_retry: plan::FinishedRetry,
     /// The regional roads, bridged over water and joined to the neighbours.
@@ -134,8 +134,9 @@ pub(super) fn lay_out(
         kind,
         culture,
         surface: planning,
+        block_terrain: super::programme::BlockTerrain::new(planning),
         physical: surface,
-        raster_shoreline: OnceLock::new(),
+        footprint_growth: super::footprint::TownGrowth::new(planning),
         quarter_retry: super::quarters::RetryMemo::default(),
         finished_retry: plan::FinishedRetry::default(),
         roads,

@@ -58,7 +58,9 @@ pub(super) use lot_envelopes::{
     EnvelopeMemo, contact_envelope, envelope_fronts, envelope_memo, parcel_envelope,
     parcel_envelope_with,
 };
-pub(super) use pressure::{occupation_pressures, pressures_and_contacts};
+#[cfg(test)]
+pub(super) use pressure::occupation_pressures;
+pub(super) use pressure::pressures_and_contacts;
 
 /// Monument family of an architecture pack (`landmark::family`).
 pub(super) fn monument_family(pack: &str) -> &'static str {
@@ -111,13 +113,14 @@ fn generate_cut(
     let mut diagnostics = super::PartitionDiagnostics::default();
     let root = Rng::new(seed).fork(&format!("parcels:{}", layout.key));
     let mut laps = super::profile::Lap::new("parcels.cut");
-    let index = FrontageIndex::new(layout);
-    laps.lap("frontage-index");
-    let preparation = Preparation::new(layout, cfg, morph)?;
+    let network = pressure::network_facts(layout, &|_| {});
+    laps.lap("network-facts");
+    let pressures = pressure::pressures_with_walls(layout, &network.pressure);
+    let preparation = Preparation::new(layout, cfg, morph, pressures)?;
     laps.lap("prepare");
     // Each block forks from its geometric identity. Merge the cuts in block order.
     let blocks = super::par::map(&layout.blocks, |bi, block| {
-        cut_block(seed, &preparation, &index, &root, bi, block, covered)
+        cut_block(seed, &preparation, &network.fronts[bi], &root, bi, block, covered)
     });
     laps.lap("blocks");
     if std::env::var("URBAN_PROFILE").is_ok() {

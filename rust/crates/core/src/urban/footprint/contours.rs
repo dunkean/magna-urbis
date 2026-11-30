@@ -1,6 +1,6 @@
 //! Smooth vector contours extracted from the growth lattice and preserve exclusions.
 use super::geometry::{area, distance, union};
-use crate::urban::{Point, Shape, Surface, composition, geometry as g};
+use crate::urban::{Point, Shape, Surface, composition, geometry as g, par};
 use geo::{LineString, Simplify, Validation};
 
 /// A ring of the lattice, its steps collapsed, its undulations attenuated and its corners rounded.
@@ -214,23 +214,20 @@ pub(super) fn smooth_growth(
             .filter(|p| g::area(p) >= (step * step).min(g::area(s)) * 0.25)
             .collect()
     };
-    let mut candidates = vec![];
-    for original in shapes {
+    let mut candidates = par::map(shapes, |_, original| {
         let outline = g::normalized(Shape {
             outer: ring(&original.outer, step),
             holes: smooth_holes(original, step),
         });
         if outline.outer.len() < 3 || !g::polygon(&outline).is_valid() {
-            candidates.push(closed_contour(original, step, surface, anchors));
-            continue;
+            return closed_contour(original, step, surface, anchors);
         }
         let mut clipped = dry_main(&outline);
         if clipped.len() != 1
             || clipped[0].holes.len() != original.holes.len()
             || !g::polygon(&clipped[0]).is_valid()
         {
-            candidates.push(closed_contour(original, step, surface, anchors));
-            continue;
+            return closed_contour(original, step, surface, anchors);
         }
         let own: Vec<Point> = anchors.iter().copied().filter(|&p| g::contains(original, p)).collect();
         // Preserve an isolated boundary cell locally instead of restoring the
@@ -341,12 +338,12 @@ pub(super) fn smooth_growth(
         let original_area = g::area(original);
         let accepted = keeps_land(original, candidate, step, &own)
             && (g::area(candidate) - original_area).abs() <= original_area * 0.02 + 0.001;
-        candidates.push(if accepted {
+        if accepted {
             candidate.clone()
         } else {
             closed_contour(original, step, surface, anchors)
-        });
-    }
+        }
+    });
     let original_holes: usize = shapes.iter().map(|s| s.holes.len()).sum();
     let topology = |candidates: &[Shape]| {
         let merged = union(candidates);

@@ -7,8 +7,8 @@
 //! (b) grow onto the flanks, as terrace wards on land the town left aside and
 //! as terraced frontage along the existing roads; (c) warn when still short.
 use crate::urban::warnings;
-use super::{Block, Layout, LayoutConfig, ParcelConfig, Point, ProgrammeContext, Quarter, Shape, Site,
-    Street, Surface, UrbanDistrict, geometry as g, kinds::Kind, profiles, programme};
+use super::{Block, Layout, LayoutConfig, Point, ProgrammeContext, Quarter, Shape, Site,
+    Street, Surface, UrbanDistrict, geometry as g, kinds::Kind, profiles};
 
 /// Survey grade (rise over run) of steep ground: 0.34 (19°) is past ordinary street grades.
 const STEEP_GRADE: f64 = 0.34;
@@ -92,10 +92,8 @@ fn grade(p: Point, d: f64, surface: Surface<'_>) -> f64 {
 /// Households requested and housed by the actual cadastre, after occupancy
 /// trimming and reservations. None when the trial cannot be subdivided.
 pub(super) fn households(seed: &str, layout: &Layout) -> Option<(f64, f64)> {
-    let layouts = std::slice::from_ref(layout);
-    let parts = super::generate_parcels(seed, layouts, &ParcelConfig::default()).ok()?;
-    let parts = programme::reallocate(layouts, &parts).ok()?;
-    Some(parts.iter().filter_map(|p| p.programme.as_ref()).flat_map(|p| &p.demands)
+    let partition = super::pipeline::slope_parcels(seed, layout).ok()?;
+    Some(partition.programme.iter().flat_map(|p| &p.demands)
         .filter(|d| d.unit == "domesticUnits")
         .fold((0.0, 0.0), |(wanted, housed), d|
             (wanted + d.requested, housed + d.parcel_capacity.min(d.requested))))

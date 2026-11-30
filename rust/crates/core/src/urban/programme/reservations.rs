@@ -13,21 +13,27 @@ use super::{BlockEnvironment, Demand, ProgrammeContext, Reservation, camps, dist
 /// cemeteries.
 const PLAN_OPEN: f64 = 0.03;
 
-/// Inscribed radius of a block outline (`deep_blocks`): a pure function of the
-/// outline, kept across the programme probes of one quarters run.
-static RADII: crate::urban::probe_cache::Memo<f64> = crate::urban::probe_cache::Memo::new();
+/// Inscribed-square admission of a block outline (`deep_blocks`), shared
+/// across the programme probes of one quarters run.
+static SQUARES: crate::urban::probe_cache::Memo<bool> = crate::urban::probe_cache::Memo::new();
 pub(in crate::urban) fn clear_probe_cache() {
-    RADII.clear();
+    SQUARES.clear();
 }
-fn block_radius(shape: &Shape) -> f64 {
-    let mut key = crate::urban::probe_cache::Key::new("programme.inscribed_radius/v1");
-    key.shape(shape);
-    if let Some(r) = RADII.get(&key) {
-        return r;
+fn facility_square(shape: &Shape, area: f64) -> bool {
+    use crate::urban::{deep_blocks, probe_cache};
+
+    let minimum = 0.3 * area;
+    if !probe_cache::enabled() {
+        return deep_blocks::inscribed_square_reaches(shape, minimum);
     }
-    let r = crate::urban::deep_blocks::inscribed_radius(shape);
-    RADII.put(key, r);
-    r
+    let mut key = probe_cache::Key::new("programme.inscribed_square/v1");
+    key.shape(shape).f64(minimum);
+    if let Some(fits) = SQUARES.get(&key) {
+        return fits;
+    }
+    let fits = deep_blocks::inscribed_square_reaches(shape, minimum);
+    SQUARES.put(key, fits);
+    fits
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -108,7 +114,7 @@ pub(super) fn reserve_blocks(
         .iter()
         .map(|_| std::array::from_fn(|_| OnceLock::new()))
         .collect();
-    let radii: Vec<OnceLock<f64>> = layout.blocks.iter().map(|_| OnceLock::new()).collect();
+    let squares: Vec<OnceLock<bool>> = layout.blocks.iter().map(|_| OnceLock::new()).collect();
     type Frontage = OnceLock<Option<(usize, f64, bool)>>;
     let frontages: Vec<[Frontage; 2]> = layout
         .blocks
@@ -296,7 +302,8 @@ pub(super) fn reserve_blocks(
             };
             // A shrine or farm yard need not hold the culture's residential
             // courtyard/compound. Its actual bodies above are the witness.
-            if !activity && (isolated || matches!(d.function.as_str(), "warehouse" | "collective" | "workshop"))
+            let facility = matches!(d.function.as_str(), "warehouse" | "collective" | "workshop");
+            if !activity && (isolated || facility)
                 && !if isolated {
                     envelope()
                 } else {
@@ -310,32 +317,17 @@ pub(super) fn reserve_blocks(
             // streets), else the reservation only yields a refused building
             // and keeps the block from the tissue. Roles houses resolves from
             // its own functional registry pin nothing and are not tested here.
-            if !isolated
+            let check_foundation = !isolated
+                && facility
                 && crate::urban::building_sites::round7()
-                && matches!(d.function.as_str(), "warehouse" | "collective" | "workshop")
                 && !crate::urban::culture::functional_role_resolved(
                     block_culture(layout, bi),
                     &profile_pack(layout, bi, &d.function, &context.period),
                     &d.role,
                     &d.function,
-                )
-                && !*foundable[bi][class_index(class)].get_or_init(|| {
-                    let dirs: Vec<Point> = block_contacts[bi]
-                        .iter()
-                        .filter(|c| c.length > 1.0)
-                        .map(|c| Point {
-                            x: (c.b.x - c.a.x) / c.length.max(1e-9),
-                            y: (c.b.y - c.a.y) / c.length.max(1e-9),
-                        })
-                        .collect();
-                    crate::urban::building_sites::recipe_foundable(
-                        surface,
-                        &b.shape,
-                        &dirs,
-                        &profile.recipe_id,
-                    )
-                })
-            {
+                );
+            let footing = &foundable[bi][class_index(class)];
+            if check_foundation && footing.get() == Some(&false) {
                 return None;
             }
             // One facility follows the tissue's existing block module;
@@ -362,17 +354,39 @@ pub(super) fn reserve_blocks(
             if !isolated && !existing_open && a > target * 4.0 {
                 return None;
             }
+            // A landmark can take a larger precinct. Ordinary facilities
+            // outside this size band fall to a plot of the tissue.
+            if !isolated && facility && !d.landmark && (a > 2.0 * target || a < 0.5 * target) {
+                return None;
+            }
+            // The unregistered roles that reach the footing scan all read
+            // the same native admission slot, even if an earlier demand's
+            // size gate skipped initialising the footing.
+            if check_foundation && !*footing.get_or_init(|| {
+                debug_assert!(functional_profile.is_none());
+                let dirs: Vec<Point> = block_contacts[bi]
+                    .iter()
+                    .filter(|c| c.length > 1.0)
+                    .map(|c| Point {
+                        x: (c.b.x - c.a.x) / c.length.max(1e-9),
+                        y: (c.b.y - c.a.y) / c.length.max(1e-9),
+                    })
+                    .collect();
+                crate::urban::building_sites::recipe_foundable(
+                    surface,
+                    &b.shape,
+                    &dirs,
+                    &profile.recipe_id,
+                )
+            }) {
+                return None;
+            }
             // A built facility stands whole on land it uses; the rest of a
             // reserved block stays bare among the houses. A crescent or a strip
             // (inscribed square under 30 % of the block) holds houses along its
-            // street, not a compound. An ordinary facility takes neither twice
-            // its land nor under half of it (a shrunken building): it then falls
-            // to a plot of the tissue. Only a landmark holds a larger precinct.
-            if !isolated && matches!(d.function.as_str(), "warehouse" | "collective" | "workshop") {
-                let radius = *radii[bi].get_or_init(|| block_radius(&b.shape));
-                if 4.0 * radius * radius < 0.3 * a || (!d.landmark && (a > 2.0 * target || a < 0.5 * target)) {
-                    return None;
-                }
+            // street, not a compound.
+            if !isolated && facility && !*squares[bi].get_or_init(|| facility_square(&b.shape, a)) {
+                return None;
             }
             // A small common or cemetery takes a parcel, not a whole ward. A
             // remnant block under half the tissue's module is no ward: it may

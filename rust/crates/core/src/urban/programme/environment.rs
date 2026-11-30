@@ -1,32 +1,80 @@
 //! Block contacts, terrain, waterfront and cultural phase context.
 
-use crate::urban::{Layout, Parcel, ParcelContact, Point, Shape, Surface, geometry::{area, centroid}, roles};
+use crate::urban::{Layout, Parcel, ParcelContact, Point, Shape, Surface, geometry::{area, centroid}, probe_cache, roles};
 
 use super::{BlockEnvironment, dist};
+
+/// Immutable planning ground and the block facts sampled on it. Each town
+/// holds its own instance so heights, water, clipping geometry and stilt
+/// platforms cannot leak between requests or be confused with physical ground.
+pub(in crate::urban) struct BlockTerrain<'a> {
+    pub(super) surface: Surface<'a>,
+    blocks: probe_cache::Memo<PhysicalBlock>,
+}
+
+impl<'a> BlockTerrain<'a> {
+    pub(in crate::urban) fn new(surface: Surface<'a>) -> Self {
+        Self { surface, blocks: probe_cache::Memo::new() }
+    }
+
+    fn measure(&self, shape: &Shape) -> PhysicalBlock {
+        if !probe_cache::enabled() {
+            return PhysicalBlock::measure(self.surface, shape);
+        }
+        let mut key = probe_cache::Key::new("programme.block_terrain/v1");
+        key.shape(shape);
+        if let Some(hit) = self.blocks.get(&key) {
+            return hit;
+        }
+        let facts = PhysicalBlock::measure(self.surface, shape);
+        self.blocks.put_bounded(key, facts, 8_192, 8_192);
+        facts
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PhysicalBlock {
+    height: f64,
+    slope: f64,
+    center_wet: bool,
+    wet: bool,
+    front: Option<(&'static str, f64)>,
+}
+
+impl PhysicalBlock {
+    fn measure(surface: Surface<'_>, shape: &Shape) -> Self {
+        let center = centroid(shape);
+        let height = surface.height_at(center);
+        let slope = block_slope(surface, shape, center, height);
+        let front = water_front(&surface, shape);
+        let center_wet = surface.wet(center);
+        let wet = center_wet || wet_boundary(surface, shape);
+        Self { height, slope, center_wet, wet, front }
+    }
+}
 
 pub(super) fn measure(
     layout: &Layout,
     surface: Surface<'_>,
+    terrain: Option<&BlockTerrain<'_>>,
     lap: &impl Fn(&str),
 ) -> (Vec<Vec<ParcelContact>>, Vec<BlockEnvironment>) {
     let (road_pressures, block_contacts) = crate::urban::parcels::pressures_and_contacts(layout, lap);
     let quay_water = roles::quay_water_fronts(layout, surface);
     let environment = crate::urban::par::map(&layout.blocks, |block, b| {
-        let c = centroid(&b.shape);
-        let h = surface.height_at(c);
-        let slope = block_slope(surface, &b.shape, c, h);
-        let front = water_front(&surface, &b.shape).or(quay_water[block]);
+        let facts = terrain.map_or_else(|| PhysicalBlock::measure(surface, &b.shape), |t| t.measure(&b.shape));
+        let front = facts.front.or(quay_water[block]);
         BlockEnvironment {
-            pressure: if surface.wet(c) {
+            pressure: if facts.center_wet {
                 0.0
             } else {
-                road_pressures.get(block).copied().unwrap_or(0.0) / (1.0 + 3.0 * slope)
+                road_pressures.get(block).copied().unwrap_or(0.0) / (1.0 + 3.0 * facts.slope)
             },
             block,
-            slope,
-            wet: block_is_wet(surface, &b.shape, c),
+            slope: facts.slope,
+            wet: facts.wet,
             waterfront: front.is_some(),
-            height: h,
+            height: facts.height,
             district: None,
             water: front.map_or_else(String::new, |f| f.0.into()),
             water_height: front.map_or(0.0, |f| f.1),
@@ -46,9 +94,10 @@ pub(in crate::urban) fn block_slope(surface: Surface<'_>, shape: &Shape, center:
 /// block. Only these suspicious blocks need a boolean clip; interiors retain
 /// the cheap point test. This is programme eligibility, not building clearance.
 pub(in crate::urban) fn block_is_wet(surface: Surface<'_>, shape: &Shape, center: Point) -> bool {
-    if surface.wet(center) {
-        return true;
-    }
+    surface.wet(center) || wet_boundary(surface, shape)
+}
+
+fn wet_boundary(surface: Surface<'_>, shape: &Shape) -> bool {
     if !shape.outer.iter().any(|&p| surface.wet(p)) {
         return false;
     }
@@ -145,6 +194,54 @@ fn water_kind(surface: &Surface<'_>, p: Point) -> &'static str {
         1 => "sea",
         2 => "lake",
         _ => "river",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::urban::programme::{ProgrammeContext, prepare, prepare_with_terrain, test_fixtures::layout};
+
+    #[test]
+    fn terrain_facts_replay_across_passes_and_remain_bound_to_their_raster() {
+        let n = 32;
+        let height: Vec<f32> = (0..n * n).map(|i| (i % n) as f32 * 0.25).collect();
+        let dry = vec![0; n * n];
+        let mut wet = dry.clone();
+        for y in 0..n {
+            wet[y * n + 4] = 3;
+        }
+        let surface = Surface {
+            geometry: None, width: 1000.0, n, height: &height, water: &wet,
+            interpolation: Default::default(),
+        };
+        let dry_surface = Surface { water: &dry, ..surface };
+        let _scope = probe_cache::Scope::open();
+        let wet_terrain = BlockTerrain::new(surface);
+        let dry_terrain = BlockTerrain::new(dry_surface);
+        let context = ProgrammeContext::default();
+        let mut base = layout("roman-core");
+        let changed = crate::urban::geometry::rectangle(108.0, 118.0, 124.0, 142.0);
+        let mut any_surface_difference = false;
+        for pass in 0..3 {
+            if pass == 1 {
+                base.streets[0].rank = 2;
+                base.blocks.rotate_left(1);
+            } else if pass == 2 {
+                base.blocks[1].shape = changed.clone();
+            }
+            let check = |terrain: &BlockTerrain<'_>| {
+                let mut fresh = base.clone();
+                let mut reused = base.clone();
+                prepare(&mut fresh, 300, &context, terrain.surface).unwrap();
+                prepare_with_terrain(&mut reused, 300, &context, terrain).unwrap();
+                let expected = serde_json::to_vec(&fresh).unwrap();
+                assert_eq!(serde_json::to_vec(&reused).unwrap(), expected, "pass {pass}");
+                reused.programme.unwrap().environment.iter().map(|e| (e.wet, e.waterfront)).collect::<Vec<_>>()
+            };
+            any_surface_difference |= check(&wet_terrain) != check(&dry_terrain);
+        }
+        assert!(any_surface_difference);
     }
 }
 

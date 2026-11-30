@@ -4,14 +4,20 @@ use super::{Geography, Point, Shape, geometry};
 // The fractal shore detail of the drawn coast (terrain crate, mirrored by web/src/render/shoreDetail.ts).
 use crate::shore_detail;
 
+#[path = "surface_spline.rs"]
+mod spline;
+pub use spline::PreparedSpline;
+
 #[derive(Clone, Copy, Default)]
-pub enum HeightInterpolation {
+pub enum HeightInterpolation<'a> {
     #[default]
     Bilinear,
     /// Explicit physical source using bilinear samples; coastal wet checks apply even at planning n.
     PhysicalBilinear,
     /// `shore`: the field has a sea (and no cave), so its height carries the fractal shore detail of the drawn coast.
     BSpline { floor: f32, shore: bool },
+    #[doc(hidden)]
+    PreparedBSpline(&'a PreparedSpline),
 }
 
 #[derive(Clone, Copy)]
@@ -22,7 +28,7 @@ pub struct Surface<'a> {
     /// Cell-centred metres. This may be finer than `n`/`water`; wet routing stays on the planning grid.
     pub height: &'a [f32],
     pub water: &'a [u8],
-    pub interpolation: HeightInterpolation,
+    pub interpolation: HeightInterpolation<'a>,
 }
 
 /// For cell fractions in [0, 1], the cubic weights sum to one. Their derivatives sum
@@ -53,11 +59,14 @@ fn outside_shore_reach(controls: &[[f64; 4]; 4], value: f64, cell: f64) -> bool 
 }
 
 impl Surface<'_> {
-    /// Side of the height grid: the integer square root of its length. Read on
-    /// every height sample, so it goes through the hardware square root (exact
-    /// for these sizes) and is then corrected to the integer root.
+    /// Side of the height grid, independent of the planning resolution.
     #[inline]
     pub fn height_resolution(&self) -> usize {
+        if let HeightInterpolation::PreparedBSpline(spline) = self.interpolation {
+            if spline.matches_height(self.height) {
+                return spline.side();
+            }
+        }
         let len = self.height.len();
         if len == self.n * self.n {
             return self.n;
@@ -76,60 +85,79 @@ impl Surface<'_> {
         match self.interpolation {
             HeightInterpolation::Bilinear | HeightInterpolation::PhysicalBilinear => height,
             HeightInterpolation::BSpline { floor, .. } => height.max(floor as f64),
+            HeightInterpolation::PreparedBSpline(spline) => height.max(f64::from(spline.floor())),
         }
     }
     /// The ground as drawn: the B-spline with, on a coastal field, the fractal shore detail near its zero line, so the
     /// town's ground meets the traced sea polygon (`wet`) and the 2D and 3D coast.
     pub fn raw_height_at(&self, p: Point) -> f64 {
+        let (shore, prepared) = match self.interpolation {
+            HeightInterpolation::BSpline { shore, .. } => (shore, None),
+            HeightInterpolation::PreparedBSpline(spline) => (
+                spline.shore(),
+                spline.matches(self.height, self.width).then_some(spline),
+            ),
+            _ => return self.bilinear_height_at(p),
+        };
+        self.spline_height_at(p, shore, prepared)
+    }
+
+    fn spline_height_at(&self, p: Point, shore: bool, prepared: Option<&PreparedSpline>) -> f64 {
+        let n = prepared.map_or_else(|| self.height_resolution(), PreparedSpline::side);
+        let max = n as f64 - 0.5;
+        let x = (p.x / self.width * n as f64 - 0.5).clamp(-0.5, max);
+        let y = (p.y / self.width * n as f64 - 0.5).clamp(-0.5, max);
+        // Clamping leaves only [-0.5, 0) below zero. Truncation plus this
+        // correction gives the same integer as floor (including NaN casts).
+        let (ix, iy) = (x as isize - isize::from(x < 0.0), y as isize - isize::from(y < 0.0));
+        let (tx, ty) = (x - ix as f64, y - iy as f64);
+        let weights = |t: f64| [
+            (1.0 - t).powi(3) / 6.0,
+            (3.0 * t.powi(3) - 6.0 * t * t + 4.0) / 6.0,
+            (-3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0) / 6.0,
+            t.powi(3) / 6.0,
+        ];
+        let (wx, wy) = (weights(tx), weights(ty));
+        let (col, row) = ((ix + 1) as usize, (iy + 1) as usize);
+        let controls = if let Some(spline) = prepared {
+            spline.controls(col, row)
+        } else {
+            let cols = spline::axis_stencil(col, n);
+            spline::axis_stencil(row, n).map(|r| cols.map(|c| f64::from(self.height[r * n + c])))
+        };
+        // Keep the reference row-major additions and the order of each product.
+        let mut value = 0.0;
+        for (j, weight_y) in wy.into_iter().enumerate() {
+            for (i, weight_x) in wx.into_iter().enumerate() {
+                value += controls[j][i] * weight_x * weight_y;
+            }
+        }
+        if !shore {
+            return value;
+        }
+        let cell = prepared.map_or_else(|| self.width / n as f64, PreparedSpline::cell);
+        let certified = prepared.is_some_and(|spline| value.is_finite() && spline.shore_free(col, row));
+        if certified || outside_shore_reach(&controls, value, cell) {
+            return value + 0.0;
+        }
+        // The gradient from the same sixteen controls, for the uncertain coast cells.
+        let slopes = |t: f64| [-0.5 * (1.0 - t).powi(2), 1.5 * t * t - 2.0 * t, -1.5 * t * t + t + 0.5, 0.5 * t * t];
+        let (dx, dy) = (slopes(tx), slopes(ty));
+        let (mut sx, mut sy) = (0.0, 0.0);
+        for j in 0..4 {
+            for i in 0..4 {
+                let h = controls[j][i];
+                sx += h * dx[i] * wy[j];
+                sy += h * wx[i] * dy[j];
+            }
+        }
+        value + shore_detail::offset(p.x, p.y, value, sx.hypot(sy) / cell, cell)
+    }
+
+    fn bilinear_height_at(&self, p: Point) -> f64 {
         let n = self.height_resolution();
         let x = p.x / self.width * n as f64 - 0.5;
         let y = p.y / self.width * n as f64 - 0.5;
-        if let HeightInterpolation::BSpline { shore, .. } = self.interpolation {
-            let x = x.clamp(-0.5, n as f64 - 0.5);
-            let y = y.clamp(-0.5, n as f64 - 0.5);
-            let (ix, iy) = (x.floor() as isize, y.floor() as isize);
-            let weights = |t: f64| [
-                (1.0 - t).powi(3) / 6.0,
-                (3.0 * t.powi(3) - 6.0 * t * t + 4.0) / 6.0,
-                (-3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0) / 6.0,
-                t.powi(3) / 6.0,
-            ];
-            let wx = weights(x - ix as f64);
-            let wy = weights(y - iy as f64);
-            // The height and its two derivatives use the same stencil.
-            // Keep the row-major sums and the order of their multiplications.
-            let clamped = |origin: isize, offset: isize| (origin + offset - 1).clamp(0, n as isize - 1) as usize;
-            let cols = std::array::from_fn::<_, 4, _>(|i| clamped(ix, i as isize));
-            let controls = std::array::from_fn::<_, 4, _>(|j| {
-                let row = clamped(iy, j as isize) * n;
-                cols.map(|col| f64::from(self.height[row + col]))
-            });
-            let mut value = 0.0;
-            for (j, weight_y) in wy.into_iter().enumerate() {
-                for (i, weight_x) in wx.into_iter().enumerate() {
-                    value += controls[j][i] * weight_x * weight_y;
-                }
-            }
-            if !shore {
-                return value;
-            }
-            let cell = self.width / n as f64;
-            if outside_shore_reach(&controls, value, cell) {
-                return value + 0.0;
-            }
-            // The gradient from the same sixteen controls; the offset is zero beyond 1.5 cells of the zero line.
-            let slopes = |t: f64| [-0.5 * (1.0 - t).powi(2), 1.5 * t * t - 2.0 * t, -1.5 * t * t + t + 0.5, 0.5 * t * t];
-            let (dx, dy) = (slopes(x - ix as f64), slopes(y - iy as f64));
-            let (mut sx, mut sy) = (0.0, 0.0);
-            for j in 0..4 {
-                for i in 0..4 {
-                    let h = controls[j][i];
-                    sx += h * dx[i] * wy[j];
-                    sy += h * wx[i] * dy[j];
-                }
-            }
-            return value + shore_detail::offset(p.x, p.y, value, sx.hypot(sy) / cell, cell);
-        }
         let x = x.clamp(0.0, (n - 1) as f64);
         let y = y.clamp(0.0, (n - 1) as f64);
         let (ix, iy) = (x.floor() as usize, y.floor() as usize);
@@ -139,6 +167,22 @@ impl Surface<'_> {
         let (tx, ty) = (x.fract(), y.fract());
         (h(0, 0) * (1.0 - tx) + h(1, 0) * tx) * (1.0 - ty)
             + (h(0, 1) * (1.0 - tx) + h(1, 1) * tx) * ty
+    }
+
+    pub(super) fn foundation_sample_axes(
+        self,
+        corners: [Point; 4],
+        axis: Point,
+        extents: [f64; 2],
+        divisions: usize,
+        limit: Option<f64>,
+    ) -> ([bool; 2], bool) {
+        if let HeightInterpolation::PreparedBSpline(spline) = self.interpolation {
+            if spline.matches(self.height, self.width) {
+                return spline.foundation_sample_axes(corners, axis, extents, divisions, limit);
+            }
+        }
+        ([false; 2], false)
     }
     /// Underdark cave rock (vector geography only): `wet` for building, but never a shore, a
     /// navigable channel or a bridge span.
@@ -365,11 +409,63 @@ mod physical_surface_tests {
             vec![1.0; n * n], vec![-0.0; n * n]] {
             let surface = Surface { geometry: None, width, n, height: &height, water: &water,
                 interpolation: HeightInterpolation::BSpline { floor: -1.5, shore: true } };
+            let spline = PreparedSpline::new(height.clone(), width, n, -1.5, true);
+            let prepared = Surface {
+                height: spline.height(),
+                interpolation: HeightInterpolation::PreparedBSpline(&spline),
+                ..surface
+            };
             for &p in &points {
                 let expected = shore_detail::drawn_height(&height, n, cell, p.x, p.y, cell);
                 assert_eq!(surface.raw_height_at(p).to_bits(), expected.to_bits(), "{p:?}");
                 assert_eq!(surface.height_at(p).to_bits(), expected.max(-1.5).to_bits(), "{p:?}");
+                assert_eq!(prepared.raw_height_at(p).to_bits(), expected.to_bits(), "{p:?}");
+                assert_eq!(prepared.height_at(p).to_bits(), expected.max(-1.5).to_bits(), "{p:?}");
             }
+        }
+    }
+
+    #[test]
+    fn prepared_spline_matches_source_at_partial_tiles_clamped_edges_and_replacements() {
+        let n = 18;
+        let width = 647.31;
+        let height: Vec<f32> = (0..n * n).map(|k| {
+            let (x, y) = ((k % n) as f64 - 9.0, (k / n) as f64);
+            (2.0 * x + (0.53 * y).cos() + (0.02 * x).sin() * y) as f32
+        }).collect();
+        let water = vec![0; 16 * 16];
+        let p = Point { x: width / 2.0, y: width / 3.0 };
+        for shore in [false, true] {
+            let spline = PreparedSpline::new(height.clone(), width, n, -2.0, shore);
+            let source = Surface {
+                geometry: None, width, n: 16, height: &height, water: &water,
+                interpolation: HeightInterpolation::BSpline { floor: -2.0, shore },
+            };
+            let prepared = Surface {
+                height: spline.height(),
+                interpolation: HeightInterpolation::PreparedBSpline(&spline),
+                ..source
+            };
+            for j in -1..=(3 * n + 3) as isize {
+                for i in -1..=(3 * n + 3) as isize {
+                    let p = Point { x: i as f64 * width / (3 * n) as f64, y: j as f64 * width / (3 * n) as f64 };
+                    assert_eq!(prepared.raw_height_at(p).to_bits(), source.raw_height_at(p).to_bits(), "{p:?}");
+                }
+            }
+            if shore {
+                assert!(spline.shore_free(0, 2));
+                assert!(!spline.shore_free(n / 2, 2));
+                assert!(spline.shore_free(n, n));
+            }
+
+            // Struct updates using prepared interpolation may replace the field
+            // or the extent. Neither replacement may reuse the old certificate.
+            let flat = vec![8.0; 9 * 9];
+            let changed = Surface { height: &flat, ..prepared };
+            assert_eq!(changed.height_resolution(), 9);
+            assert_eq!(changed.raw_height_at(p).to_bits(), Surface { height: &flat, ..source }.raw_height_at(p).to_bits());
+            let changed = Surface { width: width + 1.0, ..prepared };
+            assert_eq!(changed.raw_height_at(p).to_bits(), Surface { width: width + 1.0, ..source }.raw_height_at(p).to_bits());
         }
     }
 

@@ -4,18 +4,20 @@ use super::archetypes::{
 };
 use super::epochs::{budget, epoch_densities, epoch_fractions};
 use super::geometry::{area, dry, union};
-use super::growth::{Growth, Service, accessible};
+use super::growth::{Growth, Service, accessible, prepare, window_key};
 use super::ribbon::{internal_ribbon_guides, ribbon};
 use super::site::{buildable_grade, cave_floor_share, centers, geography, orientation, summit_access};
 use super::survey::capacity_epochs_surveyed;
-use super::{Footprint, capacity, crossings, sparse, terrain};
+use super::{Footprint, GrowthGround, capacity, crossings, sparse, terrain};
 use crate::rng::Rng;
 use crate::urban::{
     LayoutConfig, Morph, Site, Street, Surface, UrbanCenter, UrbanEvent, UrbanMetrics, UrbanStructure,
     composition, geometry as g, kinds, macroplan, neighbours, profiles, routing, warnings,
 };
 use std::f64::consts::PI;
+use std::sync::Arc;
 
+#[cfg(test)]
 pub(in crate::urban) fn generate(
     seed: &str,
     site: &Site,
@@ -25,6 +27,19 @@ pub(in crate::urban) fn generate(
     roads: &[Street],
     radius: f64,
 ) -> Footprint {
+    generate_on(seed, site, cfg, morph, GrowthGround::Direct(surface), roads, radius)
+}
+
+pub(in crate::urban) fn generate_on(
+    seed: &str,
+    site: &Site,
+    cfg: &LayoutConfig,
+    morph: &Morph,
+    ground: GrowthGround<'_>,
+    roads: &[Street],
+    radius: f64,
+) -> Footprint {
+    let surface = ground.surface();
     let rng = Rng::new(seed).fork("urban-footprint-v1");
     let neighbour_land = neighbours::Mask::of(site);
     let (nominal, density) = budget(site, cfg, morph, radius);
@@ -242,13 +257,41 @@ pub(in crate::urban) fn generate(
         let service = if slope_growth {
             Service { grade: service.grade.max(grade), ..service }
         } else { service };
-        let grow = |centers: &mut Vec<UrbanCenter>, grade: f64, service: Service, capacity_seed: bool, target: f64, flood: Option<terrain::Flood>| {
-            accessible(site.population, target, family, cfg, centers, radius, angle, &fractions, surface, &growth_roads, &rng, grade, water_affinity, service, capacity_seed, gate, flood, neighbour_land.as_ref(), fixed)
-        };
         let before = centers.clone();
+        let new_window = || Arc::new(prepare(
+            site.population, family, cfg, &before, radius, angle, surface, &growth_roads,
+            &rng, water_affinity, neighbour_land.as_ref(),
+        ));
+        let memo = ground.memo();
+        let prepared = if let Some(town) = memo {
+            let key = window_key(
+                seed, site, family, cfg, &before, radius, angle, &growth_roads,
+                water_affinity, service.crossing,
+            );
+            if let Some(hit) = town.windows.get(&key) {
+                #[cfg(not(target_arch = "wasm32"))]
+                if std::env::var_os("URBAN_PROFILE").is_some() {
+                    eprintln!("  terrain.growth_window.hit");
+                }
+                hit
+            } else {
+                let window = new_window();
+                town.windows.put_bounded(key, Arc::clone(&window), 3, 262_144);
+                window
+            }
+        } else {
+            new_window()
+        };
+        let grow = |centers: &mut Vec<UrbanCenter>, grade: f64, service: Service, target: f64, flood: Option<terrain::Flood>| {
+            accessible(
+                &prepared, target, family, cfg, centers, radius, angle, &fractions, surface,
+                &growth_roads, grade, service, slope_growth, gate, flood, neighbour_land.as_ref(),
+                fixed, memo.is_some(),
+            )
+        };
         // Component seeding belongs to slope-adapted growth only: an ordinary
         // (flat, island or spit) town keeps its exact nearest-dry seed.
-        let first = grow(&mut centers, grade, service, slope_growth, target, None);
+        let first = grow(&mut centers, grade, service, target, None);
         let mut taken = (grade, service);
         // A site whose streets cannot climb out of the core would leave the place almost
         // without land (under a quarter of its budget): it then grows by stairs and
@@ -256,26 +299,38 @@ pub(in crate::urban) fn generate(
         // a 56° flank (grade 1.5), so a town placed on a volcano's cone still takes land.
         let got = |r: &Growth| area(&union(&r.1.iter().flatten().cloned().collect::<Vec<_>>()));
         let first_area = got(&first);
+        let mut best_area = first_area;
         let mut best = first;
+        let trial_key = |grade: f64, street_grade: f64| (grade.to_bits(), street_grade.to_bits());
+        let mut tried = vec![trial_key(grade, service.grade)];
         // The emergency land ladder stays the last resort of every place; the
         // household ladder (`slopes`) runs after it, on the finished layout.
         // A growth that already holds its housable goal needs no steeper land.
         for steep_grade in [grade.max(0.5), 0.75, 1.0, 1.5] {
-            if got(&best) >= (if slope_growth { 0.95 } else { 0.25 }) * target {
+            if best_area >= (if slope_growth { 0.95 } else { 0.25 }) * target {
                 break;
             }
-            let mut again = before.clone();
             let steep = Service { grade: service.grade.max(cfg.max_stair_grade).max(steep_grade), ..service };
-            let second = grow(&mut again, steep_grade, steep, slope_growth, target, None);
-            if got(&second) > (if slope_growth { 1.01 } else { 2.0 }) * got(&best) {
+            // Repeating the same grade pair cannot improve the same or a
+            // stronger incumbent. Every trial starts with the original centres.
+            let key = trial_key(steep_grade, steep.grade);
+            if tried.contains(&key) {
+                continue;
+            }
+            tried.push(key);
+            let mut again = before.clone();
+            let second = grow(&mut again, steep_grade, steep, target, None);
+            let second_area = got(&second);
+            if second_area > (if slope_growth { 1.01 } else { 2.0 }) * best_area {
                 centers = again;
                 best = second;
+                best_area = second_area;
                 taken = (steep_grade, steep);
             }
         }
         land = best.4.take();
         let reading = land.as_ref().map(|(survey, _)| *survey);
-        let laddered = got(&best);
+        let laddered = best_area;
         #[cfg(not(target_arch = "wasm32"))]
         if std::env::var("URBAN_PROFILE").is_ok() {
             eprintln!("  terrain.land: {reading:?}");
@@ -298,7 +353,7 @@ pub(in crate::urban) fn generate(
             let flood = terrain::Flood { gate: measured.gate, goal: land_target * measured.level };
             let mut again = before.clone();
             let (grade, service) = taken;
-            let second = grow(&mut again, grade, service, slope_growth, land_target, Some(flood));
+            let second = grow(&mut again, grade, service, land_target, Some(flood));
             if got(&second) > 0.0 {
                 centers = again;
                 best = second;
@@ -480,5 +535,72 @@ pub(in crate::urban) fn generate(
         guides,
         links,
         land,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::urban::Point;
+
+    #[test]
+    fn town_growth_replays_on_its_bound_shoreline() {
+        let n = 20;
+        let height: Vec<f32> = (0..n * n).map(|i| 10.0 + (i % n) as f32 * 0.4).collect();
+        let lake: Vec<u8> = (0..n * n).map(|i| u8::from(i % n >= 12) * 2).collect();
+        let dry = vec![0; n * n];
+        let wet_surface = Surface {
+            geometry: None,
+            width: 220.0,
+            n,
+            height: &height,
+            water: &lake,
+            interpolation: Default::default(),
+        };
+        let wet_town = super::super::TownGrowth::new(wet_surface);
+        let dry_town = super::super::TownGrowth::new(Surface { water: &dry, ..wet_surface });
+        let site = Site {
+            key: "lattice-town".into(),
+            name: String::new(),
+            population: 1700,
+            culture: "european-organic".into(),
+            center: Point { x: 98.0, y: 102.0 },
+            radius: 38.0,
+            neighbours: vec![],
+        };
+        let mut cfg = LayoutConfig::default();
+        cfg.footprint.mechanism = "accessibility".into();
+        cfg.footprint.family = "compact".into();
+        cfg.footprint.budget = "radius".into();
+        let m = composition::phase_morph(&site.culture, "core", "core", "culture", "auto", 1.0,
+            &serde_json::json!({}), "quarters").unwrap();
+        let roads = [Street {
+            path: vec![Point { x: 20.0, y: 92.0 }, Point { x: 197.0, y: 108.0 }],
+            widths: vec![5.0; 2],
+            rank: 1,
+            role: "street".into(),
+        }];
+        let signature = |f: Footprint| {
+            let taken = f.land.map(|(survey, taken)| {
+                (survey.levels.map(f64::to_bits), survey.level.to_bits(), taken.cells)
+            });
+            (serde_json::to_vec(&(
+                f.structure, f.phases, f.radius, f.warnings, f.guides, f.links,
+            )).unwrap(), taken)
+        };
+        let _scope = crate::urban::probe_cache::Scope::open();
+        for (town, seed, relax) in [
+            (&wet_town, "same stream", 0.0),
+            (&wet_town, "same stream", 0.5),
+            (&dry_town, "same stream", 0.5),
+            (&wet_town, "different stream", 0.5),
+            (&wet_town, "same stream", 0.0),
+        ] {
+            cfg.programme.slope_relax = relax;
+            let ground = GrowthGround::Town(town);
+            let actual = generate_on(seed, &site, &cfg, &m, ground, &roads, site.radius);
+            let expected = generate(seed, &site, &cfg, &m, ground.surface(), &roads, site.radius);
+            assert_eq!(signature(actual), signature(expected));
+        }
     }
 }

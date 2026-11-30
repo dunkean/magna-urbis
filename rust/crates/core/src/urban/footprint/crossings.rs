@@ -12,6 +12,7 @@ use super::super::{Point, Street, Surface, routing};
 use super::geometry::distance;
 use super::lattice::Grid;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// Physical and cultural limits of the crossings a town may build.
 #[derive(Clone, Copy, Debug)]
@@ -139,9 +140,42 @@ pub(in super::super) fn spans(culture: &str, population: u32) -> (f64, f64) {
     (span, ford)
 }
 
+/// Terrain evidence for one growth lattice. A different grade or flood
+/// changes which cells can serve as banks and landings; it does not move the
+/// water or change the crossing rules. Keep the physical checks separate from
+/// each trial's buildable mask.
+pub(super) struct CandidateCache {
+    dry_edges: Vec<[OnceLock<bool>; 2]>,
+    rays: Vec<OnceLock<Box<[Ray; 16]>>>,
+}
+impl CandidateCache {
+    pub(super) fn new(cells: usize) -> Self {
+        Self {
+            dry_edges: (0..cells).map(|_| Default::default()).collect(),
+            rays: (0..cells).map(|_| OnceLock::new()).collect(),
+        }
+    }
+}
+
+type Ray = OnceLock<Option<Chord>>;
+
+struct Chord {
+    entry_at: f64,
+    exit_at: f64,
+    // Expensive channel and approach checks are needed only when this chord
+    // can still beat the best accepted one at its bank.
+    admissible: OnceLock<bool>,
+}
+
 /// Bank cells: buildable cells separated from a 4-neighbour by water, either a
 /// wet cell or a watercourse narrower than the lattice running between them.
-fn banks(grid: &Grid, dry: &[bool], surface: Surface<'_>) -> Vec<usize> {
+fn banks(
+    grid: &Grid,
+    dry: &[bool],
+    wet: impl Fn(usize) -> bool + Sync,
+    surface: Surface<'_>,
+    cache: &CandidateCache,
+) -> Vec<usize> {
     let n = grid.nx * grid.ny;
     // Each cell decides independently which of its two forward neighbours make a bank pair;
     // the marks are merged afterwards (a set union, so order cannot matter).
@@ -149,27 +183,30 @@ fn banks(grid: &Grid, dry: &[bool], surface: Surface<'_>) -> Vec<usize> {
         let (x, y) = (i % grid.nx, i / grid.nx);
         let mut out = [usize::MAX; 4];
         let mut count = 0;
-        for j in [
+        for (direction, next) in [
             (x + 1 < grid.nx).then_some(i + 1),
             (y + 1 < grid.ny).then_some(i + grid.nx),
         ]
         .into_iter()
-        .flatten()
+        .enumerate()
         {
-            let (p, q) = (grid.point(i), grid.point(j));
+            let Some(j) = next else { continue };
             match (dry[i], dry[j]) {
                 (true, true) => {
-                    if !routing::segment_clear(surface, p, q, f64::INFINITY) {
+                    let clear = cache.dry_edges[i][direction].get_or_init(|| {
+                        routing::segment_clear(surface, grid.point(i), grid.point(j), f64::INFINITY)
+                    });
+                    if !*clear {
                         out[count] = i;
                         out[count + 1] = j;
                         count += 2;
                     }
                 }
-                (true, false) if surface.wet(q) => {
+                (true, false) if wet(j) => {
                     out[count] = i;
                     count += 1;
                 }
-                (false, true) if surface.wet(p) => {
+                (false, true) if wet(i) => {
                     out[count] = j;
                     count += 1;
                 }
@@ -406,6 +443,7 @@ fn measure(
     surface: Surface<'_>,
     rules: &Rules,
     from: usize,
+    rays: &[Ray; 16],
 ) -> Option<Crossing> {
     const DIRS: [(isize, isize); 16] = [
         (1, 0),
@@ -428,21 +466,22 @@ fn measure(
     let p = grid.point(from);
     let (fx, fy) = ((from % grid.nx) as isize, (from / grid.nx) as isize);
     let approach = grid.step * 1.6;
-    let mut best: Option<(f64, f64, Crossing)> = None;
-    for (dx, dy) in DIRS {
+    let mut best: Option<Crossing> = None;
+    for ((dx, dy), ray) in DIRS.into_iter().zip(rays) {
         let lattice = grid.step * (dx as f64).hypot(dy as f64);
         let u = (
             dx as f64 * grid.step / lattice,
             dy as f64 * grid.step / lattice,
         );
-        let Some(t0) = flip(surface, p, u, 0.0, approach, false) else {
-            continue;
-        };
-        let Some(t1) = flip(surface, p, u, t0, t0 + rules.max_span + 1.0, true) else {
-            continue;
-        };
+        let chord = ray.get_or_init(|| {
+            let entry_at = flip(surface, p, u, 0.0, approach, false)?;
+            let exit_at = flip(surface, p, u, entry_at, entry_at + rules.max_span + 1.0, true)?;
+            Some(Chord { entry_at, exit_at, admissible: OnceLock::new() })
+        });
+        let Some(chord) = chord else { continue };
+        let (t0, t1) = (chord.entry_at, chord.exit_at);
         let span = t1 - t0;
-        if span > rules.max_span || best.as_ref().is_some_and(|b| b.0 <= span) {
+        if span > rules.max_span || best.as_ref().is_some_and(|b| b.span <= span) {
             continue;
         }
         let at = |t: f64| Point {
@@ -450,22 +489,20 @@ fn measure(
             y: p.y + u.1 * t,
         };
         let (entry, exit) = (at(t0), at(t1));
-        // Sea, lake and harbour water are a boundary: a town spans rivers only.
-        if over_still_water(surface, entry, exit) {
-            continue;
-        }
-        // A real crossing spans a channel: water continues along the flow on
-        // both sides of the crossing line. A ray that only clips a bend or a
-        // shore corner lands on its own bank and is not a crossing.
-        let middle = at((t0 + t1) * 0.5);
-        let along = (span.max(grid.step * 0.25)).min(rules.max_span);
-        if [(-u.1, u.0), (u.1, -u.0)]
-            .iter()
-            .any(|&w| flip(surface, middle, w, 0.0, along, true).is_some())
-        {
-            continue;
-        }
-        if !routing::segment_clear(surface, p, at((t0 - 0.3).max(0.0)), rules.grade) {
+        if !*chord.admissible.get_or_init(|| {
+            // Sea, lake and harbour water are a boundary: a town spans rivers only.
+            if over_still_water(surface, entry, exit) {
+                return false;
+            }
+            // Water must continue along the flow on both sides. A ray that
+            // only clips a bend lands on its own bank and is not a crossing.
+            let middle = at((t0 + t1) * 0.5);
+            let along = (span.max(grid.step * 0.25)).min(rules.max_span);
+            ![(-u.1, u.0), (u.1, -u.0)]
+                .into_iter()
+                .any(|w| flip(surface, middle, w, 0.0, along, true).is_some())
+                && routing::segment_clear(surface, p, at((t0 - 0.3).max(0.0)), rules.grade)
+        }) {
             continue;
         }
         // The landing is the first buildable lattice cell on the line past the
@@ -482,21 +519,10 @@ fn measure(
                 .then_some(j)
         });
         if let Some(to) = landing {
-            let length = distance(p, grid.point(to));
-            best = Some((
-                span,
-                length,
-                Crossing {
-                    from,
-                    to,
-                    span,
-                    entry,
-                    exit,
-                },
-            ));
+            best = Some(Crossing { from, to, span, entry, exit });
         }
     }
-    best.map(|b| b.2)
+    best
 }
 
 /// Admissible urban crossings on the lattice, one per narrow point. `fixed`
@@ -505,16 +531,21 @@ fn measure(
 pub(super) fn candidates(
     grid: &Grid,
     dry: &[bool],
+    wet: impl Fn(usize) -> bool + Sync,
     surface: Surface<'_>,
     rules: &Rules,
     fixed: &[(Point, Point)],
+    cache: &CandidateCache,
 ) -> Vec<Crossing> {
     let _profile = routing::Profile::new("crossing_candidates");
     if rules.max_span <= 0.0 {
         return vec![];
     }
-    let cells = banks(grid, dry, surface);
-    let all: Vec<Crossing> = super::super::par::map(&cells, |_, &i| measure(grid, dry, surface, rules, i))
+    let cells = banks(grid, dry, wet, surface, cache);
+    let all: Vec<Crossing> = super::super::par::map(&cells, |_, &i| {
+        let rays = cache.rays[i].get_or_init(|| Box::new(Default::default()));
+        measure(grid, dry, surface, rules, i, rays)
+    })
         .into_iter()
         .flatten()
         .collect();
@@ -559,12 +590,62 @@ pub(super) fn candidates(
 
 #[cfg(test)]
 mod tests {
-    use super::{deck, street_count};
+    use super::{CandidateCache, Crossing, Grid, Rules, candidates, deck, street_count};
     use super::super::geometry::distance;
     use crate::urban::{
         LayoutConfig, Point, Site, Street, Surface, generate_quarters, geography, geometry as g,
-        network, routing,
+        network, par, routing,
     };
+
+    #[test]
+    fn reused_crossing_evidence_matches_fresh_scalar_trials() {
+        let side = 96;
+        let heights = vec![20.0; side * side];
+        let water: Vec<_> = (0..side * side)
+            .map(|i| if (47..=48).contains(&(i % side)) { 3 } else { 0 })
+            .collect();
+        let surface = Surface {
+            geometry: None,
+            width: 960.0,
+            n: side,
+            height: &heights,
+            water: &water,
+            interpolation: Default::default(),
+        };
+        let grid = Grid { x0: 120.0, y0: 120.0, step: 12.0, nx: 60, ny: 60 };
+        let n = grid.nx * grid.ny;
+        let rules = Rules { max_span: 35.0, ford: 0.0, width: 5.0, grade: 0.12 };
+        let wet = |i| surface.wet(grid.point(i));
+        let masks: Vec<Vec<_>> = [0..60, 12..52, 25..60, 0..60]
+            .into_iter()
+            .map(|rows| (0..n).map(|i| !wet(i) && rows.contains(&(i / grid.nx))).collect())
+            .collect();
+        let span_bits = |crossings: &[Crossing]| {
+            crossings.iter().map(|c| {
+                (c.from, c.to, [
+                    c.span.to_bits(), c.entry.x.to_bits(), c.entry.y.to_bits(),
+                    c.exit.x.to_bits(), c.exit.y.to_bits(),
+                ])
+            }).collect::<Vec<_>>()
+        };
+        let cache = CandidateCache::new(n);
+        let mut previous = None;
+        for (i, mask) in masks.iter().enumerate() {
+            let fresh = par::with_threads(1, || {
+                candidates(&grid, mask, wet, surface, &rules, &[], &CandidateCache::new(n))
+            });
+            let reused = par::with_threads(4, || {
+                candidates(&grid, mask, wet, surface, &rules, &[], &cache)
+            });
+            let expected = span_bits(&fresh);
+            assert!(!expected.is_empty(), "expected a bank crossing in trial {i}");
+            assert_eq!(span_bits(&reused), expected, "trial {i}");
+            if i == 1 {
+                assert_ne!(previous.as_ref(), Some(&expected));
+            }
+            previous = Some(expected);
+        }
+    }
 
     fn street(points: &[(f64, f64)], role: &str) -> Street {
         Street { path: points.iter().map(|&(x, y)| Point { x, y }).collect(),

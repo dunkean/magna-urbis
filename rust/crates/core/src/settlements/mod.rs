@@ -228,30 +228,47 @@ impl Output {
 pub struct Terrain {
     fields: grid::Fields,
     /// Authoritative physical metres; planning fields and wet routing retain their capped grid.
-    physical_height: Option<Vec<f32>>,
-    physical_interpolation: crate::urban::HeightInterpolation,
+    physical_height: Option<PhysicalHeight>,
     urban_geometry: Option<crate::urban::Geography>,
     /// Pooled fields of the last coarser routing grid (block size, fields).
     route_fields: std::sync::Mutex<Option<(usize, std::sync::Arc<grid::Fields>)>>,
     region: crate::resources::RegionInput,
     resources: std::sync::OnceLock<crate::resources::ResourceFields>,
 }
+
+enum PhysicalHeight {
+    Bilinear(Vec<f32>),
+    BSpline(crate::urban::PreparedSpline),
+}
+
 impl Terrain {
     fn urban_surface(&self) -> crate::urban::Surface<'_> {
+        use crate::urban::HeightInterpolation;
         let r = &self.fields.r;
+        let (height, interpolation) = match &self.physical_height {
+            Some(PhysicalHeight::Bilinear(height)) => (height.as_slice(), HeightInterpolation::PhysicalBilinear),
+            Some(PhysicalHeight::BSpline(spline)) => (spline.height(), HeightInterpolation::PreparedBSpline(spline)),
+            None => (r.height.as_slice(), HeightInterpolation::Bilinear),
+        };
         crate::urban::Surface {
             geometry: self.urban_geometry.as_ref(),
             width: r.width,
             n: r.n,
-            height: self.physical_height.as_deref().unwrap_or(&r.height),
+            height,
             water: &r.water,
-            interpolation: self.physical_interpolation,
+            interpolation,
         }
     }
 
     /// Install the full-extent, cell-centred physical height field. Water and
     /// routing masks remain on the planning grid to bound their memory use.
     pub fn set_physical_height(&mut self, n: usize, height: Vec<f32>) -> Result<(), String> {
+        Self::validate_physical_height(n, &height)?;
+        self.physical_height = Some(PhysicalHeight::Bilinear(height));
+        Ok(())
+    }
+
+    fn validate_physical_height(n: usize, height: &[f32]) -> Result<(), String> {
         let size = n.checked_mul(n).ok_or("Invalid physical terrain resolution")?;
         if !(2..=8192).contains(&n)
             || size.checked_mul(std::mem::size_of::<f32>()).is_none_or(|bytes| bytes > 256 * 1024 * 1024)
@@ -260,18 +277,17 @@ impl Terrain {
         {
             return Err("Invalid physical terrain height field".into());
         }
-        self.physical_height = Some(height);
-        self.physical_interpolation = crate::urban::HeightInterpolation::PhysicalBilinear;
         Ok(())
     }
 
     pub fn set_physical_spline(&mut self, n: usize, height: Vec<f32>, floor: f32) -> Result<(), String> {
         if !floor.is_finite() { return Err("Invalid physical terrain floor".into()); }
-        self.set_physical_height(n, height)?;
+        Self::validate_physical_height(n, &height)?;
         // The page traces its sea polygon with the shore detail on a field with a sea and no floor (no cave, no
         // floored relief): the town's ground follows the same line (v2/terrainProjection.ts).
         let shore = floor <= 0.0 && self.fields.cave.is_none() && self.fields.r.water.contains(&1);
-        self.physical_interpolation = crate::urban::HeightInterpolation::BSpline { floor, shore };
+        let spline = crate::urban::PreparedSpline::new(height, self.fields.r.width, n, floor, shore);
+        self.physical_height = Some(PhysicalHeight::BSpline(spline));
         Ok(())
     }
 
@@ -443,7 +459,6 @@ impl Terrain {
         Ok(Self {
             fields: grid::Fields::new(raster),
             physical_height: None,
-            physical_interpolation: crate::urban::HeightInterpolation::Bilinear,
             urban_geometry: None,
             route_fields: Default::default(),
             region: Default::default(),
@@ -758,6 +773,33 @@ mod physical_tests {
         assert_eq!(surface.height_resolution(), 32);
         assert_eq!(surface.height_at(Point { x: 10.5 * 250.0 / 32.0, y: 10.5 * 250.0 / 32.0 }), 80.0);
         assert!(terrain.set_physical_height(32, vec![f32::NAN; 32 * 32]).is_err());
+    }
+
+    #[test]
+    fn retained_spline_is_shared_until_a_new_physical_field_is_installed() {
+        use crate::urban::HeightInterpolation;
+        let height = vec![12.0; 16 * 16];
+        let water = vec![1; 16 * 16];
+        let widths = vec![0.0; 16 * 16];
+        let ids = vec![-1; 16 * 16];
+        let mut terrain = Terrain::new(Raster {
+            width: 250.0, n: 16, height: &height, water: &water,
+            water_level: &height, river_width: &widths, river_ids: &ids,
+        }).unwrap();
+        terrain.set_physical_spline(32, vec![8.0; 32 * 32], 0.0).unwrap();
+        let surfaces = [terrain.urban_surface(), terrain.urban_surface()];
+        let [HeightInterpolation::PreparedBSpline(first), HeightInterpolation::PreparedBSpline(second)] =
+            surfaces.map(|surface| surface.interpolation) else { panic!("physical spline was not prepared"); };
+        assert!(std::ptr::eq(first, second));
+        assert_eq!(surfaces[0].height_resolution(), 32);
+        assert_eq!(surfaces[0].n, 16);
+        let point = Point { x: 5.5 * 250.0 / 32.0, y: 12.5 * 250.0 / 32.0 };
+        let expected = surfaces[0].height_at(point);
+        assert!(terrain.set_physical_spline(32, vec![f32::NAN; 32 * 32], 0.0).is_err());
+        assert_eq!(terrain.urban_surface().height_at(point).to_bits(), expected.to_bits());
+        terrain.set_physical_height(32, vec![16.0; 32 * 32]).unwrap();
+        assert!(matches!(terrain.urban_surface().interpolation, HeightInterpolation::PhysicalBilinear));
+        assert_eq!(terrain.urban_surface().height_at(point), 16.0);
     }
 
     /// A 3000-inhabitant town in a 250 m cave chamber (cave rock: class 2 at ground level): with

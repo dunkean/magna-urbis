@@ -3,11 +3,20 @@
 use crate::urban::{Layout, Surface, culture::mapping, geometry::area, roles, warnings};
 use std::collections::BTreeSet;
 
-use super::{ProgrammeContext, UrbanProgramme, demand::initial_demands, environment::measure,
+use super::{ProgrammeContext, UrbanProgramme, demand::initial_demands, environment::{BlockTerrain, measure},
     reservations::reserve_blocks};
 
 pub fn prepare(layout: &mut Layout, population: u32, context: &ProgrammeContext, surface: Surface<'_>) -> Result<(), String> {
-    prepare_inner(layout, population, context, surface, true)
+    prepare_inner(layout, population, context, surface, None, true)
+}
+
+pub(in crate::urban) fn prepare_with_terrain(
+    layout: &mut Layout,
+    population: u32,
+    context: &ProgrammeContext,
+    terrain: &BlockTerrain<'_>,
+) -> Result<(), String> {
+    prepare_inner(layout, population, context, terrain.surface, Some(terrain), true)
 }
 
 fn prepare_inner(
@@ -15,6 +24,7 @@ fn prepare_inner(
     population: u32,
     context: &ProgrammeContext,
     surface: Surface<'_>,
+    terrain: Option<&BlockTerrain<'_>>,
     reconcile_walls: bool,
 ) -> Result<(), String> {
     if !(context.intent == "settlement" || roles::is_isolated(&context.intent))
@@ -84,7 +94,7 @@ fn prepare_inner(
             );
         }
     };
-    let (block_contacts, mut environment) = measure(layout, surface, &lap);
+    let (block_contacts, mut environment) = measure(layout, surface, terrain, &lap);
     // District roles read the same environment the services are sited with.
     // A sea or lake shore is a harbour; a river carries boats past a town.
     // Measured fact, never the declared label: a quay on a channel at least
@@ -104,7 +114,7 @@ fn prepare_inner(
     // their enclosure changes the block reserve. No stale block indices survive.
     if reconcile_walls && let Some(cfg) = layout.config.clone()
         && crate::urban::fortification::port_walls(layout, &cfg, surface) {
-        return prepare_inner(layout, population, context, surface, false);
+        return prepare_inner(layout, population, context, surface, terrain, false);
     }
     lap("districts");
     for (e, d) in environment.iter_mut().zip(block_district) {

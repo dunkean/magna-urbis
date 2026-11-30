@@ -94,6 +94,8 @@ pub use overrides::{
     QuarterEdits, QuarterOverride, QuarterPart, UrbanOverrides,
 };
 pub use surface::{HeightInterpolation, Surface};
+#[doc(hidden)]
+pub use surface::PreparedSpline;
 /// What the moat rules measure on a circuit (`examples/moat_probe.rs`).
 pub use fortification::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
 #[cfg(feature = "street-topology")]

@@ -28,6 +28,7 @@ impl Ord for Arrival {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Grid {
     pub(super) x0: f64,
     pub(super) y0: f64,

@@ -109,14 +109,14 @@ fn street_use(p: &super::Parcel, role: &str, layout: &Layout, walls: &[g::Contai
     !role.starts_with("open.") || role != "open.garden" && (matches!(p.use_kind.as_str(),"place"|"market")
         || urban(p,layout,walls))
 }
-fn unbuilt(seed: &str, layout: &Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, surface: Surface<'_>) -> Option<Unbuilt> {
+fn unbuilt(seed: &str, layout: &Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> Option<Unbuilt> {
     let mut laps = super::profile::Lap::new("tail.trim.unbuilt");
     let mut probe = layout.clone();
     // The published cadastre reads the user config restored by kinds::finish.
     probe.config = Some(original.clone());
     access::summarize(&mut probe, config);
     laps.lap("clone+summarize");
-    programme::prepare(&mut probe, population, &config.programme, surface).ok()?;
+    programme::prepare_with_terrain(&mut probe, population, &config.programme, terrain).ok()?;
     laps.lap("programme.prepare");
     let part = super::pipeline::probe_parcels(seed, &probe).ok()?;
     laps.lap("probe_parcels");
@@ -746,7 +746,7 @@ fn served(layout: &Layout, lots: Vec<Shape>) -> Vec<Shape> {
 /// The unbuilt blocks become open land and the streets that served only them go. Returns the
 /// number of blocks released and the built lots of the last allocation probe
 /// (`composition::fit_enclosures` fits the town circuits to them).
-pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, surface: Surface<'_>) -> (usize, Vec<Shape>) {
+pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> (usize, Vec<Shape>) {
     let mut released = 0;
     let mut built_lots = vec![];
     let mut laps = super::profile::Lap::new("tail.trim.run");
@@ -756,7 +756,7 @@ pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, origin
     // clipped frontage keeps changing instead of requiring convergence.
     for pass in 0..super::generation_limits::REFINEMENT_PASSES {
         let before: f64 = layout.streets.iter().filter(|s| frontage_road(&s.role)).flat_map(|s| s.path.windows(2)).map(|w| (w[1].x-w[0].x).hypot(w[1].y-w[0].y)).sum();
-        let found = unbuilt(seed, layout, config, original, population, surface);
+        let found = unbuilt(seed, layout, config, original, population, terrain);
         laps.lap("unbuilt");
         let Some((empty, reserved, commons, occupied, built)) = found else { break };
         built_lots = built;

@@ -99,6 +99,30 @@ fn land_axes(e: &Enclosure) -> Vec<(usize, Point, Point)> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
+struct GateCrossing {
+    point: Point,
+    arc: f64,
+}
+
+/// Preserve street-segment order and `Near`'s curtain-segment order: ties
+/// between crossings of the same street keep their first occurrence.
+fn gate_crossings(street: &Street, curtain: &[Point], near: &Near) -> Vec<GateCrossing> {
+    if street.path.len() < 2 || gate_budget::water_way(street, false) {
+        return Vec::new();
+    }
+    let mut crossings = Vec::new();
+    let cum = std::cell::OnceCell::new();
+    for (j, w) in street.path.windows(2).enumerate() {
+        for k in near.crossed(w[0], w[1]) {
+            let Some((t, point)) = g::segment_hit(w[0], w[1], curtain[k], curtain[k + 1]) else { continue };
+            let cum = cum.get_or_init(|| cumulated(&street.path));
+            crossings.push(GateCrossing { point, arc: cum[j] + t * (cum[j + 1] - cum[j]) });
+        }
+    }
+    crossings
+}
+
 /// A gate street passes its gate: the most important street crossing the curtain within `SEAT_REACH` m
 /// of a land gate (and nearer to it than to any other gate) that runs off its passage (through the
 /// gatehouse masses, or a few metres beside a gate point a rebuilt circuit kept) is moved onto the passage
@@ -106,29 +130,36 @@ fn land_axes(e: &Enclosure) -> Vec<(usize, Point, Point)> {
 /// street that strays from the axis inside the band runs along the axis to beyond the outer lip and
 /// meets its old line again outside the works. Streets joined to the moved stretch follow it.
 pub(super) fn seat_gate_streets(streets: &mut [Street], enclosures: &[Enclosure], surface: Surface<'_>) {
+    seat_gate_streets_with::<true>(streets, enclosures, surface);
+}
+
+fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures: &[Enclosure], surface: Surface<'_>) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     for e in enclosures.iter().filter(|e| !e.style.is_empty() && e.path.len() >= 4) {
+        let axes = land_axes(e);
+        if axes.is_empty() { continue; }
         let works = Works::new(e);
         let ring = &works.ring;
         let band = 3.0 * e.moat.as_ref().map_or(0.0, |m| m.width_m) + 30.0;
         let near = Near::new(&e.path, 16.0);
-        for (gi, a, b) in land_axes(e) {
+        let mut crossings = if REUSE && streets.len() >= 64 {
+            crate::urban::par::map(streets, |_, s| Some(gate_crossings(s, &e.path, &near)))
+        } else {
+            vec![None; streets.len()]
+        };
+        for (gi, a, b) in axes {
             let q = e.gates[gi];
             // (priority, distance, street, arc of its crossing)
             let mut best: Option<(u8, f64, usize, f64)> = None;
-            for (si, s) in streets.iter().enumerate() {
-                if s.path.len() < 2 || gate_budget::water_way(s, false) {
-                    continue;
-                }
-                let cum = cumulated(&s.path);
-                for (j, w) in s.path.windows(2).enumerate() {
-                    for k in near.crossed(w[0], w[1]) {
-                        let Some((t, x)) = g::segment_hit(w[0], w[1], e.path[k], e.path[k + 1]) else { continue };
-                        let d = dist(x, q);
-                        let pr = gate_budget::priority(s);
-                        if d < SEAT_REACH && e.gates.iter().all(|&o| dist(x, o) >= d) && best.is_none_or(|(bp, bd, _, _)| pr > bp || (pr == bp && d < bd)) {
-                            best = Some((pr, d, si, cum[j] + t * (cum[j + 1] - cum[j])));
-                        }
+            for (si, (s, previous)) in streets.iter().zip(&mut crossings).enumerate() {
+                if !REUSE { *previous = None; }
+                let pr = gate_budget::priority(s);
+                for &GateCrossing { point, arc } in previous.get_or_insert_with(|| gate_crossings(s, &e.path, &near)).iter() {
+                    let d = dist(point, q);
+                    if d < SEAT_REACH && e.gates.iter().all(|&o| dist(point, o) >= d)
+                        && best.is_none_or(|(bp, bd, _, _)| pr > bp || (pr == bp && d < bd))
+                    {
+                        best = Some((pr, d, si, arc));
                     }
                 }
             }
@@ -233,7 +264,7 @@ pub(super) fn seat_gate_streets(streets: &mut [Street], enclosures: &[Enclosure]
                 eprintln!("  seat: gate ({:.0},{:.0}) of {}: {} moved onto its passage{}", q.x, q.y, e.edit_key, s.role, if straighten { ", straight across the ditch" } else { "" });
             }
             let mut joints: Vec<Point> = vec![];
-            for (j, t) in streets.iter_mut().enumerate() {
+            for (j, (t, previous)) in streets.iter_mut().zip(&mut crossings).enumerate() {
                 if j == si {
                     continue;
                 }
@@ -242,12 +273,14 @@ pub(super) fn seat_gate_streets(streets: &mut [Street], enclosures: &[Enclosure]
                     let end = k == 0 || k + 1 == n;
                     if removed.iter().any(|&r| dist(r, *v) < 1e-3) || (end && to_line(&old, *v) < 0.5) {
                         *v = project(&mid, *v);
+                        *previous = None;
                         joints.push(*v);
                     }
                 }
             }
             streets[si].path = path;
             streets[si].widths = ws;
+            crossings[si] = None;
             for p in joints {
                 insert_vertex(&mut streets[si], p);
             }
@@ -333,6 +366,10 @@ impl Works {
 ///   outer lip from outside, at the curtain from inside), the dead ends left follow the wall-end rules
 ///   (`stop_at_curtains`), and a street running along the band leaves it.
 pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
+    obey_moats_with::<true>(streets, enclosures, blocks, surface);
+}
+
+fn obey_moats_with<const REUSE: bool>(streets: &mut Vec<Street>, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     let rings: Vec<Shape> = enclosures
         .iter()
@@ -426,10 +463,17 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
         };
         // Streets along the band move out of it; the streets joined to a moved vertex follow.
         let mut moved: Vec<(Point, Point)> = vec![];
+        // A surveyed path has either its samples or a known absence from the
+        // band. Both can be replayed on the second pass until a vertex moves.
+        let mut surveys = if REUSE && streets.len() >= 64 {
+            crate::urban::par::map(streets, |_, s| Some(survey(s)))
+        } else {
+            vec![None; streets.len()]
+        };
         for i in 0..streets.len() {
             even_widths(&mut streets[i]);
             let s = &streets[i];
-            let Some((cum, samples)) = survey(s) else { continue };
+            let Some((cum, samples)) = surveys[i].get_or_insert_with(|| survey(s)).as_ref() else { continue };
             // (from, to, [(arc, old point, new point)]) per stretch moved out.
             let mut pushes: Vec<(f64, f64, Vec<(f64, Point, Point)>)> = vec![];
             let mut k = 0;
@@ -442,7 +486,7 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
                 while k < samples.len() && samples[k].1 {
                     k += 1;
                 }
-                if !alongside(s, &cum, &samples, first, k) || !samples[first..k].iter().any(|x| x.2) {
+                if !alongside(s, cum, samples, first, k) || !samples[first..k].iter().any(|x| x.2) {
                     continue;
                 }
                 let (from, to) = (samples[first - 1].0, samples[k].0);
@@ -459,7 +503,7 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
                 let points: Option<Vec<(f64, Point, Point)>> = arcs
                     .iter()
                     .map(|&c| {
-                        let old = at(&s.path, &s.widths, &cum, c).0;
+                        let old = at(&s.path, &s.widths, cum, c).0;
                         // In the margin already clear of the band, a point stays.
                         if !envelope(old) { Some((c, old, old)) } else { outward(old).map(|new| (c, old, new)) }
                     })
@@ -472,7 +516,7 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
                 continue;
             }
             if profile {
-                let p = at(&s.path, &s.widths, &cum, 0.5 * (pushes[0].0 + pushes[0].1)).0;
+                let p = at(&s.path, &s.widths, cum, 0.5 * (pushes[0].0 + pushes[0].1)).0;
                 eprintln!("  moat streets: {} moved out of the band of {} at ({:.0},{:.0}) ({:.0} m)", s.role, e.edit_key, p.x, p.y, pushes.iter().map(|x| x.1 - x.0).sum::<f64>());
             }
             let (mut path, mut ws): (Vec<Point>, Vec<f64>) = (vec![], vec![]);
@@ -484,7 +528,7 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
                     j += 1;
                 }
                 for arc in std::iter::once(*from).chain(points.iter().map(|x| x.0)).chain(std::iter::once(*to)) {
-                    let (old, w) = at(&s.path, &s.widths, &cum, arc);
+                    let (old, w) = at(&s.path, &s.widths, cum, arc);
                     let new = points.iter().find(|x| x.0 == arc).map_or(old, |x| x.2);
                     if path.last().is_none_or(|&q| dist(q, new) > 1e-6) {
                         path.push(new);
@@ -502,11 +546,15 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
             ws.extend_from_slice(&s.widths[j..]);
             streets[i].path = path;
             streets[i].widths = ws;
+            surveys[i] = None;
         }
         for &(old, new) in &moved {
-            for v in streets.iter_mut().flat_map(|t| t.path.iter_mut()) {
-                if dist(*v, old) < 1e-3 {
-                    *v = new;
+            for (street, previous) in streets.iter_mut().zip(&mut surveys) {
+                for v in &mut street.path {
+                    if dist(*v, old) < 1e-3 {
+                        *v = new;
+                        *previous = None;
+                    }
                 }
             }
         }
@@ -515,8 +563,9 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
         let mut cuts: Vec<(usize, Vec<(f64, f64)>)> = vec![];
         let mut carry: Vec<(usize, bool, Vec<Point>)> = vec![];
         let mut links: Vec<(usize, Point)> = vec![];
-        for (i, s) in streets.iter().enumerate() {
-            let Some((cum, samples)) = survey(s) else { continue };
+        for (i, (s, previous)) in streets.iter().zip(surveys).enumerate() {
+            let samples = if REUSE { previous.unwrap_or_else(|| survey(s)) } else { survey(s) };
+            let Some((cum, samples)) = samples else { continue };
             let total = cum[cum.len() - 1];
             let last = s.path[s.path.len() - 1];
             let mut remove: Vec<(f64, f64)> = vec![];
@@ -710,5 +759,88 @@ pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], bl
             }
         }
         *streets = out;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::urban::{MoatSpec, types::MoatRun};
+
+    fn square(offset: f64) -> Vec<Point> {
+        let (lo, hi) = (20.0 - offset, 220.0 + offset);
+        vec![pt(lo, lo), pt(hi, lo), pt(hi, hi), pt(lo, hi)]
+    }
+
+    fn curtain(gates: Vec<Point>) -> Enclosure {
+        let mut path = square(0.0);
+        path.push(path[0]);
+        Enclosure { path, gates, kind: "wall".into(), style: "curtain".into(), ..Default::default() }
+    }
+
+    fn street(points: &[(f64, f64)], rank: usize) -> Street {
+        Street {
+            path: points.iter().map(|&(x, y)| pt(x, y)).collect(),
+            widths: vec![6.0; points.len()],
+            rank,
+            role: "street".into(),
+        }
+    }
+
+    fn ground<'a>(height: &'a [f32], water: &'a [u8]) -> Surface<'a> {
+        Surface { geometry: None, width: 1000.0, n: 32, height, water, interpolation: Default::default() }
+    }
+
+    // Exercise both the large-layout preparation and the recomputation of
+    // a later gate's crossings after its street has been moved at a joint.
+    #[test]
+    fn seated_gate_crossings_replay_after_street_and_joint_moves() {
+        let enclosures = [curtain(vec![pt(220.0, 100.0), pt(220.0, 122.0), pt(115.0, 220.0)])];
+        let mut streets = vec![
+            street(&[(100.0, 104.0), (210.0, 104.0), (300.0, 104.0)], 1),
+            street(&[(210.0, 104.0), (255.0, 170.0)], 2),
+            street(&[(110.0, 150.0), (108.0, 280.0)], 1),
+        ];
+        streets.extend((0..70).map(|i| street(&[(350.0 + f64::from(i), 300.0), (400.0, 340.0)], 3)));
+        let (h, w) = (vec![10.0; 1024], vec![0; 1024]);
+        let ground = ground(&h, &w);
+        let mut direct = streets.clone();
+        let before = serde_json::to_vec(&streets).unwrap();
+        seat_gate_streets_with::<false>(&mut direct, &enclosures, ground);
+        seat_gate_streets(&mut streets, &enclosures, ground);
+        let replay = serde_json::to_vec(&streets).unwrap();
+        assert_ne!(replay, before);
+        assert_eq!(replay, serde_json::to_vec(&direct).unwrap());
+    }
+
+    #[test]
+    fn moat_surveys_replay_after_band_pushes_and_at_unmodified_paths() {
+        let mut enclosure = curtain(vec![pt(220.0, 145.0)]);
+        enclosure.moat = Some(MoatSpec {
+            form: "earth".into(), width_m: 10.0, depth_m: 3.0,
+            runs: vec![MoatRun {
+                closed: true, inner: square(10.0), outer: square(20.0),
+                rim: vec![0.0; 4], bed: vec![-3.0; 4],
+                ends: ["closed".into(), "closed".into()], reaches: Vec::new(),
+            }],
+            ..Default::default()
+        });
+        let enclosures = [enclosure];
+        let mut streets = vec![
+            street(&[(260.0, 55.0), (235.0, 58.0), (232.0, 70.0), (234.0, 90.0), (260.0, 94.0)], 1),
+            street(&[(232.0, 70.0), (255.0, 73.0), (260.0, 65.0)], 2),
+            street(&[(130.0, 145.0), (232.0, 145.0)], 1),
+            street(&[(265.0, 120.0), (265.0, 165.0)], 2),
+        ];
+        streets.extend((0..70).map(|i| street(&[(350.0 + f64::from(i), 340.0), (420.0, 350.0)], 3)));
+        let (h, w) = (vec![10.0; 1024], vec![0; 1024]);
+        let ground = ground(&h, &w);
+        let mut direct = streets.clone();
+        let before = serde_json::to_vec(&streets).unwrap();
+        obey_moats_with::<false>(&mut direct, &enclosures, &[], ground);
+        obey_moats(&mut streets, &enclosures, &[], ground);
+        let replay = serde_json::to_vec(&streets).unwrap();
+        assert_ne!(replay, before);
+        assert_eq!(replay, serde_json::to_vec(&direct).unwrap());
     }
 }

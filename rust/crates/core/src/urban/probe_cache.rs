@@ -10,7 +10,7 @@
 //!
 //! The memo is live only inside a `Scope` (opened by `generate_quarters`) and
 //! is emptied when the last open scope closes, so nothing outlives a request.
-//! `URBAN_VERIFY_MEMO=1` recomputes every block-cut hit and reports a mismatch.
+//! `URBAN_VERIFY_MEMO=1` recomputes cadastral hits and fails on a mismatch.
 //! `URBAN_NO_PROBE_CACHE=1` disables it (debug, and the equivalence test).
 use super::{Point, Shape};
 use std::collections::HashMap;
@@ -54,6 +54,11 @@ pub(crate) fn enabled() -> bool {
     ACTIVE.load(Ordering::SeqCst) > 0 && !FORCED_OFF.load(Ordering::SeqCst)
 }
 
+pub(super) fn verify() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("URBAN_VERIFY_MEMO").is_ok())
+}
+
 #[cfg(test)]
 static HITS: AtomicUsize = AtomicUsize::new(0);
 
@@ -85,12 +90,26 @@ impl<V: Clone> Memo<V> {
         }
         self.lock().get_or_insert_with(HashMap::new).insert(key.0, value);
     }
+    /// Bound both the number and the size of retained geometry keys. A full
+    /// table still serves hits and leaves later misses to the original solver.
+    pub(super) fn put_bounded(&self, mut key: Key, value: V, entries: usize, key_bytes: usize) {
+        if !enabled() || key.0.len() > key_bytes {
+            return;
+        }
+        let mut lock = self.lock();
+        let map = lock.get_or_insert_with(HashMap::new);
+        if map.len() < entries {
+            key.0.shrink_to_fit();
+            map.insert(key.0, value);
+        }
+    }
     pub(crate) fn clear(&self) {
         *self.lock() = None;
     }
 }
 
 /// Exact, unambiguous byte encoding of memo inputs.
+#[derive(PartialEq, Eq)]
 pub(crate) struct Key(Vec<u8>);
 impl Key {
     pub(crate) fn new(tag: &str) -> Self {

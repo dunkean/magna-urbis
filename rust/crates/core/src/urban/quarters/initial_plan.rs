@@ -4,7 +4,7 @@ use super::streets::add;
 use crate::rng::Rng;
 use crate::urban::{
     Enclosure, GrowthPhase, LayoutConfig, Morph, Point, Quarter, Shape, Site, Street, Surface,
-    UrbanStructure, composition, geometry as g, macroplan,
+    UrbanStructure, composition, footprint::GrowthGround, geometry as g, macroplan,
 };
 use std::f64::consts::TAU;
 
@@ -26,10 +26,11 @@ pub(super) fn initial_plan(
     site: &Site,
     cfg: &LayoutConfig,
     m: &Morph,
-    surface: Surface<'_>,
+    ground: GrowthGround<'_>,
     roads: &[Street],
     rng: &Rng,
 ) -> Result<InitialPlan, String> {
+    let surface = ground.surface();
     let mut prim = rng.fork("primary");
     let center = site.center;
     let radius = if cfg.radius > 0.0 {
@@ -185,7 +186,7 @@ pub(super) fn initial_plan(
     let mut archetype = "district".to_owned();
     let (quarters, streets, enclosures, warnings) = if cfg.placement == "center" {
         let plan = if cfg.scope == "settlement" {
-            let result = composition::generate(seed, site, cfg, surface, roads, radius)?;
+            let result = composition::generate_on(seed, site, cfg, ground, roads, radius)?;
             phases = result.phases;
             archetype = result.archetype;
             nucleus_radius = result.nucleus_radius;

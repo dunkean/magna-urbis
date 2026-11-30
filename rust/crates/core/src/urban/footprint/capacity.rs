@@ -20,7 +20,7 @@
 //! invented.
 use crate::urban::warnings;
 use super::super::geometry as g;
-use super::super::programme::{BlockEnvironment, Demand, UrbanProgramme};
+use super::super::programme::{BlockEnvironment, BlockTerrain, Demand, UrbanProgramme};
 use super::super::{
     Block, CapacityPlan, GrowthPhase, Layout, LayoutConfig, Morph, ParcelConfig, Point, Quarter,
     Site, UrbanMetrics, UrbanStructure, catalogue, composition, roles,
@@ -1108,20 +1108,29 @@ pub(in crate::urban) fn measure(
     cfg: &LayoutConfig,
     population: u32,
     surface: super::super::Surface<'_>,
+    terrain: Option<&BlockTerrain<'_>>,
 ) -> Option<Measure> {
     let plan = of(layout)?.clone();
     // The programme reserves its blocks (markets, temples, commons) and reads
     // the blocks' pressure, slope and wetness exactly as it will later.
     let mut prepared = layout.clone();
-    super::super::programme::prepare(&mut prepared, population, &cfg.programme, surface).ok()?;
+    // Reservation targets read the densified block module. Always prepare
+    // from the original layout while sharing its physical block readings.
+    match terrain {
+        Some(terrain) => super::super::programme::prepare_with_terrain(
+            &mut prepared, population, &cfg.programme, terrain,
+        ),
+        None => super::super::programme::prepare(&mut prepared, population, &cfg.programme, surface),
+    }
+    .ok()?;
     let environment = prepared
         .programme
         .as_ref()
-        .map(|p| p.environment.clone())
+        .map(|p| p.environment.as_slice())
         .unwrap_or_default();
     let env_by_block: HashMap<usize, &BlockEnvironment> =
         environment.iter().map(|e| (e.block, e)).collect();
-    let env_of = |i: usize| env_by_block.get(&i).map(|e| (*e).clone());
+    let env_of = |i: usize| env_by_block.get(&i).copied();
     let areas: Vec<f64> = prepared.blocks.iter().map(|b| g::area(&b.shape)).collect();
     // Land the programme reserves (markets, temples, commons) holds no
     // household: strata rates are per m² of the remaining land, sampled on
@@ -1226,7 +1235,7 @@ pub(in crate::urban) fn measure(
         .iter()
         .enumerate()
         .map(|(k, &i)| {
-            let mut e = env_of(i).unwrap_or_else(|| flat(i, 0.5));
+            let mut e = env_of(i).cloned().unwrap_or_else(|| flat(i, 0.5));
             e.block = k;
             e.district = None;
             e
@@ -1294,6 +1303,84 @@ pub(in crate::urban) fn measure(
         per_block,
         garden: garden / sampled.max(1e-9),
     })
+}
+
+#[cfg(test)]
+#[test]
+fn measured_density_retries_reuse_only_physical_block_facts() {
+    use crate::urban::{Street, Surface, probe_cache};
+
+    let h = vec![20.0; 32 * 32];
+    let water = vec![0; h.len()];
+    let surface = Surface {
+        geometry: None,
+        width: 1000.0,
+        n: 32,
+        height: &h,
+        water: &water,
+        interpolation: Default::default(),
+    };
+    let cfg = LayoutConfig::default();
+    let population = 1800;
+    let culture = "european-organic";
+    let blocks = [100.0, 147.0, 197.0, 261.0, 311.0]
+        .windows(2)
+        .map(|x| Block {
+            shape: g::rectangle(x[0], 130.0, x[1], 198.0),
+            axis: Point { x: 1.0, y: 0.0 },
+            kind: "block".into(),
+            quarter: 0,
+            phase: None,
+            zone: "core".into(),
+        })
+        .collect();
+    let mut layout = Layout {
+        config: Some(cfg.clone()),
+        programme: None,
+        key: "measure-density-retries".into(),
+        culture: culture.into(),
+        center: Point { x: 204.0, y: 150.0 },
+        quarters: vec![Quarter {
+            shape: g::rectangle(100.0, 130.0, 311.0, 198.0),
+            phase: 0,
+            zone: "core".into(),
+        }],
+        streets: vec![Street {
+            path: vec![Point { x: 100.0, y: 125.0 }, Point { x: 311.0, y: 125.0 }],
+            widths: vec![10.0; 2],
+            rank: 1,
+            role: "street".into(),
+        }],
+        blocks,
+        warnings: vec![],
+        enclosures: vec![],
+        phases: vec![],
+        archetype: String::new(),
+        structure: Some(UrbanStructure {
+            metrics: UrbanMetrics {
+                planned_population: f64::from(population),
+                capacity: Some(CapacityPlan::default()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+        claim: Default::default(),
+    };
+    let _scope = probe_cache::Scope::open();
+    let terrain = BlockTerrain::new(surface);
+    for densify in [0.0, 1.0, 0.37] {
+        layout.structure.as_mut().unwrap().metrics.capacity.as_mut().unwrap().densify = densify;
+        let fresh = measure(&layout, "density-retries", &cfg, population, surface, None)
+            .expect("fresh measurement");
+        let reused = measure(&layout, "density-retries", &cfg, population, surface, Some(&terrain))
+            .expect("measurement with cached physical facts");
+        assert_eq!(fresh.garden.to_bits(), reused.garden.to_bits());
+        assert_eq!(
+            fresh.per_block.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+            reused.per_block.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+            "densification {densify}",
+        );
+    }
 }
 
 /// Diagnostic details of the plan's thresholds, empty when the tissue suffices as drawn.

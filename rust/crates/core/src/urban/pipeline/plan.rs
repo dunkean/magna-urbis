@@ -137,7 +137,7 @@ fn finish_quarter_pass(
     // The lots the trim's allocation built: town circuits are fitted to them.
     let mut built_lots = None;
     if trimmed {
-        built_lots = Some(trim::run(town.seed, &mut layout, config, town.original, site.population, town.surface).1);
+        built_lots = Some(trim::run(town.seed, &mut layout, config, town.original, site.population, &town.block_terrain).1);
         laps.lap("trim.run.1");
         fortification::trace_gates("trim.run.1", &layout);
     }
@@ -185,10 +185,9 @@ fn lay_quarters(at: &Attempt<'_, '_>, config: &LayoutConfig, site: &Site) -> Res
     match small {
         Some(layout) => Ok(layout.into()),
         None => {
-            let shoreline = town.raster_shoreline.get_or_init(|| super::geography::raster_shoreline(&town.surface));
-            let surface = shoreline.as_ref().map_or(town.surface, |s| s.surface(town.surface));
+            let ground = crate::urban::footprint::GrowthGround::Town(&town.footprint_growth);
             let retry = std::ptr::eq(site, town.site).then_some(&town.quarter_retry);
-            quarters::generate(&town.key_seed, site, config, &at.morph, surface, town.roads, town.stilt.is_some(), retry)
+            quarters::generate_on(&town.key_seed, site, config, &at.morph, ground, town.roads, town.stilt.is_some(), retry)
         },
     }
 }
@@ -210,7 +209,7 @@ fn stop_streets_at_walls(layout: &mut Layout, config: &LayoutConfig, town: &Town
 /// its streets: a circuit that still holds a big piece of that land gives it
 /// back, and is rebuilt.
 fn retrim(layout: &mut Layout, config: &LayoutConfig, site: &Site, town: &Town<'_>, laps: &mut Lap) {
-    let (released, built_lots) = trim::run(town.seed, layout, config, town.original, site.population, town.surface);
+    let (released, built_lots) = trim::run(town.seed, layout, config, town.original, site.population, &town.block_terrain);
     laps.lap("trim.run.2");
     fortification::trace_gates("trim.run.2", &layout);
     if released == 0 {

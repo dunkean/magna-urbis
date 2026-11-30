@@ -50,6 +50,12 @@ pub(in crate::urban) fn parcel_envelope_with(
     depth: f64,
     access_width: f64,
 ) -> Option<Shape> {
+    parcel_envelope_search::<false>(p, fronts, width, depth, access_width)
+}
+
+fn parcel_envelope_search<const ANY: bool>(
+    p: &Parcel, fronts: &[Front], width: f64, depth: f64, access_width: f64,
+) -> Option<Shape> {
     envelope(&p.shape, fronts, width, depth, access_width).or_else(|| {
         // A lot of odd ground (`polygonal-lot`) was admitted by a rectangle at
         // any orientation; allocation and sites ask the same question.
@@ -60,7 +66,7 @@ pub(in crate::urban) fn parcel_envelope_with(
         // A degenerate lot keeps the largest body of the admission shape it holds.
         let scales: &[f64] = if degenerate { &DEGENERATE_SCALES } else { &[1.0] };
         scales.iter().copied().find_map(|k| {
-            free_envelope(
+            search_contacts::<ANY>(
                 &p.shape,
                 fronts,
                 width * k,
@@ -110,7 +116,7 @@ impl EnvelopeMemo {
         if let Some(&hit) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return hit;
         }
-        let ok = parcel_envelope_with(p, fronts, width, depth, access_width).is_some();
+        let ok = parcel_envelope_search::<true>(p, fronts, width, depth, access_width).is_some();
         self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(key, ok);
         ok
     }
@@ -367,6 +373,12 @@ pub(super) fn free_envelope(
     access_width: f64,
     reach: f64,
 ) -> Option<Shape> {
+    search_contacts::<false>(shape, fronts, width, depth, access_width, reach)
+}
+
+fn search_contacts<const ANY: bool>(
+    shape: &Shape, fronts: &[Front], width: f64, depth: f64, access_width: f64, reach: f64,
+) -> Option<Shape> {
     let contacts = contacts::boundary_contacts(shape, fronts);
     let served: Vec<(Point, Point)> = contacts
         .iter()
@@ -380,9 +392,85 @@ pub(super) fn free_envelope(
     if served.is_empty() {
         return None;
     }
+    let search = || grid_envelope::<ANY>(shape, &served, width, depth, reach, !crate::urban::geometry::reference_search());
+    if ANY { search() } else { super::cadastre::memo_free_witness(shape, &served, width, depth, reach, search) }
+}
+
+/// At a fixed orientation, a served point can be close to a rectangle only
+/// along one of its four sides. Encode the possible rows for each point once
+/// and unite them per column before doing any polygon containment work.
+struct ContactBand {
+    left: f64,
+    right: f64,
+    near: f64,
+    across: u32,
+    ends: u32,
+}
+
+impl ContactBand {
+    fn columns(
+        marks: &[Point], u: Point, v: Point, w: f64, d: f64,
+        s_bounds: (f64, f64), t_bounds: (f64, f64), dt: f64, cutoff: f64,
+    ) -> Option<Vec<Self>> {
+        const DOMAIN: f64 = 1_048_576.0;
+        if ![s_bounds.0, s_bounds.1, t_bounds.0, t_bounds.1, w, d, cutoff]
+            .iter().all(|x| x.abs() <= DOMAIN)
+            || !(w > 0.0 && d > 0.0 && cutoff >= 0.0)
+            || !((dot(u, u) - 1.0).abs() <= 2.0_f64.powi(-40))
+        {
+            return None;
+        }
+        // v is the signed perpendicular to u. At world coordinates bounded
+        // by 2^20, the norm error moves a projected side by < 2^-18 metres.
+        // A rounded vertex, clamped segment projection and dot product each
+        // use fewer than 16 operations on coordinates bounded by 8*DOMAIN:
+        // the 1/64 m margin covers these errors, including grid endpoints.
+        // The 9/8 multiplier bounds projection of the point-to-side distance
+        // onto either nearly unit axis. Uncertain candidates use the full test.
+        let near = cutoff * 1.125 + 1.0 / 64.0;
+        let mut rows = [0.0; 32];
+        let mut n = 0;
+        let mut t = t_bounds.0;
+        while t <= t_bounds.1 - d + 1e-9 {
+            if n == rows.len() { return None; }
+            rows[n] = t;
+            n += 1;
+            t += dt;
+        }
+        let rows = &rows[..n];
+        let bits = |lo: f64, hi: f64| {
+            let a = rows.partition_point(|&t| t < lo);
+            let b = rows.partition_point(|&t| t <= hi);
+            ((1_u64 << b) - (1_u64 << a)) as u32
+        };
+        let mut bands = Vec::with_capacity(marks.len());
+        for &m in marks {
+            if !(m.x.abs() <= DOMAIN && m.y.abs() <= DOMAIN) { return None; }
+            let (s, t) = (dot(m, u), dot(m, v));
+            let across = bits(t - d - near, t + near);
+            if across != 0 {
+                bands.push(Self {
+                    left: s - w, right: s, near, across,
+                    ends: bits(t - d - near, t - d + near) | bits(t - near, t + near),
+                });
+            }
+        }
+        Some(bands)
+    }
+
+    fn rows(&self, s: f64) -> u32 {
+        if s < self.left - self.near || s > self.right + self.near { 0 }
+        else if s <= self.left + self.near || s >= self.right - self.near { self.across }
+        else { self.ends }
+    }
+}
+
+fn grid_envelope<const ANY: bool>(
+    shape: &Shape, served: &[(Point, Point)], width: f64, depth: f64, reach: f64, prune: bool,
+) -> Option<Shape> {
     // Sample points of the served contacts, every 0.5 m (at most 48 in all).
     let mut marks: Vec<Point> = Vec::new();
-    for &(a, b) in &served {
+    for &(a, b) in served {
         let n = ((length(sub(b, a)) / 0.5).ceil() as usize).clamp(1, 48);
         marks.extend((0..=n).map(|k| add(a, scale(sub(b, a), k as f64 / n as f64))));
     }
@@ -440,7 +528,7 @@ pub(super) fn free_envelope(
         }
         g
     };
-    let mut best: Option<(f64, Shape)> = None;
+    let mut best: Option<(f64, [Point; 4])> = None;
     let mut swapped = false;
     let index = RectangleIndex::new(shape);
     for u in axes {
@@ -458,20 +546,34 @@ pub(super) fn free_envelope(
                     ((s1 - s0 - w) / 24.0).max(0.4),
                     ((t1 - t0 - d) / 24.0).max(0.4),
                 );
+                let cutoff = best.as_ref().map_or(reach, |(g, _)| *g);
+                let bands = if prune && s1 - s0 - w >= ds * 3.0 && t1 - t0 - d >= dt * 3.0 {
+                    ContactBand::columns(&marks, u, v, w, d, (s0,s1), (t0,t1), dt, cutoff)
+                } else { None };
                 let mut s = s0;
                 while s <= s1 - w + 1e-9 {
+                    let mut rows = bands.as_ref().map_or(u32::MAX, |bands| {
+                        bands.iter().fold(0, |mask, b| mask | b.rows(s))
+                    });
                     let mut t = t0;
-                    while t <= t1 - d + 1e-9 {
+                    while rows != 0 && t <= t1 - d + 1e-9 {
                         let a = add(scale(u, s), scale(v, t));
-                        if rect_within_chunks(shape, a, u, v, w, d, Some(&index)) {
-                            let r = rect(a, u, v, w, d);
-                            let c = [r.outer[0], r.outer[1], r.outer[2], r.outer[3]];
+                        if rows & 1 != 0 && rect_within_chunks(shape, a, u, v, w, d, Some(&index)) {
+                            let c = corners(a, u, v, w, d);
                             let g = gap(&c);
                             if g <= reach && best.as_ref().is_none_or(|(b, _)| g < *b - 1e-9) {
-                                best = Some((g, r));
+                                // No nonnegative gap can beat this witness under
+                                // the original strict improvement rule.
+                                if prune && (ANY || g <= 1e-9) {
+                                    let mut c = c;
+                                    if turned { c.rotate_left(1); }
+                                    return Some(Shape { outer: Vec::from(c), holes: vec![] });
+                                }
+                                best = Some((g, c));
                                 swapped = turned;
                             }
                         }
+                        if bands.is_some() { rows >>= 1; }
                         t += dt;
                     }
                     s += ds;
@@ -480,24 +582,25 @@ pub(super) fn free_envelope(
         }
     }
     // The stored witness always reads width x depth from its first corner.
-    best.map(|(_, mut r)| {
+    best.map(|(_, mut c)| {
         if swapped {
-            r.outer.rotate_left(1);
+            c.rotate_left(1);
         }
-        r
+        Shape { outer: Vec::from(c), holes: vec![] }
     })
 }
 
 pub(super) fn rect(a: Point, u: Point, v: Point, width: f64, depth: f64) -> Shape {
-    Shape {
-        outer: vec![
+    Shape { outer: Vec::from(corners(a, u, v, width, depth)), holes: vec![] }
+}
+
+fn corners(a: Point, u: Point, v: Point, width: f64, depth: f64) -> [Point; 4] {
+    [
             a,
             add(a, scale(u, width)),
             add(add(a, scale(u, width)), scale(v, depth)),
             add(a, scale(v, depth)),
-        ],
-        holes: Vec::new(),
-    }
+    ]
 }
 
 #[cfg(test)]
@@ -505,6 +608,33 @@ mod rectangle_tests {
     use super::*;
     use crate::urban::geometry::{contains, rectangle};
 
+    #[test]
+    fn contact_bands_keep_the_exhaustive_winner() {
+        for offset in [0.0, -3000.0, 1_048_000.0, 2_000_000.0] {
+            let p = |x, y| Point { x: offset + x, y: offset + y };
+            let shape = Shape {
+                outer: vec![p(0.0, 7.5), p(37.0, 1.0), p(43.0, 25.0),
+                            p(18.0, 25.0), p(15.0, 33.0), p(-2.0, 28.0)],
+                holes: vec![vec![p(20.0, 10.0), p(26.0, 10.3), p(22.0, 17.0)]],
+            };
+            for served in [
+                vec![(shape.outer[0], shape.outer[1])],
+                vec![(p(-9.0, 4.1), p(-1.0, 8.0)), (p(17.0, 28.0), p(15.0, 32.9))],
+                vec![(p(-25.0, -25.0), p(-24.0, -24.0))],
+            ] {
+                for (w, d, reach) in [(6.0, 3.0, 0.0), (5.1, 6.4, 3.0), (9.0, 4.0, 0.5)] {
+                    let exhaustive = grid_envelope::<false>(&shape, &served, w, d, reach, false);
+                    let pruned = grid_envelope::<false>(&shape, &served, w, d, reach, true);
+                    let bits = |s: Shape| s.outer.into_iter()
+                        .map(|p| (p.x.to_bits(), p.y.to_bits())).collect::<Vec<_>>();
+                    let expected = exhaustive.map(bits);
+                    assert_eq!(pruned.map(bits), expected);
+                    assert_eq!(grid_envelope::<true>(&shape, &served, w, d, reach, true).is_some(),
+                               expected.is_some());
+                }
+            }
+        }
+    }
     #[test]
     fn indexed_rectangles_match_the_direct_predicate() {
         let mut shape: Shape = serde_json::from_str(include_str!("../fixtures/foundation-medina-block27.json")).unwrap();

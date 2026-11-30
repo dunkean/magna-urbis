@@ -79,6 +79,21 @@ pub(in crate::urban) fn probe_parcels(seed: &str, layout: &Layout) -> Result<Par
 /// The finished partition of one layout of a parcel call (`validate_parcels`
 /// passed).
 pub(in crate::urban) fn cut_parcels(seed: &str, input: &Layout, config: &ParcelConfig) -> Result<Partition, String> {
+    cut_parcels_inner(seed, input, config, true)
+}
+
+/// The slope ladder reads the programme on the finished lots. Run the same
+/// cut, edit reconciliation and informal settlement chain, but omit the
+/// block coverage overlay and reallocate the owned partition in place.
+pub(in crate::urban) fn slope_parcels(seed: &str, input: &Layout) -> Result<Partition, String> {
+    let config = ParcelConfig::default();
+    validate_parcels(&config)?;
+    let mut partition = cut_parcels_inner(seed, input, &config, false)?;
+    programme::reallocate_one(input, &mut partition);
+    Ok(partition)
+}
+
+fn cut_parcels_inner(seed: &str, input: &Layout, config: &ParcelConfig, coverage: bool) -> Result<Partition, String> {
     let source_config = config;
     // Structural block edits reshape the actual blocks once, before the cut;
     // the settings are then keyed by prepared index.
@@ -107,6 +122,7 @@ pub(in crate::urban) fn cut_parcels(seed: &str, input: &Layout, config: &ParcelC
         "parcels",
     )?;
     let key_seed = format!("{seed}\u{1}settlement:{}", layout.key);
+    let generate = if coverage { parcels::generate } else { parcels::generate_probe };
     // One lap per call, each with its own duration (`URBAN_PROFILE`).
     let mut laps = Lap::new("parcels");
     let (mut baseline, mut partition) = if input.structure.as_ref().is_some_and(|s| s.quarter_baseline.is_some())
@@ -117,10 +133,10 @@ pub(in crate::urban) fn cut_parcels(seed: &str, input: &Layout, config: &ParcelC
         let _cuts = super::super::probe_cache::Scope::open();
         let prepared = edits::blocks::prepare(&original, &original_cfg);
         let original = prepared.layout.into_owned();
-        let lots = parcels::generate(&key_seed, &original, &prepared.config, &morph)?;
-        (Some((original, lots)), parcels::generate(&key_seed, layout, config, &morph)?)
+        let lots = generate(&key_seed, &original, &prepared.config, &morph)?;
+        (Some((original, lots)), generate(&key_seed, layout, config, &morph)?)
     } else {
-        (None, parcels::generate(&key_seed, layout, config, &morph)?)
+        (None, generate(&key_seed, layout, config, &morph)?)
     };
     laps.lap("generate");
     let kept = allocate_cadastre(layout, &mut partition, baseline.as_mut());
@@ -194,4 +210,53 @@ fn allocate_cadastre(
         }
     }
     keep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::urban::{BlockEdits, LayoutConfig, Point, Surface, generate_parcels, geometry::rectangle};
+    use serde_json::json;
+
+    #[test]
+    fn slope_parcels_retains_the_published_cadastre_and_reallocation_inputs() {
+        let n = 32;
+        let height: Vec<f32> = (0..n * n).map(|i| (i % n) as f32 * 2.0).collect();
+        let water = vec![0; n * n];
+        let surface = Surface { geometry: None, width: 1000.0, n, height: &height, water: &water,
+            interpolation: Default::default() };
+        let landscape = |culture: &str| -> Layout {
+            serde_json::from_value(json!({
+                "key": "slope-cadastre", "culture": culture, "center": {"x": 130.0, "y": 130.0},
+                "quarters": [], "enclosures": [], "warnings": [], "structure": {},
+                "blocks": [
+                    {"shape": rectangle(110.0, 110.0, 150.0, 160.0), "quarter": 0, "kind": "block", "zone": "core", "axis": Point { x: 1.0, y: 0.0 }},
+                    {"shape": rectangle(150.0, 110.0, 190.0, 160.0), "quarter": 0, "kind": "block", "zone": "core", "axis": Point { x: 1.0, y: 0.0 }}
+                ],
+                "streets": [{"path": [{"x": 100.0, "y": 105.0}, {"x": 200.0, "y": 105.0}],
+                    "widths": [10.0, 10.0], "rank": 1, "role": "street"}]
+            })).unwrap()
+        };
+        let config = LayoutConfig::default();
+        let mut roman = landscape("roman-core");
+        roman.config = Some(config.clone());
+        programme::prepare(&mut roman, 300, &config.programme, surface).unwrap();
+        let mut edited = roman.clone();
+        edited.blocks[1].shape = rectangle(150.0, 110.0, 180.0, 160.0);
+        programme::prepare(&mut edited, 300, &config.programme, surface).unwrap();
+        edits::quarter_baseline::retain(&mut edited, roman.clone());
+        assert!(edited.structure.as_ref().unwrap().quarter_baseline.is_some());
+        edited.config.as_mut().unwrap().block_edits = Some(BlockEdits::default());
+
+        let mut camp = landscape("mongol-ordu");
+        programme::prepare(&mut camp, 300, &config.programme, surface).unwrap();
+        for layout in [roman, edited, camp] {
+            let layouts = std::slice::from_ref(&layout);
+            let cut = generate_parcels("slope-test", layouts, &ParcelConfig::default()).unwrap();
+            let published = programme::reallocate(layouts, &cut).unwrap().pop().unwrap();
+            let slope = slope_parcels("slope-test", &layout).unwrap();
+            let equivalent = |p: Partition| serde_json::to_vec(&(p.key, p.parcels, p.programme, p.prepared)).unwrap();
+            assert!(equivalent(slope) == equivalent(published), "{}", layout.culture);
+        }
+    }
 }
