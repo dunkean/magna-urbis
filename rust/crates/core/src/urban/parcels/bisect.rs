@@ -26,7 +26,7 @@ fn minimum_angle(shape: &Shape) -> f64 {
     angle
 }
 
-/// Recursive area bisection: each cut tries both axes and several area shares,
+/// Recursive area bisection: each cut considers both axes and several area shares,
 /// and is kept only when every child is a sound lot (area, width, aspect, angle,
 /// its own street). A cell no cut can divide stays whole. Nothing is left over
 /// and no bad child is ever drawn, whatever the shape of the ground.
@@ -72,14 +72,48 @@ pub(super) fn bisect(
         let fraction = rng
             .fork(&format!("split-position:{guard}"))
             .range(0.42, 0.58);
+        // Keep the exhaustive score search if the frame or projected bounds
+        // cannot guarantee that the overlay piece areas stay finite.
+        let axis_scale = axis.x.abs().max(axis.y.abs());
+        let can_prune_score = cell_area.is_finite()
+            && cell_area > 0.0
+            && fraction.is_finite()
+            && (0.5..=2.0).contains(&axis_scale)
+            && [u0, u1, v0, v1].into_iter().all(|bound| bound.abs() <= 1e100);
+        let validate_piece = |aspect_penalty: f64, p: &Shape| {
+            let (len, f) = frontage(p, fronts);
+            let (a, b) = bounds(p, axis);
+            let (c, d) = bounds(p, v);
+            let width = (b - a).min(d - c);
+            let aspect = (b - a).max(d - c) / width.max(1e-9);
+            if area(p) < amin * 0.55
+                || len < 3.5
+                || width < min_width
+                || aspect > 4.5
+                || minimum_angle(p) < if chinese { 12.0_f64.to_radians() } else { 0.35 }
+                || (chinese && f.is_none_or(|f| length(sub(f.b, f.a)) < 12.0))
+            {
+                return None;
+            }
+            Some(aspect_penalty + (aspect - 2.0).max(0.0) * 0.3)
+        };
         let mut best = None;
         let mut score = f64::INFINITY;
-        // Both admissible orientations are evaluated; each cut position is the
-        // one that splits the *area* at the tried fraction (bisection on the
-        // exact half-plane area), never a fraction of the projected box.
+        // Cut positions split the area at the tried fraction by bisection on
+        // the exact half-plane area.
         for (di, d) in directions.into_iter().enumerate() {
+            let axis_penalty = di as f64 * 0.35;
+            if can_prune_score && axis_penalty >= score {
+                break;
+            }
             let (lo, hi) = bounds(&cell, d);
             for fraction_try in [fraction, 0.5, 0.43, 0.57, 0.36, 0.64] {
+                let fraction_penalty = (fraction_try - fraction).abs();
+                // Area imbalance and aspect can only raise the score. The
+                // original sum order is kept for candidates that can win.
+                if can_prune_score && axis_penalty + fraction_penalty >= score {
+                    continue;
+                }
                 let want = cell_area * fraction_try;
                 let (mut a, mut b) = (lo, hi);
                 for _ in 0..40 {
@@ -95,45 +129,31 @@ pub(super) fn bisect(
                 }
                 let at = 0.5 * (a + b);
                 let x = half(&cell, d, at, true);
-                let y = half(&cell, d, at, false);
                 // A concave cut may have several disconnected components. Keep
                 // those exact pieces only when every component retains access.
-                if x.is_empty() || y.is_empty() {
+                if x.is_empty() {
                     continue;
                 }
-                let parts: Vec<Shape> = x.into_iter().chain(y).collect();
-                let mut valid = true;
-                let mut aspect_penalty = 0.0;
-                for p in &parts {
-                    let (len, f) = frontage(p, fronts);
-                    let (a, b) = bounds(p, axis);
-                    let (c, d) = bounds(p, v);
-                    let width = (b - a).min(d - c);
-                    let aspect = (b - a).max(d - c) / width.max(1e-9);
-                    if area(p) < amin * 0.55
-                        || len < 3.5
-                        || width < min_width
-                        || aspect > 4.5
-                        || minimum_angle(p) < if chinese { 12.0_f64.to_radians() } else { 0.35 }
-                        || (chinese && f.is_none_or(|f| length(sub(f.b, f.a)) < 12.0))
-                    {
-                        valid = false;
-                        break;
-                    }
-                    aspect_penalty += (aspect - 2.0).max(0.0) * 0.3;
-                }
-                if !valid {
+                let Some(aspect_penalty) = x.iter().try_fold(0.0, validate_piece) else {
+                    continue;
+                };
+                let y = half(&cell, d, at, false);
+                if y.is_empty() {
                     continue;
                 }
-                let largest = parts.iter().map(area).fold(0.0, f64::max);
-                let smallest = parts.iter().map(area).fold(f64::INFINITY, f64::min);
+                let Some(aspect_penalty) = y.iter().try_fold(aspect_penalty, validate_piece) else {
+                    continue;
+                };
+                let parts = x.iter().chain(&y);
+                let largest = parts.clone().map(area).fold(0.0, f64::max);
+                let smallest = parts.map(area).fold(f64::INFINITY, f64::min);
                 let s = 0.3 * (largest - smallest) / cell_area
-                    + di as f64 * 0.35
-                    + (fraction_try - fraction).abs()
+                    + axis_penalty
+                    + fraction_penalty
                     + aspect_penalty;
                 if s < score {
                     score = s;
-                    best = Some(parts);
+                    best = Some(x.into_iter().chain(y).collect::<Vec<_>>());
                 }
             }
         }

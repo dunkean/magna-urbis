@@ -601,6 +601,13 @@ impl<const INDEXED: bool> SearchHeap<INDEXED> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RouteStart {
+    Invalid,
+    Direct,
+    Lattice,
+}
+
 /// A bounded local lattice; bank connectors refine below city-block scale.
 /// Edge grades and obstacles are cached across routes and connector searches.
 pub(super) struct RoutePlanner<'a> {
@@ -701,17 +708,30 @@ impl<'a> RoutePlanner<'a> {
         self.stop = Some((first, own));
     }
 
+    pub(super) fn spring_start(
+        surface: Surface<'a>, bounds: (f64, f64, f64, f64), start: Point, end: Point,
+        max_grade: f64,
+    ) -> RouteStart {
+        Self::bank(surface, bounds).start_kind(start, end, max_grade, None)
+    }
+
     pub(super) fn spring_route(
         surface: Surface<'a>, bounds: (f64, f64, f64, f64), start: Point, end: Point,
-        max_grade: f64, first: &'a AtomicUsize, own: usize,
+        max_grade: f64, first: &'a AtomicUsize, own: usize, prepared: Option<RouteStart>,
     ) -> Option<Vec<Point>> {
         let mut planner = Self::bank(surface, bounds);
+        match prepared.unwrap_or_else(|| planner.start_kind(start, end, max_grade, None)) {
+            RouteStart::Invalid => return None,
+            RouteStart::Direct => return Some(vec![start, end]),
+            RouteStart::Lattice => {}
+        }
         planner.stop_when(first, own);
         planner.edge_limit = Some(max_grade + 1e-8);
+        // This planner lives for one search, so it does not need the route cache.
         if planner.nx.saturating_mul(planner.ny) >= MIN_INDEXED_CELLS {
-            planner.search_with_heap::<true>(start, end, max_grade, None)
+            planner.search_lattice::<true>(start, end, max_grade, None)
         } else {
-            planner.route(start, end, max_grade)
+            planner.search_lattice::<false>(start, end, max_grade, None)
         }
     }
 
@@ -1020,23 +1040,47 @@ impl<'a> RoutePlanner<'a> {
         max_grade: f64,
         shape: Option<&Shape>,
     ) -> Option<Vec<Point>> {
-        debug_assert!(!INDEXED || self.bank && shape.is_none() && self.grades.is_empty() && self.slots.is_empty());
         let index = shape.map(InsideIndex::new);
         let shape = index.as_ref();
+        match self.start_kind(start, end, max_grade, shape) {
+            RouteStart::Invalid => None,
+            RouteStart::Direct => Some(vec![start, end]),
+            RouteStart::Lattice => self.search_lattice::<INDEXED>(start, end, max_grade, shape),
+        }
+    }
+
+    fn start_kind(
+        &self,
+        start: Point,
+        end: Point,
+        max_grade: f64,
+        shape: Option<&InsideIndex<'_>>,
+    ) -> RouteStart {
         if !valid_surface(self.surface)
             || !on_map(self.surface, start)
             || !on_map(self.surface, end)
             || !max_grade.is_finite()
             || max_grade <= 0.0
         {
-            return None;
+            return RouteStart::Invalid;
         }
         if (self.adaptation == 0.0 || segment_grade(self.surface, start, end) < 0.015)
             && self.inspect(start, end).is_some_and(|g| g <= max_grade)
             && shape.is_none_or(|shape| shape.inside(start, end))
         {
-            return Some(vec![start, end]);
+            return RouteStart::Direct;
         }
+        RouteStart::Lattice
+    }
+
+    fn search_lattice<const INDEXED: bool>(
+        &mut self,
+        start: Point,
+        end: Point,
+        max_grade: f64,
+        shape: Option<&InsideIndex<'_>>,
+    ) -> Option<Vec<Point>> {
+        debug_assert!(!INDEXED || self.bank && shape.is_none() && self.grades.is_empty() && self.slots.is_empty());
         let origins = self.anchors(start, max_grade, shape);
         let goals = self.anchors(end, max_grade, shape);
         if origins.is_empty() || goals.is_empty() {

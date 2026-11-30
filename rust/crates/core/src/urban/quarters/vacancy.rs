@@ -173,15 +173,16 @@ pub(super) fn leave_fringe_fields(
             Some(m) => m.get(i).copied().unwrap_or(0.0),
             None => p.forecast / (1.0 - capacity::BLOCK_LOSS) * g::area(&b.shape) / all_area,
         };
-        let mut order: Vec<usize> = (0..blocks.len()).filter(|&i| blocks[i].kind == "block").collect();
-        let from_centre = |i: usize| {
-            let c = g::interior_point(&blocks[i].shape);
-            (c.x - center.x).hypot(c.y - center.y)
-        };
-        order.sort_by(|&a, &b| from_centre(a).total_cmp(&from_centre(b)));
+        let mut order: Vec<_> = blocks.iter().enumerate()
+            .filter(|(_, b)| b.kind == "block")
+            .map(|(i, b)| {
+                let c = g::interior_point(&b.shape);
+                (i, (c.x - center.x).hypot(c.y - center.y))
+            }).collect();
+        order.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut have = 0.0;
         let mut dropped = 0;
-        for i in order {
+        for (i, _) in order {
             if have >= need && built > 1 {
                 blocks[i].kind = "reserve".into();
                 built -= 1;

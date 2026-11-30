@@ -1209,7 +1209,7 @@ pub(in crate::urban) fn measure(
     let mut members = vec![];
     for blocks in strata.iter_mut() {
         // Unreserved blocks first, each group in a stable hashed order.
-        blocks.sort_by_key(|&i| (reserved[i] > 1.0, key(i), i));
+        blocks.sort_by_cached_key(|&i| (reserved[i] > 1.0, key(i), i));
         let total: f64 = blocks.iter().map(|&i| land[i]).sum();
         let mut taken = 0.0;
         let mut chosen = vec![];

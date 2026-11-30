@@ -145,6 +145,8 @@ pub(super) fn merge(mut fronts: Vec<Front>) -> Vec<Front> {
 pub(super) fn street_contacts(shape: &Shape, layout: &Layout, index: &FrontageIndex) -> Vec<Front> {
     let mut result = Vec::new();
     let mut candidates = Vec::new();
+    let mut intervals = Vec::new();
+    let mut breaks = Vec::new();
     for ring in std::iter::once(&shape.outer).chain(shape.holes.iter()) {
         let mut ring_contacts = Vec::new();
         for (&a, &b) in ring
@@ -156,27 +158,30 @@ pub(super) fn street_contacts(shape: &Shape, layout: &Layout, index: &FrontageIn
             if length(edge) < 1e-7 {
                 continue;
             }
-            let inward = normal(unit(edge));
+            let direction = unit(edge);
+            let inward = normal(direction);
             index.candidates(a, b, &mut candidates);
-            let mut intervals = Vec::new();
-            for &(si, k) in &candidates {
-                let street = &layout.streets[si];
-                let p = street.path[k];
-                let d = sub(street.path[k + 1], p);
-                if length(d) < 1e-7 || dot(unit(d), unit(edge)).abs() < 20.0_f64.to_radians().cos()
-                {
+            intervals.clear();
+            for &id in &candidates {
+                let seg = &index.segments[id];
+                if dot(seg.direction, direction).abs() < 20.0_f64.to_radians().cos() {
                     continue;
                 }
-                let u0 = dot(sub(a, p), d) / dot(d, d);
-                let du = dot(edge, d) / dot(d, d);
+                let (p, d) = (seg.start, seg.delta);
+                let u0 = dot(sub(a, p), d) / seg.squared_length;
+                let du = dot(edge, d) / seg.squared_length;
                 let outside0 = sub(add(p, scale(d, u0)), a);
                 let outside_delta = sub(scale(d, du), edge);
                 let h0 = -dot(outside0, inward);
                 let dh = -dot(outside_delta, inward);
-                let w0 = street.widths.get(k).copied().unwrap_or(4.0) * 0.5;
-                let dw = street.widths.get(k + 1).copied().unwrap_or(4.0) * 0.5 - w0;
-                let width0 = w0 + dw * u0;
-                let width_delta = dw * du;
+                // Both tolerance bands first clip against these same four planes.
+                let mut common = (0.0, 1.0);
+                if ![(u0, du), (1.0 - u0, -du), (h0 + 0.15, dh), (14.0 - h0, -dh)]
+                    .into_iter().all(|(a, b)| clip(&mut common, a, b)) {
+                    continue;
+                }
+                let width0 = seg.half_width + seg.width_delta * u0;
+                let width_delta = seg.width_delta * du;
                 // Union of the absolute (0.8m) and proportional (30%) bands.
                 // Each is linear, including tapered streets.
                 for proportional in [false, true] {
@@ -185,26 +190,20 @@ pub(super) fn street_contacts(shape: &Shape, layout: &Layout, index: &FrontageIn
                     } else {
                         (0.8, 0.0)
                     };
-                    let mut span = (0.0_f64, 1.0_f64);
+                    let mut span = common;
                     if [
-                        (u0, du),
-                        (1.0 - u0, -du),
-                        (h0 + 0.15, dh),
-                        (14.0 - h0, -dh),
                         (tol0 - h0 + width0, dtol - dh + width_delta),
                         (tol0 + h0 - width0, dtol + dh - width_delta),
                     ]
                     .into_iter()
                     .all(|(c, d)| clip(&mut span, c, d))
                     {
-                        intervals.push((span.0, span.1, street.rank, si));
+                        intervals.push((span.0, span.1, layout.streets[seg.street].rank, seg.street));
                     }
                 }
             }
-            let mut breaks = intervals
-                .iter()
-                .flat_map(|&(lo, hi, _, _)| [lo, hi])
-                .collect::<Vec<_>>();
+            breaks.clear();
+            breaks.extend(intervals.iter().flat_map(|&(lo, hi, _, _)| [lo, hi]));
             breaks.sort_by(f64::total_cmp);
             breaks.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
             for pair in breaks.windows(2) {
@@ -313,29 +312,51 @@ pub(in crate::urban) struct Front {
     pub(super) gate: bool,
 }
 
+struct FrontageSegment {
+    street: usize,
+    start: Point,
+    delta: Point,
+    direction: Point,
+    squared_length: f64,
+    half_width: f64,
+    width_delta: f64,
+}
+
 pub(in crate::urban) struct FrontageIndex {
-    cells: BTreeMap<(i32, i32), Vec<(usize, usize)>>,
+    cells: BTreeMap<(i32, i32), Vec<usize>>,
+    segments: Vec<FrontageSegment>,
 }
 impl FrontageIndex {
     pub(in crate::urban) fn new(layout: &Layout) -> Self {
-        let mut cells: BTreeMap<(i32, i32), Vec<(usize, usize)>> = BTreeMap::new();
+        let mut cells: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+        let mut segments = Vec::new();
         for (si, s) in layout.streets.iter().enumerate() {
             if s.role == "track" && s.rank >= 4 { continue; }
             for (j, w) in s.path.windows(2).enumerate() {
+                let delta = sub(w[1], w[0]);
+                let len = length(delta);
+                if len < 1e-7 { continue; }
+                let half_width = s.widths.get(j).copied().unwrap_or(4.0) * 0.5;
+                let id = segments.len();
+                segments.push(FrontageSegment {
+                    street: si, start: w[0], delta, direction: scale(delta, 1.0 / len.max(1e-12)),
+                    squared_length: dot(delta, delta), half_width,
+                    width_delta: s.widths.get(j + 1).copied().unwrap_or(4.0) * 0.5 - half_width,
+                });
                 let x0 = ((w[0].x.min(w[1].x) - 14.0) / 64.0).floor() as i32;
                 let x1 = ((w[0].x.max(w[1].x) + 14.0) / 64.0).floor() as i32;
                 let y0 = ((w[0].y.min(w[1].y) - 14.0) / 64.0).floor() as i32;
                 let y1 = ((w[0].y.max(w[1].y) + 14.0) / 64.0).floor() as i32;
                 for y in y0..=y1 {
                     for x in x0..=x1 {
-                        cells.entry((x, y)).or_default().push((si, j));
+                        cells.entry((x, y)).or_default().push(id);
                     }
                 }
             }
         }
-        Self { cells }
+        Self { cells, segments }
     }
-    fn candidates(&self, a: Point, b: Point, out: &mut Vec<(usize, usize)>) {
+    fn candidates(&self, a: Point, b: Point, out: &mut Vec<usize>) {
         out.clear();
         for y in (a.y.min(b.y) / 64.0).floor() as i32..=(a.y.max(b.y) / 64.0).floor() as i32 {
             for x in (a.x.min(b.x) / 64.0).floor() as i32..=(a.x.max(b.x) / 64.0).floor() as i32 {
@@ -624,7 +645,7 @@ mod index_tests {
         let index = FrontageIndex::new(&layout);
         let mut candidates = Vec::new();
         index.candidates(shape.outer[0], shape.outer[1], &mut candidates);
-        assert_eq!(candidates, [(0, 0), (1, 0), (2, 0)]);
+        assert_eq!(candidates, [0, 1, 2]);
         index.candidates(
             Point { x: 500.0, y: 500.0 },
             Point { x: 501.0, y: 500.0 },

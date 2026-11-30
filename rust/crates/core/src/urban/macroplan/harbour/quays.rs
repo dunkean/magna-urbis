@@ -55,6 +55,155 @@ impl Index {
     }
 }
 
+struct BankStreet {
+    a: Point,
+    b: Point,
+    middle: Point,
+    radius: f64,
+}
+
+// BoxGrid has 1 m minimum cells and uses signed cell coordinates and spans.
+const BANK_GRID_LIMIT: f64 = i64::MAX as f64 / 4.0;
+
+impl BankStreet {
+    fn blocks(&self, p: Point, water: Point) -> bool {
+        let wide = self.radius * 2.0;
+        if (self.middle.x - p.x).abs() > wide || (self.middle.y - p.y).abs() > wide {
+            return false;
+        }
+        dist(self.middle, p) <= self.radius && g::segment_hit(p, water, self.a, self.b).is_some()
+    }
+
+    fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
+        if self.radius < 0.0 {
+            return None;
+        }
+        // Match the original broad phase. Expand before translating to cover
+        // rounding of `middle - p`, then round the translated endpoints out.
+        let wide = (self.radius * 2.0).next_up();
+        let bounds = (
+            (self.middle.x - wide).next_down(),
+            (self.middle.y - wide).next_down(),
+            (self.middle.x + wide).next_up(),
+            (self.middle.y + wide).next_up(),
+        );
+        [bounds.0, bounds.1, bounds.2, bounds.3]
+            .into_iter()
+            .all(|coord| coord.abs() <= BANK_GRID_LIMIT)
+            .then_some(bounds)
+    }
+}
+
+struct BankStreets {
+    segments: Vec<BankStreet>,
+    grid: Option<g::BoxGrid>,
+    visits_before_build: Option<usize>,
+    #[cfg(not(target_arch = "wasm32"))]
+    profile: Option<BankStreetProfile>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct BankStreetProfile {
+    scan_queries: usize,
+    scan_visits: usize,
+    grid_queries: usize,
+    grid_visits: usize,
+    grid_candidates: usize,
+    build: Option<std::time::Duration>,
+}
+
+impl BankStreets {
+    fn new(segments: Vec<BankStreet>) -> Self {
+        const MIN_SEGMENTS: usize = 64;
+        const FULL_SCANS_BEFORE_BUILD: usize = 8;
+        // Build only after enough segment visits to amortize the grid.
+        let visits_before_build = (segments.len() >= MIN_SEGMENTS)
+            .then(|| segments.len().saturating_mul(FULL_SCANS_BEFORE_BUILD));
+        Self {
+            segments,
+            grid: None,
+            visits_before_build,
+            #[cfg(not(target_arch = "wasm32"))]
+            profile: None,
+        }
+    }
+
+    fn blocks(&mut self, p: Point, water: Point) -> bool {
+        if let Some(grid) = &self.grid
+            && p.x.abs() <= BANK_GRID_LIMIT
+            && p.y.abs() <= BANK_GRID_LIMIT
+        {
+            let candidates = grid.query((p.x, p.y, p.x, p.y), 0.0);
+            let hit = candidates
+                .iter()
+                .position(|&i| self.segments[i].blocks(p, water));
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(profile) = &mut self.profile {
+                profile.grid_queries += 1;
+                profile.grid_visits += hit.map_or(candidates.len(), |i| i + 1);
+                profile.grid_candidates += candidates.len();
+            }
+            return hit.is_some();
+        }
+
+        let hit = self.segments.iter().position(|s| s.blocks(p, water));
+        let visits = hit.map_or(self.segments.len(), |i| i + 1);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(profile) = &mut self.profile {
+            profile.scan_queries += 1;
+            profile.scan_visits += visits;
+        }
+        if let Some(remaining) = &mut self.visits_before_build {
+            *remaining = remaining.saturating_sub(visits);
+            if *remaining == 0 {
+                self.visits_before_build = None;
+                #[cfg(not(target_arch = "wasm32"))]
+                let build = self.profile.as_ref().map(|_| std::time::Instant::now());
+                self.grid = self
+                    .segments
+                    .iter()
+                    .map(BankStreet::bounds)
+                    .collect::<Option<Vec<_>>>()
+                    .map(g::BoxGrid::new);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(profile) = &mut self.profile {
+                    profile.build = build.map(|start| start.elapsed());
+                }
+            }
+        }
+        hit.is_some()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn report(&self, started: std::time::Instant) {
+        if let Some(p) = &self.profile {
+            eprintln!(
+                "harbour quay banks={} scan_queries={} scan_visits={} grid_queries={} grid_visits={} grid_candidates={} grid_build_ms={:.3} lay_quays_ms={:.3}",
+                self.segments.len(),
+                p.scan_queries,
+                p.scan_visits,
+                p.grid_queries,
+                p.grid_visits,
+                p.grid_candidates,
+                p.build.unwrap_or_default().as_secs_f64() * 1000.0,
+                started.elapsed().as_secs_f64() * 1000.0,
+            );
+        }
+    }
+}
+
+fn reaches_harbour(path: &[Point], harbour: &[Vec<Point>]) -> bool {
+    // `f64::min` ignored NaN in the former minimum-distance fold. An
+    // inclusive witness has the same result, including for empty paths.
+    path.iter().any(|&p| {
+        harbour.iter().any(|q| {
+            q.windows(2)
+                .any(|w| g::distance(p, w[0], w[1]).0 <= HARBOUR_REACH)
+        })
+    })
+}
+
 /// Inward-offset shore runs of one ring (dense, a point every 2 m): samples
 /// whose outward side is water within `probe`, grouped, smoothed over the
 /// raster step and moved inland by `setback`.
@@ -212,6 +361,8 @@ fn lay_quays(
     cap: f64,
 ) {
     const MIN: f64 = 20.0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let started = std::env::var_os("URBAN_PROFILE").is_some().then(std::time::Instant::now);
     let inherited: Vec<Street> = {
         let quays = streets.iter().filter(|s|s.role=="quay").cloned().collect();
         streets.retain(|s|s.role!="quay");
@@ -243,25 +394,29 @@ fn lay_quays(
         .flat_map(|s| s.path.windows(2))
         .map(|w| {
             let (a, b) = (w[0], w[1]);
-            let middle = super::super::point(a, b, 0.5);
-            (a, b, middle, reach + 0.5 * dist(a, b))
+            BankStreet {
+                a,
+                b,
+                middle: super::super::point(a, b, 0.5),
+                radius: reach + 0.5 * dist(a, b),
+            }
         })
         .collect();
-    let behind_street = |p: Point, n: Point| {
+    let mut bank_streets = BankStreets::new(bank_streets);
+    #[cfg(not(target_arch = "wasm32"))]
+    if started.is_some() {
+        bank_streets.profile = Some(BankStreetProfile::default());
+    }
+    let mut behind_street = |p: Point, n: Point| {
         [1.0, -1.0].into_iter().any(|s: f64| {
-            let side = Point { x: n.x * s, y: n.y * s };
-            (1..=(2.0 * reach).ceil() as usize).map(|k| 0.5 * k as f64).find(|&d| surface.wet(add(p, side, d))).is_some_and(|d| {
-                let water = add(p, side, d);
-                bank_streets.iter().any(|&(c, e, middle, radius)| {
-                    // Each component is bounded by the Euclidean distance. Keep a wide
-                    // margin so all comparisons near the circle use the original hypot.
-                    let wide = radius * 2.0;
-                    if (middle.x - p.x).abs() > wide || (middle.y - p.y).abs() > wide {
-                        return false;
-                    }
-                    dist(middle, p) <= radius && g::segment_hit(p, water, c, e).is_some()
-                })
-            })
+            let side = Point {
+                x: n.x * s,
+                y: n.y * s,
+            };
+            (1..=(2.0 * reach).ceil() as usize)
+                .map(|k| 0.5 * k as f64)
+                .find(|&d| surface.wet(add(p, side, d)))
+                .is_some_and(|d| bank_streets.blocks(p, add(p, side, d)))
         })
     };
     let served = Index::new(&existing);
@@ -382,12 +537,8 @@ fn lay_quays(
     let mut harbour: Vec<Vec<Point>> = vec![];
     for piece in pieces {
         let open = !piece.river && !h.fondamenta;
-        if open && !harbour.is_empty() && !piece.kept {
-            let gap = piece.path.iter().flat_map(|&p| harbour.iter().flat_map(move |q| q.windows(2).map(move |w| g::distance(p, w[0], w[1]).0)))
-                .fold(f64::INFINITY, f64::min);
-            if gap > HARBOUR_REACH {
-                continue;
-            }
+        if open && !harbour.is_empty() && !piece.kept && !reaches_harbour(&piece.path, &harbour) {
+            continue;
         }
         for mut path in unlaid(&untangled(piece.path), &laid, width + 1.0, MIN) {
             if budget < MIN {
@@ -416,6 +567,10 @@ fn lay_quays(
             });
             streets.extend(links);
         }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(started) = started {
+        bank_streets.report(started);
     }
 }
 
@@ -483,4 +638,141 @@ pub(in super::super::super) fn seaward(
         out.push((path, widths));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(x: f64, y: f64) -> Point {
+        Point { x, y }
+    }
+
+    fn banks(count: usize) -> Vec<BankStreet> {
+        (0..count)
+            .map(|i| {
+                let x = 200.0 * i as f64 - 400.0;
+                BankStreet {
+                    a: p(x - 2.0, 0.0),
+                    b: p(x + 2.0, 0.0),
+                    middle: p(x, 0.0),
+                    radius: 8.0,
+                }
+            })
+            .collect()
+    }
+
+    fn compare_with_scan(search: &mut BankStreets, p: Point, water: Point) -> bool {
+        let expected = search.segments.iter().any(|s| s.blocks(p, water));
+        assert_eq!(search.blocks(p, water), expected, "{p:?} to {water:?}");
+        expected
+    }
+
+    #[test]
+    fn bank_grid_keeps_exact_distance_and_intersection() {
+        let mut search = BankStreets::new(banks(80));
+        let away = p(-10_000.0, 10.0);
+        let water = p(away.x, -1.0);
+        assert!(!compare_with_scan(&mut search, away, water));
+        assert!(search.grid.is_none());
+        for _ in 0..16 {
+            assert!(!compare_with_scan(&mut search, away, water));
+        }
+        let grid = search.grid.as_ref().unwrap();
+        assert_eq!(grid.query((-400.0, 8.0, -400.0, 8.0), 0.0), vec![0]);
+
+        let limit = 8.0_f64;
+        for x in [-400.0, -200.0, 0.0, 200.0, 2000.0] {
+            for (y, allowed) in [
+                (limit.next_down(), true),
+                (limit, true),
+                (limit.next_up(), false),
+            ] {
+                assert_eq!(compare_with_scan(&mut search, p(x, y), p(x, -1.0)), allowed);
+            }
+            assert!(!compare_with_scan(
+                &mut search,
+                p(x, limit),
+                p(x + 50.0, 1.0)
+            ));
+        }
+        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            compare_with_scan(&mut search, p(x, 8.0), p(0.0, -1.0));
+        }
+    }
+
+    #[test]
+    fn bank_bounds_round_outwards_before_translation() {
+        let mut bank = banks(1).pop().unwrap();
+        let wide = (1u64 << 53) as f64;
+        bank.radius = wide * 0.5;
+        bank.middle = p(wide, -wide);
+        let q = p(-0.5, 0.5);
+        assert_eq!((bank.middle.x - q.x).abs(), wide);
+        assert_eq!((bank.middle.y - q.y).abs(), wide);
+        assert!(g::boxes_meet(bank.bounds().unwrap(), (q.x, q.y, q.x, q.y)));
+    }
+
+    #[test]
+    fn bank_search_keeps_linear_scan_for_small_or_out_of_domain_batches() {
+        let miss = p(-10_000.0, 10.0);
+        let water = p(miss.x, -1.0);
+        for mut segments in [banks(4), banks(80)] {
+            segments[0].radius = f64::INFINITY;
+            let mut search = BankStreets::new(segments);
+            for _ in 0..16 {
+                assert!(!compare_with_scan(&mut search, miss, water));
+            }
+            assert!(search.grid.is_none());
+            assert!(search.visits_before_build.is_none());
+            assert!(compare_with_scan(
+                &mut search,
+                p(-400.0, 50.0),
+                p(-400.0, -1.0)
+            ));
+        }
+        let mut small = BankStreets::new(banks(4));
+        for _ in 0..16 {
+            assert!(!compare_with_scan(&mut small, miss, water));
+        }
+        assert!(small.grid.is_none());
+    }
+
+    #[test]
+    fn harbour_witness_matches_minimum_for_thresholds_and_atypical_paths() {
+        let origin = p(0.0, 0.0);
+        let nan = p(f64::NAN, 0.0);
+        let inf = p(0.0, f64::INFINITY);
+        let reach = HARBOUR_REACH;
+        let harbours = [
+            vec![],
+            vec![vec![], vec![origin]],
+            vec![vec![nan, inf]],
+            vec![vec![inf, inf], vec![origin, origin]],
+        ];
+        for harbour in harbours {
+            for path in [
+                vec![],
+                vec![nan, inf],
+                vec![p(reach.next_down(), 0.0)],
+                vec![nan, p(reach, 0.0), inf],
+                vec![p(reach.next_up(), 0.0)],
+            ] {
+                let gap = path
+                    .iter()
+                    .flat_map(|&p| {
+                        harbour.iter().flat_map(move |q| {
+                            q.windows(2).map(move |w| g::distance(p, w[0], w[1]).0)
+                        })
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                assert_eq!(reaches_harbour(&path, &harbour), gap <= reach);
+            }
+        }
+        assert!(reaches_harbour(&[p(reach, 0.0)], &[vec![origin, origin]]));
+        assert!(!reaches_harbour(
+            &[p(reach.next_up(), 0.0)],
+            &[vec![origin, origin]]
+        ));
+    }
 }

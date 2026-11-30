@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- Town generation reuses shoreline geometry and street frontages, and skips cadastral cuts that cannot improve a lot.
 - Town generation spends less time finding routes on steep banks, clipping districts along shorelines, fitting buildings to lots and tracing elaborate walls.
 - Town generation reuses terrain, street contacts and crossing surveys when fitting a town to its site.
 - Town generation spends less time fitting parcels, measuring deep blocks and testing routes along the shore.

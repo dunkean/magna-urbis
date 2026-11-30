@@ -10,7 +10,8 @@ pub mod surface;
 pub mod test_support;
 
 pub use overlay::{
-    cleaned, difference, difference_many, intersection, overlay_fallbacks, shapes, union,
+    PreparedClip, cleaned, difference, difference_many, intersection, overlay_fallbacks, shapes,
+    union,
 };
 pub use polygon::{
     area, bbox, centroid, contains, distance, interior_point, normalized, polygon, rectangle,

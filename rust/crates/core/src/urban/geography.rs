@@ -2,6 +2,7 @@
 use crate::urban::warnings;
 use super::{Point, Shape, geometry as g};
 use geo::BooleanOps;
+use magna_urbis_geom::PreparedClip;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -19,8 +20,8 @@ pub struct VectorGeography {
 }
 pub struct Geography {
     pub(super) springs: Vec<Point>,
-    land: Vec<Shape>,
-    water: Vec<Shape>,
+    land: Vec<PreparedClip>,
+    water: Vec<PreparedClip>,
     land_index: Vec<g::ContainmentIndex>,
     water_index: Vec<g::ContainmentIndex>,
     /// Solid ground (Underdark cave rock): part of `water` for building, told apart by `solid`.
@@ -322,8 +323,8 @@ impl Geography {
             land_index: land.iter().map(g::ContainmentIndex::new).collect(),
             water_index: water.iter().map(g::ContainmentIndex::new).collect(),
             solid_index: vec![],
-            land,
-            water,
+            land: land.into_iter().map(PreparedClip::new).collect(),
+            water: water.into_iter().map(PreparedClip::new).collect(),
             edges: vec![],
             bins: BTreeMap::new(),
             water_bins: WaterBins::new(water_bins),
@@ -338,7 +339,12 @@ impl Geography {
         result.states = (0..result.side * result.side)
             .map(|_| std::sync::atomic::AtomicU8::new(0))
             .collect();
-        for s in result.land.iter().chain(&result.water) {
+        for s in result
+            .land
+            .iter()
+            .chain(&result.water)
+            .map(PreparedClip::shape)
+        {
             for ring in std::iter::once(&s.outer).chain(&s.holes) {
                 for (&a, &b) in ring
                     .iter()
@@ -529,12 +535,12 @@ impl Geography {
                 let b = index.bounds();
                 !(b.2 < bb.0 || bb.2 < b.0 || b.3 < bb.1 || bb.3 < b.1)
             })
-            .flat_map(|(s, _)| g::intersection(shape, s))
+            .flat_map(|(clip, _)| clip.intersection(shape))
             .collect();
         for i in self.water_near(bb) {
             land = land
                 .into_iter()
-                .flat_map(|s| g::difference(&s, &self.water[i]))
+                .flat_map(|s| self.water[i].difference(&s))
                 .collect();
         }
         land
@@ -1096,6 +1102,51 @@ pub(super) fn stilt_ground(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_geography_clip_preserves_piece_and_ring_order() {
+        let mut west = g::rectangle(-20.0, -0.0, 70.0, 120.0);
+        west.outer.insert(1, Point { x: 22.0, y: -0.0 });
+        west.holes.push(g::rectangle(4.0, 28.0, 12.0, 41.0).outer);
+        let land = vec![west, g::rectangle(82.0, 0.0, 170.0, 100.0)];
+        let mut lake = g::rectangle(92.0, 30.0, 132.0, 150.0);
+        lake.holes.push(g::rectangle(101.0, 39.0, 108.0, 52.0).outer);
+        let water = vec![g::rectangle(46.0, -10.0, 54.0, 140.0), lake];
+        let geography = Geography::build(land.clone(), water.clone(), 180.0);
+        let mut outline = g::rectangle(-0.0, 0.0, 155.0, 85.0);
+        outline.holes.push(g::rectangle(17.0, 35.0, 28.0, 46.0).outer);
+        let mut rotated = outline.clone();
+        rotated.outer.rotate_left(1);
+        rotated.holes[0].reverse();
+        let bits = |shapes: &[Shape]| {
+            shapes
+                .iter()
+                .map(|shape| ClipMemo::key(shape).unwrap())
+                .collect::<Vec<_>>()
+        };
+
+        let eastern_outline = g::rectangle(60.0, 15.0, 180.0, 110.0);
+        for shape in [&outline, &rotated, &eastern_outline] {
+            let bounds = g::bbox(shape);
+            assert!(geography.has_edge_in(bounds));
+            let mut expected: Vec<_> = land
+                .iter()
+                .filter(|land| g::boxes_meet(g::bbox(land), bounds))
+                .flat_map(|land| g::intersection(shape, land))
+                .collect();
+            for i in geography.water_near(bounds) {
+                expected = expected
+                    .iter()
+                    .flat_map(|part| g::difference(part, &water[i]))
+                    .collect();
+            }
+            assert!(expected.len() > 1);
+            assert_eq!(
+                bits(&geography.clip_with_edges(shape, bounds)),
+                bits(&expected)
+            );
+        }
+    }
 
     #[test]
     fn clipped_shape_memo_keeps_exact_rings_and_geography() {

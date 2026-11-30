@@ -1,6 +1,6 @@
 //! Source-bound civic sites. Culture and scale choices live in spring_water.json;
 //! this module only enforces proximity, dry footing, reservations and access.
-use super::{activities as act, geometry as g, *};
+use super::{activities as act, geometry as g, routing::RouteStart, *};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::{OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}};
@@ -147,7 +147,14 @@ const ROUTE_BUDGET: usize = 16;
 /// far from the streets), and a browser never gives that memory back.
 const ROUND: usize = if cfg!(target_arch = "wasm32") { 2 } else { 8 };
 /// A dry, free placement waiting for its route from the door to a street, on its own lattice.
-struct Trial { shape: Shape, front: [Point; 2], door: Point, goal: Point, bounds: (f64, f64, f64, f64) }
+struct Trial {
+    shape: Shape,
+    front: [Point; 2],
+    door: Point,
+    goal: Point,
+    bounds: (f64, f64, f64, f64),
+    prepared: Option<RouteStart>,
+}
 /// The first trial, in their order, whose route exists and passes through no enclosure wall or
 /// other source building, with that route: the answer of routing them one after the other.
 /// They are routed together, each on its own lattice as before; a trial placed after an accepted
@@ -164,7 +171,9 @@ fn first_routed(layout: &Layout, surface: Surface<'_>, grade: f64, trials: &[Tri
             }
         };
         if accepted.load(Relaxed)<i {log("superseded"); return None;}
-        let Some(path) = routing::RoutePlanner::spring_route(surface, trial.bounds, trial.door, trial.goal, grade, &accepted, i) else {
+        let Some(path) = routing::RoutePlanner::spring_route(
+            surface, trial.bounds, trial.door, trial.goal, grade, &accepted, i, trial.prepared,
+        ) else {
             log(if accepted.load(Relaxed) < i { "superseded" } else { "no_path" });
             return None;
         };
@@ -202,10 +211,12 @@ fn find(layout: &Layout, forbidden: &[Shape], near: &mut Near<'_>, source: Point
         Some(SpringSite {id:String::new(),source,archetype:archetype.into(),
             label:rules().types.get(archetype)?.label.clone(),shape:trial.shape,front:trial.front,path})
     };
-    // Placements are routed in rounds, in their order: the first alone (most sources take it),
-    // then as many together as there are threads, `ROUND` at most. Each one in a round has
-    // spent its search.
+    // Route the first placement alone if it needs no lattice. Start with a
+    // full round if it needs a lattice, up to the thread and memory limits.
+    // Every tentative search is charged when queued and refunded if it
+    // follows the winner.
     let mut round: Vec<Trial>=vec![];
+    let full_width=super::par::threads().min(ROUND);
     let mut width=1;
     'placements: for step in 0..=(rules().max_offset_m/4.).floor() as usize {
         let count=if step==0 {1} else {16};
@@ -225,14 +236,17 @@ fn find(layout: &Layout, forbidden: &[Shape], near: &mut Near<'_>, source: Point
                 // No search left for this placement: the round in hand holds the last ones.
                 if *budget==0 {break 'placements;}
                 *budget-=1;
-                round.push(Trial{shape,front,door,goal,bounds});
+                let prepared=(width<full_width)
+                    .then(|| routing::RoutePlanner::spring_start(surface,bounds,door,goal,grade));
+                if prepared==Some(RouteStart::Lattice) {width=full_width;}
+                round.push(Trial{shape,front,door,goal,bounds,prepared});
                 if round.len()<width {continue;}
                 if let Some((k,path))=first_routed(layout,surface,grade,&round) {
                     *budget+=round.len()-1-k;
                     return site(round.swap_remove(k),path);
                 }
                 round.clear();
-                width=super::par::threads().min(ROUND);
+                width=full_width;
             }
         }
     }
@@ -397,7 +411,8 @@ mod tests {
             archetype:String::new(),label:String::new(),shape:placed.clone(),front:[placed.outer[0],placed.outer[1]],path:vec![]}],
             ..Default::default()});
         let bounds=(8.,8.,88.,88.);
-        let trial=|door:Point,goal:Point| Trial{shape:rectangle(door,Point{x:1.,y:0.},2.,2.),front:[door,door],door,goal,bounds};
+        let trial=|door:Point,goal:Point| Trial{shape:rectangle(door,Point{x:1.,y:0.},2.,2.),front:[door,door],door,goal,bounds,
+            prepared:None};
         let blocked=(Point{x:12.,y:86.},Point{x:40.,y:86.});
         let (a,b)=(Point{x:24.,y:48.},Point{x:68.,y:48.});
         let open=(Point{x:12.,y:20.},Point{x:40.,y:20.});
@@ -408,6 +423,16 @@ mod tests {
         assert_eq!(first_routed(&layout,surface,grade,&trials),Some((1,own.clone())));
         assert_eq!(first_routed(&layout,surface,grade,&trials[..1]),None);
         assert_eq!(first_routed(&layout,surface,grade,&trials[2..]).map(|(k,_)|k),Some(0));
+        let mut grouped=[trial(a,b),trial(open.0,open.1)];
+        let start=routing::RoutePlanner::spring_start(surface,bounds,a,b,grade);
+        assert!(start==RouteStart::Lattice);
+        grouped[0].prepared=Some(start);
+        assert_eq!(first_routed(&layout,surface,grade,&grouped),Some((0,own.clone())));
+        let mut direct=trial(blocked.0,blocked.1);
+        let start=routing::RoutePlanner::spring_start(surface,bounds,direct.door,direct.goal,grade);
+        assert!(start==RouteStart::Direct);
+        direct.prepared=Some(start);
+        assert_eq!(first_routed(&layout,surface,grade,&[direct]),None);
         // An earlier place accepted: the search gives up; none accepted below it: it runs to its end.
         let first=AtomicUsize::new(0);
         let mut stopped=routing::RoutePlanner::bank(surface,bounds);

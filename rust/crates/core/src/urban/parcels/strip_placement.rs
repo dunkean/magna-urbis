@@ -220,6 +220,9 @@ pub(super) fn cut_strip(
                 if !other.2.is_empty() && !other.3.is_empty() && found < worst {
                     worst = found;
                     chosen = other;
+                    if worst == 0 {
+                        break;
+                    }
                 }
             }
         }

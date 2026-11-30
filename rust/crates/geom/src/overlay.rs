@@ -1,5 +1,6 @@
 use crate::{Point, Shape, normalized, polygon, signed};
 use geo::{Area, BooleanOps, Coord, LineString, Polygon};
+use std::sync::OnceLock;
 
 pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
     fn ring(l: &LineString<f64>, approximate: &mut bool) -> Vec<Point> {
@@ -67,10 +68,7 @@ pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
 pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
         span([a, b]),
-        |r| match (operand(a, r), operand(b, r)) {
-            (Some(p), Some(q)) => shapes(p.intersection(&q)),
-            _ => Vec::new(),
-        },
+        |r| intersect_operands(operand(a, r), operand(b, r).as_ref()),
         // Conservative: an unresolvable piece claims no area.
         Vec::new,
     )
@@ -78,14 +76,76 @@ pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
 pub fn difference(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
         span([a, b]),
-        |r| match (operand(a, r), operand(b, r)) {
-            (Some(p), Some(q)) => shapes(p.difference(&q)),
-            (Some(p), None) => shapes(geo::MultiPolygon(vec![p])),
-            (None, _) => Vec::new(),
-        },
+        |r| subtract_operands(operand(a, r), operand(b, r).as_ref()),
         // Conservative: never claim area that may lie inside `b`.
         Vec::new,
     )
+}
+
+fn intersect_operands(p: Option<Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<Shape> {
+    match (p, q) {
+        (Some(p), Some(q)) => shapes(p.intersection(q)),
+        _ => Vec::new(),
+    }
+}
+
+fn subtract_operands(p: Option<Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<Shape> {
+    match (p, q) {
+        (Some(p), Some(q)) => shapes(p.difference(q)),
+        (Some(p), None) => shapes(geo::MultiPolygon(vec![p])),
+        (None, _) => Vec::new(),
+    }
+}
+
+/// Fixed second operand for repeated intersections or differences.
+/// The first overlay attempt reuses its exactly reduced polygon. Retries
+/// reduce the original shape at the tolerance of the current operation.
+pub struct PreparedClip {
+    shape: Shape,
+    bounds: OperandBounds,
+    exact: OnceLock<Option<Polygon<f64>>>,
+}
+
+impl PreparedClip {
+    pub fn new(shape: Shape) -> Self {
+        Self {
+            bounds: OperandBounds::EMPTY.include(&shape),
+            shape,
+            exact: OnceLock::new(),
+        }
+    }
+
+    pub fn shape(&self) -> &Shape {
+        &self.shape
+    }
+
+    pub fn intersection(&self, subject: &Shape) -> Vec<Shape> {
+        self.apply(subject, intersect_operands)
+    }
+
+    pub fn difference(&self, subject: &Shape) -> Vec<Shape> {
+        self.apply(subject, subtract_operands)
+    }
+
+    fn apply(
+        &self,
+        subject: &Shape,
+        op: impl Fn(Option<Polygon<f64>>, Option<&Polygon<f64>>) -> Vec<Shape>,
+    ) -> Vec<Shape> {
+        overlay(
+            self.bounds.include(subject).unit(),
+            |reduce| {
+                let subject = operand(subject, reduce);
+                if matches!(reduce, Reduce::Exact) {
+                    let clip = self.exact.get_or_init(|| operand(&self.shape, reduce));
+                    op(subject, clip.as_ref())
+                } else {
+                    op(subject, operand(&self.shape, reduce).as_ref())
+                }
+            },
+            Vec::new,
+        )
+    }
 }
 
 /// Subtract a region of already unioned polygons in a single overlay.
@@ -121,25 +181,58 @@ pub fn overlay_fallbacks() -> usize {
 }
 #[derive(Clone, Copy)]
 enum Reduce {
+    Exact,
     /// Tolerance in metres; coordinates are otherwise untouched.
     Within(f64),
     /// Snap to this grid (m) and reduce exactly.
     Grid(f64),
 }
-/// i_overlay's integer unit (m) for an operation over these shapes.
-fn span<'s>(shapes: impl IntoIterator<Item = &'s Shape>) -> f64 {
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for p in shapes.into_iter().flat_map(|s| s.outer.iter()) {
-        if p.x.is_finite() && p.y.is_finite() {
-            (x0, y0, x1, y1) = (x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y));
+
+#[derive(Clone, Copy)]
+struct OperandBounds {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+}
+
+impl OperandBounds {
+    const EMPTY: Self = Self {
+        min_x: f64::MAX,
+        min_y: f64::MAX,
+        max_x: f64::MIN,
+        max_y: f64::MIN,
+    };
+
+    fn include(mut self, shape: &Shape) -> Self {
+        for p in &shape.outer {
+            if p.x.is_finite() && p.y.is_finite() {
+                self.min_x = self.min_x.min(p.x);
+                self.min_y = self.min_y.min(p.y);
+                self.max_x = self.max_x.max(p.x);
+                self.max_y = self.max_y.max(p.y);
+            }
+        }
+        self
+    }
+
+    /// i_overlay's integer unit (m) over the original operand bounds.
+    fn unit(self) -> f64 {
+        let half = (self.max_x - self.min_x).max(self.max_y - self.min_y) * 0.5;
+        if half > 0.0 && half.is_finite() {
+            (half.log2().floor() - 29.0).exp2()
+        } else {
+            0.0
         }
     }
-    let half = (x1 - x0).max(y1 - y0) * 0.5;
-    if half > 0.0 && half.is_finite() {
-        (half.log2().floor() - 29.0).exp2()
-    } else {
-        0.0
-    }
+}
+
+/// i_overlay's integer unit (m) for an operation over these shapes.
+fn span<'s>(shapes: impl IntoIterator<Item = &'s Shape>) -> f64 {
+    shapes
+        .into_iter()
+        .fold(OperandBounds::EMPTY, OperandBounds::include)
+        .unit()
 }
 
 /// Run `op` on exactly reduced operands; if i_overlay panics, retry with the
@@ -148,7 +241,7 @@ fn span<'s>(shapes: impl IntoIterator<Item = &'s Shape>) -> f64 {
 /// itself is guarded; with panic=abort (wasm) it is a plain call.
 fn overlay<T>(unit: f64, op: impl Fn(Reduce) -> T, conservative: impl FnOnce() -> T) -> T {
     let ladder = [
-        Reduce::Within(0.0),
+        Reduce::Exact,
         Reduce::Within(SLIVER_UNITS * unit),
         Reduce::Grid(GRID),
         Reduce::Grid(GRID * 10.0),
@@ -188,11 +281,12 @@ fn redundant_edges(u: (f64, f64), v: (f64, f64), eps: f64) -> bool {
 /// grid the arithmetic is exact (integer-valued f64 in grid units).
 fn reduced_ring(r: &[Point], reduce: Reduce) -> Option<Vec<Coord<f64>>> {
     let (unit, eps) = match reduce {
+        Reduce::Exact => (1.0, 0.0),
         Reduce::Within(eps) => (1.0, eps),
         Reduce::Grid(g) => (g, 0.0),
     };
     let snap = |v: f64| match reduce {
-        Reduce::Within(_) => v,
+        Reduce::Exact | Reduce::Within(_) => v,
         Reduce::Grid(g) => (v / g).round(),
     };
     let first = r.iter().find(|p| p.x.is_finite() && p.y.is_finite())?;
@@ -257,7 +351,7 @@ fn reduced_ring(r: &[Point], reduce: Reduce) -> Option<Vec<Coord<f64>>> {
 /// the input shape.
 pub fn cleaned(s: &Shape) -> Shape {
     let ring = |r: &[Point]| {
-        reduced_ring(r, Reduce::Within(0.0)).map(|c| {
+        reduced_ring(r, Reduce::Exact).map(|c| {
             c.into_iter()
                 .map(|p| Point { x: p.x, y: p.y })
                 .collect::<Vec<_>>()
@@ -317,7 +411,7 @@ pub fn union(shapes: &[Shape]) -> Vec<Shape> {
         || {
             shapes
                 .iter()
-                .filter_map(|s| operand(s, Reduce::Within(0.0)))
+                .filter_map(|s| operand(s, Reduce::Exact))
                 .flat_map(|p| self::shapes(geo::MultiPolygon(vec![p])))
                 .collect()
         },
@@ -332,6 +426,67 @@ mod conversion_topology_tests;
 mod tests {
     use super::*;
     use crate::{area, rectangle};
+    use std::cell::RefCell;
+
+    #[test]
+    fn prepared_clip_reduces_retries_at_the_current_subject_extent() {
+        let mut fixed = rectangle(-10.0, -10.0, 60.0034, 60.0);
+        fixed.outer.insert(
+            1,
+            Point {
+                x: -2.0,
+                y: -10.0 + 5e-5,
+            },
+        );
+        fixed.outer.insert(
+            2,
+            Point {
+                x: f64::INFINITY,
+                y: -1e8,
+            },
+        );
+        fixed
+            .holes
+            .push(rectangle(10.00049, 12.0, 20.0, 15.0).outer);
+        let clip = PreparedClip::new(fixed);
+
+        // The fixed near-collinear vertex survives exactly and for the first
+        // subject's small retry unit, but is removed for the second subject.
+        let mut exact_lengths = Vec::new();
+        let mut retry_lengths = Vec::new();
+        for (end, expected_unit) in [(128.0, 2f64.powi(-23)), (1e8, 2f64.powi(-4))] {
+            let subject = rectangle(-0.0, 0.0, end, end);
+            let unit = span([&subject, clip.shape()]);
+            assert_eq!(unit.to_bits(), expected_unit.to_bits());
+            assert_eq!(
+                clip.bounds.include(&subject).unit().to_bits(),
+                unit.to_bits()
+            );
+            let attempts = RefCell::new(Vec::new());
+            clip.apply(&subject, |subject, fixed| {
+                let mut attempts = attempts.borrow_mut();
+                attempts.push((subject, fixed.cloned()));
+                if attempts.len() < 4 {
+                    panic!("exercise the next reduction");
+                }
+                Vec::new()
+            });
+            let attempts = attempts.into_inner();
+            let expected = [
+                Reduce::Within(0.0),
+                Reduce::Within(SLIVER_UNITS * unit),
+                Reduce::Grid(GRID),
+                Reduce::Grid(GRID * 10.0),
+            ]
+            .map(|r| (operand(&subject, r), operand(clip.shape(), r)));
+            assert_eq!(&attempts[..], &expected[..]);
+            exact_lengths.push(attempts[0].1.as_ref().unwrap().exterior().0.len());
+            retry_lengths.push(attempts[1].1.as_ref().unwrap().exterior().0.len());
+            assert_ne!(attempts[2].1, attempts[3].1);
+        }
+        assert_eq!(exact_lengths, [6, 6]);
+        assert_eq!(retry_lengths, [6, 5]);
+    }
 
     #[test]
     fn ring_redundancy_matches_length_based_test() {
