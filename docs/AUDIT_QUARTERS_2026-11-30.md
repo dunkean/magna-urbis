@@ -2,6 +2,27 @@
 
 Audit du 30 novembre 2026. La référence est le moteur `cd8ccf144cae9163cb73b6364728c9afaa1b0f7a`. Sur les dix villes, la requête prend **39,44 s sur 46,00 s** de génération. Les quatre villes ci-dessous en concentrent **73,3 %**. Un « dessin » est ici un appel à `generate_once`, qui compose les quartiers, trace leurs rues, découpe les îlots et mesure leur capacité. La requête publique `quarters` fait aussi du travail après ce dessin, notamment pour les sources, les murs et les rues menant à des parcelles inoccupées.
 
+## Objectif de génération complète depuis le moteur initial
+
+La cible minimale est de diviser le temps par deux, la cible ambitieuse de le diviser par quatre, à ville identique. Les dix villes passent de **71,783 à 45,999 s**, soit **25,785 s gagnées (−35,9 %, accélération ×1,56)**. Le gain médian calculé ville par ville est de **26,5 %**. Une ville sur dix a atteint −50 %. Les mesures couvrent les cinq requêtes natives depuis le chargement du raster jusqu’aux emplacements des bâtiments, hors rendu et maisons détaillées. Chaque valeur provient d’un passage propre sur douze cœurs. Les empreintes normalisées des cinquante produits concordent entre les deux jeux de mesures.
+
+| Ville | Moteur initial (s) | Moteur actuel (s) | Réduction |
+|---|---:|---:|---:|
+| Romain, côte, 15 000 | 18,433 | 8,385 | 54,5 % |
+| Persan, vallée encaissée, 20 000 | 14,296 | 8,561 | 40,1 % |
+| Halfling, versant, 10 000 | 10,505 | 6,981 | 33,5 % |
+| Romain, rivière, 15 000 | 5,495 | 3,771 | 31,4 % |
+| Grille américaine, 20 000 | 2,375 | 1,639 | 31,0 % |
+| Organique, 100 000 | 12,023 | 9,372 | 22,0 % |
+| Hanse, estuaire, 15 000 | 3,085 | 2,473 | 19,8 % |
+| Organique, site intérieur, 10 000 | 3,169 | 2,576 | 18,7 % |
+| Mongol, 800 | 1,759 | 1,608 | 8,6 % |
+| Village organique, 600 | 0,644 | 0,633 | 1,6 % |
+
+Pour atteindre **−50 % en cumul**, il reste **10,11 s à gagner** sur les 46,00 s actuelles, soit 22,0 %. Pour **−75 %**, il reste **28,05 s**, soit 61,0 %. Si les quatre autres étapes restent fixes, cela demande de réduire le temps actuel de `quarters` de **25,6 %** et **71,1 %** respectivement. Le suivi par ville permet de voir combien atteignent chaque seuil et d’éviter qu’une forte accélération sur la côte masque un village qui stagne.
+
+Calcul à partir des colonnes `beforeMs` de `implementation-1130/final/comparison-reference-corrected.json` et `afterMs` de `fouille-1130/second/comparison-qualified.json`, appariées par ville et par étape sous `web/out/profilage-native-10/`. [Référence initiale](PROFILAGE_QUARTIERS_2026-11-30.md) · [Mesure actuelle](OPTIMISATION_ROUTAGE_CADASTRE_REMPARTS_2026-11-30.md)
+
 ## Où passent les secondes ?
 
 | Ville | Temps public de `quarters` | Détail du passage instrumenté | Conséquence |
@@ -57,7 +78,7 @@ Fable 5.2 xhigh a fait un audit du code, puis une seconde lecture avec accès au
 - **Côte romaine : essayer deux groupes au lieu de trois.** Fable propose de laisser le premier essai seul quand le segment direct convient. Quand il exige le treillis, le grouper avec les suivants. Sur la séquence coûteuse, on passerait de **1 + 8 + 7 à 8 + 8** sur le profil natif. Les routes candidates, leur rang et le nombre d’essais consommés jusqu’au premier admissible doivent rester identiques. Garder la limite de concurrence de la cible et le budget de la source. Un premier essai coûteux mais admissible provoquerait du calcul spéculatif : mesurer aussi ce cas, les cycles et le pic mémoire. Le journal donne 1,867 s pour l’ensemble de la réservation, sans décomposer les temps par groupe. Nous retirons toute prévision de secondes gagnées avant cette mesure. [Ordonnancement et restitution du budget](../rust/crates/core/src/urban/springs.rs#L204)
 - **Grande ville : le cache cadastral marche déjà lors des dernières passes.** Sur les quatre vérifications, les couples succès/échecs de découpe d’îlot sont `1/1923`, `419/1440`, `1854/4` et `1857/1`. La génération des parcelles descend de **355 à 23 ms**, tandis que leur affectation prend encore **119 et 120 ms** aux deux dernières vérifications. Agrandir ce cache offrirait très peu sur ces deux dernières coupes. Un traitement incrémental peut réutiliser les faits géométriques des lots intacts et les voisinages dont les contacts sont restés identiques. Il faut rejouer les décisions de réservation et d’affectation dans l’ordre global, car une seule rue retirée peut changer à qui revient le dernier logement. Le partage des faits n’est intéressant que si son coût bat la reconstruction complète. [Entrées de la découpe](../rust/crates/core/src/urban/parcels/cadastre.rs#L132) · [Consommateurs de l’affectation](../rust/crates/core/src/urban/trim.rs#L112)
 
-## Ordre proposé et objectif de 10 %
+## Ordre proposé et part de `quarters` à titre de diagnostic
 
 1. **Halfling et 100 000 habitants** : compter les essais cadastraux dominés, tester le rejet avant géométrie et le rejet après le premier côté. Comparer les pièces élues à la recherche exhaustive et les cycles de `quarters`.
 2. **Persan et Halfling** : séparer préparation, solveur et conversion sur les découpes sèches à froid. Essayer les opérandes fixes si la préparation pèse. Sur les quais, compter les segments visités pour savoir si l’index se justifie. Comparer chaque contour, trous et ordre des sommets compris.
