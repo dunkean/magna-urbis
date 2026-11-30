@@ -114,7 +114,9 @@ export function worldTreesAvailable(world: World | undefined, settings: V2Settin
 }
 /** Time a composition slice may take (ms), and how long an idle callback may wait before it runs anyway. */
 const SLICE_MS = 4,
-  IDLE_TIMEOUT_MS = 300;
+  VISIBLE_SLICE_MS = 12,
+  IDLE_TIMEOUT_MS = 300,
+  VISIBLE_IDLE_TIMEOUT_MS = 50;
 
 export class WorldVolumes {
   /** What the buildings layer and the trees layer read: the products of the last `refresh`. */
@@ -201,6 +203,8 @@ export class WorldVolumes {
   private lookOf?: { stamp: string; key: string; city: unknown; resolved?: ResolvedAppearance; look?: VolumeTownLook };
   /** The composition in progress, and its idle callback. */
   private job?: Generator<void, void>;
+  private jobStarted = 0;
+  private jobActiveMs = 0;
   private idle?: number;
   private timer?: ReturnType<typeof setTimeout>;
 
@@ -210,6 +214,7 @@ export class WorldVolumes {
     private readonly relief: () => TerrainHeights | undefined,
     topView: () => boolean = () => false,
     private readonly section: () => CaveSection | undefined = () => undefined,
+    private readonly visibleWork = () => false,
   ) {
     this.buildings = {
       scene: () => {
@@ -313,6 +318,8 @@ export class WorldVolumes {
       water: this.waterAt(world),
     };
     this.job = this.compose(world, r, resolved, heights, ground, shown, buildingsOnly);
+    this.jobStarted = performance.now();
+    this.jobActiveMs = 0;
     this.schedule();
   }
 
@@ -327,16 +334,21 @@ export class WorldVolumes {
       this.idle = this.timer = undefined;
       const job = this.job;
       if (!job) return;
-      const started = performance.now();
-      while (performance.now() - started < SLICE_MS)
+      const started = performance.now(),
+        budget = this.visibleWork() ? VISIBLE_SLICE_MS : SLICE_MS;
+      while (performance.now() - started < budget)
         if (job.next().done) {
-          if (this.job === job) this.job = undefined;
+          if (this.job === job) {
+            this.job = undefined;
+            performance.measure('v2work:volumes', { start: this.jobStarted, detail: { activeMs: this.jobActiveMs + performance.now() - started } });
+          }
           this.map.compose();
           return;
         }
+      this.jobActiveMs += performance.now() - started;
       this.schedule();
     };
-    if (typeof requestIdleCallback === 'function') this.idle = requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
+    if (typeof requestIdleCallback === 'function') this.idle = requestIdleCallback(run, { timeout: this.visibleWork() ? VISIBLE_IDLE_TIMEOUT_MS : IDLE_TIMEOUT_MS });
     else this.timer = setTimeout(run, 16);
   }
 
@@ -539,7 +551,7 @@ export class WorldVolumes {
     }
     const next: TreeSource = {
       field,
-      occupation: v2ForestOccupation(world),
+      occupation: v2ForestOccupation(world, resolved.ground.style === 'render-v2' ? this.forestReady : undefined),
       seed: ground.seed >>> 0,
       climate: ground.climate,
       renderV2: ground.renderV2 ?? 0,

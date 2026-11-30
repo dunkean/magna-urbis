@@ -4,7 +4,8 @@
  * Built once per context by the draped ground (drapedGround.ts), which fills the instances and the uniforms.
  */
 import { LATTICE, MAX_PATCHES } from './patches';
-import { TERRAIN_FS, TERRAIN_VS } from './terrainShader';
+import { terrainFragmentSource, TERRAIN_VS } from './terrainShader';
+import { noteSatelliteLightLink, satelliteLightUniforms } from '../live/satelliteLight';
 
 /** Floats of an instance: aSquare (4), aTile (3), aDrape (4), one of padding. */
 export const SQUARE_FLOATS = 12;
@@ -39,11 +40,13 @@ const UNIFORMS = [
 ] as const;
 type UniformName = (typeof UNIFORMS)[number];
 
-function link(gl: WebGL2RenderingContext): WebGLProgram {
+function link(gl: WebGL2RenderingContext, material: boolean): WebGLProgram {
+  const started = performance.now(),
+    fragment = terrainFragmentSource(material);
   const program = gl.createProgram()!;
   for (const [type, source] of [
     [gl.VERTEX_SHADER, TERRAIN_VS],
-    [gl.FRAGMENT_SHADER, TERRAIN_FS],
+    [gl.FRAGMENT_SHADER, fragment],
   ] as const) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
@@ -53,19 +56,25 @@ function link(gl: WebGL2RenderingContext): WebGLProgram {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`World terrain program: ${gl.getProgramInfoLog(program)}`);
+  if (material) noteSatelliteLightLink('tilted', started, TERRAIN_VS, fragment);
   return program;
 }
 
 export class TerrainMesh {
   readonly program: WebGLProgram;
   readonly uniforms = {} as Record<UniformName, WebGLUniformLocation | null>;
+  readonly lightUniforms?: ReturnType<typeof satelliteLightUniforms>;
   private readonly vao: WebGLVertexArrayObject;
   private readonly lattice: WebGLBuffer;
   private readonly indices: WebGLBuffer;
   private readonly instances: WebGLBuffer;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {
-    this.program = link(gl);
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    material = false,
+  ) {
+    this.program = link(gl, material);
+    if (material) this.lightUniforms = satelliteLightUniforms(gl, this.program);
     for (const name of UNIFORMS) this.uniforms[name] = gl.getUniformLocation(this.program, name);
     const side = LATTICE + 1,
       points = new Float32Array(side * side * 2),

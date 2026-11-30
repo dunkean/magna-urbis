@@ -501,6 +501,7 @@ function grainLevels(kind: RoofPattern): GrainCanvas[] | null {
 export const coverGrainTiles = (kind: CoverGrain): readonly (OffscreenCanvas | HTMLCanvasElement)[] | null => grainLevels(kind);
 export const COVER_GRAIN_TILE = GRAIN_TILE,
   COVER_GRAIN_LEVELS = GRAIN_LEVELS,
+  COVER_GRAIN_MAX_MPP = GRAIN_GONE,
   /** Metres per pixel of the finest grain tile. */ COVER_GRAIN_PX_M = GRAIN_PX_M;
 /** The grain marks of the top view (coverGrainPattern at coverGrainFrame's level and strength) on a roof face in
  * volume. `uCoverGrain`: the tiles of COVER_GRAINS as layers, their levels as mips (premultiplied); `family` 1 + index

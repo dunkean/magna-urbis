@@ -689,6 +689,25 @@ describe('optional layer diagnostics', () => {
 });
 
 describe('building level cache', () => {
+  it('builds the levels the top view requests and defers the off-screen overview', () => {
+    const heights = relief(2400),
+      scene = town(80, heights, 12),
+      cache = new BuildingBlockCache(mockGl(), () => undefined),
+      paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
+      seat = worldSeat(heights, heights.exaggeration);
+    cache.setBlocks(grouped(scene, heights));
+    const [visible, offscreen] = cache.slots;
+    visible.seen = 1;
+    visible.need = 1;
+    const built = vi.fn();
+    expect(cache.work(Infinity, 1, paint, seat, built, false)).toBe(false);
+    expect(built).toHaveBeenCalledOnce();
+    expect(visible.levels[0]).toBeDefined();
+    expect(offscreen.levels.some(Boolean)).toBe(false);
+    cache.work(Infinity, 1, paint, seat, built);
+    expect(offscreen.levels.at(-1)).toBeDefined();
+  });
+
   it('uploads the same cell draws and vertex attributes across multiple mesh parts', () => {
     const heights = relief(2400),
       scene = town(80, heights, 12);

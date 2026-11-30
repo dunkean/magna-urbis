@@ -1,4 +1,5 @@
 import { GROUND_PAGE_LAYERS } from './contract';
+import { SATELLITE_LIGHT_GLSL } from '../live/satelliteLight';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 /**
  * GLSL of the terrain of the world view (contract.ts), linked by terrainMesh.ts.
@@ -95,7 +96,7 @@ void main() {
   vWorld = vec3(uTarget.xy + place, height * uGrid.w);
 }`;
 
-export const TERRAIN_FS = `#version 300 es
+export const terrainFragmentSource = (material: boolean) => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
 uniform sampler2DArray uTiles;
 uniform highp usampler2D uTreeIds;
@@ -117,6 +118,13 @@ ${ROAD_SQUEEZE_FIELD_GLSL}
 in vec3 vUv; in vec3 vDrapeUv; in vec2 vSlope; in float vDistance; in vec3 vWorld;
 flat in vec2 vPerMetre;
 out vec4 outColor;
+${
+  material
+    ? `uniform vec3 uEye;
+uniform vec3 uTarget;
+${SATELLITE_LIGHT_GLSL}`
+    : ''
+}
 float caveHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float caveNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(caveHash(i), caveHash(i + vec2(1.0, 0.0)), f.x), mix(caveHash(i + vec2(0.0, 1.0)), caveHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
@@ -145,7 +153,10 @@ vec3 caveGround(vec3 rgb, vec3 normal) {
   }
   return rgb * (vec3(0.92, 0.97, 1.05) * ambient + lamps * mix(0.45, 0.9, dark));
 }
-// RGB8 stores lattice X/Y modulo 256 and the level plus the parity of the root block.
+${
+  material
+    ? ''
+    : `// RGB8 stores lattice X/Y modulo 256 and the level plus the parity of the root block.
 bool modelAt(vec2 uv,vec2 world){
   ivec2 n=textureSize(uTiles,0).xy;
   ivec2 pixel=clamp(ivec2(uv*vec2(n)),ivec2(0),n-1);
@@ -170,6 +181,7 @@ vec3 groundSample(vec2 uv,vec2 world){
   if(uHasTrees==1&&fract(vUv.z)>.125&&modelAt(uv,world))
     return textureLod(uCrownTiles,vec3(uv,floor(vUv.z)),0.).rgb;
   return textureLod(uTiles,vec3(uv,vUv.z),0.).rgb;
+}`
 }
 void main() {
   // Ground seen at a low angle is squeezed along the screen's vertical, and a tile minified there shimmers: four
@@ -180,7 +192,10 @@ void main() {
   vec2 along = dFdy(uv);
   float squeeze = length(along) / max(length(dFdx(uv)), 1e-9);
   float excess = max(0.0, 1.0 - 1.0 / max(squeeze, 1e-9));
-  vec2 spread = along * excess;
+  ${
+    material
+      ? `vec3 rgb = lightSatellite(vec3(uv, vUv.z), vPerMetre.x, uEye + uTarget - vWorld);`
+      : `vec2 spread = along * excess;
   vec2 world=vWorld.xy+push;
   vec3 rgb;
   if(dot(spread,spread)*float(textureSize(uTiles,0).x*textureSize(uTiles,0).x)<.04){
@@ -189,6 +204,7 @@ void main() {
     vec2 ds=spread/vPerMetre.x;
     rgb=.25*(groundSample(uv-.375*spread,world-.375*ds)+groundSample(uv-.125*spread,world-.125*ds)
             +groundSample(uv+.125*spread,world+.125*ds)+groundSample(uv+.375*spread,world+.375*ds));
+  }`
   }
   // The map drape over the ground, with the same four samples: its tile is of the same tiling, so its coordinates
   // are squeezed as the ground's. The level is explicit (the tiles have one) because the lookup is inside a branch.
@@ -203,7 +219,7 @@ void main() {
     outColor = vec4(mix(rgb, uHaze, smoothstep(uCave.y, uCave.z, vDistance) * uCave.x), 1.0);
     return;
   }
-  rgb *= clamp(1.0 + uAir.x * (dot(normal, uLight) - uLight.z), 0.72, 1.18);
+  ${material ? '' : 'rgb *= clamp(1.0 + uAir.x * (dot(normal, uLight) - uLight.z), 0.72, 1.18);'}
   float haze = min(0.62, 1.0 - exp(-pow(vDistance / uAir.y, 2.0) * 0.11)) * uAir.z;
   outColor = vec4(mix(rgb, uHaze, haze), 1.0);
 }`;

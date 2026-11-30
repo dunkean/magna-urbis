@@ -68,7 +68,7 @@ export function passKeys(i: PassInput): Record<PassName, string> {
   const woods = mode === 'gpu' && paperWoodsEnabled(r, l.landuse) ? [r.palette.mapStyle, r.palette.colors?.forest] : undefined;
   return {
     terrainData: j(v.terrain, rel(i), mode),
-    terrainLook: j(k.terrainLook, i.effective, mode, rel(i), l.decor, l.background, v.terrain, woods, ...(mode === 'cpu' ? [k.terrainBase, k.forest, k.water, l.water, l.terrain, i.forestEffective, v.roads, v.landuse, v.cities, v.settlements] : [])),
+    terrainLook: j(k.terrainLook, i.effective, mode, rel(i), l.decor, l.background, v.terrain, woods, ...(mode === 'cpu' ? [k.terrainBase, k.forest, k.water, l.water, l.terrain, i.forestEffective, v.roads, v.landuse, v.cities, v.settlements, ...(r.ground.style === 'render-v2' ? [i.moats] : [])] : [])),
     forest: mode === 'cpu' ? 'in-terrain' : j(k.forest, v.terrain, v.roads, v.landuse, v.cities, v.settlements, i.forestEffective, rel(i)),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
     water: j(k.water, v.terrain, l.water, mode, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),

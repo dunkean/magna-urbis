@@ -109,12 +109,12 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
     actions.syncExportOptions();
   }
 
-  /** A burst of control changes repaints once, 120 ms after the last one. */
-  function scheduleAppearance(): void {
+  /** Coalesce a burst of controls, giving cancellable Satellite season changes the next turn. */
+  function scheduleAppearance(immediate = false): void {
     wanted++;
     clearTimeout(state.renderTimer);
     document.removeEventListener('visibilitychange', runScheduledAppearance);
-    state.renderTimer = setTimeout(runScheduledAppearance, 120);
+    state.renderTimer = setTimeout(runScheduledAppearance, immediate ? 0 : 120);
   }
 
   function runScheduledAppearance(): void {
@@ -139,12 +139,15 @@ export function mountAppearanceControls(state: PageState, actions: PageActions):
 
   watchDisplayPending(state.viewLoading, state.canvas, () => state.client.displayPending());
 
+  const change = (path?: string): void => {
+    state.projectRevision++;
+    const satelliteSeason = path === 'appearance.composition.effects.season' && currentComposition(state.settings).ground.variant === 'render-v2';
+    actions.scheduleAppearance(satelliteSeason);
+  };
+
   state.sceneControls = mountSceneControls($('#scene-controls'), {
     getSettings: () => state.settings,
-    onChange: () => {
-      state.projectRevision++;
-      actions.scheduleAppearance();
-    },
+    onChange: change,
   });
 
   insertHTML($('.style-control'), 'beforeend', '<span id="render-status" class="hint" role="status" aria-live="polite" hidden></span><div id="render-controls" hidden></div>');
@@ -153,10 +156,7 @@ export function mountAppearanceControls(state: PageState, actions: PageActions):
     getSettings: () => state.settings,
     getWorld: () => state.world,
     getStyleSelectors: () => [$<HTMLSelectElement>('#map-style')],
-    onChange: () => {
-      state.projectRevision++;
-      actions.scheduleAppearance();
-    },
+    onChange: change,
   });
 
   // A map GPU loss recovered in place, in the light profile (glContextRecovery.ts): say so once.

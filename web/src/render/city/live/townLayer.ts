@@ -74,7 +74,6 @@ interface Look {
   /** What the look reads of its appearance; another appearance with the same key keeps the prepared tables. Empty: never shared. */
   key: string;
 }
-const LODS: readonly CityLod[] = ['far', 'mid', 'near', 'close'];
 const finite = (value: number | undefined, fallback: number, min: number, max: number): number => (value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback);
 
 /** Metres per pixel of each level of detail for the warm-up draw (inside each band of CITY_LOD_LIMITS). */
@@ -156,7 +155,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   let yardsFor: readonly (readonly YardBoundary[] | undefined)[] | undefined;
   /** What the towns hold that decides whether a frame is the picture at rest (counted once per scene and extras, in
    * `work`), and the last answer of `restExact` with the state it was given for. */
-  let content: TownContent | undefined;
+  let content: TownContent | 'plan' | undefined;
   let rest: { look: Look; level: CityLod; dpr: number; farRaster: boolean; snow: number; content: TownContent; gaps: readonly string[] } | undefined;
   /** The options `ready` checked for a frame, reused by its `draw`. */
   let checked: { frame: LiveFrame; options: CityGlDrawOptions; level: CityLod } | undefined;
@@ -382,13 +381,12 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     } while (performance.now() - start < budget);
     return false;
   };
-  /** The programs of the far rasters and of the canopy: issued together, finished when linked (one per call without
-   * parallel compile). True while one remains. */
-  function programsStep(): boolean {
-    const farLinked = far.linked;
+  /** Link only programs this look draws. On hosts without parallel compile link one per call. */
+  function programsStep(l: Look): boolean {
+    const farLinked = !l.farTown || far.linked;
     if (!farLinked) far.link(parallelLink);
-    if (parallelLink || farLinked) canopy.link(parallelLink);
-    return !(far.linked && canopy.linked);
+    if (l.canopy && (parallelLink || farLinked)) canopy.link(parallelLink);
+    return (l.farTown && !far.linked) || (l.canopy && !canopy.linked);
   }
   /** The whole layer into `frame.target`: the town, the far rasters, the canopy. Creates nothing (`check` and the
    * warm-up saw to it). `warmup`: every draw kind of the level at least once, into the warm-up target. */
@@ -513,12 +511,12 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (disposed) return 'disposed';
     if (broken) return 'broken';
     if (!renderer) return 'no renderer';
-    if (!renderer.programsLinked || !far.linked || !canopy.linked) return 'linking programs';
+    const l = lookNow();
+    if (!renderer.programsLinked || (l.farTown && !far.linked) || (l.canopy && !canopy.linked)) return 'linking programs';
     if (!requested) return merging ? 'merging' : 'no scene requested';
     // A later building tier packing or uploading keeps the uploaded one drawable; only the first scene waits.
     if (!renderer.ready) return renderer.packing ? 'packing' : 'scene not uploaded';
     if (renderer.pendingUpload) return 'upload pending';
-    const l = lookNow();
     if (l.reason) return l.reason;
     // Natural roofs take the grain marks and the snow's mean tone: the tiles are uploaded and measured in work first.
     if (!grainReady(l)) return 'roof grain';
@@ -600,7 +598,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (planOnly()) return !!content && !notReady(frame) && !(lookNow().base.layers as CityLayers).quarters;
       // Strict: any element the Canvas town would paint differently keeps its repaint at rest. Read by the probes:
       // what is still missing for this frame.
-      const held = content,
+      const held = content === 'plan' ? undefined : content,
         l = lookNow(),
         gaps = held && !notReady(frame) ? restGaps(frame, l, selectCityLod(1 / frame.view.scale, lod), held) : undefined;
       (globalThis as { __muLiveCityGaps?: readonly string[] }).__muLiveCityGaps = gaps;
@@ -626,13 +624,15 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // A lost context compiles nothing: wait for the restore (contextLost dropped the renderer).
       if (disposed || broken || gl.isContextLost()) return false;
       const start = performance.now(),
-        moving = !!frame?.moving;
+        moving = !!frame?.moving,
+        l = lookNow();
+      let linking: boolean;
       try {
         if (!renderer) renderer = createCityGlRendererOn(gl, { onInvalidate: () => env.invalidate() });
         // Programs: issued at once and polled (parallel compile), never linked by a draw.
         const linkingRenderer = renderer.programsStep(),
-          linkingOwn = programsStep();
-        if (linkingRenderer || linkingOwn) return true;
+          linkingOwn = programsStep(l);
+        linking = linkingRenderer || linkingOwn;
       } catch (error) {
         broken = true;
         console.warn('Live town programs unavailable', error);
@@ -665,10 +665,16 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         stats.buildMs = (stats.buildMs ?? 0) + performance.now() - start;
         return true;
       }
-      if (renderer.packing || renderer.pendingUpload) return workUploads(budgetMs, start, moving);
+      if (renderer.packing) return workUploads(budgetMs, start, moving) || linking;
+      if (linking) return true;
+      if (renderer.pendingUpload) return workUploads(budgetMs, start, moving);
       if (!renderer.ready) return building > 0;
       // What only the top view shows waits for it: a tilted frame has the plan in the map drape and the buildings as volumes.
       const tilted = !!frame?.camera.tilted;
+      if (tilted && preparing) {
+        preparing.steps.return();
+        preparing = undefined;
+      }
       // Large towns: the tier of a resting view (base items, or the detail of the visible tiles), as the exact town
       // swaps it. A moving view keeps the uploaded tier.
       if (frame && !parked && withBuildings && !planOnly() && towns.buildingsFor && !moving && !building && !tilted) {
@@ -680,8 +686,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         }
       }
       if (!frame || !requested) return building > 0;
-      const l = lookNow(),
-        water = env.water?.();
+      const water = env.water?.();
       if (l.lamps && !lamps.ready(requested, towns.houses())) {
         if (lamps.step(requested, towns.houses(), parallelLink, towns.uploadOptions)) {
           drapeRevision++;
@@ -712,73 +717,63 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         stats.prepareMs = performance.now() - t;
         return true;
       }
-      const own = selectCityLod(1 / frame.view.scale, lod);
-      // Colour tables, one level of detail at a time in slices: the view's level first, then the others, so a zoom
-      // across a level finds its tables kept.
-      if (preparing || (preparedLods.size < LODS.length && !tilted && !(coming && preparedLods.has(own)))) {
-        if (!preparing) {
-          const level = preparedLods.has(own) ? LODS.find(x => !preparedLods.has(x))! : own;
-          preparing = { level, steps: renderer.prepareSteps(optionsFor(frame, l, level)) };
-        }
-        const job = preparing,
-          t = performance.now();
-        advance(job.steps, start, budgetMs, () => {
-          preparedLods.add(job.level);
-          preparing = undefined;
-        });
-        stats.prepareMs = performance.now() - t;
-        return true;
-      }
-      // Warm-up, one level per call (own level first), at rest or for the level the moving view needs.
-      const cold = tilted ? undefined : !warmedLods.has(own) ? own : moving ? undefined : LODS.find(x => !warmedLods.has(x));
-      if (cold) {
-        const t = performance.now();
-        try {
-          warmLevel(frame, l, cold);
-        } catch (error) {
-          broken = true;
-          console.warn('Live town warm-up failed', error);
-          return false;
-        }
-        warmedLods.add(cold);
-        stats.warmMs = performance.now() - t;
-        return true;
-      }
-      // Retained extras, at rest: lot enclosures, canopy, far rasters (one item per call). Each change draws differently:
-      // the levels are warmed up again.
-      if (moving) return building > 0;
       try {
-        const lists = towns.enclosures();
-        if (!yardsFor || yardsFor.length !== lists.length || yardsFor.some((x, i) => x !== lists[i])) {
-          const changed = renderer.setYards(lists);
-          yardsFor = lists;
-          if (!changed) return true;
-          content = undefined;
-          meshBytes = renderer.stats().gpuBytes;
-          stats.gpuBytes = bytes();
-          // New enclosure colour tables: prepared again (a few texels), then warmed.
-          unprepare();
-          drapeRevision++;
-          return true;
+        const mpp = 1 / frame.view.scale;
+        // Upload extras before preparing tables or warming draws that use them.
+        if (!moving) {
+          const lists = towns.enclosures();
+          if (!yardsFor || yardsFor.length !== lists.length || yardsFor.some((x, i) => x !== lists[i])) {
+            const changed = renderer.setYards(lists);
+            yardsFor = lists;
+            if (changed) {
+              content = undefined;
+              meshBytes = renderer.stats().gpuBytes;
+              stats.gpuBytes = bytes();
+              unprepare();
+              drapeRevision++;
+            }
+          }
+          if (!tilted && l.canopy && canopy.set(towns.canopies())) {
+            stats.gpuBytes = bytes();
+            warmedLods.clear();
+            content = undefined;
+          }
+          if (!tilted && l.farTown && mpp > FAR_TOWN_FADE[0] && far.work(towns.farTowns(), l.far, moving)) {
+            stats.farTextures = far.count;
+            stats.gpuBytes = bytes();
+            warmedLods.clear();
+            return true;
+          }
         }
         if (tilted) return building > 0;
-        if (canopy.set(towns.canopies())) {
-          stats.gpuBytes = bytes();
-          warmedLods.clear();
-          content = undefined;
-          return true;
+        const own = selectCityLod(mpp, lod);
+        // Prepare the level that this camera draws. A later zoom can reuse a
+        // previous level or prepare the new one on demand.
+        if (preparing && preparing.level !== own) {
+          preparing.steps.return();
+          preparing = undefined;
         }
-        if (l.farTown && far.work(towns.farTowns(), l.far, moving)) {
-          stats.farTextures = far.count;
-          stats.gpuBytes = bytes();
-          warmedLods.clear();
-          return true;
+        if (!preparedLods.has(own)) {
+          preparing ??= { level: own, steps: renderer.prepareSteps(optionsFor(frame, l, own)) };
+          const t = performance.now();
+          const done = advance(preparing.steps, start, budgetMs, () => {
+            preparedLods.add(own);
+            preparing = undefined;
+          });
+          stats.prepareMs = performance.now() - t;
+          if (!done || performance.now() - start >= budgetMs) return true;
         }
-        // Last: what the towns hold, for `restExact` (one pass over the scene).
-        if (!content && requested && !building) {
-          content = townContent(requested, built);
+        if (!warmedLods.has(own)) {
+          const t = performance.now();
+          warmLevel(frame, l, own);
+          warmedLods.add(own);
+          stats.warmMs = performance.now() - t;
+        }
+        // The volume plan is authoritative. Only the flat town needs a content
+        // survey to decide whether it differs from the Canvas picture at rest.
+        if (!moving && !building && (!content || (flatTier && content === 'plan'))) {
+          content = flatTier ? townContent(requested, built) : 'plan';
           env.invalidate();
-          return true;
         }
       } catch (error) {
         broken = true;

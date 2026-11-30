@@ -160,7 +160,7 @@ export class DisplayReadiness {
     while (!this.map.disposed && (this.pendingWork() || !this.map.request?.has('visible-complete'))) {
       signal?.throwIfAborted();
       if (ground.programError) throw ground.programError;
-      this.map.repaint();
+      this.map.compose();
       await nextFrame(signal);
     }
   }

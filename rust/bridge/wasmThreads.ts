@@ -67,9 +67,10 @@ function rememberedFailure(): string | undefined {
   }
 }
 /** Options for `new Worker(...)` / Vite `?worker` constructors: carries the setting and the device class. */
-export function wasmWorkerOptions(name = 'magna-wasm'): WorkerOptions {
+export function wasmWorkerOptions(name = 'magna-wasm', threadCount?: number): WorkerOptions {
   const setting = wasmThreadsSetting();
-  return { name: deviceWorkerName(`${name} threads=${workerFailure || (setting === 'auto' && (startupFailureThisVisit || rememberedFailure())) ? 'off' : setting}`) };
+  const limit = threadCount === undefined ? '' : ` threadCount=${threadCount}`;
+  return { name: deviceWorkerName(`${name} threads=${workerFailure || (setting === 'auto' && (startupFailureThisVisit || rememberedFailure())) ? 'off' : setting}${limit}`) };
 }
 let workerFailure: string | undefined;
 /**
@@ -96,12 +97,17 @@ export function wasmThreadCount(handheld = handheldDevice()): number {
   return Math.max(1, Math.min(cores - 1, MAX_WASM_THREADS, small ? 3 : MAX_WASM_THREADS));
 }
 
+function workerThreadCount(): number {
+  const count = inWorker() ? Number(/(?:^|\s)threadCount=(\d+)\b/.exec(scope.name ?? '')?.[1]) : NaN;
+  return Number.isInteger(count) && count >= 1 && count <= 15 ? count : wasmThreadCount();
+}
+
 /** What the loader would choose here, without loading anything. */
 export function expectedWasmThreads(setting = wasmThreadsSetting()): WasmThreadsInfo {
   if (setting === 'off') return { setting, mode: 'single', threads: 1 };
   if (setting === 'pool') return { setting, mode: 'pool', threads: wasmThreadCount() };
   const reason = !threadsIsolated() ? 'page not cross-origin isolated (no SharedArrayBuffer)' : !threadsPackageBuilt() ? 'pkg/wasm-threads not built' : undefined;
-  return reason ? { setting, mode: 'single', threads: 1, reason } : { setting, mode: 'threads', threads: wasmThreadCount() };
+  return reason ? { setting, mode: 'single', threads: 1, reason } : { setting, mode: 'threads', threads: workerThreadCount() };
 }
 
 let current: WasmThreadsInfo | undefined;

@@ -61,6 +61,8 @@ export interface Ground {
   readonly gpuCanvas: HTMLCanvasElement;
   /** The terrain renderer holds the current terrain and can draw it. */
   readonly gpuActive: boolean;
+  readonly ownsSatelliteMaterial: boolean;
+  readonly satelliteRivers?: Float32Array;
   /** CPU ground: the terrain raster of the whole map. */
   readonly base?: HTMLCanvasElement;
   /** Illustrated ground: its washes and stamps. */
@@ -218,6 +220,8 @@ export interface DrawnFrame extends ViewFrame {
 
 /** How an exact frame is painted (ExactFrame.paint). */
 export interface ExactPaint {
+  /** Show the CPU ground preview while the live layer warms. */
+  groundOnly?: boolean;
   /** The exact renderers paint in steps, at the display quality, and ask for the frame again as they progress.
    * False: one complete synchronous paint at full quality (captures, exports). */
   readonly stepwise: boolean;

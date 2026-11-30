@@ -130,7 +130,7 @@ export class ComposedView {
   private restoreTimer?: ReturnType<typeof setTimeout>;
   private retryTimer?: ReturnType<typeof setTimeout>;
   /** The objects the live layers were made from: a new terrain renderer, cartography or city map gets new layers. */
-  private owners: { gpu?: TerrainRenderer; terrain?: TerrainData; cartography?: CanvasRenderer; city?: NativeCityMap; text?: boolean; volumes?: boolean; /** The ground layer had a renderer to bake from. */ ground?: boolean } = {};
+  private owners: { gpu?: TerrainRenderer; material?: boolean; terrain?: TerrainData; cartography?: CanvasRenderer; city?: NativeCityMap; text?: boolean; volumes?: boolean; /** The ground layer had a renderer to bake from. */ ground?: boolean } = {};
   /** The compositor's canvas and the exact canvases are in the page. */
   private onPage = false;
   /** Off the page, waiting for the first tile of the ground layer: its baking goes on. */
@@ -202,6 +202,7 @@ export class ComposedView {
       () => this.relief(),
       () => this.volumeBuildings,
       () => this.caveSection(),
+      () => this.volumeBuildings && this.motion.phase() === 'resting' && !map.request?.has('visible-complete'),
     );
   }
 
@@ -272,7 +273,7 @@ export class ComposedView {
     if (r.target !== 'view2d') return 'not the 2D view';
     if (ground.fantasy || isFantasyStyle(r.ground.style)) return 'illustrated ground';
     // The GPU terrain renderer, or the CPU raster of a look without relief (GroundProducts.groundTiles).
-    if (!ground.groundTiles()) return 'CPU ground';
+    if (!ground.groundTiles() && (!ground.ownsSatelliteMaterial || ground.programError)) return 'CPU ground';
     const live = (this.live ??= createLiveCompositor({
       invalidate: map.compose,
       quality: getDisplayQuality,
@@ -310,10 +311,18 @@ export class ComposedView {
     }
     reportMachineCompositor(true);
     if (this.volumeBuildings && !live.hasLayer('buildings')) return 'building meshes unavailable';
+    if (this.volumeBuildings) this.volumes.refresh();
     if (!live.hasLayer('ground')) return 'no ground layer';
     // No baked tile covers the view yet and nothing stands in for the ground: a composed frame would show bare paper.
     // The miniature's capture stands in for the top view only; a tilted frame draws no stand-in.
-    if (!live.layerReady('ground', view, w, h, this.liveRatio(dpr)) && (isTilted(view) || !ground.miniGround())) return GROUND_WARMING;
+    const ratio = this.liveRatio(dpr);
+    if (!live.layerReady('ground', view, w, h, ratio)) {
+      if (ground.ownsSatelliteMaterial) {
+        // A ready worker root only needs uploading. Give it a slice in this frame while the compositor is warming.
+        live.advanceLayer('ground', REST_SLICE_MS);
+        if (!live.layerReady('ground', view, w, h, ratio)) return GROUND_WARMING;
+      } else if (isTilted(view) || !ground.miniGround()) return GROUND_WARMING;
+    }
     return undefined;
   }
 
@@ -338,13 +347,16 @@ export class ComposedView {
       { ground, cartography, town } = this.parts;
     // One ground layer per terrain and renderer: the baked tiles of another terrain must never show under this one (a
     // stale tile is only a fair stand-in for the same terrain in another look).
-    if (owners.gpu !== ground.gpu || owners.terrain !== map.native) {
+    const material = ground.ownsSatelliteMaterial;
+    if (owners.gpu !== ground.gpu || owners.terrain !== map.native || owners.material !== material) {
       owners.gpu = ground.gpu;
       owners.terrain = map.native;
+      owners.material = material;
       owners.ground = false;
       live.setLayer(
         'ground',
         (this.groundLayer = createLiveGroundLayer(gl, {
+          material,
           renderer: () => ground.groundTiles(),
           treeMaterials: () => !!this.volumes.trees.inputs(),
           treeSelection: frame => this.trees?.selection(frame),
@@ -554,7 +566,10 @@ export class ComposedView {
     // progressed, the names were being prepared), else the compositor alone (a ground tile arrived, the page asked
     // for a frame of the same content).
     if (this.rest === 'due' || this.rest === 'painting' || this.awaited || this.paintedRevision !== map.paintRevision) this.restFrame(live, view, w, h, dpr, now);
-    else this.composeFrame(live, view, w, h, dpr, false, now);
+    else {
+      this.composeFrame(live, view, w, h, dpr, false, now);
+      this.readiness.notePresented();
+    }
   }
   private viewRested = (): void => {
     if (!this.map.disposed && this.map.world) this.map.repaint();
@@ -854,7 +869,9 @@ export class ComposedView {
   /** Pending work that only concerns the view on screen: the picture at rest, a live layer preparing it, the town paint. */
   pendingViewOnly(): number {
     const visibleVolumes = !!this.volumeBuildings && this.map.exportLayers.city !== false;
-    const volumes = this.tilted || visibleVolumes ? Number(this.volumes.pending()) + Number(!!this.live?.layerPending('buildings')) + Number(visibleVolumes && !this.buildings?.presented()) : 0;
+    const volumes = Number((this.tilted || visibleVolumes) && this.volumes.pending())
+      + Number(this.tilted && !!this.live?.layerPending('buildings'))
+      + Number(visibleVolumes && !this.buildings?.presented());
     const forest = !!(this.tilted && this.live?.active() && this.trees?.pendingPresentation());
     // A completed paint job still owes its final presentation frame. Tilted and fallback frames do not use `rest`.
     const picture = !this.tilted && this.live?.active() && (this.rest === 'due' || this.rest === 'painting');

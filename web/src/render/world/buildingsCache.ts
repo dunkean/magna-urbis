@@ -288,7 +288,7 @@ export class BuildingBlockCache {
     }
   };
 
-  work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void): boolean {
+  work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void, prepareOverview = true): boolean {
     let built = false;
     // Visibility and demand are fixed for this work slice. Once all requested levels are ready, the remaining jobs
     // are background overviews in slot order.
@@ -315,7 +315,7 @@ export class BuildingBlockCache {
         if (next) {
           this.pending = this.startJob(next, level);
           countWork('volumes.blockLevel');
-        } else if (!this.spilled) {
+        } else if (prepareOverview && !this.spilled) {
           // Not once the budget has spilled: an overview built then evicts another, which is bare again, without end.
           while (this.overviewCursor < this.slots.length && this.slots[this.overviewCursor].levels.some(Boolean)) this.overviewCursor++;
           const bare = this.slots[this.overviewCursor];

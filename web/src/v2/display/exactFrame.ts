@@ -100,6 +100,10 @@ export class ExactFrame {
       ctx.drawImage(ground.base, 0, 0, size, size);
       order?.push('ground');
     }
+    if (mode.groundOnly) {
+      ctx.restore();
+      return canvas;
+    }
     // Only while the active ground is Illustrated: a style switch must never keep the previous painting.
     // Illustrated: water (and the frame) pass behind the brushes; overhanging crowns hide part of a river, corridors keep it readable.
     const fantasy = ground.fantasy && isFantasyStyle(r.ground.style) ? ground.fantasy : undefined;

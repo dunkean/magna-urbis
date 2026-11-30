@@ -27,7 +27,7 @@ import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
 import { effectiveTerrainSettings } from '../terrainSettings';
 import { terrainRendererBackend } from '../../ui/terrainRenderer';
 import { renderScene } from '../renderScene';
-import { passKeys } from '../passes/pass';
+import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { nativeCitiesOf } from '../nativeProducts';
 import { setDisplayAppearanceQuality } from '../../render/displayQuality';
@@ -37,6 +37,9 @@ import type { GroundProducts } from './groundProducts';
 import type { MapState } from './mapState';
 import type { TownProducts } from './townProducts';
 import type { WaterProducts } from './waterProducts';
+
+const GROUND_PASSES: readonly PassName[] = ['terrainData', 'terrainLook', 'forest', 'water', 'frame'];
+const MAP_PASSES = PASS_ORDER.filter(name => !GROUND_PASSES.includes(name) && name !== 'city');
 
 export class AppearancePasses {
   constructor(
@@ -107,7 +110,8 @@ export class AppearancePasses {
         startVectors();
         return step(run);
       };
-      const ran = await map.passes.run(() => passKeys(map.input()), {
+      const keys = () => passKeys(map.input());
+      const runners: Record<PassName, () => void | Promise<void>> = {
         terrainData: () => step(() => ground.terrainDataPass()),
         terrainLook: () =>
           step(async () => {
@@ -121,7 +125,20 @@ export class AppearancePasses {
         overlays: after(() => cartography.overlaysPass()),
         semantic: after(() => cartography.semanticPass()),
         city: after(() => town.cityPass()),
-      });
+      };
+      let ran: PassName[];
+      if (r.target === 'view2d' && !Object.keys(layers).length) {
+        ran = await map.passes.run(keys, runners, GROUND_PASSES);
+        // Start city plan preparation once the ground producer has its inputs.
+        // The live plan's paint hooks read water and semantics when the view draws.
+        const [mapPasses, city] = await Promise.allSettled([
+          map.passes.run(keys, runners, MAP_PASSES),
+          map.passes.run(keys, runners, ['city']),
+        ]);
+        if (mapPasses.status === 'rejected') throw mapPasses.reason;
+        if (city.status === 'rejected') throw city.reason;
+        ran.push(...mapPasses.value, ...city.value);
+      } else ran = await map.passes.run(keys, runners);
       request.mark('fields-ready');
       const programs = ground.preparePrograms();
       // The view on screen shows the ground it has while the programs compile. Exact consumers explicitly await them.
@@ -141,8 +158,8 @@ export class AppearancePasses {
       view.endAppearanceChange();
     }
     map.stats.style = r.ground.style;
-    map.stats.renderer = ground.gpuActive ? 'GPU ground + city' : 'Raster ground + city';
-    map.stats.terrainBackend = ground.gpuActive ? terrainRendererBackend(ground.gpu!) : 'cpu';
+    map.stats.renderer = ground.ownsSatelliteMaterial ? 'Rust Satellite tiles + city' : ground.gpuActive ? 'GPU ground + city' : 'Raster ground + city';
+    map.stats.terrainBackend = ground.ownsSatelliteMaterial ? 'wasm-material' : ground.gpuActive ? terrainRendererBackend(ground.gpu!) : 'cpu';
   }
 }
 

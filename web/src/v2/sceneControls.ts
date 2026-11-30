@@ -31,7 +31,7 @@ const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'] as const;
 const icons = [winterIcon, springIcon, summerIcon, autumnIcon];
 const icon = (src: string) => '<img src="' + src + '" alt="" aria-hidden="true" draggable="false">';
 
-export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Settings; onChange(): void }) {
+export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Settings; onChange(path: string): void }) {
   setHTML(
     host,
     [
@@ -66,7 +66,7 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
     writeAppearanceControl(settings, 'appearance.composition.effects.' + key, value);
     if (enableLight) writeAppearanceControl(settings, 'appearance.composition.effects.lighting.enabled', true);
     sync();
-    api.onChange();
+    api.onChange('appearance.composition.effects.' + key);
   }
   const selectSeason = (step: number) => change('season', ((step + 11) % 12) / 12);
   season.oninput = () => selectSeason(Number(season.value));

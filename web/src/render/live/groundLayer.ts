@@ -8,7 +8,10 @@
  * the 2D zoom limit (MAX_SCALE). A tile not baked yet is replaced by the matching sub-rectangle of its nearest baked
  * ancestor; tiers 0..COARSE_TIERS-1 are baked first and never evicted, so once tier 0 exists there is no hole.
  *
- * Baking: the renderer (TerrainGl/TerrainGpu.renderWorldTile, another context) draws the tile with a GUTTER of extra
+ * Satellite uploads the worker's three material planes directly, including their sampling gutter. Both
+ * projections shade those planes with the current light uniforms.
+ *
+ * Other materials: the renderer (TerrainGl/TerrainGpu.renderWorldTile, another context) draws the tile with a GUTTER of extra
  * pixels on every side (the painted water, the bank widths and the crown-foot test read neighbours in screen space:
  * without the gutter they would clamp at every tile edge); its canvas is uploaded in the same task into a staging
  * texture (texSubImage2D: Chrome's GPU-to-GPU path for canvas sources exists for 2D targets only, a 3D upload reads
@@ -34,13 +37,14 @@
  * One unit although long: the pyramid, its baking order, its eviction and both ways of showing it share the one
  * table of tiles.
  */
-import type { GroundTileRenderer, LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats } from './contract';
+import type { GroundTileRenderer, LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialGroundTiles } from './contract';
 import { TREE_PAINT_PAGES, type TreePaintSource } from '../world/treePaint';
 import { MAX_SCALE, type Rect4 } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
 import { findTile, tileKey } from '../world/tilePyramid';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
+import { noteSatelliteLightLink, SATELLITE_GUTTER, SATELLITE_LIGHT_GLSL, SATELLITE_ROOT_PIXELS, satelliteLightUniforms } from './satelliteLight';
 
 /** Device pixels of a baked tile. */
 const TILE = 512;
@@ -76,7 +80,7 @@ const MOTION_GAP_S = 0.12;
  * GPU, a fraction of the whole view the display without tiles drew every frame); the work budget stops it sooner. */
 const MOVING_BAKES = 3;
 
-const VS = `#version 300 es
+const vertexSource = (material: boolean) => `#version 300 es
 layout(location=0) in vec4 aDst;
 layout(location=1) in vec4 aSrc;
 layout(location=2) in vec2 aLayerAlpha;
@@ -85,18 +89,21 @@ uniform vec2 uSize;
 // the instances stay in world metres, a moving view changes these two uniforms only.
 uniform vec4 uOrigin; uniform vec2 uScale;
 out vec3 vUv; out float vAlpha;
+${material ? 'flat out float vPerMetre;' : ''}
 void main() {
   vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
   vec2 p = ((mix(aDst.xy, aDst.zw, c) - uOrigin.xy) - uOrigin.zw) * uScale;
   vUv = vec3(mix(aSrc.xy, aSrc.zw, c), aLayerAlpha.x); vAlpha = aLayerAlpha.y;
+  ${material ? 'vPerMetre = (aSrc.z - aSrc.x) / (aDst.z - aDst.x);' : ''}
   gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.0, 1.0);
 }`;
-const FS = `#version 300 es
+const fragmentSource = (material: boolean) => `#version 300 es
 precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray uTiles;
 in vec3 vUv; in float vAlpha;
 out vec4 outColor;
-void main() { outColor = vec4(texture(uTiles, vUv).rgb * vAlpha, vAlpha); }`;
+${material ? `flat in float vPerMetre; ${SATELLITE_LIGHT_GLSL}` : ''}
+void main() { outColor = vec4(${material ? 'lightSatellite(vUv, vPerMetre, vec3(0., 0., 1.))' : 'texture(uTiles, vUv).rgb'} * vAlpha, vAlpha); }`;
 
 interface Tile {
   tier: number;
@@ -116,8 +123,9 @@ interface GlState {
   uTiles: WebGLUniformLocation | null;
   vao: WebGLVertexArrayObject;
   instances: WebGLBuffer;
-  staging: WebGLTexture;
-  stagingFbo: WebGLFramebuffer;
+  staging?: WebGLTexture;
+  stagingFbo?: WebGLFramebuffer;
+  lightUniforms?: ReturnType<typeof satelliteLightUniforms>;
   pages: WebGLTexture[];
   crownPages: Map<number, WebGLTexture>;
   free: number[];
@@ -164,6 +172,9 @@ function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
 }
 
 export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { treePaint: TreePaintSource } {
+  const material = options.material === true;
+  const pinnedTiers = material ? 1 : COARSE_TIERS;
+  const pageBytes = material ? (TILE + 2 * SATELLITE_GUTTER) ** 2 * 4 * LAYERS * 3 : PAGE_BYTES;
   let state: GlState | undefined;
   /** Baked tiles only (slot >= 0), by tileKey. */
   const tiles = new Map<number, Tile>();
@@ -180,13 +191,17 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   let seenRenderer: GroundTileRenderer | undefined,
     seenRevision = NaN;
   let blockedUntil = 0;
+  const materialJobs = new Map<number, { generation: number; tier: number; x: number; y: number; abort: AbortController; bytes?: Uint8Array }>();
+  let materialFailure = -1;
+  let presentedMaterial = -1;
+  let refinedMaterial = -1;
   let treeMaterials = false;
   const pagesFor = (quality: 'full' | 'light'): number => {
     const planes = treeMaterials ? 3 : 1;
     // Retain enough draped patches at low pitch; the full forest cache stays under 512 MiB.
-    const bytes = options.budgetBytes ?? Math.min(512, (quality === 'light' ? 96 : 192) * planes) * 1048576;
-    const limit = options.treeMaterials ? Math.floor((512 * 1048576) / (3 * PAGE_BYTES)) : MAX_PAGES;
-    return Math.max(2, Math.min(limit, Math.floor(bytes / (planes * PAGE_BYTES))));
+    const bytes = options.budgetBytes ?? Math.min(512, (quality === 'light' ? 96 : 192) * (material ? 3 : planes)) * 1048576;
+    const limit = !material && options.treeMaterials ? Math.floor((512 * 1048576) / (3 * PAGE_BYTES)) : MAX_PAGES;
+    return Math.max(2, Math.min(limit, Math.floor(bytes / (planes * pageBytes))));
   };
   let maxPages = pagesFor('full');
   let light = false;
@@ -232,7 +247,11 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   function ensure(): GlState | undefined {
     if (state) return state;
     if (gl.isContextLost()) return undefined;
-    const program = compile(gl, VS, FS);
+    const started = performance.now(),
+      vertex = vertexSource(material),
+      fragment = fragmentSource(material),
+      program = compile(gl, vertex, fragment);
+    if (material) noteSatelliteLightLink('top', started, vertex, fragment);
     const vao = gl.createVertexArray()!,
       instances = gl.createBuffer()!;
     gl.bindVertexArray(vao);
@@ -248,17 +267,20 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    const staging = gl.createTexture()!;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, staging);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, RENDER, RENDER);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    const stagingFbo = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stagingFbo);
-    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, staging, 0);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    let staging: WebGLTexture | undefined, stagingFbo: WebGLFramebuffer | undefined;
+    if (!material) {
+      staging = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, staging);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, RENDER, RENDER);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      stagingFbo = gl.createFramebuffer()!;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stagingFbo);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, staging, 0);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    }
     sentCount = -1;
     state = {
       program,
@@ -270,6 +292,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       instances,
       staging,
       stagingFbo,
+      lightUniforms: material ? satelliteLightUniforms(gl, program) : undefined,
       pages: [],
       crownPages: new Map(),
       free: [],
@@ -278,12 +301,13 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   }
 
   function release(): void {
+    cancelMaterialJobs();
     if (state && !gl.isContextLost()) {
       gl.deleteProgram(state.program);
       gl.deleteVertexArray(state.vao);
       gl.deleteBuffer(state.instances);
-      gl.deleteTexture(state.staging);
-      gl.deleteFramebuffer(state.stagingFbo);
+      if (state.staging) gl.deleteTexture(state.staging);
+      if (state.stagingFbo) gl.deleteFramebuffer(state.stagingFbo);
       for (const page of state.crownPages.values()) gl.deleteTexture(page);
       for (const page of state.pages) gl.deleteTexture(page);
     }
@@ -293,6 +317,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
   /** Forgets every tile (new map size); pages stay allocated. */
   function resetTiles(size: number): void {
+    cancelMaterialJobs();
     gridSize = size;
     tiles.clear();
     tileRevision++;
@@ -310,7 +335,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       const page = gl.createTexture()!;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, page);
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, TILE, TILE, LAYERS);
+      const side = TILE + (material ? 2 * SATELLITE_GUTTER : 0);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, side, side, (material ? 3 : 1) * LAYERS);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -324,7 +350,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     let victim: Tile | undefined,
       victimKey = 0;
     for (const [key, tile] of tiles) {
-      if (tile.tier < COARSE_TIERS || tile.used >= stamp) continue;
+      if (tile.tier < pinnedTiers || tile.used >= stamp) continue;
       if (!victim || tile.used < victim.used) {
         victim = tile;
         victimKey = key;
@@ -343,6 +369,14 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     const tile = tiles.get(tileKey(tier, ix, iy));
     return !tile || tile.generation !== generation;
   };
+
+  function cancelMaterialJobs(keep?: (tier: number, x: number, y: number) => boolean): void {
+    for (const [key, job] of materialJobs) {
+      if (job.generation === generation && keep?.(job.tier, job.x, job.y)) continue;
+      materialJobs.delete(key);
+      job.abort.abort();
+    }
+  }
   /** Marks stale only the current tiles whose baked square (with its gutter, and the reach of a few of its pixels:
    * filtering, symbols) meets one of the world boxes; the others are carried into the new generation. */
   function staleIn(boxes: readonly Rect4[]): void {
@@ -369,7 +403,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
   /** The tile needing a bake nearest to (cx, cy) (distance from its centre: the picture refines from the centre of the
    * view outwards, in rings, never in rows or columns), within the world rectangle grown by `pad` tiles. */
-  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number): boolean {
+  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number, skipQueued = false): boolean {
     const n = 2 ** tier,
       ts = gridSize / n;
     if (maxX <= 0 || maxY <= 0 || minX >= gridSize || minY >= gridSize) return false;
@@ -384,7 +418,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     for (let iy = y0; iy <= y1; iy++)
       for (let ix = x0; ix <= x1; ix++) {
         const d = (ix - px) ** 2 + (iy - py) ** 2;
-        if (d < best && needs(tier, ix, iy)) {
+        if (d < best && needs(tier, ix, iy) && !(skipQueued && materialJobs.has(tileKey(tier, ix, iy)))) {
           best = d;
           foundX = ix;
           foundY = iy;
@@ -424,8 +458,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
    * outwards (what the user looks at; thin rivers and paths are under a pixel in the coarse tiers; a moving view from
    * where it is going), the other coarse
    * tiers, a ring of one tile around the view, the view one tier finer, then one tier coarser. */
-  function nextBake(frame: LiveFrame | undefined): boolean {
-    if (needs(0, 0, 0)) {
+  function nextBake(frame: LiveFrame | undefined, skipQueued = false): boolean {
+    if (needs(0, 0, 0) && !(skipQueued && materialJobs.has(0))) {
       foundTier = 0;
       foundX = 0;
       foundY = 0;
@@ -442,7 +476,12 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     if (tilted) {
       // What the squares of the tilted frame asked for, from the centre of the view outwards (PatchList.centreOffset).
       let nearest = -1;
-      for (let i = 0; i < wantedCount; i++) if ((nearest < 0 || wantedDepth[i] < wantedDepth[nearest]) && needs(wantedTier[i], wantedX[i], wantedY[i])) nearest = i;
+      for (let i = 0; i < wantedCount; i++) {
+        const tier = wantedTier[i], x = wantedX[i], y = wantedY[i];
+        if (skipQueued && materialJobs.has(tileKey(tier, x, y))) continue;
+        const beforeNearest = nearest < 0 || (material && tier !== wantedTier[nearest] ? tier < wantedTier[nearest] : wantedDepth[i] < wantedDepth[nearest]);
+        if (beforeNearest && needs(tier, x, y)) nearest = i;
+      }
       if (nearest >= 0) {
         foundTier = wantedTier[nearest];
         foundX = wantedX[nearest];
@@ -462,9 +501,19 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       // nearest first to where it will then be centred (the leading edge before the trailing one).
       const ax = frame.moving ? velX * LEAD_S : 0,
         ay = frame.moving ? velY * LEAD_S : 0;
+      if (material) {
+        if (!scan(k, minX, minY, maxX, maxY, cx, cy, 0, skipQueued)) return false;
+        const x = foundX,
+          y = foundY;
+        if (k > 1 && scan(k - 1, minX, minY, maxX, maxY, cx, cy, 0, skipQueued)) return true;
+        foundTier = k;
+        foundX = x;
+        foundY = y;
+        return true;
+      }
       if (scan(k, Math.min(minX, minX + ax), Math.min(minY, minY + ay), Math.max(maxX, maxX + ax), Math.max(maxY, maxY + ay), cx + ax, cy + ay, 0)) return true;
     }
-    if (frame?.refineAtRest === false && !frame.moving) return false;
+    if (material || (frame?.refineAtRest === false && !frame.moving)) return false;
     const coarse = Math.min(frame?.quality === 'light' ? 1 : COARSE_TIERS - 1, frame ? finestTier(frame.dpr) : COARSE_TIERS - 1);
     for (let tier = 1; tier <= coarse; tier++) {
       const n = 2 ** tier;
@@ -484,7 +533,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   /** Visible tiles of the wanted tier and coarse tiles still to bake (stats only). */
   function countPending(frame: LiveFrame | undefined): number {
     let count = 0;
-    const coarse = frame?.refineAtRest === false && !frame.moving ? 1 : frame?.quality === 'light' ? 2 : COARSE_TIERS;
+    const coarse = material || (frame?.refineAtRest === false && !frame.moving) ? 1 : frame?.quality === 'light' ? 2 : COARSE_TIERS;
     for (let tier = 0; tier < coarse; tier++) {
       const n = 2 ** tier;
       for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) if (needs(tier, ix, iy)) count++;
@@ -506,16 +555,59 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     return count;
   }
 
-  /** Renders, uploads and copies one tile. 'blocked': the renderer cannot draw now; 'full': no layer is free. */
-  function bake(s: GlState, renderer: GroundTileRenderer, tier: number, ix: number, iy: number): 'ok' | 'blocked' | 'full' {
+  function requestMaterial(renderer: MaterialGroundTiles, tier: number, x: number, y: number): void {
+    const key = tileKey(tier, x, y);
+    if (materialJobs.has(key)) return;
+    const job = { generation, tier, x, y, abort: new AbortController(), bytes: undefined as Uint8Array | undefined };
+    materialJobs.set(key, job);
+    void renderer.materialTile(tier, x, y, tier === 0 ? SATELLITE_ROOT_PIXELS : TILE, SATELLITE_GUTTER, job.abort.signal).then(
+      bytes => {
+        if (materialJobs.get(key) !== job) return;
+        job.bytes = bytes;
+        options.invalidate();
+      },
+      () => {
+        if (materialJobs.get(key) !== job) return;
+        materialJobs.delete(key);
+        materialFailure = job.generation;
+        options.invalidate();
+      },
+    );
+  }
+
+  /** Renders and uploads one tile. A refused render must not cost an eviction. */
+  function bake(s: GlState, renderer: GroundTileRenderer, tier: number, ix: number, iy: number): 'ok' | 'waiting' | 'blocked' | 'full' {
     const key = tileKey(tier, ix, iy),
       existing = tiles.get(key);
+    if ('materialTile' in renderer) {
+      const pixels = tier === 0 ? SATELLITE_ROOT_PIXELS : TILE;
+      requestMaterial(renderer, tier, ix, iy);
+      const bytes = materialJobs.get(key)?.bytes;
+      if (!bytes) return 'waiting';
+      const slot = existing?.slot ?? allocate(s);
+      if (slot < 0) return 'full';
+      const side = pixels + 2 * SATELLITE_GUTTER,
+        length = side * side * 4;
+      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, s.pages[Math.floor(slot / LAYERS)]);
+      for (let plane = 0; plane < 3; plane++) {
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, (slot % LAYERS) + plane * LAYERS, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes, plane * length);
+      }
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+      materialJobs.delete(key);
+      storeTile(key, existing, tier, ix, iy, slot, false);
+      if (tier === 0) performance.mark('satellite:root-upload');
+      return 'ok';
+    }
     const ts = gridSize / 2 ** tier,
       g = (GUTTER * ts) / TILE,
       x = ix * ts,
       y = iy * ts;
     const box: Rect4 = { minX: x - g, minY: y - g, maxX: x + ts + g, maxY: y + ts + g };
-    // Render first: a refused render must not cost an eviction.
     const crowns = treeMaterials && ts / TILE < 32;
     const source = renderer.renderWorldTile(box, RENDER);
     if (!source || (source as HTMLCanvasElement).width !== RENDER || (source as HTMLCanvasElement).height !== RENDER) return 'blocked';
@@ -530,10 +622,10 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
       gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, s.staging);
+      gl.bindTexture(gl.TEXTURE_2D, s.staging!);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.stagingFbo);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.stagingFbo!);
       const page = Math.floor(slot / LAYERS);
       let texture = s.pages[page];
       if (plane > 0) {
@@ -566,14 +658,31 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         copy(extra, mode === 'floor' ? 1 : 2);
       }
     }
+    storeTile(key, existing, tier, ix, iy, slot, crowns);
+    return 'ok';
+  }
+
+  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number, crowns: boolean): void {
     if (existing) {
       // Replaced in place: no fade over its stale self; a tile of another look was not drawn, it fades in over its ancestor.
-      if (existing.generation < lookGeneration) existing.shownAt = tier > 0 ? performance.now() : -Infinity;
+      if (existing.generation < lookGeneration) existing.shownAt = !material && tier > 0 ? performance.now() : -Infinity;
       existing.generation = generation;
       existing.crowns = crowns;
-    } else tiles.set(key, { tier, ix, iy, slot, generation, crowns, used: stamp, shownAt: hasBakedAncestor(tier, ix, iy) ? performance.now() : -Infinity });
+    } else tiles.set(key, { tier, ix, iy, slot, generation, crowns, used: stamp, shownAt: !material && hasBakedAncestor(tier, ix, iy) ? performance.now() : -Infinity });
     tileRevision++;
-    return 'ok';
+  }
+
+  function noteMaterialFrame(frame: LiveFrame, draws: number): void {
+    if (!material || !draws || tiles.get(0)?.generation !== generation) return;
+    const detail = { revision: seenRevision, tier: viewTier(frame), tilted: frame.camera.tilted };
+    if (presentedMaterial !== generation) {
+      presentedMaterial = generation;
+      performance.mark('satellite:root-presented', { detail });
+    }
+    if (refinedMaterial !== generation && countPending(frame) === 0) {
+      refinedMaterial = generation;
+      performance.mark('satellite:visible-refined', { detail });
+    }
   }
 
   /** The tile is shown by the frame (directly or as an ancestor of a shown tile). */
@@ -718,11 +827,14 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       const s = state;
       if (!s) return;
       const started = performance.now();
+      const renderer = options.renderer();
+      const lighting = renderer && 'lighting' in renderer ? renderer.lighting() : undefined;
       light = frame.quality === 'light';
       if (frame.camera.tilted) {
-        draped ??= new DrapedGround(gl, drapeTiles);
-        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), options.treeSelection?.(frame)?.image());
+        draped ??= new DrapedGround(gl, drapeTiles, material);
+        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), options.treeSelection?.(frame)?.image(), lighting);
         stats.drawCalls = draped.stats.drawCalls;
+        noteMaterialFrame(frame, stats.drawCalls);
         stats.triangles = draped.stats.triangles;
         stats.patches = draped.stats.patches;
         stats.patchUploads = draped.stats.uploads;
@@ -807,6 +919,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       }
       if (draws) {
         gl.useProgram(s.program);
+        if (lighting) s.lightUniforms?.(lighting, gridSize);
         gl.uniform2f(s.uSize, frame.width, frame.height);
         const originX = -tx / sx,
           originY = -ty / sy,
@@ -840,6 +953,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
       }
       diagnostics?.topFrame(frame.now);
+      noteMaterialFrame(frame, draws);
       stats.drawCalls = draws;
       stats.triangles = used * 2;
       stats.tier = k;
@@ -860,15 +974,15 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       // the light budget (96 tiles) would evict, as the camera moves, tiles a few frames from being shown again.
       if (frame) maxPages = pagesFor(frame.camera.tilted ? 'full' : frame.quality);
       // The relief goes up once per terrain, before the camera first tilts.
-      if (frame?.refineAtRest !== false || frame.camera.tilted) {
+      if (frame?.camera.tilted || (!material && frame?.refineAtRest !== false)) {
         const heights = options.terrain();
-        if (heights) (draped ??= new DrapedGround(gl, drapeTiles)).prepare(heights);
+        if (heights) (draped ??= new DrapedGround(gl, drapeTiles, material)).prepare(heights);
       }
       const renderer = options.renderer();
       if (!renderer) return false;
       const revision = renderer.contentRevision();
       light = frame?.quality === 'light';
-      const crowns = options.treeMaterials?.() ?? false;
+      const crowns = !material && (options.treeMaterials?.() ?? false);
       if (renderer !== seenRenderer || revision !== seenRevision || crowns !== treeMaterials) {
         // A local edit (contentChanges): only the tiles over its boxes go stale, the others stay current.
         const changes = crowns === treeMaterials && renderer === seenRenderer && revision > seenRevision ? renderer.contentChanges?.(seenRevision) : undefined;
@@ -878,9 +992,20 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         if (changes) staleIn(changes);
         else {
           generation++;
+          if (material) lookGeneration = generation;
           tileRevision++;
         }
       }
+      if (material) cancelMaterialJobs((tier, x, y) => {
+        if (tier === 0 || !frame) return true;
+        if (frame.camera.tilted) {
+          for (let i = 0; i < wantedCount; i++) if (tier === wantedTier[i] && x === wantedX[i] && y === wantedY[i]) return true;
+          return false;
+        }
+        const targetTier = viewTier(frame);
+        return (tier === targetTier || tier === targetTier - 1) && shown(frame, tier, x, y);
+      });
+      if (materialFailure === generation) return false;
       const started = performance.now();
       if (started < blockedUntil) return true;
       const limit = frame?.moving ? MOVING_BAKES : 4;
@@ -895,6 +1020,12 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
           }
           const t = performance.now(),
             result = bake(s, renderer, foundTier, foundX, foundY);
+          if (result === 'waiting') {
+            // Have the next visible job waiting in the producer's lane while this tile bakes.
+            if ('materialTile' in renderer && materialJobs.size < 2 && nextBake(frame, true)) requestMaterial(renderer, foundTier, foundX, foundY);
+            pending = true;
+            break;
+          }
           if (result === 'blocked') {
             blockedUntil = performance.now() + RETRY_MS;
             pending = true;
@@ -911,7 +1042,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.target ?? null);
       }
       stats.tiles = tiles.size;
-      stats.bytes = (s.pages.length + s.crownPages.size * 2) * PAGE_BYTES;
+      stats.bytes = s.pages.length * pageBytes + s.crownPages.size * 2 * PAGE_BYTES;
       stats.pending = countPending(frame);
       if (arrived) options.invalidate();
       return pending;
@@ -932,6 +1063,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     },
 
     contextLost(): void {
+      cancelMaterialJobs();
       state = undefined;
       sentCount = -1;
       draped?.contextLost();

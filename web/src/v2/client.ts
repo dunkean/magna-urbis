@@ -42,6 +42,7 @@ import { prepareBrowserNeuralDownload } from './neuralDownload';
 import { browserRuntimeSettings, engineIdentityOf, runtimeForRun, RuntimeFallbackState, type ServiceCapabilities } from './runtimeChoices';
 import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
 import { reportDrawnLabels } from './drawnLabels';
+import { nativeTerrainOf } from './nativeProducts';
 
 /** Delay of the miniature after a new live frame (its first frame must not wait for it). */
 const MINI_DELAY_MS = 350;
@@ -450,7 +451,8 @@ export class StudioClient {
     const mapChanged = this.world?.mapSize !== world.mapSize;
     // The same map again (another stage of its generation, an edit, a redraw): the camera stays where the user put it.
     if (this.world && this.world.seed === world.seed && !mapChanged) keepView = true;
-    if (this.world !== world) {
+    const newWorld = this.world !== world;
+    if (newWorld) {
       this.mapMiniRevision = -1;
       this.resolutions = [];
       if (this.world?.stats['v2.terrainKey'] !== world.stats['v2.terrainKey']) this.resourceCache = undefined;
@@ -461,6 +463,16 @@ export class StudioClient {
     const minimalSettings = this.appearanceSettings;
     const minimalAppearance = minimalSettings && this.resolve(minimalSettings, world, true);
     if (minimalSettings && minimalAppearance?.path === 'minimal') {
+      const terrain = newWorld && nativeTerrainOf(world);
+      if (terrain) {
+        const preparedWorld = world;
+        void import('./mapRenderer').catch(() => {});
+        void import('./display/groundProducts')
+          .then(({ warmSatelliteFields }) => {
+            if (this.world === preparedWorld) warmSatelliteFields(preparedWorld, terrain);
+          })
+          .catch(() => {});
+      }
       this.mapActive = false;
       this.map?.dispose();
       this.map = undefined;

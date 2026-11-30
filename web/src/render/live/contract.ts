@@ -47,6 +47,7 @@ import type { Rect4, View } from '../view';
 import type { DrapeSource, DrapeTiles, FrameCamera, WorldRelief } from '../world/contract';
 import type { TerrainHeights } from '../world/heights';
 import type { WorldCave } from '../world/cave';
+import type { SatelliteLight } from './satelliteLight';
 
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
 export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
@@ -165,20 +166,28 @@ export function resetLiveState(gl: WebGL2RenderingContext, target: WebGLFramebuf
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** What the terrain renderers (TerrainGl, TerrainGpu) add for the live ground. */
-export interface GroundTileRenderer {
+export interface GroundTileRevision {
+  contentRevision(): number;
+  contentChanges?(since: number): readonly Rect4[] | undefined;
+}
+
+export interface RasterGroundTiles extends GroundTileRevision {
   /** Renders the complete ground of the world square `box` (map metres; it may reach past the map) at `px` x `px`
    * device pixels, with the look, water, forest and season of the live 2D map and the detail level of that density
    * (`px / (box.maxX - box.minX)` device pixels per metre), into a surface that can be uploaded with `texImage2D` in
    * the same task. Undefined when the renderer cannot draw now (programs compiling, device lost). Never shows on screen. */
   renderWorldTile(box: Rect4, px: number, treePlane?: 'floor' | 'keys'): TexImageSource | undefined;
-  /** Changes whenever the pixels `renderWorldTile` would produce change (base, detail, look, season, water, forest, overlay). */
-  contentRevision(): number;
-  /** The world boxes (map metres) whose pixels changed after revision `since` (a local forest edit): only the tiles
-   * meeting them are baked again. Undefined, or absent: any pixel may have changed. */
-  contentChanges?(since: number): readonly Rect4[] | undefined;
 }
 
+export interface MaterialGroundTiles extends GroundTileRevision {
+  lighting(): SatelliteLight;
+  materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<Uint8Array>;
+}
+
+export type GroundTileRenderer = RasterGroundTiles | MaterialGroundTiles;
+
 export interface LiveGroundOptions {
+  material?: boolean;
   treeMaterials?(): boolean;
   treeSelection?(frame: LiveFrame): import('../world/treeSelection').TreeSelection | undefined;
   /** The current terrain renderer; undefined while none is ready (the layer is then not `ready`). */

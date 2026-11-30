@@ -37,7 +37,7 @@ import type { VectorEngineChoice, VectorEngineWarning } from '../render/vectorEn
 
 export interface RenderControlBindings {
   getSettings(): V2Settings;
-  onChange(): void;
+  onChange(path?: string): void;
   getWorld?(): World | undefined;
   getStyleSelectors?(): readonly HTMLSelectElement[];
 }
@@ -194,7 +194,7 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
         getValue: valueOf,
         setValue: (path, value) => {
           writeAppearanceControl(bindings.getSettings(), path, value);
-          bindings.onChange();
+          bindings.onChange(path);
           sync();
         },
       }),

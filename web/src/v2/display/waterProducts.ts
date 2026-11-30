@@ -87,6 +87,8 @@ export class WaterProducts implements Water {
     // The next frame that draws this water marks `mu:water-2d-shown` (ExactFrame.paint, ComposedView.composeFrame).
     this.waterShownDue = visible && !!(t.water || t.hydrology || retainedDecorOf(this.map.world!.terrain));
     const vectorDisplay = { ...water, style: ink ? r.palette.mapStyle : ('render3d' as const) };
+    const materialWater = this.parts.ground.ownsSatelliteMaterial && !ink;
+    if (materialWater) this.cityWater = this.parts.ground.satelliteRivers;
     if (this.parts.ground.gpuActive) {
       if (t.water) {
         // The painted compositor (natural water) reads the seasonal regime from the segment colour.
@@ -117,13 +119,13 @@ export class WaterProducts implements Water {
     const decor = retainedDecorOf(this.map.world!.terrain);
     let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     if (t.water && visible) {
-      if (ink || !this.parts.ground.gpuActive || isFantasyStyle(style)) svg += vectorWaterSvg(t.water, vectorDisplay, !ink);
+      if (ink || (!this.parts.ground.gpuActive && !materialWater) || isFantasyStyle(style)) svg += vectorWaterSvg(t.water, vectorDisplay, !ink);
       if (!this.parts.ground.gpuActive && water.overlay !== 'none') svg += vectorOverlaySvg(t.water, water.overlay, t.conditioning?.delta ? { values: t.conditioning.delta, n: t.conditioning.n } : undefined);
     }
     if (t.hydrology) {
       const diagnostic = r.diagnostic !== 'none' && !r.diagnostic.startsWith('v-') && r.diagnostic !== 'elevation' && !isResourceDiagnostic(r.diagnostic) ? (r.diagnostic as HydrologyOverlay) : 'none';
       const hydrology = water.showLakes ? t.hydrology : { ...t.hydrology, lakeOffsets: t.hydrology.lakeOffsets.slice(0, 1), lakePoints: t.hydrology.lakePoints.slice(0, 0) };
-      svg += renderHydrology(hydrology, diagnostic, (ink || !this.parts.ground.gpuActive) && visible, ink ? r.palette.mapStyle : 'render3d', true, colors);
+      svg += renderHydrology(hydrology, diagnostic, (ink || (!this.parts.ground.gpuActive && !materialWater)) && visible, ink ? r.palette.mapStyle : 'render3d', true, colors);
     }
     if (isResourceDiagnostic(r.diagnostic)) {
       const resources = await resourceOverlayBody(this.map.world!, r, this.map.resourceSource);

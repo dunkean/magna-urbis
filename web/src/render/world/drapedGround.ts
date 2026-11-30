@@ -11,6 +11,7 @@ import type { TreeIdImage } from '../../../../rust/bridge/treeOwnership';
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
 import type { LiveFrame } from '../live/contract';
+import type { SatelliteLight } from '../live/satelliteLight';
 import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapeTier } from './footprint';
 import type { GroundShape } from './groundShape';
@@ -78,6 +79,7 @@ export class DrapedGround {
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly tiles: DrapeTiles,
+    private readonly material = false,
   ) {
     this.shape = new GroundShapeTexture(gl);
   }
@@ -85,7 +87,7 @@ export class DrapedGround {
   /** Between frames: the program and the mesh, and the heights of the map when they changed (once per terrain). */
   prepare(heights: TerrainHeights | undefined): void {
     const gl = this.gl;
-    this.mesh ??= new TerrainMesh(gl);
+    this.mesh ??= new TerrainMesh(gl, this.material);
     if (!this.flat) {
       this.flat = gl.createTexture()!;
       gl.activeTexture(gl.TEXTURE0);
@@ -235,7 +237,7 @@ export class DrapedGround {
 
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, trees?: TreeIdImage): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, trees?: TreeIdImage, lighting?: SatelliteLight): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -262,6 +264,7 @@ export class DrapedGround {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     mesh.bind();
+    if (lighting) mesh.lightUniforms?.(lighting, this.tiles.mapSize());
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
     gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
     gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);

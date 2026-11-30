@@ -34,6 +34,7 @@ export class FallbackView {
   private groundCanvas?: HTMLCanvasElement;
   /** The view the picture was last painted at; undefined: it must be painted. */
   private painted?: ViewFrame;
+  private paintedGroundOnly = false;
   /** `MapState.paintRevision` the picture was painted for. */
   private paintedRevision = -1;
   private cssW = 0;
@@ -64,6 +65,7 @@ export class FallbackView {
       else this.motion.restDone();
       return;
     }
+    const previewOnly = groundOnly && this.parts.ground.ownsSatelliteMaterial;
     const painted = this.painted;
     if (moving && painted && painted.w === w && painted.h === h && painted.dpr === dpr) {
       const k = view.scale / painted.view.scale,
@@ -75,26 +77,30 @@ export class FallbackView {
       return;
     }
     // At rest with nothing new (the compositor asked for a frame while its ground layer warms up): the picture stands.
-    if (!moving && sameFrame(painted, view, w, h, dpr) && this.paintedRevision === this.map.paintRevision) return;
-    this.paint(view, w, h, dpr);
+    if (moving || !sameFrame(painted, view, w, h, dpr) || this.paintedRevision !== this.map.paintRevision || this.paintedGroundOnly !== previewOnly) {
+      this.paint(view, w, h, dpr, previewOnly);
+    }
     if (moving) this.motion.awaitRest(now, moved, this.viewRested);
-    else this.motion.restDone();
+    else {
+      this.motion.restDone();
+      if (!groundOnly) this.readiness.notePresented();
+    }
   }
   private viewRested = (): void => {
     if (!this.map.disposed && this.map.world) this.map.repaint();
   };
-  private paint(view: View, w: number, h: number, dpr: number): void {
+  private paint(view: View, w: number, h: number, dpr: number, groundOnly: boolean): void {
     const started = performance.now(),
       water = this.parts.water;
     // Taken before the paint: an invalidation it raises makes the picture due again.
     this.paintedRevision = this.map.paintRevision;
-    StepwisePaint.track(this.map, () => this.exact.paint(this.surface, view, w, h, dpr, { stepwise: true, groundBeneath: true }));
+    StepwisePaint.track(this.map, () => this.exact.paint(this.surface, view, w, h, dpr, { stepwise: true, groundBeneath: true, groundOnly }));
     this.painted = { view: { ...view }, w, h, dpr };
+    this.paintedGroundOnly = groundOnly;
     this.surface.style.transform = '';
     // The rivers are on screen: the ground was drawn just before, the vector water is in the picture.
-    if (water.waterShownDue) water.noteWaterShown();
+    if (!groundOnly && water.waterShownDue) water.noteWaterShown();
     noteLiveUnit('fallback:paint', started);
-    this.readiness.notePresented();
   }
   private attach(w: number, h: number): void {
     const { ground } = this.parts;

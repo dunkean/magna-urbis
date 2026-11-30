@@ -62,7 +62,9 @@ import { mountPreferences } from './page/preferences';
 import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
 import { startJournal } from './deviceJournal';
+import { warmSatellitePool } from './display/satelliteTiles';
 
+warmSatellitePool();
 const state = createPageState();
 const actions = createPageActions(state);
 

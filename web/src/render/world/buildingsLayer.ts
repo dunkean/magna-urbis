@@ -21,6 +21,7 @@ import { CAVE_DUSK, caveFogRange, type WorldCave } from './cave';
 import { pickBuilding, type BuildingPick } from './buildingsPick';
 import type { Building3dVisual } from '../urbanBuildingGeometry';
 import { CoverGrainTexture } from './buildingsGrain';
+import { COVER_GRAIN_MAX_MPP } from '../buildingMaterials';
 import { HouseSurfaceTexture, houseSurfaceCount } from '../houseSurfaceTexture';
 import { CRAFTED_BLOCK_MARGIN } from '../craftedMassingBounds';
 import { BuildingBlockCache, type BuildingLevel as Level, type BuildingSlot as Slot } from './buildingsCache';
@@ -362,11 +363,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     slot.need |= 1 << level;
     let built = slot.levels[level];
     if (!built) {
+      missingDraw = true;
       for (let step = 1; step < slot.block.levels && !built; step++) built = slot.levels[level + step] ?? slot.levels[level - step];
-      if (!built) {
-        missingDraw = true;
-        return 0;
-      }
+      if (!built) return 0;
     }
     built.used = tick;
     const first = cell < 0 ? 0 : built.cellFirst[cell],
@@ -530,6 +529,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     gl.deleteBuffer(buffer);
   };
 
+  // The orthographic roof-plane footprint is at least the ground metres per
+  // pixel. At board fit the fragment shader therefore fades grain to zero.
+  const needsGrain = (frame: LiveFrame): boolean => !!look && (frame.camera.tilted || 1 / (frame.view.scale * frame.dpr) < COVER_GRAIN_MAX_MPP);
+
   return {
     name: 'buildings',
     tilts: true,
@@ -541,7 +544,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     work(budgetMs, frame) {
       // Each step below is bounded: the grouping and the meshes go a chunk at a time, the link is polled.
       const started = performance.now(),
-        deadline = started + budgetMs;
+        deadline = started + budgetMs,
+        topView = !!options.topView?.() && !frame?.camera.tilted;
       sync();
       let grovePending = false;
       if (scene?.grove) {
@@ -554,7 +558,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       // The link runs in the driver's threads while the town is grouped and meshed; polled once per slice.
       const linked = link();
       // The top view's grain tiles, one family per slice, while the town takes its look.
-      if (look && !grainFilled) {
+      if (frame && needsGrain(frame) && !grainFilled) {
         grainFilled = grain.step();
         if (grainFilled && (frame?.camera.tilted || options.topView?.())) options.invalidate();
       }
@@ -586,9 +590,11 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       const switching = shown !== table && colour(deadline);
       const more =
         !switching &&
-        cache.work(deadline, tick, paint, seat!, () => {
-          if (frame?.camera.tilted || options.topView?.()) options.invalidate();
-        });
+        cache.work(
+          deadline, tick, paint, seat!,
+          () => { if (frame?.camera.tilted || topView) options.invalidate(); },
+          !topView,
+        );
       const filling = switching || colour(deadline);
       trimDormant();
       if (showsCraftedHouses(appearance) && (houseSurfaces?.ready ?? 0) < houseSurfaceCount()) {
@@ -598,7 +604,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         if (houseSurfaces.ready > before) options.invalidate();
         return slice(started, grovePending || more || filling || !caughtUp);
       }
-      return slice(started, grovePending || more || filling);
+      return slice(started, grovePending || more || filling || (!!frame && needsGrain(frame) && !grainFilled));
     },
     draw(frame: LiveFrame) {
       const started = performance.now(),
@@ -723,7 +729,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         }
       }
       if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.())) missingDraw = true;
-      presented = drawn && !grouping && !missingDraw && (!scene || !!program);
+      presented = drawn && !grouping && !missingDraw && (!scene || !!program) &&
+        (!drawTotal || (shown === table && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount())));
       presentedScene = scene;
       stats.bytes = cache.bytes + (grove?.bytes ?? 0);
       stats.ms = performance.now() - started;

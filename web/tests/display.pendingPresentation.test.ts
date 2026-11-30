@@ -49,3 +49,22 @@ it('keeps visible forest preparation pending only in the active tilted view', ()
   view.live.active = () => true;
   expect(view.pendingViewOnly()).toBe(0);
 });
+
+it('waits for the top-view buildings to be presented while deferring work outside the view', () => {
+  const view = Object.assign(Object.create(ComposedView.prototype), {
+    pitch: 0,
+    yaw: 0,
+    live: { active: () => true, layerPending: () => true },
+    rest: 'live',
+    motion: { restOwed: false },
+    volumeBuildings: true,
+    volumes: { pending: () => false },
+    buildings: { presented: () => false },
+    map: { exportLayers: {} },
+  });
+  expect(view.pendingViewOnly()).toBe(1);
+  view.buildings.presented = () => true;
+  expect(view.pendingViewOnly()).toBe(0);
+  view.pitch = 1;
+  expect(view.pendingViewOnly()).toBe(1);
+});

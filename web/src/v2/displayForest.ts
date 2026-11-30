@@ -97,6 +97,7 @@ interface OccupationEntry {
   whole?: ForestOccupation;
   complete?: boolean;
   parts?: OccupationParts;
+  listeners?: Set<() => void>;
 }
 const workerOccupations = new WeakMap<Uint8Array, WorkerOccupation>();
 const occupations = new WeakMap<LandUseLayer, Map<string, OccupationEntry>>();
@@ -158,8 +159,23 @@ function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   return true;
 }
 /** Land-use/corridor revision, independent from presentation and visibility. Synchronous consumers reuse the async product. */
-export function v2ForestOccupation(world: World): ForestOccupation | undefined {
+export function v2ForestOccupation(world: World, onReady?: () => void): ForestOccupation | undefined {
   const entry = occupationEntry(world);
+  if (!entry.complete && onReady && typeof Worker !== 'undefined' && typeof document !== 'undefined') {
+    const parts = v2ForestOccupationParts(world);
+    if (entry.complete) return entry.whole;
+    if (!entry.listeners) {
+      entry.listeners = new Set();
+      const finish = (): void => {
+        const listeners = entry.listeners;
+        entry.listeners = undefined;
+        for (const listener of listeners ?? []) listener();
+      };
+      void Promise.all([parts.occupation, parts.detail]).then(finish, finish);
+    }
+    entry.listeners.add(onReady);
+    return undefined;
+  }
   if (!entry.complete && !regionalOccupation(world, entry)) {
     const ways = v2Corridors(world),
       landuse = world.landuse ?? emptyLanduse;
@@ -248,10 +264,11 @@ function displayForestRequest(world: World, settings: V2Settings, resolved: Reso
   const { enabled: _enabled, ...parameters } = overrides,
     forest = { ...configuration.forest, ...parameters, enabled: true };
   const decor = retainedDecorOf(world.terrain);
-  const vectorRivers = decor ? undefined : forestDisplayRivers(nativeTerrainOf(world)?.water, configuration.climateZone);
   const retained = !decor && !Object.keys(parameters).length ? nativeTerrainLayer(world)?.v2ForestField : undefined;
+  if (retained && builtWithRivers(retained)) return retained;
+  const vectorRivers = decor ? undefined : forestDisplayRivers(nativeTerrainOf(world)?.water, configuration.climateZone);
   // A retained field built without the displayed rivers (older projects) is rebuilt with them.
-  if (retained && (!vectorRivers || builtWithRivers(retained))) return retained;
+  if (retained && !vectorRivers) return retained;
   // Imported and older projects may have retained heights without a forest field.
   // Build the display product over those heights instead of silently losing all trees.
   const climate = configuration.climateValues!,

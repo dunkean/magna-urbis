@@ -209,6 +209,7 @@ const REACH_TONE: Record<ClimateZone, Rgb> = {
   tropical: [0.48, 0.24, 0.16],
   wetland: [0.31, 0.21, 0.14],
 };
+export const freshWaterReach = (zone: ClimateZone = 'temperate'): Rgb => REACH_TONE[zone];
 
 export const SATELLITE_FRESH_WATER_GLSL = `
 const vec3 reachTone[${CLIMATE_ZONES.length}]=vec3[${CLIMATE_ZONES.length}](${CLIMATE_ZONES.map(z => `vec3(${REACH_TONE[z].join(',')})`).join(',')});

@@ -6,6 +6,7 @@ mod landuse;
 mod forest;
 mod render_geometry;
 mod resident;
+mod satellite;
 mod settlements;
 mod site;
 mod water;

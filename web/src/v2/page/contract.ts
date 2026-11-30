@@ -190,7 +190,7 @@ export interface PageActions {
   updateProgress(p: V2Progress): void;
   // appearance
   refreshAppearance(): Promise<void>;
-  scheduleAppearance(): void;
+  scheduleAppearance(immediate?: boolean): void;
   /** Resolves once no look change is owed to the map; rejects with the failure of the last one. */
   appearanceSettled(signal?: AbortSignal): Promise<void>;
   reportAppearanceError(error: unknown): void;
