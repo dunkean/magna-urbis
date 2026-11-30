@@ -1,7 +1,7 @@
 ## Alpha 0.3.11
 
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
-- Town generation skips impossible bridge approaches and shares work when fitting crossings to a river.
+- Town generation skips impossible bridge approaches and reuses survey results when fitting crossings and checking streets near city walls.
 - Town generation reuses shoreline and street geometry, skips uncompetitive lot cuts, and avoids repeated checks when fitting buildings to narrow lots.
 - Town generation spends less time finding routes on steep banks, clipping districts along shorelines, fitting buildings to lots and tracing elaborate walls.
 - Town generation reuses terrain, street contacts and crossing surveys when fitting a town to its site.

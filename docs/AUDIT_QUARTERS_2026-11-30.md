@@ -1,5 +1,7 @@
 # Qu’est-ce qui coûte encore cher dans `quarters` ?
 
+**Dernière mesure sur les dix terrains à l’échelle.** Le temps cumulé passe de 44,810 à 26,823 s depuis le moteur initial. [Résultats par ville, coût des ponts et sondes des quartiers](PROFILAGE_PONTS_QUARTIERS_2026-11-30.md)
+
 **Campagne sur dix terrains indépendants à l’échelle native.** Le moteur retenu passe de 44,810 à 37,695 s sur cette série (−15,9 %). Les 50 produits concordent. [Atlas, comparatif des trois moteurs et timings ville par ville](PROFILAGE_TERRAINS_INDEPENDANTS_2026-11-30.md)
 
 ## Génération complète, passe du 30 novembre sur les cinq étapes
