@@ -31,6 +31,10 @@ fn interior(role: &str) -> bool {
     matches!(role, "close" | "derb" | "hutong" | "roji" | "collective" | "private" | "stairs" | "boundary")
 }
 
+fn strict_frontage_road(role: &str) -> bool {
+    matches!(role, "track" | "gate-street" | "processional")
+}
+
 /// The capacity plan's vacant land inside the wall (or core) must get the
 /// same access and cadastral chance as any other block before trimming.
 /// The block outlines lose their jogs (`without_jogs`) before the trim's probe and the final cut read them.
@@ -295,7 +299,7 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
     // served stretches stays a street (no mid-street downgrade to a field path).
     let door_mode = doors.is_some();
     let audited = |role: &str| frontage_road(role) && !(door_mode && matches!(role, "outbound" | "peripheral"))
-        || strict && matches!(role,"track"|"gate-street"|"processional");
+        || strict && strict_frontage_road(role);
     let blocks = &layout.blocks;
     // Pure per street: in parallel, in street order.
     let keep: Vec<bool> = super::par::map(&layout.streets, |_, s| {
@@ -385,7 +389,7 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
         // Strict: field paths, gate streets and processional ways must earn their place too.
         // Village exits (outbound, peripheral) never go.
         let exit = village_exits && matches!(s.role.as_str(), "outbound" | "peripheral");
-        let can = prunable(&s.role) || strict && matches!(s.role.as_str(), "track" | "gate-street" | "processional")
+        let can = prunable(&s.role) || strict && strict_frontage_road(&s.role)
             || bridgeheads && s.role == "approach" && at_bridgehead(s) && !road_ramp(s) || exit;
         for i in 1..s.path.len() {
             let (p, q) = (s.path[i - 1], s.path[i]);
@@ -763,6 +767,21 @@ fn served(layout: &Layout, lots: Vec<Shape>) -> Vec<Shape> {
         }
     }
     lots.into_iter().zip(kept).filter(|(_, k)| *k).map(|(lot, _)| lot).collect()
+}
+
+/// Trim before fitting the town circuits. A lone block stays even if empty.
+/// Without walls it cannot turn into a verge, and no circuit reads its lots.
+/// Exclude all street roles the prune can change, including those enabled by
+/// optional strict frontage or village exits. This also excludes the interior
+/// ways whose removal can give a corridor back to the block.
+pub(super) fn first_run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> Option<Vec<Shape>> {
+    let one_block = matches!(layout.blocks.as_slice(), [block] if block.kind == "block");
+    if one_block && layout.enclosures.is_empty()
+        && layout.streets.iter().all(|s| !frontage_road(&s.role) && !strict_frontage_road(&s.role))
+    {
+        return None;
+    }
+    Some(run(seed, layout, config, original, population, terrain).1)
 }
 
 /// The unbuilt blocks become open land and the streets that served only them go. Returns the
@@ -1426,6 +1445,71 @@ mod tests {
     fn layout(streets: serde_json::Value) -> Layout {
         serde_json::from_value(json!({"key":"trim", "culture":"european-organic",
             "center":{"x":0.,"y":0.},"quarters":[],"blocks":[],"streets":streets,"warnings":[]})).unwrap()
+    }
+
+    #[test]
+    fn one_unwalled_block_with_regional_roads_keeps_its_complete_layout() {
+        let mut input = layout(json!([
+            {"path":[{"x":110.,"y":204.},{"x":240.,"y":204.},{"x":400.,"y":204.}],"widths":[5.,8.],"rank":2,"role":"regional"},
+            {"path":[{"x":390.,"y":303.},{"x":236.,"y":303.},{"x":109.,"y":303.}],"widths":[7.],"rank":2,"role":"regional"}
+        ]));
+        let shape = g::rectangle(150.0, 208.0, 310.0, 299.0);
+        input.center = Point { x: 230.0, y: 250.0 };
+        input.quarters.push(crate::urban::Quarter {
+            shape: shape.clone(), phase: 0, zone: "core".into(),
+        });
+        input.blocks.push(crate::urban::Block {
+            shape, axis: Point { x: 1.0, y: 0.0 }, kind: "block".into(),
+            quarter: 0, phase: None, zone: "core".into(),
+        });
+        input.structure = Some(Default::default());
+        input.warnings.push("existing warning".into());
+        let height = vec![20.0; 32 * 32];
+        let water = vec![0; height.len()];
+        let surface = Surface {
+            geometry: None, width: 1000.0, n: 32, height: &height, water: &water,
+            interpolation: Default::default(),
+        };
+        let terrain = programme::BlockTerrain::new(surface);
+        let config = LayoutConfig::default();
+
+        for strict in [false, true] {
+            let mut original = config.clone();
+            original.street_frontage = strict;
+            if strict {
+                original.overrides.quarters.insert("0".into(),
+                    serde_json::from_value(json!({"wealth":0.8})).unwrap());
+                original.hide_unused_quarters = true;
+            }
+            let mut layout = input.clone();
+            layout.config = Some(original.clone());
+            let mut reference = layout.clone();
+            let (released, lots) = run("single-trim", &mut reference, &config, &original, 1500, &terrain);
+            assert_eq!(released, 0);
+            let kept = first_run("single-trim", &mut layout, &config, &original, 1500, &terrain);
+            assert!(kept.is_none());
+            crate::urban::composition::fit_enclosures(&mut reference, 1500, surface, Some(&lots));
+            crate::urban::composition::fit_enclosures(&mut layout, 1500, surface, kept.as_deref());
+            footprint(&mut reference);
+            footprint(&mut layout);
+            assert_eq!(serde_json::to_vec(&layout).unwrap(), serde_json::to_vec(&reference).unwrap());
+        }
+
+        // The same one-block place can still lose a thin wall strip to a
+        // verge. The first trim must run once its enclosure is present.
+        input.blocks[0].shape = g::rectangle(160.0, 220.0, 180.0, 221.0);
+        let mut path = g::rectangle(100.0, 100.0, 350.0, 350.0).outer;
+        path.push(path[0]);
+        input.enclosures.push(crate::urban::Enclosure { path, ..Default::default() });
+        input.streets.push(Street {
+            path: vec![Point { x: 150.0, y: 220.0 }, Point { x: 190.0, y: 220.0 }],
+            widths: vec![2.0], rank: 3, role: "wall-lane".into(),
+        });
+        let mut reference = input.clone();
+        run("single-trim", &mut reference, &config, &config, 1500, &terrain);
+        assert!(first_run("single-trim", &mut input, &config, &config, 1500, &terrain).is_some());
+        assert_eq!(input.blocks[0].kind, "common:verge");
+        assert_eq!(serde_json::to_vec(&input).unwrap(), serde_json::to_vec(&reference).unwrap());
     }
 
     #[test]

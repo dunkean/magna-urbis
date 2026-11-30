@@ -164,7 +164,7 @@ fn finish_quarter_pass(
     // The lots the trim's allocation built: town circuits are fitted to them.
     let mut built_lots = None;
     if trimmed {
-        built_lots = Some(trim::run(town.seed, &mut layout, config, town.original, site.population, &town.block_terrain).1);
+        built_lots = trim::first_run(town.seed, &mut layout, config, town.original, site.population, &town.block_terrain);
         laps.lap("trim.run.1");
         fortification::trace_gates("trim.run.1", &layout);
     }
