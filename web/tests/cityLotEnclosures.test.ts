@@ -5,7 +5,7 @@ import { buildCityScene } from '../src/render/cityCanvas';
 import { buildYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
 import { city3dLotEnclosures } from '../src/render/city3dMeshes';
 import { yardRuns, yardStyle } from '../src/render/yardStyle';
-import { UrbanBuildingPass, type Batch } from '../src/ui/urbanBuilding3d';
+import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
 import type { Layout, Partition, Point, Shape } from '../../rust/bridge/urban';
 import { polygonContains } from '../src/gen/core/geom';
 import { softenRuralGround } from '../src/render/countryside';

@@ -48,3 +48,15 @@ v7 regeneration of 2026-11-28: megacity shots blank or frozen. Measured on the R
 | G | Cut the ground material into small programs / bake land into tiles shared by 2D and tilt |
 | H | Keep or delete WebGPU display, on G's numbers |
 | I | Named tiers for Firefox, Remote Desktop and phones |
+
+## Target agreed with the owner (2026-11-28, later)
+One page (V2), one renderer (WebGL2), one compute language (Rust: native on desktop, WASM in workers on the web), the same on web and desktop.
+- Ground material computed once into tiles by the same Rust code on web and desktop, cached (IndexedDB/OPFS on the web, disk on desktop),
+  displayed by a small WebGL2 shader that only adds light, season and day/night. Measure WASM tile time on the web before deciding further.
+- The view at rest, captures and PNG exports come from the same WebGL2 compositor (frame readback); SVG export is an output format only.
+- WebGPU is kept only for browser neural compute; WebGPU display and the Canvas2D display paths are removed after image parity per style.
+- Roofs lit live by the same sun as the relief (azimuth, elevation, time) and the season as shader parameters (snow by slope/exposure, tint),
+  instead of light baked into vertex colours with a fixed north-west sun (`roofLight`, `render/cityMassing.ts`); cast shadows recomputed when the
+  sun changes, not per frame.
+- 2D/3D: one camera easing between top view and tilt (kept); no Canvas pop at rest anymore. Trees: painted crowns at top view, modelled trees
+  when tilted (kept), possibly faded in progressively with the tilt.

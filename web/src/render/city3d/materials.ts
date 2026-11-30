@@ -14,7 +14,7 @@ const PATTERNS: MaterialPattern[] = ['tile', 'thatch', 'wood', 'stone', 'earth',
 export const CITY3D_MATERIALS: HouseMaterial[] = PATTERNS.map(pattern => ({ id: `city3d:${pattern}`, label: pattern, roles: [], pattern, origin: 'city3d', source_ref: null }));
 
 // Layered ids `city3d:cover:<massing cover>`, `city3d:wall:<massing wall>`, `city3d:road:<surface>` keep the original massing
-// material for the textured view (urbanBuilding3d.ts); their display pattern is the pattern the flat render always used.
+// material for the textured view (buildingPass.ts); their display pattern is the pattern the flat render always used.
 // `quay`: harbour decks are plain paving (a stone pattern stretched over a whole deck read as 30 m slabs).
 const MESH_ROAD_PATTERNS: Record<string, MaterialPattern> = { bridge: 'stone', timber: 'wood', quay: 'plain', stairs: 'stone' };
 

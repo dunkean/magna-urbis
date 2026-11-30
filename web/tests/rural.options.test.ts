@@ -32,7 +32,7 @@ describe('Reddit rural options', () => {
     expect(details.entry.y).toBe(0);
     expect(details.beds.length).toBeGreaterThan(8);
     expect(details.paths[0][0]).toEqual(details.entry);
-    expect(details.fences.some(f => f.some(p => p.x === details.entry.x && p.y === details.entry.y))).toBe(false);
+    expect(details.paths[1]).toEqual([{ x: 10, y: -8 }, details.entry]);
   });
   it('draws actual paddocks and practical holding boundaries as independent render options', () => {
     const lf = layoutFarm('vierkanthof', 'family', { ...context, wet: 0.7 }, frameOf({ x: 0, y: 1 }, null), new Rng('paddock'));

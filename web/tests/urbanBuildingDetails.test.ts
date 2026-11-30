@@ -2,7 +2,8 @@ import { expect, it, vi } from 'vitest';
 import reference from '../../rust/fixtures/houses/batch-reference.json';
 import type { HouseBatch, Point, Surface } from '../../rust/bridge/housesContract';
 import type { ArchitectureVolume, PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
-import { UrbanBuildingDetailController, nativeExteriorDetail } from '../src/render/urbanBuildingDetails';
+import { UrbanBuildingDetailController } from '../src/render/urbanBuildingDetails';
+import { nativeExteriorDetail } from '../src/render/nativeExterior';
 import { UrbanBuildingLodRenderer } from '../src/render/urbanBuildingLod';
 import { projectNativeBuildingRecords } from '../src/ui/urbanBuildingProjection';
 

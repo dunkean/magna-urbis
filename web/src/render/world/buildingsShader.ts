@@ -1,7 +1,7 @@
 /**
  * GLSL of town buildings, for the two views that draw them: the shading shared by both (base occlusion, night,
  * underdark, the procedural grain of covers and walls, and daylight), and the program of the tilted
- * world view (buildingsLayer.ts, V2). City Bench's separate 3D view (ui/urbanBuilding3d.ts) builds its programs from the same
+ * world view (buildingsLayer.ts, V2). City Bench's separate 3D view (city3d/buildingPass.ts) builds its programs from the same
  * snippets; web/scripts/wgsl_shaders_3d.ts translates those to WGSL, so the text of the snippets is theirs too.
  *
  * World program: a vertex is (block-local x, height above its seat, block-local y) with the seat, the terrain height

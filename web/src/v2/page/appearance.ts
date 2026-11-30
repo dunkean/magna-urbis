@@ -13,11 +13,44 @@ import { $, esc } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 
 export function createAppearanceActions(state: PageState, actions: PageActions) {
+  // The looks the page owes the map, counted from the moment a change is scheduled: `wanted` grows with every
+  // schedule or refresh, `applied` is the last one that completed (and `failure` its error, if it failed).
+  let wanted = 0,
+    applied = 0,
+    failure: unknown;
+  const waiters = new Set<() => void>();
+  function finishAppearance(ticket: number, error: unknown): void {
+    applied = Math.max(applied, ticket);
+    failure = error;
+    for (const waiter of [...waiters]) waiter();
+  }
+  /** Resolves once no look change is owed (scheduled, running, or rescheduled after a GPU loss); rejects with the
+   * failure of the last one. For the test API's `settled()`. */
+  function appearanceSettled(signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const check = (): void => {
+        if (signal?.aborted) {
+          waiters.delete(check);
+          reject(signal.reason);
+        } else if (applied >= wanted) {
+          waiters.delete(check);
+          if (failure === undefined) resolve();
+          else reject(failure);
+        }
+      };
+      signal?.addEventListener('abort', check, { once: true });
+      waiters.add(check);
+      check();
+    });
+  }
+
   async function refreshAppearance(): Promise<void> {
     state.workbenchLayout?.sync();
     state.sceneControls.sync();
     const revision = ++state.renderRevision,
+      ticket = ++wanted,
       appearanceStart = performance.now();
+    let failed: unknown;
     // Keyed: a newer refresh supersedes this job; ended in `finally` whatever the revision, so it can never stay stuck.
     const viewJob = state.viewLoading.begin('appearance');
     state.renderControls.sync();
@@ -32,12 +65,14 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
       await state.client.displaySettled();
       if (revision === state.renderRevision) state.renderControls.sync();
     } catch (error) {
+      failed = error;
       if (revision === state.renderRevision) actions.reportAppearanceError(error);
     } finally {
       viewJob.end();
       if (revision === state.renderRevision) {
         if (status.dataset.error !== 'true') status.hidden = true;
         performance.measure('v2:appearance', { start: appearanceStart });
+        finishAppearance(ticket, failed);
       }
     }
   }
@@ -76,6 +111,7 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
 
   /** A burst of control changes repaints once, 120 ms after the last one. */
   function scheduleAppearance(): void {
+    wanted++;
     clearTimeout(state.renderTimer);
     document.removeEventListener('visibilitychange', runScheduledAppearance);
     state.renderTimer = setTimeout(runScheduledAppearance, 120);
@@ -94,7 +130,7 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
     state.projectRevision++;
     void actions.refreshAppearance();
   }
-  return { refreshAppearance, scheduleAppearance, reportAppearanceError, syncDisplayWidgets, writeRecipe };
+  return { refreshAppearance, scheduleAppearance, appearanceSettled, reportAppearanceError, syncDisplayWidgets, writeRecipe };
 }
 
 export function mountAppearanceControls(state: PageState, actions: PageActions): void {

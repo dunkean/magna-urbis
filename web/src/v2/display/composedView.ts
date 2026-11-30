@@ -69,6 +69,7 @@ import { SETTLE_MS, type ViewMotion } from './viewMotion';
 import { type CaveSection, WorldVolumes } from './worldVolumes';
 import { machineDecision, reportMachineCompositor } from '../machineTier';
 import { volumeTownBuildings } from '../../render/cityDrawOptions';
+import { noteDisplayFallback } from '../../render/displayReport';
 
 /** Why the composed view waits (`blocked`): the ground layer has no tile yet. Its baking goes on while it waits. */
 export const GROUND_WARMING = 'ground warming';
@@ -286,6 +287,7 @@ export class ComposedView {
       restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited,
     }));
     if (!live) {
+      noteDisplayFallback('2D view: fallback view', 'no hardware WebGL2 context for the compositor');
       this.refuse();
       return 'no hardware WebGL2';
     }
@@ -308,6 +310,7 @@ export class ComposedView {
       // The next try starts from a new compositor and new layers.
       this.restartCompositor();
       map.stats.liveError = String(error);
+      noteDisplayFallback('2D view: fallback view', `layer setup failed: ${error}`);
       return 'layer setup failed';
     }
     reportMachineCompositor(true);
@@ -829,6 +832,10 @@ export class ComposedView {
 
   // --- pending work, style switch, disposal --------------------------------------------------------------------------
 
+  /** A tilted view still moves, or came to rest less than SETTLE_MS ago (its names and volumes are not placed yet). */
+  tiltMoving(now = performance.now()): boolean {
+    return now < this.tiltMovingUntil;
+  }
   /** Pending work that only concerns the view on screen: the picture at rest, a live layer preparing it, the town paint. */
   pendingViewOnly(): number {
     const visibleVolumes = !!this.volumeBuildings && this.map.exportLayers.city !== false;

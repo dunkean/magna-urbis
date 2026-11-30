@@ -17,7 +17,7 @@ import { effectiveRegion } from '../regionSettings';
 import { cityStageValidityKeys, generationValidityKeys, savedGenerationKey } from '../stageValidity';
 import { applyDisplayBiome } from '../terrainControls';
 import { SmallPlaceQueue, boundedSmallPlaceRun } from '../smallPlaces';
-import { applyLabelEdits } from '../mapLabels';
+import { applyLabelEdits, applyRpgPins } from '../mapLabels';
 import { migrateUrbanSeeds } from '../urbanSeeds';
 import { scheduleAutosave } from '../autosave';
 import { $ } from './dom';
@@ -48,6 +48,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       actions.touchRecipe();
     }
     state.cancelled = false;
+    state.lastRunError = undefined;
     const previousSeed = state.settings.options.seed;
     migrateUrbanSeeds(state.settings);
     if (previousSeed !== state.settings.options.seed) {
@@ -93,6 +94,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       } else state.previewBase = undefined;
       state.labelBaseline = undefined;
       if (!localEdit) applyLabelEdits(result, state.settings.naming?.labels);
+      applyRpgPins(result, state.settings.naming);
       state.pristine = result;
       const edited = applyBuildingEdits(result, state.mods);
       state.world = edited.world;
@@ -142,6 +144,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     } catch (e) {
       if (!state.cancelled) {
         const message = e instanceof Error ? e.message : String(e);
+        state.lastRunError = message;
         actions.log(`Failed: ${message}`);
         if (message.startsWith('plan_refused:')) actions.toast('This model does not fit the parcel. The previous building is retained.', true);
         else if (message.includes('forced_use_refused:')) {
@@ -189,6 +192,7 @@ export function mountBackgroundPlaces(state: PageState, actions: PageActions): v
     apply: async (result, keys) => {
       state.labelBaseline = undefined;
       applyLabelEdits(result, state.settings.naming?.labels);
+      applyRpgPins(result, state.settings.naming);
       state.pristine = result;
       state.world = applyBuildingEdits(result, state.mods).world;
       actions.log(`Built in the background: ${keys.map(key => settlementDisplayName(state.world!, key, state.settings) ?? key).join(', ')}`);

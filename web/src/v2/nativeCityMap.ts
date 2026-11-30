@@ -486,6 +486,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
               textured,
               colors: appearance.palette.colors,
               water: hooks?.water?.(),
+              readableGardens: city.readableGardens,
             }),
           );
           if (!glFrame) reason = 'gl-unavailable';

@@ -2,6 +2,7 @@ import { machineDecision } from './machineTier';
 import { machineViewDefaults } from './machineView';
 import { cityForestSettings } from '../render/cityEnvironment';
 import { defaultCityLayoutConfig } from '../render/cityGeneration';
+import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDetails';
 // Test hook of the V2 page: the v7 review sheet (web/out/planches-styles-v7/run.mjs, v2drive.mjs) drives v2.html through it.
 // Active only with `?test=1`; it installs `window.__v2Test` and changes nothing else.
 //
@@ -17,11 +18,30 @@ import { defaultCityLayoutConfig } from '../render/cityGeneration';
 //                                                          // set. navigation 'orbit' | 'walk' | 'fly'; a free eye stands at (x, y) at
 //                                                          // altitude `eye` (metres as drawn) and its pitch may pass the horizon.
 //
+// Instrumentation (what City Bench offered; full guide in web/out/v2-only-1128/v2-instrumentation.md):
+//   prepare({ ..., population: 1000000, site: 'bridge', autoPosition: true, edgeMargin?: 0.13, architecture: 'silhouette' | 'detailed',
+//             mix: { culture: 'elven', mode: 'phases' | 'sectors', share: 0.55 }, footprint: { nuclei: 3, separation: 1.6 } })
+//   await __v2Test.runStage(id, { reroll? })          // what the sidebar button of a family ('region', 'settlements', 'cities') or of
+//                                                      // a stage (stageRegistry.ts ids: 'relief-…', 'settle-sites', 'settle-roads',
+//                                                      // 'city-composition', 'city-roads', 'city-quarters', 'city-parcels',
+//                                                      // 'city-programme', 'city-buildings'...) does, on the page's city scope; the
+//                                                      // land use runs after every town stage -> StageReport: status, error, wallMs,
+//                                                      // engine timings, counts (blocks, parcels, sites, buildings, refusals...)
+//   __v2Test.stageReport(town?)                       // the same report of the world on screen, without running anything
+//   await __v2Test.cityProbe({ town?, raster? })      // City Bench's magnaCityProbe(): { layouts, partitions, raster? } of one town
+//   __v2Test.captureRequests(on = true)               // keep the engine requests of the next runs (off: no cost)
+//   __v2Test.captured()                               // [{ stage, town?, fields }] of the last run
+//   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
+//   __v2Test.display()                                // backends, GL renderers, WebGPU adapter, fallbacks, losses, programs
+//   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
+//                                                     // drawn complete (FrameState); rejects with the state and its problems
+// `?debug=display` (any page load) shows the display report in a corner overlay.
+//
 // The world is the saved decor (web/decors/<id>.decor, City Bench `artifact=`): relief, sea, lakes and rivers with their widths
 // are its own cells (settings.decor, v2/decorTerrain.ts). The town is placed by the same rule as City Bench (ui/cityPlacementRule.ts):
 // a Rust site search with the site archetype and the framing edge margin (autoPosition), else the decor's own settlement position.
 // Placement and road seeds are the decor's seed, as in City Bench; the town seed is `seed`.
-// Value modules load on the first call: the hook adds nothing to the page bundle outside `?test=1`.
+// The page imports this module only with `?test=1` (page/bootstrap.ts); its value modules load on the first call.
 import type { SettlementSpec, SettlementOutput } from '../../../rust/bridge/settlements';
 import type { LayoutConfig, ParcelConfig } from '../../../rust/bridge/urbanConfig';
 import { setStepSeed } from '../../../rust/bridge/generationSeed';
@@ -29,6 +49,9 @@ import type { View } from '../render/view';
 import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import type { RustTownSnapshot } from './rustUrban';
+import type { FrameState } from './display/readiness';
+import type { CapturedRequest } from './requestCapture';
+import { displayRecord } from '../render/displayReport';
 import { TERRAIN_RELIEFS } from './terrainSettings';
 
 export interface V2TestBindings {
@@ -45,8 +68,24 @@ export interface V2TestBindings {
   prepareCapture?(): void;
   /** Rerolls one town's composition seed and rebuilds that town alone (the "Build town" path). */
   rerollTown?(key: string): void;
-  /** Resolves when the progressive display (woods after a town build) has caught up. */
-  displaySettled?(): Promise<void>;
+  /** Resolves when the progressive display (woods after a town build) has caught up; `signal` ends the wait. */
+  displaySettled?(signal?: AbortSignal): Promise<void>;
+  /** A stage or family of the chain through the sidebar's own commands (page/stageChain.ts), `reroll` as its reroll
+   * button; true once the run completed (`lastRunError` says why not). */
+  runStage(id: string, reroll: boolean): Promise<boolean>;
+  lastRunError(): string | undefined;
+  /** The last frame on screen; undefined when the Minimal or classic path draws the map. */
+  frameState(): FrameState | undefined;
+  displayReport(): Record<string, unknown>;
+  /** Resolves once no look change is owed to the map, counted from the moment it is scheduled (page/appearance.ts);
+   * rejects with the failure of the last one. */
+  appearanceSettled(signal?: AbortSignal): Promise<void>;
+  /** Resolves once the map client has no look or map set-up queued or running; rejects when the last look failed. */
+  appearanceIdle(): Promise<void>;
+  /** The render request of the last look or map asked of the display: the frame to wait for carries it. */
+  renderRequest(): number | undefined;
+  setCapture(on: boolean): void;
+  captured(): CapturedRequest[] | undefined;
 }
 export interface V2TestRequest {
   decor: string;
@@ -65,18 +104,40 @@ export interface V2TestRequest {
   /** Footprint family (sheet `formes`), or footprint fields (megacities: `{ nuclei, separation }`), and fortification override. */
   footprint?: string | Record<string, string | number>;
   fortification?: string;
-  /** Building architecture (render/cityContract.ts): absent keeps the page's own, `detailed` draws native detailed houses. */
+  /** Building architecture (render/cityContract.ts): absent keeps the page's own; `silhouette` is City Bench's "Volumes",
+   * `detailed` draws native detailed houses. */
   architecture?: import('../render/cityContract').CityArchitecture;
+  /** Culture mix (City Bench `mixCulture`, `mixMode`, `mixShare`): the second culture, phases or sectors, its share (0-1). */
+  mix?: { culture: string; mode?: 'phases' | 'sectors'; share?: number };
+  /** Placement edge margin, share of the map width (City Bench `edgeMargin`). Default: the framed margin of the population
+   * with `autoPosition` (cityPlacementRule.ts), else the placement default. */
+  edgeMargin?: number;
 }
 
-/** Review options without a V2 setting yet: render toggles of City Bench's own drawing code. */
-const BENCH_ONLY_OPTIONS: Record<string, string> = {
-  readableGardens: 'City Bench garden drawing (terrainUrban/cityCanvas); the V2 city renderer has no garden-plank layer',
-  visiblePaddocks: 'City Bench rural detail layer (urbanLanduse); the V2 land-use renderer does not draw it',
-  concreteFieldBoundaries: 'City Bench rural detail layer (urbanLanduse); the V2 land-use renderer does not draw it',
-  rpgLabels: 'City Bench RPG pins (cityRpgPins); the V2 labels are the map label layer',
-};
+/** What a stage run did and what the world on screen holds (`runStage`, `stageReport`). */
+export interface V2StageReport {
+  stage?: string;
+  town?: string;
+  status: 'done' | 'failed' | 'not-run' | 'current';
+  error?: string;
+  /** Wall time of the whole run as the page sees it (engine, transfer, display), and its display part (`v2:show`). */
+  wallMs?: number;
+  showMs?: number;
+  /** Engine timings of the world (stats `ms.*`): `region`, `towns`, `landuse`, `total`, and the town's own stage requests
+   * (`town.quarters`, `town.parcels`, `town.programme`, `town.buildingSites`, `town.builtCapacity`, `town.townProjection`...). */
+  timings: Record<string, number>;
+  counts: { settlements: number; roads: number; quarters: number; blocks: number; parcels: number; sites: number; buildings: number; refusals: number; openSpaces: number };
+  /** The town's building pass as numbers (City Bench's "N admitted parents · … refusals" status line). */
+  buildings?: { architecture: string; stage: string; requests: number; admitted: number; silhouettes: number; refusals: number; openSpaces: number; regenerated: number; refusalCodes: Record<string, number> };
+  backend?: { region?: string; urban?: string; terrain?: string };
+  warnings: string[];
+}
+
 const PARCEL_FLAGS = ['streetAlignedHomes', 'denserSmallholdings'];
+/** Review options that are V2 display settings: `appearance.rural.<key>` (render/ruralDetails.ts). */
+const RURAL_FLAGS: readonly string[] = RURAL_DETAIL_OPTIONS;
+/** Review options that are other V2 display settings: `appearance.city.readableGardens`, `naming.rpgLabels`. */
+const DISPLAY_FLAGS = ['readableGardens', 'rpgLabels'];
 
 /** City Bench `data-config` value, typed by the default of the field it sets. */
 function typed(defaults: Record<string, unknown>, key: string, raw: string): unknown {
@@ -93,17 +154,17 @@ function typed(defaults: Record<string, unknown>, key: string, raw: string): unk
 }
 
 /** Layout and parcel settings of the request: review options, parameters, programme, condition, footprint. */
-function urbanSettings(req: V2TestRequest, layoutDefaults: Record<string, unknown>, parcelDefaults: Record<string, unknown>): { layout: Partial<LayoutConfig>; parcels: Partial<ParcelConfig>; options: string[] } {
+function urbanSettings(req: V2TestRequest, layoutDefaults: Record<string, unknown>, parcelDefaults: Record<string, unknown>): { layout: Partial<LayoutConfig>; parcels: Partial<ParcelConfig>; rural: RuralRenderOptions; options: string[] } {
   const layout: Record<string, unknown> = {},
     parcels: Record<string, unknown> = {},
+    rural: Record<string, boolean> = {},
     applied: string[] = [];
-  const unsupported = (req.options ?? []).filter(key => BENCH_ONLY_OPTIONS[key]);
-  if (unsupported.length) throw new Error(`OPTS without a V2 setting: ${unsupported.map(key => `${key} (${BENCH_ONLY_OPTIONS[key]})`).join('; ')}`);
-  const unknown = (req.options ?? []).filter(key => !PARCEL_FLAGS.includes(key) && typeof layoutDefaults[key] !== 'boolean');
+  const unknown = (req.options ?? []).filter(key => !PARCEL_FLAGS.includes(key) && !RURAL_FLAGS.includes(key) && !DISPLAY_FLAGS.includes(key) && typeof layoutDefaults[key] !== 'boolean');
   if (unknown.length) throw new Error(`Unknown OPTS: ${unknown.join(', ')}`);
   for (const key of req.options ?? []) {
-    (PARCEL_FLAGS.includes(key) ? parcels : layout)[key] = true;
     applied.push(key);
+    if (DISPLAY_FLAGS.includes(key)) continue;
+    (PARCEL_FLAGS.includes(key) ? parcels : RURAL_FLAGS.includes(key) ? rural : layout)[key] = true;
   }
   for (const [key, raw] of Object.entries(req.params ?? {})) {
     if (key in layoutDefaults && key !== 'programme' && key !== 'footprint') layout[key] = typed(layoutDefaults, key, raw);
@@ -113,17 +174,71 @@ function urbanSettings(req: V2TestRequest, layoutDefaults: Record<string, unknow
   if (req.programme || req.state) layout.programme = { ...(req.programme ?? {}), ...(req.state ? { state: req.state } : {}) };
   if (req.footprint) layout.footprint = typeof req.footprint === 'string' ? { family: req.footprint } : { ...req.footprint };
   if (req.fortification) layout.fortification = req.fortification;
-  return { layout: layout as Partial<LayoutConfig>, parcels: parcels as Partial<ParcelConfig>, options: applied };
+  return { layout: layout as Partial<LayoutConfig>, parcels: parcels as Partial<ParcelConfig>, rural, options: applied };
 }
 
 export function mountV2TestHook(bindings: V2TestBindings): void {
-  if (new URLSearchParams(location.search).get('test') !== '1') return;
   let request: V2TestRequest | undefined;
   const town = () => {
     const world = bindings.getWorld(),
       place = world?.settlements?.[0];
     const snapshot = place ? (world?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[place.key] : undefined;
     return { world, place, snapshot };
+  };
+  const mainKey = (): string | undefined => {
+    const places = bindings.getWorld()?.settlements;
+    return (places?.find(place => place.main) ?? places?.[0])?.key;
+  };
+  /** Timings and counts of the world on screen for the town `key` (default: the main one). */
+  const report = (key = mainKey()): V2StageReport => {
+    const world = bindings.getWorld(),
+      stats = world?.stats ?? {},
+      place = world?.settlements?.find(s => s.key === key),
+      snapshot = key ? (world?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[key] : undefined;
+    const timings: Record<string, number> = {};
+    for (const [name, value] of Object.entries(stats)) if (name.startsWith('ms.') && typeof value === 'number') timings[name.slice(3)] = value;
+    for (const [stage, ms] of Object.entries(snapshot?.timings ?? {})) timings[`town.${stage}`] = ms;
+    const layouts = snapshot?.layouts ?? [],
+      partitions = snapshot?.programmePartitions ?? snapshot?.partitions ?? [],
+      scene = snapshot?.scene,
+      urban = place?.urban ?? (place?.main ? world?.urban : undefined);
+    const refusalCodes: Record<string, number> = {};
+    for (const refusal of scene?.refusals ?? []) refusalCodes[refusal.code] = (refusalCodes[refusal.code] ?? 0) + 1;
+    return {
+      ...(key ? { town: key } : {}),
+      status: 'current',
+      timings,
+      counts: {
+        settlements: world?.settlements?.length ?? 0,
+        roads: world?.roads?.length ?? 0,
+        quarters: layouts.reduce((n, layout) => n + ((layout as { quarters?: unknown[] }).quarters?.length ?? 0), 0),
+        blocks: layouts.reduce((n, layout) => n + (layout.blocks?.length ?? 0), 0),
+        parcels: partitions.reduce((n, partition) => n + (partition.parcels?.length ?? 0), 0),
+        sites: snapshot?.sites?.length ?? 0,
+        buildings: urban?.buildings?.length ?? 0,
+        refusals: scene?.refusals.length ?? 0,
+        openSpaces: scene?.open_spaces.length ?? 0,
+      },
+      ...(snapshot?.stage === 'buildings'
+        ? {
+            buildings: {
+              architecture: String(bindings.getSettings().urban?.architecture ?? 'silhouette'),
+              stage: snapshot.stage,
+              requests: snapshot.requests?.length ?? snapshot.sites?.length ?? 0,
+              admitted: scene?.buildings.length ?? 0,
+              silhouettes: scene?.buildings.filter(building => building.recipe_id === 'silhouette').length ?? 0,
+              refusals: scene?.refusals.length ?? 0,
+              openSpaces: scene?.open_spaces.length ?? 0,
+              regenerated: Number(stats[`v2.housesRegenerated:${key}`] ?? 0),
+              refusalCodes,
+            },
+          }
+        : {}),
+      backend: { region: stats['v2.regionBackend'] as string | undefined, urban: (stats[`v2.urbanBackend:${key}`] ?? stats['v2.urbanBackend']) as string | undefined, terrain: stats.backend as string | undefined },
+      warnings: String(stats[`v2.urbanWarnings:${key}`] ?? '')
+        .split(' | ')
+        .filter(Boolean),
+    };
   };
   const mapSize = (): HTMLElement => {
     const map = document.querySelector<HTMLElement>('#map');
@@ -203,13 +318,18 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         siteType: req.autoPosition ? (req.site ?? 'auto') : (original?.siteType ?? 'auto'),
         ...(req.autoPosition ? {} : { position: original ? { ...original.center } : { x: width / 2, y: width / 2 } }),
       };
-      const edgeMargin = req.autoPosition ? framedEdgeMargin(req.population, width) : defaultSettlementConfig().edgeMargin;
+      const edgeMargin = req.edgeMargin ?? (req.autoPosition ? framedEdgeMargin(req.population, width) : defaultSettlementConfig().edgeMargin);
+      settings.options.cultureMix = req.mix ? { id: req.mix.culture, mode: req.mix.mode ?? 'phases', t: req.mix.share ?? 0.5 } : undefined;
       const placement = cityPlacementRequest({ ...defaultSettlementConfig(), mode: 'list', relief: (TERRAIN_RELIEFS as readonly string[]).includes(relief) ? relief : 'flat', main: spec, list: [spec], edgeMargin });
       // Saved decors keep the road options of their time; exits are now per class and chosen from the region (auto).
       const savedRoads = meta.roadConfig ? (({ exits: _exits, ...rest }) => rest)(meta.roadConfig) : undefined;
       settings.region = { placement, ...(savedRoads ? { roads: savedRoads } : {}), resolution: Math.max(64, Math.min(1024, decor.raster.n)) };
       const urban = urbanSettings(req, defaultCityLayoutConfig() as unknown as Record<string, unknown>, defaultParcelConfig() as unknown as Record<string, unknown>);
       settings.urban = { ...settings.urban, layout: urban.layout, parcels: urban.parcels, ...(req.architecture ? { architecture: req.architecture } : {}) };
+      // Rural details are display settings: outside the composition, so the sheet's later preset switch keeps them.
+      settings.appearance = { ...(settings.appearance ?? { style: settings.options.style }), rural: urban.rural };
+      settings.appearance.city = { ...settings.appearance.city, readableGardens: urban.options.includes('readableGardens') };
+      settings.naming = { ...settings.naming, rpgLabels: urban.options.includes('rpgLabels') };
       delete settings.urban.local;
       request = req;
       await bindings.load({ settings, mods: [] });
@@ -357,6 +477,106 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       if (wanted.navigation) viewer.setNavigation(wanted.navigation);
       const current = viewer.getView();
       viewer.setView({ cx: wanted.x ?? current.cx, cy: wanted.y ?? current.cy, scale: wanted.scale ?? view.scale, pitch: wanted.pitch ?? current.pitch, yaw: wanted.yaw ?? current.yaw, eye: wanted.eye ?? current.eye });
+    },
+
+    // --- instrumentation -----------------------------------------------------------------------------------------------
+    /** Runs a family or a stage of the chain exactly as its sidebar button does (page/stageChain.ts: the same targets,
+     * city scope and shown stage output), `reroll` as its reroll button. Upstream stages run only when stale; downstream
+     * products are kept for reuse. The land use follows every town stage. Reports on the main town unless `town`. */
+    async runStage(id: string, options: { town?: string; reroll?: boolean } = {}): Promise<V2StageReport> {
+      const shows = performance.getEntriesByName('v2:show').length,
+        started = performance.now();
+      const done = await bindings.runStage(id, !!options.reroll);
+      const wallMs = Math.round(performance.now() - started),
+        show = performance.getEntriesByName('v2:show'),
+        error = bindings.lastRunError();
+      return { ...report(options.town), stage: id, status: done ? 'done' : error ? 'failed' : 'not-run', ...(error ? { error } : {}), wallMs, ...(show.length > shows ? { showMs: Math.round(show[show.length - 1].duration) } : {}) };
+    },
+    /** The stage report of the world on screen (timings of its last runs, counts), without running anything. */
+    stageReport: (town?: string): V2StageReport => report(town),
+    /** City Bench's `magnaCityProbe()` for one town (default: the main one): its quarter layouts (center, centers, blocks,
+     * quays, phases...), its parcels, and with `raster` the settlement raster they sit on. */
+    async cityProbe(options: { town?: string; raster?: boolean } = {}) {
+      const world = bindings.getWorld(),
+        key = options.town ?? mainKey(),
+        place = world?.settlements?.find(s => s.key === key),
+        snapshot = key ? (world?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[key] : undefined;
+      if (!world || !place) throw new Error('No town');
+      const partitions = snapshot?.programmePartitions ?? snapshot?.partitions;
+      return { key, center: place.center, radius: place.radius, stage: snapshot?.stage, layouts: snapshot?.layouts, partitions: partitions?.length ? partitions : undefined, ...(options.raster ? { raster: (await import('./rustUrban')).rustSettlementRaster(world) } : {}) };
+    },
+    /** Keeps the engine requests of the following runs (off by default: no capture cost). */
+    captureRequests: (on = true): void => bindings.setCapture(on),
+    /** The engine requests of the last run: stage (`sites`, `roads`, `quarters`, `parcels`, `programme`, `buildingSites`,
+     * `builtCapacity`, `landuse`), town, and the fields of each. */
+    captured: () => (bindings.captured() ?? []).map(entry => ({ stage: entry.stage, ...(entry.town ? { town: entry.town } : {}), fields: Object.keys(entry.request) })),
+    /** One request of the last run as JSON (typed arrays as plain arrays): the request fields and its raster's fields, the
+     * fixture of the Rust replay examples. `download`: also saved as `v2-<stage>[-<town>].json`. */
+    capture(stage: string, options: { town?: string; download?: boolean } = {}): string {
+      const entries = (bindings.captured() ?? []).filter(entry => entry.stage === stage && (!options.town || entry.town === options.town));
+      if (!entries.length) throw new Error(`No captured ${stage} request${options.town ? ` for ${options.town}` : ''}: call captureRequests() before the run`);
+      const entry = entries[entries.length - 1],
+        json = JSON.stringify(entry.request, (_key, value) => (ArrayBuffer.isView(value) && !(value instanceof DataView) ? Array.from(value as unknown as ArrayLike<number>) : value));
+      if (options.download) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        link.download = `v2-${stage}${entry.town ? `-${entry.town}` : ''}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+      return json;
+    },
+    /** What draws the map and why (read-only): the display path, the 2D ground backend (webgpu, webgl2, cpu), the view in
+     * charge and the tilted view, the GL renderers and the WebGPU adapter, the fallbacks and losses, and each GPU program
+     * or pipeline with its compile time (`compiling`: still in the driver). */
+    display() {
+      const record = displayRecord();
+      return { ...bindings.displayReport(), ...record, programs: record.programs.map(p => ({ ...p, compiling: p.ms === undefined })) };
+    },
+    /** Resolves once the compositor (or the fallback view, in its own cases) has drawn a frame of the last look asked of
+     * the map and of the camera `view` (default: the viewer's) with every layer complete: no generation running, no look
+     * change owed (a change counts from the moment it is scheduled), the frame carrying the last render request, the ground
+     * tiles of this look baked and faded in (no stand-in, no tile of another look), water, contours, town and names done,
+     * the camera at rest when the frame was presented. Rejects with the failure of the last look, or after `timeout` ms
+     * with the frame state and what is still missing (`error.state`, `error.problems`); every wait and repaint stops then.
+     * Resolves undefined when the Minimal or classic path draws the map (its own settled() only). */
+    async settled(options: { timeout?: number; view?: View } = {}): Promise<FrameState | undefined> {
+      const timeout = options.timeout ?? 180_000,
+        deadline = new AbortController(),
+        timer = setTimeout(() => deadline.abort(new Error('timeout')), timeout),
+        signal = deadline.signal;
+      const { frameProblems, nextFrame } = await import('./display/readiness');
+      let waiting = 'generation running';
+      try {
+        while (bindings.isBusy()) {
+          signal.throwIfAborted();
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        waiting = 'look change owed';
+        await bindings.appearanceSettled(signal);
+        await bindings.appearanceIdle();
+        waiting = 'display work pending';
+        await bindings.displaySettled?.(signal);
+        // Two animation frames in a row with nothing missing: the frame on screen is the final one.
+        const wanted = { view: options.view ?? bindings.getViewer().getView(), request: bindings.renderRequest() };
+        for (let clean = 0; ;) {
+          const state = bindings.frameState(),
+            problems = state ? frameProblems(state, wanted) : [];
+          if (bindings.isBusy()) problems.push('generation running');
+          if (state?.programError) throw Object.assign(new Error(`settled(): ${state.programError}`), { state, problems });
+          clean = problems.length ? 0 : clean + 1;
+          if (clean >= 2) return state;
+          waiting = problems.join('; ');
+          await nextFrame(signal);
+        }
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        const state = bindings.frameState();
+        throw Object.assign(new Error(`settled() timed out after ${timeout} ms: ${waiting}`), { state, problems: waiting.split('; ') });
+      } finally {
+        clearTimeout(timer);
+        deadline.abort(new Error('settled() ended'));
+      }
     },
   };
   (window as any).__v2Test = api;

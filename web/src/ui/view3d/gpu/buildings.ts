@@ -4,14 +4,13 @@ import { HOUSE_TILE_SIZE, HOUSE_TILE_LAYERS, houseSurfaceCount, houseSurfaceMips
  * terrain frame's pass and parameter pool.
  */
 import { MATERIALS, type MaterialImages } from '../../../render/buildingMaterials';
-import { SOFT_LAYER_FROM, caveUniform, UrbanBuildingPass, type Batch, type BuildingFrame, type Sector } from '../../urbanBuilding3d';
+import { SOFT_LAYER_FROM, caveUniform, groveBlockVisible, UrbanBuildingPass, type Batch, type BuildingFrame, type Sector } from '../../../render/city3d/buildingPass';
 import * as WGSL from '../../terrain3dWgsl.generated';
 import { Pool, Params } from './parameters';
 import { Gpu3d } from './device';
 import { mipCount } from './images';
 import { T } from './layouts';
 import { GROVE_STRIDE, groveTemplate, type GroveBlock, type GroveInstances, type GroveTemplate } from '../../../render/city3d/groveInstances';
-import { groveBlockVisible } from '../grove';
 
 type GroveBatch = { buffer: GPUBuffer; indices: number; count: number };
 

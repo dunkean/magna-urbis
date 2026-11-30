@@ -9,6 +9,7 @@ import { CLIMATE_ZONES } from '../../../rust/bridge/terrainClimate';
 import { displayBiomeName } from './displayBiome';
 import { TREE_DISTANCE_MAX, TREE_DISTANCE_MIN } from '../ui/terrain3dTrees';
 import { setLanduseForestTone } from '../render/landuseForestTone';
+import { RURAL_DETAIL_OPTIONS } from '../render/ruralDetails';
 import { validateRenderColors } from '../render/customColors';
 import type { CityLayers } from '../render/cityCanvas';
 import type { DisplayOpts } from '../ui/protocol';
@@ -54,6 +55,13 @@ export function validateAppearance(value: unknown): asserts value is V2Appearanc
   enumeration(value.biome, CLIMATE_ZONES, 'appearance.biome');
   for (const key of ['contours', 'landuse', 'labels', 'legend', 'cartouche', 'textured', 'painted', 'lakes', 'oxbows', 'roads', 'buildings', 'unifiedDefaults']) boolean(value[key], `appearance.${key}`);
   if (value.colors !== undefined) validateRenderColors(value.colors);
+  if (value.rural !== undefined) {
+    object(value.rural, 'appearance.rural');
+    for (const [key, entry] of Object.entries(value.rural)) {
+      if (!(RURAL_DETAIL_OPTIONS as readonly string[]).includes(key)) throw new Error(`appearance.rural.${key}: unknown option.`);
+      boolean(entry, `appearance.rural.${key}`, true);
+    }
+  }
   if (value.forest !== undefined) {
     object(value.forest, 'appearance.forest');
     boolean(value.forest.enabled, 'appearance.forest.enabled');
@@ -87,6 +95,7 @@ export function validateAppearance(value: unknown): asserts value is V2Appearanc
     boolean(value.city.trees3d, 'appearance.city.trees3d');
     boolean(value.city.groundShaping, 'appearance.city.groundShaping');
     boolean(value.city.terraces, 'appearance.city.terraces');
+    boolean(value.city.readableGardens, 'appearance.city.readableGardens');
     number(value.city.opacity, 'appearance.city.opacity', 0, 1);
     number(value.city.width, 'appearance.city.width', 0, 5);
     // New controls use .2–3; keep the former upper bound valid for retained projects.

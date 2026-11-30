@@ -99,6 +99,8 @@ export function cityDrawOptions(i: CityDrawInput): CityDrawOptions {
     groundBlend: i.city.groundBlend === 'blended',
     deferNightTown: true,
     farTown: usesSatelliteTown(a),
+    // Over a GL frame the gardens layer is the GPU town's (cityGlOverlayLayers), its beds with it.
+    readableGardens: a.city.readableGardens,
     ...i.page,
     beforeBuildings: ctx => {
       if (c.vegetation.procedural) clearCityGroundUnderCanopy(ctx, i.frame.viewport, i.frame.mpp);

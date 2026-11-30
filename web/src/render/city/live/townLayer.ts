@@ -272,6 +272,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         refusedParcels: buildingAppearance.diagnostic === 'access' ? towns.refused() : undefined,
         colors: appearance.palette.colors,
         groundBlend: city.groundBlend === 'blended',
+        readableGardens: city.readableGardens,
         live: {
           roadLook: roads.look,
           emphasis: roads.emphasis ?? 1,

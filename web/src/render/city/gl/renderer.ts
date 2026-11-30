@@ -14,9 +14,9 @@ import type { Point } from '../../../../../rust/bridge/urban';
 import { firstBuilding, sameBuildingTier, buildingById, type BuildingSet } from './buildingSet';
 import type { CityLod, CityScene } from '../model/contract';
 import { selectCityLod } from '../levels';
-import { buildStreetStrokes, buildTowers, cityOrigin, fillMesh, packBuildingsSteps, packPlanSteps, runSteps, STROKE_STRIDE, type CityGlFillMesh, type CityGlFillSource, type CityGlStrokes } from '../../cityGlBuild';
-import { buildingColorsSteps, DEFAULT_LAYERS, planColorsSteps, planMaterialTable, roofMaterialTable, streetColorsSteps, streetMaterialTable, type CityGlDraws, type CityGlStyleState } from './styleTables';
-import { SELECTION } from '../look';
+import { buildGardenStrokes, buildStreetStrokes, buildTowers, cityOrigin, fillMesh, packBuildingsSteps, packPlanSteps, runSteps, STROKE_STRIDE, type CityGlFillMesh, type CityGlFillSource, type CityGlStrokes } from '../../cityGlBuild';
+import { buildingColorsSteps, DEFAULT_LAYERS, gardenColors, planColorsSteps, planMaterialTable, roofMaterialTable, streetColorsSteps, streetMaterialTable, type CityGlDraws, type CityGlStyleState } from './styleTables';
+import { SELECTION, gardenBedsShown } from '../look';
 import { YardStrokeBuilder, yardColors } from '../../cityGlYards';
 import type { YardBoundary } from '../../cityLotEnclosures';
 import { isBlended } from '../../groundBlend';
@@ -108,6 +108,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
   let commitPlan: (() => number) | undefined, commitBuildings: (() => number) | undefined;
   // Lot enclosures of the live look (setYards): instances, the looks of their features, the palette of their colours.
   let yards: { runs: StrokePack; jambs: StrokePack; looks: YardBoundary[]; palette: string } | undefined;
+  // Readable gardens: their strokes packed for a scene the first time a frame shows them, coloured by the look (`key`).
+  let gardens: { scene: CityScene; pack: StrokePack | undefined; key: string } | undefined;
   // Sliced packing (shared context): resumable packers advanced by `step()`, oldest first; `done(false)` drops one.
   interface PackJob {
     kind: 'scene' | 'buildings';
@@ -374,6 +376,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     uploadedWallDetails = undefined;
     yards = undefined;
     yardSources = undefined;
+    gardens = undefined;
     uploadedStreets = uploadedWalls = undefined;
     water = undefined;
     albedoTex = undefined;
@@ -569,7 +572,26 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         water = { source: o.water, vbo, vao, count: Math.floor(o.water.length / 9) };
       }
     }
-    return { palette, layers, footprint, renderBackground, painted, softStreets, textured, d: draws! };
+    const g = gardensOf(o, state, lod, true);
+    return { palette, layers, footprint, renderBackground, painted, softStreets, textured, d: draws!, gardens: g === 'missing' ? undefined : g };
+  }
+  /** The garden strokes a frame draws (undefined: none shown); `make`: pack and colour them when missing. */
+  function gardensOf(o: CityGlDrawOptions, st: ReturnType<typeof stateOf>, lod: CityLod, make: boolean): StrokePack | 'missing' | undefined {
+    if (gardens && gardens.scene !== scene) {
+      gardens.pack?.dispose();
+      gardens = undefined;
+    }
+    if (!o.readableGardens || !scene || !gardenBedsShown({ view: o.view, lod, layers: st.layers })) return undefined;
+    const c = gardenColors(st.style);
+    if (gardens?.key === c.key) return gardens.pack;
+    if (!make) return 'missing';
+    if (!gardens) {
+      const data = buildGardenStrokes(scene, origin);
+      gardens = { scene, pack: data.count ? new StrokePack(gl, data) : undefined, key: '' };
+    }
+    gardens.pack?.colors(c.table, c.table);
+    gardens.key = c.key;
+    return gardens.pack;
   }
   const renderer: CityGlSharedRenderer = {
     gl,
@@ -619,6 +641,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       if (built && st.bKey !== builtKey && !built.has(st.bKey)) return 'building tables';
       if (o.water !== water?.source) return 'water';
       if (yards && yards.palette !== st.palette) return 'enclosure colours';
+      if (gardensOf(o, st, lod, false) === 'missing') return 'garden beds';
       return '';
     },
     get pendingUpload() {
@@ -962,6 +985,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         yards.jambs.dispose();
         yards = undefined;
       }
+      gardens?.pack?.dispose();
+      gardens = undefined;
       plan = built = streets = walls = selection = undefined;
       towers = undefined;
       scene = undefined;

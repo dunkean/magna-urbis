@@ -34,19 +34,19 @@ const FULL_GENERATION_HELP: Record<StageFamily, { en: string; fr: string }> = {
 /** Label of the sidebar's main button for each family (run by runFamily). */
 const FAMILY_LABELS: Record<StageFamily, string> = { region: 'Create the relief', settlements: 'Place & connect', cities: 'Build targeted cities', map: 'Redraw the map' };
 
+// The stage commands resolve with the run they start: true once it completed (the test API's runStage waits on them).
 export function createStageChainActions(state: PageState, actions: PageActions) {
-  function runCities(stage?: V2TownStage, output?: string): void {
+  function runCities(stage?: V2TownStage, output?: string): Promise<boolean> {
     const keys = actions.cityTargets();
     if (keys && !keys.length) {
       actions.toast(translate('Select at least one city in the list on the right.'));
-      return;
+      return Promise.resolve(false);
     }
-    void actions.generate('towns', undefined, stage, undefined, keys, output);
+    return actions.generate('towns', undefined, stage, undefined, keys, output);
   }
 
-  function rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): void {
-    if (state.busy) return;
-    if (!keys.length) return;
+  function rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): Promise<boolean> {
+    if (state.busy || !keys.length) return Promise.resolve(false);
     rerollUrbanSeeds(state.settings, keys, stage);
     actions.touchRecipe();
     state.urbanControls.sync();
@@ -55,26 +55,22 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
     const order: V2TownStage[] = ['layout', 'parcels', 'programme', 'buildings'];
     const minimum: V2TownStage = stage === 'composition' || stage === 'streets' ? 'layout' : stage === 'parcels' ? 'parcels' : stage === 'programme' ? 'programme' : 'buildings';
     const target = order[Math.max(order.indexOf(minimum), ...keys.map(key => order.indexOf((state.world?.stats[`v2.urbanStage:${key}`] ?? 'buildings') as V2TownStage)))];
-    if (keys.length === 1) void actions.generate('town', keys[0], target, undefined, undefined, output);
-    else void actions.generate('towns', undefined, target, undefined, keys, output);
+    if (keys.length === 1) return actions.generate('town', keys[0], target, undefined, undefined, output);
+    return actions.generate('towns', undefined, target, undefined, keys, output);
   }
 
   /** `family`: run the whole family (cached upstream stages are kept) instead of previewing this stage. */
-  function rerollStage(stage: StageDef, family = false): void {
-    if (state.busy) return;
+  function rerollStage(stage: StageDef, family = false): Promise<boolean> {
+    if (state.busy) return Promise.resolve(false);
     const variation = typeof stage.variation === 'function' ? stage.variation(state.chain.context()) : stage.variation;
-    if (!variation) return;
-    if (stage.family === 'cities') {
-      actions.rerollCityStep(variation as UrbanSeedStage, actions.cityTargets() ?? state.world?.settlements?.map(place => place.key) ?? [], stage.id);
-      return;
-    }
+    if (!variation) return Promise.resolve(false);
+    if (stage.family === 'cities') return actions.rerollCityStep(variation as UrbanSeedStage, actions.cityTargets() ?? state.world?.settlements?.map(place => place.key) ?? [], stage.id);
     migrateUrbanSeeds(state.settings);
     if (variation === 'settle-sites') actions.resetRegionEdits();
     state.settings.options.seed = rerollSeed(state.settings.options.seed, variation === 'settle-sites' ? [variation, 'city/*/default'] : [variation]);
     $<HTMLInputElement>('#seed').value = state.settings.options.seed;
     actions.touchRecipe();
-    if (family) actions.runFamily(stage.family);
-    else actions.runStage(stage);
+    return family ? actions.runFamily(stage.family) : actions.runStage(stage);
   }
 
   function scheduleChainSync(): void {
@@ -110,37 +106,30 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
     });
   }
 
-  function runFamily(family: StageFamily): void {
-    if (family === 'region') void actions.generate('terrain');
-    else if (family === 'settlements') void actions.generate('region');
-    else if (family === 'cities') actions.runCities();
-    else void actions.refreshAppearance();
+  function runFamily(family: StageFamily): Promise<boolean> {
+    if (family === 'region') return actions.generate('terrain');
+    if (family === 'settlements') return actions.generate('region');
+    if (family === 'cities') return actions.runCities();
+    return actions.refreshAppearance().then(() => true);
   }
 
-  function runStage(stage: StageDef): void {
+  function runStage(stage: StageDef): Promise<boolean> {
     if (stage.id === 'map-export') {
       actions.dialog('#export-dialog');
-      return;
+      return Promise.resolve(false);
     }
-    if (stage.id === 'map-naming') {
-      void actions.redrawNames();
-      return;
-    }
+    if (stage.id === 'map-naming') return actions.redrawNames().then(() => true);
     const run = stage.run;
-    if (run.action === 'display') {
-      void actions.refreshAppearance();
-      return;
-    }
+    if (run.action === 'display') return actions.refreshAppearance().then(() => true);
     if (run.action === 'mask') {
       state.terrainControls.openEditor('symbolic');
-      return;
+      return Promise.resolve(false);
     }
     if (run.action === 'town') {
       const backend = state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript';
-      actions.runCities(backend === 'typescript' ? undefined : run.townStage, stage.id);
-      return;
+      return actions.runCities(backend === 'typescript' ? undefined : run.townStage, stage.id);
     }
-    void actions.generate(run.action, undefined, undefined, run.action === 'terrain' ? stage.id : undefined);
+    return actions.generate(run.action, undefined, undefined, run.action === 'terrain' ? stage.id : undefined);
   }
 
   function cityControlDefaults(key: string): Partial<Options> | undefined {

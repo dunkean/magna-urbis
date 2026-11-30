@@ -10,6 +10,7 @@
  *  - Points (towers): one instance per disc.
  * The triangulation can be split over workers by polygon ranges (cityGlWorker.ts). */
 import type { Point, Shape } from '../../../rust/bridge/urban';
+import { GARDEN_BED_WIDTH, GARDEN_PATH_WIDTH, townGardens } from './readableGardens';
 import type { CityBuildings, CityScene } from './cityCanvas';
 import type { CityRoofShape } from './city/model/contract';
 import { streetTraffic } from './city/streetTraffic';
@@ -619,6 +620,20 @@ export function buildWallStrokes(scene: CityScene, origin: Point): CityGlStrokes
     for (const piece of wall.pieces) putPolyline(w, piece, origin, palisade ? 2 : 3.5, 2.4, i, 0, true);
   });
   return { data: w.buffer.slice(0, w.n * STROKE_STRIDE * 4), count: w.n, firstWithRank: new Array(16).fill(0) };
+}
+/** Readable gardens (readableGardens.ts townGardens), chunk by chunk as the Canvas town strokes them: the paths
+ * (feature 0), then the beds (feature 1), butt-ended strokes of their width in metres; one stroke chunk per garden chunk. */
+export function buildGardenStrokes(scene: Pick<CityScene, 'parcels'>, origin: Point): CityGlStrokes {
+  const gardens = townGardens(scene.parcels),
+    chunks: NonNullable<CityGlStrokes['chunks']> = [];
+  const w = strokeWriter(gardens.reduce((n, g) => n + g.paths.reduce((k, p) => k + p.length - 1, 0) + g.beds.length, 0));
+  for (const g of gardens) {
+    const first = w.n;
+    for (const p of g.paths) putPolyline(w, p, origin, GARDEN_PATH_WIDTH, 0, 0, 0, true);
+    for (const b of g.beds) putPolyline(w, b, origin, GARDEN_BED_WIDTH, 0, 1, 0, true);
+    chunks.push({ box: g.box, first, count: w.n - first });
+  }
+  return { data: w.buffer.slice(0, w.n * STROKE_STRIDE * 4), count: w.n, chunks, firstWithRank: new Array(16).fill(0) };
 }
 /** Towers of stone walls (gate towers first): x, y relative to the origin. */
 export function buildTowers(scene: CityScene, origin: Point): Float32Array {

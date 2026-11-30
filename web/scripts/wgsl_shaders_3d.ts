@@ -1,6 +1,6 @@
 /**
  * Regenerates the WGSL of the WebGPU 3D terrain view (src/ui/terrain3dGpu.ts) from the WebGL2 shaders of
- * Terrain3d (terrain3d.ts) and UrbanBuildingPass (urbanBuilding3d.ts).
+ * Terrain3d (terrain3d.ts) and UrbanBuildingPass (render/city3d/buildingPass.ts).
  *
  *   npm run shaders:wgsl:3d       (from web/; needs cargo, RUSTUP_HOME as for the engine)
  *
@@ -22,7 +22,7 @@ import { cpus, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TERRAIN_3D_GLSL } from '../src/ui/terrain3d';
-import { BUILDING_3D_GLSL } from '../src/ui/urbanBuilding3d';
+import { BUILDING_3D_GLSL } from '../src/render/city3d/buildingPass';
 import { BILLBOARD_3D_GLSL } from '../src/ui/terrain3dBillboards';
 import { TREE_3D_GLSL } from '../src/ui/terrain3dTrees';
 import { FUNGUS_3D_GLSL } from '../src/ui/terrain3dFungi';

@@ -1,29 +1,3 @@
-import { GROVE_INSTANCE_GLSL, type GroveBlock } from '../../render/city3d/groveInstances';
-import type { BuildingFrame } from '../urbanBuilding3d';
-
-/** The grove shares the separate 3D view's flat building fragment shader and its terrain exaggeration. */
-export const BENCH_GROVE_VS = `#version 300 es
-precision highp float;
-precision highp int;
-${GROVE_INSTANCE_GLSL}
-uniform mat4 matrix;
-uniform vec3 offset;
-uniform float exaggeration;
-uniform vec2 sectorOrigin;
-out vec3 n,base,facadePosition,grainPosition,houseUv,roofEdge;
-flat out float materialClass,houseLayer;
-flat out vec3 extra;
-void main(){
-  vec3 p=groveLocal(aPoint)+aSeat.xyz;
-  float ground=min(p.z,aSeat.w), h=p.z-ground;
-  vec3 normal=groveNormal();
-  n=normalize(vec3(normal.x,normal.y/(h>.01?1.:exaggeration),normal.z));
-  base=groveColor();materialClass=houseLayer=0.;
-  facadePosition=vec3(p.x+sectorOrigin.x,h,p.y+sectorOrigin.y);
-  grainPosition=vec3(p.x,h,p.y);houseUv=extra=vec3(0.);roofEdge=vec3(1.);
-  gl_Position=matrix*vec4(vec3(p.x,h+ground*exaggeration,p.y)+offset,1.);
-}`;
-
 /** Same vertex inputs as GROVE_INSTANCE_GLSL and the prefix of the shared building parameter buffer. */
 export const BENCH_GROVE_WGSL = `
 struct Frame {
@@ -70,26 +44,3 @@ fn groveLocal(p: vec4<f32>, scale: vec4<f32>, phase: vec2<f32>) -> vec3<f32> {
   clip.z = (clip.z+clip.w)*.5;
   return Output(n, base, facade, vec3<f32>(p.x,h,p.y), 0., 0., vec3<f32>(0.), vec3<f32>(0.), vec3<f32>(1.), clip);
 }`;
-
-/** Coarse frustum and projected-size rejection, shared by the bench's GL and GPU backends. */
-export function groveBlockVisible(block: GroveBlock, frame: BuildingFrame): boolean {
-  const [x0, y0, z0, x1, y1, z1] = block.bounds,
-    e = frame.exaggeration,
-    m = frame.matrix;
-  const lo = Math.min(z0, z0 * e),
-    hi = Math.max(z1, z1 * e);
-  const x = (x0 + x1) / 2 - frame.cameraX,
-    y = (lo + hi) / 2 - frame.targetHeight,
-    z = (y0 + y1) / 2 - frame.cameraY;
-  const radius = Math.hypot(x1 - x0, hi - lo, y1 - y0) / 2;
-  const depth = m[3] * x + m[7] * y + m[11] * z + m[15];
-  if (frame.focal < Math.max(1, depth - radius) * 0.12) return false;
-  for (let axis = 0; axis < 3; axis++)
-    for (let sign = -1; sign <= 1; sign += 2) {
-      const a = m[3] + sign * m[axis],
-        b = m[7] + sign * m[4 + axis],
-        c = m[11] + sign * m[8 + axis];
-      if (a * x + b * y + c * z + m[15] + sign * m[12 + axis] < -radius * Math.hypot(a, b, c)) return false;
-    }
-  return true;
-}

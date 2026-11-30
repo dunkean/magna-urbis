@@ -1,17 +1,45 @@
-import { HOUSE_SURFACE_GLSL, HOUSE_SURFACE_VERTEX_GLSL, HouseSurfaceTexture } from '../render/houseSurfaceTexture';
-import { showsCraftedHouses, type UrbanBuildingAppearance } from '../render/urbanBuildingStyle';
-import { isBuildingProjection, isYardMesh, yardLod, buildingRayDistance, eachBuildingTriangle, type BuildingVector, type Building3dVisual, type Building3dScene } from '../render/urbanBuildingGeometry';
-import { loadMaterialImages, uploadMaterialArrays, MATERIALS, type MaterialImages } from '../render/buildingMaterials';
-import { buildingFeatureLod, buildingFeatureMetresPerPixel, hasBuildingFeatureLod, sameBuildingFeatureLod, type BuildingFeatureLod } from '../render/urbanBuildingFeatureLod';
-import { roofSeasonKey } from '../render/seasonPalette';
-import { townRoofAltitudes } from '../render/roofSnow';
-import { buildingBatches, buildingBounds, type BuildingBounds, type Vec3 } from '../render/world/buildingsMesh';
-import { BUILDING_GRAIN_GLSL, BUILDING_NIGHT_GLSL, FACE_EXTRA_GLSL, ROOF_INK_GLSL, ROOF_SNOW_GLSL } from '../render/world/buildingsShader';
-import { buildingBox } from '../render/world/buildingsBlocks';
-import type { GroveInstances } from '../render/city3d/groveInstances';
-import { GroveBuffers } from '../render/world/groveBuffers';
-import { startVolumeProgram, uniformsOf, volumeProgramLinked } from '../render/world/volumes';
-import { BENCH_GROVE_VS, groveBlockVisible } from './view3d/grove';
+/**
+ * The WebGL2 building pass of a standalone 3D view: a building scene in sectors of 256 m with levels of detail, the
+ * flat-colour, textured and crafted-house programs, the town grove and ray picking. It builds its vertex groups with
+ * buildingBatches (world/buildingsMesh.ts) and the shared shader snippets (world/buildingsShader.ts), like the V2 world
+ * view. Used by the V2 building window (v2/buildingPreview.ts) and City Bench's 3D view.
+ */
+import { HOUSE_SURFACE_GLSL, HOUSE_SURFACE_VERTEX_GLSL, HouseSurfaceTexture } from '../houseSurfaceTexture';
+import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
+import { isBuildingProjection, isYardMesh, yardLod, buildingRayDistance, eachBuildingTriangle, type BuildingVector, type Building3dVisual, type Building3dScene } from '../urbanBuildingGeometry';
+import { loadMaterialImages, uploadMaterialArrays, MATERIALS, type MaterialImages } from '../buildingMaterials';
+import { buildingFeatureLod, buildingFeatureMetresPerPixel, hasBuildingFeatureLod, sameBuildingFeatureLod, type BuildingFeatureLod } from '../urbanBuildingFeatureLod';
+import { roofSeasonKey } from '../seasonPalette';
+import { townRoofAltitudes } from '../roofSnow';
+import { buildingBatches, buildingBounds, type BuildingBounds, type Vec3 } from '../world/buildingsMesh';
+import { BUILDING_GRAIN_GLSL, BUILDING_NIGHT_GLSL, FACE_EXTRA_GLSL, ROOF_INK_GLSL, ROOF_SNOW_GLSL } from '../world/buildingsShader';
+import { buildingBox } from '../world/buildingsBlocks';
+import { GROVE_INSTANCE_GLSL, type GroveBlock, type GroveInstances } from './groveInstances';
+import { GroveBuffers } from '../world/groveBuffers';
+import { startVolumeProgram, uniformsOf, volumeProgramLinked } from '../world/volumes';
+
+/** The grove shares the pass's flat building fragment shader and its terrain exaggeration. */
+const GROVE_VS = `#version 300 es
+precision highp float;
+precision highp int;
+${GROVE_INSTANCE_GLSL}
+uniform mat4 matrix;
+uniform vec3 offset;
+uniform float exaggeration;
+uniform vec2 sectorOrigin;
+out vec3 n,base,facadePosition,grainPosition,houseUv,roofEdge;
+flat out float materialClass,houseLayer;
+flat out vec3 extra;
+void main(){
+  vec3 p=groveLocal(aPoint)+aSeat.xyz;
+  float ground=min(p.z,aSeat.w), h=p.z-ground;
+  vec3 normal=groveNormal();
+  n=normalize(vec3(normal.x,normal.y/(h>.01?1.:exaggeration),normal.z));
+  base=groveColor();materialClass=houseLayer=0.;
+  facadePosition=vec3(p.x+sectorOrigin.x,h,p.y+sectorOrigin.y);
+  grainPosition=vec3(p.x,h,p.y);houseUv=extra=vec3(0.);roofEdge=vec3(1.);
+  gl_Position=matrix*vec4(vec3(p.x,h+ground*exaggeration,p.y)+offset,1.);
+}`;
 
 type Bounds = BuildingBounds;
 export interface BuildingFrame {
@@ -484,7 +512,7 @@ export class UrbanBuildingPass {
     const buffers = (this.grove ??= new GroveBuffers(gl));
     buffers.set(source);
     buffers.step(Infinity);
-    this.groveProgram ??= startVolumeProgram(gl, BENCH_GROVE_VS, fragmentColor);
+    this.groveProgram ??= startVolumeProgram(gl, GROVE_VS, fragmentColor);
   }
   protected drawGrove(frame: BuildingFrame, stats: { drawCalls: number; triangles: number }): boolean {
     const gl = this.gl!,
@@ -627,4 +655,27 @@ export class UrbanBuildingPass {
       gl.deleteTexture(this.textures.normal);
     }
   }
+}
+
+/** Coarse frustum and projected-size rejection of a grove block. */
+export function groveBlockVisible(block: GroveBlock, frame: BuildingFrame): boolean {
+  const [x0, y0, z0, x1, y1, z1] = block.bounds,
+    e = frame.exaggeration,
+    m = frame.matrix;
+  const lo = Math.min(z0, z0 * e),
+    hi = Math.max(z1, z1 * e);
+  const x = (x0 + x1) / 2 - frame.cameraX,
+    y = (lo + hi) / 2 - frame.targetHeight,
+    z = (y0 + y1) / 2 - frame.cameraY;
+  const radius = Math.hypot(x1 - x0, hi - lo, y1 - y0) / 2;
+  const depth = m[3] * x + m[7] * y + m[11] * z + m[15];
+  if (frame.focal < Math.max(1, depth - radius) * 0.12) return false;
+  for (let axis = 0; axis < 3; axis++)
+    for (let sign = -1; sign <= 1; sign += 2) {
+      const a = m[3] + sign * m[axis],
+        b = m[7] + sign * m[4 + axis],
+        c = m[11] + sign * m[8 + axis];
+      if (a * x + b * y + c * z + m[15] + sign * m[12 + axis] < -radius * Math.hypot(a, b, c)) return false;
+    }
+  return true;
 }

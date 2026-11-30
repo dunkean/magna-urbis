@@ -16,8 +16,9 @@ import type { CityView, CityPalette, CityLayers } from './cityCanvas';
 import type { UrbanBuildingStyle, UrbanBuildingDiagnostic } from './urbanBuildingStyle';
 import { DEFAULT_FANTASY_OPTIONS, type FantasyOptions } from '../../../rust/bridge/fantasyPainting';
 import { DEFAULT_FOREST_SETTINGS, type ForestSettings } from '../../../rust/bridge/terrainForest';
-import { applyComposition, contourDrawOf, resolveComposition, withGroundVariant, type CompositionRecipe, type ResolvedComposition } from './composition';
+import { applyComposition, contourDrawOf, resolveComposition, townPlanSwitches, withGroundVariant, type CompositionRecipe, type ResolvedComposition } from './composition';
 import type { ResolvedDisplayQuality } from './displayQuality';
+import type { RuralRenderOptions } from './ruralDetails';
 
 export type RenderTarget = 'view2d' | 'view3d' | 'export';
 export type RenderPath = 'classic' | 'composite' | 'minimal';
@@ -47,6 +48,9 @@ export interface CityInput {
   /** 3D view, on by default: the built terraces (slab and retaining wall) the generator sends under the hillside houses
    * of the terracing cultures. */
   terraces?: boolean;
+  /** Off by default: at near and close zooms the kitchen gardens show their beds and the path from the house
+   * (render/readableGardens.ts), on the grounds that draw a town plan. */
+  readableGardens?: boolean;
 }
 /** The persisted recipe: every field optional, nothing expanded. */
 export interface AppearanceInput {
@@ -72,6 +76,8 @@ export interface AppearanceInput {
   /** Potential id of the `res-potential` diagnostic. */ resourcePotential?: string;
   lakes?: boolean;
   oxbows?: boolean;
+  /** Rural details over the farms and fields (render/ruralDetails.ts); absent = off. */
+  rural?: RuralRenderOptions;
   fantasy?: FantasyOptions;
   city?: CityInput;
   /** To test (31/10): one default table for 2D, 3D and the classic canvas. Off keeps the previous per-view defaults. */
@@ -146,6 +152,8 @@ export interface CartographyComponent {
   cartouche: boolean;
   painted: boolean;
   landuseForestTone: 'ground' | 'marked';
+  /** Gated paddocks with livestock and byre bays; field boundaries as hedges, ditches and farm tracks. */
+  rural: Readonly<Required<RuralRenderOptions>>;
 }
 export interface CityComponent {
   visible: boolean;
@@ -168,6 +176,7 @@ export interface CityComponent {
   treeDistance: number;
   groundShaping: boolean;
   terraces: boolean;
+  readableGardens: boolean;
 }
 export interface Incompatibility {
   field: string;
@@ -246,6 +255,7 @@ export const DEFAULT_CITY = {
   treeDistance: 600,
   groundShaping: true,
   terraces: true,
+  readableGardens: false,
 } as const;
 /** Previous 3D defaults, used while `unifiedDefaults` is off. */
 const LEGACY_3D_CITY = { view: 'parcels', palette: 'terrain', opacity: 1 } as const;
@@ -356,6 +366,7 @@ export function resolveAppearance(appearance: AppearanceInput | undefined, base:
     legend: a?.legend ?? base.legend ?? false,
     cartouche: a?.cartouche ?? false,
     painted: a?.painted ?? false,
+    rural: Object.freeze({ visiblePaddocks: a?.rural?.visiblePaddocks ?? false, concreteFieldBoundaries: a?.rural?.concreteFieldBoundaries ?? false }),
   };
   const c = a?.city;
   const city: CityComponent = {
@@ -379,6 +390,7 @@ export function resolveAppearance(appearance: AppearanceInput | undefined, base:
     treeDistance: c?.treeDistance ?? DEFAULT_CITY.treeDistance,
     groundShaping: c?.groundShaping ?? DEFAULT_CITY.groundShaping,
     terraces: c?.terraces ?? DEFAULT_CITY.terraces,
+    readableGardens: (c?.readableGardens ?? DEFAULT_CITY.readableGardens) && townPlanSwitches(composition.recipe.ground.look).includes('parcels'),
   };
 
   if (atlas) city.layers = buildingsAndRoadsOnly(city.layers);
@@ -443,6 +455,7 @@ export function resolveAppearance(appearance: AppearanceInput | undefined, base:
       city.visible,
       cartography.landuseForestTone,
       contourDrawOf(composition.recipe),
+      cartography.rural,
     ),
     overlays: key(composition.text, cartography.labels, cartography.legend, cartography.cartouche),
     roads: key(composition.networks.roads.emphasis),
@@ -494,6 +507,7 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
     resourcePotential: r.resourcePotential,
     lakes: r.ground.lakes,
     oxbows: r.ground.oxbows,
+    rural: { ...r.cartography.rural },
     roads: r.cartography.roads,
     buildings: r.city.visible,
     terrainLayers: { ...r.ground.layers },
@@ -514,6 +528,7 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
       treeDistance: r.city.treeDistance,
       groundShaping: r.city.groundShaping,
       terraces: r.city.terraces,
+      readableGardens: r.city.readableGardens,
       groundBlend: r.city.groundBlend,
       painted: r.city.painted,
       ground: r.city.ground,

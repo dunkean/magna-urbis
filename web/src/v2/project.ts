@@ -15,6 +15,7 @@ import { NAME_FAMILIES } from '../gen/names/types';
 import { TOPONYM_PROFILES } from '../gen/names/profiles';
 import { URBAN_SEED_STAGES } from './urbanSeeds';
 import { seedRoot } from '../../../rust/bridge/generationSeed';
+import { normalizeRpgPins } from '../render/mapLabels';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -136,6 +137,11 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
       if (!isRecord(value.naming.variations) || Object.keys(value.naming.variations).length > 50000) throw new Error('Variations invalides.');
       for (const [id, v] of Object.entries(value.naming.variations)) if (!id || id.length > 510 || typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('Variation de nom invalide.');
     }
+    // RPG pins: imported lists keep their well-formed pins (render/mapLabels.ts normalizeRpgPins), the drawing and the editor read them.
+    const pins = normalizeRpgPins(value.naming.rpgPins);
+    if (pins) value.naming.rpgPins = pins;
+    else delete value.naming.rpgPins;
+    if (value.naming.rpgLabels !== undefined && typeof value.naming.rpgLabels !== 'boolean') delete value.naming.rpgLabels;
     if (value.naming.title !== undefined && (typeof value.naming.title !== 'string' || value.naming.title.length > 200)) throw new Error('Titre de carte invalide.');
     if (value.naming.places !== undefined) {
       if (!isRecord(value.naming.places) || Object.keys(value.naming.places).length > 2000) throw new Error('Noms des lieux invalides.');

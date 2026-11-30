@@ -4,9 +4,10 @@ import { urbanRoleChoices } from './urbanRoleNames';
 import { translate } from './i18n';
 import type { ParameterChoice } from '../ui/parameterForm';
 import { netPolygonArea, type Vec2 } from '../gen/core/geom';
+import { contributorCultureBase } from '../gen/contributorCultures';
 
 type Service = { role: string; function: string; area: number[]; requires?: string };
-const services = servicesJson as unknown as { cultures: Record<string, string>; families: Record<string, Service[]>; cultureServices: Record<string, Service[]>; rural: Service[]; harbour: Service[] };
+const services = servicesJson as unknown as { cultures: Record<string, string>; families: Record<string, Service[]>; cultureServices: Record<string, Service[]>; rural: Service[]; harbour: Service[]; isolated: Record<string, { role: string; function: string }> };
 type Source = {
   modes: string[];
   urban_roles?: string[];
@@ -43,6 +44,35 @@ for (const entry of [...Object.values(services.families).flat(), ...Object.value
   const area = entry.area[0];
   if (Number.isFinite(area)) minimumArea.set(entry.role, Math.min(minimumArea.get(entry.role) ?? Infinity, area));
 }
+/** A culture's service entries as the programme stage reads them (roles/service_needs.rs): its family's and the rural
+ * ones, its own entries replacing the family entry of the same role, then the harbour ones on navigable water. */
+function cultureServices(culture: string, navigableAccess = false): Service[] {
+  const base = contributorCultureBase(culture),
+    entries = [...(services.families[services.cultures[culture] ?? services.cultures[base]] ?? []), ...services.rural];
+  for (const own of services.cultureServices[base] ?? []) {
+    const at = entries.findIndex(entry => entry.role === own.role);
+    if (at >= 0) entries[at] = own;
+    else entries.push(own);
+  }
+  return [...entries, ...(navigableAccess ? services.harbour : [])].filter(entry => entry.requires !== 'navigable' || navigableAccess);
+}
+/** The function of each role in a culture that does not declare it: its first declaration in the catalogue order of
+ * roles.rs `role_function` (families, culture services, rural, harbour, isolated sites; maps by sorted key). */
+const sorted = <T>(table: Record<string, T>): T[] =>
+  Object.keys(table)
+    .sort()
+    .map(key => table[key]);
+const catalogueFunction = new Map<string, string>();
+for (const entry of [...sorted(services.families).flat(), ...sorted(services.cultureServices).flat(), ...services.rural, ...services.harbour, ...sorted(services.isolated)]) if (!catalogueFunction.has(entry.role)) catalogueFunction.set(entry.role, entry.function);
+/** What a building type forced on a lot is in a culture, as the programme stage reads it (programme/services.rs): the
+ * culture's own entry, else the role's catalogue function, else its family of roles; `area` is the useful floor area
+ * the type declares (the culture's own, else its smallest anywhere), undefined for housing and gardens. */
+export function buildingTypeOf(culture: string, role: string): { function: string; area?: number } {
+  const own = cultureServices(culture).find(entry => entry.role === role),
+    area = own?.area[0] ?? minimumArea.get(role);
+  const fallback = role.startsWith('dwelling.shop') ? 'mixed' : role.startsWith('dwelling') ? 'domestic' : role.startsWith('open.') ? 'common' : role.startsWith('craft.') ? 'workshop' : role.startsWith('storage.') ? 'warehouse' : 'collective';
+  return { function: own?.function ?? catalogueFunction.get(role) ?? fallback, ...(Number.isFinite(area) ? { area } : {}) };
+}
 /** Every building type, chosen freely: housing and a garden first, then the types declared for the lot's
  * culture, then those of other cultures; each group lists the types that fit first. A type larger than the
  * lot stays selectable and carries a note; the native programme accepts any role as a forced lot use and
@@ -50,7 +80,7 @@ for (const entry of [...Object.values(services.families).flat(), ...Object.value
 export function compatibleBuildingTypes(context: UrbanEditContext): ParameterChoice[] {
   const all = urbanRoleChoices();
   const culture = services.cultures[context.culture] || services.cultureServices[context.culture] ? context.culture : (context.fallbackCulture ?? context.culture);
-  const own = [...(services.families[services.cultures[culture]] ?? []), ...(services.cultureServices[culture] ?? []), ...services.rural, ...(context.navigableAccess ? services.harbour : [])].filter(entry => entry.requires !== 'navigable' || context.navigableAccess);
+  const own = cultureServices(culture, context.navigableAccess);
   const declared = new Set(own.map(entry => entry.role));
   // The culture's own declaration sizes its types; other types use their smallest declaration.
   const ownArea = new Map<string, number>();

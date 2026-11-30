@@ -5,7 +5,7 @@ import type { RoadOverrides } from './roadOverrides';
 import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
 
 interface Extras {
-  names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations'>;
+  names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins'>;
   places?: [string, string][];
   pins?: [number, string][];
   roads?: RoadOverrides;
@@ -13,7 +13,7 @@ interface Extras {
 }
 
 export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>): Extras | undefined {
-  const { title, places, labels, features, variations } = settings.naming ?? {};
+  const { title, places, labels, features, variations, rpgLabels, rpgPins } = settings.naming ?? {};
   const editedLabels = Object.entries(labels ?? {}).filter(([id, edit]) => edit.text !== undefined || (id.startsWith('free:') && edit.anchor));
   const names: Extras['names'] = {};
   if (title !== undefined) names.title = title;
@@ -21,6 +21,8 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   if (editedLabels.length) names.labels = Object.fromEntries(editedLabels);
   if (Object.keys(features ?? {}).length) names.features = features;
   if (Object.keys(variations ?? {}).length) names.variations = variations;
+  if (rpgLabels) names.rpgLabels = rpgLabels;
+  if (rpgPins?.length) names.rpgPins = rpgPins;
 
   const extras: Extras = {};
   if (Object.keys(names).length) extras.names = names;

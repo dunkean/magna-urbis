@@ -204,6 +204,16 @@ export interface ViewStatus {
   pendingViewOnly(): number;
   /** Overlay rasters the last exact paint of the cartography still waits for. */
   pendingOverlay(): number;
+  /** The last frame presented, and by which view (read by DisplayReadiness.frameState; no work of its own). */
+  drawnFrame(): DrawnFrame | undefined;
+}
+/** The last frame presented on screen, as it was when presented: its camera, the view that presented it (`composed`:
+ * the live compositor, `fallback`: the fallback view), whether the camera still moved, and its render request (one per
+ * look, RenderReadiness.id). */
+export interface DrawnFrame extends ViewFrame {
+  presenter: 'none' | 'composed' | 'fallback';
+  moving: boolean;
+  request?: number;
 }
 
 /** How an exact frame is painted (ExactFrame.paint). */

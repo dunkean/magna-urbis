@@ -5,6 +5,10 @@
 - Import a local OpenStreetMap extract, choose the area to keep and fetch its AWS elevation. The OpenStreetMap dialog also provides the query for downloading the data yourself.
 - Open an Azgaar FMG `.map` file and draw a square on its preview to generate a region from its terrain and burgs.
 - With detailed buildings, a house the native generator cannot archive leaves its lot empty instead of cancelling every building in the town.
+- Land-use render settings can show farm paddocks with their gated fences, livestock and byre bays, and draw field boundaries as hedges and ditches along the farm tracks, at close zooms.
+- Town render settings can draw readable kitchen gardens with their beds and the path from the house at close zooms, and the Names and labels panel places RPG pins (stables, cave entrances, inns, quests, labels) saved with the project.
+- A building window, opened from the house icon beside the Select tool, generates one building (culture, building type, house model, variant, seed) or shows the building selected on the map, with its name and key data, a slowly turning 3D view and its plan.
+- Opening the page with `?debug=display` shows which graphics backend draws the map, the fallbacks taken and the shaders still compiling.
 
 - Copper Bastide joins the culture picker with its own building colours and a 3D covered market hall for sites that fit it.
 - Town generation reuses street-frontage measurements when placing services and trimming unused streets.

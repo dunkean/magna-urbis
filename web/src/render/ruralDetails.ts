@@ -3,16 +3,27 @@ import { polygonCentroid, polygonContains } from '../gen/core/geom';
 import type { Palette } from './styles';
 import { pathD } from './util';
 import { setMapInk, type MapInk } from './gpu/recorder';
+import type { Rect4 } from './view';
 
 export interface RuralRenderOptions {
   visiblePaddocks?: boolean;
   concreteFieldBoundaries?: boolean;
 }
+/** The rural detail switches: City Bench land-use options and V2 `appearance.rural`. */
+export const RURAL_DETAIL_OPTIONS = ['visiblePaddocks', 'concreteFieldBoundaries'] as const satisfies readonly (keyof RuralRenderOptions)[];
 export type RuralRenderLayer = LandUseLayer & { ruralDetails?: RuralRenderOptions };
+/** A shallow view of `world` whose land use carries the rural details to draw (the canvas and SVG renderers read them); `world` itself when none is on. */
+export function withRuralDetails(world: World, opts: RuralRenderOptions): World {
+  if (!world.landuse || !RURAL_DETAIL_OPTIONS.some(key => opts[key])) return world;
+  const landuse: RuralRenderLayer = { ...world.landuse, ruralDetails: { ...opts } };
+  return { ...world, landuse };
+}
 interface Mark {
   line: Polyline;
   kind: 'fence' | 'stock' | 'stable' | 'drain' | 'track';
   closed?: boolean;
+  /** Bounds of the line, for culling to the painted tile or band. */
+  box?: Rect4;
 }
 const cache = new WeakMap<LandUseLayer, { key: string; marks: Mark[] }>();
 const edgeKey = (a: { x: number; y: number }, b: { x: number; y: number }): string => {
@@ -128,6 +139,11 @@ export function ruralDetails(lu: LandUseLayer): Mark[] {
             }
         }
     }
+  for (const m of marks) {
+    const xs = m.line.map(p => p.x),
+      ys = m.line.map(p => p.y);
+    m.box = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+  }
   cache.set(lu, { key, marks });
   return marks;
 }
@@ -139,7 +155,8 @@ export function ruralDetailsSvg(lu: LandUseLayer, pal: Palette): string {
   const style = styles(pal);
   return '<g class="rural-details" fill="none" stroke-linejoin="round">' + marks.map(m => `<path d="${pathD(m.line, !!m.closed)}" stroke="${style[m.kind][0]}" stroke-width="${style[m.kind][1]}"/>`).join('') + '</g>';
 }
-export function drawRuralDetails(ctx: CanvasRenderingContext2D, world: Pick<World, 'landuse'>, pal: Palette, drain: MapInk = pal.furrow): void {
+/** `viewport`: the painted tile or band in world metres; marks outside it (with their stroke) are skipped. */
+export function drawRuralDetails(ctx: CanvasRenderingContext2D, world: Pick<World, 'landuse'>, pal: Palette, viewport: Rect4, drain: MapInk = pal.furrow): void {
   if (!world.landuse) return;
   const marks = ruralDetails(world.landuse);
   if (!marks.length) return;
@@ -147,7 +164,10 @@ export function drawRuralDetails(ctx: CanvasRenderingContext2D, world: Pick<Worl
   ctx.save();
   ctx.globalAlpha = 0.9;
   ctx.lineJoin = 'round';
+  const pad = 2.2;
   for (const m of marks) {
+    const b = m.box!;
+    if (b.maxX < viewport.minX - pad || b.minX > viewport.maxX + pad || b.maxY < viewport.minY - pad || b.minY > viewport.maxY + pad) continue;
     ctx.beginPath();
     m.line.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     if (m.closed) ctx.closePath();

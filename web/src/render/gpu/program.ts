@@ -10,6 +10,7 @@
  */
 import { GpuRasterError } from './contract';
 import { SHADERS, type ProgramKind } from './shaders';
+import { noteProgramDone, noteProgramStart, type DisplayProgram } from '../displayReport';
 
 export class Program {
   /** The uViewport this program holds (uniforms belong to the program: set again only when the target size changes). */
@@ -80,9 +81,14 @@ export class Program {
     gl.compileShader(fragment);
     gl.attachShader(handle, vertex);
     gl.attachShader(handle, fragment);
+    const note = noteProgramStart('vector', kind);
     gl.linkProgram(handle);
-    return new Program(gl, handle, { vertex, fragment });
+    const program = new Program(gl, handle, { vertex, fragment });
+    program.note = note;
+    return program;
   }
+  /** Compile time of a started program, for the display report (render/displayReport.ts). */
+  private note?: DisplayProgram;
 
   /** False while a started program is not checked yet. */
   get ready(): boolean {
@@ -101,6 +107,7 @@ export class Program {
     const log = linked ? '' : gl.getProgramInfoLog(this.handle) || gl.getShaderInfoLog(held.vertex) || gl.getShaderInfoLog(held.fragment) || 'unknown';
     gl.deleteShader(held.vertex);
     gl.deleteShader(held.fragment);
+    noteProgramDone(this.note, linked ? undefined : log);
     if (!linked) {
       gl.deleteProgram(this.handle);
       throw new GpuRasterError(`Vector link: ${log}`);

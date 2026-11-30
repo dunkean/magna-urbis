@@ -74,6 +74,8 @@ interface TownFrameStyle {
   softStreets: boolean;
   textured: boolean;
   d: CityGlDraws;
+  /** Readable garden strokes shown in this frame (renderer.ts gardensOf). */
+  gardens?: StrokePack;
 }
 /** Draws the town of `o` at level `lod`; counts its draws in `frame`. */
 export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod, style: TownFrameStyle, frame: CityGlFrame): void {
@@ -100,7 +102,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.clearColor(c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]);
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
-  const { palette, layers, footprint, renderBackground, painted, softStreets, textured, d } = style;
+  const { palette, layers, footprint, renderBackground, painted, softStreets, textured, d, gardens } = style;
   const v = o.viewport,
     sx = 2 / (v.maxX - v.minX),
     sy = -2 / (v.maxY - v.minY);
@@ -295,7 +297,6 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform4f(u.uOverride, 0, 0, 0, 0);
     gl.uniform1f(u.uFade, 1);
   };
-  useStroke(strokeP);
   const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }, single = false): void => {
     if (!pack || pack.strokes.count - first <= 0) return;
     const ranges = pack.strokes.chunks ? visibleRanges(pack.strokes.chunks, v, c => ({ start: c.first, count: c.count }), 8 * mpp, first) : [[first, pack.strokes.count - first]];
@@ -364,6 +365,9 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.disable(gl.STENCIL_TEST);
     gl.uniform1i(u.uSingle, 0);
   };
+  useStroke(strokeP);
+  // Readable gardens over the plan, under the streets (as the Canvas town): metric widths, butt ends.
+  if (gardens) strokes(gardens, 0, 1, { edgePx: 0, inner: 1, minPx: 0, maxRank: 15, crossings: false });
   if (d.streets && streets) {
     const maxRank = streetMaxRank(lod),
       crossings = true;

@@ -5,7 +5,7 @@
  */
 import type { UrbanBuildingAppearance } from '../../../render/urbanBuildingStyle';
 import type { Building3dScene } from '../../../render/urbanBuildingGeometry';
-import type { UrbanBuildingPass } from '../../urbanBuilding3d';
+import type { UrbanBuildingPass } from '../../../render/city3d/buildingPass';
 import { UrbanBuildingGround } from '../../urbanBuildingGround';
 import { Terrain3dCollisions } from '../../../render/world/terrain3dCollisions';
 import type { TerrainSurface } from './surface';

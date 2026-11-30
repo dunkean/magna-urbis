@@ -3,7 +3,7 @@ import { underdarkLightsOn, settlementLightsOn, underdarkLightingLook, underdark
 import { cityGroundSettings } from '../src/render/cityEnvironment';
 import { resolveAppearance } from '../src/render/appearanceRecipe';
 import { presetComposition } from '../src/render/composition';
-import { caveUniform, type BuildingFrame } from '../src/ui/urbanBuilding3d';
+import { caveUniform, type BuildingFrame } from '../src/render/city3d/buildingPass';
 
 describe('Underdark inhabited-period lighting', () => {
   it('uses day for lights on underground and night for surface lamps', () => {

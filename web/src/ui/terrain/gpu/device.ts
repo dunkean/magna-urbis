@@ -9,6 +9,7 @@
 import { RIVER_INSTANCE_FLOATS } from '../riverProfiles';
 import { PREVIEW_VARIANT, hasAuxPass, variantKey, type TerrainVariant } from '../variant';
 import * as WGSL from '../../terrainWgsl.generated';
+import { noteDisplayAdapter, noteDisplayLoss, noteProgramDone, noteProgramStart } from '../../../render/displayReport';
 
 /** Texture bindings of the map program, by uniform name. */
 export const TERRAIN_TEXTURES = Object.keys(WGSL.WGSL_TEXTURES).filter(name => name !== 'uLayer');
@@ -78,15 +79,18 @@ export class GpuShared {
     let entry = this.pipelines.get(key);
     if (!entry) {
       const created: Pipeline = (entry = {}),
-        started = performance.now();
+        started = performance.now(),
+        note = noteProgramStart('ground-webgpu', key);
       this.pipelines.set(key, created);
       this.device.createRenderPipelineAsync(descriptor()).then(
         pipeline => {
           console.debug(`WebGPU map pipeline ${key}: ${Math.round(performance.now() - started)} ms (async)`);
+          noteProgramDone(note);
           created.pipeline = pipeline;
           for (const listener of this.listeners) listener();
         },
         error => {
+          noteProgramDone(note, error);
           if (!created.pipeline) {
             created.failed = true;
             console.error(`WebGPU pipeline ${key}:`, error);
@@ -95,8 +99,10 @@ export class GpuShared {
       );
     }
     if (entry.pipeline || entry.failed || !wait) return entry.pipeline;
-    const started = performance.now();
+    const started = performance.now(),
+      note = noteProgramStart('ground-webgpu', `${key} (sync)`, true);
     entry.pipeline = this.device.createRenderPipeline(descriptor());
+    noteProgramDone(note);
     console.debug(`WebGPU map pipeline ${key}: ${Math.round(performance.now() - started)} ms (sync capture)`);
     return entry.pipeline;
   }
@@ -179,6 +185,7 @@ export function sharedGpu(forced: boolean): Promise<GpuShared | undefined> {
     if (!navigator.gpu) return undefined;
     const { requestWebGpuAdapter, requestWebGpuDevice } = await import('../../../../../rust/bridge/webGpuAdapter');
     const adapter = await requestWebGpuAdapter();
+    if (adapter) noteDisplayAdapter(adapter);
     if (!adapter || (adapter.info?.isFallbackAdapter && !forced)) return undefined;
     const device = await requestWebGpuDevice(adapter, { label: 'terrain map', requiredLimits: { maxTextureDimension2D: adapter.limits.maxTextureDimension2D } });
     if (!device) return undefined;
@@ -209,6 +216,7 @@ async function prepare(device: GPUDevice): Promise<GpuShared> {
       current = undefined;
     }
     console.warn(`WebGPU map device lost (${info.reason}): ${info.message}`);
+    noteDisplayLoss('ground webgpu device', `${info.reason}: ${info.message}`);
     for (const listener of [...gpu.lostListeners]) listener();
   });
   device.addEventListener('uncapturederror', event => console.error('WebGPU map:', (event as GPUUncapturedErrorEvent).error.message));

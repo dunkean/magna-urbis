@@ -21,7 +21,7 @@ import type { RoadLook } from '../../composition';
 import { layoutStreetPavements } from '../../roadPavement';
 import { isBoardwalk } from '../../cityGround';
 import { atLeast } from '../levels';
-import { CANAL, PARCHMENT_HATCH, REFUSED_PARCEL, blockOps, flatFill, footprintOps, outlineOf, parcelOps, parcelsShown, planFrame, quayPaint, rgb, type PaintOp } from '../planLook';
+import { CANAL, PARCHMENT_HATCH, REFUSED_PARCEL, blockOps, flatFill, footprintOps, gardenPaint, outlineOf, parcelOps, parcelsShown, planFrame, quayPaint, rgb, type PaintOp } from '../planLook';
 import { RIM_DEVICE_MPP, SNOW_SHADE_LIGHT, buildingBody, buildingGroundSnow, roofFrame, roofPanBare, roofPanPaint, roofPansShown, snowMantle } from '../buildingLook';
 import { streetBase, streetFrame, streetLook, type StreetPaint } from '../streetLook';
 import { PAVED_ALPHA, planPathPan, type PlanPath } from '../planPath';
@@ -219,6 +219,15 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
       }
     });
   return done();
+}
+/** Colours of the readable garden strokes (feature 0: paths, 1: beds), the look's `gardenPaint`, and their key. */
+export function gardenColors(s: CityGlStyleState): { table: Uint8Array; key: string } {
+  const plan = planFrame({ view: s.view, lod: s.lod, palette: s.palette, layers: s.layers, width: s.live?.lineWidth ?? 0.6, groundBlend: !!s.blended, roadLook: s.live?.roadLook, planPath: planPathOf(s) }),
+    paint = gardenPaint(plan),
+    table = new Uint8Array(8);
+  put(table, 0, paint.path);
+  put(table, 1, paint.bed);
+  return { table, key: `${paint.path}|${paint.bed}` };
 }
 // ---------------------------------------------------------------- buildings
 /** The live town on natural grounds: per pan, R = grain family (1 + COVER_GRAINS index, 0 none), G = grain gain (grainGain,

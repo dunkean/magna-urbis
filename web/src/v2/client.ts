@@ -19,7 +19,9 @@ import { renderProjection } from './renderProjection';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { sameDisplay } from './displayState';
-import type { BenchRenderer } from './benchRenderer';
+import type { BenchDisplayReport, BenchRenderer } from './benchRenderer';
+import type { FrameState } from './display/readiness';
+import type { CapturedRequest } from './requestCapture';
 import type { MinimalRenderer } from './minimalRenderer';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from './appearance';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
@@ -136,6 +138,10 @@ export class StudioClient {
   }
   private attachEngine(): void {
     this.engine.onmessage = ({ data: m }) => {
+      if (m.type === 'capture') {
+        this.capturedRequests = m.requests;
+        return;
+      }
       if (m.type !== 'progress') publishWasmThreads(m.wasm);
       const lazy = this.resourceRequests.get(m.id);
       if (lazy) {
@@ -345,7 +351,7 @@ export class StudioClient {
         if (this.pending?.id !== id) return;
         // A resent world carries its town partitions packed (copies: the page keeps its objects).
         const sent = packedWorldInput(action, world, this.retained);
-        this.engine.postMessage({ id, action, settings, ...sent.input, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI }, sent.transfer);
+        this.engine.postMessage({ id, action, settings, ...sent.input, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI, ...(this.captureRequests ? { captureRequests: true } : {}) }, sent.transfer);
       };
       void dispatch().catch(error => {
         if (this.pending?.id === id) {
@@ -677,10 +683,36 @@ export class StudioClient {
     set('renderPending', String(renderer.pendingWork()));
     set('renderPasses', JSON.stringify(renderer.stats.passes ?? []));
   }
-  /** Progressive display finished (captures and test scripts wait for it). */
-  displaySettled(): Promise<void> {
+  /** Test API (`__v2Test.captureRequests`): the engine requests of the next runs are kept, the last run's here. */
+  captureRequests = false;
+  capturedRequests?: CapturedRequest[];
+  /** The last frame on screen (`__v2Test.settled`); undefined while the Minimal or classic path draws the map. */
+  frameState(): FrameState | undefined {
+    return this.benchActive ? this.bench?.frameState() : undefined;
+  }
+  /** What draws the map (`__v2Test.display`, `?debug=display`). */
+  displayReport(): { path: 'composite' | 'minimal' | 'classic' | 'none' } & Partial<BenchDisplayReport> {
+    if (this.benchActive && this.bench) return { path: 'composite', ...this.bench.displayReport() };
+    return { path: this.minimalActive ? 'minimal' : this.render ? 'classic' : 'none' };
+  }
+  /** Resolves once no appearance change or map set-up is queued or running: the requested look is applied (not yet
+   * drawn). Rejects when the last appearance change failed. */
+  async appearanceIdle(): Promise<void> {
+    for (;;) {
+      const work = this.appearanceWork,
+        setting = this.benchSetting;
+      await Promise.all([work, setting?.catch(() => {})]);
+      if (work === this.appearanceWork && setting === this.benchSetting) return;
+    }
+  }
+  /** The render request of the last look or map asked of the display (RenderReadiness.id). */
+  renderRequest(): number | undefined {
+    return this.readiness?.id;
+  }
+  /** Progressive display finished (captures and test scripts wait for it). `signal` ends the wait early. */
+  displaySettled(signal?: AbortSignal): Promise<void> {
     if (this.minimalActive) return this.minimal!.settled();
-    return this.benchActive && this.bench ? this.bench.settled() : Promise.resolve();
+    return this.benchActive && this.bench ? this.bench.settled(signal) : Promise.resolve();
   }
   /** Display work still owed to the map (tiles, textures, programs). */
   displayPending(): number {

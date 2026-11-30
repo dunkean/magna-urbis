@@ -9,6 +9,7 @@
  */
 import { TerrainGl } from './terrainGl';
 import { rendererOverride } from './rendererOverride';
+import { noteDisplayFallback } from '../render/displayReport';
 
 /** Public surface shared by both map renderers (TerrainGl's). */
 export type TerrainRenderer = Pick<
@@ -58,9 +59,11 @@ export async function createTerrainRenderer(canvas: HTMLCanvasElement, webgpuCan
       const { createTerrainGpu } = await import('./terrainGpu');
       const renderer = await createTerrainGpu(webgpuCanvas, requested === 'webgpu', canvas);
       if (renderer) return renderer;
+      noteDisplayFallback('ground: WebGL2', 'no usable WebGPU adapter or device');
     } catch (error) {
       if (requested === 'webgpu') throw error;
       console.warn('WebGPU map renderer unavailable, using WebGL2:', error);
+      noteDisplayFallback('ground: WebGL2', error);
     }
   }
   if (requested === 'webgpu') throw new Error('WebGPU indisponible pour la carte (?renderer=webgpu).');

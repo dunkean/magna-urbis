@@ -17,7 +17,7 @@ import { groundCoverActive } from '../../../render/materialLook';
 import type { ForestField, ForestOccupation, LandDetail } from '../../../../../rust/bridge/terrainForest';
 import type { CavernField } from '../../../render/underdarkCavern';
 import { captureWebGlFrame } from '../../illustrationDepth';
-import type { BuildingFrame } from '../../urbanBuilding3d';
+import type { BuildingFrame } from '../../../render/city3d/buildingPass';
 import { GRID } from '../terrain/policy';
 import { fullPatchIndices, patchClipKey, clippedPatchIndices } from '../terrain/patchIndices';
 import { paddedMaterial } from '../terrain/materialImages';

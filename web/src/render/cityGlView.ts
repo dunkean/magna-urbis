@@ -32,6 +32,7 @@ export interface CityGlViewFrame {
   selectedParcel?: number;
   /** The drawn rivers under the plan (`riverSegments` layout), kept clear of town ground and streets. */
   water?: Float32Array;
+  readableGardens?: boolean;
 }
 export const cityGlDrawOptions = (f: CityGlViewFrame): CityGlDrawOptions => ({
   viewport: f.viewport,
@@ -52,6 +53,7 @@ export const cityGlDrawOptions = (f: CityGlViewFrame): CityGlDrawOptions => ({
   textured: f.textured,
   colors: f.colors,
   water: f.water,
+  readableGardens: f.readableGardens,
 });
 /** Layers drawCity paints in a frame: the overlay left over a GL frame, or every layer on the Canvas 2D path. */
 export const cityCanvasLayers = (layers: CityLayers, glFrame: CityGlFrame | undefined): CityLayers => (glFrame ? cityGlOverlayLayers(layers) : layers);

@@ -14,7 +14,7 @@ import type { VectorFrame } from './frame';
 
 export function paintFarmsteads(c: CartographyContext, f: VectorFrame): void {
   const { pal, P, brushes, family, polyL, linesOf, timedRec, getPattern } = c;
-  const { ctx, dpr, sc, lod, px, lw, pathRect, polyPaths, fillPolys, strokePolys, strokeLines, roadStyle, natural, inkAlpha, strokeEarthRoads, brushFill, brushTrees, luOn } = f;
+  const { ctx, dpr, sc, lod, px, lw, pathRect, polyPaths, fillPolys, strokePolys, strokeLines, roadStyle, natural, inkAlpha, strokeEarthRoads, brushFill, brushTrees } = f;
   // 4. regional roads + farmsteads
   if (lod.farmsteads && polyL('farm-yards')) {
     const drives = linesOf(l => l.role === 'drive');
@@ -94,5 +94,7 @@ export function paintFarmsteads(c: CartographyContext, f: VectorFrame): void {
       }
     }
   }
-  if (!c.activeLight && luOn && lod.strips) timedRec('rural', () => drawRuralDetails(ctx, c.world, pal, c.ink('furrow')));
+  // Not behind the physical land-use switch (`luOn`): the details are their own setting, which a style without field fills (Topographic,
+  // White) also honours; the host leaves them off the world when the land-use export layer is hidden.
+  if (!c.activeLight && lod.strips) timedRec('rural', () => drawRuralDetails(ctx, c.world, pal, pathRect, c.ink('furrow')));
 }

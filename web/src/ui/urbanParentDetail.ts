@@ -5,7 +5,7 @@ import type { NativeMemberPlan } from '../../../rust/bridge/nativeAssemblyContra
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Point, HouseBatch } from '../../../rust/bridge/housesContract';
 import type { CompactBuildingVisual } from '../render/urbanBuildingLod';
-import { nativeExteriorGeometry } from '../render/urbanBuildingDetails';
+import { nativeExteriorGeometry } from '../render/nativeExterior';
 import { projectParentRecords, translateParentVisualRecords, type ParentMemberVisual } from './urbanParentVisual';
 import type { NativeParentRead } from './urbanParentNativeRead';
 export interface ParentDetailEntry {

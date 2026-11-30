@@ -14,6 +14,7 @@ import { renameToponym, TOPONYM_MAX_LENGTH } from '../toponymOverrides';
 import { onUnitsChange } from '../units';
 import { atTopView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
+import { pickBuilding } from './buildingWindow';
 import { $ } from './dom';
 import '../entitySheet.css';
 
@@ -102,9 +103,12 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     chain = [];
     host().hidden = true;
     state.selectionOutline.set();
+    pickBuilding(state, null);
   }
+  /** Outlines the shown entity and makes it the page's picked building (or clears that pick). */
   function outline(): void {
     const [entity] = chain;
+    pickBuilding(state, entity?.kind === 'building' ? (entity.hit ?? null) : null);
     if (entity) state.selectionOutline.set(entity.rings, entityLabel(entity, input()), entity.hit && buildingVolumeId(entity.hit.building));
   }
   function button(label: string, run: () => void, title = label): HTMLButtonElement {

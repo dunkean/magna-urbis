@@ -78,7 +78,7 @@ for (const on of [false, true]) {
   const fw = { ...urbanLanduseRenderWorld(await generateUrbanLanduse(input), input.raster), landuse: lu };
   let body = `<path d="${pathD(garden.outer, true)}" fill="#b7bd8a"${on ? '' : ' stroke="#69664b"'}/>`;
   if (on)
-    body += `<path d="${gd.beds.map(p => pathD(p, true)).join('')}" fill="#7c9259" stroke="#68694b" stroke-width=".15"/><clipPath id="g"><path d="${pathD(garden.outer, true)}"/></clipPath><path d="${gd.paths.map(p => pathD(p, false)).join('')}" clip-path="url(#g)" stroke="#e4d6af" stroke-width="1.1"/><path d="${gd.fences.map(p => pathD(p, false)).join('')}" stroke="#69664b" stroke-width=".4" fill="none"/><path d="M12,4L${gd.entry.x},${gd.entry.y}" stroke="#e4d6af" stroke-width="1.1"/>`;
+    body += `<path d="${gd.beds.map(p => pathD(p, false)).join('')}" stroke="#7c9259" stroke-width="1.5" fill="none"/><clipPath id="g"><path d="${pathD(garden.outer, true)}"/></clipPath><path d="${gd.paths.map(p => pathD(p, false)).join('')}" clip-path="url(#g)" stroke="#e4d6af" stroke-width="1.1"/><path d="M12,4L${gd.entry.x},${gd.entry.y}" stroke="#e4d6af" stroke-width="1.1"/>`;
   else body += Array.from({ length: 10 }, (_, i) => `<path d="M0,${12 + i * 3}h24" stroke="#9eaa75" stroke-width=".4"/>`).join('');
   body += '<path d="M7,0h10v7H7Z" fill="#8c7051"/>' + roadsLayer(fw, pal, 1);
   save(`details-${on ? 'on' : 'off'}`, body, '-4 -4 125 100', 1100);

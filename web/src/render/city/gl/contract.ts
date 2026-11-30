@@ -52,6 +52,8 @@ export interface CityGlDrawOptions {
   /** Shared context (live compositor): the framebuffer and its size in device pixels. The draw binds it, sets every
    * state it relies on and clears nothing; without it the draw clears and fills the renderer's own canvas. */
   target?: { framebuffer: WebGLFramebuffer | null; width: number; height: number };
+  /** Readable gardens (render/readableGardens.ts): their paths and beds from near, where the gardens layer is on. */
+  readableGardens?: boolean;
   /** Live look (render/live/cityLayer.ts): the GL stand-in of the looks only Canvas 2D paints exactly (natural roads and
    * roof pans, hidden snow patches, the cast shadow tint of the Canvas path); no render background. */
   live?: CityGlLiveLook;

@@ -10,6 +10,7 @@ import { packWorldLanduse } from './landusePack';
 import { HEAVY_RESULT_BYTES, packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { retryNativeStage, runtimeForRun, usesNativeRuntime } from './runtimeChoices';
 import type { V2Settings } from './contracts';
+import { beginRequestCapture, endRequestCapture } from './requestCapture';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 // Serialize actions; the procedural cores retain per-thread scratch buffers.
@@ -52,6 +53,12 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
   queue = queue.then(async () => {
     const { id, action } = request;
     let settings = request.settings;
+    beginRequestCapture(!!request.captureRequests);
+    // The captured engine requests go to the page before the result (or the error) of their run.
+    const sendCaptured = (): void => {
+      const requests = endRequestCapture();
+      if (requests) scope.postMessage({ id, type: 'capture', requests } satisfies V2WorkerResponse);
+    };
     const send = (message: V2WorkerResponse): void => scope.postMessage(message);
     const progress: ProgressCallback = value => send({ id, type: 'progress', progress: value });
     const fallback = (effective: V2Settings, note: string, server = effective.runtime?.localServer ?? 'http://127.0.0.1:8791'): void => {
@@ -97,6 +104,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
         delete world.stats['v2.cityOutputKeys'];
       }
       retained.retain(id, world);
+      sendCaptured();
       if (local) {
         const { delta, transfer } = packLocalEdit(local.base, world, local.key);
         const heavy = transfer.reduce((sum, buffer) => sum + buffer.byteLength, 0) > HEAVY_RESULT_BYTES;
@@ -119,6 +127,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       }
       scope.postMessage({ id, type: 'result', world: packed.world, wasm: wasmThreadsInfo(), ...(heavy ? { heavy } : {}) } satisfies V2WorkerResponse, [...landuse.transfer, ...packed.transfer]);
     } catch (error) {
+      sendCaptured();
       await (await import('./rustUrban')).releaseUrbanLanes();
       send({ id, type: 'error', error: error instanceof Error ? error.message : String(error), wasm: wasmThreadsInfo() });
     }

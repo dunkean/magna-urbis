@@ -6,7 +6,7 @@ import { roofCourseDirection } from '../src/render/buildingMaterials';
 import { treeDwelling } from '../src/render/cityTrees';
 import { CITY3D_FOOTING_DEPTH_M, city3dLotEnclosures, silhouetteBuilding } from '../src/render/city3dMeshes';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
-import { UrbanBuildingPass, type Batch } from '../src/ui/urbanBuilding3d';
+import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
 import { yardMeshTint, yardStyle } from '../src/render/yardStyle';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 

@@ -5,6 +5,7 @@ import { roleLabel } from '../render/cityRoles';
 import { districtRoleLabel } from '../render/cityCanvas';
 import { renameParts } from '../gen/names/rename';
 import { presentName, setSettlementName } from '../gen/names';
+import type { NamingSettings } from '../gen/names/types';
 
 export interface LabelEdit {
   text?: string;
@@ -119,6 +120,12 @@ export function labelCandidates(world: World): LabelCandidate[] {
   const entries = (world.names?.entries ?? []).map(e => ({ id: e.id, text: e.text, anchor: e.anchor, kind: e.sub === 'free' ? 'free' : e.kind }));
   const ids = new Set(entries.map(e => e.id));
   return [...entries, ...nativeLabelCandidates(world).filter(e => !ids.has(e.id))];
+}
+/** The project's RPG pins on the map label layer (2D, 3D and exports) while their switch is on. */
+export function applyRpgPins(world: World, naming: NamingSettings | undefined): void {
+  // The pins were normalised when the settings were read (project.ts validateSettings).
+  if (naming?.rpgLabels) world.mapAnnotations = { enabled: true, pins: naming.rpgPins ?? [] };
+  else delete world.mapAnnotations;
 }
 /** Applied after generation so author text remains independent of display-language recomposition. */
 export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>, townKey?: string): void {

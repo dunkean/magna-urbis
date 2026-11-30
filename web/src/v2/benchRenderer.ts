@@ -40,9 +40,25 @@ import { MapState } from './display/mapState';
 import { MapView } from './display/mapView';
 import type { MapPick } from './display/composedView';
 import { Miniature } from './display/miniature';
-import { DisplayReadiness } from './display/readiness';
+import { DisplayReadiness, type FrameState } from './display/readiness';
 import { TownProducts } from './display/townProducts';
 import { WaterProducts } from './display/waterProducts';
+
+/** What draws the map now: the 2D ground (GPU backend or CPU raster), the view in charge and the tilted view. */
+export interface BenchDisplayReport {
+  ground: 'webgpu' | 'webgl2' | 'cpu' | 'none';
+  view: 'compositor-webgl2' | 'fallback-canvas' | 'none';
+  /** The tilted camera is drawn by the compositor only; under the fallback view the camera stays the top view. */
+  tilt: 'compositor-webgl2' | 'unavailable';
+  /** `compositor`, `holding: <why>`, or why the fallback view drew the last frame. */
+  live?: string;
+  groundFallback?: string;
+  liveError?: string;
+  style?: string;
+  /** The look's ground programs are still compiling. */
+  compiling: boolean;
+  programError?: string;
+}
 
 export class BenchRenderer {
   private readonly map: MapState;
@@ -150,8 +166,30 @@ export class BenchRenderer {
     return this.readiness.pendingWork();
   }
   /** Resolves once the progressive updates (woods after a town build) are on screen. */
-  settled(): Promise<void> {
-    return this.readiness.settled();
+  settled(signal?: AbortSignal): Promise<void> {
+    return this.readiness.settled(signal);
+  }
+  /** The last frame on screen (the "frame drawn" signal of the test API): read-only. */
+  frameState(): FrameState {
+    return this.readiness.frameState();
+  }
+  /** The backends in use and why (the display report of the test API and `?debug=display`): read-only. */
+  displayReport(): BenchDisplayReport {
+    const map = this.map,
+      ground = this.products.ground,
+      frame = this.view.drawnFrame(),
+      error = ground.programError;
+    return {
+      ground: map.resolved ? (ground.gpuActive ? (String(map.stats.terrainBackend) === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu') : 'none',
+      view: frame?.presenter === 'composed' ? 'compositor-webgl2' : frame?.presenter === 'fallback' ? 'fallback-canvas' : 'none',
+      tilt: frame?.presenter === 'composed' ? 'compositor-webgl2' : 'unavailable',
+      ...(typeof map.stats.live === 'string' ? { live: map.stats.live } : {}),
+      ...(map.stats.gpuFallback ? { groundFallback: String(map.stats.gpuFallback) } : {}),
+      ...(map.stats.liveError ? { liveError: String(map.stats.liveError) } : {}),
+      ...(map.stats.style ? { style: String(map.stats.style) } : {}),
+      compiling: !!ground.programWork,
+      ...(error ? { programError: error instanceof Error ? error.message : String(error) } : {}),
+    };
   }
 
   // --- exact frames --------------------------------------------------------------------------------------------------

@@ -20,8 +20,7 @@ import { cityWallDetails, drawCityWallGround, drawCityWalls } from '../../cityWa
 import { roadGrain, roadPaint, roadVergePaint, trafficPaint } from '../../roadStyle';
 import { wheelPaths } from '../streetTraffic';
 import { layoutStreetPavements } from '../../roadPavement';
-import { drawGardenDetails } from '../../readableGardens';
-import { polygonCentroid as shapeRingCenter } from '../../../gen/core/geom';
+import { GARDEN_BED_WIDTH, GARDEN_PATH_WIDTH, townGardens } from '../../readableGardens';
 import { roadSurface, type SurfaceEnd } from '../../roadSurface';
 import { TERRACE_PAVING, TERRACE_WALL } from '../../cityMassing';
 import { drawNightBuildings, drawNightTown } from '../../cityNight';
@@ -45,6 +44,8 @@ import {
   footprintOps,
   parcelOps,
   parcelsShown,
+  gardenBedsShown,
+  gardenPaint,
   planFrame,
   quayPaint,
   roofPansShown,
@@ -149,22 +150,26 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
   }
   yield;
 
-  if (layers.parcelOverlay !== false && o.readableGardens && (lod === 'near' || lod === 'close') && view !== 'tissue') {
-    for (const i of scene.bins.parcels.query(viewport)) {
-      const garden = scene.parcels[i];
-      if (garden.use !== 'garden') continue;
-      const center = shapeRingCenter(garden.shape.outer);
-      const neighbours = scene.bins.parcels
-        .query(shapeBox(garden.shape))
-        .map(j => scene.parcels[j])
-        .filter(p => p.layout === garden.layout && p.block === garden.block && ['plot', 'compound', 'court'].includes(p.use));
-      const nearest = neighbours.sort((a, b) => {
-        const x = shapeRingCenter((a.source.envelope ?? a.shape).outer),
-          y = shapeRingCenter((b.source.envelope ?? b.shape).outer);
-        return Math.hypot(x.x - center.x, x.y - center.y) - Math.hypot(y.x - center.x, y.y - center.y);
-      })[0];
-      if (nearest) drawGardenDetails(ctx, garden.shape, shapeRingCenter((nearest.source.envelope ?? nearest.shape).outer), mpp);
+  // Readable gardens: each chunk in view (geometry kept per scene, culled by the box of its strokes), paths then beds,
+  // in the look's colours.
+  if (o.readableGardens && gardenBedsShown(plan)) {
+    const paint = gardenPaint(plan),
+      add = (path: Path2D, points: readonly Point[]): void => points.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
+    ctx.lineCap = 'butt';
+    for (const g of townGardens(scene.parcels)) {
+      if (g.box[0] > viewport.maxX || g.box[2] < viewport.minX || g.box[1] > viewport.maxY || g.box[3] < viewport.minY) continue;
+      const paths = new Path2D(),
+        beds = new Path2D();
+      for (const line of g.paths) add(paths, line);
+      for (const line of g.beds) add(beds, line);
+      ctx.strokeStyle = paint.path;
+      ctx.lineWidth = GARDEN_PATH_WIDTH;
+      ctx.stroke(paths);
+      ctx.strokeStyle = paint.bed;
+      ctx.lineWidth = GARDEN_BED_WIDTH;
+      ctx.stroke(beds);
     }
+    ctx.lineCap = 'round';
   }
   // Harbour platforms and furniture (harbourStyle.ts, shared with cityGl and the 3D city); small furniture on close
   // views only. The quay band hugs the drawn water (urban::harbour_furniture): drawn above the streets and the water

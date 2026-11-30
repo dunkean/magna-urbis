@@ -20,11 +20,13 @@ import { resetSubdivisionChildren } from '../subdivisionEdits';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $, esc, options } from './dom';
 import { buildingVolumeId } from './worldPicking';
+import { pickBuilding } from './buildingWindow';
 
 export function createHouseInspector(state: PageState, actions: PageActions) {
   function showBuilding(hit: NonNullable<ReturnType<typeof buildingAt>>): void {
     actions.openInspector(hit.settlement, 'house');
     state.selectedBuilding = hit;
+    pickBuilding(state, hit);
     const b = hit.building;
     state.selectionOutline.set([b.poly, ...(b.courtyards ?? [])], undefined, buildingVolumeId(b));
     setHTML(

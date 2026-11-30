@@ -207,7 +207,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   const ranges = new Int32Array(2 * MAX_PAGES * 3);
   /** `patches`: squares of the terrain mesh in the last tilted frame; `patchUploads`: lists of squares sent to the GPU;
    * optional coarse-tile probes are owned by layerDiagnostics.ts. */
-  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, tiles: 0, bytes: 0, pending: 0, bakeMs: 0, baked: 0, tier: 0, patches: 0, patchUploads: 0 };
+  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, tiles: 0, bytes: 0, pending: 0, bakeMs: 0, baked: 0, tier: 0, patches: 0, patchUploads: 0, fading: 0 };
   const diagnostics = layerDiagnosticsEnabled() ? new GroundDiagnostics(stats) : undefined;
   /** The tiles the last tilted frame wanted and did not find fresh, with the depth of the square that wants each. */
   const wantedTier = new Uint8Array(MAX_WANTED),
@@ -726,6 +726,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         stats.triangles = draped.stats.triangles;
         stats.patches = draped.stats.patches;
         stats.patchUploads = draped.stats.uploads;
+        stats.fading = 0;
         diagnostics?.tiltedFrame(draped.stats.otherTier, draped.stats.drapeOtherTier);
         stats.ms = performance.now() - started;
         return;
@@ -842,6 +843,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       stats.drawCalls = draws;
       stats.triangles = used * 2;
       stats.tier = k;
+      // Tiles still fading in over their ancestors: this frame is not the final picture of the view.
+      stats.fading = fading ? 1 : 0;
       stats.ms = performance.now() - started;
       if (fading) options.invalidate();
     },

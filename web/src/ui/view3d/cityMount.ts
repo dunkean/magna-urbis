@@ -241,7 +241,7 @@ export function mountCity3d(options: City3dOptions): City3d {
 
   cityContext.modules = undefined;
 
-  cityContext.detailModules = (): NonNullable<City3dContext['modules']> => (cityContext.modules ??= Promise.all([import('../../../../rust/bridge/architecture'), import('../../render/urbanBuildingDetails')]));
+  cityContext.detailModules = (): NonNullable<City3dContext['modules']> => (cityContext.modules ??= Promise.all([import('../../../../rust/bridge/architecture'), import('../../render/nativeExterior')]));
 
   connectCitySelection(cityContext);
   connectCityControls(cityContext);

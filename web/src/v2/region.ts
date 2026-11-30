@@ -18,6 +18,7 @@ import { effectiveTerrainSettings } from './terrainSettings';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
+import { captureRequest, capturingRequests } from './requestCapture';
 
 export interface RustRegionSnapshot {
   placement: SettlementOutput;
@@ -158,13 +159,18 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     engine.terrainKey = '';
     return new Error(error);
   };
-  let response = await engine.engine.run({ id: 1, seed: roadsOnly ? roadSeed : placeSeed, ...(raster ? { raster } : {}), ...(roadsOnly ? { sites: retainedSites() } : { place: placement }), roads: roadsOnly ? roads : null, runtime });
+  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(roadsOnly ? { sites: retainedSites() } : { place: placement }), roads: roadsOnly ? roads : null };
+  const captured = capturingRequests() ? (raster ?? (await regionalRaster(world, resolution, settings))) : undefined;
+  captureRequest(roadsOnly ? 'roads' : 'sites', undefined, sent, captured);
+  let response = await engine.engine.run({ id: 1, ...sent, ...(raster ? { raster } : {}), runtime });
   if ('error' in response) throw failed(response.error);
   if (!roadsOnly) {
     const placed = response.settlements;
     if (!placed) throw new Error('Missing retained settlement placement.');
     placed.activities = chooseIsolatedSites(placed.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
-    const routed = await engine.engine.run({ id: 2, seed: roadSeed, sites: roadSitesOf(placed), roads, runtime });
+    const routes = { seed: roadSeed, sites: roadSitesOf(placed), roads };
+    captureRequest('roads', undefined, routes, captured);
+    const routed = await engine.engine.run({ id: 2, ...routes, runtime });
     if ('error' in routed) throw failed(routed.error);
     response = { ...routed, settlements: placed };
   }

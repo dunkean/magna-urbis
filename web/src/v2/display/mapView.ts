@@ -34,7 +34,7 @@ import { suspendFantasyRaster } from '../../ui/fantasyRaster';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { ComposedView, GROUND_WARMING, type MapPick } from './composedView';
-import type { AppearanceListener, DisplayParts, ViewFrame, ViewStatus } from './contract';
+import type { AppearanceListener, DisplayParts, DrawnFrame, ViewFrame, ViewStatus } from './contract';
 import type { ExactFrame } from './exactFrame';
 import { FallbackView } from './fallback/fallbackView';
 import type { MapState } from './mapState';
@@ -57,6 +57,8 @@ export class MapView implements AppearanceListener, ViewStatus {
   private frozen?: { element: HTMLDivElement; view: View; w: number; h: number };
   /** An exact frame covers the view (prepareCapture), through late invalidations, until the camera moves. */
   private captured?: ViewFrame;
+  /** The last frame presented (drawnFrame). */
+  private presented?: DrawnFrame;
   private readonly captureCanvas = document.createElement('canvas');
   private readonly unlisten: () => void;
 
@@ -120,6 +122,7 @@ export class MapView implements AppearanceListener, ViewStatus {
       if (this.presenter === 'fallback') this.fallback.leave();
       this.present('composed');
       this.composed.draw(view, w, h, dpr, moved, now);
+      this.notePresented(now);
       return;
     }
     // The composed view is on screen and only waits for the first tiles of a new ground: its last picture stays (the
@@ -138,6 +141,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     // fallback's ground alone: its picture of the overlay, the town and the names would leave the screen when the
     // compositor takes over, and the map must only ever add to what it shows (paper, ground, water, overlay, town, names).
     this.fallback.draw(view, w, h, dpr, moved, now, blocked === GROUND_WARMING && !this.started);
+    this.notePresented(now);
   }
   /** Notes the view in charge, and tells the viewer through the element whether it draws a tilted camera. */
   private present(presenter: Presenter): void {
@@ -175,6 +179,15 @@ export class MapView implements AppearanceListener, ViewStatus {
   }
   pendingOverlay(): number {
     return this.current()?.pendingOverlay() ?? 0;
+  }
+  drawnFrame(): DrawnFrame | undefined {
+    return this.presented && { ...this.presented, view: { ...this.presented.view } };
+  }
+  /** Notes the frame just presented, as it was then: its camera, render request, and whether the camera still moved. */
+  private notePresented(now: number): void {
+    const frame = this.motion.frame!,
+      moving = this.presenter === 'composed' && isTilted(frame.view) ? this.composed.tiltMoving(now) : this.motion.restOwed || this.motion.phase(now) === 'moving';
+    this.presented = { view: { ...frame.view }, w: frame.w, h: frame.h, dpr: frame.dpr, presenter: this.presenter, moving, request: this.map.request?.id };
   }
   /** Inside a compositor frame or work slice (MapState: a frame request raised there is a live layer's). */
   inCompositor(): boolean {

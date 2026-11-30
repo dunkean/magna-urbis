@@ -42,9 +42,10 @@ import type { buildingAt } from '../edits';
  * - labelBaseline: cleared by every world replacement (generation, naming, projects, reset).
  * - smallPlaceRecipe: generation (set after a town run), cleared by world replacements and recipe resets.
  * - projectRevision: incremented by every recipe or appearance change; generation compares it to say "new settings ready".
- * - busy: setBusy (status) only. cancelled: generation and the cancel button (toolbar).
+ * - busy: setBusy (status) only. cancelled: generation and the cancel button (toolbar). lastRunError: generation only.
  * - selectedTown, cityScope, selectedCities: places, the town inspector, the label editor (mapEditing), the chain's scope switch, reset.
  * - selectedBuilding, selectedSubdivision: the house/subdivision inspectors; cleared by places, settings and reset.
+ * - pickedBuilding: the building of the map selection, set by the entity sheet (pick, refresh, close) and the house inspector, read by the building window.
  * - currentTab: selectTab (settings). lastGesture: gesture listeners (generation).
  * - connectLocal: the service-address form (runtime). bootRuntime, localEdition: never rewritten.
  */
@@ -63,10 +64,13 @@ export interface PageModel {
   projectRevision: number;
   busy: boolean;
   cancelled: boolean;
+  /** The failure of the last generate() (cleared when one starts), for the test API's stage reports. */
+  lastRunError?: string;
   selectedTown: string;
   cityScope: 'all' | 'selection';
   selectedCities: Set<string>;
   selectedBuilding: { settlement: string; index: number; building: UrbanBuilding } | null;
+  pickedBuilding: { settlement: string; index: number; building: UrbanBuilding } | null;
   selectedSubdivision: { key: string; kind: 'quarter' | 'block' | 'parcel'; id: string; point: { x: number; y: number } } | undefined;
   currentTab: string;
   lastGesture: number;
@@ -172,20 +176,23 @@ export interface PageActions {
   syncLocalFacts(): void;
   appendLocalFacts(host: HTMLElement, key: string, selection?: LocalFactsInput['selection']): void;
   // stageChain
-  runCities(stage?: V2TownStage, output?: string): void;
-  rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): void;
-  rerollStage(stage: StageDef, family?: boolean): void;
+  /** The stage commands resolve with the run they start: true once it completed. */
+  runCities(stage?: V2TownStage, output?: string): Promise<boolean>;
+  rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): Promise<boolean>;
+  rerollStage(stage: StageDef, family?: boolean): Promise<boolean>;
   scheduleChainSync(): void;
   fullGenerationStatus(): string;
   syncFullGenerationButton(family: StageFamily): void;
   runFullGeneration(): Promise<void>;
-  runFamily(family: StageFamily): void;
-  runStage(stage: StageDef): void;
+  runFamily(family: StageFamily): Promise<boolean>;
+  runStage(stage: StageDef): Promise<boolean>;
   cityControlDefaults(key: string): Partial<Options> | undefined;
   updateProgress(p: V2Progress): void;
   // appearance
   refreshAppearance(): Promise<void>;
   scheduleAppearance(): void;
+  /** Resolves once no look change is owed to the map; rejects with the failure of the last one. */
+  appearanceSettled(signal?: AbortSignal): Promise<void>;
   reportAppearanceError(error: unknown): void;
   syncDisplayWidgets(): void;
   writeRecipe(path: string, value: unknown): void;

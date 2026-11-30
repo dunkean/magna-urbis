@@ -4,7 +4,7 @@ import { cleanSettlementName } from '../gen/options';
 import type { World, UrbanLayer } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { cloneV2TerrainForStage } from './worldState';
-import { applyLabelEdits } from './mapLabels';
+import { applyLabelEdits, applyRpgPins } from './mapLabels';
 import { presentName } from '../gen/names/displayNames';
 import type { Language } from './languages';
 import { appendNativeNames } from './nativeNames';
@@ -52,6 +52,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     if (name) setSettlementName(world, 'main', name);
     if (settings.naming?.title?.trim()) world.names.town = settings.naming.title.trim();
     applyLabelEdits(world, settings.naming?.labels);
+    applyRpgPins(world, settings.naming);
     return world;
   }
   const manual = new Map<string, string>();
@@ -292,6 +293,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
       }
     }
   applyLabelEdits(world, settings.naming?.labels);
+  applyRpgPins(world, settings.naming);
   return world;
 }
 

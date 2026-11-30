@@ -48,9 +48,10 @@ export function installBenchRenderSettings(): void {
   for (const key of Object.keys(panel.bodies) as RenderSection[]) {
     const level = (levels[key] = splitSectionLevels(panel.bodies[key], text));
     mountCompositionSection(level, key, mountIn, text);
+    // The rural details keep their switches in the bench's own land-use panel (urbanLanduse.ts).
     mountIn(
       key === 'diagnostics' ? level.rows : level.advanced,
-      RENDER_SECTION_FIELDS[key].map(path => renderControlFields.find(field => field.path === `appearance.${path}`)!),
+      RENDER_SECTION_FIELDS[key].filter(path => !path.startsWith('rural.')).map(path => renderControlFields.find(field => field.path === `appearance.${path}`)!),
     );
   }
   const driven = (selector: string, value: string | boolean | number) => {

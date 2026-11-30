@@ -59,6 +59,8 @@ export interface V2CityAppearance {
   /** Hillside lots levelled into the 3D ground and built terraces under hillside houses (appearanceRecipe.ts CityInput). */
   groundShaping?: boolean;
   terraces?: boolean;
+  /** Kitchen gardens drawn with their beds at close zooms (appearanceRecipe.ts CityInput). */
+  readableGardens?: boolean;
 }
 export interface V2Appearance {
   /** Pass-by-pass recipe (render/composition.ts): the source of truth of every field it covers. */
@@ -87,6 +89,8 @@ export interface V2Appearance {
   resourcePotential?: string;
   lakes?: boolean;
   oxbows?: boolean;
+  /** Paddocks, livestock and byres of the farms; materialised field boundaries (render/ruralDetails.ts). Absent = off. */
+  rural?: import('../render/ruralDetails').RuralRenderOptions;
   fantasy?: FantasyOptions;
   city?: V2CityAppearance;
   /** To test (31/10): one default table for 2D, 3D and the classic canvas (off = previous per-view defaults). */
@@ -166,6 +170,8 @@ export interface V2WorkerRequest {
   /** An edit inside one built town (outline, quarter, block, parcel, building): that town alone is rebuilt, without
    * its neighbours or the countryside. */
   localEdit?: boolean;
+  /** Test API (`__v2Test.captureRequests`): keep the engine requests of this run and send them back (requestCapture.ts). */
+  captureRequests?: boolean;
 }
 /** Lazy fetch of the resource payload of a world's terrain; never a generation (id shares the client's counter). */
 export interface V2ResourceRequest {
@@ -182,7 +188,9 @@ export type V2WorkerResponse =
    * before unpacking, so the tab's shared JS heap never holds the worker's copy of the town and the page's at once. */
   | { id: number; type: 'result'; world: World; wasm?: WasmThreadsInfo; heavy?: boolean }
   | { id: number; type: 'local-result'; delta: import('./localEditIntern').LocalEditDelta; wasm?: WasmThreadsInfo; heavy?: boolean }
-  | { id: number; type: 'error'; error: string; wasm?: WasmThreadsInfo };
+  | { id: number; type: 'error'; error: string; wasm?: WasmThreadsInfo }
+  /** The engine requests of the run (V2WorkerRequest.captureRequests), sent before its result or error. */
+  | { id: number; type: 'capture'; requests: import('./requestCapture').CapturedRequest[] };
 
 export interface V2Project {
   format: 'magna-urbis-v2';

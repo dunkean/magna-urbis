@@ -37,6 +37,7 @@ import type { View } from '../view';
 import { createFrameCamera, frameCamera, isTilted, topViewMapping } from '../world/camera';
 import type { DrapeSource, WorldRelief } from '../world/contract';
 import { MapDrape } from '../world/mapDrape';
+import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
 
 const WORK_MOVING_MS = 3,
   WORK_REST_MS = 8;
@@ -136,7 +137,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   const gl = context;
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const rendererName = String((info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : undefined) || gl.getParameter(gl.RENDERER) || '');
+  noteDisplayRenderer('compositor', rendererName);
   if (SOFTWARE_GL.test(rendererName)) {
+    noteDisplayFallback('2D view: fallback view', `software WebGL (${rendererName})`);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return undefined;
   }
@@ -548,6 +551,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     stats.active = false;
     stats.reason = 'context lost';
+    noteDisplayLoss('compositor', 'webglcontextlost');
     if (!disposed) options.invalidate(); // the page presents the fallback view meanwhile
   };
   const onRestored = (): void => {

@@ -364,6 +364,14 @@ export function parcelOps(f: PlanFrame, p: CityParcel, hideLotLines: boolean | u
   }
   return ops;
 }
+/** Readable gardens (render/readableGardens.ts) are drawn from near with their garden parcels (parcelsShown, gardens layer). */
+export const gardenBedsShown = (f: Pick<PlanFrame, 'view' | 'lod' | 'layers'>): boolean => parcelsShown(f) && f.layers.gardens !== false && atLeast(f.lod, 'near');
+/** Path and bed colours of the readable gardens: the garden ground of the frame (its palette, night and snow), the
+ * beds darker, the paths lighter. */
+export function gardenPaint(f: PlanFrame): { path: string; bed: string } {
+  const ground = f.tabled ? f.C.garden : '#a8bc89';
+  return { path: mix(ground, f.night ? NIGHT_PLAN.place : '#efe4c4', 0.6), bed: mix(ground, f.night ? '#050a07' : '#3f5a2c', 0.5) };
+}
 /** Outline of a parcel whose building was refused (access diagnostic), from near. */
 export const REFUSED_PARCEL: PaintOp = { stroke: urbanFunctionColor('refusal'), widthPx: 1.4 };
 /** Outline of the selected parcel or building. */

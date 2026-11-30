@@ -428,7 +428,7 @@ function enlarged(ring: Point[], k: number): Point[] {
   return ring.map(p => ({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k }));
 }
 /** Culture id to house pack, read from the retained towns (requests, else scene buildings). The Rust site stage owns the mapping. */
-function packsOf(world: World): Map<string, string> {
+export function architecturePacksOf(world: World): Map<string, string> {
   const byCulture = new Map<string, string>();
   for (const city of Object.values(nativeCityRecords(world) ?? {}))
     for (const item of [...(city.sites ?? city.requests ?? []), ...(city.scene?.buildings ?? [])]) if (item.culture?.pack && !byCulture.has(item.culture.culture)) byCulture.set(item.culture.culture, item.culture.pack);
@@ -448,7 +448,7 @@ export async function planActivityArchitecture(world: World, settings: V2Setting
     delete world.debug.v2ActivityPlans;
     return;
   }
-  const byCulture = packsOf(world);
+  const byCulture = architecturePacksOf(world);
   const key = JSON.stringify([architecture, settings.urban?.houses, settings.urban?.backend, [...byCulture]]);
   const held = plansOf(world);
   if (held?.sites === sites && held.key === key) return;

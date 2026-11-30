@@ -16,6 +16,7 @@ import { drawnLabelIds, onDrawnLabelsChange } from './drawnLabels';
 import { mountParameterForm } from './parameterForm';
 import { CULTURE_LABELS } from '../gen/options';
 import { editorButtonIcon } from './editorIcons';
+import { mountRpgPinEditor } from './rpgPinEditor';
 import { hasToponymOverride, renameToponym, resetToponymName, setToponymHidden, TOPONYM_MAX_LENGTH, type ToponymTarget } from './toponymOverrides';
 
 const copy = (en: string, fr: string): string => {
@@ -264,6 +265,7 @@ export function mountMapLabelEditor(
   pickButton.append(lineIcon('crosshair'), pickText);
   pickButton.id = 'map-label-pick';
   box.append(cultureHost, pickButton, status, listBox, empty, card, add, towns);
+  const rpg = mountRpgPinEditor(box, { getSettings: api.getSettings, onChange: () => api.onChange(), focus: api.focus, map: api.map });
   const marker = el('div', 'map-label-marker');
   marker.hidden = true;
   document.body.append(marker);
@@ -857,6 +859,7 @@ export function mountMapLabelEditor(
   window.addEventListener('v2-edit-mode', e => {
     open = (e as CustomEvent).detail === 'labels';
     if (!open) {
+      rpg.cancel();
       pickOn = false;
       setPick(false);
       setPicking('select');
@@ -893,6 +896,7 @@ export function mountMapLabelEditor(
     for (const [id, edit] of Object.entries(settings().naming?.labels ?? {})) if (id.startsWith('free:') && !candidates.some(c => c.id === id) && edit.anchor) candidates.push({ id, kind: 'square', text: edit.text ?? '', anchor: edit.anchor });
     if (selected && !candidates.some(c => c.id === selected)) selected = '';
     cultureForm.sync();
+    rpg.sync();
     syncTowns();
     populate();
     fields();
@@ -924,6 +928,7 @@ export function mountMapLabelEditor(
     },
     pick(point) {
       if (!open || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      if (rpg.pick(point)) return;
       if (picking === 'create') {
         create(point);
         return;

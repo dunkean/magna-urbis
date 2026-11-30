@@ -15,7 +15,7 @@ const source = path.resolve(flags['--base']);
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const json = async (path: string) => JSON.parse(await readFile(out + path, 'utf8'));
 const [{ nativeExteriorDetail }, { exportMagnaBuildings }, { packUrbanColumns, unpackUrbanColumns }, { magnaUrbanIdentity }, { decodeSurfaceBinary, encodeSurfaceBinary }, { fingerprint }] = await Promise.all([
-  import(pathToFileURL(root + 'web/src/render/urbanBuildingDetails.ts').href),
+  import(pathToFileURL(root + 'web/src/render/nativeExterior.ts').href),
   import(pathToFileURL(root + 'web/src/surface/adapters/magna.ts').href),
   import(pathToFileURL(root + 'web/src/surface/urbanColumns.ts').href),
   import(pathToFileURL(root + 'web/src/surface/adapters/magnaUrban.ts').href),

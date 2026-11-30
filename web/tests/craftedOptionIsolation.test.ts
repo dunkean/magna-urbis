@@ -8,7 +8,7 @@ import * as bounds from '../src/render/craftedMassingBounds';
 import * as frontage from '../src/render/houseFronts';
 import * as surfaces from '../src/render/houseSurfaceTexture';
 import * as charts from '../src/render/houseSurfaceUv';
-import { UrbanBuildingPass } from '../src/ui/urbanBuilding3d';
+import { UrbanBuildingPass } from '../src/render/city3d/buildingPass';
 import type { UrbanBuildingAppearance } from '../src/render/urbanBuildingStyle';
 
 function dwelling(): PlacedBuilding {

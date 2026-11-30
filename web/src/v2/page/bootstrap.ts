@@ -4,7 +4,7 @@
  */
 import type { PageActions, PageState } from './contract';
 import { registerMessages, setText } from '../i18n';
-import { mountV2TestHook } from '../testHook';
+import { FAMILIES, stageById } from '../stageRegistry';
 import { armAutosave, takeAutosave, mountNewButton, saveAutosaveNow } from '../autosave';
 import { $ } from './dom';
 import { inspectMachine, releaseMachineStyle } from '../machineTier';
@@ -30,21 +30,9 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
     document.getElementById('boot-splash')?.remove();
   }
 
-  mountV2TestHook({
-    getSettings: () => state.settings,
-    getWorld: () => state.world ?? undefined,
-    isBusy: () => state.busy,
-    load: actions.loadProject,
-    run: async places => {
-      if (places === 'main') await actions.generateMainOnly();
-      else await actions.generate('all');
-    },
-    smallPlacesSettled: () => state.smallPlaces?.settled() ?? Promise.resolve(),
-    getViewer: () => state.client.viewer,
-    prepareCapture: () => state.client.prepareViewportCapture(),
-    rerollTown: key => actions.rerollCityStep('composition', [key]),
-    displaySettled: () => state.client.displaySettled(),
-  });
+  // The test hook (`window.__v2Test`) only with `?test=1`; never awaited here (see the restore below).
+  if (new URLSearchParams(location.search).get('test') === '1') void import('../testHook').then(({ mountV2TestHook }) => mountTestHook(mountV2TestHook, state, actions));
+  if (new URLSearchParams(location.search).get('debug') === 'display') void import('../displayOverlay').then(({ mountDisplayOverlay }) => mountDisplayOverlay(() => state.client.displayReport()));
 
   const query = new URLSearchParams(location.search),
     modelPreview = query.get('model-preview');
@@ -129,4 +117,43 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   const startupProbe = actions.inspectHardware();
 
   state.client.capabilitiesReady = () => startupProbe;
+}
+
+/** The page's side of the test API (testHook.ts). */
+function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, state: PageState, actions: PageActions): void {
+  mount({
+    getSettings: () => state.settings,
+    getWorld: () => state.world ?? undefined,
+    isBusy: () => state.busy,
+    load: actions.loadProject,
+    run: async places => {
+      if (places === 'main') await actions.generateMainOnly();
+      else await actions.generate('all');
+    },
+    smallPlacesSettled: () => state.smallPlaces?.settled() ?? Promise.resolve(),
+    getViewer: () => state.client.viewer,
+    prepareCapture: () => state.client.prepareViewportCapture(),
+    rerollTown: key => void actions.rerollCityStep('composition', [key]),
+    displaySettled: signal => state.client.displaySettled(signal),
+    runStage: (id, reroll) => {
+      const family = FAMILIES.find(family => family.id === id);
+      if (family) {
+        if (reroll) throw new Error('A family has no reroll: reroll one of its stages');
+        return actions.runFamily(family.id);
+      }
+      const stage = stageById.get(id);
+      if (!stage) throw new Error(`Unknown stage: ${id}`);
+      return reroll ? actions.rerollStage(stage) : actions.runStage(stage);
+    },
+    lastRunError: () => state.lastRunError,
+    frameState: () => state.client.frameState(),
+    displayReport: () => state.client.displayReport(),
+    appearanceSettled: signal => actions.appearanceSettled(signal),
+    appearanceIdle: () => state.client.appearanceIdle(),
+    renderRequest: () => state.client.renderRequest(),
+    setCapture: on => {
+      state.client.captureRequests = on;
+    },
+    captured: () => state.client.capturedRequests,
+  });
 }

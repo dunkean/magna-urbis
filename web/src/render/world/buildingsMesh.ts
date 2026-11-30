@@ -4,7 +4,7 @@
  * groups that one program state draws.
  *
  * Shared by the two views that stand buildings on a terrain: V2's world view, top and tilted (buildingsLayer.ts, blocks
- * seated on TerrainHeights), and City Bench's separate 3D view (ui/urbanBuilding3d.ts, sectors of 256 m, its own relief).
+ * seated on TerrainHeights), and City Bench's separate 3D view (city3d/buildingPass.ts, sectors of 256 m, its own relief).
  * They differ only in where a vertex stands, which `BuildingSeat` decides; colours, classes and geometry are one code.
  *
  * Vertex layout (BUILDING_STRIDE floats): x and y relative to the block origin in the GL frame of the 3D view

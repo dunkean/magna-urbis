@@ -6,8 +6,99 @@
  * last `set()`.
  */
 import { StepwisePaint } from '../../render/stepwisePaint';
-import type { DisplayParts, ViewStatus } from './contract';
+import { liveStats } from '../../render/live/liveStats';
+import type { LiveStats } from '../../render/live/contract';
+import type { View } from '../../render/view';
+import { isTilted } from '../../render/world/camera';
+import type { DisplayParts, DrawnFrame, ViewStatus } from './contract';
 import type { MapState } from './mapState';
+
+/** What the last frame on screen shows, for the "frame drawn" signal (`__v2Test.settled()`, `frameProblems`). */
+export interface FrameState {
+  /** The render request of the last set() (one per look), and whether it reached `visible-complete`. */
+  request?: number;
+  visibleComplete: boolean;
+  /** The appearance passes of a new look run: the frozen picture of the previous look is on screen. */
+  preparing: boolean;
+  pendingWork: number;
+  programError?: string;
+  frame?: DrawnFrame;
+  /** `compositor`, `holding: <why>` (the compositor keeps its last picture), or why the fallback view drew the frame. */
+  live?: string;
+  compositor: {
+    active: boolean;
+    reason?: string;
+    rest?: LiveStats['rest'];
+    /** The baked ground of the last frame: ready, drawn by a stand-in (the miniature's capture, a coarse raster), tiles
+     * still to bake, tiles still fading in over their ancestors. */
+    ground?: { ready: boolean; standIn: boolean; pending: number; fading: boolean; tier?: number };
+    /** Layers with background work still pending (tiles to bake, meshes to upload). */
+    pending: string[];
+    errors: Record<string, string>;
+    /** Map drape tiles the last tilted frame still wants. */
+    drapePending?: number;
+  };
+}
+
+/** The fallback view's own cases: a frame it draws there is the final picture (see mapView.ts). */
+const FINAL_FALLBACK = ['illustrated ground', 'CPU ground', 'forced fallback', 'no hardware WebGL2', 'not the 2D view'];
+/** Live layers whose work in the top view only prepares a tilt. */
+const TILT_PREPARATION = ['buildings', 'trees', 'banks', 'cave'];
+const near = (a = 0, b = 0): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+/** The frame shows this camera (centre, scale, tilt, eye). */
+export const sameView = (a: View, b: View): boolean => near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.scale, b.scale) && near(a.pitch, b.pitch) && near(a.yaw, b.yaw) && near(a.eye, b.eye);
+
+/** Why `state` is not yet a complete frame of the render request `wanted.request` (the last look asked of the map) and of
+ * the camera `wanted.view` (empty: it is). A look only requested, a stand-in ground, tiles of another look or still
+ * fading in, a moving camera or pending work are all refusals. */
+export function frameProblems(state: FrameState, wanted: { view?: View; request?: number } = {}): string[] {
+  const problems: string[] = [],
+    { frame, compositor } = state;
+  if (state.programError) problems.push(`program error: ${state.programError}`);
+  if (state.preparing) problems.push('appearance passes running');
+  if (state.pendingWork) problems.push(`display work pending: ${state.pendingWork}`);
+  if (!state.visibleComplete) problems.push('render request not visible-complete');
+  if (!frame) return [...problems, 'no frame drawn'];
+  if (frame.moving) problems.push('camera moving');
+  if (wanted.view && !sameView(frame.view, wanted.view)) problems.push('the last frame shows another camera');
+  if (wanted.request !== undefined && frame.request !== wanted.request) problems.push(`the last frame belongs to render request ${frame.request ?? '?'}, not ${wanted.request}`);
+  if (frame.presenter === 'none') problems.push('no view presented the frame');
+  if (frame.presenter === 'fallback' && !FINAL_FALLBACK.includes(state.live ?? '')) problems.push(`fallback view: ${state.live ?? '?'}`);
+  if (frame.presenter === 'composed') {
+    if (!compositor.active) problems.push(`compositor did not present the last frame (${compositor.reason ?? '?'})`);
+    if (state.live?.startsWith('holding')) problems.push(state.live);
+    const ground = compositor.ground;
+    if (!ground?.ready) problems.push('ground tiles not ready');
+    else if (ground.standIn) problems.push('ground drawn by a stand-in');
+    else if (ground.pending) problems.push(`ground tiles pending: ${ground.pending}`);
+    else if (ground.fading) problems.push('ground tiles fading in');
+    const tilted = isTilted(frame.view),
+      // In the top view the tilt-only layers prepare a later tilt (the volumes are counted by the view's own pending work).
+      pending = tilted ? compositor.pending : compositor.pending.filter(name => !TILT_PREPARATION.includes(name));
+    if (pending.length) problems.push(`layers pending: ${pending.join(', ')}`);
+    const errors = Object.entries(compositor.errors);
+    if (errors.length) problems.push(`layer errors: ${errors.map(([name, error]) => `${name}: ${error}`).join('; ')}`);
+    if (tilted && compositor.drapePending) problems.push(`drape tiles pending: ${compositor.drapePending}`);
+    if (!tilted && compositor.rest && compositor.rest.picture !== 'live' && compositor.rest.picture !== 'exact') problems.push(`picture at rest: ${compositor.rest.picture}`);
+  }
+  return problems;
+}
+
+/** The next animation frame, or the abort of `signal` (rejecting with its reason; the frame callback is cancelled). */
+export function nextFrame(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = (): void => {
+      cancelAnimationFrame(frame);
+      reject(signal!.reason);
+    };
+    const frame = requestAnimationFrame(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    });
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export class DisplayReadiness {
   constructor(
@@ -35,14 +126,42 @@ export class DisplayReadiness {
       });
     }
   }
-  /** Resolves once the progressive updates (woods after a town build) are on screen. */
-  async settled(): Promise<void> {
+  /** The state of the last frame on screen (frameProblems): read from the counters the display keeps, no work. */
+  frameState(): FrameState {
+    const stats = liveStats(),
+      ground = stats.layers.ground,
+      error = this.parts.ground.programError;
+    return {
+      request: this.map.request?.id,
+      visibleComplete: !!this.map.request?.has('visible-complete'),
+      preparing: this.map.preparing,
+      pendingWork: this.pendingWork(),
+      ...(error ? { programError: error instanceof Error ? error.message : String(error) } : {}),
+      frame: this.view().drawnFrame(),
+      live: typeof this.map.stats.live === 'string' ? this.map.stats.live : undefined,
+      compositor: {
+        active: stats.active,
+        ...(stats.reason ? { reason: stats.reason } : {}),
+        ...(stats.rest ? { rest: { ...stats.rest } } : {}),
+        ...(ground ? { ground: { ready: ground.ready, standIn: ground.standIn, pending: Number(ground.pending ?? 0), fading: !!ground.fading, ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}) } } : {}),
+        pending: Object.entries(stats.pending)
+          .filter(([, pending]) => pending)
+          .map(([name]) => name),
+        errors: { ...stats.errors },
+        ...(stats.drape ? { drapePending: stats.drape.pending } : {}),
+      },
+    };
+  }
+  /** Resolves once the progressive updates (woods after a town build) are on screen. `signal` ends the wait (and its
+   * repaints) early, rejecting with its reason. */
+  async settled(signal?: AbortSignal): Promise<void> {
     const ground = this.parts.ground;
     await ground.exactReady();
     while (!this.map.disposed && (this.pendingWork() || !this.map.request?.has('visible-complete'))) {
+      signal?.throwIfAborted();
       if (ground.programError) throw ground.programError;
       this.map.repaint();
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      await nextFrame(signal);
     }
   }
 }

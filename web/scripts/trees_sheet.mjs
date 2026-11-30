@@ -15,7 +15,7 @@ try {
       const { silhouetteBuilding, CITY3D_MATERIALS } = await import(`${base}render/city3dMeshes.ts`);
       const { treeDwelling, TREE_FAMILIES } = await import(`${base}render/cityTrees.ts`);
       const { buildingRoof, roofLight } = await import(`${base}render/cityMassing.ts`);
-      const { UrbanBuildingPass } = await import(`${base}ui/urbanBuilding3d.ts`);
+      const { UrbanBuildingPass } = await import(`${base}render/city3d/buildingPass.ts`);
       const { buildingTint } = await import(`${base}render/buildingPalette.ts`);
       document.head.innerHTML =
         '<style>*{box-sizing:border-box}body{margin:0;background:#eee9dc;color:#343e31;font:16px system-ui}h1{font-size:25px;margin:20px 28px 4px}p{margin:0 28px 16px;color:#67705e}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#c9cdbd}.cell{background:#f5f1e7;text-align:center;height:440px}canvas{display:block;margin:auto}b{display:block;font-size:17px}small{color:#68705e}</style>';

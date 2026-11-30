@@ -2,6 +2,7 @@
  * whose HLSL compiler (FXC) inlines every call and unrolls constant-bound loops: the full map shader
  * took minutes and froze the page. A variant fixes the look's switches as constants, so FXC only sees
  * the code that look uses, keeps loops as loops, and links in parallel (KHR_parallel_shader_compile). */
+import { noteProgramDone, noteProgramStart, type DisplayProgram } from '../render/displayReport';
 
 /** Starts compiling and linking without reading any status, so the link can run off the main thread. */
 export function startProgram(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
@@ -66,7 +67,15 @@ export class ShaderVariants {
   }
   /** Starts linking a variant in the background (no redraw is polled for it). */
   start(key: string, sources: () => [string, string]): void {
-    if (!this.programs.has(key) && !this.failed.has(key)) this.programs.set(key, startProgram(this.gl, ...sources()));
+    if (!this.programs.has(key) && !this.failed.has(key)) this.programs.set(key, this.begin(key, sources));
+  }
+  /** Compile time of each variant, for the display report (render/displayReport.ts). */
+  private notes = new Map<WebGLProgram, DisplayProgram>();
+  private begin(key: string, sources: () => [string, string]): WebGLProgram {
+    const note = noteProgramStart('ground-webgl', key),
+      program = startProgram(this.gl, ...sources());
+    this.notes.set(program, note);
+    return program;
   }
   hasFailed(key: string): boolean {
     return this.failed.has(key);
@@ -74,7 +83,7 @@ export class ShaderVariants {
   get(key: string, sources: () => [string, string], wait = false): WebGLProgram | undefined {
     if (this.failed.has(key)) return undefined;
     let program = this.programs.get(key);
-    if (!program) this.programs.set(key, (program = startProgram(this.gl, ...sources())));
+    if (!program) this.programs.set(key, (program = this.begin(key, sources)));
     if (this.linked.has(program)) return program;
     if (!wait && this.parallel && !this.gl.getProgramParameter(program, this.parallel.COMPLETION_STATUS_KHR)) {
       if (!this.poll)
@@ -88,9 +97,12 @@ export class ShaderVariants {
       finishProgram(this.gl, program);
     } catch (error) {
       this.failed.add(key);
+      noteProgramDone(this.notes.get(program), error);
       console.error(`Shader variant ${key}:`, error);
       return undefined;
     }
+    noteProgramDone(this.notes.get(program));
+    this.notes.delete(program);
     this.linked.add(program);
     return program;
   }
@@ -100,6 +112,7 @@ export class ShaderVariants {
     this.poll = 0;
     if (deleted) for (const program of this.programs.values()) this.gl.deleteProgram(program);
     this.programs.clear();
+    this.notes.clear();
     this.linked.clear();
     this.failed.clear();
   }

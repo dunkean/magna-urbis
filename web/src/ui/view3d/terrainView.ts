@@ -11,7 +11,7 @@ import type { ForestField, ForestOccupation, LandDetail } from '../../../../rust
 import type { CavernField } from '../../render/underdarkCavern';
 import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
 import type { Building3dVisual, Building3dScene } from '../../render/urbanBuildingGeometry';
-import { UrbanBuildingPass } from '../urbanBuilding3d';
+import { UrbanBuildingPass } from '../../render/city3d/buildingPass';
 import type { UrbanGroundCuts } from '../urbanGroundCuts';
 import type { UrbanGroundShape } from '../urbanGroundShape';
 import type { RoadSqueeze } from '../../render/steepRoads';

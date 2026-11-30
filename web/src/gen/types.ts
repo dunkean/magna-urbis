@@ -499,6 +499,8 @@ export interface World {
   landuse?: LandUseLayer;
   /** Toponyms with anchor geometry (M5a). */
   names?: NamesLayer;
+  /** RPG pins drawn by the map label layer (the project's `naming.rpgPins`, v2/mapLabels.ts applyRpgPins). */
+  mapAnnotations?: import('../render/mapLabels').MapAnnotations;
   /** Settlement system (M3c): index 0 = the main settlement. */
   settlements?: Settlement[];
   /** Megacity: the quarters whose detail has been generated (by macro quarter id), merged by `renderView`. */

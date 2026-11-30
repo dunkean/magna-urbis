@@ -28,6 +28,9 @@ export interface NamingSettings extends NamingPolicy {
   features?: Record<string, NamingPolicy>;
   variations?: Record<string, number>;
   labels?: Record<string, import('../../v2/mapLabels').LabelEdit>;
+  /** RPG pins and their switch (render/mapLabels.ts RPG_PIN_KINDS): map labels of the project, off by default. */
+  rpgLabels?: boolean;
+  rpgPins?: import('../../render/mapLabels').RpgPin[];
 }
 export interface NamePresentation {
   mode?: 'cultural' | 'localized';

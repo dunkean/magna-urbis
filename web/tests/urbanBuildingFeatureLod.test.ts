@@ -4,7 +4,7 @@ import type { Feature, HouseBatch, Surface } from '../../rust/bridge/housesContr
 import type { ArchitectureVolume, PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { buildingFeatureLod, buildingFeatureMetresPerPixel, retainBuildingFeature, type BuildingFeatureLod } from '../src/render/urbanBuildingFeatureLod';
 import { eachBuildingTriangle, type BuildingTriangle } from '../src/render/urbanBuildingGeometry';
-import { UrbanBuildingPass } from '../src/ui/urbanBuilding3d';
+import { UrbanBuildingPass } from '../src/render/city3d/buildingPass';
 
 const unit = (reference as unknown as HouseBatch).units[0];
 const rect = (width = 1, depth = 1, x = 0): Surface => [

@@ -16,6 +16,7 @@ import { CLIMATE_VALUES } from '../../../rust/bridge/terrainClimate';
 import { seedHash } from '../../../rust/bridge/terrainAdjust';
 import { softenRuralGround } from '../render/countryside';
 import { forestCorridors } from '../render/forestRoom';
+import { captureRequest, capturingRequests } from '../v2/requestCapture';
 
 export interface UrbanLanduseSite extends RoadSite {
   archetype?: string;
@@ -245,6 +246,11 @@ export async function generateUrbanLanduseWith(input: UrbanLanduseInput, buildin
   const forest = input.biome === 'underdark' || input.biome === 'underdark-caverns' ? undefined : (input.forest?.field ?? built);
   if (forest && (Math.abs(forest.x) > 0.001 || Math.abs(forest.y) > 0.001 || Math.abs(forest.width - r.width) > 0.001)) {
     throw new Error('Le couvert forestier et le terrain doivent partager la même emprise.');
+  }
+  if (capturingRequests()) {
+    // The test API's replay capture (v2/requestCapture.ts): the resampled raster and the forest field this run reads.
+    const { raster, runtime: _runtime, forest: cover, ...fields } = input;
+    captureRequest('landuse', undefined, { ...fields, forest: { settings: cover?.settings, field: forest } }, raster);
   }
   const naturalForest =
     forest &&

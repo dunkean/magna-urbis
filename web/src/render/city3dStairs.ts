@@ -1,6 +1,6 @@
 /** Stepped streets (role `stairs`, Rust `urban` network) as 3D flights for the town view. The ground tile keeps only a
  * plain strip under them (cityCanvas `stairMeshes`); the steps themselves are display meshes of the building pass
- * (ui/urbanBuilding3d.ts), built once per network and relief like the bridges and walls.
+ * (city3d/buildingPass.ts), built once per network and relief like the bridges and walls.
  *
  * Profile: the ground under the way (highest of its centre and both edges, so no tread sinks on a side slope) is
  * simplified to a few straight grades within STAIR_TOLERANCE_M; each grade becomes uniform steps whose riser follows the

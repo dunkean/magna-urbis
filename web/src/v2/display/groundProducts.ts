@@ -46,6 +46,7 @@ import type { Rect4 } from '../../render/view';
 import { patchBackgroundCapture } from '../../ui/terrain/backgroundCapture';
 import { renderWaterRings } from '../../render/renderWaterShader';
 import { growRect } from '../../render/cartography/geometry';
+import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../../render/displayReport';
 
 /** `image`: the 2D base, with the crowns of a hidden relief. */
 type BaseRaster = { image?: HTMLCanvasElement; fantasy?: FantasyRaster };
@@ -133,6 +134,7 @@ export class GroundProducts implements Ground {
     const final = ++this.gpuLosses > 1;
     if (final) this.gpuUnavailable = true;
     this.map.stats.gpuFallback = final ? 'Map GPU context lost twice: CPU raster' : 'Map GPU context lost: fresh context, light profile';
+    noteDisplayLoss('ground', this.map.stats.gpuFallback);
     const preserveStyle = handheldDevice() && (this.map.resolved?.ground.traits.satelliteVariant ?? 0) > 0;
     return new MapContextLostError(final && !preserveStyle ? MAP_GPU_FAILED_MESSAGE : MAP_GPU_LIGHTER_MESSAGE, final, preserveStyle);
   }
@@ -179,11 +181,13 @@ export class GroundProducts implements Ground {
         const name = extension ? String(gl!.getParameter(extension.UNMASKED_RENDERER_WEBGL)) : '';
         reportDisplayRenderer(name);
         noteMapRenderer(name);
+        noteDisplayRenderer('ground', name);
         if (!gl) throw new Error('WebGL2 indisponible pour la carte.');
         this.materialContext = { canvas: this.gpuCanvas, gl };
         if (SOFTWARE_GL.test(name)) {
           this.gpuUnavailable = true;
           this.map.stats.gpuFallback = 'Software WebGL material raster on the map context';
+          noteDisplayFallback('ground: CPU raster', `software WebGL (${name})`);
           return;
         }
         this.gpu = await createTerrainRenderer(this.gpuCanvas, document.createElement('canvas'));
@@ -201,6 +205,7 @@ export class GroundProducts implements Ground {
       this.uploaded = undefined;
       this.gpuUnavailable = true;
       this.map.stats.gpuFallback = String(error);
+      noteDisplayFallback('ground: CPU raster', error);
     }
   }
   /** GPU: look uniforms only. CPU: the terrain raster (the only thing re-rasterized). */

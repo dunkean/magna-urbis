@@ -386,6 +386,19 @@ const advancedCommonFields: ParameterField[] = [
     ['canopy', 'Foliage and canopy', 'Feuillages et canopée'],
   ]),
 ];
+/** Rural details drawn over the farms and fields at near zooms (render/ruralDetails.ts). */
+const ruralFields: ParameterField[] = [
+  {
+    ...flag('rural.visiblePaddocks', 'Visible paddocks, pastures and byres', 'Enclos, pâtures et étables visibles'),
+    help: copy('Draws the gated fences, the livestock and the byre bays of the farms present.', 'Dessine les clôtures à portail, le bétail et les travées des étables des fermes présentes.'),
+    helpDisplay: 'tooltip',
+  },
+  {
+    ...flag('rural.concreteFieldBoundaries', 'Materialised field boundaries', 'Limites agricoles matérialisées'),
+    help: copy('Marks the field boundaries with hedges or ditches and underlines the existing farm tracks.', 'Porte les limites des champs par des haies ou fossés et souligne les chemins agricoles existants.'),
+    helpDisplay: 'tooltip',
+  },
+];
 const terrainFields: ParameterField[] = [flag('terrainLayers.hypsometry', 'Elevation colours', 'Couleurs hypsométriques'), flag('terrainLayers.frame', 'Map frame', 'Cadre de la carte'), flag('lakes', 'Lakes', 'Lacs'), flag('oxbows', 'Oxbow lakes', 'Bras morts')];
 const cityFields: ParameterField[] = [
   choice('city.view', 'City view', 'Vue de la ville', [
@@ -421,7 +434,12 @@ const layerLabels: Record<(typeof cityLayerOrder)[number], readonly [string, str
   places: ['Squares and commons', 'Places et communs'],
   lotEnclosures: ['Plot enclosures', 'Clôtures des parcelles'],
 };
-const cityLayerFields = cityLayerOrder.map(layer => flag(`city.layers.${layer}`, ...layerLabels[layer]));
+const readableGardensField: ParameterField = {
+  ...flag('city.readableGardens', 'Readable gardens', 'Jardins lisibles'),
+  help: copy('Close zooms: kitchen gardens show their beds and the path from the house.', 'Zooms rapprochés : les potagers montrent leurs planches et l’allée depuis la maison.'),
+  helpDisplay: 'tooltip',
+};
+const cityLayerFields = cityLayerOrder.flatMap(layer => (layer === 'gardens' ? [flag(`city.layers.${layer}`, ...layerLabels[layer]), readableGardensField] : [flag(`city.layers.${layer}`, ...layerLabels[layer])]));
 export const fantasyFields: ParameterField[] = [
   number('fantasy.density', 'Brush density', 'Densité des pinceaux', 0.3, 2, 0.05),
   number('fantasy.size', 'Brush size', 'Taille des pinceaux', 0.1, 2, 0.05),
@@ -524,7 +542,7 @@ const perspectiveFields: ParameterField[] = [
   },
 ];
 /** Level 3: the fine controls the recipe does not drive. */
-export const advancedFields = [...advancedCommonFields, ...terrainFields, ...cityFields, ...cityLayerFields, ...perspectiveFields, ...fantasyFields, ...forestFields, ...diagnosticFields];
+export const advancedFields = [...advancedCommonFields, ...ruralFields, ...terrainFields, ...cityFields, ...cityLayerFields, ...perspectiveFields, ...fantasyFields, ...forestFields, ...diagnosticFields];
 export const renderControlFields = [...Object.values(compositionFields), ...advancedFields];
 
 /** Panel section of every appearance control (the staged Display rows place one or more sections each). */
@@ -534,7 +552,7 @@ export const RENDER_SECTION_FIELDS: Record<RenderSection, readonly string[]> = {
   relief: ['city.exaggeration', 'city.refinement', 'city.groundShaping', 'city.terraces'],
   ground: ['terrainLayers.hypsometry'],
   vegetation: ['vegetation', ...strip(fantasyFields), ...strip(forestFields)],
-  landuse: [],
+  landuse: strip(ruralFields),
   ambience: [],
   roads: ['city.layers.streets'],
   water: ['lakes', 'oxbows'],

@@ -60,6 +60,7 @@ function initialModel(): PageModel {
     cityScope: 'all',
     selectedCities: new Set<string>(),
     selectedBuilding: null,
+    pickedBuilding: null,
     selectedSubdivision: undefined,
     currentTab: 'terrain',
     lastGesture: 0,

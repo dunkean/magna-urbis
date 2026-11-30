@@ -16,6 +16,7 @@ import { mapSeasonKey, seasonalPalette } from '../../render/seasonPalette';
 import { regionalGroundRoads } from '../../render/groundRoads';
 import { mapRoadTones, roadGroundKey, type RoadStyle } from '../../render/roadStyle';
 import { displayWorld } from '../../render/displayWorld';
+import { withRuralDetails, type RuralRenderOptions } from '../../render/ruralDetails';
 import { buildingOccupationShapes } from '../../ui/forestOccupation';
 import { nativeCitiesOf } from '../nativeProducts';
 import { activityScene } from '../activitySites';
@@ -182,9 +183,9 @@ export class CartographyProducts implements Cartography {
     // Native city plans and houses are drawn exactly once by CityBench. Natural vegetation, regional roads and names still use the original map renderer.
     const hideUrban = this.map.scene!.capabilities.nativeCities || layers.city === false;
     const { revisions, capabilities } = this.map.scene!;
-    const key = JSON.stringify([capabilities.nativeCities, hideUrban, layers.roads, r.city.visible, revisions.roads, revisions.cities, revisions.settlements, revisions.names, revisions.landuse, revisions.terrain]);
+    const key = JSON.stringify([capabilities.nativeCities, hideUrban, layers.roads, r.city.visible, revisions.roads, revisions.cities, revisions.settlements, revisions.names, revisions.landuse, revisions.terrain, this.ruralDetails()]);
     if (this.shown?.source === world && this.shown.key === key) return this.shown.world;
-    let shown = displayWorld(world, { roads: layers.roads, city: hideUrban ? false : undefined }, r.city.visible);
+    let shown = withRuralDetails(displayWorld(world, { roads: layers.roads, city: hideUrban ? false : undefined }, r.city.visible), this.ruralDetails());
     const seed = displaySeed(world.seed);
     // Around native towns the regional roads and decks are owned as in 3D: the town draws its approaches and decks.
     const layouts = this.map.scene!.capabilities.nativeCities ? nativeCitiesOf(world).flatMap(city => city.layouts ?? []) : [];
@@ -192,6 +193,10 @@ export class CartographyProducts implements Cartography {
     if (shown.seed !== seed) shown = { ...shown, seed };
     this.shown = { source: world, key, world: shown };
     return shown;
+  }
+  /** The rural details the shown world carries: the appearance's, none when the land-use export layer is hidden. */
+  private ruralDetails(): RuralRenderOptions {
+    return this.map.exportLayers.landuse === false ? {} : this.map.resolved!.cartography.rural;
   }
   /** Land classes the vector overlay paints. A material ground draws the physical land use in its shader, so the overlay keeps only the vegetation symbols asked for. */
   private overlayLandKinds(): true | ((kind: LandKind) => boolean) {
@@ -221,7 +226,8 @@ export class CartographyProducts implements Cartography {
     this.woodsOnGround = this.parts.ground.gpuActive && !!this.parts.ground.treeSymbols();
     const countryside = cityCountrysideCanvasOptions(r, world.mapSize, () => this.map.resolved ?? r);
     const look = { palette, colors: r.palette.colors, brushes, vegetation: r.vegetation.symbols, mask, fullLanduse: countryside.fullLanduse, roadLook: r.composition.networks.roads.look };
-    const config = JSON.stringify([v.terrain, shown.seed, world.mapSize, world.options.biome, getLanguage(), getDistanceUnit()]);
+    // The rural details travel on the shown world's land use, outside the scene: a change makes a new renderer.
+    const config = JSON.stringify([v.terrain, shown.seed, world.mapSize, world.options.biome, getLanguage(), getDistanceUnit(), this.ruralDetails()]);
     const previous = this.cartographyState;
     const drawingKey = JSON.stringify([
       r.composition.networks.roads.look,

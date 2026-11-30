@@ -51,6 +51,7 @@ import { mountRuntimeSettings, mountNeuralModels } from './page/runtime';
 import { mountMapEditing } from './page/mapEditing';
 import { mountPlaces } from './page/places';
 import { mountEditingToolbar } from './page/editingToolbar';
+import { mountBuildingWindow } from './page/buildingWindow';
 import { mountRecipeTracking } from './page/settings';
 import { mountBackgroundPlaces } from './page/generation';
 import { mountToolbar } from './page/toolbar';
@@ -81,6 +82,8 @@ mountUrbanStageForms(state, actions);
 mountNeuralModels(state, actions);
 mountPlaces(state, actions);
 mountEditingToolbar(state);
+// Its tool button follows the select tool, before the workbench layout moves the strip into its toolbar row.
+mountBuildingWindow(state, actions);
 // Seeds the regional parent from the recipe as the forms above left it.
 mountRecipeTracking(state);
 mountBackgroundPlaces(state, actions);

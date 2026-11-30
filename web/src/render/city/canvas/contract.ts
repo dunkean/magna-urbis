@@ -14,6 +14,7 @@ export interface CityBuildingRenderer {
 }
 export interface CityDrawOptions {
   colors?: import('../../customColors').RenderColors;
+  /** Near and close: kitchen gardens with their beds and the path from the house (render/readableGardens.ts). */
   readableGardens?: boolean;
   /** Names, landmark glyphs and centre pins; omitted keeps the normal map. */
   labels?: boolean;

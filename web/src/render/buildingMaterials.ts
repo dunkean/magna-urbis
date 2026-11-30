@@ -1,4 +1,4 @@
-/** Textured materials view — shared layer of the 2D (cityGl / cityCanvas) and 3D (urbanBuilding3d) renderers.
+/** Textured materials view — shared layer of the 2D (cityGl / cityCanvas) and 3D (city3d/buildingPass) renderers.
  * Maps massing covers / walls and road roles to layers of the packed PBR atlases
  * (scripts/pack_building_textures.py → assets/materials). The manifest is a static import (sync lookups);
  * the two atlases are fetched lazily, once, when a renderer first asks for them. */

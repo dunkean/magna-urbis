@@ -321,6 +321,9 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
       const field = fieldOf(`composition.buildings.${layer}`);
       if (field) field.hidden = !offered.includes(layer);
     }
+    // Readable gardens are drawn on the grounds that draw a town plan.
+    const gardens = fieldOf('city.readableGardens');
+    if (gardens) gardens.hidden = !offered.includes('parcels');
     const resolved = resolveSettingsAppearance(settings, world, 'view2d');
     showIncompatibilities(resolved);
     showLimitations(resolved);

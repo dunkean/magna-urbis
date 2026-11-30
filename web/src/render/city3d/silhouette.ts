@@ -129,7 +129,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           raisedBy = v.base_m ?? 0;
         const form = v.detail?.form,
           organic = form === 'tree' || form === 'mushroom';
-        // Crowns and trunks get forest-green display materials (urbanBuilding3d.ts paints them).
+        // Crowns and trunks get forest-green display materials (buildingPass.ts paints them).
         const greens = form === 'tree',
           crown = greens ? 'city3d:tree:crown@5f8247' : materials.cladding,
           roofStart = roof.faces.length;

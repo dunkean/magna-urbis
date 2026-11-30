@@ -20,6 +20,23 @@ export interface RpgPin {
   x: number;
   y: number;
 }
+/** The well-formed pins of an imported list (project, share code), each with a unique id: malformed entries are dropped,
+ * a missing or repeated id is replaced; undefined when nothing is left. */
+export function normalizeRpgPins(value: unknown): RpgPin[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ids = new Set<string>(),
+    pins: RpgPin[] = [];
+  for (const p of value) {
+    if (!p || typeof p !== 'object') continue;
+    const { id, kind, text, x, y } = p as Record<string, unknown>;
+    if (typeof kind !== 'string' || !Object.hasOwn(RPG_PIN_KINDS, kind) || typeof text !== 'string' || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+    let key = typeof id === 'string' && id && id.length <= 100 && !ids.has(id) ? id : '';
+    for (let n = pins.length; !key; n++) if (!ids.has(`rpg-${n}`)) key = `rpg-${n}`;
+    ids.add(key);
+    pins.push({ id: key, kind: kind as RpgPinKind, text: text.slice(0, 120), x, y });
+  }
+  return pins.length ? pins : undefined;
+}
 export interface LandmarkLabel {
   id: string;
   kind: 'castle' | 'church' | 'square' | 'gate';
@@ -102,7 +119,7 @@ export type Measure = (text: string, size: number, st: KindStyle) => number;
 
 const labelCache = new WeakMap<MapLabelWorld, { key: string; labels: MapLabel[] }>();
 export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palette, text: Readonly<TextSettings> = DEFAULT_TEXT): MapLabel[] {
-  const key = JSON.stringify([text, style, pal.fontFamily, pal.ink, pal.inkSoft, pal.lab]),
+  const key = JSON.stringify([text, style, pal.fontFamily, pal.ink, pal.inkSoft, pal.lab, world.mapAnnotations]),
     cached = labelCache.get(world);
   if (cached?.key === key) return cached.labels;
   const names = world.names;

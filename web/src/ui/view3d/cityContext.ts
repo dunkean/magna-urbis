@@ -179,7 +179,7 @@ export interface City3dContext {
   swapDetail: (id: string, detail: PlacedBuilding) => void;
   restoreCompact: (id: string) => void;
   timings: { engine?: number; surface?: number; plan?: number; buildings?: number };
-  modules: Promise<[typeof import('../../../../rust/bridge/architecture'), typeof import('../../render/urbanBuildingDetails')]> | undefined;
+  modules: Promise<[typeof import('../../../../rust/bridge/architecture'), typeof import('../../render/nativeExterior')]> | undefined;
   detailModules: () => NonNullable<City3dContext['modules']>;
   realize: (ids: string[]) => Promise<void>;
   detailAround: () => void;

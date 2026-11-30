@@ -6,6 +6,7 @@ import type { PageActions, PageState } from './contract';
 import { setText, bindTree, translate, registerMessages, numberLocale } from '../i18n';
 import { mapPresentation } from '../mapPresentation';
 import { ruralSemanticLegend } from '../../render/semanticLayer';
+import { withRuralDetails } from '../../render/ruralDetails';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from '../appearance';
 import { lookOfVariant, presetComposition } from '../../render/composition';
 import { isTerrainStyle } from '../../render/terrainStyle';
@@ -72,7 +73,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
         try {
           worker.postMessage({
             id: 1,
-            world: exportWorld(mapPresentation(world, settings)),
+            world: exportWorld(withRuralDetails(mapPresentation(world, settings), layers.landuse === false ? {} : resolved.cartography.rural)),
             options: {
               width,
               viewport: area && { viewBox: [area.rect.x, area.rect.y, area.rect.width, area.rect.height], width: area.width, height: area.height },

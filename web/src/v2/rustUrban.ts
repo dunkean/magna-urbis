@@ -32,6 +32,7 @@ import { runtimeBlockEdits, partitionLayout } from '../../../rust/bridge/urbanBl
 import { replayUrbanRoadEdits, type UrbanStreetEdit, type UrbanRoadSources, type RoadChanges } from './urbanRoadEditing';
 import { roadBlockScope } from './urbanRoadBlocks';
 import { rasterizeSea } from './terrainProjection';
+import { captureRequest, capturingRequests } from './requestCapture';
 
 export interface RustTownSnapshot {
   backend: 'rust-wasm-cpu' | 'rust-native-cpu';
@@ -84,6 +85,9 @@ export interface RustTownSnapshot {
   /** Projection indexes refer to the actual native placement ids, not an invented TS house recipe. */
   buildingIds: string[];
   warnings: string[];
+  /** Wall time (ms) of each stage request of the run that made this snapshot (quarters, parcels, programme, buildingSites,
+   * builtCapacity, siteProjection, townProjection); a stage reused from the previous snapshot has none. */
+  timings?: Record<string, number>;
 }
 export interface RustTownResult {
   urban: UrbanLayer;
@@ -492,7 +496,7 @@ export async function generateRustTown(
         };
   // Reuse one terrain handle for this ordered request chain, not one copy for each urban step.
   let engine: UrbanEngine | undefined;
-  // Wall time of each stage request as this realm sees it (engine, transfer, decode), kept in the town's stats.
+  // Wall time of each stage request of this run as this realm sees it (engine, transfer, decode): the snapshot's `timings`.
   const stageMs: Record<string, number> = {};
   let wasmMode: string | undefined;
   const request = async (kind: 'quarters' | 'parcels' | 'programme' | 'buildingSites' | 'builtCapacity', extras: Record<string, unknown>): Promise<SiteResponse> => {
@@ -571,8 +575,18 @@ export async function generateRustTown(
       return { id: 1, error: '[held_partitions] The engine no longer holds these parcels.' };
     }
     const { visuals, siteBlocks, ...sent } = input as Record<string, unknown> & { visuals?: boolean; siteBlocks?: import('./urbanEditScope').TownBlocks };
+    /** Test API replay capture (requestCapture.ts) of the request as computed, with full geometry; `incomplete` names
+     * what only the engine session holds, so the capture alone cannot replay it. */
+    const capture = (fields: Record<string, unknown>, incomplete?: string): void => {
+      if (!capturingRequests()) return;
+      const held = heldPartitions.has(fields.partitions as Partition[]);
+      const missing = [incomplete, held ? 'parcels held by the engine session (never downloaded)' : undefined].filter(Boolean);
+      captureRequest(kind, key, { kind, seed, ...fields, ...(held ? { partitions: undefined } : {}), ...(missing.length ? { incomplete: missing.join('; ') } : {}) }, rustSettlementRaster(world));
+    };
     // City volumes: the binary site projection of the retained snapshot; complete requests stay in the engine.
     if (kind === 'buildingSites' && visuals && held?.source && input !== extras && runtime) {
+      const { visuals: _v, siteBlocks: _b, ...fields } = extras;
+      capture({ ...fields, ...(siteBlocks ? { siteBlocks: Object.fromEntries([...siteBlocks].map(([layout, indices]) => [layout, [...indices]])) } : {}) }, 'sites read from the engine-held urban source');
       const query: UrbanBuildingSiteQuery = { source: held.source, seed: String(extras.seed), ...(typeof extras.architectureCulture === 'string' ? { architectureCulture: extras.architectureCulture } : {}) };
       try {
         const [{ readUrbanSiteVisuals }, { decodeCitySiteVisuals }] = await Promise.all([import('../../../rust/bridge/urbanDisplay'), import('../render/cityDisplayBuffers')]);
@@ -597,6 +611,7 @@ export async function generateRustTown(
       plain.partitions = partitions;
     }
     extras = plain;
+    capture(plain);
     try {
       const pending = engine.run({ id: 1, kind, seed, runtime, ...(raster ? { raster } : {}), ...input } as Parameters<UrbanEngine['run']>[0], { terrainSent: resumed });
       // The WASM engine takes the raster as soon as it is called: the other towns go on at once (a failure resets the key below).
@@ -1205,6 +1220,7 @@ export async function generateRustTown(
   const urban = projectRustTown(projection, options.population, options.culture);
   stageMs.townProjection = performance.now() - projected;
   snapshot.buildingIds = projection.buildingIds;
+  snapshot.timings = Object.fromEntries(Object.entries(stageMs).map(([stage, ms]) => [stage, Math.round(ms)]));
   report('urban-complete', `Rust · ${target === 'buildings' ? 'maisons' : target === 'programme' ? 'programme' : target === 'parcels' ? 'parcelles' : 'plan'} prêt`, 5);
   return {
     urban,
@@ -1217,7 +1233,6 @@ export async function generateRustTown(
       [`v2.housesRegenerated:${key}`]: stageIndex >= 3 ? (snapshot.lastBuildingRequests ?? 0) : 0,
       ...(scopeNote ? { [`v2.localEditScope:${key}`]: scopeNote } : {}),
       [`v2.urbanWarnings:${key}`]: [...new Set(snapshot.warnings)].join(' | '),
-      ...Object.fromEntries(Object.entries(stageMs).map(([stage, ms]) => [`ms.town.${stage}:${key}`, Math.round(ms)])),
       ...(wasmMode ? { [`v2.urbanWasm:${key}`]: wasmMode } : {}),
     },
   };
