@@ -640,6 +640,8 @@ pub(super) struct RoutePlanner<'a> {
     /// Cells the last reachability flood reached, marked with `flood_stamp`.
     flood_seen: Vec<u32>,
     flood_stamp: u32,
+    /// Bridge approaches have a fixed pair of endpoints. Other callers often reuse one start.
+    two_fronts: bool,
     /// Start and grade limit of a flood that ran out of cells: its marks are every cell that
     /// start can reach.
     flood_whole: Option<([u64; 3], u32)>,
@@ -690,6 +692,7 @@ impl<'a> RoutePlanner<'a> {
             epoch: 0,
             flood_seen: vec![],
             flood_stamp: 0,
+            two_fronts: false,
             flood_whole: None,
             put_off: vec![],
             rerunning: false,
@@ -864,7 +867,9 @@ impl<'a> RoutePlanner<'a> {
             for &(cell, _) in anchors {
                 if self.flood_seen[cell] == stamps[1 - side] { return false; }
                 self.flood_seen[cell] = stamps[side];
-                fronts[side].push((std::cmp::Reverse(distance(self.position(cell), targets[side]).to_bits()), cell));
+                if side == 0 || self.two_fronts {
+                    fronts[side].push((std::cmp::Reverse(distance(self.position(cell), targets[side]).to_bits()), cell));
+                }
             }
         }
         // Either exhausted frontier proves disconnection. The union of the two
@@ -872,7 +877,7 @@ impl<'a> RoutePlanner<'a> {
         // from a small landing preserves even the last-bit threshold cases.
         let limit = max_grade + 1e-8;
         loop {
-            let side = usize::from(fronts[1].len() < fronts[0].len());
+            let side = usize::from(self.two_fronts && fronts[1].len() < fronts[0].len());
             let Some((_, cell)) = fronts[side].pop() else {
                 self.flood_whole = Some((root(targets[1 - side]), stamps[side]));
                 break;
@@ -972,6 +977,11 @@ impl<'a> RoutePlanner<'a> {
             self.answers.clear();
         }
         self.adaptation = value;
+    }
+
+    pub(super) fn bridge_approach(&mut self, start: Point, end: Point, max_grade: f64) -> Option<Vec<Point>> {
+        self.two_fronts = true;
+        self.route(start, end, max_grade)
     }
 
     pub(super) fn route(&mut self, start: Point, end: Point, max_grade: f64) -> Option<Vec<Point>> {

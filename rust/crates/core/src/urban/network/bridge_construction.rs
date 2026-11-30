@@ -192,7 +192,7 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
             let bounds = (a.x.min(b.x) - margin, a.y.min(b.y) - margin, a.x.max(b.x) + margin, a.y.max(b.y) + margin);
             let mut planner = if fine { routing::RoutePlanner::bank(surface, bounds) } else { routing::RoutePlanner::new(surface, bounds) };
             if planner.bank_barrier(a, b) { continue; }
-            if let Some(path) = planner.route(a, b, max_grade).or_else(|| planner.route(a, b, 2.0 * max_grade)) { return Some(path); }
+            if let Some(path) = planner.bridge_approach(a, b, max_grade).or_else(|| planner.bridge_approach(a, b, 2.0 * max_grade)) { return Some(path); }
         }
         if straight { return Some(vec![a, b]); }
         // A raised bank approach carries the road above a steep bed edge.
@@ -202,14 +202,14 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
         if !local {
             let mut planner = routing::RoutePlanner::bank(surface, bounds);
             if !planner.bank_barrier(a, b)
-                && let Some(path) = planner.route(a, b, 1e6)
+                && let Some(path) = planner.bridge_approach(a, b, 1e6)
             {
                 return Some(path);
             }
         }
         let mut planner = routing::RoutePlanner::raised_bank(surface, bounds);
         if planner.bank_barrier(a, b) { return None; }
-        planner.route(a, b, 1e6)
+        planner.bridge_approach(a, b, 1e6)
     };
     // Alternate deck positions and nearby segment projections revisit the same
     // ramps. Use the request's choice of physical or planning surface as part
@@ -372,7 +372,7 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
                 let margin = 150.0;
                 let mut planner = routing::RoutePlanner::new(surface, (r.a.x.min(r.b.x) - margin, r.a.y.min(r.b.y) - margin, r.a.x.max(r.b.x) + margin, r.a.y.max(r.b.y) + margin));
                 if planner.bank_barrier(r.a, r.b) { return None; }
-                planner.route(r.a, r.b, max_grade)
+                planner.bridge_approach(r.a, r.b, max_grade)
             });
             if let Some(path) = path {
                 for &p in &r.path {
