@@ -30,6 +30,7 @@ import { BuildingDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagn
 import { buildingTriangleBudget, getViewDepth, VIEW_DEPTH_MAX } from './viewDepth';
 import { countWork } from '../workCount';
 import { WorldGroveLayer } from './groveLayer';
+import { traceStyle } from '../style/trace';
 
 export interface WorldBuildingsOptions {
   /** The display scene of the town (what the separate 3D view draws); undefined: no town. Compared by identity: a new
@@ -58,6 +59,8 @@ export interface WorldBuildingsOptions {
 
 /** The buildings layer, and the building under a pixel of a tilted view (buildingsPick.ts), for the page's picking. */
 export interface WorldBuildingsLayer extends VolumeLayer {
+  /** Issues the link while the scene and other layers prepare. */
+  prepareProgram(): void;
   presented(): boolean;
   /** The building first met by the ray from `origin` along `direction` (map metres, z as drawn) before `limit`, among
    * those `accept` takes; undefined before the town is grouped into blocks. CPU only, for a click. */
@@ -192,6 +195,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   let program: Program | undefined;
   /** The program the driver is linking (startVolumeProgram), from the first work slice on. */
   let linking: WebGLProgram | undefined;
+  let linkStarted = 0;
   let scene: Building3dScene | undefined,
     heights: TerrainHeights | undefined,
     appearanceKey = '',
@@ -342,18 +346,25 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
 
   /** The program once the driver has linked it: started in the first work slice, whatever the view (the map shows,
    * nothing tilts yet), polled in the next ones; false while it links. */
+  const prepareProgram = (): void => {
+    if (program || linking) return;
+    linkStarted = performance.now();
+    linking = startVolumeProgram(gl, WORLD_BUILDING_VS, WORLD_BUILDING_FS);
+  };
   const link = (): boolean => {
     if (program) return true;
-    linking ??= startVolumeProgram(gl, WORLD_BUILDING_VS, WORLD_BUILDING_FS);
-    if (!volumeProgramLinked(gl, linking, 'World buildings')) return false;
-    program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS) };
+    prepareProgram();
+    const handle = linking!;
+    if (!volumeProgramLinked(gl, handle, 'World buildings')) return false;
+    program = { program: handle, u: uniformsOf(gl, handle, UNIFORMS) };
     // Samplers default to unit zero. Separate the array and 2D textures before even the warm-up draw.
-    gl.useProgram(linking);
+    gl.useProgram(handle);
     gl.uniform1i(program.u.uCoverGrain, 0);
     gl.uniform1i(program.u.uHouseSurface, 1);
     gl.uniform1i(program.u.uLook, 2);
     gl.uniform1i(program.u.uSelection, 3);
     linking = undefined;
+    if (traceStyle) performance.measure('v2work:building-program-link', { start: linkStarted });
     return true;
   };
 
@@ -483,6 +494,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   };
   /** Draws the program once into a 1 x 1 target, with nothing on it (three equal vertices). */
   const warm = (): void => {
+    const started = performance.now();
     warmed = true;
     const target = gl.createFramebuffer(),
       color = gl.createRenderbuffer(),
@@ -527,11 +539,52 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     gl.deleteRenderbuffer(depth);
     gl.deleteVertexArray(vao);
     gl.deleteBuffer(buffer);
+    if (traceStyle) performance.measure('v2work:building-program-warm', { start: started });
   };
 
   // The orthographic roof-plane footprint is at least the ground metres per
   // pixel. At board fit the fragment shader therefore fades grain to zero.
   const needsGrain = (frame: LiveFrame): boolean => !!look && (frame.camera.tilted || 1 / (frame.view.scale * frame.dpr) < COVER_GRAIN_MAX_MPP);
+
+  /** Select against the current camera as soon as the block index is ready. */
+  const selectFrame = (frame: LiveFrame, keepFar: boolean): void => {
+    const camera = frame.camera, flat = !camera.tilted;
+    visibleCount = 0;
+    volume.set(camera);
+    const tx = camera.target[0],
+      ty = camera.target[1],
+      tz = camera.target[2],
+      rise = camera.rise,
+      focal = flat ? frame.view.scale : camera.focal / frame.dpr,
+      roof = appearance?.roof,
+      detailed = showsCraftedHouses(appearance),
+      boxed = lookBoxing(roof, !!options.boxed?.()),
+      depthSetting = getViewDepth();
+    for (let s = 0; s < cache.slots.length && visibleCount < visibleZ.length; s++) {
+      const slot = cache.slots[s],
+        b = slot.block;
+      // The flat town already draws antialiased fence strokes, including the gate jambs.
+      if (flat && b.yard) continue;
+      const low = b.low * rise,
+        high = b.high * rise;
+      const x = (b.minX + b.maxX) / 2 - tx,
+        y = (b.minY + b.maxY) / 2 - ty,
+        z = (low + high) / 2 - tz,
+        radius = Math.hypot(b.maxX - b.minX, b.maxY - b.minY, high - low) / 2 + (detailed && !b.yard ? CRAFTED_BLOCK_MARGIN * Math.hypot(1, rise) : 0);
+      if (!volume.sees(x, y, z, radius)) continue;
+      const depth = flat ? 1 : volume.depth(x, y, z);
+      // The depth preference extends the subpixel cutoff; maximum depth retains every visible building block.
+      if (!keepFar && depthSetting < VIEW_DEPTH_MAX && depth > radius && (radius * focal * depthSetting) / depth < 0.35) continue;
+      slot.depth = depth;
+      slot.seen = tick;
+      visibleZ[visibleCount] = z;
+      visibleHalf[visibleCount] = (high - low) / 2;
+      visibleRadius[visibleCount] = flat ? 0 : radius;
+      visible[visibleCount++] = slot;
+    }
+    // The levels by screen size, the far end coarser while the frame passes its triangle budget.
+    select(tx, ty, focal, boxed, keepFar, flat, rise * Math.abs(camera.up[2]));
+  };
 
   return {
     name: 'buildings',
@@ -539,6 +592,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     get tiltOnly() {
       return !options.topView?.();
     },
+    prepareProgram,
     presented: () => presented && presentedScene === options.scene() && (!!presentedScene || !options.composing?.()),
     ready: () => true,
     work(budgetMs, frame) {
@@ -557,6 +611,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       }
       // The link runs in the driver's threads while the town is grouped and meshed; polled once per slice.
       const linked = link();
+      if (linked && !warmed && (topView || cache.slots.length)) {
+        warm();
+        return slice(started, true);
+      }
       // The top view's grain tiles, one family per slice, while the town takes its look.
       if (frame && needsGrain(frame) && !grainFilled) {
         grainFilled = grain.step();
@@ -577,14 +635,13 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         grouped = grouping;
         grouping = undefined;
         takeLook();
-        return slice(started, true);
+        if (traceStyle) performance.mark('v2work:building-blocks-ready', { detail: { blocks: cache.slots.length } });
+        if (!topView || !frame) return slice(started, true);
+        selectFrame(frame, true);
+        options.invalidate();
+        if (performance.now() >= deadline) return slice(started, true);
       }
-      if (!cache.slots.length || !paint) return slice(started, grovePending);
-      if (!linked) return slice(started, true);
-      if (!warmed) {
-        warm();
-        return slice(started, true);
-      }
+      if (!cache.slots.length || !paint) return slice(started, grovePending || (topView && !linked));
       // A new look fills its table first (every mesh it paints is there); then the levels just built take their paint
       // before any frame draws them.
       const switching = shown !== table && colour(deadline);
@@ -602,9 +659,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         const before = houseSurfaces.ready;
         const caughtUp = houseSurfaces.step();
         if (houseSurfaces.ready > before) options.invalidate();
-        return slice(started, grovePending || more || filling || !caughtUp);
+        return slice(started, !linked || grovePending || more || filling || !caughtUp);
       }
-      return slice(started, grovePending || more || filling || (!!frame && needsGrain(frame) && !grainFilled));
+      return slice(started, !linked || grovePending || more || filling || (!!frame && needsGrain(frame) && !grainFilled));
     },
     draw(frame: LiveFrame) {
       const started = performance.now(),
@@ -618,45 +675,18 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       stats.drawCalls = stats.triangles = 0;
       diagnostics?.frame();
       visibleCount = 0;
-      if (drawn && program) {
-        volume.set(camera);
-        const tx = camera.target[0],
-          ty = camera.target[1],
-          tz = camera.target[2],
-          rise = camera.rise,
-          focal = flat ? frame.view.scale : camera.focal / frame.dpr,
-          roof = appearance?.roof,
-          detailed = showsCraftedHouses(appearance),
-          boxed = lookBoxing(roof, !!options.boxed?.()),
-          depthSetting = getViewDepth();
-        for (let s = 0; s < cache.slots.length && visibleCount < visibleZ.length; s++) {
-          const slot = cache.slots[s],
-            b = slot.block;
-          // The flat town already draws antialiased fence strokes, including the gate jambs.
-          if (flat && b.yard) continue;
-          const low = b.low * rise,
-            high = b.high * rise;
-          const x = (b.minX + b.maxX) / 2 - tx,
-            y = (b.minY + b.maxY) / 2 - ty,
-            z = (low + high) / 2 - tz,
-            radius = Math.hypot(b.maxX - b.minX, b.maxY - b.minY, high - low) / 2 + (detailed && !b.yard ? CRAFTED_BLOCK_MARGIN * Math.hypot(1, rise) : 0);
-          if (!volume.sees(x, y, z, radius)) continue;
-          const depth = flat ? 1 : volume.depth(x, y, z);
-          // The depth preference extends the subpixel cutoff; maximum depth retains every visible building block.
-          if (!keepFar && depthSetting < VIEW_DEPTH_MAX && depth > radius && (radius * focal * depthSetting) / depth < 0.35) continue;
-          slot.depth = depth;
-          slot.seen = tick;
-          visibleZ[visibleCount] = z;
-          visibleHalf[visibleCount] = (high - low) / 2;
-          visibleRadius[visibleCount] = flat ? 0 : radius;
-          visible[visibleCount++] = slot;
-        }
-        // The levels by screen size, the far end coarser while the frame passes its triangle budget.
-        select(tx, ty, focal, boxed, keepFar, flat, rise * Math.abs(camera.up[2]));
+      if (drawn) {
+        selectFrame(frame, keepFar);
         // Nothing is drawn unpainted: the first table of a mesh set fills in the next work slices.
         if (drawTotal && !shown?.texture) missingDraw = true;
-        else if (drawTotal) {
-          const u = program.u;
+        else if (drawTotal && program) {
+          const u = program.u,
+            [tx, ty, tz] = camera.target,
+            rise = camera.rise,
+            focal = flat ? frame.view.scale : camera.focal / frame.dpr,
+            roof = appearance?.roof,
+            detailed = showsCraftedHouses(appearance),
+            depthSetting = getViewDepth();
           gl.useProgram(program.program);
           volumeDepth(gl);
           gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
@@ -729,8 +759,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         }
       }
       if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.())) missingDraw = true;
+      const previousPresentation = presented;
       presented = drawn && !grouping && !missingDraw && (!scene || !!program) &&
         (!drawTotal || (shown === table && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount())));
+      if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
       presentedScene = scene;
       stats.bytes = cache.bytes + (grove?.bytes ?? 0);
       stats.ms = performance.now() - started;

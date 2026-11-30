@@ -5,6 +5,8 @@ import type { CityBuildings, CityScene } from '../../src/render/city/model/contr
 import { resolveStyle } from '../../src/render/style/resolve';
 import { presetComposition } from '../../src/render/composition';
 import { createLiveCityLayer } from '../../src/render/city/live/townLayer';
+import { selectCityLod } from '../../src/render/city/levels';
+import type { CityGlDrawOptions } from '../../src/render/city/gl/contract';
 
 // The GPU town renderer and the layer's GL extras as fakes: the test counts what the layer builds, not pixels.
 const renderer = vi.hoisted(() => {
@@ -22,7 +24,7 @@ const renderer = vi.hoisted(() => {
     }),
     setBuildings: vi.fn(async () => {}),
     setYards: () => {},
-    *prepareSteps() {},
+    prepareSteps: vi.fn(function* (_options: CityGlDrawOptions) {}),
     check: () => '',
     prepare: () => {},
     draw: () => ({ drawCalls: 0, triangles: 0, instances: 0 }),
@@ -108,6 +110,13 @@ describe('live town layer across styles', () => {
       for (let i = 0; i < 64 && layer.work!(Infinity, frame); i++) await new Promise(resolve => setTimeout(resolve, 0));
     };
     await settle();
+    expect(renderer.prepareSteps.mock.calls.map(([options]) => options.lod)).toEqual([selectCityLod(1)]);
+    frame.view.scale = 0.05;
+    await settle();
+    expect(renderer.prepareSteps.mock.calls.map(([options]) => options.lod)).toEqual([selectCityLod(1), selectCityLod(20)]);
+    frame.view.scale = 1;
+    await settle();
+    expect(renderer.prepareSteps).toHaveBeenCalledTimes(2);
     for (const style of [1, 0, 1, 0, 1]) {
       shown = looks[style];
       // What composedView.syncLayers does on another building tier: the same layer, told.

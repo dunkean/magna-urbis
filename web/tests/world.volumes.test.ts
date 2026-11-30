@@ -691,7 +691,7 @@ describe('optional layer diagnostics', () => {
 describe('building level cache', () => {
   it('builds the levels the top view requests and defers the off-screen overview', () => {
     const heights = relief(2400),
-      scene = town(80, heights, 12),
+      scene = town(9, heights, 130),
       cache = new BuildingBlockCache(mockGl(), () => undefined),
       paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
       seat = worldSeat(heights, heights.exaggeration);

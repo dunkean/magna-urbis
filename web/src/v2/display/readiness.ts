@@ -157,10 +157,10 @@ export class DisplayReadiness {
   async settled(signal?: AbortSignal): Promise<void> {
     const ground = this.parts.ground;
     await ground.exactReady();
+    this.map.compose();
     while (!this.map.disposed && (this.pendingWork() || !this.map.request?.has('visible-complete'))) {
       signal?.throwIfAborted();
       if (ground.programError) throw ground.programError;
-      this.map.compose();
       await nextFrame(signal);
     }
   }

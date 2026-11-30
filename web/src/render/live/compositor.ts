@@ -41,7 +41,8 @@ import { MapDrape } from '../world/mapDrape';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
 
 const WORK_MOVING_MS = 3,
-  WORK_REST_MS = 8;
+  WORK_REST_MS = 8,
+  WORK_VISIBLE_MS = 14;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
 /** A moving frame newer than this means the per-frame slices own the work: idle callbacks stay out of the gesture. */
@@ -528,11 +529,11 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       timerId = setTimeout(onIdle, GESTURE_MS);
       return;
     }
-    if (runWork(WORK_REST_MS)) schedule();
+    if (runWork(options.restPending() ? WORK_VISIBLE_MS : WORK_REST_MS)) schedule();
   };
   const schedule = (): void => {
     if (idleId !== undefined || timerId !== undefined || lost || disposed || paused) return;
-    if (typeof requestIdleCallback === 'function') idleId = requestIdleCallback(onIdle, { timeout: 200 });
+    if (typeof requestIdleCallback === 'function') idleId = requestIdleCallback(onIdle, { timeout: options.restPending() ? 50 : 200 });
     else timerId = setTimeout(onIdle, 16);
   };
 
@@ -1013,7 +1014,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     // After the frame is submitted: the slice of preparation this frame can afford.
     if (paused) return !lost;
     // Behind the display's pace: the ground's refinement waits for the pace to come back or for the view to rest.
-    if (runWork(moving ? WORK_MOVING_MS : WORK_REST_MS, !moving || paceOk)) schedule();
+    if (runWork(moving ? WORK_MOVING_MS : options.restPending() ? WORK_VISIBLE_MS : WORK_REST_MS, !moving || paceOk)) schedule();
     return !lost;
   }
 }

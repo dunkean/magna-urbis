@@ -33,6 +33,10 @@ ${MOONLIGHT_GLSL}
 float materialHeight(vec4 p) {
   return uSatelliteRelief.x + dot(p.ba, vec2(256., 1.) / 257.) * uSatelliteRelief.y;
 }
+vec3 materialNormal(vec2 encoded) {
+  vec2 slope = encoded * 2. - 1.;
+  return normalize(vec3(slope, sqrt(max(.001, 1. - dot(slope, slope)))));
+}
 // Linear diffuse and GGX response from shadeTerrainGround, in the tile's Z-up frame.
 vec3 satelliteBrdf(vec3 albedo, vec3 n, vec3 light, float a2) {
   vec3 halfVector = normalize(light + vec3(0., 0., 1.));
@@ -64,13 +68,14 @@ vec3 lightSatellite(vec3 tile, float uvPerMetre, vec3 eye) {
   float side = float(textureSize(uTiles, 0).x);
   float px = uvPerMetre * uSatelliteRelief.w < 1.5 ? ${SATELLITE_ROOT_PIXELS}. : side - ${2 * SATELLITE_GUTTER}.;
   vec3 p = vec3((tile.xy * px + ${SATELLITE_GUTTER}.) / side, tile.z);
-  vec4 relief = textureLod(uTiles, p + vec3(0., 0., ${GROUND_PAGE_LAYERS}.), 0.);
-  vec2 slope = relief.rg * 2. - 1.;
-  vec3 normal = normalize(vec3(slope, sqrt(max(.001, 1. - dot(slope, slope)))));
+  vec3 reliefAddress = p + vec3(0., 0., ${GROUND_PAGE_LAYERS}.);
+  vec4 relief = textureLod(uTiles, reliefAddress, 0.);
+  vec3 normal = materialNormal(relief.rg);
   vec4 masks = textureLod(uTiles, p + vec3(0., 0., ${2 * GROUND_PAGE_LAYERS}.), 0.);
   vec3 sun = normalize(uSatelliteSun.xyz);
   float height = materialHeight(relief), shadow = 0.;
-  float stepMetres = 1.4 / (px * uvPerMetre);
+  float footprint = 1. / (px * uvPerMetre);
+  float stepMetres = 1.4 * footprint;
   vec2 stride = sun.xy * (1.4 / side);
   for (int i = 1; i <= uSatelliteSteps; ++i) {
     float t = float(i);
@@ -80,7 +85,21 @@ vec3 lightSatellite(vec3 tile, float uvPerMetre, vec3 eye) {
   }
   float specular = pow(max(dot(normal, normalize(sun + normalize(eye))), 0.), mix(80., 8., masks.a));
   vec4 surface = textureLod(uTiles, p, 0.);
-  vec3 land = satelliteLand(surface.rgb, normal, sun, masks.a, surface.a, 1. - shadow);
+  // Where a texel spans crown flanks, average their normal response before
+  // applying the BRDF and the raking relief. The coarse root already stores
+  // the stand mean. The guard texels make the filter continuous at tile edges.
+  float canopyFilter = surface.a * smoothstep(2., 5., footprint) * (1. - smoothstep(8., 16., footprint));
+  vec3 landNormal = normal;
+  if (canopyFilter > .001) {
+    vec2 meanSlope = .25 * (
+      textureLodOffset(uTiles, reliefAddress, 0., ivec2(-2, 0)).rg +
+      textureLodOffset(uTiles, reliefAddress, 0., ivec2(2, 0)).rg +
+      textureLodOffset(uTiles, reliefAddress, 0., ivec2(0, -2)).rg +
+      textureLodOffset(uTiles, reliefAddress, 0., ivec2(0, 2)).rg
+    );
+    landNormal = materialNormal(mix(relief.rg, meanSlope, canopyFilter));
+  }
+  vec3 land = satelliteLand(surface.rgb, landNormal, sun, masks.a, surface.a, 1. - shadow);
   vec3 water = surface.rgb + vec3(1., .94, .8) * (specular * (1. - shadow) * uSatelliteSun.w * .22);
   vec3 rgb = mix(land, water, masks.r);
   return uSatelliteNight ? moonlight(rgb) : rgb;

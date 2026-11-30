@@ -58,6 +58,7 @@ it('waits for the top-view buildings to be presented while deferring work outsid
     rest: 'live',
     motion: { restOwed: false },
     volumeBuildings: true,
+    townPending: false,
     volumes: { pending: () => false },
     buildings: { presented: () => false },
     map: { exportLayers: {} },

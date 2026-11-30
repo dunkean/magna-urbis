@@ -858,7 +858,11 @@ impl<'a> ForestTile<'a> {
 
         let macro_normal = unit([-base.gradient[0], -base.gradient[1], 1.0]);
         let original_normal = material.normal;
-        let mut normal = original_normal;
+        // The packed normal represents both the canopy and its exposed
+        // floor. The crown mean follows the landform, while rock facets
+        // and chutes perturb only the visible floor.
+        let stand_normal = mix_color(original_normal, macro_normal, canopy);
+        let mut normal = stand_normal;
         let mut crown_height = st.height * (1.0 - base.water) * (1.0 - base.beach) * canopy;
         let mut resolved_crown = 0.0;
         if crown_vis > 0.0 {
@@ -917,7 +921,7 @@ impl<'a> ForestTile<'a> {
                 );
                 let vis = crown_vis;
                 albedo = mix_color(albedo, near, vis);
-                normal = mix_color(normal, mix_color(original_normal, crown_normal, shown), vis);
+                normal = mix_color(stand_normal, mix_color(original_normal, crown_normal, shown), vis);
                 crown_height = mix(crown_height, crown_hit.top * shown, vis);
             } else {
                 albedo = mix_color(
@@ -929,7 +933,7 @@ impl<'a> ForestTile<'a> {
                     )),
                     crown_vis,
                 );
-                normal = mix_color(normal, original_normal, crown_vis);
+                normal = mix_color(stand_normal, original_normal, crown_vis);
                 crown_height *= 1.0 - crown_vis;
             }
             canopy = mix(canopy, shown, crown_vis);
@@ -940,11 +944,7 @@ impl<'a> ForestTile<'a> {
             reveal,
         );
         material.albedo = to_display(mix_color(mean_color, albedo, reveal));
-        let mean_normal = if use_mean {
-            mix_color(original_normal, macro_normal, mean_cover)
-        } else {
-            original_normal
-        };
+        let mean_normal = mix_color(original_normal, macro_normal, mean_cover);
         material.normal = unit(mix_color(mean_normal, normal, reveal));
         material.height += mix(mean.height * mean_cover, crown_height, reveal);
         material.roughness = mix(material.roughness, 0.9, canopy * reveal);

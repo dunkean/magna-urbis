@@ -885,10 +885,18 @@ fn snow_distribution(
 
 struct Micro {
     tone: Color,
+    slope: Point,
     cavity: f32,
 }
 
-fn facets([x, y]: Point, salt: u32) -> [f32; 2] {
+fn noise_band(world: Point, wavelength: f32, salt: u32) -> [f32; 3] {
+    let p = rotate(world, [0.8, -0.6]).map(|v| v / wavelength);
+    let [v, dx, dy] = plane_noise(p, salt);
+    let [gx, gy] = rotate([dx, dy], [0.8, 0.6]);
+    [v, gx / wavelength, gy / wavelength]
+}
+
+fn facets([x, y]: Point, salt: u32) -> [f32; 4] {
     let (ix, iy) = (x.floor(), y.floor());
     let f = [x - ix, y - iy];
     let (mut first, mut second, mut id) = (9.0_f32, 9.0_f32, 0);
@@ -914,7 +922,12 @@ fn facets([x, y]: Point, salt: u32) -> [f32; 2] {
             }
         }
     }
-    [((id >> 16) & 255) as f32 / 255.0 - 0.5, second.sqrt() - first.sqrt()]
+    [
+        ((id >> 16) & 255) as f32 / 255.0 - 0.5,
+        second.sqrt() - first.sqrt(),
+        ((id >> 24) & 15) as f32 / 15.0 - 0.5,
+        (id >> 28) as f32 / 15.0 - 0.5,
+    ]
 }
 
 // surfaceMicro's overview branches. At fp >= 3 m only the 40 m band,
@@ -929,13 +942,14 @@ fn overview_micro(site: Site, env: Environment, base: &Substrate, seed: u32, wat
     if fp >= 10.0 {
         return Micro {
             tone: [1.0; 3],
+            slope: [0.0; 2],
             cavity: 0.0,
         };
     }
     let keep = 1.0 - smooth(5.0, 10.0, fp);
-    let p = rotate(world, [0.8, -0.6]).map(|v| v / 40.0);
-    let [band, ..] = plane_noise(p, seed.wrapping_add(31));
+    let [band, dx, dy] = noise_band(world, 40.0, seed.wrapping_add(31));
     let dry = (1.0 - smooth(0.0, -0.5, surface.height)) * (1.0 - water);
+    let mut micro_slope = [dx, dy].map(|v| 0.1 * 40.0 * keep * v);
     let mottle = 0.5 * keep * band;
     let soil = (1.0 - env.rock) * (1.0 - env.grass);
     let herb = (1.0 - env.rock) * env.grass;
@@ -961,9 +975,15 @@ fn overview_micro(site: Site, env: Environment, base: &Substrate, seed: u32, wat
             } else {
                 [1.0, 0.0]
             };
-            let [wear, ..] = chute(world, fall, 30.0, 6.5 * 30.0, seed.wrapping_add(61));
+            let [wear, gx, gy] = chute(world, fall, 30.0, 6.5 * 30.0, seed.wrapping_add(61));
+            micro_slope = from_fn(|i| {
+                micro_slope[i] * (1.0 - 0.7 * env.rock * streaks)
+                    + env.rock * streaks * (0.16 * 30.0 * amount) * [gx, gy][i]
+            });
             detail = streaks * 0.09 * amount * wear;
             cavity = env.rock * streaks * 0.5 * amount * (-wear).max(0.0) * dry;
+        } else {
+            micro_slope = micro_slope.map(|v| v * (1.0 - 0.7 * env.rock * streaks));
         }
         let blocky = base.facet_weight * smooth(0.1, 0.4, slope);
         if blocky > 0.01 {
@@ -972,7 +992,7 @@ fn overview_micro(site: Site, env: Environment, base: &Substrate, seed: u32, wat
                 1.25 * dot(world, [cos, sin]),
                 0.78 * dot(world, [-sin, cos]),
             ];
-            let [value, edge] = facets(
+            let [value, edge, gx, gy] = facets(
                 [
                     jointed[0] / 40.0 + 0.22 * band,
                     jointed[1] / 40.0 - 0.22 * band,
@@ -986,6 +1006,8 @@ fn overview_micro(site: Site, env: Environment, base: &Substrate, seed: u32, wat
                 * smooth(-0.4, 0.5, 0.0);
             let amount = keep * (0.45 + 0.55 * smooth(-0.6, 0.6, band));
             detail += blocky * amount * (0.10 * value - 0.045 * joint);
+            micro_slope =
+                from_fn(|i| micro_slope[i] + env.rock * blocky * amount * 0.3 * [gx, gy][i]);
         }
         tone += env.rock * relief * detail * dry;
         let face = env.rock * smooth(0.35, 0.9, slope) * base.strata_weight;
@@ -1011,6 +1033,7 @@ fn overview_micro(site: Site, env: Environment, base: &Substrate, seed: u32, wat
     }
     Micro {
         tone: hue.map(|v| v * tone.clamp(0.55, 1.45)),
+        slope: micro_slope.map(|v| v * dry),
         cavity,
     }
 }
@@ -1416,11 +1439,9 @@ impl<'a> LandTile<'a> {
             (1.0 - water) * smooth(-0.5, 0.0, land_height),
             env.rock,
         );
-        // v2GroundEnv shades the filtered height field and the map-scale
-        // gullies. The smaller rock facets and chutes contribute pigment.
         let normal = unit([
-            -surface.gradient[0] - (detail[1] + substrate.rock_slope[0]) * gain,
-            -surface.gradient[1] - (detail[2] + substrate.rock_slope[1]) * gain,
+            -surface.gradient[0] - (detail[1] + micro.slope[0] + substrate.rock_slope[0]) * gain,
+            -surface.gradient[1] - (detail[2] + micro.slope[1] + substrate.rock_slope[1]) * gain,
             1.0,
         ]);
         #[cfg(test)]

@@ -289,6 +289,8 @@ export class BuildingBlockCache {
   };
 
   work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void, prepareOverview = true): boolean {
+    const active = this.pending;
+    if (!prepareOverview && active && (active.slot.seen !== tick || !(active.slot.need & (1 << active.level)))) this.cancelPending();
     let built = false;
     // Visibility and demand are fixed for this work slice. Once all requested levels are ready, the remaining jobs
     // are background overviews in slot order.

@@ -67,6 +67,7 @@ import { sameContent } from '../terrainIntern';
 import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
+import { traceStyle } from '../../render/style/trace';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
  * GROUND_SHAPE.maxArea (4000 m²), so its buildings stand within this of any of its points. */
@@ -114,9 +115,8 @@ export function worldTreesAvailable(world: World | undefined, settings: V2Settin
 }
 /** Time a composition slice may take (ms), and how long an idle callback may wait before it runs anyway. */
 const SLICE_MS = 4,
-  VISIBLE_SLICE_MS = 12,
-  IDLE_TIMEOUT_MS = 300,
-  VISIBLE_IDLE_TIMEOUT_MS = 50;
+  VISIBLE_SLICE_MS = 16,
+  IDLE_TIMEOUT_MS = 300;
 
 export class WorldVolumes {
   /** What the buildings layer and the trees layer read: the products of the last `refresh`. */
@@ -132,10 +132,11 @@ export class WorldVolumes {
   private caveOf?: WorldCave;
 
   private display?: City3dDisplayScene;
-  /** Made once when a new town scene is published; appearance/tree-only refreshes retain it. */
-  walkCollisions?: Terrain3dCollisions;
+  private readonly collisions = new WeakMap<City3dDisplayScene, Terrain3dCollisions>();
   private appearance: UrbanBuildingAppearance = { style: 'cartographic', diagnostic: 'none' };
   private treeSource?: TreeSource;
+  private updateTrees?: () => void;
+  private treesDirty = false;
   private distance = TREE_DISTANCE_DEFAULT;
   private treesOn = false;
   private night = false;
@@ -147,7 +148,8 @@ export class WorldVolumes {
   /** The trees' colours in the look on screen, as its painted crowns take theirs. */
   private palette: TreePalette = SATELLITE_TREES;
   /** What the products were made for: the map (`content`: MapState.townContent, bumped by every set()), the relief. */
-  private madeFor: { world?: World; content: number; resolved?: ResolvedAppearance; heights?: TerrainHeights; city?: NativeCityMap } = { content: -1 };
+  private madeFor: { world?: World; content: number; resolved?: ResolvedAppearance; heights?: TerrainHeights; city?: NativeCityMap; tiltRequested?: boolean } = { content: -1 };
+  private tilted = false;
   /** What the town was composed from, besides the world and the relief. */
   private townOf: { cities: readonly RustTownSnapshot[]; world?: World; heights?: TerrainHeights; city?: NativeCityMap; key: string } = { cities: [], key: '' };
   /** Layout and source arrays shared by every look of the same town content. */
@@ -170,7 +172,7 @@ export class WorldVolumes {
     farms: Building3dVisual[];
     grove?: City3dCanopy;
     groveJob?: Generator<void, City3dCanopy>;
-    scenes: Map<string, { display?: City3dDisplayScene; collisions?: Terrain3dCollisions }>;
+    scenes: Map<string, { display?: City3dDisplayScene }>;
   };
   /** The meshes made for the buildings on one relief and ground options, kept across compositions: a local edit gives
    * back the objects of the buildings it did not change (localEditIntern.ts), which keep their meshes, and the other
@@ -233,7 +235,7 @@ export class WorldVolumes {
     };
     this.trees = {
       inputs: () => {
-        this.refresh();
+        this.refreshTreeSource();
         return this.treeSource;
       },
       terrain: relief,
@@ -242,7 +244,7 @@ export class WorldVolumes {
       buildings: () => this.display,
       distance: () => this.distance,
       shown: () => {
-        this.refresh();
+        this.refreshTreeSource();
         return this.treesOn;
       },
       night: () => this.night,
@@ -255,10 +257,27 @@ export class WorldVolumes {
     this.refresh();
     return this.yardMeshes;
   }
+  setTilted(tilted: boolean): void {
+    this.tilted = tilted;
+  }
   /** The relief of the tilted view has the moats dug. */
   moatsDug(): boolean {
     this.refresh();
     return this.moatCuts;
+  }
+
+  /** Walking uses a separate spatial index of the drawn geometry. Build it on the first walk in this scene. */
+  walkCollisions(): Terrain3dCollisions | undefined {
+    this.refresh();
+    const scene = this.display,
+      heights = this.madeFor.heights;
+    if (!scene || !heights) return undefined;
+    let collisions = this.collisions.get(scene);
+    if (!collisions) {
+      collisions = new Terrain3dCollisions(scene, heights, heights.exaggeration);
+      this.collisions.set(scene, collisions);
+    }
+    return collisions;
   }
 
   /** The town and the trees of the map on display are made again, in the background, when the map, the appearance or
@@ -270,19 +289,20 @@ export class WorldVolumes {
       resolved = map.resolved,
       heights = this.relief(),
       city = this.parts.town.city,
-      made = this.madeFor;
-    if (world === made.world && map.townContent === made.content && resolved === made.resolved && heights === made.heights && city === made.city) return;
-    this.madeFor = { world, content: map.townContent, resolved, heights, city };
+      made = this.madeFor,
+      sameInputs = world === made.world && map.townContent === made.content && resolved === made.resolved && heights === made.heights && city === made.city,
+      tiltRequested = this.tilted || (sameInputs && !!made.tiltRequested);
+    if (sameInputs && tiltRequested === made.tiltRequested) return;
+    this.madeFor = { world, content: map.townContent, resolved, heights, city, tiltRequested };
     if (world !== made.world || heights !== made.heights || (world && map.townContent !== made.content && !sameV2NativeInputs(this.townOf.cities, v2NativeCities(world), 'scene'))) {
       this.display = undefined;
-      this.walkCollisions = undefined;
     }
     if (world?.terrain !== made.world?.terrain) this.treeSource = undefined;
     if (!world || !settings || !resolved || !heights) {
       this.job = undefined;
       this.display = this.treeSource = undefined;
+      this.updateTrees = undefined;
       this.caveOf = undefined;
-      this.walkCollisions = undefined;
       this.townOf = { cities: [], key: '' };
       this.sourceOf = undefined;
       this.townMeshes = undefined;
@@ -296,7 +316,9 @@ export class WorldVolumes {
       ground = v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'),
       buildingsOnly = !!STYLE_SPECS[r.composition.recipe.ground.look].volumesWithoutPlan,
       shown = r.city.buildingStyle !== 'silhouette' && r.composition.buildings.visible && r.composition.buildings.meshes !== 'none';
-    this.yardMeshes = !!city && shown && !buildingsOnly && r.city.layers.lotEnclosures !== false;
+    // The top view draws fences as strokes in the city plan. Seat their 3D
+    // meshes on first tilt and retain them for subsequent camera changes.
+    this.yardMeshes = tiltRequested && !!city && shown && !buildingsOnly && r.city.layers.lotEnclosures !== false;
     this.moatCuts = shown && !r.underdark && heights.exaggeration > 0;
     this.treesOn = r.city.trees3d;
     this.night = ambienceLook(r.composition.ambience).moonlight;
@@ -317,9 +339,12 @@ export class WorldVolumes {
       raw: (x, y) => section.raw.heightAt(x, y),
       water: this.waterAt(world),
     };
-    this.job = this.compose(world, r, resolved, heights, ground, shown, buildingsOnly);
+    this.updateTrees = () => this.refreshTrees(world, r, resolved, ground);
+    this.treesDirty = true;
+    this.job = this.composeTown(world, r, heights, ground, shown, buildingsOnly);
     this.jobStarted = performance.now();
     this.jobActiveMs = 0;
+    if (traceStyle) performance.mark('v2work:volumes-start', { detail: { content: map.townContent, tiltRequested } });
     this.schedule();
   }
 
@@ -332,6 +357,10 @@ export class WorldVolumes {
     if (this.idle !== undefined || this.timer !== undefined) return;
     const run = (): void => {
       this.idle = this.timer = undefined;
+      if (this.map.disposed) {
+        this.job = undefined;
+        return;
+      }
       const job = this.job;
       if (!job) return;
       const started = performance.now(),
@@ -348,7 +377,11 @@ export class WorldVolumes {
       this.jobActiveMs += performance.now() - started;
       this.schedule();
     };
-    if (typeof requestIdleCallback === 'function') this.idle = requestIdleCallback(run, { timeout: this.visibleWork() ? VISIBLE_IDLE_TIMEOUT_MS : IDLE_TIMEOUT_MS });
+    // Visible composition needs a slice even when the GPU and other display
+    // jobs keep the browser's idle periods short. Yield between tasks for input
+    // and painting, and return to idle scheduling as soon as the view moves.
+    if (this.visibleWork()) this.timer = setTimeout(run, 0);
+    else if (typeof requestIdleCallback === 'function') this.idle = requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
     else this.timer = setTimeout(run, 16);
   }
 
@@ -385,11 +418,6 @@ export class WorldVolumes {
     return look;
   }
 
-  private *compose(world: World, r: ResolvedAppearance, resolved: ResolvedAppearance, heights: TerrainHeights, ground: Ground | undefined, shown: boolean, buildingsOnly: boolean): Generator<void, void> {
-    this.refreshTrees(world, r, resolved, ground);
-    yield* this.composeTown(world, r, heights, ground, shown, buildingsOnly);
-  }
-
   private *composeTown(world: World, r: ResolvedAppearance, heights: TerrainHeights, ground: Ground | undefined, shown: boolean, buildingsOnly: boolean): Generator<void, void> {
     const plan = city3dPlanOptions(r),
       look = plan.appearance,
@@ -423,7 +451,6 @@ export class WorldVolumes {
       this.townOf = { cities, world, heights, city, key };
       this.appearance = appearance;
       this.display = undefined;
-      this.walkCollisions = undefined;
       heights.shape = undefined;
       return;
     }
@@ -453,7 +480,6 @@ export class WorldVolumes {
       this.townOf = { cities, world, heights, city, key };
       this.appearance = appearance;
       this.display = kept.display;
-      this.walkCollisions = kept.collisions;
       return;
     }
     // The scene holds real heights; the layer seats it on the relief as drawn.
@@ -536,8 +562,7 @@ export class WorldVolumes {
     const compare = this.compareVolumes('extras');
     const extras = [...(structures?.bridges.map(compare) ?? []), ...(structures?.walls ?? []), ...(structures?.quays.map(compare) ?? []), ...(structures?.boardwalks.map(compare) ?? []), ...stairs.map(compare), ...enclosures, ...ornaments.map(compare)];
     this.display = city3dWithExtras(display, [...extras, ...(grove?.buildings ?? []), ...meshes!.farms], grove?.instances);
-    this.walkCollisions = this.display ? new Terrain3dCollisions(this.display, heights, heights.exaggeration) : undefined;
-    meshes!.scenes.set(key, { display: this.display, collisions: this.walkCollisions });
+    meshes!.scenes.set(key, { display: this.display });
     if (meshes!.scenes.size > LOOK_SCENES) meshes!.scenes.delete(meshes!.scenes.keys().next().value!);
   }
 
@@ -566,9 +591,16 @@ export class WorldVolumes {
     const held = this.treeSource;
     if (!held || held.field !== next.field || held.occupation !== next.occupation || held.water !== next.water || treeInputsKey(held) !== treeInputsKey(next)) this.treeSource = next;
   }
+  private refreshTreeSource(): void {
+    this.refresh();
+    if (this.treesDirty) {
+      this.treesDirty = false;
+      this.updateTrees?.();
+    }
+  }
   /** The forest field of the look arrived: the trees are made at the next tilted frame at rest. */
   private forestReady = (): void => {
-    this.madeFor.content = -1;
+    this.treesDirty = true;
     this.map.compose();
   };
   /** Height of the sea and lakes, the only water a causeway crosses (a river has a bridge); NaN on land. */

@@ -202,7 +202,7 @@ export class ComposedView {
       () => this.relief(),
       () => this.volumeBuildings,
       () => this.caveSection(),
-      () => this.volumeBuildings && this.motion.phase() === 'resting' && !map.request?.has('visible-complete'),
+      () => this.volumeBuildings && !document.hidden && this.motion.phase() === 'resting' && !this.tiltMoving() && !map.request?.has('visible-complete'),
     );
   }
 
@@ -248,9 +248,9 @@ export class ComposedView {
   private caveSection(): CaveSection | undefined {
     return this.relief() ? this.heights?.section : undefined;
   }
-  /** Collision geometry is published with the town scene, independently of visible mesh LOD. */
+  /** Walking uses the current town scene, independently of visible mesh LOD. */
   walkCollisions(): Terrain3dCollisions | undefined {
-    return this.map.exportLayers.city !== false ? this.volumes.walkCollisions : undefined;
+    return this.map.exportLayers.city !== false ? this.volumes.walkCollisions() : undefined;
   }
   /** The last frame was drawn with a tilted camera. */
   get tilted(): boolean {
@@ -280,7 +280,8 @@ export class ComposedView {
       refineAtRest: () => this.presentation.refineAtRest,
       relief: () => this.relief(),
       mapSize: () => map.world?.mapSize ?? 0,
-      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited,
+      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited ||
+        (!!map.request && !map.request.has('visible-complete')),
     }));
     if (!live) {
       noteDisplayFallback('2D view: fallback view', 'no hardware WebGL2 context for the compositor');
@@ -300,6 +301,11 @@ export class ComposedView {
     this.restoreTimer = undefined;
     try {
       this.syncLayers(live);
+      this.volumes.setTilted(isTilted(view));
+      if (this.volumeBuildings || isTilted(view)) {
+        this.buildings?.prepareProgram();
+        this.volumes.refresh();
+      }
     } catch (error) {
       // A layer factory of another module threw: the map is not composed, rather than failing every frame.
       console.warn('Live compositor: layer setup failed, the map is not composed.', error);
@@ -311,7 +317,6 @@ export class ComposedView {
     }
     reportMachineCompositor(true);
     if (this.volumeBuildings && !live.hasLayer('buildings')) return 'building meshes unavailable';
-    if (this.volumeBuildings) this.volumes.refresh();
     if (!live.hasLayer('ground')) return 'no ground layer';
     // No baked tile covers the view yet and nothing stands in for the ground: a composed frame would show bare paper.
     // The miniature's capture stands in for the top view only; a tilted frame draws no stand-in.
