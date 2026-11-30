@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { underdarkLightsOn, settlementLightsOn, underdarkLightingLook, underdarkSceneLook } from '../src/render/underdarkLighting';
 import { cityGroundSettings } from '../src/render/cityEnvironment';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { caveUniform, type BuildingFrame } from '../src/render/city3d/buildingPass';
 
@@ -29,7 +29,7 @@ describe('Underdark inhabited-period lighting', () => {
     for (const ambience of ['day', 'night'] as const) {
       const composition = presetComposition('satellite');
       composition.effects.ambience = ambience;
-      const resolved = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view3d', { biome: 'underdark' });
+      const resolved = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view3d', { biome: 'underdark' });
       const look = cityGroundSettings(resolved, 'render3d', { seed: 'cave', climate: { temperature: 12, precipitation: 800 }, sourceCell: 4, relief: 'cavern', ...underdarkSceneLook('underdark', ambience, towns) });
       expect(look?.underdark).toBe(true);
       expect(look?.townGlow).toEqual(ambience === 'day' ? on.townGlow : undefined);

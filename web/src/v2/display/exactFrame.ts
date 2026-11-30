@@ -23,7 +23,20 @@ export interface ExportFrame {
   height: number;
 }
 
+/** Layers submitted by an exact paint, keyed by its actual presentation surface. */
+export interface ExactFrameLayers {
+  ground: boolean;
+  wash: boolean;
+  water: boolean;
+  overlay: boolean;
+  stamps: boolean;
+  city: boolean;
+  text: boolean;
+}
+
 export class ExactFrame {
+  readonly paintedLayers = new WeakMap<HTMLCanvasElement, ExactFrameLayers>();
+
   constructor(
     private readonly map: MapState,
     private readonly parts: DisplayParts,
@@ -84,6 +97,7 @@ export class ExactFrame {
       ctx.drawImage(exportOverlay, 0, 0, size, size);
     }
     ctx.restore();
+    let overlayShown = !!exportOverlay;
     if (!exportOverlay) {
       // Exports and fallback frames own their farm and placeholder roofs even if the on-screen compositor uses meshes.
       const volumes = map.volumeBuildings;
@@ -94,7 +108,10 @@ export class ExactFrame {
       } finally {
         map.volumeBuildings = volumes;
       }
-      if (overlay) ctx.drawImage(overlay, 0, 0, w, h);
+      if (overlay) {
+        ctx.drawImage(overlay, 0, 0, w, h);
+        overlayShown = true;
+      }
     }
     // Illustrated: stamps above roads, rivers and field edges (anchors stay clear of them, crowns may overhang); towns and labels stay on top.
     if (fantasy && !exportOverlay) {
@@ -104,7 +121,8 @@ export class ExactFrame {
       drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, undefined, false, true, stepwise, stepwise);
       ctx.restore();
     }
-    if (map.exportLayers.city !== false || map.exportLayers.streets !== false) map.stats.city = town.draw(ctx, view, w, h, dpr, { stepwise: stepwise ? { key: map.townContent, moving: false } : undefined, groundRedraw });
+    const cityShown = map.exportLayers.city !== false || map.exportLayers.streets !== false;
+    if (cityShown) map.stats.city = town.draw(ctx, view, w, h, dpr, { stepwise: stepwise ? { key: map.townContent, moving: false } : undefined, groundRedraw });
     const renderer = cartography.renderer;
     if (renderer) {
       ctx.save();
@@ -113,6 +131,7 @@ export class ExactFrame {
       ctx.restore();
       reportDrawnLabels(renderer.lastPlaced().map(p => p.label.id));
     }
+    this.paintedLayers.set(canvas, { ground: !!groundRedraw || !!ground.base, wash: !!fantasy, water: !!vectors, overlay: overlayShown, stamps: !!fantasy, city: cityShown, text: !!renderer && r.cartography.labels });
     return canvas;
   }
 

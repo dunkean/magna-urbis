@@ -183,6 +183,13 @@ export class MapView implements AppearanceListener, ViewStatus {
   drawnFrame(): DrawnFrame | undefined {
     return this.presented && { ...this.presented, view: { ...this.presented.view } };
   }
+  stylePresentation() {
+    if (this.frozen || (this.presented && this.presented.request !== this.map.request?.id)) return { presenter: 'previous-frame' } as const;
+    if (this.captured && !isTilted(this.captured.view)) return { presenter: 'capture', exact: this.exact.paintedLayers.get(this.captureCanvas) } as const;
+    if (this.presented?.presenter === 'composed') return { presenter: 'composed', layers: this.composed.styleLayers() } as const;
+    if (this.presented?.presenter === 'fallback') return { presenter: 'fallback', exact: this.fallback.styleLayers() } as const;
+    return { presenter: 'none' } as const;
+  }
   /** Notes the frame just presented, as it was then: its camera, render request, and whether the camera still moved. */
   private notePresented(now: number): void {
     const frame = this.motion.frame!,

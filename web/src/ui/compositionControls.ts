@@ -1,7 +1,7 @@
 import { SEASON_CALENDAR_FIELDS } from '../../../rust/bridge/terrainRenderV2Zones';
 import { DIAGNOSTICS } from '../render/displayDiagnostics';
 import { POTENTIAL_IDS } from '../../../rust/bridge/resources';
-import { COAST_WAVES_DEFAULT, DEFAULT_CROWN_DETAIL, STYLE_IDS, GROUND_VARIANTS, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
+import { COAST_WAVES_DEFAULT, DEFAULT_CROWN_DETAIL, STYLE_IDS, groundVariants, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
 import { DEFAULT_ROOF_MODE, type RoofMode } from '../render/roofMode';
 import { UNDERDARK_CAVERN_DEFAULTS } from '../render/underdarkCavern';
 import { TEXT_GROUPS, NAME_LEVELS, nameLevelValue, DEFAULT_TEXT, type TextGroup, type NameLevel } from '../render/textLayer';
@@ -146,7 +146,7 @@ export const compositionFields: Record<string, ParameterField> = Object.fromEntr
       'Ground variant',
       'Variante du fond',
       STYLE_IDS.filter(look => !isHiddenPreset(look))
-        .flatMap(look => GROUND_VARIANTS[look])
+        .flatMap(look => groundVariants(look))
         .map(id => [id, ...variantLabel(id)] as const),
     ),
     flag('composition.ground.contours', 'Contour lines', 'Courbes de niveau'),
@@ -328,7 +328,7 @@ export const LANDUSE_CLASS_ROWS = LAND_KINDS.map(kind => `composition.landuse.cl
 /** Pure recipe edit, shared by every appearance panel. */
 export function writeCompositionField(recipe: CompositionRecipe, key: string, value: unknown): CompositionRecipe {
   if (key === 'preset') return value === 'custom' ? recipe : presetComposition(value as PresetId);
-  if (key === 'ground.look') return withGroundVariant(recipe, GROUND_VARIANTS[value as StyleId][0]);
+  if (key === 'ground.look') return withGroundVariant(recipe, groundVariants(value as StyleId)[0]);
   if (key === 'ground.variant') return withGroundVariant(recipe, value as TerrainStyle);
   const next = structuredClone(recipe);
   writeSettingPath(next, key, value);

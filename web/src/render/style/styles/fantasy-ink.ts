@@ -1,0 +1,6 @@
+import { waterRamp } from '../../waterStyle';
+import { BRUSH_TRAITS, materialGround } from '../defaults';
+import { palette as parchment } from './parchment';
+
+const palette = { ...parchment, paper: '#faf9f4', seaFill: '#e5e7e6', waterEdge: '#666968' };
+export const ground = materialGround('fantasy-ink', 'Fantasy · Encre N&B', palette, { ...BRUSH_TRAITS, fantasy: 'ink' }, waterRamp(palette.waterEdge, palette.seaFill));

@@ -4,11 +4,11 @@ import { placedMapLabelsSvg } from '../src/render/svgLabels';
 import { PALETTES } from '../src/render/styles';
 import { tileRoadVisible, drawTileRoads } from '../src/render/tileNetworks';
 import { describe, expect, it, vi } from 'vitest';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
-import { GROUND_VARIANTS, STYLE_IDS, presetComposition, validateComposition, withGroundVariant, type CompositionRecipe } from '../src/render/composition';
+import { resolveStyle } from '../src/render/style/resolve';
+import { groundVariants, STYLE_IDS, presetComposition, validateComposition, withGroundVariant, type CompositionRecipe } from '../src/render/composition';
 import { ROOF_MODES } from '../src/render/roofMode';
 
-const resolve = (composition: CompositionRecipe, target: 'view2d' | 'view3d' = 'view2d') => resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+const resolve = (composition: CompositionRecipe, target: 'view2d' | 'view3d' = 'view2d') => resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
 const edit = (id: Parameters<typeof presetComposition>[0], change: (c: CompositionRecipe) => void) => {
   const c = presetComposition(id);
   change(c);
@@ -43,7 +43,7 @@ describe('render composition', () => {
     c.landuse.opacity = 0.65;
     expect(() => validateComposition(c)).not.toThrow();
     for (const target of ['view2d', 'view3d', 'export'] as const) {
-      const r = resolveAppearance({ style: 'minimal', composition: c }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+      const r = resolveStyle({ style: 'minimal', composition: c }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
       expect(r.path).toBe('minimal');
       expect(r.styleId).toBe('minimal');
       expect(r.palette.mapStyle).toBe('minimal');
@@ -62,7 +62,7 @@ describe('render composition', () => {
     for (const id of STYLE_IDS) {
       const c = presetComposition(id);
       expect(() => validateComposition(c), id).not.toThrow();
-      expect(GROUND_VARIANTS[c.ground.look]).toContain(c.ground.variant);
+      expect(groundVariants(c.ground.look)).toContain(c.ground.variant);
       expect(c.buildings.roof).toBe('v2');
     }
   });
@@ -170,7 +170,7 @@ describe('render composition', () => {
   });
   it('lists the styles, a cadastre default variant and validated global effects', () => {
     expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'white', 'satellite', 'satellite-2', 'parchment', 'illustration']);
-    expect(GROUND_VARIANTS.cadastre[0]).toBe('cadastre');
+    expect(groundVariants('cadastre')[0]).toBe('cadastre');
     expect(presetComposition('cadastre').ground.variant).toBe('cadastre');
     expect(presetComposition('atlas').effects).toMatchObject({ ambience: 'day', season: 0.5, relief: true });
     for (const bad of [

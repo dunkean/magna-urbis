@@ -11,7 +11,7 @@ import { paintTextureLayerSteps } from '../src/render/cartography/symbols';
 import { paintFieldTexture } from '../src/render/cartography/fields';
 import { cityOverlayLandKinds, cityCountrysideCanvasOptions } from '../src/render/cityEnvironment';
 import { presetComposition } from '../src/render/composition';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { PALETTES } from '../src/render/styles';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { city3dBuildings } from '../src/render/city3d/display';
@@ -109,7 +109,7 @@ describe('fast look buildings', () => {
 describe('flat light look policy', () => {
   it.each(['satellite', 'satellite-light'] as const)('omits dashed town reserve outlines from %s, including exports', style => {
     for (const target of ['view2d', 'view3d', 'export'] as const) {
-      const appearance = resolveAppearance({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+      const appearance = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
       expect(appearance.city.plan).toBe(false);
       expect(cityCountrysideCanvasOptions(appearance, 4000).urbanPlan()).toBe(false);
     }
@@ -189,10 +189,10 @@ describe('flat light look policy', () => {
   });
   it.each(['satellite', 'parchment'] as const)('keeps flat rural classes on %s light and preserves the full export policy', base => {
     const composition = presetComposition(`${base}-light`);
-    const live = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const live = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     if (base === 'parchment') expect(cityOverlayLandKinds(live)).toBe(true);
-    const exported = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'export');
-    const original = resolveAppearance({ style: 'parchment', composition: presetComposition(base) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'export');
+    const exported = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'export');
+    const original = resolveStyle({ style: 'parchment', composition: presetComposition(base) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'export');
     expect(exported.quality).toBe('full');
     for (const kind of ['field', 'forest', 'meadow'] as const) {
       const accepts = (r: typeof live) => {

@@ -14,7 +14,7 @@ import { boundedList, clipList, cullList } from '../src/render/gpu/listTools';
 import { boxOf } from '../src/render/live/overlayTypes';
 import type { BrushImages } from '../src/render/brushes';
 import { CartographyProducts } from '../src/v2/display/cartographyProducts';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { buildScene, type Scene } from '../src/render/scene';
 import type { RoadLook } from '../src/render/composition';
@@ -46,7 +46,7 @@ it('keeps the V2 overlay renderer and scene through a change of road colours', a
     scenes.set(key, scene);
     return scene;
   };
-  const resolve = (road: string) => resolveAppearance({ style: 'parchment', composition: presetComposition('parchment'), colors: { road } }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+  const resolve = (road: string) => resolveStyle({ style: 'parchment', composition: presetComposition('parchment'), colors: { road } }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
   const map = { world: regionWorld(), scene: { capabilities: { nativeCities: true }, revisions: { terrain: 1, names: 1 } }, resolved: resolve('#113355'), exportLayers: {}, shared: { cache: { get } }, stats: { cartographyUpdate: '' }, passes: { reset: vi.fn() } };
   vi.stubGlobal('document', { createElement: () => createMapRecording(256, 256) });
   try {

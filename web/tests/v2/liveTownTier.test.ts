@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LiveFrame } from '../../src/render/live/contract';
 import type { LiveCityTowns } from '../../src/render/city/live/contract';
 import type { CityBuildings, CityScene } from '../../src/render/city/model/contract';
-import { resolveAppearance } from '../../src/render/appearanceRecipe';
+import { resolveStyle } from '../../src/render/style/resolve';
 import { presetComposition } from '../../src/render/composition';
 import { createLiveCityLayer } from '../../src/render/city/live/townLayer';
 
@@ -100,7 +100,7 @@ describe('live town layer across styles', () => {
     });
     const towns: LiveCityTowns = { sceneSteps, layers: a => a.city.layers, farTowns: () => [], houses: () => [], enclosures: () => [], canopies: () => [], refused: () => new Set(), sites: () => false, housePlans: () => false };
     // Satellite stands the buildings as volumes (the layer draws the plan only), the topographic map draws them flat.
-    const looks = (['satellite', 'topographic'] as const).map(style => ({ volumes: style === 'satellite', appearance: resolveAppearance({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') }));
+    const looks = (['satellite', 'topographic'] as const).map(style => ({ volumes: style === 'satellite', appearance: resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') }));
     let shown = looks[0];
     const layer = createLiveCityLayer(gl, { appearance: () => shown.appearance, visibility: () => undefined, volumeBuildings: () => shown.volumes, invalidate: () => {} }, towns);
     const frame = { view: { cx: 50, cy: 50, scale: 1 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: false }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;

@@ -37,9 +37,10 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.captured()                               // [{ stage, town?, fields }] of the last run
 //   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
 //   __v2Test.display()                                // backends, GL renderers, WebGPU adapter, fallbacks, losses, programs
+//   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
-// `?debug=display` (any page load) shows the display report in a corner overlay.
+// `?debug=display` and `?debug=style` (any page load) show these reports in a corner overlay.
 //
 // The world is the saved decor (web/decors/<id>.decor): relief, sea, lakes and rivers with their widths
 // are its own cells (settings.decor, v2/decorTerrain.ts). Town placement uses ui/cityPlacementRule.ts.
@@ -56,6 +57,7 @@ import type { RustTownSnapshot } from './rustUrban';
 import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
 import { displayRecord } from '../render/displayReport';
+import { styleReport, type StyleReportInput } from '../render/style/report';
 import { TERRAIN_RELIEFS } from './terrainSettings';
 
 export interface V2TestBindings {
@@ -81,6 +83,7 @@ export interface V2TestBindings {
   /** The last frame on screen; undefined when the Minimal or classic path draws the map. */
   frameState(): FrameState | undefined;
   displayReport(): Record<string, unknown>;
+  styleReportInput(): StyleReportInput;
   /** Resolves once no look change is owed to the map, counted from the moment it is scheduled (page/appearance.ts);
    * rejects with the failure of the last one. */
   appearanceSettled(signal?: AbortSignal): Promise<void>;
@@ -594,6 +597,9 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     display() {
       const record = displayRecord();
       return { ...bindings.displayReport(), ...record, programs: record.programs.map(p => ({ ...p, compiling: p.ms === undefined })) };
+    },
+    style() {
+      return styleReport(bindings.styleReportInput());
     },
     /** Resolves once the compositor (or the fallback view, in its own cases) has drawn a frame of the last look asked of
      * the map and of the camera `view` (default: the viewer's) with every layer complete: no generation running, no look

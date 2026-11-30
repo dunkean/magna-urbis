@@ -4,7 +4,7 @@ import { siteVisualScene } from '../../ui/urbanSilhouettes';
 import { keepProceduralPreview, roleModelById } from './authoredModels';
 import type { View } from '../view';
 import { presetComposition } from '../composition';
-import { resolveAppearance } from '../appearanceRecipe';
+import { resolveStyle } from '../style/resolve';
 
 const MAP_SIZE = 8192;
 const CENTER = { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
@@ -89,7 +89,7 @@ export function modelPreviewFixture(id: string) {
   const composition = presetComposition('atlas');
   composition.quality = 'full';
   const appearance = { style: 'atlas' as const, renderer: 'bench' as const, composition, city: { exaggeration: 1, trees3d: false, refinement: 'source' as const } };
-  const resolved = resolveAppearance(appearance, { mapStyle: 'atlas' }, { nativeCities: true, nativeTerrain: true, buildings: true }, 'view3d');
+  const resolved = resolveStyle(appearance, { mapStyle: 'atlas' }, { nativeCities: true, nativeTerrain: true, buildings: true }, 'view3d');
   const scene = siteVisualScene(sites);
   keepProceduralPreview(scene.buildings[1]);
   return { label, decor, layouts: [layout], scene, buildingsWidth: width, appearance, resolved };

@@ -11,7 +11,7 @@ import { mountParameterForm, readSettingPath, writeSettingPath, type ParameterFi
 import { mountRenderSettingsPanel, mountRenderColorControls, splitSectionLevels, type RenderSection, type SectionLevels } from '../ui/renderSettingsPanel';
 import { styleTraits, terrainStyle, type TerrainStyle } from '../render/terrainStyle';
 import { paletteColors, type RenderColorKey } from '../render/customColors';
-import { GROUND_VARIANTS, TOWN_PLAN_LAYERS, townPlanSwitches, type CompositionRecipe } from '../render/composition';
+import { groundVariants, TOWN_PLAN_LAYERS, townPlanSwitches, type CompositionRecipe } from '../render/composition';
 import {
   compositionMessages,
   advancedFields,
@@ -310,7 +310,7 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
       world = bindings.getWorld?.(),
       a = renderControlValues(settings, world);
     const style = a.terrainStyle ?? a.style,
-      variants = GROUND_VARIANTS[a.composition!.ground.look];
+      variants = groundVariants(a.composition!.ground.look);
     colors.sync();
     // The variant row lists the variants of the chosen look and disappears when there is only one.
     for (const option of Array.from(variantSelect.options)) option.hidden = option.disabled = !variants.includes(option.value as TerrainStyle);

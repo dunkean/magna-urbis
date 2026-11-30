@@ -53,7 +53,7 @@ import { createWorldTreesLayer, type WorldTreesLayer } from '../../render/world/
 import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
 import { getDisplayQuality } from '../../render/displayQuality';
-import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/composition';
+import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
 import { StepwisePaint } from '../../render/stepwisePaint';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyTerrain';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
@@ -139,6 +139,7 @@ export class ComposedView {
   private readonly cityCanvas = document.createElement('canvas');
   private readonly textCanvas = document.createElement('canvas');
   private readonly furnitureCanvas = document.createElement('canvas');
+  private vectorWaterShown = false;
   private furnitureDrawn = 0;
   private readonly furnitureAt: View = { cx: NaN, cy: NaN, scale: NaN };
   private cssW = 0;
@@ -520,6 +521,13 @@ export class ComposedView {
     this.shownFrom = from;
     this.applyVisibility();
   }
+  styleLayers() {
+    return {
+      exact: { overlay: this.overlayOnPage?.style.visibility === 'visible', city: this.cityCanvas.style.visibility === 'visible', text: this.textCanvas.style.visibility === 'visible' },
+      draped: { water: this.vectorWaterShown, overlay: !!this.live?.hasLayer('overlay'), city: !!this.live?.hasLayer('city') },
+      furniture: this.furnitureCanvas.style.visibility === 'visible',
+    };
+  }
 
   // --- frames --------------------------------------------------------------------------------------------------------
 
@@ -624,6 +632,7 @@ export class ComposedView {
     const size = map.world!.mapSize,
       vectors = tilted ? water.vectorRaster({ cx: size / 2, cy: size / 2, scale: DRAPED_WATER_PIXELS / size }, DRAPED_WATER_PIXELS, DRAPED_WATER_PIXELS, 1, false) : water.vectorRaster(view, w, h, dpr, !moving && this.presentation.refineAtRest);
     live.setWater(vectors?.image, vectors?.region);
+    this.vectorWaterShown = !!vectors;
     if (!tilted || !this.presentation.refineAtRest) live.setWaterDetail(undefined);
     else if (!moving) {
       const detail = water.drapedDetail(view, w, h, dpr);

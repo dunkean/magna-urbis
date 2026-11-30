@@ -140,6 +140,9 @@ export class FallbackView {
   pendingOverlay(): number {
     return this.parts.cartography.renderer?.lastStats().rasterPending ?? 0;
   }
+  styleLayers() {
+    return this.painted && this.surface.style.visibility !== 'hidden' ? this.exact.paintedLayers.get(this.surface) : undefined;
+  }
   /** The canvases that hold the picture on screen, for the frozen stand-in of a style switch. The ground buffer is
    * not preserved: it can only be copied in the task that drew it, so the ground is drawn again here. */
   frozenSources(): HTMLCanvasElement[] | undefined {

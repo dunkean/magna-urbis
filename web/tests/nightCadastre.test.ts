@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { city3dPlanOptions } from '../src/render/cityDrawOptions';
 import { cityGroundLook } from '../src/render/cityEnvironment';
@@ -11,7 +11,7 @@ import type { CompactBuildingVisual } from '../src/render/urbanBuildingLod';
 describe('night and cadastral rendering contract', () => {
   it('drapes cadastre footprints in perspective without structure meshes or raised lot boundaries', () => {
     const composition = presetComposition('cadastre');
-    const r = resolveAppearance({ style: 'cadastre', composition }, { mapStyle: 'cadastre' }, { nativeCities: true }, 'view3d');
+    const r = resolveStyle({ style: 'cadastre', composition }, { mapStyle: 'cadastre' }, { nativeCities: true }, 'view3d');
     expect(r.composition.buildings).toMatchObject({ visible: true, look: 'footprints', meshes: 'none' });
     expect(r.city).toMatchObject({ buildingStyle: 'silhouette', painted: false, view: 'buildings' });
     expect(city3dPlanOptions(r)).toMatchObject({ buildingsVisible: true, layers: { lotEnclosureMeshes: false }, appearance: { style: 'silhouette' } });
@@ -22,7 +22,7 @@ describe('night and cadastral rendering contract', () => {
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const composition = presetComposition(preset);
         composition.effects.ambience = 'night';
-        const r = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const r = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(r.palette.mapStyle).toBe('night');
         expect(cityGroundLook(r).ambience).toBe('night');
         expect(city3dPlanOptions(r).night).toBe(true);

@@ -173,6 +173,9 @@ export class CartographyProducts implements Cartography {
   /** The GPU ground paints the woods of a parchment look (render/treeSymbols.ts): the overlay leaves them out. Set when
    * the overlay renderer is made, after the ground passes. */
   private woodsOnGround = false;
+  get groundOwnsWoods(): boolean {
+    return this.woodsOnGround;
+  }
   /** The whole lit land of the last backdrop (the overlay's tint mask). */
   private land?: HTMLCanvasElement;
   private shown?: { source: World; key: string; world: World };

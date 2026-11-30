@@ -4,7 +4,7 @@ import { calendarSeason, seasonCalendarUniforms, seasonWeights, SEASON_CALENDAR_
 import { compositionFields, writeCompositionField } from '../src/ui/compositionControls';
 import { defaultSettings } from '../src/v2/settings';
 import { parseProject, serializeProject } from '../src/v2/project';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 
 // Execute the scalar GLSL decisions themselves, rather than a second copy of the ice law.
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -97,7 +97,7 @@ describe('sea ice display calendar', () => {
   it('retains all bilingual controls in recipes and invalidates the ground appearance', () => {
     const settings = defaultSettings(),
       composition = settings.appearance!.composition!;
-    const resolved = resolveAppearance(settings.appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const resolved = resolveStyle(settings.appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     const fields = SEASON_CALENDAR_FIELDS.filter(field => field.key.startsWith('seaIce'));
     expect(fields).toHaveLength(4);
     for (const field of fields) {
@@ -108,7 +108,7 @@ describe('sea ice display calendar', () => {
     settings.appearance!.composition = writeCompositionField(composition, 'effects.calendar.seaIceSummer', 0.2);
     const restored = parseProject(serializeProject(settings)).settings;
     expect(restored.appearance!.composition!.effects.calendar!.seaIceSummer).toBe(0.2);
-    const changed = resolveAppearance(restored.appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const changed = resolveStyle(restored.appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     // Sea ice is the ground shader's: the water pass reads the date through its drawn regime only (waterRegime.ts).
     expect(changed.keys.terrainLook).not.toBe(resolved.keys.terrainLook);
   });
