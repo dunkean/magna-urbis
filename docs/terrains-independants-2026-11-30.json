@@ -1,0 +1,1778 @@
+{
+  "cases": [
+    {
+      "id": "isles-500",
+      "seed": "city-oceanic-archipelago-s-1",
+      "decor": "city-14-oceanic-archipelago-s",
+      "decorSha256": "8763b4995b3b5d27fcc070020ad06c933fc9980e977049e56da98c5e23db6d54",
+      "heightSha256": "0f079b86b67c7ae075d216178483f84373bf89759a0760d05ac2557185e71bd5",
+      "waterSha256": "c441d8172a71ac695d7117fc87488cfd9beb38e82a238b2028226b3fba47b07f",
+      "geometrySha256": "c8a832bbe5d30ce81c4ca91d9966289e62d71faae798c62bdc9212bea3420a89",
+      "population": 500,
+      "culture": "japanese-jokamachi",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 2857.421875,
+        "y": 1599.609375
+      },
+      "radiusM": 221.24611797498108,
+      "buildableHa": 14.166259765625,
+      "localReliefM": 9.334242248535157,
+      "waterfront": "sea",
+      "siteMoved": true
+    },
+    {
+      "id": "mountains-500",
+      "seed": "v10t-village--khmer",
+      "decor": "city-v10t-village--khmer-hr",
+      "decorSha256": "6090beda79baa741c9a9a9cc072ff935baab20d1744667b5308dc1fc18058566",
+      "heightSha256": "3274ea5982d8e285430a54940a1711c5bfcb94cf9b1952764d42eaa60f15ebef",
+      "waterSha256": "b8396abc9d58848c2537d9c8a57cb7eff519654b9fcaea3a0be7c64262e4d6c1",
+      "geometrySha256": "6794e2dfb72acb4037b8b0b60c68447d56b26a04915fdd4186ce2b73b7a63be5",
+      "population": 500,
+      "culture": "khmer",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 1295.90397920947,
+        "y": 2221.2631467809842
+      },
+      "radiusM": 221.24611797498108,
+      "buildableHa": 15.00396728515625,
+      "localReliefM": 28.588226318359375,
+      "waterfront": "inland",
+      "siteMoved": false
+    },
+    {
+      "id": "steppe-1500",
+      "seed": "v10t-camps--mongol-ordu",
+      "decor": "city-v10t-camps--mongol-ordu-hr",
+      "decorSha256": "183fb673e0a59d54b8a02f31952a56a8c5aca4dce7ef735e5cb854f0a5f7ef2a",
+      "heightSha256": "5612c4298b09624ab688d8f2188348376f6ebada3e350d375f6ea6e622a46987",
+      "waterSha256": "f61b7f4a79c040a8fb93c178b6851b2fe7b0e502de22abae537ee64b8e7b8f4b",
+      "geometrySha256": "09c2d462e88fbb5ad77ae64847bbb86aa14390251c3ae13d493c4c359106af55",
+      "population": 1500,
+      "culture": "mongol-ordu",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 2662.109375,
+        "y": 2662.109375
+      },
+      "radiusM": 354.7179577570195,
+      "buildableHa": 39.55230712890625,
+      "localReliefM": 8.806892395019531,
+      "waterfront": "inland",
+      "siteMoved": true
+    },
+    {
+      "id": "river-2500",
+      "seed": "v10t-village2k--european-organic-1",
+      "decor": "city-v10t-village2k--european-organic-hr",
+      "decorSha256": "d48da33d376f8e884912425d46774fb8859ce3bcfc5966cb585795f894e5abf4",
+      "heightSha256": "7b35421857d9bf19fcae70fb4ed8e4bc4cf22fc030eb7c962aa7e75e8e052228",
+      "waterSha256": "b79b6d5f735efd9cb8a1ce083684098599d86fda5ede567fbd1aa780e326f4d4",
+      "geometrySha256": "cebe0721fcafa1c79a0ef18bdbc0d01c1111945f0232594bd4e2a755cdd8309f",
+      "population": 2500,
+      "culture": "european-organic",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 1514.4053225447215,
+        "y": 2447.300976517596
+      },
+      "radiusM": 430.59959144996645,
+      "buildableHa": 43.21136474609375,
+      "localReliefM": 25.13434906005861,
+      "waterfront": "river",
+      "siteMoved": false
+    },
+    {
+      "id": "plateau-5000",
+      "seed": "city-arid-plateau-s",
+      "decor": "city-05-arid-plateau-s",
+      "decorSha256": "2e4bc082a60883913abf468a2ad8c38d694d006789d8c67eb6923f58469cecc7",
+      "heightSha256": "5f8827f79a7255f0838ac092987bd012c0e94d040e09a79d90e60a474ac89f30",
+      "waterSha256": "45d072a7b94722c3cb96f734eda24fd58271d0ef54e38917d32849270e514162",
+      "geometrySha256": "c717564ef9e2cbfc8b9a8db432322895b412716ee7d8ad737c8f44988dadf5b9",
+      "population": 5000,
+      "culture": "persian",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 2000,
+        "y": 2000
+      },
+      "radiusM": 561.7894090783491,
+      "buildableHa": 78.33251953125,
+      "localReliefM": 41.92583084106445,
+      "waterfront": "inland",
+      "siteMoved": false
+    },
+    {
+      "id": "sea-valley-10000",
+      "seed": "v10t-ville--caucasian-highland",
+      "decor": "city-v10t-ville--caucasian-highland-hr",
+      "decorSha256": "bdc51b2706ba3ed52e1b488f537f139a719e4303b279eaf6debb7f3b80506c5e",
+      "heightSha256": "08cb9ea96e5a747a5f635747a86884f2d755607e2ca3069712f629ee81f2f284",
+      "waterSha256": "43d3e2b04828dc5bd7b6772a313c14755f697e132b35023b9e590a5f23f05500",
+      "geometrySha256": "5668bcc95cbcf2a81f73303a580493f7dab5a398534a860179ea6567eb5fdf36",
+      "population": 10000,
+      "culture": "caucasian-highland",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 1732.421875,
+        "y": 1232.421875
+      },
+      "radiusM": 734.8954112518534,
+      "buildableHa": 151.8280029296875,
+      "localReliefM": 10.841187667846683,
+      "waterfront": "sea",
+      "siteMoved": true
+    },
+    {
+      "id": "caldera-15000",
+      "seed": "v10t-riviere--roman-core-5",
+      "decor": "city-v10t-riviere--roman-core-hr",
+      "decorSha256": "1523c3185cd0b5c2edc730be3aee2a2297c29bb980ef01e2f41a0aa94b35ccbd",
+      "heightSha256": "0a5c0ea22296d2a73b517b63d6bc894c29aa5c7657270620ca06fa8f96a57659",
+      "waterSha256": "afd4dc4f5c3f51d539eeb79d4a3a9706e8a1eb80e2031705fd9594d5e49621bf",
+      "geometrySha256": "57fd66af327aa46effda505b5c5552c1409b2e29948b39480c73dd1eef3307f7",
+      "population": 15000,
+      "culture": "roman-core",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 1685.0547647548478,
+        "y": 2814.8853297109035
+      },
+      "radiusM": 860.7734964724543,
+      "buildableHa": 227.40936279296875,
+      "localReliefM": 30.957122802734375,
+      "waterfront": "river",
+      "siteMoved": false
+    },
+    {
+      "id": "estuary-15000",
+      "seed": "city-atlantic-coast-s",
+      "decor": "city-02-atlantic-coast-s",
+      "decorSha256": "322f186ef5ee9a4ed6c6de1b190b4fef1d8d1b8c372085793695853b59a0dfd1",
+      "heightSha256": "000fb09af979d895e5d66e68e3284fbd5fdf6eb726cf650c3916fd8c105bb1d7",
+      "waterSha256": "edc0e563ef4ae2b10a91765e1e43032c0470e39d3ae58eed979db83c5a492267",
+      "geometrySha256": "5e1d8677e0967a873593b09fbff1537c23f81176c91b73a9eb156212983e8771",
+      "population": 15000,
+      "culture": "hanseatic",
+      "widthM": 4000,
+      "cellM": 3.90625,
+      "center": {
+        "x": 1654.296875,
+        "y": 1146.484375
+      },
+      "radiusM": 860.7734964724543,
+      "buildableHa": 185.19134521484375,
+      "localReliefM": 20.440792274475093,
+      "waterfront": "estuary",
+      "siteMoved": true
+    },
+    {
+      "id": "plain-20000",
+      "seed": "v10t-formes--rectangle--chinese",
+      "decor": "city-v10t-formes--rectangle--chinese-l-hr",
+      "decorSha256": "488989637db2d47359d84d51716683d308b543c9919a686cb59ed5089af93362",
+      "heightSha256": "5dd2d891601534459a25ab5e95fa22734df94a8b5e11bba4a32fd8261e8202a4",
+      "waterSha256": "d651bc4496c6e76115532cee0fe64a12bd67fc7f69b4d5c4b67956addf08ef24",
+      "geometrySha256": "426bdd557732e5346e622aacae1b1319c95ebeb20d02adf7caa17dde03bd66f0",
+      "population": 20000,
+      "culture": "chinese",
+      "widthM": 16000,
+      "cellM": 15.625,
+      "center": {
+        "x": 8000,
+        "y": 8000
+      },
+      "radiusM": 963.3101505220621,
+      "buildableHa": 228.6376953125,
+      "localReliefM": 27.16813201904297,
+      "waterfront": "river",
+      "siteMoved": false
+    },
+    {
+      "id": "valley-100000",
+      "seed": "v10t-mega--european-organic",
+      "decor": "city-v10t-mega--european-organic-hr",
+      "decorSha256": "1d5f946db2f44350ebaddaad6b715eb673a4c7c9c11d9d32153b4844f9d114f7",
+      "heightSha256": "cceedd08f84b3f8a83f5bba823319d173ef4da482283803331bfbede6a89285b",
+      "waterSha256": "321b0dfc72c2954e7c184ad250b35a774a8116f61ad9720d836a2ef5fea1d7fe",
+      "geometrySha256": "9589e44ef2bc2da9788aaed76c4d0e593c159a497a08f9da7057f8fe33c40d24",
+      "population": 100000,
+      "culture": "european-organic",
+      "widthM": 16000,
+      "cellM": 15.625,
+      "center": {
+        "x": 13617.1875,
+        "y": 7242.1875
+      },
+      "radiusM": 1815.7360834719918,
+      "buildableHa": 881.8115234375,
+      "localReliefM": 71.61054229736331,
+      "waterfront": "river",
+      "siteMoved": true
+    }
+  ],
+  "run": {
+    "engines": {
+      "initial": "747c379df937ab4f22819d528b85b1d9617bac05614bdc0f3ac80e806bb61949",
+      "candidate": "4d504cace327b23b890b9936036209cdd34ef316c21f6295a3dc72514a9c7400"
+    },
+    "cases": [
+      {
+        "case": "isles-500",
+        "parcels": 166,
+        "buildingSites": 151,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "2dfdadd6db1f3577dbc088fa022ae1988088a5349d86e2ec3e0441755cc4898c",
+            "beforeSha256": "c7a9cddb0f1ec229011f0f39926dbf82747851517d0ed1bac297e4ac507d3656",
+            "afterSha256": "c7a9cddb0f1ec229011f0f39926dbf82747851517d0ed1bac297e4ac507d3656",
+            "equal": true,
+            "beforeMs": 419.217499998922,
+            "afterMs": 479.3557000011788,
+            "beforeCycles": 1670517051,
+            "afterCycles": 1869745029,
+            "beforePeak": 187006976,
+            "afterPeak": 186757120
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "47d1e10c475a5ddf7685deb7b8d8ec4adda29e83ebfa954834e65c49d9e77fde",
+            "beforeSha256": "71424926c6b9ffba6c5480e1f73ff3d509ccdad70cfd4ea48a8463f19b137203",
+            "afterSha256": "71424926c6b9ffba6c5480e1f73ff3d509ccdad70cfd4ea48a8463f19b137203",
+            "equal": true,
+            "beforeMs": 606.9683999994595,
+            "afterMs": 490.4938999970909,
+            "beforeCycles": 3107172287,
+            "afterCycles": 2421468175,
+            "beforePeak": 187006976,
+            "afterPeak": 189788160
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "218efff445c59b1b79b827f966ecf1e97af8dade92540b87607d2d32e3854147",
+            "beforeSha256": "e6eca6abdaa747c2e3ac80dda5e2ca2e830ff69acd34a1d46bd633ce04e26211",
+            "afterSha256": "e6eca6abdaa747c2e3ac80dda5e2ca2e830ff69acd34a1d46bd633ce04e26211",
+            "equal": true,
+            "beforeMs": 23.715299998002592,
+            "afterMs": 18.955399998958455,
+            "beforeCycles": 226078773,
+            "afterCycles": 153713243,
+            "beforePeak": 187006976,
+            "afterPeak": 189788160
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "8c1f2234b0ced0781fab4e1cc8f6d46ac1e93c396957f5e20fee1175c1663875",
+            "beforeSha256": "22e4fbcb9fd339290bbc2eff0b88c2dccdb466178ef3da95d2b1bc090ebc9fd2",
+            "afterSha256": "22e4fbcb9fd339290bbc2eff0b88c2dccdb466178ef3da95d2b1bc090ebc9fd2",
+            "equal": true,
+            "beforeMs": 4.793299998709699,
+            "afterMs": 4.95519999822136,
+            "beforeCycles": 22313123,
+            "afterCycles": 23483728,
+            "beforePeak": 187006976,
+            "afterPeak": 189788160
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "39b34fc4395b06f2a9501bc29c48f52313c5fa243c758453860b0af933169c0b",
+            "beforeSha256": "c5e73c23fed8abb3d1b3122cb079c52cd1897b3feee8989fe23d381c0657089a",
+            "afterSha256": "c5e73c23fed8abb3d1b3122cb079c52cd1897b3feee8989fe23d381c0657089a",
+            "equal": true,
+            "beforeMs": 13.813699999445817,
+            "afterMs": 12.135799999668961,
+            "beforeCycles": 125392830,
+            "afterCycles": 107510893,
+            "beforePeak": 187006976,
+            "afterPeak": 189788160
+          }
+        ]
+      },
+      {
+        "case": "mountains-500",
+        "parcels": 175,
+        "buildingSites": 120,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "7385a05452c155bd7c9a286ef5067ee9852bf18c7eff89239fcee03aad603f51",
+            "beforeSha256": "024ce321412f085fe0163967415299698bf2314258b583f186aaabb17292f92f",
+            "afterSha256": "024ce321412f085fe0163967415299698bf2314258b583f186aaabb17292f92f",
+            "equal": true,
+            "beforeMs": 195.78810000166413,
+            "afterMs": 217.5152000017988,
+            "beforeCycles": 1204270737,
+            "afterCycles": 1164023705,
+            "beforePeak": 154247168,
+            "afterPeak": 153747456
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "ddcd5e3264ff2d8233d3b50185e264fda4fad22018691e1d4b37e0f9a31a3de9",
+            "beforeSha256": "5da5f80154f683320c2aa853c075eb2fed3d06b8e57588a4ae928584c45e04d6",
+            "afterSha256": "5da5f80154f683320c2aa853c075eb2fed3d06b8e57588a4ae928584c45e04d6",
+            "equal": true,
+            "beforeMs": 593.6260999988008,
+            "afterMs": 462.3334000025352,
+            "beforeCycles": 2924549654,
+            "afterCycles": 2109329633,
+            "beforePeak": 184496128,
+            "afterPeak": 189108224
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "f70dd4d704012adb222da03ca207ff197dc3fa0f3fd90056b5c0b618c4ceeeb7",
+            "beforeSha256": "b63307c245d3b3630bbf1d5141d815b18aad0bf67cc29f49faf4344eb458a2f5",
+            "afterSha256": "b63307c245d3b3630bbf1d5141d815b18aad0bf67cc29f49faf4344eb458a2f5",
+            "equal": true,
+            "beforeMs": 26.35500000178581,
+            "afterMs": 20.673700000770623,
+            "beforeCycles": 353495981,
+            "afterCycles": 168782916,
+            "beforePeak": 184496128,
+            "afterPeak": 189108224
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "8dc0c9124fb86c2dcb3037922e2831b6089ca918f4007a667197e28f10e0337f",
+            "beforeSha256": "59d579c12aff8ee9e62035e261485f09718a5ad7a1cfa241f75904c2636e7ec2",
+            "afterSha256": "59d579c12aff8ee9e62035e261485f09718a5ad7a1cfa241f75904c2636e7ec2",
+            "equal": true,
+            "beforeMs": 6.849900000815978,
+            "afterMs": 4.9455999978818,
+            "beforeCycles": 46717902,
+            "afterCycles": 18957855,
+            "beforePeak": 184496128,
+            "afterPeak": 189108224
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "12d71a7f50bb418742a6be47a1bd1a1acdbd57bf3536ac45910b7dc03e244611",
+            "beforeSha256": "10988ff53453271e425f18a7d3d8a967358f7f8740bfdab8095d09d6f63228b4",
+            "afterSha256": "10988ff53453271e425f18a7d3d8a967358f7f8740bfdab8095d09d6f63228b4",
+            "equal": true,
+            "beforeMs": 6.548699999257224,
+            "afterMs": 9.539099999528844,
+            "beforeCycles": 145382651,
+            "afterCycles": 96890530,
+            "beforePeak": 184496128,
+            "afterPeak": 189108224
+          }
+        ]
+      },
+      {
+        "case": "steppe-1500",
+        "parcels": 485,
+        "buildingSites": 291,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "8c969247bb45bd49b2839b9367c780fb954a3a36805ef3ed4c06ff937f67b6ac",
+            "beforeSha256": "07fd4fd764bfda5d4e7830ddd967f59f5b48f67621756ae16b618fe3c671d7ff",
+            "afterSha256": "07fd4fd764bfda5d4e7830ddd967f59f5b48f67621756ae16b618fe3c671d7ff",
+            "equal": true,
+            "beforeMs": 217.10689999963506,
+            "afterMs": 185.29880000278354,
+            "beforeCycles": 960825359,
+            "afterCycles": 898108720,
+            "beforePeak": 155230208,
+            "afterPeak": 155033600
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "eaac8f93d6e9e8311fac9eecc624e4667c5db8a192e86d17f456ee57d197c5ab",
+            "beforeSha256": "d74d1bb72dcc271a2c581a7cfcb1463924bc50e5f1f573c5a3c00beacb1458c9",
+            "afterSha256": "d74d1bb72dcc271a2c581a7cfcb1463924bc50e5f1f573c5a3c00beacb1458c9",
+            "equal": true,
+            "beforeMs": 1682.8614000005473,
+            "afterMs": 1534.752399998979,
+            "beforeCycles": 5861270597,
+            "afterCycles": 5447818009,
+            "beforePeak": 172204032,
+            "afterPeak": 174968832
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "8f1054cf18c36d46c350c54e56220d3893b4882eac3ead8400961b2bacf506dd",
+            "beforeSha256": "8c388aebfeda81528b28dcce360f7d6d8fe982534f8cc7e3b8643d901d920c58",
+            "afterSha256": "8c388aebfeda81528b28dcce360f7d6d8fe982534f8cc7e3b8643d901d920c58",
+            "equal": true,
+            "beforeMs": 326.950400001806,
+            "afterMs": 318.6534999986179,
+            "beforeCycles": 1734631759,
+            "afterCycles": 1595469507,
+            "beforePeak": 177709056,
+            "afterPeak": 177332224
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "e249af3f7905c6aab1bceab0d15a67a06a8212256fd21caeea12b7a829bdd103",
+            "beforeSha256": "5eee3ac20e1ee1cd01a461349530c2bf145df5b9ef370ee9b8b52fee8abc143f",
+            "afterSha256": "5eee3ac20e1ee1cd01a461349530c2bf145df5b9ef370ee9b8b52fee8abc143f",
+            "equal": true,
+            "beforeMs": 11.416099998314166,
+            "afterMs": 11.494099999254104,
+            "beforeCycles": 43288711,
+            "afterCycles": 40788525,
+            "beforePeak": 177926144,
+            "afterPeak": 177332224
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "760f3b97bc53fe9510103ef2f9fd39f8d7e862acc96552d9a4845c06e4105757",
+            "beforeSha256": "6cdffd1b33b55e2f5b484691e3f90dac2b46410bef4fdebbe38a341905123379",
+            "afterSha256": "6cdffd1b33b55e2f5b484691e3f90dac2b46410bef4fdebbe38a341905123379",
+            "equal": true,
+            "beforeMs": 57.485900000756374,
+            "afterMs": 20.501899998635054,
+            "beforeCycles": 151197335,
+            "afterCycles": 225379200,
+            "beforePeak": 177926144,
+            "afterPeak": 177332224
+          }
+        ]
+      },
+      {
+        "case": "river-2500",
+        "parcels": 970,
+        "buildingSites": 818,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "1a0ee95360a3fa37a185fd3d54c79120956c862f760dd8eea7fe38cb58febcb1",
+            "beforeSha256": "93bccb9d2759b6465832c872047baac92776dbfef2a0521f9c5e3e029eb7e5b4",
+            "afterSha256": "93bccb9d2759b6465832c872047baac92776dbfef2a0521f9c5e3e029eb7e5b4",
+            "equal": true,
+            "beforeMs": 194.79710000086925,
+            "afterMs": 269.96519999738666,
+            "beforeCycles": 924908847,
+            "afterCycles": 992668259,
+            "beforePeak": 154607616,
+            "afterPeak": 155246592
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "7a12ffdea7dff475a4fc6aaa3e97514df918175805ce5a40ec14f4c2639bccb5",
+            "beforeSha256": "1de096a55461c9ddbf1a652155081db661e43ac6f0222eb725292ab5622c559b",
+            "afterSha256": "1de096a55461c9ddbf1a652155081db661e43ac6f0222eb725292ab5622c559b",
+            "equal": true,
+            "beforeMs": 1454.0188999999373,
+            "afterMs": 1233.8621000017156,
+            "beforeCycles": 11325487627,
+            "afterCycles": 8927298088,
+            "beforePeak": 200888320,
+            "afterPeak": 204337152
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "6eba774e9a178d658fc62ac67957db344a08715d667cb5c748f59f30002b6294",
+            "beforeSha256": "07aa3ac6afa0e2ab0c95efa499d49593b88763785e60b35d3e3d4ea108e2ea62",
+            "afterSha256": "07aa3ac6afa0e2ab0c95efa499d49593b88763785e60b35d3e3d4ea108e2ea62",
+            "equal": true,
+            "beforeMs": 92.7860999981931,
+            "afterMs": 83.04499999940163,
+            "beforeCycles": 1200972813,
+            "afterCycles": 891533907,
+            "beforePeak": 200888320,
+            "afterPeak": 204337152
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "b1f276b07e36790ec17ff62654640e416ae315afce7bb1473efca4411ce8b3c3",
+            "beforeSha256": "150e70376e95a2af98d2cb5e08557e445a1bdb011ab0d1642d50cdd9cf60d8d8",
+            "afterSha256": "150e70376e95a2af98d2cb5e08557e445a1bdb011ab0d1642d50cdd9cf60d8d8",
+            "equal": true,
+            "beforeMs": 29.697699999815086,
+            "afterMs": 25.544399999489542,
+            "beforeCycles": 184680644,
+            "afterCycles": 156526006,
+            "beforePeak": 200888320,
+            "afterPeak": 204337152
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "b6fb046e9f928760259c8596204b02b13dcc451de4baea85f92a0045005c8ec4",
+            "beforeSha256": "133234f9902b336eddc0a5cad00357b8c7707f114645449ab590c3ef031a2a3e",
+            "afterSha256": "133234f9902b336eddc0a5cad00357b8c7707f114645449ab590c3ef031a2a3e",
+            "equal": true,
+            "beforeMs": 85.99989999856916,
+            "afterMs": 78.93030000195722,
+            "beforeCycles": 1266415004,
+            "afterCycles": 936081503,
+            "beforePeak": 200888320,
+            "afterPeak": 204337152
+          }
+        ]
+      },
+      {
+        "case": "plateau-5000",
+        "parcels": 633,
+        "buildingSites": 513,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "1b7ab15b33f9f33682e97b2ed81dcf2016871d49be5b85f7839a6b2a6cf20b28",
+            "beforeSha256": "5b6d864017e61403018abb0520934557f5627cdd99530c156338924733f83f73",
+            "afterSha256": "5b6d864017e61403018abb0520934557f5627cdd99530c156338924733f83f73",
+            "equal": true,
+            "beforeMs": 190.7783999995445,
+            "afterMs": 225.9913999987475,
+            "beforeCycles": 902578483,
+            "afterCycles": 1029308252,
+            "beforePeak": 154181632,
+            "afterPeak": 154755072
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "d100ffe9cea5071e344c96eb99daf5e6b080064b10faf586c522fb3175047730",
+            "beforeSha256": "945973f61bbf00d6283012df5a2d90e76ac62f6ff01f091dd22d801b629efd59",
+            "afterSha256": "945973f61bbf00d6283012df5a2d90e76ac62f6ff01f091dd22d801b629efd59",
+            "equal": true,
+            "beforeMs": 1272.2460000004503,
+            "afterMs": 1022.5954000015918,
+            "beforeCycles": 9469384894,
+            "afterCycles": 8459112106,
+            "beforePeak": 200933376,
+            "afterPeak": 209608704
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "be1652852df40c8e3a89e240d91893dfe14426330bd0c6ac4d0d16d49861e4ec",
+            "beforeSha256": "2362425d2af1bd31868fc0d94d79e7c6615ac05c50b25ec8675b4e914f87a4d8",
+            "afterSha256": "2362425d2af1bd31868fc0d94d79e7c6615ac05c50b25ec8675b4e914f87a4d8",
+            "equal": true,
+            "beforeMs": 64.47620000108145,
+            "afterMs": 53.79959999845596,
+            "beforeCycles": 1067094242,
+            "afterCycles": 846290632,
+            "beforePeak": 200933376,
+            "afterPeak": 209608704
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "3059c3e2f1a63311578b2da4d8b806f31f066ba44a84f17c8c4efbcdd290a2da",
+            "beforeSha256": "aaad371302325886b55a3ca30560f6466749a6a6f882d53d084901d4a594763c",
+            "afterSha256": "aaad371302325886b55a3ca30560f6466749a6a6f882d53d084901d4a594763c",
+            "equal": true,
+            "beforeMs": 21.26940000016475,
+            "afterMs": 19.984300000942312,
+            "beforeCycles": 150759747,
+            "afterCycles": 121768930,
+            "beforePeak": 200933376,
+            "afterPeak": 209608704
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "51f11450bcb474e122f4316a1762ed7cd024169ab6dd891791581d96e1b4a5f2",
+            "beforeSha256": "79f6257a1b4b2bad386ff324159750f1c39ac253941b3c8354ed3d0bb1de0f26",
+            "afterSha256": "79f6257a1b4b2bad386ff324159750f1c39ac253941b3c8354ed3d0bb1de0f26",
+            "equal": true,
+            "beforeMs": 46.0252999982913,
+            "afterMs": 25.33689999836497,
+            "beforeCycles": 843371675,
+            "afterCycles": 806859159,
+            "beforePeak": 200933376,
+            "afterPeak": 209608704
+          }
+        ]
+      },
+      {
+        "case": "sea-valley-10000",
+        "parcels": 3523,
+        "buildingSites": 2959,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "30762b7d6b63c763dcb66815334b2a85fd1907ec6e9e5be1ea9e4daea8ec2e64",
+            "beforeSha256": "ff449322f52ebba0a3b7d369308a016f2201077aa34c7b1ab613b0381b99952e",
+            "afterSha256": "ff449322f52ebba0a3b7d369308a016f2201077aa34c7b1ab613b0381b99952e",
+            "equal": true,
+            "beforeMs": 240.42200000258163,
+            "afterMs": 199.9920000016573,
+            "beforeCycles": 1270258855,
+            "afterCycles": 1139370972,
+            "beforePeak": 162525184,
+            "afterPeak": 161697792
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "8c2848217566c0c7bcb4f3dde374e531c5cdebcc30944fc290d103a32176b64d",
+            "beforeSha256": "51f4df557d3f4239b3179c350f687a3132efbf012516f3d25a7e2c41c01d7e2c",
+            "afterSha256": "51f4df557d3f4239b3179c350f687a3132efbf012516f3d25a7e2c41c01d7e2c",
+            "equal": true,
+            "beforeMs": 1704.3527999994694,
+            "afterMs": 1453.355300000112,
+            "beforeCycles": 17516471197,
+            "afterCycles": 10682358421,
+            "beforePeak": 255680512,
+            "afterPeak": 251854848
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "b1c24af7530e9a9882553f909c8471db4a3d19622a30beeb37ec14aa00989c81",
+            "beforeSha256": "1a3bcf3b650b8d1e987b62f9620fec8cf23403010af39b3076d1063cc3e39fad",
+            "afterSha256": "1a3bcf3b650b8d1e987b62f9620fec8cf23403010af39b3076d1063cc3e39fad",
+            "equal": true,
+            "beforeMs": 196.33560000147554,
+            "afterMs": 169.00489999898127,
+            "beforeCycles": 3162431749,
+            "afterCycles": 1514585712,
+            "beforePeak": 255680512,
+            "afterPeak": 251854848
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "f6da64c7ccc6e82b7546935506e08aa6b597e79791896a842b5329d5f504ac4c",
+            "beforeSha256": "ca936b8fefb0cd7eb72d00069f6baf1a6c64aced95c23846e78e787f8ed1c598",
+            "afterSha256": "ca936b8fefb0cd7eb72d00069f6baf1a6c64aced95c23846e78e787f8ed1c598",
+            "equal": true,
+            "beforeMs": 76.73730000169598,
+            "afterMs": 69.84079999892856,
+            "beforeCycles": 283405551,
+            "afterCycles": 262056505,
+            "beforePeak": 255680512,
+            "afterPeak": 251854848
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "37ea346d0400035c157b652ce396a5f53dbd4c91c95cdaa6dab3181697684438",
+            "beforeSha256": "3698a3ea471a0831bebbe4b74b59167bc78a7d03f5ff02fd25a1aa2f5aa0e921",
+            "afterSha256": "3698a3ea471a0831bebbe4b74b59167bc78a7d03f5ff02fd25a1aa2f5aa0e921",
+            "equal": true,
+            "beforeMs": 111.06220000147005,
+            "afterMs": 150.24450000055367,
+            "beforeCycles": 1544480129,
+            "afterCycles": 929688030,
+            "beforePeak": 255680512,
+            "afterPeak": 251854848
+          }
+        ]
+      },
+      {
+        "case": "caldera-15000",
+        "parcels": 2161,
+        "buildingSites": 1833,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "2cf402d8cfff5c4137eb65df2c0b17f5ddb9fa6a9ca48172d2ac9d355a9f0463",
+            "beforeSha256": "d0bb28795f09f8a83facd07fbda98823792a6f579981aad791c2b08180fcb09b",
+            "afterSha256": "d0bb28795f09f8a83facd07fbda98823792a6f579981aad791c2b08180fcb09b",
+            "equal": true,
+            "beforeMs": 209.93640000233427,
+            "afterMs": 268.35639999990235,
+            "beforeCycles": 951096096,
+            "afterCycles": 959089413,
+            "beforePeak": 154779648,
+            "afterPeak": 154697728
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "9523453ac749eb170f1a12c93f4cc6c3acb105034d29ab314b8ea82f7e306df2",
+            "beforeSha256": "33d5de725f755f3d6a6b0ce00607d633aadd65eadf999ee066215ca4598a1337",
+            "afterSha256": "33d5de725f755f3d6a6b0ce00607d633aadd65eadf999ee066215ca4598a1337",
+            "equal": true,
+            "beforeMs": 2583.153700001276,
+            "afterMs": 1995.6394000000728,
+            "beforeCycles": 25632653642,
+            "afterCycles": 18645611972,
+            "beforePeak": 304365568,
+            "afterPeak": 277311488
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "63a44cfcb2549a7003b51c23079bf7ceb17f14da836735e98ba26eb400ca2865",
+            "beforeSha256": "c7f0cf24565928d0aa8dfb285d132924420b09473db99b9a422bc66b15a2edc5",
+            "afterSha256": "c7f0cf24565928d0aa8dfb285d132924420b09473db99b9a422bc66b15a2edc5",
+            "equal": true,
+            "beforeMs": 183.10520000159158,
+            "afterMs": 150.26600000055623,
+            "beforeCycles": 2840425247,
+            "afterCycles": 1998807613,
+            "beforePeak": 304365568,
+            "afterPeak": 277311488
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "3270ba156fbbf071c682de9b2f5bf91d5b7570d6a5510b7fe475449a1a27f9eb",
+            "beforeSha256": "dcfd9d5a4f3d3be4eb3d696deff17656ff75b77adaaef7a9d37f501f34ed78fa",
+            "afterSha256": "dcfd9d5a4f3d3be4eb3d696deff17656ff75b77adaaef7a9d37f501f34ed78fa",
+            "equal": true,
+            "beforeMs": 81.41640000030748,
+            "afterMs": 55.36800000118092,
+            "beforeCycles": 376197642,
+            "afterCycles": 266620242,
+            "beforePeak": 304365568,
+            "afterPeak": 277311488
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "c1d1f9b85b7cf6c412ee8d7d73d702891c0586c5306e23f3560775cc3f8836d4",
+            "beforeSha256": "0ad9a9ce5e449293aea7d27090d2a257ddf6404b5707e190d16efa510c7c3da3",
+            "afterSha256": "0ad9a9ce5e449293aea7d27090d2a257ddf6404b5707e190d16efa510c7c3da3",
+            "equal": true,
+            "beforeMs": 140.14789999782806,
+            "afterMs": 69.8037000001932,
+            "beforeCycles": 1904476938,
+            "afterCycles": 1856271985,
+            "beforePeak": 304365568,
+            "afterPeak": 277311488
+          }
+        ]
+      },
+      {
+        "case": "estuary-15000",
+        "parcels": 2079,
+        "buildingSites": 1871,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "017ecc81dc7db459daf846521719706c6c3ea86164baf349cf4f56b1daf5aa0c",
+            "beforeSha256": "5dd328cd11c8c0008ec3aa037f7078f5639a15e62b50a86c72e49f513eade3cd",
+            "afterSha256": "5dd328cd11c8c0008ec3aa037f7078f5639a15e62b50a86c72e49f513eade3cd",
+            "equal": true,
+            "beforeMs": 206.5946000002441,
+            "afterMs": 270.9020000002056,
+            "beforeCycles": 1193389714,
+            "afterCycles": 1224040354,
+            "beforePeak": 170000384,
+            "afterPeak": 170942464
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "c2f503e7ca58e1e7068be096363e1c8d5c4e4b011a659959e239e5dbee01a60e",
+            "beforeSha256": "8f5e2880f35c4bf1afe001e1cfd802d71e74c658432496e9b6ac83671930bfe9",
+            "afterSha256": "8f5e2880f35c4bf1afe001e1cfd802d71e74c658432496e9b6ac83671930bfe9",
+            "equal": true,
+            "beforeMs": 3172.9579999991984,
+            "afterMs": 2829.6288999990793,
+            "beforeCycles": 18583564340,
+            "afterCycles": 16221874824,
+            "beforePeak": 215760896,
+            "afterPeak": 220856320
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "d80a16676610dfd16472e6e14f6bf87d5294eb1d165f0d37c12488797cb7d020",
+            "beforeSha256": "d86cc3c0c7fed6d42b3ec99c7094606e5e901b093a56dd822fdc52fe2e4b68f9",
+            "afterSha256": "d86cc3c0c7fed6d42b3ec99c7094606e5e901b093a56dd822fdc52fe2e4b68f9",
+            "equal": true,
+            "beforeMs": 120.8284000022104,
+            "afterMs": 107.07079999701818,
+            "beforeCycles": 1798683784,
+            "afterCycles": 1465924998,
+            "beforePeak": 215760896,
+            "afterPeak": 220856320
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "116628c5695ecd2aee6bb163ea5f1632807afeeca89e68e11b9e4f4e95c14b33",
+            "beforeSha256": "8138eaaba9703505cea6d865850267fb86edd5026117066b883582e8c99dfa9d",
+            "afterSha256": "8138eaaba9703505cea6d865850267fb86edd5026117066b883582e8c99dfa9d",
+            "equal": true,
+            "beforeMs": 56.96139999781735,
+            "afterMs": 46.435699998255586,
+            "beforeCycles": 241987033,
+            "afterCycles": 227398407,
+            "beforePeak": 215760896,
+            "afterPeak": 220856320
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "a66855be49465849d858c529ce0e073e2c263f4eb899d42776c79e45c088bd9a",
+            "beforeSha256": "10cac06fa509bb59dc77a9917fab81830366d32a84ecc2b7d31dea96418af469",
+            "afterSha256": "10cac06fa509bb59dc77a9917fab81830366d32a84ecc2b7d31dea96418af469",
+            "equal": true,
+            "beforeMs": 131.29839999965043,
+            "afterMs": 94.75820000079693,
+            "beforeCycles": 2413613576,
+            "afterCycles": 1596262511,
+            "beforePeak": 215760896,
+            "afterPeak": 220856320
+          }
+        ]
+      },
+      {
+        "case": "plain-20000",
+        "parcels": 4615,
+        "buildingSites": 3799,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "7629ddc4e5c0c5f8d9af62a50821fcac3b06a554bec6076bc0ae8033f0cf1a00",
+            "beforeSha256": "39e491522b64c856cf375ee04aff937c0e9e9a7657e9a8e5abc6024f04bd354a",
+            "afterSha256": "39e491522b64c856cf375ee04aff937c0e9e9a7657e9a8e5abc6024f04bd354a",
+            "equal": true,
+            "beforeMs": 224.19799999988754,
+            "afterMs": 226.08699999909732,
+            "beforeCycles": 1136383488,
+            "afterCycles": 1104246738,
+            "beforePeak": 157052928,
+            "afterPeak": 156491776
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "12ca1614b41b0b6a5b8d47a3007c579217063586d637eb38cd9fbb9332668882",
+            "beforeSha256": "880fd055d8adb1739552f9a7981864792445731a2cd434da85497296c2ae98bd",
+            "afterSha256": "880fd055d8adb1739552f9a7981864792445731a2cd434da85497296c2ae98bd",
+            "equal": true,
+            "beforeMs": 3511.3003000005847,
+            "afterMs": 2582.3640000016894,
+            "beforeCycles": 38488332024,
+            "afterCycles": 23231353104,
+            "beforePeak": 692723712,
+            "afterPeak": 637837312
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "9f5f0620328106ecf87f713625432fbcb8487b4a0c090cb619e1077606b8e9a7",
+            "beforeSha256": "3c5c5e1805bdd2fa61635857b4d17fa04d59a08b1e6e970f47f96b78f5d3216b",
+            "afterSha256": "3c5c5e1805bdd2fa61635857b4d17fa04d59a08b1e6e970f47f96b78f5d3216b",
+            "equal": true,
+            "beforeMs": 344.56670000145095,
+            "afterMs": 242.0773999983794,
+            "beforeCycles": 5347869320,
+            "afterCycles": 3748603880,
+            "beforePeak": 692723712,
+            "afterPeak": 637837312
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "d6e3a195fe4fb3142bed1e6e1f651d8f9c6513d999d4e5f2ec77cae831c26680",
+            "beforeSha256": "017db1ba790dcf473c0f83b123f10505200aeb6febfe19f2cf3c0d8ac79fcc42",
+            "afterSha256": "017db1ba790dcf473c0f83b123f10505200aeb6febfe19f2cf3c0d8ac79fcc42",
+            "equal": true,
+            "beforeMs": 145.97100000173668,
+            "afterMs": 98.28149999884772,
+            "beforeCycles": 962108132,
+            "afterCycles": 520264304,
+            "beforePeak": 692723712,
+            "afterPeak": 637837312
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "98a2e47997d933a266549ec622bbc38eaf07c5fe9b974a7f15aae04c22386a7f",
+            "beforeSha256": "10450ef2bc2d33a17a457d05a2044186dde42c07f9723d3c9ff3ffdc13d92598",
+            "afterSha256": "10450ef2bc2d33a17a457d05a2044186dde42c07f9723d3c9ff3ffdc13d92598",
+            "equal": true,
+            "beforeMs": 211.6831999992428,
+            "afterMs": 360.1182000020344,
+            "beforeCycles": 6229138091,
+            "afterCycles": 3377423576,
+            "beforePeak": 692723712,
+            "afterPeak": 637837312
+          }
+        ]
+      },
+      {
+        "case": "valley-100000",
+        "parcels": 18454,
+        "buildingSites": 17706,
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "40956441985adb4b6b377767f09baff50b5bf9577ea525202f222aba76919b71",
+            "beforeSha256": "f8bf806096c3e43667217cdfad1c18632a9f3ed7e6a2ba0721c505bef6a88370",
+            "afterSha256": "f8bf806096c3e43667217cdfad1c18632a9f3ed7e6a2ba0721c505bef6a88370",
+            "equal": true,
+            "beforeMs": 287.47350000048755,
+            "afterMs": 237.4811999980011,
+            "beforeCycles": 1313900680,
+            "afterCycles": 1152724508,
+            "beforePeak": 157466624,
+            "afterPeak": 157065216
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "e55ec8cbf81a14f4335f0827ea8b2e6eef868a4dd8681590d200b455e81b919f",
+            "beforeSha256": "0c9a830b71dffcc3c9ad304a3077a159e91d0a33a084e9dc98f1f0339e760d36",
+            "afterSha256": "0c9a830b71dffcc3c9ad304a3077a159e91d0a33a084e9dc98f1f0339e760d36",
+            "equal": true,
+            "beforeMs": 20907.86669999943,
+            "afterMs": 16894.404899998335,
+            "beforeCycles": 156547244873,
+            "afterCycles": 115887611944,
+            "beforePeak": 497790976,
+            "afterPeak": 799559680
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "f3270cbaa6d626e2b8fc6b1134a02258267796ef74e45055c3aa9ec777da61d8",
+            "beforeSha256": "e5b06b82f983442fc09207ea20783eced967cfadcf0fddaae34b47ab238c59fb",
+            "afterSha256": "e5b06b82f983442fc09207ea20783eced967cfadcf0fddaae34b47ab238c59fb",
+            "equal": true,
+            "beforeMs": 1019.3837999977404,
+            "afterMs": 943.2514999971318,
+            "beforeCycles": 17221022987,
+            "afterCycles": 13792815774,
+            "beforePeak": 497790976,
+            "afterPeak": 799559680
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "b22af0a86dfe376db98b78ed4660900fe2390c28ae0b16be44fa4930b1194ae0",
+            "beforeSha256": "6ab4af244c9158f0e74f5ad0bcd053b8875bf15e511e3a4aa8b41d4ee70844e7",
+            "afterSha256": "6ab4af244c9158f0e74f5ad0bcd053b8875bf15e511e3a4aa8b41d4ee70844e7",
+            "equal": true,
+            "beforeMs": 433.01530000098865,
+            "afterMs": 406.83350000108476,
+            "beforeCycles": 1979754757,
+            "afterCycles": 1541142644,
+            "beforePeak": 497790976,
+            "afterPeak": 799559680
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "4ecd989029070c4b0ec596a310a01dabc9777fad4ee3e0bc027faf17cf86d582",
+            "beforeSha256": "5cde27dec561756690d8dbe7b63de3b4bc826b8871211d70e7133b2535597a09",
+            "afterSha256": "5cde27dec561756690d8dbe7b63de3b4bc826b8871211d70e7133b2535597a09",
+            "equal": true,
+            "beforeMs": 863.2631000000401,
+            "afterMs": 943.1031999993138,
+            "beforeCycles": 26350461751,
+            "afterCycles": 19546276929,
+            "beforePeak": 497790976,
+            "afterPeak": 799559680
+          }
+        ]
+      }
+    ],
+    "incomplete": [],
+    "totalMatched": 50,
+    "beforeS": 44.80962360000558,
+    "afterS": 37.695327299985365,
+    "beforeBcycles": 381.202110322,
+    "afterBcycles": 282.40134187,
+    "stages": {
+      "raster": {
+        "beforeMs": 2386.31250000617,
+        "afterMs": 2580.944900000759,
+        "beforeCycles": 11528129310,
+        "afterCycles": 11533325950
+      },
+      "quarters": {
+        "beforeMs": 37489.352299999155,
+        "afterMs": 30499.4297000012,
+        "beforeCycles": 289456131135,
+        "afterCycles": 212033836276
+      },
+      "parcels": {
+        "beforeMs": 2398.502700005338,
+        "afterMs": 2106.7977999882714,
+        "beforeCycles": 34952706655,
+        "afterCycles": 26176528182
+      },
+      "programme": {
+        "beforeMs": 868.1278000003658,
+        "afterMs": 743.6830999940867,
+        "beforeCycles": 4291213242,
+        "afterCycles": 3179007146
+      },
+      "buildingSites": {
+        "beforeMs": 1667.3282999945513,
+        "afterMs": 1764.471800001047,
+        "beforeCycles": 40973929980,
+        "afterCycles": 29478644316
+      }
+    }
+  },
+  "retainedRevision": "03872a154dd9c57ab5cd0b3c2f1c280fde5dbc1c",
+  "experimentalRevision": "0eaa37908e605a56108bb7e9915bb84c298e3538",
+  "experimentalRun": {
+    "engines": {
+      "initial": "747c379df937ab4f22819d528b85b1d9617bac05614bdc0f3ac80e806bb61949",
+      "candidate": "427c96cc7aa36af26bdd793da4606999ef3d8ac5ccafbfc78a4fc0ed98abcc92"
+    },
+    "cases": [
+      {
+        "case": "isles-500",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "2dfdadd6db1f3577dbc088fa022ae1988088a5349d86e2ec3e0441755cc4898c",
+            "beforeSha256": "c7a9cddb0f1ec229011f0f39926dbf82747851517d0ed1bac297e4ac507d3656",
+            "afterSha256": "c7a9cddb0f1ec229011f0f39926dbf82747851517d0ed1bac297e4ac507d3656",
+            "equal": true,
+            "beforeMs": 419.217499998922,
+            "afterMs": 478.3208000008017,
+            "beforeCycles": 1670517051,
+            "afterCycles": 1862286834,
+            "beforePeak": 187006976,
+            "afterPeak": 185561088
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "47d1e10c475a5ddf7685deb7b8d8ec4adda29e83ebfa954834e65c49d9e77fde",
+            "beforeSha256": "71424926c6b9ffba6c5480e1f73ff3d509ccdad70cfd4ea48a8463f19b137203",
+            "afterSha256": "71424926c6b9ffba6c5480e1f73ff3d509ccdad70cfd4ea48a8463f19b137203",
+            "equal": true,
+            "beforeMs": 606.9683999994595,
+            "afterMs": 481.8651999994472,
+            "beforeCycles": 3107172287,
+            "afterCycles": 2658768135,
+            "beforePeak": 187006976,
+            "afterPeak": 189849600
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "218efff445c59b1b79b827f966ecf1e97af8dade92540b87607d2d32e3854147",
+            "beforeSha256": "e6eca6abdaa747c2e3ac80dda5e2ca2e830ff69acd34a1d46bd633ce04e26211",
+            "afterSha256": "e6eca6abdaa747c2e3ac80dda5e2ca2e830ff69acd34a1d46bd633ce04e26211",
+            "equal": true,
+            "beforeMs": 23.715299998002592,
+            "afterMs": 18.042600000626408,
+            "beforeCycles": 226078773,
+            "afterCycles": 217541457,
+            "beforePeak": 187006976,
+            "afterPeak": 189849600
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "8c1f2234b0ced0781fab4e1cc8f6d46ac1e93c396957f5e20fee1175c1663875",
+            "beforeSha256": "22e4fbcb9fd339290bbc2eff0b88c2dccdb466178ef3da95d2b1bc090ebc9fd2",
+            "afterSha256": "22e4fbcb9fd339290bbc2eff0b88c2dccdb466178ef3da95d2b1bc090ebc9fd2",
+            "equal": true,
+            "beforeMs": 4.793299998709699,
+            "afterMs": 6.334500001685228,
+            "beforeCycles": 22313123,
+            "afterCycles": 46011699,
+            "beforePeak": 187006976,
+            "afterPeak": 189849600
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "39b34fc4395b06f2a9501bc29c48f52313c5fa243c758453860b0af933169c0b",
+            "beforeSha256": "c5e73c23fed8abb3d1b3122cb079c52cd1897b3feee8989fe23d381c0657089a",
+            "afterSha256": "c5e73c23fed8abb3d1b3122cb079c52cd1897b3feee8989fe23d381c0657089a",
+            "equal": true,
+            "beforeMs": 13.813699999445817,
+            "afterMs": 7.4491000013949815,
+            "beforeCycles": 125392830,
+            "afterCycles": 161221727,
+            "beforePeak": 187006976,
+            "afterPeak": 189849600
+          }
+        ],
+        "sites": [
+          151,
+          151
+        ]
+      },
+      {
+        "case": "mountains-500",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "7385a05452c155bd7c9a286ef5067ee9852bf18c7eff89239fcee03aad603f51",
+            "beforeSha256": "024ce321412f085fe0163967415299698bf2314258b583f186aaabb17292f92f",
+            "afterSha256": "024ce321412f085fe0163967415299698bf2314258b583f186aaabb17292f92f",
+            "equal": true,
+            "beforeMs": 195.78810000166413,
+            "afterMs": 238.10459999731393,
+            "beforeCycles": 1204270737,
+            "afterCycles": 1229482438,
+            "beforePeak": 154247168,
+            "afterPeak": 154443776
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "ddcd5e3264ff2d8233d3b50185e264fda4fad22018691e1d4b37e0f9a31a3de9",
+            "beforeSha256": "5da5f80154f683320c2aa853c075eb2fed3d06b8e57588a4ae928584c45e04d6",
+            "afterSha256": "5da5f80154f683320c2aa853c075eb2fed3d06b8e57588a4ae928584c45e04d6",
+            "equal": true,
+            "beforeMs": 593.6260999988008,
+            "afterMs": 467.77949999886914,
+            "beforeCycles": 2924549654,
+            "afterCycles": 2312072739,
+            "beforePeak": 184496128,
+            "afterPeak": 189546496
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "f70dd4d704012adb222da03ca207ff197dc3fa0f3fd90056b5c0b618c4ceeeb7",
+            "beforeSha256": "b63307c245d3b3630bbf1d5141d815b18aad0bf67cc29f49faf4344eb458a2f5",
+            "afterSha256": "b63307c245d3b3630bbf1d5141d815b18aad0bf67cc29f49faf4344eb458a2f5",
+            "equal": true,
+            "beforeMs": 26.35500000178581,
+            "afterMs": 21.98050000151852,
+            "beforeCycles": 353495981,
+            "afterCycles": 222557081,
+            "beforePeak": 184496128,
+            "afterPeak": 189546496
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "8dc0c9124fb86c2dcb3037922e2831b6089ca918f4007a667197e28f10e0337f",
+            "beforeSha256": "59d579c12aff8ee9e62035e261485f09718a5ad7a1cfa241f75904c2636e7ec2",
+            "afterSha256": "59d579c12aff8ee9e62035e261485f09718a5ad7a1cfa241f75904c2636e7ec2",
+            "equal": true,
+            "beforeMs": 6.849900000815978,
+            "afterMs": 5.916600002819905,
+            "beforeCycles": 46717902,
+            "afterCycles": 33802591,
+            "beforePeak": 184496128,
+            "afterPeak": 189546496
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "12d71a7f50bb418742a6be47a1bd1a1acdbd57bf3536ac45910b7dc03e244611",
+            "beforeSha256": "10988ff53453271e425f18a7d3d8a967358f7f8740bfdab8095d09d6f63228b4",
+            "afterSha256": "10988ff53453271e425f18a7d3d8a967358f7f8740bfdab8095d09d6f63228b4",
+            "equal": true,
+            "beforeMs": 6.548699999257224,
+            "afterMs": 7.196899998234585,
+            "beforeCycles": 145382651,
+            "afterCycles": 120149588,
+            "beforePeak": 184496128,
+            "afterPeak": 189546496
+          }
+        ],
+        "sites": [
+          120,
+          120
+        ]
+      },
+      {
+        "case": "steppe-1500",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "8c969247bb45bd49b2839b9367c780fb954a3a36805ef3ed4c06ff937f67b6ac",
+            "beforeSha256": "07fd4fd764bfda5d4e7830ddd967f59f5b48f67621756ae16b618fe3c671d7ff",
+            "afterSha256": "07fd4fd764bfda5d4e7830ddd967f59f5b48f67621756ae16b618fe3c671d7ff",
+            "equal": true,
+            "beforeMs": 217.10689999963506,
+            "afterMs": 252.2662000010314,
+            "beforeCycles": 960825359,
+            "afterCycles": 960320552,
+            "beforePeak": 155230208,
+            "afterPeak": 155086848
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "eaac8f93d6e9e8311fac9eecc624e4667c5db8a192e86d17f456ee57d197c5ab",
+            "beforeSha256": "d74d1bb72dcc271a2c581a7cfcb1463924bc50e5f1f573c5a3c00beacb1458c9",
+            "afterSha256": "d74d1bb72dcc271a2c581a7cfcb1463924bc50e5f1f573c5a3c00beacb1458c9",
+            "equal": true,
+            "beforeMs": 1682.8614000005473,
+            "afterMs": 1515.1482000001124,
+            "beforeCycles": 5861270597,
+            "afterCycles": 5386008703,
+            "beforePeak": 172204032,
+            "afterPeak": 175828992
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "8f1054cf18c36d46c350c54e56220d3893b4882eac3ead8400961b2bacf506dd",
+            "beforeSha256": "8c388aebfeda81528b28dcce360f7d6d8fe982534f8cc7e3b8643d901d920c58",
+            "afterSha256": "8c388aebfeda81528b28dcce360f7d6d8fe982534f8cc7e3b8643d901d920c58",
+            "equal": true,
+            "beforeMs": 326.950400001806,
+            "afterMs": 249.17199999981676,
+            "beforeCycles": 1734631759,
+            "afterCycles": 1527713641,
+            "beforePeak": 177709056,
+            "afterPeak": 175828992
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "e249af3f7905c6aab1bceab0d15a67a06a8212256fd21caeea12b7a829bdd103",
+            "beforeSha256": "5eee3ac20e1ee1cd01a461349530c2bf145df5b9ef370ee9b8b52fee8abc143f",
+            "afterSha256": "5eee3ac20e1ee1cd01a461349530c2bf145df5b9ef370ee9b8b52fee8abc143f",
+            "equal": true,
+            "beforeMs": 11.416099998314166,
+            "afterMs": 9.864799998467788,
+            "beforeCycles": 43288711,
+            "afterCycles": 29783155,
+            "beforePeak": 177926144,
+            "afterPeak": 175828992
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "760f3b97bc53fe9510103ef2f9fd39f8d7e862acc96552d9a4845c06e4105757",
+            "beforeSha256": "6cdffd1b33b55e2f5b484691e3f90dac2b46410bef4fdebbe38a341905123379",
+            "afterSha256": "6cdffd1b33b55e2f5b484691e3f90dac2b46410bef4fdebbe38a341905123379",
+            "equal": true,
+            "beforeMs": 57.485900000756374,
+            "afterMs": 63.80200000057812,
+            "beforeCycles": 151197335,
+            "afterCycles": 144069934,
+            "beforePeak": 177926144,
+            "afterPeak": 175828992
+          }
+        ],
+        "sites": [
+          291,
+          291
+        ]
+      },
+      {
+        "case": "river-2500",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "1a0ee95360a3fa37a185fd3d54c79120956c862f760dd8eea7fe38cb58febcb1",
+            "beforeSha256": "93bccb9d2759b6465832c872047baac92776dbfef2a0521f9c5e3e029eb7e5b4",
+            "afterSha256": "93bccb9d2759b6465832c872047baac92776dbfef2a0521f9c5e3e029eb7e5b4",
+            "equal": true,
+            "beforeMs": 194.79710000086925,
+            "afterMs": 197.79550000021118,
+            "beforeCycles": 924908847,
+            "afterCycles": 970508419,
+            "beforePeak": 154607616,
+            "afterPeak": 155578368
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "7a12ffdea7dff475a4fc6aaa3e97514df918175805ce5a40ec14f4c2639bccb5",
+            "beforeSha256": "1de096a55461c9ddbf1a652155081db661e43ac6f0222eb725292ab5622c559b",
+            "afterSha256": "1de096a55461c9ddbf1a652155081db661e43ac6f0222eb725292ab5622c559b",
+            "equal": true,
+            "beforeMs": 1454.0188999999373,
+            "afterMs": 1156.7882999988797,
+            "beforeCycles": 11325487627,
+            "afterCycles": 9898611036,
+            "beforePeak": 200888320,
+            "afterPeak": 205189120
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "6eba774e9a178d658fc62ac67957db344a08715d667cb5c748f59f30002b6294",
+            "beforeSha256": "07aa3ac6afa0e2ab0c95efa499d49593b88763785e60b35d3e3d4ea108e2ea62",
+            "afterSha256": "07aa3ac6afa0e2ab0c95efa499d49593b88763785e60b35d3e3d4ea108e2ea62",
+            "equal": true,
+            "beforeMs": 92.7860999981931,
+            "afterMs": 77.98960000218358,
+            "beforeCycles": 1200972813,
+            "afterCycles": 1002244544,
+            "beforePeak": 200888320,
+            "afterPeak": 205189120
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "b1f276b07e36790ec17ff62654640e416ae315afce7bb1473efca4411ce8b3c3",
+            "beforeSha256": "150e70376e95a2af98d2cb5e08557e445a1bdb011ab0d1642d50cdd9cf60d8d8",
+            "afterSha256": "150e70376e95a2af98d2cb5e08557e445a1bdb011ab0d1642d50cdd9cf60d8d8",
+            "equal": true,
+            "beforeMs": 29.697699999815086,
+            "afterMs": 26.889400000072783,
+            "beforeCycles": 184680644,
+            "afterCycles": 139423885,
+            "beforePeak": 200888320,
+            "afterPeak": 205189120
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "b6fb046e9f928760259c8596204b02b13dcc451de4baea85f92a0045005c8ec4",
+            "beforeSha256": "133234f9902b336eddc0a5cad00357b8c7707f114645449ab590c3ef031a2a3e",
+            "afterSha256": "133234f9902b336eddc0a5cad00357b8c7707f114645449ab590c3ef031a2a3e",
+            "equal": true,
+            "beforeMs": 85.99989999856916,
+            "afterMs": 111.36750000150641,
+            "beforeCycles": 1266415004,
+            "afterCycles": 966095377,
+            "beforePeak": 200888320,
+            "afterPeak": 205189120
+          }
+        ],
+        "sites": [
+          818,
+          818
+        ]
+      },
+      {
+        "case": "plateau-5000",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "1b7ab15b33f9f33682e97b2ed81dcf2016871d49be5b85f7839a6b2a6cf20b28",
+            "beforeSha256": "5b6d864017e61403018abb0520934557f5627cdd99530c156338924733f83f73",
+            "afterSha256": "5b6d864017e61403018abb0520934557f5627cdd99530c156338924733f83f73",
+            "equal": true,
+            "beforeMs": 190.7783999995445,
+            "afterMs": 196.89930000095046,
+            "beforeCycles": 902578483,
+            "afterCycles": 946480674,
+            "beforePeak": 154181632,
+            "afterPeak": 154939392
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "d100ffe9cea5071e344c96eb99daf5e6b080064b10faf586c522fb3175047730",
+            "beforeSha256": "945973f61bbf00d6283012df5a2d90e76ac62f6ff01f091dd22d801b629efd59",
+            "afterSha256": "945973f61bbf00d6283012df5a2d90e76ac62f6ff01f091dd22d801b629efd59",
+            "equal": true,
+            "beforeMs": 1272.2460000004503,
+            "afterMs": 1032.6802000017778,
+            "beforeCycles": 9469384894,
+            "afterCycles": 8321388397,
+            "beforePeak": 200933376,
+            "afterPeak": 210972672
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "be1652852df40c8e3a89e240d91893dfe14426330bd0c6ac4d0d16d49861e4ec",
+            "beforeSha256": "2362425d2af1bd31868fc0d94d79e7c6615ac05c50b25ec8675b4e914f87a4d8",
+            "afterSha256": "2362425d2af1bd31868fc0d94d79e7c6615ac05c50b25ec8675b4e914f87a4d8",
+            "equal": true,
+            "beforeMs": 64.47620000108145,
+            "afterMs": 64.97200000012526,
+            "beforeCycles": 1067094242,
+            "afterCycles": 729611059,
+            "beforePeak": 200933376,
+            "afterPeak": 210972672
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "3059c3e2f1a63311578b2da4d8b806f31f066ba44a84f17c8c4efbcdd290a2da",
+            "beforeSha256": "aaad371302325886b55a3ca30560f6466749a6a6f882d53d084901d4a594763c",
+            "afterSha256": "aaad371302325886b55a3ca30560f6466749a6a6f882d53d084901d4a594763c",
+            "equal": true,
+            "beforeMs": 21.26940000016475,
+            "afterMs": 18.9829999981157,
+            "beforeCycles": 150759747,
+            "afterCycles": 103669624,
+            "beforePeak": 200933376,
+            "afterPeak": 210972672
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "51f11450bcb474e122f4316a1762ed7cd024169ab6dd891791581d96e1b4a5f2",
+            "beforeSha256": "79f6257a1b4b2bad386ff324159750f1c39ac253941b3c8354ed3d0bb1de0f26",
+            "afterSha256": "79f6257a1b4b2bad386ff324159750f1c39ac253941b3c8354ed3d0bb1de0f26",
+            "equal": true,
+            "beforeMs": 46.0252999982913,
+            "afterMs": 41.07700000167824,
+            "beforeCycles": 843371675,
+            "afterCycles": 640486918,
+            "beforePeak": 200933376,
+            "afterPeak": 210972672
+          }
+        ],
+        "sites": [
+          513,
+          513
+        ]
+      },
+      {
+        "case": "sea-valley-10000",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "30762b7d6b63c763dcb66815334b2a85fd1907ec6e9e5be1ea9e4daea8ec2e64",
+            "beforeSha256": "ff449322f52ebba0a3b7d369308a016f2201077aa34c7b1ab613b0381b99952e",
+            "afterSha256": "ff449322f52ebba0a3b7d369308a016f2201077aa34c7b1ab613b0381b99952e",
+            "equal": true,
+            "beforeMs": 240.42200000258163,
+            "afterMs": 195.82140000056825,
+            "beforeCycles": 1270258855,
+            "afterCycles": 1144535843,
+            "beforePeak": 162525184,
+            "afterPeak": 162250752
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "8c2848217566c0c7bcb4f3dde374e531c5cdebcc30944fc290d103a32176b64d",
+            "beforeSha256": "51f4df557d3f4239b3179c350f687a3132efbf012516f3d25a7e2c41c01d7e2c",
+            "afterSha256": "51f4df557d3f4239b3179c350f687a3132efbf012516f3d25a7e2c41c01d7e2c",
+            "equal": true,
+            "beforeMs": 1704.3527999994694,
+            "afterMs": 1322.2595999977784,
+            "beforeCycles": 17516471197,
+            "afterCycles": 12826136406,
+            "beforePeak": 255680512,
+            "afterPeak": 254464000
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "b1c24af7530e9a9882553f909c8471db4a3d19622a30beeb37ec14aa00989c81",
+            "beforeSha256": "1a3bcf3b650b8d1e987b62f9620fec8cf23403010af39b3076d1063cc3e39fad",
+            "afterSha256": "1a3bcf3b650b8d1e987b62f9620fec8cf23403010af39b3076d1063cc3e39fad",
+            "equal": true,
+            "beforeMs": 196.33560000147554,
+            "afterMs": 144.3704000012076,
+            "beforeCycles": 3162431749,
+            "afterCycles": 2085607550,
+            "beforePeak": 255680512,
+            "afterPeak": 254464000
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "f6da64c7ccc6e82b7546935506e08aa6b597e79791896a842b5329d5f504ac4c",
+            "beforeSha256": "ca936b8fefb0cd7eb72d00069f6baf1a6c64aced95c23846e78e787f8ed1c598",
+            "afterSha256": "ca936b8fefb0cd7eb72d00069f6baf1a6c64aced95c23846e78e787f8ed1c598",
+            "equal": true,
+            "beforeMs": 76.73730000169598,
+            "afterMs": 71.66610000058427,
+            "beforeCycles": 283405551,
+            "afterCycles": 335319887,
+            "beforePeak": 255680512,
+            "afterPeak": 254464000
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "37ea346d0400035c157b652ce396a5f53dbd4c91c95cdaa6dab3181697684438",
+            "beforeSha256": "3698a3ea471a0831bebbe4b74b59167bc78a7d03f5ff02fd25a1aa2f5aa0e921",
+            "afterSha256": "3698a3ea471a0831bebbe4b74b59167bc78a7d03f5ff02fd25a1aa2f5aa0e921",
+            "equal": true,
+            "beforeMs": 111.06220000147005,
+            "afterMs": 61.714700001175515,
+            "beforeCycles": 1544480129,
+            "afterCycles": 1459532880,
+            "beforePeak": 255680512,
+            "afterPeak": 254464000
+          }
+        ],
+        "sites": [
+          2959,
+          2959
+        ]
+      },
+      {
+        "case": "caldera-15000",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "2cf402d8cfff5c4137eb65df2c0b17f5ddb9fa6a9ca48172d2ac9d355a9f0463",
+            "beforeSha256": "d0bb28795f09f8a83facd07fbda98823792a6f579981aad791c2b08180fcb09b",
+            "afterSha256": "d0bb28795f09f8a83facd07fbda98823792a6f579981aad791c2b08180fcb09b",
+            "equal": true,
+            "beforeMs": 209.93640000233427,
+            "afterMs": 303.05479999879026,
+            "beforeCycles": 951096096,
+            "afterCycles": 1028020086,
+            "beforePeak": 154779648,
+            "afterPeak": 154939392
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "9523453ac749eb170f1a12c93f4cc6c3acb105034d29ab314b8ea82f7e306df2",
+            "beforeSha256": "33d5de725f755f3d6a6b0ce00607d633aadd65eadf999ee066215ca4598a1337",
+            "afterSha256": "33d5de725f755f3d6a6b0ce00607d633aadd65eadf999ee066215ca4598a1337",
+            "equal": true,
+            "beforeMs": 2583.153700001276,
+            "afterMs": 2019.3812000034086,
+            "beforeCycles": 25632653642,
+            "afterCycles": 19157813951,
+            "beforePeak": 304365568,
+            "afterPeak": 296169472
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "63a44cfcb2549a7003b51c23079bf7ceb17f14da836735e98ba26eb400ca2865",
+            "beforeSha256": "c7f0cf24565928d0aa8dfb285d132924420b09473db99b9a422bc66b15a2edc5",
+            "afterSha256": "c7f0cf24565928d0aa8dfb285d132924420b09473db99b9a422bc66b15a2edc5",
+            "equal": true,
+            "beforeMs": 183.10520000159158,
+            "afterMs": 154.64240000073914,
+            "beforeCycles": 2840425247,
+            "afterCycles": 2177955679,
+            "beforePeak": 304365568,
+            "afterPeak": 296169472
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "3270ba156fbbf071c682de9b2f5bf91d5b7570d6a5510b7fe475449a1a27f9eb",
+            "beforeSha256": "dcfd9d5a4f3d3be4eb3d696deff17656ff75b77adaaef7a9d37f501f34ed78fa",
+            "afterSha256": "dcfd9d5a4f3d3be4eb3d696deff17656ff75b77adaaef7a9d37f501f34ed78fa",
+            "equal": true,
+            "beforeMs": 81.41640000030748,
+            "afterMs": 51.7881000014313,
+            "beforeCycles": 376197642,
+            "afterCycles": 237441415,
+            "beforePeak": 304365568,
+            "afterPeak": 296169472
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "c1d1f9b85b7cf6c412ee8d7d73d702891c0586c5306e23f3560775cc3f8836d4",
+            "beforeSha256": "0ad9a9ce5e449293aea7d27090d2a257ddf6404b5707e190d16efa510c7c3da3",
+            "afterSha256": "0ad9a9ce5e449293aea7d27090d2a257ddf6404b5707e190d16efa510c7c3da3",
+            "equal": true,
+            "beforeMs": 140.14789999782806,
+            "afterMs": 157.96080000291113,
+            "beforeCycles": 1904476938,
+            "afterCycles": 1639521246,
+            "beforePeak": 304365568,
+            "afterPeak": 296169472
+          }
+        ],
+        "sites": [
+          1833,
+          1833
+        ]
+      },
+      {
+        "case": "estuary-15000",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "017ecc81dc7db459daf846521719706c6c3ea86164baf349cf4f56b1daf5aa0c",
+            "beforeSha256": "5dd328cd11c8c0008ec3aa037f7078f5639a15e62b50a86c72e49f513eade3cd",
+            "afterSha256": "5dd328cd11c8c0008ec3aa037f7078f5639a15e62b50a86c72e49f513eade3cd",
+            "equal": true,
+            "beforeMs": 206.5946000002441,
+            "afterMs": 189.91649999952642,
+            "beforeCycles": 1193389714,
+            "afterCycles": 1099292215,
+            "beforePeak": 170000384,
+            "afterPeak": 166494208
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "c2f503e7ca58e1e7068be096363e1c8d5c4e4b011a659959e239e5dbee01a60e",
+            "beforeSha256": "8f5e2880f35c4bf1afe001e1cfd802d71e74c658432496e9b6ac83671930bfe9",
+            "afterSha256": "8f5e2880f35c4bf1afe001e1cfd802d71e74c658432496e9b6ac83671930bfe9",
+            "equal": true,
+            "beforeMs": 3172.9579999991984,
+            "afterMs": 2815.829600000143,
+            "beforeCycles": 18583564340,
+            "afterCycles": 14956549905,
+            "beforePeak": 215760896,
+            "afterPeak": 221986816
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "d80a16676610dfd16472e6e14f6bf87d5294eb1d165f0d37c12488797cb7d020",
+            "beforeSha256": "d86cc3c0c7fed6d42b3ec99c7094606e5e901b093a56dd822fdc52fe2e4b68f9",
+            "afterSha256": "d86cc3c0c7fed6d42b3ec99c7094606e5e901b093a56dd822fdc52fe2e4b68f9",
+            "equal": true,
+            "beforeMs": 120.8284000022104,
+            "afterMs": 124.39300000187359,
+            "beforeCycles": 1798683784,
+            "afterCycles": 1225432793,
+            "beforePeak": 215760896,
+            "afterPeak": 221986816
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "116628c5695ecd2aee6bb163ea5f1632807afeeca89e68e11b9e4f4e95c14b33",
+            "beforeSha256": "8138eaaba9703505cea6d865850267fb86edd5026117066b883582e8c99dfa9d",
+            "afterSha256": "8138eaaba9703505cea6d865850267fb86edd5026117066b883582e8c99dfa9d",
+            "equal": true,
+            "beforeMs": 56.96139999781735,
+            "afterMs": 47.8304999996908,
+            "beforeCycles": 241987033,
+            "afterCycles": 190171515,
+            "beforePeak": 215760896,
+            "afterPeak": 221986816
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "a66855be49465849d858c529ce0e073e2c263f4eb899d42776c79e45c088bd9a",
+            "beforeSha256": "10cac06fa509bb59dc77a9917fab81830366d32a84ecc2b7d31dea96418af469",
+            "afterSha256": "10cac06fa509bb59dc77a9917fab81830366d32a84ecc2b7d31dea96418af469",
+            "equal": true,
+            "beforeMs": 131.29839999965043,
+            "afterMs": 202.40959999864572,
+            "beforeCycles": 2413613576,
+            "afterCycles": 1535517951,
+            "beforePeak": 215760896,
+            "afterPeak": 221986816
+          }
+        ],
+        "sites": [
+          1871,
+          1871
+        ]
+      },
+      {
+        "case": "plain-20000",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "7629ddc4e5c0c5f8d9af62a50821fcac3b06a554bec6076bc0ae8033f0cf1a00",
+            "beforeSha256": "39e491522b64c856cf375ee04aff937c0e9e9a7657e9a8e5abc6024f04bd354a",
+            "afterSha256": "39e491522b64c856cf375ee04aff937c0e9e9a7657e9a8e5abc6024f04bd354a",
+            "equal": true,
+            "beforeMs": 224.19799999988754,
+            "afterMs": 280.0594000000274,
+            "beforeCycles": 1136383488,
+            "afterCycles": 1303880078,
+            "beforePeak": 157052928,
+            "afterPeak": 156741632
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "12ca1614b41b0b6a5b8d47a3007c579217063586d637eb38cd9fbb9332668882",
+            "beforeSha256": "880fd055d8adb1739552f9a7981864792445731a2cd434da85497296c2ae98bd",
+            "afterSha256": "880fd055d8adb1739552f9a7981864792445731a2cd434da85497296c2ae98bd",
+            "equal": true,
+            "beforeMs": 3511.3003000005847,
+            "afterMs": 2507.3353000007046,
+            "beforeCycles": 38488332024,
+            "afterCycles": 28073723716,
+            "beforePeak": 692723712,
+            "afterPeak": 642633728
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "9f5f0620328106ecf87f713625432fbcb8487b4a0c090cb619e1077606b8e9a7",
+            "beforeSha256": "3c5c5e1805bdd2fa61635857b4d17fa04d59a08b1e6e970f47f96b78f5d3216b",
+            "afterSha256": "3c5c5e1805bdd2fa61635857b4d17fa04d59a08b1e6e970f47f96b78f5d3216b",
+            "equal": true,
+            "beforeMs": 344.56670000145095,
+            "afterMs": 251.01210000138963,
+            "beforeCycles": 5347869320,
+            "afterCycles": 4111880169,
+            "beforePeak": 692723712,
+            "afterPeak": 642633728
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "d6e3a195fe4fb3142bed1e6e1f651d8f9c6513d999d4e5f2ec77cae831c26680",
+            "beforeSha256": "017db1ba790dcf473c0f83b123f10505200aeb6febfe19f2cf3c0d8ac79fcc42",
+            "afterSha256": "017db1ba790dcf473c0f83b123f10505200aeb6febfe19f2cf3c0d8ac79fcc42",
+            "equal": true,
+            "beforeMs": 145.97100000173668,
+            "afterMs": 117.04680000184453,
+            "beforeCycles": 962108132,
+            "afterCycles": 590395603,
+            "beforePeak": 692723712,
+            "afterPeak": 642633728
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "98a2e47997d933a266549ec622bbc38eaf07c5fe9b974a7f15aae04c22386a7f",
+            "beforeSha256": "10450ef2bc2d33a17a457d05a2044186dde42c07f9723d3c9ff3ffdc13d92598",
+            "afterSha256": "10450ef2bc2d33a17a457d05a2044186dde42c07f9723d3c9ff3ffdc13d92598",
+            "equal": true,
+            "beforeMs": 211.6831999992428,
+            "afterMs": 199.43829999829177,
+            "beforeCycles": 6229138091,
+            "afterCycles": 4907005113,
+            "beforePeak": 692723712,
+            "afterPeak": 642633728
+          }
+        ],
+        "sites": [
+          3799,
+          3799
+        ]
+      },
+      {
+        "case": "valley-100000",
+        "stages": [
+          {
+            "stage": "raster",
+            "inputSha256": "40956441985adb4b6b377767f09baff50b5bf9577ea525202f222aba76919b71",
+            "beforeSha256": "f8bf806096c3e43667217cdfad1c18632a9f3ed7e6a2ba0721c505bef6a88370",
+            "afterSha256": "f8bf806096c3e43667217cdfad1c18632a9f3ed7e6a2ba0721c505bef6a88370",
+            "equal": true,
+            "beforeMs": 287.47350000048755,
+            "afterMs": 310.2776999985508,
+            "beforeCycles": 1313900680,
+            "afterCycles": 1347407180,
+            "beforePeak": 157466624,
+            "afterPeak": 157528064
+          },
+          {
+            "stage": "quarters",
+            "inputSha256": "e55ec8cbf81a14f4335f0827ea8b2e6eef868a4dd8681590d200b455e81b919f",
+            "beforeSha256": "0c9a830b71dffcc3c9ad304a3077a159e91d0a33a084e9dc98f1f0339e760d36",
+            "afterSha256": "0c9a830b71dffcc3c9ad304a3077a159e91d0a33a084e9dc98f1f0339e760d36",
+            "equal": true,
+            "beforeMs": 20907.86669999943,
+            "afterMs": 17112.869200002024,
+            "beforeCycles": 156547244873,
+            "afterCycles": 122670367178,
+            "beforePeak": 497790976,
+            "afterPeak": 795164672
+          },
+          {
+            "stage": "parcels",
+            "inputSha256": "f3270cbaa6d626e2b8fc6b1134a02258267796ef74e45055c3aa9ec777da61d8",
+            "beforeSha256": "e5b06b82f983442fc09207ea20783eced967cfadcf0fddaae34b47ab238c59fb",
+            "afterSha256": "e5b06b82f983442fc09207ea20783eced967cfadcf0fddaae34b47ab238c59fb",
+            "equal": true,
+            "beforeMs": 1019.3837999977404,
+            "afterMs": 957.3056999979599,
+            "beforeCycles": 17221022987,
+            "afterCycles": 14859887858,
+            "beforePeak": 497790976,
+            "afterPeak": 795164672
+          },
+          {
+            "stage": "programme",
+            "inputSha256": "b22af0a86dfe376db98b78ed4660900fe2390c28ae0b16be44fa4930b1194ae0",
+            "beforeSha256": "6ab4af244c9158f0e74f5ad0bcd053b8875bf15e511e3a4aa8b41d4ee70844e7",
+            "afterSha256": "6ab4af244c9158f0e74f5ad0bcd053b8875bf15e511e3a4aa8b41d4ee70844e7",
+            "equal": true,
+            "beforeMs": 433.01530000098865,
+            "afterMs": 436.5824000014982,
+            "beforeCycles": 1979754757,
+            "afterCycles": 1958669967,
+            "beforePeak": 497790976,
+            "afterPeak": 795164672
+          },
+          {
+            "stage": "buildingSites",
+            "inputSha256": "4ecd989029070c4b0ec596a310a01dabc9777fad4ee3e0bc027faf17cf86d582",
+            "beforeSha256": "5cde27dec561756690d8dbe7b63de3b4bc826b8871211d70e7133b2535597a09",
+            "afterSha256": "5cde27dec561756690d8dbe7b63de3b4bc826b8871211d70e7133b2535597a09",
+            "equal": true,
+            "beforeMs": 863.2631000000401,
+            "afterMs": 732.4799000016355,
+            "beforeCycles": 26350461751,
+            "afterCycles": 21636074853,
+            "beforePeak": 497790976,
+            "afterPeak": 795164672
+          }
+        ],
+        "sites": [
+          17706,
+          17706
+        ]
+      }
+    ],
+    "incomplete": [],
+    "totalMatched": 50,
+    "beforeS": 44.80962360000558,
+    "afterS": 37.51613080002062,
+    "beforeBcycles": 381.202110322,
+    "afterBcycles": 303.188451244,
+    "stages": {
+      "raster": {
+        "beforeMs": 2386.31250000617,
+        "afterMs": 2642.5161999977718,
+        "beforeCycles": 11528129310,
+        "afterCycles": 11892214319
+      },
+      "quarters": {
+        "beforeMs": 37489.352299999155,
+        "afterMs": 30431.936300003144,
+        "beforeCycles": 289456131135,
+        "afterCycles": 226261440166
+      },
+      "parcels": {
+        "beforeMs": 2398.502700005338,
+        "afterMs": 2063.8803000074404,
+        "beforeCycles": 34952706655,
+        "afterCycles": 28160431831
+      },
+      "programme": {
+        "beforeMs": 868.1278000003658,
+        "afterMs": 792.9022000062105,
+        "beforeCycles": 4291213242,
+        "afterCycles": 3664689341
+      },
+      "buildingSites": {
+        "beforeMs": 1667.3282999945513,
+        "afterMs": 1584.895800006052,
+        "beforeCycles": 40973929980,
+        "afterCycles": 33209675587
+      }
+    }
+  }
+}

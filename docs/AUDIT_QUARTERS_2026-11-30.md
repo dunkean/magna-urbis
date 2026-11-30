@@ -1,5 +1,7 @@
 # Qu’est-ce qui coûte encore cher dans `quarters` ?
 
+**Campagne sur dix terrains indépendants à l’échelle native.** Le moteur retenu passe de 44,810 à 37,695 s sur cette série (−15,9 %). Les 50 produits concordent. [Atlas, comparatif des trois moteurs et timings ville par ville](PROFILAGE_TERRAINS_INDEPENDANTS_2026-11-30.md)
+
 ## Génération complète, passe du 30 novembre sur les cinq étapes
 
 Le moteur natif `03872a15` génère les dix villes en **44,682 s**, contre **71,783 s** sur le moteur initial `1ffe1d80` et **45,999 s** sur `cd8ccf14`. Le gain cumulé atteint **27,101 s (37,8 %, ×1,61)**. Le gain médian par ville est de **27,1 %**. Seule la ville romaine côtière atteint déjà la moitié du temps initial. Pour atteindre cette moitié en cumul, il reste **8,790 s** à gagner. Pour atteindre le quart du temps initial, il reste **26,736 s**.
