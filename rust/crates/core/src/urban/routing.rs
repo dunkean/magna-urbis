@@ -386,6 +386,7 @@ struct Slot {
     cost: f64,
     /// The state arrived from, `ROOT` at an origin.
     parent: u32,
+    /// Single-use indexed searches store the queue position here instead.
     epoch: u32,
 }
 const ROOT: u32 = u32::MAX;
@@ -412,6 +413,118 @@ impl Ord for Entry {
         rhs.estimate
             .total_cmp(&self.estimate)
             .then_with(|| rhs.state.cmp(&self.state))
+    }
+}
+
+// Zero is unseen, QUEUE_POPPED is seen but absent, and any other mark
+// is a one-based heap position. The lattice has fewer than u32::MAX states.
+const QUEUE_POPPED: u32 = u32::MAX;
+const HEAP_ARITY: usize = 4;
+const MIN_INDEXED_CELLS: usize = 65_536;
+
+#[derive(Default)]
+struct IndexedHeap {
+    entries: Vec<Entry>,
+    decreases: u64,
+}
+
+impl IndexedHeap {
+    fn place(&mut self, slots: &mut [Slot], at: usize, entry: Entry) {
+        self.entries[at] = entry;
+        slots[entry.state].epoch = (at + 1) as u32;
+    }
+
+    fn push(&mut self, slots: &mut [Slot], entry: Entry) {
+        let mark = slots[entry.state].epoch;
+        let mut at = if mark == 0 || mark == QUEUE_POPPED {
+            let at = self.entries.len();
+            self.entries.push(entry);
+            at
+        } else {
+            self.decreases += 1;
+            let at = mark as usize - 1;
+            debug_assert_eq!(self.entries[at].state, entry.state);
+            // The new cost is strictly smaller and the remaining distance is
+            // fixed. The rounded estimate may tie, in which case the old
+            // entry would be stale at the same priority.
+            debug_assert!(entry >= self.entries[at]);
+            at
+        };
+        while at > 0 {
+            let parent = (at - 1) / HEAP_ARITY;
+            let above = self.entries[parent];
+            if entry <= above {
+                break;
+            }
+            self.place(slots, at, above);
+            at = parent;
+        }
+        self.place(slots, at, entry);
+    }
+
+    fn pop(&mut self, slots: &mut [Slot]) -> Option<Entry> {
+        let top = *self.entries.first()?;
+        let last = self.entries.pop().unwrap();
+        slots[top.state].epoch = QUEUE_POPPED;
+        let len = self.entries.len();
+        if len > 0 {
+            let mut at = 0;
+            loop {
+                let first = at * HEAP_ARITY + 1;
+                if first >= len {
+                    break;
+                }
+                let mut child = first;
+                for other in first + 1..(first + HEAP_ARITY).min(len) {
+                    if self.entries[other] > self.entries[child] {
+                        child = other;
+                    }
+                }
+                let below = self.entries[child];
+                if last >= below {
+                    break;
+                }
+                self.place(slots, at, below);
+                at = child;
+            }
+            self.place(slots, at, last);
+        }
+        Some(top)
+    }
+}
+
+#[derive(Default)]
+struct SearchHeap<const INDEXED: bool> {
+    regular: BinaryHeap<Entry>,
+    indexed: IndexedHeap,
+}
+
+impl<const INDEXED: bool> SearchHeap<INDEXED> {
+    #[inline]
+    fn reached(&self, slot: &Slot, epoch: u32) -> bool {
+        if INDEXED { slot.epoch != 0 } else { slot.epoch == epoch }
+    }
+
+    #[inline]
+    fn push(&mut self, slots: &mut [Slot], entry: Entry, parent: u32, epoch: u32) {
+        let slot = &mut slots[entry.state];
+        slot.cost = entry.cost;
+        slot.parent = parent;
+        if INDEXED {
+            self.indexed.push(slots, entry);
+        } else {
+            slot.epoch = epoch;
+            self.regular.push(entry);
+        }
+    }
+
+    #[inline]
+    fn pop(&mut self, slots: &mut [Slot]) -> Option<Entry> {
+        if INDEXED { self.indexed.pop(slots) } else { self.regular.pop() }
+    }
+
+    fn len(&self) -> usize {
+        if INDEXED { self.indexed.entries.len() } else { self.regular.len() }
     }
 }
 
@@ -514,7 +627,11 @@ impl<'a> RoutePlanner<'a> {
         let mut planner = Self::bank(surface, bounds);
         planner.stop_when(first, own);
         planner.edge_limit = Some(max_grade + 1e-8);
-        planner.route(start, end, max_grade)
+        if planner.nx.saturating_mul(planner.ny) >= MIN_INDEXED_CELLS {
+            planner.search_with_heap::<true>(start, end, max_grade, None)
+        } else {
+            planner.route(start, end, max_grade)
+        }
     }
 
     /// Narrow bank paths and quay access need a finer lattice than city blocks.
@@ -790,6 +907,17 @@ impl<'a> RoutePlanner<'a> {
         max_grade: f64,
         shape: Option<&Shape>,
     ) -> Option<Vec<Point>> {
+        self.search_with_heap::<false>(start, end, max_grade, shape)
+    }
+
+    fn search_with_heap<const INDEXED: bool>(
+        &mut self,
+        start: Point,
+        end: Point,
+        max_grade: f64,
+        shape: Option<&Shape>,
+    ) -> Option<Vec<Point>> {
+        debug_assert!(!INDEXED || self.bank && shape.is_none() && self.slots.is_empty());
         let index = shape.map(InsideIndex::new);
         let shape = index.as_ref();
         if !valid_surface(self.surface)
@@ -848,12 +976,14 @@ impl<'a> RoutePlanner<'a> {
                 },
             );
         }
-        self.epoch = self.epoch.wrapping_add(1);
-        if self.epoch == 0 {
-            for slot in &mut self.slots {
-                slot.epoch = 0;
+        if !INDEXED {
+            self.epoch = self.epoch.wrapping_add(1);
+            if self.epoch == 0 {
+                for slot in &mut self.slots {
+                    slot.epoch = 0;
+                }
+                self.epoch = 1;
             }
-            self.epoch = 1;
         }
         let epoch = self.epoch;
         let mut constraint_edges = shape.map(|_| vec![0_u8; self.grades.len()]);
@@ -878,23 +1008,15 @@ impl<'a> RoutePlanner<'a> {
         }
         // Straight distance from each cell to the end, computed when first needed.
         let mut ahead = vec![f64::NAN; self.nx * self.ny];
-        let mut heap = BinaryHeap::new();
+        let mut heap = SearchHeap::<INDEXED>::default();
         // Initial directions are unconstrained at a junction. Subsequent states
         // retain incoming heading, so bend costs do not erase cheaper arrivals.
         for (cell, cost) in origins {
             ahead[cell] = distance(self.position(cell), end);
             for dir in 0..HEADINGS {
                 let state = cell * HEADINGS + dir;
-                self.slots[state] = Slot {
-                    epoch,
-                    cost,
-                    parent: ROOT,
-                };
-                heap.push(Entry {
-                    estimate: cost + ahead[cell],
-                    cost,
-                    state,
-                });
+                let entry = Entry { estimate: cost + ahead[cell], cost, state };
+                heap.push(&mut self.slots, entry, ROOT, epoch);
             }
         }
         let mut tails = vec![f64::INFINITY; self.nx * self.ny];
@@ -905,7 +1027,7 @@ impl<'a> RoutePlanner<'a> {
         let profile = std::env::var_os("URBAN_PROFILE").is_some();
         let (mut popped, mut stale) = (0_u64, 0_u64);
         let mut cancelled = false;
-        while let Some(entry) = heap.pop() {
+        while let Some(entry) = heap.pop(&mut self.slots) {
             popped += 1;
             if self.stop.is_some_and(|(first, own)| first.load(Relaxed) < own) {
                 cancelled = true;
@@ -914,7 +1036,7 @@ impl<'a> RoutePlanner<'a> {
             if entry.estimate >= best.0 {
                 break;
             }
-            if entry.cost > self.slots[entry.state].cost {
+            if !INDEXED && entry.cost > self.slots[entry.state].cost {
                 stale += 1;
                 continue;
             }
@@ -958,26 +1080,18 @@ impl<'a> RoutePlanner<'a> {
                 }
                 let cost = entry.cost + self.cost(lengths[dir], grade, max_grade) + bend;
                 let state = next * HEADINGS + dir;
-                if self.slots[state].epoch != epoch || cost < self.slots[state].cost {
-                    self.slots[state] = Slot {
-                        epoch,
-                        cost,
-                        parent: entry.state as u32,
-                    };
+                if !heap.reached(&self.slots[state], epoch) || cost < self.slots[state].cost {
                     if ahead[next].is_nan() {
                         ahead[next] = distance(self.position(next), end);
                     }
-                    heap.push(Entry {
-                        estimate: cost + ahead[next],
-                        cost,
-                        state,
-                    });
+                    let next = Entry { estimate: cost + ahead[next], cost, state };
+                    heap.push(&mut self.slots, next, entry.state as u32, epoch);
                 }
             }
         }
         if profile {
-            eprintln!("  route.heap grid={}x{} bank={} from={},{} to={},{} popped={} stale={} remaining={} cancelled={} goal_seen={}",
-                self.nx, self.ny, self.bank, start.x, start.y, end.x, end.y, popped, stale, heap.len(), cancelled, best.1 != NONE);
+            eprintln!("  route.heap grid={}x{} bank={} from={},{} to={},{} popped={} stale={} remaining={} cancelled={} goal_seen={} indexed={} decreases={}",
+                self.nx, self.ny, self.bank, start.x, start.y, end.x, end.y, popped, stale, heap.len(), cancelled, best.1 != NONE, INDEXED, heap.indexed.decreases);
         }
         if cancelled || best.1 == NONE {
             return None;
@@ -1150,6 +1264,90 @@ fn route_cost(length: f64, grade: f64, max_grade: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexed_heap_matches_useful_pops_through_ties_and_reinsertion() {
+        let mut regular = SearchHeap::<false>::default();
+        let mut indexed = SearchHeap::<true>::default();
+        let empty = Slot { cost: f64::INFINITY, parent: ROOT, epoch: 0 };
+        let mut regular_slots = [empty; 10];
+        let mut indexed_slots = [empty; 10];
+        let first: &[(usize, f64, f64)] = &[
+            (5, 9.0, 10.0), (4, 3.0, 8.0), (2, 1.25, 8.0), (1, 7.0, 9.0),
+            (3, 7.0, 9.0), (6, 8.0, 10.0), (7, 9.0, 11.0), (8, 5.5, 8.0),
+            (9, 6.0, 11.0), (5, 4.0, 5.0), (3, 6.9, 9.0),
+        ];
+        let second: &[(usize, f64, f64)] = &[(5, 3.0, 4.0), (2, 1.0, 8.0)];
+        let exchanges = [
+            (first, Some(5)), (second, Some(5)), (&[], Some(2)), (&[], Some(4)),
+            (&[], Some(8)), (&[], Some(1)), (&[], Some(3)), (&[], Some(6)),
+            (&[], Some(7)), (&[], Some(9)), (&[], None),
+        ];
+        let read = |e: Entry| (e.state, e.estimate.to_bits(), e.cost.to_bits());
+        for (arrivals, state_expected) in exchanges {
+            for &(state, cost, estimate) in arrivals {
+                let entry = Entry { estimate, cost, state };
+                regular.push(&mut regular_slots, entry, ROOT, 1);
+                indexed.push(&mut indexed_slots, entry, ROOT, 0);
+            }
+            let baseline = loop {
+                let Some(entry) = regular.pop(&mut regular_slots) else { break None };
+                if entry.cost > regular_slots[entry.state].cost {
+                    continue;
+                }
+                break Some(entry);
+            };
+            let actual = indexed.pop(&mut indexed_slots);
+            assert_eq!(actual.map(read), baseline.map(read));
+            assert_eq!(actual.map(|e| e.state), state_expected);
+            if let Some(e) = actual {
+                assert_eq!(indexed_slots[e.state].epoch, QUEUE_POPPED);
+            }
+            for (position, e) in indexed.indexed.entries.iter().enumerate() {
+                assert_eq!(indexed_slots[e.state].epoch as usize, position + 1);
+            }
+        }
+        assert_eq!(indexed.indexed.decreases, 3);
+    }
+
+    #[test]
+    fn indexed_spring_heap_preserves_route_and_grade_bits() {
+        let n = 72;
+        let width = 144.0;
+        let height: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let x = (i % n) as f64 * 2.0;
+                let y = (i / n) as f64 * 2.0;
+                (0.01 * x + 0.35 * (x / 9.0).sin() + 0.3 * (y / 13.0).cos()) as f32
+            })
+            .collect();
+        let water: Vec<_> = (0..n * n)
+            .map(|i| u8::from((32..38).contains(&(i % n)) && (14..47).contains(&(i / n))))
+            .collect();
+        let surface = Surface { geometry: None, width, n, height: &height, water: &water, interpolation: Default::default() };
+        let bounds = (8.0, 8.0, 136.0, 136.0);
+        let west = Point { x: 36.3, y: 70.2 };
+        let east = Point { x: 108.8, y: 72.8 };
+        let grade = 0.2;
+        let bits = |p: &Point| (p.x.to_bits(), p.y.to_bits());
+        for (a, b) in [(west, east), (east, west)] {
+            let mut regular = RoutePlanner::bank(surface, bounds);
+            regular.edge_limit = Some(grade + 1e-8);
+            let mut indexed = RoutePlanner::bank(surface, bounds);
+            indexed.edge_limit = regular.edge_limit;
+            assert!(indexed.nx * indexed.ny >= MIN_INDEXED_CELLS);
+            let expected = regular.route(a, b, grade).unwrap();
+            let actual = indexed.search_with_heap::<true>(a, b, grade, None).unwrap();
+            assert!(expected.len() > 2);
+            assert!(actual.iter().map(bits).eq(expected.iter().map(bits)));
+            assert!(regular.grades.iter().any(|g| g.is_finite() && *g > 0.0));
+            assert!(indexed.grades.iter().map(|g| g.to_bits()).eq(regular.grades.iter().map(|g| g.to_bits())));
+            assert_eq!(indexed.slots.len(), regular.slots.len());
+            for (a, b) in indexed.slots.iter().zip(&regular.slots) {
+                assert_eq!((a.epoch != 0, a.parent, a.cost.to_bits()), (b.epoch != 0, b.parent, b.cost.to_bits()));
+            }
+        }
+    }
 
     #[test]
     fn bounded_inspection_keeps_the_exact_accepted_grade_in_both_directions() {
