@@ -1,6 +1,6 @@
 ## Alpha 0.3.11
 
-- Town generation spends less time finding routes on steep banks, fitting buildings to lots and tracing elaborate walls.
+- Town generation spends less time finding routes on steep banks, clipping districts along shorelines, fitting buildings to lots and tracing elaborate walls.
 - Town generation reuses terrain, street contacts and crossing surveys when fitting a town to its site.
 - Town generation spends less time fitting parcels, measuring deep blocks and testing routes along the shore.
 - City generation, building previews and render inspection now use V2. The standalone bench pages have been removed.

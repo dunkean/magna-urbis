@@ -4,6 +4,8 @@ use super::{Point, Shape, geometry as g};
 use geo::BooleanOps;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Mutex};
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -38,7 +40,90 @@ pub struct Geography {
     /// Water levels of the terrain raster (side, map width, level per cell, NaN on dry cells), when the
     /// caller has them (`set_water_levels`).
     levels: Option<(usize, f64, Vec<f32>)>,
+    clip_memo: ClipMemo,
 }
+
+// The shoreline is immutable for the lifetime of a Geography. Keep an
+// exact, small working set of the outlines repeatedly clipped against it.
+// A slot collision replaces the slot and never validates a hit.
+const CLIP_SLOTS: usize = 256;
+const CLIP_ENTRY_BYTES: usize = 32 * 1024;
+#[derive(Default)]
+struct ClipMemo(Mutex<Option<ClipSlots>>);
+
+struct CachedClip {
+    key: Vec<u64>,
+    result: Arc<[Shape]>,
+}
+
+struct ClipSlots {
+    slots: Box<[Option<CachedClip>]>,
+    hits: usize,
+    misses: usize,
+}
+
+impl ClipMemo {
+    fn key(shape: &Shape) -> Option<Vec<u64>> {
+        let count = 2 + shape.holes.len() + 2 * (shape.outer.len() + shape.holes.iter().map(Vec::len).sum::<usize>());
+        if count > CLIP_ENTRY_BYTES / std::mem::size_of::<u64>() {
+            return None;
+        }
+        let mut key = Vec::with_capacity(count);
+        key.push(shape.holes.len() as u64);
+        for ring in std::iter::once(&shape.outer).chain(&shape.holes) {
+            key.push(ring.len() as u64);
+            for p in ring {
+                key.extend([p.x.to_bits(), p.y.to_bits()]);
+            }
+        }
+        Some(key)
+    }
+
+    fn clip(&self, shape: &Shape, compute: impl FnOnce() -> Vec<Shape>) -> Vec<Shape> {
+        let Some(key) = Self::key(shape) else { return compute() };
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        let slot = hasher.finish() as usize % CLIP_SLOTS;
+        let (hit, profile) = {
+            let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let cache = cache.get_or_insert_with(|| ClipSlots {
+                slots: std::iter::repeat_with(|| None).take(CLIP_SLOTS).collect(), hits: 0, misses: 0,
+            });
+            let hit = cache.slots[slot].as_ref().filter(|entry| entry.key == key).map(|entry| Arc::clone(&entry.result));
+            let changed = if hit.is_some() {
+                cache.hits += 1;
+                cache.hits
+            } else {
+                cache.misses += 1;
+                cache.misses
+            };
+            (hit, changed.is_power_of_two().then_some((cache.hits, cache.misses)))
+        };
+        if let Some((hits, misses)) = profile && std::env::var_os("URBAN_PROFILE").is_some() {
+            eprintln!("  geography.clip.memo: hits={hits} misses={misses}");
+        }
+        if let Some(result) = hit {
+            if super::probe_cache::verify() {
+                let expected = compute();
+                assert!(result.len() == expected.len() && result.iter().zip(&expected)
+                    .all(|(a, b)| Self::key(a) == Self::key(b)), "MEMO MISMATCH geography clip");
+            }
+            return result.to_vec();
+        }
+        let result = compute();
+        let bytes = key.len() * std::mem::size_of::<u64>() + result.iter().map(|p| {
+            std::mem::size_of::<Shape>() + p.holes.len() * std::mem::size_of::<Vec<Point>>()
+                + (p.outer.len() + p.holes.iter().map(Vec::len).sum::<usize>()) * std::mem::size_of::<Point>()
+        }).sum::<usize>();
+        if bytes <= CLIP_ENTRY_BYTES {
+            let entry = CachedClip { key, result: Arc::from(result.as_slice()) };
+            let evicted = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut().unwrap().slots[slot].replace(entry);
+            drop(evicted);
+        }
+        result
+    }
+}
+
 
 enum WaterBins {
     Sparse(BTreeMap<(i64, i64), Vec<usize>>),
@@ -247,6 +332,7 @@ impl Geography {
             fine: (width / 1024.0).max(2.0),
             side: 0,
             levels: None,
+            clip_memo: ClipMemo::default(),
         };
         result.side = (width / result.fine).ceil() as usize;
         result.states = (0..result.side * result.side)
@@ -427,6 +513,13 @@ impl Geography {
                 vec![shape.clone()]
             };
         }
+        if super::probe_cache::enabled() {
+            return self.clip_memo.clip(shape, || self.clip_with_edges(shape, bb));
+        }
+        self.clip_with_edges(shape, bb)
+    }
+
+    fn clip_with_edges(&self, shape: &Shape, bb: (f64, f64, f64, f64)) -> Vec<Shape> {
         // Land pieces whose boxes miss the shape intersect it in nothing.
         let mut land: Vec<_> = self
             .land
@@ -1003,6 +1096,44 @@ pub(super) fn stilt_ground(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipped_shape_memo_keeps_exact_rings_and_geography() {
+        let land = g::rectangle(0.0, 0.0, 128.0, 128.0);
+        let east = Geography::build(vec![land.clone()], vec![g::rectangle(60.0, 0.0, 79.0, 128.0)], 128.0);
+        let west = Geography::build(vec![land], vec![g::rectangle(25.0, 0.0, 37.0, 128.0)], 128.0);
+        let mut outline = g::rectangle(1.0, -0.0, 100.0, 100.0);
+        outline.outer[0].y = -0.0;
+        outline.holes.push(g::rectangle(12.0, 17.0, 19.0, 22.0).outer);
+        let mut flipped = outline.clone();
+        flipped.outer.rotate_left(1);
+        flipped.holes[0].reverse();
+        let mut other_sign = outline.clone();
+        other_sign.outer[0].y = 0.0;
+        assert_ne!(ClipMemo::key(&outline), ClipMemo::key(&flipped));
+        assert_ne!(ClipMemo::key(&outline), ClipMemo::key(&other_sign));
+
+        let request = |geography: &Geography, shape: &Shape| {
+            let bounds = g::bbox(shape);
+            assert!(geography.has_edge_in(bounds));
+            let exact = || geography.clip_with_edges(shape, bounds);
+            let bits = |shapes: &[Shape]| shapes.iter().map(ClipMemo::key).collect::<Vec<_>>();
+            let expected = bits(&exact());
+            let miss = geography.clip_memo.clip(shape, exact);
+            let hit = geography.clip_memo.clip(shape, exact);
+            assert_eq!(bits(&miss), expected);
+            assert_eq!(bits(&hit), expected);
+            expected
+        };
+        let a = request(&east, &outline);
+        let b = request(&west, &outline);
+        assert_ne!(a, b);
+        request(&east, &flipped);
+        request(&east, &other_sign);
+        let cache = east.clip_memo.0.lock().unwrap();
+        assert_eq!(cache.as_ref().unwrap().hits, 3);
+        assert_eq!(cache.as_ref().unwrap().misses, 3);
+    }
     use crate::urban::{Surface, routing};
 
     #[test]

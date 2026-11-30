@@ -235,6 +235,86 @@ impl PreviousFolds {
     }
 }
 
+/// Reject clearly positive signed areas before allocating a long fold chain.
+struct FoldArea<'a> {
+    prefix: &'a [f64],
+    changed: Vec<usize>,
+    coordinate_limit: f64,
+    error: f64,
+    profile: Option<[std::sync::atomic::AtomicUsize; 2]>,
+}
+
+impl<'a> FoldArea<'a> {
+    const MIN_CHAIN: usize = 16;
+
+    fn new(ring: &[Point], prefix: &'a [f64]) -> Option<Self> {
+        if !(Self::MIN_CHAIN..=(1 << 20)).contains(&ring.len())
+            || ring.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+        {
+            return None;
+        }
+        let coordinate_limit = 2.0 * ring.iter()
+            .fold(1.0_f64, |limit, p| limit.max(p.x.abs()).max(p.y.abs()));
+        if coordinate_limit > 1e12 {
+            return None;
+        }
+        let n = ring.len() as f64 + 1.0;
+        // Both calculations use the same rounded shoelace terms (each
+        // bounded by 3*M²). Up to 2*n sequential additions stay below
+        // 12*n*M², so each prefix's total rounding error is at most
+        // 24*eps*n²*M². Cover both prefixes, the closing terms and their
+        // additions, and the independent g::signed sum with room to spare.
+        let error = 128.0 * f64::EPSILON * n * n * coordinate_limit * coordinate_limit;
+        let mut changed = Vec::with_capacity(prefix.len());
+        changed.push(0);
+        for i in 0..2 * ring.len() {
+            let (p, q) = (ring[i % ring.len()], ring[(i + 1) % ring.len()]);
+            changed.push(changed[i] + usize::from(Self::ambiguous_duplicate(p, q)));
+        }
+        let profile = std::env::var_os("URBAN_POCKET_PROFILE").is_some_and(|v| v == "1")
+            .then(Default::default);
+        Some(Self { prefix, changed, coordinate_limit, error, profile })
+    }
+
+    fn ambiguous_duplicate(a: Point, b: Point) -> bool {
+        // Dropping an identical point only removes a zero shoelace term.
+        // Dropping a different nearby point changes the polygon: fall back.
+        (a.x.to_bits() != b.x.to_bits() || a.y.to_bits() != b.y.to_bits())
+            && chain_duplicates(a, b)
+    }
+
+    fn rejects(&self, ring: &[Point], start: usize, end: usize, a: Point, b: Point) -> bool {
+        let span = (end + ring.len() - start) % ring.len();
+        if span < Self::MIN_CHAIN
+            || [a.x, a.y, b.x, b.y].into_iter().any(|v| !(v.abs() <= self.coordinate_limit))
+        {
+            return false;
+        }
+        // The original chain is a, then r[start+1..=end], then b, then
+        // the closing chord. Prefix indices can pass the seam.
+        let first = start + 1;
+        let last = start + span;
+        let (p, q) = (ring[first % ring.len()], ring[end]);
+        let turn = |p: Point, q: Point| p.x * q.y - q.x * p.y;
+        let signed = self.prefix[last] - self.prefix[first] + turn(a, p) + turn(q, b) + turn(b, a);
+        signed > self.error
+            && self.changed[last] == self.changed[first]
+            && !Self::ambiguous_duplicate(a, p)
+            && !Self::ambiguous_duplicate(q, b)
+    }
+
+    fn record_rejection(&self, span: usize, a: Point, b: Point, fold_gap: f64) {
+        if let Some([chains, vertices]) = &self.profile {
+            let distance = dist(a, b);
+            if !(distance < 1e-6 || distance >= fold_gap) {
+                use std::sync::atomic::Ordering::Relaxed;
+                chains.fetch_add(1, Relaxed);
+                vertices.fetch_add(span + 2, Relaxed);
+            }
+        }
+    }
+}
+
 /// Every pocket candidate in discovery order (corner pairs, then folds).
 fn candidates(
     shape: &Shape,
@@ -281,6 +361,7 @@ fn candidates(
     let boxes: Vec<[f64; 4]> = (0..n).map(|i| { let (a, b) = (r[i], r[(i + 1) % n]);
         [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)] }).collect();
     let bounds = indexed.then(|| EdgeBoxes::new(&boxes)).flatten();
+    let fold_area = indexed.then(|| FoldArea::new(r, &prefix)).flatten();
     let matching = previous.map(|old| old.matching_runs(r));
     const RETAINED_PAIRS: usize = 65_536;
     let per_row = if indexed { RETAINED_PAIRS / n } else { 0 };
@@ -300,7 +381,13 @@ fn candidates(
                 [(a, g::distance(a, c, d).2), (b, g::distance(b, c, d).2),
                     (g::distance(c, a, b).2, c), (g::distance(d, a, b).2, d)]
                     .into_iter()
-                    .filter_map(|(a, b)| pocket_candidate(shape, i, j, a, b, limits, None))
+                    .filter_map(|(a, b)| {
+                        if let Some(area) = &fold_area && area.rejects(r, i, j, a, b) {
+                            area.record_rejection((j + n - i) % n, a, b, limits.fold_gap);
+                            return None;
+                        }
+                        pocket_candidate(shape, i, j, a, b, limits, None)
+                    })
                     .collect()
             };
             if row.len() < per_row {
@@ -326,6 +413,10 @@ fn candidates(
         repairs.extend(pockets);
         row
     }).collect();
+    if let Some([chains, vertices]) = fold_area.and_then(|area| area.profile) {
+        use std::sync::atomic::Ordering::Relaxed;
+        eprintln!("  wall.fold_area: chains={} vertices={}", chains.load(Relaxed), vertices.load(Relaxed));
+    }
     (repairs, rows)
 }
 /// Keep the founding trace except at a deep re-entrant bay or narrow fold.
@@ -420,6 +511,71 @@ fn fill_pockets_inner(shape: &Shape, limits: PocketLimits, max_span: f64, fits: 
 mod tests {
     use super::*;
     use crate::urban::fortification::geometry::pt;
+
+    #[test]
+    fn fold_area_certifies_only_scalar_rejections_after_dedup() {
+        let prefix = |r: &[Point]| {
+            let mut p = vec![0.0];
+            for i in 0..2 * r.len() {
+                let (a, b) = (r[i % r.len()], r[(i + 1) % r.len()]);
+                p.push(p[i] + (a.x * b.y - b.x * a.y));
+            }
+            p
+        };
+        let clustered = |shift: f64| {
+            let mut outer = (0..80).map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / 80.0;
+                pt(shift + 100.0 * a.cos(), shift + (90.0 + (5.0 * a).sin()) * a.sin())
+            }).collect::<Vec<_>>();
+            // Both exact and non-exact runs of deduplicated vertices.
+            let p = outer[13];
+            outer.insert(13, p);
+            outer.insert(28, pt(outer[28].x + 5e-8, outer[28].y));
+            outer
+        };
+        let mut certified = 0;
+        for (shift, reverse) in [(0.0, false), (1150.0, false), (1.0e9, false), (0.0, true)] {
+            let mut r = clustered(shift);
+            if reverse {
+                r.reverse();
+            }
+            let p = prefix(&r);
+            let area = FoldArea::new(&r, &p).unwrap();
+            let n = r.len();
+            for start in 0..n {
+                for end in 0..n {
+                    let first = r[(start + 1) % n];
+                    let last = r[end];
+                    for (a, b) in [
+                        (r[start], r[(end + 1) % n]),
+                        (first, last),
+                        (pt(first.x + 5e-8, first.y), last),
+                        (first, pt(last.x, last.y - 5e-8)),
+                    ] {
+                        if area.rejects(&r, start, end, a, b) {
+                            let chain = Pocket { start, end, a, b, span: 0.0, length: 0.0 }.chain(&r);
+                            assert!(chain.len() < 3 || g::signed(&chain) >= -1e-6);
+                            certified += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(certified > 1000);
+
+        let r = clustered(0.0);
+        let p = prefix(&r);
+        let area = FoldArea::new(&r, &p).unwrap();
+        // This positive chain spans the seam and the exact duplicate but not
+        // the distinct interior duplicate. Near endpoints are still refused.
+        let (start, end) = (48, 24);
+        let first = r[start + 1];
+        let last = r[end];
+        assert!(area.rejects(&r, start, end, first, last));
+        assert!(!area.rejects(&r, start, end, pt(first.x + 5e-8, first.y), last));
+        assert!(!area.rejects(&r, start, end, first, pt(last.x, last.y - 5e-8)));
+        assert!(!area.rejects(&r, start, 30, first, r[30]));
+    }
 
     #[test]
     fn fold_edge_boxes_match_the_ordered_scalar_scan_at_the_gap() {

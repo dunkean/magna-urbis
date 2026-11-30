@@ -1,6 +1,6 @@
 //! Recursive quarter subdivision, lattice cuts and candidate validation.
 
-use super::field::{Field, TraceIndex, TraceParams};
+use super::field::{Field, TraceIndex, TraceParams, TraceReplay};
 use super::frames::frame;
 use super::streets::{add, len};
 use super::tissue::{smooth, zone_at};
@@ -128,25 +128,22 @@ fn cut_candidate(
         cfg.max_lane_grade
     };
     let index = index.get_or_init(|| TraceIndex::new(&pc.shape));
-    let trace = |limit| {
-        Some((
-            field.trace(&pc.shape, index, params, seed, heading + PI, limit)?,
-            field.trace(&pc.shape, index, params, seed, heading, limit)?,
-        ))
-    };
-    let Some((mut back, front)) =
-        trace(grade)
-            .or_else(|| trace(cfg.max_lane_grade))
-            .or_else(|| {
-                if cfg.allow_stairs {
-                    trace(cfg.max_stair_grade)
-                } else {
-                    None
-                }
-            })
-    else {
+    let mut back = TraceReplay::new(seed, heading + PI);
+    let mut front = TraceReplay::new(seed, heading);
+    let mut previous = None;
+    let limits = [Some(grade), Some(cfg.max_lane_grade), cfg.allow_stairs.then_some(cfg.max_stair_grade)];
+    if !limits.into_iter().flatten().any(|limit| {
+        if previous == Some(limit) {
+            return false;
+        }
+        previous = Some(limit);
+        field.trace(&pc.shape, index, params, limit, &mut back)
+            && field.trace(&pc.shape, index, params, limit, &mut front)
+    }) {
         return None;
-    };
+    }
+    let mut back = back.into_path();
+    let front = front.into_path();
     back.reverse();
     back.extend(front.into_iter().skip(1));
     // The 5 m integration steps carry no shape below half a metre.

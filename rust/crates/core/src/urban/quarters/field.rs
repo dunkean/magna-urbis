@@ -70,6 +70,30 @@ impl TraceParams {
     }
 }
 
+/// One half of a cut, retried at another grade on the same contour and field.
+/// The prefix that always took the first offered turn is unchanged at a
+/// higher grade: that same turn still passes, so no earlier choice can win.
+pub(super) struct TraceReplay {
+    seed: Point,
+    heading: f64,
+    path: Vec<Point>,
+    grade: f64,
+    stable: usize,
+    stable_heading: f64,
+    complete: bool,
+}
+
+impl TraceReplay {
+    pub(super) fn new(seed: Point, heading: f64) -> Self {
+        Self { seed, heading, path: Vec::new(), grade: f64::NEG_INFINITY,
+            stable: 0, stable_heading: heading, complete: false }
+    }
+
+    pub(super) fn into_path(self) -> Vec<Point> {
+        self.path
+    }
+}
+
 pub(super) struct Field<'a> {
     pub(super) regional: &'a RegionalIndex,
     pub(super) align_regional: bool,
@@ -339,23 +363,40 @@ impl Field<'_> {
         s: &Shape,
         index: &TraceIndex,
         params: &TraceParams,
-        seed: Point,
-        heading: f64,
         max_grade: f64,
-    ) -> Option<Vec<Point>> {
-        let mut out = vec![seed];
-        let mut cur = seed;
-        let mut head = heading;
+        replay: &mut TraceReplay,
+    ) -> bool {
+        if !(replay.grade <= max_grade) {
+            replay.stable = 0;
+            replay.stable_heading = replay.heading;
+            replay.complete = false;
+        }
+        replay.grade = max_grade;
+        if replay.complete {
+            return true;
+        }
+        let out = &mut replay.path;
+        out.truncate(replay.stable + 1);
+        if out.is_empty() {
+            out.push(replay.seed);
+        }
+        let mut cur = out[replay.stable];
+        let mut head = replay.stable_heading;
         let turn = (params.default.curvature + self.adaptation * 1.5) * 5.0 * PI / 180.0;
         let mut own = PathGrid::new();
+        for (i, leg) in out.windows(2).enumerate() {
+            own.insert(i, leg[0], leg[1]);
+        }
         let mut scratch = vec![];
-        for _ in 0..800 {
+        let mut stable = true;
+        for _ in replay.stable..800 {
             let a = self.angle(cur, params);
             let dh = (0..4)
                 .map(|k| delta(a + k as f64 * FRAC_PI_2, head))
-                .min_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+                .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+                .expect("four equivalent field headings");
             let desired = head + dh.clamp(-turn, turn);
-            let (next_heading, nx, ends) = [0.0, 0.12, -0.12, 0.28, -0.28, 0.5, -0.5, 0.8, -0.8]
+            let Some((next_heading, nx, ends, first)) = [0.0, 0.12, -0.12, 0.28, -0.28, 0.5, -0.5, 0.8, -0.8]
                 .into_iter()
                 .map(|offset| {
                     let h = desired + offset;
@@ -372,28 +413,38 @@ impl Field<'_> {
                                 y: p.y + (cur.y - p.y) * 1e-8,
                             },
                             true,
+                            offset == 0.0,
                         )
                     } else {
-                        (h, next, false)
+                        (h, next, false, offset == 0.0)
                     }
                 })
-                .find(|(_, next, _)| routing::segment_clear(self.surface, cur, *next, max_grade))?;
+                .find(|(_, next, _, _)| routing::segment_clear(self.surface, cur, *next, max_grade))
+            else {
+                return false;
+            };
             head = next_heading;
+            stable &= first;
             if ends {
                 out.push(nx);
-                return Some(out);
+                replay.complete = stable;
+                return true;
             }
             if !index.contains(s, nx) {
-                return None;
+                return false;
             }
-            if out.len() > 8 && own.hits(&out, out.len() - 7, cur, nx) {
-                return None;
+            if out.len() > 8 && own.hits(out, out.len() - 7, cur, nx) {
+                return false;
             }
             own.insert(out.len() - 1, cur, nx);
             out.push(nx);
             cur = nx;
+            if stable {
+                replay.stable += 1;
+                replay.stable_heading = head;
+            }
         }
-        None
+        false
     }
 }
 
