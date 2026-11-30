@@ -10,3 +10,6 @@ magna-urbis-core = { path = "../core" }
 magna-urbis-houses = { path = "../houses" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(all(windows, target_env = "msvc"))'.dependencies]
+mimalloc = "0.1.52"

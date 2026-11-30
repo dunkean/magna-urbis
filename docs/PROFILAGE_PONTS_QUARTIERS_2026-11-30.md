@@ -1,5 +1,7 @@
 # Où passent les secondes des quartiers sur les terrains indépendants ?
 
+**Bilan des quatre passes.** 44,810 → 22,625 s sur les dix terrains indépendants. [Tableaux complets depuis le moteur initial](GAINS_GENERATION_VILLES_2026-11-30.md)
+
 Moteur initial `1ffe1d80`, moteur précédent `03872a15`, moteur mesuré `6bbfc6c3`. Les dix villes sur dix reliefs distincts sont passées de **44,810 à 26,823 s** au total. Le gain médian par ville depuis l’initial est de **26,5 %**.
 
 | Ville | Initial (s) | Précédent (s) | Nouveau (s) | Gain depuis l’initial | Gain sur cette passe (s) |
@@ -60,7 +62,7 @@ Sur la série indépendante, la cible −50 % correspond à **22,405 s**. Il res
 | Premier pilote ponts | 32,705 | 24,686 | 3,375 | 310,48 |
 | Version retenue | 26,823 | 21,602 | 0,540 | 231,01 |
 
-Le pilote a ramené la principale demande de pont de **10 096 à 323 ms** sur la métropole. Les neuf autres cas ont pris plus de temps que sur le moteur précédent. La seconde passe réserve les index coûteux de contenance aux contours de terrain consultés à répétition, conserve le parcours simple pour les routes qui partagent leur départ et réutilise les segments de mur voisins quand le tracé des rues doit être vérifié plusieurs fois. Le moteur retenu accélère **9/10 villes** par rapport à la version précédemment publiée. [Mesures et piles du premier pilote](profilage-ponts-2674441b.json)
+Le pilote a ramené la principale demande de pont de **10 096 à 323 ms** sur la métropole. Les neuf autres cas ont pris plus de temps que sur le moteur précédent. La seconde passe réserve les index coûteux de contenance aux contours de terrain consultés à répétition, conserve le parcours simple pour les routes qui partagent leur départ et réutilise les segments de mur voisins quand le tracé des rues doit être vérifié plusieurs fois. Le moteur retenu accélère **9/10 villes** par rapport à la version précédemment publiée. [Mesures et sondes du premier pilote](profilage-ponts-2674441b.json)
 
 Le chargement urbain prépare désormais les champs de placement et de routage régionaux à leur première utilisation. Avec les routes figées du corpus, ce travail est évité. Pour une scène qui demande aussi de générer les routes, il est reporté à cette étape. Sur les cinq implantations avec demande régionale archivée, les réseaux produits au premier appel et au suivant correspondent intégralement à la référence après retrait du chronomètre.
 
@@ -78,3 +80,24 @@ Les piles ont été prélevées sur les threads actifs au début de la requête 
 | steppe-1500 | 88 | 15 (17,0 %) |
 
 Le premier pilote a passé 909 tests urbains. Deux échecs étaient également présents sur le moteur précédent, dans le catalogue portuaire et le catalogue des profils. Sur le moteur retenu, les 16 tests de géométrie et les 204 tests ciblés de placement, routage, géographie, fortification et taille passent (5 ignorés). La vérification WASM passe. La parité porte sur les produits du moteur, hors comparaison de pixels.
+
+## Allocateur du service natif Windows
+
+Un dernier essai `d33749d7` change uniquement l’allocateur Rust du service Windows (mimalloc 0.1.52). Les dix entrées de référence et leurs temps restent ceux des passages précédents. Chaque cas retenu pour l’essai démarre dans un processus neuf. Le pic mémoire est le maximum de la mémoire résidente du processus relevé jusqu’à la fin des cinq étapes.
+
+| Ville | Avant (s) | Avec mimalloc (s) | Quartiers (s) | Cycles (milliards) | Pic mémoire (Mio) |
+|---|---:|---:|---:|---:|---:|
+| isles-500 | 0,791 | 0,732 | 0,495 → 0,500 | 3,39 → 3,13 | 104 → 146 |
+| mountains-500 | 0,532 | 0,560 | 0,468 → 0,505 | 2,29 → 2,32 | 103 → 139 |
+| steppe-1500 | 1,801 | 1,668 | 1,542 → 1,435 | 7,18 → 6,56 | 92 → 129 |
+| river-2500 | 1,333 | 1,246 | 1,139 → 1,077 | 10,69 → 9,77 | 119 → 180 |
+| plateau-5000 | 1,164 | 1,101 | 0,994 → 0,991 | 8,62 → 9,26 | 124 → 178 |
+| sea-valley-10000 | 1,745 | 1,889 | 1,366 → 1,548 | 13,59 → 12,96 | 163 → 257 |
+| caldera-15000 | 2,276 | 2,112 | 1,955 → 1,779 | 23,14 → 19,89 | 207 → 257 |
+| estuary-15000 | 3,112 | 2,770 | 2,756 → 2,497 | 16,75 → 14,94 | 134 → 208 |
+| plain-20000 | 3,693 | 2,798 | 2,617 → 2,245 | 30,31 → 26,72 | 527 → 702 |
+| valley-100000 | 10,376 | 8,469 | 8,270 → 6,738 | 115,04 → 95,08 | 694 → 762 |
+
+Sur les dix terrains, le cumul passe de 26,823 à **23,345 s**. Depuis les 44,810 s du moteur initial, le gain global atteint **47,9 %**. La médiane des gains ville par ville est de 32,0 %. Les 50 produits de la série indépendante, les 50 de la série historique et les 15 des villes de contrôle concordent.
+
+Le service Windows retient cet allocateur. [Mesures détaillées](profilage-allocateur-d33749d7.json)

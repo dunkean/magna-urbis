@@ -496,6 +496,7 @@ impl Ord for Entry {
 const QUEUE_POPPED: u32 = u32::MAX;
 const HEAP_ARITY: usize = 4;
 const MIN_INDEXED_CELLS: usize = 65_536;
+const MIN_BRIDGE_HEIGHT_CELLS: usize = 512;
 
 #[derive(Default)]
 struct IndexedHeap {
@@ -616,8 +617,8 @@ pub(super) struct RoutePlanner<'a> {
     adaptation: f64,
     seam: f64,
     bank: bool,
-    /// A single-use spring trial can discard lattice grades above its only limit.
-    /// Other planners may ask the same edge about several limits.
+    /// The highest grade threshold this private planner will use. Lattice
+    /// inspections can reject an edge as soon as they exceed it.
     edge_limit: Option<f64>,
     surface: Surface<'a>,
     x0: f64,
@@ -629,7 +630,7 @@ pub(super) struct RoutePlanner<'a> {
     /// the end a search first read it from. Large single-use bank searches
     /// keep one canonical slot for the two directions of each edge.
     grades: Vec<f64>,
-    /// Heights of the exact lattice vertices for single-use bank searches.
+    /// Heights of exact lattice vertices for private spring and bridge searches.
     lattice_heights: Option<LatticeHeights>,
     /// Grade of each lattice edge inspected from its own cell towards the next (the two
     /// directions of an edge can differ in their last bits). Filled by the reachability flood
@@ -780,33 +781,36 @@ impl<'a> RoutePlanner<'a> {
     /// Grade of the lattice edge from `cell` to `next`, inspected in that direction.
     fn directed_grade(&mut self, cell: usize, next: usize, dir: usize) -> f64 {
         if self.directed.is_empty() {
-            if let Some(limit) = self.edge_limit {
-                let (a, b) = (self.position(cell), self.position(next));
-                let surface = self.surface;
-                if let Some(cache) = self.lattice_heights.as_mut() {
-                    return inspect_samples(surface, a, b, true, limit, cache.half, |point, sample| {
-                        let index = match sample {
-                            EdgeSample::Start => cell,
-                            EdgeSample::End => next,
-                            EdgeSample::Interior => return surface.height_at(point),
-                        };
-                        let height = &mut cache.values[index];
-                        if height.is_nan() {
-                            *height = surface.height_at(point);
-                        }
-                        *height
-                    }).unwrap_or(f64::INFINITY);
-                }
-                return inspect_until(surface, a, b, true, limit)
-                    .unwrap_or(f64::INFINITY);
-            }
-            return self.inspect(self.position(cell), self.position(next)).unwrap_or(f64::INFINITY);
+            return self.inspect_lattice_edge(cell, next);
         }
         let edge = cell * HEADINGS + dir;
         if self.directed[edge].is_nan() {
-            self.directed[edge] = self.inspect(self.position(cell), self.position(next)).unwrap_or(f64::INFINITY);
+            self.directed[edge] = self.inspect_lattice_edge(cell, next);
         }
         self.directed[edge]
+    }
+
+    fn inspect_lattice_edge(&mut self, cell: usize, next: usize) -> f64 {
+        let (a, b) = (self.position(cell), self.position(next));
+        let Some(limit) = self.edge_limit else {
+            return self.inspect(a, b).unwrap_or(f64::INFINITY);
+        };
+        let surface = self.surface;
+        let Some(cache) = self.lattice_heights.as_mut() else {
+            return inspect_until(surface, a, b, true, limit).unwrap_or(f64::INFINITY);
+        };
+        inspect_samples(surface, a, b, true, limit, cache.half, |point, sample| {
+            let index = match sample {
+                EdgeSample::Start => cell,
+                EdgeSample::End => next,
+                EdgeSample::Interior => return surface.height_at(point),
+            };
+            let height = &mut cache.values[index];
+            if height.is_nan() {
+                *height = surface.height_at(point);
+            }
+            *height
+        }).unwrap_or(f64::INFINITY)
     }
 
     fn edge_grade<const COMPACT: bool>(&mut self, cell: usize, next: usize, dir: usize) -> f64 {
@@ -984,6 +988,18 @@ impl<'a> RoutePlanner<'a> {
         self.route(start, end, max_grade)
     }
 
+    /// Try both grade limits on a fresh dry bridge planner and consume it, so
+    /// a later ungraded or raised fallback cannot see the capped edge cache.
+    pub(super) fn graded_bridge_approach(mut self, start: Point, end: Point, max_grade: f64) -> Option<Vec<Point>> {
+        debug_assert!(self.seam == 0.0 && self.grades.is_empty() && self.directed.is_empty());
+        let relaxed = 2.0 * max_grade;
+        if relaxed.is_finite() && relaxed > 0.0 {
+            self.edge_limit = Some(relaxed + 1e-8);
+        }
+        self.bridge_approach(start, end, max_grade)
+            .or_else(|| self.bridge_approach(start, end, relaxed))
+    }
+
     pub(super) fn route(&mut self, start: Point, end: Point, max_grade: f64) -> Option<Vec<Point>> {
         self.route_inner(start, end, max_grade, None)
     }
@@ -1094,6 +1110,15 @@ impl<'a> RoutePlanner<'a> {
         if goals.is_empty() {
             return None;
         }
+        let cells = self.nx * self.ny;
+        if self.edge_limit.is_some() && self.lattice_heights.is_none()
+            && (INDEXED || self.two_fronts && cells >= MIN_BRIDGE_HEIGHT_CELLS)
+        {
+            self.lattice_heights = Some(LatticeHeights {
+                half: self.surface.width / self.surface.height_resolution() as f64 * 0.5,
+                values: vec![f64::NAN; cells],
+            });
+        }
         // A goal across water or beyond a slope has no route, and the search would expand every
         // state it can reach to find that out. The flood settles it on cells; the search itself
         // is put off (`put_off`). Bank lattices keep their own check below, corridors run as asked.
@@ -1116,12 +1141,6 @@ impl<'a> RoutePlanner<'a> {
         if self.grades.is_empty() {
             let stride = if INDEXED { HALF_HEADINGS } else { HEADINGS };
             self.grades.resize(self.nx * self.ny * stride, f64::NAN);
-        }
-        if INDEXED && self.edge_limit.is_some() {
-            self.lattice_heights = Some(LatticeHeights {
-                half: self.surface.width / self.surface.height_resolution() as f64 * 0.5,
-                values: vec![f64::NAN; self.nx * self.ny],
-            });
         }
         if self.bank && !self.connected::<INDEXED>(&origins, &goals, max_grade) { return None; }
         if self.slots.is_empty() {
@@ -1707,6 +1726,79 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn graded_bridge_retries_keep_paths_and_usable_directed_grades() {
+        let n = 40;
+        let width = 160.0;
+        let height: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let (x, y) = ((i % n) as f64 * 4.0, (i / n) as f64 * 4.0);
+                (0.02 * x + 5.0 * (x / 13.0).sin() + 1.6 * (y / 9.0).cos()) as f32
+            })
+            .collect();
+        let water: Vec<u8> = (0..n * n)
+            .map(|i| {
+                let (x, y) = (i % n, i / n);
+                u8::from((27..30).contains(&x) || (13..17).contains(&x) && (12..22).contains(&y))
+            })
+            .collect();
+        let surface = Surface {
+            geometry: None, width, n, height: &height, water: &water,
+            interpolation: Default::default(),
+        };
+        let bounds = (4.3, 5.1, 147.2, 140.8);
+        let p = |x, y| Point { x, y };
+        let west = p(33.1, 60.7);
+        let pairs = [
+            (west, p(91.7, 64.2)), // route must go around the pond
+            (west, p(131.1, 66.8)), // disconnected across the river
+            (p(81.1, 85.4), p(89.3, 103.3)), // dry slope
+        ];
+        let max_grade = 0.17;
+        let relaxed = 2.0 * max_grade;
+        let limit = relaxed + 1e-8;
+        let path_bits = |path: Option<Vec<Point>>| {
+            path.map(|points| points.into_iter().map(|p| (p.x.to_bits(), p.y.to_bits())).collect::<Vec<_>>())
+        };
+        let mut cached_heights = false;
+        let mut clipped_edge = false;
+        for planner in [RoutePlanner::new, RoutePlanner::bank] {
+            for (start, end) in pairs {
+                for (a, b) in [(start, end), (end, start)] {
+                    let mut exact = planner(surface, bounds);
+                    let mut clipped = planner(surface, bounds);
+                    clipped.edge_limit = Some(limit);
+                    for grade in [max_grade, relaxed, max_grade] {
+                        assert_eq!(
+                            path_bits(clipped.bridge_approach(a, b, grade)),
+                            path_bits(exact.bridge_approach(a, b, grade)),
+                            "{a:?} to {b:?} at {grade}",
+                        );
+                        cached_heights |= clipped.lattice_heights.as_ref()
+                            .is_some_and(|cache| cache.values.iter().any(|height| height.is_finite()));
+                        for (candidate, reference) in [(&clipped.grades, &exact.grades), (&clipped.directed, &exact.directed)] {
+                            assert_eq!(candidate.len(), reference.len());
+                            for (&got, &expected) in candidate.iter().zip(reference) {
+                                clipped_edge |= expected.is_finite() && expected > limit;
+                                let expected = if expected > limit { f64::INFINITY } else { expected };
+                                assert_eq!(got.to_bits(), expected.to_bits());
+                            }
+                        }
+                    }
+                    let mut reference = planner(surface, bounds);
+                    let expected = reference.bridge_approach(a, b, max_grade)
+                        .or_else(|| reference.bridge_approach(a, b, relaxed));
+                    assert_eq!(
+                        path_bits(planner(surface, bounds).graded_bridge_approach(a, b, max_grade)),
+                        path_bits(expected),
+                    );
+                }
+            }
+        }
+        assert!(cached_heights);
+        assert!(clipped_edge);
     }
 
     #[test]

@@ -190,9 +190,9 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
         for (margin, fine) in [(30.0, false), (30.0, true), (150.0, true)] {
             if local && fine { continue; }
             let bounds = (a.x.min(b.x) - margin, a.y.min(b.y) - margin, a.x.max(b.x) + margin, a.y.max(b.y) + margin);
-            let mut planner = if fine { routing::RoutePlanner::bank(surface, bounds) } else { routing::RoutePlanner::new(surface, bounds) };
+            let planner = if fine { routing::RoutePlanner::bank(surface, bounds) } else { routing::RoutePlanner::new(surface, bounds) };
             if planner.bank_barrier(a, b) { continue; }
-            if let Some(path) = planner.bridge_approach(a, b, max_grade).or_else(|| planner.bridge_approach(a, b, 2.0 * max_grade)) { return Some(path); }
+            if let Some(path) = planner.graded_bridge_approach(a, b, max_grade) { return Some(path); }
         }
         if straight { return Some(vec![a, b]); }
         // A raised bank approach carries the road above a steep bed edge.

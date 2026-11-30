@@ -1,6 +1,6 @@
 # Génération sur dix terrains indépendants à l’échelle native
 
-**Dernière mesure sur les dix terrains à l’échelle.** Le temps cumulé passe de 44,810 à 26,823 s depuis le moteur initial. [Résultats par ville, coût des ponts et sondes des quartiers](PROFILAGE_PONTS_QUARTIERS_2026-11-30.md)
+**Bilan des quatre passes.** 44,810 → 22,625 s sur les dix terrains indépendants. [Tableaux complets depuis le moteur initial](GAINS_GENERATION_VILLES_2026-11-30.md)
 
 Les dix cartes ont chacune leur graine, leur relief, leur masque d’eau et leurs contours vectoriels propres. Les trois terrains procéduraux et les sept terrains Neural Python proviennent du catalogue de décors de production. Le décodeur et le transport de V2 ont exporté chacun à sa largeur d’origine et à 1 024 × 1 024 cellules. Les fichiers de hauteur, d’eau et de géométrie ont dix empreintes distinctes dans chacune des trois catégories.
 

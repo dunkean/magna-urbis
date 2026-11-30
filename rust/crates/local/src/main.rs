@@ -1,5 +1,9 @@
 //! Small loopback service sharing the exact native crates with the browser builds.
 //! Independent sessions retain terrain/urban layouts; rasters cross the boundary as bytes.
+#[cfg(all(windows, target_env = "msvc"))]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod forest;
 mod landuse;
 mod site;

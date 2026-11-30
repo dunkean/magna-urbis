@@ -36,6 +36,7 @@ use crate::rng::Rng;
 use crate::urban::{Layout, Morph, Parcel, ParcelConfig, Partition, Point, Shape};
 use crate::urban::geometry::{area, difference, intersection};
 use std::f64::consts::{PI, TAU};
+use std::sync::{Arc, OnceLock};
 
 #[path = "camp_forms.rs"]
 mod forms;
@@ -93,26 +94,44 @@ impl From<Plan> for Prepared {
 /// Whole-settlement plans laid out in the current probe scope
 /// (`probe_cache`): every camp block of a layout lays out the same figure, and
 /// the quarters run asks again on unchanged layouts. Keyed by the exact layout
-/// and morph bytes (a hit is the value a recomputation gives); blocks asking
-/// at the same time wait for the first instead of laying it out again.
-static PLANS: std::sync::Mutex<Option<std::collections::HashMap<Vec<u8>, std::sync::Arc<std::sync::OnceLock<std::sync::Arc<Prepared>>>>>> =
+/// and morph bytes (a hit is the value a recomputation gives).
+type PlanCell = OnceLock<Arc<Prepared>>;
+static PLANS: std::sync::Mutex<Option<std::collections::HashMap<Vec<u8>, Arc<PlanCell>>>> =
     std::sync::Mutex::new(None);
 pub(super) fn clear_probe_cache() {
     *PLANS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
-fn shared_plan(layout: &Layout, morph: &Morph, make: impl FnOnce() -> Plan) -> std::sync::Arc<Prepared> {
+fn shared_plan(layout: &Layout, morph: &Morph, make: impl FnOnce() -> Plan) -> Arc<Prepared> {
     if !super::super::probe_cache::enabled() {
-        return std::sync::Arc::new(make().into());
+        return Arc::new(make().into());
     }
     let (Ok(mut key), Ok(lanes)) = (serde_json::to_vec(layout),
-        serde_json::to_vec(&layout.structure.as_ref().map(|s| &s.gate_village_lanes))) else { return std::sync::Arc::new(make().into()) };
+        serde_json::to_vec(&layout.structure.as_ref().map(|s| &s.gate_village_lanes))) else { return Arc::new(make().into()) };
     key.push(0);
     key.extend(lanes);
     key.push(0);
     key.extend(morph.value.to_string().bytes());
     let cell = PLANS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default)
         .entry(key).or_default().clone();
-    cell.get_or_init(|| super::super::par::holding_cell(|| std::sync::Arc::new(make().into()))).clone()
+    let parallel_miss = matches!(layout.blocks.as_slice(), [block] if block.kind == "block")
+        && morph.text("campLayout") != "rows" && !morph.text("campForm").is_empty();
+    publish_plan(&cell, parallel_miss, make)
+}
+
+fn publish_plan(cell: &PlanCell, parallel_miss: bool, make: impl FnOnce() -> Plan) -> Arc<Prepared> {
+    if !parallel_miss {
+        // Several blocks can request this plan in the same sweep. A waiting
+        // worker must be able to see the first publisher finish on its own.
+        return cell.get_or_init(|| super::super::par::holding_cell(|| Arc::new(make().into()))).clone();
+    }
+    if let Some(plan) = cell.get() {
+        return plan.clone();
+    }
+    // One block has no sibling cuts asking for its plan. Compute outside the
+    // cell, so nested Rayon work can never wait for this plan from its own
+    // worker. An equal concurrent request can race to publish the same value.
+    let plan = Arc::new(make().into());
+    cell.get_or_init(|| plan).clone()
 }
 
 /// Clipped or inaccessible pitches do not house the population. Compare a
@@ -120,10 +139,32 @@ fn shared_plan(layout: &Layout, morph: &Morph, make: impl FnOnce() -> Plan) -> s
 /// in actual culturally admissible, road-connected homes. Scoring all blocks
 /// together preserves one common figure on both sides of a regional road.
 fn admitted_form(frame:&Frame,morph:&Morph,layout:&Layout)->(Vec<Tile>,Vec<Shape>) {
-    let mut best=forms::tiles(frame,morph,layout);
+    let best=forms::tiles(frame,morph,layout);
     let Some(pr)=&layout.programme else{return best;};
     let wanted:f64=pr.demands.iter().filter(|d|d.unit=="domesticUnits").map(|d|d.requested).sum();
     if wanted<=0.0{return best;}
+    // All candidates would draw and score the same plan. The score's
+    // scratch allocation and its warnings never leave the candidate; keep
+    // the exhaustive pass when explicitly auditing capacity diagnostics.
+    if forms::saturated_ring(frame, morph, layout) && std::env::var_os("URBAN_CAPACITY_DEBUG").is_none() {
+        return best;
+    }
+    let scored = scored_forms(frame, morph, layout, &pr.context.period, &best);
+    select_form(best, wanted, scored)
+}
+
+fn select_form(mut best: Plan, wanted: f64, scored: Vec<(Plan, f64)>) -> Plan {
+    let mut scored = scored.into_iter();
+    let Some((first,mut admitted))=scored.next() else{return best;};
+    best=first;
+    for (candidate,n) in scored {
+        if admitted>=wanted.ceil(){break;}
+        if n>admitted {best=candidate;admitted=n;}
+    }
+    best
+}
+
+fn scored_forms(frame: &Frame, morph: &Morph, layout: &Layout, period: &str, first: &Plan) -> Vec<(Plan, f64)> {
     let index=FrontageIndex::new(layout);let reached=regional_streets(layout);
     let score=|plan:&(Vec<Tile>,Vec<Shape>)| {
         let prepared=Prepared::from(plan.clone());
@@ -133,8 +174,8 @@ fn admitted_form(frame:&Frame,morph:&Morph,layout:&Layout)->(Vec<Tile>,Vec<Shape
             let native=|p:&Shape|contacts::street_contacts(p,layout,&index).into_iter().filter(|f|reached[f.street]).collect::<Vec<_>>();
             let mut fronts=native(&b.shape);
             let mut cells=assemble_with_contacts(&b.shape,bi,b.axis,&mut fronts,morph,&prepared,native);
-            let Some(c)=super::super::culture::contextual_mapping(&layout.culture,&pr.context.period,&b.zone,morph.text("plotOp"),"domestic") else{continue;};
-            let fallback=compact_fallback(&c.architecture_pack,&pr.context.period,&c.admissibility);
+            let Some(c)=super::super::culture::contextual_mapping(&layout.culture,period,&b.zone,morph.text("plotOp"),"domestic") else{continue;};
+            let fallback=compact_fallback(&c.architecture_pack,period,&c.admissibility);
             let mut admission=c.admissibility;admission.shared_access=true;
             let family=families::family(morph.text("plotOp"));
             qualify(&mut cells,&fronts,layout,&admission,fallback.as_ref(),family=="courtyard",family,None,matches!(b.zone.as_str(),"core"|"middle"),0.0);
@@ -147,18 +188,11 @@ fn admitted_form(frame:&Frame,morph:&Morph,layout:&Layout)->(Vec<Tile>,Vec<Shape
     // once (each a few seconds on a large camp); the choice reads them in the
     // same order as one after the other.
     let allowances=[1.15,1.0/ADMITTED,1.5];
-    let mut scored=super::super::par::map(&[None,Some(allowances[0]),Some(allowances[1]),Some(allowances[2])],|_,a:&Option<f64>| {
-        let plan=match a { None=>best.clone(), Some(a)=>forms::tiles_with_allowance(frame,morph,layout,*a) };
+    super::super::par::map(&[None,Some(allowances[0]),Some(allowances[1]),Some(allowances[2])],|_,a:&Option<f64>| {
+        let plan=match a { None=>(*first).clone(), Some(a)=>forms::tiles_with_allowance(frame,morph,layout,*a) };
         let n=score(&plan);
         (plan,n)
-    }).into_iter();
-    let Some((first,mut admitted))=scored.next() else{return best;};
-    best=first;
-    for (candidate,n) in scored {
-        if admitted>=wanted.ceil(){break;}
-        if n>admitted {best=candidate;admitted=n;}
-    }
-    best
+    })
 }
 
 /// What a tile of the camp holds.
@@ -1257,6 +1291,63 @@ mod tests {
             "warnings": []
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn one_block_ordu_keeps_candidate_scores_and_plan_across_threads() {
+        let shape = rectangle(-200.0, -77.0, 200.0, 260.0);
+        let mut l = layout(&shape);
+        l.culture = "mongol-ordu".into();
+        l.programme = Some(serde_json::from_value(serde_json::json!({
+            "version": 1, "population": 350, "context": {}, "cultures": [],
+            "demands": [{"id":"domestic", "role":"dwelling", "function":"domestic",
+                "unit":"domesticUnits", "requested":60.0, "targetArea":4200.0,
+                "targetFrontage":4.0, "provenance":[], "requires":[], "parcelCapacity":0.0,
+                "builtCapacity":0.0, "openCapacity":0.0, "deficit":60.0, "reasons":[]}],
+            "reservations":[], "allocations":[], "adjacency":[], "environment":[],
+            "reconciliationPasses":0, "warnings":[]
+        })).unwrap());
+        let morph = Morph {
+            value: crate::urban::catalogue()["presets"]["mongol-ordu/village"]["params"].clone(),
+        };
+        assert_eq!(morph.text("campForm"), "court");
+        let shape_bytes = |tiles: &[Tile], paths: &[Shape]| {
+            let tiles: Vec<_> = tiles.iter().map(|t| (&t.shape, t.hold as u8, t.nominal.to_bits(), t.cut)).collect();
+            serde_json::to_vec(&(tiles, paths)).unwrap()
+        };
+        let measure = |threads| crate::urban::par::with_threads(threads, || {
+            let frame = Frame::of(&l);
+            let base = forms::tiles(&frame, &morph, &l);
+            let scores: Vec<_> = scored_forms(&frame, &morph, &l, "", &base).into_iter()
+                .map(|((tiles, paths), score)| (score.to_bits(), shape_bytes(&tiles, &paths)))
+                .collect();
+            let cell = PlanCell::new();
+            let selected = publish_plan(&cell, threads > 1, || admitted_form(&frame, &morph, &l));
+            (scores, shape_bytes(&selected.tiles, &selected.paths))
+        });
+        let serial = measure(1);
+        assert_eq!(serial.0.len(), 4);
+        assert!(serial.0.iter().any(|(_, form)| form != &serial.0[0].1));
+        assert!(serial.0.iter().any(|(_, form)| form == &serial.1));
+        assert_eq!(measure(4), serial);
+    }
+
+    #[test]
+    fn one_block_misses_can_publish_during_nested_parallel_work() {
+        let cell = PlanCell::new();
+        let plans = crate::urban::par::with_threads(4, || {
+            crate::urban::par::map(&[0; 8], |_, _| {
+                publish_plan(&cell, true, || {
+                    let tiles = crate::urban::par::map(&[0; 4], |i, _| Tile {
+                        shape: rectangle(i as f64, 0.0, i as f64 + 1.0, 1.0),
+                        hold: Hold::Dwelling, nominal: 1.0, cut: false,
+                    });
+                    (tiles, vec![])
+                })
+            })
+        });
+        assert_eq!(plans[0].tiles.len(), 4);
+        assert!(plans.iter().all(|p| Arc::ptr_eq(p, &plans[0])));
     }
 
     /// Invariant: a kraal is a central byre ringed by whole hut lots facing

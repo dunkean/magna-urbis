@@ -1,6 +1,8 @@
 use crate::{Point, Shape, normalized, polygon, signed};
+use geo::bool_ops::{FillRule, OpType};
 use geo::{Area, BooleanOps, Coord, LineString, Polygon};
-use std::cell::OnceCell;
+use i_overlay::float::overlay::{FloatOverlay, OverlayOptions};
+use std::cell::{Cell, OnceCell};
 use std::sync::OnceLock;
 
 pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
@@ -68,7 +70,7 @@ pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
 
 pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
-        span([a, b]),
+        || span([a, b]),
         |r| intersect_operands(operand(a, r).as_ref(), operand(b, r).as_ref()),
         // Conservative: an unresolvable piece claims no area.
         Vec::new,
@@ -76,23 +78,89 @@ pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
 }
 pub fn difference(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
-        span([a, b]),
+        || span([a, b]),
         |r| subtract_operands(operand(a, r), operand(b, r).as_ref()),
         // Conservative: never claim area that may lie inside `b`.
         Vec::new,
     )
 }
 
+// Most cadastral cuts intersect two small exterior rings. Keep the split,
+// graph and extraction buffers for the next cut on this worker. Complex
+// outlines continue through geo so a coastline cannot size the worker cache.
+const SMALL_RING_POINTS: usize = 64;
+struct SmallOverlay {
+    solver: FloatOverlay<[f64; 2], f64>,
+    subject: Vec<[f64; 2]>,
+    clip: Vec<[f64; 2]>,
+}
+thread_local! {
+    static SMALL_OVERLAY: Cell<Option<Box<SmallOverlay>>> = const { Cell::new(None) };
+}
+
+fn binary_overlay(subject: &Polygon<f64>, clip: &Polygon<f64>, op: OpType) -> Vec<Shape> {
+    let small = |p: &Polygon<f64>| {
+        p.interiors().is_empty() && (4..=SMALL_RING_POINTS + 1).contains(&p.exterior().0.len())
+    };
+    if !small(subject) || !small(clip) {
+        return shapes(subject.boolean_op(clip, op));
+    }
+    let contours = SMALL_OVERLAY.with(|slot| {
+        // A panic drops this solver. The retry starts with fresh buffers.
+        let mut scratch = slot.take().unwrap_or_else(|| {
+            Box::new(SmallOverlay {
+                solver: FloatOverlay::new_empty(OverlayOptions::ogc(), Default::default(), 0),
+                subject: Vec::new(),
+                clip: Vec::new(),
+            })
+        });
+        let copy_path = |p: &Polygon<f64>, to: &mut Vec<[f64; 2]>| {
+            // geo passes the implicitly closed path to i_overlay.
+            let ring = &p.exterior().0;
+            to.clear();
+            to.extend(ring[..ring.len() - 1].iter().map(|c| [c.x, c.y]));
+        };
+        let SmallOverlay {
+            solver,
+            subject: a,
+            clip: b,
+        } = scratch.as_mut();
+        copy_path(subject, a);
+        copy_path(clip, b);
+        // reinit derives the adapter from both current paths, in the same
+        // order as geo. OGC has a zero area threshold on every adapter.
+        solver.reinit_with_subj_and_clip(a.as_slice(), b.as_slice());
+        let out = solver.overlay(op.into(), FillRule::EvenOdd);
+        slot.set(Some(scratch));
+        out
+    });
+    let polygons = contours
+        .into_iter()
+        .map(|shape| {
+            let mut rings = shape.into_iter().map(|path| {
+                let mut line = LineString(path.into_iter().map(|[x, y]| Coord { x, y }).collect());
+                line.close();
+                line
+            });
+            Polygon::new(
+                rings.next().unwrap_or_else(LineString::empty),
+                rings.collect(),
+            )
+        })
+        .collect();
+    shapes(geo::MultiPolygon(polygons))
+}
+
 fn intersect_operands(p: Option<&Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<Shape> {
     match (p, q) {
-        (Some(p), Some(q)) => shapes(p.intersection(q)),
+        (Some(p), Some(q)) => binary_overlay(p, q, OpType::Intersection),
         _ => Vec::new(),
     }
 }
 
 fn subtract_operands(p: Option<Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<Shape> {
     match (p, q) {
-        (Some(p), Some(q)) => shapes(p.difference(q)),
+        (Some(p), Some(q)) => binary_overlay(&p, q, OpType::Difference),
         (Some(p), None) => shapes(geo::MultiPolygon(vec![p])),
         (None, _) => Vec::new(),
     }
@@ -134,7 +202,7 @@ impl PreparedClip {
         op: impl Fn(Option<Polygon<f64>>, Option<&Polygon<f64>>) -> Vec<Shape>,
     ) -> Vec<Shape> {
         overlay(
-            self.bounds.include(subject).unit(),
+            || self.bounds.include(subject).unit(),
             |reduce| {
                 let subject = operand(subject, reduce);
                 if matches!(reduce, Reduce::Exact) {
@@ -155,7 +223,6 @@ impl PreparedClip {
 /// if the solver retries with a different tolerance.
 pub struct PreparedSubject<'a> {
     shape: &'a Shape,
-    bounds: OperandBounds,
     exact: OnceCell<Option<Polygon<f64>>>,
 }
 
@@ -163,14 +230,18 @@ impl<'a> PreparedSubject<'a> {
     pub fn new(shape: &'a Shape) -> Self {
         Self {
             shape,
-            bounds: OperandBounds::EMPTY.include(shape),
             exact: OnceCell::new(),
         }
     }
 
     pub fn intersect_ring(&self, clip: &[Point]) -> Vec<Shape> {
         overlay(
-            self.bounds.include_ring(clip).unit(),
+            || {
+                OperandBounds::EMPTY
+                    .include(self.shape)
+                    .include_ring(clip)
+                    .unit()
+            },
             |reduce| {
                 let reduced_subject;
                 let subject = if matches!(reduce, Reduce::Exact) {
@@ -190,7 +261,7 @@ impl<'a> PreparedSubject<'a> {
 /// Subtract a region of already unioned polygons in a single overlay.
 pub fn difference_many(subject: &Shape, clips: &[Shape]) -> Vec<Shape> {
     overlay(
-        span(std::iter::once(subject).chain(clips.iter())),
+        || span(std::iter::once(subject).chain(clips.iter())),
         |r| {
             let Some(p) = operand(subject, r) else {
                 return Vec::new();
@@ -282,10 +353,17 @@ fn span<'s>(shapes: impl IntoIterator<Item = &'s Shape>) -> f64 {
 /// sub-resolution reduction, then on 1 mm and 1 cm snapped operands, then
 /// return `conservative()` (counted by `overlay_fallbacks`). Only the overlay
 /// itself is guarded; with panic=abort (wasm) it is a plain call.
-fn overlay<T>(unit: f64, op: impl Fn(Reduce) -> T, conservative: impl FnOnce() -> T) -> T {
+fn overlay<T>(
+    unit: impl FnOnce() -> f64,
+    op: impl Fn(Reduce) -> T,
+    conservative: impl FnOnce() -> T,
+) -> T {
+    if let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| op(Reduce::Exact))) {
+        return out;
+    }
+    // Only the retry tolerance needs a scan of the original operand bounds.
     let ladder = [
-        Reduce::Exact,
-        Reduce::Within(SLIVER_UNITS * unit),
+        Reduce::Within(SLIVER_UNITS * unit()),
         Reduce::Grid(GRID),
         Reduce::Grid(GRID * 10.0),
     ];
@@ -450,9 +528,8 @@ fn operand_rings(outer: &[Point], holes: &[Vec<Point>], reduce: Reduce) -> Optio
 /// Reduced union; if the overlay cannot resolve it, the conservative result is
 /// the (possibly overlapping) inputs themselves, so coverage is never lost.
 pub fn union(shapes: &[Shape]) -> Vec<Shape> {
-    let unit = span(shapes);
     overlay(
-        unit,
+        || span(shapes),
         |r| {
             let ps: Vec<_> = shapes.iter().filter_map(|s| operand(s, r)).collect();
             self::shapes(geo::algorithm::bool_ops::unary_union(&ps))
@@ -535,6 +612,126 @@ mod tests {
         }
         assert_eq!(exact_lengths, [6, 6]);
         assert_eq!(retry_lengths, [6, 5]);
+    }
+
+    fn assert_small_overlay_matches_geo(subject: &Polygon<f64>, clip: &Polygon<f64>) {
+        for op in [OpType::Difference, OpType::Intersection] {
+            let fresh = shapes(subject.boolean_op(clip, op));
+            let reused = binary_overlay(subject, clip, op);
+            assert_eq!(
+                serde_json::to_vec(&fresh).unwrap(),
+                serde_json::to_vec(&reused).unwrap(),
+                "{op:?} with subject {subject:?} and clip {clip:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn small_overlay_reuse_matches_geo_across_adapters_and_operations() {
+        // Alternate extents in the same worker. Difference can return two
+        // exteriors, a hole, an unchanged polygon or an empty result.
+        for (x, y, size) in [
+            (0.0, -0.0, 5.0),
+            (1.0e7, -2.0e6, 0.5),
+            (-80.0, 23.0, 2222.0),
+        ] {
+            let subject = polygon(&rectangle(x, y, x + size, y + size));
+            for clip in [
+                rectangle(x + size * 0.2, y - size, x + size * 0.7, y + size * 1.5),
+                rectangle(
+                    x + size * 0.3,
+                    y + size * 0.3,
+                    x + size * 0.7,
+                    y + size * 0.7,
+                ),
+                rectangle(x + size, y, x + size * 2.0, y + size),
+                rectangle(x - size, y - size, x + size * 2.0, y + size * 2.0),
+            ] {
+                let clip = polygon(&clip);
+                assert_small_overlay_matches_geo(&subject, &clip);
+            }
+        }
+    }
+
+    #[test]
+    fn small_overlay_reuse_preserves_oblique_notches_and_grid_contacts() {
+        use i_overlay::i_float::adapter::FloatPointAdapter;
+
+        // The subject has two prongs. Shear both axes so shared edges and
+        // narrow slivers are oblique to the overlay's integer grid.
+        for (x, y, scale) in [
+            (0.0, 0.0, 1.0),
+            (1.0e6, -2.0e6, 0.5),
+            (-8.0e6, 3.0e6, 128.0),
+        ] {
+            let shape = |ring: &[(f64, f64)]| Shape {
+                outer: ring
+                    .iter()
+                    .map(|&(u, v)| Point {
+                        x: x + scale * (u + 0.25 * v),
+                        y: y + scale * (v - 0.125 * u),
+                    })
+                    .collect(),
+                holes: vec![],
+            };
+            let subject = polygon(&shape(&[
+                (0., 0.),
+                (16., 0.),
+                (16., 12.),
+                (12., 12.),
+                (12., 4.),
+                (4., 4.),
+                (4., 12.),
+                (0., 12.),
+            ]));
+            let mut crossbar = shape(&[
+                (-2., 5.),
+                (18., 5.),
+                (18., 10.),
+                (9., 10.),
+                (9., 8.),
+                (7., 8.),
+                (7., 10.),
+                (-2., 10.),
+            ]);
+            // Two separate polygons must keep their order and ring starts,
+            // including when the concave clip's own starting vertex changes.
+            assert_eq!(subject.intersection(&polygon(&crossbar)).0.len(), 2);
+            for _ in 0..2 {
+                assert_small_overlay_matches_geo(&subject, &polygon(&crossbar));
+                crossbar.outer.reverse();
+                crossbar.outer.rotate_left(3);
+            }
+            for ring in [
+                // Touch only the tip of a prong, or share part of its top edge.
+                [(4., 12.), (6., 13.), (5., 15.), (3., 14.)],
+                [(2., 12.), (4., 12.), (4., 14.), (2., 14.)],
+                // A thin through-cut leaves a substantial region on both sides.
+                [(1., -1.), (1.03125, -1.), (1.0625, 13.), (1.03125, 13.)],
+            ] {
+                assert_small_overlay_matches_geo(&subject, &polygon(&shape(&ring)));
+            }
+
+            // The bar's lower edge coincides with the bottom of the notch.
+            // Its span in x fixes the joint adapter scale as it moves in y.
+            // Test offsets on both sides of a half-step and a full step.
+            let bar = shape(&[(-2., 4.), (18., 4.), (18., 9.), (-2., 9.)]);
+            let extent: Vec<[f64; 2]> = subject
+                .exterior()
+                .0
+                .iter()
+                .map(|c| [c.x, c.y])
+                .chain(bar.outer.iter().map(|p| [p.x, p.y]))
+                .collect();
+            let step = FloatPointAdapter::with_iter(extent.iter()).inv_scale;
+            for offset in [-1.01, -0.51, -0.49, 0.0, 0.49, 0.51, 1.01] {
+                let mut moved = bar.clone();
+                for point in &mut moved.outer {
+                    point.y += offset * step;
+                }
+                assert_small_overlay_matches_geo(&subject, &polygon(&moved));
+            }
+        }
     }
 
     #[test]
