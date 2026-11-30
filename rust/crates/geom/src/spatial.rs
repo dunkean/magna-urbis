@@ -202,14 +202,12 @@ pub fn band_within(
 pub struct ContainmentIndex {
     bounds: (f64, f64, f64, f64),
     /// A rectangle needs no rows: its right and upper boundaries are open.
-    rows: Vec<ContainmentRow>,
+    rows: Vec<Vec<(Point, Point)>>,
     height: f64,
+    columns: Option<Box<[LazyRayColumns]>>,
 }
 
-enum ContainmentRow {
-    Edges(Vec<(Point, Point)>),
-    Columns(Box<RayColumns>),
-}
+type LazyRayColumns = std::sync::OnceLock<Option<Box<RayColumns>>>;
 
 /// In crowded rows, most edges are wholly left or right of a query column.
 /// Left edges cannot cross a rightward ray. Right edges contribute exactly
@@ -222,6 +220,7 @@ struct RayColumns {
 }
 
 const RAY_COLUMNS: usize = 8;
+const CROWDED_ROW_EDGES: usize = 32;
 
 #[derive(Default)]
 struct RayColumn {
@@ -249,9 +248,6 @@ impl RayColumns {
     }
 
     fn new(edges: &[(Point, Point)]) -> Option<Self> {
-        if edges.len() < 32 {
-            return None;
-        }
         let mut spans = Vec::with_capacity(edges.len());
         let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
         for &(a, b) in edges {
@@ -310,6 +306,16 @@ fn containment_row(y: f64, low: f64, height: f64, count: usize) -> usize {
 
 impl ContainmentIndex {
     pub fn new(shape: &Shape) -> Self {
+        Self::build(shape, false)
+    }
+
+    /// Prepare a fixed outline for repeated probes. A crowded row builds its
+    /// secondary index on its first query.
+    pub fn for_repeated_queries(shape: &Shape) -> Self {
+        Self::build(shape, true)
+    }
+
+    fn build(shape: &Shape, repeated: bool) -> Self {
         let bounds = bbox(shape);
         let height = (bounds.3 - bounds.1).max(1e-12);
         if shape.holes.is_empty()
@@ -322,7 +328,7 @@ impl ContainmentIndex {
             && (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x
                 || a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y)
         {
-            return Self { bounds, rows: Vec::new(), height };
+            return Self { bounds, rows: Vec::new(), height, columns: None };
         }
         // A long coastline should not scan scores of unrelated edges for
         // every exact shore probe. Small rings keep a small index.
@@ -346,20 +352,13 @@ impl ContainmentIndex {
                 }
             }
         }
-        let rows = rows
-            .into_iter()
-            .map(|edges| {
-                if let Some(columns) = RayColumns::new(&edges) {
-                    ContainmentRow::Columns(Box::new(columns))
-                } else {
-                    ContainmentRow::Edges(edges)
-                }
-            })
-            .collect();
+        let columns = (repeated && rows.iter().any(|row| row.len() >= CROWDED_ROW_EDGES))
+            .then(|| std::iter::repeat_with(LazyRayColumns::new).take(count).collect());
         Self {
             bounds,
             rows,
             height,
+            columns,
         }
     }
     /// The original shape's bounds, retained with its parity index.
@@ -376,10 +375,15 @@ impl ContainmentIndex {
         if !(x0 <= p.x && p.x <= x1 && y0 <= p.y && p.y <= y1) {
             return false;
         }
-        match &self.rows[containment_row(p.y, y0, self.height, self.rows.len())] {
-            ContainmentRow::Edges(edges) => ray_parity(edges, p, false),
-            ContainmentRow::Columns(columns) => columns.contains(p),
+        let row = containment_row(p.y, y0, self.height, self.rows.len());
+        let edges = &self.rows[row];
+        if edges.len() >= CROWDED_ROW_EDGES
+            && let Some(columns) = &self.columns
+            && let Some(columns) = columns[row].get_or_init(|| RayColumns::new(edges).map(Box::new))
+        {
+            return columns.contains(p);
         }
+        ray_parity(edges, p, false)
     }
 }
 type Box4 = (f64, f64, f64, f64);
@@ -601,10 +605,10 @@ mod tests {
                 ]
             })
             .collect();
-        let index = ContainmentIndex::new(&shape);
-        assert!(
-            index.rows.iter().any(|row| matches!(row, ContainmentRow::Columns(_)))
-        );
+        assert!(ContainmentIndex::new(&shape).columns.is_none());
+        let index = ContainmentIndex::for_repeated_queries(&shape);
+        let columns = index.columns.as_ref().unwrap();
+        assert!(columns.iter().all(|row| row.get().is_none()));
         for ring in &shape.holes {
             for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
                 for y in [a.y, b.y, (a.y + b.y) * 0.5] {
@@ -618,6 +622,7 @@ mod tests {
                 }
             }
         }
+        assert!(columns.iter().any(|row| row.get().is_some_and(Option::is_some)));
     }
 
     #[test]

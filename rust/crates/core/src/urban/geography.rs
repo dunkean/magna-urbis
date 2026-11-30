@@ -275,7 +275,7 @@ impl Geography {
         }
         let mut result = Self::build(land, water, width);
         result.springs = input.springs;
-        result.solid_index = solid.iter().map(g::ContainmentIndex::new).collect();
+        result.solid_index = solid.iter().map(g::ContainmentIndex::for_repeated_queries).collect();
         Ok(result)
     }
     /// Whether any solid rock is set (an Underdark map).
@@ -320,8 +320,8 @@ impl Geography {
         }
         let mut result = Self {
             springs: vec![],
-            land_index: land.iter().map(g::ContainmentIndex::new).collect(),
-            water_index: water.iter().map(g::ContainmentIndex::new).collect(),
+            land_index: land.iter().map(g::ContainmentIndex::for_repeated_queries).collect(),
+            water_index: water.iter().map(g::ContainmentIndex::for_repeated_queries).collect(),
             solid_index: vec![],
             land: land.into_iter().map(PreparedClip::new).collect(),
             water: water.into_iter().map(PreparedClip::new).collect(),
