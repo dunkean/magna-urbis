@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { fakeWorld } from '../scripts/fakeworld';
+import { fakeWorld, mockCanvas, MockPath2D } from '../scripts/fakeworld';
 import { createCanvasRenderer, type CanvasLike } from '../src/render/canvas';
 import { CartographyContext } from '../src/render/cartography/context';
 import { markDatedDrawing } from '../src/render/gpu/recorder';
@@ -18,6 +18,8 @@ import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { buildScene, type Scene } from '../src/render/scene';
 import type { RoadLook } from '../src/render/composition';
+import { setDisplayAppearanceQuality } from '../src/render/displayQuality';
+import { forestLandPaint } from '../src/render/landuseForestTone';
 
 vi.mock('../src/render/live/overlayLayer', () => ({ createOverlayLayer: vi.fn(() => ({ dispose() {} })) }));
 function regionWorld() {
@@ -37,6 +39,42 @@ function regionWorld() {
   ];
   return world;
 }
+it('fills the light overlay forest and reuses each ownership-specific backdrop', () => {
+  const world = regionWorld();
+  world.roads = [];
+  world.landuse!.areas.push({
+    kind: 'forest',
+    poly: [
+      { x: 64, y: 64 },
+      { x: 300, y: 64 },
+      { x: 300, y: 300 },
+      { x: 64, y: 300 },
+    ],
+  });
+  const { canvas, log, reset } = mockCanvas(512, 512);
+  const terrain = vi.fn((_world, _palette, _groundWoods: boolean) => null);
+  let groundWoods = false;
+  setDisplayAppearanceQuality('light');
+  const overlay = createCanvasRenderer(canvas as CanvasLike, world, 'parchment', { raster: false, transparentBackground: true, Path2D: MockPath2D as unknown as new () => Path2D, terrain, groundTrees: () => groundWoods });
+  try {
+    const view = { cx: 256, cy: 256, scale: 1 };
+    const forest = () => log.fills.filter(fill => fill.alpha === forestLandPaint(overlay.palette).alpha);
+    overlay.draw(view, { stepwise: true });
+    expect(forest()).toHaveLength(1);
+    reset();
+    groundWoods = true;
+    overlay.draw(view, { stepwise: false });
+    expect(forest()).toHaveLength(0);
+    reset();
+    groundWoods = false;
+    overlay.draw(view, { stepwise: true });
+    expect(forest()).toHaveLength(1);
+    expect(terrain.mock.calls.map(([, , owned]) => owned)).toEqual([false, true]);
+  } finally {
+    overlay.dispose();
+    setDisplayAppearanceQuality('full');
+  }
+});
 it('keeps the V2 overlay renderer and scene through a change of road colours', async () => {
   const scenes = new Map<string, Scene>();
   const get = (key: string, build: () => Scene) => {

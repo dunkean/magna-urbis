@@ -20,7 +20,7 @@ vi.mock('../src/render/contourRaster', async importOriginal => {
     },
   };
 });
-vi.mock('../src/render/composition', () => ({ contourDrawOf: () => ({ detail: 'fixed', sparse: false, opacity: 1 }) }));
+vi.mock('../src/render/composition', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/composition')>()), contourDrawOf: () => ({ detail: 'fixed', sparse: false, opacity: 1 }) }));
 vi.mock('../../rust/bridge/fantasyTerrain', () => ({ isFantasyStyle: () => false }));
 vi.mock('../src/v2/terrainSettings', () => ({ effectiveTerrainSettings: vi.fn(() => ({ relief: 'hills' })) }));
 vi.mock('../src/render/terrainStyle', () => ({ terrainStyle: (_style: string, colors?: { contour: string }) => ({ palette: { contour: colors?.contour ?? '#987654', contourOpacity: 0.4, contourThinW: 1, contourIndexW: 1.6 } }) }));
@@ -33,7 +33,7 @@ afterEach(() => {
 it('does not record the nonzero-interval placeholder while the fixed terrain set is still in its worker', () => {
   vi.useFakeTimers();
   const map = {
-    resolved: { composition: { recipe: { ground: { look: 'atlas' } } }, ground: { style: 'atlas', contours: true }, palette: {} },
+    resolved: { composition: { recipe: { ground: { look: 'atlas', variant: 'atlas' } } }, ground: { style: 'atlas', contours: true }, palette: {} },
     native: { width: 6000, caveMask: new Uint8Array() },
     world: { mapSize: 6000 },
     exportLayers: {},

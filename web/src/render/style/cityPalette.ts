@@ -1,0 +1,52 @@
+import type { CityPalette } from '../city/model/contract';
+import { atlasTownQuarters } from './styles/atlas';
+import { parchmentTownHatch, parchmentTownInk, parchmentTownSnow, parchmentWallTones } from './styles/parchment';
+export { nightTownInk } from './styles/parchment-night';
+
+export type TownInk = typeof parchmentTownInk;
+export const defaultTownInk = parchmentTownInk;
+export const defaultTownHatch = parchmentTownHatch;
+
+export interface CityPaletteLook {
+  engravedPlan?: { ink: TownInk; snow: typeof parchmentTownSnow; wall: typeof parchmentWallTones };
+  flatInk?: { wall: typeof parchmentWallTones; block: string; parcel: string };
+  moat: { water: string; edge: string; dam: string; earth?: string };
+  glacis: { fill: string; fillAlpha: number; edge: string; edgeAlpha: number };
+  monochrome?: true;
+  naturalMaterials?: true;
+  quarterColors?: readonly string[];
+  roofSepia?: { strength: number; paperMix: number };
+  roofWash?: number;
+  roofRelief?: number;
+  snowBreakup?: number;
+  streetPalette?: CityPalette;
+  nightStreet: string;
+}
+
+const DEFAULT: CityPaletteLook = { nightStreet: '#242e3b', moat: { water: '#93b8c6', edge: '#5a544a', dam: '#8f8778' }, glacis: { fill: '#d8ccb0', fillAlpha: 0.35, edge: '#8f8268', edgeAlpha: 0.35 } };
+const inkWall = { edge: '#3c3024', fill: '#e3d1b5', tower: '#6b5640', gate: '#5c4a37', dark: '#3c3024' };
+const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
+  parchment: {
+    engravedPlan: { ink: parchmentTownInk, snow: parchmentTownSnow, wall: parchmentWallTones },
+    moat: { water: '#bccbc8', edge: parchmentWallTones.edge, dam: parchmentWallTones.tower, earth: '#d8c79a' },
+    glacis: { fill: '#efe4c4', fillAlpha: 0.6, edge: parchmentWallTones.edge, edgeAlpha: 0.3 },
+    monochrome: true,
+    roofSepia: { strength: 0.86, paperMix: 0.12 },
+    snowBreakup: 0.65,
+    nightStreet: '#647b95',
+  },
+  ink: {
+    ...DEFAULT,
+    flatInk: { wall: inkWall, block: inkWall.fill, parcel: '#eee0c9' },
+    moat: { water: '#c9d3cc', edge: inkWall.edge, dam: inkWall.edge, earth: '#c9b48f' },
+    glacis: { fill: inkWall.fill, fillAlpha: 0.4, edge: inkWall.edge, edgeAlpha: 0.3 },
+    monochrome: true,
+    roofSepia: { strength: 0.38, paperMix: 0.28 },
+    roofRelief: 0.85,
+  },
+  terrain: { ...DEFAULT, naturalMaterials: true, snowBreakup: 1, streetPalette: 'parchment' },
+  atlas: { ...DEFAULT, quarterColors: atlasTownQuarters, roofWash: 0.12 },
+  growth: { ...DEFAULT, roofWash: 0.06 },
+};
+
+export const cityPaletteLook = (palette: string | undefined): CityPaletteLook => (palette && CITY_PALETTES[palette as CityPalette]) || DEFAULT;

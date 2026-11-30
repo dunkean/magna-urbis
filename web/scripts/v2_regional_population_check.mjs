@@ -1,14 +1,14 @@
 /** Regional UI, portable overrides, population contrast and real native placement. */
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const out = 'out/regional-population';
 await mkdir(out, { recursive: true });
 const moduleUrl = file => '/@fs/' + fileURLToPath(new URL(`../src/v2/${file}`, import.meta.url)).replaceAll('\\', '/');
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1050 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1050 }, acceptDownloads: true });
+const page = await capturePage(browser);
 page.setDefaultTimeout(30000);
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));

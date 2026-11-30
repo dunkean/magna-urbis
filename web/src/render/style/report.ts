@@ -9,14 +9,13 @@ import { isTilted } from '../world/camera';
 import { PASSES, type PassName } from '../../v2/passes/pass';
 import type { ExactFrameLayers } from '../../v2/display/exactFrame';
 import type { NativeCityMapStats } from '../../v2/nativeCityMap';
-import { STYLE_SPECS } from './index';
 
 export type StylePresentation =
   | { presenter: 'none' | 'previous-frame' }
   | { presenter: 'classic'; worker: boolean }
   | { presenter: 'minimal'; view: View; contours?: 'webgl2' | 'canvas2d'; cpuMs: number }
   | { presenter: 'fallback' | 'capture'; exact?: ExactFrameLayers }
-  | { presenter: 'composed'; layers: { exact: { overlay?: boolean; city: boolean; text: boolean }; draped: { water: boolean; overlay: boolean; city: boolean }; furniture: boolean } };
+  | { presenter: 'composed'; layers: { exact: readonly ('overlay' | 'city' | 'text')[]; furniture: boolean; groundWoods: boolean } };
 
 export interface StyleReportInput {
   requested?: ResolvedAppearance;
@@ -28,7 +27,6 @@ export interface StyleReportInput {
   groundBackend?: 'webgl2' | 'webgpu' | 'cpu' | 'none';
   groundProgram?: string;
   groundDrawMs?: number;
-  groundSymbols?: boolean;
   waterRegime?: string;
   overlay?: FrameStats;
   city?: NativeCityMapStats;
@@ -60,6 +58,8 @@ const measured = (ms: number | undefined): LayerRow['cost'] => (ms === undefined
 
 function layerInputs(r: ResolvedAppearance, frame: StyleReportInput): Record<LiveLayerName, Pick<LayerRow, 'inputs' | 'passInputs'>> {
   const { composition: c, ground, palette, city, cartography, vegetation } = r;
+  const presentation = frame.presentation;
+  const groundWoods = presentation.presenter === 'capture' || presentation.presenter === 'fallback' ? presentation.exact?.groundWoods : presentation.presenter === 'composed' ? presentation.layers.groundWoods : undefined;
   return {
     ground: {
       inputs: {
@@ -72,12 +72,12 @@ function layerInputs(r: ResolvedAppearance, frame: StyleReportInput): Record<Liv
         naturalWater: c.networks.water.look === 'natural' ? { ...c.networks.water, regime: frame.waterRegime } : undefined,
         forest: vegetation.forestSettings,
         vegetation: c.vegetation,
-        ownsPaperWoods: frame.groundSymbols,
+        ownsPaperWoods: groundWoods,
       },
       passInputs: dependencies('terrainData', 'terrainLook', 'forest', 'water'),
     },
     water: { inputs: { ...c.networks.water, lakes: ground.lakes, oxbows: ground.oxbows, palette: palette.mapStyle, regime: frame.waterRegime }, passInputs: dependencies('water', 'frame') },
-    overlay: { inputs: { palette: palette.mapStyle, ...cartography, contours: ground.contours, roads: c.networks.roads, semantic: c.landuse, vegetation: c.vegetation, paperWoodsInGround: frame.groundSymbols }, passInputs: dependencies('cartography', 'semantic', 'overlays') },
+    overlay: { inputs: { palette: palette.mapStyle, ...cartography, contours: ground.contours, roads: c.networks.roads, semantic: c.landuse, vegetation: c.vegetation, paperWoodsInGround: groundWoods }, passInputs: dependencies('cartography', 'semantic', 'overlays') },
     city: { inputs: { ...city, urbanLanduse: c.landuse.urban }, passInputs: dependencies('city', 'semantic') },
     buildings: { inputs: { ...c.buildings, palette: city.palette, style: city.buildingStyle, colorOverrides: palette.colors }, passInputs: dependencies('city') },
     trees: { inputs: { trees3d: city.trees3d, treeDistance: city.treeDistance, forest: vegetation.forestSettings, crownDetail: c.vegetation.crownDetail }, passInputs: dependencies('forest') },
@@ -107,14 +107,10 @@ function composedStack(frame: StyleReportInput, inputs: ReturnType<typeof layerI
   const presentation = frame.presentation;
   if (presentation.presenter !== 'composed') return [];
   const tilted = !!frame.view && isTilted(frame.view),
-    { exact, draped, furniture } = presentation.layers;
+    { exact, furniture } = presentation.layers;
   const layers: LayerRow[] = LIVE_LAYER_ORDER.map(id => {
     const row = { id, ...inputs[id] };
     const state = stats.layers[id];
-    if ((id === 'overlay' || id === 'city' || id === 'text') && exact[id]) return { ...row, state: 'drawn', ...canvasLayer(id, frame) };
-    if (tilted && (id === 'water' || id === 'overlay' || id === 'city') && draped[id]) {
-      return { ...row, state: 'draped', owner: 'MapDrape via ground', program: id === 'water' ? 'SVG water raster → world/terrainShader' : `${livePrograms[id]} → world/terrainShader` };
-    }
     if (!state || (!state.standIn && !state.drawCalls && !(id === 'ground' && state.ready))) return { ...row, state: stats.pending[id] ? 'pending' : 'inactive' };
     const { ms: cpuMs, drawCalls, triangles, bakeMs, bytes, baked, tiles, tier } = state;
     const cost = { cpuMs, drawCalls, triangles, ...(typeof bytes === 'number' ? { bytes } : {}), ...(typeof bakeMs === 'number' && bakeMs > 0 ? { bakeMs } : {}) };
@@ -122,22 +118,32 @@ function composedStack(frame: StyleReportInput, inputs: ReturnType<typeof layerI
     if (id === 'ground') return { ...row, inputs: { ...row.inputs, producer: groundProducer(frame), baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
     return { ...row, state: 'drawn', owner: 'WebGL2 compositor', program: livePrograms[id], cost };
   });
+  if (tilted && layers[0]?.state === 'drawn' && stats.drape?.tiles) {
+    const draped = (stats.drapeLayers ?? []).map((id): LayerRow => ({ id, ...inputs[id], state: 'draped', owner: 'MapDrape via ground', program: id === 'water' ? 'SVG water raster → world/terrainShader' : `${livePrograms[id]} → world/terrainShader` }));
+    for (const layer of draped) {
+      const index = layers.findIndex(row => row.id === layer.id);
+      if (index >= 0) layers.splice(index, 1);
+    }
+    layers.splice(1, 0, ...draped);
+  }
+  for (const id of exact) {
+    const index = layers.findIndex(row => row.id === id);
+    if (index >= 0 && layers[index].state !== 'drawn' && layers[index].state !== 'stand-in') layers.splice(index, 1);
+    layers.push({ id, ...inputs[id], state: 'drawn', ...canvasLayer(id, frame) });
+  }
   const look = frame.presentedLook ?? frame.requested;
   if (furniture && look) layers.push({ id: 'furniture', state: 'drawn', owner: 'CanvasRenderer', program: 'Canvas 2D furniture', inputs: { ...look.composition.recipe.annotations, frame: look.ground.layers.frame } });
   return layers;
 }
 
 function exactStack(frame: StyleReportInput, inputs: ReturnType<typeof layerInputs>, r: ResolvedAppearance, exact: ExactFrameLayers | undefined): LayerRow[] {
-  const rows: LayerRow[] = [];
-  if (exact?.ground || frame.groundBackend === 'webgl2' || frame.groundBackend === 'webgpu')
-    rows.push({ id: 'ground', state: 'drawn', owner: groundProducer(frame), program: frame.groundBackend === 'cpu' ? 'terrain raster on Canvas 2D' : 'terrain material', ...inputs.ground, cost: measured(frame.groundDrawMs) });
-  if (exact?.wash) rows.push({ id: 'illustration wash', state: 'drawn', owner: 'ExactFrame', program: 'Canvas 2D fantasy wash', inputs: { style: r.ground.style, ...r.vegetation.fantasy } });
-  if (exact?.water) rows.push({ id: 'water', state: 'drawn', ...inputs.water, ...canvasLayer('water', frame) });
-  if (exact?.overlay) rows.push({ id: 'overlay', state: 'drawn', ...inputs.overlay, ...canvasLayer('overlay', frame) });
-  if (exact?.stamps) rows.push({ id: 'illustration stamps', state: 'drawn', owner: 'ExactFrame', program: 'Canvas 2D fantasy stamp raster', inputs: { style: r.ground.style, ...r.vegetation.fantasy } });
-  if (exact?.city && frame.city) rows.push({ id: 'city', state: 'drawn', ...inputs.city, ...canvasLayer('city', frame) });
-  if (exact?.text) rows.push({ id: 'text', state: 'drawn', ...inputs.text, ...canvasLayer('text', frame) });
-  return rows;
+  return (exact?.order ?? []).map(id => {
+    if (id === 'ground') return { id, state: 'drawn', owner: groundProducer(frame), program: frame.groundBackend === 'cpu' ? 'terrain raster on Canvas 2D' : 'terrain material', ...inputs.ground, cost: measured(frame.groundDrawMs) };
+    if (id === 'wash' || id === 'stamps') return { id: `illustration ${id}`, state: 'drawn', owner: 'ExactFrame', program: id === 'wash' ? 'Canvas 2D fantasy wash' : 'Canvas 2D fantasy stamp raster', inputs: { style: r.ground.style, ...r.vegetation.fantasy } };
+    if (id === 'export ground' || id === 'rural land use') return { id, state: 'drawn', owner: 'CartographyProducts', program: 'Canvas 2D land use', ...inputs.overlay };
+    if (id === 'contours') return { id, state: 'drawn', owner: 'ContourInk', program: 'Canvas 2D contour ink', ...inputs.overlay };
+    return { id, state: 'drawn', ...inputs[id], ...canvasLayer(id, frame) };
+  });
 }
 
 function minimalStack(r: ResolvedAppearance, contours: 'webgl2' | 'canvas2d' | undefined): LayerRow[] {
@@ -187,7 +193,6 @@ export function styleReport(frame: StyleReportInput) {
         effectiveAmbience: requested.composition.ambience,
         season: requested.ground.season,
         tier: requested.quality,
-        stack: STYLE_SPECS[recipe.ground.look].stack ?? 'compositor',
         recipe,
       },
     presenter: presentation.presenter,
@@ -195,7 +200,7 @@ export function styleReport(frame: StyleReportInput) {
     request: frame.request,
     view,
     camera: view && isTilted(view) ? 'tilted' : 'top',
-    displayTier: frame.tier,
+    displayTier: presentation.presenter === 'capture' ? 'full' : frame.tier,
     frameCpuMs: composed ? stats.frameMs.at(-1) : presentation.presenter === 'minimal' ? presentation.cpuMs : undefined,
     frameGpuMs: composed ? stats.gpuMs.at(-1) : undefined,
     drape: composed && view && isTilted(view) ? stats.drape : undefined,

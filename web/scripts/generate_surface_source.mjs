@@ -11,7 +11,7 @@
  * --viewer-water-vector-tint uniform opts into one untyped-vector fill/stroke tint; source-classes remains the default.
  * --viewer-water-symbol-width-px 1.25 explicitly opts into nonphysical all-water map symbols.
  * --viewer-resolution 2048x1280. Browser/SSE/worker stay alive until the seven-level tour exits. */
-import { launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -727,7 +727,7 @@ const summarizeBody = value => {
 };
 report.initialService = await serviceStatus();
 await save();
-const browser = await launchV2Chrome();
+const browser = await launchV2Chrome({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 const interrupted = () => {
   report.interrupted = true;
   stopViewer();
@@ -737,7 +737,7 @@ process.once('SIGINT', interrupted);
 process.once('SIGTERM', interrupted);
 let proofPage;
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  const page = await capturePage(browser);
   proofPage = page;
   // Other agents may edit the dev checkout during this proof. Ignore development hot reloads in this isolated tab only.
   report.suppressedDevelopmentUpdates = 0;

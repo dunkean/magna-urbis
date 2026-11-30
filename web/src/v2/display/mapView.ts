@@ -74,8 +74,8 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed = new ComposedView(map, parts, this.element, this.motion, readiness);
     this.fallback = new FallbackView(map, parts, this.element, this.motion, exact, readiness);
     // The display quality and the vector engine are part of what every retained picture shows.
-    const offQuality = onDisplayQualityChange(this.styleChanged),
-      offEngine = onVectorEngineChange(this.styleChanged);
+    const offQuality = onDisplayQualityChange(() => this.styleChanged(this.parts.ground.ownsPaperWoods(true))),
+      offEngine = onVectorEngineChange(() => this.styleChanged());
     if (handheldDevice()) document.addEventListener('visibilitychange', this.visibilityChanged);
     this.unlisten = () => {
       offQuality();
@@ -278,16 +278,17 @@ export class MapView implements AppearanceListener, ViewStatus {
     previous.element.style.transformOrigin = '50% 50%';
     previous.element.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
   }
-  private styleChanged = (): void => {
+  private styleChanged(groundWoodsChanged = false): void {
     const map = this.map;
     this.releaseCapture();
     map.townContent++;
     this.suspendStepwisePaints();
     this.motion.restDone();
     this.fallback.forget();
-    this.composed.invalidateLayers();
+    if (groundWoodsChanged) this.parts.ground.dropBackground();
+    this.composed.invalidateLayers(groundWoodsChanged);
     if (!map.disposed && map.world) map.invalidate();
-  };
+  }
 
   // --- capture --------------------------------------------------------------------------------------------------------
 

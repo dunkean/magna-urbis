@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Bilingual V2 regression: real controls, retained worlds and both atlas editions. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -82,9 +82,8 @@ if (process.argv.includes('--serve')) {
     const base = (production?.base ?? process.env.MAGNA_V2_URL ?? vite.resolvedUrls.local[0]).replace(/\/$/, '');
     report.mode = production ? 'production' : 'source';
     report.base = base;
-    browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-    const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
-    page = await context.newPage();
+    browser = await launchV2Chrome({ gpu: false, locale: 'fr-FR', viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+    page = await capturePage(browser);
     page.setDefaultTimeout(90000);
     page.setDefaultNavigationTimeout(120000);
     page.on('pageerror', error => report.errors.push(error.message));
@@ -275,7 +274,7 @@ if (process.argv.includes('--serve')) {
     await language('fr');
     const atlasHref = await page.locator('.science-link').getAttribute('href');
     assert(/fr\.html|[?&]lang=fr/.test(atlasHref), atlasHref);
-    const atlas = await context.newPage();
+    const atlas = await capturePage(browser);
     atlas.setDefaultTimeout(90000);
     await atlas.goto(new URL(atlasHref, page.url()).href, { waitUntil: 'domcontentloaded' });
     assert.equal(await atlas.locator('html').getAttribute('lang'), 'fr');
@@ -293,17 +292,20 @@ if (process.argv.includes('--serve')) {
     await atlas.locator('#filter').fill('toiture');
     assert((await atlas.locator('section.chapter:visible').count()) > 0);
     await atlas.screenshot({ path: resolve(out, '05-atlas-fr.png'), fullPage: false });
-    const fresh = await browser.newContext({ locale: 'fr-FR' });
-    const freshAtlas = await fresh.newPage();
+    await browser.close();
+    browser = await launchV2Chrome({ gpu: false, locale: 'fr-FR' });
+    const freshAtlas = await capturePage(browser);
+    page = freshAtlas;
     await freshAtlas.goto(`${base}/scientific/index.html`, { waitUntil: 'domcontentloaded' });
     assert.equal(await freshAtlas.locator('html').getAttribute('lang'), 'en');
     assert.equal(await freshAtlas.locator('section.chapter').count(), 17);
     await freshAtlas.screenshot({ path: resolve(out, '06-atlas-default-en.png'), fullPage: false });
-    await fresh.close();
+    await freshAtlas.close();
     report.checks.atlas = { defaultEnglish: true, FrenchAccessible: true, sharedPreferenceLink: true, chapterAnchorRetained: true, chapterCount: 19, localizedSearch: true };
 
-    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' });
-    const mobilePage = await mobile.newPage();
+    const mobilePage = await capturePage(browser);
+    await mobilePage.setViewportSize({ width: 390, height: 844 });
+    page = mobilePage;
     await mobilePage.goto(`${base}/v2.html?empty`, { waitUntil: 'domcontentloaded' });
     await mobilePage.locator('#language-select').waitFor({ state: 'attached' });
     assert.equal(await mobilePage.locator('html').getAttribute('lang'), 'en');
@@ -311,7 +313,6 @@ if (process.argv.includes('--serve')) {
     await mobilePage.waitForFunction(() => document.documentElement.lang === 'fr');
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await mobilePage.screenshot({ path: resolve(out, '07-mobile-fr.png'), fullPage: true });
-    await mobile.close();
     report.checks.mobile = { width: 390, languagePickerVisible: true, noHorizontalOverflow: true };
     assert.deepEqual(report.errors, []);
     assert.deepEqual(report.missing, []);

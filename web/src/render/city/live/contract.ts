@@ -2,6 +2,7 @@
  * The live town layer: public types of render/city/live — what the owner of the towns (v2/nativeCityMap.ts) gives the
  * layer, and which appearances the layer covers.
  */
+import { ambienceLook } from '../../style/ambience';
 import type { ResolvedAppearance } from '../../appearanceRecipe';
 import type { ExportLayers } from '../../exportLayers';
 import type { Box, CityBuildings, CityLayers, CityScene } from '../model/contract';
@@ -54,6 +55,6 @@ export function liveCityBlock(appearance: ResolvedAppearance, visibility: Partia
   if (visibility?.city === false || visibility?.roads === false || visibility?.streets === false) return 'export-layers';
   // An urban land use is drawn without its tint (restCoverage: the town at rest is the Canvas town's): blocked, a look
   // such as the cadastre would show no town while the view moves nor in a tilted view.
-  if (appearance.underdark || c.ambience === 'night') return 'night';
+  if (appearance.underdark || ambienceLook(c.ambience).moonlight) return 'night';
   return null;
 }

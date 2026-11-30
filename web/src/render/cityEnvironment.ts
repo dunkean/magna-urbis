@@ -1,3 +1,4 @@
+import { GROUND_STYLES, STYLE_SPECS } from './style';
 import { NEAR_SCALE, TEXTURE_SCALE } from './lod';
 /** Physical and display inputs shared by V2 and City Bench. */
 import type { ResolvedAppearance } from './appearanceRecipe';
@@ -29,7 +30,7 @@ export function cityGroundSettings(
   source: Pick<Terrain3dGroundSettings, 'climate' | 'climateZone' | 'sourceCell' | 'underdark' | 'townGlow' | 'townSites' | 'farmBeds'> & { seed: string; relief: string },
 ): Terrain3dGroundSettings | undefined {
   if (ground === 'map' || !r.ground.layers.relief || !r.ground.layers.hypsometry) return;
-  const style = terrainStyle(ground === 'render' ? 'render3d' : ground, r.palette.colors);
+  const style = terrainStyle(GROUND_STYLES[ground]?.townMaterial ?? ground, r.palette.colors);
   const relief = source.relief === 'flat' || source.relief === 'hills' || source.relief === 'valley' ? source.relief : 'mountains';
   const caveLook = underdarkLightingLook(source, r.composition.ambience);
   return {
@@ -56,7 +57,7 @@ export function cityForestInput(seed: string, climate: { temperature: number; pr
 }
 
 const VEGETATION: readonly LandKind[] = ['forest', 'meadow', 'marsh', 'commons'];
-const atlasPlate = (r: ResolvedAppearance): boolean => r.composition.recipe.ground.look === 'atlas' && r.ground.traits.family === 'map';
+const atlasPlate = (r: ResolvedAppearance): boolean => !!STYLE_SPECS[r.composition.recipe.ground.look].forestWashOnly && r.ground.traits.family === 'map';
 /** V2's vector overlay ownership: full material/Illustrated grounds paint their farmland; light grounds need
  * flat polygons here because their shader has neither occupation nor procedural crowns. Exports resolve full. */
 export function cityOverlayLandKinds(r: ResolvedAppearance): true | ((kind: LandKind) => boolean) {

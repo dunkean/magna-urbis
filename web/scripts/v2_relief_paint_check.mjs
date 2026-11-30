@@ -1,5 +1,5 @@
 /** Original drawing and generated-terrain modifications are independent, resettable layers. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -11,9 +11,9 @@ await mkdir(out, { recursive: true });
 const server = process.env.MAGNA_V2_URL ? undefined : await createServer({ configFile: resolve(web, 'vite.v2.config.ts'), logLevel: 'warn', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, watch: null } });
 await server?.listen();
 const origin = process.env.MAGNA_V2_URL ?? `http://127.0.0.1:${server.httpServer.address().port}/v2.html`;
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'chrome', headless: true, args: ['--no-proxy-server'] });
+const browser = await launchV2Chrome({ backend: 'default', args: ['--no-proxy-server'], viewport: { width: 1480, height: 1000 } });
 try {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 1000 } }),
+  const page = await capturePage(browser),
     errors = [];
   page.setDefaultTimeout(120000);
   page.on('pageerror', e => errors.push(e.message));

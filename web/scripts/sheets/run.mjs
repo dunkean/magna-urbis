@@ -1,7 +1,7 @@
 // From web/: node scripts/sheets/run.mjs <village-sel|village2k|village|ville|riviere> [ids,comma|all]
 // Each culture sits in its climate zone (biome decors city-<zone>-<coast|river>-s, web/scripts/export_decors.mjs --set biome).
 // Views rotate through composition presets. OUTDIR is absolute or relative to the repo root; OPTS is a comma list of Reddit checkbox keys.
-import { launchV2Chrome } from '../v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome } from '../v2_browser_driver.mjs';
 import { writeFileSync, readFileSync, mkdirSync, existsSync, statSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -163,7 +163,8 @@ const OPTS = [
       .filter(Boolean),
   ),
 ];
-const scale = process.argv[2] ?? 'village';
+const positional = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
+const scale = positional[0] ?? 'village';
 // camps: the ring and nomad camp grammars at 1500 (no 10k version), village views.
 const CAMPS = scale === 'camps';
 const CAMP_LIST = ['nomad-camp', 'inuit-camp', 'siberian-camp', 'mongol-ordu', 'native-plains', 'kraal'];
@@ -245,7 +246,7 @@ const FLAT3D = process.env.FLAT3D === '1';
 const onlyViews = views => (process.env.ONLY_VIEWS ? views.filter(v => process.env.ONLY_VIEWS.split(',').includes(v)) : views);
 const VIEWS_2D = onlyViews(FLAT3D ? [] : TOWN ? ['2d', '2d-core', '2d-b'] : ['2d', '2d-b']),
   VIEWS_3D = onlyViews(FLAT3D ? ['3d-flat'] : TOWN ? (process.env.NO_NEAR ? ['3d'] : ['3d', '3d-near']) : ['3d', '3d-b']); // NO_NEAR: skip the close-up (elven 10k freezes the page there)
-const only = process.argv[3] && process.argv[3] !== 'all' ? process.argv[3].split(',') : undefined;
+const only = positional[1] && positional[1] !== 'all' ? positional[1].split(',') : undefined;
 const CONC = Math.max(1, Math.min(6, Math.floor(Number(process.env.CONC ?? 1) || 1))); // Pages in parallel, hard cap 6 (user, 2026-11-04): 14 WebGL pages wedged the NVIDIA driver (2026-11-03). Run one runner at a time; runner pinned to cores 9–23 below.
 const REPORT = REGEN ? `${OUT}rows${sep}${REGEN.id.replace(/[^A-Za-z0-9_.-]/g, '_')}.json` : `${OUT}${FLAT3D ? 'report-flat3d' : process.env.OUTDIR ? 'report' : only ? 'report-partial' : 'report'}.json`;
 if (REGEN) mkdirSync(join(OUT, 'rows'), { recursive: true });
@@ -253,7 +254,7 @@ const RESUME = process.env.RESUME === '1' && existsSync(REPORT);
 const kept = RESUME ? JSON.parse(readFileSync(REPORT, 'utf8')).filter(x => x.ok && x.runnerVersion === 8 && JSON.stringify([...(x.options ?? [])].sort()) === JSON.stringify([...OPTS].sort()) && JSON.stringify(x.parameters ?? {}) === JSON.stringify(PARAMS)) : [];
 const list = (only ?? ALL).filter(c => !(TOWN && !FORMS && SKIP10K[c]) && !kept.some(k => k.style === c));
 // One browser per page: each has its own GPU process (one shared browser serialised all pages' GPU work).
-const browsers = [];
+let context;
 const T = Number(process.env.T_MS) || (TOWN ? 600000 : CAMPS ? 300000 : 180000);
 const report = [...kept];
 async function one(p, id) {
@@ -300,7 +301,6 @@ async function one(p, id) {
   return r;
 }
 const VIEW_MS = Number(process.env.VIEW_MS) || 240000;
-const later = ms => new Promise(res => setTimeout(res, ms));
 /** Runs one view under a watchdog. Returns true when it finished. On a stuck view: logs whether the main thread spins
  * (Debugger.pause stack) or idles (busy elements, ground variant), writes <id>-<view>.stuck.cpuprofile and a last frame. */
 async function watchView(p, id, v, r, work, frame = '.map-area') {
@@ -371,10 +371,9 @@ async function watchView(p, id, v, r, work, frame = '.map-area') {
 // Root cause of the "shot on another, empty site" flake: vite HMR full-reloads every open page when another agent saves a file under web/src, and a reload loses the prepared town.
 // Each page gets its own context, the vite HMR socket is inerted, and any later navigation is recorded (guard below fails the shot and the retry runs on a fresh page).
 async function newPage() {
-  const b = await launchV2Chrome();
-  browsers.push(b);
-  const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 }, locale: 'en-US' });
-  await ctx.addInitScript(() => {
+  context = await launchV2Chrome({ viewport: { width: 1400, height: 1000 }, locale: 'en-US' });
+  const p = await capturePage(context);
+  await p.addInitScript(() => {
     window.__v7WasmTimings = [];
     const Worker0 = window.Worker;
     window.Worker = new Proxy(Worker0, {
@@ -399,7 +398,6 @@ async function newPage() {
       },
     });
   });
-  const p = await ctx.newPage();
   p.navs = 0;
   await installWorldCache(p);
   if (process.env.CAPTURE) {
@@ -442,12 +440,6 @@ async function newPage() {
   p.on('load', () => {
     p.navs++;
   }); // full document loads only (hash/pushState changes do not fire it)
-  const close = p.close.bind(p);
-  p.close = async o => {
-    await close(o).catch(() => {});
-    await ctx.close().catch(() => {});
-    await b.close().catch(() => {});
-  };
   return p;
 }
 const queue = [...list];
@@ -465,7 +457,7 @@ try {
     let r = await one(p, id);
     // A stuck view (r.stuck) is not retried: its views are captured or logged, and the possibly wedged page is replaced.
     if (!r.ok || r.stuck) {
-      await Promise.race([p.close().catch(() => {}), later(30000)]);
+      await context.close();
       p = await newPage();
       p.engine = port;
       p.on('pageerror', e => console.log('PAGEERR', e.message));
@@ -484,7 +476,7 @@ try {
   }
   if (TOWN && !only) writeFileSync(`${OUT}skipped.json`, JSON.stringify(SKIP10K, null, 1));
 } finally {
-  await Promise.all(browsers.map(b => b.close().catch(() => {})));
+  await context?.close();
 }
 
 if (aborted) process.exit(2);

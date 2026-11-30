@@ -91,4 +91,15 @@ const palette = derivePalette(parchment, 'night', 'Night', {
   cart: { fill: '#10182b', stroke: '#56679a', accent: '#e8b867', op: 0.94 },
 });
 
-export const ground = mapGround(palette, { selectAsNight: 'atlas' });
+export const ground = mapGround(palette, {
+  variantLabel: ['Night', 'Nocturne'] as const,
+  climateWaterTint: 0,
+  selectAsNight: 'atlas',
+  mapDrawing: { terrainTint: 'twilight', plantInk: 'twilight', labelInk: { color: '#f2e9cc', halo: '#111d2b', haloOpacity: 0.96 } },
+  riverInk: { intermittent: '#405875', dry: '#45546a', bed: '#253749', bedClimate: false, ice: '#758ba0', iceLine: '#526d86' },
+});
+
+/** Night plan grounds, matched to render/styles.ts PALETTES.night urban colours and buildingColors (dark slate blocks under dark masses). */
+export const nightTownInk = { ink: '#04060e', inkSoft: '#04060e', block: '#182038', lot: '#1d2640', yard: '#141a2c', garden: '#14281f', place: '#2e2b30', market: '#3d372b', common: '#162a30', reserve: '#1a2236', footprint: '#18203a' };
+
+export const nightBuildingInk = { building: '#232a42', buildingEdge: '#070a14', road: '#444b62', track: '#3a4054', roadEdge: '#141927' };

@@ -1,0 +1,14 @@
+{
+  "mode": "weak",
+  "minLines": 12,
+  "minTokens": 110,
+  "maxSize": "5mb",
+  "threshold": 0,
+  "pattern": "**/*.{ts,tsx,js,mjs,cjs,mts,cts,jsx,css,html,glsl,wgsl}",
+  "ignore": ["**/src/ui/terrainWgsl.generated.ts", "**/rust/bridge/terrainRenderV2Environment.ts"],
+  "reporters": ["console", "json"],
+  "output": "out/jscpd",
+  "absolute": true,
+  "noTips": true,
+  "failOnEmpty": true
+}

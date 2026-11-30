@@ -18,6 +18,7 @@
  *   repaint    : same content, but the picture at rest is due again (a stepwise paint progressed, the view rested);
  *   compose    : same content, a frame for the compositor alone (a baked tile or a prepared layer arrived).
  */
+import { lightPresetSpec } from '../../render/style';
 import { RenderReadiness } from '../../render/renderReadiness';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
@@ -67,7 +68,7 @@ export class MapState {
   planarTown = false;
 
   get canvasSatellite(): boolean {
-    return this.canvasFastSatellite && this.resolved?.composition.recipe.preset === 'satellite-light';
+    return this.canvasFastSatellite && !!lightPresetSpec(this.resolved?.composition.recipe.preset)?.embed?.preferCanvas;
   }
 
   constructor(

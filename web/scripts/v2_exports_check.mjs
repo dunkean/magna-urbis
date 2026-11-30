@@ -1,5 +1,5 @@
 /** Retained-project acceptance: every export, current style, layers and rectangular crops. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -11,8 +11,8 @@ const fixture = resolve(process.env.MAGNA_RENDER_FIXTURE ?? 'out/v2-rust-browser
 const source = JSON.parse(await readFile(fixture, 'utf8'));
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const physical = project => hash({ terrain: project.world.terrain.height, native: project.world.terrain.v2NativeTerrain?.height, cities: project.world.debug?.v2RustCities });
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: [`--use-angle=${process.env.MAGNA_EXPORT_ANGLE ?? (process.platform === 'win32' ? 'd3d11' : 'default')}`] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ backend: process.env.MAGNA_EXPORT_ANGLE ?? 'default', viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser);
 page.setDefaultTimeout(60000);
 const errors = [];
 page.on('pageerror', error => {

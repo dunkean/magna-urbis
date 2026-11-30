@@ -78,6 +78,13 @@ describe('render passes', () => {
     expect(await reruns(v2, { ...v2, landuse: false })).toEqual(['cartography']);
     expect(await reruns(v2, { ...v2, roads: false })).toEqual(['cartography']);
   });
+  it('refreshes the paper ground look when the export hides woods or their ink changes', () => {
+    const parchment: AppearanceInput = { style: 'parchment', composition: presetComposition('parchment') };
+    const before = keysOf(parchment);
+    expect(keysOf(parchment, revisions, 'gpu', { landuse: false }).terrainLook).not.toBe(before.terrainLook);
+    expect(keysOf({ ...parchment, colors: { forest: '#123456' } }).terrainLook).not.toBe(before.terrainLook);
+    expect(keysOf(parchment, revisions, 'gpu', { labels: false }).terrainLook).toBe(before.terrainLook);
+  });
   it('city appearance re-runs the city pass only', async () => {
     expect(await reruns(v2, { ...v2, city: { palette: 'ink' } })).toEqual(['city']);
   });

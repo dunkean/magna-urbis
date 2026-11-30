@@ -2,7 +2,7 @@
  * Scope check: each selection edit (house roof, house reroll, parcel content, block density, quarter wealth) must change only
  * its element, and for a parcel/block the buildings on it: no street, other block, parcel, building or town changes.
  * Per-edit counts and regenerate wall times: web/out/subdivision-editing/report.json. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -38,8 +38,8 @@ try {
       reject(new Error(`Native engine exited: ${code}`));
     });
   });
-  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } });
+  page = await capturePage(browser);
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => {
     errors.push(error.stack ?? error.message);

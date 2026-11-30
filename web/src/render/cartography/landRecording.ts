@@ -1,3 +1,4 @@
+import { mapDrawing } from '../style';
 import { RecordingContext, type RecordedSection } from '../gpu/recorder';
 import { forestLandPaint, getLanduseForestTone } from '../landuseForestTone';
 import { LAND_ORDER, type Scene } from '../scene';
@@ -10,7 +11,7 @@ import type { Palette } from '../styles';
 
 /** The op and blending choices of a land pass; its actual pigments are all colour slots. */
 export function landRecordingLook(p: Palette): string {
-  return JSON.stringify([p.name === 'parchment', p.landBlend, p.landOpacity, forestLandPaint(p).alpha, p.furrowAlpha, p.stripAlpha, p.furlongAlpha, !!p.tex.garden]);
+  return JSON.stringify([!!mapDrawing(p).engravedVegetation, p.landBlend, p.landOpacity, forestLandPaint(p).alpha, p.furrowAlpha, p.stripAlpha, p.furlongAlpha, !!p.tex.garden]);
 }
 
 /** The land classes, washes and field strips of one live band. The backdrop, destination-in

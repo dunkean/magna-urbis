@@ -4,7 +4,7 @@ import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
 // A white town-study sheet with water, roads, hillshade and flat footprint ink.
-export const preset = { variants: ['white'], building: 'footprints', text: { look: 'sans' }, dayOnly: true } as const satisfies PresetSpec;
+export const preset = { label: ['White', 'Blanc'], flatTown: true, hideInstallations: true, volumesWithoutPlan: true, variants: ['white'], building: 'footprints', text: { look: 'sans' }, dayOnly: true } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'white', 'White', {
   paper: '#ffffff',
@@ -86,4 +86,13 @@ const palette = derivePalette(parchment, 'white', 'White', {
   cart: { fill: '#ffffff', stroke: '#222222', accent: '#222222', op: 0.96 },
 });
 
-export const ground = mapGround(palette, { buildings2d: 'flat', buildingInk: { building: '#4d4d4d', buildingEdge: '#1f1f1f' }, suppressPhysicalLanduse: true, suppressTownFills: true, suppressLotEnclosures: true });
+export const ground = mapGround(palette, {
+  variantLabel: ['White', 'Blanc'] as const,
+  climateWaterTint: 0,
+  mapDrawing: { terrainTint: 'fixed' },
+  buildings2d: 'flat',
+  buildingInk: { building: '#4d4d4d', buildingEdge: '#1f1f1f' },
+  suppressPhysicalLanduse: true,
+  suppressTownFills: true,
+  suppressLotEnclosures: true,
+});

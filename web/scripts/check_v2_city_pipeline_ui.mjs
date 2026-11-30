@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Real workers: separate placement, batch urban stops, subset preservation and bilingual scope UI. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -12,10 +12,10 @@ const out = resolve(web, 'out/city-pipeline');
 await mkdir(out, { recursive: true });
 const server = await createServer({ configFile: resolve(web, 'vite.v2.config.ts'), logLevel: 'warn', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, watch: null } });
 await server.listen();
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--no-proxy-server'] });
+const browser = await launchV2Chrome({ backend: 'default', args: ['--enable-unsafe-webgpu', '--no-proxy-server'], viewport: { width: 1480, height: 1000 }, acceptDownloads: true });
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 1000 }, acceptDownloads: true });
+  const page = await capturePage(browser);
   page.setDefaultTimeout(120000);
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2.html?empty&lang=fr&threads=off`);

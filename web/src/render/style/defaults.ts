@@ -5,7 +5,7 @@ import type { StyleTraits, TerrainStyle } from '../terrainStyle';
 import type { ResolvedDisplayQuality } from '../displayQuality';
 import type { UrbanBuildingStyle } from '../urbanBuildingStyle';
 import { waterRamp, type WaterStyle } from '../waterStyle';
-import type { GroundChoices, GroundSpec, MapGroundSpec } from './spec';
+import type { GroundChoices, GroundSpec, MapGroundSpec, RiverInkSpec } from './spec';
 
 type Nested = 'name' | 'label' | 'urban' | 'lab' | 'cart' | 'land' | 'tex';
 type Override = Partial<Omit<Palette, Nested>> & { urban?: Partial<Palette['urban']>; lab?: Partial<Palette['lab']>; cart?: Partial<Palette['cart']>; land?: Partial<Palette['land']>; tex?: Partial<Palette['tex']> };
@@ -130,3 +130,5 @@ export const DEFAULT_CITY = {
 /** Previous 3D defaults, used while `unifiedDefaults` is off. */
 export const LEGACY_3D_CITY = { view: 'parcels', palette: 'terrain', opacity: 1 } as const;
 export const LEGACY_3D_LAYERS: Readonly<CityLayers> = Object.freeze({ ...DEFAULT_CITY_LAYERS, domains: false });
+
+export const DEFAULT_RIVER_INK: RiverInkSpec = { dry: '#86663f', bed: '#e3d4b2', ice: '#d4e2eb', iceLine: '#8fb0c6' };

@@ -1,7 +1,6 @@
-import type { PresetId, StyleId } from '../composition';
 import type { MapStyle } from '../styles';
 import type { TerrainStyle } from '../terrainStyle';
-import type { GroundSpec, LightPresetSpec, MapGroundSpec, PresetSpec } from './spec';
+import type { EmbedStyleSpec, GroundSpec, LightPresetSpec, MapDrawingSpec, MapGroundSpec, PresetSpec } from './spec';
 import { ground as minimalGround, preset as minimalPreset } from './styles/minimal';
 import { ground as parchmentGround, preset as parchmentPreset } from './styles/parchment';
 import { ground as atlasGround, preset as atlasPreset } from './styles/atlas';
@@ -32,7 +31,7 @@ import { preset as satelliteLightPreset } from './styles/satellite-light';
 import { preset as parchmentLightPreset } from './styles/parchment-light';
 
 // These orders are also used by the existing style selectors.
-export const STYLE_SPECS: Readonly<Record<StyleId, PresetSpec>> = {
+const presets = {
   minimal: minimalPreset,
   atlas: atlasPreset,
   cadastre: cadastrePreset,
@@ -42,9 +41,14 @@ export const STYLE_SPECS: Readonly<Record<StyleId, PresetSpec>> = {
   'satellite-2': satellite2Preset,
   parchment: parchmentPreset,
   illustration: illustrationPreset,
-};
+} as const satisfies Readonly<Record<string, PresetSpec>>;
 
-export const LIGHT_PRESETS: Readonly<Record<Exclude<PresetId, StyleId>, LightPresetSpec>> = { 'satellite-light': satelliteLightPreset, 'parchment-light': parchmentLightPreset };
+export const LIGHT_PRESETS = { 'satellite-light': satelliteLightPreset, 'parchment-light': parchmentLightPreset } as const satisfies Readonly<Record<string, LightPresetSpec & { look: keyof typeof presets }>>;
+
+export type StyleId = keyof typeof presets;
+export type PresetId = StyleId | keyof typeof LIGHT_PRESETS;
+
+export const STYLE_SPECS: Readonly<Record<StyleId, Omit<PresetSpec, 'lightPreset'> & { lightPreset?: keyof typeof LIGHT_PRESETS }>> = presets;
 
 export const MAP_STYLES: Readonly<Record<MapStyle, MapGroundSpec>> = {
   minimal: minimalGround,
@@ -75,3 +79,10 @@ export const GROUND_STYLES: Readonly<Record<TerrainStyle, GroundSpec>> = {
   'fantasy-color': fantasyColorGround,
   copernicus: copernicusGround,
 };
+
+const DEFAULT_MAP_DRAWING: MapDrawingSpec = {};
+export const mapDrawing = ({ name }: { name?: string }): MapDrawingSpec => (name && MAP_STYLES[name as MapStyle]?.mapDrawing) || DEFAULT_MAP_DRAWING;
+
+export const lightPresetSpec = (id: string | undefined): Readonly<LightPresetSpec & { look: StyleId }> | undefined => (id && Object.hasOwn(LIGHT_PRESETS, id) ? LIGHT_PRESETS[id as keyof typeof LIGHT_PRESETS] : undefined);
+export const basePresetSpec = (id: string | undefined) => (id && Object.hasOwn(STYLE_SPECS, id) ? STYLE_SPECS[id as StyleId] : undefined);
+export const embedStyle = (id: string | null | undefined): EmbedStyleSpec | undefined => (id ? (lightPresetSpec(id) ?? basePresetSpec(id))?.embed : undefined);

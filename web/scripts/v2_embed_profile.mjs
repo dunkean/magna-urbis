@@ -1,5 +1,5 @@
 /** Manual profiling CLI for the served embed. Records generation timings in disposable contexts without instrumenting production sources. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -137,11 +137,11 @@ const cases = [
     },
   },
 ];
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+let context;
 const report = { date: new Date().toISOString(), endpoint, runs: [] };
 try {
   async function session(test, mode = 'off') {
-    const context = await browser.newContext({ viewport: { width: 700, height: 500 } });
+    context = await launchV2Chrome({ backend: 'default', viewport: { width: 700, height: 500 } });
     await context.addInitScript(
       ({ workerCode, mode }) => {
         window.__embedProfile = { stages: [] };
@@ -172,7 +172,7 @@ try {
       },
       { workerCode: instrumentWorker.toString(), mode },
     );
-    const page = await context.newPage();
+    const page = await capturePage(context);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const source = new URL(endpoint);
@@ -242,6 +242,6 @@ try {
 } finally {
   await mkdir('out/city-embed', { recursive: true });
   await writeFile('out/city-embed/performance.json', JSON.stringify(report, null, 2));
-  await browser.close();
+  await context?.close();
   await new Promise(resolve => host.close(resolve));
 }

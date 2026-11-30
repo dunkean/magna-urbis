@@ -36,15 +36,7 @@ void main() {
 /** The ground GLSL may already carry the forest functions; never declare them twice. */
 export const RENDER_3D_FOREST_GLSL = RENDER_3D_MATERIAL_GLSL.includes('applyForest(') ? '' : FOREST_GLSL;
 
-export const TERRAIN_FS = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2D;
-#ifdef AUX_PASS
-layout(location=0) out highp uvec4 outAux;
-layout(location=1) out vec4 outColor;
-#else
-layout(location=0) out vec4 outColor;
-#endif
-uniform vec2 uCanvas;          // device pixels
+export const GROUND_GLSL = `uniform vec2 uCanvas;          // device pixels
 uniform vec2 uOrigin;          // world position of the canvas' top-left corner
 uniform float uPx;             // metres per device pixel
 uniform float uDpr;
@@ -359,31 +351,8 @@ float refinedCoverage(vec4 rect,int n,vec2 world) {
   vec2 edge=min(world-rect.xy,rect.xy+rect.zz-world)/cell;
   return smoothstep(12.,16.,min(edge.x,edge.y));
 }
-void main() {
-  vec2 px = vec2(gl_FragCoord.x, uCanvas.y - gl_FragCoord.y);
-  vec2 world = uOrigin + px * uPx;
-#ifdef AUX_PASS
-  // Auxiliary pass: the near crowns (words xyz) and the Render v2 water colour (word w) of this pixel,
-  // read back by the map pass (forestCanopyAt, the V2 water mix below).
-  uvec3 auxCanopy = uForest == 1 ? forestCanopyPack(forestCanopyNear(forestPrep(world, uPx), normalize(uLight.xzy))) : uvec3(0u);
-  if (uRenderV2 == 0) { outAux = uvec4(auxCanopy, 0u); return; }
-#endif
-#ifdef AUX_TEXTURE
-  if(uForestTrees.w==-4.){
-    uvec2 meta=texelFetch(uAux,ivec2(gl_FragCoord.xy),0).xy;
-    outColor=vec4(vec3((meta.x>>16u)&255u,meta.x>>24u,meta.y>>24u)/255.,1.);
-    return;
-  }
-#endif
-  bool inside = world.x >= 0.0 && world.y >= 0.0 && world.x <= uMapW && world.y <= uMapW;
-  if (!inside) {
-#ifdef AUX_PASS
-    outAux = uvec4(auxCanopy, 0u); return;
-#endif
-    if (uBase == 0) discard;
-    outColor = uGroundCapture==1 ? vec4(0.) : vec4(uBackground, 1.0);
-  } else {
-    vec3 s = surface(world);
+`;
+export const GROUND_SURFACE = `    vec3 s = surface(world);
     if (uFloor > 0.0) s.x = max(s.x, uFloor);
     // The fractal shoreline below the cells (render/shoreDetail.ts): the sea polygon of the engine follows the same line.
     if (uCoastal == 1 && uUnderdark == 0) s.x += shoreOffset(world, s);
@@ -410,104 +379,8 @@ void main() {
     // Its explicit coverage also prevents the physical material recolouring it.
     float coverage=1.-landCover;
     vec3 landS=vec3(max(s.x,1e-3),s.yz);
-    // Underdark: the Render v2 environment (and its material) is never evaluated.
-    bool underdark=uMode>=2 && uUnderdark==1;
-    // The 300 m mean height, once per fragment, for the looks that read it (naturalTpi, naturalMaterial).
-    // The look switches are tested alone, so a variant that never reads the mean compiles none of it.
-    if(uRenderV2>0){if(!underdark)naturalMean=surfaceMean4(world,max(300.,uFieldCell*2.));}
-    else if(uMode>=2||uForest==1){if(uGroundCapture==0&&!underdark)naturalMean=surfaceMean4(world,max(300.,uFieldCell*2.));}
-    if(uRenderV2>0)if(!underdark)v2Here=v2Local(landS,world,naturalTpi(landS,world),uPx);
-#ifdef AUX_PASS
-    vec3 landColor=vec3(0.);
-#else
-    vec3 landColor=vec3(0.);
-    float udRock=0.,udRim=0.;
-    if(underdark && uGroundCapture==0){
-      // Rock mask (1 = rock), its occlusion on the floor from two blurred rings (1.5 and 4 source cells), the rim
-      // where floor meets wall; damp floor from the water layer around the pixel.
-      float ao=0.,wet=0.;
-      if(uHasCave==1){
-        float span=uFieldCell*float(uFieldN);vec2 uv=(world-uFieldOrigin)/span;
-        float raw=texture(uCave,uv).r,near=0.,far=0.;
-        for(int k=0;k<4;k++){
-          vec2 d=k==0?vec2(1.,0.):k==1?vec2(-1.,0.):k==2?vec2(0.,1.):vec2(0.,-1.);
-          near+=texture(uCave,uv+d*1.5*uFieldCell/span).r;far+=texture(uCave,uv+vec2(d.x-d.y,d.x+d.y)*.7071*4.*uFieldCell/span).r;
-        }
-        // Crisp wall: the soft field is 128 on the wall and ±96 per source cell, so the edge is antialiased per pixel.
-        float edge=max(.376*uPx/uFieldCell,1e-3);
-        udRock=clamp((raw-.5)/edge+.5,0.,1.);
-        ao=clamp(.75*near*.25+.35*far*.25,0.,1.)*(1.-udRock);
-        // Rim: a lit ledge on the rock side of the wall, a few metres wide once resolved.
-        float ledge=clamp(.375*6./uFieldCell,.02,.45);
-        udRim=smoothstep(.5,.5+ledge*.35,raw)*(1.-smoothstep(.5+ledge*.35,.5+ledge,raw))*clamp(uFieldCell/uPx*.25,0.,1.);
-      }
-      if(uUseWaterLayer==1){
-        float r=clamp(30./uPx,2.,24.);ivec2 here=ivec2(gl_FragCoord.xy),top=ivec2(uCanvas)-1;
-        for(int k=0;k<4;k++)wet+=texelFetch(uWaterLayer,clamp(here+ivec2((k==0?vec2(r,0.):k==1?vec2(-r,0.):k==2?vec2(0.,r):vec2(0.,-r))),ivec2(0),top),0).a;
-        wet=clamp(wet*.4,0.,1.);
-      }
-      landColor=underdarkFloor(landS,world,uPx,wet,ao);
-      // Lantern light of the towns pooling on the cave floor (warm, falling off past the built extent).
-      float glow=0.;
-      for(int k=0;k<16;k++){if(k>=uTownGlowCount)break;vec4 g=uTownGlow[k];float d=length(world-g.xy)/max(g.z,1.);glow+=exp(-d*d*.9);}
-      landColor+=vec3(.20,.12,.05)*min(glow,1.2)*(1.-.5*ao);
-    }
-    else if(uGroundCapture==0 && !underdark)landColor=land(landS,world);
-#endif
-    // One sea evaluation (natural water included) for the three uses below.
-    vec3 seaColor = sea(world);
-    vec3 color = uGroundCapture==1 ? seaColor*coverage : mix(seaColor,landColor,landCover);
-    if (uRelief == 0) color = mix(seaColor, uPaper, landCover);
-    if (uHasCave == 1 && uRelief == 1 && !underdark) {
-      vec2 uv = (world - uFieldOrigin) / (uFieldCell * float(uFieldN));
-      float rock = clamp((texture(uCave, uv).r - .5) / max(.376 * uPx / uFieldCell, 1e-3) + .5, 0., 1.);   // the same cut as the overlay walls
-      vec3 nn = normalize(vec3(-s.yz * uExaggeration * 0.5, 1.0));
-      float shade = clamp(uRockStrength * (length(nn.xy) * (36.0 + 84.0 * dot(nn.xy, uLight.xy)) + (1.0 - nn.z) * 12.0), 0.0, 72.0) / 255.0;
-      color = mix(color, vec3(shade), rock);
-      coverage=rock+coverage*(1.-rock);
-    }
-#ifndef AUX_PASS
-    // Variant switches alone in their own test: mixed with a runtime uniform, the WebGPU path (Tint → DXC)
-    // kept the dead branch and inlined its whole material, seconds of compilation for every variant.
-    if(uForest==1 && uMode!=3 && uRenderV2==0)if(uGroundCapture==0 && !underdark){
-      vec3 root=level(0,world);
-      float shore=max(root.x,0.)/max(length(root.yz),.0001);
-      vec3 macro=earthMaterial(root,world,max(uPx,1.),naturalTpi(root,world),shore,0.);
-      GroundMaterial canopy=terrainGroundMaterial(root,world,uPx,macro,uMaterialClimate,uMaterialSeed);
-      applyForest(canopy,world,uPx,uLight.xzy);
-      vec3 crowns=shadeTerrainGround(canopy,vec3(0.,1.,0.),uLight.xzy,uLight2.xzy,uRockStrength);
-      if(uNight==1 && uMode<2)crowns=moonlight(crowns);
-      color=mix(color,crowns,forestMapCover*landCover);
-    }
-    // Paper map woods (render/treeSymbolsGlsl.ts): their wash on the ground, then the engraved tree symbols over it.
-    if(uForestBrushes==1 && uMode==0)if(uGroundCapture==0){
-      // The overlay's lit land in summer (cartographyProducts landBackdrop) on the shore ring's binding, box mipmaps of
-      // a transparent-on-water image: rgb / a is the land colour. Uploaded once per map: the date is laid here.
-      if(uHasLandBackdrop==1){
-        vec4 land=textureLod(uShoreRing,world/uMapW,max(0.,log2(uPx*float(textureSize(uShoreRing,0).x)/uMapW)));
-        color=mix(color,landSeason(land.rgb/max(land.a,1e-3),world,landS.x),land.a*landCover);
-      }
-      color=mix(color,treeWash(color,world),landCover);
-      vec4 trees=treeSymbols(world)*landCover;
-      color=trees.rgb+color*(1.-trees.a);
-    }
-#endif
-    // One V2 water evaluation per fragment (the three cases below only choose its inputs).
-    bool v2w=false;vec3 wBase=color;float wCover=0.,wKind=1.,wDepth=0.;
-    // Resolved crowns of the fragment, trees or Underdark mushroom caps: rooted on land, they overhang every water
-    // (rivers, lakes, the sea shore) whole (terrainCrownWater.ts waterUnderCrown).
-    float crownCover=underdark?udCapCover:forestResolvedCover;
-#ifndef AUX_PASS
-    // On open-air maps the cave binding carries the road paint of this exact tile, top row first.
-    // The same seasonal crown silhouette and cast shade that cover the river also cover the travelled ground.
-    if(uHasCave==2 && landCover>0.){
-      ivec2 at=clamp(ivec2(px),ivec2(0),ivec2(uCanvas)-1);
-      vec4 bed=texelFetch(uCave,at,0);
-      color=mix(color,bed.rgb*(1.-.32*forestResolvedShade),bed.a*landCover*(1.-crownCover));
-      wBase=color;
-    }
-#endif
-    // Fresh ice of the fragment (terrainRenderV2Winter v2FreshIce): x freeze of the water's altitude, y open channel
+`;
+export const GROUND_WATER_INPUTS = `    // Fresh ice of the fragment (terrainRenderV2Winter v2FreshIce): x freeze of the water's altitude, y open channel
     // of a river, z inside a lake, w lake shore; the bank line apart. One sheet evaluation below for every case.
     vec4 wIce=vec4(0.);float wIceEdge=0.;
     // Share of the water that is fresh water: its climate tone is laid after the evaluation (waterPalette.ts).
@@ -687,43 +560,8 @@ void main() {
     // The antialiased coastline: a river crossing it stays water through the band, in its own colour (the estuary's
     // river share), instead of a line of land colour drawn across every mouth like a thin dam.
     if(uRenderV2>0 && landCover<1.){v2w=true;if(s.x>=0.){wEst=wRiver;wFresh=wEst;}wBase=landColor;wCover=waterUnderCrown(1.-landCover*(1.-wRiver),crownCover);wKind=1.;wDepth=max(-s.x,0.);}
-#ifdef AUX_PASS
-    uint auxWater = 0u;
-    if(!underdark && v2w && uV2WaterVisible == 1 && wCover > 0.){
-      // One call site for the water model: the second turn is the river's water of an estuary fragment.
-      vec3 wc=vec3(0.);
-      for(int i=0;i<2;i++){
-        if(i==1&&wEst<=.002)break;
-        vec3 c=v2WaterColor(v2Here, world, uPx, wCover, i==0?wKind:3., i==0?wDepth:8.);
-        if(i==0&&wKind<1.5)wSeaIce=v2SeaIceCover;
-        wc=i==0?c:mix(wc,c,wEst*(1.-wSeaIce));
-      }
-      // Alpha: 1 for open water down to 1/255 for a frozen sea (never 0, the texture's "no water" mark).
-      auxWater=auxPack4x8(vec4(clamp(wc, 0., 1.), 1.-wSeaIce*254./255.));
-    }
-    outAux = uvec4(auxCanopy, auxWater); return;
-#elif defined(AUX_TEXTURE)
-    if(underdark){if(v2w && uV2WaterVisible == 1 && wCover > 0.)color = mix(wBase, underdarkWater(world, uPx, wDepth, 1.-smoothstep(0., .9, wCover)*smoothstep(0.,3.,wDepth)), wCover);}
-    else if(v2w && uRenderV2 > 0 && uV2WaterVisible == 1 && wCover > 0. && uHasAux == 1){ vec4 aux = auxUnpack4x8(texelFetch(uAux, ivec2(gl_FragCoord.xy), 0).w); if(aux.a > 0.){ color = mix(wBase, aux.rgb, wCover); if(wKind < 1.5) wSeaIce = clamp((1. - aux.a) * 255. / 254., 0., 1.); } }
-#else
-    // v2w is only ever set under uRenderV2>0; the variant test first lets the compilers drop the whole water model.
-    if(uRenderV2>0)if(v2w){
-      if(underdark){if(uV2WaterVisible==1)color=mix(wBase,underdarkWater(world,uPx,wDepth,1.-smoothstep(0.,.9,wCover)*smoothstep(0.,3.,wDepth)),wCover);}
-      else {
-        // One call site for the water model: the second turn is the river's water of an estuary fragment.
-        vec3 wc=color;
-        for(int i=0;i<2;i++){
-          if(i==1&&wEst<=.002)break;
-          vec3 c=v2WaterAtEnv(v2Here,wBase,world,uPx,wCover,i==0?wKind:3.,i==0?wDepth:8.);
-          if(i==0&&wKind<1.5)wSeaIce=v2SeaIceCover;
-          wc=i==0?c:mix(wc,c,wEst*(1.-wSeaIce));
-        }
-        color=wc;
-      }
-    }
-#endif
-#ifndef AUX_PASS
-    if(uRenderV2>0&&v2w&&uV2WaterVisible==1&&!underdark){
+`;
+export const GROUND_WATER_FINISH = `    if(uRenderV2>0&&v2w&&uV2WaterVisible==1&&!underdark){
       // Keep gallery shade on inland water. Detached crown silhouettes on the open sea read as offshore trees.
       if(wKind>1.5)color*=1.-.4*forestResolvedShade*wCover;
       // A wide lake's open water drifts in tone along the wind (terrainRenderV2 v2LakeSurface); its shore keeps the bed.
@@ -775,19 +613,8 @@ void main() {
     // read: the water layer gives it to every shallow sea fragment it covers, not only to river mouths. Sea ice damps
     // the swell and holds no surf: both fade with the frozen share, whatever the brightness of the ice.
     if(uRenderV2>0)if(v2w&&wKind<1.5&&uV2WaterVisible==1&&!underdark)color=v2CoastSwell(color,world,s,uPx,wCover*(1.-wSeaIce));
-#endif
-#ifndef AUX_PASS
-    if(underdark && uGroundCapture==0){
-      // Rock covers everything below it, rivers and lakes in their tunnels included; the painted look turns sepia.
-      vec3 rockColor=underdarkRock(s,world,uPx,udRim);
-      // Painted look: sepia washes on the floor, the rock in a deep ink so the two never merge in the shade.
-      color=uPaperMap==1?mix(underdarkPaper(color),underdarkPaper(rockColor)*vec3(.42,.38,.36),udRock):mix(color,rockColor,udRock);
-      coverage=udRock+coverage*(1.-udRock);
-    }
-    // Underdark is already its own night: no moonlight on top of it.
-    if(uNight==1 && uGroundCapture==0 && (uMode>=2 || uRenderV2>0) && !underdark)color=moonlight(color);   // the whole satellite / paper-map ground, whatever its elevation mode
-#endif
-    if (uContours == 1 && s.x > 0.0 && uMode != 1) {
+`;
+export const GROUND_DECORATION = `    if (uContours == 1 && s.x > 0.0 && uMode != 1) {
       float v = raster.x / uStep;
       float slope = length(raster.yz);
       float dv = max(slope * uPx / uStep, 1e-6);           // levels per device pixel
@@ -815,7 +642,186 @@ void main() {
       float d = min(e.x, e.y);
       color = mix(color, uFrameColor, clamp(1.2 * uDpr * 0.5 + 0.5 - d, 0.0, 1.0));
     }
-    outColor = vec4(color, uGroundCapture==1 ? coverage : uAlpha);
+`;
+
+export const TERRAIN_FS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+#ifdef AUX_PASS
+layout(location=0) out highp uvec4 outAux;
+layout(location=1) out vec4 outColor;
+#else
+layout(location=0) out vec4 outColor;
+#endif
+${GROUND_GLSL}void main() {
+  vec2 px = vec2(gl_FragCoord.x, uCanvas.y - gl_FragCoord.y);
+  vec2 world = uOrigin + px * uPx;
+#ifdef AUX_PASS
+  // Auxiliary pass: the near crowns (words xyz) and the Render v2 water colour (word w) of this pixel,
+  // read back by the map pass (forestCanopyAt, the V2 water mix below).
+  uvec3 auxCanopy = uForest == 1 ? forestCanopyPack(forestCanopyNear(forestPrep(world, uPx), normalize(uLight.xzy))) : uvec3(0u);
+  if (uRenderV2 == 0) { outAux = uvec4(auxCanopy, 0u); return; }
+#endif
+#ifdef AUX_TEXTURE
+  if(uForestTrees.w==-4.){
+    uvec2 meta=texelFetch(uAux,ivec2(gl_FragCoord.xy),0).xy;
+    outColor=vec4(vec3((meta.x>>16u)&255u,meta.x>>24u,meta.y>>24u)/255.,1.);
+    return;
+  }
+#endif
+  bool inside = world.x >= 0.0 && world.y >= 0.0 && world.x <= uMapW && world.y <= uMapW;
+  if (!inside) {
+#ifdef AUX_PASS
+    outAux = uvec4(auxCanopy, 0u); return;
+#endif
+    if (uBase == 0) discard;
+    outColor = uGroundCapture==1 ? vec4(0.) : vec4(uBackground, 1.0);
+  } else {
+${GROUND_SURFACE}    // Underdark: the Render v2 environment (and its material) is never evaluated.
+    bool underdark=uMode>=2 && uUnderdark==1;
+    // The 300 m mean height, once per fragment, for the looks that read it (naturalTpi, naturalMaterial).
+    // The look switches are tested alone, so a variant that never reads the mean compiles none of it.
+    if(uRenderV2>0){if(!underdark)naturalMean=surfaceMean4(world,max(300.,uFieldCell*2.));}
+    else if(uMode>=2||uForest==1){if(uGroundCapture==0&&!underdark)naturalMean=surfaceMean4(world,max(300.,uFieldCell*2.));}
+    if(uRenderV2>0)if(!underdark)v2Here=v2Local(landS,world,naturalTpi(landS,world),uPx);
+#ifdef AUX_PASS
+    vec3 landColor=vec3(0.);
+#else
+    vec3 landColor=vec3(0.);
+    float udRock=0.,udRim=0.;
+    if(underdark && uGroundCapture==0){
+      // Rock mask (1 = rock), its occlusion on the floor from two blurred rings (1.5 and 4 source cells), the rim
+      // where floor meets wall; damp floor from the water layer around the pixel.
+      float ao=0.,wet=0.;
+      if(uHasCave==1){
+        float span=uFieldCell*float(uFieldN);vec2 uv=(world-uFieldOrigin)/span;
+        float raw=texture(uCave,uv).r,near=0.,far=0.;
+        for(int k=0;k<4;k++){
+          vec2 d=k==0?vec2(1.,0.):k==1?vec2(-1.,0.):k==2?vec2(0.,1.):vec2(0.,-1.);
+          near+=texture(uCave,uv+d*1.5*uFieldCell/span).r;far+=texture(uCave,uv+vec2(d.x-d.y,d.x+d.y)*.7071*4.*uFieldCell/span).r;
+        }
+        // Crisp wall: the soft field is 128 on the wall and ±96 per source cell, so the edge is antialiased per pixel.
+        float edge=max(.376*uPx/uFieldCell,1e-3);
+        udRock=clamp((raw-.5)/edge+.5,0.,1.);
+        ao=clamp(.75*near*.25+.35*far*.25,0.,1.)*(1.-udRock);
+        // Rim: a lit ledge on the rock side of the wall, a few metres wide once resolved.
+        float ledge=clamp(.375*6./uFieldCell,.02,.45);
+        udRim=smoothstep(.5,.5+ledge*.35,raw)*(1.-smoothstep(.5+ledge*.35,.5+ledge,raw))*clamp(uFieldCell/uPx*.25,0.,1.);
+      }
+      if(uUseWaterLayer==1){
+        float r=clamp(30./uPx,2.,24.);ivec2 here=ivec2(gl_FragCoord.xy),top=ivec2(uCanvas)-1;
+        for(int k=0;k<4;k++)wet+=texelFetch(uWaterLayer,clamp(here+ivec2((k==0?vec2(r,0.):k==1?vec2(-r,0.):k==2?vec2(0.,r):vec2(0.,-r))),ivec2(0),top),0).a;
+        wet=clamp(wet*.4,0.,1.);
+      }
+      landColor=underdarkFloor(landS,world,uPx,wet,ao);
+      // Lantern light of the towns pooling on the cave floor (warm, falling off past the built extent).
+      float glow=0.;
+      for(int k=0;k<16;k++){if(k>=uTownGlowCount)break;vec4 g=uTownGlow[k];float d=length(world-g.xy)/max(g.z,1.);glow+=exp(-d*d*.9);}
+      landColor+=vec3(.20,.12,.05)*min(glow,1.2)*(1.-.5*ao);
+    }
+    else if(uGroundCapture==0 && !underdark)landColor=land(landS,world);
+#endif
+    // One sea evaluation (natural water included) for the three uses below.
+    vec3 seaColor = sea(world);
+    vec3 color = uGroundCapture==1 ? seaColor*coverage : mix(seaColor,landColor,landCover);
+    if (uRelief == 0) color = mix(seaColor, uPaper, landCover);
+    if (uHasCave == 1 && uRelief == 1 && !underdark) {
+      vec2 uv = (world - uFieldOrigin) / (uFieldCell * float(uFieldN));
+      float rock = clamp((texture(uCave, uv).r - .5) / max(.376 * uPx / uFieldCell, 1e-3) + .5, 0., 1.);   // the same cut as the overlay walls
+      vec3 nn = normalize(vec3(-s.yz * uExaggeration * 0.5, 1.0));
+      float shade = clamp(uRockStrength * (length(nn.xy) * (36.0 + 84.0 * dot(nn.xy, uLight.xy)) + (1.0 - nn.z) * 12.0), 0.0, 72.0) / 255.0;
+      color = mix(color, vec3(shade), rock);
+      coverage=rock+coverage*(1.-rock);
+    }
+#ifndef AUX_PASS
+    // Variant switches alone in their own test: mixed with a runtime uniform, the WebGPU path (Tint → DXC)
+    // kept the dead branch and inlined its whole material, seconds of compilation for every variant.
+    if(uForest==1 && uMode!=3 && uRenderV2==0)if(uGroundCapture==0 && !underdark){
+      vec3 root=level(0,world);
+      float shore=max(root.x,0.)/max(length(root.yz),.0001);
+      vec3 macro=earthMaterial(root,world,max(uPx,1.),naturalTpi(root,world),shore,0.);
+      GroundMaterial canopy=terrainGroundMaterial(root,world,uPx,macro,uMaterialClimate,uMaterialSeed);
+      applyForest(canopy,world,uPx,uLight.xzy);
+      vec3 crowns=shadeTerrainGround(canopy,vec3(0.,1.,0.),uLight.xzy,uLight2.xzy,uRockStrength);
+      if(uNight==1 && uMode<2)crowns=moonlight(crowns);
+      color=mix(color,crowns,forestMapCover*landCover);
+    }
+    // Paper map woods (render/treeSymbolsGlsl.ts): their wash on the ground, then the engraved tree symbols over it.
+    if(uForestBrushes==1 && uMode==0)if(uGroundCapture==0){
+      // The overlay's lit land in summer (cartographyProducts landBackdrop) on the shore ring's binding, box mipmaps of
+      // a transparent-on-water image: rgb / a is the land colour. Uploaded once per map: the date is laid here.
+      if(uHasLandBackdrop==1){
+        vec4 land=textureLod(uShoreRing,world/uMapW,max(0.,log2(uPx*float(textureSize(uShoreRing,0).x)/uMapW)));
+        color=mix(color,landSeason(land.rgb/max(land.a,1e-3),world,landS.x),land.a*landCover);
+      }
+      color=mix(color,treeWash(color,world),landCover);
+      vec4 trees=treeSymbols(world)*landCover;
+      color=trees.rgb+color*(1.-trees.a);
+    }
+#endif
+    // One V2 water evaluation per fragment (the three cases below only choose its inputs).
+    bool v2w=false;vec3 wBase=color;float wCover=0.,wKind=1.,wDepth=0.;
+    // Resolved crowns of the fragment, trees or Underdark mushroom caps: rooted on land, they overhang every water
+    // (rivers, lakes, the sea shore) whole (terrainCrownWater.ts waterUnderCrown).
+    float crownCover=underdark?udCapCover:forestResolvedCover;
+#ifndef AUX_PASS
+    // On open-air maps the cave binding carries the road paint of this exact tile, top row first.
+    // The same seasonal crown silhouette and cast shade that cover the river also cover the travelled ground.
+    if(uHasCave==2 && landCover>0.){
+      ivec2 at=clamp(ivec2(px),ivec2(0),ivec2(uCanvas)-1);
+      vec4 bed=texelFetch(uCave,at,0);
+      color=mix(color,bed.rgb*(1.-.32*forestResolvedShade),bed.a*landCover*(1.-crownCover));
+      wBase=color;
+    }
+#endif
+${GROUND_WATER_INPUTS}#ifdef AUX_PASS
+    uint auxWater = 0u;
+    if(!underdark && v2w && uV2WaterVisible == 1 && wCover > 0.){
+      // One call site for the water model: the second turn is the river's water of an estuary fragment.
+      vec3 wc=vec3(0.);
+      for(int i=0;i<2;i++){
+        if(i==1&&wEst<=.002)break;
+        vec3 c=v2WaterColor(v2Here, world, uPx, wCover, i==0?wKind:3., i==0?wDepth:8.);
+        if(i==0&&wKind<1.5)wSeaIce=v2SeaIceCover;
+        wc=i==0?c:mix(wc,c,wEst*(1.-wSeaIce));
+      }
+      // Alpha: 1 for open water down to 1/255 for a frozen sea (never 0, the texture's "no water" mark).
+      auxWater=auxPack4x8(vec4(clamp(wc, 0., 1.), 1.-wSeaIce*254./255.));
+    }
+    outAux = uvec4(auxCanopy, auxWater); return;
+#elif defined(AUX_TEXTURE)
+    if(underdark){if(v2w && uV2WaterVisible == 1 && wCover > 0.)color = mix(wBase, underdarkWater(world, uPx, wDepth, 1.-smoothstep(0., .9, wCover)*smoothstep(0.,3.,wDepth)), wCover);}
+    else if(v2w && uRenderV2 > 0 && uV2WaterVisible == 1 && wCover > 0. && uHasAux == 1){ vec4 aux = auxUnpack4x8(texelFetch(uAux, ivec2(gl_FragCoord.xy), 0).w); if(aux.a > 0.){ color = mix(wBase, aux.rgb, wCover); if(wKind < 1.5) wSeaIce = clamp((1. - aux.a) * 255. / 254., 0., 1.); } }
+#else
+    // v2w is only ever set under uRenderV2>0; the variant test first lets the compilers drop the whole water model.
+    if(uRenderV2>0)if(v2w){
+      if(underdark){if(uV2WaterVisible==1)color=mix(wBase,underdarkWater(world,uPx,wDepth,1.-smoothstep(0.,.9,wCover)*smoothstep(0.,3.,wDepth)),wCover);}
+      else {
+        // One call site for the water model: the second turn is the river's water of an estuary fragment.
+        vec3 wc=color;
+        for(int i=0;i<2;i++){
+          if(i==1&&wEst<=.002)break;
+          vec3 c=v2WaterAtEnv(v2Here,wBase,world,uPx,wCover,i==0?wKind:3.,i==0?wDepth:8.);
+          if(i==0&&wKind<1.5)wSeaIce=v2SeaIceCover;
+          wc=i==0?c:mix(wc,c,wEst*(1.-wSeaIce));
+        }
+        color=wc;
+      }
+    }
+#endif
+#ifndef AUX_PASS
+${GROUND_WATER_FINISH}#endif
+#ifndef AUX_PASS
+    if(underdark && uGroundCapture==0){
+      // Rock covers everything below it, rivers and lakes in their tunnels included; the painted look turns sepia.
+      vec3 rockColor=underdarkRock(s,world,uPx,udRim);
+      // Painted look: sepia washes on the floor, the rock in a deep ink so the two never merge in the shade.
+      color=uPaperMap==1?mix(underdarkPaper(color),underdarkPaper(rockColor)*vec3(.42,.38,.36),udRock):mix(color,rockColor,udRock);
+      coverage=udRock+coverage*(1.-udRock);
+    }
+    // Underdark is already its own night: no moonlight on top of it.
+    if(uNight==1 && uGroundCapture==0 && (uMode>=2 || uRenderV2>0) && !underdark)color=moonlight(color);   // the whole satellite / paper-map ground, whatever its elevation mode
+#endif
+${GROUND_DECORATION}    outColor = vec4(color, uGroundCapture==1 ? coverage : uAlpha);
   }
 }`;
 

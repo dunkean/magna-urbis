@@ -1,5 +1,7 @@
 /** Camera-dependent views of immutable native architecture. No procedural
  * architectural decisions, roof fitting or SVG/DOM construction occur here. */
+import { paintedTownBackdrop } from './city/planPath';
+import { ambienceLook } from './style/ambience';
 import type { HouseMaterial, MaterialSlots, Point, RoofEdgeKind, Surface } from '../../../rust/bridge/housesContract';
 import type { ArchitectureFunction, ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import { houseMaterialColor } from '../../../rust/bridge/houseRender';
@@ -709,7 +711,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
         const direction = grain ? roofCourseDirection(face.normal, ring) : 0;
         const batchKey = `${color}|${grain ?? ''}|${Math.round(direction * 512)}`;
         let batch = group.batches.get(batchKey);
-        if (!batch) group.batches.set(batchKey, batch = { surface: [], color, darkness, grain, direction });
+        if (!batch) group.batches.set(batchKey, (batch = { surface: [], color, darkness, grain, direction }));
         batch.surface.push({ outer: points, holes: [] });
       }
       for (const group of grouped.values()) {
@@ -736,7 +738,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
     if (!(options.metresPerPixel > 0) || !Number.isFinite(options.metresPerPixel)) throw new Error('metresPerPixel must be finite and positive.');
     const raster = this.options.raster && !this.rasterUnavailable && options.metresPerPixel >= this.options.rasterThresholdMpp ? this.drawRaster(ctx, options) : undefined;
     const result = raster ?? this.drawVector(ctx, options);
-    if ((options.appearance.lightsOn ?? options.appearance.ambience === 'night') && options.appearance.diagnostic === 'none') {
+    if ((options.appearance.lightsOn ?? ambienceLook(options.appearance.ambience).moonlight) && options.appearance.diagnostic === 'none') {
       // Light the destination after the opaque roof tiles, so screen blends with streets too.
       // Query beyond the viewport for windows whose pool reaches in; never bake pools into tiles.
       const v = options.viewport,
@@ -754,7 +756,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
   }
 
   private drawVector(ctx: CanvasRenderingContext2D, options: BuildingDrawOptions): BuildingRenderMetrics {
-    const night = options.appearance.ambience === 'night' && options.appearance.diagnostic === 'none',
+    const night = ambienceLook(options.appearance.ambience).moonlight && options.appearance.diagnostic === 'none',
       ink = !!options.appearance.nightInk;
     const start = performance.now(),
       frame = this.query(options.viewport, options.metresPerPixel, options.appearance);
@@ -1120,7 +1122,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
 }
 
 // ---------------------------------------------------------------- painted plans (Render background)
-const paintedBuildings = (options: BuildingDrawOptions): boolean => options.appearance.style !== 'silhouette' && (options.painted ?? globalThis.document?.documentElement.dataset.cityBackground === 'render');
+const paintedBuildings = (options: BuildingDrawOptions): boolean => options.appearance.style !== 'silhouette' && (options.painted ?? paintedTownBackdrop());
 const PAINTED_SHADOW = 'rgba(22, 18, 10, 0.3)',
   PAINTED_EDGE = '#241d15',
   PAINTED_LANDMARK_EDGE = '#d9c79a';

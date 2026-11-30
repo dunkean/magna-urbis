@@ -6,6 +6,8 @@
  * Holds the water and frame passes of `set()`. The views and the exact frames ask `vectorRaster` for the raster of
  * their view; the cartography cuts its land use with it (`cutWater`); the town keeps its ground off `cityWater`.
  */
+import { GROUND_STYLES } from '../../render/style';
+import { ambienceLook } from '../../render/style/ambience';
 import { rasterizeSvg as imageOf } from '../../render/svgRaster';
 import { cityWaterCutsLand } from '../../render/cityEnvironment';
 import { retainedDecorOf } from '../decorTerrain';
@@ -77,6 +79,7 @@ export class WaterProducts implements Water {
     const t = this.map.native!,
       r = this.map.resolved!,
       style = r.ground.style,
+      naturalWaterDetail = GROUND_STYLES[style].naturalWaterDetail,
       colors = r.palette.colors,
       layers = this.map.layers(),
       water = this.waterDisplay();
@@ -90,12 +93,12 @@ export class WaterProducts implements Water {
       if (t.water) {
         // The painted compositor (natural water) reads the seasonal regime from the segment colour.
         const material = !ink && water.overlay === 'none',
-          mouthMix: number[] | undefined = material && r.ground.traits.satelliteVariant === 1 && !r.ground.traits.paperMap ? [] : undefined,
+          mouthMix: number[] | undefined = material && naturalWaterDetail ? [] : undefined,
           // A stream a town's moat takes in ends at its outer lip (the pass key follows the moats, pass.ts `moats`).
           moats = new MoatEnvelopes(nativeCitiesOf(this.map.world).flatMap(city => city.layouts)),
           cut = moats.empty ? undefined : (points: readonly number[]) => moats.courseCut(points),
           rivers = visible ? riverSegments(t.water, { ...water, material, thread: true, cut }, mouthMix) : undefined;
-          // The colour pass also carries sediment plumes and openings in exposed lake shores. Towns keep the physical banks.
+        // The colour pass also carries sediment plumes and openings in exposed lake shores. Towns keep the physical banks.
         let painted = rivers;
         if (rivers && mouthMix?.length) {
           painted = new Float32Array(rivers.length + mouthMix.length);
@@ -114,7 +117,7 @@ export class WaterProducts implements Water {
       } else this.parts.ground.gpu!.setWater(undefined);
     }
     // Rapids and falls of the satellite ground: vector foam marks over the GL rivers, built once per network (whiteWater.ts).
-    const satellite = r.ground.traits.satelliteVariant === 1 && !r.ground.traits.paperMap && this.map.world!.options.biome !== 'underdark';
+    const satellite = naturalWaterDetail && this.map.world!.options.biome !== 'underdark';
     setWhiteWater(WHITE_WATER_ENABLED && this.parts.ground.gpuActive && visible && !ink && satellite && water.overlay === 'none' && t.water ? vectorWhiteWater(t.water, water.riverArea, water.season) : undefined);
     const decor = retainedDecorOf(this.map.world!.terrain);
     let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
@@ -166,7 +169,7 @@ export class WaterProducts implements Water {
   private async refreshVectors(): Promise<void> {
     this.vectorsDirty = false;
     const r = this.map.resolved!,
-      water = r.composition.ambience === 'night' && r.composition.networks.water.look === 'natural' ? moonlightSvg(this.waterSvg, 'v2-water-night') : this.waterSvg;
+      water = ambienceLook(r.composition.ambience).moonlight && r.composition.networks.water.look === 'natural' ? moonlightSvg(this.waterSvg, 'v2-water-night') : this.waterSvg;
     const svg = water + this.frameSvg;
     if (svg === this.vectors) return;
     const whole = wholeMap(this.map.native!.width);

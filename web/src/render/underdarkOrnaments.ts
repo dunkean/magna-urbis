@@ -1,3 +1,4 @@
+import { cityPaletteLook } from './style/cityPalette';
 /** Underdark town ornaments (display only): drow spider webs strung between their tall towers, out to the cave floor
  * and over a couple of squares; duergar forge vents with an ember glow, iron spikes along the roofs of their keeps and
  * barracks, squat guard towers at the outer street ends and the unguarded gates.
@@ -529,7 +530,7 @@ export function drawUnderdarkOrnaments(ctx: CanvasRenderingContext2D, plan: Unde
   const v = o.viewport,
     pad = 60,
     px = (n: number): number => n * o.mpp,
-    ink = o.palette === 'parchment' || o.palette === 'ink';
+    ink = !!cityPaletteLook(o.palette).monochrome;
   const near = (x: number, y: number): boolean => x > v.minX - pad && x < v.maxX + pad && y > v.minY - pad && y < v.maxY + pad;
   ctx.save();
   ctx.lineJoin = 'round';

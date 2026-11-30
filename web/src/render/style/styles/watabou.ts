@@ -80,4 +80,4 @@ const palette = derivePalette(parchment, 'watabou', 'Plain (classic)', {
   cart: { fill: '#fbfaf7', stroke: '#1d1d1d', accent: '#1d1d1d', op: 0.95 },
 });
 
-export const ground = mapGround(palette);
+export const ground = mapGround(palette, { variantLabel: ['Plain (classic)', 'Simple (classique)'] as const, climateWaterTint: 0.3 });

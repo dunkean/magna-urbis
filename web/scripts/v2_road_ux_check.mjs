@@ -1,5 +1,5 @@
 // node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_road_ux_check.mjs
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { parseProject, serializeProject } from '../src/v2/project.ts';
@@ -25,8 +25,8 @@ project.world.landuse.ways = [
 ];
 project.settings.region.autoBuildPopulation = 0;
 await writeFile(`${out}/rural-ux.json`, serializeProject(project.settings, project.world));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true }),
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser),
   errors = [],
   nativeDialogs = [];
 page.on('pageerror', e => errors.push(e.message));

@@ -36,6 +36,7 @@ import { SOFTWARE_GL } from '../softwareGl';
 import type { View } from '../view';
 import { createFrameCamera, frameCamera, isTilted, topViewMapping } from '../world/camera';
 import type { DrapeSource, WorldRelief } from '../world/contract';
+import { traceStyle } from '../style/trace';
 import { MapDrape } from '../world/mapDrape';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
 
@@ -386,7 +387,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   const drape = new MapDrape(gl, { mapSize: options.mapSize, invalidate: options.invalidate });
   stats.drape = drape.stats;
   /** The sources of the flat layers shown, bottom first: refilled at each slice. */
-  const drapeSources: DrapeSource[] = [];
+  const drapeSources: DrapeSource[] = [],
+    submittedDrapeLayers: LiveLayerName[] | undefined = traceStyle ? [] : undefined;
+  let bakedDrapeLayers: readonly LiveLayerName[] | undefined;
   /** Tiles of the drape are still to bake; the drape got no time in the last slice (the layers took it all). */
   let drapePending = false,
     drapeWaited = false;
@@ -395,22 +398,30 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
    * layers with long preparation (a large town, the volumes) would otherwise keep it waiting for as long as it lasts. */
   const drapeWork = (left: number, last: LiveFrame | undefined, refine: boolean): boolean => {
     const tilted = !!last?.camera.tilted;
-    drapeSources.length = 0;
-    if (tilted)
-      for (const name of LIVE_LAYER_ORDER) {
-        const source = layers[name]?.drape;
-        if (source && shown[name]) drapeSources.push(source);
-      }
     // Behind the display's pace, as the ground: the tiles wait. Out of time: the drape goes first next time.
     if (tilted && (!refine || left <= 0.2)) {
       drapeWaited = refine;
       return (drapePending = true);
     }
     drapeWaited = false;
+    drapeSources.length = 0;
+    if (submittedDrapeLayers) submittedDrapeLayers.length = 0;
+    if (tilted)
+      for (const name of LIVE_LAYER_ORDER) {
+        const source = layers[name]?.drape;
+        if (source && shown[name]) {
+          drapeSources.push(source);
+          if (submittedDrapeLayers && (name !== 'water' || water.texture || waterDetail.texture)) submittedDrapeLayers.push(name);
+        }
+      }
     try {
       resetLiveState(gl, null, frame.width, frame.height);
       const unit = performance.now();
+      const baked = drape.stats.baked;
       drapePending = drape.work(left, last, drapeSources);
+      if (submittedDrapeLayers && drape.stats.baked !== baked && (bakedDrapeLayers?.length !== submittedDrapeLayers.length || submittedDrapeLayers.some((name, index) => name !== bakedDrapeLayers?.[index]))) {
+        bakedDrapeLayers = [...submittedDrapeLayers];
+      }
       if (tilted) noteLiveUnit('work:drape', unit);
     } catch (error) {
       console.warn('Live compositor: the map drape failed.', error);
@@ -537,6 +548,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     captureGroup.contextLost();
     timer.contextLost();
     drape.contextLost();
+    bakedDrapeLayers = undefined;
     drapePending = drapeWaited = false;
     for (const name of LIVE_LAYER_ORDER) {
       try {
@@ -977,6 +989,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     resetLiveState(gl, null, width, height);
     timer.end();
     stats.active = true;
+    if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     delete stats.reason;
     stats.frames++;
     pushSample(stats.frameMs, performance.now() - started);

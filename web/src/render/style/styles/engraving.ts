@@ -80,4 +80,4 @@ const palette = derivePalette(parchment, 'engraving', 'Engraving', {
   cart: { fill: '#ede2c6', stroke: '#33261a', accent: '#33261a', op: 0.94 },
 });
 
-export const ground = mapGround(palette);
+export const ground = mapGround(palette, { variantLabel: ['Engraving', 'Gravure'] as const, climateWaterTint: 0, mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', cavernRock: { color: '#141414', minerals: 'none' }, singleInkFungi: true } });

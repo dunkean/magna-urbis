@@ -6,6 +6,7 @@
  * with their gardens, streets and squares as breaks, with no flat fill or outline; the detailed buildings take over
  * through a cross-fade with the same mean colour and density. Cost: the build is proportional to the buildings,
  * once per town and look; a frame draws one image (proportional to pixels). */
+import { cityPaletteLook } from './style/cityPalette';
 import type { CityBuilding, CityBuildings, CityPalette, CityScene } from './cityCanvas';
 import { polygonArea } from '../gen/core/geom';
 import { planBuildingColors } from './cityBuildingPalette';
@@ -81,7 +82,7 @@ const rgbOf = (hex: string): [number, number, number] => {
 };
 
 /** A turf building on a natural ground stands in its earth bank (city/turfLook.ts). */
-const banked = (b: CityBuilding, palette: CityPalette, custom?: string): boolean => palette === 'terrain' && !custom && turfCover(b.material?.cover, b.material?.wall);
+const banked = (b: CityBuilding, palette: CityPalette, custom?: string): boolean => !!cityPaletteLook(palette).naturalMaterials && !custom && turfCover(b.material?.cover, b.material?.wall);
 /** Mean colour of a building seen from above on this palette: its roof (snow on it when the ground is snowed). */
 function buildingTone(b: CityBuilding, palette: CityPalette, custom?: string): [number, number, number] {
   const roof = rgbOf(custom ?? planBuildingColors(b, palette).roof),
@@ -89,7 +90,7 @@ function buildingTone(b: CityBuilding, palette: CityPalette, custom?: string): [
     k = ROOF_MEAN * (1 + (0.5 - age) * 0.07);
   const mean: [number, number, number] = [roof[0] * k, roof[1] * k, roof[2] * k],
     c = banked(b, palette, custom) ? turfFarTone(mean) : mean;
-  const snow = palette === 'terrain' ? mapGroundSnow(b.snowAltitude ?? b.building.ground_z_m) : 0;
+  const snow = !!cityPaletteLook(palette).naturalMaterials ? mapGroundSnow(b.snowAltitude ?? b.building.ground_z_m) : 0;
   if (snow > 0) {
     const s = Math.min(1, snow) * 0.6;
     c[0] += (226 - c[0]) * s;

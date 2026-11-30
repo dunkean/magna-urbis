@@ -11,6 +11,7 @@
  * methods, which is why it holds the product objects themselves and not their read-only contract. The view on screen
  * is told when the passes begin and end (it keeps the previous picture meanwhile) and which of them ran.
  */
+import { ambienceLook } from '../../render/style/ambience';
 import { retainTerrainDisplayPreparation } from '../displayPrep';
 import { RenderReadiness } from '../../render/renderReadiness';
 import { getLanguage } from '../i18n';
@@ -76,7 +77,7 @@ export class AppearancePasses {
         world.mapSize,
         // The ground of the roads keeps its summer tones: their own snow follows the date (roadStyle.ts roadTone).
         mapRoadTones(r, displayBiomeName(settings, world), effective.climateZone),
-        r.composition.ambience === 'night',
+        ambienceLook(r.composition.ambience).moonlight,
         r.composition.networks.roads.look === 'rendered' ? world.terrain : undefined,
       );
       const effectiveKey = JSON.stringify([effective.relief, effective.refine, effective.detailNoise, effective.climate, effective.climateValues, effective.climateZone, effective.hydrology?.riverMode]);
@@ -84,7 +85,9 @@ export class AppearancePasses {
       const forestKey = JSON.stringify([effective.forest, effectiveTerrainSettings(settings, world.mapSize).climateValues]);
       const worldSig = JSON.stringify([world.mapSize, world.seed, world.options.biome, getLanguage(), getDistanceUnit(), settings.naming?.mode, settings.naming?.mapLanguage, settings.naming?.script]);
       // The moats of the towns cut the streams they take in (waterProducts.ts): the water pass follows their runs only.
-      const moats = nativeCitiesOf(world).map(city => moatEnvelopeKey(city.layouts)).join('|');
+      const moats = nativeCitiesOf(world)
+        .map(city => moatEnvelopeKey(city.layouts))
+        .join('|');
       map.input = () => ({ r, revisions: scene.revisions, layers, mode: ground.mode(), effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
       map.paper = terrainStyle(r.styleId, r.palette.colors).palette.paper;
       // What the ground shader itself lays under and around the map (setLook `background`): the live ground tiles' paper.

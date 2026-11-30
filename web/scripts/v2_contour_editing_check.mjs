@@ -1,5 +1,5 @@
 // node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_contour_editing_check.mjs
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { editableContours } from '../src/v2/contourEdits.ts';
@@ -9,8 +9,8 @@ import { parseProjectBinary } from '../src/v2/projectBinary.ts';
 
 const out = 'out/contour-editing';
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }),
-  page = await browser.newPage({ viewport: { width: 1500, height: 1000 } }),
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } }),
+  page = await capturePage(browser),
   errors = [],
   dialogs = [],
   report = [];

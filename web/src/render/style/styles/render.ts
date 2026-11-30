@@ -1,4 +1,5 @@
 import { MATERIAL_TRAITS, MULTISCALE_WATER, materialGround } from '../defaults';
 import { palette } from './parchment';
 
-export const ground = materialGround('render', 'Render · Neural Earth', palette, { ...MATERIAL_TRAITS, neuralEarth: true }, MULTISCALE_WATER);
+import { riverInk } from './render3d';
+export const ground = { ...materialGround('render', 'Render · Neural Earth', palette, { ...MATERIAL_TRAITS, neuralEarth: true }, MULTISCALE_WATER), riverInk, paintedTownBackdrop: true as const, townMaterial: 'render3d' as const };

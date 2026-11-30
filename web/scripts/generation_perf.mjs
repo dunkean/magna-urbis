@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { launchV2Chrome, openV2, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const base = process.argv[2] ?? V2_BASE;
 const output = process.argv[3] ?? 'out/generation-perf/current.json';
@@ -14,9 +14,9 @@ const hash = data =>
     .update(JSON.stringify(data, (key, value) => (key === 'ms' || key === 'timings' ? undefined : value)))
     .digest('hex');
 mkdirSync(dirname(output), { recursive: true });
-const browser = await launchV2Chrome({ gpu: false });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } });
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const page = await capturePage(browser);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await openV2(page, base, { profile: 'web', threads: 'off' });
@@ -99,7 +99,7 @@ try {
     console.log(JSON.stringify(result));
   }
   assert.deepEqual(errors, []);
-  writeFileSync(output, JSON.stringify({ browser: browser.version(), cases, errors }, null, 2));
+  writeFileSync(output, JSON.stringify({ browser: browser.browser().version(), cases, errors }, null, 2));
 } finally {
   await browser.close();
 }

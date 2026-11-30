@@ -119,11 +119,16 @@ export interface V2ExportDisplay extends DisplayOpts {
   raster?: boolean;
   fieldOutlines?: boolean;
 }
+/** All V2 entry points use the same recipe fallback for old projects and hidden styles. */
+export function settingsComposition(settings: V2Settings) {
+  return withoutHiddenStyle(settings.appearance?.composition) ?? presetComposition(MAP_STYLES[settings.options.style]?.defaultPreset ?? 'parchment');
+}
+
 /** The one place that turns settings + retained products into a resolved appearance (call per change, never per frame). */
 export function resolveSettingsAppearance(settings: V2Settings, world: World | undefined, target: RenderTarget, flags?: ResolveFlags): ResolvedAppearance {
   const o = settings.options;
   // V2 always renders a composition; a project without one starts from the preset of its map style.
-  const appearance = { style: o.style, ...settings.appearance, composition: withoutHiddenStyle(settings.appearance?.composition) ?? presetComposition(MAP_STYLES[o.style]?.defaultPreset ?? 'parchment') };
+  const appearance = { style: o.style, ...settings.appearance, composition: settingsComposition(settings) };
   if (target !== 'export') {
     const { trees3d, treeDistance } = machineViewDefaults(machineDecision().tier);
     appearance.city = { trees3d, treeDistance, ...appearance.city };

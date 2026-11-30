@@ -201,8 +201,8 @@ export class MapRenderer {
     const gpu = ground.gpuActive ? ground.gpu : undefined;
     const groundBackend = gpu ? (terrainRendererBackend(gpu) === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu';
     const canvas = gpu && terrainRendererCanvas(gpu, ground.gpuCanvas);
-    const groundProgram = canvas && canvas.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
     const presentation = this.view.stylePresentation();
+    const groundProgram = presentation.presenter === 'capture' ? presentation.exact?.groundProgram : canvas?.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
     return {
       presentedLook: this.map.resolved,
       presentation,
@@ -211,8 +211,7 @@ export class MapRenderer {
       request: this.map.request?.id,
       groundBackend,
       groundProgram,
-      groundDrawMs: presentation.presenter === 'fallback' || presentation.presenter === 'capture' ? gpu?.drawMs : undefined,
-      groundSymbols: cartography.groundOwnsWoods,
+      groundDrawMs: presentation.presenter === 'capture' ? presentation.exact?.groundDrawMs : presentation.presenter === 'fallback' ? gpu?.drawMs : undefined,
       waterRegime: water.regime,
       overlay: cartography.renderer?.lastStats(),
       city: this.map.stats.city as NativeCityMapStats | undefined,

@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Real retained terrain/native houses: display parity without any generation job. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -62,8 +62,8 @@ try {
   assert(nativeBuildings > 0, 'Fixture lacks retained native houses.');
   const originalPhysical = digest(physical(source));
   report.fixture = { file: fixture, nativeBuildings, fingerprint: originalPhysical };
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  const context = browser;
   await context.addInitScript(() => {
     window.__renderQA = { jobs: [] };
     const NativeWorker = window.Worker;
@@ -74,7 +74,7 @@ try {
       }
     };
   });
-  page = await context.newPage();
+  page = await capturePage(context);
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => report.errors.push(error.message));
   page.on('console', message => {

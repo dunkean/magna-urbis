@@ -8,6 +8,8 @@
  * batched Canvas calls and owns their order. One generator on purpose: the draw order of a frame reads top to bottom,
  * and `drawCitySteps` pauses between its layers for the stepwise mode of the exact town.
  */
+import { ambienceLook } from '../../style/ambience';
+import { cityPaletteLook } from '../../style/cityPalette';
 import { DEFAULT_TEXT, cityTextLabels, drawMapLabels, textFamily, textPlacement, measureTextCached } from '../../textLayer';
 import { placeMapLabels } from '../../mapLabels';
 import { PALETTES } from '../../styles';
@@ -27,9 +29,7 @@ import { drawNightBuildings, drawNightTown } from '../../cityNight';
 import { drawRuinPlan } from '../../cityRuins';
 import { drawFarTown } from '../../cityFarRaster';
 import {
-  ATLAS,
   FOOTPRINT_EDGE_PX,
-  PARCH,
   REFUSED_PARCEL,
   SELECTION,
   ZONE_COLORS,
@@ -88,10 +88,11 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
     { viewport, mpp, lod, view, palette, layers } = o,
     px = (n: number): number => n * mpp;
   // Textured materials: repeating patterns anchored to world metres (ink and parchment keep their own look).
-  const tex = o.textured && !o.night && palette !== 'parchment' && palette !== 'ink' ? materialImagesNow(o.onTexturesReady) : undefined;
+  const paletteLook = cityPaletteLook(palette);
+  const tex = o.textured && !o.night && !paletteLook.monochrome ? materialImagesNow(o.onTexturesReady) : undefined;
   const pat = (layer: number): CanvasPattern | undefined => (tex ? (layerPattern(ctx, tex, layer) ?? undefined) : undefined);
   const stats: CityFrameStats = { lod, blocks: 0, parcels: 0, streets: 0, buildings: 0, ms: 0, pending: false };
-  const parchment = palette === 'parchment',
+  const parchment = !!paletteLook.engravedPlan,
     night = !!o.night;
   // The plan's paint is the look's (city/planLook.ts); this function turns each operation into one batched call.
   const plan = planFrame({ view, lod, palette, layers, width: o.width, night, groundBlend: o.groundBlend, materialGround: o.materialGround, roadLook: o.roadLook, textured: !!tex });
@@ -229,11 +230,12 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
       textured: !!tex,
       colors: o.colors,
       paintColors: o.appearance.colors,
-      paintNight: o.appearance.ambience === 'night',
+      paintNight: ambienceLook(o.appearance.ambience).moonlight,
     });
     // A paint of the look in this context: a colour as it is, the ground-textured road paint of a rank (one pattern per
     // rank and context, so its strokes batch together), the aggregate grain, a textured material.
-    const paintOf = (p: StreetPaint): string | CanvasPattern | undefined => (typeof p === 'string' ? p : 'traffic' in p ? trafficPaint(ctx, p.traffic) : 'grain' in p ? roadGrain(ctx, p.worn) : 'material' in p ? pat(p.material) || p.fallback : p.verge ? roadVergePaint(ctx) : roadPaint(ctx, p.road, p.style));
+    const paintOf = (p: StreetPaint): string | CanvasPattern | undefined =>
+      typeof p === 'string' ? p : 'traffic' in p ? trafficPaint(ctx, p.traffic) : 'grain' in p ? roadGrain(ctx, p.worn) : 'material' in p ? pat(p.material) || p.fallback : p.verge ? roadVergePaint(ctx) : roadPaint(ctx, p.road, p.style);
     const fillOf = (f: StreetFill): Style => ({ fill: paintOf(f.paint), alpha: f.alpha });
     // Near and close: streets drawn as their ground surface (roadSurface.ts), filled once per style.
     const surfaced: { s: CityStreet; x: StreetSurface; casing?: Style; fill: Style; inner?: Style }[] = [];
@@ -498,7 +500,7 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
   for (const layout of scene.layouts) {
     if (layers.reserve) for (const s of (layout.structure?.reserve ?? []).flatMap(shape => scene.ground?.clip(shape) ?? [shape])) (batch.add({ fill: '#6a8eb1', alpha: 0.08 }, shapePath(s)), batch.add({ stroke: '#416784', width: lineW * 1.5, alpha: 0.7 }, shapePath(s)));
     if (layers.allocated) for (const s of (layout.structure?.allocated ?? []).flatMap(shape => scene.ground?.clip(shape) ?? [shape])) (batch.add({ fill: '#c0a366', alpha: 0.12 }, shapePath(s)), batch.add({ stroke: '#8a632d', width: lineW * 2 }, shapePath(s)));
-    if (layers.quarters) layout.quarters.forEach((q, i) => batch.add({ stroke: palette === 'atlas' ? ATLAS[i % ATLAS.length] : parchment ? PARCH.ink : growthColor(q.zone ?? 'core'), width: lineW * 1.5, alpha: 0.7 }, shapePath(q.shape)));
+    if (layers.quarters) layout.quarters.forEach((q, i) => batch.add({ stroke: plan.quarterColors ? plan.quarterColors[i % plan.quarterColors.length] : parchment ? plan.ink.ink : growthColor(q.zone ?? 'core'), width: lineW * 1.5, alpha: 0.7 }, shapePath(q.shape)));
   }
   if (o.selectedParcel !== undefined && scene.parcels[o.selectedParcel]) batch.add({ stroke: SELECTION.stroke, width: px(SELECTION.widthPx!) }, pathOf(scene.parcels[o.selectedParcel]));
   batch.flush(ctx);

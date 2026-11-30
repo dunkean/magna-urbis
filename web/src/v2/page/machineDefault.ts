@@ -2,6 +2,7 @@
  * untouched default recipe also swaps preset (machineDefaultPreset: Minimal, or the fast Satellite/Parchment at
  * Economy). That swap is never saved (the autosave keeps the user's composition) and is undone once the level recovers.
  */
+import { basePresetSpec, lightPresetSpec } from '../../render/style';
 import type { PageState, PageActions } from './contract';
 import type { V2Settings } from '../contracts';
 import { machineStyleProtected, protectMachineStyle, onMachineDecision, reportMachineGpuLoss, claimPerformancePreference, machineDefaultPreset, type MachineDecision } from '../machineTier';
@@ -55,8 +56,9 @@ export function repairMachinePreset(settings: V2Settings): void {
   if (!claimPerformancePreference()) return;
   const composition = settings.appearance?.composition,
     preset = composition?.preset;
-  if (!composition || (preset !== 'minimal' && preset !== 'satellite-light' && preset !== 'parchment-light')) return;
-  const full = presetComposition(preset === 'minimal' ? ((defaultSettings().appearance?.composition?.preset ?? 'satellite') as PresetId) : preset === 'satellite-light' ? 'satellite' : 'parchment');
+  const fullPreset = lightPresetSpec(preset)?.look ?? (basePresetSpec(preset)?.machineFallback ? ((defaultSettings().appearance?.composition?.preset ?? 'satellite') as PresetId) : undefined);
+  if (!composition || !fullPreset) return;
+  const full = presetComposition(fullPreset);
   keepSceneClock(full, composition);
   settings.appearance!.composition = full;
 }

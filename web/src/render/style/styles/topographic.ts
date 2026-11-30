@@ -4,6 +4,9 @@ import { palette as parchment } from './parchment';
 
 // Survey sheet: fixed contours, field boundaries, sparse building ink and denser names.
 export const preset = {
+  label: ['Topographic', 'Topographique'],
+  flatTown: true,
+  volumesWithoutPlan: true,
   variants: ['topographic'],
   contours: true,
   fixedContours: true,
@@ -102,4 +105,14 @@ const palette = derivePalette(parchment, 'topographic', 'Topographic', {
   cart: { fill: '#fffdf6', stroke: '#262626', accent: '#3d9ac7', op: 0.96 },
 });
 
-export const ground = mapGround(palette, { buildings2d: 'flat', buildingInk: { building: undefined, buildingEdge: '#262626' }, suppressPhysicalLanduse: true, suppressTownFills: true, exportFieldOutlines: true });
+export const ground = mapGround(palette, {
+  variantLabel: ['Topographic', 'Topographique'] as const,
+  climateWaterTint: 0.4,
+  buildings2d: 'flat',
+  buildingInk: { building: undefined, buildingEdge: '#262626' },
+  suppressPhysicalLanduse: true,
+  suppressTownFills: true,
+  exportFieldOutlines: true,
+  surveyContours: true,
+  fieldStrips: true,
+});

@@ -62,7 +62,7 @@ export interface CanvasRendererDeps {
   /** Offscreen canvas factory (default: OffscreenCanvas / document canvas). Return null if unavailable. */
   createCanvas?: (w: number, h: number) => CanvasLike | null;
   /** Terrain bitmap provider (default: hillshade raster). Return null to skip terrain. */
-  terrain?: (world: World, pal: Palette) => CanvasImageSource | LandBackdrop | null;
+  terrain?: (world: World, pal: Palette, groundWoods: boolean) => CanvasImageSource | LandBackdrop | null;
   /** The land a transparent sheet keeps its tints on, when `terrain` leaves out what the ground paints (the woods of
    * `groundTrees`); default: the terrain bitmap. */
   land?: () => CanvasImageSource | undefined;

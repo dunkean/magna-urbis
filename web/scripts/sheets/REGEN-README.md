@@ -18,6 +18,10 @@ npx vite --config vite.v2.config.ts --host 127.0.0.1 --port 5191 --strictPort
 
 Run from the repository root with the native engine on port 8791 and the Python neural service on 8793 for neural decors. The browser driver selects ANGLE Vulkan with GPU device filter `0x2684` and checks for an RTX 4090 before capture. Verify that the Python service also uses the RTX 4090 before running neural rows. Coordinate the capture window in the shared build register.
 
+The sheets, render board, season sheet and V2 probes reuse Chrome profiles under `web/out/chrome-profiles/`. On Windows, `--angle=d3d11` selects the D3D11 profile with the current RTX 4090 adapter LUID. WebGPU capture modes also verify Dawn's PCI device ID before loading V2. Use `--fresh-profile` for a temporary profile and a cold Chrome shader cache.
+
+Each persistent profile is locked until its browser closes and its final origin manifest is written. For overlapping capture processes, set a distinct `--profile-worker=<name>` or `MAGNA_CAPTURE_PROFILE_WORKER` for each worker and reuse those names on later runs. Worker names use lowercase letters, digits, hyphens and underscores. If a process was forcibly stopped, remove its adjacent `.lock` directory only after checking that both the runner and Chrome using that profile have exited.
+
 ```powershell
 node web/scripts/sheets/regen.mjs --out web/out/v7regen
 ```

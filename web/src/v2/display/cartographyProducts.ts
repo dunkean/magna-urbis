@@ -6,6 +6,8 @@
  * Holds the cartography, overlays and semantic passes of `set()`. A renderer whose configuration is unchanged is
  * updated in place (dirty regions). Looks share its canvas, path caches and GPU layer.
  */
+import { ambienceLook } from '../../render/style/ambience';
+import { GROUND_STYLES } from '../../render/style';
 import { rasterizeSvg as imageOf } from '../../render/svgRaster';
 import { getLanguage } from '../i18n';
 import { getDistanceUnit } from '../units';
@@ -115,7 +117,7 @@ export class CartographyProducts implements Cartography {
   }
   private roadStyle = (): RoadStyle => {
     const r = this.map.resolved!;
-    return { look: r.composition.networks.roads.look, emphasis: r.composition.networks.roads.emphasis, night: r.composition.ambience === 'night', colors: r.palette.colors, simple: r.quality === 'light' };
+    return { look: r.composition.networks.roads.look, emphasis: r.composition.networks.roads.emphasis, night: ambienceLook(r.composition.ambience).moonlight, colors: r.palette.colors, simple: r.quality === 'light' };
   };
   private drawingKey = '';
   private landRaster?: { terrain: TerrainData; raster: SettlementRaster };
@@ -132,23 +134,28 @@ export class CartographyProducts implements Cartography {
     private readonly parts: Pick<DisplayParts, 'ground' | 'water' | 'contours' | 'town'>,
   ) {}
 
-  paintOverlay(view: View, pixelW: number, pixelH: number, stepwise: boolean): HTMLCanvasElement | undefined {
+  private exactGroundWoods?: boolean;
+  private groundWoods = (): boolean => this.exactGroundWoods ?? this.parts.ground.ownsPaperWoods();
+
+  paintOverlay(view: View, pixelW: number, pixelH: number, stepwise: boolean, groundWoods?: boolean): HTMLCanvasElement | undefined {
     if (!this.renderer) return undefined;
     if (this.overlay.width !== pixelW) this.overlay.width = pixelW;
     if (this.overlay.height !== pixelH) this.overlay.height = pixelH;
-    this.renderer.draw(view, { stepwise });
-    return this.overlay;
+    this.exactGroundWoods = groundWoods;
+    try {
+      this.renderer.draw(view, { stepwise });
+      return this.overlay;
+    } finally {
+      this.exactGroundWoods = undefined;
+    }
   }
 
-  /** renderSvg overlay of an export (explicit layers), whole map at EXPORT_OVERLAY_PX: used only where it is not stretched. */
-  exportOverlay?: HTMLCanvasElement;
-  /** Physical land use of an export when a rural semantic look is on: drawn under the semantics, the rest of the overlay above. */
-  exportGround?: HTMLCanvasElement;
-  /** The parchment tints multiply over the lit ground: the overlay gets it as a backdrop, transparent on the water below. */
-  private landBackdrop(): LandBackdrop | HTMLCanvasElement | null {
+  /** Whole-map SVG rasters. Rural semantics are drawn between physical land use and the rest of the overlay. */
+  exportRaster?: Cartography['exportRaster'];
+  private dryBackdrop(): typeof this.dryLand {
     const t = this.map.native,
       r = this.map.resolved!;
-    if (!t || r.composition.variant !== 'parchment' || !r.ground.layers.relief) return null;
+    if (!t || !GROUND_STYLES[r.composition.variant].shadedLandBackdrop || !r.ground.layers.relief) return undefined;
     if (this.landRaster?.terrain !== t) this.landRaster = { terrain: t, raster: settlementRaster(t) };
     // Every course cuts the backdrop, dry beds included: their symbols are drawn in the vector water below.
     const raster = this.landRaster.raster,
@@ -160,24 +167,27 @@ export class CartographyProducts implements Cartography {
       const rivers = !r.composition.networks.water.visible ? undefined : t.water ? riverSegments(t.water, water) : t.hydrology ? hydrologySegments(t.hydrology, hydrologyWaterColour(r.ground.style, r.palette.colors)) : undefined;
       this.dryLand = { raster, key, canvas: v1LandCanvas(raster, 'parchment', biome, rivers) };
     }
-    const dry = (this.land = this.dryLand.canvas);
+    return this.dryLand;
+  }
+
+  prepareGroundWoods(owned: boolean): void {
+    if (owned) this.parts.ground.gpu?.setLandBackdrop(this.dryBackdrop()?.canvas);
+  }
+
+  /** The parchment tints multiply over the lit ground, transparent on the water below. */
+  private landBackdrop(groundWoods: boolean): LandBackdrop | HTMLCanvasElement | null {
+    const backdrop = this.dryBackdrop();
+    if (!backdrop) return null;
     // Woods painted by the ground (render/treeSymbols.ts): the ground draws this land under them, the overlay keeps it
     // only around them, so they show through (its tints are still masked by the whole land: `land`, whose alpha no
     // date changes).
-    const ground = this.parts.ground;
-    ground.gpu?.setLandBackdrop(this.woodsOnGround ? dry : undefined);
-    const areas = this.map.world!.landuse?.areas;
-    const summer = this.woodsOnGround && areas ? punchWoods(dry, areas, this.map.world!.mapSize) : dry;
-    return isUnderdarkBiome(this.map.world!.options.biome) ? summer : landBackdrop(summer, raster, t.globalMaxHeight);
+    const { canvas: dry, raster } = backdrop,
+      world = this.map.world!,
+      areas = world.landuse?.areas;
+    if (groundWoods) this.parts.ground.gpu?.setLandBackdrop(dry);
+    const summer = groundWoods && areas ? punchWoods(dry, areas, world.mapSize) : dry;
+    return isUnderdarkBiome(world.options.biome) ? summer : landBackdrop(summer, raster, this.map.native!.globalMaxHeight);
   }
-  /** The GPU ground paints the woods of a parchment look (render/treeSymbols.ts): the overlay leaves them out. Set when
-   * the overlay renderer is made, after the ground passes. */
-  private woodsOnGround = false;
-  get groundOwnsWoods(): boolean {
-    return this.woodsOnGround;
-  }
-  /** The whole lit land of the last backdrop (the overlay's tint mask). */
-  private land?: HTMLCanvasElement;
   private shown?: { source: World; key: string; world: World };
   private shownWorld(): World {
     const world = this.map.world!,
@@ -226,7 +236,6 @@ export class CartographyProducts implements Cartography {
       biome = displayBiomeName(this.map.settings, world),
       decor = layers.decor !== false;
     const palette = (): Palette => seasonalPalette(overlayPalette(climatePalette(mapStyle, biome), decor));
-    this.woodsOnGround = this.parts.ground.gpuActive && !!this.parts.ground.treeSymbols();
     const countryside = cityCountrysideCanvasOptions(r, world.mapSize, () => this.map.resolved ?? r);
     const look = { palette, colors: r.palette.colors, brushes, vegetation: r.vegetation.symbols, mask, fullLanduse: countryside.fullLanduse, roadLook: r.composition.networks.roads.look };
     // The rural details travel on the shown world's land use, outside the scene: a change makes a new renderer.
@@ -237,16 +246,15 @@ export class CartographyProducts implements Cartography {
       r.composition.ambience,
       r.quality,
       this.roadsOnGround,
-      this.woodsOnGround,
       r.cartography.landuseForestTone,
-      r.composition.variant === 'parchment' && r.ground.layers.relief,
+      !!GROUND_STYLES[r.composition.variant].shadedLandBackdrop && r.ground.layers.relief,
       r.ground.traits.family === 'material',
       r.vegetation.symbols,
       !!brushes,
       landuse,
       landKey,
       countryside.fullLanduse && LAND_ORDER.filter(countryside.fullLanduse),
-      r.composition.variant === 'topographic',
+      !!GROUND_STYLES[r.composition.variant].fieldStrips,
       r.composition.networks.water.visible,
     ]);
     const lookKey = JSON.stringify([drawingKey, mapStyle, biome, decor, r.palette.colors]);
@@ -301,7 +309,7 @@ export class CartographyProducts implements Cartography {
       volumeBuildings: () => this.map.volumeBuildings,
       transparentBackground: true,
       groundCaverns: () => this.parts.ground.gpuActive && this.map.resolved?.ground.traits.family === 'material',
-      terrain: () => this.landBackdrop(),
+      terrain: (_world, _palette, groundWoods) => this.landBackdrop(groundWoods),
       scene: built,
       urbanPlan: () => !!this.map.resolved && cityOverlayPlanMarks(this.map.resolved),
       roadStyle: this.roadStyle,
@@ -322,6 +330,7 @@ export class CartographyProducts implements Cartography {
         },
         provisional: () => this.provisionalDraws,
         draw: (ctx, rect, mpp, quality) => {
+          if (!hasRetainedInk(ctx)) this.parts.contours.paintContours(ctx, rect, mpp, quality === 'light');
           this.paintRural(ctx, rect, mpp, quality === 'light');
           this.parts.water.cutWater(ctx, rect);
           // Contour paths still in the worker, or a finer water mask on its way (cutWater used the whole-map raster, or
@@ -336,8 +345,8 @@ export class CartographyProducts implements Cartography {
         legend: () => this.semanticLegend(),
       },
       invalidate: () => this.map.invalidate(),
-      groundTrees: () => this.woodsOnGround,
-      land: () => (this.woodsOnGround ? this.land : undefined),
+      groundTrees: this.groundWoods,
+      land: () => (this.groundWoods() ? this.dryLand?.canvas : undefined),
       get dpr() {
         return map.dpr;
       },
@@ -352,8 +361,7 @@ export class CartographyProducts implements Cartography {
       layers = this.map.exportLayers;
     if (this.cartographyState) this.syncGroundRoads(this.cartographyState.scene);
     this.renderer!.setOverlays({ text: r.composition.text, labels: layers.labels !== false && r.cartography.labels, legend: layers.decor !== false && r.cartography.legend, cartouche: layers.decor !== false && r.cartography.cartouche });
-    this.exportOverlay = undefined;
-    this.exportGround = undefined;
+    this.exportRaster = undefined;
     if (Object.keys(layers).length === 0) return;
     const sources = r.cartography.painted ? (await import('../../render/assets/brushAssets')).BRUSH_SOURCES : undefined;
     this.semanticPass(true); // the legend reads the semantic state, which may not be computed yet at this point
@@ -362,13 +370,15 @@ export class CartographyProducts implements Cartography {
     const split = landuseOn && this.semantic!.rural !== 'off';
     const biome = displayBiomeName(this.map.settings, this.map.world);
     const zone = displayTerrainSettings(this.map.settings!, this.map.world!.mapSize).climateZone;
+    const groundWoods = this.parts.ground.ownsPaperWoods(true),
+      landKinds = this.overlayLandKinds();
     const common = {
       width: EXPORT_OVERLAY_PX,
       style: r.palette.mapStyle,
       colors: r.palette.colors,
       buildings: r.city.visible,
       contours: false,
-      landuseKinds: (kinds => (kinds === true ? undefined : kinds))(this.overlayLandKinds()),
+      landuseKinds: groundWoods ? (kind: LandKind) => kind !== 'forest' && (landKinds === true || landKinds(kind)) : landKinds === true ? undefined : landKinds,
       text: r.composition.text,
       labels: false,
       brushes: sources,
@@ -376,19 +386,17 @@ export class CartographyProducts implements Cartography {
       roadGround: mapRoadTones(r, biome, zone),
       roadLook: r.composition.networks.roads.look,
       roadEmphasis: r.composition.networks.roads.emphasis,
-      roadNight: r.composition.ambience === 'night',
+      roadNight: ambienceLook(r.composition.ambience).moonlight,
     };
     const rasterOf = async (svg: string) => {
       const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
       document.querySelectorAll('.layer-decor').forEach(frame => frame.remove());
       return imageOf(new XMLSerializer().serializeToString(document.documentElement));
     };
-    this.exportGround = undefined;
-    if (split)
-      this.exportGround = await rasterOf(
-        renderSvg(this.shownWorld(), { ...common, layers: { background: false, terrain: false, water: false, landuse: true, city: false, streets: false, roads: false, labels: false, decor: false }, landuse: true, legend: false, cartouche: false }),
-      );
-    this.exportOverlay = await rasterOf(
+    const land = split
+      ? await rasterOf(renderSvg(this.shownWorld(), { ...common, layers: { background: false, terrain: false, water: false, landuse: true, city: false, streets: false, roads: false, labels: false, decor: false }, landuse: true, legend: false, cartouche: false }))
+      : undefined;
+    const overlay = await rasterOf(
       renderSvg(this.shownWorld(), {
         ...common,
         layers: { ...layers, background: false, terrain: false, water: false, ...(split ? { landuse: false } : {}) },
@@ -398,6 +406,7 @@ export class CartographyProducts implements Cartography {
         semanticLegend: this.semanticLegend(),
       }),
     );
+    this.exportRaster = { overlay, land, groundWoods };
   }
   /** Semantic land use state: looks, opacity and classes. Painted per frame from the canonical polygons (cartography hook, export branch of ExactFrame.paint, city hook), so nothing else re-runs. */
   semantic?: SemanticState;
@@ -426,11 +435,10 @@ export class CartographyProducts implements Cartography {
     // redo it now when the state moved (the inline call from the overlays pass is already up to date).
     if (!inline && before && before.key !== this.semantic.key && this.renderer) return this.overlaysPass();
   }
-  paintRural(ctx: CanvasRenderingContext2D, viewport: WorldBox, mpp: number, light = false): void {
-    if (!hasRetainedInk(ctx)) this.parts.contours.paintContours(ctx, viewport, mpp, light);
+  paintRural(ctx: CanvasRenderingContext2D, viewport: WorldBox, mpp: number, light = false): boolean {
     const s = this.semantic;
-    const lineView = this.map.resolved?.composition.variant === 'topographic';
-    if (s && s.rural !== 'off') drawRuralSemantic(ctx, this.map.world?.landuse, { look: s.rural, opacity: s.opacity, mpp, viewport, classes: s.classes, patterns: !light && !lineView, fieldStrips: lineView });
+    const lineView = !!(this.map.resolved && GROUND_STYLES[this.map.resolved.composition.variant].fieldStrips);
+    return !!s && s.rural !== 'off' && drawRuralSemantic(ctx, this.map.world?.landuse, { look: s.rural, opacity: s.opacity, mpp, viewport, classes: s.classes, patterns: !light && !lineView, fieldStrips: lineView });
   }
   private semanticLegend(): SemanticLegendEntry[] {
     const s = this.semantic;

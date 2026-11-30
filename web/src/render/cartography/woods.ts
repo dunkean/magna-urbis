@@ -4,6 +4,7 @@
  * Reads: scene, world, palette, canopy, brushes, stepwise, layerTilesFit, recordingNow. Writes: treeMarks,
  * treeSprites, layerTiles, layerTilesFailed, recordedTiles, drapeTemps, canopyScratch.
  */
+import { mapDrawing } from '../style';
 import { canopyMarks } from '../canopy';
 import { bboxOf, orientPos } from '../../gen/geo/poly';
 import { TextureLayer, pointInRenderPoly, type Mark } from '../scene';
@@ -49,12 +50,13 @@ function tileTreeMarks(c: CartographyContext, tl: TextureLayer, tile: number): M
   {
     let points = entries.get(tile);
     if (!points) {
+      const clumped = tl.kind === 'forest' && canopy && mapDrawing(pal).engravedVegetation;
       points = canopyMarks(tl, tile, c.world.seed).filter(
         m =>
           (tl.kind !== 'forest' || m.k < (canopy ? 0.5 + 0.5 * forestWeight(c, m.x, m.y) : forestWeight(c, m.x, m.y))) &&
           (!room || room.keeps(m.x, m.y, (m.k * 37.17) % 1, (canopy ? 6.1 : brushes ? 4.75 : 0) * m.r)) &&
           // Parchment woods grow in clumps: small glades let the dark shaded floor show between them.
-          (tl.kind !== 'forest' || !canopy || pal.name !== 'parchment' || clumpNoise(m.x, m.y, 26, 5) > 0.27) &&
+          (!clumped || clumpNoise(m.x, m.y, 26, 5) > 0.27) &&
           (!exclusion || !exclusion.index.query({ minX: m.x, minY: m.y, maxX: m.x, maxY: m.y }).some(i => pointInRenderPoly(exclusion.polys[i], m.x, m.y) && !(exclusion.holes?.[i] ?? []).some(h => pointInRenderPoly(h, m.x, m.y)))),
       );
       // Marks are small and zoom-independent: keep a whole map of them, or every zoom step recomputes them.

@@ -1,3 +1,4 @@
+import { cityPaletteLook } from './style/cityPalette';
 /** "Roads & ground: Classic / Blended" — one shared display setting.
  *
  * Classic keeps today's drawing. Blended replaces the opaque ground fills, white road bands and
@@ -42,7 +43,7 @@ export const GROUND_BLEND_TITLE: readonly [string, string, string, string, strin
 
 /** Parchment-like maps (parchment and ink palettes) get a sepia ink wash; the others a trampled earth. */
 export type BlendTone = 'sepia' | 'earth';
-export const blendTone = (palette: string): BlendTone => (palette === 'parchment' || palette === 'ink' ? 'sepia' : 'earth');
+export const blendTone = (palette: string): BlendTone => (cityPaletteLook(palette).monochrome ? 'sepia' : 'earth');
 
 export type WashKind = 'block' | 'parcel' | 'garden' | 'place' | 'market' | 'common' | 'reserve' | 'footprint';
 export interface Wash {
@@ -80,7 +81,7 @@ export function naturalGroundWash(wash: Wash, kind: WashKind): Wash {
 /** Faint lot / block lines of the blended plan (close views only). */
 export const blendLine = (tone: BlendTone): Wash => (tone === 'sepia' ? { color: '#5a4530', alpha: 0.2 } : { color: '#5f5036', alpha: 0.2 });
 /** Plan views that take the wash: the ground under buildings, and the sepia plans. Diagnostic views keep their colours. */
-export const blendsGround = (view: string, palette: string): boolean => view !== 'uses' && view !== 'roles' && (view === 'buildings' || palette === 'terrain' || palette === 'parchment' || palette === 'ink');
+export const blendsGround = (view: string, palette: string): boolean => view !== 'uses' && view !== 'roles' && (view === 'buildings' || !!cityPaletteLook(palette).naturalMaterials || !!cityPaletteLook(palette).monochrome);
 
 /** Urban street class → continuous visual rank (0 = main street … 4 = lane). */
 export interface SoftStreet {

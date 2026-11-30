@@ -23,6 +23,7 @@ const REPO = resolve(HERE, '../../..'),
   SHEET_OUTPUT = join(WEB, 'out/planches-styles-v7'),
   DECORS = join(WEB, 'decors');
 const args = process.argv.slice(2);
+const captureFlags = args.filter(arg => arg === '--fresh-profile' || arg.startsWith('--angle='));
 const flag = name => args.includes(`--${name}`);
 const option = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
@@ -318,7 +319,7 @@ async function generateDecor(row) {
     t0 = Date.now();
   writeFileSync(file, JSON.stringify([row]));
   decorBusy = row.key;
-  const code = await runChild(process.execPath, ['scripts/export_decors.mjs', '--set', 'biome', '--rows', file], { cwd: WEB, env: ENV, log: join(OUT, 'logs', `decor-${row.key}.log`), capMin: row.size === 'l' ? 40 : 15, key: `decor-${row.key}` });
+  const code = await runChild(process.execPath, ['scripts/export_decors.mjs', '--set', 'biome', '--rows', file, ...captureFlags], { cwd: WEB, env: ENV, log: join(OUT, 'logs', `decor-${row.key}.log`), capMin: row.size === 'l' ? 40 : 15, key: `decor-${row.key}` });
   decorBusy = null;
   if (code !== 0 || !decorReady(row)) {
     decorFailed.add(row.key);
@@ -474,7 +475,7 @@ async function shotRow(r) {
   const S = SECTIONS[r.section],
     file = join(OUT, 'logs', `${r.key}.log`),
     t0 = Date.now();
-  const argv = isMega(r.section) ? [join(HERE, 'megapoles.mjs'), r.id] : [join(HERE, 'run.mjs'), S.scale, r.id];
+  const argv = isMega(r.section) ? [join(HERE, 'megapoles.mjs'), r.id, ...captureFlags] : [join(HERE, 'run.mjs'), S.scale, r.id, ...captureFlags];
   const code = await runChild(process.execPath, argv, { cwd: WEB, env: rowEnv(r), log: file, capMin: S.capMin, key: r.key });
   const exit = lastExit.get(r.key);
   const dir = S.subdir ?? { village: 'village-500', utility: 'utility', ville: 'ville-10k', riviere: 'ville-10k-riviere', formes: 'formes-20k' }[r.section];

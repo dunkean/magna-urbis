@@ -279,6 +279,8 @@ export interface LiveStats {
   pending: Partial<Record<LiveLayerName, boolean>>;
   /** The map drape of the tilted frames (render/world/mapDrape.ts): its tiles, bytes and bakes. */
   drape?: import('../world/mapDrape').MapDrapeStats;
+  /** Ordered sources of the last submitted tilted frame's completed drape batch. */
+  drapeLayers?: readonly LiveLayerName[];
   /** CPU time of each layer in the last frames it was shown in (live draw or stand-in), oldest first (at most 4000). */
   layerMs?: Partial<Record<LiveLayerName, number[]>>;
   /** A layer whose `ready`, `draw` or `work` threw: the compositor dropped it (its stand-in shows instead). */

@@ -1,4 +1,6 @@
 /** City architecture modes and plan renderer selection. */
+import { ambienceLook } from './style/ambience';
+import { cityPaletteLook } from './style/cityPalette';
 import type { ResolvedAppearance } from './appearanceRecipe';
 import { cityGlBlocker, type RenderMode } from './renderMode';
 import { groundRoadLook } from './composition';
@@ -19,7 +21,7 @@ export const usesNativeHouseRenderer = (scene: { generator_version?: string } | 
 /** The 2D city engine rule (`render=auto|gpu|cpu`). WebGL2 (cityGl) draws the plan and
  * the city volumes unless this returns why Canvas 2D (drawCity) must draw the frame instead. */
 export function cityGlBlockReason(o: { mode: RenderMode; appearance: ResolvedAppearance; palette: string; ready: boolean; compare?: boolean }): string | null {
-  const base = cityGlBlocker({ mode: o.mode, compare: !!o.compare, parchment: o.palette === 'parchment', ready: o.ready });
+  const base = cityGlBlocker({ mode: o.mode, compare: !!o.compare, parchment: !!cityPaletteLook(o.palette).engravedPlan, ready: o.ready });
   if (base) return base;
   const r = o.appearance,
     c = r.composition;
@@ -27,7 +29,7 @@ export function cityGlBlockReason(o: { mode: RenderMode; appearance: ResolvedApp
   if (groundRoadLook(c.networks.roads.look)) return 'natural-roads';
   if (r.city.buildingStyle !== 'cartographic') return 'building-style';
   if (r.city.painted) return 'painted';
-  if (r.underdark || c.ambience === 'night') return 'night';
+  if (r.underdark || ambienceLook(c.ambience).moonlight) return 'night';
   return null;
 }
 

@@ -1,15 +1,15 @@
 /** Native urban orchestration only: same farms and engine, cold sessions per batch versus a retained pass.
  * No terrain generation, process restart or model download. Uses the existing development server and native service. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const web = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/');
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5173';
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default' });
 try {
-  const page = await browser.newPage();
+  const page = await capturePage(browser);
   await page.goto(`${base}/v2.html?test=1&empty`, { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(
     async ({ web }) => {

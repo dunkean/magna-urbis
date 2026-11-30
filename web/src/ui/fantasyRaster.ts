@@ -1,5 +1,6 @@
 /** Canvas painter of the Illustrated ground: painted washes, then depth-sorted atlas stamps.
  * Live views reuse progressively filled tiles; exact captures draw the stamps directly. */
+import { GROUND_STYLES } from '../render/style';
 import { brushFrame, isLandformBrush, isReliefBrush, stampHeight, type BrushLibrary, type Stamp } from '../../../rust/bridge/fantasyPainting';
 import { fantasyFieldColour, fantasyFieldWash, fantasyGroundWash, type FantasyTerrainPainting } from '../../../rust/bridge/fantasyTerrain';
 import type { LandUseLayer } from '../gen/types';
@@ -58,7 +59,7 @@ const stampIndexes = new WeakMap<FantasyRaster, TileIndex>();
 type Ring = readonly { x: number; y: number }[];
 function fieldShapes(painting: FantasyTerrainPainting, landuse: LandUseLayer | undefined): FieldShape[] {
   const detail = painting.ground?.occupation?.detail,
-    ink = painting.library.style === 'fantasy-ink',
+    ink = GROUND_STYLES[painting.library.style].definition.traits.fantasy === 'ink',
     out: FieldShape[] = [];
   if (!landuse) return out;
   const toneAt = (ring: Ring): number => {
@@ -127,17 +128,19 @@ function fieldShapes(painting: FantasyTerrainPainting, landuse: LandUseLayer | u
   return out;
 }
 /** Crisp holdings: flat crop colour, furrows along the strip direction and a darker balk, at screen resolution. */
-function drawFields(ctx: CanvasRenderingContext2D, fields: readonly FieldShape[], rect: Rect4, pixelsPerMetre: number, opaque = false): void {
-  if (pixelsPerMetre < 0.35) return;
+function drawFields(ctx: CanvasRenderingContext2D, fields: readonly FieldShape[], rect: Rect4, pixelsPerMetre: number, opaque = false): boolean {
+  if (pixelsPerMetre < 0.35) return false;
   const furrows = pixelsPerMetre > 0.6,
     spacing = 7;
   ctx.lineCap = 'butt';
+  let submitted = false;
   for (const f of fields) {
     const [x0, y0, x1, y1] = f.box;
     if (x1 < rect.minX || x0 > rect.maxX || y1 < rect.minY || y0 > rect.maxY) continue;
     ctx.globalAlpha = opaque ? 1 : 0.94;
     ctx.fillStyle = f.fill;
     ctx.fill(f.path, 'evenodd');
+    submitted = true;
     if (furrows && !f.orchard) {
       ctx.save();
       ctx.clip(f.path, 'evenodd');
@@ -165,6 +168,7 @@ function drawFields(ctx: CanvasRenderingContext2D, fields: readonly FieldShape[]
     ctx.stroke(f.path);
   }
   ctx.globalAlpha = 1;
+  return submitted;
 }
 const decoded = new WeakMap<BrushLibrary, Promise<Map<string, CanvasImageSource>>>();
 const rasters = new WeakMap<FantasyTerrainPainting, Promise<FantasyRaster>>();
@@ -192,7 +196,7 @@ const canvasOf = (pixels: Uint8ClampedArray<ArrayBuffer>, n: number): HTMLCanvas
 };
 /** Ground wash at 1024 under field strips at 2048, on one 2048 canvas covering the terrain square; plus the strips alone, opaque. */
 function washCanvas(painting: FantasyTerrainPainting): { wash: HTMLCanvasElement; fieldCover?: HTMLCanvasElement } {
-  const ink = painting.library.style === 'fantasy-ink',
+  const ink = GROUND_STYLES[painting.library.style].definition.traits.fantasy === 'ink',
     out = document.createElement('canvas');
   out.width = out.height = 2048;
   const ctx = out.getContext('2d')!;
@@ -284,12 +288,14 @@ function collectVisible(raster: FantasyRaster, rect: Rect4, pixelsPerMetre: numb
   }
   return { visible };
 }
-function drawStampList(ctx: CanvasRenderingContext2D, raster: FantasyRaster, list: readonly Visible[]): void {
+function drawStampList(ctx: CanvasRenderingContext2D, raster: FantasyRaster, list: readonly Visible[]): boolean {
   const { painting, images } = raster;
+  let submitted = false;
   for (const { s, h } of list) {
     const frameOf = brushFrame(painting.library, s),
       image = images.get(frameOf.family);
     if (!image) continue;
+    submitted = true;
     const [sx, sy, sw, sh] = frameOf.rect,
       w = s.width;
     ctx.globalAlpha = s.opacity;
@@ -301,6 +307,7 @@ function drawStampList(ctx: CanvasRenderingContext2D, raster: FantasyRaster, lis
       ctx.restore();
     } else ctx.drawImage(image, sx, sy, sw, sh, s.x - w / 2, s.y - h * 0.95, w, h);
   }
+  return submitted;
 }
 
 /** Live stamps are filled centre first in cancellable slices. Parent tiles carry the previous detail meanwhile.
@@ -327,17 +334,18 @@ export function suspendFantasyRaster(raster: FantasyRaster): void {
   stampTiles.get(raster)?.fill.suspend();
 }
 
-function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, rect: Rect4, fine: boolean, live: boolean): boolean {
+/** Undefined asks the caller to draw the stamps without tiles. */
+function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, rect: Rect4, fine: boolean, live: boolean): boolean | undefined {
   let cache = stampTiles.get(raster);
   if (!cache) {
     cache = { entries: new Map(), bytes: 0, failed: false, fill: new StepwisePaint() };
     stampTiles.set(raster, cache);
   }
-  if (cache.failed) return false;
+  if (cache.failed) return undefined;
   const t = ctx.getTransform();
-  if (t.b || t.c || !(t.a > 0) || Math.abs(t.d - t.a) > t.a * 1e-6) return false;
+  if (t.b || t.c || !(t.a > 0) || Math.abs(t.d - t.a) > t.a * 1e-6) return undefined;
   const density = 2 ** Math.ceil(Math.log2(t.a));
-  if (density > STAMP_TILE_MAX_DENSITY) return false;
+  if (density > STAMP_TILE_MAX_DENSITY) return undefined;
   const tilePx = live ? STAMP_LIVE_TILE_PX : STAMP_TILE_PX;
   const span = tilePx / density,
     g = STAMP_TILE_GUTTER,
@@ -348,7 +356,7 @@ function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, re
     x1 = Math.floor(rect.maxX / span),
     y0 = Math.floor(rect.minY / span),
     y1 = Math.floor(rect.maxY / span);
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) * 2 * tileBytes > STAMP_TILE_BYTES * 0.75) return false;
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) * 2 * tileBytes > STAMP_TILE_BYTES * 0.75) return undefined;
   const store = cache;
   const keyOf = (x: number, y: number, d = density, f = fine): string => `${tilePx}|${f}|${d}|${x},${y}`;
   const get = (key: string): StampTilePair | undefined => {
@@ -439,7 +447,7 @@ function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, re
           }
         } catch {
           fail();
-          return false;
+          return undefined;
         }
         tile = get(keyOf(x, y));
       }
@@ -470,6 +478,7 @@ function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, re
       fail,
     );
   } else store.fill.suspend();
+  let submitted = false;
   const blit = (part: number): void => {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -477,6 +486,7 @@ function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, re
     for (const { tile, x, y } of tiles) {
       const image = tile.images[part];
       if (!image) continue;
+      submitted = true;
       const sx = t.a * x * span + t.e,
         sy = t.d * y * span + t.f;
       const left = Math.round(sx),
@@ -501,13 +511,13 @@ function drawStampTiles(ctx: CanvasRenderingContext2D, raster: FantasyRaster, re
     drawFields(ctx, raster.fields, rect, t.a, true);
   }
   blit(1);
-  return true;
+  return submitted;
 }
 
 /** Draw into a context already in world metres. `pixelsPerMetre` drops sub-pixel ground stamps, never relief.
  * With the default `keep`, stamps come from per-density tile bitmaps when the transform allows it.
  * Only explicit `live` calls fill progressively; `tiled` false draws exact stamps synchronously for exports. */
-export function drawFantasyRaster(ctx: CanvasRenderingContext2D, raster: FantasyRaster, rect: Rect4, pixelsPerMetre: number, keep: (stamp: Stamp) => boolean = KEEP_ALL, wash = true, fineTiles = true, tiled = true, live = false): void {
+export function drawFantasyRaster(ctx: CanvasRenderingContext2D, raster: FantasyRaster, rect: Rect4, pixelsPerMetre: number, keep: (stamp: Stamp) => boolean = KEEP_ALL, wash = true, fineTiles = true, tiled = true, live = false): boolean {
   const { painting } = raster,
     frame = painting.frame;
   ctx.save();
@@ -518,33 +528,39 @@ export function drawFantasyRaster(ctx: CanvasRenderingContext2D, raster: Fantasy
     ctx.rect(frame.x, frame.y, frame.width, frame.width);
     ctx.clip();
   }
+  const washSubmitted = !!(wash && frame);
   if (wash && frame) {
     ctx.drawImage(raster.wash, frame.x, frame.y, frame.width, frame.width);
     drawFields(ctx, raster.fields, rect, pixelsPerMetre);
   }
   if (keep === KEEP_NONE) {
     ctx.restore();
-    return;
+    return washSubmitted;
   }
   if (!live) suspendFantasyRaster(raster);
   const fine = !!(fineTiles && painting.fine && (painting.treeWidth ?? 0) * pixelsPerMetre >= FINE_MIN_PX);
-  if (tiled && keep === KEEP_ALL && Math.abs(ctx.getTransform().a - pixelsPerMetre) <= pixelsPerMetre * 1e-6 && drawStampTiles(ctx, raster, rect, fine, live && !!raster.onTiles && typeof requestAnimationFrame === 'function')) {
-    ctx.restore();
-    return;
+  if (tiled && keep === KEEP_ALL && Math.abs(ctx.getTransform().a - pixelsPerMetre) <= pixelsPerMetre * 1e-6) {
+    const stamps = drawStampTiles(ctx, raster, rect, fine, live && !!raster.onTiles && typeof requestAnimationFrame === 'function');
+    if (stamps !== undefined) {
+      ctx.restore();
+      return washSubmitted || stamps;
+    }
   }
   suspendFantasyRaster(raster);
   const visible = collectVisible(raster, rect, pixelsPerMetre, keep, fine).visible;
   // Layers: massifs and downs, then the holdings painted over them (a field cuts the landform with its own clean edge,
   // never a whole mountain dropped), then the vegetation, trees standing on the painted slopes.
   const landforms = visible.filter(v => isLandformBrush(v.s.brush));
-  drawStampList(ctx, raster, landforms);
+  const landformStamps = drawStampList(ctx, raster, landforms);
+  let fieldCover = false;
   if (landforms.length && frame) {
     ctx.globalAlpha = 1;
     if (raster.fieldCover) ctx.drawImage(raster.fieldCover, frame.x, frame.y, frame.width, frame.width);
-    drawFields(ctx, raster.fields, rect, pixelsPerMetre, true);
+    fieldCover = drawFields(ctx, raster.fields, rect, pixelsPerMetre, true) || !!raster.fieldCover;
   }
-  drawStampList(ctx, raster, landforms.length ? visible.filter(v => !isLandformBrush(v.s.brush)) : visible);
+  const otherStamps = drawStampList(ctx, raster, landforms.length ? visible.filter(v => !isLandformBrush(v.s.brush)) : visible);
   ctx.restore();
+  return washSubmitted || landformStamps || otherStamps || fieldCover;
 }
 /** The 3D ground, draped like 2D: the wash (under the water) and all the stamps (over it). PNG data URLs. */
 export function fantasyRasterImages(raster: FantasyRaster, size = 2048): { wash: string; stamps: string } {

@@ -1,12 +1,12 @@
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 const output = new URL('../out/v2-project-optimization/', import.meta.url);
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--enable-precise-memory-info'] });
+const browser = await launchV2Chrome({ backend: 'default', args: ['--enable-precise-memory-info'] });
 try {
-  const page = await browser.newPage();
+  const page = await capturePage(browser);
   await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5175'}/v2.html?empty`);
   const cdp = await page.context().newCDPSession(page);
   const moduleUrl = '/@fs/' + fileURLToPath(new URL('../src/v2/cache.ts', import.meta.url)).replaceAll('\\', '/');

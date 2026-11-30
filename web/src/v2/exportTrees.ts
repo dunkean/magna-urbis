@@ -1,3 +1,4 @@
+import { GROUND_STYLES } from '../render/style';
 import type { ExportRect } from '../ui/exportCropGeometry';
 import { TREE_BLOCK, TREE_STRIDE, buildNearTreesSteps, type TreeInputs } from '../render/terrain3dTrees';
 import { TREE_MESHES, PAINTED_TREES, SATELLITE_TREES } from '../render/world/treesShader';
@@ -63,7 +64,7 @@ export async function exportTreeInputs(world: World, settings: V2Settings): Prom
     season: selected.ground.season,
     calendar: selected.ground.calendar,
     renderV2: selected.traits.satelliteVariant || 1,
-    paperMap: selected.traits.paperMap || selected.styleId === 'parchment',
+    paperMap: selected.traits.paperMap || !!GROUND_STYLES[selected.styleId].paperCanopy,
     water,
   };
 }

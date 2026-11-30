@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 const web = fileURLToPath(new URL('..', import.meta.url)),
   root = resolve(web, 'dist-v2'),
   out = resolve(web, 'out/naming-production');
@@ -27,8 +27,8 @@ let browser;
 const errors = [],
   report = { ok: false };
 try {
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1500, height: 1000 } });
+  const page = await capturePage(browser);
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(20000);
   await page.goto(`http://127.0.0.1:${server.address().port}/v2.html?lang=fr`, { waitUntil: 'domcontentloaded' });

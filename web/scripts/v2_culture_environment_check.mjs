@@ -1,12 +1,12 @@
 /** Real V2 controls: culture filtering, environment changes, dice and generation entry. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 960 } });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  const page = await capturePage(browser);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${base}/v2.html?empty&lang=fr`, { waitUntil: 'domcontentloaded' });

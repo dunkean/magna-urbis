@@ -45,7 +45,14 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   }
 
   mountPerformancePolicy();
-  const machineProbe = inspectMachine();
+  const desktop = '__TAURI_INTERNALS__' in globalThis;
+  const machineProbe = inspectMachine(desktop && /Windows/i.test(navigator.userAgent) ? 'high-performance' : undefined);
+  if (desktop) {
+    void machineProbe
+      .then(() => import('../desktopGraphics'))
+      .then(({ prepareDesktopGraphics }) => prepareDesktopGraphics(() => state.busy || state.client.displayPending() > 0))
+      .catch(error => console.info('Graphics preparation paused:', error));
+  }
 
   await state.cityCodeSharing.restoreFromLocation();
 

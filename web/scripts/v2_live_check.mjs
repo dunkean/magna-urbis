@@ -1,24 +1,21 @@
 /** Exercise the deployed workshop through its ordinary controls, exports and imports.
  * MAGNA_V2_URL selects a candidate server; MAGNA_V2_RECIPE accepts a recipe/project file.
- * MAGNA_TEST_ADAPTER_LUID pins Windows hardware without changing browser/user settings.
+ * Uses the shared 4090 Chrome capture profile. Pass --fresh-profile for a cold run.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const web = fileURLToPath(new URL('..', import.meta.url));
 const base = new URL(process.env.MAGNA_V2_URL ?? 'https://magna-urbis.org/');
 const out = resolve(process.env.MAGNA_V2_LIVE_OUTPUT ?? resolve(web, 'out/v2-live'));
-const profile = resolve(process.env.MAGNA_V2_LIVE_PROFILE ?? resolve(out, 'profile'));
 const report = { url: base.href, started: new Date().toISOString(), checks: [], errors: [], console: [], models: [] };
 await mkdir(out, { recursive: true });
-const args = ['--enable-unsafe-webgpu'];
-if (process.env.MAGNA_TEST_ADAPTER_LUID) args.push(`--use-adapter-luid=${process.env.MAGNA_TEST_ADAPTER_LUID}`);
-const context = await chromium.launchPersistentContext(profile, { channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, viewport: { width: 1500, height: 1000 }, acceptDownloads: true, args });
-const page = await context.newPage();
+const context = await launchV2Chrome({ backend: 'default', webgpu: true, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(context);
 page.setDefaultTimeout(30000);
 page.on('pageerror', error => report.errors.push(error.stack ?? error.message));
 page.on('console', message => {
@@ -247,8 +244,7 @@ try {
   await page.locator('#language-select').selectOption('en');
   await page.locator('#language-select').selectOption('fr');
   await record('3d-styles-locale');
-  // Seeds unique to this run: the persistent profile keeps finished reliefs on disk, and a fixed seed would replay
-  // the previous run's relief ("Relief et hydrologie réutilisés · disk") without any inference to cancel or run offline.
+  // Each seed forces a distinct inference for the cancellation and offline runs.
   const runTag = Date.now().toString(36);
   await recipe(value => {
     value.options.seed = `${value.options.seed}-cancel-${runTag}`;

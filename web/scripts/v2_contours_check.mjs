@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const out = 'out/v2-editing',
@@ -8,8 +8,8 @@ for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) grid.data.data
 fixture.world.terrain.slope.data.data.fill(0.1);
 fixture.world.terrain.filled.data = [...grid.data.data];
 await writeFile(`${out}/contour-fixture.json`, JSON.stringify(fixture));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true }),
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser),
   errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {

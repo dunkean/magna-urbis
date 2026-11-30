@@ -2,7 +2,7 @@
 // See --help. Uncapped rAF throughput and compositor GPU timers measure different things; neither is scan-out FPS.
 // Browser scripts must bound every wait, close in finally, and stop only processes they started; never use a shell timeout.
 // The full scenario stays in one runner so its page-local measurements and cleanup share a single browser lifetime.
-import { require4090 } from './v2_browser_driver.mjs';
+import { capturePage, require4090 } from './v2_browser_driver.mjs';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -97,7 +97,7 @@ export async function runNavigationProbe({ label, ...options }) {
     }
   }
 
-  // The helper also starts a short-lived discovery browser. Only direct Chrome children of THIS Node PID are roots;
+  // Only direct Chrome children of this Node process are roots;
   // /T (Windows) or the explicitly discovered descendant PIDs (POSIX) handles their renderers if graceful close wedges.
   function ownedChromeRoots() {
     if (process.platform === 'win32') {
@@ -162,12 +162,10 @@ export async function runNavigationProbe({ label, ...options }) {
         failed = false;
       try {
         existingChrome = new Set(ownedChromeRoots());
-        // Covers discovery evaluate/close too: those helper operations have no Playwright timeout of their own.
-        browser = await bounded(launchWebGpuChrome({ headless: !options.headed, args: chromeArgs, env: { ...process.env }, timeout: 30000 }), 90000, 'Chrome launch and RTX discovery');
+        browser = await bounded(launchWebGpuChrome({ headless: !options.headed, args: chromeArgs, timeout: 30000, viewport, deviceScaleFactor: dpr, locale: 'en-US', reducedMotion: 'no-preference' }), 90000, 'Chrome launch and adapter verification');
         const op = (promise, name = 'browser operation', ms = 20000) => bounded(promise, ms, name);
-        const context = await op(browser.newContext({ viewport, deviceScaleFactor: dpr, locale: 'en-US', reducedMotion: 'no-preference' }));
-        await op(context.routeWebSocket(/.*/, () => {}));
-        const page = await op(context.newPage());
+        await op(browser.routeWebSocket(/.*/, () => {}));
+        const page = await op(capturePage(browser));
         page.setDefaultTimeout(20000);
         page.setDefaultNavigationTimeout(30000);
         page.on('pageerror', e => {

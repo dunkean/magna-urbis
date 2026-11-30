@@ -1,5 +1,5 @@
 // node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_road_gestures_check.mjs
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { parseProject, serializeProject } from '../src/v2/project.ts';
@@ -9,8 +9,8 @@ const out = 'out/v2-road-editor',
 base.world.landuse = undefined;
 delete base.world.debug.v2RustCities;
 await writeFile(`${out}/gestures.json`, serializeProject(base.settings, base.world));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }),
-  page = await browser.newPage({ viewport: { width: 1500, height: 1000 } }),
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } }),
+  page = await capturePage(browser),
   errors = [],
   nativeDialogs = [];
 page.on('pageerror', e => errors.push(e.message));

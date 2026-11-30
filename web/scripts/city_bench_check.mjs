@@ -1,6 +1,6 @@
 // Native V2 city stage reports, screenshots and replay requests for catalogue maps.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
@@ -11,9 +11,9 @@ const zoom = option('zoom', '').split(',').map(Number);
 const gpu = args.includes('--gpu');
 mkdirSync(out, { recursive: true });
 const reports = [];
-const browser = await launchV2Chrome({ gpu });
+const browser = await launchV2Chrome({ gpu, viewport: { width: 1500, height: 1000 } });
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const page = await capturePage(browser);
   for (const id of maps) {
     await openV2(page, option('url', V2_BASE), { profile: 'local', localServer: server, quality: 'full' });
     const renderer = gpu ? await require4090(page) : undefined;

@@ -1,9 +1,11 @@
+import { GROUND_STYLES } from './style';
+import type { TerrainStyle } from './terrainStyle';
 /** Colours of fresh water and of its bed by climate zone and season: one palette for rivers, lakes and town water in every
  * renderer, each in its own medium (display only).
  *
  * - Satellite and 3D material grounds take the tone of the zone whole (`freshWater`, uniform uFreshWater).
  * - Natural water over another ground takes most of it.
- * - Map styles keep the value of their own ink and take a share of the hue (`MEDIUM`); monochrome styles take none.
+ * - Map styles keep the value of their own ink and take a share of the climate hue; monochrome styles take none.
  * Dry beds and drawn-down lake shores are the same ground: `waterBed`. Sea water is not here: it stays on the style's ramp. */
 import { CLIMATE_ZONES, type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { seasonWeights } from '../../../rust/bridge/terrainRenderV2Zones';
@@ -132,8 +134,7 @@ export const waterBed = (zone?: ClimateZone): Rgb => (zone ? BED[zone] : DEFAULT
 /** Share of the tone a style takes. From `NATURAL` up the water is a material and takes the tone's own value. The satellite
  * looks tone their water in the shader: their vector ink is only a coverage, and an ochre one would read as a bed there. */
 const NATURAL = 0.85;
-const MEDIUM: Readonly<Record<string, number>> = { parchment: 0.22, atlas: 0.4, watabou: 0.3, engraving: 0, cadastre: 0.3, blueprint: 0, illuminated: 0.3, topographic: 0.4, white: 0, night: 0, minimal: 0.35, 'fantasy-ink': 0, 'fantasy-color': 0.3, 'parchment-render': 0, copernicus: 0 };
-const medium = (style: string): number => MEDIUM[style] ?? (style.startsWith('render-v2') ? 0 : NATURAL);
+const medium = (style: string): number => GROUND_STYLES[style as TerrainStyle]?.climateWaterTint ?? NATURAL;
 
 const channels = (hex: string): number[] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 const toHex = (c: readonly number[]): string =>

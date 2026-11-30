@@ -1,10 +1,11 @@
+import { ambienceLook } from './style/ambience';
 import { underdarkFarmBeds } from '../../../rust/bridge/terrainRenderUnderdark';
 
 /** Display-only inhabited period: underground, day means lamps on; the cave never gets sunlight. */
-export const underdarkLightsOn = (ambience: 'day' | 'night' = 'day'): boolean => ambience === 'day';
+export const underdarkLightsOn = (ambience: 'day' | 'night' = 'day'): boolean => ambienceLook(ambience).caveLamps;
 
 /** Surface lamps follow night; underground lamps follow the inhabited period. */
-export const settlementLightsOn = (ambience: 'day' | 'night' = 'day', underdark = false): boolean => (underdark ? underdarkLightsOn(ambience) : ambience === 'night');
+export const settlementLightsOn = (ambience: 'day' | 'night' = 'day', underdark = false): boolean => (underdark ? underdarkLightsOn(ambience) : ambienceLook(ambience).moonlight);
 
 /** Keep physical town sites and farm beds stable when only the lamp uniforms change. */
 export function underdarkLightingLook<T extends { underdark?: boolean; townGlow?: Float32Array; townSites?: Float32Array }>(source: T, ambience: 'day' | 'night' = 'day'): T & { townSites?: Float32Array } {

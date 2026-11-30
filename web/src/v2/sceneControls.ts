@@ -1,3 +1,4 @@
+import { ambienceLook } from '../render/style/ambience';
 import type { V2Settings } from './contracts';
 import { currentComposition, writeAppearanceControl } from './renderControls';
 import { bindTree, registerMessages, setHTML, setText, translate, onLanguageChange } from './i18n';
@@ -121,8 +122,9 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
         button.setAttribute(attr, translate(label));
       }
     }
-    day.setAttribute('aria-pressed', String(effects.ambience === 'day'));
-    night.setAttribute('aria-pressed', String(effects.ambience === 'night'));
+    const moonlight = ambienceLook(effects.ambience).moonlight;
+    day.setAttribute('aria-pressed', String(!moonlight));
+    night.setAttribute('aria-pressed', String(moonlight));
     const azimuth = Math.round(light.azimuth) % 360;
     compass.setAttribute('aria-valuenow', String(azimuth));
     compass.setAttribute('aria-valuetext', azimuth + '°');

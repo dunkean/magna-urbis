@@ -1,5 +1,5 @@
 /** Manual embed regression CLI: requesting a temple must leave dwellings in Karak Ordu’s only residential block. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 const base = process.env.MAGNA_EMBED_CHECK_URL ?? 'http://127.0.0.1:5187/embed.html';
@@ -29,9 +29,9 @@ url.search = new URLSearchParams({
   hub: '1',
   farms: '0',
 }).toString();
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1000, height: 740 } });
 try {
-  const context = await browser.newContext({ viewport: { width: 1000, height: 740 } });
+  const context = browser;
   await context.addInitScript(() => {
     const Original = window.Worker;
     window.Worker = class extends Original {
@@ -50,7 +50,7 @@ try {
       }
     };
   });
-  const page = await context.newPage(),
+  const page = await capturePage(context),
     errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url.href);

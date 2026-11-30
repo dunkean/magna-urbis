@@ -1,3 +1,5 @@
+import { cityPaletteLook } from '../../style/cityPalette';
+import { defaultTownHatch } from '../../style/cityPalette';
 import type { CityFillPlan } from '../../cityGlBuild';
 /**
  * Style tables of the GPU town: the per-feature colour tables (RGBA8, straight alpha) and the list of draws for one
@@ -21,7 +23,7 @@ import type { RoadLook } from '../../composition';
 import { layoutStreetPavements } from '../../roadPavement';
 import { isBoardwalk } from '../../cityGround';
 import { atLeast } from '../levels';
-import { CANAL, PARCHMENT_HATCH, REFUSED_PARCEL, blockOps, flatFill, footprintOps, gardenPaint, outlineOf, parcelOps, parcelsShown, planFrame, quayPaint, rgb, type PaintOp } from '../planLook';
+import { CANAL, REFUSED_PARCEL, blockOps, flatFill, footprintOps, gardenPaint, outlineOf, parcelOps, parcelsShown, planFrame, quayPaint, rgb, type PaintOp } from '../planLook';
 import { RIM_DEVICE_MPP, SNOW_SHADE_LIGHT, buildingBody, buildingGroundSnow, roofFrame, roofPanBare, roofPanPaint, roofPansShown, snowMantle } from '../buildingLook';
 import { streetBase, streetFrame, streetLook, type StreetPaint } from '../streetLook';
 import { PAVED_ALPHA, planPathPan, type PlanPath } from '../planPath';
@@ -127,7 +129,7 @@ function putPaintOps(tables: { fill: Uint8Array; line: Uint8Array; hatch?: Uint8
   const paved = !!flat && ops.some(op => op.paved && op.fill);
   if (flat) putRgba(tables.fill, feature, paved ? { ...flat, alpha: PAVED_ALPHA } : flat);
   if (edge) put(tables.line, feature, edge.stroke, edge.alpha ?? 1);
-  if (hatch) put(tables.hatch!, feature, PARCHMENT_HATCH.color, hatch.alpha ?? 1);
+  if (hatch) put(tables.hatch!, feature, defaultTownHatch.color, hatch.alpha ?? 1);
   return { filled: !!flat, lined: !!edge, hatched: !!hatch, paved };
 }
 /** Colours of the plan mesh (footprint, blocks, parcels, quays, canals) and the draw list. */
@@ -370,7 +372,7 @@ export function roofMaterialTable(buildings: CityBuildings | undefined, s: CityG
     roofs = buildings?.roofs,
     n = items.length + (roofs ? roofs.shapes.length + items.length : 0),
     out = new Uint8Array(Math.max(1, n) * 4);
-  if (!roofs || s.view === 'roles' || s.diagnostic === 'uses' || s.palette === 'parchment' || s.palette === 'ink') return out;
+  if (!roofs || s.view === 'roles' || s.diagnostic === 'uses' || !!cityPaletteLook(s.palette).monochrome) return out;
   for (let k = 0; k < roofs.shapes.length; k++) {
     const b = items[roofs.owner[k]],
       snow = roofs.snow?.[k] && mapGroundSnow(b.snowAltitude ?? b.building.ground_z_m);

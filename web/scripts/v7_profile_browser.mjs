@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { chromium } from 'playwright';
+import { capturePage, captureProfile, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const [configPath, output] = process.argv.slice(2);
 if (!configPath || !output) throw Error('Launch through v7_profile.py with a campaign manifest');
@@ -206,7 +206,7 @@ async function generationProof(page, id) {
 }
 
 const requests = new Map();
-let native, browser, context, tracing = false;
+let native, context, tracing = false;
 try {
   const started = now();
   await new Promise((done, reject) => server.once('error', reject).listen(0, '127.0.0.1', done));
@@ -214,13 +214,11 @@ try {
   report.enginePid = native.engine.pid;
   const web = 'http://127.0.0.1:' + server.address().port;
   const engineOrigin = 'http://127.0.0.1:' + native.port;
-  const angleArgs = config.adapterLuid ? ['--use-angle=d3d11', '--use-adapter-luid=' + config.adapterLuid, '--enable-unsafe-webgpu'] : ['--use-angle=vulkan'];
-  browser = await phase('chrome-start', () => chromium.launch({ channel: 'chrome', headless: true,
-    env: { ...process.env, ...gpuEnvironment },
-    args: [...angleArgs, '--enable-gpu', '--ignore-gpu-blocklist', '--disable-background-networking',
-      '--disable-gpu-shader-disk-cache'] }));
+  context = await phase('chrome-start', () => launchV2Chrome({
+    backend: config.adapterLuid ? 'd3d11' : 'vulkan', webgpu: !!config.adapterLuid, viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1, locale: 'en-US', serviceWorkers: 'block',
+  }));
+  const browser = context.browser();
   report.startedMs = started;
-  context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1, locale: 'en-US', serviceWorkers: 'block' });
   const pending = new Set();
   const profilePaths = /^\/(urban|raster|houses|terrain|settlements|roads|landuse|hydrology)(\/|$)/;
   context.on('request', request => {
@@ -247,7 +245,7 @@ try {
     const entry = requests.get(request);
     if (entry) Object.assign(entry, { observedEndMs: now(), failure: request.failure()?.errorText });
   });
-  const page = await context.newPage();
+  const page = await capturePage(context);
   page.setDefaultTimeout(timeout);
   const cdp = await browser.newBrowserCDPSession();
   await browser.startTracing(page, { path: join(output, 'chrome-trace.json'), categories: traceCategories });
@@ -267,14 +265,7 @@ try {
     report.gpu = { renderer, devices: gpu.devices, attributes: gpu.auxAttributes };
     if (!gpu.devices.some(d => d.deviceId === gpuId) || !/RTX\s+4090/i.test(renderer ?? '') || /5090|swiftshader/i.test(renderer))
       throw Error('Chrome WebGL did not select the RTX 4090: ' + renderer);
-    if (config.adapterLuid) {
-      report.gpu.webgpu = await page.evaluate(async () => {
-        const adapter = await navigator.gpu?.requestAdapter();
-        return adapter && { vendor: adapter.info.vendor, architecture: adapter.info.architecture };
-      });
-      if (report.gpu.webgpu && !/lovelace/i.test(report.gpu.webgpu.architecture))
-        throw Error('Chrome WebGPU did not select the expected Lovelace adapter');
-    }
+    if (config.adapterLuid) report.gpu.webgpu = captureProfile(context).dawnAdapter;
   });
   const url = web + '/v2.html?' + new URLSearchParams({ test: '1', quality: 'full', lang: 'en', profile: 'local', source: 'procedural', localServer: engineOrigin });
   // Navigate the same tab for each decor. Only the first navigation is cold.
@@ -349,11 +340,11 @@ try {
   process.exitCode = 1;
 } finally {
   caseId = null;
-  if (tracing) await browser.stopTracing().catch(error => {
+  if (tracing) await context.browser().stopTracing().catch(error => {
     report.traceError = String(error);
     process.exitCode = 1;
   });
-  await browser?.close();
+  await context?.close();
   if (native?.engine && native.engine.exitCode === null && native.engine.signalCode === null) {
     const closed = new Promise(done => native.engine.once('close', done));
     native.engine.kill();

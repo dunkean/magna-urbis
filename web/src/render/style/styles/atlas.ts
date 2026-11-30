@@ -3,7 +3,7 @@ import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
 // Hypsometric relief with names, roofs and roads. Town diagrams and contours are suppressed.
-export const preset = { variants: ['atlas'], town: 'roads-only', text: { look: 'sans' } } as const satisfies PresetSpec;
+export const preset = { label: ['Atlas', 'Atlas'], variants: ['atlas'], town: 'roads-only', forestWashOnly: true, hideInstallations: true, volumesWithoutPlan: true, text: { look: 'sans' } } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'atlas', 'Atlas', {
   paper: '#f4f1e8',
@@ -93,4 +93,6 @@ const palette = derivePalette(parchment, 'atlas', 'Atlas', {
   cart: { fill: '#f4f1e8', stroke: '#33404a', accent: '#4a86b3' },
 });
 
-export const ground = mapGround(palette, { town: 'roads-only', defaultPreset: 'atlas' });
+export const ground = mapGround(palette, { climateWaterTint: 0.4, town: 'roads-only', defaultPreset: 'atlas' });
+
+export const atlasTownQuarters = ['#dfb973', '#90bdc7', '#c5a3ce', '#a0bc84', '#d29c8e', '#bdc4d5'];

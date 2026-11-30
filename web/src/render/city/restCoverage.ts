@@ -7,6 +7,7 @@
  * repaint for that frame. It is deliberately strict — a missing entry would show a degraded town at rest — and it is
  * the work list of the GPU town: an entry goes when cityGl draws that element from retained data.
  */
+import { cityPaletteLook } from '../style/cityPalette';
 import type { CityLod, CityPalette, CityView } from './model/contract';
 import { CROSSINGS, type StreetMode } from './streetLook';
 
@@ -71,12 +72,12 @@ export function townRestGaps(s: RestState): string[] {
   }
   if (c.waterways && !s.overPass) gaps.push('canals at full strength over the town');
   if (c.enclosures && s.lod !== 'far') gaps.push('yard ground wash, enclosure dashes');
-  if (c.canopy && s.buildings) gaps.push(s.palette === 'terrain' ? 'canopy sprites, walkways' : 'canopy outline order, walkways');
+  if (c.canopy && s.buildings) gaps.push(!!cityPaletteLook(s.palette).naturalMaterials ? 'canopy sprites, walkways' : 'canopy outline order, walkways');
   if (c.sites) gaps.push('activity-site ground');
   if (c.housePlans && s.buildings) gaps.push('house plans');
-  if (c.millMarks && s.buildings && s.palette === 'terrain') gaps.push('mill sails and wheels');
+  if (c.millMarks && s.buildings && !!cityPaletteLook(s.palette).naturalMaterials) gaps.push('mill sails and wheels');
   // The grain marks are drawn (gl/shaders.ts FILL_VS uGrainMarks); the snow mantle is its mean tone only.
-  if (s.buildings && s.palette === 'terrain' && s.snow > 0) gaps.push('uneven snow marks');
+  if (s.buildings && !!cityPaletteLook(s.palette).naturalMaterials && s.snow > 0) gaps.push('uneven snow marks');
   if (s.farRaster) gaps.push('far raster filtering');
   if (s.canopyClearing) gaps.push('town ground cleared under the forest canopy');
   if (s.urbanLanduse) gaps.push('urban land-use tint');

@@ -3,9 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
-import { launchWebGpuChrome } from './webgpu_headless.mjs';
-import { launchV2Chrome, openV2, require4090, runV2Stage, settleV2, setV2GroundVariant, assertV2GroundVariant } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2, runV2Stage, settleV2, setV2GroundVariant, assertV2GroundVariant } from './v2_browser_driver.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2),
@@ -17,8 +15,13 @@ const port = Number(arg('port', '')),
   label = arg('label', ''),
   referenceLabel = arg('compare-to', '');
 if (!Number.isInteger(port) || port < 5191 || port > 5199 || !/^[\w.-]+$/.test(label))
-  throw Error('Usage: --port 5191..5199 --label name [--styles a,b] [--zooms far,mid,near] [--three-d] [--season s] [--climate zone] [--relief-climate zone] [--camera-from label] [--compare-to label] [--recipe-patch json] [--variant id]');
+  throw Error(
+    'Usage: --port 5191..5199 --label name [--styles a,b] [--zooms far,mid,near] [--three-d] [--season s] [--climate zone] [--relief-climate zone] [--camera-from label] [--compare-to label] [--recipe-patch json] [--variant id]\n' +
+      'Capture options: [--angle=d3d11|vulkan] [--fresh-profile] [--renderer webgl | --webgpu] [--wasm] [--settle-ms ms]',
+  );
 const styles = arg('styles', 'atlas,cadastre,topographic,satellite,satellite-2,parchment').split(',');
+const settleTimeout = Number(arg('settle-ms', '180000'));
+if (!Number.isFinite(settleTimeout) || settleTimeout <= 0) throw Error('--settle-ms must be a positive number');
 const zooms = arg('zooms', 'far,mid,near').split(','),
   steps = { far: 0, mid: 5, near: 9 };
 for (const z of zooms) if (!(z in steps)) throw Error(`Unknown zoom ${z}`);
@@ -69,27 +72,18 @@ function save() {
       .join('')}</tbody></table>`,
   );
 }
-let browser, page;
+let context, page;
 const timer = setTimeout(() => {
   meta.failure = 'Run exceeded 10 minutes; stopped without retry';
   save();
-  browser?.close().finally(() => process.exit(2));
+  context?.close().finally(() => process.exit(2));
 }, 600000);
 try {
-  browser = args.includes('--webgpu') ? await launchWebGpuChrome() : await launchV2Chrome();
-  // Restrict only processes launched by this browser. Never select by image name.
-  if (process.platform === 'win32') {
-    try {
-      const cdp = await browser.newBrowserCDPSession();
-      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
-      meta.chromePids = processInfo.map(p => p.id);
-      execFileSync('powershell.exe', ['-NoProfile', '-Command', `$ids=@(${meta.chromePids.join(',')}); foreach($idValue in $ids){try{(Get-Process -Id $idValue -ErrorAction Stop).ProcessorAffinity=[IntPtr]0xFFFE00}catch{}}`], { stdio: 'ignore' });
-      await cdp.detach();
-    } catch (e) {
-      meta.notes.push(`Affinity: ${e.message}`);
-    }
-  }
-  page = await browser.newPage({ viewport: meta.viewport, deviceScaleFactor: 1 });
+  const webgpu = args.includes('--webgpu') || arg('renderer') === 'webgpu';
+  context = await launchV2Chrome({ viewport: meta.viewport, deviceScaleFactor: 1, webgpu, ...(webgpu && process.platform === 'win32' && { backend: 'd3d11' }) });
+  meta.chrome = captureProfile(context);
+  meta.renderer = meta.chrome.renderer;
+  page = await capturePage(context);
   meta.navigations = [];
   page.on('framenavigated', frame => {
     if (frame === page.mainFrame()) meta.navigations.push({ ms: elapsed(), url: frame.url() });
@@ -146,11 +140,13 @@ try {
         );
       };
     });
-  await openV2(page, `http://127.0.0.1:${port}`, { quality: 'full', lang: 'fr', source: 'procedural', ...(args.includes('--webgpu') ? { renderer: 'webgpu' } : {}) });
-  meta.renderer = await require4090(page);
+  if (args.includes('--wasm')) await page.route(/https?:\/\/(?:localhost|127\.0\.0\.1):879[123](?:\/|$)/, route => route.abort());
+  const renderer = webgpu ? 'webgpu' : arg('renderer');
+  await openV2(page, `http://127.0.0.1:${port}`, { quality: 'full', lang: 'fr', source: 'procedural', ...(renderer && { renderer }), ...(args.includes('--wasm') && { profile: 'web' }) });
   await page.locator('#map-style').waitFor();
   meta.recipe = await page.evaluate(() => window.__v2Test.settings());
   meta.recipe.options.seed = meta.seed;
+  if (args.includes('--wasm')) meta.recipe.runtime = { ...meta.recipe.runtime, autoBackend: false, backend: 'rust', compute: 'cpu' };
   const recipePatch = arg('recipe-patch', '') ? JSON.parse(arg('recipe-patch', '')) : null;
   if (recipePatch) {
     const merge = (base, patch) => {
@@ -174,7 +170,7 @@ try {
   meta.source = meta.recipe.generation;
   meta.stages = {};
   for (const stage of ['region', 'settlements', 'cities']) meta.stages[stage] = await runV2Stage(page, stage);
-  await settleV2(page);
+  await settleV2(page, settleTimeout);
   meta.timings.generated = elapsed();
   meta.status = await page.locator('#footer-status').textContent();
   meta.jobLog = await page.locator('#job-log').textContent();
@@ -207,7 +203,7 @@ try {
     content: `html,body,#app{width:100%!important;height:100%!important;overflow:hidden!important}.app-header,#sidebar,.mobile-toggle,.map-topbar,.map-bottom,.map-compass,.map-tools,.map-hint,.inspector-mode,.places-panel,.inspector,.toast,.hint,.legend-strip,.progress-card,.city3d-bar,.city3d-info,.city3d-help,#editor-dock,#header-menu,*:has(#scene-controls):not(:has(#map-canvas)),*:has(#editor-dock):not(:has(#map-canvas)){visibility:hidden!important;pointer-events:none!important}.workspace{display:block!important;position:fixed!important;inset:0!important;height:100vh!important}.map-area{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}.city3d{position:absolute!important;inset:0!important}`,
   });
   await page.waitForTimeout(1000);
-  const settle = () => settleV2(page);
+  const settle = () => settleV2(page, settleTimeout);
   const variant = arg('variant');
   async function shot(style, option, zoom) {
     if (!(await page.locator('#map-canvas').count())) throw Error(`Map DOM disappeared before ${style}-${zoom}`);
@@ -224,6 +220,7 @@ try {
       approxPixelsPerMetre: scaleLabel ? 80 / Number(scaleLabel.replace(/[^\d]/g, '')) : null,
       ...(zoom === '3d' ? { camera: 'Default fitted orbit camera, retained across styles; no navigation input' } : {}),
       frame,
+      display: await page.evaluate(() => window.__v2Test.display()),
       ms: elapsed(),
     };
     await page.screenshot({ timeout: 200000, path: path.join(out, record.file) });
@@ -232,8 +229,10 @@ try {
     save();
   }
   meta.captureOrder = styles;
+  meta.timings.styleReadyMs = {};
   for (const style of meta.captureOrder) {
     const option = resolveStyle(style);
+    const styleStart = elapsed();
     await page.evaluate(value => {
       const select = document.querySelector('#map-style');
       select.value = value;
@@ -241,6 +240,7 @@ try {
     }, option);
     if (variant) await setV2GroundVariant(page, variant);
     await settle();
+    meta.timings.styleReadyMs[style] = elapsed() - styleStart;
     if (args.includes('--no-text')) {
       await page.evaluate(() => {
         const box = document.querySelector('[data-setting-path="appearance.composition.text.visible"]');
@@ -315,5 +315,5 @@ try {
 } finally {
   clearTimeout(timer);
   save();
-  await browser?.close();
+  await context?.close();
 }

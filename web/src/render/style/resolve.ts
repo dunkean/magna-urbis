@@ -39,6 +39,11 @@ const effectiveVariant = (c: CompositionRecipe, underdark = false): TerrainStyle
 const overlayPainted = (look: VegetationLook, traits: StyleTraits): boolean => look === 'painted' && !traits.fantasy;
 const vectorVegetation = (look: VegetationLook, traits: StyleTraits): boolean => look === 'symbols' || overlayPainted(look, traits);
 
+/** Whether a brush-enabled paper ground can take over the woods from the overlay. */
+export function paperWoodsEnabled(r: ResolvedAppearance, landuse?: boolean): boolean {
+  return !!GROUND_STYLES[r.ground.style].groundWoods && !r.underdark && r.vegetation.symbols === 'canopy' && r.composition.vegetation.look === 'symbols' && r.cartography.landuse && landuse !== false;
+}
+
 /** The low-level appearance a recipe stands for. Advanced fields not driven by the recipe stay as they are. */
 export function applyComposition(a: AppearanceInput, c: CompositionRecipe, underdark = false): AppearanceInput {
   const variant = effectiveVariant(c, underdark),

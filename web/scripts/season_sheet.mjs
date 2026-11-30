@@ -7,8 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
-import { assertV2Backend, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, setV2Style, setV2GroundVariant, assertV2GroundVariant } from './v2_browser_driver.mjs';
+import { assertV2Backend, capturePage, captureProfile, launchV2Chrome, openV2, runV2Stage, settleV2, setV2Style, setV2GroundVariant, assertV2GroundVariant } from './v2_browser_driver.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2),
@@ -65,19 +64,8 @@ const hide = `html,body,#app{width:100%!important;height:100%!important;overflow
 const viteStub =
   'export const createHotContext=()=>({accept(){},dispose(){},prune(){},invalidate(){},on(){},off(){},send(){},data:{}});export const updateStyle=(id,css)=>{let e=document.querySelector(`style[data-vite-dev-id="${id}"]`);if(!e){e=document.createElement("style");e.dataset.viteDevId=id;document.head.append(e);}e.textContent=css;};export const removeStyle=()=>{};export const injectQuery=u=>u;export const ErrorOverlay=class{};';
 
-const browser = await launchV2Chrome();
+const context = await launchV2Chrome({ viewport, deviceScaleFactor: 1 });
 try {
-  if (process.platform === 'win32') {
-    // Restrict only processes launched by this browser. Never select by image name.
-    try {
-      const cdp = await browser.newBrowserCDPSession(),
-        { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
-      execFileSync('powershell.exe', ['-NoProfile', '-Command', `foreach($i in @(${processInfo.map(p => p.id).join(',')})){try{(Get-Process -Id $i -ErrorAction Stop).ProcessorAffinity=[IntPtr]0xFFFE00}catch{}}`], { stdio: 'ignore' });
-      await cdp.detach();
-    } catch (e) {
-      log('affinity', e.message);
-    }
-  }
   const settle = page => settleV2(page);
   const variant = arg('variant');
   /** Render-only control: the same field the Global effects panel exposes. */
@@ -95,7 +83,7 @@ try {
     const id = `${zone}-${reliefId}`,
       cultures = Object.values(ZONES[zone]),
       culture = attempt < 2 ? ZONES[zone][reliefId] : (cultures.find(c => c !== ZONES[zone][reliefId]) ?? ZONES[zone][reliefId]),
-      page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+      page = await capturePage(context);
     try {
       const record = (meta.worlds[id] = { zone, relief: reliefId, culture, attempt, variant, shots: [], errors: [] });
       page.on('pageerror', e => {
@@ -109,7 +97,7 @@ try {
       // Other sessions edit this tree: a hot reload in the middle of a chain would lose the page.
       await page.route('**/@vite/client', route => route.fulfill({ contentType: 'text/javascript', body: viteStub }));
       await openV2(page, `http://127.0.0.1:${port}`, { profile: 'local', quality: 'full' });
-      record.renderer = await require4090(page);
+      record.renderer = captureProfile(context).renderer;
       const relief = RELIEFS[reliefId];
       await page.evaluate(patch => window.__v2Test.prepareRegion(patch), {
         extent: EXTENT,
@@ -233,6 +221,6 @@ try {
       save();
     }
 } finally {
-  await browser.close();
+  await context.close();
 }
 log('done', Object.keys(meta.worlds).length, 'worlds', meta.failures.length, 'failures');

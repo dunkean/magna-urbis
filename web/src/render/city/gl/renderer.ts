@@ -10,6 +10,8 @@
  * One closure on purpose: programs, packs, state keys and pending commits change together at every upload, context
  * loss and dispose, and nothing outside reads them except a frame, which receives them as `GpuTown`.
  */
+import { paintedTownBackdrop } from '../planPath';
+import { cityPaletteLook } from '../../style/cityPalette';
 import type { Point } from '../../../../../rust/bridge/urban';
 import { firstBuilding, sameBuildingTier, buildingById, type BuildingSet } from './buildingSet';
 import type { CityLod, CityScene } from '../model/contract';
@@ -424,7 +426,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       layers = { ...DEFAULT_LAYERS, ...o.layers };
     const footprint = o.buildingStyle === 'silhouette';
     // The live look stands in for the Canvas 2D frame of the V2, which has no render background.
-    const renderBackground = !o.live && globalThis.document?.documentElement.dataset.cityBackground === 'render',
+    const renderBackground = !o.live && paintedTownBackdrop(),
       painted = !footprint && (o.paintedBuildings ?? renderBackground);
     const style: CityGlStyleState = {
       buildingStyle: o.buildingStyle,
@@ -443,8 +445,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     };
     const colorKey = o.colors ? JSON.stringify(o.colors) : '',
       liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}` : '';
-    const key = JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, toneKey(), palette === 'parchment' ? roofSeasonKey() : '']) + liveKey;
-    const softStreets = !!style.blended && !(o.textured && palette !== 'parchment' && palette !== 'ink'),
+    const key = JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, toneKey(), !!cityPaletteLook(palette).engravedPlan ? roofSeasonKey() : '']) + liveKey;
+    const softStreets = !!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome),
       sKey = `${palette}|${softStreets}|${colorKey}|${toneKey()}|${liveKey}`;
     // Each page keeps the tables of its own buildings: no building generation in the key.
     const bKey = `${o.view}|${palette}|${style.diagnostic}|${o.buildingStyle}|${o.roof ?? ''}|${painted}|${colorKey}|${roofSeasonKey()}|${liveKey}`;

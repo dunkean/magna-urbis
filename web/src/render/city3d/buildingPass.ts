@@ -4,6 +4,7 @@
  * buildingBatches (world/buildingsMesh.ts) and the shared shader snippets (world/buildingsShader.ts), like the V2 world
  * view. Used by the V2 building window (v2/buildingPreview.ts).
  */
+import { ambienceLook } from '../style/ambience';
 import { HOUSE_SURFACE_GLSL, HOUSE_SURFACE_VERTEX_GLSL, HouseSurfaceTexture } from '../houseSurfaceTexture';
 import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
 import { isBuildingProjection, isYardMesh, yardLod, buildingRayDistance, eachBuildingTriangle, type BuildingVector, type Building3dVisual, type Building3dScene } from '../urbanBuildingGeometry';
@@ -290,7 +291,7 @@ export class UrbanBuildingPass {
   ) {}
 
   setScene(scene: Building3dScene | undefined, appearance: UrbanBuildingAppearance): void {
-    this.night = appearance.ambience === 'night';
+    this.night = ambienceLook(appearance.ambience).moonlight;
     this.lightsOn = appearance.lightsOn ?? this.night;
     appearance = { ...appearance, ambience: undefined, lightsOn: undefined };
     const key = JSON.stringify(appearance) + roofSeasonKey();

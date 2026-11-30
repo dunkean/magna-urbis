@@ -1,3 +1,4 @@
+import { mapDrawing } from './style';
 import { bareLimbs } from '../../../rust/bridge/bareTree';
 import type { Vec2 } from '../gen/types';
 import type { Palette } from './styles';
@@ -96,7 +97,7 @@ const TURNED = ['#d3a23c', '#cb7a2e', '#a94c2b'] as const,
 /** Small hue and lightness differences, while monochrome palettes stay monochrome. */
 export function canopyColor(pal: Palette, tone: number): string {
   const hue = Math.floor(tone / 4),
-    mono = ['engraving', 'blueprint', 'night'].includes(pal.name);
+    mono = !!mapDrawing(pal).plantInk;
   const leaf = mono || !hue ? pal.treeFill : mix(pal.treeFill, hue === 1 ? '#b2ad63' : '#67998c', 0.14),
     base = mix(leaf, TURNED[hue], 0.5 * (pal.season?.autumn ?? 0));
   return mix(base, pal.treeInk, 0.06 + (tone % 4) * 0.075);
@@ -110,7 +111,7 @@ const isBare = (kind: CanopyKind, variant: number, pal: Palette): boolean => kin
 export function bareGlyph(kind: 'forest' | 'orchard', variant: number, pal: Palette): LeafShape[] {
   const h = (salt: number): number => hash3(variant, kind === 'orchard' ? 433 : 431, salt),
     r = kind === 'orchard' ? 3.6 : 5.8,
-    mono = ['engraving', 'blueprint', 'night'].includes(pal.name),
+    mono = !!mapDrawing(pal).plantInk,
     bark = mono ? pal.treeInk : mix(pal.season?.ink ?? pal.treeInk, '#6a5a48', 0.55),
     snow = pal.season?.snow ?? 0,
     turn = h(2) * Math.PI * 2;
@@ -181,9 +182,10 @@ export function canopyGlyph(kind: CanopyKind, variant: number, pal: Palette, ton
     const lobe = mass * (0.8 + 0.2 * scallop);
     return { x: Math.cos(a) * r * lobe * stretch, y: Math.sin(a) * r * lobe };
   });
-  const mono = ['engraving', 'blueprint', 'night'].includes(pal.name);
+  const mono = !!mapDrawing(pal).plantInk;
   // On parchment the wash is let down toward the sepia of the sheet, so woods sit in the paper rather than on it.
-  const crown = pal.name === 'parchment' ? mix(mix(canopyColor(pal, tone), mix(pal.paper, pal.ink, 0.42), 0.2), pal.treeInk, 0.14) : canopyColor(pal, tone);
+  const engraved = mapDrawing(pal).engravedVegetation;
+  const crown = engraved ? mix(mix(canopyColor(pal, tone), mix(pal.paper, pal.ink, 0.42), 0.2), pal.treeInk, 0.14) : canopyColor(pal, tone);
   const ink = mono ? pal.treeInk : mix(pal.treeInk, pal.ink, 0.35);
   // Shadow side hatching, lower right (light from the upper left like the relief): short parallel pen strokes inside the crown.
   const hatch: LeafShape[] = [];
@@ -208,7 +210,7 @@ export function canopyGlyph(kind: CanopyKind, variant: number, pal: Palette, ton
   return [
     { points: ring.map(p => ({ x: p.x + 0.7, y: p.y + 0.95 })), fill: pal.treeInk, alpha: 0.22 },
     // Slightly translucent wash: the hill shading of the sheet still reads through the wood.
-    { points: ring, fill: crown, alpha: pal.name === 'parchment' ? 0.9 : 0.96 },
+    { points: ring, fill: crown, alpha: engraved ? 0.9 : 0.96 },
     { points: ring.map(p => ({ x: p.x * 0.8 + r * 0.14, y: p.y * 0.8 + r * 0.16 })), fill: mix(crown, pal.treeInk, 0.5), alpha: 0.58 },
     { points: ring.map(p => ({ x: p.x * 0.58 - r * 0.2, y: p.y * 0.58 - r * 0.2 })), fill: mix(crown, pal.paper, 0.38), alpha: 0.82 },
     ...(snow > 0 ? [{ points: ring.map(p => ({ x: p.x * 0.7 - r * 0.15, y: p.y * 0.7 - r * 0.17 })), fill: SNOW, alpha: 0.8 * snow }] : []),
@@ -235,7 +237,7 @@ function coniferGlyph(variant: number, pal: Palette, tone: number): LeafShape[] 
       const rr = r * mass * soft * scale;
       return { x: Math.cos(a) * rr * stretch + dx, y: Math.sin(a) * rr + dy };
     });
-  const mono = ['engraving', 'blueprint', 'night'].includes(pal.name),
+  const mono = !!mapDrawing(pal).plantInk,
     base = canopyColor(pal, tone);
   const crown = mix(mix(base, pal.treeInk, 0.38), '#1f3a24', mono ? 0 : 0.22);
   const ink = mono ? pal.treeInk : mix(pal.treeInk, pal.ink, 0.35);
@@ -293,7 +295,7 @@ export class CanvasCanopy {
     private pal: Palette,
     private makeCanvas: (w: number, h: number) => CanvasLike | null,
   ) {
-    this.engraved = pal.name === 'parchment';
+    this.engraved = !!mapDrawing(pal).engravedVegetation;
   }
 
   /** The snow of the date over what is painted so far (`cx` in glyph units, upper-left light). */

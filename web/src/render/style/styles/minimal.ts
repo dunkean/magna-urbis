@@ -5,7 +5,20 @@ import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
 // Dedicated Canvas presenter. During navigation its contour plate may use WebGL2.
-export const preset = { variants: ['minimal'], contours: true, relief: false, building: 'footprints', text: { look: 'sans' }, textGroups: ['places'], blocks: true, dayOnly: true, stack: 'minimal' } as const satisfies PresetSpec;
+export const preset = {
+  machineFallback: true,
+  embed: { button: 'plan', progress: 'Drawing the map…' },
+  label: ['Minimal', 'Minimal'],
+  flatTown: true,
+  variants: ['minimal'],
+  contours: true,
+  relief: false,
+  building: 'footprints',
+  text: { look: 'sans' },
+  textGroups: ['places'],
+  blocks: true,
+  dayOnly: true,
+} as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'minimal', 'Minimal', {
   paper: '#f4f1ea',
@@ -45,4 +58,4 @@ const palette = derivePalette(parchment, 'minimal', 'Minimal', {
   lab: { town: '#4a443d', halo: '#f4f1ea', water: '#4a443d', wood: '#4a443d' },
 });
 
-export const ground = mapGround(palette, { buildings2d: 'flat', path: 'minimal' });
+export const ground = mapGround(palette, { climateWaterTint: 0.35, buildings2d: 'flat', path: 'minimal' });

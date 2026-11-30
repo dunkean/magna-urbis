@@ -12,12 +12,13 @@ import { bindCrownClumps, crownClumpMode } from '../../../render/crownClumpAtlas
 import { bindTreeSymbols } from '../../../render/treeSymbols';
 import { dropHiddenDetails } from '../layers';
 import { hasAuxPass, lookVariant, terrainDrawQuality, variantKey, type TerrainVariant } from '../variant';
-import { detailQuad, fadeProgress, lookPalettes, paintedWaterLook, redrawFrame, separateWaterLayer, waterBand, type RedrawFrame, type ViewState } from '../redraw';
+import { detailQuad, fadeProgress, lookPalettes, needsPaintedWater, paintedWaterLook, redrawFrame, separateWaterLayer, waterBand, type RedrawFrame, type ViewState } from '../redraw';
 import { writeFieldParams, writeLookParams, writeMapParamsAfterWaterLayer, writeWaterLayerParams, type LookBindings, type LookParamsState, type LookTexture } from '../lookParams';
-import { GlViewTargets, emptyUintTexture, rgbaTarget, uintTarget, type GlHeightLayer } from './resources';
+import { GlBakeScratch, GlViewTargets, emptyUintTexture, rgbaTarget, uintTarget, type GlHeightLayer } from './resources';
 import { renderRetainedWater, renderRivers, type GlWaterPass } from './passes';
 import { bindForest, bindLandDetail } from './forest';
-import type { GlPrograms } from './programs';
+import { bakedGroundLook, type GlPrograms } from './programs';
+import { BAKE_BYTES_PER_PIXEL, BAKE_PLANES_BY_NAME, BAKED_PASSES, type BakedPass } from './bakedShaders';
 import type { GlInputs } from './inputs';
 import type { TerrainLook } from '../contract';
 
@@ -53,6 +54,7 @@ export interface GlRedrawHooks {
 export class GlRedraw {
   /** Intermediate targets of the live view (world tiles keep theirs, GlWorldTiles). */
   readonly liveTargets = new GlViewTargets();
+  private readonly bakedTargets: GlBakeScratch;
   /** Last frame's GPU submission time, ms (CPU side). */
   drawMs = 0;
   private emptyAux?: WebGLTexture;
@@ -72,6 +74,7 @@ export class GlRedraw {
     private readonly hooks: GlRedrawHooks,
   ) {
     this.params = this.paramBindings();
+    this.bakedTargets = new GlBakeScratch(gl);
   }
 
   lookVariant(look: TerrainLook): TerrainVariant {
@@ -287,17 +290,25 @@ export class GlRedraw {
       wait = req.capturing || framebuffer !== null || look.mesh3d === true;
     // Live world tiles follow display quality; only captures force full. Tiles never wait for a link.
     const quality = terrainDrawQuality(req.look, displayQualityUniform(!exact));
-    const program = this.terrainProgram(look, wait, req.capturing);
+    const variant = this.lookVariant(look),
+      baked = bakedGroundLook(look, variant);
+    let program: WebGLProgram | undefined;
+    if (baked) {
+      const ready = this.programs.linked(variant, needsPaintedWater(look, inputs.riverCount, inputs.retainedWater.paths.length), true, wait);
+      this.canvas.dataset.mapVariant = variantKey(variant);
+      this.canvas.dataset.mapVariantReady = ready ? '1' : '0';
+      if (ready) program = this.programs.baked('present', wait);
+    } else program = this.terrainProgram(look, wait, req.capturing);
     if (!program) return false;
     this.programs.current = program;
     this.request = req;
     try {
-      return this.drawWith(req, program, quality, base, wait);
+      return this.drawWith(req, program, quality, base, wait, baked);
     } finally {
       this.request = undefined;
     }
   }
-  private drawWith(req: GlDrawRequest, program: WebGLProgram, quality: number, base: GlHeightLayer, wait: boolean): boolean {
+  private drawWith(req: GlDrawRequest, program: WebGLProgram, quality: number, base: GlHeightLayer, wait: boolean, baked: boolean): boolean {
     const gl = this.gl,
       inputs = this.inputs,
       { look, framebuffer, targets } = req;
@@ -333,9 +344,6 @@ export class GlRedraw {
       overlay: !!inputs.overlay,
       city: inputs.retainedWater.city,
     };
-    gl.useProgram(program);
-    let animating = writeLookParams(p, state) < 1;
-    const now = performance.now();
     const water: GlWaterPass = {
       gl,
       programs: this.programs,
@@ -355,6 +363,15 @@ export class GlRedraw {
     };
     const rivers = { vao: inputs.riverVao, count: inputs.riverCount, regime: inputs.riverRegime };
     const separateWater = quality === 0 && separateWaterLayer(look, v.forest);
+    if (baked) {
+      const animating = this.drawBaked(req, state, base, water, rivers, separateWater);
+      this.drawMs = performance.now() - started;
+      if (animating) this.hooks.animate();
+      return true;
+    }
+    gl.useProgram(program);
+    let animating = writeLookParams(p, state) < 1;
+    const now = performance.now();
     p.int('uWaterLayer', 10);
     p.int('uUseWaterLayer', 0);
     gl.activeTexture(gl.TEXTURE10);
@@ -397,9 +414,135 @@ export class GlRedraw {
     return true;
   }
 
+  private drawBaked(req: GlDrawRequest, state: LookParamsState, base: GlHeightLayer, water: GlWaterPass, rivers: Parameters<typeof renderRivers>[1], separateWater: boolean): boolean {
+    const { gl, inputs, programs, params: p } = this,
+      { frame } = state,
+      { look, framebuffer } = req,
+      now = performance.now(),
+      scratch = this.bakedTargets;
+    let waterTexture = inputs.empty,
+      estuaries: WebGLTexture | undefined,
+      animating = false;
+    const initialized = new Set<BakedPass>();
+    // Painted waterways are rasterized once in the tile's footprint, before any forest root or material samples.
+    const run = (pass: BakedPass, layer: GlHeightLayer, isBase: boolean, dest: WebGLFramebuffer | null, row: number, rows: number, roads?: WebGLTexture): void => {
+      const description = BAKED_PASSES[pass];
+      programs.current = programs.baked(pass, false)!;
+      gl.useProgram(programs.current);
+      if (!initialized.has(pass)) {
+        initialized.add(pass);
+        animating = writeLookParams(p, state) < 1 || animating;
+        p.int('uWaterLayer', 10);
+        p.int('uUseWaterLayer', separateWater && pass !== 'mask' ? 1 : 0);
+        if (estuaries) this.bindEstuaries(estuaries);
+        if (pass === 'mask') writeWaterLayerParams(p);
+      }
+      const present = pass === 'present';
+      gl.viewport(0, 0, frame.width, present ? frame.height : rows);
+      p.int('uBakeRow', row);
+      gl.activeTexture(gl.TEXTURE10);
+      gl.bindTexture(gl.TEXTURE_2D, waterTexture);
+      for (const [name, unit] of description.inputs) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        const plane = BAKE_PLANES_BY_NAME.get(name);
+        const target = scratch.target(name, plane?.layers);
+        gl.bindTexture(plane ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D, target.texture);
+        p.int(name, unit);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dest);
+      if (pass === 'land') {
+        gl.activeTexture(gl.TEXTURE15);
+        gl.bindTexture(gl.TEXTURE_2D, scratch.target('uAux').texture);
+        p.int('uAux', 15);
+        p.int('uHasAux', 1);
+      }
+      // drawLayer writes units 0 and 1. The intermediate passes use a full quad even for a detail:
+      // water derivatives and the rendered overlap need samples immediately outside the final quad.
+      if (present) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, row, frame.width, rows);
+        animating = this.drawLayer(layer, isBase, frame, now) || animating;
+        gl.disable(gl.SCISSOR_TEST);
+      } else {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, layer.texture);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, roads ?? layer.cave ?? inputs.empty);
+        writeFieldParams(p, layer, isBase);
+        if (roads) p.int('uHasCave', 2);
+        p.float('uAlpha', 1);
+        p.vec4('uQuad', 0, 0, frame.width, frame.height);
+        gl.disable(gl.BLEND);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    };
+    // Align boundaries to fragment quads so lake-shore derivatives use the same neighbours as the full tile.
+    const bytesPerQuadRow = 2 * frame.width * BAKE_BYTES_PER_PIXEL;
+    const maxRows = 2 * Math.max(1, Math.floor((28 * 1024 ** 2) / bytesPerQuadRow));
+    const strips = Math.ceil(frame.height / maxRows);
+    const stripRows = Math.min(frame.height, 2 * Math.ceil(frame.height / (2 * strips)));
+    scratch.use(frame.width, stripRows);
+    if (separateWater) {
+      const target = (req.targets.water = rgbaTarget(gl, frame.width, frame.height, req.targets.water));
+      gl.bindTexture(gl.TEXTURE_2D, target.texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      run('mask', base, true, target.framebuffer, 0, frame.height);
+      const raw = renderRivers(water, rivers, target.framebuffer);
+      if (inputs.riverEstuaries) estuaries = raw;
+      renderRetainedWater(water, inputs.retainedWater, target.framebuffer);
+      waterTexture = target.texture;
+    }
+    const roads = this.groundRoadTexture(look, frame);
+    for (let row = 0; row < frame.height; row += stripRows) {
+      const rows = Math.min(stripRows, frame.height - row);
+      const stage = (pass: Exclude<BakedPass, 'mask' | 'present'>, layer: GlHeightLayer, isBase: boolean, roads?: WebGLTexture): void => {
+        const definition = BAKED_PASSES[pass];
+        const output = 'output' in definition ? definition.output : undefined;
+        const name = output?.name ?? (pass === 'crowns' ? 'uAux' : 'bWaterColor');
+        run(pass, layer, isBase, scratch.target(name, output?.layers).framebuffer, row, rows, roads);
+      };
+      stage('crowns', base, true);
+      if (look.treePlane === 'keys') {
+        // The presenter samples only crown keys. All other sampler bindings still remain complete.
+        for (const [name] of BAKED_PASSES.present.inputs) scratch.target(name, BAKE_PLANES_BY_NAME.get(name)?.layers);
+        run('present', base, true, framebuffer, row, rows);
+        continue;
+      }
+      const draw = (layer: GlHeightLayer, isBase: boolean): void => {
+        stage('surface', layer, isBase);
+        stage('environment', layer, isBase);
+        if (isBase) {
+          stage('waterInputs', layer, isBase);
+          stage('waterColor', layer, isBase);
+        }
+        stage('macro', layer, isBase);
+        stage('material', layer, isBase);
+        stage('occupation', layer, isBase);
+        stage('land', layer, isBase);
+        stage('waterMix', layer, isBase, roads);
+        run('present', layer, isBase, framebuffer, row, rows);
+      };
+      draw(base, true);
+      for (const layer of req.details) draw(layer, false);
+    }
+    if (req.details === inputs.details) inputs.details = dropHiddenDetails(inputs.details, now, inputs.release);
+    if (!separateWater && look.treePlane !== 'keys') {
+      renderRivers(water, rivers, framebuffer);
+      renderRetainedWater(water, inputs.retainedWater, framebuffer);
+    }
+    gl.disable(gl.BLEND);
+    return animating;
+  }
+
+  forget(): void {
+    this.bakedTargets.forget();
+  }
+
   dispose(): void {
     if (this.roadTexture) this.gl.deleteTexture(this.roadTexture);
     if (this.emptyAux) this.gl.deleteTexture(this.emptyAux);
     this.liveTargets.dispose(this.gl);
+    this.bakedTargets.dispose();
   }
 }

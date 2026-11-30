@@ -1,6 +1,6 @@
 // From web/: node scripts/sheets/megapoles.mjs [ids,comma|all]
 // 150k megacities (and, with `pop: '1000000'`, the three towns of 1,000,000 inhabitants, 2026-11-14) on 16 km maps: 5 views (far, 2 mid, 2 near) × 3 2D renders (real = painted ground + blended roads, v1 = Carte V1 parchment, v2 = standard parchment).
-import { launchV2Chrome, openV2, require4090, runV2Stage, settleV2 } from '../v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, require4090, runV2Stage, settleV2 } from '../v2_browser_driver.mjs';
 import { V2_BASE, V2_MAP_ONLY_CSS } from './v2drive.mjs';
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -30,14 +30,15 @@ if (REGEN) {
   if (!c) throw new Error(`Unknown megacity ${REGEN.id}`);
   c.map = REGEN.decorId;
 }
-const only = process.argv[2] && process.argv[2] !== 'all' ? process.argv[2].split(',') : undefined;
+const selection = process.argv.slice(2).find(arg => !arg.startsWith('--'));
+const only = selection && selection !== 'all' ? selection.split(',') : undefined;
 // Without an explicit list, only the 150k cities run (the 1M ones are selected by id or by regen.mjs --sections mega1m).
 const list = CITIES.filter(c => (only ? only.includes(c.id) : !c.pop));
 if (new Set(list.map(POP_OF)).size > 1) throw new Error('Run the 150k and the 1M cities in separate processes (separate output folders)');
 const root = process.env.OUTDIR ? resolve(HERE, '../../..', process.env.OUTDIR) : resolve(HERE, '../../out/planches-styles-v7');
 const OUT = `${root}/${POP_OF(list[0] ?? CITIES[0]) === '1000000' ? 'megapoles-1m' : 'megapoles-150k'}/`.replaceAll(String.fromCharCode(92), '/');
 mkdirSync(OUT, { recursive: true });
-const browser = await launchV2Chrome();
+const browser = await launchV2Chrome({ viewport: { width: 1400, height: 1000 } });
 const T = Number(process.env.MEGA_T ?? 2400000);
 const RENDERS = ['parchment', 'satellite-2', 'cadastre', 'atlas', 'topographic'];
 const ROWFILE = REGEN && `${OUT}rows/${REGEN.id.replace(/[^A-Za-z0-9_.-]/g, '_')}.json`;
@@ -220,7 +221,7 @@ try {
   for (const c of list) {
     let result;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+      const page = await capturePage(browser);
       page.engine = Number((process.env.ENGINES ?? '8791').split(',')[0]);
       try {
         result = await one(page, c);

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 
 execFileSync(process.execPath, ['--import', './scripts/shaderModuleStubs.mjs', '--import', 'tsx', 'scripts/v2_workbench_layout_fixture.ts'], { cwd: new URL('..', import.meta.url), windowsHide: true });
 const out = 'out/culture-names';
@@ -14,8 +14,8 @@ fixture.settings.naming = {
   labels: Object.fromEntries(Array.from({ length: 345 }, (_, i) => [`free:test:${i}`, { kind: 'free', text: `Street ${String(i).padStart(3, '0')}`, hidden: true, anchor: { x: 200 + (i % 20) * 25, y: 200 + Math.floor(i / 20) * 25 } }])),
 };
 await writeFile(`${out}/fixture.json`, JSON.stringify(fixture));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser);
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 page.setDefaultTimeout(30000);

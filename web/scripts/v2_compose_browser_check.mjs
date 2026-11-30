@@ -1,5 +1,5 @@
 /** Real V2 UI composition, appearance, and minimal seed import/export checks. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -41,9 +41,9 @@ const physicalHash = terrain =>
 let browser, page;
 await mkdir(out, { recursive: true });
 try {
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, acceptDownloads: true });
-  page = await context.newPage();
+  browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 960 }, acceptDownloads: true });
+  const context = browser;
+  page = await capturePage(context);
   page.on('pageerror', error => report.errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error') report.errors.push(message.text());

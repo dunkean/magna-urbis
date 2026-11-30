@@ -145,8 +145,19 @@ export class CartographyContext {
   readonly patternInks = new WeakMap<CanvasImageSource, { ink: SeasonInk; css: string; bytes: number; rebind: () => CanvasImageSource | undefined }>();
   /** Land = the map minus the sea and lakes (landClip); undefined: not built yet. */
   landPath: Path2D | null | undefined;
-  terrainImg: CanvasImageSource | null | undefined;
-  private backdrop?: LandBackdrop;
+  private terrainPictures: [{ image: CanvasImageSource | null; backdrop?: LandBackdrop }?, { image: CanvasImageSource | null; backdrop?: LandBackdrop }?] = [];
+  private get terrainPicture() {
+    return this.terrainPictures[this.deps.groundTrees?.() ? 1 : 0];
+  }
+  get terrainImg(): CanvasImageSource | null | undefined {
+    return this.terrainPicture?.image;
+  }
+  private get backdrop(): LandBackdrop | undefined {
+    return this.terrainPicture?.backdrop;
+  }
+  resetTerrain(): void {
+    this.terrainPictures.length = 0;
+  }
   get hasLandBackdrop(): boolean {
     return !!this.backdrop;
   }
@@ -260,7 +271,7 @@ export class CartographyContext {
       else this.layerTiles.clear();
       this.penSheets.clear();
       this.patterns.clear();
-      if (changedLook || !sameSource || !this.backdrop) this.terrainImg = undefined;
+      if (changedLook || !sameSource || !this.backdrop) this.resetTerrain();
       this.waterImg = undefined;
       if (changedLook || !sameSource) this.cavernRockImg = undefined;
       if ((densityInk && this.ink('densityInk').css !== densityInk) || (this.densityImg === null && (changedLook || !sameSource))) this.densityImg = undefined;
@@ -463,38 +474,47 @@ export class CartographyContext {
     return (this.waterImg = this.toBitmap(rgba, material.n, material.n));
   };
   readonly getTerrain = (): CanvasImageSource | null => {
-    if (this.terrainImg !== undefined) return this.terrainImg;
     const { deps, world, pal } = this;
-    this.backdrop = undefined;
+    const groundWoods = !!deps.groundTrees?.(),
+      index = groundWoods ? 1 : 0,
+      held = this.terrainPictures[index];
+    if (held) return held.image;
+    let image: CanvasImageSource | null = null;
+    let backdrop: LandBackdrop | undefined;
     try {
       if (deps.terrain) {
-        const terrain = deps.terrain(world, pal);
-        this.backdrop = terrain && 'summer' in terrain ? terrain : undefined;
-        this.terrainImg = terrain && 'summer' in terrain ? terrain.summer : terrain;
+        const terrain = deps.terrain(world, pal, groundWoods);
+        if (terrain && 'summer' in terrain) {
+          backdrop = terrain;
+          image = backdrop.summer;
+        } else image = terrain;
       } else {
         const shared = !deps.createCanvas && TERRAIN_IMAGES.get(world.terrain)?.get(pal);
-        if (shared && shared.mapSize === world.mapSize) return (this.terrainImg = shared.image);
-        const r = renderTerrainPixels(world, pal);
-        if (r.rgb) {
-          const rgba = new Uint8ClampedArray(r.w * r.h * 4);
-          for (let i = 0, j = 0; i < r.w * r.h; i++, j += 4) {
-            rgba[j] = r.rgb[i * 3];
-            rgba[j + 1] = r.rgb[i * 3 + 1];
-            rgba[j + 2] = r.rgb[i * 3 + 2];
-            rgba[j + 3] = 255;
+        if (shared && shared.mapSize === world.mapSize) image = shared.image;
+        else {
+          const r = renderTerrainPixels(world, pal);
+          if (r.rgb) {
+            const rgba = new Uint8ClampedArray(r.w * r.h * 4);
+            for (let i = 0, j = 0; i < r.w * r.h; i++, j += 4) {
+              rgba[j] = r.rgb[i * 3];
+              rgba[j + 1] = r.rgb[i * 3 + 1];
+              rgba[j + 2] = r.rgb[i * 3 + 2];
+              rgba[j + 3] = 255;
+            }
+            image = this.toBitmap(rgba, r.w, r.h);
+            if (image && !deps.createCanvas) {
+              const palettes = TERRAIN_IMAGES.get(world.terrain) ?? new WeakMap<Palette, { mapSize: number; image: CanvasImageSource }>();
+              palettes.set(pal, { mapSize: world.mapSize, image });
+              TERRAIN_IMAGES.set(world.terrain, palettes);
+            }
           }
-          const image = (this.terrainImg = this.toBitmap(rgba, r.w, r.h));
-          if (image && !deps.createCanvas) {
-            const palettes = TERRAIN_IMAGES.get(world.terrain) ?? new WeakMap<Palette, { mapSize: number; image: CanvasImageSource }>();
-            palettes.set(pal, { mapSize: world.mapSize, image });
-            TERRAIN_IMAGES.set(world.terrain, palettes);
-          }
-        } else this.terrainImg = null;
+        }
       }
     } catch {
-      this.terrainImg = null;
+      image = null;
     }
-    return this.terrainImg;
+    this.terrainPictures[index] = { image, backdrop };
+    return image;
   };
   readonly drawTerrain = (ctx: CanvasRenderingContext2D, tex: CanvasImageSource, ...rect: [number, number, number, number] | [number, number, number, number, number, number, number, number]): void => {
     const backdrop = this.backdrop;

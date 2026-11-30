@@ -4,6 +4,7 @@
  * disagreed. `marked` (default) paints the forest class in a darker, more saturated green close to the render's canopy; `ground` lets
  * the forest take the ground tone (the same wash as the open ground of the other ground-matched layers), keeping only the outline and
  * the canopy texture so woods still read. Held in the render recipe (`vegetation.forestTone`). */
+import { mapDrawing } from './style';
 import { fromOklab, toOklab } from './roofContrast';
 /** Inward woodland ecotone in metres. Geometry and satellite cover stay unchanged. */
 export const FOREST_EDGE_WIDTH = 64;
@@ -75,6 +76,6 @@ export function forestLandPaint(pal: { name?: string; land: { forest: string; me
   if (pal.forestTint !== undefined) return { color: pal.land.forest, alpha: pal.forestTint, edge: 0.35 };
   if (tone === 'ground') return { color: mix(pal.paper, pal.land.meadow, 0.35), alpha: Math.min(0.8, pal.landOpacity * 0.8), edge: 0.7 };
   // Keep a readable marked woodland on parchment without the very dark, saturated satellite-green wash.
-  if (pal.name === 'parchment') return { color: mix(markedForest(pal.land.forest), pal.land.forest, 0.35), alpha: 0.75, edge: 0.5 };
+  if (mapDrawing(pal).engravedVegetation) return { color: mix(markedForest(pal.land.forest), pal.land.forest, 0.35), alpha: 0.75, edge: 0.5 };
   return { color: markedForest(pal.land.forest), alpha: 0.85, edge: 0.55 };
 }

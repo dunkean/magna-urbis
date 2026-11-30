@@ -1,3 +1,4 @@
+import { cityPaletteLook } from '../render/style/cityPalette';
 import type { V2Settings } from './contracts';
 import type { World } from '../gen/types';
 import { CULTURE_GROUPS, cultureGroup, installCultureBrowser } from './cultureBrowser';
@@ -227,11 +228,11 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
     ['Footprints', 'footprints'],
     ['Simple', 'simple-volumes'],
     ['Complex', 'detailed-volumes'],
-    ['Black and white', 'ink'],
-    ['Coloured', 'color'],
-    ['Textured', 'texture'],
+    ['Black and white', 'ink', 'ink'],
+    ['Coloured', 'color', 'atlas'],
+    ['Textured', 'texture', 'atlas'],
   ];
-  specs.forEach(([label, value], i) => {
+  specs.forEach(([label, value, palette], i) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.title = label;
@@ -246,7 +247,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
       if (i < 3) writeAppearanceControl(s, 'appearance.composition.buildings.look', value);
       else {
         writeAppearanceControl(s, 'appearance.textured', value === 'texture');
-        writeAppearanceControl(s, 'appearance.city.palette', value === 'ink' ? 'ink' : 'atlas');
+        writeAppearanceControl(s, 'appearance.city.palette', palette);
       }
       api.appearance();
       sync();
@@ -312,7 +313,9 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
       .forEach((button, i) =>
         button.setAttribute(
           'aria-pressed',
-          String(i < 3 ? currentComposition(s).buildings.look === button.dataset.cityDisplay : i === 5 ? !!s.appearance?.textured : !s.appearance?.textured && (i === 3 ? s.appearance?.city?.palette === 'ink' : s.appearance?.city?.palette !== 'ink')),
+          String(
+            i < 3 ? currentComposition(s).buildings.look === button.dataset.cityDisplay : i === 5 ? !!s.appearance?.textured : !s.appearance?.textured && (i === 3 ? !!cityPaletteLook(s.appearance?.city?.palette).flatInk : !cityPaletteLook(s.appearance?.city?.palette).flatInk),
+          ),
         ),
       );
   }

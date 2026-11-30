@@ -6,6 +6,7 @@
  * the farmsteads, the field network and the urban natural ground use them too.
  * Reads: world, scene, palette, the path cache, patterns, the forest washes, activeLight, terrainImg.
  */
+import { mapDrawing } from '../style';
 import { setMapInk, type MapInk } from '../gpu/recorder';
 import { brushTextureOn, type BrushKind } from '../brushes';
 import { isUnderdarkBiome } from '../../gen/biomes';
@@ -130,7 +131,7 @@ export function landPainters(c: CartographyContext, f: FrameBase): LandPainters 
     } else {
       fillPolys(name, landFill(kind), landAlpha(kind));
       yield;
-      const engraved = pal.name === 'parchment' && (kind === 'meadow' || kind === 'pasture' || kind === 'marsh');
+      const engraved = mapDrawing(pal).engravedVegetation && (kind === 'meadow' || kind === 'pasture' || kind === 'marsh');
       const layer = polyL(name),
         wash = layer && (kind === 'commons' || engraved) && !isUnderdarkBiome(world.options.biome) ? forestWash(c, 'lu-forest') : undefined;
       if (wash) {
@@ -140,7 +141,7 @@ export function landPainters(c: CartographyContext, f: FrameBase): LandPainters 
         ctx.clip(clip, 'nonzero');
         setMapInk(ctx, 'fillStyle', landFill('forest'));
         // Parchment: one narrow engraved rim instead of the stepped halo (the steps read as contour rings).
-        if (pal.name !== 'parchment')
+        if (!mapDrawing(pal).engravedVegetation)
           for (const level of wash.fringe) {
             ctx.globalAlpha = landAlpha('forest') * 0.06;
             for (const path of polyPaths(level)) ctx.fill(path, 'evenodd');

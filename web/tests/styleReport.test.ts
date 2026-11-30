@@ -11,18 +11,13 @@ const resolve = (id: PresetId) => resolveStyle({ style: 'parchment', composition
 describe('V2 style report', () => {
   it('reports the live order, in-ground natural water and an actual tilted tree draw for Satellite light', () => {
     const stats = liveStats();
-    const previous = { active: stats.active, layers: stats.layers };
+    const previous = { active: stats.active, layers: stats.layers, drape: stats.drape, drapeLayers: stats.drapeLayers };
     const sample = { ready: true, standIn: false, drawCalls: 3, triangles: 90, ms: 1.25 };
-    Object.assign(stats, { active: true, layers: { ground: sample, trees: sample } });
+    Object.assign(stats, { active: true, layers: { ground: sample, trees: sample }, drape: { tiles: 1 }, drapeLayers: ['overlay'] });
     try {
-      const report = styleReport({
-        requested: resolve('satellite-light'),
-        view: { ...view, pitch: 0.5 },
-        tier: 'light',
-        groundBackend: 'webgl2',
-        presentation: { presenter: 'composed', layers: { exact: { city: false, text: false }, draped: { water: false, overlay: true, city: true }, furniture: false } },
-      });
-      expect(report.layers.map(layer => layer.id)).toEqual(LIVE_LAYER_ORDER);
+      const report = styleReport({ requested: resolve('satellite-light'), view: { ...view, pitch: 0.5 }, tier: 'light', groundBackend: 'webgl2', presentation: { presenter: 'composed', layers: { exact: [], furniture: false, groundWoods: false } } });
+      expect(report.layers.filter(layer => layer.state === 'draped').map(layer => layer.id)).toEqual(['overlay']);
+      expect(report.layers.map(layer => layer.id)).toEqual(['ground', 'overlay', ...LIVE_LAYER_ORDER.filter(id => id !== 'ground' && id !== 'overlay')]);
       expect(report.layers.find(layer => layer.id === 'ground')).toMatchObject({ program: 'world/terrainShader', inputs: { naturalWater: { look: 'natural' } } });
       expect(report.layers.find(layer => layer.id === 'water')).toMatchObject({ state: 'inactive' });
       expect(report.layers.find(layer => layer.id === 'overlay')).toMatchObject({ state: 'draped', owner: 'MapDrape via ground' });
@@ -32,9 +27,9 @@ describe('V2 style report', () => {
     }
   });
 
-  it('puts Illustration washes below the water and stamps above the cartography', () => {
-    const report = styleReport({ requested: resolve('illustration'), groundBackend: 'cpu', tier: 'full', presentation: { presenter: 'fallback', exact: { ground: true, wash: true, water: true, overlay: true, stamps: true, city: false, text: true } } });
-    expect(report.layers.map(layer => layer.id)).toEqual(['ground', 'illustration wash', 'water', 'overlay', 'illustration stamps', 'text']);
+  it('reports Illustration stamp order from the exact paint', () => {
+    const report = styleReport({ requested: resolve('illustration'), groundBackend: 'cpu', tier: 'full', presentation: { presenter: 'fallback', exact: { order: ['ground', 'wash', 'water', 'stamps', 'overlay', 'text'], groundWoods: false } } });
+    expect(report.layers.map(layer => layer.id)).toEqual(['ground', 'illustration wash', 'water', 'illustration stamps', 'overlay', 'text']);
     expect(report.layers.find(layer => layer.id === 'water')).toMatchObject({ program: 'SVG water raster on Canvas 2D' });
   });
 

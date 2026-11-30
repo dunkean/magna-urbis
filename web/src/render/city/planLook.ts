@@ -1,3 +1,4 @@
+import { cityPaletteLook, defaultTownInk, nightTownInk, type TownInk } from '../style/cityPalette';
 /**
  * Look of the town plan: the palettes and the paint of the footprint, the blocks, the parcels, the quays and the walls.
  *
@@ -21,46 +22,16 @@ import { PAINTED_YARD, paintedPlan, type PlanPath } from './planPath';
 
 // ---------------------------------------------------------------- palettes
 export const ZONE_COLORS: Record<string, string> = { core: '#dfb973', middle: '#bfa4ca', edge: '#91bdc5', faubourg: '#a0bc84', village: '#dfb973' };
-export const ATLAS = ['#dfb973', '#90bdc7', '#c5a3ce', '#a0bc84', '#d29c8e', '#bdc4d5'];
 export const PAPER = '#f2ead8';
-/** Parchment plan, matched to the parchment map background (render/styles.ts PARCHMENT and its urban colours): ink
- * outlines, ochre hatched blocks, light lots, pale streets between dark ink casings, dark ink masses. */
-export const PARCH = {
-  ink: '#4e3b28',
-  inkSoft: '#5a4530',
-  block: '#e2cf9f',
-  hatch: '#6b5236',
-  lot: '#ece0bf',
-  yard: '#e6d6a8',
-  garden: '#d3cf98',
-  place: '#d5cdb7',
-  market: '#d9c9a1',
-  common: '#cdd097',
-  reserve: '#d8c79a',
-  footprint: '#d9c393',
-  street: '#ebdeba',
-  streetEdge: '#5e4a34',
-  bridge: '#ece0bc',
-  ford: '#bccbc8',
-  quay: '#dccfa8',
-  mass: '#4a3826',
-  landmark: '#7d5f40',
-  wall: '#3b2c1c',
-  wallFill: '#6b5540',
-  tower: '#4e3b28',
-};
-/** The parchment plan under the snow of the date: its grounds whiten, its ink stays. */
-/** Share of that snow each ground keeps: squares, markets and yards are trodden, gardens and unused land are not. */
-const PARCH_GROUNDS = { block: 0.6, lot: 0.65, yard: 0.5, garden: 0.9, place: 0.35, market: 0.3, common: 1, reserve: 1, footprint: 0.6 } as const;
-let snowedParch: { snow: number; table: typeof PARCH } | undefined;
-function parchPlan(): typeof PARCH {
+let snowedInk: { source: TownInk; snow: number; table: TownInk } | undefined;
+function snowedPlan({ ink, snow: retention }: NonNullable<ReturnType<typeof cityPaletteLook>['engravedPlan']>): TownInk {
   const snow = mapGroundSnow();
-  if (!(snow > 0)) return PARCH;
-  if (snowedParch?.snow !== snow) snowedParch = { snow, table: { ...PARCH, ...Object.fromEntries(Object.entries(PARCH_GROUNDS).map(([k, kept]) => [k, mix(PARCH[k as keyof typeof PARCH_GROUNDS], '#f3f4ef', 0.72 * snow * kept)])) } };
-  return snowedParch.table;
+  if (!(snow > 0)) return ink;
+  if (snowedInk?.snow !== snow || snowedInk.source !== ink) {
+    snowedInk = { source: ink, snow, table: { ...ink, ...Object.fromEntries(Object.entries(retention).map(([key, kept]) => [key, mix(ink[key as keyof TownInk], '#f3f4ef', 0.72 * snow * kept)])) } };
+  }
+  return snowedInk.table;
 }
-/** Night plan grounds, matched to render/styles.ts PALETTES.night urban colours and buildingColors (dark slate blocks under dark masses). */
-const NIGHT_PLAN = { ink: '#04060e', inkSoft: '#04060e', block: '#182038', lot: '#1d2640', yard: '#141a2c', garden: '#14281f', place: '#2e2b30', market: '#3d372b', common: '#162a30', reserve: '#1a2236', footprint: '#18203a' };
 export const DISTRICT_COLORS: Record<string, string> = {
   shanty: '#b69274',
   civic: '#d9a55b',
@@ -128,7 +99,6 @@ const growthColor = (zone: string): string => ZONE_COLORS[zone] ?? ZONE_COLORS.c
 export const SLUSH = 'rgb(124,117,106)';
 /** Ink hatching of the parchment plan: lines along x + y = const every `periodPx`, `widthPx` wide, in screen pixels
  * (the Canvas town tiles it, the GPU town computes it per fragment). */
-export const PARCHMENT_HATCH = { color: PARCH.hatch, alpha: 0.42, periodPx: 7, widthPx: 0.8 } as const;
 
 // ---------------------------------------------------------------- paint operations
 /** One fill or stroke of an element, in draw order. A fill and a stroke in one operation share its `alpha`. */
@@ -138,7 +108,7 @@ export interface PaintOp {
   /** Stroke width, CSS px. */ widthPx?: number;
   alpha?: number;
   cap?: 'round' | 'butt';
-  /** The fill is the parchment hatching (PARCHMENT_HATCH) instead of a colour. */ hatch?: true;
+  /** The fill is the parchment hatching (defaultTownHatch) instead of a colour. */ hatch?: true;
   /** A square or a market: textured materials replace the fill colour with the paving material. */ plaza?: boolean;
   /** The stroke is the wide, faint feather of a wash's edge, not an outline. */ feather?: true;
   /** Paved square of the render background (planPath): the paved pass draws setts over the fill. */ paved?: boolean;
@@ -176,7 +146,11 @@ interface PlanFrame extends PlanFrameInput {
   parchment: boolean;
   night: boolean;
   /** Parchment or night: the plan takes the table colours `C`. */ tabled: boolean;
-  C: typeof NIGHT_PLAN;
+  C: typeof nightTownInk;
+  ink: TownInk;
+  quarterColors?: readonly string[];
+  naturalMaterials?: true;
+  flatInk?: { block: string; parcel: string };
   material: boolean;
   /** The plan lies on a natural ground (terrain palette, natural or rendered roads, material ground). */ naturalGround: boolean;
   /** Translucent washes instead of opaque fills and outlines. */ blend: boolean;
@@ -190,10 +164,11 @@ interface PlanFrame extends PlanFrameInput {
 /** Plan line width for the width setting (CSS px). */
 export const planLineWidthPx = (width: number): number => Math.max(0.2, width);
 export function planFrame(o: PlanFrameInput): PlanFrame {
-  const parchment = o.palette === 'parchment',
+  const look = cityPaletteLook(o.palette),
+    parchment = !!look.engravedPlan,
     night = !!o.night,
     material = !!o.materialGround;
-  const naturalGround = material || o.palette === 'terrain' || groundRoadLook(o.roadLook);
+  const naturalGround = material || look.naturalMaterials || groundRoadLook(o.roadLook);
   const blend = material || ((o.groundBlend ?? isBlended()) && (naturalGround ? o.view !== 'uses' && o.view !== 'roles' : blendsGround(o.view, o.palette)));
   const tone: BlendTone = material ? 'earth' : blendTone(o.palette);
   return {
@@ -201,13 +176,17 @@ export function planFrame(o: PlanFrameInput): PlanFrame {
     parchment,
     night,
     tabled: parchment || night,
-    C: night ? NIGHT_PLAN : parchment ? parchPlan() : PARCH,
+    ink: look.engravedPlan?.ink ?? defaultTownInk,
+    quarterColors: look.quarterColors,
+    naturalMaterials: look.naturalMaterials,
+    flatInk: look.flatInk,
+    C: night ? nightTownInk : look.engravedPlan ? snowedPlan(look.engravedPlan) : defaultTownInk,
     material,
     naturalGround,
     blend,
     tone,
     softLine: blendLine(tone),
-    outline: night ? NIGHT_PLAN.ink : o.palette === 'ink' ? '#3c3024' : parchment ? PARCH.inkSoft : '#655847',
+    outline: night ? nightTownInk.ink : (look.flatInk?.wall.edge ?? look.engravedPlan?.ink.inkSoft ?? '#655847'),
     lineWidthPx: planLineWidthPx(o.width),
     // Squares and markets of a snowed town are trodden like its main streets (natural grounds only).
     slush: naturalGround && !night && !o.planPath,
@@ -234,7 +213,7 @@ export function footprintOps(f: PlanFrame, shape: Shape): PaintOp[] {
       { fill: w.color, alpha: w.alpha },
     ];
   }
-  const ops: PaintOp[] = [{ fill: f.palette === 'terrain' ? undefined : f.tabled ? f.C.footprint : '#cfb589', stroke: f.tabled ? f.C.ink : '#7b6446', widthPx: 1, alpha: 0.9 }];
+  const ops: PaintOp[] = [{ fill: f.naturalMaterials ? undefined : f.tabled ? f.C.footprint : '#cfb589', stroke: f.tabled ? f.C.ink : '#7b6446', widthPx: 1, alpha: 0.9 }];
   if (f.parchment && !f.night) ops.push({ hatch: true });
   return ops;
 }
@@ -250,16 +229,16 @@ export function blockOps(f: PlanFrame, b: CityBlock, hideLotLines: boolean | und
   const blockLine = layers.planLines !== false && (b.kind === 'place' || b.kind === 'common' || !hideLotLines),
     painted = paintedPlan(f.planPath, palette);
   let fill: string | undefined;
-  if (palette === 'terrain' && view !== 'roles' && (!f.blend || f.planPath)) fill = undefined;
+  if (f.naturalMaterials && view !== 'roles' && (!f.blend || f.planPath)) fill = undefined;
   else if (reserve) fill = f.tabled ? C.reserve : '#cbc2a8';
   else if (b.kind === 'common') fill = f.tabled ? C.common : '#adc5bf';
   else if (b.kind === 'place') fill = f.tabled ? C.place : '#e8d6ae';
   else if (view === 'roles') fill = districtColor(b.district, growthColor(b.zone));
   else if (view === 'buildings') fill = f.tabled ? C.yard : lod === 'mid' ? mix(districtColor(b.district, growthColor(b.zone)), PAPER, 0.35) : painted ? mix(districtColor(b.district, growthColor(b.zone)), PAINTED_YARD.earth, PAINTED_YARD.share) : '#ece2cb';
   else if (night) fill = C.block;
-  else if (palette === 'ink') fill = '#e3d1b5';
+  else if (f.flatInk) fill = f.flatInk.block;
   else if (parchment) fill = C.block;
-  else fill = palette === 'atlas' ? ATLAS[b.quarter % ATLAS.length] : growthColor(b.zone);
+  else fill = f.quarterColors ? f.quarterColors[b.quarter % f.quarterColors.length] : growthColor(b.zone);
   const stroke = (view === 'buildings' && lod !== 'close') || !blockLine ? undefined : f.outline;
   if (f.blend && fill) {
     // Blended: one translucent wash (a wider low-alpha stroke of the same colour feathers the edge), faint lot lines only up close.
@@ -273,14 +252,7 @@ export function blockOps(f: PlanFrame, b: CityBlock, hideLotLines: boolean | und
     return ops;
   }
   const ops: PaintOp[] = [
-    {
-      fill,
-      plaza: isPlaza(b.kind),
-      paved: painted && b.kind === 'place' && lod === 'close',
-      stroke: stroke ?? (blockLine && parchment && b.kind === 'place' ? PARCH.inkSoft : undefined),
-      widthPx: f.lineWidthPx,
-      alpha: b.peripheral && view !== 'buildings' ? 0.6 : 1,
-    },
+    { fill, plaza: isPlaza(b.kind), paved: painted && b.kind === 'place' && lod === 'close', stroke: stroke ?? (blockLine && parchment && b.kind === 'place' ? f.ink.inkSoft : undefined), widthPx: f.lineWidthPx, alpha: b.peripheral && view !== 'buildings' ? 0.6 : 1 },
   ];
   // Parchment: built blocks hatched in ink, as on the engraved plans.
   if (parchment && !night && !f.blend && !reserve && b.kind !== 'common' && b.kind !== 'place' && view !== 'roles') ops.push({ hatch: true, alpha: view === 'buildings' ? 0.5 : 1 });
@@ -338,7 +310,7 @@ export function parcelOps(f: PlanFrame, p: CityParcel, hideLotLines: boolean | u
     if (f.slush && isPlaza(use)) pushSlush(ops, p.shape.outer);
     if (lod === 'close' && !f.material && lotLine) ops.push({ stroke: f.softLine.color, widthPx: 0.5, alpha: f.softLine.alpha * (ground ? 0.8 : 1) });
   } else if (view === 'parcels') {
-    const fill = palette === 'terrain' ? undefined : night ? (openFill ?? C.lot) : palette === 'ink' ? '#eee0c9' : parchment ? (openFill ?? C.lot) : (openFill ?? (palette === 'atlas' ? ATLAS[p.index % ATLAS.length] : growthColor(p.zone)));
+    const fill = f.naturalMaterials ? undefined : night ? (openFill ?? C.lot) : f.flatInk ? f.flatInk.parcel : parchment ? (openFill ?? C.lot) : (openFill ?? (f.quarterColors ? f.quarterColors[p.index % f.quarterColors.length] : growthColor(p.zone)));
     ops.push({ fill, plaza: isPlaza(use), stroke: atLeast(lod, 'near') && lotLine ? f.outline : undefined, widthPx: f.lineWidthPx, alpha: p.peripheral ? 0.65 : 1 });
   } else if (view === 'uses') {
     if (p.allocation) {
@@ -356,11 +328,11 @@ export function parcelOps(f: PlanFrame, p: CityParcel, hideLotLines: boolean | u
         fill: openFill,
         plaza: isPlaza(use),
         paved: paintedPlan(f.planPath, palette) && lod === 'close' && isPlaza(use),
-        stroke: lod === 'close' && lotLine ? (parchment ? PARCH.inkSoft : '#b9a98d') : lotLine && parchment && isPlaza(use) ? PARCH.inkSoft : undefined,
+        stroke: lod === 'close' && lotLine ? (parchment ? f.ink.inkSoft : '#b9a98d') : lotLine && parchment && isPlaza(use) ? f.ink.inkSoft : undefined,
         widthPx: 0.6,
         alpha: parchment && lod === 'close' ? 0.9 : 1,
       });
-    else if (lod === 'close' && lotLine) ops.push({ stroke: parchment ? PARCH.inkSoft : '#c4b597', widthPx: 0.6, alpha: parchment ? 0.45 : 1 });
+    else if (lod === 'close' && lotLine) ops.push({ stroke: parchment ? f.ink.inkSoft : '#c4b597', widthPx: 0.6, alpha: parchment ? 0.45 : 1 });
   }
   return ops;
 }
@@ -370,7 +342,7 @@ export const gardenBedsShown = (f: Pick<PlanFrame, 'view' | 'lod' | 'layers'>): 
  * beds darker, the paths lighter. */
 export function gardenPaint(f: PlanFrame): { path: string; bed: string } {
   const ground = f.tabled ? f.C.garden : '#a8bc89';
-  return { path: mix(ground, f.night ? NIGHT_PLAN.place : '#efe4c4', 0.6), bed: mix(ground, f.night ? '#050a07' : '#3f5a2c', 0.5) };
+  return { path: mix(ground, f.night ? nightTownInk.place : '#efe4c4', 0.6), bed: mix(ground, f.night ? '#050a07' : '#3f5a2c', 0.5) };
 }
 /** Outline of a parcel whose building was refused (access diagnostic), from near. */
 export const REFUSED_PARCEL: PaintOp = { stroke: urbanFunctionColor('refusal'), widthPx: 1.4 };
@@ -380,7 +352,7 @@ export const SELECTION: PaintOp = { stroke: '#197ea4', widthPx: 2 };
 // ---------------------------------------------------------------- quays
 /** Harbour platforms and furniture (harbourStyle.ts, shared with the 3D city); small furniture on close views only.
  * Undefined: not shown at this level. */
-export const quayPaint = (f: Pick<PlanFrame, 'lod' | 'parchment'>, kind: string, material: string): HarbourPaint | undefined => (harbourShown(kind, f.lod) ? harbourPaint(kind, material, f.parchment, f.parchment ? PARCH.ink : '#57534b') : undefined);
+export const quayPaint = (f: Pick<PlanFrame, 'lod' | 'parchment' | 'ink'>, kind: string, material: string): HarbourPaint | undefined => (harbourShown(kind, f.lod) ? harbourPaint(kind, material, f.parchment, f.parchment ? f.ink.ink : '#57534b') : undefined);
 
 // ---------------------------------------------------------------- town walls
 interface WallLook {
@@ -396,13 +368,13 @@ export const WALL_CORE = 0.45;
 /** A town wall as a thick line broken at its gates, with its towers. */
 export function wallLook(kind: string, palette: CityPalette, lod: CityLod, mpp: number): WallLook {
   const palisade = kind === 'palisade',
-    parchment = palette === 'parchment',
+    ink = cityPaletteLook(palette).engravedPlan?.ink,
     thick = Math.max(palisade ? 2 : 3.5, wallMinPx(lod) * mpp);
   return {
     thick,
-    outer: palisade ? '#72533a' : parchment ? PARCH.wall : '#4b443b',
-    inner: !palisade && lod !== 'far' ? { color: parchment ? PARCH.wallFill : '#b6a793', share: WALL_CORE } : undefined,
-    tower: !palisade && lod !== 'far' ? { radius: Math.max(thick * 0.95, 2.2 * mpp), fill: parchment ? PARCH.tower : '#5a5248', stroke: parchment ? PARCH.wall : '#2f2a24', strokePx: 0.6 } : undefined,
+    outer: palisade ? '#72533a' : (ink?.wall ?? '#4b443b'),
+    inner: !palisade && lod !== 'far' ? { color: ink?.wallFill ?? '#b6a793', share: WALL_CORE } : undefined,
+    tower: !palisade && lod !== 'far' ? { radius: Math.max(thick * 0.95, 2.2 * mpp), fill: ink?.tower ?? '#5a5248', stroke: ink?.wall ?? '#2f2a24', strokePx: 0.6 } : undefined,
   };
 }
 

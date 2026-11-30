@@ -34,6 +34,7 @@
  * the building volume in front of the ground, else the ground point), and its picture is the compositor's frame read
  * back (`capture`).
  */
+import { traceStyle } from '../../render/style/trace';
 import { createLiveCompositor, type LiveCompositor } from '../../render/live/compositor';
 import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
@@ -139,8 +140,9 @@ export class ComposedView {
   private readonly cityCanvas = document.createElement('canvas');
   private readonly textCanvas = document.createElement('canvas');
   private readonly furnitureCanvas = document.createElement('canvas');
-  private vectorWaterShown = false;
   private furnitureDrawn = 0;
+  private paintedGroundWoods = false;
+  private readonly exactPaintOrder: ExactLayer[] | undefined = traceStyle ? [] : undefined;
   private readonly furnitureAt: View = { cx: NaN, cy: NaN, scale: NaN };
   private cssW = 0;
   private cssH = 0;
@@ -193,15 +195,7 @@ export class ComposedView {
     private readonly readiness: DisplayReadiness,
   ) {
     const { water, town } = parts;
-    this.cityEnv = {
-      appearance: () => map.resolved!,
-      visibility: () => town.shownLayers(),
-      water: () => water.cityWater,
-      volumeBuildings: () => this.volumeBuildings,
-      volumeYards: () => this.volumes.yardsShown(),
-      dugMoats: () => this.volumes.moatsDug(),
-      invalidate: map.compose,
-    };
+    this.cityEnv = { appearance: () => map.resolved!, visibility: () => town.shownLayers(), water: () => water.cityWater, volumeBuildings: () => this.volumeBuildings, volumeYards: () => this.volumes.yardsShown(), dugMoats: () => this.volumes.moatsDug(), invalidate: map.compose };
     this.volumes = new WorldVolumes(
       map,
       parts,
@@ -433,7 +427,8 @@ export class ComposedView {
   }
   /** The display quality or the vector engine changed: what the overlay and the names retain is stale. The live town
    * reads neither, and keeps its tables (its look follows the appearance, townLayer.ts lookNow). */
-  invalidateLayers(): void {
+  invalidateLayers(ground = false): void {
+    if (ground) this.live?.invalidateLayer('ground');
     for (const name of ['overlay', 'text'] as const) this.live?.invalidateLayer(name);
     this.rest = 'due';
   }
@@ -523,9 +518,12 @@ export class ComposedView {
   }
   styleLayers() {
     return {
-      exact: { overlay: this.overlayOnPage?.style.visibility === 'visible', city: this.cityCanvas.style.visibility === 'visible', text: this.textCanvas.style.visibility === 'visible' },
-      draped: { water: this.vectorWaterShown, overlay: !!this.live?.hasLayer('overlay'), city: !!this.live?.hasLayer('city') },
+      exact: (this.exactPaintOrder ?? []).filter(id => {
+        const canvas = id === 'overlay' ? this.overlayOnPage : id === 'city' ? this.cityCanvas : this.textCanvas;
+        return canvas?.style.visibility === 'visible';
+      }),
       furniture: this.furnitureCanvas.style.visibility === 'visible',
+      groundWoods: this.paintedGroundWoods,
     };
   }
 
@@ -632,7 +630,6 @@ export class ComposedView {
     const size = map.world!.mapSize,
       vectors = tilted ? water.vectorRaster({ cx: size / 2, cy: size / 2, scale: DRAPED_WATER_PIXELS / size }, DRAPED_WATER_PIXELS, DRAPED_WATER_PIXELS, 1, false) : water.vectorRaster(view, w, h, dpr, !moving && this.presentation.refineAtRest);
     live.setWater(vectors?.image, vectors?.region);
-    this.vectorWaterShown = !!vectors;
     if (!tilted || !this.presentation.refineAtRest) live.setWaterDetail(undefined);
     else if (!moving) {
       const detail = water.drapedDetail(view, w, h, dpr);
@@ -656,6 +653,7 @@ export class ComposedView {
         live.draw(view, w, h, ratio, moving);
       }
     }
+    if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
     // The rivers are in this frame: the vector water raster, or the GPU ground's own once the tiles of the view are baked
     // (a coarse tier, a stand-in or a tile of the previous map may not show them).
     if (water.waterShownDue) {
@@ -727,6 +725,8 @@ export class ComposedView {
         if (!ready) this.awaited ??= 'city';
       }
     }
+    const order = this.exactPaintOrder;
+    if (order) order.length = 0;
     let overlayPending = false;
     this.townPending = false;
     if (exactFrom) {
@@ -745,18 +745,24 @@ export class ComposedView {
       StepwisePaint.track(map, () => {
         let t = performance.now();
         if (exactFrom === 'overlay') {
-          cartography.paintOverlay(view, pixelW, pixelH, true);
+          const overlay = cartography.paintOverlay(view, pixelW, pixelH, true);
+          if (overlay) order?.push('overlay');
           t = noteExact('exact:overlay', t);
         }
         if (this.exactPlan) {
           const ctx = cleared(this.cityCanvas);
           // The ground is the compositor's canvas below: the town clears its own pixels over the rivers, and those
           // of the exact overlay canvas under it.
-          if (cityOn) map.stats.city = town.draw(ctx, view, w, h, dpr, { planOnly: this.volumeBuildings, stepwise: { key: map.townContent, moving: false }, overlayBelow: exactFrom === 'overlay' ? cartography.overlay.getContext('2d') : null });
+          if (cityOn) {
+            const city = town.draw(ctx, view, w, h, dpr, { planOnly: this.volumeBuildings, stepwise: { key: map.townContent, moving: false }, overlayBelow: exactFrom === 'overlay' ? cartography.overlay.getContext('2d') : null });
+            map.stats.city = city;
+            if (city?.submitted) order?.push('city');
+          }
           t = noteExact('exact:city', t);
         }
         const names = cleared(this.textCanvas);
         renderer?.drawText(names, view, w, h);
+        if (order && renderer?.lastPlaced().length) order.push('text');
         noteExact('exact:text', t);
       });
       this.townPending = this.exactPlan && cityOn && !!(map.stats.city as { pending?: boolean } | undefined)?.pending;

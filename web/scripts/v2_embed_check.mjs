@@ -1,7 +1,7 @@
 /** Exercise the built preview in a sandboxed, cross-origin FMG-sized iframe. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'node:http';
 import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -76,8 +76,8 @@ const capture = (page, name) => page.locator('iframe').screenshot({ path: resolv
 let browser;
 try {
   await mkdir(artifacts, { recursive: true });
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
-  const context = await browser.newContext({ viewport: { width: 700, height: 500 } });
+  browser = await launchV2Chrome({ backend: 'default', viewport: { width: 700, height: 500 } });
+  const context = browser;
   await context.addInitScript(() => {
     const captureFirst = new MutationObserver(() => {
       if (document.documentElement?.dataset.state !== 'ready') return;
@@ -113,7 +113,7 @@ try {
       }
     };
   });
-  const page = await context.newPage();
+  const page = await capturePage(context);
   const workers = new Set();
   page.on('worker', worker => {
     workers.add(worker);

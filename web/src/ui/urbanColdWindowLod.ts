@@ -2,6 +2,7 @@
  * Replaces renderer records AND its caches on every camera update. Whole-city
  * density remains drawable during IO/caps; never draws a detail prefix as a city.
  * Own this facade exclusively; callers must release old returned snapshots. */
+import { paintedTownBackdrop } from '../render/city/planPath';
 import { openUrbanBuildingChunks, type ChunkBounds, type BuildingChunkBackend } from './urbanBuildingChunkStore';
 import { openColdVisualWindow } from './urbanColdVisualWindow';
 import { UrbanBuildingLodRenderer, type BuildingDrawOptions, type BuildingViewport } from '../render/urbanBuildingLod';
@@ -110,7 +111,7 @@ export async function openColdWindowLod(backend: BuildingChunkBackend, sceneId: 
       if (exact) return { coverage: 'exact' as const, totalBuildings: window.manifest.buildings, metrics: renderer.draw(ctx, draw) };
       if (options.overviewMode === 'architectural') {
         const p = window.contourPreview,
-          painted = draw.painted ?? globalThis.document?.documentElement.dataset.cityBackground === 'render';
+          painted = draw.painted ?? paintedTownBackdrop();
         if (!contourImage || !p || draw.appearance.style !== 'cartographic' || draw.appearance.diagnostic !== 'none' || painted)
           return { coverage: 'architectural-preview-pending' as const, totalBuildings: window.manifest.buildings, reason: 'Cached overview appearance differs; density is diagnostic only.' };
         ctx.save();

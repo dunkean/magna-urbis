@@ -71,6 +71,31 @@ function target(gl: WebGL2RenderingContext, width: number, height: number, inter
 export const rgbaTarget = (gl: WebGL2RenderingContext, width: number, height: number, previous?: GlTarget): GlTarget => target(gl, width, height, gl.RGBA8, undefined, previous);
 /** RGBA32UI target of the auxiliary pass, created on its own unit (15): never another sampler's. */
 export const uintTarget = (gl: WebGL2RenderingContext, width: number, height: number, previous?: GlTarget): GlTarget => target(gl, width, height, gl.RGBA32UI, gl.TEXTURE15, previous);
+
+/** Tile scratch data. Each layer is an attachment of the producer and a texelFetch layer of its consumers. */
+function arrayTarget(gl: WebGL2RenderingContext, width: number, height: number, layers: number): GlTarget {
+  const texture = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA32UI, width, height, layers);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  const framebuffer = gl.createFramebuffer()!;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  const attachments = Array.from({ length: layers }, (_, layer) => {
+    const attachment = gl.COLOR_ATTACHMENT0 + layer;
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, attachment, texture, 0, layer);
+    return attachment;
+  });
+  gl.drawBuffers(attachments);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteTexture(texture);
+    throw new Error(`Satellite tile framebuffer incomplete (${status})`);
+  }
+  return { framebuffer, texture, width, height };
+}
 export function deleteTarget(gl: WebGL2RenderingContext, t: GlTarget | undefined): void {
   if (!t) return;
   gl.deleteFramebuffer(t.framebuffer);
@@ -105,5 +130,46 @@ export class GlViewTargets {
   dispose(gl: WebGL2RenderingContext): void {
     for (const t of [this.aux, this.river, this.water]) deleteTarget(gl, t);
     if (this.retainedTexture) gl.deleteTexture(this.retainedTexture);
+  }
+}
+
+/** One strip of bake data shared across all views and tile sizes of a context. */
+export class GlBakeScratch {
+  private readonly targets = new Map<string, GlTarget>();
+  private width = 0;
+  private rows = 0;
+  private idle?: ReturnType<typeof setTimeout>;
+
+  constructor(private readonly gl: WebGL2RenderingContext) {}
+
+  /** Resize the whole set together so unused planes from a previous tier cannot remain resident. */
+  use(width: number, rows: number): void {
+    if (width !== this.width || rows !== this.rows) {
+      this.dispose();
+      this.width = width;
+      this.rows = rows;
+    }
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.dispose(), 1000);
+  }
+
+  target(name: string, layers?: number): GlTarget {
+    let result = this.targets.get(name);
+    if (result) return result;
+    const { gl, width, rows } = this;
+    result = layers !== undefined ? arrayTarget(gl, width, rows, layers) : name === 'uAux' ? uintTarget(gl, width, rows) : rgbaTarget(gl, width, rows);
+    this.targets.set(name, result);
+    return result;
+  }
+
+  forget(): void {
+    clearTimeout(this.idle);
+    this.idle = undefined;
+    this.targets.clear();
+  }
+
+  dispose(): void {
+    for (const t of this.targets.values()) deleteTarget(this.gl, t);
+    this.forget();
   }
 }

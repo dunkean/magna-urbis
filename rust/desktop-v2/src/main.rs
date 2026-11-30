@@ -9,6 +9,7 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 mod modules;
 mod updates;
 mod neural;
+mod graphics;
 
 /// Own only processes started by this window. Reused services outlive it.
 struct Services(Mutex<Vec<Child>>);
@@ -96,9 +97,9 @@ fn desktop_smoke_result(app: tauri::AppHandle, report: serde_json::Value) -> Res
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, desktop_smoke_result]);
+    let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment, desktop_smoke_result]);
     #[cfg(not(all(target_os = "macos", feature = "desktop-smoke")))]
-    let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural]);
+    let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment]);
     builder
     .on_window_event(|window, event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -121,6 +122,9 @@ fn main() {
         #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
         let url = if smoke_mode() { format!("{url}&test=1&renderer=webgl&quality=full&lang=en") } else { url };
         let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()));
+        // Use the existing identifier-based profile for both maintained Windows distributions.
+        #[cfg(windows)]
+        let window = window.data_directory(app.path().app_local_data_dir()?);
         #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
         let window = if smoke_mode() { window.incognito(true).initialization_script(include_str!("smoke_macos.js")) } else { window };
         window

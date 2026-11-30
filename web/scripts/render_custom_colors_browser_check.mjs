@@ -1,5 +1,5 @@
 /** Real retained city: personalized map/export pixels, project roundtrip and no generation jobs. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -17,8 +17,8 @@ const lighting = { enabled: false, azimuth: 315, elevation: 45, strength: 1, exa
 project.settings.appearance = { style: 'atlas', terrainStyle: 'atlas', renderer: 'bench', contours: false, landuse: false, labels: false, lighting };
 const input = resolve(output, 'retained-input.json');
 await writeFile(input, JSON.stringify(project));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser);
 page.setDefaultTimeout(120000);
 const report = { errors: [], fixture, checks: {} };
 page.on('pageerror', error => report.errors.push(error.message));

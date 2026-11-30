@@ -82,4 +82,4 @@ const palette = derivePalette(parchment, 'blueprint', 'Blueprint', {
   cart: { fill: '#12356a', stroke: '#e6efff', accent: '#8fb0e4', op: 0.94 },
 });
 
-export const ground = mapGround(palette);
+export const ground = mapGround(palette, { variantLabel: ['Blueprint', 'Plan bleu'] as const, climateWaterTint: 0, mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', cavernRock: { color: '#101923', minerals: 'blue' }, singleInkFungi: true } });

@@ -1,7 +1,7 @@
 /** Display plumbing on a retained project, without running a generator.
  * MAGNA_V2_URL=http://127.0.0.1:5186 node scripts/v2_display_core_check.mjs [--baseline]
  */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -17,9 +17,9 @@ const out = resolve(web, 'out/v2-display-core');
 await mkdir(out, { recursive: true });
 const report = { baseline, backend, dpr, errors: [], checks: [] };
 let page;
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launchV2Chrome({ backend: 'default', args: ['--enable-gpu', '--ignore-gpu-blocklist'], viewport: { width: 1440, height: 1000 }, deviceScaleFactor: dpr, acceptDownloads: true });
 try {
-  page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: dpr, acceptDownloads: true });
+  page = await capturePage(browser);
   page.setDefaultTimeout(30000);
   page.on('pageerror', e => report.errors.push(e.message));
   page.on('console', message => {

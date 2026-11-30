@@ -19,8 +19,8 @@ import { CROWN_DETAILS, DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownCl
 import { DEFAULT_ROOF_MODE, ROOF_MODES, type RoofMode } from './roofMode';
 
 /** Base looks of the ground; light presets reuse these renderers. */
-export type StyleId = 'minimal' | 'atlas' | 'cadastre' | 'topographic' | 'white' | 'satellite' | 'satellite-2' | 'parchment' | 'illustration';
-export type PresetId = StyleId | 'satellite-light' | 'parchment-light';
+import type { StyleId, PresetId } from './style';
+export type { StyleId, PresetId } from './style';
 export type VegetationLook = 'none' | 'symbols' | 'painted' | 'procedural-canopy';
 export type SemanticLook = 'off' | 'subtle' | 'categorical' | 'outlines';
 export type SemanticDepth = 'surface' | 'readable';
@@ -179,10 +179,9 @@ export interface ResolvedComposition {
 }
 
 /** One manual change: the variant follows the look, the preset becomes 'custom', the other passes stay. */
-export function withGroundVariant(c: CompositionRecipe, variant: TerrainStyle): CompositionRecipe {
-  const look = lookOfVariant(variant),
-    night = GROUND_STYLES[variant]?.selectAsNight;
-  return { ...c, preset: 'custom', ground: { ...c.ground, look, variant: night ? groundVariants(night)[0] : variant }, effects: { ...c.effects, ambience: night ? 'night' : c.effects.ambience } };
+export function withGroundVariant(c: CompositionRecipe, variant: TerrainStyle, look = groundVariants(c.ground.look).includes(variant) ? c.ground.look : lookOfVariant(variant)): CompositionRecipe {
+  const night = GROUND_STYLES[variant]?.selectAsNight;
+  return { ...c, preset: 'custom', ground: { ...c.ground, look: night ?? look, variant: night ? groundVariants(night)[0] : variant }, effects: { ...c.effects, ambience: night ? 'night' : c.effects.ambience } };
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);

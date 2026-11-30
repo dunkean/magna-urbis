@@ -6,7 +6,7 @@ import type { PresetSpec } from '../spec';
 // The pencil contours use a fixed elevation interval. The ground can draw engraved
 // woods, with canopy ink in the overlay when the ground does not own the symbols.
 // Edit the recipe defaults here, or the paper and inks below. Night uses parchment-night.ts.
-export const preset = { variants: ['parchment', 'engraving', 'illuminated'], contours: true, fixedContours: true, vegetation: 'symbols', roads: 'wash', blocks: true, lightPreset: 'parchment-light' } as const satisfies PresetSpec;
+export const preset = { label: ['Parchment', 'Parchemin'], variants: ['parchment', 'engraving', 'illuminated'], contours: true, fixedContours: true, vegetation: 'symbols', roads: 'wash', blocks: true, lightPreset: 'parchment-light' } as const satisfies PresetSpec;
 
 // Paper, terrain tints, water, vegetation, town ink and lettering.
 export const palette: Palette = {
@@ -101,4 +101,44 @@ export const palette: Palette = {
   cart: { fill: '#eee2c3', stroke: '#4e3b28', accent: '#4e3b28', ornate: false, op: 0.9 },
 };
 
-export const ground = mapGround(palette, { vegetation: 'canopy' });
+export const ground = mapGround(palette, {
+  variantLabel: ['Parchment', 'Parchemin'] as const,
+  climateWaterTint: 0.22,
+  vegetation: 'canopy',
+  groundWoods: true,
+  shadedLandBackdrop: true,
+  paperCanopy: true,
+  mapDrawing: { engravedVegetation: true },
+  riverInk: { intermittent: '#6e5232', dry: '#6e5232', bed: '#c9a874', ice: '#d9dfd8', iceLine: '#8e9d9a' },
+});
+
+/** Parchment plan, matched to the parchment map background (render/styles.ts PARCHMENT and its urban colours): ink
+ * outlines, ochre hatched blocks, light lots, pale streets between dark ink casings, dark ink masses. */
+export const parchmentTownInk = {
+  ink: '#4e3b28',
+  inkSoft: '#5a4530',
+  block: '#e2cf9f',
+  hatch: '#6b5236',
+  lot: '#ece0bf',
+  yard: '#e6d6a8',
+  garden: '#d3cf98',
+  place: '#d5cdb7',
+  market: '#d9c9a1',
+  common: '#cdd097',
+  reserve: '#d8c79a',
+  footprint: '#d9c393',
+  street: '#ebdeba',
+  streetEdge: '#5e4a34',
+  bridge: '#ece0bc',
+  ford: '#bccbc8',
+  quay: '#dccfa8',
+  mass: '#4a3826',
+  landmark: '#7d5f40',
+  wall: '#3b2c1c',
+  wallFill: '#6b5540',
+  tower: '#4e3b28',
+};
+
+export const parchmentTownHatch = { color: parchmentTownInk.hatch, alpha: 0.42, periodPx: 7, widthPx: 0.8 } as const;
+export const parchmentTownSnow = { block: 0.6, lot: 0.65, yard: 0.5, garden: 0.9, place: 0.35, market: 0.3, common: 1, reserve: 1, footprint: 0.6 } as const;
+export const parchmentWallTones = { edge: '#3b2c1c', fill: '#ece0bf', tower: '#4e3b28', gate: '#4a3826', dark: '#3b2c1c' };
