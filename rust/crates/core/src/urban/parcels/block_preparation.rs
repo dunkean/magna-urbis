@@ -452,10 +452,11 @@ impl<'a> Preparation<'a> {
         // Lot sizes keep the culture's own ranges, floored by the smallest
         // native house that may occupy them (the compact tier when it exists),
         // not by a 30 m court house that only grand lots hold.
-        let mut local_morph = pressure::apply(
-            &local_morph,
+        let planned = local_morph.text("streetOp") == "grid";
+        pressure::apply(
+            &mut local_morph,
             occupation,
-            local_morph.text("streetOp") == "grid",
+            planned,
             fallback.as_ref().or(admission.as_ref()),
         );
         if dense_souk {

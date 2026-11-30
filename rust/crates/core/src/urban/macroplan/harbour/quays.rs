@@ -236,19 +236,30 @@ fn lay_quays(
     // bank): a quay laid behind one would stand back in the town, its paving
     // spread across the road to the water. The quay is the waterfront or
     // nothing.
-    let bank_streets: Vec<(Point, Point)> = streets
+    let reach = probe + setback + 2.0;
+    let bank_streets: Vec<_> = streets
         .iter()
         .filter(|s| !matches!(s.role.as_str(), "quay" | "pier" | "landing" | "mole" | "boardwalk" | "bridge" | "ford" | "causeway"))
-        .flat_map(|s| s.path.windows(2).map(|w| (w[0], w[1])))
+        .flat_map(|s| s.path.windows(2))
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let middle = super::super::point(a, b, 0.5);
+            (a, b, middle, reach + 0.5 * dist(a, b))
+        })
         .collect();
     let behind_street = |p: Point, n: Point| {
-        let reach = probe + setback + 2.0;
         [1.0, -1.0].into_iter().any(|s: f64| {
             let side = Point { x: n.x * s, y: n.y * s };
             (1..=(2.0 * reach).ceil() as usize).map(|k| 0.5 * k as f64).find(|&d| surface.wet(add(p, side, d))).is_some_and(|d| {
                 let water = add(p, side, d);
-                bank_streets.iter().any(|&(c, e)| {
-                    dist(super::super::point(c, e, 0.5), p) <= reach + 0.5 * dist(c, e) && g::segment_hit(p, water, c, e).is_some()
+                bank_streets.iter().any(|&(c, e, middle, radius)| {
+                    // Each component is bounded by the Euclidean distance. Keep a wide
+                    // margin so all comparisons near the circle use the original hypot.
+                    let wide = radius * 2.0;
+                    if (middle.x - p.x).abs() > wide || (middle.y - p.y).abs() > wide {
+                        return false;
+                    }
+                    dist(middle, p) <= radius && g::segment_hit(p, water, c, e).is_some()
                 })
             })
         })

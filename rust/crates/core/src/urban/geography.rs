@@ -27,7 +27,7 @@ pub struct Geography {
     bins: BTreeMap<(i64, i64), Vec<usize>>,
     /// Water shapes by coarse bin of their box: a tiled shoreline holds
     /// thousands of pieces, and a point or a clip only meets a few.
-    water_bins: BTreeMap<(i64, i64), Vec<usize>>,
+    water_bins: WaterBins,
     cell: f64,
     /// Fine cells: 3 = crossed by a land/water edge (exact test), 0 = not yet
     /// known, 1 = dry, 2 = wet. A cell no edge crosses lies wholly on one side,
@@ -39,6 +39,58 @@ pub struct Geography {
     /// caller has them (`set_water_levels`).
     levels: Option<(usize, f64, Vec<f32>)>,
 }
+
+enum WaterBins {
+    Sparse(BTreeMap<(i64, i64), Vec<usize>>),
+    Dense {
+        origin: (i64, i64),
+        columns: usize,
+        rows: usize,
+        ids: Vec<Vec<usize>>,
+    },
+}
+
+impl WaterBins {
+    fn new(sparse: BTreeMap<(i64, i64), Vec<usize>>) -> Self {
+        if sparse.len() < 64 {
+            return Self::Sparse(sparse);
+        }
+        let (x0, y0, x1, y1) = sparse.keys().fold(
+            (i64::MAX, i64::MAX, i64::MIN, i64::MIN),
+            |(x0, y0, x1, y1), &(x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+        );
+        let columns = x1.abs_diff(x0).saturating_add(1);
+        let rows = y1.abs_diff(y0).saturating_add(1);
+        let cells = columns.saturating_mul(rows);
+        // Bound the flat table and keep the tree when most cells are empty.
+        if cells > 16_384 || cells > (sparse.len() as u64).saturating_mul(4) {
+            return Self::Sparse(sparse);
+        }
+        // Move each list intact to keep the candidate order within its bin.
+        let columns = columns as usize;
+        let mut ids = vec![Vec::new(); cells as usize];
+        for ((x, y), bin) in sparse {
+            ids[(y - y0) as usize * columns + (x - x0) as usize] = bin;
+        }
+        Self::Dense { origin: (x0, y0), columns, rows: rows as usize, ids }
+    }
+
+    fn get(&self, (x, y): (i64, i64)) -> Option<&[usize]> {
+        match self {
+            Self::Sparse(bins) => bins.get(&(x, y)).map(Vec::as_slice),
+            Self::Dense { origin: (x0, y0), columns, rows, ids } => {
+                let x = x.checked_sub(*x0)? as u64;
+                let y = y.checked_sub(*y0)? as u64;
+                if x >= *columns as u64 || y >= *rows as u64 {
+                    return None;
+                }
+                let bin = &ids[y as usize * *columns + x as usize];
+                (!bin.is_empty()).then_some(bin.as_slice())
+            }
+        }
+    }
+}
+
 /// Clearance (m) of a cell `wet_reading` tells free of a shore or of the outline it reads: more
 /// than an overlay moves a vertex (its integer grid, or the 1 cm grid of its last retry).
 const READ_MARGIN: f64 = 0.05;
@@ -170,6 +222,16 @@ impl Geography {
     /// Index already resolved land and water shapes. Water shapes may share
     /// edges (tiles of one body); containment and clipping treat them as a union.
     fn build(land: Vec<Shape>, water: Vec<Shape>, width: f64) -> Self {
+        let cell = width / 64.0;
+        let mut water_bins = BTreeMap::<_, Vec<_>>::new();
+        for (id, w) in water.iter().enumerate() {
+            let (x0, y0, x1, y1) = g::bbox(w);
+            for y in (y0 / cell).floor() as i64..=(y1 / cell).floor() as i64 {
+                for x in (x0 / cell).floor() as i64..=(x1 / cell).floor() as i64 {
+                    water_bins.entry((x, y)).or_default().push(id);
+                }
+            }
+        }
         let mut result = Self {
             springs: vec![],
             land_index: land.iter().map(g::ContainmentIndex::new).collect(),
@@ -179,22 +241,14 @@ impl Geography {
             water,
             edges: vec![],
             bins: BTreeMap::new(),
-            water_bins: BTreeMap::new(),
-            cell: width / 64.0,
+            water_bins: WaterBins::new(water_bins),
+            cell,
             states: vec![],
             fine: (width / 1024.0).max(2.0),
             side: 0,
             levels: None,
         };
         result.side = (width / result.fine).ceil() as usize;
-        for (id, w) in result.water.iter().enumerate() {
-            let (x0, y0, x1, y1) = g::bbox(w);
-            for y in (y0 / result.cell).floor() as i64..=(y1 / result.cell).floor() as i64 {
-                for x in (x0 / result.cell).floor() as i64..=(x1 / result.cell).floor() as i64 {
-                    result.water_bins.entry((x, y)).or_default().push(id);
-                }
-            }
-        }
         result.states = (0..result.side * result.side)
             .map(|_| std::sync::atomic::AtomicU8::new(0))
             .collect();
@@ -254,7 +308,7 @@ impl Geography {
         !self.land_index.iter().any(|s| s.contains(p))
             || self
                 .water_bins
-                .get(&bin)
+                .get(bin)
                 .is_some_and(|ids| ids.iter().any(|&i| self.water_index[i].contains(p)))
     }
     /// Water shapes whose box meets this box, in index order.
@@ -262,7 +316,7 @@ impl Geography {
         let mut ids: BTreeSet<usize> = BTreeSet::new();
         for y in (bb.1 / self.cell).floor() as i64..=(bb.3 / self.cell).floor() as i64 {
             for x in (bb.0 / self.cell).floor() as i64..=(bb.2 / self.cell).floor() as i64 {
-                if let Some(bin) = self.water_bins.get(&(x, y)) {
+                if let Some(bin) = self.water_bins.get((x, y)) {
                     ids.extend(bin);
                 }
             }
@@ -950,6 +1004,53 @@ pub(super) fn stilt_ground(
 mod tests {
     use super::*;
     use crate::urban::{Surface, routing};
+
+    #[test]
+    fn water_bins_match_tree_keys_and_candidate_order() {
+        let original: BTreeMap<_, _> = (-4..5)
+            .flat_map(|x| (5..13).map(move |y| ((x, y), vec![1, 4, 19])))
+            .filter(|&(key, _)| key != (0, 7))
+            .collect();
+        let dense = WaterBins::new(original.clone());
+        assert!(matches!(dense, WaterBins::Dense { .. }));
+        for x in [i64::MIN, -5, -4, 0, 4, 5, i64::MAX] {
+            for y in [i64::MIN, 4, 5, 7, 12, 13, i64::MAX] {
+                assert_eq!(dense.get((x, y)), original.get(&(x, y)).map(Vec::as_slice));
+            }
+        }
+        let small = BTreeMap::from([((0, 0), vec![0])]);
+        assert!(matches!(WaterBins::new(small), WaterBins::Sparse(_)));
+        let spread = (0..64).map(|x| ((x * 10, x * 10), vec![0])).collect();
+        assert!(matches!(WaterBins::new(spread), WaterBins::Sparse(_)));
+    }
+
+    #[test]
+    fn dense_water_bins_preserve_exact_wet_at_polygon_boundaries() {
+        let mut basin = g::rectangle(-3.0, 1.0, 58.0, 58.0);
+        basin.holes.push(g::rectangle(8.0, 10.0, 24.0, 28.0).outer);
+        let geography = Geography::build(
+            vec![g::rectangle(-2.0, 0.0, 64.0, 64.0)],
+            vec![basin, g::rectangle(20.0, 12.0, 35.0, 33.0)],
+            64.0,
+        );
+        assert!(matches!(geography.water_bins, WaterBins::Dense { .. }));
+        for ix in -4..=65 {
+            for iy in -1..=65 {
+                let (x, y) = (ix as f64, iy as f64);
+                for p in [
+                    Point { x: x.next_down(), y: y.next_up() },
+                    Point { x, y },
+                    Point { x: x.next_up(), y: y.next_down() },
+                ] {
+                    let wet = !geography.land_index.iter().any(|s| s.contains(p))
+                        || geography.water_index.iter().any(|s| s.contains(p));
+                    assert_eq!(geography.exact_wet(p), wet, "{p:?}");
+                }
+            }
+        }
+        assert_eq!(geography.water_near((20.0, 12.0, 20.0, 12.0)), BTreeSet::from([0, 1]));
+    }
+
     #[test]
     fn coast_review_shore_band_limits_distance_depth_and_reconnects_offshore_decks() {
         let n=200;let width=1000.;let cell=width/n as f64;

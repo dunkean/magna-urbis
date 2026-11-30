@@ -373,7 +373,13 @@ pub(super) fn lot_zone<'a>(layout: &'a Layout, parcel: &super::Parcel) -> Option
 /// Pressure along the density curve: a core block keeps a floor, softened
 /// near another zone (`blend`: both sides meet at half the floor).
 pub(super) fn floored(arch: &Value, zone: &str, pressure: f64) -> f64 {
-    match arch["_zoneBlend"]["coreFloor"].as_f64() {
+    pressure_by_zone(arch, pressure)(zone)
+}
+
+/// Capture the floor before editing other properties of the same morphology.
+pub(super) fn pressure_by_zone(arch: &Value, pressure: f64) -> impl Fn(&str) -> f64 + use<> {
+    let blend_floor = arch["_zoneBlend"]["coreFloor"].as_f64();
+    move |zone| match blend_floor {
         Some(floor) => pressure.max(floor),
         None if zone == "core" => pressure.max(CORE_FLOOR),
         None => pressure,

@@ -155,17 +155,26 @@ struct Trial { shape: Shape, front: [Point; 2], door: Point, goal: Point, bounds
 /// from the streets otherwise routes its whole budget, one full lattice at a time.
 fn first_routed(layout: &Layout, surface: Surface<'_>, grade: f64, trials: &[Trial]) -> Option<(usize, Vec<Point>)> {
     let accepted=AtomicUsize::new(usize::MAX);
+    let profile = std::env::var_os("URBAN_PROFILE").is_some();
     let routes=super::par::map(trials,|i,trial| -> Option<Vec<Point>> {
-        if accepted.load(Relaxed)<i {return None;}
-        let mut planner=routing::RoutePlanner::bank(surface,trial.bounds);
-        planner.stop_when(&accepted,i);
-        let path=planner.route(trial.door,trial.goal,grade)?;
+        let log = |outcome: &str| {
+            if profile {
+                eprintln!("  spring.route trial={} from={},{} to={},{} outcome={}",
+                    i, trial.door.x, trial.door.y, trial.goal.x, trial.goal.y, outcome);
+            }
+        };
+        if accepted.load(Relaxed)<i {log("superseded"); return None;}
+        let Some(path) = routing::RoutePlanner::spring_route(surface, trial.bounds, trial.door, trial.goal, grade, &accepted, i) else {
+            log(if accepted.load(Relaxed) < i { "superseded" } else { "no_path" });
+            return None;
+        };
         // No paths through an enclosure wall or another source building.
         let mut obstacles=layout.enclosures.iter().flat_map(|e|&e.reserve)
             .chain(sites(layout).iter().map(|s|&s.shape));
         let corridor=g::ribbon(&path,&[rules().path_width_m]);
-        if obstacles.any(|s|corridor.iter().any(|p|overlaps(p,s))) {return None;}
+        if obstacles.any(|s|corridor.iter().any(|p|overlaps(p,s))) {log("obstacle"); return None;}
         accepted.fetch_min(i,Relaxed);
+        log("admissible");
         Some(path)
     });
     routes.into_iter().enumerate().find_map(|(i,path)|path.map(|path|(i,path)))

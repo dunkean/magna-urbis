@@ -29,18 +29,34 @@ fn edges(s: &Shape) -> impl Iterator<Item = (Point, Point)> + '_ {
         .chain(s.holes.iter())
         .flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()])))
 }
-fn edge_distance(s: &Shape, p: Point) -> f64 {
-    edges(s).map(|(a, b)| g::distance(p, a, b).0).fold(f64::MAX, f64::min)
+fn improving_edge_distance(edges: &mut [(Point, Point)], p: Point, best: f64) -> Option<f64> {
+    let mut radius = f64::MAX;
+    for (i, &(a, b)) in edges.iter().enumerate() {
+        let distance = g::distance(p, a, b).0;
+        if distance <= best {
+            // One edge rules out this point and may also rule out its neighbour.
+            if i != 0 {
+                edges.swap(0, i);
+            }
+            return None;
+        }
+        // Keep the original minimum semantics for NaNs and unbounded distances.
+        radius = radius.min(distance);
+    }
+    (radius > best).then_some(radius)
 }
 /// Radius (m) of about the largest circle inside `s`, on a grid.
 pub(super) fn inscribed_radius(s: &Shape) -> f64 {
     let (x0, y0, x1, y1) = g::bbox(s);
     let grid = (g::area(s).sqrt() / 40.0).clamp(2.0, 8.0);
     let mut best = 0.0_f64;
+    let mut boundary: Vec<_> = edges(s).collect();
     for p in super::generation_limits::samples((x0, y0, x1, y1), grid, 16_384) {
-            if g::contains(s, p) {
-                best = best.max(edge_distance(s, p));
-            }
+        if g::contains(s, p)
+            && let Some(radius) = improving_edge_distance(&mut boundary, p, best)
+        {
+            best = radius;
+        }
     }
     best
 }
@@ -102,17 +118,17 @@ fn cut(s: &Shape, streets: &[Street], width: f64) -> Option<(Vec<Point>, Vec<Sha
     let mut best = (0.0, Point { x: 0.0, y: 0.0 });
     let (mut n, mut mx, mut my) = (0.0, 0.0, 0.0);
     let mut pts = vec![];
+    let mut boundary: Vec<_> = edges(s).collect();
     for p in super::generation_limits::samples((x0, y0, x1, y1), grid, 16_384) {
-            if g::contains(s, p) {
-                let r = edge_distance(s, p);
-                if r > best.0 {
-                    best = (r, p);
-                }
-                pts.push(p);
-                n += 1.0;
-                mx += p.x;
-                my += p.y;
+        if g::contains(s, p) {
+            if let Some(radius) = improving_edge_distance(&mut boundary, p, best.0) {
+                best = (radius, p);
             }
+            pts.push(p);
+            n += 1.0;
+            mx += p.x;
+            my += p.y;
+        }
     }
     if best.0 <= DEPTH || n < 4.0 {
         return None;
@@ -228,7 +244,85 @@ pub(super) fn run(layout: &mut Layout) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::urban::{LayoutConfig, Quarter};
+    use crate::urban::{LayoutConfig, Quarter, generation_limits::samples};
+
+    fn exhaustive_edge_distance(edges: impl IntoIterator<Item = (Point, Point)>, p: Point) -> f64 {
+        edges
+            .into_iter()
+            .map(|(a, b)| g::distance(p, a, b).0)
+            .fold(f64::MAX, f64::min)
+    }
+
+    #[test]
+    fn max_min_witness_matches_exhaustive_search() {
+        let mut shape = g::rectangle(0.0, 0.0, 40.0, 20.0);
+        shape.holes.push(g::rectangle(16.0, 8.0, 24.0, 12.0).outer);
+        let mut boundary: Vec<_> = edges(&shape).collect();
+        let point = |x, y| Point { x, y };
+        let first_maximum = point(8.0, 10.0);
+        let probes = [
+            point(-0.0, 0.0),
+            first_maximum,
+            point(39.0, 10.0),
+            point(32.0, 10.0),
+            point(10.0, 10.0),
+        ];
+        let mut expected_best = (0.0, Point::default());
+        let mut actual_best = expected_best;
+        for p in probes {
+            let distance = exhaustive_edge_distance(edges(&shape), p);
+            if distance > expected_best.0 {
+                expected_best = (distance, p);
+            }
+            if let Some(radius) = improving_edge_distance(&mut boundary, p, actual_best.0) {
+                actual_best = (radius, p);
+            }
+            assert_eq!(actual_best.0.to_bits(), expected_best.0.to_bits());
+            assert_eq!(actual_best.1.x.to_bits(), expected_best.1.x.to_bits());
+            assert_eq!(actual_best.1.y.to_bits(), expected_best.1.y.to_bits());
+        }
+        assert_eq!(actual_best, (8.0, first_maximum));
+        assert_ne!(boundary[0], edges(&shape).next().unwrap());
+
+        let grid = (g::area(&shape).sqrt() / 40.0).clamp(2.0, 8.0);
+        let exhaustive_radius = samples(g::bbox(&shape), grid, 16_384)
+            .into_iter()
+            .filter(|&p| g::contains(&shape, p))
+            .map(|p| exhaustive_edge_distance(edges(&shape), p))
+            .fold(0.0, f64::max);
+        assert_eq!(
+            inscribed_radius(&shape).to_bits(),
+            exhaustive_radius.to_bits()
+        );
+    }
+
+    #[test]
+    fn max_min_witness_preserves_degenerate_distances() {
+        let point = Point::default();
+        let nan = Point {
+            x: f64::NAN,
+            y: 0.0,
+        };
+        let far = Point {
+            x: f64::MAX,
+            y: f64::MAX,
+        };
+        let zero = Point { x: -0.0, y: -0.0 };
+        for mut boundary in [
+            vec![],
+            vec![(nan, nan)],
+            vec![(far, far)],
+            vec![(far, far), (nan, nan)],
+            vec![(nan, nan), (far, far), (zero, zero)],
+        ] {
+            let distance = exhaustive_edge_distance(boundary.iter().copied(), point);
+            for best in [0.0, f64::MAX] {
+                let expected = (distance > best).then_some(distance.to_bits());
+                let actual = improving_edge_distance(&mut boundary, point, best).map(f64::to_bits);
+                assert_eq!(actual, expected);
+            }
+        }
+    }
 
     fn road(a: (f64, f64), b: (f64, f64)) -> Street {
         Street {

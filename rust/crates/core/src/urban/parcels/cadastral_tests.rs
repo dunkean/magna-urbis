@@ -445,16 +445,52 @@ fn cadastral_pressure_follows_network_subcenters_and_softens_planned_variation()
     let centered = occupation_pressures(&layout);
     assert!(centered[2] > base[2] && centered[2] > centered[1]);
     let m = morph("burgage");
-    let low = pressure::apply(&m, 0.1, false, None);
-    let high = pressure::apply(&m, 0.9, false, None);
+    let under_pressure = |occupation, planned| {
+        let mut result = m.clone();
+        pressure::apply(&mut result, occupation, planned, None);
+        result
+    };
+    let low = under_pressure(0.1, false);
+    let high = under_pressure(0.9, false);
     assert!(low.range("frontage", "core")[0] > high.range("frontage", "core")[0]);
     assert!(low.range("coverage", "core")[0] < high.range("coverage", "core")[0]);
-    let planned_low = pressure::apply(&m, 0.1, true, None);
-    let planned_high = pressure::apply(&m, 0.9, true, None);
+    let planned_low = under_pressure(0.1, true);
+    let planned_high = under_pressure(0.9, true);
     assert!(
         planned_low.range("frontage", "core")[0] - planned_high.range("frontage", "core")[0]
             < low.range("frontage", "core")[0] - high.range("frontage", "core")[0]
     );
+}
+
+#[test]
+fn cadastral_pressure_uses_the_original_range_for_each_zone() {
+    let mut original = morph("burgage");
+    original.value["frontage"] = json!({
+        "core": [8.0, 12.0],
+        "edge": [18.0, 24.0],
+        "middle": [12.0, 18.0],
+        "village": [16.0, 20.0],
+    });
+    let occupation = 0.1;
+    for arch in [json!(null), json!({"_zoneBlend": {"coreFloor": 0.6}})] {
+        original.value["arch"] = arch;
+        for planned in [false, true] {
+            let mut actual = original.clone();
+            pressure::apply(&mut actual, occupation, planned, None);
+            for zone in ["core", "edge", "middle", "village"] {
+                let expected = pressure::adjusted(
+                    &original, "frontage", zone, occupation, planned, 1.35, 0.88,
+                );
+                assert_eq!(
+                    actual.range("frontage", zone).map(f64::to_bits),
+                    expected.map(f64::to_bits),
+                    "zone={zone}, planned={planned}"
+                );
+            }
+            assert_eq!(actual.value["arch"], original.value["arch"]);
+            assert_eq!(actual.value["_occupationPressure"], json!(occupation));
+        }
+    }
 }
 
 #[test]

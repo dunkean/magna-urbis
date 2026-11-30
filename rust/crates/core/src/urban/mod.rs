@@ -49,6 +49,7 @@ pub mod kinds;
 mod macroplan;
 mod network;
 pub(crate) mod par;
+mod point_index;
 mod probe_cache;
 mod parcels;
 mod profiles;

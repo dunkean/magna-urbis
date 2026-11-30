@@ -4,7 +4,7 @@
 use magna_urbis_geom::simple_around;
 
 use crate::urban::{Point, Shape, Surface, geometry as g, par};
-use super::geometry::{area, cross, dir, dist};
+use super::geometry::{V, area, cross, dir, dist};
 use super::style::{data, num};
 
 #[derive(Clone, Copy)]
@@ -25,15 +25,28 @@ pub(super) struct Pocket {
     end: usize,
     a: Point,
     b: Point,
+    span: f64,
     length: f64,
 }
+
+fn chain_duplicates(a: Point, b: Point) -> bool {
+    const EPS: f64 = 1e-7;
+    let (dx, dy) = (a.x - b.x, a.y - b.y);
+    // Either component lower-bounds the norm. Keep a factor-of-two margin
+    // and use the original hypot and strict comparison near the threshold.
+    if dx.abs() > 2.0 * EPS || dy.abs() > 2.0 * EPS {
+        return false;
+    }
+    (dx == 0.0 && dy == 0.0) || dx.hypot(dy) < EPS
+}
+
 impl Pocket {
     fn chain(&self, r: &[Point]) -> Vec<Point> {
         let mut chain = vec![self.a];
         chain.extend((1..=(self.end + r.len() - self.start) % r.len())
             .map(|k| r[(self.start + k) % r.len()]));
         chain.push(self.b);
-        chain.dedup_by(|a, b| dist(*a, *b) < 1e-7);
+        chain.dedup_by(|a, b| chain_duplicates(*a, *b));
         chain
     }
     fn bridge(&self, shape: &Shape) -> Shape {
@@ -67,21 +80,35 @@ fn bridged_simple(next: &Shape, base: Option<&Sides>) -> bool {
     simple_around(r, &fresh)
 }
 /// The shape test of a pocket: a re-entrant chain, no occupied salient cut
-/// off, deep enough (or a narrow fold). Cheap: no bridge is built.
-fn pocket_candidate(shape: &Shape, start: usize, end: usize, a: Point, b: Point, limits: PocketLimits, fold: bool) -> Option<Pocket> {
-    let mut p = Pocket { start, end, a, b, length: 0.0 };
-    let chain = p.chain(&shape.outer);
+/// off, deep enough (or a narrow fold). A corner pair already has its direction.
+fn pocket_candidate(
+    shape: &Shape,
+    start: usize,
+    end: usize,
+    a: Point,
+    b: Point,
+    limits: PocketLimits,
+    corner_direction: Option<V>,
+) -> Option<Pocket> {
+    let fold = corner_direction.is_none();
     let span = dist(a, b);
-    if span < 1e-6 || chain.len() < 3 || g::signed(&chain) >= -1e-6 { return None; }
-    let u = dir(a, b);
+    if span < 1e-6 || (fold && span >= limits.fold_gap) { return None; }
+    let p = Pocket { start, end, a, b, span, length: 0.0 };
+    let chain = p.chain(&shape.outer);
+    if chain.len() < 3 || g::signed(&chain) >= -1e-6 { return None; }
+    let u = corner_direction.unwrap_or_else(|| dir(a, b));
     // A cut may fill a pocket, never cut off an occupied salient.
     if chain.iter().any(|&q| cross(u, (q.x - a.x, q.y - a.y)) < -1e-6) { return None; }
-    let depth = chain.iter().map(|&q| g::distance(q, a, b).0).fold(0.0, f64::max);
-    p.length = chain.windows(2).map(|w| dist(w[0], w[1])).sum();
-    if depth <= limits.min_depth || if fold {
-        span >= limits.fold_gap || p.length <= span * 4.0
-    } else { depth <= span * limits.depth_span } { return None; }
-    Some(p)
+    // The old maximum starts at zero and ignores NaN. A single distance
+    // strictly over both applicable limits settles the same decision.
+    let min_depth = f64::NEG_INFINITY.max(limits.min_depth);
+    let depth_limit = if fold { min_depth } else { min_depth.max(span * limits.depth_span) };
+    if depth_limit >= 0.0 && !chain.iter().any(|&q| g::distance(q, a, b).0 > depth_limit) {
+        return None;
+    }
+    let length = chain.windows(2).map(|w| dist(w[0], w[1])).sum();
+    if fold && length <= span * 4.0 { return None; }
+    Some(Pocket { length, ..p })
 }
 /// The bridged shape when it is a valid repair: simple and larger.
 #[cfg(test)]
@@ -124,7 +151,7 @@ fn candidates(shape: &Shape, limits: PocketLimits) -> Vec<Pocket> {
             if (1..span).any(|k| { let q = r[(i + k) % n]; cross(u, (q.x - r[i].x, q.y - r[i].y)) < -1e-3 }) {
                 continue;
             }
-            if let Some(p) = pocket_candidate(shape, i, end, r[i], r[j], limits, false) { found.push(p); }
+            if let Some(p) = pocket_candidate(shape, i, end, r[i], r[j], limits, Some(u)) { found.push(p); }
         }
         found
     });
@@ -145,8 +172,7 @@ fn candidates(shape: &Shape, limits: PocketLimits) -> Vec<Pocket> {
             let candidates = [(a, g::distance(a, c, d).2), (b, g::distance(b, c, d).2),
                 (g::distance(c, a, b).2, c), (g::distance(d, a, b).2, d)];
             for (a, b) in candidates {
-                if dist(a, b) >= limits.fold_gap { continue; }
-                if let Some(p) = pocket_candidate(shape, i, j, a, b, limits, true) { found.push(p); }
+                if let Some(p) = pocket_candidate(shape, i, j, a, b, limits, None) { found.push(p); }
             }
         }
         found
@@ -199,7 +225,7 @@ fn fill_pockets(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn F
     let mut crossed: std::collections::HashMap<Vec<u64>, [u64; 4]> = Default::default();
     loop {
         let mut repairs = candidates(&trace, limits);
-        repairs.retain(|p| dist(p.a, p.b) <= max_span);
+        repairs.retain(|p| p.span <= max_span);
         repairs.sort_by(|a, b| a.length.total_cmp(&b.length));
         // The trace is simple (checked above, then kept by every repair).
         let base = sides(&trace.outer);
@@ -231,5 +257,69 @@ fn fill_pockets(shape: &Shape, limits: PocketLimits, max_span: f64, fits: &dyn F
             ok.then_some(next)
         }) else { return trace; };
         trace = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::urban::fortification::geometry::pt;
+
+    #[test]
+    fn chain_duplicates_match_hypot_at_the_boundary() {
+        let eps = 1e-7_f64;
+        let coordinates = [
+            -f64::INFINITY, -1.0, -eps, -0.0, 0.0, eps * 0.5, eps.next_down(),
+            eps, eps.next_up(), eps * 2.0, (eps * 2.0).next_up(), f64::INFINITY,
+            f64::NAN,
+        ];
+        for x in coordinates {
+            for y in coordinates {
+                let p = pt(x, y);
+                let q = pt(0.0, -0.0);
+                assert_eq!(chain_duplicates(p, q), dist(p, q) < eps, "{p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn pocket_candidate_matches_full_depth_and_length_at_thresholds() {
+        let a = pt(0.0, 0.0);
+        let b = pt(5.0, 0.0);
+        let span = dist(a, b);
+        let u = dir(a, b);
+        for h in [0.0, 7.5_f64.next_down(), 7.5, 7.5_f64.next_up(), 20.0] {
+            let left = pt(0.0, h);
+            let right = pt(5.0, h);
+            let shape = Shape {
+                outer: vec![pt(-10.0, -10.0), a, left, right, right, b, pt(10.0, -10.0)],
+                holes: vec![],
+            };
+            let mut chain = vec![a, left, right, right, b];
+            chain.dedup_by(|a, b| dist(*a, *b) < 1e-7);
+            let depth = chain.iter().map(|&q| g::distance(q, a, b).0).fold(0.0, f64::max);
+            let length: f64 = chain.windows(2).map(|w| dist(w[0], w[1])).sum();
+            for min_depth in [-1.0, h.next_down(), h, h.next_up(), f64::NAN] {
+                for depth_span in [0.4, 1.5, f64::INFINITY, f64::NAN] {
+                    for fold_gap in [span.next_down(), span, span.next_up(), f64::NAN] {
+                        let limits = PocketLimits { min_depth, depth_span, fold_gap };
+                        for fold in [false, true] {
+                            let denied = chain.len() < 3
+                                || g::signed(&chain) >= -1e-6
+                                || depth <= min_depth
+                                || if fold {
+                                    span >= fold_gap || length <= span * 4.0
+                                } else {
+                                    depth <= span * depth_span
+                                };
+                            let expected = (!denied).then_some((span.to_bits(), length.to_bits()));
+                            let actual = pocket_candidate(&shape, 1, 4, a, b, limits, (!fold).then_some(u))
+                                .map(|p| (p.span.to_bits(), p.length.to_bits()));
+                            assert_eq!(actual, expected, "{h} {min_depth} {depth_span} {fold_gap} {fold}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

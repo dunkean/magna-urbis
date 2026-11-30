@@ -162,6 +162,28 @@ fn overlay<T>(unit: f64, op: impl Fn(Reduce) -> T, conservative: impl FnOnce() -
     conservative()
 }
 
+#[inline]
+fn redundant_edges(u: (f64, f64), v: (f64, f64), eps: f64) -> bool {
+    let cross = (u.0 * v.1 - u.1 * v.0).abs();
+    if eps == 0.0 {
+        // The tolerance product can only be zero or NaN.
+        if cross != 0.0 {
+            return false;
+        }
+        // Each norm is bounded by the sum of its absolute components.
+        // Outside this range, keep the original test: 0 * infinity is NaN.
+        const MAX_COMPONENT: f64 = f64::MAX / 2.0;
+        if u.0.abs() <= MAX_COMPONENT
+            && u.1.abs() <= MAX_COMPONENT
+            && v.0.abs() <= MAX_COMPONENT
+            && v.1.abs() <= MAX_COMPONENT
+        {
+            return true;
+        }
+    }
+    cross <= eps * u.0.hypot(u.1).max(v.0.hypot(v.1))
+}
+
 /// A reduced ring, counter-clockwise; `None` when it encloses no area. On a
 /// grid the arithmetic is exact (integer-valued f64 in grid units).
 fn reduced_ring(r: &[Point], reduce: Reduce) -> Option<Vec<Coord<f64>>> {
@@ -180,7 +202,7 @@ fn reduced_ring(r: &[Point], reduce: Reduce) -> Option<Vec<Coord<f64>>> {
     // a collinear continuation, a spike tip or one side of a thin antenna.
     let redundant = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
         let (u, v) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
-        (u.0 * v.1 - u.1 * v.0).abs() <= eps * u.0.hypot(u.1).max(v.0.hypot(v.1))
+        redundant_edges(u, v, eps)
     };
     let mut q: Vec<(f64, f64)> = Vec::with_capacity(r.len());
     for p in r.iter().filter(|p| p.x.is_finite() && p.y.is_finite()) {
@@ -310,6 +332,37 @@ mod conversion_topology_tests;
 mod tests {
     use super::*;
     use crate::{area, rectangle};
+
+    #[test]
+    fn ring_redundancy_matches_length_based_test() {
+        let tiny = f64::from_bits(1);
+        let max_component = f64::MAX / 2.0;
+        let cases = [
+            ((1.0, 0.0), (2.0, -0.0)),
+            ((1.0, 0.0), (1.0, 1e-12)),
+            ((1.0, 2.0), (-2.0, -4.0)),
+            ((tiny, tiny), (tiny, -tiny)),
+            ((max_component, max_component), (tiny, tiny)),
+            ((max_component.next_up(), max_component), (0.0, -0.0)),
+            ((1.4e308, 1.4e308), (tiny, tiny)),
+            ((1.4e308, 1.4e308), (1.4e308, 1.4e308)),
+            ((f64::INFINITY, 0.0), (1.0, 0.0)),
+            ((f64::INFINITY, 0.0), (0.0, 1.0)),
+            ((f64::NAN, 0.0), (1.0, 0.0)),
+        ];
+        for eps in [0.0, -0.0, 1e-12, 1e-6] {
+            for (u, v) in cases {
+                let legacy =
+                    (u.0 * v.1 - u.1 * v.0).abs() <= eps * u.0.hypot(u.1).max(v.0.hypot(v.1));
+                assert_eq!(
+                    redundant_edges(u, v, eps),
+                    legacy,
+                    "{u:?}, {v:?}, eps={eps}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn overlay_operands_drop_collapsed_and_sub_area_rings_before_boolean_work() {
         let mut subject = rectangle(0.0, 0.0, 100.0, 100.0);
@@ -371,7 +424,11 @@ mod tests {
             p(0.0, 10.0),
             p(0.0, 5.0),
         ];
-        for r in [Reduce::Within(1e-6), Reduce::Grid(GRID)] {
+        for r in [
+            Reduce::Within(0.0),
+            Reduce::Within(1e-6),
+            Reduce::Grid(GRID),
+        ] {
             let mut q: Vec<_> = reduced_ring(&ring, r)
                 .unwrap()
                 .iter()

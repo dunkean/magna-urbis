@@ -117,6 +117,12 @@ fn on_map(surface: Surface<'_>, p: Point) -> bool {
 /// Its greatest absolute derivative is at one of the interval's endpoints; three
 /// height samples therefore give the exact grade, including a hidden crest.
 fn inspect_segment(surface: Surface<'_>, a: Point, b: Point, dry: bool) -> Option<f64> {
+    inspect_until(surface, a, b, dry, f64::INFINITY)
+}
+
+/// Above the caller's limit neither the exact peak nor later wet intervals can
+/// make the segment acceptable. Below it the samples and their order are unchanged.
+fn inspect_until(surface: Surface<'_>, a: Point, b: Point, dry: bool, limit: f64) -> Option<f64> {
     if !valid_surface(surface) || !on_map(surface, a) || !on_map(surface, b) {
         return None;
     }
@@ -157,6 +163,9 @@ fn inspect_segment(surface: Surface<'_>, a: Point, b: Point, dry: bool) -> Optio
             let entry = (4.0 * hm - 3.0 * h0 - h1) / run;
             let exit = (3.0 * h1 + h0 - 4.0 * hm) / run;
             steepest = steepest.max(entry.abs()).max(exit.abs());
+            if steepest > limit {
+                return None;
+            }
         }
         if !h0.is_finite() || !h1.is_finite() || !hm.is_finite() {
             return None;
@@ -181,7 +190,8 @@ pub(super) fn segment_grade(surface: Surface<'_>, a: Point, b: Point) -> f64 {
 /// Dry interiors and a hard longitudinal grade limit. Boundary endpoints may
 /// touch a wet raster cell, but no positive-length interval may run inside it.
 pub(super) fn segment_clear(surface: Surface<'_>, a: Point, b: Point, max_grade: f64) -> bool {
-    inspect_segment(surface, a, b, true).is_some_and(|g| g <= max_grade + 1e-8)
+    let limit = max_grade + 1e-8;
+    inspect_until(surface, a, b, true, limit).is_some_and(|g| g <= limit)
 }
 
 /// Dry and within the grade limit all along. A hairpin bend is a levelled platform: it is held to the ground it can be
@@ -411,6 +421,9 @@ pub(super) struct RoutePlanner<'a> {
     adaptation: f64,
     seam: f64,
     bank: bool,
+    /// A single-use spring trial can discard lattice grades above its only limit.
+    /// Other planners may ask the same edge about several limits.
+    edge_limit: Option<f64>,
     surface: Surface<'a>,
     x0: f64,
     y0: f64,
@@ -463,6 +476,7 @@ impl<'a> RoutePlanner<'a> {
             adaptation: 0.0,
             seam: 0.0,
             bank: false,
+            edge_limit: None,
             surface,
             x0,
             y0,
@@ -491,6 +505,16 @@ impl<'a> RoutePlanner<'a> {
     /// nobody reads. A planner without this runs every search to its end.
     pub(super) fn stop_when(&mut self, first: &'a AtomicUsize, own: usize) {
         self.stop = Some((first, own));
+    }
+
+    pub(super) fn spring_route(
+        surface: Surface<'a>, bounds: (f64, f64, f64, f64), start: Point, end: Point,
+        max_grade: f64, first: &'a AtomicUsize, own: usize,
+    ) -> Option<Vec<Point>> {
+        let mut planner = Self::bank(surface, bounds);
+        planner.stop_when(first, own);
+        planner.edge_limit = Some(max_grade + 1e-8);
+        planner.route(start, end, max_grade)
     }
 
     /// Narrow bank paths and quay access need a finer lattice than city blocks.
@@ -533,6 +557,10 @@ impl<'a> RoutePlanner<'a> {
     /// Grade of the lattice edge from `cell` to `next`, inspected in that direction.
     fn directed_grade(&mut self, cell: usize, next: usize, dir: usize) -> f64 {
         if self.directed.is_empty() {
+            if let Some(limit) = self.edge_limit {
+                return inspect_until(self.surface, self.position(cell), self.position(next), true, limit)
+                    .unwrap_or(f64::INFINITY);
+            }
             return self.inspect(self.position(cell), self.position(next)).unwrap_or(f64::INFINITY);
         }
         let edge = cell * HEADINGS + dir;
@@ -874,14 +902,20 @@ impl<'a> RoutePlanner<'a> {
             tails[cell] = cost;
         }
         let mut best = (f64::INFINITY, NONE);
+        let profile = std::env::var_os("URBAN_PROFILE").is_some();
+        let (mut popped, mut stale) = (0_u64, 0_u64);
+        let mut cancelled = false;
         while let Some(entry) = heap.pop() {
+            popped += 1;
             if self.stop.is_some_and(|(first, own)| first.load(Relaxed) < own) {
-                return None;
+                cancelled = true;
+                break;
             }
             if entry.estimate >= best.0 {
                 break;
             }
             if entry.cost > self.slots[entry.state].cost {
+                stale += 1;
                 continue;
             }
             let cell = entry.state / HEADINGS;
@@ -941,7 +975,11 @@ impl<'a> RoutePlanner<'a> {
                 }
             }
         }
-        if best.1 == NONE {
+        if profile {
+            eprintln!("  route.heap grid={}x{} bank={} from={},{} to={},{} popped={} stale={} remaining={} cancelled={} goal_seen={}",
+                self.nx, self.ny, self.bank, start.x, start.y, end.x, end.y, popped, stale, heap.len(), cancelled, best.1 != NONE);
+        }
+        if cancelled || best.1 == NONE {
             return None;
         }
         let mut path = vec![end];
@@ -1112,6 +1150,27 @@ fn route_cost(length: f64, grade: f64, max_grade: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_inspection_keeps_the_exact_accepted_grade_in_both_directions() {
+        let n = 12;
+        let height: Vec<f32> = (0..n*n).map(|i| (i % n).min(5) as f32).collect();
+        let mut water = vec![0; n*n];
+        water[7*n+7] = 3;
+        let surface = Surface { geometry: None, width: 36.0, n, height: &height, water: &water, interpolation: Default::default() };
+        let a = Point { x: 1.5, y: 4.5 };
+        let b = Point { x: 27.0, y: 4.5 };
+        let c = Point { x: 22.5, y: 22.5 };
+        for (from, to) in [(a, b), (b, a), (a, a), (b, c), (c, b)] {
+            let full = inspect_segment(surface, from, to, true);
+            let grade = full.unwrap_or(0.0);
+            for limit in [0.0, grade.next_down(), grade, grade.next_up(), f64::INFINITY, f64::NAN] {
+                let expected = full.filter(|g| *g <= limit).map(f64::to_bits);
+                let actual = inspect_until(surface, from, to, true, limit).filter(|g| *g <= limit).map(f64::to_bits);
+                assert_eq!(actual, expected);
+            }
+        }
+    }
 
     #[test]
     fn bank_connectivity_preserves_routes_and_rejects_barriers_before_heading_search() {

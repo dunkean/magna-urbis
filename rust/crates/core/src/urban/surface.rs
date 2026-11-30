@@ -24,6 +24,34 @@ pub struct Surface<'a> {
     pub water: &'a [u8],
     pub interpolation: HeightInterpolation,
 }
+
+/// For cell fractions in [0, 1], the cubic weights sum to one. Their derivatives sum
+/// to zero, and the sum of their absolute values is 1 + 2t(1-t) <= 1.5. Thus a
+/// constant can be subtracted from the controls when bounding the exact derivative.
+/// If all controls are within |value|/4 of the computed value, each component is at
+/// most 0.375 |value| before rounding.
+#[inline]
+fn outside_shore_reach(controls: &[[f64; 4]; 4], value: f64, cell: f64) -> bool {
+    // Keep the reference division by cell and multiplication by cell away from
+    // overflow. Nonzero f32 controls are between 2^-149 and 2^128 in magnitude.
+    if !(1e-100..=1e100).contains(&cell) || !value.is_finite() {
+        return false;
+    }
+    let radius = value.abs() * 0.25;
+    // The rounded subtraction in this test can admit at most one extra ulp of
+    // radius. Each basis polynomial has absolute error < 2^-44 on [0, 1]
+    // (at most eight operations, sum of absolute coefficient terms <= 10).
+    // The two products and 16 sequential additions then give absolute error
+    // < 2^-36 max|control| per derivative. Here max|control| < 1.26 |value|
+    // unless every control is zero. Both rounded components are <= 0.38 |value|.
+    // Their hypot and the cell scale round-trip thus stay below 0.55 |value|.
+    // REACH * 0.55 < 1 leaves the original offset's early return certain.
+    let within = |h: f64| (h - value).abs() <= radius;
+    shore_detail::REACH * 0.55 < 1.0 && controls.iter().all(|row| {
+        within(row[0]) & within(row[1]) & within(row[2]) & within(row[3])
+    })
+}
+
 impl Surface<'_> {
     /// Side of the height grid: the integer square root of its length. Read on
     /// every height sample, so it goes through the hardware square root (exact
@@ -85,6 +113,10 @@ impl Surface<'_> {
             if !shore {
                 return value;
             }
+            let cell = self.width / n as f64;
+            if outside_shore_reach(&controls, value, cell) {
+                return value + 0.0;
+            }
             // The gradient from the same sixteen controls; the offset is zero beyond 1.5 cells of the zero line.
             let slopes = |t: f64| [-0.5 * (1.0 - t).powi(2), 1.5 * t * t - 2.0 * t, -1.5 * t * t + t + 0.5, 0.5 * t * t];
             let (dx, dy) = (slopes(x - ix as f64), slopes(y - iy as f64));
@@ -96,7 +128,6 @@ impl Surface<'_> {
                     sy += h * wx[i] * dy[j];
                 }
             }
-            let cell = self.width / n as f64;
             return value + shore_detail::offset(p.x, p.y, value, sx.hypot(sy) / cell, cell);
         }
         let x = x.clamp(0.0, (n - 1) as f64);
@@ -280,6 +311,66 @@ mod physical_surface_tests {
         }
         let plain = Surface { interpolation: HeightInterpolation::BSpline { floor: 0.0, shore: false }, ..coast };
         assert!((plain.raw_height_at(Point { x: 955.0, y: 700.0 }) + 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn shore_certificate_includes_its_radius_and_rejects_uncertain_inputs() {
+        for sign in [1.0, -1.0] {
+            let value = sign * 8.0;
+            let mut controls = [[value; 4]; 4];
+            controls[0][0] = sign * 6.0;
+            controls[3][3] = sign * 10.0;
+            assert!(outside_shore_reach(&controls, value, 30.0));
+            controls[3][3] = sign * 10.0_f64.next_up();
+            assert!(!outside_shore_reach(&controls, value, 30.0));
+        }
+        let flat = [[-0.0; 4]; 4];
+        assert!(outside_shore_reach(&flat, -0.0, 1.0));
+        for cell in [-1.0, 0.0, f64::MIN_POSITIVE, f64::MAX, f64::INFINITY, f64::NAN] {
+            assert!(!outside_shore_reach(&flat, 0.0, cell));
+        }
+        assert!(!outside_shore_reach(&flat, f64::NAN, 1.0));
+        assert!(!outside_shore_reach(&flat, f64::INFINITY, 1.0));
+        assert!(!outside_shore_reach(&[[f64::NAN; 4]; 4], 1.0, 1.0));
+    }
+
+    #[test]
+    fn coastal_height_matches_the_full_gradient_bit_for_bit() {
+        // For this power-of-two side, x / width * n and x / cell coincide on
+        // these points. drawn_height always evaluates the reference gradient.
+        let (n, width) = (16, 480.0);
+        let cell = width / n as f64;
+        let water = vec![1; n * n];
+        let mut random = 0x3e19_768c_u32;
+        let mut fraction = || {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            f64::from(random) / f64::from(u32::MAX)
+        };
+        let mut points = vec![Point { x: 0.0, y: width }, Point { x: width, y: 0.0 }];
+        for i in 0..n {
+            let center = (i as f64 + 0.5) * cell;
+            for x in [center.next_down(), center, center.next_up()] {
+                points.push(Point { x, y: width - center });
+            }
+        }
+        for _ in 0..256 {
+            points.push(Point { x: fraction() * width, y: fraction() * width });
+        }
+        let coast: Vec<_> = (0..n * n).map(|i| {
+            ((i % n) as f64 - 7.5 + 0.3 * (i / n) as f64 + fraction() - 0.5) as f32
+        }).collect();
+        for height in [coast, vec![f32::MAX; n * n], vec![-f32::from_bits(1); n * n],
+            vec![1.0; n * n], vec![-0.0; n * n]] {
+            let surface = Surface { geometry: None, width, n, height: &height, water: &water,
+                interpolation: HeightInterpolation::BSpline { floor: -1.5, shore: true } };
+            for &p in &points {
+                let expected = shore_detail::drawn_height(&height, n, cell, p.x, p.y, cell);
+                assert_eq!(surface.raw_height_at(p).to_bits(), expected.to_bits(), "{p:?}");
+                assert_eq!(surface.height_at(p).to_bits(), expected.max(-1.5).to_bits(), "{p:?}");
+            }
+        }
     }
 
     #[test]

@@ -254,12 +254,12 @@ pub(super) fn graded(morph: &Morph, key: &str, zone: &str, pressure: f64, planne
 }
 
 pub(super) fn apply(
-    morph: &Morph,
+    morph: &mut Morph,
     pressure: f64,
     planned: bool,
     admission: Option<&super::super::culture::UrbanAdmissibility>,
-) -> Morph {
-    let mut result = morph.clone();
+) {
+    let zone_pressure = super::super::zone_blend::pressure_by_zone(&morph.value["arch"], pressure);
     let variation = if planned { 0.22 } else { 1.0 };
     let adjust = |value: f64, lo: f64, hi: f64, local_pressure: f64| {
         value * (1.0 + variation * (lo + (hi - lo) * local_pressure - 1.0))
@@ -270,11 +270,12 @@ pub(super) fn apply(
         ("houseArea", 1.25, 0.95),
         ("coverage", 0.62, 1.03),
     ] {
+        // Both endpoints come from the original range before any zone is edited.
         let center = morph.range(key, "core");
         let edge = morph.range(key, "edge");
-        if let Some(zones) = result.value[key].as_object_mut() {
+        if let Some(zones) = morph.value[key].as_object_mut() {
             for (zone, range) in zones.iter_mut() {
-                let local_pressure = local(morph, zone, pressure);
+                let local_pressure = zone_pressure(zone);
                 if let Some(values) = range.as_array_mut() {
                     for (i, value) in values.iter_mut().enumerate() {
                         let original = value.as_f64().unwrap_or(1.0);
@@ -306,12 +307,11 @@ pub(super) fn apply(
             }
         }
     }
-    result.value["_occupationPressure"] = serde_json::json!(pressure);
-    result
+    morph.value["_occupationPressure"] = serde_json::json!(pressure);
 }
 
 /// One pressure-adjusted range, with the same arithmetic as `apply` (without
-/// admission floors), for consumers that need a few keys and not a cloned morph.
+/// admission floors), for consumers that need a few keys from a shared morph.
 pub(super) fn adjusted(
     morph: &Morph,
     key: &str,

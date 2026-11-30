@@ -3,6 +3,7 @@
 use super::contacts::{Front, parcel_fronts};
 use super::contacts;
 use super::cut_geometry::{add, bounds, distance, dot, length, normal, scale, sub, unit};
+use crate::urban::point_index::PointIndex;
 use crate::urban::{Parcel, Point, Shape};
 
 /// Provenance of a lot admitted by a witness at any orientation (odd ground).
@@ -188,6 +189,23 @@ impl<'a> BoundaryChunk<'a> {
     }
 }
 
+struct RectangleIndex<'a> {
+    chunks: Vec<BoundaryChunk<'a>>,
+    center: Option<PointIndex<'a>>,
+}
+
+impl<'a> RectangleIndex<'a> {
+    fn new(shape: &'a Shape) -> Self {
+        let vertices = shape.outer.len() + shape.holes.iter().map(Vec::len).sum::<usize>();
+        let center = if vertices >= 24 && !crate::urban::geometry::reference_search() {
+            PointIndex::new(shape, |len| (len / 4).clamp(1, 64))
+        } else {
+            None
+        };
+        Self { chunks: BoundaryChunk::of(shape), center }
+    }
+}
+
 /// Exact convex-rectangle containment, holes included: no boundary edge enters
 /// the rectangle shrunk by 0.1 mm, and its centre lies inside. One Liang-Barsky
 /// clip per boundary edge tests those crossings.
@@ -199,7 +217,7 @@ pub(super) fn rect_within(
     width: f64,
     depth: f64,
 ) -> bool {
-    rect_within_chunks(shape, a, u, v, width, depth, &[])
+    rect_within_chunks(shape, a, u, v, width, depth, None)
 }
 
 fn rect_within_chunks(
@@ -209,7 +227,7 @@ fn rect_within_chunks(
     v: Point,
     width: f64,
     depth: f64,
-    chunks: &[BoundaryChunk<'_>],
+    index: Option<&RectangleIndex<'_>>,
 ) -> bool {
     const EPS: f64 = 1e-4;
     let (s0, s1, t0, t1) = (EPS, width - EPS, EPS, depth - EPS);
@@ -248,6 +266,7 @@ fn rect_within_chunks(
             hit
         })
     };
+    let chunks = index.map_or(&[][..], |i| i.chunks.as_slice());
     let boundary = if chunks.is_empty() {
         std::iter::once(&shape.outer).chain(&shape.holes).any(|ring| {
             let Some((&first, rest)) = ring.split_first() else { return false };
@@ -263,10 +282,12 @@ fn rect_within_chunks(
     if boundary {
         return false;
     }
-    super::super::geometry::contains(
-        shape,
-        add(a, add(scale(u, width * 0.5), scale(v, depth * 0.5))),
-    )
+    let center = add(a, add(scale(u, width * 0.5), scale(v, depth * 0.5)));
+    if let Some(index) = index.and_then(|i| i.center.as_ref()) {
+        index.contains(center, || {})
+    } else {
+        super::super::geometry::contains(shape, center)
+    }
 }
 
 /// A bounded admissibility witness, checked by exact rectangle containment
@@ -421,7 +442,7 @@ pub(super) fn free_envelope(
     };
     let mut best: Option<(f64, Shape)> = None;
     let mut swapped = false;
-    let boundary = BoundaryChunk::of(shape);
+    let index = RectangleIndex::new(shape);
     for u in axes {
         let v0 = normal(u);
         for (w, d) in [(width, depth), (depth, width)] {
@@ -442,7 +463,7 @@ pub(super) fn free_envelope(
                     let mut t = t0;
                     while t <= t1 - d + 1e-9 {
                         let a = add(scale(u, s), scale(v, t));
-                        if rect_within_chunks(shape, a, u, v, w, d, &boundary) {
+                        if rect_within_chunks(shape, a, u, v, w, d, Some(&index)) {
                             let r = rect(a, u, v, w, d);
                             let c = [r.outer[0], r.outer[1], r.outer[2], r.outer[3]];
                             let g = gap(&c);
@@ -482,17 +503,22 @@ pub(super) fn rect(a: Point, u: Point, v: Point, width: f64, depth: f64) -> Shap
 #[cfg(test)]
 mod rectangle_tests {
     use super::*;
+    use crate::urban::geometry::{contains, rectangle};
 
     #[test]
-    fn boundary_chunks_match_the_direct_predicate() {
+    fn indexed_rectangles_match_the_direct_predicate() {
         let mut shape: Shape = serde_json::from_str(include_str!("../fixtures/foundation-medina-block27.json")).unwrap();
         let (x0, y0, x1, y1) = crate::urban::geometry::bbox(&shape);
         shape.holes.push(crate::urban::geometry::rectangle(
             x0 + (x1 - x0) * 0.25, y0 + (y1 - y0) * 0.25,
             x0 + (x1 - x0) * 0.5, y0 + (y1 - y0) * 0.5,
         ).outer);
-        let chunks = BoundaryChunk::of(&shape);
-        assert!(chunks.len() > 2);
+        let index = RectangleIndex {
+            chunks: BoundaryChunk::of(&shape),
+            center: PointIndex::new(&shape, |len| (len / 4).clamp(1, 64)),
+        };
+        assert!(index.chunks.len() > 2);
+        assert!(index.center.is_some());
         for u in [Point { x: 1.0, y: 0.0 }, Point { x: 0.6, y: 0.8 }, Point { x: -0.8, y: 0.6 }] {
             for v in [normal(u), scale(normal(u), -1.0)] {
                 for i in 0..=20 {
@@ -500,7 +526,7 @@ mod rectangle_tests {
                         let a = Point { x: x0 + (x1 - x0) * i as f64 / 20.0, y: y0 + (y1 - y0) * j as f64 / 20.0 };
                         for (width, depth) in [(4.0, 1.0), (4.0, 6.0), (18.0, 22.0)] {
                             assert_eq!(
-                                rect_within_chunks(&shape, a, u, v, width, depth, &chunks),
+                                rect_within_chunks(&shape, a, u, v, width, depth, Some(&index)),
                                 rect_within(&shape, a, u, v, width, depth),
                             );
                         }
@@ -508,5 +534,49 @@ mod rectangle_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn indexed_centers_keep_separate_holes_and_exact_boundaries() {
+        let mut shape = rectangle(-0.0, -0.0, 100.0, 100.0);
+        shape.holes = vec![
+            rectangle(10.0, 10.0, 50.0, 50.0).outer,
+            rectangle(30.0, 30.0, 70.0, 70.0).outer,
+            rectangle(15.0, 15.0, 25.0, 25.0).outer,
+        ];
+        shape.holes[1].reverse();
+        shape.outer.insert(1, shape.outer[0]);
+        let index = PointIndex::new(&shape, |_| 8).unwrap();
+        for &x in &[-0.0_f64, 0.0, 10.0, 15.0, 20.0, 25.0, 30.0, 32.0, 50.0, 70.0, 99.0, 100.0] {
+            for &y in &[0.0_f64, 10.0, 15.0, 20.0, 25.0, 30.0, 32.0, 50.0, 70.0, 100.0] {
+                for x in [x.next_down(), x, x.next_up()] {
+                    for y in [y.next_down(), y, y.next_up()] {
+                        let p = Point { x, y };
+                        assert_eq!(index.contains(p, || {}), contains(&shape, p), "{p:?}");
+                    }
+                }
+            }
+        }
+        for p in [Point { x: f64::NEG_INFINITY, y: 10.0 }, Point { x: 45.0, y: f64::NAN }] {
+            assert_eq!(index.contains(p, || {}), contains(&shape, p));
+        }
+
+        let beyond_bounds = Point { x: 9e307, y: 0.0 };
+        let overflowing_ray = Shape {
+            outer: vec![
+                Point { x: -8e307, y: -4.0 },
+                Point { x: 8e307, y: 4.0 },
+                Point { x: 8e307, y: -4.0 },
+            ],
+            holes: vec![],
+        };
+        // The scalar crossing expression can overflow even with finite input.
+        assert!(contains(&overflowing_ray, beyond_bounds));
+        assert!(PointIndex::new(&overflowing_ray, |_| 4).unwrap().contains(beyond_bounds, || {}));
+
+        shape.holes.push(vec![Point { x: 25.0, y: 10.0 }; 3]);
+        assert!(PointIndex::new(&shape, |_| 8).is_none());
+        shape.holes.last_mut().unwrap()[0].y = f64::NAN;
+        assert!(PointIndex::new(&shape, |_| 8).is_none());
     }
 }
