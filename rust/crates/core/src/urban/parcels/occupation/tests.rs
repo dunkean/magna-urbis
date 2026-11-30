@@ -1338,6 +1338,35 @@ fn thin_strips_along_the_lot_edge_are_built_and_yards_kept() {
     );
 }
 
+#[test]
+fn wall_growth_requires_an_eligible_piece_and_tissue() {
+    let rect = |width| crate::urban::geometry::rectangle(0.0, 0.0, width, 10.0).outer;
+    let frame = frame_along(Point { x: 1.0, y: 0.0 });
+    for (width, absorb, attached, grows) in [
+        (5.99, true, true, false),
+        (6.0, false, false, false),
+        (6.0, true, true, true),
+    ] {
+        let house = rect(width);
+        let lot = rect(width + 1.0);
+        let out = legible_pieces(
+            vec![(house.clone(), None, "building")],
+            &lot,
+            &[frame],
+            3.0,
+            absorb,
+            attached,
+            &[],
+        );
+        assert_eq!(out.len(), 1);
+        if grows {
+            assert!((ring_area(&out[0].0).abs() - 70.0).abs() < 0.1);
+        } else {
+            assert_eq!(out[0].0, house);
+        }
+    }
+}
+
 /// Invariant (review series 2, P28 8): a through-lot whose yard between
 /// the street house and the back-street house would be under 4 m builds
 /// one pseudo-L instead: the street house's return wing runs along a

@@ -423,9 +423,25 @@ pub(super) fn legible_pieces(
             None => out.push(p),
         }
     }
-    if out.is_empty() {
+    if !absorb && !attached {
         return out;
     }
+    // A small house keeps its practicable rectangle.
+    let mut order: Vec<_> = out
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (ring, _, label))| {
+            if *label != "building" {
+                return None;
+            }
+            let a = ring_area(ring).abs();
+            (a >= SMALL).then_some((i, a))
+        })
+        .collect();
+    if order.is_empty() {
+        return out;
+    }
+    order.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     // Invariant (« remplir le côté », attached tissues): no unbuilt strip
     // under 2.5 m lies between a wall and the lot's edge. A wall whose whole
     // stretch of unbuilt ground in front of it ends within 2.5 m (at the
@@ -455,16 +471,7 @@ pub(super) fn legible_pieces(
     }
     // The houses as composed, before any ground joined them.
     let first: Vec<Vec<Point>> = out.iter().map(|p| p.0.clone()).collect();
-    // A small house keeps its practicable rectangle.
-    let mut order: Vec<usize> = (0..out.len())
-        .filter(|&i| out[i].2 == "building" && ring_area(&out[i].0).abs() >= SMALL)
-        .collect();
-    order.sort_by(|&i, &j| {
-        ring_area(&out[j].0)
-            .abs()
-            .total_cmp(&ring_area(&out[i].0).abs())
-    });
-    for i in order {
+    for (i, _) in order {
         let mut k = 0;
         while k < out[i].0.len() && !rest.is_empty() {
             let mut ring = out[i].0.clone();
@@ -484,17 +491,29 @@ pub(super) fn legible_pieces(
                 outer: vec![a, c, add(c, scale(m, d)), add(a, scale(m, d))],
                 holes: vec![],
             };
-            let ground = |d: f64| -> Vec<Shape> {
+            let ground = |d: f64| {
                 let s = slab(d);
-                rest.iter().flat_map(|g| intersection(g, &s)).collect()
+                rest.iter().flat_map(move |g| intersection(g, &s))
             };
             let len = length(e);
             // The ground in front of the wall within `d`, when it ends there.
             let bounded = |d: f64| -> Option<Vec<Shape>> {
-                let near = ground(d);
+                let near: Vec<_> = ground(d).collect();
                 let gained: f64 = near.iter().map(area).sum();
-                let far: f64 = ground(d + STRIP).iter().map(area).sum();
-                (gained >= 0.3 && far <= gained + 0.05 * len).then_some(near)
+                if !(gained >= 0.3) {
+                    return None;
+                }
+                let limit = gained + 0.05 * len;
+                // Areas are non-negative or NaN. Once the sum fails the
+                // inclusive test, remaining intersections cannot rescue it.
+                let mut far = -0.0;
+                for piece in ground(d + STRIP) {
+                    far += area(&piece);
+                    if !(far <= limit) {
+                        return None;
+                    }
+                }
+                (far <= limit).then_some(near)
             };
             // Depth of the unbuilt ground in front of the wall near `p`.
             let u = unit(e);
@@ -515,7 +534,16 @@ pub(super) fn legible_pieces(
                     return None;
                 }
                 let near = bounded(WEDGE.min(len))?;
-                let (da, dc) = (depth(add(a, scale(u, 0.05))), depth(sub(c, scale(u, 0.25))));
+                let da = depth(add(a, scale(u, 0.05)));
+                // One end must be shallow and the other deep. An intermediate
+                // or missing first depth cannot establish that contrast.
+                if !(da < 0.5 || da > 1.0) {
+                    return None;
+                }
+                let dc = depth(sub(c, scale(u, 0.25)));
+                if !(da.min(dc) < 0.5 && da.max(dc) > 1.0) {
+                    return None;
+                }
                 // It closes on the lot's edge or on another house of the
                 // lot, never on open yard.
                 let domain = Shape {
@@ -538,7 +566,7 @@ pub(super) fn legible_pieces(
                             })
                     })
                 });
-                (closed && da.min(dc) < 0.5 && da.max(dc) > 1.0).then_some(near)
+                closed.then_some(near)
             };
             let strip = absorb.then(|| bounded(STRIP)).flatten();
             let Some(near) = strip.or_else(wedge) else {

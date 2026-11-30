@@ -2,7 +2,9 @@
 
 use super::{contacts, tidy};
 use super::contacts::{Front, frontage};
-use super::cut_geometry::{add, bounds, dot, half, half_area, length, normal, scale, sub, unit};
+use super::cut_geometry::{
+    HalfAreas, HalfCutter, HalfFrame, add, bounds, dot, half, length, normal, scale, sub, unit,
+};
 use super::identity::parcel;
 use super::seams::{boxes_touch, joined, shared};
 use crate::urban::{Parcel, Point, Shape};
@@ -56,10 +58,12 @@ fn common_side(a: &Shape, b: &Shape) -> Option<(Point, [Point; 2])> {
 /// `share` of the area. None unless both sides are single connected lots.
 fn split_share(union: &Shape, n: Point, share: f64) -> Option<[Shape; 2]> {
     let whole = area(union);
-    let (mut lo, mut hi) = bounds(union, n);
+    let axis_bounds = bounds(union, n);
+    let areas = HalfAreas::new(union, n);
+    let (mut lo, mut hi) = axis_bounds;
     for _ in 0..40 {
         let m = 0.5 * (lo + hi);
-        if half_area(union, n, m) < share * whole {
+        if areas.area(m) < share * whole {
             lo = m;
         } else {
             hi = m;
@@ -69,8 +73,10 @@ fn split_share(union: &Shape, n: Point, share: f64) -> Option<[Shape; 2]> {
         }
     }
     let at = 0.5 * (lo + hi);
-    let mut x = half(union, n, at, true);
-    let mut y = half(union, n, at, false);
+    let cutter = HalfCutter::new(union);
+    let frame = HalfFrame::with_bounds(union, n, axis_bounds);
+    let mut x = cutter.cut(&frame, at, true);
+    let mut y = cutter.cut(&frame, at, false);
     (x.len() == 1 && y.len() == 1).then(|| [x.remove(0), y.remove(0)])
 }
 

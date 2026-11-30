@@ -6,7 +6,7 @@ use super::junctions::planarize;
 use super::spatial::{BoxGrid, EPS, Key, distance, key, lerp, segment_box};
 use super::street::width;
 use crate::urban::{Point, Street, Surface, profile::Lap};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Wet runs are crossing candidates. Apply before importing roads and after
 /// the last trim: bank snapping and waterfront joints can introduce wet metres.
@@ -479,6 +479,63 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
     laps.lap("planarize");
 }
 
+const BANK_PAIR_MAX_SQUARED: f64 = 160_100.0;
+
+struct BankPairSlot {
+    j: usize,
+    p: Point,
+    bank: usize,
+}
+
+struct BankPairBin {
+    slots: Vec<BankPairSlot>,
+    single_bank: Option<usize>,
+    min: Point,
+    max: Point,
+}
+
+impl BankPairBin {
+    fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            single_bank: None,
+            min: Point {
+                x: f64::INFINITY,
+                y: f64::INFINITY,
+            },
+            max: Point {
+                x: f64::NEG_INFINITY,
+                y: f64::NEG_INFINITY,
+            },
+        }
+    }
+
+    fn push(&mut self, slot: BankPairSlot) {
+        if self.slots.is_empty() {
+            self.single_bank = Some(slot.bank);
+        } else if self.single_bank != Some(slot.bank) {
+            self.single_bank = None;
+        }
+        self.min.x = self.min.x.min(slot.p.x);
+        self.min.y = self.min.y.min(slot.p.y);
+        self.max.x = self.max.x.max(slot.p.x);
+        self.max.y = self.max.y.max(slot.p.y);
+        self.slots.push(slot);
+    }
+
+    fn can_pair(&self, p: Point, bank: usize, budget: bool) -> bool {
+        if budget && self.single_bank == Some(bank) {
+            return false;
+        }
+        // The nearest coordinate on each interval bounds the magnitude of
+        // the rounded difference to every slot. The squared filter below
+        // therefore cannot accept any slot outside this bound.
+        let dx = (self.min.x - p.x).max(p.x - self.max.x).max(0.0);
+        let dy = (self.min.y - p.y).max(p.y - self.max.y).max(0.0);
+        dx * dx + dy * dy <= BANK_PAIR_MAX_SQUARED
+    }
+}
+
 /// Supply missing crossings from occupied bank streets, including towns whose
 /// original roads never crossed water. Both ramps must reach existing streets
 /// entirely on land; no routing search or isolated landing is introduced.
@@ -508,9 +565,32 @@ pub(super) fn built_bank_crossings(streets: &mut Vec<Street>, land: &[Street], b
     // Samples of each 200 m bin in index order, with the fields the pair scan
     // reads kept together (position, bank): it visits the neighbouring bins of
     // every sample, so the scan reads contiguous slots, not the whole samples.
-    struct Slot { j: usize, x: f64, y: f64, bank: usize }
-    let mut index: std::collections::HashMap<(i64, i64), Vec<Slot>> = Default::default();
-    for (i, s) in samples.iter().enumerate() { index.entry(bin(s.p, 200.0)).or_default().push(Slot { j: i, x: s.p.x, y: s.p.y, bank: s.bank }); }
+    let budget = joined.is_some();
+    let mut index = HashMap::new();
+    for (j, s) in samples.iter().enumerate() {
+        index
+            .entry(bin(s.p, 200.0))
+            .or_insert_with(BankPairBin::new)
+            .push(BankPairSlot { j, p: s.p, bank: s.bank });
+    }
+    // Every sample of a bin uses the same neighbourhood. Resolve the bins
+    // once, in the same x-major order as the pair scan.
+    let neighbours: HashMap<_, _> = index
+        .iter()
+        .map(|(&(x, y), source)| {
+            let mut bins = Vec::new();
+            for nx in x - 2..=x + 2 {
+                for ny in y - 2..=y + 2 {
+                    let Some(target) = index.get(&(nx, ny)) else { continue; };
+                    if budget && source.single_bank.is_some() && source.single_bank == target.single_bank {
+                        continue;
+                    }
+                    bins.push(target);
+                }
+            }
+            ((x, y), bins)
+        })
+        .collect();
     // Candidate pairs in scan order (sample, then neighbouring bins, then
     // index), each with its bucket: the 40 m bin of its midpoint and its bank
     // pair. A bucket keeps the four best accepted pairs (lowest score, then
@@ -524,37 +604,44 @@ pub(super) fn built_bank_crossings(streets: &mut Vec<Street>, land: &[Street], b
         let mut buckets: std::collections::HashMap<((i64, i64), (usize, usize)), Vec<Kept>> = Default::default();
         for i in lo..hi {
             let a = &samples[i];
-            let (x, y) = bin(a.p, 200.0);
             let mut seq = 0usize;
             // Only nearby opposing banks matter. Buckets bound the pair search
             // independently of the town's total street count.
-            for x in x-2..=x+2 { for y in y-2..=y+2 {
-                let Some(slots) = index.get(&(x, y)) else { continue; };
+            for target in &neighbours[&bin(a.p, 200.0)] {
+                let slots = &target.slots;
+                if slots.last().is_some_and(|b| b.j <= i) { continue; }
+                if !target.can_pair(a.p, a.bank, budget) { continue; }
                 for b in &slots[slots.partition_point(|b| b.j <= i)..] {
+                    let same_bank = a.bank == b.bank;
+                    if budget && same_bank { continue; }
                     // Squared distance far outside 8..400 m: the exact length cannot enter the range.
-                    let (dx, dy) = (b.x - a.p.x, b.y - a.p.y);
+                    let (dx, dy) = (b.p.x - a.p.x, b.p.y - a.p.y);
                     let squared = dx * dx + dy * dy;
-                    if !(63.9..=160_100.0).contains(&squared) { continue; }
-                    let j = b.j; let bp = Point { x: b.x, y: b.y };
-                    let length = distance(a.p, bp);
-                    if !(8.0..=400.0).contains(&length) { continue; }
+                    if !(63.9..=BANK_PAIR_MAX_SQUARED).contains(&squared) { continue; }
                     // Inside one bank network a dry midpoint avoids inland pairs.
                     // Different networks may have very unequal bank setbacks.
-                    // (Under a bank budget two samples of one bank never pair: no wet probe.)
-                    if a.bank == b.bank && joined.is_some() { continue; }
-                    let middle = lerp(a.p, bp, 0.5);
-                    let wet = surface.wet(middle);
-                    if a.bank == b.bank && !wet { continue; }
+                    let middle = lerp(a.p, b.p, 0.5);
+                    if same_bank && !surface.wet(middle) { continue; }
+                    let length = distance(a.p, b.p);
+                    if !(8.0..=400.0).contains(&length) { continue; }
+                    let j = b.j;
                     let score = a.rank.max(samples[j].rank) as f64 * 400.0 + length;
                     seq += 1;
                     let bucket = buckets.entry((bin(middle, 40.0), pair(a.bank, b.bank))).or_default();
                     // Four better or equal pairs came earlier in the scan: this one cannot be among the four best.
                     if bucket.len() == 4 && score >= bucket[3].0 { continue; }
-                    if !wet && surface.geometry.map_or_else(|| routing::segment_clear(surface, a.p, bp, f64::INFINITY), |g| g.segment_dry(a.p, bp)) { continue; }
+                    if !same_bank && !surface.wet(middle)
+                        && surface.geometry.map_or_else(
+                            || routing::segment_clear(surface, a.p, b.p, f64::INFINITY),
+                            |g| g.segment_dry(a.p, b.p),
+                        )
+                    {
+                        continue;
+                    }
                     bucket.push((score, i, seq, j));
                     bucket.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)).then(p.2.cmp(&q.2))); bucket.truncate(4);
                 }
-            }}
+            }
         }
         buckets
     });
@@ -648,4 +735,56 @@ pub(super) fn built_bank_crossings(streets: &mut Vec<Street>, land: &[Street], b
     planarize(streets, surface.width * 0.25);
     laps.lap("planarize");
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bank_pair_bin_keeps_all_eligible_slots_in_order() {
+        let mut bin = BankPairBin::new();
+        for (j, p) in [
+            Point { x: 20.0, y: 10.0 },
+            Point { x: 42.0, y: 17.0 },
+            Point { x: 60.0, y: 30.0 },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            bin.push(BankPairSlot { j, p, bank: 3 });
+        }
+        let near = Point { x: -380.0, y: 10.0 };
+        let far = Point { x: -381.0, y: 10.0 };
+        assert!(bin.can_pair(near, 3, false));
+        assert!(!bin.can_pair(near, 3, true));
+        assert!(!bin.can_pair(far, 3, false));
+
+        bin.push(BankPairSlot {
+            j: 3,
+            p: Point { x: 22.0, y: 10.0 },
+            bank: 7,
+        });
+        assert!(bin.can_pair(near, 3, true));
+        for p in [near, far, Point { x: 53.0, y: 12.0 }] {
+            for first in 0..=bin.slots.len() {
+                for budget in [false, true] {
+                    let eligible = |slot: &&BankPairSlot| {
+                        let (dx, dy) = (slot.p.x - p.x, slot.p.y - p.y);
+                        (!budget || slot.bank != 3)
+                            && (63.9..=BANK_PAIR_MAX_SQUARED).contains(&(dx * dx + dy * dy))
+                    };
+                    let expected: Vec<_> = bin.slots.iter().filter(|s| s.j >= first)
+                        .filter(eligible).map(|s| s.j).collect();
+                    let slots = if bin.can_pair(p, 3, budget) {
+                        &bin.slots[bin.slots.partition_point(|s| s.j < first)..]
+                    } else {
+                        &[]
+                    };
+                    let actual: Vec<_> = slots.iter().filter(eligible).map(|s| s.j).collect();
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
 }

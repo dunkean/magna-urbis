@@ -22,3 +22,18 @@ fn reference_typescript_streams_and_forks() {
         }
     }
 }
+
+#[test]
+fn nested_forks_match_the_full_name_after_parent_draws() {
+    for seed in ["", "magna-urbis", "magna-urbis:港", "🌿\u{1}river"] {
+        let mut root = Rng::new(seed);
+        root.next_u32();
+        let mut child = root.fork("îlot🌿");
+        child.next_u32();
+        let mut fork = child.fork("a\u{1}b");
+        let mut named = Rng::new(&format!("{seed}\u{1}îlot🌿\u{1}a\u{1}b"));
+        for _ in 0..16 {
+            assert_eq!(fork.next_u32(), named.next_u32());
+        }
+    }
+}

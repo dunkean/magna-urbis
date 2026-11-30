@@ -1,39 +1,43 @@
 //! The existing TypeScript sfc32 stream, including UTF-16 string hashing and forks.
 #[derive(Clone)]
 pub struct Rng {
-    key: String,
+    // Unfinalised UTF-16 hash of this stream's name, independent of draws.
+    prefix: [u32; 4],
     state: [u32; 4],
 }
 
 impl Rng {
     pub fn new(seed: &str) -> Self {
-        let [mut h1, mut h2, mut h3, mut h4]: [u32; 4] =
-            [1779033703, 3144134277, 1013904242, 2773480762];
+        let mut prefix = [1779033703, 3144134277, 1013904242, 2773480762];
         // Frozen pre-rename namespace bytes preserve the reference terrain streams.
-        let hash_key = seed.strip_prefix("magna-urbis:").map(|suffix| {
-            let prefix: String = [98_u8, 117, 114, 103, 109, 97, 112, 58]
-                .into_iter()
-                .map(char::from)
-                .collect();
-            prefix + suffix
-        });
-        for k in hash_key
-            .as_deref()
-            .unwrap_or(seed)
-            .encode_utf16()
-            .map(u32::from)
-        {
+        let suffix = if let Some(suffix) = seed.strip_prefix("magna-urbis:") {
+            prefix = Self::extend_hash(prefix, [98, 117, 114, 103, 109, 97, 112, 58]);
+            suffix
+        } else {
+            seed
+        };
+        Self::from_hash(Self::extend_hash(prefix, suffix.encode_utf16()))
+    }
+
+    fn extend_hash([mut h1, mut h2, mut h3, mut h4]: [u32; 4], units: impl IntoIterator<Item = u16>) -> [u32; 4] {
+        for code in units {
+            let k = u32::from(code);
             h1 = h2 ^ (h1 ^ k).wrapping_mul(597399067);
             h2 = h3 ^ (h2 ^ k).wrapping_mul(2869860233);
             h3 = h4 ^ (h3 ^ k).wrapping_mul(951274213);
             h4 = h1 ^ (h4 ^ k).wrapping_mul(2716044179);
         }
+        [h1, h2, h3, h4]
+    }
+
+    fn from_hash(prefix: [u32; 4]) -> Self {
+        let [mut h1, mut h2, mut h3, mut h4] = prefix;
         h1 = (h3 ^ (h1 >> 18)).wrapping_mul(597399067);
         h2 = (h4 ^ (h2 >> 22)).wrapping_mul(2869860233);
         h3 = (h1 ^ (h3 >> 17)).wrapping_mul(951274213);
         h4 = (h2 ^ (h4 >> 19)).wrapping_mul(2716044179);
         let mut rng = Self {
-            key: seed.into(),
+            prefix,
             state: [h1 ^ h2 ^ h3 ^ h4, h2 ^ h1, h3 ^ h1, h4 ^ h1],
         };
         for _ in 0..12 {
@@ -55,7 +59,8 @@ impl Rng {
     }
 
     pub fn fork(&self, label: &str) -> Self {
-        Self::new(&format!("{}\u{1}{label}", self.key))
+        let suffix = std::iter::once(1).chain(label.encode_utf16());
+        Self::from_hash(Self::extend_hash(self.prefix, suffix))
     }
 
     pub fn float(&mut self) -> f64 {

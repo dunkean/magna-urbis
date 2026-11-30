@@ -2,7 +2,9 @@
 
 use super::contacts;
 use super::contacts::Front;
-use super::cut_geometry::{add, distance, dot, half, half_area, length, normal, scale, sub, unit};
+use super::cut_geometry::{
+    HalfAreas, HalfCutter, HalfFrame, add, distance, dot, half_area, length, normal, scale, sub, unit,
+};
 use crate::urban::{Point, Shape};
 use crate::urban::geometry::area;
 
@@ -157,12 +159,21 @@ pub(super) fn cut_strip(
         let hi_s = (nominal + reach)
             .min(extent - narrowest * (count - 1 - k) as f64)
             .max(lo_s);
+        let single = match rem.as_slice() {
+            [shape] => Some((shape, HalfCutter::new(shape))),
+            _ => None,
+        };
         // One cut in `direction`, at the station that gives the lot its area.
         let cut = |direction: Point| {
             let level_at = |s: f64| dot(stations.at(s).0, direction);
+            let areas = single.as_ref().map(|(shape, _)| HalfAreas::new(shape, direction));
             let below = |s: f64| {
+                let level = level_at(s);
+                if let Some(areas) = &areas {
+                    return std::iter::once(areas.area(level)).sum();
+                }
                 rem.iter()
-                    .map(|c| half_area(c, direction, level_at(s)))
+                    .map(|c| half_area(c, direction, level))
                     .sum::<f64>()
             };
             let station = if below(lo_s) >= want {
@@ -185,14 +196,17 @@ pub(super) fn cut_strip(
                 0.5 * (a + b)
             };
             let level = level_at(station);
-            let lot: Vec<Shape> = rem
-                .iter()
-                .flat_map(|c| half(c, direction, level, true))
-                .collect();
-            let rest: Vec<Shape> = rem
-                .iter()
-                .flat_map(|c| half(c, direction, level, false))
-                .collect();
+            if let Some((shape, cutter)) = &single {
+                let frame = HalfFrame::new(shape, direction);
+                return (direction, station, cutter.cut(&frame, level, true), cutter.cut(&frame, level, false));
+            }
+            let (mut lot, mut rest) = (vec![], vec![]);
+            for c in &rem {
+                let cutter = HalfCutter::new(c);
+                let frame = HalfFrame::new(c, direction);
+                lot.extend(cutter.cut(&frame, level, true));
+                rest.extend(cutter.cut(&frame, level, false));
+            }
             (direction, station, lot, rest)
         };
         // The lot is judged before it is drawn, as `bisect` does: a cut that
@@ -234,6 +248,7 @@ pub(super) fn cut_strip(
             assigned += area(&piece);
             out.push((piece, k, span));
         }
+        drop(single);
         rem = rest;
     }
     out

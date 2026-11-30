@@ -1,5 +1,6 @@
 use crate::{Point, Shape, normalized, polygon, signed};
 use geo::{Area, BooleanOps, Coord, LineString, Polygon};
+use std::cell::OnceCell;
 use std::sync::OnceLock;
 
 pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
@@ -68,7 +69,7 @@ pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
 pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
         span([a, b]),
-        |r| intersect_operands(operand(a, r), operand(b, r).as_ref()),
+        |r| intersect_operands(operand(a, r).as_ref(), operand(b, r).as_ref()),
         // Conservative: an unresolvable piece claims no area.
         Vec::new,
     )
@@ -82,7 +83,7 @@ pub fn difference(a: &Shape, b: &Shape) -> Vec<Shape> {
     )
 }
 
-fn intersect_operands(p: Option<Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<Shape> {
+fn intersect_operands(p: Option<&Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<Shape> {
     match (p, q) {
         (Some(p), Some(q)) => shapes(p.intersection(q)),
         _ => Vec::new(),
@@ -120,7 +121,7 @@ impl PreparedClip {
     }
 
     pub fn intersection(&self, subject: &Shape) -> Vec<Shape> {
-        self.apply(subject, intersect_operands)
+        self.apply(subject, |p, q| intersect_operands(p.as_ref(), q))
     }
 
     pub fn difference(&self, subject: &Shape) -> Vec<Shape> {
@@ -142,6 +143,44 @@ impl PreparedClip {
                 } else {
                     op(subject, operand(&self.shape, reduce).as_ref())
                 }
+            },
+            Vec::new,
+        )
+    }
+}
+
+/// A borrowed first operand for several intersections with simple rings.
+/// The exact preparation is local to the caller and survives across cuts.
+/// Each operation keeps its joint bounds and prepares both originals again
+/// if the solver retries with a different tolerance.
+pub struct PreparedSubject<'a> {
+    shape: &'a Shape,
+    bounds: OperandBounds,
+    exact: OnceCell<Option<Polygon<f64>>>,
+}
+
+impl<'a> PreparedSubject<'a> {
+    pub fn new(shape: &'a Shape) -> Self {
+        Self {
+            shape,
+            bounds: OperandBounds::EMPTY.include(shape),
+            exact: OnceCell::new(),
+        }
+    }
+
+    pub fn intersect_ring(&self, clip: &[Point]) -> Vec<Shape> {
+        overlay(
+            self.bounds.include_ring(clip).unit(),
+            |reduce| {
+                let reduced_subject;
+                let subject = if matches!(reduce, Reduce::Exact) {
+                    self.exact.get_or_init(|| operand(self.shape, reduce))
+                } else {
+                    reduced_subject = operand(self.shape, reduce);
+                    &reduced_subject
+                };
+                let clip = operand_rings(clip, &[], reduce);
+                intersect_operands(subject.as_ref(), clip.as_ref())
             },
             Vec::new,
         )
@@ -204,8 +243,12 @@ impl OperandBounds {
         max_y: f64::MIN,
     };
 
-    fn include(mut self, shape: &Shape) -> Self {
-        for p in &shape.outer {
+    fn include(self, shape: &Shape) -> Self {
+        self.include_ring(&shape.outer)
+    }
+
+    fn include_ring(mut self, outer: &[Point]) -> Self {
+        for p in outer {
             if p.x.is_finite() && p.y.is_finite() {
                 self.min_x = self.min_x.min(p.x);
                 self.min_y = self.min_y.min(p.y);
@@ -298,7 +341,8 @@ fn reduced_ring(r: &[Point], reduce: Reduce) -> Option<Vec<Coord<f64>>> {
         let (u, v) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
         redundant_edges(u, v, eps)
     };
-    let mut q: Vec<(f64, f64)> = Vec::with_capacity(r.len());
+    // Keep room to close the ring in operand_rings without growing it.
+    let mut q: Vec<(f64, f64)> = Vec::with_capacity(r.len().saturating_add(1));
     for p in r.iter().filter(|p| p.x.is_finite() && p.y.is_finite()) {
         let v = (snap(p.x) - o.0, snap(p.y) - o.1);
         if q.last().is_some_and(|&l| same(l, v)) {
@@ -325,7 +369,9 @@ fn reduced_ring(r: &[Point], reduce: Reduce) -> Option<Vec<Coord<f64>>> {
             break;
         }
     }
-    let mut q = q.split_off(start);
+    if start != 0 {
+        drop(q.drain(..start));
+    }
     let twice: f64 = q
         .iter()
         .zip(q.iter().cycle().skip(1))
@@ -382,6 +428,10 @@ pub fn cleaned(s: &Shape) -> Shape {
 }
 /// The reduced overlay operand of a shape (holes clockwise); `None` without area.
 fn operand(s: &Shape, reduce: Reduce) -> Option<Polygon<f64>> {
+    operand_rings(&s.outer, &s.holes, reduce)
+}
+
+fn operand_rings(outer: &[Point], holes: &[Vec<Point>], reduce: Reduce) -> Option<Polygon<f64>> {
     let line = |mut c: Vec<Coord<f64>>, hole: bool| {
         if hole {
             c.reverse();
@@ -389,9 +439,8 @@ fn operand(s: &Shape, reduce: Reduce) -> Option<Polygon<f64>> {
         c.push(c[0]);
         LineString(c)
     };
-    let outer = line(reduced_ring(&s.outer, reduce)?, false);
-    let holes = s
-        .holes
+    let outer = line(reduced_ring(outer, reduce)?, false);
+    let holes = holes
         .iter()
         .filter_map(|h| reduced_ring(h, reduce))
         .map(|h| line(h, true))

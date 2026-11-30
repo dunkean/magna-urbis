@@ -1,7 +1,7 @@
 //! Recursive area cuts for compact lots and constrained recuts.
 
 use super::contacts::{Front, frontage};
-use super::cut_geometry::{bounds, dot, half, half_area, length, normal, sub, unit};
+use super::cut_geometry::{HalfAreas, HalfCutter, HalfFrame, bounds, dot, length, normal, sub, unit};
 use crate::rng::Rng;
 use crate::urban::{Morph, Point, Shape};
 use crate::urban::geometry::area;
@@ -65,9 +65,9 @@ pub(super) fn bisect(
         let (u0, u1) = bounds(&cell, axis);
         let (v0, v1) = bounds(&cell, v);
         let directions = if u1 - u0 >= v1 - v0 {
-            [axis, v]
+            [(axis, (u0, u1)), (v, (v0, v1))]
         } else {
-            [v, axis]
+            [(v, (v0, v1)), (axis, (u0, u1))]
         };
         let fraction = rng
             .fork(&format!("split-position:{guard}"))
@@ -99,14 +99,16 @@ pub(super) fn bisect(
         };
         let mut best = None;
         let mut score = f64::INFINITY;
+        let cutter = HalfCutter::new(&cell);
         // Cut positions split the area at the tried fraction by bisection on
         // the exact half-plane area.
-        for (di, d) in directions.into_iter().enumerate() {
+        for (di, (d, (lo, hi))) in directions.into_iter().enumerate() {
             let axis_penalty = di as f64 * 0.35;
             if can_prune_score && axis_penalty >= score {
                 break;
             }
-            let (lo, hi) = bounds(&cell, d);
+            let frame = HalfFrame::with_bounds(&cell, d, (lo, hi));
+            let areas = HalfAreas::new(&cell, d);
             for fraction_try in [fraction, 0.5, 0.43, 0.57, 0.36, 0.64] {
                 let fraction_penalty = (fraction_try - fraction).abs();
                 // Area imbalance and aspect can only raise the score. The
@@ -118,7 +120,7 @@ pub(super) fn bisect(
                 let (mut a, mut b) = (lo, hi);
                 for _ in 0..40 {
                     let m = 0.5 * (a + b);
-                    if half_area(&cell, d, m) < want {
+                    if areas.area(m) < want {
                         a = m;
                     } else {
                         b = m;
@@ -128,7 +130,7 @@ pub(super) fn bisect(
                     }
                 }
                 let at = 0.5 * (a + b);
-                let x = half(&cell, d, at, true);
+                let x = cutter.cut(&frame, at, true);
                 // A concave cut may have several disconnected components. Keep
                 // those exact pieces only when every component retains access.
                 if x.is_empty() {
@@ -137,7 +139,7 @@ pub(super) fn bisect(
                 let Some(aspect_penalty) = x.iter().try_fold(0.0, validate_piece) else {
                     continue;
                 };
-                let y = half(&cell, d, at, false);
+                let y = cutter.cut(&frame, at, false);
                 if y.is_empty() {
                     continue;
                 }

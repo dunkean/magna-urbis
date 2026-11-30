@@ -2,7 +2,7 @@
 
 use super::contacts;
 use super::contacts::{Front, frontage};
-use super::cut_geometry::{bounds, dot, frame_direction, half, length, normal, sub, unit};
+use super::cut_geometry::{HalfCutter, HalfFrame, bounds, dot, frame_direction, length, normal, sub, unit};
 use super::identity::parcel;
 use crate::urban::{Morph, Parcel, Point, Shape};
 
@@ -67,15 +67,19 @@ pub(super) fn bound_frontage_depth(p: Parcel, limit: f64) -> Vec<Parcel> {
             .is_some_and(|a| matches!(a.kind.as_str(), "private" | "collective")),
     }];
     let mut out = vec![];
-    let near = half(&p.shape, inward, base - limit, false);
-    for rear in half(&p.shape, inward, base - limit, true) {
+    let cutter = HalfCutter::new(&p.shape);
+    let frame = HalfFrame::with_bounds(&p.shape, inward, (lo, hi));
+    let near = cutter.cut(&frame, base - limit, false);
+    for rear in cutter.cut(&frame, base - limit, true) {
         out.push(parcel(rear, p.block, p.axis, &[], "garden"));
     }
     for cell in near {
-        for rear in half(&cell, inward, base + limit, false) {
+        let cutter = HalfCutter::new(&cell);
+        let frame = HalfFrame::new(&cell, inward);
+        for rear in cutter.cut(&frame, base + limit, false) {
             out.push(parcel(rear, p.block, p.axis, &[], "garden"));
         }
-        for built in half(&cell, inward, base + limit, true) {
+        for built in cutter.cut(&frame, base + limit, true) {
             out.push(parcel(built, p.block, p.axis, &front, "plot"));
         }
     }
