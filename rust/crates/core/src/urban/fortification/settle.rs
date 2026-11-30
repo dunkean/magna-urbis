@@ -10,7 +10,7 @@ use super::geometry::{Box2, Cut, closed, pt, terrain};
 use super::moat;
 use super::reconcile::{guard_main_gates, reconcile_gates};
 use super::reserve::{fronted, gate_masses, release_gate_reserve, trim_blocks};
-use super::street_clearance::{Near, Predicted, near_ribbons};
+use super::street_clearance::{Predicted, near_streets};
 use super::water::kept_fronts;
 use super::style::{Inputs, resolve};
 
@@ -182,22 +182,8 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
             })
             .fold(0.0, f64::max)
             + 5.0;
-        let ribbons = Cut::new(near_ribbons(&e.path, &streets, reach, &poly, |s, i, _| {
-            s.widths.get(i).or(s.widths.first()).copied().unwrap_or(4.0) + 1.0
-        }));
-        // Final street segments near the curtain, with their half width.
-        let near = Near::new(&e.path, reach);
-        let segs: Vec<(Point, Point, f64)> = streets
-            .iter()
-            .flat_map(|s| {
-                s.path.windows(2).enumerate().filter_map(|(i, w)| {
-                    near.distance(w[0], w[1]).is_finite().then(|| {
-                        let wd = s.widths.get(i).or(s.widths.first()).copied().unwrap_or(4.0);
-                        (w[0], w[1], wd * 0.5)
-                    })
-                })
-            })
-            .collect();
+        let (ribbons, segs) = near_streets(&e.path, &streets, reach, &poly);
+        let ribbons = Cut::new(ribbons);
         let on_street = |p: Point, slack: f64| {
             segs.iter()
                 .any(|&(a, b, hw)| g::distance(p, a, b).0 < hw + slack)

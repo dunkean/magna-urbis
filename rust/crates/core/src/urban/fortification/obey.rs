@@ -135,13 +135,15 @@ pub(super) fn seat_gate_streets(streets: &mut [Street], enclosures: &[Enclosure]
 
 fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures: &[Enclosure], surface: Surface<'_>) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
+    let queries = std::cell::OnceCell::new();
     for e in enclosures.iter().filter(|e| !e.style.is_empty() && e.path.len() >= 4) {
         let axes = land_axes(e);
         if axes.is_empty() { continue; }
         let works = Works::new(e);
         let ring = &works.ring;
         let band = 3.0 * e.moat.as_ref().map_or(0.0, |m| m.width_m) + 30.0;
-        let near = Near::new(&e.path, 16.0);
+        let n = *queries.get_or_init(|| streets.iter().map(|s| s.path.len().saturating_sub(1)).sum());
+        let near = Near::with_queries(&e.path, 16.0, n);
         let mut crossings = if REUSE && streets.len() >= 64 {
             crate::urban::par::map(streets, |_, s| Some(gate_crossings(s, &e.path, &near)))
         } else {

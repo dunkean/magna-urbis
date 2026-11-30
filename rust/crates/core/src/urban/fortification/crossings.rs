@@ -67,6 +67,7 @@ fn point_along(path: &[Point], s: f64) -> Option<Point> {
 /// street joined to nothing with both ends near a curtain (`FLOAT_REACH`) goes.
 pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Enclosure], surface: Surface<'_>, links: bool) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
+    let ends = streets.len().saturating_mul(2);
     struct Zone {
         near: Near,
         wide: Near,
@@ -85,8 +86,8 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Encl
             (!e.style.is_empty() && e.path.len() >= 4).then(|| {
                 let half = ribbon_half(&e.kind);
                 Zone {
-                    near: Near::new(&e.path, 8.0),
-                    wide: Near::new(&e.path, FLOAT_REACH),
+                    near: Near::with_queries(&e.path, 8.0, ends),
+                    wide: Near::with_queries(&e.path, FLOAT_REACH, ends),
                     half,
                     reserve: e.reserve.iter().map(|s| (s.clone(), g::bbox(s))).collect(),
                     moat: e
@@ -533,10 +534,14 @@ pub(super) fn close_crossings(streets: &mut Vec<Street>, enclosures: &[Enclosure
 }
 
 pub(super) fn close_crossings_at(streets: &mut Vec<Street>, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, passages: &[(Point, Point)], fixed: impl Fn(&Enclosure) -> bool) {
+    let queries = std::cell::OnceCell::new();
     let walls: Vec<_> = enclosures
         .iter()
         .filter(|e| !e.style.is_empty() && e.path.len() >= 4)
-        .map(|e| (Near::new(&e.path, 16.0), ribbon_half(&e.kind).max(e.curtain_width_m * 0.5), fixed(e), e))
+        .map(|e| {
+            let n = *queries.get_or_init(|| streets.iter().map(|s| s.path.len().saturating_sub(1)).sum());
+            (Near::with_queries(&e.path, 16.0, n), ribbon_half(&e.kind).max(e.curtain_width_m * 0.5), fixed(e), e)
+        })
         .collect();
     if walls.is_empty() {
         return;
