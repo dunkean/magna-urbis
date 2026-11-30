@@ -1,5 +1,5 @@
 /** V2 UI integration: real controls, exports and imports, without test-only app hooks. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -14,9 +14,9 @@ const result = { time: new Date().toISOString(), checks: {}, errors: [], service
 let browser, page;
 await mkdir(out, { recursive: true });
 try {
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, timeout: 30000, args: ['--enable-unsafe-webgpu'] });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, acceptDownloads: true });
-  page = await context.newPage();
+  browser = await launchV2Chrome({ backend: 'default', timeout: 30000, args: ['--enable-unsafe-webgpu'], viewport: { width: 1440, height: 960 }, acceptDownloads: true });
+  const context = browser;
+  page = await capturePage(context);
   page.setDefaultTimeout(20000);
   page.setDefaultNavigationTimeout(30000);
   page.on('pageerror', error => result.errors.push(error.message));

@@ -3,20 +3,19 @@ export type { CityGround } from './cityGroundModes';
 /**
  * Appearance recipe: the user's visual intent split into typed components, resolved once per change
  * (never per frame) into a frozen, fully defaulted `ResolvedAppearance` for one target.
- * A named style is a preset of this recipe; its declared `StyleTraits` drive every decision, never its id.
- * Shared by V2 and the benches: no V2 import, no engine import, no I/O.
+ * Authored looks are in style/styles. The pure resolver is in style/resolve.
  */
 import type { SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import type { MapStyle } from './styles';
-import { styleTraits, type StyleTraits, type TerrainStyle } from './terrainStyle';
-import { DEFAULT_TERRAIN_LIGHTING, DEFAULT_TERRAIN_LAYERS, type TerrainLighting, type TerrainLayers } from './terrainLighting';
+import type { StyleTraits, TerrainStyle } from './terrainStyle';
+import type { TerrainLighting, TerrainLayers } from './terrainLighting';
 import type { DiagnosticId } from './displayDiagnostics';
 import type { RenderColors } from './customColors';
 import type { CityView, CityPalette, CityLayers } from './cityCanvas';
 import type { UrbanBuildingStyle, UrbanBuildingDiagnostic } from './urbanBuildingStyle';
-import { DEFAULT_FANTASY_OPTIONS, type FantasyOptions } from '../../../rust/bridge/fantasyPainting';
-import { DEFAULT_FOREST_SETTINGS, type ForestSettings } from '../../../rust/bridge/terrainForest';
-import { applyComposition, contourDrawOf, resolveComposition, townPlanSwitches, withGroundVariant, type CompositionRecipe, type ResolvedComposition } from './composition';
+import type { FantasyOptions } from '../../../rust/bridge/fantasyPainting';
+import type { ForestSettings } from '../../../rust/bridge/terrainForest';
+import { withGroundVariant, type CompositionRecipe, type ResolvedComposition } from './composition';
 import type { ResolvedDisplayQuality } from './displayQuality';
 import type { RuralRenderOptions } from './ruralDetails';
 
@@ -221,49 +220,10 @@ export interface ResolvedAppearance {
   readonly keys: Readonly<PassKeys>;
 }
 
-/** The single default table for 2D, 3D and export. */
-export const DEFAULT_CITY_LAYERS: Readonly<CityLayers> = Object.freeze({
-  reserve: false,
-  allocated: false,
-  centers: false,
-  domains: true,
-  quarters: false,
-  blocks: true,
-  streets: true,
-  enclosures: true,
-  lotEnclosures: true,
-  parcels: true,
-  gardens: true,
-  places: true,
-  fronts: false,
-  axes: false,
-  access: false,
-});
-export const DEFAULT_CITY = {
-  view: 'buildings',
-  palette: 'parchment',
-  buildingStyle: 'cartographic',
-  diagnostic: 'none',
-  opacity: 0.8,
-  width: 0.6,
-  plan: true,
-  colors: 'materials',
-  exaggeration: 1,
-  refinement: 'noise',
-  groundBlend: 'classic',
-  trees3d: false,
-  treeDistance: 600,
-  groundShaping: true,
-  terraces: true,
-  readableGardens: false,
-} as const;
-/** Previous 3D defaults, used while `unifiedDefaults` is off. */
-const LEGACY_3D_CITY = { view: 'parcels', palette: 'terrain', opacity: 1 } as const;
 /** Abstract plan graphics: lot, block and square outlines (`planLines`), the
  * translucent block and lot washes (`blocks`, `parcels`), quarters, domains, reserve and allocation tints, centres,
  * and the frontage / axis / access diagrams. */
 export const URBAN_PLAN_LAYERS = ['reserve', 'allocated', 'centers', 'domains', 'quarters', 'blocks', 'parcels', 'planLines', 'fronts', 'axes', 'access'] as const satisfies readonly (keyof CityLayers)[];
-const URBAN_PLAN_LAYER_NAMES: ReadonlySet<string> = new Set(URBAN_PLAN_LAYERS);
 /** Physical objects include streets, town walls, lot fences, hedges, walls and gates
  * with their yard ground, gardens and paved squares (as ground, unoutlined), waterways; buildings, trees, water,
  * bridges and lights are not city layers at all. */
@@ -271,220 +231,6 @@ export const URBAN_PHYSICAL_LAYERS = ['streets', 'enclosures', 'lotEnclosures', 
 export const withoutUrbanPlan = <L extends CityLayers>(layers: L): L => ({ ...layers, ...Object.fromEntries(URBAN_PLAN_LAYERS.map(key => [key, false])) });
 /** Atlas towns sit directly on the terrain: roofs and roads only, with no plan fills, yard ground or fortifications. */
 export const buildingsAndRoadsOnly = <L extends CityLayers>(layers: L): L => ({ ...withoutUrbanPlan(layers), gardens: false, places: false, enclosures: false, lotEnclosures: false, parcelOverlay: false, waterways: false });
-const LEGACY_3D_LAYERS: Readonly<CityLayers> = Object.freeze({ ...DEFAULT_CITY_LAYERS, domains: false });
-const TERRAIN_COLOR_KEYS = ['paper', 'groundLow', 'groundHigh', 'contour', 'waterShore', 'waterDeep', 'river'] as const;
-const WATER_COLOR_KEYS = new Set<string>(['waterShore', 'waterDeep', 'river']);
-const GROUND_COLOR_KEYS = new Set<string>(['groundLow', 'groundHigh']);
-/** Tokens the map overlay never reads once water, ground and contours belong to other passes (the legend swatches and classic urban water do read them). */
-const OVERLAY_FOREIGN_COLORS = ['waterShore', 'waterDeep', 'river', 'groundLow', 'groundHigh', 'contour'];
-const omit = (colors: RenderColors | undefined, tokens: readonly string[]): unknown => {
-  const kept = Object.entries(colors ?? {}).filter(([token, value]) => value !== undefined && !tokens.includes(token));
-  return kept.length ? Object.fromEntries(kept) : undefined;
-};
-const key = (...parts: unknown[]): string => JSON.stringify(parts);
-
-function applicable(colors: RenderColors | undefined, traits: StyleTraits): RenderColors {
-  if (!colors) return {};
-  const out: Record<string, string> = {};
-  for (const [token, value] of Object.entries(colors)) {
-    if (value === undefined || (WATER_COLOR_KEYS.has(token) && !traits.customWaterColors) || (GROUND_COLOR_KEYS.has(token) && !traits.customGroundColors)) continue;
-    out[token] = value;
-  }
-  return out;
-}
-
-export function resolveAppearance(appearance: AppearanceInput | undefined, base: AppearanceBase, capabilities: RenderCapabilities, target: RenderTarget, flags: ResolveFlags = {}): ResolvedAppearance {
-  const underdark = (flags.biome ?? capabilities.biome) === 'underdark';
-  // A composition owns its plan drawing. Keep only physical layer overrides from the saved project.
-  const configured = appearance?.composition && appearance.city?.layers ? { ...appearance, city: { ...appearance.city, layers: Object.fromEntries(Object.entries(appearance.city.layers).filter(([layer]) => !URBAN_PLAN_LAYER_NAMES.has(layer))) } } : appearance;
-  const a = configured?.composition ? applyComposition(configured, configured.composition, underdark) : configured,
-    preview = !!flags.preview;
-  const mapStyle = a?.style ?? base.mapStyle,
-    styleId = a?.terrainStyle ?? mapStyle,
-    traits = styleTraits(styleId);
-  const atlas = styleId === 'atlas' || appearance?.composition?.ground.look === 'atlas';
-  const diagnostic: DiagnosticId | 'none' = preview ? 'elevation' : (a?.diagnostic ?? 'none');
-  const groundStyle: TerrainStyle = diagnostic === 'elevation' ? 'copernicus' : styleId,
-    groundTraits = styleTraits(groundStyle);
-  const path: RenderPath =
-    styleId === 'minimal'
-      ? 'minimal'
-      : preview
-        ? 'composite'
-        : a?.renderer === 'classic'
-          ? 'classic'
-          : a?.renderer === 'bench'
-            ? 'composite'
-            : // A style picked in the terrain look selector (terrainStyle) is drawn by the composite renderer, map palettes included.
-              a?.terrainStyle !== undefined || traits.family !== 'map' || diagnostic !== 'none' || capabilities.nativeCities
-              ? 'composite'
-              : 'classic';
-
-  // Global effects live in the recipe; a caller without one keeps the neutral defaults.
-  const effects = appearance?.composition?.effects;
-  const ground: GroundComponent = {
-    style: groundStyle,
-    traits: groundTraits,
-    lighting: { ...DEFAULT_TERRAIN_LIGHTING, ...effects?.lighting },
-    season: effects?.season ?? 0.5,
-    calendar: { ...effects?.calendar },
-    layers: { ...DEFAULT_TERRAIN_LAYERS, ...a?.terrainLayers, water: a?.terrainLayers?.water ?? true },
-    contours: !atlas && (a?.contours ?? base.contours ?? true),
-    lakes: a?.lakes ?? true,
-    oxbows: a?.oxbows ?? true,
-  };
-  const unified = a?.unifiedDefaults === true,
-    legacy3d = !unified && target === 'view3d';
-  // Previously the classic 2D canvas drew classic vegetation symbols by default; export and composite used the canopy.
-  const symbols = a?.vegetation ?? (!unified && target === 'view2d' && path === 'classic' ? 'classic' : 'canopy');
-  const forest = { ...a?.forest };
-  const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark);
-  const vegetation: VegetationComponent = {
-    representation: composition.vegetation.procedural ? 'material' : symbols,
-    symbols,
-    forest,
-    forestSettings: { ...DEFAULT_FOREST_SETTINGS, ...base.forest, ...forest },
-    fantasy: { ...DEFAULT_FANTASY_OPTIONS, followLanduse: false, ...a?.fantasy, forests: composition.vegetation.groundForests },
-  };
-  const terrainColors = a?.colors && (Object.fromEntries(TERRAIN_COLOR_KEYS.map(token => [token, a.colors![token]])) as RenderColors);
-  // The flat map styles own their building ink; material colours remain per house.
-  const flatBuildings = styleId === 'minimal' || styleId === 'cadastre' || styleId === 'topographic' || styleId === 'white';
-  const houseColors =
-    styleId === 'cadastre'
-      ? { ...a?.colors, building: '#323232', buildingEdge: '#000000' }
-      : styleId === 'white'
-        ? { ...a?.colors, building: '#4d4d4d', buildingEdge: '#1f1f1f' }
-        : styleId === 'topographic'
-          ? { ...a?.colors, building: undefined, buildingEdge: '#262626' }
-          : a?.colors;
-  const palette: PaletteComponent = { mapStyle, colors: houseColors, terrainColors, applicableColors: applicable(a?.colors, groundTraits) };
-  const cartography: CartographyComponent = {
-    landuseForestTone: composition.vegetation.forestTone,
-    roads: a?.roads ?? true,
-    landuse: a?.landuse ?? base.landuse ?? true,
-    labels: preview ? false : (a?.labels ?? base.labels ?? true),
-    legend: a?.legend ?? base.legend ?? false,
-    cartouche: a?.cartouche ?? false,
-    painted: a?.painted ?? false,
-    rural: Object.freeze({ visiblePaddocks: a?.rural?.visiblePaddocks ?? false, concreteFieldBoundaries: a?.rural?.concreteFieldBoundaries ?? false }),
-  };
-  const c = a?.city;
-  const city: CityComponent = {
-    visible: a?.buildings ?? true,
-    textured: a?.textured ?? false,
-    view: c?.view ?? (legacy3d ? LEGACY_3D_CITY.view : DEFAULT_CITY.view),
-    palette: c?.palette ?? (legacy3d ? LEGACY_3D_CITY.palette : DEFAULT_CITY.palette),
-    buildingStyle: c?.buildingStyle ?? DEFAULT_CITY.buildingStyle,
-    diagnostic: c?.diagnostic ?? DEFAULT_CITY.diagnostic,
-    layers: { ...(legacy3d ? LEGACY_3D_LAYERS : DEFAULT_CITY_LAYERS), ...c?.layers },
-    groundBlend: c?.groundBlend ?? DEFAULT_CITY.groundBlend,
-    painted: c?.painted ?? (traits.paintedCityByDefault || styleTraits(c?.ground ?? '').paintedCityByDefault),
-    opacity: c?.opacity ?? (legacy3d ? LEGACY_3D_CITY.opacity : DEFAULT_CITY.opacity),
-    width: c?.width ?? DEFAULT_CITY.width,
-    ground: c?.ground ?? (traits.ground3d ? (styleId as CityGround) : 'map'),
-    plan: !atlas && (c?.plan ?? DEFAULT_CITY.plan),
-    colors: c?.colors ?? (c?.diagnostic === 'uses' ? 'uses' : DEFAULT_CITY.colors),
-    exaggeration: c?.exaggeration ?? DEFAULT_CITY.exaggeration,
-    refinement: c?.refinement ?? DEFAULT_CITY.refinement,
-    trees3d: c?.trees3d ?? DEFAULT_CITY.trees3d,
-    treeDistance: c?.treeDistance ?? DEFAULT_CITY.treeDistance,
-    groundShaping: c?.groundShaping ?? DEFAULT_CITY.groundShaping,
-    terraces: c?.terraces ?? DEFAULT_CITY.terraces,
-    readableGardens: (c?.readableGardens ?? DEFAULT_CITY.readableGardens) && townPlanSwitches(composition.recipe.ground.look).includes('parcels'),
-  };
-
-  if (atlas) city.layers = buildingsAndRoadsOnly(city.layers);
-  else if (!city.plan) city.layers = withoutUrbanPlan(city.layers);
-
-  if (target !== 'view3d') {
-    city.buildingStyle = flatBuildings ? 'silhouette' : 'cartographic';
-    city.painted = !flatBuildings;
-  } else if (composition.buildings.meshes === 'none') {
-    city.buildingStyle = 'silhouette';
-    city.painted = false;
-    city.view = 'buildings';
-  } else if (appearance?.composition?.buildings.look === 'footprints') {
-    city.buildingStyle = 'cartographic';
-  }
-
-  const incompatibilities: Incompatibility[] = [];
-  const reject = (field: string, reason: string): void => {
-    incompatibilities.push({ field, reason });
-  };
-  for (const token of Object.keys(a?.colors ?? {})) {
-    if (WATER_COLOR_KEYS.has(token) && !groundTraits.customWaterColors) reject(`colors.${token}`, 'This ground draws its water from its own material.');
-    else if (GROUND_COLOR_KEYS.has(token) && !groundTraits.customGroundColors) reject(`colors.${token}`, 'This ground colours itself from its material.');
-  }
-  if (cartography.painted && capabilities.paintedTextures === false) reject('painted', 'Painted textures are not available.');
-  if (diagnostic !== 'none' && path === 'classic') reject('diagnostic', 'Diagnostics need the composite renderer.');
-  if (target === 'view3d') {
-    if (diagnostic !== 'none') reject('diagnostic', 'Diagnostics are 2D overlays.');
-  }
-
-  const keys: PassKeys = {
-    terrainLook: key(
-      underdark,
-      ground.style,
-      pick(palette.applicableColors, ['paper', 'contour', 'groundLow', 'groundHigh', 'waterShore', 'waterDeep', 'river']),
-      ground.lighting,
-      ground.season,
-      ground.calendar,
-      ground.layers.relief,
-      ground.layers.hypsometry,
-      ground.layers.frame,
-      ground.contours,
-      composition.ambience,
-      composition.networks.water.look,
-      composition.networks.water.waves,
-      composition.vegetation.crownDetail,
-    ),
-    terrainBase: key(ground.style, ground.layers.relief, groundTraits.fantasy ? vegetation.fantasy : 0),
-    // The date reaches the water pass through its drawn regime only (passKeys, waterRegime.ts drawnWaterKey).
-    water: key(ground.style, pick(palette.applicableColors, ['waterShore', 'waterDeep', 'river']), ground.layers.water, ground.lakes, ground.oxbows, composition.networks.water, diagnostic, diagnostic === 'res-potential' ? (a?.resourcePotential ?? 'arable') : null),
-    forest: key(vegetation.forest, groundTraits.forestClearingProfile, groundTraits.forestBrushes, ground.layers.water),
-    cartography: key(
-      mapStyle,
-      capabilities.nativeCities && !cartography.legend ? omit(a?.colors, OVERLAY_FOREIGN_COLORS) : a?.colors,
-      ground.style,
-      cartography.roads,
-      composition.networks.roads.look,
-      cartography.landuse,
-      cartography.painted,
-      vegetation.symbols,
-      composition.vegetation.cartographic,
-      city.visible,
-      cartography.landuseForestTone,
-      contourDrawOf(composition.recipe),
-      cartography.rural,
-    ),
-    overlays: key(composition.text, cartography.labels, cartography.legend, cartography.cartouche),
-    roads: key(composition.networks.roads.emphasis),
-    semantic: key(composition.landuse),
-    city: key(underdark, city, houseColors, composition.ambience, composition.buildings.roof),
-  };
-  const result: ResolvedAppearance = {
-    target,
-    underdark,
-    quality: target === 'export' ? 'full' : (appearance?.composition?.quality ?? 'full'),
-    path,
-    styleId,
-    traits,
-    ground: Object.freeze(ground),
-    vegetation: Object.freeze(vegetation),
-    palette: Object.freeze(palette),
-    cartography: Object.freeze(cartography),
-    city: Object.freeze(city),
-    composition,
-    diagnostic,
-    resourcePotential: a?.resourcePotential ?? 'arable',
-    incompatibilities: Object.freeze(incompatibilities),
-    keys: Object.freeze(keys),
-  };
-  return Object.freeze(result);
-}
-function pick(colors: RenderColors, tokens: readonly string[]): unknown[] {
-  return tokens.map(token => (colors as Record<string, string | undefined>)[token]);
-}
 
 /** The fully defaulted values as persisted-appearance shape (what the controls display). */
 export function resolvedValues(r: ResolvedAppearance): AppearanceInput {

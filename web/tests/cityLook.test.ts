@@ -1,3 +1,4 @@
+import { defaultTownHatch } from '../src/render/style/cityPalette';
 /** The town's look (src/render/city/look.ts) is the one description both town renderers draw from: for the same block,
  * parcel, street and building, at every level of detail, the Canvas town (drawCity) paints the look's operations and
  * the GPU town's tables (cityGlStyle, live town) hold their flat equivalent. */
@@ -10,7 +11,6 @@ import { DEFAULT_LAYERS, buildingColors, planColors, streetColors, type CityGlLi
 import {
   CITY_LOD_LIMITS,
   FAR_TOWN_FADE,
-  PARCHMENT_HATCH,
   TURF_LOOK,
   turfCover,
   turfFarTone,
@@ -173,7 +173,7 @@ describe('town look: one description for both renderers', () => {
         scene.blocks.forEach((b, i) => check(mesh.layers.blocks.features[0] + i, blockOps(plan, b, undefined), lod !== 'far'));
         scene.parcels.forEach((p, i) => check(mesh.layers.parcels.features[0] + i, parcelOps(plan, p, undefined), lod !== 'far' && parcelsShown(plan)));
       }
-    expect(PARCHMENT_HATCH).toMatchObject({ periodPx: 7, widthPx: 0.8, alpha: 0.42 });
+    expect(defaultTownHatch).toMatchObject({ periodPx: 7, widthPx: 0.8, alpha: 0.42 });
   });
 
   it('paints the same plan fills on Canvas as the look gives the GPU tables', () => {

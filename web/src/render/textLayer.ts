@@ -1,4 +1,5 @@
 /** Shared screen-space typography and the single source-to-group table. */
+import { mapDrawing } from './style';
 import type { NameKind } from '../gen/names/types';
 import type { MapLabel, PlacedMapLabel } from './mapLabels';
 import { fontString, kindStyles, type KindStyle } from './labelStyles';
@@ -134,15 +135,15 @@ export function textFamily(text: Readonly<TextSettings>, pal: Palette): string {
   return text.look === 'serif' ? "Georgia, 'Times New Roman', serif" : text.look === 'sans' ? 'Verdana, Arial, sans-serif' : pal.fontFamily;
 }
 export function textStyle(st: KindStyle, text: Readonly<TextSettings>, pal: Palette): KindStyle {
-  const night = pal.name === 'night',
+  const ink = mapDrawing(pal).labelInk,
     strong = text.halo === 'strong',
     density = text.density === 'low' ? 1.5 : text.density === 'high' ? 0.65 : 1;
   return {
     ...st,
     family: textFamily(text, pal),
-    color: night ? '#f2e9cc' : strong ? '#26342f' : st.color,
-    halo: night ? '#111d2b' : strong ? '#fff9e9' : pal.lab.halo,
-    haloOpacity: strong || night ? 0.96 : pal.lab.haloOp,
+    color: ink?.color ?? (strong ? '#26342f' : st.color),
+    halo: ink?.halo ?? (strong ? '#fff9e9' : pal.lab.halo),
+    haloOpacity: ink?.haloOpacity ?? (strong ? 0.96 : pal.lab.haloOp),
     haloWidth: strong ? 0.36 : 0.26,
     sizeM: st.sizeM * text.size,
     minPx: st.minPx * text.size,

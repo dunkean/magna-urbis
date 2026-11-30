@@ -6,6 +6,7 @@
  * recovery from a lost map context, and the whole-map capture of the GPU ground that the miniature and the first
  * composed frames use.
  */
+import { ambienceLook } from '../../render/style/ambience';
 import { rasterizeSvg as imageOf } from '../../render/svgRaster';
 import type { MaterialRasterContext } from '../../../../rust/bridge/terrainMaterialContext';
 import type { World } from '../../gen/types';
@@ -24,11 +25,11 @@ import { DEFAULT_FRACTAL_DETAIL, seedHash } from '../../../../rust/bridge/terrai
 import { climateOf, type TerrainData, type TerrainSettings } from '../../../../rust/bridge/terrain';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
 import { createTerrainRenderer, requestedTerrainBackend, type TerrainRenderer } from '../../ui/terrainRenderer';
-import { MAP_GPU_FAILED_MESSAGE, MAP_GPU_LIGHTER_MESSAGE, MapContextLostError, enterMapGpuLight, isMapContextLost, noteMapRenderer } from '../../ui/glContextRecovery';
+import { MAP_GPU_FAILED_MESSAGE, MAP_GPU_LIGHTER_MESSAGE, MapContextLostError, enterMapGpuLight, isMapContextLost, mapGpuLight, noteMapRenderer } from '../../ui/glContextRecovery';
 import { registerFantasyBrushes, isFantasyStyle, renderFantasyTerrain, prepareFantasyTerrain } from '../../../../rust/bridge/fantasyTerrain';
 import { fantasyClearance, prepareFantasyRaster, type FantasyRaster } from '../../ui/fantasyRaster';
 import { BackgroundJob, passKeys } from '../passes/pass';
-import { getDisplayQuality, reportDisplayRenderer } from '../../render/displayQuality';
+import { getDisplayQuality, reportDisplayRenderer, type ResolvedDisplayQuality } from '../../render/displayQuality';
 import type { GroundTileRenderer } from '../../render/live/contract';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
 import { nativeCitiesOf } from '../nativeProducts';
@@ -41,6 +42,9 @@ import { isUnderdarkBiome } from '../../gen/biomes';
 import { treeMix } from '../../render/treeSpecies';
 import { applyRenderColors } from '../../render/customColors';
 import { biomePalette } from '../../render/biomes';
+import { paperWoodsEnabled } from '../../render/style/resolve';
+import type { TerrainLook } from '../../ui/terrain/contract';
+import { lookVariant } from '../../ui/terrain/variant';
 import type { TreeSymbolLook } from '../../render/treeSymbols';
 import type { Rect4 } from '../../render/view';
 import { patchBackgroundCapture } from '../../ui/terrain/backgroundCapture';
@@ -208,9 +212,63 @@ export class GroundProducts implements Ground {
       noteDisplayFallback('ground: CPU raster', error);
     }
   }
+  /** The same terrain look is used by the map and desktop program preparation. */
+  terrainLook(displayLight?: boolean): TerrainLook {
+    const t = this.map.native!,
+      world = this.map.world!,
+      settings = this.map.settings!,
+      r = this.map.resolved!,
+      style = r.ground.style,
+      colors = r.palette.colors,
+      effective = displayTerrainSettings(settings, world.mapSize),
+      layers = this.map.layers(),
+      source = t.field ?? { n: t.resolution, floor: 0 };
+    return {
+      displayLight,
+      style,
+      colors,
+      lighting: r.ground.lighting,
+      layers,
+      groundCover: r.composition.vegetation.procedural,
+      treeSymbols: this.treeSymbols(),
+      ambience: r.composition.ambience,
+      waterLook: r.composition.networks.water.look,
+      coastWaves: r.composition.networks.water.waves,
+      crownDetail: r.composition.vegetation.crownDetail,
+      waterStyle: r.composition.networks.water.look === 'ink' ? r.palette.mapStyle : undefined,
+      independentCanopy: true,
+      mapWidth: t.width,
+      climate: climateOf(effective as TerrainSettings),
+      climateZone: effective.climateZone,
+      ...underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements, world.landuse?.farmsteads),
+      v2Season: r.ground.season,
+      v2Calendar: r.ground.calendar,
+      globalMin: t.globalMinHeight,
+      globalMax: t.globalMaxHeight,
+      contours: false,
+      contourStep: effective.relief === 'mountains' ? 40 : effective.relief === 'flat' ? 2 : 10,
+      flatRelief: effective.relief === 'flat',
+      refine: effective.refine ?? true,
+      sourceCell: t.width / source.n,
+      seed: seedHash(world.seed),
+      detail: effective.detailNoise ?? DEFAULT_FRACTAL_DETAIL,
+      floor: source.floor ?? 0,
+      frame: layers.frame,
+      background: terrainStyle(style, colors).palette.paper,
+    };
+  }
   /** GPU: look uniforms only. CPU: the terrain raster (the only thing re-rasterized). */
-  async terrainLookPass(): Promise<void> {
+  async terrainLookPass(displayLight?: boolean): Promise<void> {
     this.dropBackground();
+    this.terrainPaintLook = undefined;
+    if (this.gpuActive) {
+      this.base = undefined;
+      this.fantasy = undefined;
+      const look = this.terrainLook(displayLight);
+      this.gpu!.setLook(look);
+      this.terrainPaintLook = look;
+      return;
+    }
     const t = this.map.native!,
       world = this.map.world!,
       settings = this.map.settings!,
@@ -220,64 +278,41 @@ export class GroundProducts implements Ground {
     const effective = displayTerrainSettings(settings, world.mapSize),
       layers = this.map.layers(),
       lighting = r.ground.lighting;
-    if (this.gpuActive) {
-      const source = t.field ?? { n: t.resolution, data: t.height, floor: 0, cave: t.caveMask };
-      this.base = undefined;
-      this.fantasy = undefined;
-      this.gpu!.setLook({
-        style,
-        colors,
-        lighting,
-        layers,
-        groundCover: r.composition.vegetation.procedural,
-        treeSymbols: this.treeSymbols(),
-        ambience: r.composition.ambience,
-        waterLook: r.composition.networks.water.look,
-        coastWaves: r.composition.networks.water.waves,
-        crownDetail: r.composition.vegetation.crownDetail,
-        waterStyle: r.composition.networks.water.look === 'ink' ? r.palette.mapStyle : undefined,
-        independentCanopy: true,
-        mapWidth: t.width,
-        climate: climateOf(effective as TerrainSettings),
-        climateZone: effective.climateZone,
-        ...underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements, world.landuse?.farmsteads),
-        v2Season: r.ground.season,
-        v2Calendar: r.ground.calendar,
-        globalMin: t.globalMinHeight,
-        globalMax: t.globalMaxHeight,
-        contours: false,
-        contourStep: effective.relief === 'mountains' ? 40 : effective.relief === 'flat' ? 2 : 10,
-        flatRelief: effective.relief === 'flat',
-        refine: effective.refine ?? true,
-        sourceCell: t.width / source.n,
-        seed: seedHash(world.seed),
-        detail: effective.detailNoise ?? DEFAULT_FRACTAL_DETAIL,
-        floor: source.floor ?? 0,
-        frame: layers.frame,
-        background: terrainStyle(style, colors).palette.paper,
-      });
-      return;
-    }
     if (r.target === 'view2d' && layers.relief && r.ground.traits.family === 'material') {
       // Both Render3D and Render v2 otherwise need WebGL to produce their material rasters.
       const basePalette = terrainStyle(style, colors).palette;
       const palette = biomePalette(
         r.ground.traits.paperMap || isUnderdarkBiome(world.options.biome)
           ? basePalette
-          : { ...basePalette, hypso: [[0, '#9c9d68'], [0.2, '#8e9164'], [0.55, '#a79b82'], [1, '#a6a39c']], shade: 0.68 },
+          : {
+              ...basePalette,
+              hypso: [
+                [0, '#9c9d68'],
+                [0.2, '#8e9164'],
+                [0.55, '#a79b82'],
+                [1, '#a6a39c'],
+              ],
+              shade: 0.68,
+            },
         displayBiomeName(settings, world),
       );
       const [field, occupation] = await Promise.all([v2DisplayForestAsync(world, settings, r), this.groundOccupation()]);
       setRoadCanopy(field, occupation);
       const pixels = renderTerrainPixels(
         world,
-        { ...palette, paper: layers.water && t.globalMinHeight < 0 ? palette.seaFill : palette.paper, hypso: layers.hypsometry ? palette.hypso : [[0, palette.paper], [1, palette.paper]], hatch: 0, grain: 0.035 },
         {
-          pixels: 512,
-          lighting,
-          heightRange: { min: Math.max(0, t.globalMinHeight), max: Math.max(1, t.globalMaxHeight) },
-          canopy: field ? { color: palette.land.forest, coverageAt: (x, y) => forestCanopyAt(field, x, y, occupation) } : undefined,
+          ...palette,
+          paper: layers.water && t.globalMinHeight < 0 ? palette.seaFill : palette.paper,
+          hypso: layers.hypsometry
+            ? palette.hypso
+            : [
+                [0, palette.paper],
+                [1, palette.paper],
+              ],
+          hatch: 0,
+          grain: 0.035,
         },
+        { pixels: 512, lighting, heightRange: { min: Math.max(0, t.globalMinHeight), max: Math.max(1, t.globalMaxHeight) }, canopy: field ? { color: palette.land.forest, coverageAt: (x, y) => forestCanopyAt(field, x, y, occupation) } : undefined },
       );
       const canvas = document.createElement('canvas');
       canvas.width = pixels.w;
@@ -330,7 +365,8 @@ export class GroundProducts implements Ground {
         svg += `<defs><mask id="v2-water-only"><rect width="${t.width}" height="${t.width}" fill="white"/><path d="${terrainLandClip(t)}" fill="black" fill-rule="evenodd"/></mask></defs><g mask="url(#v2-water-only)">${sea}</g>`;
       }
       // Illustrated grounds have no shader to grade: night is one multiply over the raster, kept in the SVG so 2D and export agree.
-      if (r.composition.ambience === 'night' && r.ground.traits.fantasy) svg += `<rect width="${t.width}" height="${t.width}" fill="#26324f" style="mix-blend-mode:multiply"/>`;
+      const tint = ambienceLook(r.composition.ambience).illustrationTint;
+      if (tint && r.ground.traits.fantasy) svg += `<rect width="${t.width}" height="${t.width}" fill="${tint}" style="mix-blend-mode:multiply"/>`;
       // Relief hidden: no terrain raster carries the vegetation, it lies on the flat palette ground.
       let crowns = '';
       if (!layers.relief && this.map.exportLayers.terrain !== false) {
@@ -342,7 +378,7 @@ export class GroundProducts implements Ground {
           }
         } else if (isFantasyStyle(style) && r.vegetation.fantasy.forests) svg += renderFantasyTerrain(t, style, settingsForRender, { ...r.vegetation.fantasy, forestsOnly: true });
       }
-      if (r.composition.ambience === 'night') {
+      if (ambienceLook(r.composition.ambience).moonlight) {
         if (r.ground.traits.family === 'material') svg = moonlightSvg(svg, 'v2-ground-night');
         crowns = moonlightSvg(crowns, 'v2-canopy-night');
       }
@@ -361,13 +397,30 @@ export class GroundProducts implements Ground {
       };
     }
   }
+  private terrainPaintLook?: TerrainLook;
+  private woodsOwnership?: { look: TerrainLook; quality: ResolvedDisplayQuality; gpuLight: boolean; live: boolean; capture: boolean };
+
+  /** Paper woods are submitted only when this draw has a brush-enabled mode-zero ground program. */
+  ownsPaperWoods(capturing = false): boolean {
+    const look = this.terrainPaintLook;
+    if (!this.gpuActive || !look?.treeSymbols) return false;
+    const quality = getDisplayQuality(),
+      gpuLight = mapGpuLight();
+    let ownership = this.woodsOwnership;
+    if (ownership?.look !== look || ownership.quality !== quality || ownership.gpuLight !== gpuLight) {
+      const live = lookVariant(look, false),
+        capture = lookVariant({ ...look, displayLight: false }, false);
+      this.woodsOwnership = ownership = { look, quality, gpuLight, live: live.mode === 0 && live.brushes, capture: capture.mode === 0 && capture.brushes };
+    }
+    return capturing ? ownership.capture : ownership.live;
+  }
+
   /** The paper map's woods are drawn by the GPU ground (render/treeSymbols.ts) when its look is a parchment with tree
    * symbols and visible land use; the overlay then leaves the forest class out (CartographyDeps.groundTrees). */
-  treeSymbols(): TreeSymbolLook | undefined {
+  private treeSymbols(): TreeSymbolLook | undefined {
     const r = this.map.resolved,
       world = this.map.world;
-    if (!r || !world || r.ground.style !== 'parchment' || r.vegetation.symbols !== 'canopy' || r.composition.vegetation.look !== 'symbols') return undefined;
-    if (!r.cartography.landuse || this.map.exportLayers.landuse === false || isUnderdarkBiome(world.options.biome)) return undefined;
+    if (!r || !world || !paperWoodsEnabled(r, this.map.exportLayers.landuse)) return undefined;
     const biome = displayBiomeName(this.map.settings, world);
     return { palette: applyRenderColors(biomePalette(r.palette.mapStyle, biome), r.palette.colors), ...treeMix(biome) };
   }

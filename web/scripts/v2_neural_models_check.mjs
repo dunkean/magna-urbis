@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Model downloads through the real V2 controls, including persistence across page loads. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -9,10 +9,10 @@ import { resolve } from 'node:path';
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
 const output = resolve('out/v2-neural-models');
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+let context;
 const report = { checks: [], errors: [] };
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  context = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 1000 } });
   await context.addInitScript(() => {
     let persistent = false;
     Object.defineProperties(navigator.storage, {
@@ -30,7 +30,7 @@ try {
       return put.call(this, request, response);
     };
   });
-  const page = await context.newPage();
+  const page = await capturePage(context);
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => report.errors.push(error.message));
   const payloads = { coarse: Buffer.alloc(8192, 1), base: Buffer.alloc(65536, 2), decoder: Buffer.alloc(8192, 3) };
@@ -142,8 +142,8 @@ try {
   await context.close();
 
   // Verify the actual prepared files as served by Vite, without starting neural inference.
-  const real = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
-  const realPage = await real.newPage();
+  context = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 1100 } });
+  const realPage = await capturePage(context);
   realPage.setDefaultTimeout(30000);
   realPage.on('pageerror', error => report.errors.push(error.message));
   await realPage.goto(`${base}/v2.html?empty&lang=fr`);
@@ -165,10 +165,9 @@ try {
   await realPanel.evaluate(el => el.scrollIntoView({ block: 'start' }));
   await realPage.screenshot({ path: resolve(output, 'models-downloaded-mobile-fr.png') });
   report.checks.push('Mobile panel fits a 390 px viewport');
-  await real.close();
   assert.deepEqual(report.errors, []);
 } finally {
   await writeFile(resolve(output, 'report.json'), JSON.stringify(report, null, 2));
-  await browser.close();
+  await context?.close();
 }
 console.log(JSON.stringify(report, null, 2));

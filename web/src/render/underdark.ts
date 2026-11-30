@@ -1,4 +1,5 @@
 /** Top-down underground cover, shared by SVG patterns, Canvas paths and the legend. */
+import { mapDrawing } from './style';
 import type { LandKind } from '../gen/types';
 import type { Palette } from './styles';
 import { panelSvg, type Prim } from './legend';
@@ -15,8 +16,8 @@ export interface FungalBedLook {
  * never a pale patch or a purple glyph. A vector map keeps its palette's bed tone (render/biomes.ts) and its ink; a
  * material ground (`natural`, the satellite looks) takes the compost of the floor shader (rust/bridge/
  * terrainRenderUnderdark.ts) with no outline. Engraving and blueprint keep their single ink. */
-export function fungalBedLook(pal: Palette, natural = false, night = pal.name === 'night'): FungalBedLook {
-  if (pal.name === 'engraving' || pal.name === 'blueprint') return { bed: pal.land.garden, cap: pal.treeInk, glow: pal.treeInk, edge: pal.farmInk };
+export function fungalBedLook(pal: Palette, natural = false, night = mapDrawing(pal).plantInk === 'twilight'): FungalBedLook {
+  if (mapDrawing(pal).singleInkFungi) return { bed: pal.land.garden, cap: pal.treeInk, glow: pal.treeInk, edge: pal.farmInk };
   if (natural) return { bed: night ? '#15120f' : '#231e19', cap: night ? '#6c6354' : '#877b66', glow: '#4f9f98' };
   return { bed: pal.land.garden, cap: night ? '#a3967e' : '#c4b595', glow: night ? '#5fb3a9' : '#7dbfb3', edge: pal.farmInk };
 }

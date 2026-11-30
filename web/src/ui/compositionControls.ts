@@ -1,11 +1,12 @@
+import { GROUND_STYLES, lightPresetSpec, basePresetSpec, STYLE_SPECS } from '../render/style';
 import { SEASON_CALENDAR_FIELDS } from '../../../rust/bridge/terrainRenderV2Zones';
 import { DIAGNOSTICS } from '../render/displayDiagnostics';
 import { POTENTIAL_IDS } from '../../../rust/bridge/resources';
-import { COAST_WAVES_DEFAULT, DEFAULT_CROWN_DETAIL, STYLE_IDS, GROUND_VARIANTS, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
+import { COAST_WAVES_DEFAULT, DEFAULT_CROWN_DETAIL, PRESET_IDS, STYLE_IDS, groundVariants, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
 import { DEFAULT_ROOF_MODE, type RoofMode } from '../render/roofMode';
 import { UNDERDARK_CAVERN_DEFAULTS } from '../render/underdarkCavern';
 import { TEXT_GROUPS, NAME_LEVELS, nameLevelValue, DEFAULT_TEXT, type TextGroup, type NameLevel } from '../render/textLayer';
-import { TERRAIN_STYLE_LIST, type TerrainStyle } from '../render/terrainStyle';
+import { type TerrainStyle } from '../render/terrainStyle';
 import { writeSettingPath, type ParameterField } from './parameterForm';
 import type { RenderSection, RenderText, SectionLevels } from './renderSettingsPanel';
 
@@ -78,23 +79,8 @@ export const limitationText: Record<string, string> = {
   'The 3D bench cannot drape footprints from retained building projections.': copy('The 3D bench cannot drape footprints from retained building projections.', 'Le banc 3D ne peut pas draper les emprises des projections de bâtiments conservées.'),
 };
 // Level 1 and 2: every row writes appearance.composition (render/composition.ts) and nothing else.
-export const STYLE_ENTRIES = [
-  ['minimal', 'Minimal', 'Minimal'],
-  ['atlas', 'Atlas', 'Atlas'],
-  ['cadastre', 'Cadastre', 'Cadastre'],
-  ['topographic', 'Topographic', 'Topographique'],
-  ['white', 'White', 'Blanc'],
-  ['satellite', 'Satellite', 'Satellite'],
-  ['satellite-2', 'Painted satellite', 'Satellite peint'],
-  ['parchment', 'Parchment', 'Parchemin'],
-  ['illustration', 'Illustration', 'Illustration'],
-] as const satisfies readonly (readonly [StyleId, string, string])[];
-const PRESET_ENTRIES = [
-  ...STYLE_ENTRIES.filter(entry => !isHiddenPreset(entry[0])).flatMap((entry): readonly (readonly [PresetId, string, string])[] =>
-    entry[0] === 'satellite' ? [entry, ['satellite-light', 'Satellite · Fast', 'Satellite · Rapide'] as const] : entry[0] === 'parchment' ? [entry, ['parchment-light', 'Parchment · Fast', 'Parchemin · Rapide'] as const] : [entry],
-  ),
-  ['custom', 'Custom', 'Personnalisé'],
-] as const;
+export const STYLE_ENTRIES = STYLE_IDS.map(id => [id, ...STYLE_SPECS[id].label] as const);
+const PRESET_ENTRIES = [...PRESET_IDS.filter(id => !isHiddenPreset(id)).map(id => [id, ...(lightPresetSpec(id) ?? basePresetSpec(id))!.label] as const), ['custom', 'Custom', 'Personnalisé']] as const;
 /** Options of the preset selects (English labels, translated by the shared messages). */
 export const PRESET_OPTIONS: readonly { value: string; label: string }[] = PRESET_ENTRIES.map(([value, en]) => ({ value, label: en }));
 const semanticEntries = [
@@ -103,34 +89,11 @@ const semanticEntries = [
   ['categorical', 'Category colours', 'Couleurs par catégorie'],
   ['outlines', 'Outline only', 'Contours seuls'],
 ] as const;
-const BUILDING_DETAIL_LABELS: Record<RoofMode, string> = {
-  minimal: 'low',
-  flat: 'medium',
-  v2: 'high',
-  v1: 'high*',
-  crafted: 'extra',
-};
-const styleFrench: Record<string, string> = {
-  'parchment-render': 'Satellite peint',
-  parchment: 'Parchemin',
-  watabou: 'Simple (classique)',
-  engraving: 'Gravure',
-  blueprint: 'Plan bleu',
-  illuminated: 'Enluminure',
-  topographic: 'Topographique',
-  white: 'Blanc',
-  night: 'Nocturne',
-  render3d: 'Render3D · Multi-échelle',
-  'fantasy-ink': 'Fantasy · Encre N&B',
-  'fantasy-color': 'Fantasy · Aquarelle',
-  'render-v2-substrate': 'Render v2 - Substrat',
-  'render-v2-moisture': 'Render v2 - Humidité',
-  'render-v2-vegetation': 'Render v2 - Végétation',
-  'render-v2-snow': 'Render v2 - Neige / glace',
-};
+const BUILDING_DETAIL_LABELS: Record<RoofMode, string> = { minimal: 'low', flat: 'medium', v2: 'high', v1: 'high*', crafted: 'extra' };
 export const variantLabel = (id: TerrainStyle): readonly [string, string] => {
-  const style = TERRAIN_STYLE_LIST.find(entry => entry.id === id);
-  return [style?.traits.fantasy === 'ink' ? 'Fantasy · Black & white ink' : style?.traits.fantasy === 'color' ? 'Fantasy · Watercolour' : (style?.label ?? id), styleFrench[id] ?? style?.label ?? id];
+  const spec = GROUND_STYLES[id];
+  const label = spec?.definition.label ?? id;
+  return spec?.variantLabel ?? [label, label];
 };
 export const compositionFields: Record<string, ParameterField> = Object.fromEntries(
   [
@@ -146,7 +109,7 @@ export const compositionFields: Record<string, ParameterField> = Object.fromEntr
       'Ground variant',
       'Variante du fond',
       STYLE_IDS.filter(look => !isHiddenPreset(look))
-        .flatMap(look => GROUND_VARIANTS[look])
+        .flatMap(look => groundVariants(look))
         .map(id => [id, ...variantLabel(id)] as const),
     ),
     flag('composition.ground.contours', 'Contour lines', 'Courbes de niveau'),
@@ -328,7 +291,10 @@ export const LANDUSE_CLASS_ROWS = LAND_KINDS.map(kind => `composition.landuse.cl
 /** Pure recipe edit, shared by every appearance panel. */
 export function writeCompositionField(recipe: CompositionRecipe, key: string, value: unknown): CompositionRecipe {
   if (key === 'preset') return value === 'custom' ? recipe : presetComposition(value as PresetId);
-  if (key === 'ground.look') return withGroundVariant(recipe, GROUND_VARIANTS[value as StyleId][0]);
+  if (key === 'ground.look') {
+    const look = value as StyleId;
+    return withGroundVariant(recipe, groundVariants(look)[0], look);
+  }
   if (key === 'ground.variant') return withGroundVariant(recipe, value as TerrainStyle);
   const next = structuredClone(recipe);
   writeSettingPath(next, key, value);

@@ -1,7 +1,7 @@
 // Compare V2 generation backends and thread modes through the same stage chain.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { assertV2Backend, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { assertV2Backend, capturePage, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 
 const args = process.argv.slice(2);
@@ -38,8 +38,9 @@ for (const { id, backend, source, compute, threads } of cases) {
       if (option('only', '')) process.exitCode = 1;
       continue;
     }
-    browser = compute === 'gpu' ? await launchWebGpuChrome() : await launchV2Chrome({ gpu });
-    const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+    const viewport = { width: 1600, height: 1000 };
+    browser = compute === 'gpu' ? await launchWebGpuChrome({ viewport }) : await launchV2Chrome({ gpu, viewport });
+    const page = await capturePage(browser);
     await openV2(page, url, { profile: backend === 'native' ? 'local' : 'web', localServer, pythonServer, ...(threads ? { threads } : {}) });
     if (gpu) row.renderer = await require4090(page);
     await page.evaluate(patch => window.__v2Test.prepareRegion(patch), {

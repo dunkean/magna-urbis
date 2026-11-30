@@ -2,7 +2,7 @@ import './vectorWaterWasm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadRenderGeometry } from '../../rust/bridge/renderGeometry';
 import { presetComposition } from '../src/render/composition';
-import { resolveAppearance } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { renderSvg } from '../src/render/svg';
 import { appearanceDisplayOptions, svgOptionsForDisplay } from '../src/v2/appearance';
 import { defaultSettings } from '../src/v2/settings';
@@ -12,7 +12,7 @@ beforeAll(() => loadRenderGeometry());
 describe('topographic line view', () => {
   it('keeps the networks and cities while turning off relief, cover and filled land use', () => {
     const composition = presetComposition('topographic');
-    const r = resolveAppearance({ style: 'topographic', composition }, { mapStyle: 'topographic' }, { nativeCities: true }, 'view2d');
+    const r = resolveStyle({ style: 'topographic', composition }, { mapStyle: 'topographic' }, { nativeCities: true }, 'view2d');
     expect(r.ground).toMatchObject({ contours: true, layers: { relief: false, water: true } });
     expect(r.vegetation).toMatchObject({ forest: { enabled: false } });
     expect(r.cartography).toMatchObject({ landuse: false, roads: true, painted: false });

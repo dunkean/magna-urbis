@@ -1,3 +1,4 @@
+import { cityPaletteLook } from './style/cityPalette';
 import type { CityLod, CityPalette, CityParcel, CityScene } from './cityCanvas';
 import { CITY_LOD_LIMITS, SpatialBins, shapeBox } from './cityCanvas';
 import type { LotEnclosure, Point, ResolvedEnclosure, Shape } from '../../../rust/bridge/urban';
@@ -1144,7 +1145,7 @@ function strokesOf(scene: CityScene): Stroke[] {
 export function drawLotEnclosures(ctx: CanvasRenderingContext2D, scene: CityScene, o: LotEnclosureDraw): void {
   if (!scene.lotEnclosures?.length || o.lod === 'far') return;
   const px = o.mpp,
-    mono = o.palette === 'parchment' || o.palette === 'ink';
+    mono = !!cityPaletteLook(o.palette).monochrome;
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';

@@ -6,6 +6,7 @@
  * strokes and the wait for paths still in the worker. Called by the cartography's semantic hook and by the captures,
  * which await the paths of their scale first.
  */
+import { GROUND_STYLES } from '../../render/style';
 import { RecOnlyPath2D } from '../../render/gpu/path';
 import { RecordingCanvas, RecordingContext } from '../../render/gpu/recorder';
 import type { ContourTint, DisplayList } from '../../render/gpu/contract';
@@ -180,13 +181,13 @@ export class ContourInk implements Contours {
     const r = this.map.resolved!,
       terrain = this.map.native!,
       mode = contourDrawOf(r.composition.recipe);
-    const paths = cityContourPaths(terrain, look.landform, 0, r.composition.recipe.ground.variant === 'topographic', undefined, 'fixed', mode.sparse);
-    if (cityContourPathsPending(terrain, look.landform, 0, r.composition.recipe.ground.variant === 'topographic', 'fixed', mode.sparse)) {
+    const paths = cityContourPaths(terrain, look.landform, 0, !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours, undefined, 'fixed', mode.sparse);
+    if (cityContourPathsPending(terrain, look.landform, 0, !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours, 'fixed', mode.sparse)) {
       this.afterContours(this.contoursReady);
       return null;
     }
     const pal = terrainStyle(r.ground.style, r.palette.colors).palette,
-      plate = contourRaster(terrain, paths, pal, r.composition.recipe.ground.variant === 'topographic');
+      plate = contourRaster(terrain, paths, pal, !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours);
     this.liveTint.rgba = this.tint(pal, mode.opacity).rgba;
     if (this.livePlate?.plate !== plate) {
       const canvas = new RecordingCanvas(plate.worldSize, plate.worldSize);
@@ -249,7 +250,7 @@ export class ContourInk implements Contours {
     const look = this.contourLook(),
       terrain = this.map.native;
     if (!look || !terrain) return;
-    const topographic = this.map.resolved!.composition.recipe.ground.variant === 'topographic',
+    const topographic = !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours,
       mode = contourDrawOf(this.map.resolved!.composition.recipe);
     if (!topographic && mode.detail === 'zoom') cityFineContours(terrain, look.landform, scale, box);
     await cityContourPathsReady(terrain, look.landform, scale, topographic, mode.detail, mode.sparse);
@@ -258,7 +259,7 @@ export class ContourInk implements Contours {
   pendingAt(mpp: number): boolean {
     const look = this.contourLook();
     if (!look) return false;
-    const topographic = this.map.resolved!.composition.recipe.ground.variant === 'topographic',
+    const topographic = !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours,
       mode = contourDrawOf(this.map.resolved!.composition.recipe);
     // Other sets (fine blocks, ordinary zoom levels) are traced synchronously when painted: never missing.
     if (!topographic && mode.detail !== 'fixed') return false;
@@ -270,7 +271,7 @@ export class ContourInk implements Contours {
     const r = this.map.resolved,
       t = this.map.native,
       world = this.map.world;
-    if (!r || !t || !world || !r.ground.contours || this.map.exportLayers.terrain === false || (!this.map.layers().relief && r.composition.variant !== 'topographic') || t.caveMask.length || isFantasyStyle(r.ground.style)) return undefined;
+    if (!r || !t || !world || !r.ground.contours || this.map.exportLayers.terrain === false || (!this.map.layers().relief && !GROUND_STYLES[r.composition.variant].surveyContours) || t.caveMask.length || isFantasyStyle(r.ground.style)) return undefined;
     // The appearance revision also changes when settings are edited in place. Deriving the entire terrain recipe
     // just to read its relief in every region-key/readiness query otherwise allocates on every navigation frame.
     if (!this.landform || this.landform.revision !== this.map.townContent || this.landform.settings !== this.map.settings || this.landform.size !== world.mapSize) {
@@ -286,7 +287,7 @@ export class ContourInk implements Contours {
     const pal = terrainStyle(this.map.resolved!.ground.style, this.map.resolved!.palette.colors).palette,
       sc = 1 / mpp;
     const farLight = light && sc < 1;
-    const topographic = this.map.resolved!.composition.recipe.ground.variant === 'topographic',
+    const topographic = !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours,
       mode = contourDrawOf(this.map.resolved!.composition.recipe);
     if (mode.detail === 'fixed' || topographic) {
       const paths = cityContourPaths(this.map.native!, look.landform, 0, topographic, undefined, 'fixed', mode.sparse);

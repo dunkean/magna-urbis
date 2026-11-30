@@ -6,6 +6,7 @@
  * drawRoofedBuildings) paints what these rules return; the GPU town (cityGlStyle.ts) writes the same values into its
  * per-feature tables and applies the frame-dependent ones (grain level and strength, rims) in its shader.
  */
+import { cityPaletteLook } from '../style/cityPalette';
 import type { CityBuilding, CityLod, CityPalette, CityRoofs, CityView } from './model/contract';
 import type { RenderColors } from '../customColors';
 import { COVER_GRAINS, coverGrainFrame, roofGrain } from '../buildingMaterials';
@@ -39,9 +40,7 @@ export interface BuildingsShownInput {
 export const farTownShown = (o: BuildingsShownInput): boolean => !!o.farTown && o.buildingsVisible && o.view === 'buildings' && !o.footprint && o.diagnostic === 'none' && !o.houseRenderer && !CITY_LOD_OFF;
 /** The building bodies are drawn. */
 export const buildingsShown = (o: BuildingsShownInput): boolean =>
-  o.buildingsVisible &&
-  (o.footprint || (o.farTown && o.houseRenderer && o.view === 'buildings') || (farTownShown(o) ? farTownBuildingsShown(o.mpp) : atLeast(o.lod, 'near'))) &&
-  (o.footprint || o.view === 'buildings' || o.view === 'roles');
+  o.buildingsVisible && (o.footprint || (o.farTown && o.houseRenderer && o.view === 'buildings') || (farTownShown(o) ? farTownBuildingsShown(o.mpp) : atLeast(o.lod, 'near'))) && (o.footprint || o.view === 'buildings' || o.view === 'roles');
 /** Roof pans and cast shadows are drawn over the bodies. */
 export const roofPansShown = (o: Pick<BuildingsShownInput, 'view' | 'footprint' | 'diagnostic'> & { planPath?: PlanPath }): boolean => !o.footprint && (!!o.planPath || (o.view === 'buildings' && o.diagnostic !== 'uses'));
 
@@ -63,7 +62,7 @@ export const FOOTPRINT_EDGE_PX = 0.4;
 /** Fill, outline and outline width of a building body. `roofed`: the town has roof pans (the body is then the wall
  * base under them). Party walls: every body keeps a dark edge, so adjoining houses of a row stay distinct. */
 export function buildingBody(f: BuildingFrame, b: CityBuilding, roofed: boolean): { fill: string; stroke: string; strokeAlpha: number; widthPx: number } {
-  const parchment = f.palette === 'parchment',
+  const parchment = !!cityPaletteLook(f.palette).engravedPlan,
     tint = planBuildingColors(b, f.footprint ? 'terrain' : f.palette);
   const fill =
     f.view === 'roles'
@@ -76,7 +75,7 @@ export function buildingBody(f: BuildingFrame, b: CityBuilding, roofed: boolean)
     strokeAlpha = painted && !b.landmark ? 0.8 : 1;
   if (!f.footprint && b.stilts) return { fill, stroke: '#514431', strokeAlpha, widthPx: 0.6 };
   // An earth-sheltered mound on a natural ground stands in its cut bank (turfLook.ts).
-  if (!f.footprint && !painted && f.palette === 'terrain' && f.view === 'buildings' && f.diagnostic === 'none' && !f.colors?.building && !f.colors?.buildingEdge && turfCover(b.material?.cover, b.material?.wall))
+  if (!f.footprint && !painted && !!cityPaletteLook(f.palette).naturalMaterials && f.view === 'buildings' && f.diagnostic === 'none' && !f.colors?.building && !f.colors?.buildingEdge && turfCover(b.material?.cover, b.material?.wall))
     return { fill, stroke: TURF_LOOK.ring.ink, strokeAlpha: TURF_LOOK.ring.alpha, widthPx: TURF_LOOK.ring.widthPx };
   return { fill, stroke: painted && !f.colors?.buildingEdge ? (b.landmark ? '#e2d3a6' : '#1f1811') : buildingEdgeInk(f.colors, f.footprint, parchment), strokeAlpha, widthPx: buildingEdgePx(f.footprint, parchment) };
 }
@@ -88,7 +87,7 @@ const MASONRY = /^(brick|stone|coral|concrete|ashlar)$/;
  * for (its beige, its grey, the darker or warmer glass of a tower: buildingPalette.ts tintedWallColor, shared with
  * the 3D meshes); the drawn plans keep their own conventions. `material`: the wall material. */
 function tintedWall(wall: string, tint: string | undefined, palette: CityPalette, material = ''): string {
-  if (!tint || palette !== 'terrain') return wall;
+  if (!tint || !cityPaletteLook(palette).naturalMaterials) return wall;
   const v = parseInt(wall.slice(1), 16),
     c = tintedWallColor([((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255], tint, material);
   return (
@@ -109,9 +108,9 @@ export const SATELLITE_SHADOW_OPACITY = 0.32;
  * lighter than that tint in every channel). */
 export function castShadowFill(palette: CityPalette, night: boolean, snowAltitude?: number, satellite = false): string {
   if (satellite && !night) return `rgba(20,27,34,${SATELLITE_SHADOW_OPACITY})`;
-  if (palette === 'parchment') return 'rgba(0,0,0,0.2)';
-  const snow = palette === 'terrain' && !night ? mapGroundSnow(snowAltitude) : -1;
-  if (palette !== 'terrain') return 'rgba(0,0,0,0.3)';
+  if (!!cityPaletteLook(palette).engravedPlan) return 'rgba(0,0,0,0.2)';
+  const snow = !!cityPaletteLook(palette).naturalMaterials && !night ? mapGroundSnow(snowAltitude) : -1;
+  if (!cityPaletteLook(palette).naturalMaterials) return 'rgba(0,0,0,0.3)';
   if (snow > 0.3) return 'rgba(22,38,70,0.36)';
   return snow >= 0 ? 'rgba(10,14,24,0.4)' : 'rgba(0,0,0,0.4)';
 }
@@ -162,7 +161,7 @@ interface RoofFrameInput {
 /** Roofs take the cover grain on a natural ground (the terrain palette) and on the painted satellite ground (the
  * parchment palette under rendered roads, Satellite painted): there the grain lies over the painted roof colours of its
  * palette, which keep their tint (the grain is mean-centred). Ink plans, the paper map and night stay flat. */
-export const roofsGrained = (palette: CityPalette, rendered: boolean): boolean => palette === 'terrain' || (rendered && palette === 'parchment');
+export const roofsGrained = (palette: CityPalette, rendered: boolean): boolean => !!cityPaletteLook(palette).naturalMaterials || (rendered && !!cityPaletteLook(palette).engravedPlan);
 export interface RoofFrame {
   palette: CityPalette;
   night: boolean;
@@ -178,9 +177,9 @@ export interface RoofFrame {
 }
 export function roofFrame(o: RoofFrameInput): RoofFrame {
   const custom = (o.diagnostic === 'none' && o.colors?.building) || undefined,
-    parchment = o.palette === 'parchment';
+    parchment = !!cityPaletteLook(o.palette).engravedPlan;
   const day = !o.night && !custom && o.diagnostic === 'none',
-    natural = o.palette === 'terrain' && day,
+    natural = !!cityPaletteLook(o.palette).naturalMaterials && day,
     painted = day && !natural && !o.cave && roofsGrained(o.palette, !!o.rendered);
   // A rim is about half a metre wide: under a device pixel it stays part of the roof.
   const device = o.mpp / (o.dpr || 1),
@@ -215,7 +214,7 @@ export function roofPanPaint(f: RoofFrame, item: CityBuilding, roofs: CityRoofs,
       : planRoofColor(item, roofs, k, f.palette, f.custom, f.painted && !roofs.flat?.[k] ? PAINTED_ROOF_RELIEF : 1);
   const aged = f.natural && !roofs.snow?.[k] && !wallRim ? weatheredRoof(base, roofs.light[k], item.age ?? 0.5, roofs.cover[k]) : base;
   // Grade after snow/material colour: a custom night ink must not leave daylight snow above it.
-  return { color: f.cave ? caveRoof(aged) : f.night ? nightRoof(aged, f.palette === 'parchment') : aged, gain: (f.natural || f.painted) && !wallRim ? grainGain(aged) : 0, wallRim };
+  return { color: f.cave ? caveRoof(aged) : f.night ? nightRoof(aged, !!cityPaletteLook(f.palette).engravedPlan) : aged, gain: (f.natural || f.painted) && !wallRim ? grainGain(aged) : 0, wallRim };
 }
 /** Opacity of the snow mantle of a patch holding `share` of a full mantle on a ground snowed at `ground`, before the
  * frame's uneven-snow strength. */
@@ -280,7 +279,7 @@ const shadowTints = new Map<string, [number, number, number, number]>();
 /** The cast shadow fill by day as a straight RGBA tint (the snow of the first building's ground, as the Canvas town's
  * shadow pass reads it). The plan path keeps black at 0.3 on every ground but parchment (planPath.ts). */
 export function castShadowTint(palette: CityPalette, planPath: PlanPath | undefined, snowAltitude?: number, satellite = false): [number, number, number, number] {
-  const css = planPath && palette !== 'parchment' ? 'rgba(0,0,0,0.3)' : castShadowFill(palette, false, snowAltitude, satellite);
+  const css = planPath && !cityPaletteLook(palette).engravedPlan ? 'rgba(0,0,0,0.3)' : castShadowFill(palette, false, snowAltitude, satellite);
   let tint = shadowTints.get(css);
   if (!tint) {
     const m = /rgba?\((\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?/.exec(css);

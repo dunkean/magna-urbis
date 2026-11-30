@@ -1,17 +1,12 @@
-import { chromium } from '../node_modules/playwright/index.mjs';
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, settleV2 } from './v2_browser_driver.mjs';
 
-const label = process.argv[2] ?? 'after',
+const label = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? 'after',
   village = process.argv.includes('--village');
 const out = resolve('out/canvas-budget-20261111');
 mkdirSync(out, { recursive: true });
-const tag = `mu-canvas-budget-${label}-${Date.now()}`,
-  udd = resolve(out, tag);
-process.env.VK_LOADER_DEVICE_ID_FILTER = '0x2684';
-execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = 0xFFFE00`]);
 const samples = [],
   phases = {},
   start = Date.now();
@@ -28,16 +23,19 @@ const mark = value => {
   console.log(value, phases[value]);
 };
 try {
-  browser = await chromium.launchPersistentContext(udd, { channel: 'chrome', headless: true, viewport: { width: 1600, height: 1000 }, locale: 'en-US', args: ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'] });
-  browserPid = Number(
-    execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match '${tag}' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8' }).trim(),
-  );
+  browser = await launchV2Chrome({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  const cdp = await browser.browser().newBrowserCDPSession();
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+  await cdp.detach();
+  browserPid = processInfo.find(p => /^browser$/i.test(p.type))?.id;
+  const gpuPid = processInfo.find(p => /^gpu$/i.test(p.type))?.id;
+  if (!browserPid || !gpuPid) throw new Error('Chrome did not report its browser and GPU processes');
   // Separate process: sampling continues while the renderer's main thread is busy.
   monitor = execFile('powershell.exe', [
     '-NoProfile',
     '-Command',
-    `while ($true) { $sampleClock = [Diagnostics.Stopwatch]::StartNew(); Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match '${tag}' -and $_.CommandLine -match '--type=gpu-process' } | ForEach-Object { Write-Output "$($_.ProcessId) $($_.PrivatePageCount)" }; Start-Sleep -Milliseconds ([Math]::Max(1, 2000 - $sampleClock.ElapsedMilliseconds)) }`,
-  ]);
+    `while ($p = Get-Process -Id ${gpuPid} -ErrorAction SilentlyContinue) { Write-Output "$($p.Id) $($p.PrivateMemorySize64)"; Start-Sleep -Seconds 2 }`,
+  ], { windowsHide: true });
   monitor.stdout.on('data', data => {
     for (const line of String(data).trim().split(/\r?\n/)) {
       const [pid, bytes] = line.trim().split(/\s+/).map(Number);
@@ -60,7 +58,7 @@ try {
       }
     }
   });
-  const page = browser.pages()[0];
+  const page = await capturePage(browser);
   await page.route('**/src/render/canvas.ts*', async route => {
     const response = await route.fetch();
     let body = await response.text();
@@ -81,7 +79,6 @@ try {
   }, 600000);
   try {
     await page.goto('http://127.0.0.1:5199/v2.html?test=1&quality=full&lang=en&source=procedural&profile=local&localServer=http://127.0.0.1:8791', { waitUntil: 'domcontentloaded', timeout: 120000 });
-    await require4090(page);
     await page.waitForFunction(() => window.__v2Test?.ready, null, { timeout: 120000 });
     mark('ready');
     const request = village
@@ -117,6 +114,7 @@ try {
     await page.waitForFunction(() => window.__canvasFrames.some(f => f.live && f.rasterPending === 0 && f.t >= window.__viewAt && f.view.scale === window.__targetView.scale), null, { timeout: 180000 });
     mark('full-live-frame');
     await page.waitForTimeout(3000);
+    await settleV2(page);
     mark('capture-start');
     await page.evaluate(() => window.__v2Test.prepareCapture());
     mark('capture-end');

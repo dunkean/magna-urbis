@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
@@ -13,9 +13,9 @@ const style = option('style', 'atlas');
 const only = option('only', '');
 const maps = JSON.parse(readFileSync(join(decors, 'index.json'), 'utf8')).decors.filter(map => map.tags?.kit === 'city' && map.id.startsWith(only));
 if (!maps.length) throw new Error(`No city decors match ${only}`);
-const browser = await launchV2Chrome();
+const browser = await launchV2Chrome({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
 try {
-  const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
+  const page = await capturePage(browser);
   for (const { id } of maps) {
     const path = join(decors, `${id}${style === 'atlas' ? '' : '-' + style}.png`);
     if (!args.includes('--force') && existsSync(path)) continue;

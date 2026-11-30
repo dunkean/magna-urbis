@@ -20,6 +20,8 @@
  */
 import { RenderReadiness } from '../render/renderReadiness';
 import { noteLiveUnit } from '../render/live/liveStats';
+import { getDisplayQuality } from '../render/displayQuality';
+import type { StyleReportInput } from '../render/style/report';
 import type { MaterialRasterContext } from '../../../rust/bridge/terrainMaterialContext';
 import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
@@ -43,6 +45,8 @@ import { Miniature } from './display/miniature';
 import { DisplayReadiness, type FrameState } from './display/readiness';
 import { TownProducts } from './display/townProducts';
 import { WaterProducts } from './display/waterProducts';
+import { terrainRendererBackend, terrainRendererCanvas } from '../ui/terrainRenderer';
+import type { NativeCityMapStats } from './nativeCityMap';
 
 /** What draws the map now: the 2D ground (GPU backend or CPU raster), the view in charge and the tilted view. */
 export interface MapDisplayReport {
@@ -189,6 +193,28 @@ export class MapRenderer {
       ...(map.stats.style ? { style: String(map.stats.style) } : {}),
       compiling: !!ground.programWork,
       ...(error ? { programError: error instanceof Error ? error.message : String(error) } : {}),
+    };
+  }
+  /** Existing frame evidence for the on-demand style diagnostics. */
+  styleReportInput(): StyleReportInput {
+    const { ground, water, cartography } = this.products;
+    const gpu = ground.gpuActive ? ground.gpu : undefined;
+    const groundBackend = gpu ? (terrainRendererBackend(gpu) === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu';
+    const canvas = gpu && terrainRendererCanvas(gpu, ground.gpuCanvas);
+    const presentation = this.view.stylePresentation();
+    const groundProgram = presentation.presenter === 'capture' ? presentation.exact?.groundProgram : canvas?.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
+    return {
+      presentedLook: this.map.resolved,
+      presentation,
+      tier: getDisplayQuality(),
+      view: this.view.drawnFrame()?.view,
+      request: this.map.request?.id,
+      groundBackend,
+      groundProgram,
+      groundDrawMs: presentation.presenter === 'capture' ? presentation.exact?.groundDrawMs : presentation.presenter === 'fallback' ? gpu?.drawMs : undefined,
+      waterRegime: water.regime,
+      overlay: cartography.renderer?.lastStats(),
+      city: this.map.stats.city as NativeCityMapStats | undefined,
     };
   }
 

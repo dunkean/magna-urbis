@@ -1,12 +1,12 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const out = 'out/v2-editing';
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 const reveal = selector =>

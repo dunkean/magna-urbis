@@ -1,5 +1,5 @@
 /** Fixed-quality browser/WASM benchmark. Run before/after; no native executable or GPU is started. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { fileURLToPath } from 'node:url';
 import { mkdir, writeFile } from 'node:fs/promises';
 const web = fileURLToPath(new URL('..', import.meta.url))
@@ -9,8 +9,8 @@ const phase = process.env.MAGNA_BENCH_PHASE ?? 'after',
   base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5175';
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--disable-gpu', '--use-angle=swiftshader', '--enable-precise-memory-info', '--js-flags=--expose-gc'] });
-  const page = await browser.newPage();
+  browser = await launchV2Chrome({ gpu: false, args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] });
+  const page = await capturePage(browser);
   await page.goto(`${base}/v2.html?empty`, { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(
     async ({ web, phase }) => {

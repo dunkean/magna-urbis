@@ -27,9 +27,18 @@
  * 10. the canals are left to the Canvas overlay drawn above this renderer (gl/hostTools.cityGlOverlayLayers).
  * 11. gl/styleTables.planColorsSteps   flat footprints show in the buildings and roles views only.
  */
+import { GROUND_STYLES } from '../style';
+import type { TerrainStyle } from '../terrainStyle';
+import { cityPaletteLook } from '../style/cityPalette';
 import type { CityBuilding, CityPalette, CityRoofs, CityView } from './model/contract';
 import type { RenderColors } from '../customColors';
 import { planRoofColor, planShade } from '../cityBuildingPalette';
+
+/** Older plan hosts can select a ground for the town backdrop independently of the map. */
+export const paintedTownBackdrop = (): boolean => {
+  const style = globalThis.document?.documentElement.dataset.cityBackground;
+  return !!(style && GROUND_STYLES[style as TerrainStyle]?.paintedTownBackdrop);
+};
 
 /** Present on a frame of the plan path. */
 export interface PlanPath {
@@ -42,9 +51,9 @@ export const PAVED_ALPHA = 253 / 255;
  * so districts still read once the blocks are covered with roofs (near, close). */
 export const PAINTED_YARD = { earth: '#b3a27c', share: 0.45 } as const;
 /** The render background paints the plan (not on parchment, ink or natural grounds). */
-export const paintedPlan = (path: PlanPath | undefined, palette: CityPalette): boolean => !!path?.painted && palette !== 'parchment' && palette !== 'ink' && palette !== 'terrain';
+export const paintedPlan = (path: PlanPath | undefined, palette: CityPalette): boolean => !!path?.painted && !cityPaletteLook(palette).monochrome && !cityPaletteLook(palette).naturalMaterials;
 /** The render background paints the building edges (not on parchment or ink, not in a diagnostic colouring). */
-export const paintedBuildings = (path: PlanPath | undefined, palette: CityPalette, view: CityView, diagnostic: string): boolean => !!path?.painted && palette !== 'parchment' && palette !== 'ink' && view !== 'roles' && diagnostic !== 'uses';
+export const paintedBuildings = (path: PlanPath | undefined, palette: CityPalette, view: CityView, diagnostic: string): boolean => !!path?.painted && !cityPaletteLook(palette).monochrome && view !== 'roles' && diagnostic !== 'uses';
 /** Opacity of a pan's edge line on the plan path: crisp courses (tile, shingle, slate, bamboo) read as stripes, soft
  * ones (thatch, turf) as fuzz. Lines are drawn at one device pixel, so keep their opacity low. */
 const COVER_EDGE: Record<string, number> = { tile: 0.72, shingle: 0.72, slate: 0.68, bamboo: 0.72, metal: 0.65, thatch: 0.35, reed: 0.35, palm: 0.4, turf: 0.3, bark: 0.45, hide: 0.4, felt: 0.4, snow: 0.3 };

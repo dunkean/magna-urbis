@@ -1,11 +1,12 @@
 import { presetComposition, type CompositionRecipe } from '../src/render/composition';
 import { describe, expect, it } from 'vitest';
-import { resolveAppearance, type AppearanceInput } from '../src/render/appearanceRecipe';
+import { type AppearanceInput } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { BackgroundJob, PASS_ORDER, PASSES, PassState, ResourceCache, passKeys, type PassName } from '../src/v2/passes/pass';
 
 const revisions = { terrain: 1, roads: 2, landuse: 3, settlements: 4, names: 5, cities: { main: 6 } };
 const base = { mapStyle: 'parchment' as const };
-const keysOf = (a: AppearanceInput, v = revisions, mode: 'gpu' | 'cpu' = 'gpu', layers = {}) => passKeys({ r: resolveAppearance(a, base, { nativeCities: true }, 'view2d'), revisions: v, layers, mode, effective: 'e', forestEffective: 'f', worldSig: 'w' });
+const keysOf = (a: AppearanceInput, v = revisions, mode: 'gpu' | 'cpu' = 'gpu', layers = {}) => passKeys({ r: resolveStyle(a, base, { nativeCities: true }, 'view2d'), revisions: v, layers, mode, effective: 'e', forestEffective: 'f', worldSig: 'w' });
 /** Passes a PassState would run when moving from appearance `a` to `b`. */
 async function reruns(a: AppearanceInput, b: AppearanceInput, v2 = revisions, mode: 'gpu' | 'cpu' = 'gpu'): Promise<PassName[]> {
   const state = new PassState(),
@@ -34,7 +35,7 @@ describe('render passes', () => {
         c.effects.season = 0.9;
       });
     expect(await reruns(plain, autumn)).toEqual(['terrainLook']);
-    const waterKey = (a: AppearanceInput, climateZone: 'temperate' | 'arctic'): string => passKeys({ r: resolveAppearance(a, base, { nativeCities: true }, 'view2d'), revisions, layers: {}, mode: 'gpu', effective: 'e', climateZone, forestEffective: 'f', worldSig: 'w' }).water;
+    const waterKey = (a: AppearanceInput, climateZone: 'temperate' | 'arctic'): string => passKeys({ r: resolveStyle(a, base, { nativeCities: true }, 'view2d'), revisions, layers: {}, mode: 'gpu', effective: 'e', climateZone, forestEffective: 'f', worldSig: 'w' }).water;
     expect(waterKey(autumn, 'temperate')).toBe(waterKey(plain, 'temperate'));
     // A freeze is a new regime: the frozen rivers and lakes are drawn once, at the freeze.
     const winter = withEffects(c => {
@@ -76,6 +77,13 @@ describe('render passes', () => {
   it('land use, roads and painted rebuild the cartography only', async () => {
     expect(await reruns(v2, { ...v2, landuse: false })).toEqual(['cartography']);
     expect(await reruns(v2, { ...v2, roads: false })).toEqual(['cartography']);
+  });
+  it('refreshes the paper ground look when the export hides woods or their ink changes', () => {
+    const parchment: AppearanceInput = { style: 'parchment', composition: presetComposition('parchment') };
+    const before = keysOf(parchment);
+    expect(keysOf(parchment, revisions, 'gpu', { landuse: false }).terrainLook).not.toBe(before.terrainLook);
+    expect(keysOf({ ...parchment, colors: { forest: '#123456' } }).terrainLook).not.toBe(before.terrainLook);
+    expect(keysOf(parchment, revisions, 'gpu', { labels: false }).terrainLook).toBe(before.terrainLook);
   });
   it('city appearance re-runs the city pass only', async () => {
     expect(await reruns(v2, { ...v2, city: { palette: 'ink' } })).toEqual(['city']);

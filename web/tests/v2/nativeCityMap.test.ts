@@ -5,8 +5,9 @@ import type { CityDrawOptions, CityScene } from '../../src/render/cityCanvas';
 import type { BuildingRenderMetrics } from '../../src/render/urbanBuildingLod';
 import { createNativeCityMap } from '../../src/v2/nativeCityMap';
 import * as work from '../../src/render/workCount';
-import { resolveAppearance, URBAN_PLAN_LAYERS, type AppearanceInput } from '../../src/render/appearanceRecipe';
-const resolved = (a: AppearanceInput) => resolveAppearance(a, { mapStyle: a.style }, { nativeCities: true }, 'view2d');
+import { URBAN_PLAN_LAYERS, type AppearanceInput } from '../../src/render/appearanceRecipe';
+import { resolveStyle } from '../../src/render/style/resolve';
+const resolved = (a: AppearanceInput) => resolveStyle(a, { mapStyle: a.style }, { nativeCities: true }, 'view2d');
 
 const draw = vi.hoisted(() => vi.fn());
 const raster = vi.hoisted(() => vi.fn(() => undefined));

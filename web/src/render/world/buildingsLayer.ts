@@ -1,3 +1,5 @@
+import { ambienceLook } from '../style/ambience';
+import { cityPaletteLook } from '../style/cityPalette';
 /**
  * Building volumes created by worldVolumes and drawn by the live compositor after the draped town, against its terrain depth.
  * Selects block/cell levels by screen size, protecting buildings over DETAILED_PIXELS from budget demotion. Unbuilt levels
@@ -262,7 +264,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       season = roofSeasonKey(),
       key = JSON.stringify({ ...nextAppearance, ambience: undefined, lightsOn: undefined }) + season + (nextLook ? '|' + nextLook.frame.key : ''),
       shape = meshKey(nextAppearance, season);
-    const isNight = nextAppearance.ambience === 'night';
+    const isNight = ambienceLook(nextAppearance.ambience).moonlight;
     night = isNight ? ((nextAppearance.lightsOn ?? isNight) ? 1 : 2) : 0;
     if (!dirty && nextScene === scene && nextHeights === heights && key === appearanceKey && shape === shapeKey && nextLook === look && (nextScene || !adopting || options.composing?.())) return;
     const sameTown = !dirty && nextScene === scene && nextHeights === heights && !!scene && !!heights,
@@ -655,7 +657,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           gl.uniform1f(u.uRise, rise);
           // The same camera ramp raises the relief over the first 14 degrees. Keep close-up material detail.
           const palette = look?.frame.palette;
-          const strength = palette === 'terrain' ? 1 : palette === 'parchment' ? 0.65 : 0;
+          const strength = cityPaletteLook(palette).snowBreakup ?? 0;
           const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' || roof === 'v1' ? 0 : strength * (1 - rise);
           const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
           const groundKey = roadGroundKey();

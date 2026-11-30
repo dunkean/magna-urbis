@@ -4,9 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
-import { launchV2Chrome, require4090 } from './v2_browser_driver.mjs';
-import { launchWebGpuChrome } from './webgpu_headless.mjs';
+import { capturePage, captureProfile, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2),
@@ -86,8 +84,8 @@ function save() {
 }
 
 // Page-side diff: decode both PNGs with the browser, return numbers and a diff PNG (red where > 24, else gray x4).
-async function diffInBrowser(cmp, aBuf, bBuf) {
-  return cmp.evaluate(
+async function diffInBrowser(page, aBuf, bBuf) {
+  return page.evaluate(
     async ([a, b]) => {
       const load = async s => {
         const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${s}`)).blob());
@@ -136,28 +134,16 @@ async function diffInBrowser(cmp, aBuf, bBuf) {
   );
 }
 
-let browser, page, cmp;
+let browser, page;
 const timer = setTimeout(() => {
   meta.failure = 'Run exceeded 20 minutes; stopped without retry';
   save();
   browser?.close().finally(() => process.exit(2));
 }, 1200000);
 try {
-  browser = args.includes('--webgpu') ? await launchWebGpuChrome() : await launchV2Chrome();
-  // Restrict only processes launched by this browser. Never select by image name.
-  if (process.platform === 'win32') {
-    try {
-      const cdp = await browser.newBrowserCDPSession();
-      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
-      meta.chromePids = processInfo.map(p => p.id);
-      execFileSync('powershell.exe', ['-NoProfile', '-Command', `$ids=@(${meta.chromePids.join(',')}); foreach($idValue in $ids){try{(Get-Process -Id $idValue -ErrorAction Stop).ProcessorAffinity=[IntPtr]0xFFFE00}catch{}}`], { stdio: 'ignore' });
-      await cdp.detach();
-    } catch (e) {
-      meta.notes.push(`Affinity: ${e.message}`);
-    }
-  }
-  page = await browser.newPage({ viewport: meta.viewport, deviceScaleFactor: 1 });
-  cmp = await browser.newPage(); // scratch page for PNG decoding and diffing
+  const webgpu = args.includes('--webgpu');
+  browser = await launchV2Chrome({ backend: webgpu && process.platform === 'win32' ? 'd3d11' : 'vulkan', webgpu, viewport: meta.viewport, deviceScaleFactor: 1 });
+  page = await capturePage(browser);
   page.on('crash', () => {
     meta.notes.push(`Page crashed at ${elapsed()} ms`);
   });
@@ -177,7 +163,7 @@ try {
     }),
   );
   await page.goto(`http://127.0.0.1:${port}/${meta.page}?test=1${args.includes('--plain') ? '' : '&quality=full'}&lang=fr&source=procedural${args.includes('--webgpu') ? '&renderer=webgpu' : ''}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
-  meta.renderer = await require4090(page);
+  meta.renderer = captureProfile(browser).renderer;
   await page.locator('#map-style').waitFor();
   await page.waitForTimeout(6000);
   if (!(await page.evaluate(() => !!globalThis.__muVectorEngine?.get))) throw Error('globalThis.__muVectorEngine is missing on this page: build/serve a tree with src/render/vectorEngine.ts registered (see web/out/vector-gpu-2026-11-12/DESIGN.md)');
@@ -465,7 +451,7 @@ try {
       const base = `${style}-${zoom}`;
       const cpu = await capture('cpu', base),
         gpu = await capture('gpu', base);
-      const d = await diffInBrowser(cmp, cpu.buf, gpu.buf);
+      const d = await diffInBrowser(page, cpu.buf, gpu.buf);
       if (d.error) throw Error(`${base}: ${d.error}`);
       fs.writeFileSync(path.join(out, `${base}-diff.png`), Buffer.from(d.png, 'base64'));
       const pair = {

@@ -8,6 +8,7 @@
  * context only set the level of the next visit. On a phone a level that is too heavy does not show as slow frames but
  * as a lost GPU context, so it is not found by trying.
  */
+import { basePresetSpec } from '../render/style';
 import type { PresetId } from '../render/composition';
 import { SOFTWARE_GL } from '../render/softwareGl';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
@@ -100,7 +101,7 @@ export function decideMachineTier(s: MachineSignals, force?: MachineTier): TierD
 }
 /** The preset an untouched recipe shows at a level: Minimal needs the CPU renderer, Economy the fast Satellite/Parchment. */
 export function machineDefaultPreset(level: PerformanceLevel, full: PresetId): PresetId {
-  return level === 'minimal' ? 'minimal' : level === 'economy' && (full === 'satellite' || full === 'parchment') ? `${full}-light` : full;
+  return level === 'minimal' ? 'minimal' : level === 'economy' ? (basePresetSpec(full)?.lightPreset ?? full) : full;
 }
 /** Handheld GPU families that compile and hold the full styles: Apple, and the flagship Adreno (650, 660, 730 and up),
  * Mali (G77, G78, G710 and up), Immortalis and Xclipse lines. A mid-range chip (an Adreno 619) loses its GPU context
@@ -191,8 +192,7 @@ const listeners = new Set<(decision: MachineDecision) => void>();
 export const machineDecision = (): MachineDecision => ({ ...decision });
 export const machineStyleProtected = (): boolean => protectedStyle;
 /** The hints the decision was made from, for the device journal. */
-export const machineSummary = (): string =>
-  signals ? `${signals.renderer || 'no WebGL2'}${signals.adapter?.name ? ` · WebGPU ${signals.adapter.name.trim()}` : ''}${compositor === false ? ' · compositor refused' : ''} · preference ${preference}` : 'not inspected';
+export const machineSummary = (): string => (signals ? `${signals.renderer || 'no WebGL2'}${signals.adapter?.name ? ` · WebGPU ${signals.adapter.name.trim()}` : ''}${compositor === false ? ' · compositor refused' : ''} · preference ${preference}` : 'not inspected');
 export const performancePreference = (): PerformancePreference => preference;
 /** The Adreno 619 can compose a light ground in 3D, but the satellite material can reset its graphics process. */
 export function prefersCpuSatelliteGround(choice: Pick<MachineDecision, 'handheld' | 'level'> = decision, renderer = signals?.renderer): boolean {
@@ -243,10 +243,10 @@ export function claimPerformancePreference(): boolean {
   }
 }
 /** A temporary context, released at once: whether WebGL2 starts, and on which renderer. */
-function probeWebgl2(): { webgl2: boolean; renderer: string } {
+export function probeWebgl2(powerPreference?: WebGLPowerPreference): { webgl2: boolean; renderer: string } {
   let gl: WebGL2RenderingContext | null = null;
   try {
-    gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: false });
+    gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: false, powerPreference });
   } catch {
     /* Privacy policy can deny context creation. */
   }
@@ -255,6 +255,8 @@ function probeWebgl2(): { webgl2: boolean; renderer: string } {
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
   return { webgl2: !!gl, renderer };
 }
+/** Reuses the startup probe for desktop shader-cache identity. */
+export const machineWebglRenderer = (): string => signals?.renderer ?? '';
 /** Compositor failures are capabilities, independent of an explicit style. Defer changes until its draw returns. */
 export function reportMachineCompositor(available: boolean): void {
   if (compositor === available) return;
@@ -317,11 +319,11 @@ export function reportMachineGpuLoss(): void {
 /** Deferred by the boot module until after client initialization. A tiny temporary GL context is released immediately.
  * Optional WebGPU adapter hints have a bounded wait; absence of WebGPU never implies slow WebGL.
  */
-export async function inspectMachine(): Promise<MachineDecision> {
+export async function inspectMachine(webglPreference?: WebGLPowerPreference): Promise<MachineDecision> {
   force = forcedMachineTier(new URLSearchParams(location.search).get('machine'));
   handheld = handheldDevice();
   learned = sessionLearned = handheld ? readLearned() : undefined;
-  signals = { ...probeWebgl2(), cores: navigator.hardwareConcurrency, memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory };
+  signals = { ...probeWebgl2(webglPreference), cores: navigator.hardwareConcurrency, memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory };
   let timer: number | undefined;
   try {
     const adapter = await Promise.race([

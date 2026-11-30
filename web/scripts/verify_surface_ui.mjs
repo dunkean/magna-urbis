@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { decodeDecor } from '../src/ui/decor.ts';
 import { decodeSurfaceBinary } from '../src/surface/binary.ts';
 import { validateSurfacePacket } from '../src/surface/packet.ts';
-import { launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
@@ -14,9 +14,9 @@ const out = resolve(option('out', 'out/surface/ui'));
 await mkdir(out, { recursive: true });
 const bytes = await readFile(source);
 const { meta, raster } = decodeDecor(bytes);
-const browser = await launchV2Chrome();
+const browser = await launchV2Chrome({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  const page = await capturePage(browser);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await openV2(page, option('url', V2_BASE), { quality: 'full', profile: 'web' });

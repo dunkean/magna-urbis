@@ -28,9 +28,9 @@ export function cityWaterwayPaths(layouts: readonly Layout[]): { water: Path2D; 
   }
   return paths;
 }
-export function drawCityWaterways(ctx: CanvasRenderingContext2D, layouts: readonly Layout[], mpp: number, color: string = CANAL.water): void {
+export function drawCityWaterways(ctx: CanvasRenderingContext2D, layouts: readonly Layout[], mpp: number, color: string = CANAL.water): boolean {
   // Towns without canals (nearly all) build no paths and touch no context state.
-  if (!layouts.some(layout => layout.structure?.waterways?.length)) return;
+  if (!layouts.some(layout => layout.structure?.waterways?.length)) return false;
   const paths = cityWaterwayPaths(layouts);
   ctx.save();
   ctx.lineWidth = Math.max(0.4, mpp * 0.6);
@@ -41,4 +41,5 @@ export function drawCityWaterways(ctx: CanvasRenderingContext2D, layouts: readon
   ctx.fill(paths.bridges);
   ctx.stroke(paths.bridges);
   ctx.restore();
+  return true;
 }

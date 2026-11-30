@@ -1,5 +1,5 @@
 /** V2 panel: real inputs, persistence, disabled tokens and responsive bounds. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -7,9 +7,9 @@ import { resolve } from 'node:path';
 const v2 = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5187/v2.html';
 const output = resolve('out/render-settings-panel');
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });
 const report = { checks: [], errors: [] };
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser);
 page.setDefaultTimeout(30000);
 page.on('pageerror', error => report.errors.push(error.message));
 await page.addInitScript(() => {

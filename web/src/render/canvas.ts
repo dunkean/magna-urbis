@@ -14,6 +14,7 @@
  * and the miniature (furniture.ts), the host of the live overlay layer (liveHost.ts). This function assembles them and
  * owns the scene updates.
  */
+import { mapDrawing } from './style';
 import { cavernDisplayWorld } from './cavernDisplay';
 import { renderView } from '../gen/settlements/merge';
 import { biomePalette } from './biomes';
@@ -57,11 +58,12 @@ export function createCanvasRenderer(canvas: CanvasLike, world0: World, style: M
     if (nextSource.seed !== sourceWorld.seed) c.cavernRockImg = undefined;
     if (terrainChanged || nextScene.poly.get('sea') !== scene.poly.get('sea') || nextScene.poly.get('lakes') !== scene.poly.get('lakes')) c.landPath = undefined;
     if (terrainChanged) {
-      c.terrainImg = c.waterImg = undefined;
+      c.resetTerrain();
+      c.waterImg = undefined;
       c.cache.clear();
       tiles.rasterCache.clear();
     }
-    if (c.deps.terrain && nextSource.landuse?.areas !== sourceWorld.landuse?.areas) c.terrainImg = undefined;
+    if (c.deps.terrain && nextSource.landuse?.areas !== sourceWorld.landuse?.areas) c.resetTerrain();
     if (nextScene.density?.cov !== scene.density?.cov) c.densityImg = undefined;
     if (nextScene.furrows !== scene.furrows) c.furrowCache.clear();
     // Forest sprite atlas rows encode the biome-dependent conifer choice.
@@ -131,9 +133,9 @@ export function createCanvasRenderer(canvas: CanvasLike, world0: World, style: M
       Object.assign(deps, look);
       const symbolsChanged = vegetation !== deps.vegetation || brushes !== deps.brushes;
       c.syncPalette(symbolsChanged || JSON.stringify(colors) !== JSON.stringify(deps.colors));
-      if (symbolsChanged || (previous.name === 'parchment') !== (c.pal.name === 'parchment')) c.treeMarks.clear();
+      if (symbolsChanged || mapDrawing(previous).engravedVegetation !== mapDrawing(c.pal).engravedVegetation) c.treeMarks.clear();
       if (previous !== c.pal) names.setText(names.text());
-      c.terrainImg = undefined;
+      c.resetTerrain();
       tiles.suspendStepwise();
       tiles.dropLastPicture();
     },
@@ -170,7 +172,8 @@ export function createCanvasRenderer(canvas: CanvasLike, world0: World, style: M
       c.furrowCache.clear();
       tiles.rasterCache.clear();
       tiles.mapPyramid.clear();
-      c.terrainImg = c.waterImg = c.densityImg = c.cavernRockImg = undefined;
+      c.resetTerrain();
+      c.waterImg = c.densityImg = c.cavernRockImg = undefined;
     },
   };
 }

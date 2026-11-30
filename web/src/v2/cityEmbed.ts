@@ -1,4 +1,5 @@
 /** FMG displays a real V2 town with a compact plan and optional studio looks. */
+import { embedStyle } from '../render/style';
 import CityWorker from './cityEmbed.worker?worker';
 import { cityEmbedEditorUrl, cityEmbedHints, cityEmbedSource, cityEmbedView } from './cityEmbedInput';
 import { compactPreviewKey, readCompactPreview, saveCompactPreview, readCityView, saveCityView, readCityWorld, saveCityWorld, type SavedCityView } from './cityEmbedCache';
@@ -19,7 +20,11 @@ if (window.parent === window && !current.hash && [...current.searchParams.keys()
 }
 let hostLanguage = '';
 if (window.parent !== window) {
-  try { hostLanguage = window.parent.document.documentElement.lang; } catch { /* Cross-origin hosts pass lang in the preview URL. */ }
+  try {
+    hostLanguage = window.parent.document.documentElement.lang;
+  } catch {
+    /* Cross-origin hosts pass lang in the preview URL. */
+  }
 }
 const language = embedLocale(current.searchParams.get('lang') ?? '', hostLanguage, ...(navigator.languages.length ? navigator.languages : [navigator.language]));
 await loadEmbedLocale(language);
@@ -50,7 +55,9 @@ const housesButton = document.querySelector<HTMLButtonElement>('#houses')!;
 const planButton = document.querySelector<HTMLButtonElement>('#plan')!;
 const paintedButton = document.querySelector<HTMLButtonElement>('#painted')!;
 const views = [planButton, detailedButton, paintedButton, housesButton];
-document.querySelectorAll<HTMLElement>('.icon[aria-label], #open').forEach(icon => { icon.title = icon.getAttribute('aria-label')!; });
+document.querySelectorAll<HTMLElement>('.icon[aria-label], #open').forEach(icon => {
+  icon.title = icon.getAttribute('aria-label')!;
+});
 
 function iconLabel(icon: HTMLElement, label: string, sprite: string) {
   icon.title = translate(label);
@@ -242,9 +249,12 @@ function start(): void {
         saveTimer = setTimeout(() => {
           if (!disposed && root.dataset.detail === 'ready' && detail && !cachedFrame) {
             draw();
-            void detail.renderer.settled().then(() => {
-              if (!disposed && serial === saveSerial && root.dataset.detail === 'ready') void saveFrame().catch(() => {});
-            }).catch(() => {});
+            void detail.renderer
+              .settled()
+              .then(() => {
+                if (!disposed && serial === saveSerial && root.dataset.detail === 'ready') void saveFrame().catch(() => {});
+              })
+              .catch(() => {});
           }
         }, 350);
       }
@@ -260,7 +270,8 @@ function start(): void {
   const install = (next: MapRenderer, area: Rect4) => {
     const { width, height } = host.getBoundingClientRect();
     if (width && height) {
-      const view = navigation!.view(cityEmbedView(area, width, height)), dpr = window.devicePixelRatio || 1;
+      const view = navigation!.view(cityEmbedView(area, width, height)),
+        dpr = window.devicePixelRatio || 1;
       next.drawLive(view, width, height, dpr);
       if (!cachedFrame) roadInk.draw(view, width, height, dpr);
     }
@@ -306,8 +317,9 @@ function start(): void {
   };
   let detailModule: Promise<typeof import('./cityEmbedDetail')> | undefined;
   let detail: ReturnType<typeof import('./cityEmbedDetail').detailedCityMap> | undefined;
+  const detailButtons = { plan: planButton, detail: detailedButton, painted: paintedButton };
   const detailControls = () => {
-    viewControls(style === 'minimal' ? planButton : style === 'satellite-light' ? detailedButton : paintedButton);
+    viewControls(detailButtons[embedStyle(style)!.button]);
     housesButton.hidden = tier === 'houses';
     housesButton.classList.remove('blocks-only');
     root.dataset.tier = tier;
@@ -330,10 +342,11 @@ function start(): void {
   const paintStyle = async (area: Rect4, restoring = false) => {
     if (!detail || disposed) return;
     root.dataset.detail = 'loading';
-    if (!restoring) showProgress(style === 'minimal' ? 'Drawing the map…' : style === 'satellite-light' ? 'Rendering fast satellite…' : 'Rendering painted satellite…');
+    const look = embedStyle(style)!;
+    if (!restoring) showProgress(look.progress);
     await detail.setStyle(style);
     if (disposed) return;
-    roadInk.set(style === 'minimal' ? [] : cityEmbedRegionalRoads(detail.world));
+    roadInk.set(look.sharedTown ? cityEmbedRegionalRoads(detail.world) : []);
     if (restoring) {
       warming = detail.renderer;
       host.prepend(warming.element);
@@ -380,7 +393,7 @@ function start(): void {
     requestedTier = mode;
     root.dataset.detail = 'loading';
     delete root.dataset.saved;
-    loadingView(mode === 'houses' ? housesButton : style === 'satellite-light' ? detailedButton : paintedButton);
+    loadingView(mode === 'houses' ? housesButton : embedStyle(style)!.button === 'detail' ? detailedButton : paintedButton);
     if (detail && renderer === detail.renderer && tier === mode && bounds) {
       await paintStyle(bounds);
       return;
@@ -417,7 +430,10 @@ function start(): void {
     try {
       const active = new CityWorker({ name: 'magna-city-' + mode + ' profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') });
       let finishLayout: (() => void) | undefined;
-      if (mode === 'compact') layoutReady = new Promise(resolve => { finishLayout = resolve; });
+      if (mode === 'compact')
+        layoutReady = new Promise(resolve => {
+          finishLayout = resolve;
+        });
       worker = active;
       const stopped = () => {
         finishLayout?.();
@@ -439,9 +455,11 @@ function start(): void {
           fail(new Error(data.error));
         } else if (data.type === 'city-preview') {
           if (data.mode === 'compact') {
-            void showCompactMap(data).then(() => {
-              if (!disposed && previewKey && data.runtime === 'wasm') saveCompactPreview(previewKey, data);
-            }).catch(fail);
+            void showCompactMap(data)
+              .then(() => {
+                if (!disposed && previewKey && data.runtime === 'wasm') saveCompactPreview(previewKey, data);
+              })
+              .catch(fail);
           } else {
             stopWorker();
             void showDetailed(data, true).catch(fail);

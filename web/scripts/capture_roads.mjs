@@ -2,7 +2,7 @@
 // From web/: node scripts/capture_roads.mjs web|local [--url <V2 base>] [--server <engine URL>]
 // Outputs use the /raster wire format and the JSON accepted by the roads_replay Rust example.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { launchV2Chrome, openV2, runV2Stage, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, runV2Stage, V2_BASE } from './v2_browser_driver.mjs';
 
 const profile = process.argv[2] ?? 'web';
 if (!['local', 'web'].includes(profile)) throw new Error('Expected web or local profile');
@@ -12,7 +12,7 @@ const option = (name, fallback) => {
 };
 const browser = await launchV2Chrome({ gpu: false });
 try {
-  const page = await browser.newPage();
+  const page = await capturePage(browser);
   await openV2(page, option('url', V2_BASE), { profile, localServer: option('server', 'http://127.0.0.1:8791'), threads: 'off' });
   await page.evaluate(profile => window.__v2Test.prepareRegion({ extent: 3000, settlementCount: 4, generation: 'procedural', options: { seed: 'bench-matrix' }, runtime: { backend: profile === 'local' ? 'native' : 'rust', source: 'procedural', compute: 'cpu' } }), profile);
   await runV2Stage(page, 'region');

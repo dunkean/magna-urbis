@@ -6,6 +6,7 @@
  * thresholds and inks are the look's (render/city/look.ts). One function on purpose: the draw order of a frame reads
  * top to bottom.
  */
+import { cityPaletteLook, defaultTownHatch } from '../../style/cityPalette';
 import type { CityLayers, CityPalette } from '../model/contract';
 import type { Point } from '../../../../../rust/bridge/urban';
 import type { CityLod } from '../model/contract';
@@ -14,7 +15,7 @@ import { rgba01, type CityGlDraws } from './styleTables';
 import { ENCLOSURE_MID_WIDTH, enclosureFade, enclosureJambRank } from '../planLook';
 import { castShadowTint } from '../buildingLook';
 import { lineCoverage, paintedGroundShadow, type PlanPath } from '../planPath';
-import { GRAIN_SHIFT, PAN_EDGE, PARCHMENT_HATCH, RIM_DEVICE_MPP, SELECTION, WALL_CORE, buildingEdgePx, canalBridgeEdgePx, farTownBuildingsShown, planLineWidthPx, streetEdgePx, streetMaxRank, wallLook, wallMinPx, type StreetMode } from '../look';
+import { GRAIN_SHIFT, PAN_EDGE, RIM_DEVICE_MPP, SELECTION, WALL_CORE, buildingEdgePx, canalBridgeEdgePx, farTownBuildingsShown, planLineWidthPx, streetEdgePx, streetMaxRank, wallLook, wallMinPx, type StreetMode } from '../look';
 import { groundRoadLook } from '../../composition';
 import { snowMeans } from '../../cityGlGrain';
 import { COVER_GRAIN_PX_M, COVER_GRAIN_TILE, coverGrainFrame } from '../../buildingMaterials';
@@ -180,7 +181,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   // Building edges under roof pans show their outer half only. Factor = stroke width in device pixels.
   const dpr = mpp / Math.max(devPx, 1e-9),
     hasPans = !footprint && !!built?.counts.roofs?.triangles;
-  const parchment = palette === 'parchment';
+  const paletteLook = cityPaletteLook(palette),
+    parchment = !!paletteLook.engravedPlan;
   const strokePx = (layer: string): number =>
     layer === 'blocks' || layer === 'parcels'
       ? planLineWidthPx(o.live?.lineWidth ?? 0.6)
@@ -197,8 +199,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   const inView = (b: readonly number[]): boolean => !(b[0] > v.maxX || b[2] < v.minX || b[1] > v.maxY || b[3] < v.minY);
   const hatch = (layer: string): void => {
     if (!d.hatch || !plan?.counts[layer]?.triangles) return;
-    const [r, g, b] = rgba01(PARCHMENT_HATCH.color);
-    gl.uniform4f(fillP.u.uHatch, PARCHMENT_HATCH.periodPx * mpp, PARCHMENT_HATCH.widthPx * mpp, devPx, PARCHMENT_HATCH.alpha);
+    const [r, g, b] = rgba01(defaultTownHatch.color);
+    gl.uniform4f(fillP.u.uHatch, defaultTownHatch.periodPx * mpp, defaultTownHatch.widthPx * mpp, devPx, defaultTownHatch.alpha);
     gl.uniform3f(fillP.u.uHatchColor, r, g, b);
     for (const page of plan.pages) {
       const pack = page.pack,
@@ -283,7 +285,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     fills(plan, 'quays', false);
     fills(plan, 'quays', true);
   }
-  const wallDraw = { view, mpp, lod, palette, painted: renderBackground && palette !== 'parchment' && palette !== 'ink', enabled: layers.enclosures, water: o.live?.waterColor, dug: o.dugMoats }; // walls hook
+  const wallDraw = { view, mpp, lod, palette, painted: renderBackground && !paletteLook.monochrome, enabled: layers.enclosures, water: o.live?.waterColor, dug: o.dugMoats }; // walls hook
   frame.drawCalls += wallGl.draw('ground', wallDraw); // walls hook: ditches and glacis under the streets
   // Strokes: streets (casing then fill), walls (outer then inner line).
   let u = strokeP.u;
@@ -375,10 +377,10 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     // Casing, soft edge or shoulder width of the frame's street paint (the look's streetEdgePx; none far).
     const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets ? 'soft' : 'ink';
     const s = { edgePx: lod === 'far' ? 0 : streetEdgePx(mode, lod) * (mode === 'ink' ? Math.max(1, o.live?.emphasis ?? 1) : 1), inner: 1, minPx: 1, maxRank, crossings };
-    const paintRoads = renderBackground && palette !== 'parchment' && palette !== 'ink' && !softStreets;
+    const paintRoads = renderBackground && !paletteLook.monochrome && !softStreets;
     if (paintRoads) useStroke(casingP);
     if (d.streetCasing) strokes(streets, first, 0, s, softStreets && streetSurface);
-    if (textured && streets.mats && palette !== 'parchment' && palette !== 'ink' && !o.colors?.road) {
+    if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
       useStroke(texturedP);
       useTextured(texturedP, streets.mats, false);
       u = texturedP.u;
@@ -464,7 +466,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       fills(built, 'shadows', false);
       if (o.live) gl.disable(gl.STENCIL_TEST);
       gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
-    } else if (painted && palette !== 'parchment') {
+    } else if (painted && !paletteLook.engravedPlan) {
       // Ground shadow: the same triangles, shifted south-east (metres, with a 1 px floor).
       const { dx, dy } = paintedGroundShadow(mpp);
       gl.uniform4fv(fillP.u.uView, [view[0], view[1], view[2] + dx * view[0], view[3] + dy * view[1]]);
@@ -475,7 +477,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     }
     fills(built, buildingLayer, false);
     if (pans) {
-      if (grainAllowed && textured && built.pages.some(p => p.pack.mats) && palette !== 'parchment' && palette !== 'ink') {
+      if (grainAllowed && textured && built.pages.some(p => p.pack.mats) && !paletteLook.monochrome) {
         useTextured(tfillP, undefined, false);
         fills(built, 'roofs', false, pageMats);
         gl.useProgram(fillP.program);

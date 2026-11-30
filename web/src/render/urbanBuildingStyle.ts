@@ -1,3 +1,4 @@
+import { ambienceLook } from './style/ambience';
 import type { RenderColors } from './customColors';
 import { houseMaterialColor, type HouseMaterialCatalogue } from '../../../rust/bridge/houseRender';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
@@ -24,9 +25,11 @@ export interface UrbanBuildingAppearance {
   /** Textured materials (3D): PBR roofs and walls by cover / wall id. */ textured?: boolean;
 }
 /** Geometry, picking and the surface atlas use the same set of visible detailed houses. */
-export const showsCraftedHouses = (appearance: UrbanBuildingAppearance | undefined): boolean =>
-  appearance?.roof === 'crafted' && appearance.diagnostic === 'none' && appearance.style !== 'silhouette';
-export const buildingColors = (colors: RenderColors | undefined, ambience?: 'day' | 'night'): RenderColors | undefined => (ambience === 'night' ? { building: '#232a42', buildingEdge: '#070a14', road: '#444b62', track: '#3a4054', roadEdge: '#141927', ...colors } : colors);
+export const showsCraftedHouses = (appearance: UrbanBuildingAppearance | undefined): boolean => appearance?.roof === 'crafted' && appearance.diagnostic === 'none' && appearance.style !== 'silhouette';
+export const buildingColors = (colors: RenderColors | undefined, ambience?: 'day' | 'night'): RenderColors | undefined => {
+  const ink = ambienceLook(ambience).buildingInk;
+  return ink ? { ...ink, ...colors } : colors;
+};
 export interface BuildingPaint {
   wall: string;
   roof: string;
@@ -54,7 +57,7 @@ export function buildingPaint(materials: MaterialSlots | undefined, fn: Architec
       wall = '#b2aa97';
       roof = '#847b69';
     }
-    if (appearance.ambience === 'night') {
+    if (ambienceLook(appearance.ambience).moonlight) {
       wall = nightRoof(wall, appearance.nightInk);
       roof = nightRoof(roof, appearance.nightInk);
     }

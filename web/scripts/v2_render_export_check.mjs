@@ -1,5 +1,5 @@
 /** Retained native fixture: independent visual exports and legacy brush parity on a HiDPI display. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -41,8 +41,8 @@ for (let y = 4; y < grid - 4 && drySamples.length < 80; y += 3)
   }
 assert(drySamples.length >= 10, 'Fixture needs dry land away from retained water.');
 const report = { time: new Date().toISOString(), url, fixture, deviceScaleFactor: 2, checks: {}, errors: [] };
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, acceptDownloads: true });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, acceptDownloads: true });
+const context = browser;
 await context.addInitScript(() => {
   const capture = (window.__v2ExportQA = { jobs: [], brushSources: [], brushReady: [], brushFrames: [], exports: [] });
   const post = Worker.prototype.postMessage;
@@ -62,7 +62,7 @@ await context.addInitScript(() => {
     return post.apply(this, args);
   };
 });
-const page = await context.newPage();
+const page = await capturePage(context);
 page.setDefaultTimeout(60000);
 page.on('pageerror', error => report.errors.push(error.message));
 page.on('console', message => {

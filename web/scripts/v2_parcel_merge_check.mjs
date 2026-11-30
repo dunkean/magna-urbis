@@ -1,7 +1,7 @@
 /** Parcel merge in the real V2 editor: select a lot, "Merge with neighbour", click an adjacent lot of the same
  * block, Regenerate area; the two lots become one (union outline, the first lot's id) in the drawn and picked world.
  * Uses the running page server (MAGNA_V2_URL, default :5173) and native engine (MAGNA_LOCAL_SERVER, default :8791). */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -16,8 +16,8 @@ const deadline = setTimeout(() => {
 }, 8 * 60_000);
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } });
+  const page = await capturePage(browser);
   page.setDefaultTimeout(180_000);
   const errors = [];
   page.on('pageerror', error => {

@@ -1,5 +1,8 @@
+import { ambienceLook } from './style/ambience';
+import { cityPaletteLook } from './style/cityPalette';
 import { clearCityGroundUnderCanopy } from './cityCanopy';
 import { groundRoadLook } from './composition';
+import { STYLE_SPECS } from './style';
 /** Canvas 2D `drawCity` options shared by the V2 (nativeCityMap) and City Bench (paintCity).
  * One function maps the resolved appearance to the options (V2 values), so both pages paint the same
  * parchment/ink/night frame. What is truly page-specific stays a parameter, never a fork:
@@ -29,8 +32,7 @@ export function volumeTownBuildings(a: ResolvedAppearance | undefined): boolean 
   // The volume target ('view3d': V2's town volumes in the top and tilted views, v2/urban3d.ts) always stands its houses;
   // the 2D targets do only in the buildings view.
   if (a.target !== 'view3d' && a.city.view !== 'buildings') return false;
-  const ground = a.composition.recipe.ground.look;
-  return ground !== 'cadastre' && ground !== 'topographic' && ground !== 'minimal' && ground !== 'white';
+  return !STYLE_SPECS[a.composition.recipe.ground.look].flatTown;
 }
 
 /** Survey plans retain their ink; V1 alone outlines the pans of a volume roof. */
@@ -52,7 +54,7 @@ export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { s
     smoothRoofs: smoothTownBuildings(appearance),
     roof: appearance.composition.buildings.roof,
     diagnostic: city.diagnostic,
-    nightInk: over.nightInk ?? city.palette === 'parchment',
+    nightInk: over.nightInk ?? !!cityPaletteLook(city.palette).engravedPlan,
   };
 }
 
@@ -80,7 +82,7 @@ export function cityDrawOptions(i: CityDrawInput): CityDrawOptions {
   return {
     colors: i.buildingAppearance.colors,
     roadEmphasis: c.networks.roads.emphasis,
-    night: a.underdark || c.ambience === 'night',
+    night: a.underdark || ambienceLook(c.ambience).moonlight,
     waterColor: townWaterColour(a),
     viewport: i.frame.viewport,
     mpp: i.frame.mpp,
@@ -117,7 +119,7 @@ export function finishCityFrame(
   o: { viewport: Box; mpp: number; view: CityView; palette: CityDrawOptions['palette']; visible: boolean; diagnostic: UrbanBuildingAppearance['diagnostic']; night: boolean; streets: boolean; compare?: boolean },
 ): void {
   if (o.visible && o.view === 'buildings' && o.diagnostic === 'none' && !o.compare) drawCityCanopy(ctx, cityCanopy(scene.layouts, buildings), o);
-  if (o.night && o.diagnostic === 'none') drawNightTown(ctx, scene, o.viewport, o.mpp, o.palette === 'parchment', o.streets);
+  if (o.night && o.diagnostic === 'none') drawNightTown(ctx, scene, o.viewport, o.mpp, !!cityPaletteLook(o.palette).engravedPlan, o.streets);
   // Underdark ornaments (webs, forges, spikes, guard towers) above the lights: the embers glow with the town's lamps.
   if (o.visible && o.view === 'buildings' && o.diagnostic === 'none' && !o.compare) drawUnderdarkOrnaments(ctx, underdarkOrnaments(scene.layouts, buildings), { viewport: o.viewport, mpp: o.mpp, palette: o.palette, lit: o.night });
 }
@@ -137,11 +139,11 @@ export function city3dPlanOptions(r: ResolvedAppearance, labelsAllowed = true) {
     layers: { ...city.layers, ...(c.buildings.meshes === 'none' ? { lotEnclosureMeshes: false } : {}), streets: city.layers.streets && c.networks.roads.visible, waterways: c.networks.water.visible && city.layers.waterways !== false },
     roadLook: c.networks.roads.look,
     roadEmphasis: c.networks.roads.emphasis,
-    streetPalette: city.palette === 'terrain' ? ('parchment' as const) : city.palette,
+    streetPalette: cityPaletteLook(city.palette).streetPalette ?? city.palette,
     waterColor: townWaterColour(r),
     roadInk: roadInkOf(terrainStyle(r.palette.mapStyle, r.palette.colors).palette, building.colors),
     groundBlend: groundRoadLook(c.networks.roads.look),
-    night: r.underdark || c.ambience === 'night',
+    night: r.underdark || ambienceLook(c.ambience).moonlight,
     buildingsVisible: c.buildings.visible && c.buildings.meshes === 'none',
     appearance: { ...building, colors: r.palette.colors },
   };

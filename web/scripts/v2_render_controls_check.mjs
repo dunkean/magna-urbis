@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 const out = new URL('../out/workbench-layout/', import.meta.url);
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const errors = [];
 let page;
 try {
-  page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+  page = await capturePage(browser);
   page.setDefaultTimeout(60000);
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {

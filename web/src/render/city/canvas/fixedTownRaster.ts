@@ -114,13 +114,15 @@ export class FixedTownRaster {
     } while (performance.now() - start < budget);
     return this.tiles.some(t => !t.ready);
   }
-  draw(ctx: CanvasRenderingContext2D, view: View, w: number, h: number, dpr: number, alpha: number): void {
+  draw(ctx: CanvasRenderingContext2D, view: View, w: number, h: number, dpr: number, alpha: number): boolean {
+    const tiles = this.shown(tile => tile.ready);
     ctx.save();
     ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, (w / 2 - view.cx * view.scale) * dpr, (h / 2 - view.cy * view.scale) * dpr);
     ctx.globalAlpha *= alpha;
     ctx.imageSmoothingQuality = 'high';
-    for (const t of this.shown(tile => tile.ready)) ctx.drawImage(t.canvas, t.rect.minX, t.rect.minY, t.rect.maxX - t.rect.minX, t.rect.maxY - t.rect.minY);
+    for (const t of tiles) ctx.drawImage(t.canvas, t.rect.minX, t.rect.minY, t.rect.maxX - t.rect.minX, t.rect.maxY - t.rect.minY);
     ctx.restore();
+    return tiles.length > 0;
   }
   clear(): void {
     this.job?.steps.return(undefined);

@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const out = 'out/v2-editing';
@@ -53,8 +53,8 @@ fixture.world.landuse = {
   reserve: [lot],
 };
 await writeFile(`${out}/town-fixture.json`, JSON.stringify(fixture));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true }),
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser),
   errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {

@@ -1,5 +1,5 @@
 /** Selection/setup contract: model downloads remain an explicit Settings action. No model weights are fetched. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'vite';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -12,15 +12,13 @@ const bytes = [1, 2, 3, 4],
 const manifest = { profile: 'setup-test', engineRevision: 'test', runtimeSha256: 'a'.repeat(64), models: Object.fromEntries(['coarse', 'base', 'decoder'].map(name => [name, { file: `${name}.bin`, bytes: bytes.length, sha256 }])) };
 const dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
 await dev.listen();
-const args = ['--enable-unsafe-webgpu'];
-if (process.env.MAGNA_TEST_ADAPTER_LUID) args.push(`--use-adapter-luid=${process.env.MAGNA_TEST_ADAPTER_LUID}`);
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args });
+let context;
 const report = { checks: [], weights: [], errors: [] };
 try {
   for (const gpu of [true, false]) {
-    const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
+    context = await launchV2Chrome({ backend: 'default', viewport: { width: 1500, height: 1000 } });
     if (!gpu) await context.addInitScript(() => Object.defineProperty(navigator, 'gpu', { get: () => undefined }));
-    const page = await context.newPage();
+    const page = await capturePage(context);
     page.setDefaultTimeout(90000);
     page.on('pageerror', error => report.errors.push(error.message));
     page.on('request', request => {
@@ -84,6 +82,6 @@ try {
   console.log('Neural setup browser contract passed');
 } finally {
   await writeFile(new URL('report.json', out), JSON.stringify(report, null, 2));
-  await browser.close();
+  await context?.close();
   await dev.close();
 }

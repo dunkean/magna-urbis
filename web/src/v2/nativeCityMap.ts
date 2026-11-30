@@ -1,3 +1,4 @@
+import { cityPaletteLook } from '../render/style/cityPalette';
 /**
  * The exact town of the V2's 2D map: the towns of a world (plans, city volumes, native house plans, activity sites)
  * painted into a 2D context for one view. No generation.
@@ -8,6 +9,7 @@
  * GPU plan (render/cityGlView.ts) draws the plans and city volumes under a Canvas overlay (labels, glyphs,
  * diagnostics, native house plans). `draw` paints at once, or in its stepwise mode (render/city/canvas/stepwiseTown.ts).
  */
+import { STYLE_SPECS } from '../render/style';
 import { drawCityWaterways } from '../render/cityWaterways';
 import { townWaterColour } from '../render/townWater';
 import type { World } from '../gen/types';
@@ -56,6 +58,8 @@ export interface NativeCityMapStats {
   /** Why Canvas 2D drew the plan (null: WebGL2 drew it). */
   reason?: string | null;
   drawCalls?: number;
+  /** This draw submitted a city layer to the destination. */
+  submitted: boolean;
   pending: boolean;
   ms: number;
   /** Stepwise mode: Canvas work of the last complete repaint of the town layer (0 before the first one). */
@@ -323,9 +327,12 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     let plan = plans[i];
     if (streetFilter) {
       // The lookup bins index the filtered render list. The source layouts and parcel street references stay intact.
-      const shown = plan.streets.flatMap((street, index) => streetFilter(street) ? [index] : []);
+      const shown = plan.streets.flatMap((street, index) => (streetFilter(street) ? [index] : []));
       const streets = shown.map(index => plan.streets[index]);
-      const streetBins = new SpatialBins(shown.map(index => plan.bins.streets.boxes[index]), 128);
+      const streetBins = new SpatialBins(
+        shown.map(index => plan.bins.streets.boxes[index]),
+        128,
+      );
       plan = { ...plan, streets, bins: { ...plan.bins, streets: streetBins } };
     }
     const ready = prepared?.buildings[i];
@@ -437,7 +444,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     const requestedLayers = appearance.city.layers;
     return { ...(visibility.city === false ? EMPTY_LAYERS : requestedLayers), streets: appearance.composition.networks.roads.visible && visibility.streets !== false && requestedLayers.streets, ...(appearance.composition.networks.water.visible ? {} : { waterways: false }) };
   };
-  const newStats = (): NativeCityMapStats => ({ native: entries.length > 0, cities: entries.length, layouts, buildings, visibleBuildings: 0, renderer: 'canvas2d', pending: false, ms: 0, materialFaces: 0, frames: [], houses: [] });
+  const newStats = (): NativeCityMapStats => ({ native: entries.length > 0, cities: entries.length, layouts, buildings, visibleBuildings: 0, renderer: 'canvas2d', submitted: false, pending: false, ms: 0, materialFaces: 0, frames: [], houses: [] });
   /** Paints every town of a frame into `ctx` (the frame's device pixels), in resumable steps: the same Canvas calls in
    * the same order whether they run at once (captures, exports, opaque towns: `drawCity`) or, `resumable`, over
    * several tasks (the stepwise mode: `drawCitySteps`, the same function with pauses). */
@@ -453,7 +460,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     if (f.planOnly && layers.lotEnclosures !== false) yield* lotEnclosureSteps();
     const painted = city.painted,
       textured = city.textured;
-    const images = textured && palette !== 'parchment' && palette !== 'ink' ? materialImagesNow(invalidate) : undefined;
+    const images = textured && !cityPaletteLook(palette).monochrome ? materialImagesNow(invalidate) : undefined;
     const buildingsVisible = visibility.city !== false && city.visible;
     let reason = f.planOnly ? 'volume-ground-plan' : f.rasterTown !== undefined ? 'retained-cadastre' : hooks?.renderOnCanvas?.() ? 'canvas-preview' : glBlockReason(appearance, visibility);
     let glFrame: CityGlFrame | undefined;
@@ -461,7 +468,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     try {
       ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, (w / 2 - view.cx * view.scale) * dpr, (h / 2 - view.cy * view.scale) * dpr);
       // Activity / node installations: flat ground under every building.
-      if (buildingsVisible && appearance.composition.recipe.ground.look !== 'atlas' && appearance.composition.recipe.ground.look !== 'white') drawInstallations(ctx, sites, viewport, mpp, palette !== 'parchment' && palette !== 'ink');
+      if (buildingsVisible && !STYLE_SPECS[appearance.composition.recipe.ground.look].hideInstallations) drawInstallations(ctx, sites, viewport, mpp, !cityPaletteLook(palette).monochrome);
       if (!reason) {
         if (!prepareGl()) reason = gl?.unavailable !== false ? 'gl-unavailable' : 'gl-not-ready';
         else {
@@ -543,7 +550,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
   }
 
   const cadastreRaster = new FixedTownRaster(canvas);
-  const isCadastre = (appearance: ResolvedAppearance): boolean => appearance.composition.recipe.ground.look === 'cadastre';
+  const usesFixedTownRaster = (appearance: ResolvedAppearance): boolean => !!STYLE_SPECS[appearance.composition.recipe.ground.look].fixedTownRaster;
   let rasterHooks: NativeCityHooks | undefined;
   function ensureCadastre(appearance: ResolvedAppearance, visibility: Partial<ExportLayers>, water?: Float32Array): void {
     cadastreRaster.ensure(
@@ -588,7 +595,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     binding.fixed = fixed;
     binding.active = () => {
       const appearance = env.appearance();
-      if (!isCadastre(appearance)) return binding.regular;
+      if (!usesFixedTownRaster(appearance)) return binding.regular;
       ensureCadastre(appearance, env.visibility() ?? {}, env.water?.());
       return fixed;
     };
@@ -597,7 +604,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
       fixed.dispose();
       binding.fixed = binding.release = binding.park = undefined;
       // Until another map holds it: the town layer alone, no cadastre raster (that look waits for the next map).
-      binding.active = () => (isCadastre(env.appearance()) ? undefined : binding.regular);
+      binding.active = () => (usesFixedTownRaster(env.appearance()) ? undefined : binding.regular);
     };
     binding.park = () => {
       binding.release?.();
@@ -680,10 +687,10 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
       const city = appearance.city,
         opacity = finite(city.opacity, 0.8, 0, 1);
       if (!opacity) return stats;
-      if (isCadastre(appearance)) {
+      if (usesFixedTownRaster(appearance)) {
         rasterHooks = hooks;
         stats.pending = paintCadastre(appearance, visibility, hooks, stepwise ? 8 : Infinity);
-        cadastreRaster.draw(target, view, w, h, dpr, opacity);
+        stats.submitted = cadastreRaster.draw(target, view, w, h, dpr, opacity);
         stats.lod = 'close';
         stats.reason = 'retained-cadastre';
         stats.visibleBuildings = buildings;
@@ -733,6 +740,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
           } finally {
             target.restore();
           }
+          stats.submitted = true;
         }
         stats.pending = !kept.exact || !!held?.stats.pending;
       } else {
@@ -752,12 +760,14 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
         }
         const steps = paintSteps(ctx, frame, stats);
         while (!steps.next().done);
+        stats.submitted = !!stats.drawCalls || stats.frames.length > 0;
         if (isolated) {
           target.save();
           try {
             target.setTransform(1, 0, 0, 1, 0, 0);
             target.globalAlpha *= opacity;
             target.drawImage(layer!, 0, 0);
+            stats.submitted = true;
           } finally {
             target.restore();
           }
@@ -770,7 +780,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
           target.save();
           try {
             target.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, (w / 2 - view.cx * view.scale) * dpr, (h / 2 - view.cy * view.scale) * dpr);
-            for (const entry of entries) drawCityWaterways(target, entry.plan.layouts, mpp, townWaterColour(appearance));
+            for (const entry of entries) if (drawCityWaterways(target, entry.plan.layouts, mpp, townWaterColour(appearance))) stats.submitted = true;
           } finally {
             target.restore();
           }

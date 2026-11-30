@@ -1,5 +1,5 @@
 /** Real V2 block editing, contextual options, propagation intent and selection lifecycle. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'vite';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -31,8 +31,8 @@ try {
   });
   dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
   await dev.listen();
-  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } });
+  page = await capturePage(browser);
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => errors.push(error.stack ?? error.message));
   await page.goto(`http://127.0.0.1:${dev.httpServer.address().port}/v2.html?empty&test=1&lang=en&profile=local&localServer=${encodeURIComponent(`http://127.0.0.1:${port}`)}`, { waitUntil: 'domcontentloaded' });

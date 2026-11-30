@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'vite';
 
 // Static audit mode deliberately runs before any server/browser setup.
@@ -26,9 +26,9 @@ const server = await createServer({ configFile: resolve(web, 'vite.v2.config.ts'
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
-  const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1440, height: 1000 } }),
-    page = await context.newPage(),
+  browser = await launchV2Chrome({ backend: 'default', locale: 'fr-FR', viewport: { width: 1440, height: 1000 } });
+  const context = browser,
+    page = await capturePage(context),
     errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${server.resolvedUrls.local[0]}v2.html?empty`, { waitUntil: 'domcontentloaded' });

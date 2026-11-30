@@ -1,5 +1,5 @@
 /** Real workshop controls: direct scene persistence, editing exclusivity, engine evidence and responsive chrome. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -7,10 +7,10 @@ import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
 const out = new URL('../out/workbench/', import.meta.url);
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 960 }, acceptDownloads: true });
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, acceptDownloads: true });
+  const page = await capturePage(browser);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => sessionStorage.setItem('magna-browser-advice-closed', '1'));

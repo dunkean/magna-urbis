@@ -1,16 +1,16 @@
 /** Browser regression for the reorganized workbench; uses no native generation service. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 execFileSync(process.execPath, ['--import', './scripts/shaderModuleStubs.mjs', '--import', 'tsx', 'scripts/v2_workbench_layout_fixture.ts'], { cwd: new URL('..', import.meta.url), windowsHide: true });
 const out = new URL('../out/workbench-layout/', import.meta.url);
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+  const page = await capturePage(browser);
   page.setDefaultTimeout(60000);
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5185'}/v2.html?empty&test=1&lang=fr`);

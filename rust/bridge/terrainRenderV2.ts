@@ -3,8 +3,41 @@ import { RENDER_V2_RELIEF_GLSL } from './terrainRenderV2Relief';
 import { RENDER_V2_WINTER_GLSL, RENDER_V2_FRESH_ICE_GLSL } from './terrainRenderV2Winter';
 import { RENDER_V2_GROUND_GLSL } from './terrainRenderV2Ground';
 
+export const groundStandMeanGlsl = (bareGuide: string, foliage: string, snow: string) => `  v2MeanEnabled=0.;v2ForestReveal=0.;
+  v2MeanOpen=m;v2MeanOpen.albedo=forestFloorAlbedo(opened);
+  v2MeanLitter=v2MeanOpen;v2MeanCrown=v2MeanOpen;v2MeanWeights=vec3(1.,0.,0.);
+  vec2 forestUv=(world-uForestRect.xy)/uForestRect.z;
+  // Natural stands use the population raster. Occupation and narrow bank
+  // galleries retain their existing explicit contracts.
+  if(uQuality==0&&uForest==1&&uHasOccupation==0&&forestBankCover(world,max(1.,footprint))<.001&&all(greaterThanEqual(forestUv,vec2(0.)))&&all(lessThanEqual(forestUv,vec2(1.)))){
+    float cell=uForestRect.z/float(textureSize(uForestField,0).x);
+    // The progressive population profile supplies gradual stand edges; its
+    // mean needs only the physical pixel footprint, not an extra blur mip.
+    vec4 f=forestField(world,max(log2(max(footprint,.02)/cell),0.));
+    ForestStand st;st.orchard=false;st.rows=vec2(1.,0.);st.p=world;st.cover=f.r;st.height=f.g*50.;st.needle=f.b;st.tone=f.a;
+    float T=uMaterialClimate.x,humid=uMaterialClimate.y/max(20.*T+280.,120.);
+    st.trop=groundSmooth(13.,19.,T-6.);st.dry=1.-groundSmooth(.8,2.,humid);
+    vec3 kind=forestKind(st.trop,st.dry);
+    st.kappa=mix(.25,.78,groundSmooth(.9,1.8,humid))*mix(.55,1.,groundSmooth(3.,10.,st.height))*mix(1.,.85,st.needle)*(1.-.6*st.trop)*(1.-.5*kind.x)*(1.-.85*kind.z);
+    st.open=-1e3;st.forced=-1e3;st.allow=0.;st.hedge=0.;
+    float d=forestDensity(st.cover,st.kappa),share=st.cover/max(d,1e-3);
+    float available=(1.-clamp(renderGuideBeach/.8,0.,1.))*(1.-forestWaterCoverage(world))*(1.-v2ZoneBare);
+    float canopy=st.cover*forestCrownShow(${foliage})*available;share=max(share*available*forestClosure(st.cover),canopy);
+    v2MeanWeights=vec3(1.-share,max(share-canopy,0.),canopy);
+    v2MeanLitter.albedo=forestFloorAlbedo(forestFloor(opened,st,1.-groundSmooth(8.,16.,T+6.)));
+    v2MeanLitter.occlusion*=.72;
+    vec3 bareGuide=${bareGuide};
+    vec3 crownBare=forestWoodMean(forestCrownColor(st,bareGuide,st.needle,vec2(0.),0.),${foliage});
+    vec3 crownMean=crownBare*mix(vec3(1.),v2CanopyMeanRatio(crownBare,st.needle,light,light2,strength),1.-${snow}*(1.-st.needle));
+    v2MeanCrown.albedo=groundToLinear(forestSnowed(crownMean,${snow}*forestSnowLoad(st.needle)));
+    v2MeanCrown.normal=v2MacroNormal;v2MeanCrown.roughness=.9;v2MeanCrown.occlusion=1.;
+    v2MeanEnabled=1.;
+  }
+`;
+
 /** Shared environmental appearance. The local adapter has one annual climate,
  * so the north-hemisphere seasonal amplitude below is a declared proxy. */
+export const V2_GROUND_MEAN = groundStandMeanGlsl('baseClosed*v2Canopy(canopyPhase)/max(v2Canopy(leafOn),vec3(.02))', 'e.leaf', 'e.snow');
 export const RENDER_V2_GLSL = `${RENDER_V2_ENVIRONMENT_GLSL}
 ${RENDER_V2_CANOPY_MEAN_GLSL}
 ${RENDER_V2_RELIEF_GLSL}
@@ -314,37 +347,7 @@ GroundMaterial v2GroundEnv(V2Env local,vec3 s,vec2 world,float footprint,vec3 li
   m.roughness=clamp(pow(pow(mix(.88,.54,e.rock),4.)+gain*gain*groundSlopeVariance(footprint),.25),.4,.98);
   // Gully and chute floors see less sky: the fall-line wear darkens in the ambient light, not in the albedo.
   m.occlusion=clamp(1.-(.10*max(-detail.x*12.,0.)+.09*(surfaceRockCavity.x+surfaceRockCavity.y)*(1.-e.snow))*e.rock,.8,1.);
-  v2MeanEnabled=0.;v2ForestReveal=0.;
-  v2MeanOpen=m;v2MeanOpen.albedo=forestFloorAlbedo(opened);
-  v2MeanLitter=v2MeanOpen;v2MeanCrown=v2MeanOpen;v2MeanWeights=vec3(1.,0.,0.);
-  vec2 forestUv=(world-uForestRect.xy)/uForestRect.z;
-  // Natural stands use the population raster. Occupation and narrow bank
-  // galleries retain their existing explicit contracts.
-  if(uQuality==0&&uForest==1&&uHasOccupation==0&&forestBankCover(world,max(1.,footprint))<.001&&all(greaterThanEqual(forestUv,vec2(0.)))&&all(lessThanEqual(forestUv,vec2(1.)))){
-    float cell=uForestRect.z/float(textureSize(uForestField,0).x);
-    // The progressive population profile supplies gradual stand edges; its
-    // mean needs only the physical pixel footprint, not an extra blur mip.
-    vec4 f=forestField(world,max(log2(max(footprint,.02)/cell),0.));
-    ForestStand st;st.orchard=false;st.rows=vec2(1.,0.);st.p=world;st.cover=f.r;st.height=f.g*50.;st.needle=f.b;st.tone=f.a;
-    float T=uMaterialClimate.x,humid=uMaterialClimate.y/max(20.*T+280.,120.);
-    st.trop=groundSmooth(13.,19.,T-6.);st.dry=1.-groundSmooth(.8,2.,humid);
-    vec3 kind=forestKind(st.trop,st.dry);
-    st.kappa=mix(.25,.78,groundSmooth(.9,1.8,humid))*mix(.55,1.,groundSmooth(3.,10.,st.height))*mix(1.,.85,st.needle)*(1.-.6*st.trop)*(1.-.5*kind.x)*(1.-.85*kind.z);
-    st.open=-1e3;st.forced=-1e3;st.allow=0.;st.hedge=0.;
-    float d=forestDensity(st.cover,st.kappa),share=st.cover/max(d,1e-3);
-    float available=(1.-clamp(renderGuideBeach/.8,0.,1.))*(1.-forestWaterCoverage(world))*(1.-v2ZoneBare);
-    float canopy=st.cover*forestCrownShow(e.leaf)*available;share=max(share*available*forestClosure(st.cover),canopy);
-    v2MeanWeights=vec3(1.-share,max(share-canopy,0.),canopy);
-    v2MeanLitter.albedo=forestFloorAlbedo(forestFloor(opened,st,1.-groundSmooth(8.,16.,T+6.)));
-    v2MeanLitter.occlusion*=.72;
-    vec3 bareGuide=baseClosed*v2Canopy(canopyPhase)/max(v2Canopy(leafOn),vec3(.02));
-    vec3 crownBare=forestWoodMean(forestCrownColor(st,bareGuide,st.needle,vec2(0.),0.),e.leaf);
-    vec3 crownMean=crownBare*mix(vec3(1.),v2CanopyMeanRatio(crownBare,st.needle,light,light2,strength),1.-e.snow*(1.-st.needle));
-    v2MeanCrown.albedo=groundToLinear(forestSnowed(crownMean,e.snow*forestSnowLoad(st.needle)));
-    v2MeanCrown.normal=v2MacroNormal;v2MeanCrown.roughness=.9;v2MeanCrown.occlusion=1.;
-    v2MeanEnabled=1.;
-  }
-  renderGuideColor=groundToDisplay(m.albedo);renderGuideOpen=opened;renderGuideClosed=closed;renderGuideWoods=woods;
+${V2_GROUND_MEAN}  renderGuideColor=groundToDisplay(m.albedo);renderGuideOpen=opened;renderGuideClosed=closed;renderGuideWoods=woods;
   return m;
 }
 vec3 v2ShadeGround(GroundMaterial resolved,vec3 view,vec3 light,vec3 light2,float strength){

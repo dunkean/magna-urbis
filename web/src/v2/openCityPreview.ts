@@ -1,7 +1,8 @@
 import CityWorker from './cityEmbed.worker?worker';
 import { compactPreviewKey } from './cityEmbedCache';
 import { cityEmbedHints } from './cityEmbedInput';
-import { presetComposition } from '../render/composition';
+import { embedStyle } from '../render/style';
+import { presetComposition, type PresetId } from '../render/composition';
 import { unpackWorldLanduse } from './landusePack';
 import { unpackWorldPartitions } from './urbanPack';
 import type { CityPreviewRequest, CityPreviewResponse } from './cityPreviewMap';
@@ -12,7 +13,8 @@ import type { World } from '../gen/types';
 export async function openCityPreview(source: string, link: URLSearchParams, progress?: ProgressCallback): Promise<{ settings: V2Settings; world: World; mods: [] }> {
   const mode = link.get('previewMode');
   if (!['compact', 'detailed', 'houses'].includes(mode ?? '') || source.length > 65536) throw new Error('Invalid city preview link.');
-  const hints = cityEmbedHints(source), local = link.get('previewLocal') === '1' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const hints = cityEmbedHints(source),
+    local = link.get('previewLocal') === '1' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const threaded = !local && link.get('previewThreads') === '1';
   const style = link.get('previewStyle');
   const layoutKey = await compactPreviewKey(hints, threaded, local).catch(() => undefined);
@@ -27,7 +29,7 @@ export async function openCityPreview(source: string, link: URLSearchParams, pro
         if (data.type === 'studio-city') {
           try {
             const settings = data.settings;
-            if (style === 'satellite-light' || style === 'satellite-2') settings.appearance!.composition = presetComposition(style);
+            if (style && embedStyle(style)?.studio) settings.appearance!.composition = presetComposition(style as PresetId);
             resolve({ settings, world: unpackWorldPartitions(unpackWorldLanduse(data.world)), mods: [] });
           } catch (error) {
             reject(error);

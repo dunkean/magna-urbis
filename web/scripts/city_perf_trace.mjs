@@ -1,5 +1,5 @@
 // Chrome trace of V2 camera steps after the native plan or parcels stage.
-import { launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
@@ -12,9 +12,9 @@ const server = option('server', 'http://127.0.0.1:8791'),
   out = option('out', 'out/city-perf/trace'),
   gpu = args.includes('--gpu');
 mkdirSync(out, { recursive: true });
-const browser = await launchV2Chrome({ gpu });
+const browser = await launchV2Chrome({ gpu, viewport: { width: 1500, height: 1000 } });
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const page = await capturePage(browser);
   await openV2(page, option('url', V2_BASE), { profile: 'local', localServer: server, quality: 'full' });
   const renderer = gpu ? await require4090(page) : undefined;
   await prepareV2City(page, map);

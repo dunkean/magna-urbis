@@ -8,6 +8,7 @@
  * quality: it is what must be exact by definition. A caller that shows the frame on screen asks for it stepwise
  * (`ExactPaint`, contract.ts): the renderers then paint what they have and ask for the frame again as they progress.
  */
+import { traceStyle } from '../../render/style/trace';
 import type { RenderReadiness } from '../../render/renderReadiness';
 import { type View, viewRect } from '../../render/view';
 import { terrainRendererCanvas } from '../../ui/terrainRenderer';
@@ -23,7 +24,18 @@ export interface ExportFrame {
   height: number;
 }
 
+/** Layers submitted by an exact paint, keyed by its actual presentation surface. */
+export type ExactFrameLayer = 'ground' | 'wash' | 'water' | 'export ground' | 'contours' | 'rural land use' | 'overlay' | 'stamps' | 'city' | 'text';
+export interface ExactFrameLayers {
+  order: ExactFrameLayer[];
+  groundWoods: boolean;
+  groundProgram?: string;
+  groundDrawMs?: number;
+}
+
 export class ExactFrame {
+  readonly paintedLayers = new WeakMap<HTMLCanvasElement, ExactFrameLayers>();
+
   constructor(
     private readonly map: MapState,
     private readonly parts: DisplayParts,
@@ -32,11 +44,24 @@ export class ExactFrame {
   /** Paints the frame of `view` into `canvas`, sized to `w` x `h` CSS pixels at `dpr`. */
   paint(canvas: HTMLCanvasElement, view: View, w: number, h: number, dpr: number, mode: ExactPaint): HTMLCanvasElement {
     const map = this.map,
-      { ground, water, cartography, town } = this.parts,
+      { ground, water, cartography, contours, town } = this.parts,
       r = map.resolved!,
       size = map.world!.mapSize,
       stepwise = mode.stepwise,
-      groundBeneath = mode.groundBeneath && ground.gpuActive;
+      groundBeneath = mode.groundBeneath && ground.gpuActive,
+      groundWoods = ground.ownsPaperWoods(!groundBeneath);
+    let painted = this.paintedLayers.get(canvas);
+    if (traceStyle && !painted) {
+      painted = { order: [], groundWoods: false };
+      this.paintedLayers.set(canvas, painted);
+    }
+    const order = painted?.order;
+    if (painted) {
+      painted.order.length = 0;
+      painted.groundWoods = groundWoods;
+      painted.groundProgram = painted.groundDrawMs = undefined;
+      if (groundBeneath) painted.order.push('ground');
+    }
     map.dpr = dpr;
     const pixelW = Math.round(w * dpr),
       pixelH = Math.round(h * dpr);
@@ -53,10 +78,16 @@ export class ExactFrame {
     /** How the town puts the ground back over itself along the rivers, when the ground is in this canvas. */
     let groundRedraw: ((c: CanvasRenderingContext2D) => void) | undefined;
     if (ground.gpuActive && !groundBeneath) {
+      cartography.prepareGroundWoods(groundWoods);
       ground.gpu!.setView(view, w, h);
       ground.gpu!.redrawForCapture();
       const captured = terrainRendererCanvas(ground.gpu!, ground.gpuCanvas);
       ctx.drawImage(captured, 0, 0, w, h);
+      order?.push('ground');
+      if (painted) {
+        painted.groundProgram = captured.dataset.mapVariantReady === '1' ? captured.dataset.mapVariant : undefined;
+        painted.groundDrawMs = ground.gpu!.drawMs;
+      }
       groundRedraw = c => {
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         c.drawImage(captured, 0, 0, w, h);
@@ -65,23 +96,37 @@ export class ExactFrame {
     ctx.save();
     ctx.translate(w / 2 - view.cx * view.scale, h / 2 - view.cy * view.scale);
     ctx.scale(view.scale, view.scale);
-    if (ground.base) ctx.drawImage(ground.base, 0, 0, size, size);
+    if (ground.base) {
+      ctx.drawImage(ground.base, 0, 0, size, size);
+      order?.push('ground');
+    }
     // Only while the active ground is Illustrated: a style switch must never keep the previous painting.
     // Illustrated: water (and the frame) pass behind the brushes; overhanging crowns hide part of a river, corridors keep it readable.
     const fantasy = ground.fantasy && isFantasyStyle(r.ground.style) ? ground.fantasy : undefined;
     // Wash under the water, stamps over it.
-    if (fantasy) drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, KEEP_NONE);
+    if (fantasy && drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, KEEP_NONE)) order?.push('wash');
     const vectors = water.vectorRaster(view, w, h, dpr);
-    if (vectors) ctx.drawImage(vectors.image, vectors.region.x, vectors.region.y, vectors.region.width, vectors.region.height);
+    if (vectors) {
+      ctx.drawImage(vectors.image, vectors.region.x, vectors.region.y, vectors.region.width, vectors.region.height);
+      order?.push('water');
+    }
     // The export overlay is one whole-map raster: only where it is at least as fine as the frame.
-    const exportOverlay = cartography.exportOverlay && view.scale * dpr * size <= cartography.exportOverlay.width * 1.01 ? cartography.exportOverlay : undefined;
+    const raster = cartography.exportRaster;
+    const exportOverlay = raster && raster.groundWoods === groundWoods && view.scale * dpr * size <= raster.overlay.width * 1.01 ? raster : undefined;
     // Export order: physical land use, rural semantics, then roads/labels/furniture (as on screen).
     if (exportOverlay) {
-      if (cartography.exportGround) ctx.drawImage(cartography.exportGround, 0, 0, size, size);
+      if (exportOverlay.land) {
+        ctx.drawImage(exportOverlay.land, 0, 0, size, size);
+        order?.push('export ground');
+      }
       // The export overlay carries the labels too: there the stamps stay under it.
-      if (fantasy) drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, undefined, false, true, stepwise, stepwise);
-      cartography.paintRural(ctx, viewRect(view, w, h), 1 / view.scale);
-      ctx.drawImage(exportOverlay, 0, 0, size, size);
+      if (fantasy && drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, undefined, false, true, stepwise, stepwise)) order?.push('stamps');
+      const rect = viewRect(view, w, h),
+        mpp = 1 / view.scale;
+      if (contours.paintContours(ctx, rect, mpp)) order?.push('contours');
+      if (cartography.paintRural(ctx, rect, mpp)) order?.push('rural land use');
+      ctx.drawImage(exportOverlay.overlay, 0, 0, size, size);
+      order?.push('overlay');
     }
     ctx.restore();
     if (!exportOverlay) {
@@ -90,28 +135,38 @@ export class ExactFrame {
       map.volumeBuildings = false;
       let overlay: HTMLCanvasElement | undefined;
       try {
-        overlay = cartography.paintOverlay(view, canvas.width, canvas.height, stepwise);
+        overlay = cartography.paintOverlay(view, canvas.width, canvas.height, stepwise, stepwise ? undefined : groundWoods);
       } finally {
         map.volumeBuildings = volumes;
       }
-      if (overlay) ctx.drawImage(overlay, 0, 0, w, h);
+      if (overlay) {
+        ctx.drawImage(overlay, 0, 0, w, h);
+        order?.push('overlay');
+      }
     }
     // Illustrated: stamps above roads, rivers and field edges (anchors stay clear of them, crowns may overhang); towns and labels stay on top.
     if (fantasy && !exportOverlay) {
       ctx.save();
       ctx.translate(w / 2 - view.cx * view.scale, h / 2 - view.cy * view.scale);
       ctx.scale(view.scale, view.scale);
-      drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, undefined, false, true, stepwise, stepwise);
+      const submitted = drawFantasyRaster(ctx, fantasy, viewRect(view, w, h), view.scale * dpr, undefined, false, true, stepwise, stepwise);
       ctx.restore();
+      if (submitted) order?.push('stamps');
     }
-    if (map.exportLayers.city !== false || map.exportLayers.streets !== false) map.stats.city = town.draw(ctx, view, w, h, dpr, { stepwise: stepwise ? { key: map.townContent, moving: false } : undefined, groundRedraw });
+    if (map.exportLayers.city !== false || map.exportLayers.streets !== false) {
+      const city = town.draw(ctx, view, w, h, dpr, { stepwise: stepwise ? { key: map.townContent, moving: false } : undefined, groundRedraw });
+      map.stats.city = city;
+      if (city?.submitted) order?.push('city');
+    }
     const renderer = cartography.renderer;
     if (renderer) {
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderer.drawText(ctx, view, w, h);
       ctx.restore();
-      reportDrawnLabels(renderer.lastPlaced().map(p => p.label.id));
+      const labels = renderer.lastPlaced();
+      if (labels.length) order?.push('text');
+      reportDrawnLabels(labels.map(p => p.label.id));
     }
     return canvas;
   }

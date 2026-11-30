@@ -1,8 +1,7 @@
-import { require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, require4090, settleV2 } from './v2_browser_driver.mjs';
 // Shoot a V2 map from a short city code (headless Chrome, RTX 4090, ANGLE Vulkan, native :8791 engine).
 //   node scripts/v2_code_shot.mjs --code "<code>" --out out/<dir> [--port 5173] [--zooms 0,4,8] [--style satellite|parchment] [--view 2d|3d] [--trees] [--source neural-python]
 // Waits for the V2 to be idle, then saves one screenshot per wheel-zoom level centred on the map.
-import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -25,8 +24,8 @@ fs.mkdirSync(out, { recursive: true });
 
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: true, env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' }, args: ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  browser = await launchV2Chrome({ backend: 'vulkan', viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  const page = await capturePage(browser);
   const logs = [];
   page.on('console', m => {
     if (m.type() === 'error') logs.push(m.text());
@@ -99,7 +98,8 @@ try {
       at++;
     }
     await settle();
-    await page.evaluate(() => window.__v2Test?.prepareCapture?.());
+    await settleV2(page);
+    await page.evaluate(() => window.__v2Test.prepareCapture());
     const file = path.join(out, `${view === '3d' ? '3d-' : ''}zoom-${zoom}.png`);
     await page.screenshot({ path: file, timeout: 200000 });
     console.log('SHOT', file);

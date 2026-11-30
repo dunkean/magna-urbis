@@ -2,14 +2,14 @@ import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Region acceptance: actual controls and worker stops, without app-only test hooks. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const url = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
 const output = 'out/v2-region-stages';
 await mkdir(output, { recursive: true });
 console.log('Region acceptance: launching browser');
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser);
 console.log('Region acceptance: opening app');
 page.setDefaultTimeout(30000);
 const errors = [],

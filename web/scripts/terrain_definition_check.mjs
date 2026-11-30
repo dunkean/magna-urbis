@@ -1,6 +1,6 @@
 // Physical definition check: one seed and width, sources from 256² to 4096², real browser WebGPU.
 // Run from web/ against the V2 dev server, with the RTX 4090 available.
-import { openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -123,18 +123,18 @@ function compare(reference, item, limits, label, failures) {
 }
 const withoutField = ({ common: _common, ...rest }) => rest;
 
-const browser = await launchWebGpuChrome({ args: ['--no-proxy-server'] });
+const browser = await launchWebGpuChrome({ args: ['--no-proxy-server'], viewport: { width: 1600, height: 1100 } });
 const report = { origin, page: 'v2', width: WIDTH, motif: MOTIF, seed: SEED, limits: LIMITS, cases: [], comparisons: {}, failures: [] },
   failures = report.failures;
 try {
-  const host = await browser.newPage({ viewport: { width: 1600, height: 1100 } }),
+  const host = await capturePage(browser),
     pageErrors = [];
   host.on('pageerror', error => pageErrors.push(error.message));
   await openV2(host, origin);
   report.renderer = await require4090(host);
   report.adapter = await host.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-    return adapter && { info: { vendor: adapter.info.vendor, architecture: adapter.info.architecture, description: adapter.info.description }, maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize };
+    return adapter && { info: { vendor: adapter.info.vendor, architecture: adapter.info.architecture, device: adapter.info.device, description: adapter.info.description }, maxBufferSize: adapter.limits.maxBufferSize, maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize };
   });
   if (!report.adapter) throw new Error('No WebGPU adapter in this browser.');
 

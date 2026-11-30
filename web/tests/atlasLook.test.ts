@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CITY_LAYERS, resolveAppearance } from '../src/render/appearanceRecipe';
+import { DEFAULT_CITY_LAYERS } from '../src/render/style/defaults';
+import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { city3dPlanOptions } from '../src/render/cityDrawOptions';
 import { planFrame, footprintOps, blockOps, parcelOps } from '../src/render/city/look';
@@ -11,7 +12,7 @@ describe('Atlas display', () => {
     expect(composition.ground.contours).toBe(false);
     composition.ground.contours = true;
     for (const target of ['view2d', 'view3d', 'export'] as const) {
-      const appearance = resolveAppearance({ style: 'atlas', composition, contours: true }, { mapStyle: 'atlas', contours: true }, { nativeCities: true }, target);
+      const appearance = resolveStyle({ style: 'atlas', composition, contours: true }, { mapStyle: 'atlas', contours: true }, { nativeCities: true }, target);
       expect(appearance.ground.contours).toBe(false);
       const map = { resolved: appearance, native: {}, world: {}, exportLayers: {} };
       const contours = new ContourInk(map as never, () => {
@@ -38,7 +39,7 @@ describe('Atlas display', () => {
       holes: [],
     };
     for (const target of ['view2d', 'view3d', 'export'] as const) {
-      const appearance = resolveAppearance({ style: 'atlas', composition: retained, city: { layers: { ...DEFAULT_CITY_LAYERS } } }, { mapStyle: 'atlas' }, { nativeCities: true }, target);
+      const appearance = resolveStyle({ style: 'atlas', composition: retained, city: { layers: { ...DEFAULT_CITY_LAYERS } } }, { mapStyle: 'atlas' }, { nativeCities: true }, target);
       expect(appearance.composition.landuse.urban).toBe('off');
       expect(appearance.city.visible).toBe(true);
       expect(appearance.city.layers.streets).toBe(true);

@@ -1,5 +1,5 @@
 // Run with: node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_road_editor_check.mjs
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { preview as previewV2 } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -118,8 +118,8 @@ for (let y = 0; y < n; y++)
 const mountainSettings = structuredClone(settings);
 mountainSettings.region.roads.wobble = 1.2;
 await writeFile(`${out}/mountain-barrier.json`, serializeProject(mountainSettings, mountainWorld));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0' });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0' });
+const page = await capturePage(browser);
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 let built;

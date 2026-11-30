@@ -1,5 +1,5 @@
 /** Real browser smoke checks for V2 Rust CPU/WebGPU/native bridges. Vite V2 must be running. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -11,8 +11,8 @@ const nativeBinary = process.env.MAGNA_LOCAL_BIN ?? fileURLToPath(new URL('../..
 let child, browser;
 const result = { time: new Date().toISOString(), checks: {} };
 try {
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--enable-unsafe-webgpu'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  browser = await launchV2Chrome({ backend: 'default', args: ['--enable-unsafe-webgpu'], viewport: { width: 1440, height: 960 } });
+  const page = await capturePage(browser);
   page.setDefaultTimeout(90000);
   page.setDefaultNavigationTimeout(120000);
   const errors = [];

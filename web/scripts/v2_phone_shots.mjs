@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { capturePage } from './v2_browser_driver.mjs';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -48,12 +49,10 @@ const facts = () => {
 };
 
 const report = {};
-let browser;
 try {
-  browser = await launchWebGpuChrome();
   for (const profile of PROFILES) {
-    const context = await browser.newContext({ ...profile.context, locale: lang === 'fr' ? 'fr-FR' : 'en-US' });
-    const page = await context.newPage();
+    const context = await launchWebGpuChrome({ ...profile.context, locale: lang === 'fr' ? 'fr-FR' : 'en-US' });
+    const page = await capturePage(context);
     const errors = [];
     page.on('pageerror', error => errors.push(String(error.stack ?? error).slice(0, 400)));
     page.on('console', message => {
@@ -125,7 +124,6 @@ try {
     }
   }
 } finally {
-  await browser?.close();
   writeFileSync(resolve(out, 'report.json'), JSON.stringify(report, null, 2));
   for (const [name, log] of Object.entries(report)) console.log(name, 'errors:', log.errors.length, log.errors.slice(0, 6));
 }

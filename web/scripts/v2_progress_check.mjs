@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Cold procedural generation: measured worker phases and the visible EN/FR status UI. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -8,8 +8,8 @@ import { resolve } from 'node:path';
 const origin = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html';
 const output = resolve('out/v2-procedural-progress');
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }),
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser),
   errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.setDefaultTimeout(30000);

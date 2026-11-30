@@ -5,6 +5,7 @@
  * Reads: everything drawVector reads, the host's semantic and road keys. Writes: stepwise, activeLight, activeDpr,
  * recordingClip, markCrisp and recordingNow for the duration of a recording step (restored after it).
  */
+import { mapDrawing } from '../style';
 import { roadCanopyRevision, roadGroundKey, type RoadStyle } from '../roadStyle';
 import { groundRoadLook } from '../composition';
 import { mapLandSnowKey, mapSeasonKey } from '../seasonPalette';
@@ -85,7 +86,7 @@ export function createLiveHost(c: CartographyContext) {
       groundRoadLook(road.look) ? [roadGroundKey(), mapLandSnowKey(), !c.world.urban && materialBedSlot(c, road, false) ? true : road.colors?.road, !c.world.urban && materialBedSlot(c, road, true) ? true : road.colors?.track] : trackSlot(c.pal),
     ]);
   }
-  const fixedRaster = (): boolean => c.pal.name === 'cadastre';
+  const fixedRaster = (): boolean => !!mapDrawing(c.pal).fixedOverlayRaster;
   /** A recording of the map for the live overlay layer has failed under this key: not tried again until it changes. */
   let regionFailed = '';
   let failedPaint = -1;
@@ -109,7 +110,7 @@ export function createLiveHost(c: CartographyContext) {
   /** Everything a recorded region depends on besides its rectangle and the products made per view (`arrivals`). */
   const regionKey = (scale: number, dpr: number, light: boolean): string => {
     c.syncPalette();
-    return `${c.lookId}|${fixedRaster() ? 'fixed-cadastre' : `${scale}|${dpr}|${light}`}|${deps.semantic?.look() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${whiteWaterRevision()}`;
+    return `${c.lookId}|${fixedRaster() ? 'fixed-cadastre' : `${scale}|${dpr}|${light}`}|${deps.semantic?.look() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${whiteWaterRevision()}|${deps.groundTrees?.() ?? false}`;
   };
   /** The region recorded for a view: a margin around it, edges on a lattice, the half-octave scale, horizontal bands. */
   function regionPlan(view: View, cssW: number, cssH: number, dpr: number, key: string): OverlayPlan {

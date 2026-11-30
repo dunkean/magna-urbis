@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { launchV2Chrome, openV2, prepareV2City, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const option = (key, fallback) => process.argv.find(arg => arg.startsWith(`--${key}=`))?.slice(key.length + 3) ?? fallback;
 const executable = resolve(option('exe', '../rust/target/debug/magna-urbis-local.exe'));
@@ -151,8 +151,8 @@ async function nativeRoundTrip() {
 }
 async function citySmoke() {
   report.city = { errors: [], consoleErrors: [] };
-  browser = await launchV2Chrome({ gpu: false });
-  page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+  page = await capturePage(browser);
   page.on('pageerror', error => report.city.errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error') report.city.consoleErrors.push(message.text());

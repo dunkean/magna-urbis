@@ -1,5 +1,5 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,8 +8,8 @@ const origin = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html';
 const output = resolve('out/v2-terrain-controls');
 await mkdir(output, { recursive: true });
 console.log('Terrain UI check: launch browser');
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser);
 page.setDefaultTimeout(15000);
 await page.emulateMedia({ reducedMotion: 'reduce' });
 const errors = [];

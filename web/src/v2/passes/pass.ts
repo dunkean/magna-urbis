@@ -7,6 +7,7 @@ import type { ExportLayers } from '../../render/exportLayers';
 import type { SceneRevisions } from '../renderScene';
 import { isResourceDiagnostic } from '../../render/displayDiagnostics';
 import { drawnWaterKey } from '../../render/waterRegime';
+import { paperWoodsEnabled } from '../../render/style/resolve';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 
 export type PassName = 'terrainData' | 'terrainLook' | 'forest' | 'water' | 'frame' | 'cartography' | 'overlays' | 'semantic' | 'city';
@@ -21,7 +22,7 @@ export interface PassSpec {
 export const PASSES: Readonly<Record<PassName, PassSpec>> = {
   terrainData: { inputs: ['revisions.terrain', 'layers.terrain', 'mode'], owns: ['GPU height/cave/water-surface textures'], invalidation: 'new terrain product' },
   terrainLook: {
-    inputs: ['keys.terrainLook', 'effective terrain settings', 'layers.terrain|decor|background', 'cpu: keys.terrainBase+forest+water'],
+    inputs: ['keys.terrainLook', 'effective terrain settings', 'layers.terrain|decor|background', 'paper woods: land use, vegetation and forest ink', 'cpu: keys.terrainBase+forest+water'],
     owns: ['GPU look uniforms', 'cpu: terrain raster + background SVG'],
     invalidation: 'season, lighting, palette, contours, layers; never a GPU upload',
   },
@@ -64,9 +65,10 @@ export function passKeys(i: PassInput): Record<PassName, string> {
   const { r, revisions: v, layers: l, mode } = i,
     k = r.keys;
   const cartLayers = j(l.roads, l.landuse, l.city, l.streets, l.labels, l.decor, l.background, l.terrain, l.water, l.decor);
+  const woods = mode === 'gpu' && paperWoodsEnabled(r, l.landuse) ? [r.palette.mapStyle, r.palette.colors?.forest] : undefined;
   return {
     terrainData: j(v.terrain, rel(i), mode),
-    terrainLook: j(k.terrainLook, i.effective, mode, rel(i), l.decor, l.background, v.terrain, ...(mode === 'cpu' ? [k.terrainBase, k.forest, k.water, l.water, l.terrain, i.forestEffective, v.roads, v.landuse, v.cities, v.settlements] : [])),
+    terrainLook: j(k.terrainLook, i.effective, mode, rel(i), l.decor, l.background, v.terrain, woods, ...(mode === 'cpu' ? [k.terrainBase, k.forest, k.water, l.water, l.terrain, i.forestEffective, v.roads, v.landuse, v.cities, v.settlements] : [])),
     forest: mode === 'cpu' ? 'in-terrain' : j(k.forest, v.terrain, v.roads, v.landuse, v.cities, v.settlements, i.forestEffective, rel(i)),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
     water: j(k.water, v.terrain, l.water, mode, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),

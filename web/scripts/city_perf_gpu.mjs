@@ -10,7 +10,7 @@
 // getImageData), and for WebGL 10 redraws per vsync (bounds the GPU cost per frame).
 // "webgl+overlay" = GPU plan + drawCity restricted to labels/glyphs on a 2D canvas.
 // --gpu measures the RTX 4090; the default uses SwiftShader.
-import { launchV2Chrome, require4090, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, require4090, V2_BASE } from './v2_browser_driver.mjs';
 import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -66,9 +66,9 @@ const body = JSON.stringify(slim);
 console.log(`slim input ${(body.length / 1e6).toFixed(1)} MB · ${layout.blocks.length} blocks · ${partition.parcels.length} parcels · ${batch.buildings.length} buildings`);
 
 async function launch(useGpu) {
-  const browser = await launchV2Chrome({ gpu: useGpu, args: ['--enable-precise-memory-info', ...(unthrottled ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
+  const browser = await launchV2Chrome({ gpu: useGpu, args: ['--enable-precise-memory-info', ...(unthrottled ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])], viewport: { width: 1500, height: 1000 } });
   try {
-    const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+    const page = await capturePage(browser);
     page.on('console', m => {
       if (m.type() === 'error' || m.text().startsWith('[perf]')) console.log('page:', m.text());
     });

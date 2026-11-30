@@ -1,3 +1,4 @@
+import { mapDrawing } from './style';
 import { waterRamp } from './waterStyle';
 import { isUnderdarkBiome, biomeName, type BiomeName } from '../gen/biomes';
 import { PALETTES, type MapStyle, type Palette } from './styles';
@@ -34,8 +35,8 @@ export function climatePalette(style: MapStyle | Palette, value?: string): Palet
   const cached = key && CACHE.get(key);
   if (cached) return cached;
   if (isUnderdarkBiome(biome)) {
-    const mono = ['engraving', 'blueprint', 'white'].includes(base.name),
-      night = base.name === 'night';
+    const mono = mapDrawing(base).terrainTint === 'fixed',
+      night = mapDrawing(base).terrainTint === 'twilight';
     const stone = night ? '#353344' : '#aaa3b1',
       damp = night ? '#3f4c4a' : '#909f99'; // damp: moss and fungal beds, not open water
     const fungal = night ? '#9f93b6' : '#b4a4c9',
@@ -100,7 +101,7 @@ export function climatePalette(style: MapStyle | Palette, value?: string): Palet
   }
   const dry = biome === 'desert',
     cold = biome === 'tundra';
-  const colorful = !['engraving', 'blueprint', 'night', 'white'].includes(base.name);
+  const colorful = !mapDrawing(base).terrainTint;
   const tones = GROUND[biome],
     crops = CROPS[biome as keyof typeof CROPS];
   const pal: Palette = {

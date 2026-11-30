@@ -1,3 +1,4 @@
+import { mapDrawing } from '../style';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { groundRoadLook } from '../composition';
 import type { ColorSlot, DisplayList, DrawOp, LandTint } from '../gpu/contract';
@@ -55,7 +56,17 @@ function paintInputs(
 // Legacy water, town patterns and material roads/roofs can paint literal, dated pixels.
 // V2 owns water and towns in separate passes on the Parchment map.
 function seasonalOverlay(c: CartographyContext): boolean {
-  return c.pal.name === 'parchment' && !isUnderdarkBiome(c.world.options.biome) && !c.world.urban && !c.world.terrain.caverns && !c.polyL('rivers') && !c.polyL('sea') && !c.polyL('lakes') && !whiteWaterRevision() && !groundRoadLook(c.deps.roadStyle?.().look ?? c.deps.roadLook);
+  return (
+    !!mapDrawing(c.pal).engravedVegetation &&
+    !isUnderdarkBiome(c.world.options.biome) &&
+    !c.world.urban &&
+    !c.world.terrain.caverns &&
+    !c.polyL('rivers') &&
+    !c.polyL('sea') &&
+    !c.polyL('lakes') &&
+    !whiteWaterRevision() &&
+    !groundRoadLook(c.deps.roadStyle?.().look ?? c.deps.roadLook)
+  );
 }
 
 /** Observe the normal Canvas paint once, including inks already composited in the pen layer. */

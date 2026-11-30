@@ -1,10 +1,9 @@
-import { require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, require4090 } from './v2_browser_driver.mjs';
 // V2 display profile: time from a build click to the town on screen and to the complete map, main-thread long tasks,
 // pan/zoom frame times and memory, then 2D shots per style. One headless Chrome page (RTX 4090, ANGLE Vulkan), closed in finally.
 //   node scripts/v2_display_profile.mjs --decor city-temperate-river-s --pop 2000 --profile web|local [--throttle 4]
 //        [--port 5196] [--out out/display-perf/<case>] [--label before] [--styles parchment,satellite] [--edits 2]
 // Phases: "build" = the whole chain from an empty map; "edit" = a town composition reroll rebuilt alone (the previous map stays).
-import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -34,9 +33,9 @@ const quantile = (values, q) => {
 
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: true, env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' }, args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
-  const page = await context.newPage();
+  browser = await launchV2Chrome({ backend: 'vulkan', args: ['--enable-precise-memory-info'], viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  const context = browser;
+  const page = await capturePage(context);
   page.setDefaultTimeout(600000);
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');

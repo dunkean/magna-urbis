@@ -1,5 +1,5 @@
 /** Manual CPU profiling CLI for an already served embed. Samples the generation worker to attribute layout time without rebuilding Rust. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 const endpoint = process.env.MAGNA_EMBED_CHECK_URL ?? 'http://127.0.0.1:5187/embed.html';
@@ -10,10 +10,10 @@ const host = createServer((req, res) => {
   res.end(`<!doctype html><iframe style="width:640px;height:440px;border:0" sandbox="allow-scripts allow-same-origin" src="${url.href.replaceAll('&', '&amp;')}"></iframe>`);
 });
 await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+const context = await launchV2Chrome({ backend: 'default', viewport: { width: 700, height: 500 } });
 let timer;
 try {
-  const root = await browser.newBrowserCDPSession();
+  const root = await context.browser().newBrowserCDPSession();
   const pending = new Map();
   let id = 0;
   root.on('Target.receivedMessageFromTarget', ({ sessionId, message }) => {
@@ -56,7 +56,6 @@ try {
   root.on('Target.targetCreated', attach);
   root.on('Target.targetInfoChanged', attach);
   await root.send('Target.setDiscoverTargets', { discover: true });
-  const context = await browser.newContext({ viewport: { width: 700, height: 500 } });
   await context.addInitScript(() => {
     window.__cpuStages = [];
     const Original = window.Worker;
@@ -71,9 +70,9 @@ try {
       terminate() {}
     };
   });
-  const page = await context.newPage();
+  const page = await capturePage(context);
   timer = setTimeout(() => {
-    void browser.close();
+    void context.close();
   }, 90000);
   await page.goto(`http://127.0.0.1:${host.address().port}/`, { waitUntil: 'domcontentloaded' });
   await page.frameLocator('iframe').locator('html[data-state="ready"],html[data-state="error"]').waitFor({ timeout: 75000 });
@@ -123,6 +122,6 @@ try {
   console.log(JSON.stringify(summary));
 } finally {
   clearTimeout(timer);
-  await browser.close();
+  await context.close();
   await new Promise(resolve => host.close(resolve));
 }

@@ -1,5 +1,5 @@
 import type { V2Settings } from './contracts';
-import { presetComposition } from '../render/composition';
+import { settingsComposition } from './appearance';
 
 /** Local apparent solar time: noon puts the sun on the meridian, independent of the device timezone. */
 export interface SceneClock {
@@ -56,7 +56,7 @@ export function applySceneClock(settings: V2Settings, scene: SceneClock): void {
   const sun = sceneSun(scene);
   settings.scene = { ...scene };
   settings.appearance ??= { style: settings.options.style };
-  const composition = (settings.appearance.composition ??= presetComposition(settings.options.style === 'atlas' ? 'atlas' : 'parchment'));
+  const composition = (settings.appearance.composition = settingsComposition(settings));
   Object.assign(composition.effects, { season: sun.season, ambience: sun.ambience });
   Object.assign(composition.effects.lighting, { azimuth: sun.azimuth, elevation: Math.max(5, sun.altitude), enabled: sun.altitude > 0 });
 }

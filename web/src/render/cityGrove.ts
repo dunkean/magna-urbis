@@ -2,6 +2,7 @@
  * its tree platforms (tree dwellings and giant trees). Display-only derivation from the layouts (blocks, streets)
  * and the placed buildings (footprints, tree-dwelling massing), shared by the 2D plan and the 3D city, deterministic
  * (positions hash on world coordinates and the layout key; no dependence on draw order). */
+import { cityPaletteLook } from './style/cityPalette';
 import type { Layout, Point, Shape } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
@@ -512,7 +513,7 @@ export function drawCityCanopy(ctx: CanvasRenderingContext2D, canopy: CityCanopy
     path.arc(x, y, r, 0, Math.PI * 2);
   };
   ctx.save();
-  if (o.palette === 'terrain') {
+  if (!!cityPaletteLook(o.palette).naturalMaterials) {
     // Natural grounds: the timber lies under the leaves, so the walkways go first and show between the crowns.
     let order = naturalOrder.get(canopy);
     if (!order) {

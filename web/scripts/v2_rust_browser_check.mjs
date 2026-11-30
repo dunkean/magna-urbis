@@ -1,5 +1,5 @@
 /** Real V2 Rust workshop UI, including stopping stages and native quarter/parcel/house controls. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -44,8 +44,8 @@ try {
     });
     localServer = `http://127.0.0.1:${port}`;
   }
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: process.env.MAGNA_TEST_GPU === '1' ? ['--enable-unsafe-webgpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  browser = await launchV2Chrome({ backend: process.env.MAGNA_TEST_GPU === '1' ? 'default' : 'swiftshader', viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  page = await capturePage(browser);
   page.setDefaultTimeout(90000);
   page.setDefaultNavigationTimeout(120000);
   await page.emulateMedia({ reducedMotion: 'reduce' });

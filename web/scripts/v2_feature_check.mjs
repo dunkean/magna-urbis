@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** User-visible bench parity: configure before generation, run native stages and retain exact data. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -9,8 +9,8 @@ const out = 'out/v2-features';
 await mkdir(out, { recursive: true });
 const report = { time: new Date().toISOString(), checks: {}, errors: [] };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const page = await capturePage(browser);
 page.setDefaultTimeout(30000);
 page.on('pageerror', error => report.errors.push(error.message));
 await page.addInitScript(() => {

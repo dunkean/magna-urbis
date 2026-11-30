@@ -26,7 +26,7 @@ import { FallbackGround } from './terrain/fallbackGround';
 import { ContentRevision, type InputChange } from './terrain/revision';
 import { hasAuxPass } from './terrain/variant';
 import { displayPixelRatio, needsPaintedWater, type ViewState } from './terrain/redraw';
-import { GlPrograms } from './terrain/gl/programs';
+import { GlPrograms, bakedGroundLook } from './terrain/gl/programs';
 import { GlInputs } from './terrain/gl/inputs';
 import { GlRedraw } from './terrain/gl/redraw';
 import { GlWorldTiles } from './terrain/gl/worldTiles';
@@ -111,6 +111,7 @@ export class TerrainGl {
   private rebuild(): void {
     const lost = this.parts;
     lost.programs.lose();
+    lost.redraw.forget();
     disposeForestBrushes(this.gl, false);
     disposeCrownClumps(this.gl, false);
     disposeTreeSymbols(this.gl, false);
@@ -180,7 +181,8 @@ export class TerrainGl {
   /** Every program the look's live redraw uses is linked (no stand-in): the map variant, its auxiliary pass, the painted water. */
   private lookLinked(look: TerrainLook): boolean {
     const { programs, inputs, redraw } = this.parts;
-    return programs.linked(redraw.lookVariant(look), needsPaintedWater(look, inputs.riverCount, inputs.retainedWater.paths.length));
+    const variant = redraw.lookVariant(look);
+    return programs.linked(variant, needsPaintedWater(look, inputs.riverCount, inputs.retainedWater.paths.length), bakedGroundLook(look, variant));
   }
   /** Resolves once the current look's variant is linked, without blocking: callers that can wait
    * (3D material tiles) capture after it instead of stalling the page on the link. */
@@ -200,11 +202,16 @@ export class TerrainGl {
       const { programs, inputs, redraw } = this.parts,
         v = redraw.lookVariant(this.look),
         painted = needsPaintedWater(this.look, inputs.riverCount, inputs.retainedWater.paths.length);
-      const main = programs.map(v, false);
-      const aux = !hasAuxPass(v) || programs.aux(v, false);
-      const water = !painted || programs.water(false);
-      if (programs.failed(v, painted)) throw new Error('A WebGL map style program failed to compile.');
-      if (main && aux && water) return;
+      const baked = bakedGroundLook(this.look, v);
+      if (baked) {
+        if (programs.linked(v, painted, true)) return;
+      } else {
+        const main = programs.map(v, false);
+        const aux = !hasAuxPass(v) || programs.aux(v, false);
+        const water = !painted || programs.water(false);
+        if (main && aux && water) return;
+      }
+      if (programs.failed(v, painted, baked)) throw new Error('A WebGL map style program failed to compile.');
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }

@@ -1,6 +1,6 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 /** Preset stars track actual overrides, including restoration and V2 recipe settings. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -8,8 +8,8 @@ import { resolve } from 'node:path';
 const v2 = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5187/v2.html';
 const output = resolve('out/render-style-customization');
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ channel: 'msedge', headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser);
 page.setDefaultTimeout(30000);
 const report = { checks: [], errors: [] };
 page.on('pageerror', error => report.errors.push(error.message));

@@ -1,10 +1,9 @@
-import { require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, require4090, settleV2 } from './v2_browser_driver.mjs';
 // End-to-end V2 town profile: one saved decor + one town (window.__v2Test), the whole chain ("Whole chain"),
 // timed until the map is drawn. Prints the job-log timeline (ms), engine calls (path, ms, bytes) and the
 // v2:* / v2pass:* measures. One headless Chrome page, RTX 4090, ANGLE Vulkan, closed in finally.
 //   node scripts/v2_town_profile.mjs --decor city-temperate-river-l --culture european-organic --pop 2000 [--profile local|web]
 //        [--runs 2] [--out out/small-town-perf/<case>] [--shot before.png] [--trace trace.json]
-import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -28,9 +27,9 @@ fs.mkdirSync(out, { recursive: true });
 const query = profile === 'web' ? 'profile=web' : `profile=local&localServer=${server}`;
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: true, env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' }, args: ['--use-angle=vulkan', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'] });
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
-  const page = await context.newPage();
+  browser = await launchV2Chrome({ backend: 'vulkan', viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  const context = browser;
+  const page = await capturePage(context);
   page.setDefaultTimeout(600000);
   const errors = [],
     calls = [];
@@ -103,6 +102,7 @@ try {
     await page.evaluate(() => window.__v2Test.view('2d'));
     await page.waitForTimeout(1500);
     await page.waitForFunction(() => document.querySelector('#render-status')?.hidden !== false, undefined, { timeout: 120000 });
+    await settleV2(page);
     await page.evaluate(() => window.__v2Test.prepareCapture());
     await page.waitForTimeout(1500);
     await page.locator('#map').screenshot({ path: path.join(out, shot) });

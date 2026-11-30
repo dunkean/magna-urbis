@@ -17,7 +17,7 @@
 // Decors land in web/decors/ (ignored by git) with a catalogue index.
 // The variation list is deterministic: the same --count gives the same decors.
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
-import { launchV2Chrome, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -351,10 +351,10 @@ if (flag('index')) {
   process.exit(0);
 }
 
-const browser = flag('cpu') ? await launchV2Chrome({ gpu: false }) : await launchWebGpuChrome();
+const browser = flag('cpu') ? await launchV2Chrome({ gpu: false, acceptDownloads: true }) : await launchWebGpuChrome({ acceptDownloads: true });
 let page;
 const newPage = async () => {
-  const page = await browser.newPage({ acceptDownloads: true });
+  const page = await capturePage(browser);
   try {
     await openV2(page, base);
     if (!flag('cpu')) console.log(await require4090(page));

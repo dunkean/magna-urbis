@@ -2,6 +2,7 @@
  * The export dialog: PNG, SVG and Universal VTT maps (whole or cropped), projects, recipes, seeds and heightmaps, and the
  * Save map shortcut. Also opens the page's dialogs, refreshing the export options first for the export dialog.
  */
+import { ambienceLook } from '../../render/style/ambience';
 import type { PageActions, PageState } from './contract';
 import { setText, bindTree, translate, registerMessages, numberLocale } from '../i18n';
 import { mapPresentation } from '../mapPresentation';
@@ -81,7 +82,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
               layers,
               roadLook: resolved.composition.networks.roads.look,
               roadEmphasis: resolved.composition.networks.roads.emphasis,
-              roadNight: resolved.composition.ambience === 'night',
+              roadNight: ambienceLook(resolved.composition.ambience).moonlight,
             },
             display,
             brushes,

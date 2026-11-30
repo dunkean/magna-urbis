@@ -24,6 +24,8 @@ import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
 import type { MinimalRenderer } from './minimalRenderer';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from './appearance';
+import { getDisplayQuality } from '../render/displayQuality';
+import type { StyleReportInput } from '../render/style/report';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { prefersCpuSatelliteGround } from './machineTier';
 import type { FrameRequest } from '../ui/viewer';
@@ -694,6 +696,15 @@ export class StudioClient {
   displayReport(): { path: 'composite' | 'minimal' | 'classic' | 'none' } & Partial<MapDisplayReport> {
     if (this.mapActive && this.map) return { path: 'composite', ...this.map.displayReport() };
     return { path: this.minimalActive ? 'minimal' : this.render ? 'classic' : 'none' };
+  }
+  styleReportInput(): StyleReportInput {
+    const requested = this.resolutions.find(entry => entry.settings === this.appearanceSettings)?.resolved;
+    if (this.mapActive && this.map) {
+      const frame = this.map.styleReportInput();
+      return { ...frame, requested: requested ?? frame.presentedLook, request: this.readiness?.id };
+    }
+    const presentation = this.minimalActive && this.minimal ? this.minimal.stylePresentation() : this.world && (this.render || this.syncRenderer) ? { presenter: 'classic' as const, worker: !!this.render } : { presenter: 'none' as const };
+    return { requested, presentation, tier: getDisplayQuality(), view: this.viewer.getView(), request: this.readiness?.id };
   }
   /** Resolves once no appearance change or map setup is queued or running: the requested look is applied (not yet
    * drawn). Rejects when the last appearance change failed. */

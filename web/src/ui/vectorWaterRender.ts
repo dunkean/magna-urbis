@@ -1,4 +1,6 @@
 /** SVG of the vector water chain and its diagnostics, in map metres. */
+import { DEFAULT_RIVER_INK } from '../render/style/defaults';
+import { GROUND_STYLES } from '../render/style';
 import { splineSample } from '../v2/shoreline';
 import { shoreOffset } from '../render/shoreDetail';
 import type { RenderColors } from '../render/customColors';
@@ -238,7 +240,6 @@ const mean = (a: RiverState, b: RiverState): RiverState => ({ dry: (a.dry + b.dr
 export interface RegimeInk {
   intermittent: string;
   dry: string;
-  dryDash: number[];
   bed: string;
   ice: string;
   iceLine: string;
@@ -248,12 +249,8 @@ export interface RegimeInk {
  * blue-grey sheet inside darker bank lines of the water ink. Dashes in screen pixels. The bed wash takes the zone's bed
  * colour in the style's medium (waterPalette.ts) and serves dry channels and exposed lake shores alike. */
 export function regimeInk(style: TerrainStyle, edge: string): RegimeInk {
-  const bed = (wash: string): string => waterBedInk(style, wash);
-  if (style === 'night') return { intermittent: '#405875', dry: '#45546a', dryDash: [6, 2, 1.5, 2], bed: '#253749', ice: '#758ba0', iceLine: '#526d86' };
-  // Parchment: brown dash-dot ink over a pale sandy wash, the classic intermittent-stream symbol of the surveys.
-  if (style === 'parchment') return { intermittent: '#6e5232', dry: '#6e5232', dryDash: [6, 2, 1.5, 2], bed: bed('#c9a874'), ice: '#d9dfd8', iceLine: '#8e9d9a' };
-  if (style === 'render3d' || style === 'render') return { intermittent: edge, dry: '#8c6f4c', dryDash: [5, 2, 1.2, 2], bed: bed('#cdb48a'), ice: '#cbd9e2', iceLine: '#90a9ba' };
-  return { intermittent: edge, dry: '#86663f', dryDash: [5, 2, 1.2, 2], bed: bed('#e3d4b2'), ice: '#d4e2eb', iceLine: '#8fb0c6' };
+  const ink = GROUND_STYLES[style].riverInk ?? DEFAULT_RIVER_INK;
+  return { intermittent: ink.intermittent ?? edge, dry: ink.dry, bed: ink.bedClimate === false ? ink.bed : waterBedInk(style, ink.bed), ice: ink.ice, iceLine: ink.iceLine };
 }
 /** Ice bank line width (m): a fraction of the channel, kept between 0.6 m and 3.5 m. */
 const iceEdge = (w: number): number => Math.min(3.5, Math.max(0.6, 0.16 * w));
@@ -552,17 +549,17 @@ export function riverSegments(water: VectorWater, display: WaterDisplay, mouthMi
         let reach = 0;
         // Project one continuous surface plume out to open water. Only the
         // centreline limits its reach; the per-pixel coastline clips either flank.
-        const steps = Math.max(12, Math.ceil(limit / Math.max(5, cell * .45)));
+        const steps = Math.max(12, Math.ceil(limit / Math.max(5, cell * 0.45)));
         for (let j = 1; j <= steps; j++) {
           const along = (limit * j) / steps;
           if (surfaceHeight(h, x + ux * along, y + uy * along) >= 0) break;
           reach = along;
         }
-        if (reach > width * .25) {
-          const normal = Math.max(1, Math.min(width * .15, cell * .25));
+        if (reach > width * 0.25) {
+          const normal = Math.max(1, Math.min(width * 0.15, cell * 0.25));
           const gx = surfaceHeight(h, x + normal, y) - surfaceHeight(h, x - normal, y);
           const gy = surfaceHeight(h, x, y + normal) - surfaceHeight(h, x, y - normal);
-          const skew = Math.max(-2, Math.min(2, (-gx * uy + gy * ux) / Math.max(.0001, -(gx * ux + gy * uy))));
+          const skew = Math.max(-2, Math.min(2, (-gx * uy + gy * ux) / Math.max(0.0001, -(gx * ux + gy * uy))));
           mouthMix.push(x, y, x + ux * reach, y + uy * reach, width, width + 1.55 * reach, flow, skew, -1);
         }
       }
@@ -796,8 +793,10 @@ function coastGeometry(water: VectorWater, line: RiverLine, geo: HeadwaterGeomet
   if (first > 0) {
     // Solve the detailed shoreline, including almost-endpoint crossings.
     // Linear interpolation of vertex heights can miss it by an entire bank width.
-    let lo = 0, hi = 1;
-    const x = p[2 * shore - 2], y = p[2 * shore - 1];
+    let lo = 0,
+      hi = 1;
+    const x = p[2 * shore - 2],
+      y = p[2 * shore - 1];
     for (let k = 0; k < 18; k++) {
       const mid = (lo + hi) / 2;
       if (surfaceHeight(water.hydro, x + mid * (p[2 * shore] - x), y + mid * (p[2 * shore + 1] - y)) >= 0) lo = mid;
@@ -1202,7 +1201,7 @@ export function paintWaterRegime(ctx: CanvasRenderingContext2D, water: VectorWat
     // A material water cover (3D) keeps a shrunken low-water thread in the intermittent courses whose water fills its bed
     // (elsewhere the strands above are that water): a running trunk narrows into its bed instead of stopping short. Ink
     // styles draw their symbol.
-    if (display.style === 'render3d' && seasonalThreadShare(water, climate) >= 1)
+    if (GROUND_STYLES[display.style].thinnedRiverThreads && seasonalThreadShare(water, climate) >= 1)
       for (const g of paths)
         if (g.symbol === 'intermittent') {
           ctx.save();

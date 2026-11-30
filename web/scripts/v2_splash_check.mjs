@@ -1,5 +1,5 @@
 /** Verify the built V2 splash while its entry module is delayed, then boot the app. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -41,8 +41,8 @@ await new Promise((resolveListen, reject) => {
 });
 let browser, release;
 try {
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const page = await capturePage(browser);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   let entryRequested;

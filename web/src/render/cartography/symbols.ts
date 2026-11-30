@@ -4,6 +4,7 @@
  * Reads: scene, world, palette, canopy, brushes, activeLight, activeDpr. Writes: the path cache, penMarks, penSheets,
  * strayMarks.
  */
+import { mapDrawing } from '../style';
 import { cityCountrysideTextureVisible } from '../cityEnvironment';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { ParchmentSymbols, SYMBOL_CELLS } from '../parchmentSymbols';
@@ -330,7 +331,7 @@ function drawTextureMarks(c: CartographyContext, ctx: CanvasRenderingContext2D, 
     if (clip) ctx.clip(clip, 'nonzero');
   }
   // Parchment draws its small symbols with the pen of the trees: thin sepia-tinted strokes that sit in the paper.
-  const pen = !underground && pal.name === 'parchment';
+  const pen = !underground && mapDrawing(pal).engravedVegetation;
   // Hand-drawn sheet symbols (parchmentSymbols.ts) replace the vector marks of the open land kinds.
   const sprites = pen && spec.shape !== 'circle';
   // Lone trees at the edge of the woods, drawn as canopy sprites over the open land.
@@ -483,7 +484,7 @@ export function* paintTextureLayerSteps(c: CartographyContext, f: VectorFrame): 
   // The ground paints the woods (render/treeSymbols.ts).
   const groundTrees = !!c.deps.groundTrees?.();
   // textures (procedural marks, visible tiles only, cached per tile)
-  if (mode === 'ground' && canopy && pal.name === 'parchment') {
+  if (mode === 'ground' && canopy && mapDrawing(pal).engravedVegetation) {
     // 3D drape tiles come at many scales side by side: a scale-dependent choice of marks shows each tile as a rectangle.
     // Woods are drawn from world-space tree positions at every scale.
     if (luOn)

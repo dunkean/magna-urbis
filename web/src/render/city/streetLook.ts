@@ -7,6 +7,9 @@
  * the frame's scale. A paint is a colour or a named pattern (`StreetPaint`): the Canvas town (cityCanvas.ts) resolves
  * a pattern with its context, the GPU town (cityGlStyle.ts) with its flat equivalent until it samples the pattern.
  */
+import type { Ambience } from '../composition';
+import { ambienceLook } from '../style/ambience';
+import { cityPaletteLook } from '../style/cityPalette';
 import type { CityLayers, CityLod, CityPalette, CityStreet } from './model/contract';
 import type { Point } from '../../../../rust/bridge/urban';
 import type { RenderColors } from '../customColors';
@@ -21,7 +24,7 @@ import type { RoadPavement } from '../roadPavement';
 import { streetLayer } from '../buildingMaterials';
 import { URBAN_SNOW, mapLandSnow } from '../seasonPalette';
 import { atLeast } from './levels';
-import { PARCH, SLUSH } from './planLook';
+import { SLUSH } from './planLook';
 
 /** Stroked over the street surface. A causeway is not one: it joins the surface as an ordinary raised road. */
 export const CROSSINGS = new Set(['bridge', 'ford', 'pier', 'boardwalk', 'walkway']);
@@ -33,13 +36,14 @@ const LANE_SNOW = 'rgb(130,151,170)';
 /** Ink of a street on the drawn plans: fill and casing. */
 export function streetInk(role: string, rank: number, palette: CityPalette): { fill: string; casing: string } {
   if (role === 'track') {
-    const ink = palette === 'ink' ? '#776348' : '#a58e65';
+    const ink = !!cityPaletteLook(palette).flatInk ? '#776348' : '#a58e65';
     return { fill: ink, casing: ink };
   }
   if (role === 'mole') return { fill: quayFill('stone'), casing: '#2b2015' }; // stone port works: dark outline, legible zoomed out
-  if (palette === 'ink') return { fill: '#6b5640', casing: '#3c3024' };
+  if (!!cityPaletteLook(palette).flatInk) return { fill: '#6b5640', casing: '#3c3024' };
   if (isBoardwalk(role)) return { fill: '#b49a6d', casing: '#514431' };
-  if (palette === 'parchment') return role === 'ford' ? { fill: PARCH.ford, casing: PARCH.ink } : role === 'bridge' ? { fill: PARCH.bridge, casing: PARCH.wall } : { fill: PARCH.street, casing: PARCH.streetEdge };
+  const engraved = cityPaletteLook(palette).engravedPlan?.ink;
+  if (engraved) return role === 'ford' ? { fill: engraved.ford, casing: engraved.ink } : role === 'bridge' ? { fill: engraved.bridge, casing: engraved.wall } : { fill: engraved.street, casing: engraved.streetEdge };
   switch (role) {
     case 'bridge':
       return { fill: '#ddd3c2', casing: '#4d4740' };
@@ -179,7 +183,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
   const body: StreetLayer = CROSSINGS.has(s.role) ? 'over' : 'under';
   const ink = streetInk(s.role, s.rank, f.streetPalette ?? f.palette);
   if (night) {
-    ink.fill = f.palette === 'parchment' ? '#647b95' : '#242e3b';
+    ink.fill = cityPaletteLook(f.palette).nightStreet;
     ink.casing = '#172538';
   }
   const custom = s.role === 'track' ? f.colors?.track : f.colors?.road;
@@ -315,7 +319,7 @@ const materialGroundShown = (css: string): string => {
   return m ? `rgb(${[m[1], m[2], m[3]].map(v => Math.min(255, Math.round(Number(v) * MATERIAL_GROUND_SHOWN))).join(',')})` : css;
 };
 /** Options of a ground pass that decide the colour of a stepped street (see `stairStreetColor`). */
-export type StairPaintOptions = Pick<StreetFrameInput, 'palette' | 'roadLook' | 'roadEmphasis' | 'streetPalette' | 'colors' | 'groundBlend' | 'materialGround' | 'night'> & { appearance?: { colors?: RenderColors; ambience?: string } };
+export type StairPaintOptions = Pick<StreetFrameInput, 'palette' | 'roadLook' | 'roadEmphasis' | 'streetPalette' | 'colors' | 'groundBlend' | 'materialGround' | 'night'> & { appearance?: { colors?: RenderColors; ambience?: Ambience } };
 /** Bed colour of a stepped street in a ground drawn with `stairMeshes`, read once per flight for the treads and ramps of
  * its 3D steps (city3dStairs.ts): the branches and sources of `streetLook` for that street (natural road tone at
  * the flight's middle, map-tinted street, blended wash, or the plan's street paint), each pattern given as its base colour. */
@@ -326,12 +330,12 @@ export function stairStreetColor(street: { path: readonly Point[]; role: string;
   if (custom) return custom;
   if (groundRoadLook(o.roadLook)) {
     const mid = street.path[street.path.length >> 1];
-    const style: RoadStyle = { look: o.roadLook === 'rendered' ? 'rendered' : 'natural', emphasis: o.roadEmphasis ?? 1, night: o.appearance?.ambience === 'night', colors: o.appearance?.colors };
+    const style: RoadStyle = { look: o.roadLook === 'rendered' ? 'rendered' : 'natural', emphasis: o.roadEmphasis ?? 1, night: ambienceLook(o.appearance?.ambience).moonlight, colors: o.appearance?.colors };
     const tone = roadToneAt(mid.x, mid.y, streetRank(street.role, street.rank), style);
     return o.materialGround ? materialGroundShown(tone) : tone;
   }
   const toned = o.roadLook === 'ink' || night ? undefined : streetToneAt(street.path, street.role, street.rank);
   if (toned) return toned.fill;
   if (!night && o.roadLook !== 'ink' && (o.groundBlend ?? isBlended())) return softStreet(street.role, street.rank, o.materialGround ? 'earth' : blendTone(palette)).fill;
-  return night ? (palette === 'parchment' ? '#647b95' : '#242e3b') : streetInk(street.role, street.rank, o.streetPalette ?? palette).fill;
+  return night ? cityPaletteLook(palette).nightStreet : streetInk(street.role, street.rank, o.streetPalette ?? palette).fill;
 }

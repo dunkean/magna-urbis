@@ -19,9 +19,11 @@ import type { SemanticLegendEntry } from '../render/legend';
 import type { BrushSources } from '../render/brushes';
 import type { V2Appearance, V2Settings } from './contracts';
 import type { World } from '../gen/types';
-import { resolveAppearance, type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
+import { type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
+import { resolveStyle } from '../render/style/resolve';
 import { worldCapabilities } from './nativeProducts';
 import { presetComposition, validateComposition, withoutHiddenStyle } from '../render/composition';
+import { GROUND_STYLES, MAP_STYLES } from '../render/style';
 import { machineDecision } from './machineTier';
 import { machineViewDefaults } from './machineView';
 
@@ -117,22 +119,28 @@ export interface V2ExportDisplay extends DisplayOpts {
   raster?: boolean;
   fieldOutlines?: boolean;
 }
+/** All V2 entry points use the same recipe fallback for old projects and hidden styles. */
+export function settingsComposition(settings: V2Settings) {
+  return withoutHiddenStyle(settings.appearance?.composition) ?? presetComposition(MAP_STYLES[settings.options.style]?.defaultPreset ?? 'parchment');
+}
+
 /** The one place that turns settings + retained products into a resolved appearance (call per change, never per frame). */
 export function resolveSettingsAppearance(settings: V2Settings, world: World | undefined, target: RenderTarget, flags?: ResolveFlags): ResolvedAppearance {
   const o = settings.options;
   // V2 always renders a composition; a project without one starts from the preset of its map style.
-  const appearance = { style: o.style, ...settings.appearance, composition: withoutHiddenStyle(settings.appearance?.composition) ?? presetComposition(o.style === 'atlas' ? 'atlas' : 'parchment') };
+  const appearance = { style: o.style, ...settings.appearance, composition: settingsComposition(settings) };
   if (target !== 'export') {
     const { trees3d, treeDistance } = machineViewDefaults(machineDecision().tier);
     appearance.city = { trees3d, treeDistance, ...appearance.city };
   }
   // The land-use painters (2D canvas, SVG export, legend) read the shared value; the recipe is its source of truth.
   setLanduseForestTone(appearance.composition.vegetation.forestTone);
-  return resolveAppearance(appearance, { mapStyle: o.style, contours: o.contours, landuse: o.landuse, labels: o.labels, legend: o.legend, forest: settings.terrain?.forest }, worldCapabilities(world), target, { ...flags, biome: displayBiomeName(settings, world) });
+  return resolveStyle(appearance, { mapStyle: o.style, contours: o.contours, landuse: o.landuse, labels: o.labels, legend: o.legend, forest: settings.terrain?.forest }, worldCapabilities(world), target, { ...flags, biome: displayBiomeName(settings, world) });
 }
 /** Classic-renderer / export display options derived from the resolved cartography. */
 export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {
-  const c = r.cartography;
+  const c = r.cartography,
+    outlines = !!GROUND_STYLES[r.composition.variant].exportFieldOutlines;
   return {
     ...(r.palette.colors ? { colors: r.palette.colors } : {}),
     buildings: r.city.visible,
@@ -146,8 +154,8 @@ export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {
     cartouche: c.cartouche,
     painted: c.painted,
     vegetation: r.vegetation.symbols,
-    ...(r.composition.variant === 'topographic' && !r.ground.layers.relief ? { raster: false } : {}),
-    fieldOutlines: r.composition.variant === 'topographic' && r.composition.landuse.rural === 'outlines' && r.composition.landuse.classes.field,
+    ...(outlines && !r.ground.layers.relief ? { raster: false } : {}),
+    fieldOutlines: outlines && r.composition.landuse.rural === 'outlines' && r.composition.landuse.classes.field,
   };
 }
 /** Export starts from the same persisted preferences as the viewer, including explicit false values. */

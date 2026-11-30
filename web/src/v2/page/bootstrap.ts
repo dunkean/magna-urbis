@@ -31,11 +31,13 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   }
 
   // The test hook (`window.__v2Test`) only with `?test=1`; never awaited here (see the restore below).
-  if (new URLSearchParams(location.search).get('test') === '1') void import('../testHook').then(({ mountV2TestHook }) => mountTestHook(mountV2TestHook, state, actions));
-  if (new URLSearchParams(location.search).get('debug') === 'display') void import('../displayOverlay').then(({ mountDisplayOverlay }) => mountDisplayOverlay(() => state.client.displayReport()));
+  const query = new URLSearchParams(location.search);
+  if (query.get('test') === '1') void import('../testHook').then(({ mountV2TestHook }) => mountTestHook(mountV2TestHook, state, actions));
+  const debug = query.get('debug');
+  if (debug === 'display') void import('../displayOverlay').then(({ mountDisplayOverlay }) => mountDisplayOverlay(() => state.client.displayReport()));
+  if (debug === 'style') void import('../displayOverlay').then(({ mountStyleOverlay }) => mountStyleOverlay(() => state.client.styleReportInput()));
 
-  const query = new URLSearchParams(location.search),
-    modelPreview = query.get('model-preview');
+  const modelPreview = query.get('model-preview');
   if (modelPreview !== null) {
     // Finish evaluating the entry before the preview's lazy compositor imports it.
     void import('./modelPreview').then(({ showModelPreview }) => showModelPreview(modelPreview, query.get('model-lod') === 'overview', state, actions)).catch(error => actions.toast(String(error), true));
@@ -43,7 +45,14 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   }
 
   mountPerformancePolicy();
-  const machineProbe = inspectMachine();
+  const desktop = '__TAURI_INTERNALS__' in globalThis;
+  const machineProbe = inspectMachine(desktop && /Windows/i.test(navigator.userAgent) ? 'high-performance' : undefined);
+  if (desktop) {
+    void machineProbe
+      .then(() => import('../desktopGraphics'))
+      .then(({ prepareDesktopGraphics }) => prepareDesktopGraphics(() => state.busy || state.client.displayPending() > 0))
+      .catch(error => console.info('Graphics preparation paused:', error));
+  }
 
   await state.cityCodeSharing.restoreFromLocation();
 
@@ -148,6 +157,7 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
     lastRunError: () => state.lastRunError,
     frameState: () => state.client.frameState(),
     displayReport: () => state.client.displayReport(),
+    styleReportInput: () => state.client.styleReportInput(),
     appearanceSettled: signal => actions.appearanceSettled(signal),
     appearanceIdle: () => state.client.appearanceIdle(),
     renderRequest: () => state.client.renderRequest(),

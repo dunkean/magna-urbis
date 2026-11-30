@@ -1,4 +1,5 @@
 /** Display-only, shared placement for the optional ImageGen botanical stamps. */
+import { mapDrawing } from './style';
 import { isUnderdarkBiome, biomeName } from '../gen/biomes';
 import type { World, LandKind } from '../gen/types';
 import type { Palette } from './styles';
@@ -106,14 +107,14 @@ export function brushMotif(world: Pick<World, 'seed' | 'options'>, kind: BrushKi
 
 /** Optional monochrome conversion shared by SVG feColorMatrix and cached Canvas pixels. */
 export function brushColorMatrix(pal: Palette): number[] | null {
-  if (!['engraving', 'blueprint', 'night'].includes(pal.name)) return null;
+  if (!mapDrawing(pal).plantInk) return null;
   const rgb = (hex: string): number[] => {
     const n = parseInt(hex.slice(1), 16);
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   };
   let a = rgb(pal.treeInk),
     b = rgb(pal.treeFill);
-  if (pal.name === 'night') {
+  if (mapDrawing(pal).plantInk === 'twilight') {
     // Painted foliage needs visible leaf tones on navy ground; never alters the classic palette.
     const paper = rgb(pal.paper),
       ink = rgb(pal.ink);

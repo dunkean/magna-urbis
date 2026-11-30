@@ -1,5 +1,5 @@
 /** Serve exactly the production artifact at a GitHub Pages-style subpath. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, stat, mkdir, writeFile } from 'node:fs/promises';
@@ -38,9 +38,9 @@ const neuralManifestBundled = await stat(resolve(output, 'neural/models/manifest
 const result = { time: new Date().toISOString(), base, errors: [], missing: [], optionalMissing: [], checks: {} };
 let browser;
 try {
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: process.env.MAGNA_TEST_GPU === '1' ? ['--enable-unsafe-webgpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
-  const page = await context.newPage();
+  browser = await launchV2Chrome({ backend: process.env.MAGNA_TEST_GPU === '1' ? 'default' : 'swiftshader', viewport: { width: 1440, height: 960 } });
+  const context = browser;
+  const page = await capturePage(context);
   page.setDefaultTimeout(90000);
   page.setDefaultNavigationTimeout(120000);
   page.on('pageerror', error => result.errors.push(error.message));
@@ -83,7 +83,7 @@ try {
   const scienceHref = await page.locator('.science-link').getAttribute('href');
   assert(scienceHref.startsWith('https://magna-urbis.org/scientific/'));
   // Inspect the bundled atlas locally, independently of public DNS and CDN caches.
-  const science = await context.newPage();
+  const science = await capturePage(context);
   await science.goto(new URL(scienceHref.replace('https://magna-urbis.org/', ''), base).href);
   await page.locator('#hardware-dialog [data-close]').first().click();
   await science.waitForLoadState('networkidle');
@@ -111,7 +111,7 @@ try {
   result.ok = false;
   result.error = error.stack;
   process.exitCode = 1;
-  const page = browser?.contexts()[0]?.pages()[0];
+  const page = browser?.pages()[0];
   if (page) result.state = await page.evaluate(() => ({ footer: document.querySelector('#footer-status')?.textContent, toast: document.querySelector('#toast')?.textContent, log: document.querySelector('#job-log')?.textContent })).catch(() => undefined);
 } finally {
   await browser?.close();

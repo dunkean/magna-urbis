@@ -1,3 +1,4 @@
+import { capturePage } from './v2_browser_driver.mjs';
 // From web/: node scripts/v2_editor_levels_check.mjs [--base http://127.0.0.1:5173] [--out out/editor-fix]
 // Real V2 editor on the shared native :8791 engine (Chrome on the RTX 4090, see webgpu_headless.mjs):
 // pick a parcel, set its content to a tavern then to housing, regenerate, read the native programme;
@@ -25,8 +26,8 @@ try {
   dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
   await dev.listen();
   const base = option('base', `http://127.0.0.1:${dev.httpServer.address().port}`);
-  browser = await launchWebGpuChrome();
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  browser = await launchWebGpuChrome({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+  const page = await capturePage(browser);
   page.setDefaultTimeout(120000);
   page.on('pageerror', error => report.errors.push(error.message));
   await page.goto(`${base}/v2.html?empty&test=1&lang=en&profile=local`, { waitUntil: 'domcontentloaded', timeout: 90000 });

@@ -22,7 +22,6 @@ import type { SemanticLook } from '../../render/composition';
 import type { ExportLayers } from '../../render/exportLayers';
 import type { GroundTileRenderer } from '../../render/live/contract';
 import type { OverlayInk } from '../../render/live/contourInk';
-import type { TreeSymbolLook } from '../../render/treeSymbols';
 import type { Rect } from '../../render/tileindex';
 import type { View } from '../../render/view';
 import type { ViewRasterRegion } from '../../render/viewRaster';
@@ -78,8 +77,8 @@ export interface Ground {
   miniGround(): HTMLCanvasElement | undefined;
   /** The terrain renderer as the live ground layer bakes from it; undefined while it cannot draw the map. */
   groundTiles(): GroundTileRenderer | undefined;
-  /** The paper map woods of the look (render/treeSymbols.ts): the GPU ground draws them when it is active. */
-  treeSymbols(): TreeSymbolLook | undefined;
+  /** Whether the active ground program owns the paper woods at the requested draw quality. */
+  ownsPaperWoods(capturing?: boolean): boolean;
 }
 
 export interface Water {
@@ -146,13 +145,14 @@ export interface Cartography {
   readonly renderer?: CanvasRenderer;
   readonly overlay: HTMLCanvasElement;
   /** Whole-map overlay rasters of an export with explicit layers. */
-  readonly exportOverlay?: HTMLCanvasElement;
-  readonly exportGround?: HTMLCanvasElement;
+  readonly exportRaster?: { overlay: HTMLCanvasElement; land?: HTMLCanvasElement; groundWoods: boolean };
   readonly semantic?: SemanticState;
   /** Paints the overlay of `view` at this pixel size into `overlay` and returns it; undefined without a renderer. */
-  paintOverlay(view: View, pixelW: number, pixelH: number, stepwise: boolean): HTMLCanvasElement | undefined;
-  /** Contours and rural semantics, as the overlay paints them through its hook. */
-  paintRural(ctx: CanvasRenderingContext2D, viewport: WorldBox, mpp: number, light?: boolean): void;
+  paintOverlay(view: View, pixelW: number, pixelH: number, stepwise: boolean, groundWoods?: boolean): HTMLCanvasElement | undefined;
+  /** Prepares the ground texture before a capture draws the terrain and overlay in order. */
+  prepareGroundWoods(owned: boolean): void;
+  /** Paints rural semantics and reports whether it submitted any ink. */
+  paintRural(ctx: CanvasRenderingContext2D, viewport: WorldBox, mpp: number, light?: boolean): boolean;
   retainedBytes(): number;
 }
 

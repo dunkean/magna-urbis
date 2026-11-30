@@ -1,6 +1,6 @@
 /** Render perf of a static V2 build on a retained native-city project (no generation).
  *  node scripts/v2_render_perf.mjs --dist <dir> --out <json> [--runs 5] [--shots <dir>] */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -41,11 +41,11 @@ const median = values => {
 };
 const round = x => (x == null ? null : Math.round(x * 10) / 10);
 const report = { dist, time: new Date().toISOString(), runs, metrics: {}, errors: [] };
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info', '--js-flags=--expose-gc'] });
+let context;
 try {
   if (shots) await mkdir(shots, { recursive: true });
   const newPage = async () => {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+    context = await launchV2Chrome({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true, args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] });
     await context.addInitScript(() => {
       window.__presents = [];
       window.__sigs = [];
@@ -82,7 +82,7 @@ try {
           return r;
         };
     });
-    const page = await context.newPage();
+    const page = await capturePage(context);
     page.setDefaultTimeout(120000);
     page.on('pageerror', e => report.errors.push(e.message));
     page.on('console', m => {
@@ -297,7 +297,7 @@ try {
   process.exitCode = 1;
   console.error(e);
 } finally {
-  await browser.close();
+  await context?.close();
   server.close();
   await mkdir(resolve(outFile, '..'), { recursive: true });
   await writeFile(outFile, JSON.stringify(report, null, 2));

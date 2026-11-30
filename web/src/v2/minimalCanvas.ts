@@ -54,6 +54,7 @@ export class MinimalCanvasRenderer {
   private dirty = true;
   private requested?: Frame;
   private painted?: Frame;
+  private paintedContours?: 'webgl2' | 'canvas2d';
   private timer?: ReturnType<typeof setTimeout>;
   private lastMove = 0;
   /** Recent paints shown late (0 to SLOW_PAINTS), and whether a moving view therefore follows as a transformed bitmap. */
@@ -179,7 +180,10 @@ export class MinimalCanvasRenderer {
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.canvas.style.transform = '';
-    this.stats.frameMs = paintMinimalMap(this.canvas.getContext('2d')!, this.geometry, {
+    const ctx = this.canvas.getContext('2d')!,
+      contours = this.contours && this.recipe.ground.contours && this.layers.terrain !== false,
+      contourRaster = !layoutText && this.recipe.ground.contours && this.layers.terrain !== false ? this.contourPainter?.draw(view, w, h, dpr) : undefined;
+    this.stats.frameMs = paintMinimalMap(ctx, this.geometry, {
       view,
       width: w,
       height: h,
@@ -191,10 +195,11 @@ export class MinimalCanvasRenderer {
       layoutText,
       relief: this.relief,
       contours: this.contours?.exact,
-      contourRaster: !layoutText && this.recipe.ground.contours && this.layers.terrain !== false ? this.contourPainter?.draw(view, w, h, dpr) : undefined,
+      contourRaster,
       layers: this.layers,
     });
     this.painted = frame;
+    this.paintedContours = contours ? (contourRaster ? 'webgl2' : 'canvas2d') : undefined;
     this.dirty = false;
     // The Canvas calls return before the graphics process has drawn them: on a large map each takes several display
     // frames to show although `frameMs` stays short. The delay of the next animation frame tells.
@@ -211,6 +216,11 @@ export class MinimalCanvasRenderer {
     this.readiness?.mark('first-useful-frame');
     this.readiness?.mark('first-covered-frame');
     this.readiness?.mark('visible-complete');
+  }
+  stylePresentation() {
+    if (!this.painted) return { presenter: 'none' } as const;
+    if (this.dirty) return { presenter: 'previous-frame' } as const;
+    return { presenter: 'minimal', contours: this.paintedContours, view: this.painted.view, cpuMs: this.stats.frameMs } as const;
   }
   drawMini(size: number): HTMLCanvasElement {
     return this.captureCanvas(size);

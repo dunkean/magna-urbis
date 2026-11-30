@@ -1,6 +1,5 @@
-import { require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, require4090 } from './v2_browser_driver.mjs';
 /** A single headless check against the real built app and same-origin publication chunks. No Rust builds. */
-import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
@@ -44,14 +43,9 @@ const server = createServer(async (request, response) => {
 await new Promise(resolveReady => server.listen(0, '127.0.0.1', resolveReady));
 const base = `http://127.0.0.1:${server.address().port}/`;
 try {
-  browser = await chromium.launch({
-    headless: true,
-    executablePath: process.env.MAGNA_NEURAL_CHROME || undefined,
-    args: ['--use-angle=d3d11', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'],
-    env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' },
-  });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
-  page = await context.newPage();
+  browser = await launchV2Chrome({ executablePath: process.env.MAGNA_NEURAL_CHROME || undefined, backend: 'default', webgpu: true, args: ['--disable-gpu-sandbox'], viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
+  const context = browser;
+  page = await capturePage(context);
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => result.errors.push(error.message));
   await page.goto(`${base}?test=1&lang=en`, { waitUntil: 'networkidle' });

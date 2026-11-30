@@ -17,6 +17,7 @@ it('times out a stuck flat capture and skips further views', async () => {
   const hangingView = vi.fn(() => new Promise(() => {}));
   const page = {
     goto: noOp,
+    context: () => ({}),
     waitForFunction: noOp,
     waitForLoadState: noOp,
     addStyleTag: noOp,

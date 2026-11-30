@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { resolveAppearance, resolvedValues, applyAppearancePatch, type AppearanceInput, type RenderTarget } from '../src/render/appearanceRecipe';
+import { resolvedValues, applyAppearancePatch, type AppearanceInput, type RenderTarget } from '../src/render/appearanceRecipe';
+import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { renderScene } from '../src/v2/renderScene';
 import type { World } from '../src/gen/types';
 import type { Decor } from '../src/ui/decor';
 
 const base = { mapStyle: 'parchment' as const };
-const resolve = (a: AppearanceInput | undefined, nativeCities = false, target: RenderTarget = 'view2d') => resolveAppearance(a, base, { nativeCities }, target);
+const resolve = (a: AppearanceInput | undefined, nativeCities = false, target: RenderTarget = 'view2d') => resolveStyle(a, base, { nativeCities }, target);
 
 describe('appearance recipe', () => {
   it('decides the render path with one rule', () => {
@@ -18,7 +19,7 @@ describe('appearance recipe', () => {
     expect(resolve({ style: 'parchment' }, true).path).toBe('composite');
     expect(resolve({ style: 'parchment', terrainStyle: 'render-v2', renderer: 'classic' }, true).path).toBe('classic');
     expect(resolve({ style: 'parchment', renderer: 'bench' }).path).toBe('composite');
-    expect(resolveAppearance({ style: 'parchment' }, base, { nativeCities: false }, 'view2d', { preview: true })).toMatchObject({ path: 'composite', diagnostic: 'elevation', cartography: { labels: false } });
+    expect(resolveStyle({ style: 'parchment' }, base, { nativeCities: false }, 'view2d', { preview: true })).toMatchObject({ path: 'composite', diagnostic: 'elevation', cartography: { labels: false } });
   });
   it('shares the city defaults between 2D, 3D and export when unifiedDefaults is on', () => {
     for (const base of [{ style: 'parchment' as const }, { style: 'parchment' as const, terrainStyle: 'render-v2' as const }]) {
@@ -71,7 +72,7 @@ describe('appearance recipe', () => {
     expect(resolve({ ...a, city: { opacity: 0.3 } }).keys.cartography).toBe(before.cartography);
   });
   it('explains what a target cannot show and merges view patches', () => {
-    const fantasy = resolveAppearance({ style: 'parchment', terrainStyle: 'fantasy-ink', painted: true }, base, { nativeCities: false }, 'view3d');
+    const fantasy = resolveStyle({ style: 'parchment', terrainStyle: 'fantasy-ink', painted: true }, base, { nativeCities: false }, 'view3d');
     expect(fantasy.incompatibilities.map(item => item.field)).not.toContain('terrainStyle');
     expect(resolve({ style: 'parchment', terrainStyle: 'render-v2', colors: { river: '#112233' } }).incompatibilities.map(item => item.field)).toContain('colors.river');
     const original: AppearanceInput = { style: 'parchment', city: { opacity: 0.4 } };

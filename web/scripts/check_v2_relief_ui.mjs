@@ -1,5 +1,5 @@
 /** Real V2 controls: LED validity, cached display and moving the coast row. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -9,10 +9,10 @@ import assert from 'node:assert/strict';
 const web = fileURLToPath(new URL('..', import.meta.url));
 const server = await createServer({ configFile: resolve(web, 'vite.v2.config.ts'), logLevel: 'warn', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, watch: null } });
 await server.listen();
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--no-proxy-server'] });
+const browser = await launchV2Chrome({ backend: 'default', args: ['--enable-unsafe-webgpu', '--no-proxy-server'], viewport: { width: 1480, height: 1000 } });
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1480, height: 1000 } });
+  const page = await capturePage(browser);
   page.setDefaultTimeout(120000);
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2.html?empty&lang=fr&threads=${process.env.MAGNA_WASM_THREADS ?? 'off'}`);

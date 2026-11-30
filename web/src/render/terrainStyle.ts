@@ -1,5 +1,7 @@
-import { PALETTES, STYLE_LIST, isMapStyle, type MapStyle, type Palette } from './styles';
-import { waterRamp, type WaterStyle } from './waterStyle';
+import type { MapStyle, Palette } from './styles';
+import type { WaterStyle } from './waterStyle';
+import { GROUND_STYLES } from './style';
+import { MAP_TRAITS } from './style/defaults';
 import { applyRenderColors, type RenderColors } from './customColors';
 import { seasonalWaterPalette } from './seasonPalette';
 
@@ -55,114 +57,14 @@ export interface TerrainStyleDefinition {
   water: WaterStyle;
   traits: StyleTraits;
 }
-const MAP_TRAITS: StyleTraits = {
-  family: 'map',
-  ground3d: false,
-  neuralEarth: false,
-  satelliteVariant: 0,
-  forestBrushes: false,
-  waterAlwaysDrawn: false,
-  physicalRiverWidth: false,
-  seaInMaterial: false,
-  customWaterColors: true,
-  elevation: false,
-  contours: true,
-  customGroundColors: true,
-  cartographicVegetation: true,
-  paintedCityByDefault: false,
-};
-const MATERIAL_TRAITS: StyleTraits = { ...MAP_TRAITS, family: 'material', customGroundColors: false, cartographicVegetation: false, paintedCityByDefault: true };
-const V2_TRAITS: StyleTraits = { ...MATERIAL_TRAITS, ground3d: true, forestClearingProfile: 'progressive', waterAlwaysDrawn: true, physicalRiverWidth: true, seaInMaterial: true, customWaterColors: false };
-const BRUSH_TRAITS: StyleTraits = { ...MAP_TRAITS, family: 'brush', customGroundColors: false, contours: false, cartographicVegetation: false };
-const DIAGNOSTIC_TRAITS: StyleTraits = { ...MAP_TRAITS, family: 'diagnostic', elevation: true, contours: false, customGroundColors: false, cartographicVegetation: false };
-const definition = (id: TerrainStyle, label: string, palette: Palette, traits: StyleTraits = MAP_TRAITS, water = palette.water): TerrainStyleDefinition => ({ id, label, palette, traits, water });
-const ink = { ...PALETTES.parchment, paper: '#faf9f4', seaFill: '#e5e7e6', waterEdge: '#666968' };
-const color = { ...PALETTES.parchment, paper: '#eee6ce', seaFill: '#b9ccd0', waterEdge: '#648f99' };
-const definitions = new Map<TerrainStyle, TerrainStyleDefinition>([
-  ...STYLE_LIST.map(({ id, label }) => [id, definition(id, label, PALETTES[id])] as const),
-  [
-    'render',
-    definition(
-      'render',
-      'Render · Neural Earth',
-      PALETTES.parchment,
-      { ...MATERIAL_TRAITS, neuralEarth: true },
-      {
-        stops: [
-          [0, '#1a4d5c'],
-          [0.4, '#0b2945'],
-          [1, '#051126'],
-        ],
-        bandFraction: 0.016,
-      },
-    ),
-  ],
-  [
-    'render3d',
-    definition(
-      'render3d',
-      'Render3D · Multiscale',
-      PALETTES.parchment,
-      { ...MATERIAL_TRAITS, ground3d: true },
-      {
-        stops: [
-          [0, '#1a4d5c'],
-          [0.4, '#0b2945'],
-          [1, '#051126'],
-        ],
-        bandFraction: 0.016,
-      },
-    ),
-  ],
-  [
-    'render3d-brush',
-    definition(
-      'render3d-brush',
-      'Render3DBrush',
-      PALETTES.parchment,
-      { ...MATERIAL_TRAITS, ground3d: true, forestBrushes: true },
-      {
-        stops: [
-          [0, '#1a4d5c'],
-          [0.4, '#0b2945'],
-          [1, '#051126'],
-        ],
-        bandFraction: 0.016,
-      },
-    ),
-  ],
-  ...(['render-v2', 'render-v2-substrate', 'render-v2-moisture', 'render-v2-vegetation', 'render-v2-snow'] as const).map(
-    (id, i) =>
-      [
-        id,
-        definition(
-          id,
-          ['Render v2 - Satellite', 'Render v2 - Substrate', 'Render v2 - Moisture', 'Render v2 - Vegetation', 'Render v2 - Snow / ice'][i],
-          PALETTES.parchment,
-          { ...V2_TRAITS, satelliteVariant: i + 1, variantOf: i ? 'render-v2' : undefined, variantGroupLabel: i ? undefined : 'Render v2' },
-          {
-            stops: [
-              [0, '#1a4d5c'],
-              [1, '#051126'],
-            ],
-            bandFraction: 0.016,
-          },
-        ),
-      ] as const,
-  ),
-  ['parchment-render', definition('parchment-render', 'Painted satellite', PALETTES.parchment, { ...V2_TRAITS, family: 'material', satelliteVariant: 1, paperMap: true, seaInMaterial: false, customWaterColors: true, physicalRiverWidth: false })],
-  ['fantasy-ink', definition('fantasy-ink', 'Fantasy · Encre N&B', ink, { ...BRUSH_TRAITS, fantasy: 'ink' }, waterRamp(ink.waterEdge, ink.seaFill))],
-  ['fantasy-color', definition('fantasy-color', 'Fantasy · Aquarelle', color, { ...BRUSH_TRAITS, fantasy: 'color' }, waterRamp(color.waterEdge, color.seaFill))],
-  // Legacy URL/render adapter. Elevation is exposed as a diagnostic in the UI.
-  ['copernicus', definition('copernicus', 'Altitude · DEM', PALETTES.parchment, DIAGNOSTIC_TRAITS, waterRamp('#237daf', '#082860'))],
-]);
-
-export const TERRAIN_STYLE_LIST = [...definitions.values()].filter(style => style.traits.family !== 'diagnostic');
+export const TERRAIN_STYLE_LIST = Object.values(GROUND_STYLES)
+  .map(style => style.definition)
+  .filter(style => style.traits.family !== 'diagnostic');
 const waterPalettes = new Map<TerrainStyle, Palette>();
 /** One definition per style and palette object: renderers compare styles by identity. */
 const derivedStyles = new Map<TerrainStyle, WeakMap<Palette, TerrainStyleDefinition>>();
 export const terrainStyle = (id: TerrainStyle, colors?: RenderColors): TerrainStyleDefinition => {
-  const base = definitions.get(id)!;
+  const base = GROUND_STYLES[id].definition;
   let authored = waterPalettes.get(id);
   if (!authored) waterPalettes.set(id, (authored = base.water === base.palette.water ? base.palette : { ...base.palette, water: base.water }));
   const palette = seasonalWaterPalette(colors && Object.keys(colors).length ? applyRenderColors(authored, colors) : authored);
@@ -173,7 +75,7 @@ export const terrainStyle = (id: TerrainStyle, colors?: RenderColors): TerrainSt
   if (!style) derived.set(palette, (style = { ...base, palette, water: palette.water }));
   return style;
 };
-export const isTerrainStyle = (id: string | null | undefined): id is TerrainStyle => !!id && (isMapStyle(id) || definitions.has(id as TerrainStyle));
+export const isTerrainStyle = (id: string | null | undefined): id is TerrainStyle => !!id && Object.hasOwn(GROUND_STYLES, id);
 export const waterShoreColor = (id: TerrainStyle): string => terrainStyle(id).water.stops[0][1];
 /** Cheap trait lookup (no allocation). Unknown ids behave as plain cartographic palettes. */
-export const styleTraits = (id: string): StyleTraits => definitions.get(id as TerrainStyle)?.traits ?? MAP_TRAITS;
+export const styleTraits = (id: string): StyleTraits => (isTerrainStyle(id) ? GROUND_STYLES[id].definition.traits : MAP_TRAITS);

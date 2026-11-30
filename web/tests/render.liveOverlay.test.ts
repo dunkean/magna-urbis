@@ -8,7 +8,7 @@ import { ColorSlot, SPRITE_STRIDE } from '../src/render/gpu/contract';
 import type { SpriteOp, BakedPrefix, DisplayList, LiveRasterizer } from '../src/render/gpu/contract';
 import type { LiveFrame } from '../src/render/live/contract';
 import type { DrapeCanvas } from '../src/render/world/contract';
-import { LIVE_LOOK_QUALITY } from '../src/render/composition';
+import { LIVE_LOOK_QUALITY } from '../src/render/style/defaults';
 import { RegionalRevision } from '../src/ui/terrain/revision';
 
 import { CartographyContext } from '../src/render/cartography/context';

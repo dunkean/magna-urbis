@@ -1,5 +1,6 @@
 /** Loaded on the first Detailed click. Both looks render the same retained V2 world and camera. */
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
+import { embedStyle } from '../render/style';
 import { presetComposition } from '../render/composition';
 import { resolveSettingsAppearance } from './appearance';
 import { MapRenderer } from './mapRenderer';
@@ -31,7 +32,8 @@ export function detailedCityMap(data: DetailedCityResult, invalidate: () => void
       city.layouts = oldCity.layouts;
     }
   }
-  const firefox = isFirefox(), source = previous?.source ?? new MapRenderer(invalidate);
+  const firefox = isFirefox(),
+    source = previous?.source ?? new MapRenderer(invalidate);
   source.usePlanarTown();
   source.townStreetFilter = cityEmbedShowsStreet;
   const renderer = previous?.renderer ?? (firefox ? new CityEmbedFrame(source, invalidate) : source);
@@ -42,17 +44,19 @@ export function detailedCityMap(data: DetailedCityResult, invalidate: () => void
     // A live embed hides map text in its recipe. An explicit export layer mask would
     // also rasterize the full world's SVG overlay before the first town-sized frame.
     const composition = presetComposition(style);
-    if (style !== 'minimal') composition.buildings = presetComposition('satellite-2').buildings;
+    const look = embedStyle(style)!;
+    const townPreset = look.sharedTown?.preset;
+    if (townPreset) composition.buildings = presetComposition(townPreset).buildings;
     // The natural satellite ground uses the light 2D shader. Render v2 needs a second
     // material pass that takes several seconds to compile in a cold FMG iframe.
-    if (style === 'satellite-light') composition.ground.variant = 'render3d';
+    if (look.ground) composition.ground.variant = look.ground;
     composition.text.visible = false;
     const settings = { ...data.settings, appearance: { style: data.settings.options.style, ...data.settings.appearance, composition } };
     const appearance = resolveSettingsAppearance(settings, world, 'view2d');
-    if (style === 'minimal') await source.set(world, settings, appearance);
+    if (!look.sharedTown) await source.set(world, settings, appearance);
     else {
       // Both satellite buttons switch the background behind exactly the same town ink and roofs.
-      satelliteTown ??= style === 'satellite-2' ? appearance : resolveSettingsAppearance({ ...settings, appearance: { ...settings.appearance, composition: presetComposition('satellite-2') } }, world, 'view2d');
+      satelliteTown ??= townPreset ? resolveSettingsAppearance({ ...settings, appearance: { ...settings.appearance, composition: presetComposition(townPreset) } }, world, 'view2d') : appearance;
       await source.set(world, settings, { ...appearance, city: satelliteTown.city, keys: { ...appearance.keys, city: satelliteTown.keys.city } });
     }
     if (renderer instanceof CityEmbedFrame) renderer.refresh();

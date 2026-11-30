@@ -1,7 +1,7 @@
 // CPU profiles, worker replies and navigation latency of a native V2 city.
 // From web/: node scripts/city_perf_browser.mjs [--map <decor id>] [--server <engine URL>] [--gpu] [--architecture compact] [--no-buildings]
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
@@ -12,9 +12,9 @@ const architecture = option('architecture', 'silhouette');
 const gpu = args.includes('--gpu');
 const report = { map, server, architecture, gpu, stages: {}, camera: [], errors: [] };
 mkdirSync(out, { recursive: true });
-const browser = await launchV2Chrome({ gpu, args: ['--enable-precise-memory-info'] });
+const browser = await launchV2Chrome({ gpu, args: ['--enable-precise-memory-info'], viewport: { width: 1500, height: 1000 } });
 try {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  const page = await capturePage(browser);
   page.on('pageerror', error => report.errors.push(error.message));
   await page.addInitScript(() => {
     const longTasks = [],

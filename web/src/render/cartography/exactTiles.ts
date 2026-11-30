@@ -16,6 +16,7 @@
  * Reads: scene, world, palette, the semantic and road keys of the host. Writes: stepwise, activeLight, activeDpr,
  * layerTilesFit, rasterFailed, stats.
  */
+import { mapDrawing } from '../style';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { roadCanopyRevision } from '../roadStyle';
 import { roadCanopyRegions } from './roads';
@@ -58,12 +59,12 @@ export function createExactTiles(c: CartographyContext) {
     paint.revision = revision;
     return image;
   };
-  const semanticKeyOf = () => `${c.lookId}|${deps.semantic?.key() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${whiteWaterRevision()}`;
+  const semanticKeyOf = (groundWoods = !!deps.groundTrees?.()) => `${c.lookId}|${deps.semantic?.key() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${whiteWaterRevision()}|${groundWoods}`;
   /** Where each stepwise tile lies and at which density: the stand-in of the 3D drape and of the miniature. */
   const mapPyramid = new Map<string, { x: number; y: number; span: number; pixels: number; gutter: number; density: number; semantic: string; light: boolean }>();
   const tileFill = new StepwisePaint(now);
   /** The last stepwise picture, drawn under the tiles still missing from the next one. */
-  let lastPicture: { canvas: CanvasLike; view: View; dpr: number } | undefined;
+  let lastPicture: { canvas: CanvasLike; view: View; dpr: number; groundWoods: boolean } | undefined;
   const suspendStepwise = (): void => tileFill.suspend();
   let seenCanopy = roadCanopyRevision();
   const syncRoadCanopy = (): void => {
@@ -143,7 +144,8 @@ export function createExactTiles(c: CartographyContext) {
     const requests: { key: string; x: number; y: number }[] = [];
     c.syncPalette();
     const revision = c.paintRevision(),
-      semanticKey = semanticKeyOf();
+      groundWoods = !!deps.groundTrees?.(),
+      semanticKey = semanticKeyOf(groundWoods);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) requests.push({ key: `${scale}|${dpr}|${tilePx}/${gutter}|${engine}|${c.activeLight}|${budget}|${semanticKey}|${x},${y}`, x, y });
     if (requests.length * (tilePx + 2 * gutter) ** 2 * 4 > rasterCache.maxBytes) return drawVector(c, view);
     const buildTile = (request: (typeof requests)[number]): CanvasImageSource => {
@@ -273,7 +275,7 @@ export function createExactTiles(c: CartographyContext) {
           function* () {
             // The first forest tile must not build eleven whole-map wash layers in
             // one step. Captures drain the same generator synchronously.
-            if (!isUnderdarkBiome(c.world.options.biome) && !(light && c.pal.name === 'parchment' && scale < 1)) {
+            if (!isUnderdarkBiome(c.world.options.biome) && !(light && mapDrawing(c.pal).engravedVegetation && scale < 1)) {
               for (const name of ['lu-forest', 'u-cover-forest']) yield* forestWashSteps(c, name);
             }
             const cx = view.cx / tileSize - 0.5,
@@ -312,7 +314,7 @@ export function createExactTiles(c: CartographyContext) {
       ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.imageSmoothingEnabled = true;
-      if (stepwise && missing && lastPicture) {
+      if (stepwise && missing && lastPicture?.groundWoods === groundWoods) {
         const old = lastPicture,
           factor = ((view.scale / old.view.scale) * dpr) / old.dpr;
         const x = canvas.width / 2 + (old.view.cx - view.cx) * outputK - (old.canvas.width * factor) / 2;
@@ -341,7 +343,7 @@ export function createExactTiles(c: CartographyContext) {
         if (!lastPicture || lastPicture.canvas.width !== canvas.width || lastPicture.canvas.height !== canvas.height) {
           dropLastPicture();
           const target = makeCanvas(canvas.width, canvas.height);
-          if (target) lastPicture = { canvas: target, view: { ...view }, dpr };
+          if (target) lastPicture = { canvas: target, view: { ...view }, dpr, groundWoods };
         }
         const kept = lastPicture?.canvas.getContext('2d');
         if (kept && lastPicture) {
@@ -349,6 +351,7 @@ export function createExactTiles(c: CartographyContext) {
           kept.drawImage(canvas as unknown as CanvasImageSource, 0, 0);
           lastPicture.view = { ...view };
           lastPicture.dpr = dpr;
+          lastPicture.groundWoods = groundWoods;
         }
       }
       const overlay = drawVector(c, view, canvas, 'overlays');

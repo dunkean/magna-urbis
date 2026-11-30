@@ -29,15 +29,16 @@ import { cityBuildingAppearance, cityDrawOptions, city3dPlanOptions, volumeTownB
 import { usesSatelliteTown } from '../../src/render/city/farTown';
 import { castShadowTint } from '../../src/render/city/buildingLook';
 import { ROOF_MODES } from '../../src/render/roofMode';
-import { DEFAULT_CITY, DEFAULT_CITY_LAYERS, URBAN_PHYSICAL_LAYERS, URBAN_PLAN_LAYERS, resolveAppearance, type AppearanceInput } from '../../src/render/appearanceRecipe';
+import { URBAN_PHYSICAL_LAYERS, URBAN_PLAN_LAYERS, type AppearanceInput } from '../../src/render/appearanceRecipe';
+import { DEFAULT_CITY, DEFAULT_CITY_LAYERS } from '../../src/render/style/defaults';
+import { resolveStyle } from '../../src/render/style/resolve';
 import type { V2Settings } from '../../src/v2/contracts';
 import type { Options } from '../../src/gen/types';
 import { CITY3D_PLINTH_M, city3dScene } from '../../src/render/city3dMeshes';
 import { pieceShadow, pieceShadows, pieceVolumes, planRoof, volumeRoof, type MassingPiece } from '../../src/render/cityMassing';
 import { buildingRayDistance, eachBuildingTriangle, type BuildingTriangle } from '../../src/render/urbanBuildingGeometry';
-import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, withCompositionQuality, resolveComposition, townPlanSwitches, DEFAULT_CROWN_DETAIL } from '../../src/render/composition';
+import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, withCompositionQuality, townPlanSwitches, DEFAULT_CROWN_DETAIL } from '../../src/render/composition';
 import { crownClumpMode } from '../../src/render/crownClumpAtlas';
-import { styleTraits } from '../../src/render/terrainStyle';
 import { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, RENDER_SECTION_FIELDS, compositionMessages, renderControlFields } from '../../src/ui/compositionControls';
 import { passKeys } from '../../src/v2/passes/pass';
 import { FallbackGround } from '../../src/ui/terrain/fallbackGround';
@@ -425,9 +426,9 @@ describe('V2 city generation and display', () => {
       const customized = { ...full, effects: { ...full.effects, season: 0.8 } };
       expect(withCompositionQuality(withCompositionQuality(customized, 'light'), 'full')).toEqual(customized);
       const appearance = { style: 'parchment' as const, composition: light };
-      const live = resolveAppearance(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      const live = resolveStyle(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
       expect(live.quality).toBe('light');
-      expect(resolveAppearance(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'export').quality).toBe('full');
+      expect(resolveStyle(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'export').quality).toBe('full');
       try {
         setDisplayQualityPreference('full');
         setDisplayAppearanceQuality(live.quality);
@@ -595,7 +596,7 @@ describe('V2 city generation and display', () => {
   it('applies hillside lot shaping and built terrace settings in the tilted view', () => {
     expect(DEFAULT_CITY.groundShaping).toBe(true);
     expect(DEFAULT_CITY.terraces).toBe(true);
-    const view3d = (city?: AppearanceInput['city']) => resolveAppearance({ style: 'parchment', city }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view3d').city;
+    const view3d = (city?: AppearanceInput['city']) => resolveStyle({ style: 'parchment', city }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view3d').city;
     expect([view3d().groundShaping, view3d().terraces]).toEqual([true, true]);
     const off = view3d({ groundShaping: false, terraces: false });
     expect([off.groundShaping, off.terraces]).toEqual([false, false]);
@@ -647,7 +648,7 @@ describe('V2 city generation and display', () => {
         retained = { ...c, preset: 'custom' as const, networks: { roads: { ...c.networks.roads, visible: false, look: 'natural', surface: 'plan' }, water: { ...c.networks.water, visible: false, look: 'wash' } } };
       expect(() => validateComposition(retained)).not.toThrow();
       for (const target of ['view2d', 'view3d', 'export'] as const) {
-        const r = resolveAppearance({ style: 'parchment', composition: retained }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const r = resolveStyle({ style: 'parchment', composition: retained }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(r.composition.networks.roads, `${style} ${target}`).toMatchObject({ look: roadLook, visible: false });
         expect(r.composition.networks.water, `${style} ${target}`).toMatchObject({ look: satellite ? 'natural' : 'ink', visible: true });
         expect(r.ground.layers.water).toBe(true);
@@ -668,18 +669,18 @@ describe('V2 city generation and display', () => {
     const fast = presetComposition('satellite-light');
     fast.ground.variant = 'render3d';
     for (const composition of [fast, presetComposition('satellite-2')]) {
-      const r = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      const r = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
       expect(usesSatelliteTown(r)).toBe(true);
       expect(castShadowTint(r.city.palette, undefined, undefined, usesSatelliteTown(r))[3]).toBe(0.32);
     }
-    const r = resolveAppearance({ style: 'parchment', composition: presetComposition('parchment') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const r = resolveStyle({ style: 'parchment', composition: presetComposition('parchment') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     expect(usesSatelliteTown(r)).toBe(false);
     expect(castShadowTint(r.city.palette, undefined)[3]).toBe(0.2);
   });
 
   it('builds drawCity options from the resolved appearance', () => {
     for (const style of ['parchment', 'parchment-light', 'satellite', 'satellite-light'] as const) {
-      const r = resolveAppearance({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
       const frame = { viewport: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, mpp: 1, dpr: 1 };
       const v2 = cityDrawOptions({ appearance: r, city: r.city, frame, lod: 'near', layers: r.city.layers, labelsAllowed: true, buildingAppearance: cityBuildingAppearance(r), page: { buildingsVisible: true } });
       expect(v2.beforeBuildings).toBeTypeOf('function');
@@ -693,7 +694,7 @@ describe('V2 city generation and display', () => {
     for (const style of ['satellite', 'satellite-light', 'satellite-2', 'parchment', 'atlas', 'cadastre', 'topographic', 'white', 'minimal'] as const) {
       const smooth = !['cadastre', 'topographic', 'white', 'minimal'].includes(style);
       for (const target of ['view2d', 'view3d', 'export'] as const) {
-        const r = resolveAppearance({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(cityBuildingAppearance(r).smoothRoofs, `${style} ${target}`).toBe(smooth);
       }
     }
@@ -706,7 +707,7 @@ describe('V2 city generation and display', () => {
       for (const roof of ROOF_MODES) {
         const composition = presetComposition('satellite');
         composition.buildings.roof = roof;
-        const r = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const r = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(cityBuildingAppearance(r).roof).toBe(roof);
         expect(volumeTownBuildings(r), `${roof} keeps GPU volume ownership`).toBe(true);
         expect(cityBuildingAppearance(r).smoothRoofs).toBe(roof !== 'v1');
@@ -721,7 +722,7 @@ describe('V2 city generation and display', () => {
     const appearance = (roof: (typeof ROOF_MODES)[number]) => {
       const composition = presetComposition('satellite');
       composition.buildings.roof = roof;
-      return resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      return resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     };
     let current = appearance('v2');
     const countryside = cityCountrysideCanvasOptions(current, 4000, () => current);
@@ -734,14 +735,14 @@ describe('V2 city generation and display', () => {
   it('stands lot fences with the buildings, not with the parcel diagram, in 2D and 3D', () => {
     for (const style of PRESET_IDS)
       for (const target of ['view2d', 'view3d'] as const) {
-        const r = resolveAppearance({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         const fences = r.composition.recipe.ground.look !== 'atlas' && r.composition.recipe.ground.look !== 'white' && r.composition.buildings.visible;
         expect(r.city.layers.lotEnclosures, `${style} ${target}`).toBe(fences);
         expect(city3dPlanOptions(r).layers.lotEnclosures, `${style} ${target} 3D`).toBe(fences);
       }
     const hidden = presetComposition('parchment');
     hidden.buildings.visible = false;
-    expect(resolveAppearance({ style: 'parchment', composition: hidden }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d').city.layers.lotEnclosures).toBe(false);
+    expect(resolveStyle({ style: 'parchment', composition: hidden }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d').city.layers.lotEnclosures).toBe(false);
     // Both draw paths gate the fences on lotEnclosures alone (parcelOverlay is the parcel diagram).
     expect(read('../../src/render/city/canvas/town.ts')).toContain('if (layers.lotEnclosures !== false) drawLotEnclosures(');
     expect(read('../../src/v2/display/worldVolumes.ts')).toContain('layers.lotEnclosures !== false');
@@ -752,8 +753,8 @@ describe('V2 city generation and display', () => {
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const base = presetComposition(style);
         const composition = { ...base, buildings: { ...base.buildings, parcels: true, blocks: true, districts: true } };
-        const r = resolveAppearance({ style: 'parchment', composition, city: { plan: true, layers: { fronts: true, domains: true } } }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
-        const on = resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const r = resolveStyle({ style: 'parchment', composition, city: { plan: true, layers: { fronts: true, domains: true } } }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
+        const on = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         // Abstract plan graphics off: outlines (planLines), block and lot washes, quarters, domains, tints, diagrams.
         for (const layer of URBAN_PLAN_LAYERS) expect(r.city.layers[layer], `${style} ${target} ${layer}`).toBe(false);
         // Real objects unchanged: streets, walls, fences/hedges/gates with their yards, gardens and squares as ground, waterways.
@@ -763,7 +764,7 @@ describe('V2 city generation and display', () => {
         expect(cityCountrysideCanvasOptions(r, 4000).urbanPlan(), `${style} ${target}`).toBe(false);
         expect(r.keys.cartography, `${style} ${target}`).toBe(on.keys.cartography);
         expect(city3dPlanOptions(r).layers.streets, `${target} 3D`).toBe(true);
-        expect(cityBuildingAppearance(r), `${style} ${target}`).toEqual(cityBuildingAppearance(resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target)));
+        expect(cityBuildingAppearance(r), `${style} ${target}`).toEqual(cityBuildingAppearance(resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target)));
       }
     // Streets and regional roads remain visible when abstract plan graphics are disabled.
     expect(read('../../src/v2/nativeCityMap.ts')).not.toMatch(/city\.plan \?/);
@@ -779,7 +780,7 @@ describe('V2 city generation and display', () => {
     expect(RENDER_COMPOSITION_ROWS.buildings).toEqual(expect.arrayContaining(['composition.buildings.districts', 'composition.buildings.blocks', 'composition.buildings.parcels']));
     expect(read('../../src/v2/renderControls.ts')).toContain('mountCompositionSection(level, key, mountIn, text)');
     const base = presetComposition('parchment'),
-      at = (buildings: object) => resolveAppearance({ style: 'parchment', composition: { ...base, buildings: { ...base.buildings, ...buildings } } }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      at = (buildings: object) => resolveStyle({ style: 'parchment', composition: { ...base, buildings: { ...base.buildings, ...buildings } } }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     const plain = at({});
     expect(plain.city.layers).toMatchObject({ quarters: false, blocks: true, parcels: false, parcelOverlay: false });
     const inspected = at({ districts: true, blocks: false, parcels: true, visible: false });
@@ -814,11 +815,11 @@ describe('V2 city generation and display', () => {
     for (const preset of ['satellite', 'parchment', 'satellite-light'] as const) {
       const recipe = presetComposition(preset);
       expect(recipe.vegetation.crownDetail).toBeUndefined();
-      expect(resolveComposition(recipe, styleTraits(recipe.ground.variant), 'view2d', caps).vegetation.crownDetail).toBe('plain');
+      expect(resolveStyle({ style: 'parchment', composition: recipe }, { mapStyle: 'parchment' }, caps, 'view2d').composition.vegetation.crownDetail).toBe('plain');
     }
     for (const crownDetail of ['plain', 'clumps', 'clumps-fine'] as const) {
       const chosen = { ...presetComposition('satellite'), vegetation: { ...presetComposition('satellite').vegetation, crownDetail } };
-      expect(resolveComposition(chosen, styleTraits(chosen.ground.variant), 'view2d', caps).vegetation.crownDetail).toBe(crownDetail);
+      expect(resolveStyle({ style: 'parchment', composition: chosen }, { mapStyle: 'parchment' }, caps, 'view2d').composition.vegetation.crownDetail).toBe(crownDetail);
     }
     // Painted brushes take the shared sampler: no clumps under them.
     expect(crownClumpMode('clumps-fine', true)).toBe(0);
@@ -851,7 +852,7 @@ describe('V2 city generation and display', () => {
     expect(read('../../src/v2/display/worldVolumes.ts')).toContain('const plan = city3dPlanOptions(r)');
     const composition = presetComposition('parchment');
     composition.effects.ambience = 'night';
-    const r = resolveAppearance({ style: 'parchment', composition, unifiedDefaults: true }, {} as never, { nativeCities: true }, 'view3d');
+    const r = resolveStyle({ style: 'parchment', composition, unifiedDefaults: true }, {} as never, { nativeCities: true }, 'view3d');
     const options = city3dPlanOptions(r);
     const hiddenRoads = { ...r, composition: { ...r.composition, networks: { ...r.composition.networks, roads: { ...r.composition.networks.roads, visible: false } } } };
     expect(cityRegionalStreets(hiddenRoads, [])).toBe(cityRegionalStreets(hiddenRoads, []));
@@ -1200,7 +1201,7 @@ describe('V2 city generation and display', () => {
   });
 
   it('invalidates forest occupation with the city once, without a second city-pass upload', () => {
-    const r = resolveAppearance({ style: 'render3d' as never, composition: presetComposition('satellite') }, {} as never, { nativeCities: true }, 'view2d');
+    const r = resolveStyle({ style: 'render3d' as never, composition: presetComposition('satellite') }, {} as never, { nativeCities: true }, 'view2d');
     const input = { r, revisions: { terrain: 1, roads: 1, landuse: 1, settlements: 1, names: 1, cities: { a: 1 } }, layers: {}, mode: 'gpu' as const, effective: '', forestEffective: '', worldSig: '' };
     expect(passKeys({ ...input, revisions: { ...input.revisions, cities: { a: 2 } } }).forest).not.toBe(passKeys(input).forest);
     const town = read('../../src/v2/display/townProducts.ts');
@@ -1217,7 +1218,7 @@ describe('retained city environment parity', () => {
       const resolve = (ambience: 'day' | 'night', target: 'view2d' | 'view3d') => {
         const composition = presetComposition(preset);
         composition.effects.ambience = ambience;
-        return resolveAppearance({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target, { biome: 'underdark' });
+        return resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target, { biome: 'underdark' });
       };
       const on = resolve('day', 'view2d'),
         off = resolve('night', 'view2d');
@@ -1236,7 +1237,7 @@ describe('retained city environment parity', () => {
   });
 
   it('keeps water independent from streets and retains the decor vectors', () => {
-    const parchment = resolveAppearance({ style: 'parchment', composition: presetComposition('parchment') }, {} as never, { nativeCities: true }, 'view2d');
+    const parchment = resolveStyle({ style: 'parchment', composition: presetComposition('parchment') }, {} as never, { nativeCities: true }, 'view2d');
     expect(cityWaterCutsLand(parchment)).toBe(true);
     const layers = { ...DEFAULT_CITY_LAYERS, streets: false, waterways: true };
     expect(cityGlOverlayLayers(layers).waterways).toBe(true);
@@ -1268,7 +1269,7 @@ describe('retained city environment parity', () => {
     expect(source.water).toBe(water);
     expect(source.climate).toEqual([12, 800]);
     for (const preset of ['parchment', 'satellite', 'satellite-2'] as const) {
-      const r = resolveAppearance({ style: 'parchment', composition: presetComposition(preset) }, {} as never, { nativeCities: true }, 'view2d');
+      const r = resolveStyle({ style: 'parchment', composition: presetComposition(preset) }, {} as never, { nativeCities: true }, 'view2d');
       const draw = cityCountrysideCanvasOptions(r, 4000);
       expect(draw.raster).toBe(true);
       expect(draw.furrowReferenceSize).toBe(4000);
@@ -1281,7 +1282,7 @@ describe('retained city environment parity', () => {
     expect(read('../../src/v2/urban3d.ts')).toContain('return cityGroundSettings(');
     expect(CITY_3D_MATERIAL_GROUNDS).toContain('parchment-render');
     for (const file of ['../../src/v2/appearance.ts', '../../src/render/appearanceRecipe.ts']) expect(read(file)).toContain('cityGroundModes');
-    const r = resolveAppearance({ style: 'parchment', composition: presetComposition('satellite-2') }, {} as never, { nativeCities: true }, 'view3d');
+    const r = resolveStyle({ style: 'parchment', composition: presetComposition('satellite-2') }, {} as never, { nativeCities: true }, 'view3d');
     const source = { seed: 'decor', climate: { temperature: 12, precipitation: 800 }, climateZone: 'temperate' as const, sourceCell: 4, relief: 'flat' };
     const a = cityGroundSettings(r, 'parchment-render', source);
     expect(a?.paperMap).toBe(true);
@@ -1290,7 +1291,7 @@ describe('retained city environment parity', () => {
   });
 
   it('clears canopy ground in the shared under-building hook before page painting', () => {
-    const r = resolveAppearance({ style: 'parchment', composition: presetComposition('parchment') }, {} as never, { nativeCities: true }, 'view2d');
+    const r = resolveStyle({ style: 'parchment', composition: presetComposition('parchment') }, {} as never, { nativeCities: true }, 'view2d');
     const image = {} as HTMLCanvasElement,
       events: string[] = [];
     setCityCanopy(() => image);

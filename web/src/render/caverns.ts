@@ -1,4 +1,5 @@
 /** Authoritative mask over an unchanged underground map, with dark fractured bedrock. */
+import { mapDrawing } from './style';
 import type { PolyH, World } from '../gen/types';
 import { Noise2D } from '../gen/core/noise';
 import { Rng } from '../gen/core/rng';
@@ -9,7 +10,7 @@ import { underdarkMarkSvg } from './underdark';
 
 export const cavernPathD = (polys: PolyH[]): string => polys.map(p => pathD(p.outer, true) + p.holes.map(h => pathD(h, true)).join('')).join('');
 export function cavernWallFill(pal: Palette): string {
-  return pal.name === 'blueprint' ? '#101923' : pal.name === 'engraving' ? '#141414' : '#111116';
+  return mapDrawing(pal).cavernRock?.color ?? '#111116';
 }
 
 /** One bounded 512-square image, anchored in world metres and independent of the cave mask. */
@@ -17,7 +18,8 @@ export function cavernRockPixels(seed: string, mapSize: number, pal: Palette): {
   const width = 512,
     rgba = new Uint8ClampedArray(width * width * 4);
   const noise = new Noise2D(new Rng(seed).fork('render:cavern-bedrock'));
-  const base = hexToRgb(cavernWallFill(pal));
+  const base = hexToRgb(cavernWallFill(pal)),
+    minerals = mapDrawing(pal).cavernRock?.minerals;
   for (let y = 0; y < width; y++)
     for (let x = 0; x < width; x++) {
       const px = ((x + 0.5) * mapSize) / width,
@@ -31,9 +33,9 @@ export function cavernRockPixels(seed: string, mapSize: number, pal: Palette): {
       const brightness = low * 5 + rock * 12 + light * 22 + grain * 3;
       const j = (y * width + x) * 4;
       // Subtle cool mineral and warmer sediment patches, not coloured lighting.
-      const tint = pal.name === 'engraving' ? 0 : noise.fbm(px / 310 + 41, py / 310 - 23, 2);
-      const mineral = pal.name === 'engraving' ? 0 : noise.noise(px / 120 + 29, py / 120 + 17);
-      const variation = pal.name === 'blueprint' ? [-tint, tint, tint * 3] : [tint * 5 - mineral, mineral * 2, -tint * 4 + mineral * 2];
+      const tint = minerals === 'none' ? 0 : noise.fbm(px / 310 + 41, py / 310 - 23, 2);
+      const mineral = minerals === 'none' ? 0 : noise.noise(px / 120 + 29, py / 120 + 17);
+      const variation = minerals === 'blue' ? [-tint, tint, tint * 3] : [tint * 5 - mineral, mineral * 2, -tint * 4 + mineral * 2];
       for (let c = 0; c < 3; c++) rgba[j + c] = Math.max(7, Math.min(48, base[c] + brightness + variation[c]));
       rgba[j + 3] = 255;
     }

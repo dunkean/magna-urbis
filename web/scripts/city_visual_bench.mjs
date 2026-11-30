@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeLayoutConfig, normalizeParcelConfig } from '../../rust/bridge/urbanConfig.ts';
-import { assertV2Backend, launchV2Chrome, openV2, require4090, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, assertV2Backend, launchV2Chrome, openV2, require4090, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { cityVisualCoverage } from './city_visual_coverage.mjs';
 
 const args = process.argv.slice(2);
@@ -111,8 +111,8 @@ if (dryRun) {
           continue;
         }
         const { request } = row;
-        browser ??= await launchV2Chrome();
-        page ??= await browser.newPage({ viewport: manifest.defaults?.viewport ?? { width: 1500, height: 1000 }, deviceScaleFactor: manifest.defaults?.deviceScaleFactor ?? 1 });
+        browser ??= await launchV2Chrome({ viewport: manifest.defaults?.viewport ?? { width: 1500, height: 1000 }, deviceScaleFactor: manifest.defaults?.deviceScaleFactor ?? 1 });
+        page ??= await capturePage(browser);
         await openV2(page, option('url', V2_BASE), { profile: 'local', localServer: server, quality: 'full' });
         row.renderer = await require4090(page);
         row.prepared = await page.evaluate(request => window.__v2Test.prepare(request), request);

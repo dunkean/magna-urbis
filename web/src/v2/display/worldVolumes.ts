@@ -18,6 +18,8 @@
  * on, at its `treeDistance`: the "3D trees" switch and the distance of the map toolbar while the view is tilted
  * (v2/page/view3d.ts).
  */
+import { ambienceLook } from '../../render/style/ambience';
+import { STYLE_SPECS } from '../../render/style';
 import { city3dWorldHeight, SeatedMeshes } from '../../render/city3d/seatedMeshes';
 import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
@@ -288,12 +290,12 @@ export class WorldVolumes {
     // The appearance of the volumes is the 3D resolution of the settings; the ground they stand on is the look on screen.
     const r = v2Resolved3d(settings, world),
       ground = v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'),
-      buildingsOnly = ['atlas', 'cadastre', 'topographic', 'white'].includes(r.composition.recipe.ground.look),
+      buildingsOnly = !!STYLE_SPECS[r.composition.recipe.ground.look].volumesWithoutPlan,
       shown = r.city.buildingStyle !== 'silhouette' && r.composition.buildings.visible && r.composition.buildings.meshes !== 'none';
     this.yardMeshes = !!city && shown && !buildingsOnly && r.city.layers.lotEnclosures !== false;
     this.moatCuts = shown && !r.underdark && heights.exaggeration > 0;
     this.treesOn = r.city.trees3d;
-    this.night = r.composition.ambience === 'night';
+    this.night = ambienceLook(r.composition.ambience).moonlight;
     this.palette = ground?.paperMap ? PAINTED_TREES : SATELLITE_TREES;
     const section = ground?.underdark && !ground.paperMap ? this.section() : undefined;
     this.caveOf = section && {
@@ -358,7 +360,7 @@ export class WorldVolumes {
           palette: resolved.city.palette,
           mpp: 2 * RIM_DEVICE_MPP,
           dpr: 1,
-          night: !!resolved.underdark || resolved.composition.ambience === 'night',
+          night: !!resolved.underdark || ambienceLook(resolved.composition.ambience).moonlight,
           cave: !!resolved.underdark,
           diagnostic: a.diagnostic ?? 'none',
           colors: a.colors,
@@ -474,7 +476,10 @@ export class WorldVolumes {
           lots = groundShapeLots(source && !native ? [] : cities.flatMap(city => city.partitions ?? []), pads, levelled),
           // The streets are levelled across their width with the lots.
           streets = levelled && !(source && !native) ? layouts.flatMap(l => l.streets) : [],
-          cuts = new UrbanGroundCuts(layouts.flatMap(l => l.enclosures ?? []), p => naturalAt(p.x, p.y));
+          cuts = new UrbanGroundCuts(
+            layouts.flatMap(l => l.enclosures ?? []),
+            p => naturalAt(p.x, p.y),
+          );
         yield;
         // The regional roads keep their width where they cross steep slopes: the terrain draws the map squeezed there.
         shape =

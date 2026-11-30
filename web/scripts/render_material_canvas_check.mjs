@@ -1,5 +1,5 @@
 /** Reproduce page-only WebGL2: identical materials, retained V2 Render view and PNG export. */
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -11,8 +11,8 @@ const project = JSON.parse(await readFile(process.env.MAGNA_RENDER_FIXTURE ?? 'o
 project.settings.appearance = { style: 'parchment', terrainStyle: 'render', renderer: 'bench', labels: false, landuse: false };
 const fixture = resolve(output, 'retained-render.json');
 await writeFile(fixture, JSON.stringify(project));
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });
+const page = await capturePage(browser);
 page.setDefaultTimeout(120000);
 const report = { checks: {}, errors: [] };
 page.on('pageerror', error => report.errors.push(error.message));

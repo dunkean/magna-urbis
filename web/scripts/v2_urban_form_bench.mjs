@@ -1,12 +1,12 @@
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5175',
   label = process.argv[2] ?? 'current';
 const root = '/@fs/' + fileURLToPath(new URL('../src/v2', import.meta.url)).replace(/\\/g, '/');
-const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });
+const browser = await launchV2Chrome({ backend: 'default' });
 try {
-  const page = await browser.newPage();
+  const page = await capturePage(browser);
   await page.goto(`${base}/v2.html?empty&lang=en`, { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async root => {
     const [{ defaultSettings }, api, { urbanControlFields }, { readSettingPath }] = await Promise.all([import(root + '/settings.ts'), import(root + '/urbanControls.ts'), import(root + '/urbanControlSchema.ts'), import(root + '/parameterForm.ts')]);

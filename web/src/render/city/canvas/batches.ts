@@ -3,25 +3,25 @@
  * (one fill or stroke call per style, in first-use order, so overlapping items of one style unite). Used by town.ts
  * and roofs.ts.
  */
+import { defaultTownHatch } from '../../style/cityPalette';
 import type { Point, Shape } from '../../../../../rust/bridge/urban';
 import { polygonArea } from '../../../gen/core/geom';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
-import { PARCHMENT_HATCH } from '../look';
 
-/** Ink hatching in screen pixels (one tile per context, rescaled to the frame): the look's PARCHMENT_HATCH as a pattern. */
+/** Ink hatching in screen pixels (one tile per context, rescaled to the frame): the town palette hatch as a pattern. */
 const hatches = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();
 export function hatchPattern(ctx: CanvasRenderingContext2D, mpp: number): CanvasPattern | undefined {
   let pattern = hatches.get(ctx);
   if (!pattern) {
     const tile = document.createElement('canvas'),
-      p = PARCHMENT_HATCH.periodPx;
+      p = defaultTownHatch.periodPx;
     tile.width = tile.height = p;
     const t = tile.getContext('2d');
     if (!t) return undefined;
-    t.strokeStyle = PARCHMENT_HATCH.color;
-    t.globalAlpha = PARCHMENT_HATCH.alpha;
-    t.lineWidth = PARCHMENT_HATCH.widthPx;
+    t.strokeStyle = defaultTownHatch.color;
+    t.globalAlpha = defaultTownHatch.alpha;
+    t.lineWidth = defaultTownHatch.widthPx;
     t.beginPath();
     t.moveTo(-1, p + 1);
     t.lineTo(p + 1, -1);

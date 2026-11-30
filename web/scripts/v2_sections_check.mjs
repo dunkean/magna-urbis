@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
-import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const web = fileURLToPath(new URL('..', import.meta.url)),
   out = resolve(web, 'out/v2-sections');
@@ -17,8 +17,8 @@ const errors = [],
   report = { checks: [], errors };
 try {
   await server.listen();
-  browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+  const page = await capturePage(browser);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));

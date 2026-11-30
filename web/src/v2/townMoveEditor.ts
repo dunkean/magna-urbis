@@ -4,7 +4,7 @@ import type { View } from '../render/view';
 import { screenToWorld, worldToScreen } from '../render/view';
 import { PALETTES } from '../render/styles';
 import { applyRenderColors } from '../render/customColors';
-import { applyComposition } from '../render/composition';
+import { applyComposition } from '../render/style/resolve';
 import { kindStyles } from '../render/labelStyles';
 import { DEFAULT_TEXT, textStyle } from '../render/textLayer';
 import { pointInRing } from '../gen/geo/poly';
