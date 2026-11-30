@@ -1,16 +1,6 @@
 /** Shared presentation ground in metres. Own analytic-noise/band implementation,
  * not a port of WaveNoise/LEADR and not an erosion simulation. Hidden bands
  * become unresolved slope variance instead of amplifying the remaining bands. */
-export type GroundSampler = (x: number, y: number, metresPerPixel?: number) => number;
-export interface GroundOptions {
-  seed: number;
-  /** Sea-level Celsius and annual rain millimetres. */
-  climate?: readonly [number, number];
-  sourceCell?: number;
-  /** Stable native macro surface, without expensive display noise/ground detail.
-   * Supplying it avoids evaluating the full refined surface for four probes. */
-  macroSampler?: GroundSampler;
-}
 const bands = [
   { wavelength: 8, amplitude: 0.17, aspect: 0.35, filterWidth: 1, c: 0.8, s: 0.6, variance: 0.2 },
   { wavelength: 2.2, amplitude: 0.04, aspect: 0.24, filterWidth: 0.5, c: -0.6, s: 0.8, variance: 1.8 },
@@ -186,50 +176,6 @@ export function sampleGroundField(point: readonly [number, number, number], seed
   const out = new Float64Array(5);
   field(point[0], point[1], point[2], seed >>> 0, Math.max(0, footprint), out, new Float64Array(4));
   return out;
-}
-function displacementGain(height: number, slope: number, temperature: number, rain: number): number {
-  const localTemperature = temperature - 0.0065 * Math.max(height, 0),
-    wet = smooth(250, 1400, rain);
-  const snow = (1 - smooth(-5, 1, localTemperature)) * (1 - smooth(0.55, 1.3, slope));
-  const exposed = 1 - snow,
-    rock = smooth(0.25, 0.9, slope) * exposed;
-  const growth = smooth(-8, 4, localTemperature) * (1 - smooth(28, 42, localTemperature));
-  const grass = wet * growth * (exposed - rock),
-    soil = exposed - rock - grass;
-  return smooth(0.025, 0.18, slope) * smooth(0, 2, height) * (rock + 0.16 * soil + 0.045 * grass + 0.018 * snow);
-}
-/** Fixed physical ground residual. Base probes always use mpp=0. A caller can
- * filter at a fixed mesh-level footprint and morph levels, without regenerating
- * the source. Flat plains/water get zero displacement; rock is bounded by
- * -10.1/+5.6 cm, with smaller soil/grass/snow fractions. */
-export function createGroundDisplacementSampler(baseSampler: GroundSampler, options: GroundOptions): GroundSampler {
-  const seed = options.seed >>> 0,
-    climate = options.climate ?? [14, 900];
-  const macroSampler = options.macroSampler ?? baseSampler,
-    sharedMacro = macroSampler === baseSampler;
-  const probe = Math.max(0.125, Math.min(2, Math.max(0, options.sourceCell ?? 20) * 0.025));
-  const value = new Float64Array(5),
-    scratch = new Float64Array(4);
-  let footprint = NaN,
-    visible = true;
-  return (x, y, metresPerPixel = 0): number => {
-    const height = baseSampler(x, y, 0);
-    if (height <= 0) return height;
-    // Above the finest visible band the field is exactly 0: skip the macro probes.
-    const px = Math.max(0, metresPerPixel);
-    if (px !== footprint) {
-      footprint = px;
-      visible = bands.some(band => visibility(band.wavelength * band.aspect * band.filterWidth, px) > 0);
-    }
-    if (!visible) return height;
-    const macroHeight = sharedMacro ? height : macroSampler(x, y, 0);
-    const gx = (macroSampler(x + probe, y, 0) - macroSampler(x - probe, y, 0)) / (2 * probe);
-    const gy = (macroSampler(x, y + probe, 0) - macroSampler(x, y - probe, 0)) / (2 * probe);
-    const gain = displacementGain(macroHeight, Math.hypot(gx, gy), climate[0], climate[1]);
-    if (gain <= 0) return height;
-    field(x, 0, y, seed, Math.max(0, metresPerPixel), value, scratch);
-    return height + value[0] * gain;
-  };
 }
 const glslFloat = (v: number): string => (Number.isInteger(v) ? `${v}.` : String(v));
 const glslArray = (key: keyof (typeof bands)[number]): string => bands.map(b => glslFloat(b[key])).join(',');

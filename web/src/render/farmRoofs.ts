@@ -4,7 +4,7 @@
  * Display only: a farm building is drawn from the massing the engine sends with it (`parts[j].massing`); without
  * one, its plan, roof kind, storeys and material become one massing piece, by the rules the town massing uses for
  * the same catalogue words (Rust `urban/massing.rs`, `material_style` and `tradition`).
- * Shared by every page that draws the vector map (V2, City Bench, sheets). */
+ * Used by the map and its vector exports. */
 import type { FarmBuilding, Farmstead, Polygon, Polyline, Settlement, World } from '../gen/types';
 import { placeholderUrban } from '../gen/settlements/merge';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
@@ -13,7 +13,6 @@ import { roofGrain } from './buildingMaterials';
 import { buildCityBuildings, drawRoofedBuildings, type Box, type CityBuildings, type CityPalette } from './cityCanvas';
 import { readMassing, type MassingPiece, type MassingRoof } from './cityMassing';
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, farmBuildingRidge, farmEnclosureKind } from './farms';
-import { groundAt } from './groundTone';
 import { mapGroundSnow } from './seasonPalette';
 import type { UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { footprintTerrain } from './city3d/terrainSeat';
@@ -136,7 +135,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
       // The farm's culture goes with every building: its roof grain (tile variant, thatch, shingles) and its palette
       // are those of a village of that culture.
       // A silhouette record like a town building's (no volumes of its own): the 2D plan reads its massing, the 3D
-      // scene raises its volumes from the same massing on the terrain under its footprint (city3dMeshes.ts).
+      // scene raises its volumes from the same massing on the terrain under its footprint (city3d/silhouette.ts).
       const [a, c] = [b.poly[0], b.poly[1]];
       out.push({
         id: `farm:${fi}:${bi}`,
@@ -246,7 +245,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
 const retained = new WeakMap<readonly Farmstead[], CityBuildings>();
 /** City buildings of a world's farmsteads, built once per farmstead list; every one keeps its own snow altitude
  * (an isolated building is not averaged with a town). `Path`: class of the retained paths. */
-export function farmCityBuildings(world: World, Path?: new () => Path2D): CityBuildings | undefined {
+function farmCityBuildings(world: World, Path?: new () => Path2D): CityBuildings | undefined {
   const farmsteads = world.landuse?.farmsteads;
   if (!farmsteads?.length) return undefined;
   let buildings = retained.get(farmsteads);
@@ -606,7 +605,7 @@ export function drawFarmLots(ctx: CanvasRenderingContext2D, world: World, o: { p
 }
 /** The same pieces from a farmstead list (the ground tiles of the 3D view); `altitude` gives the ground height (m)
  * that decides their snow. */
-export function drawFarmLotPieces(ctx: CanvasRenderingContext2D, farmsteads: readonly Farmstead[] | undefined, o: { part: 'ground' | 'trees'; viewport: Box; mpp: number; night?: boolean; Path?: new () => Path2D; altitude?: (x: number, y: number) => number }): void {
+function drawFarmLotPieces(ctx: CanvasRenderingContext2D, farmsteads: readonly Farmstead[] | undefined, o: { part: 'ground' | 'trees'; viewport: Box; mpp: number; night?: boolean; Path?: new () => Path2D; altitude?: (x: number, y: number) => number }): void {
   if (!farmsteads?.length) return;
   const Path = o.Path ?? Path2D,
     dim = o.night ? 0.35 : 1,
@@ -621,8 +620,7 @@ export function drawFarmLotPieces(ctx: CanvasRenderingContext2D, farmsteads: rea
     const p = lotPaths(f, fi, Path),
       b = p.box;
     if (b.minX > v.maxX || b.maxX < v.minX || b.minY > v.maxY || b.maxY < v.minY) return;
-    const sample = groundAt(f.pos.x, f.pos.y, 2),
-      ground: Rgb3 = sample ? [sample[0], sample[1], sample[2]] : [98, 104, 64];
+    const ground: Rgb3 = [98, 104, 64];
     const altitude = o.altitude ? o.altitude(f.pos.x, f.pos.y) : 0,
       snow = o.night ? 0 : mapGroundSnow(Number.isFinite(altitude) ? altitude : 0),
       bare = 1 - 0.92 * snow;

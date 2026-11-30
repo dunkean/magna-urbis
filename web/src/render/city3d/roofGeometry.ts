@@ -5,6 +5,7 @@
 import type { Point, Surface, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { surfaceTriangles } from '../urbanBuildingGeometry';
 import { loftRidges } from '../cityMassing';
+import { newellNormal } from '../faceNormal';
 import { RoofMeshFace, RoofMesh } from './types';
 
 // ---------------------------------------------------------------- geometry
@@ -120,48 +121,22 @@ export class RoofBuilder {
   readonly vertices: Vertex3[] = [];
   readonly faces: RoofMeshFace[] = [];
   face(points: Vertex3[], material: string, hiddenEdge?: number): void {
-    let nx = 0,
-      ny = 0,
-      nz = 0;
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i],
-        b = points[(i + 1) % points.length];
-      nx += (a.y - b.y) * (a.z + b.z);
-      ny += (a.z - b.z) * (a.x + b.x);
-      nz += (a.x - b.x) * (a.y + b.y);
-    }
-    const length = Math.hypot(nx, ny, nz);
-    if (length < 1e-9) return;
-    const sign = nz < 0 ? -1 : 1,
-      normal: [number, number, number] = [(sign * nx) / length, (sign * ny) / length, (sign * nz) / length];
-    const start = this.vertices.length;
-    this.vertices.push(...points);
-    const face: RoofMeshFace = { vertices: points.map((_, i) => start + i), normal, material, kind: Math.abs(normal[2]) < 0.05 ? 'gable' : Math.abs(normal[2]) > 0.999 ? 'slab' : 'pan' };
-    if (hiddenEdge !== undefined) face.hiddenEdge = hiddenEdge;
-    this.faces.push(face);
+    const normal = newellNormal(points);
+    if (normal) this.addFace(points, normal, material, Math.abs(normal[2]) < 0.05 ? 'gable' : Math.abs(normal[2]) > 0.999 ? 'slab' : 'pan', hiddenEdge);
   }
   /** Vertical wall face above the wall top (gable end), its normal turned away from `centre`. */
   gable(points: Vertex3[], material: string, centre: Point): void {
-    let nx = 0,
-      ny = 0,
-      nz = 0,
-      mx = 0,
-      my = 0;
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i],
-        b = points[(i + 1) % points.length];
-      nx += (a.y - b.y) * (a.z + b.z);
-      ny += (a.z - b.z) * (a.x + b.x);
-      nz += (a.x - b.x) * (a.y + b.y);
-      mx += a.x;
-      my += a.y;
-    }
-    const length = Math.hypot(nx, ny, nz);
-    if (length < 1e-9) return;
-    const sign = nx * (mx / points.length - centre.x) + ny * (my / points.length - centre.y) < 0 ? -1 : 1;
+    const normal = newellNormal(points, centre);
+    if (normal) this.addFace(points, normal, material, 'gable');
+  }
+  private addFace(points: Vertex3[], normal: RoofMeshFace['normal'], material: string, kind: RoofMeshFace['kind'], hiddenEdge?: number): void {
     const start = this.vertices.length;
     this.vertices.push(...points);
-    this.faces.push({ vertices: points.map((_, i) => start + i), normal: [(sign * nx) / length, (sign * ny) / length, (sign * nz) / length], material, kind: 'gable' });
+    const vertices = new Array<number>(points.length);
+    for (let i = 0; i < points.length; i++) vertices[i] = start + i;
+    const face: RoofMeshFace = { vertices, normal, material, kind };
+    if (hiddenEdge !== undefined) face.hiddenEdge = hiddenEdge;
+    this.faces.push(face);
   }
   mesh(): RoofMesh {
     return { vertices: this.vertices, faces: this.faces, edges: [], groups: [] };

@@ -168,10 +168,6 @@ export function freshWaterRamp(style: string, water: WaterStyle): WaterStyle {
   const tone = mapFreshTone(style, water.stops[0][1]);
   return tone[3] > 0 ? { ...water, stops: water.stops.map(([t, c]) => [t, tonedWater(c, tone)] as const) } : water;
 }
-/** uFreshWater of the 3D views: the satellite ground's own tone, or that of the natural water over a draped map. */
-export function freshWater3d(ground?: { renderV2?: number; climateZone?: ClimateZone; v2Season?: number }): WaterTone {
-  return ground?.renderV2 ? freshWater({ zone: ground.climateZone, season: ground.v2Season }) : mapFreshTone('render3d', '#1a4d5c');
-}
 /** Bed ink of a style in the current map zone: the zone's bed on material grounds, the style's own wash tinted on maps. */
 export function waterBedInk(style: string, wash: string): string {
   const { zone } = mapSeasonState(),

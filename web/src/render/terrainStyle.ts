@@ -13,7 +13,7 @@ export type TerrainStyle = MapStyle | 'parchment-render' | 'render' | 'render3d'
 export interface StyleTraits {
   /** UI grouping: cartographic palette, physical/neural terrain material, painted brush map, diagnostic scale. */
   family: 'map' | 'material' | 'brush' | 'diagnostic';
-  /** Variant shown under a parent entry in the terrain bench style list (e.g. render-v2-* under render-v2). */
+  /** Parent style shown in the ground variant picker. */
   variantOf?: TerrainStyle;
   /** Set on the parent entry of a variant group: its label in the grouped style list. */
   variantGroupLabel?: string;

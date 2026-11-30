@@ -4,6 +4,31 @@ import { supportsSvgExport } from '../src/v2/exportOptions';
 import { presetComposition } from '../src/render/composition';
 import { defaultSettings } from '../src/v2/settings';
 import { canvasPng, cropCanvasPng } from '../src/ui/canvasExport';
+import { recipeExportRequest } from '../src/v2/page/recipeSharing';
+import { parseProjectInput } from '../src/v2/project';
+
+it('exports a portable V2 recipe through the project worker', async () => {
+  const settings = defaultSettings();
+  settings.extent = 'auto';
+  settings.options.seed = 'portable-recipe';
+  settings.options.importedHeight = { w: 16, h: 16, rgba: new Uint8Array(0), elevations: new Float32Array(256).fill(12.5) };
+  settings.pins = [{ x: 100, y: 150, text: 'East gate' }];
+  const mods = [{ id: 'manual-edit', patch: { height: 9.5 } }];
+  const worker = { onmessage: vi.fn(), postMessage: vi.fn<(message: { result: Blob }) => void>() };
+  vi.stubGlobal('self', worker);
+  try {
+    await import('../src/v2/project.worker');
+    await worker.onmessage({ data: recipeExportRequest(settings, mods, 1200) });
+    const restored = parseProjectInput(await worker.postMessage.mock.calls[0][0].result.text());
+    expect(restored).not.toHaveProperty('world');
+    expect(restored.settings).toMatchObject({ extent: 1200, options: { seed: settings.options.seed, mapSize: 1200, importedHeight: settings.options.importedHeight }, pins: settings.pins });
+    expect(restored.mods).toEqual(mods);
+    expect(settings.extent).toBe('auto');
+    expect(recipeExportRequest(settings, mods).settings).toBe(settings);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('exports of the current style', () => {
   it.each(['minimal', 'atlas', 'cadastre', 'topographic', 'parchment'] as const)('keeps vector export for %s, including the composite renderer', style => {

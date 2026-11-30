@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CITY3D_PLINTH_M, city3dScene, footprintTerrain, silhouetteBuilding } from '../src/render/city3dMeshes';
+import { CITY3D_PLINTH_M, footprintTerrain } from '../src/render/city3d/terrainSeat';
+import { city3dScene } from '../src/render/city3d/scene';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import type { MassingPiece } from '../src/render/cityMassing';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 

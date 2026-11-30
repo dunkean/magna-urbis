@@ -14,7 +14,7 @@ import type { UrbanFrame } from './frame';
 
 export function paintPlanLines(c: CartographyContext, f: VectorFrame, u: UrbanFrame): void {
   const { pal, brushes, polyL, linesOf, visibleClip } = c;
-  const { ctx, sc, lod, rect, px, lw, polyPaths, linePaths, fillPolys, strokePolys, strokeLines, brushTrees, land } = f;
+  const { ctx, sc, lod, rect, lw, polyPaths, linePaths, fillPolys, strokePolys, strokeLines, brushTrees, land } = f;
   const { U, isVillage, isEarth, mainsOf, stilts, open, earth, near, hatched } = u;
   // plan lines (same rules per kind as render/urban.ts): enclosure walls, fences, terraces, hedges, footpaths,
   // canal footbridges, bazaar roofs, qanats, stair treads. Unlisted kinds fall back to the wall-like stroke.

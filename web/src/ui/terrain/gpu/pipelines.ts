@@ -41,9 +41,8 @@ export class GpuPipelines {
   }
   /** The look's map variant once created; meanwhile the last drawn variant (or the preview) stands in. `capturing`:
    * no idle preparation is started by a capture. */
-  map(look: TerrainLook, wait: boolean, capturing: boolean): { variant: TerrainVariant; pipeline: GPURenderPipeline } | undefined {
-    const target = this.lookVariant(look),
-      pipeline = this.terrain(target, 'map', 'none', wait);
+  map(target: TerrainVariant, wait: boolean, capturing: boolean): { variant: TerrainVariant; pipeline: GPURenderPipeline } | undefined {
+    const pipeline = this.terrain(target, 'map', 'none', wait);
     if (pipeline) {
       if (!capturing) this.prewarmLikely();
       return { variant: (this.lastVariant = target), pipeline };

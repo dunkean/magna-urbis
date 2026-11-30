@@ -10,7 +10,7 @@ export function streetTraffic(s: { role: string; rank: number; width: number }, 
   return s.width >= 2.65 ? 'cart' : 'foot';
 }
 
-export const WHEEL_OFFSET = 0.72;
+const WHEEL_OFFSET = 0.72;
 /** Both wheel depressions follow one wandering axle. Leave the turning ground at the ends unwritten. */
 export function wheelPaths(points: readonly Point[]): Path2D {
   const path = new Path2D();

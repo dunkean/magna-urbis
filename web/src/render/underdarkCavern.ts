@@ -237,18 +237,6 @@ export function cavernRoofAt(field: CavernField, x: number, y: number): number {
   const at = (a: number, b: number): number => field.roof[Math.min(n - 1, Math.max(0, b)) * n + Math.min(n - 1, Math.max(0, a))];
   return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
 }
-/** Bilinear wall weight (CavernField.wall). */
-export function cavernWallAt(field: CavernField, x: number, y: number): number {
-  const n = field.n,
-    g = ((x - field.x) / field.width) * n - 0.5,
-    h = ((y - field.y) / field.width) * n - 0.5;
-  const i = Math.floor(g),
-    j = Math.floor(h),
-    fx = g - i,
-    fy = h - j;
-  const at = (a: number, b: number): number => field.wall[Math.min(n - 1, Math.max(0, b)) * n + Math.min(n - 1, Math.max(0, a))];
-  return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
-}
 /** The layer's heights as the section model shows them, per cell of the field's grid: rock stops at the roof of its
  * chamber and rises to it as a wall from its contour; floors stay as they are (the 3D view's surface does the same per
  * vertex). The relief of the tilted map is this grid. */
@@ -273,108 +261,11 @@ export function cavernTexelAt(field: CavernField, x: number, y: number, channel:
   const at = (a: number, b: number): number => field.texels[(Math.min(n - 1, Math.max(0, b)) * n + Math.min(n - 1, Math.max(0, a))) * 4 + channel];
   return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
 }
-
-/** IEEE half floats of the texels (WebGPU rgba16float upload), rounded to nearest. */
-export function halfFloats(values: Float32Array): Uint16Array {
-  const out = new Uint16Array(values.length),
-    f = new Float32Array(1),
-    u = new Uint32Array(f.buffer);
-  for (let i = 0; i < values.length; i++) {
-    f[0] = values[i];
-    const x = u[0],
-      sign = (x >>> 16) & 0x8000,
-      e = ((x >>> 23) & 255) - 112,
-      m = x & 0x7fffff;
-    if (e <= 0) out[i] = sign | (e < -10 ? 0 : (((m | 0x800000) >>> (1 - e)) + 0x1000) >>> 13);
-    else if (e >= 31) out[i] = sign | 0x7c00;
-    else out[i] = sign | Math.min(0x7bff, ((e << 10) | (m >>> 13)) + ((m >>> 12) & 1));
-  }
-  return out;
-}
 /** Fog of the cave (world units of the 3D view, exaggeration included): dissolving into darkness from `start` to `end`. */
 export function cavernFog(orbitDistance: number, exaggeration: number, darkness: number): [number, number] {
   const reach = Math.max(orbitDistance, 260 * exaggeration);
   return [reach * (1.35 - 0.5 * darkness), reach * (3.6 - 1.6 * darkness)];
 }
-/** Uniform `uCavern` of the ground shader: roof base (m), darkness, fog start and end (world units). */
-export function cavernUniform(field: CavernField | undefined, cavern: UnderdarkCavern3d, orbitDistance: number, exaggeration: number): [number, number, number, number] {
-  const [start, end] = cavernFog(orbitDistance, exaggeration, cavern.darkness);
-  return [field?.base ?? 0, cavern.darkness, start, end];
-}
-
-/** 3D ground, inside the Underdark branch (terrain3d.ts): the cavern texels sit in the cave-mask slot
- * (uForestBeach, uForestBeachRect), so the WebGPU stage needs no new binding. Uses UNDERDARK_GLSL's udFbm, the
- * town lanterns (uTownGlow) and the displayed water (displayWaterCover). */
-export const CAVERN_3D_GLSL = `
-uniform vec4 uCavern;
-// The modelled mushrooms' area: focus x, y, then where they fade out (the painted caps take over there).
-uniform vec4 uFungusArea;
-// The towns' lanterns as the cave's point lights (x, y, radius), day and night: a town always shows by its own light.
-uniform vec4 uCaveLamps[16]; uniform int uCaveLampCount;
-float cavernHaze=0.;
-// Section cut, rock walls and the cave's own light. base: the shaded ground (floor, water and rock already mixed);
-// rock 0-1; y: the fragment's height (m); glow: the town lantern field; px: the pixel footprint (m); slope: the
-// physical gradient (m/m); wet: water cover at the fragment.
-vec3 cavernSection(vec3 base,float rock,float y,float glow,vec2 world,float px,vec2 slope,float wet){
-  vec3 rect=uForestBeachRect;vec4 cav=texture(uForestBeach,(world-rect.xy)/rect.z);
-  float dark=uCavern.y,headroom=cav.g+uCavern.x-y,clearance=max(cav.a,1.);
-  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
-  float steep=rock*smoothstep(.35,.75,1.-n.y),up=clamp(1.-headroom/clearance,0.,1.);
-  // Rock walls: strata along the height, crevices, a rough grain, read along the wall (t), not from above.
-  vec2 across=length(n.xz)>1e-3?normalize(vec2(-n.z,n.x)):vec2(1.,0.);
-  float t=dot(world,across);
-  if(steep>0.){
-    // Columnar basalt: vertical columns about 2 m wide along the wall (irregular), dark joints between them, a few
-    // cross fractures, each column face its own tone; near-black, slightly cool, matte.
-    float u=t/2.1+.45*udNoise(vec2(t*.07,y*.03)),col=floor(u),fu=fract(u);
-    float joint=1.-smoothstep(.0,.09+.5*px/2.1,min(fu,1.-fu));
-    float fracture=step(.86,udHash(vec2(col,floor(y/3.5+udHash(vec2(col,7.))))))*(1.-smoothstep(0.,.06+.3*px/3.5,abs(fract(y/3.5+udHash(vec2(col,7.)))-.5)*2.-.94));
-    float tone=.8+.4*udHash(vec2(col,31.)),grain=udFbm(vec2(t,y*1.4)+vec2(31.,7.),9.,px);
-    float resolved=clamp(2.1/px*.6-.4,0.,1.);
-    vec3 stone=vec3(.085,.09,.105)*tone*(1.+.5*grain)*(1.-.3*resolved*max(joint,fracture));
-    base=mix(base,stone,steep);
-    // Each column face turns a little: the lanterns catch alternate faces (faint glints only where light falls).
-    n=normalize(n+steep*resolved*vec3(across.x,0.,across.y)*(fu-.5)*.9);
-  }
-  // Scree at the foot of the walls: pale fallen stones on the rock ledge.
-  float scree=rock*(1.-steep)*(1.-smoothstep(.04,.2,up))*smoothstep(.62,.8,udNoise(world/2.3))*clamp(3./px,0.,1.);
-  base=mix(base,vec3(.30,.29,.28),.6*scree);
-  // Light: a dim cool ambient, brighter in great chambers, darker in passages; the lanterns as point lights above
-  // their town (they light the walls that face them).
-  // Walls keep an ambient floor: a rock mass is never a flat black silhouette.
-  float ambient=max(mix(1.,.28,dark)*mix(.55,1.1,cav.b),.42*steep+.2);
-  vec3 lamps=vec3(0.);
-  for(int k=0;k<16;k++){
-    if(k>=uCaveLampCount)break;
-    vec4 g=uCaveLamps[k];vec2 d=g.xy-world;float r=max(g.z,1.),fall=exp(-dot(d,d)/(r*r)*.45);
-    if(fall<.003)continue;
-    vec3 l=normalize(vec3(d.x,25.+.15*r-(y-(cav.g+uCavern.x-clearance)),d.y));
-    float facing=max(dot(n,l),0.);
-    lamps+=vec3(1.,.8,.6)*fall*(.3+.8*facing+.6*steep*pow(facing,12.));
-  }
-  vec3 light=vec3(.92,.97,1.05)*ambient+lamps*mix(.22,.75,dark);
-  // Wet rock near water: darker, a faint cool sheen.
-  float damp=max(wet,steep*smoothstep(0.,.5,displayWaterCover(world-n.xz*30.)));
-  vec3 c=base*light*(1.-.25*damp)+vec3(.05,.09,.10)*damp*steep*(1.-.5*dark);
-  // Open water keeps more of its own faint glow and mirrors the lanterns.
-  float pool=wet*(1.-rock);
-  c=mix(c,base*max(light,vec3(.8))+vec3(1.,.72,.42)*.12*min(glow,1.2)+vec3(.02,.05,.055),pool);
-  // Walls fade into the dark under the missing vault, a rounded shadow under the rim.
-  c*=mix(1.,mix(1.,.6,smoothstep(.3,1.,up))*(1.-.25*smoothstep(.8,.95,up)),rock);
-  // The cut: an even matte section fill, nothing of the plateau beneath it.
-  float tol=2.+.15*px,cut=rock*smoothstep(.45,.75,rock)*(1.-smoothstep(.4*tol,tol,headroom));
-  c=mix(c,vec3(.020,.019,.024),cut);
-  // A fine lighter line where the fill meets the wall, one or two pixels wide at every zoom.
-  float w=max(fwidth(headroom),.02),line=(1.-smoothstep(.6,1.6,abs(headroom-tol)/w))*smoothstep(.45,.75,rock);
-  cavernHaze=glow;
-  return mix(c,vec3(.15,.15,.16)*mix(1.,.65,dark),.75*line);
-}
-// The far cave dissolves into darkness (world units of the view); around the towns the darkness is a warm haze.
-vec3 cavernFog(vec3 c,float d){
-  vec3 dusk=vec3(.005,.005,.007)+vec3(.075,.048,.026)*min(cavernHaze,1.)*mix(.6,1.,uCavern.y);
-  return mix(c,dusk,smoothstep(uCavern.z,uCavern.w,d));
-}
-`;
 
 /** Roof of the cave as a mesh (the lid of the section model): a grid of at most `side` points a side over the field,
  * at the roof height (+ .6 m over the cut). Vertex: x, z (m, absolute), y, rock 0-1, openness. */

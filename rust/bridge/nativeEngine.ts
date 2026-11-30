@@ -3,7 +3,7 @@ import type { SettlementRaster } from './settlements';
 import { validatePhysicalTerrain } from './settlements';
 import { nativeFetch } from './nativeAvailability';
 
-/** One ID per worker/bench; all native retained grids stay behind this handle. */
+/** One ID per engine session; all native retained grids stay behind this handle. */
 export function nativeSession(): string {
   return crypto.randomUUID();
 }
@@ -109,7 +109,7 @@ export function forgetNativeRasters(server: string): void {
 /** `onRasterSent`: called once `raster` is on the server, before the request itself (never sent). */
 type NativeCall = { runtime: ExecutionRuntime; raster?: SettlementRaster; onRasterSent?: () => void; [key: string]: unknown };
 /**
- * Serialize mutations of a single retained raster, while other benches run independently.
+ * Serialize mutations of a single retained raster, while other sessions run independently.
  * Callers send `raster` only when it changes; when the engine answers `[raster_missing]` (it lost the
  * session's terrain), the client re-uploads the raster it last sent for this session and retries once.
  */

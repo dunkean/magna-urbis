@@ -4,13 +4,13 @@ import type { HouseBatch, Point, Surface } from '../../rust/bridge/housesContrac
 import type { ArchitectureVolume, PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { UrbanBuildingDetailController } from '../src/render/urbanBuildingDetails';
 import { nativeExteriorDetail } from '../src/render/nativeExterior';
-import { compactBuilding } from '../src/render/city3dMeshes';
+import { compactBuilding } from '../src/render/city3d/compact';
 import { UrbanBuildingLodRenderer } from '../src/render/urbanBuildingLod';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { UrbanBuildingPass } from '../src/render/city3d/buildingPass';
 import { buildingBatches } from '../src/render/world/buildingsMesh';
 import { projectNativeBuildingRecords } from '../src/ui/urbanBuildingProjection';
-import { city3dProjectionScene } from '../src/render/city3dMeshes';
+import { city3dProjectionScene } from '../src/render/city3d/scene';
 import { CLIMATE_ZONE_VALUES } from '../../rust/bridge/terrainClimate';
 
 const native = reference as unknown as HouseBatch,

@@ -562,21 +562,6 @@ export function drawFantasyRaster(ctx: CanvasRenderingContext2D, raster: Fantasy
   ctx.restore();
   return washSubmitted || landformStamps || otherStamps || fieldCover;
 }
-/** The 3D ground, draped like 2D: the wash (under the water) and all the stamps (over it). PNG data URLs. */
-export function fantasyRasterImages(raster: FantasyRaster, size = 2048): { wash: string; stamps: string } {
-  const frame = raster.painting.frame!,
-    rect = { minX: frame.x, minY: frame.y, maxX: frame.x + frame.width, maxY: frame.y + frame.width };
-  const draw = (wash: boolean, keep: (stamp: Stamp) => boolean) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-    ctx.scale(size / frame.width, size / frame.width);
-    ctx.translate(-frame.x, -frame.y);
-    drawFantasyRaster(ctx, raster, rect, size / frame.width, keep, wash, false, false);
-    return canvas.toDataURL('image/png');
-  };
-  return { wash: draw(true, KEEP_NONE), stamps: draw(false, KEEP_ALL) };
-}
 
 type Point = { x: number; y: number };
 interface ClearanceInput {

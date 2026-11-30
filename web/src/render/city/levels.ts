@@ -1,12 +1,12 @@
 /**
  * Levels of detail of the town: which level a scale shows and how a level is kept at a limit.
  *
- * Part of the town's look (city/look.ts); read by both town renderers (cityCanvas.ts, cityGl.ts) and by their hosts.
+ * Part of the town's look (city/look.ts); read by both town renderers (canvas/town.ts, gl/renderer.ts) and by their hosts.
  */
 import type { CityLod } from './model/contract';
 
 /** Finest first. */
-export const LOD_ORDER: readonly CityLod[] = ['close', 'near', 'mid', 'far'];
+const LOD_ORDER: readonly CityLod[] = ['close', 'near', 'mid', 'far'];
 /** Upper metres-per-pixel bound of close, near and mid; far is everything above. */
 export const CITY_LOD_LIMITS = [0.55, 2.2, 9];
 /** `?lod=off`: the building level of detail is never left, whatever the scale (houses on a whole town). */

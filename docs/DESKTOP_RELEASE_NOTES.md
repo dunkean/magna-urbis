@@ -3,6 +3,7 @@
 - Towns generate faster on Windows, and steppe camps skip redundant street and parcel checks. Bridge approaches reuse terrain samples and small parcel cuts reuse geometry buffers.
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
 - Town generation skips impossible bridge approaches and reuses survey results when fitting crossings and checking streets near city walls.
+- Shared recipes use the V2 project export with its seeds, settings and edits. Terrain archived by earlier versions must be regenerated.
 - Town generation reuses shoreline and street geometry, skips uncompetitive lot cuts, and avoids repeated checks when fitting buildings to narrow lots.
 - Town generation spends less time finding routes on steep banks, clipping districts along shorelines, fitting buildings to lots and tracing elaborate walls.
 - Town generation reuses terrain, street contacts and crossing surveys when fitting a town to its site.

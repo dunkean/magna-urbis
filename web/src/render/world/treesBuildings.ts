@@ -9,7 +9,7 @@ const CELL = 32;
 /** Widest wall margin (m): the footprints this near a block decide which of its trees stand. */
 const REACH = 3;
 /** Small trees keep their crown clear of a wall; large trees may overhang, but their trunk stays outside. */
-export const treeBuildingMargin = (radius: number): number => Math.min(REACH, Math.max(0.5, radius));
+const treeBuildingMargin = (radius: number): number => Math.min(REACH, Math.max(0.5, radius));
 
 function segmentDistanceSquared(x: number, y: number, a: Point, b: Point): number {
   const dx = b.x - a.x,

@@ -767,8 +767,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
   // ---------- 3D: the retained town snapshot the V2 draws its houses from ----------
   // The V2 3D view raises the houses of `world.debug.v2RustCities[key].scene`, a PlacementBatch, for a town snapshot at
   // stage 'buildings' with a layout (v2/nativeProducts.ts nativeCitiesOf). City volumes ('silhouette' generator) read
-  // each building's `programme.massing` (render/cityMassing.ts readMassing). With it, the 2D plan is drawn by the City
-  // Bench renderer from the snapshot's layout and scene; the OSM fences ride on its partition (`lotEnclosures`).
+  // each building's `programme.massing` (render/cityMassing.ts readMassing). With it, the 2D plan comes from the snapshot's
+  // layout and scene; the OSM fences ride on its partition (`lotEnclosures`).
   const groundAt = (x: number, y: number): number => {
     const fx = Math.max(0, Math.min(GRID - 1, x / cell - 0.5)),
       fy = Math.max(0, Math.min(GRID - 1, y / cell - 0.5));

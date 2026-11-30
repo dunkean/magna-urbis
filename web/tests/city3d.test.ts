@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { city3dScene, CITY3D_LEVEL_M } from '../src/render/city3dMeshes';
+import { city3dScene } from '../src/render/city3d/scene';
+import { CITY3D_LEVEL_M } from '../src/render/city3d/massing';
 import { buildingRoof, type MassingPiece } from '../src/render/cityMassing';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import type { PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';

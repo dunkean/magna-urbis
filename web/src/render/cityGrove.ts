@@ -17,10 +17,10 @@ import { GROVE_BLOCK, GROVE_TRUNK_COLOR, type GroveBlock, type GroveInstances } 
 
 /** Culture data: trunk spacing of the grove between the buildings (m), share of giant trees carrying a platform,
  * longest walkway span (m), share of the grid kept (clearings). A culture absent here grows no town grove. */
-export const TOWN_CANOPY: Readonly<Record<string, { spacing: number; giants: number; span: number; keep: number }>> = { elven: { spacing: 9.5, giants: 0.22, span: 32, keep: 0.86 } };
+const TOWN_CANOPY: Readonly<Record<string, { spacing: number; giants: number; span: number; keep: number }>> = { elven: { spacing: 9.5, giants: 0.22, span: 32, keep: 0.86 } };
 const DEFAULT_SPAN = 30;
 
-export interface CanopyLobe {
+interface CanopyLobe {
   x: number;
   y: number;
   r: number;
@@ -39,13 +39,13 @@ export interface CanopyTree {
   deckR?: number;
   dwelling?: boolean;
 }
-export interface CanopyWalkway {
+interface CanopyWalkway {
   a: Point;
   b: Point;
   /** Deck heights above the local ground at a and b (m). */ za: number;
   zb: number;
 }
-export interface CanopyStair {
+interface CanopyStair {
   x: number;
   y: number;
   /** Radius of the spiral around the trunk (m). */ r: number;
@@ -489,7 +489,7 @@ const darken = (hex: string, k: number): string => {
     c = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(x => Math.round(x * k));
   return `rgb(${c.join(',')})`;
 };
-/** Crown greens of the town trees, darkest first: the tree dwellings' 3D crowns (city3dMeshes TREE_CROWNS), the grove's
+/** Crown greens of the town trees, darkest first: the tree dwellings' 3D crowns (city3d/materials.ts TREE_CROWNS), the grove's
  * 3D crowns and the 2D crowns on natural grounds. Close tones: a lit top lobe stays foliage, never a pale cap. */
 const CROWN_GREENS = ['5a7b41', '5d7f44', '618347', '65874a'];
 /** Shade direction of the plan (south-east, as the building shadows), per metre of height. */

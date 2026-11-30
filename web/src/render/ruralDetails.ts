@@ -9,7 +9,7 @@ export interface RuralRenderOptions {
   visiblePaddocks?: boolean;
   concreteFieldBoundaries?: boolean;
 }
-/** The rural detail switches: City Bench land-use options and V2 `appearance.rural`. */
+/** Detail switches in `appearance.rural`. */
 export const RURAL_DETAIL_OPTIONS = ['visiblePaddocks', 'concreteFieldBoundaries'] as const satisfies readonly (keyof RuralRenderOptions)[];
 export type RuralRenderLayer = LandUseLayer & { ruralDetails?: RuralRenderOptions };
 /** A shallow view of `world` whose land use carries the rural details to draw (the canvas and SVG renderers read them); `world` itself when none is on. */

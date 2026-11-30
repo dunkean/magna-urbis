@@ -1,5 +1,5 @@
 /** Stepped streets (role `stairs`, Rust `urban` network) as 3D flights for the town view. The ground tile keeps only a
- * plain strip under them (cityCanvas `stairMeshes`); the steps themselves are display meshes of the building pass
+ * plain strip under them. The steps are display meshes of the building pass
  * (city3d/buildingPass.ts), built once per network and relief like the bridges and walls.
  *
  * Profile: the ground under the way (highest of its centre and both edges, so no tread sinks on a side slope) is
@@ -13,7 +13,9 @@
 import type { Layout, Point, Shape } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
-import { CITY3D_FOOTING_DEPTH_M, type City3dHeight } from './city3dMeshes';
+import { CITY3D_FOOTING_DEPTH_M } from './city3d/terrainSeat';
+import type { City3dHeight } from './city3d/types';
+import { newellNormal } from './faceNormal';
 
 /** Riser range, m: shallow stepped ramps (cordonata) to steep village stairs. */
 export const STAIR_RISER_M = [0.1, 0.19] as const;
@@ -212,7 +214,7 @@ function cssRgb(color: string): [number, number, number] | undefined {
   return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : undefined;
 }
 /** A darker tone of the same hue and saturation (the shade of a riser): HSL lightness lowered by `drop`. */
-export function stairRiserTone(rgb: readonly number[], drop = 0.1): number[] {
+function stairRiserTone(rgb: readonly number[], drop = 0.1): number[] {
   const [r, g, b] = rgb.map(v => v / 255),
     max = Math.max(r, g, b),
     min = Math.min(r, g, b),
@@ -230,7 +232,7 @@ export function stairRiserTone(rgb: readonly number[], drop = 0.1): number[] {
 
 /** The stepped streets of the towns as one display building per flight. `heightAt` is the displayed ground before
  * exaggeration; the building pass lifts every vertex with the relief (ids `city3d-stairs`). `streetColor` is the CSS colour
- * the 3D ground paints the street in (cityCanvas `stairStreetColor`): the whole flight takes it, its risers a darker tone
+ * the 3D ground paints the street in (city/streetLook.ts): the whole flight takes it, its risers a darker tone
  * of it, so a flight continues the street it prolongs. */
 export function city3dStairs(layouts: readonly Layout[], heightAt?: City3dHeight, streetColor?: (street: Layout['streets'][number]) => string): PlacedBuilding[] {
   const out: PlacedBuilding[] = [];
@@ -328,24 +330,13 @@ function stairMesh(w: Way, pieces: readonly StairPiece[], half: number, edgeGrou
   let low = Infinity,
     high = -Infinity;
   const face = (points: { x: number; y: number; z: number }[], outward: [number, number, number], material: string): void => {
-    // Newell normal, the winding turned to face `outward`.
-    let nx = 0,
-      ny = 0,
-      nz = 0;
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i],
-        b = points[(i + 1) % points.length];
-      nx += (a.y - b.y) * (a.z + b.z);
-      ny += (a.z - b.z) * (a.x + b.x);
-      nz += (a.x - b.x) * (a.y + b.y);
-    }
-    const l = Math.hypot(nx, ny, nz);
-    if (l < 1e-9) return;
-    if (nx * outward[0] + ny * outward[1] + nz * outward[2] < 0) {
-      points = points.slice().reverse();
-      nx = -nx;
-      ny = -ny;
-      nz = -nz;
+    const normal = newellNormal(points, 'winding');
+    if (!normal) return;
+    if (normal[0] * outward[0] + normal[1] * outward[1] + normal[2] * outward[2] < 0) {
+      points.reverse();
+      normal[0] = -normal[0];
+      normal[1] = -normal[1];
+      normal[2] = -normal[2];
     }
     const start = mesh.vertices.length;
     mesh.vertices.push(...points);
@@ -353,7 +344,7 @@ function stairMesh(w: Way, pieces: readonly StairPiece[], half: number, edgeGrou
       low = Math.min(low, p.z);
       high = Math.max(high, p.z);
     }
-    mesh.faces.push({ vertices: points.map((_, i) => start + i), normal: [nx / l, ny / l, nz / l], material, kind: Math.abs(nz / l) < 0.05 ? 'gable' : 'slab' });
+    mesh.faces.push({ vertices: points.map((_, i) => start + i), normal, material, kind: Math.abs(normal[2]) < 0.05 ? 'gable' : 'slab' });
   };
   // Sub-pieces split at the way's vertices, so every quad lies on one segment (or ends on a mitred vertex).
   const parts: { s0: number; s1: number; z0: number; z1: number }[] = [];

@@ -4,7 +4,7 @@
  * intermediate targets and caches (world tiles keep their own, as TerrainGl's GlViewTargets).
  */
 import { patchedRasterMips, rasterMips, type MipRect } from '../../boxMips';
-import { heightPyramid } from '../../terrainSurface';
+import { floatPyramid } from '../../../render/floatPyramid';
 import { AuxPassKey } from '../redraw';
 import { RetainedWaterRaster } from '../retainedWater';
 import type { ForestField } from '../../../../../rust/bridge/terrainForest';
@@ -78,7 +78,7 @@ export function gpuTarget(device: GPUDevice, width: number, height: number, form
 }
 
 export function uploadGpuLayer(device: GPUDevice, layer: HeightLayer, pyramid: boolean): GpuHeightLayer {
-  const levels = pyramid ? heightPyramid(layer.data, layer.n) : [layer.data];
+  const levels = pyramid ? floatPyramid(layer.data, layer.n) : [layer.data];
   const { texture, view } = gpuImage(device, layer.n, layer.n, 'r32float', layer.data, 4, levels);
   let cave: GpuImage | undefined;
   if (layer.cave?.length) {

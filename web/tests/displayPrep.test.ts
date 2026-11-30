@@ -8,7 +8,6 @@ import { hasLakeSurface, lakeTextureData, lakeDistances, seaDistanceSurface, pla
 import { withBuildingOccupation, occupationMergeSlot } from '../src/ui/forestOccupation';
 import { withBuildingOccupationAsync } from '../src/v2/displayForest';
 import { floatPyramid } from '../src/render/floatPyramid';
-import { heightPyramid } from '../src/ui/terrainSurface';
 import { DISPLAY_PRODUCT_VERSION } from '../src/render/displayProduct';
 import { retainTerrainDisplayPreparation } from '../src/v2/displayPrep';
 import { cityContourPaths, cityContoursPending, cityFineContours, cityFineContourBlocks, type ContourWorkerRequest, type ContourWorkerResponse } from '../src/render/cityContours';
@@ -18,10 +17,11 @@ import { loadRenderGeometry } from '../../rust/bridge/renderGeometry';
 const surface = (n = 8, width = 128) => ({ x: 0, y: 0, width, n, data: Float32Array.from({ length: n * n }, (_, i) => (i % n) - n / 2) });
 it('omits only unambiguously dry lake fields and retains the signed sea-distance cap on one-sided maps', async () => {
   await loadRenderGeometry();
-  const n = 8, dry = new Float32Array(n * n).fill(-4);
+  const n = 8,
+    dry = new Float32Array(n * n).fill(-4);
   expect(lakeTextureData(dry, n, 128)).toBeUndefined();
   const shore = dry.slice();
-  shore[26] = -.2;
+  shore[26] = -0.2;
   expect(hasLakeSurface(shore)).toBe(true);
   for (const height of [-3, 8]) {
     const data = new Float32Array(n * n).fill(height);
@@ -100,7 +100,7 @@ describe('retained display preparation revisions', () => {
     expect(shoreRingFor({ ...layer, data: t.v2NativeTerrain.height })).toBe(t.v2DisplayPreparation.result.shore);
     expect(lakeDistances(t.v2NativeTerrain.water.lakeField.values, layer.n, layer.width)).toBe(t.v2DisplayPreparation.result.lakes[0]);
     expect(planningWaterDistances(t.water, layer.n, layer.width)).toBe(t.v2DisplayPreparation.result.planning);
-    expect(heightPyramid(t.v2NativeTerrain.height, layer.n)[1]).toBe(t.v2DisplayPreparation.result.heightMips[0]);
+    expect(floatPyramid(t.v2NativeTerrain.height, layer.n)[1]).toBe(t.v2DisplayPreparation.result.heightMips[0]);
     const edited = structuredClone(original);
     edited.terrain.v2NativeTerrain.height = edited.terrain.v2NativeTerrain.height.slice();
     retainTerrainDisplayPreparation(edited as unknown as World);

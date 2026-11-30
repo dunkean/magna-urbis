@@ -37,18 +37,18 @@ export const PRESET_IDS: readonly PresetId[] = STYLE_IDS.flatMap(id => {
   const light = STYLE_SPECS[id].lightPreset;
   return light ? [id, light] : [id];
 });
-export const VEGETATION_LOOKS: readonly VegetationLook[] = ['none', 'symbols', 'painted', 'procedural-canopy'];
+const VEGETATION_LOOKS: readonly VegetationLook[] = ['none', 'symbols', 'painted', 'procedural-canopy'];
 /** Close-zoom detail of the procedural crowns: the leaf-clump relief of the elven town crowns (render/crownClumpAtlas.ts). */
-export { CROWN_DETAILS, DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
+export { DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
 /** The crown detail every page draws: the recipe's, else the default. Presets leave it unset (the default). */
 export const crownDetailOf = (c: Pick<CompositionRecipe, 'vegetation'> | undefined): CrownDetail => c?.vegetation.crownDetail ?? DEFAULT_CROWN_DETAIL;
-export const SEMANTIC_LOOKS: readonly SemanticLook[] = ['off', 'subtle', 'categorical', 'outlines'];
-export const SEMANTIC_DEPTHS: readonly SemanticDepth[] = ['surface', 'readable'];
-export const BUILDING_LOOKS: readonly BuildingLook[] = ['footprints', 'cartographic-roofs', 'simple-volumes', 'detailed-volumes'];
+const SEMANTIC_LOOKS: readonly SemanticLook[] = ['off', 'subtle', 'categorical', 'outlines'];
+const SEMANTIC_DEPTHS: readonly SemanticDepth[] = ['surface', 'readable'];
+const BUILDING_LOOKS: readonly BuildingLook[] = ['footprints', 'cartographic-roofs', 'simple-volumes', 'detailed-volumes'];
 export const AMBIENCES: readonly Ambience[] = ['day', 'night'];
-export const CONTOUR_DETAILS: readonly ContourDetail[] = ['fixed', 'zoom'];
+const CONTOUR_DETAILS: readonly ContourDetail[] = ['fixed', 'zoom'];
 /** Contour behaviour of a recipe: the V1 fixed set unless the recipe asks for the per-zoom one. */
-export const contourDetailOf = (c: Pick<CompositionRecipe, 'ground'> | undefined): ContourDetail => c?.ground.contourDetail ?? 'fixed';
+const contourDetailOf = (c: Pick<CompositionRecipe, 'ground'> | undefined): ContourDetail => c?.ground.contourDetail ?? 'fixed';
 /** Topographic and parchment contours retain a fixed physical interval; a cadastre carries half the lines, fainter (a hint of relief, not a survey sheet). */
 export function contourDrawOf(c: Pick<CompositionRecipe, 'ground'> | undefined): { detail: ContourDetail; sparse: boolean; opacity: number } {
   const spec = c && STYLE_SPECS[c.ground.look];
@@ -63,7 +63,7 @@ export const lookOfVariant = (variant: TerrainStyle): StyleId => GROUND_STYLES[v
 export const COAST_WAVES_DEFAULT = true;
 
 /** Global effects: they apply on top of any style. */
-export interface RenderEffects {
+interface RenderEffects {
   ambience: Ambience;
   /** 0-1 annual cycle. */ season: number;
   relief: boolean;

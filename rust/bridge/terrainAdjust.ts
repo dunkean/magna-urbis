@@ -1,7 +1,7 @@
 import { interpolateDelta } from './waterNative';
 import type { ExecutionRuntime } from '../../web/src/ui/executionProfile';
 /**
- * Adjustments of sampled terrain regions in the bench: a height change kept
+ * Adjustments of sampled terrain regions: a height change kept
  * on a coarse grid (pre-hydrology conditioning), fractal refinement below the
  * source raster's cell, and placement of a generated neural surface.
  * Heights in metres, coordinates in metres from the map's north-west corner.

@@ -59,7 +59,7 @@ const box = (c: Vec2, r: number): Vec2[] => [
   { x: c.x - r, y: c.y + r },
 ];
 
-export function settlementEntity(world: World, town: Settlement, point: Vec2): Entity {
+function settlementEntity(world: World, town: Settlement, point: Vec2): Entity {
   const urban = townUrban(world, town.key),
     footprint = urban?.footprint.filter(ring => ring.length >= 3);
   return { kind: 'settlement', town: town.key, index: town.index, rings: footprint?.length ? footprint : [circle(town.core ?? town.center, town.radius)], point };

@@ -1,4 +1,4 @@
-/** Actual work events shared by benches and V2. Zero/absent totals mean indeterminate work. */
+/** Terrain generation progress events. Zero/absent totals mean indeterminate work. */
 export interface TerrainWorkProgress {
   stage: string;
   completed?: number;

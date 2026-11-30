@@ -91,7 +91,7 @@ export function paintFieldTexture(c: CartographyContext, f: VectorFrame, kind: k
 export function paintFieldNetwork(c: CartographyContext, f: VectorFrame): void {
   if (!c.activeLight && c.deps.fullLanduse && !c.deps.fullLanduse('field')) return;
   const { pal, u, brushes, polyL, linesOf } = c;
-  const { sc, lod, px, lw, fillPolys, strokePolys, strokeLines, natural, inkAlpha, strokeEarthRoads, brushTrees, luOn } = f;
+  const { sc, lod, lw, fillPolys, strokePolys, strokeLines, natural, inkAlpha, strokeEarthRoads, brushTrees, luOn } = f;
   const fu = Math.max(1, u);
   // field network: ways, headlands, hedgerows (+ trees near). Ways and headlands are subtle earth-toned hairlines
   // (never paper-white bands across the fields), and the ways only show from mid-close zoom on.

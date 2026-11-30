@@ -104,7 +104,7 @@ void main() {
   outColor = vec4(color * alpha, alpha);
 }`;
 /** Paved squares (render background, below 0.3 m/px): a second pass over the plan mesh in
- * which only the features whose alpha byte is 253 (cityGlStyle PAVED_ALPHA) survive the
+ * which only the features whose alpha byte is 253 (PAVED_ALPHA in planPath.ts) survive the
  * vertex stage, so the sett pattern costs fragments on the squares alone. Rows of setts in
  * origin-relative metres, joints once a sett spans ~3 px, per-sett variation, broad wear. */
 export const PAVED_VS = `#version 300 es
@@ -154,7 +154,7 @@ flat out vec2 vMat;
 #endif
 out vec2 vRoadWorld;
 out vec4 vColor; out vec2 vLocal; out float vAlong;
-flat out float vLen; flat out float vHw; flat out uint vMeta; flat out float vFoot; flat out float vBase;
+flat out float vLen; flat out float vHw; flat out uint vMeta;
 void main() {
   uint meta = aIds.y;
   int f = int(aIds.x), rank = int(meta & 15u);
@@ -163,13 +163,12 @@ void main() {
   // Painted streets of 7 m and more: flagstone footways behind a kerb, drawn by the casing
   // pass (under every carriageway) so that junctions and bends stay one clean union; the
   // carriageway pass is narrowed by the footway. Shown once a footway spans 1.5 px.
-#if VARIANT > 0
+#if VARIANT == 3
   float foot = rank <= 2 && (meta & 16u) == 0u && hw >= 3.5 ? clamp(0.22 * hw, 0.9, 2.0) : 0.0;
   if (foot < 1.5 * uMpp) foot = 0.0;
 #else
   float foot = 0.0;
 #endif
-  vFoot = foot; vBase = hw;
   if (uPass == 0) hw += (meta & 256u) != 0u && uEdgePx > 0.0 ? max(1.2, 1.4 * uMpp) : uEdgePx * uMpp;
   else hw = (hw - foot) * uInnerScale;
   bool visible = vColor.a > 0.0 && (rank <= uMaxRank || ((meta & 16u) != 0u && uCrossings == 1));
@@ -187,15 +186,12 @@ void main() {
 #endif
   gl_Position = visible ? vec4((a + dir * s + n * t) * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
-/** Stroke shaders come in three variants (VARIANT, see strokeVariant): 0 = plain strokes
- * (walls, selection, unpainted palettes), 1 = painted street casing with footways,
- * 2 = painted street surface (setts, earth, gutters, verges, kerbs). Each pass then runs
- * only its own code: SwiftShader pays for every masked-off branch of a shared shader. */
+/** Plain and textured strokes share the same coverage, bridge deck and road grain. */
 export const STROKE_FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec4 vColor; in vec2 vLocal; in float vAlong;
-flat in float vLen; flat in float vHw; flat in uint vMeta; flat in float vFoot; flat in float vBase;
+flat in float vLen; flat in float vHw; flat in uint vMeta;
 in vec2 vRoadWorld;
 #if VARIANT == 3
 flat in vec2 vMat;
@@ -214,41 +210,6 @@ void main() {
   float s = vLocal.x, t = abs(vLocal.y), d;
   vec3 color = vColor.rgb;
   float cover = 1.0;
-  // Painted streets (render background), in street-local metres (along, across):
-  // a warmer stone tone, setts on the main streets (joints only once a sett is >= 3 px),
-  // packed earth with two ruts on lanes, and worn, slightly irregular edges.
-#if VARIANT == 2
-  if ((vMeta & 16u) == 0u) {
-    float u = t / max(vHw, 1e-3), rank = float(vMeta & 15u);
-    float footway = 0.0;
-    vec2 p = vec2(vAlong, vLocal.y);
-    color = mix(color, vec3(0.80, 0.70, 0.52), 0.35);
-    if (rank <= 2.0) {
-      vec2 g = p / vec2(1.25, 0.9); g.x += 0.5 * floor(g.y);
-      vec2 fr = fract(g);
-      float joint = min(min(fr.x, 1.0 - fr.x) * 1.25, min(fr.y, 1.0 - fr.y) * 0.9) / uMpp;
-      float shown = smoothstep(2.5, 5.0, 0.9 / uMpp);
-      color *= 1.0 - shown * (0.17 * (1.0 - smoothstep(0.3, 1.1, joint)) - 0.1 * (hash(floor(g)) - 0.5) - 0.06 * (vnoise(p / 3.1) - 0.5));
-      color *= 1.04 - 0.08 * u * u;
-      // Streets without footways: a central gutter once the street is a few pixels wide.
-      if (vFoot <= 0.0 && vHw > 5.0 * uMpp) { float g = t / max(0.3, 0.8 * uMpp); color *= 1.0 - 0.14 * smoothstep(5.0, 9.0, vHw / uMpp) * exp(-g * g); }
-      footway = vFoot;
-    } else {
-      color = mix(color, vec3(0.66, 0.54, 0.38), 0.4);
-      float rut = exp(-pow((u - 0.45) / 0.13, 2.0)) * smoothstep(1.5, 4.0, vHw / uMpp);
-      float grain = vnoise(p / 1.7);
-      color *= (1.0 - 0.15 * rut) * (0.93 + 0.12 * grain);
-      // Grassy verges along earth lanes once the lane is a few pixels wide.
-      float verge = smoothstep(0.78, 0.98, u + 0.12 * (grain - 0.5)) * smoothstep(2.0, 4.0, vHw / uMpp);
-      color = mix(color, vec3(0.56, 0.56, 0.37), 0.45 * verge);
-    }
-    // Footways: only their outer tenth wears into the casing (flagstone kerb band) beneath.
-    float wear = smoothstep(footway > 0.0 ? 0.9 : 0.72, 1.0, u + 0.1 * (vnoise(vec2(vAlong * 0.7, vLocal.y > 0.0 ? 3.0 : 9.0)) - 0.5));
-    // Worn edges let the casing (drawn under every street) show through; where another street
-    // passes below, its own surface shows instead, so junctions stay clean.
-    cover = 1.0 - 0.5 * wear;
-  }
-#endif
   // Textured streets: the road layer of the street's role sampled in world metres (planks follow the street),
   // darkened toward the edge so the casing stays readable. Sampled outside any branch (derivatives).
 #if VARIANT == 3
@@ -259,9 +220,8 @@ void main() {
     if ((vMeta & 16u) == 0u && vMat.x >= 0.0) color = tex * (1.0 - 0.3 * smoothstep(0.8, 1.0, t / max(vHw, 1e-3)));
   }
 #endif
-  // Stone deck (render background): light parapets, a dark kerb line inside them, a deck a
+  // Stone bridge deck: light parapets, a dark kerb line inside them, a deck a
   // shade darker with transverse joints once they are at least 3 px apart.
-#if VARIANT != 1
   if (uBridgeDeck == 1 && uPass == 1 && (vMeta & 400u) == 272u) {
     float parapet = max(0.9, 1.3 * uMpp), kerb = max(0.3, 0.7 * uMpp), joint = max(1.6, 3.0 * uMpp);
     float edge = vHw - t;
@@ -269,20 +229,6 @@ void main() {
       : edge < parapet + kerb ? color * 0.42
       : color * (mod(vAlong, joint) < max(0.25, 0.8 * uMpp) ? 0.7 : 0.84);
   }
-#endif
-  // Footways (casing pass, under every street): flagstones with transverse joints inside the
-  // street's edge, the casing colour beyond it; the narrowed carriageways (pass 1) cover
-  // them, so footways are one union through bends and junctions. The kerb is a radial band at
-  // the footway's inner edge (caps included): the carriageways cover it where streets meet,
-  // so it stays continuous through bends and opens at junctions.
-#if VARIANT == 1
-  if (vFoot > 0.0) {
-    float r = s < 0.0 ? length(vec2(s, t)) : s > vLen ? length(vec2(s - vLen, t)) : t;
-    vec3 flag = vec3(0.85, 0.79, 0.67) * (mod(vAlong, 1.3) < max(0.1, 0.6 * uMpp) ? 0.9 : 1.0);
-    float inner = vBase - vFoot;
-    if (r < vBase) color = r < inner + min(max(0.25, 0.9 * uMpp), 0.5 * vFoot) ? flag * 0.6 : flag;
-  }
-#endif
   if (s < 0.0) d = (vMeta & 32u) != 0u ? max(t - vHw, -s) : length(vec2(s, t)) - vHw;
   else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - vHw, s - vLen) : length(vec2(s - vLen, t)) - vHw;
   else d = t - vHw;
@@ -416,4 +362,4 @@ void main() {
 }`;
 /** Stencil bit of the drawn water (cityGl draw: ground and streets kept off it). */
 export const WATER_BIT = 0x80;
-export const strokeVariant = (source: string, variant: 0 | 1 | 2 | 3): string => source.replace(/^#version 300 es\n/, `#version 300 es\n#define VARIANT ${variant}\n`);
+export const strokeVariant = (source: string, variant: 0 | 3): string => source.replace(/^#version 300 es\n/, `#version 300 es\n#define VARIANT ${variant}\n`);

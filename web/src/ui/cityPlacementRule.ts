@@ -7,7 +7,7 @@ import type { Point, SettlementConfig, SettlementSpec } from '../../../rust/brid
 /** settlements::extent_radius: the radius of a town of `population` people, in metres. */
 export const extentRadius = (population: number): number => (population < 1000 ? 20 + 9 * Math.sqrt(population) : 20 + 9 * Math.sqrt(1000) * (population / 1000) ** 0.4);
 
-/** The culture's site preferences under the spec's own (City Bench `prefs`). */
+/** The culture's site preferences from the culture spec. */
 export function withCulturePrefs(spec: SettlementSpec): SettlementSpec {
   const p = getCulture(spec.culture).sitePrefs ?? {};
   return { ...spec, sitePrefs: { mountainFace: p.mountainFace ?? 0, woodland: p.woodland ?? 0, weights: { ...p.weights }, ...spec.sitePrefs } };
@@ -27,7 +27,7 @@ export function framedEdgeMargin(population: number, width: number, current = 0.
   return Math.min(0.3, Math.max(current, Math.ceil(((0.45 * radius + 20) / width) * 100) / 100));
 }
 
-/** The 2D view that frames a city extent in a viewport (City Bench "City" button). */
+/** The 2D view that frames a city extent in a viewport. */
 export function cityFocusView(extent: { center: Point; radius: number }, width: number, height: number): { cx: number; cy: number; scale: number } {
   return { cx: extent.center.x, cy: extent.center.y, scale: Math.min(width, height) / Math.max(200, 2.4 * extent.radius) };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Layout, Partition, Point, Shape } from '../../rust/bridge/urban';
 import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 import { buildCityBuildings, buildCityScene, districtRoleLabel, drawCity, pickCity, roleFamily, selectCityLod, type CityDrawOptions, type CityLayers } from '../src/render/cityCanvas';
-import { cityGlOverlayLayers } from '../src/render/cityGl';
+import { cityGlOverlayLayers } from '../src/render/city/gl/hostTools';
 import { defaultText } from '../src/render/textLayer';
 import { mockCanvas, MockPath2D } from '../scripts/fakeworld';
 

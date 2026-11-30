@@ -1,5 +1,5 @@
 import { encodeRecipe, decodeRecipe } from './recipe';
-export interface SituationPin {
+interface SituationPin {
   x: number;
   y: number;
   note: string;

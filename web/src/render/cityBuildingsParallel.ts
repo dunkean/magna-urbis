@@ -7,7 +7,7 @@
 import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Surface } from '../../../rust/bridge/housesContract';
 import type { Shape } from '../../../rust/bridge/urban';
-import type { CityGround, GroundClipTask } from './cityGround';
+import type { CityGround } from './cityGround';
 import { buildCityBuildings, cityBuildingBins, cityBuildingCulture, cityBuildingLink, citySnowAltitudes, type CityBuilding, type CityBuildings, type CityRoofs, type CityScene } from './cityCanvas';
 import { decodeCitySiteVisuals, decodeCitySiteVisualsAt, siteVisualsPackOf } from './cityDisplayBuffers';
 import { siteVisualScene, siteVisualSceneSource } from '../ui/urbanSilhouettes';

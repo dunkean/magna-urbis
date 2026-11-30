@@ -15,7 +15,7 @@ export interface BrushImages {
   terrain: CanvasImageSource;
 }
 export type BrushKind = 'forest' | 'orchard' | 'meadow' | 'pasture' | 'marsh' | 'commons' | 'garden' | 'field';
-export interface BrushStamp {
+interface BrushStamp {
   atlas: 'vegetation' | 'terrain';
   cell: number;
   x: number;

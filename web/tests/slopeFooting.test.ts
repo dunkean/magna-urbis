@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
-import { CITY3D_CUT_M, CITY3D_FOOTING_DEPTH_M, CITY3D_PLINTH_M, CITY3D_STREET_DOOR_M, city3dScene, silhouetteBuilding } from '../src/render/city3dMeshes';
+import { CITY3D_CUT_M, CITY3D_FOOTING_DEPTH_M, CITY3D_PLINTH_M, CITY3D_STREET_DOOR_M } from '../src/render/city3d/terrainSeat';
+import { city3dScene } from '../src/render/city3d/scene';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { eachBuildingTriangle, type BuildingTriangle, type SeatedVolume } from '../src/render/urbanBuildingGeometry';
 import { buildCityBuildings } from '../src/render/cityCanvas';
 import { terrainSeat } from '../src/render/city3d/terrainSeat';

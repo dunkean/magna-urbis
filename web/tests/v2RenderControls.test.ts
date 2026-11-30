@@ -56,7 +56,7 @@ describe('V2 retained-map render controls', () => {
     const settings = defaultSettings(),
       original = structuredClone(settings);
     const defaults = renderControlValues(settings);
-    expect(defaults.renderer).toBe('bench');
+    expect(defaults.renderer).toBe('composite');
     expect(defaults.city?.painted).toBe(true);
     expect(settings).toEqual(original);
     writeAppearanceControl(settings, 'appearance.composition.effects.lighting.strength', 2.2);

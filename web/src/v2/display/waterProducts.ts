@@ -13,8 +13,6 @@ import { cityWaterCutsLand } from '../../render/cityEnvironment';
 import { retainedDecorOf } from '../decorTerrain';
 import { decorWaterSvg } from '../../ui/decorWater';
 import { type View, viewRect } from '../../render/view';
-import { setWhiteWater, WHITE_WATER_ENABLED } from '../../render/whiteWater';
-import { vectorWhiteWater } from '../../render/whiteWaterCourses';
 import { terrainStyle } from '../../render/terrainStyle';
 import { moonlightSvg } from '../../render/materialLook';
 import { displayTerrainSettings } from '../displayBiome';
@@ -116,9 +114,6 @@ export class WaterProducts implements Water {
         this.parts.ground.gpu!.setOverlay(undefined);
       } else this.parts.ground.gpu!.setWater(undefined);
     }
-    // Rapids and falls of the satellite ground: vector foam marks over the GL rivers, built once per network (whiteWater.ts).
-    const satellite = naturalWaterDetail && this.map.world!.options.biome !== 'underdark';
-    setWhiteWater(WHITE_WATER_ENABLED && this.parts.ground.gpuActive && visible && !ink && satellite && water.overlay === 'none' && t.water ? vectorWhiteWater(t.water, water.riverArea, water.season) : undefined);
     const decor = retainedDecorOf(this.map.world!.terrain);
     let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     if (t.water && visible) {

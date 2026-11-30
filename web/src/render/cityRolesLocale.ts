@@ -1,13 +1,13 @@
 /** Translations of the city role labels (building roles, district roles, specialities, street roles, functions).
  * English is the source and the default; every table is keyed by the English text. The French building names
  * come from the engine's `services.json` (see `cityRoles.ts`), so the building table carries the other languages only.
- * The locale is the page's `<html lang>` (the V2 and the benches set it); render code never imports the V2 i18n. */
+ * Use the language declared on the page’s `<html lang>`. */
 import services from '../../../rust/crates/core/src/urban/services.json';
 import { COMMUNITY_LOCALES, communityText, isCommunityLocale } from '../locales';
 
 /** Locales with a column in the tables below, then the community locales read from `src/locales/*.json`. */
 export type RoleLocale = 'en' | 'fr' | 'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'de' | 'it' | 'pl' | 'ko';
-export const ROLE_LOCALES: readonly RoleLocale[] = ['en', 'fr', 'es', 'pt', 'zh', 'ar', 'ru', 'ja', ...COMMUNITY_LOCALES];
+const ROLE_LOCALES: readonly RoleLocale[] = ['en', 'fr', 'es', 'pt', 'zh', 'ar', 'ru', 'ja', ...COMMUNITY_LOCALES];
 /** Locale of role labels: the page's UI language (`<html lang>`), English by default. */
 export function uiRoleLocale(): RoleLocale {
   if (typeof document === 'undefined') return 'en';
@@ -335,7 +335,7 @@ export function translateState(suffix: string, locale: RoleLocale): string | und
   return i < 0 ? undefined : STATES[suffix]?.[i];
 }
 
-// ---------------------------------------------------------------- districts, families, specialities
+// ---------------------------------------------------------------- districts and specialities
 const DISTRICTS = index([
   ['shanty', 'Habitat informel', 'Vivienda informal', 'Habitação informal', '非正规住区', 'سكن عشوائي', 'Неформальная застройка', '非公式居住区'],
   ['civic', 'Civique', 'Cívico', 'Cívico', '公共', 'مدني', 'Гражданский', '公共'],
@@ -359,21 +359,6 @@ export const DISTRICT_NAMES_EN: Record<string, string> = {
 export function districtName(id: string, locale: RoleLocale): string | undefined {
   const row = DISTRICTS.get(id); if (!row) return undefined;
   return locale === 'en' ? DISTRICT_NAMES_EN[id] : pick(row, locale, 'districts');
-}
-const FAMILIES = index([
-  ['worship', 'Culte', 'Culto', 'Culto', '礼拜', 'العبادة', 'Культовые здания', '宗教施設'],
-  ['commerce', 'Commerce', 'Comercio', 'Comércio', '商业', 'التجارة', 'Торговля', '商業'],
-  ['craft', 'Artisanat', 'Artesanía', 'Artesanato', '手工业', 'الحرف', 'Ремёсла', '工房'],
-  ['civic', 'Civique', 'Cívico', 'Cívico', '公共', 'مدني', 'Общественные здания', '公共施設'],
-  ['defence', 'Défense', 'Defensa', 'Defesa', '防御', 'الدفاع', 'Оборона', '防衛'],
-  ['dwelling', 'Habitat', 'Vivienda', 'Habitação', '住宅', 'السكن', 'Жильё', '住居'],
-  ['garden', 'Jardin', 'Jardín', 'Jardim', '花园', 'حديقة', 'Сад', '庭園'],
-]);
-const FAMILY_EN: Record<string, string> = { worship: 'Worship', commerce: 'Trade', craft: 'Crafts', civic: 'Civic', defence: 'Defence', dwelling: 'Housing', garden: 'Garden' };
-/** Name of a building family (`worship`, `dwelling`…) in `locale`. */
-export function buildingFamilyName(id: string, locale: RoleLocale): string {
-  const row = FAMILIES.get(id); if (!row) return id;
-  return locale === 'en' ? FAMILY_EN[id] ?? id : pick(row, locale, 'families');
 }
 const SPECIALITIES = index([
   ['tanners', 'tanneurs', 'curtidores', 'curtidores', '制革匠', 'دباغون', 'кожевники', '皮なめし職人'],

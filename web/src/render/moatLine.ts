@@ -49,7 +49,7 @@ export function stationDepth(run: MoatRun, k: number, fallback: number): number 
   return Number.isFinite(d) && d > 0.2 ? d : fallback;
 }
 /** Middle of each station. */
-export const runAxis = (run: MoatRun): Point[] => Array.from({ length: stationCount(run) }, (_, k) => lerpPoint(run.inner[k], run.outer[k], 0.5));
+const runAxis = (run: MoatRun): Point[] => Array.from({ length: stationCount(run) }, (_, k) => lerpPoint(run.inner[k], run.outer[k], 0.5));
 /** Arc length of the axis at each station (m); a closed run has one more entry, the length of the whole ring. */
 export function runArc(run: MoatRun): number[] {
   const axis = runAxis(run),
@@ -59,7 +59,7 @@ export function runArc(run: MoatRun): number[] {
   return arc;
 }
 /** Length of the taper of an open run end on a slope, in ditch widths. */
-export const END_TAPER = 1.5;
+const END_TAPER = 1.5;
 /** 1 along a run, falling smoothly to 0 at an open end on a slope over END_TAPER widths: `s` is the arc length of the axis
  * (`runArc`, given as `arc`), `width` the local width. The one taper of the ditch: the 3D terrain cut (ui/urbanGroundCuts.ts)
  * scales its depth by it, the revetment (city3dMoat.ts) the height of its facing. */
@@ -125,7 +125,7 @@ export function pathDistance(p: Point, path: readonly Point[]): number {
   return best;
 }
 /** The corridor of a crossing: its path widened by its half width on both sides. */
-export function crossingShape(crossing: MoatCrossing): Shape {
+function crossingShape(crossing: MoatCrossing): Shape {
   const path = crossing.path,
     hw = crossing.half_width_m;
   if (path.length < 2) return { outer: [], holes: [] };

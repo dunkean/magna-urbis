@@ -19,7 +19,7 @@ import type { View } from '../view';
 import type { FrameCamera, WorldRelief } from './contract';
 
 /** Vertical field of view of a tilted camera: the one of the 3D terrain view. */
-export const FIELD_OF_VIEW = Math.PI / 3.7;
+const FIELD_OF_VIEW = Math.PI / 3.7;
 const TAN_HALF_FIELD = Math.tan(FIELD_OF_VIEW / 2);
 /** Steepest tilt: at 70 degrees the horizon is just inside the top of the view. */
 export const MAX_PITCH = (70 * Math.PI) / 180;

@@ -10,13 +10,13 @@ import { retainFloatPyramid } from '../render/floatPyramid';
 import { packOccupationLanduse, type PackedOccupationLanduse } from '../ui/occupationLanduse';
 import type { ExecutionRuntime } from '../ui/executionProfile';
 
-export interface LakeInput {
+interface LakeInput {
   field: Float32Array;
   n: number;
   width: number;
   referenceWidth: number;
 }
-export interface TerrainPrepInput {
+interface TerrainPrepInput {
   layer: ForestBeachLayer;
   lakes: LakeInput[];
   sea?: WaterSurface;

@@ -52,7 +52,7 @@ export function morphologyEvidenceRows(layout: Pick<Layout, 'config' | 'programm
     ['Grammaire demandée dans ce plan', config ? morphologyRequestLabel(config.settlementForm) : 'Non conservée dans cet import'],
     ['Grammaire retournée', legacy ? `Ancienne composition · ${kind || 'non tracée'} (pas une preuve de grammaire native)` : known ? MORPHOLOGY_LABELS[kind as SettlementKind] : `Non reconnue ou non tracée${kind ? ` · ${kind}` : ''}`],
   ];
-  if (config?.scope === 'district') rows.push(['Périmètre', 'Secteur isolé du banc · pas une agglomération complète']);
+  if (config?.scope === 'district') rows.push(['Périmètre', 'Secteur isolé · pas une agglomération complète']);
   if (config && Object.hasOwn(MORPHOLOGY_LABELS, config.settlementForm)) rows.push(['Compatibilité de la forme', 'Forçage explicite · compatibilité culturelle/historique non évaluée']);
   if (config && !['auto', 'nucleated', 'ribbon'].includes(config.settlementForm) && (config.programme?.intent ?? 'settlement') !== 'settlement') rows.push(['Priorité', 'Grammaire imposée prioritaire ; vérifier l’intention isolée conservée au programme']);
   if (config && (config.settlementForm === 'nucleated' || config.settlementForm === 'ribbon') && population !== undefined && (population < VILLAGE[0] || population >= VILLAGE[1]))

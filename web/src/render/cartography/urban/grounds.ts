@@ -8,10 +8,26 @@ import { type MapInk } from '../../gpu/recorder';
 import { isUnderdarkBiome } from '../../../gen/biomes';
 import { drawPanelCanvas } from '../../legend';
 import { underdarkMark } from '../../underdark';
+import type { LineLayer } from '../../scene';
 import type { CartographyContext } from '../context';
 import type { VectorFrame } from '../frame';
 import { TAU } from '../geometry';
 import type { UrbanFrame } from './frame';
+
+/** Wide causeways keep the street ink among the trampled paths. */
+export function paintOpenGroundStreets(f: VectorFrame, u: UrbanFrame): void {
+  const { sc, strokeLines } = f;
+  const { uStreets, U, earth } = u;
+  const paths: LineLayer[] = [],
+    causeways: LineLayer[] = [];
+  for (const street of uStreets) {
+    const wideMain = street.width >= 6.5 && Number(street.kind.slice(1, 2)) <= 1;
+    (wideMain ? causeways : paths).push(street);
+  }
+  const width = (street: LineLayer): number => Math.max(1.2, street.width * 0.92, 0.8 / sc);
+  strokeLines(paths, earth, width, 0.8);
+  strokeLines(causeways, U.street, width);
+}
 
 function drawMud(cx: CanvasRenderingContext2D, k: number): void {
   cx.globalAlpha = 0.55;
@@ -38,7 +54,7 @@ function drawMud(cx: CanvasRenderingContext2D, k: number): void {
 export function paintStreetSpace(c: CartographyContext, f: VectorFrame, u: UrbanFrame): void {
   const { pal, family, polyL, getPattern } = c;
   const { ctx, sc, lw, polyPaths, fillPolys, strokePolys, strokeLines } = f;
-  const { U, uStreets, stilts, open, earth, near } = u;
+  const { U, uStreets, stilts, open, near } = u;
   if (open) {
     const tuft = near
       ? getPattern(ctx, 'tuft', 11, 9, 0, (cx, k) => {
@@ -101,18 +117,7 @@ export function paintStreetSpace(c: CartographyContext, f: VectorFrame, u: Urban
       strokePolys('u-puddle', c.ink('puddleEdge'), lw(0.3, 0.3), 0.6);
     }
     fillPolys('u-yard-earth', c.ink('yardEarth'), 0.85);
-    // paths: trampled earth (wide causeways keep the street colour)
-    strokeLines(
-      uStreets.filter(l => !(l.width >= 6.5 && Number(l.kind.slice(1, 2)) <= 1)),
-      earth,
-      l => Math.max(1.2, l.width * 0.92, 0.8 / sc),
-      0.8,
-    );
-    strokeLines(
-      uStreets.filter(l => l.width >= 6.5 && Number(l.kind.slice(1, 2)) <= 1),
-      U.street,
-      l => Math.max(1.2, l.width * 0.92, 0.8 / sc),
-    );
+    paintOpenGroundStreets(f, u);
   } else if (stilts) {
     // a stilt town has no ground: boardwalks as planks over the water and the marsh
     strokeLines(uStreets, pal.bridgeInk, l => Math.max(1.6, l.width + 0.2, 1.4 / sc), 1, [], 'butt');

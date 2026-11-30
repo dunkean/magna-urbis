@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
-import { silhouetteBuilding } from '../src/render/city3dMeshes';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import type { MassingPiece, MassingRoof } from '../src/render/cityMassing';
 import { houseWallStyle } from '../src/render/houseWallArt';
 import { houseRoofStyle, roofFaceForm } from '../src/render/houseRoofArt';

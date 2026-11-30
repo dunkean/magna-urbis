@@ -1,4 +1,4 @@
-import { coastDistances, SEA_BAND_WIDTH } from './terrainSea';
+import { coastDistances } from '../../../rust/bridge/renderGeometry';
 import { encodePng, pngDataUrl, resampleTerrainSurface, toBase64 } from './raster';
 import type { World } from '../gen/types';
 import type { Palette } from './styles';
@@ -9,9 +9,6 @@ import { waterSampler, waterFunctionGlsl, type WaterStyle } from './waterStyle';
 import { productKey, measureDisplayProduct } from './displayProduct';
 import { floatPyramid } from './floatPyramid';
 import { SHORE_DETAIL_REACH, shoreOffset } from './shoreDetail';
-
-// Compatibility for the Neural Earth material adapter; displayed water uses the style ramp.
-export const RENDER_WATER_SHORE = terrainStyle('render').water.stops[0][1];
 export const WATER_MATERIAL_GLSL =
   waterFunctionGlsl('materialWater', terrainStyle('render').water) +
   `
@@ -119,7 +116,7 @@ export function worldWaterPixels(world: World, palette: Palette): { rgb: Uint8Ar
 const images = new WeakMap<Float32Array, Map<string, string>>();
 
 /** A renderer-neutral water image. Geometry clips it; the style supplies all colors. */
-export function waterMaterialUrl(distance: Float32Array, n: number, width: number, material: WaterStyle, referenceWidth = width): string {
+function waterMaterialUrl(distance: Float32Array, n: number, width: number, material: WaterStyle, referenceWidth = width): string {
   const key = JSON.stringify([n, width, referenceWidth, material]);
   let cache = images.get(distance);
   if (!cache) {

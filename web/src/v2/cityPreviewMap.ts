@@ -21,7 +21,7 @@ export interface CityPreviewRequest {
   /** Open the editable world in a top-level tab. Replay the iframe's stages if its storage is partitioned. */
   studio?: { fromDetailed: boolean };
 }
-export interface CityPreviewMap {
+interface CityPreviewMap {
   size: number;
   bounds: Rect4;
   geometry: PackedFeatures;

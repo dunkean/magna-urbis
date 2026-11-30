@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { Partition } from '../../rust/bridge/urban';
 import { GROUND_SHAPE, UrbanGroundShape, groundShapeLots, groundShapePads, type GroundShapeLot, type GroundShapePad } from '../src/ui/urbanGroundShape';
-import { CITY3D_PLINTH_M, silhouetteBuilding } from '../src/render/city3dMeshes';
+import { CITY3D_PLINTH_M } from '../src/render/city3d/terrainSeat';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { buildingSeats } from '../src/render/city3d/scene';
 
 // A 30 % slope rising to the east.

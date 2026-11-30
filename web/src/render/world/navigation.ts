@@ -17,10 +17,10 @@ export type Navigation = 'orbit' | 'walk' | 'fly';
 /** Metres per second, and the factor of Shift (the separate 3D view's). */
 export const WALK_SPEED = 12,
   FLIGHT_SPEED = 60,
-  WALK_FAST = 3,
-  FLIGHT_FAST = 4;
+  WALK_FAST = 3;
+const FLIGHT_FAST = 4;
 /** Radians per CSS pixel of a look drag. */
-export const LOOK_RATE = 0.003;
+const LOOK_RATE = 0.003;
 /** Pitch of a walker who arrives: just under the horizon (the separate 3D view's 0.08 rad below it). */
 const ARRIVAL_PITCH = Math.PI / 2 - 0.08;
 /** Back to the orbit: the ground looked at becomes its centre when it lies within this many viewport heights (at the

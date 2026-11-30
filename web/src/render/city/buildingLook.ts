@@ -3,7 +3,7 @@
  * shadows, and when buildings, pans and shadows show.
  *
  * Part of the town's look (city/look.ts). The Canvas town (cityCanvas.ts drawCitySteps, drawPlanRoofsSteps,
- * drawRoofedBuildings) paints what these rules return; the GPU town (cityGlStyle.ts) writes the same values into its
+ * drawRoofedBuildings) paints what these rules return; the GPU town (gl/styleTables.ts) writes the same values into its
  * per-feature tables and applies the frame-dependent ones (grain level and strength, rims) in its shader.
  */
 import { cityPaletteLook } from '../style/cityPalette';
@@ -14,7 +14,6 @@ import { roofLight } from '../cityMassing';
 import { tintedWallColor } from '../buildingPalette';
 import { planBuildingColors, planRoofColor, planShade } from '../cityBuildingPalette';
 import { caveRoof, nightRoof } from '../cityNight';
-import { toneStamp } from '../groundTone';
 import { PAINTED_ROOF_RELIEF, planPanLight } from '../roofPlaneLight';
 import { mapGroundSnow, roofSeasonKey } from '../seasonPalette';
 import { urbanFunctionColor } from '../urbanBuildingStyle';
@@ -127,7 +126,7 @@ function weatheredRoof(color: string, light: number, age: number, cover: string)
 }
 /** Share of the grain a roof colour takes: on a very light cover (lime, snow-white plaster) only the dark marks
  * show, on a very dark one (old slate, tarred bark) only the light ones, so both ends take less. */
-export function grainGain(color: string): number {
+function grainGain(color: string): number {
   const v = parseInt(color.slice(1), 16),
     l = (((v >> 16) & 255) * 0.3 + ((v >> 8) & 255) * 0.59 + (v & 255) * 0.11) / 255;
   return 1 - 0.5 * Math.max(0, Math.min(1, (l - 0.68) / 0.2)) - 0.45 * Math.max(0, Math.min(1, (0.3 - l) / 0.15));
@@ -196,7 +195,7 @@ export function roofFrame(o: RoofFrameInput): RoofFrame {
     grain,
     unevenSnow: natural && grain ? grain.alpha[0] : 0,
     edge: parchment ? PAN_EDGE.parchment : natural ? PAN_EDGE.natural : PAN_EDGE.plan,
-    key: toneStamp() + '|' + o.palette + '|' + roofSeasonKey() + '|' + (custom ?? '') + '|' + (o.cave ? 2 : o.night ? 1 : 0) + '|' + (rims ? 1 : 0) + '|' + (o.roof ?? '') + '|' + (painted ? 1 : 0),
+    key: '-2|' + o.palette + '|' + roofSeasonKey() + '|' + (custom ?? '') + '|' + (o.cave ? 2 : o.night ? 1 : 0) + '|' + (rims ? 1 : 0) + '|' + (o.roof ?? '') + '|' + (painted ? 1 : 0),
   };
 }
 /** Snow on the ground of a building (0: none): a snow patch shows only with it. */

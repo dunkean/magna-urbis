@@ -52,7 +52,7 @@ const hash2 = (x: number, y: number): number => {
 };
 
 /** Boundary material of an enclosed field (absent on an area = hedge). */
-export type FieldEnclosureMaterial = 'hedge' | 'wall' | 'fence';
+type FieldEnclosureMaterial = 'hedge' | 'wall' | 'fence';
 export interface HedgeTree {
   center: Vec2;
   radius: number;

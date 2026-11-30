@@ -27,8 +27,6 @@ export interface WorldCave {
   readonly sparks: Float32Array;
   /** False: the lanterns are out (the appearance's "lights off"). */
   readonly lightsOn: boolean;
-  /** Fungal farm lots (x, y, half-size, angle), where no wild mushroom grows. */
-  readonly farms?: Float32Array;
   readonly craftedBeds?: boolean;
   readonly occupation?: ForestOccupation;
   readonly seed: number;

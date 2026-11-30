@@ -40,7 +40,7 @@ interface RankStyle {
 const GRAVEL: Rgb = [170, 160, 140],
   EARTH: Rgb = [170, 148, 110],
   DIRT: Rgb = [156, 130, 94];
-export const ROAD_RANK_STYLE: Readonly<Record<RoadRank, RankStyle>> = {
+const ROAD_RANK_STYLE: Readonly<Record<RoadRank, RankStyle>> = {
   major: { floor: 2.4, ceil: 9, alpha: 0.9, contrast: 0.15, earth: 0.86, shoulder: 0.15, surface: GRAVEL },
   minor: { floor: 1.6, ceil: 7, alpha: 0.86, contrast: 0.13, earth: 0.8, shoulder: 0.12, surface: GRAVEL },
   street: { floor: 1.5, ceil: 6, alpha: 0.86, contrast: 0.095, earth: 0.8, shoulder: 0.1, surface: EARTH },
@@ -58,14 +58,14 @@ export const regionalStreetRank = (rank: number): RoadRank => (rank <= 1 ? 'majo
 export const streetRank = (role: string, rank: number): RoadRank => (role === 'track' ? 'track' : rank <= 2 ? 'street' : 'lane');
 
 /** Width in world units: true width, kept between the rank's floor and, before true scale, its ceiling. */
-export function roadWidth(rank: RoadRank, metres: number, scale: number): number {
+function roadWidth(rank: RoadRank, metres: number, scale: number): number {
   const s = ROAD_RANK_STYLE[rank];
   return Math.max(s.floor / scale, scale < 0.3 ? Math.min(metres, s.ceil / scale) : metres);
 }
 /** Width of the rendered surface: the true width, never below one screen pixel. Below a pixel the stroke keeps one
  * pixel and the painter fades it by its true share of that pixel (`metres / width`), as a photograph averages a narrow
  * road into its pixels: no cartographic floor, so roads do not read as a plan from afar. */
-export const renderedRoadWidth = (metres: number, scale: number): number => Math.max(metres, 1 / scale);
+const renderedRoadWidth = (metres: number, scale: number): number => Math.max(metres, 1 / scale);
 /** Width a road look draws: the rendered surface takes the true width, the plan looks their floors and ceilings. */
 export const lookRoadWidth = (look: RoadStyle['look'], rank: RoadRank, metres: number, scale: number): number => (look === 'rendered' ? renderedRoadWidth(metres, scale) : roadWidth(rank, metres, scale));
 
@@ -114,7 +114,7 @@ export interface RoadGroundTones {
 }
 /** Open ground of a biome seen from above (what the satellite ground paints between the land-use classes), and its bare
  * soil, worn by traffic: a dirt road is that soil, never a foreign colour band. */
-export interface BiomeSoil {
+interface BiomeSoil {
   ground: Rgb;
   earth: Rgb;
   /** 0–1: how far the worn ways sink into the local cover (vegetation regrowth, dust of the same soil); humid lush grounds the most. */ merge: number;
@@ -139,8 +139,8 @@ const BIOME_SOIL: Readonly<Record<string, BiomeSoil>> = {
 };
 /** The soil of a climate zone or biome name; unknown names take the temperate soil. */
 /** The soil name of a map: its terrain climate zone, unless that is the default temperate zone and the map biome says more. */
-export const roadSoilOf = (zone: string | undefined, biome: string | undefined): string => (zone && zone !== 'temperate' ? zone : (biome ?? zone ?? 'temperate'));
-export const biomeSoil = (biome: string | undefined): BiomeSoil => BIOME_SOIL[biome ?? ''] ?? (biome?.startsWith('underdark') ? BIOME_SOIL.underdark : BIOME_SOIL.temperate);
+const roadSoilOf = (zone: string | undefined, biome: string | undefined): string => (zone && zone !== 'temperate' ? zone : (biome ?? zone ?? 'temperate'));
+const biomeSoil = (biome: string | undefined): BiomeSoil => BIOME_SOIL[biome ?? ''] ?? (biome?.startsWith('underdark') ? BIOME_SOIL.underdark : BIOME_SOIL.temperate);
 const rgbOf = (hex: string): Rgb => {
   const v = parseInt(hex.replace('#', '').slice(0, 6), 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
@@ -201,7 +201,7 @@ const ROAD_GRAVEL: Rgb = [172, 166, 154];
 const MERGE_SHARE: Readonly<Record<RoadRank, number>> = { major: 0.55, minor: 0.75, street: 0.3, lane: 0.45, track: 1, path: 1 };
 /** Merge of the current ground's soil, 0 on the plan looks. */
 const soilMerge = (): number => ground?.soil?.merge ?? 0;
-export function renderedTone(ground: Rgb, soil: BiomeSoil, rank: RoadRank, emphasis: number, night: boolean, snow = mapGroundSnow()): Rgb {
+function renderedTone(ground: Rgb, soil: BiomeSoil, rank: RoadRank, emphasis: number, night: boolean, snow = mapGroundSnow()): Rgb {
   if (night) return over(NIGHT_EARTH, ground, 0.7 + 0.08 * clamp(emphasis, 0.5, 1.5));
   const r = RENDERED_EARTH[rank],
     e = clamp(emphasis, 0.5, 1.5);
@@ -237,7 +237,7 @@ const PAVED_SURFACE: Partial<Record<RoadRank, Rgb>> = { major: ASPHALT, street: 
 export const pavedRank = (rank: RoadRank, pavement: RoadPavement | undefined): boolean => pavement === 'asphalt' && rank in PAVED_SURFACE;
 /** Colour of a paved road: its own material, with a little of the local ground (dust, verge light) so that it sits in
  * the scene. In snow a busy road is ploughed down to dark wet asphalt; quieter ones keep more packed snow. */
-export function pavedTone(ground: Rgb, rank: RoadRank, emphasis: number, night: boolean, snow = mapGroundSnow()): Rgb {
+function pavedTone(ground: Rgb, rank: RoadRank, emphasis: number, night: boolean, snow = mapGroundSnow()): Rgb {
   const e = clamp(emphasis, 0.5, 1.5);
   if (night) return over(NIGHT_ASPHALT, ground, 0.78 + 0.08 * e);
   const dry = over(PAVED_SURFACE[rank] ?? ASPHALT, ground, 0.9),
@@ -624,7 +624,7 @@ const fadeIn = (v: number, from: number, to: number): number => {
   return t * t * (3 - 2 * t);
 };
 /** One stroke over the bed of a paved road; `paint` undefined restores the bed itself. */
-export interface PavedStroke {
+interface PavedStroke {
   paint?: string;
   width: number;
   alpha: number;

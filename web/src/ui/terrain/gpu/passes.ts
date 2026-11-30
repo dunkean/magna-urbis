@@ -47,7 +47,7 @@ export const beginPass = (encoder: GPUCommandEncoder, target: GpuImage, clear: b
   encoder.beginRenderPass({ label, colorAttachments: [{ view: target.view, loadOp: clear ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
 
 /** Premultiplied layer `source` over `destination`: plain copy, or the render style's painted water. */
-export function composite(c: GpuWaterPass, source: GPUTextureView, destination: Target, painted: boolean, regime: boolean | number = false): void {
+function composite(c: GpuWaterPass, source: GPUTextureView, destination: Target, painted: boolean, regime: boolean | number = false): void {
   const { device, gpu, frame } = c;
   const program = painted ? 'water' : 'composite';
   const pipeline = gpu.pipeline(program, () => gpu.simpleDescriptor(program, 'over'), c.wait);

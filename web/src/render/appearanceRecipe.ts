@@ -22,7 +22,7 @@ import type { RuralRenderOptions } from './ruralDetails';
 export type RenderTarget = 'view2d' | 'view3d' | 'export';
 export type RenderPath = 'classic' | 'composite' | 'minimal';
 
-export interface CityInput {
+interface CityInput {
   view?: CityView;
   palette?: CityPalette;
   buildingStyle?: UrbanBuildingStyle;
@@ -61,7 +61,7 @@ export interface AppearanceInput {
   forest?: Partial<ForestSettings>;
   style: MapStyle;
   terrainStyle?: TerrainStyle;
-  renderer?: 'classic' | 'bench';
+  renderer?: 'classic' | 'composite';
   contours?: boolean;
   landuse?: boolean;
   labels?: boolean;
@@ -79,7 +79,7 @@ export interface AppearanceInput {
   rural?: RuralRenderOptions;
   fantasy?: FantasyOptions;
   city?: CityInput;
-  /** To test (31/10): one default table for 2D, 3D and the classic canvas. Off keeps the previous per-view defaults. */
+  /** Use the shared city and vegetation defaults for every render target. */
   unifiedDefaults?: boolean;
 }
 /** Defaults that come from the project, not from the appearance. */
@@ -138,7 +138,7 @@ export interface VegetationComponent {
 export interface PaletteComponent {
   mapStyle: MapStyle;
   colors: RenderColors | undefined;
-  /** The seven tokens the terrain renderers read (unfiltered, as the benches always passed them). */
+  /** The unfiltered colour tokens read by terrain renderers. */
   terrainColors: RenderColors | undefined;
   /** The subset of `colors` the selected style actually honours. */
   applicableColors: RenderColors;
@@ -239,7 +239,7 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
     composition: { ...r.composition.recipe, buildings: { ...r.composition.recipe.buildings, districts: r.composition.buildings.districts, blocks: r.composition.buildings.blocks, parcels: r.composition.buildings.parcels } },
     style: r.palette.mapStyle,
     terrainStyle: r.styleId,
-    renderer: r.path === 'composite' ? 'bench' : 'classic',
+    renderer: r.path === 'minimal' ? 'classic' : r.path,
     colors: r.palette.colors,
     contours: r.ground.contours,
     landuse: r.cartography.landuse,
@@ -286,7 +286,7 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
 /** An interaction's request to change the recipe. Views emit patches; the orchestration applies them. */
 export interface AppearancePatch {
   terrainStyle?: TerrainStyle;
-  renderer?: 'classic' | 'bench';
+  renderer?: 'classic' | 'composite';
   city?: Partial<CityInput>;
 }
 export function applyAppearancePatch(appearance: AppearanceInput | undefined, mapStyle: MapStyle, patch: AppearancePatch): AppearanceInput {

@@ -5,8 +5,9 @@ import { outsideUrbanStreets } from '../../rust/bridge/urbanNetwork';
 import { bridgeRoadOwnership, bridgeWaterHeight, cityBridgeStreets, cityRegionalNetwork, decksMeet, snapCrossingToWater, snapRoadCrossings, urbanReplacesCrossing } from '../src/render/cityBridges';
 import { buildCityScene, drawCity } from '../src/render/cityCanvas';
 import { buildFillMeshSync, buildStreetStrokes, META, packPlan, STROKE_STRIDE } from '../src/render/cityGlBuild';
-import { DEFAULT_LAYERS, planColors } from '../src/render/cityGlStyle';
-import { city3dBridges, city3dWalls } from '../src/render/city3dMeshes';
+import { DEFAULT_LAYERS, planColors } from '../src/render/city/gl/styleTables';
+import { city3dBridges } from '../src/render/city3d/bridges';
+import { city3dWalls } from '../src/render/city3d/walls';
 import { wallDetail } from '../src/render/cityWalls';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 

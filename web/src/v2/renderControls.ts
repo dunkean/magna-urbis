@@ -20,7 +20,6 @@ import {
   diagnosticFields,
   renderControlFields,
   RENDER_SECTION_FIELDS,
-  RENDER_COMPOSITION_ROWS,
   mountCompositionSection,
   writeCompositionField,
   incompatibilityText,

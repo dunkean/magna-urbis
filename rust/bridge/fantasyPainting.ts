@@ -747,31 +747,6 @@ export function paintingSvg(stamps: Stamp[], atlas: Atlas | BrushLibrary, namesp
   for (const s of stamps) svg += `<use href="#${id}-${s.brush}" x="${f(-s.width / 2)}" y="${f(-s.height * 0.93)}" width="${f(s.width)}" height="${f(s.height)}" opacity="${s.opacity}" transform="translate(${f(s.x)} ${f(s.y)}) scale(${s.flip ? -1 : 1} 1)"/>`;
   return svg + '</g>';
 }
-/** Atlas draw calls only: no per-stamp images, filters, allocation or transforms. */
-export function paintingCanvas(ctx: CanvasRenderingContext2D, stamps: Stamp[], image: CanvasImageSource | ReadonlyMap<string, CanvasImageSource>, atlas: Atlas | BrushLibrary, camera: { x: number; y: number; scale: number }, ink = false): void {
-  if ('kind' in atlas) {
-    familyPaintingCanvas(ctx, stamps, image as ReadonlyMap<string, CanvasImageSource>, atlas, camera);
-    return;
-  }
-  ctx.save();
-  if (ink) ctx.filter = 'grayscale(1)';
-  for (const s of stamps) {
-    const [sx, sy, sw, sh] = atlasRect(atlas, s.brush),
-      w = s.width * camera.scale,
-      h = s.height * camera.scale;
-    const x = (s.x - camera.x) * camera.scale,
-      y = (s.y - camera.y) * camera.scale;
-    ctx.globalAlpha = s.opacity;
-    if (s.flip) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(-1, 1);
-      ctx.drawImage(image as CanvasImageSource, sx, sy, sw, sh, -w / 2, -h * 0.93, w, h);
-      ctx.restore();
-    } else ctx.drawImage(image as CanvasImageSource, sx, sy, sw, sh, x - w / 2, y - h * 0.93, w, h);
-  }
-  ctx.restore();
-}
 export function stampHeight(stamp: Stamp, frame: BrushFrame): number {
   const tree = isTreeBrush(stamp.brush);
   // Relief is drawn wider than tall (height 0.45-0.68 of the width): stacked ranges, never tall spikes.
@@ -802,7 +777,9 @@ function familyPaintingSvg(stamps: Stamp[], library: BrushLibrary, id: string): 
   }
   return svg + '</g>';
 }
-function familyPaintingCanvas(ctx: CanvasRenderingContext2D, stamps: Stamp[], images: ReadonlyMap<string, CanvasImageSource>, library: BrushLibrary, camera: { x: number; y: number; scale: number }): void {
+
+/** Draw family-atlas stamps in the standalone Neural Earth viewer. */
+export function paintingCanvas(ctx: CanvasRenderingContext2D, stamps: Stamp[], images: ReadonlyMap<string, CanvasImageSource>, library: BrushLibrary, camera: { x: number; y: number; scale: number }): void {
   ctx.save();
   for (const s of [...stamps.filter(s => isLandformBrush(s.brush)), ...stamps.filter(s => !isLandformBrush(s.brush))]) {
     const frame = brushFrame(library, s),

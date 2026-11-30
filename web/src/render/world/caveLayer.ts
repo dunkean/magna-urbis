@@ -126,7 +126,6 @@ export function createWorldCaveLayer(gl: WebGL2RenderingContext, options: WorldC
             cavern: cave.field,
             abundance: cave.settings.fungi,
             towns: cave.lamps.length ? cave.lamps : undefined,
-            farms: cave.farms,
             craftedBeds: cave.craftedBeds,
             occupation: cave.occupation,
             raw: cave.raw,

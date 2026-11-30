@@ -3,7 +3,7 @@
  * streets, quays, lot enclosures, walls, canals, buildings and roofs, far raster, night lights, diagnostics, names.
  *
  * It is the reference picture of the town: captures, exports, sheets, the fallback display and every frame at rest
- * that the GPU town does not cover are made of it (called through v2/nativeCityMap.ts and City Bench). What each
+ * that the GPU town does not cover are made of it (v2/nativeCityMap.ts). What each
  * element is painted with is asked of the look (render/city/look.ts); this module turns the look's operations into
  * batched Canvas calls and owns their order. One generator on purpose: the draw order of a frame reads top to bottom,
  * and `drawCitySteps` pauses between its layers for the stepwise mode of the exact town.
@@ -123,7 +123,7 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
     // Far: the urban footprint as one tint, main roads and walls.
     for (const shape of scene.footprint) {
       if (!overlaps(shapeBox(shape), viewport)) continue;
-      const ops = footprintOps(plan, shape);
+      const ops = footprintOps(plan);
       if (ops.length) paint(ops, shapePath(shape));
     }
     batch.flush(ctx);

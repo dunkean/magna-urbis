@@ -2,8 +2,8 @@ import { COLOR_GROUPS, paletteColors, supportsRenderColor, type RenderColorKey, 
 import type { Palette } from '../render/styles';
 import './renderSettingsPanel.css';
 
-/** One section = one composition layer, in display order; V2 rows and rustBench share it. */
-export const RENDER_SECTIONS = {
+/** One section per composition layer, in display order. */
+const RENDER_SECTIONS = {
   ground: ['Preset and ground', 'Préréglage et fond'],
   relief: ['Relief and lighting', 'Relief et lumière'],
   diagnostics: ['Diagnostics', 'Diagnostics'],
@@ -117,7 +117,7 @@ export function splitSectionLevels(body: HTMLElement, text: RenderText, flat = f
   body.append(rows, details);
   return { rows, advanced, details };
 }
-export const COLOR_LABELS: Record<RenderColorKey, readonly [string, string]> = {
+const COLOR_LABELS: Record<RenderColorKey, readonly [string, string]> = {
   paper: ['Map background', 'Fond de carte'],
   groundLow: ['Low ground', 'Sol bas'],
   groundHigh: ['High ground', 'Sol élevé'],

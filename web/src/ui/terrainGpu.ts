@@ -17,7 +17,6 @@
  * preparation, the content revision, the fallback presentation and the recovery.
  */
 import { onDisplayQualityChange } from '../render/displayQuality';
-import { styleTraits } from '../render/terrainStyle';
 import type { Rect4, View } from '../render/view';
 import type { ForestField, ForestOccupation } from '../../../rust/bridge/terrainForest';
 import type { TerrainRenderer } from './terrainRenderer';
@@ -31,7 +30,7 @@ import { GpuRedraw } from './terrain/gpu/redraw';
 import { GpuWorldTiles } from './terrain/gpu/worldTiles';
 import { GpuCaptures } from './terrain/gpu/captures';
 import { GpuRecovery } from './terrain/gpu/recovery';
-import type { HeightLayer, OverlayLayer, RetainedWaterOptions, SurfaceSample, TerrainLook, WaterLayer } from './terrain/contract';
+import type { HeightLayer, OverlayLayer, RetainedWaterOptions, TerrainLook, WaterLayer } from './terrain/contract';
 
 /** A WebGPU map renderer on `canvas`, or undefined when WebGPU is not usable (see sharedGpu).
  * `glCanvas`: the factory's WebGL2 canvas, used if the device is lost for good (when it differs from
@@ -126,7 +125,7 @@ export class TerrainGpu implements TerrainRenderer {
     gpu.lostListeners.add(this.recovery.onLost);
     const inputs = new GpuInputs(gpu.device);
     const redraw = new GpuRedraw(gpu, this.pipelines, inputs, { displayDrawn: () => this.fallbackGround.invalidate(this.canvas), alive: () => !this.disposed, animate: () => this.request(), roads: () => this.roads, shoreRingBaked: () => this.changed('content') });
-    return { inputs, redraw, tiles: new GpuWorldTiles(gpu, redraw, inputs), captures: new GpuCaptures(gpu, redraw, inputs) };
+    return { inputs, redraw, tiles: new GpuWorldTiles(gpu, redraw, inputs), captures: new GpuCaptures(gpu, redraw) };
   }
   private detach(): void {
     this.gpu.listeners.delete(this.pipelineCreated);
@@ -249,14 +248,14 @@ export class TerrainGpu implements TerrainRenderer {
 
   /** Synchronous, as the captures below: await variantReady() first where the caller can wait, otherwise a
    * missing pipeline is created synchronously and the readback waits for it (3-4 s for Render v2). */
-  captureMap(size = 2048, groundOverlay = false): HTMLCanvasElement {
-    if (this.fallback) return this.fallback.captureMap(size, groundOverlay);
+  captureMap(size = 2048): HTMLCanvasElement {
+    if (this.fallback) return this.fallback.captureMap(size);
     if (!this.look) throw this.recovery.unavailable();
-    return this.captureRegion({ x: 0, y: 0, width: this.look.mapWidth }, size, false, true, undefined, groundOverlay);
+    return this.capture({ x: 0, y: 0, width: this.look.mapWidth }, size, false);
   }
   captureMapPatch(region: { x: number; y: number; width: number }, size: number): HTMLCanvasElement {
     if (this.fallback) return this.fallback.captureMapPatch(region, size);
-    return this.capture(this.look, region, size, false, false, undefined, false, undefined, true);
+    return this.capture(region, size, true);
   }
   /** Draws the final look now (a missing pipeline is created synchronously: the next readback of the canvas
    * waits for it). Async callers await variantReady() first. */
@@ -270,43 +269,10 @@ export class TerrainGpu implements TerrainRenderer {
       this.capturing = false;
     }
   }
-  /** Render a world-space LOD tile with the same material and detail as the map (terrain/gpu/captures.ts). */
-  captureRegion(region: { x: number; y: number; width: number }, size = 512, includeDetails = true, restoreDisplay = true, height?: HeightLayer, groundOverlay = false, alphaOnly?: Uint8Array): HTMLCanvasElement {
-    if (this.fallback) return this.fallback.captureRegion(region, size, includeDetails, restoreDisplay, height, groundOverlay, alphaOnly);
-    return this.capture(this.look, region, size, includeDetails, restoreDisplay, height, groundOverlay, alphaOnly);
-  }
-  /** Canonical 1 m water samples with a caller-supplied world-space halo. */
-  captureWaterMask(region: { x: number; y: number; width: number }): Uint8Array {
-    if (this.fallback) return this.fallback.captureWaterMask(region);
-    const n = Math.round(region.width),
-      alpha = new Uint8Array(n * n),
-      look = this.look;
-    this.capture(look && styleTraits(look.style).waterAlwaysDrawn ? { ...look, layers: { ...look.layers, water: true } } : look, region, n, false, false, undefined, true, alpha);
-    return alpha;
-  }
-  private capture(
-    look: TerrainLook | undefined,
-    region: { x: number; y: number; width: number },
-    size: number,
-    includeDetails: boolean,
-    restoreDisplay: boolean,
-    height: HeightLayer | undefined,
-    groundOverlay: boolean,
-    alphaOnly?: Uint8Array,
-    isolated = false,
-  ): HTMLCanvasElement {
+  private capture(region: { x: number; y: number; width: number }, size: number, isolated: boolean): HTMLCanvasElement {
+    const look = this.look;
     if (!this.parts.inputs.base || !look || this.gpu.lost) throw this.recovery.unavailable();
-    return this.parts.captures.region(look, region, size, includeDetails, restoreDisplay ? () => this.draw() : undefined, height, groundOverlay, alphaOnly, isolated);
-  }
-
-  createSurfaceSampler(): SurfaceSample | undefined {
-    if (this.fallback) return this.fallback.createSurfaceSampler();
-    return this.look && this.parts.inputs.createSurfaceSampler(this.look);
-  }
-  /** Height (metres) the renderer shows at a world point, from the finest layer covering it. */
-  heightAt(x: number, y: number): number | undefined {
-    if (this.fallback) return this.fallback.heightAt(x, y);
-    return this.parts.inputs.heightAt(x, y, this.look?.floor ?? 0);
+    return this.parts.captures.region(look, region, size, isolated ? undefined : () => this.draw());
   }
 
   /** Fallback display (terrain/fallbackGround.ts): present in the caller's animation frame; `interacting` moves the

@@ -47,7 +47,7 @@ const text: Record<Locale, readonly string[]> = {
 };
 
 const shellLabels = {
-  fr: { home: 'Ateliers Rust', city: 'Ville', houses: 'Maisons', workshop: 'Atelier', copy: 'Copier code', copyTitle: 'Copier le code unique de la carte affichée', open: 'Ouvrir ↗', openTitle: 'Ouvrir le banc seul dans un nouvel onglet', nav: 'Bancs de génération', homeLabel: 'Magna Urbis — accueil des ateliers' },
+  fr: { home: 'Ateliers Rust', city: 'Ville', houses: 'Maisons', workshop: 'Atelier', copy: 'Copier code', copyTitle: 'Copier le code unique de la carte affichée', open: 'Ouvrir ↗', openTitle: 'Ouvrir dans un nouvel onglet', nav: 'Ateliers de génération', homeLabel: 'Magna Urbis — accueil des ateliers' },
   en: { home: 'Rust workshops', city: 'City', houses: 'Houses', workshop: 'Workshop', copy: 'Copy code', copyTitle: 'Copy the unique code of the displayed map', open: 'Open ↗', openTitle: 'Open this workshop in a new tab', nav: 'Generation workshops', homeLabel: 'Magna Urbis — workshops home' },
   zh: { home: 'Rust 工作坊', city: '城市', houses: '房屋', workshop: '工作坊', copy: '复制代码', copyTitle: '复制当前地图的唯一代码', open: '打开 ↗', openTitle: '在新标签页中打开此工作坊', nav: '生成工作坊', homeLabel: 'Magna Urbis — 工作坊首页' },
   es: { home: 'Talleres Rust', city: 'Ciudad', houses: 'Casas', workshop: 'Taller', copy: 'Copiar código', copyTitle: 'Copiar el código único del mapa mostrado', open: 'Abrir ↗', openTitle: 'Abrir este taller en una pestaña nueva', nav: 'Talleres de generación', homeLabel: 'Magna Urbis — inicio de talleres' },

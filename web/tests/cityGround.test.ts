@@ -5,12 +5,12 @@ import { CityGround, cityGroundFor } from '../src/render/cityGround';
 import { ringContains } from '../src/render/ringRows';
 import { polygonContains } from '../src/gen/core/geom';
 import { buildCityScene, buildCityBuildings, cityGroundSubjects } from '../src/render/cityCanvas';
-import { cityGlPlanMesh } from '../src/render/cityGl';
+import { cityGlPlanMesh } from '../src/render/city/gl/hostTools';
 import { meshFeatureAt, buildStreetStrokes, STROKE_STRIDE } from '../src/render/cityGlBuild';
-import { buildingColors, DEFAULT_LAYERS } from '../src/render/cityGlStyle';
+import { buildingColors, DEFAULT_LAYERS } from '../src/render/city/gl/styleTables';
 import { streetInk } from '../src/render/city/look';
 import { city3dBoardwalks } from '../src/render/city3dBoardwalks';
-import { silhouetteBuilding } from '../src/render/city3dMeshes';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 
 const rect = (x: number, y: number, w: number, h = w): Shape => ({

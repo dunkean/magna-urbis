@@ -108,7 +108,7 @@ const evergreenPalette = (pal: Palette): Palette => (pal.season ? { ...pal, tree
 const isBare = (kind: CanopyKind, variant: number, pal: Palette): boolean => kind !== 'conifer' && !!pal.season && hash3(variant, 557, 3) >= pal.season.leaf;
 
 /** A leafless crown seen from above: the same tapered limbs as the close model, lighter under snow. */
-export function bareGlyph(kind: 'forest' | 'orchard', variant: number, pal: Palette): LeafShape[] {
+function bareGlyph(kind: 'forest' | 'orchard', variant: number, pal: Palette): LeafShape[] {
   const h = (salt: number): number => hash3(variant, kind === 'orchard' ? 433 : 431, salt),
     r = kind === 'orchard' ? 3.6 : 5.8,
     mono = !!mapDrawing(pal).plantInk,
@@ -140,7 +140,7 @@ export function bareGlyph(kind: 'forest' | 'orchard', variant: number, pal: Pale
 }
 
 /** A palm seen from above: arched fronds around a dark heart. Kept green all year. */
-export function palmGlyph(variant: number, pal: Palette, tone: number): LeafShape[] {
+function palmGlyph(variant: number, pal: Palette, tone: number): LeafShape[] {
   const h = (salt: number): number => hash3(variant, 619, salt),
     tree = evergreenPalette(pal),
     crown = mix(mix(canopyColor(tree, tone), '#7f9a4e', 0.3), tree.treeInk, 0.12),

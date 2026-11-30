@@ -6,12 +6,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Layout, Partition } from '../../rust/bridge/urban';
 import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 import { buildCityBuildings, buildCityScene, drawCity, type CityBuildings, type CityDrawOptions, type CityLod, type CityPalette } from '../src/render/cityCanvas';
-import { cityGlPlanMesh } from '../src/render/cityGl';
-import { DEFAULT_LAYERS, buildingColors, planColors, streetColors, type CityGlLiveLook } from '../src/render/cityGlStyle';
+import { cityGlPlanMesh } from '../src/render/city/gl/hostTools';
+import { DEFAULT_LAYERS, buildingColors, planColors, streetColors, type CityGlLiveLook } from '../src/render/city/gl/styleTables';
 import {
   CITY_LOD_LIMITS,
   FAR_TOWN_FADE,
-  TURF_LOOK,
   turfCover,
   turfFarTone,
   turfRoof,
@@ -40,8 +39,7 @@ import {
   type RestState,
 } from '../src/render/city/look';
 import { mockCanvas } from '../scripts/fakeworld';
-import { city3dScene } from '../src/render/city3dMeshes';
-import { colourDistance } from '../src/render/roofContrast';
+import { city3dScene } from '../src/render/city3d/scene';
 import { BUILDING_STRIDE, buildingBatches } from '../src/render/world/buildingsMesh';
 
 const ring = (x: number, y: number, w: number, h: number) => [
@@ -169,7 +167,7 @@ describe('town look: one description for both renderers', () => {
           if (edge) expect(entry(tables.line, feature)[0]).toBe(hex(rgb(edge.stroke!)));
           expect(tables.hatch ? tables.hatch[feature * 4 + 3] : 0, `${palette} ${lod} hatch`).toBe(hatch ? Math.round((hatch.alpha ?? 1) * 255) : 0);
         };
-        check(mesh.layers.footprint.features[0], footprintOps(plan, scene.footprint[0]), lod === 'far');
+        check(mesh.layers.footprint.features[0], footprintOps(plan), lod === 'far');
         scene.blocks.forEach((b, i) => check(mesh.layers.blocks.features[0] + i, blockOps(plan, b, undefined), lod !== 'far'));
         scene.parcels.forEach((p, i) => check(mesh.layers.parcels.features[0] + i, parcelOps(plan, p, undefined), lod !== 'far' && parcelsShown(plan)));
       }
@@ -181,7 +179,7 @@ describe('town look: one description for both renderers', () => {
       for (const lod of LODS) {
         const fills = canvasFills(palette, lod),
           plan = planFrame({ view: 'buildings', lod, palette, layers: DEFAULT_LAYERS, width: 0.6, groundBlend: false, roadLook: 'ink' });
-        const all = lod === 'far' ? [footprintOps(plan, scene.footprint[0])] : [...scene.blocks.map(b => blockOps(plan, b, undefined) ?? []), ...(parcelsShown(plan) ? scene.parcels.map(p => parcelOps(plan, p, undefined) ?? []) : [])];
+        const all = lod === 'far' ? [footprintOps(plan)] : [...scene.blocks.map(b => blockOps(plan, b, undefined) ?? []), ...(parcelsShown(plan) ? scene.parcels.map(p => parcelOps(plan, p, undefined) ?? []) : [])];
         for (const ops of all) for (const op of ops) if (op.fill) expect(fills.has(`${op.fill}@${op.alpha ?? 1}`), `${palette} ${lod} ${op.fill}`).toBe(true);
       }
   });
@@ -312,10 +310,8 @@ describe('roofs in volume', () => {
 });
 
 describe('turf roofs', () => {
-  it('stand apart from a meadow: mown and wider contrast close, an earth bank far', () => {
-    const grass = [84 / 255, 118 / 255, 54 / 255],
-      turf = [0.45, 0.5, 0.3] as [number, number, number];
-    expect(colourDistance(turfRoof(turf, grass), grass)).toBeGreaterThanOrEqual(TURF_LOOK.contrast - 0.005);
+  it('stand apart from a meadow: mown grass close, an earth bank far', () => {
+    expect(turfRoof([0.45, 0.5, 0.3])).toEqual([expect.closeTo(0.545), expect.closeTo(0.555), expect.closeTo(0.36)]);
     expect(turfCover('turf', 'earth') && !turfCover('turf', 'wood') && !turfCover('thatch', 'earth')).toBe(true);
     const far = turfFarTone([90, 110, 60]);
     expect(far[0] - far[1]).toBeGreaterThan(90 - 110);

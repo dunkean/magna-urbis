@@ -31,7 +31,7 @@ import { drawFurniture, drawMinimap } from './cartography/furniture';
 import { LAYER_TILE_GUTTER, LAYER_TILE_REACH } from './cartography/woods';
 import type { CanvasLike, CanvasRenderer, CanvasRendererDeps, Overlays } from './cartography/contract';
 
-export type { CanvasLike, CanvasRenderer, CanvasRendererDeps, FrameStats, Overlays } from './cartography/contract';
+export type { CanvasLike, CanvasRenderer, CanvasRendererDeps, FrameStats } from './cartography/contract';
 export { clipRingRect } from './cartography/geometry';
 
 export function createCanvasRenderer(canvas: CanvasLike, world0: World, style: MapStyle | Palette, deps: CanvasRendererDeps = {}): CanvasRenderer {

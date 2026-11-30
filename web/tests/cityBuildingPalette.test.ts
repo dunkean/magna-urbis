@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCityBuildings, type CityPalette } from '../src/render/cityCanvas';
-import { buildingColors, DEFAULT_LAYERS, roofMaterialTable, type CityGlStyleState } from '../src/render/cityGlStyle';
+import { buildingColors, DEFAULT_LAYERS, roofMaterialTable, type TownStyleState } from '../src/render/city/gl/styleTables';
 import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 
 const shape = {
@@ -17,7 +17,7 @@ function buildings(culture: string, tone: number) {
     buildings: [{ id: 'lot', parcel_id: 'parcel', function: 'domestic', culture: { culture }, footprint: [shape], roof_footprint: [], programme: { massing: [{ floors: 1, eave_m: 3, rise_m: 0, roof: 'flat', wall: 'plaster', cover: 'earth', tone }] } }],
   } as unknown as PlacementBatch);
 }
-const state = (palette: CityPalette): CityGlStyleState => ({ view: 'buildings', lod: 'close', palette, layers: DEFAULT_LAYERS, buildingsVisible: true, diagnostic: 'none' });
+const state = (palette: CityPalette): TownStyleState => ({ view: 'buildings', lod: 'close', palette, layers: DEFAULT_LAYERS, buildingsVisible: true, diagnostic: 'none' });
 
 describe('city plan palette', () => {
   it('retains native culture and resolved wall, cover and tone on the plan and roof faces', () => {

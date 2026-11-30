@@ -1,4 +1,4 @@
-/** City Bench per-item edits: one quarter, one lot or one house.
+/** Per-item city edits: one quarter, one lot or one house.
  *
  * Edits are kept apart from the applied configs (whose normalisers keep the
  * strict Rust contract) and injected into each request, only when non-empty, so

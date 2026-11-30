@@ -6,8 +6,7 @@ import type { NativeBuildingProjectionScene } from './urbanBuildingProjection';
  * Same-input comparison of one retained City scene: lots, flat silhouettes and
  * native compact plans under one camera, without any new native call. The
  * silhouettes are built once from the scene's exact original site projections; showing a
- * mode is a transient paint override. Used by the Visual50 auxiliary runner
- * (`window.magnaBenchContext.comparison`).
+ * mode is a transient paint override.
  */
 export type ComparisonView = 'parcels' | 'buildings';
 export type ComparisonArchitecture = 'compact' | 'silhouette';

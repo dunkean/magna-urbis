@@ -22,8 +22,6 @@ describe('Underdark inhabited-period lighting', () => {
     expect(on.townGlow).toEqual(new Float32Array([100, 200, 160]));
     expect(off.townGlow).toBeUndefined();
     expect(off.townSites).toEqual(on.townSites);
-    expect(off.farmBeds).toEqual(on.farmBeds);
-    expect(off.farmBeds?.some(x => x !== 0)).toBe(true);
     expect(underdarkLightingLook(off, 'day').townGlow).toEqual(on.townGlow);
 
     for (const ambience of ['day', 'night'] as const) {
@@ -33,7 +31,6 @@ describe('Underdark inhabited-period lighting', () => {
       const look = cityGroundSettings(resolved, 'render3d', { seed: 'cave', climate: { temperature: 12, precipitation: 800 }, sourceCell: 4, relief: 'cavern', ...underdarkSceneLook('underdark', ambience, towns) });
       expect(look?.underdark).toBe(true);
       expect(look?.townGlow).toEqual(ambience === 'day' ? on.townGlow : undefined);
-      expect(look?.farmBeds).toEqual(on.farmBeds);
       expect(look?.townSites).toEqual(on.townSites);
     }
   });

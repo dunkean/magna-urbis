@@ -1,7 +1,7 @@
 /** Heightmap import in the browser: file -> FileReader -> <img> -> canvas pixels (center-cropped square, <= 768 px). */
 import type { ImportedHeight } from '../gen/terrain/import';
 
-export const MAX_IMPORT_PX = 768;
+const MAX_IMPORT_PX = 768;
 
 export async function readHeightmap(file: File): Promise<ImportedHeight> {
   const url = await new Promise<string>((resolve, reject) => {

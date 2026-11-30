@@ -20,10 +20,10 @@ const ERA_PAVEMENT: Readonly<Record<string, RoadPavement>> = { modern: 'asphalt'
 const CULTURE_PAVEMENT: Readonly<Record<string, RoadPavement>> = { 'american-grid': 'asphalt' };
 
 /** Surface of the roads a culture builds. */
-export const culturePavement = (culture: string | undefined, era?: string): RoadPavement => ERA_PAVEMENT[era ?? cultureEra(culture) ?? ''] || (culture && CULTURE_PAVEMENT[culture]) || 'earth';
+const culturePavement = (culture: string | undefined, era?: string): RoadPavement => ERA_PAVEMENT[era ?? cultureEra(culture) ?? ''] || (culture && CULTURE_PAVEMENT[culture]) || 'earth';
 
 /** A settlement as the regional roads see it. */
-export interface PavementSite {
+interface PavementSite {
   x: number;
   y: number;
   pavement: RoadPavement;
@@ -39,16 +39,8 @@ export function pavementSites(places: readonly Place[]): PavementSites | undefin
   if (!sites.some(s => s.pavement !== 'earth')) return undefined;
   return { key: sites.map(s => `${Math.round(s.x)},${Math.round(s.y)},${s.pavement}`).join(';'), sites };
 }
-const layoutSites = new WeakMap<readonly Layout[], PavementSites | null>();
-/** The sites of the generated towns (3D view, benches). */
-export function layoutPavementSites(layouts: readonly Layout[] | undefined): PavementSites | undefined {
-  if (!layouts?.length) return undefined;
-  let sites = layoutSites.get(layouts);
-  if (sites === undefined) layoutSites.set(layouts, (sites = pavementSites(layouts as readonly (Layout & { era?: string })[]) ?? null));
-  return sites ?? undefined;
-}
 /** Surface of a regional road at one point: that of the nearest settlement. */
-export function pavementAt(sites: PavementSites | undefined, x: number, y: number): RoadPavement {
+function pavementAt(sites: PavementSites | undefined, x: number, y: number): RoadPavement {
   if (!sites) return 'earth';
   let best = Infinity,
     out: RoadPavement = 'earth';

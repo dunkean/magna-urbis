@@ -240,7 +240,7 @@ export class GroundProducts implements Ground {
       mapWidth: t.width,
       climate: climateOf(effective as TerrainSettings),
       climateZone: effective.climateZone,
-      ...underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements, world.landuse?.farmsteads),
+      ...underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements),
       v2Season: r.ground.season,
       v2Calendar: r.ground.calendar,
       globalMin: t.globalMinHeight,

@@ -8,7 +8,7 @@ import { PALETTES, MapStyle, Palette } from './styles';
 /** Label font stack per style (defined with the style tokens in styles.ts). */
 export const FONT_STACKS: Record<MapStyle, string> = Object.fromEntries((Object.keys(PALETTES) as MapStyle[]).map(k => [k, PALETTES[k].fontFamily])) as Record<MapStyle, string>;
 
-export type LabelShape = 'point' | 'area' | 'path';
+type LabelShape = 'point' | 'area' | 'path';
 export type Symbol = 'dot' | 'ring' | 'cross' | 'tri' | 'square';
 
 export interface KindStyle {

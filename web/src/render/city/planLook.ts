@@ -5,13 +5,11 @@ import { cityPaletteLook, defaultTownInk, nightTownInk, type TownInk } from '../
  * Part of the town's look (city/look.ts). Each rule returns the ordered paint operations of one element for one frame
  * state (`PlanFrame`: view, level of detail, palette, ground blend, season); widths are CSS pixels. The
  * Canvas town (cityCanvas.ts drawCitySteps) turns each operation into one batched fill or stroke; the GPU town
- * (cityGlStyle.ts) folds the same operations into its per-feature colour tables. Neither holds a colour of its own.
+ * (gl/styleTables.ts) folds the same operations into its per-feature colour tables. Neither holds a colour of its own.
  */
-import type { Shape } from '../../../../rust/bridge/urban';
 import type { CityBlock, CityDistrict, CityLayers, CityLod, CityPalette, CityParcel, CityView } from './model/contract';
 import { groundRoadLook, type RoadLook } from '../composition';
 import { blendLine, blendTone, blendsGround, groundWash, isBlended, naturalGroundWash, type BlendTone, type Wash, type WashKind } from '../groundBlend';
-import { washAt } from '../groundTone';
 import { nightRoof } from '../cityNight';
 import { URBAN_SNOW, mapGroundSnow, mapLandSnow } from '../seasonPalette';
 import { funeraryLandFill } from '../cityRoles';
@@ -22,7 +20,7 @@ import { PAINTED_YARD, paintedPlan, type PlanPath } from './planPath';
 
 // ---------------------------------------------------------------- palettes
 export const ZONE_COLORS: Record<string, string> = { core: '#dfb973', middle: '#bfa4ca', edge: '#91bdc5', faubourg: '#a0bc84', village: '#dfb973' };
-export const PAPER = '#f2ead8';
+const PAPER = '#f2ead8';
 let snowedInk: { source: TownInk; snow: number; table: TownInk } | undefined;
 function snowedPlan({ ink, snow: retention }: NonNullable<ReturnType<typeof cityPaletteLook>['engravedPlan']>): TownInk {
   const snow = mapGroundSnow();
@@ -159,7 +157,7 @@ interface PlanFrame extends PlanFrameInput {
   outline: string;
   /** Plan line width, CSS px. */ lineWidthPx: number;
   /** Natural ground by day: squares and markets are trodden where the land under them is snowed (pushSlush). */ slush: boolean;
-  wash(kind: WashKind, shape: Shape): Wash;
+  wash(kind: WashKind): Wash;
 }
 /** Plan line width for the width setting (CSS px). */
 export const planLineWidthPx = (width: number): number => Math.max(0.2, width);
@@ -190,12 +188,12 @@ export function planFrame(o: PlanFrameInput): PlanFrame {
     lineWidthPx: planLineWidthPx(o.width),
     // Squares and markets of a snowed town are trodden like its main streets (natural grounds only).
     slush: naturalGround && !night && !o.planPath,
-    wash(kind, shape) {
+    wash(kind) {
       if (material) {
         const w = groundWash(kind, 'earth');
         return { color: w.color, alpha: Math.min(0.8, w.alpha * 1.8) };
       }
-      const raw = washAt(kind, tone, shape),
+      const raw = groundWash(kind, tone),
         w = naturalGround && !o.planPath ? naturalGroundWash(raw, kind) : raw;
       return night ? { ...w, color: nightRoof(w.color, parchment) } : w;
     },
@@ -204,10 +202,10 @@ export function planFrame(o: PlanFrameInput): PlanFrame {
 
 // ---------------------------------------------------------------- footprint (far)
 /** Far level: the urban footprint as one tint (a wash when blended), hatched on parchment. Empty when blocks are off. */
-export function footprintOps(f: PlanFrame, shape: Shape): PaintOp[] {
+export function footprintOps(f: PlanFrame): PaintOp[] {
   if (!f.layers.blocks) return [];
   if (f.blend) {
-    const w = f.wash('footprint', shape);
+    const w = f.wash('footprint');
     return [
       { stroke: w.color, widthPx: 2.2, alpha: w.alpha * 0.35, feather: true },
       { fill: w.color, alpha: w.alpha },
@@ -242,7 +240,7 @@ export function blockOps(f: PlanFrame, b: CityBlock, hideLotLines: boolean | und
   const stroke = (view === 'buildings' && lod !== 'close') || !blockLine ? undefined : f.outline;
   if (f.blend && fill) {
     // Blended: one translucent wash (a wider low-alpha stroke of the same colour feathers the edge), faint lot lines only up close.
-    const w = f.wash(reserve ? 'reserve' : b.kind === 'common' ? 'common' : b.kind === 'place' ? 'place' : 'block', b.shape),
+    const w = f.wash(reserve ? 'reserve' : b.kind === 'common' ? 'common' : b.kind === 'place' ? 'place' : 'block'),
       a = w.alpha * (b.peripheral && view !== 'buildings' ? 0.7 : 1),
       ops: PaintOp[] = [];
     if (!f.textured || !isPlaza(b.kind)) ops.push({ stroke: w.color, widthPx: 2.2, alpha: a * 0.4, cap: 'round', feather: true });
@@ -302,7 +300,7 @@ export function parcelOps(f: PlanFrame, p: CityParcel, hideLotLines: boolean | u
   const ops: PaintOp[] = [];
   if (f.blend && (view === 'parcels' || view === 'buildings')) {
     const kind: WashKind = use === 'garden' ? 'garden' : use === 'reserve' ? 'reserve' : use === 'common' ? 'common' : use === 'market' ? 'market' : use === 'place' ? 'place' : 'parcel';
-    const w = f.wash(kind, p.shape),
+    const w = f.wash(kind),
       a = w.alpha * (p.peripheral ? 0.7 : 1),
       ground = kind === 'parcel' || kind === 'reserve';
     // Plain lots add no wash over the block's (the buildings stand on it); gardens, commons and squares stack theirs.

@@ -71,7 +71,7 @@ export interface TextureLayer {
   areas: TextureArea[];
   index: TileIndex;
 }
-export interface FurrowArea {
+interface FurrowArea {
   poly: Polygon;
   holes?: Polygon[];
   strips: Polygon[];
@@ -152,7 +152,7 @@ export const CAMP_FENCE_W: Record<string, number> = { 'kraal-fence': 1.1, 'yard-
 /** Fences drawn as fences (same table as urban.ts): [rail width, post width, post length, gap] in meters. */
 export const FENCE_STYLE: Record<string, [number, number]> = { 'yard-fence': [0.16, 0.55], 'pen-fence': [0.14, 0.45], 'orda-fence': [0.2, 0.7], palisade: [0.3, 1.05], 'kraal-fence': [0.3, 1.15] };
 /** Plan-line kinds with their own rule (anything else falls back to the wall-like stroke). */
-export const URBAN_SPECIAL_LINES = [
+const URBAN_SPECIAL_LINES = [
   'moat',
   'canal',
   'hedge',
@@ -180,7 +180,7 @@ export const URBAN_SPECIAL_LINES = [
 export const URBAN_LINE_KINDS: readonly string[] = [...URBAN_SPECIAL_LINES, ...Object.keys(WALL_LINE_W), ...Object.keys(CAMP_FENCE_W)];
 
 export const LAND_ORDER: LandKind[] = ['meadow', 'marsh', 'pasture', 'commons', 'forest', 'garden', 'orchard', 'field'];
-export const TEXTURE_KINDS: LandKind[] = ['forest', 'orchard', 'meadow', 'pasture', 'marsh', 'commons'];
+const TEXTURE_KINDS: LandKind[] = ['forest', 'orchard', 'meadow', 'pasture', 'marsh', 'commons'];
 
 function polyLayer(name: string, polys: Polygon[], mapSize: number, tile: number, holes?: (Polygon[] | undefined)[]): PolyLayer {
   return { name, polys, holes, index: new TileIndex(mapSize, tile, boxesOf(polys), 'center') };
@@ -760,7 +760,7 @@ export function hash3(x: number, y: number, salt: number): number {
   return (h >>> 0) / 4294967296;
 }
 
-export function pointInPoly(p: Polygon, x: number, y: number): boolean {
+function pointInPoly(p: Polygon, x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
     const a = p[i],

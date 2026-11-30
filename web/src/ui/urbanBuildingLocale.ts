@@ -69,7 +69,6 @@ const choices: Record<string, Record<string, Words>> = {
 };
 const buttons: Record<string, Words> = {
   '[data-programme-apply]':['Appliquer le programme au plan','Apply program to plan','将规划应用于方案','Aplicar programa al plan','Aplicar programa ao plano'],
-  '[data-building-house-bench]':['Ouvrir le banc Maisons','Open Houses bench','打开房屋工作台','Abrir taller de casas','Abrir bancada de casas'],
   '[data-programme-functions-auto]':['Revenir au profil culturel automatique','Restore automatic cultural profile','恢复自动文化配置','Restablecer el perfil cultural automático','Restaurar o perfil cultural automático'],
   '[data-programme-period-clear]':['Retirer le filtre d’époque','Clear period filter','清除时期筛选','Quitar filtro de época','Remover filtro de período'],
   '[data-condition-reset]':['État et vacance non précisés','Leave state and vacancy unspecified','不指定状态和空置率','Dejar estado y vacancia sin especificar','Deixar estado e vacância não especificados'],
@@ -77,7 +76,6 @@ const buttons: Record<string, Words> = {
 const headings: Record<string, Words> = {
   'Culture, époque et ressources':['Culture, époque et ressources','Culture, period and resources','文化、时期与资源','Cultura, época y recursos','Cultura, período e recursos'],
   'Implantation et niveaux':['Implantation et niveaux','Placement and levels','布局与楼层','Implantación y niveles','Implantação e níveis'],
-  'Modèle du banc Maisons':['Modèle du banc Maisons','Houses bench model','房屋工作台模型','Modelo del taller de casas','Modelo da bancada de casas'],
   'Refus d’implantation':['Refus d’implantation','Placement refusals','布局拒绝','Rechazos de implantación','Recusas de implantação'],
   'Déficits architecturaux déclarés':['Déficits architecturaux déclarés','Reported architectural deficits','已报告的建筑缺口','Déficits arquitectónicos declarados','Déficits arquitetônicos declarados'],
   'État du lieu et vacance':['État du lieu et vacance','Place condition and vacancy','地点状态与空置率','Estado del lugar y vacancia','Estado do local e vacância'],
@@ -127,7 +125,7 @@ export function setupUrbanBuildingLocale(programme: HTMLElement, panel: HTMLElem
     const projection=panel.querySelector<HTMLElement>('[data-building-3d]'); if(projection)projection.textContent=silhouettes?urbanText(['Vue 3D','3D view','三维视图','Vista 3D','Visão 3D']):'3D';
     const seed=panel.querySelector<HTMLInputElement>('[data-building-seed]'); if(seed)seed.placeholder=urbanText(['Graine des parcelles','Parcel seed','地块种子','Semilla de parcelas','Semente dos lotes']);
     const floors=panel.querySelector<HTMLInputElement>('[data-building-floors]'); if(floors)floors.placeholder=urbanText(['Selon la recette','According to recipe','按配方','Según la receta','Conforme a receita']);
-    const model=panel.querySelector<HTMLInputElement>('[data-building-house-model]'); if(model)model.placeholder=urbanText(['Code replay ou lien du banc Maisons','Replay code or Houses bench link','重放代码或房屋工作台链接','Código de reproducción o enlace del taller de casas','Código de replay ou link da bancada de casas']);
+    const model=panel.querySelector<HTMLInputElement>('[data-building-house-model]'); if(model)model.placeholder=urbanText(['Code du modèle','Building replay code','建筑重放代码','Código de reproducción del edificio','Código de replay do edifício']);
     for(const [selector, words] of [
       ['[data-building-visible]',['Afficher les bâtiments','Show buildings','显示建筑','Mostrar edificios','Mostrar edifícios']],
       ['[data-building-fit]',['Adapter les dimensions au lot','Fit dimensions to the lot','调整尺寸以适应地块','Adaptar dimensiones a la parcela','Ajustar dimensões ao lote']],

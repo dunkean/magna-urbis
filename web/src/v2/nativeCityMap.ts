@@ -17,10 +17,10 @@ import type { View } from '../render/view';
 import type { ExportLayers } from '../render/exportLayers';
 import { viewRect } from '../render/view';
 import { buildCityBuildings, buildCityScene, cityGroundSubjects, drawCity, drawCitySteps, selectCityLod, type Box, type CityBuilding, type CityBuildings, type CityFrameStats, type CityLayers, type CityLod, type CityScene } from '../render/cityCanvas';
-import { DEFAULT_LAYERS } from '../render/cityGlStyle';
+import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
 import { CityGlComposite, cityGlDrawOptions, liveBuildingSet, mergeCityBuildings, mergeCityPlans } from '../render/cityGlView';
 import { LiveCrownCells, type CityCanopy } from '../render/cityGrove';
-import type { CityGlFrame } from '../render/cityGl';
+import type { CityGlFrame } from '../render/city/gl/contract';
 import { cityGlBlockReason, usesNativeHouseRenderer } from '../render/cityContract';
 import { getRenderMode, onRenderMode, reportRenderStats } from '../render/renderMode';
 import { UrbanBuildingLodRenderer, type BuildingRenderMetrics, type BuildingViewport } from '../render/urbanBuildingLod';
@@ -40,7 +40,8 @@ import { buildCityBuildingsParallel, clipCityGroundAhead, releaseCityBuildingWor
 import { cityGroundFor } from '../render/cityGround';
 import { activityScene, activitySitesOf, drawInstallations } from './activitySites';
 import type { LiveCityEnv, LiveLayer } from '../render/live/contract';
-import { createLiveCityLayer, type LiveCityLayer, type LiveCityTowns } from '../render/live/cityLayer';
+import { createLiveCityLayer } from '../render/city/live/townLayer';
+import type { LiveCityLayer, LiveCityTowns } from '../render/city/live/contract';
 import { createStepwiseTown, type NativeCityStepwise } from '../render/city/canvas/stepwiseTown';
 import { countWork } from '../render/workCount';
 import { updateYardEnclosures } from '../render/cityLotEnclosures';
@@ -93,7 +94,7 @@ export interface NativeCityMap {
   building(id: string): CityBuilding | undefined;
   /** Uploads the WebGL2 plan a frame with this appearance would use, if any (exports draw synchronously). */
   prepare(appearance: ResolvedAppearance, visibility?: Partial<ExportLayers>): Promise<void>;
-  /** The towns as a layer of the live compositor (render/live/cityLayer.ts), bound to its shared WebGL2 context: retained
+  /** The live town layer uses the compositor's shared WebGL2 context and retains
    * meshes drawn while the view moves. Undefined without towns. Disposed with this map at the latest. */
   createLiveLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, previous?: LiveLayer): LiveLayer | undefined;
   dispose(): void;
@@ -389,8 +390,7 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
   const offRenderMode = onRenderMode(invalidate);
   /** Why this frame cannot use WebGL2 before any upload (null: it can). Partial exports (streets only,
    * no buildings...) keep Canvas 2D, which honours each layer switch. */
-  const glBlockReason = (appearance: ResolvedAppearance, visibility: Partial<ExportLayers>): string | null =>
-    visibility.city === false || visibility.roads === false || visibility.streets === false ? 'export-layers' : cityGlBlockReason({ mode: getRenderMode(), appearance, palette: appearance.city.palette, ready: true });
+  const glBlockReason = (appearance: ResolvedAppearance, visibility: Partial<ExportLayers>): string | null => (visibility.city === false || visibility.roads === false || visibility.streets === false ? 'export-layers' : cityGlBlockReason(getRenderMode(), appearance));
   /** Creates the GL layer and starts the merged upload; true once it can draw. */
   function prepareGl(): boolean {
     gl ??= new CityGlComposite(invalidate);

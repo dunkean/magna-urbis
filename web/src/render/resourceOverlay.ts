@@ -5,8 +5,8 @@ import type { ActivitySite } from '../../../rust/bridge/settlements';
 import type { ResourceOverlay } from './displayDiagnostics';
 
 type Rgb = readonly [number, number, number];
-export const ROCK_COLORS: Record<string, Rgb> = { granite: [222, 140, 150], limestone: [238, 224, 170], sandstone: [214, 150, 70], marl: [150, 150, 70], basalt: [70, 72, 82], metamorphic: [150, 110, 190], ultrabasic: [60, 150, 90], evaporite: [190, 225, 240] };
-export const DRAINAGE_COLORS: readonly Rgb[] = [
+const ROCK_COLORS: Record<string, Rgb> = { granite: [222, 140, 150], limestone: [238, 224, 170], sandstone: [214, 150, 70], marl: [150, 150, 70], basalt: [70, 72, 82], metamorphic: [150, 110, 190], ultrabasic: [60, 150, 90], evaporite: [190, 225, 240] };
+const DRAINAGE_COLORS: readonly Rgb[] = [
   [0, 0, 0],
   [30, 60, 130],
   [90, 140, 200],
@@ -86,8 +86,8 @@ export function resourcePixels(grid: ResourceGrid, id: ResourceOverlay, potentia
   return out;
 }
 
-export const DEPOSIT_COLORS: Record<string, string> = { bog_iron: '#8a4b2a', local_ironstone: '#b5472f', small_pb_ag: '#6b7a8f', small_sn: '#7d6fb0', small_coal: '#222222', salt_spring: '#3fb6c9', gypsum_quarry: '#d9d4c5', placer_au: '#e0b400', placer_sn: '#9a7fd0' };
-export const ANCHOR_COLORS: Record<string, string> = {
+const DEPOSIT_COLORS: Record<string, string> = { bog_iron: '#8a4b2a', local_ironstone: '#b5472f', small_pb_ag: '#6b7a8f', small_sn: '#7d6fb0', small_coal: '#222222', salt_spring: '#3fb6c9', gypsum_quarry: '#d9d4c5', placer_au: '#e0b400', placer_sn: '#9a7fd0' };
+const ANCHOR_COLORS: Record<string, string> = {
   quarry: '#6e6e6e',
   clay_pit: '#b8703c',
   peat_cut: '#5b3a21',
@@ -102,7 +102,7 @@ export const ANCHOR_COLORS: Record<string, string> = {
   salt: '#e8f4f8',
 };
 /** Site category of an anchor kind (colour group of the `res-sites` layer). */
-export const SITE_CATEGORIES: Record<string, { category: string; color: string }> = {
+const SITE_CATEGORIES: Record<string, { category: string; color: string }> = {
   quarry: { category: 'extraction', color: '#7a5c3a' },
   clay_pit: { category: 'extraction', color: '#7a5c3a' },
   peat_cut: { category: 'extraction', color: '#7a5c3a' },

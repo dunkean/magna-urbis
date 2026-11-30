@@ -582,9 +582,8 @@ function bakeHorizon(ring: RingLight): void {
 /** Ring texels for a height layer under a light at `azimuth` (degrees clockwise from north). The first call bakes
  * the horizon of that light at once (view preparation); a later change of azimuth bucket keeps the current texels,
  * bakes the new horizon off the frame path and calls `changed` (once) when a new revision is ready to upload. */
-export function shoreRingPixels(layer: ForestBeachLayer, azimuth: number, changed?: () => void): ShoreRingPixels {
-  const grid = shoreRingFor(layer),
-    bucket = lightBucket(azimuth);
+export function shoreRingPixels(layer: ForestBeachLayer, grid: ShoreRingGrid, azimuth: number, changed?: () => void): ShoreRingPixels {
+  const bucket = lightBucket(azimuth);
   let ring = ringLights.get(grid);
   if (!ring) {
     const relief = reliefFieldFor(layer),

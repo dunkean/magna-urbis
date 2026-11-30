@@ -83,7 +83,7 @@ const footprint: Record<string, Words> = {
   gapSize:['Taille des coupures (m)','Gap size (m)','间隙大小（米）','Tamaño de interrupciones (m)','Tamanho das lacunas (m)'],
 };
 const options: Record<string, Record<string, Words>> = {
-  composition:{settlement:['Agglomération complète','Complete settlement','完整聚落','Asentamiento completo','Povoado completo'], district:['Secteur isolé · ancien banc','Single sector · legacy bench','单个分区 · 旧工作台','Sector aislado · banco antiguo','Setor isolado · bancada antiga']},
+  composition:{settlement:['Agglomération complète','Complete settlement','完整聚落','Asentamiento completo','Povoado completo'], district:['Secteur isolé','Single sector','单个分区','Sector aislado','Setor isolado']},
   portType:{auto:['Selon la culture (tirage)','From the culture (seeded)','按文化（随机）','Según la cultura (sorteo)','Conforme a cultura (sorteio)'], bare:['Quais et jetées nus','Bare quays and piers','仅码头与栈桥','Muelles y espigones desnudos','Cais e molhes simples'],
     'merchant-quay':['Quais marchands','Merchant quays','商贸码头','Muelles mercantes','Cais mercantes'], 'fishing-harbour':['Port de pêche','Fishing harbour','渔港','Puerto pesquero','Porto de pesca'], 'small-craft-basin':['Bassin de petites embarcations','Small-craft basin','小船港池','Dársena de embarcaciones menores','Doca de pequenas embarcações'],
     shipyard:['Chantier naval','Shipyard','造船厂','Astillero','Estaleiro'], staithe:['Quai fluvial','River staithe','河岸码头','Muelle fluvial','Cais fluvial'], 'canal-port':['Port de canal','Canal port','运河港','Puerto de canal','Porto de canal'], 'mole-harbour':['Port à môle','Mole harbour','防波堤港','Puerto con muelle de abrigo','Porto com molhe'],
@@ -144,7 +144,7 @@ const summaries: Record<string, Words> = {
   'Rues et relief':['Rues et relief','Streets and terrain','街道与地形','Calles y relieve','Ruas e relevo'],
   'Tous les paramètres natifs':['Tous les paramètres natifs','All native parameters','所有原生参数','Todos los parámetros nativos','Todos os parâmetros nativos'],
   'Profil culturel du plan · surcharge':['Profil culturel du plan · surcharge','Plan cultural profile · override','规划文化配置 · 覆盖','Perfil cultural del plan · sustitución','Perfil cultural do plano · substituição'],
-  'Secteur isolé · ancien banc':['Secteur isolé · ancien banc','Single sector · legacy bench','单个分区 · 旧工作台','Sector aislado · banco antiguo','Setor isolado · bancada antiga'],
+  'Secteur isolé':['Secteur isolé','Single sector','单个分区','Sector aislado','Setor isolado'],
   'Recettes du plan':['Recettes du plan','Plan recipes','规划配方','Recetas del plan','Receitas do plano'],
   'Pentes et escaliers':['Pentes et escaliers','Slopes and stairs','坡度与楼梯','Pendientes y escaleras','Inclinações e escadas'],
   'Paramètres natifs des rues et îlots':['Paramètres natifs des rues et îlots','Native street and block settings','原生街道与街区参数','Parámetros nativos de calles y manzanas','Parâmetros nativos de ruas e quadras'],

@@ -86,7 +86,7 @@ function extendLandColors(rgb: Uint8Array, terrain: TerrainData): void {
 }
 
 /** Match the working application's Canvas stroke weights at the current zoom. */
-export function terrainContourWidths(style: TerrainStyle, scale: number): { thin: number; index: number } {
+function terrainContourWidths(style: TerrainStyle, scale: number): { thin: number; index: number } {
   const pal = terrainStyle(style).palette;
   return { thin: mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale) * scale, index: mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, pal.contourIndexW / 1.6) * scale };
 }
@@ -176,8 +176,7 @@ export function renderTerrainCanopy(
   return `<image width="${terrain.width}" height="${terrain.width}" href="${pngDataUrl(encodePng(rgba, n, n, 4, 1))}"/>`;
 }
 
-/** Transitional renderer adapter. Rust never depends on the legacy World schema. */
-/** settings.forest: display-only Render3D forest raster input (field, occupation); absent keeps the legacy canopy. */
+/** Paint the retained raster with the selected terrain style and optional forest field. */
 export function renderRustTerrain(
   terrain: TerrainData,
   style: TerrainStyle,

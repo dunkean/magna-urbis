@@ -13,10 +13,3 @@ const initial = ((): RendererOverride | undefined => {
 export function rendererOverride(): RendererOverride | undefined {
   return bakedGroundRequested ? 'webgl' : initial;
 }
-
-/** Carries the page's renderer override into a query built from scratch. */
-export function keepRendererOverride(params: URLSearchParams): URLSearchParams {
-  if (initial) params.set('renderer', initial);
-  if (bakedGroundRequested) params.set('ground', 'baked');
-  return params;
-}

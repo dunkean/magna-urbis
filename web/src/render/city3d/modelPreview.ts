@@ -88,7 +88,7 @@ export function modelPreviewFixture(id: string) {
   };
   const composition = presetComposition('atlas');
   composition.quality = 'full';
-  const appearance = { style: 'atlas' as const, renderer: 'bench' as const, composition, city: { exaggeration: 1, trees3d: false, refinement: 'source' as const } };
+  const appearance = { style: 'atlas' as const, renderer: 'composite' as const, composition, city: { exaggeration: 1, trees3d: false, refinement: 'source' as const } };
   const resolved = resolveStyle(appearance, { mapStyle: 'atlas' }, { nativeCities: true, nativeTerrain: true, buildings: true }, 'view3d');
   const scene = siteVisualScene(sites);
   keepProceduralPreview(scene.buildings[1]);

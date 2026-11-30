@@ -3,7 +3,7 @@
  * footprint, a short body and a dome) is drawn as a giant amanita of the Underdark's mushroom family
  * (render/fungusForms.ts): the cap is the roof, broad and nearly flat on top with pale warts, overhanging the footprint;
  * its underside is a deep rounded gill skirt that hangs below the rim; a ring (annulus) circles the stem. The body is
- * the stem and keeps its doors and windows (city3dMeshes.ts volumeDetails). Heights follow the massing: the gills
+ * the stem and keeps its doors and windows. Heights follow the massing: the gills
  * meet the stem at the eave, the top is at eave + rise. One building stays one building: only the roof faces change.
  */
 import { FUNGUS_AMANITA } from './fungusForms';

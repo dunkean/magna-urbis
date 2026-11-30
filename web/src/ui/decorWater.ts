@@ -22,7 +22,7 @@ const tapered = new WeakMap<Decor, string>();
 /** Water material is produced by the water chain and retained during capture. */
 export function retainedWaterMaterial(decor: Decor): RetainedWaterMaterial {
   const material = decor.meta.waterMaterial;
-  if (!material) throw new Error('Decor has no retained water material; recapture it from Terrain Bench.');
+  if (!material) throw new Error('Decor has no retained water material; export the terrain again.');
   return material;
 }
 
@@ -38,7 +38,7 @@ export function decorWaterSvg(decor: Decor, style: TerrainStyle, showLakes = tru
   return waterAppearanceSvg(geometry, showLakes ? retainedWaterMaterial(decor) : undefined, style, showLakes, colors);
 }
 
-export function waterAppearanceSvg(geometry: string, source: RetainedWaterMaterial | undefined, style: TerrainStyle, showLakes = true, colors?: RenderColors): string {
+function waterAppearanceSvg(geometry: string, source: RetainedWaterMaterial | undefined, style: TerrainStyle, showLakes = true, colors?: RenderColors): string {
   const colour = hydrologyWaterColour(style, colors);
   // Water geometry is an appearance-neutral group. Explicit fills from older
   // exporters are normalized too, including non-atlas source colors.

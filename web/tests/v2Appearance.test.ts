@@ -17,7 +17,7 @@ const effectsComposition = (change: (c: CompositionRecipe) => void): Composition
 const complete = (): V2Appearance => ({
   style: 'parchment',
   terrainStyle: 'render-v2',
-  renderer: 'bench',
+  renderer: 'composite',
   contours: false,
   landuse: false,
   labels: false,
@@ -196,7 +196,5 @@ describe('V2 appearance recipes and export snapshots', () => {
     expect(snapshot).toMatchObject({ width: 1600, style: 'night', contours: false, labels: false, legend: false, cartouche: false, vegetation: 'canopy', layers: { water: false, decor: false }, brushes: sources });
     expect(svgOptionsForDisplay(snapshot, { painted: false }).brushes).toBeUndefined();
     expect(() => svgOptionsForDisplay({}, { painted: true })).toThrow('still loading');
-    const legacy = { width: 3000, contours: false, brushes: sources };
-    expect(svgOptionsForDisplay(legacy)).toBe(legacy);
   });
 });

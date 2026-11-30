@@ -69,7 +69,7 @@ export function neuralServerForSource(source?: TerrainSource, override?: string 
   return server;
 }
 /** Sketch climate (`crates/neural/src/sketch.rs`): T °C at sea level, σT °C × 100, rain mm, rain CV %. */
-/** Network properties of the neural chain (former neural bench). */
+/** Network properties of the neural terrain pipeline. */
 export interface NeuralTuning {
   landScale: number;
   steps: number;
@@ -155,7 +155,7 @@ export interface TerrainSettings {
   erosionTuning?: ErosionTuning;
   /** Independent compact noise / erosion / Phasor source; legacy sources ignore this block. */
   phasor?: PhasorSettings;
-  /** Bench recipe; absent preserves the historical generators. */
+  /** Terrain recipe. When omitted, generation uses the selected source defaults. */
   procedural?: ProceduralRecipe;
 }
 export const climateOf = (settings: TerrainSettings): ClimateValues => settings.climateValues ?? CLIMATE_VALUES[settings.climate ?? 'temperate'];
@@ -573,7 +573,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
     }
     // A geographic source still awaiting its coast cut needs positive land elevations.
     // A finished coast must instead keep its signed seabed through Phasor, wind and conditioning.
-    if (retainSea) return height.map((h, i) => input[i] <= 0 ? input[i] : Math.max(0.3, h));
+    if (retainSea) return height.map((h, i) => (input[i] <= 0 ? input[i] : Math.max(0.3, h)));
     return settings.procedural && height.some(h => h < 0.3) ? height.map(h => Math.max(0.3, h)) : height;
   };
   // Handle compilation failure immediately while preparation runs synchronously.

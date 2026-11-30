@@ -10,7 +10,7 @@ import { coastalRiverMouths } from '../render/riverMouths';
 import { waterRings } from '../../../rust/bridge/urbanGeography';
 import { encodeDecor, rasterStats, type Decor, type DecorMeta } from './decor';
 
-/** Default classification of a Terrain Bench map; the batch exporter adds its own tags. */
+/** Default map classification; the batch exporter adds its own tags. */
 function tagsOf(settings: TerrainSettings, output: SettlementOutput, roadConfig: RoadConfig | null): Record<string, string> {
   const mask = settings.coastMask ?? 0,
     coasts = COAST_DIRECTIONS.filter((_, i) => mask & (1 << i));

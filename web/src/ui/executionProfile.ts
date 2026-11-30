@@ -17,7 +17,7 @@ const executionText: Record<Locale, { label: string; aria: string; stale: string
     label: 'Exécution',
     aria: 'Profil d’exécution',
     stale: 'à actualiser',
-    staleTitle: 'Moteur Rust connecté mais ancien. Reconstruisez le moteur local puis relancez les bancs.',
+    staleTitle: 'Moteur Rust connecté mais ancien. Reconstruisez le moteur local puis rechargez la page.',
     connected: 'Moteur Rust natif connecté · villes et maisons disponibles',
     offline: 'hors ligne',
     offlineTitle: 'Lancez npm run start:local depuis web/.',

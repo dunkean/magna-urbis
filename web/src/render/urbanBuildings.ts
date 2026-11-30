@@ -4,9 +4,7 @@ import { houseMaterialPatterns, renderHouseExteriorSvg, type HouseExterior, PAPE
 import { polygonArea } from '../gen/core/geom';
 import { buildingPaint, URBAN_FUNCTION_LABELS, type UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { UrbanBuildingLodRenderer, buildingRoofRidges, type BuildingLod, type BuildingViewport } from './urbanBuildingLod';
-
-export const buildingSurfacePath = surfacePath;
-export function buildingHeight(building: PlacedBuilding): number {
+function buildingHeight(building: PlacedBuilding): number {
   return building.cartographic?.height_m ?? building.volumes.reduce((height, v) => Math.max(height, v.z_m + v.wall_height_m + v.roof_height_m - building.ground_z_m), 0);
 }
 export interface UrbanBuildingsSvgOptions {

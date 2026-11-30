@@ -3,10 +3,12 @@
 import { mergePlanGeometrySteps } from './city/gl/mergePlan';
 import { groupBuildings, type BuildingSet } from './city/gl/buildingSet';
 import { SpatialBins, type Box, type CityBuildings, type CityLayers, type CityLod, type CityPalette, type CityRoofs, type CityScene, type CityView } from './cityCanvas';
-import { cityGlOverlayLayers, createCityGlRenderer, type CityGlDrawOptions, type CityGlFrame, type CityGlRenderer } from './cityGl';
+import { cityGlOverlayLayers } from './city/gl/hostTools';
+import { createCityGlRenderer } from './city/gl/renderer';
+import type { CityGlDrawOptions, CityGlFrame, CityGlRenderer } from './city/gl/contract';
 import type { RenderColors } from './customColors';
 /** `?cityGl=software`: accept a software WebGL2 (headless SwiftShader checks of the GPU look), in both pages. */
-export const CITY_GL_SOFTWARE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('cityGl') === 'software';
+const CITY_GL_SOFTWARE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('cityGl') === 'software';
 
 /** One city frame as both pages describe it; mapped once to the cityGl options. */
 export interface CityGlViewFrame {
@@ -70,7 +72,7 @@ function concat(parts: readonly (ArrayLike<number> | undefined)[], lengths: read
  * buildings are read, never mutated. */
 export const mergeCityPlans = (parts: readonly { plan: CityScene; buildings?: CityBuildings }[]): { plan: CityScene; buildings: CityBuildings } => runSteps(mergeCityPlansSteps(parts));
 /** `mergeCityPlans` in resumable steps (live compositor: merged a few milliseconds at a time). */
-export function* mergeCityPlansSteps(parts: readonly { plan: CityScene; buildings?: CityBuildings }[]): Generator<void, { plan: CityScene; buildings: CityBuildings }> {
+function* mergeCityPlansSteps(parts: readonly { plan: CityScene; buildings?: CityBuildings }[]): Generator<void, { plan: CityScene; buildings: CityBuildings }> {
   const { plan } = yield* mergePlanGeometrySteps(parts.map(p => p.plan));
   return { plan, buildings: yield* mergeCityBuildingsSteps(parts) };
 }
@@ -83,7 +85,7 @@ export function liveBuildingSet(parts: readonly { plan: CityScene; buildings?: C
   return groupBuildings(parts);
 }
 /** `mergeCityBuildings` in resumable steps. */
-export function* mergeCityBuildingsSteps(parts: readonly { plan: CityScene; buildings?: CityBuildings }[]): Generator<void, CityBuildings> {
+function* mergeCityBuildingsSteps(parts: readonly { plan: CityScene; buildings?: CityBuildings }[]): Generator<void, CityBuildings> {
   const items: CityBuildings['items'] = [],
     byId = new Map<string, number>(),
     itemShift: number[] = [];

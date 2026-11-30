@@ -3,6 +3,8 @@ import { defineConfig } from 'knip/config';
 // These tools load named exports through computed browser URLs or tsx's tsImport.
 // Keep the edges at symbol granularity so the other exports still get checked.
 type DynamicToolImports = [
+  // scripts/build_fantasy_painter.mjs exposes this name to the Neural Earth viewer.
+  typeof import('../rust/bridge/fantasyPainting').paintingCanvas,
   // scripts/benchmark_compact_terrain.mjs and scripts/check_procedural_stages.mjs
   typeof import('../rust/bridge/terrainCompactErosion').generateCompactTerrain,
   // scripts/houses_render_check.mjs

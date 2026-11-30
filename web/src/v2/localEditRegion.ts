@@ -21,7 +21,7 @@ export interface EditRect {
 }
 /** Reach of a changed element on the shaped ground: the bank of a sunk building (16 m), a lot's bank (4 m) and a
  * street's levelled margin (3 m), rounded up. */
-export const EDIT_MARGIN = 24;
+const EDIT_MARGIN = 24;
 /** Beyond this share of the map the region is no saving: the products are made again whole. */
 const MAX_SHARE = 0.25;
 
@@ -167,12 +167,12 @@ function pushBox(box: EditRect | undefined, out: EditRect[]): void {
 }
 const grow = (r: EditRect, d: number): EditRect => ({ x0: r.x0 - d, y0: r.y0 - d, x1: r.x1 + d, y1: r.y1 + d });
 const union = (a: EditRect | undefined, b: EditRect | undefined): EditRect | undefined => (!a ? b : !b ? a : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
-export const rectsOverlap = (a: EditRect, b: EditRect): boolean => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+const rectsOverlap = (a: EditRect, b: EditRect): boolean => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
 /** Whether a box meets any of the rectangles. */
 export const meetsRects = (box: EditRect, rects: readonly EditRect[]): boolean => rects.some(r => rectsOverlap(box, r));
 
 /** Overlapping boxes joined until none overlap. */
-export function mergeRects(boxes: readonly EditRect[]): EditRect[] {
+function mergeRects(boxes: readonly EditRect[]): EditRect[] {
   const out = boxes.map(b => ({ ...b }));
   for (let merged = true; merged;) {
     merged = false;

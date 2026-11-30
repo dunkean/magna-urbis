@@ -18,7 +18,7 @@ export interface DisplayProgram {
   /** Created synchronously (a capture that could not wait). */
   sync?: boolean;
 }
-export interface DisplayEvent {
+interface DisplayEvent {
   what: string;
   why: string;
   at: number;

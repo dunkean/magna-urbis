@@ -3,12 +3,12 @@
  * zooming only change a few uniforms:
  * - relief: cubic B-spline of a control grid (the Rust engine's physical raster, or sampled heights) with its
  *   box-filtered pyramid, analytic gradient, slope-driven fractal refinement below the source cell;
- * - hypsometric tint and the bench's two-light hillshade, antialiased coast, cavern rock, contour lines of constant
+ * - hypsometric tint and two-light hillshade, antialiased coast, cavern rock, contour lines of constant
  *   screen width; the material looks (Satellite, Render v2, paper map, Underdark) with forest crowns and water;
  * - diagnostic rasters, continuous procedural lake shores and river capsules with hydraulic widths in world metres.
  * Heights in metres, coordinates in metres from the map's north-west corner.
  *
- * Callers: the V2 map (v2/display, through terrainRenderer.ts), the benches, TerrainGpu after a definitive device
+ * Callers: the V2 map (v2/display, through terrainRenderer.ts), TerrainGpu after a definitive device
  * loss. Outputs: world tiles of the live compositor, the fallback display (redrawNow), captures for the 3D views and
  * exports. This class assembles the parts of one WebGL2 context (terrain/gl/: programs, inputs, redraw, world tiles,
  * captures), rebuilt together when the context is restored (terrain/gl/contextLoss.ts), with the state that outlives
@@ -18,7 +18,6 @@ import { onDisplayQualityChange } from '../render/displayQuality';
 import { disposeForestBrushes } from '../render/forestBrushAtlas';
 import { disposeCrownClumps } from '../render/crownClumpAtlas';
 import { disposeTreeSymbols } from '../render/treeSymbols';
-import { styleTraits } from '../render/terrainStyle';
 import type { Rect4, View } from '../render/view';
 import type { ForestField, ForestOccupation } from '../../../rust/bridge/terrainForest';
 import { MapContextLostError, RESTORE_TIMEOUT_MS, noteMapRenderer } from './glContextRecovery';
@@ -32,7 +31,7 @@ import { GlRedraw } from './terrain/gl/redraw';
 import { GlWorldTiles } from './terrain/gl/worldTiles';
 import { GlCaptures } from './terrain/gl/captures';
 import { GlContextLoss } from './terrain/gl/contextLoss';
-import type { HeightLayer, OverlayLayer, RetainedWaterOptions, SurfaceSample, TerrainLook, WaterLayer } from './terrain/contract';
+import type { HeightLayer, OverlayLayer, RetainedWaterOptions, TerrainLook, WaterLayer } from './terrain/contract';
 
 /** The objects of one WebGL2 context, built together and rebuilt together after a restore. */
 interface GlParts {
@@ -104,7 +103,7 @@ export class TerrainGl {
       roads: () => this.roads,
       shoreRingBaked: () => this.changed('content'),
     });
-    return { programs, inputs, redraw, tiles: new GlWorldTiles(gl, this.canvas, redraw, inputs), captures: new GlCaptures(gl, this.canvas, redraw, inputs) };
+    return { programs, inputs, redraw, tiles: new GlWorldTiles(gl, this.canvas, redraw, inputs), captures: new GlCaptures(gl, this.canvas, redraw) };
   }
   /** On a restored context every GL object is gone: build the parts again and replay the retained CPU inputs. The
    * look is kept; the next draw links its variant. */
@@ -232,13 +231,13 @@ export class TerrainGl {
   }
 
   /** Reuse the map material for the perspective viewer without changing the 2D camera. */
-  captureMap(size = 2048, groundOverlay = false): HTMLCanvasElement {
+  captureMap(size = 2048): HTMLCanvasElement {
     if (!this.look) throw new Error('Le terrain est indisponible.');
-    return this.captureRegion({ x: 0, y: 0, width: this.look.mapWidth }, size, false, true, undefined, groundOverlay);
+    return this.capture({ x: 0, y: 0, width: this.look.mapWidth }, size, false);
   }
   /** A window of the whole-map picture, without altering the live canvas or its targets. */
   captureMapPatch(region: { x: number; y: number; width: number }, size: number): HTMLCanvasElement {
-    return this.capture(this.look, region, size, false, false, undefined, false, undefined, true);
+    return this.capture(region, size, true);
   }
   redrawForCapture(): void {
     if (!this.parts.inputs.base || !this.look || this.gl.isContextLost()) throw new Error('Le terrain est indisponible.');
@@ -249,39 +248,10 @@ export class TerrainGl {
       this.capturing = false;
     }
   }
-  /** Render a world-space LOD tile with the same material and detail as the map (terrain/gl/captures.ts). */
-  captureRegion(region: { x: number; y: number; width: number }, size = 512, includeDetails = true, restoreDisplay = true, height?: HeightLayer, groundOverlay = false, alphaOnly?: Uint8Array): HTMLCanvasElement {
-    return this.capture(this.look, region, size, includeDetails, restoreDisplay, height, groundOverlay, alphaOnly);
-  }
-  /** Canonical 1 m water samples with a caller-supplied world-space halo. */
-  captureWaterMask(region: { x: number; y: number; width: number }): Uint8Array {
-    const n = Math.round(region.width),
-      alpha = new Uint8Array(n * n),
-      look = this.look;
-    this.capture(look && styleTraits(look.style).waterAlwaysDrawn ? { ...look, layers: { ...look.layers, water: true } } : look, region, n, false, false, undefined, true, alpha);
-    return alpha;
-  }
-  private capture(
-    look: TerrainLook | undefined,
-    region: { x: number; y: number; width: number },
-    size: number,
-    includeDetails: boolean,
-    restoreDisplay: boolean,
-    height: HeightLayer | undefined,
-    groundOverlay: boolean,
-    alphaOnly?: Uint8Array,
-    isolated = false,
-  ): HTMLCanvasElement {
+  private capture(region: { x: number; y: number; width: number }, size: number, isolated: boolean): HTMLCanvasElement {
+    const look = this.look;
     if (!this.parts.inputs.base || !look || this.gl.isContextLost()) throw new Error('Le terrain est indisponible.');
-    return this.parts.captures.region(look, region, size, includeDetails, restoreDisplay ? () => this.draw() : undefined, height, groundOverlay, alphaOnly, isolated);
-  }
-
-  createSurfaceSampler(): SurfaceSample | undefined {
-    return this.look && this.parts.inputs.createSurfaceSampler(this.look);
-  }
-  /** Height (metres) the renderer shows at a world point, from the finest layer covering it. */
-  heightAt(x: number, y: number): number | undefined {
-    return this.parts.inputs.heightAt(x, y, this.look?.floor ?? 0);
+    return this.parts.captures.region(look, region, size, isolated ? undefined : () => this.draw());
   }
 
   /** Fallback display (terrain/fallbackGround.ts): present in the caller's animation frame; `interacting` moves the

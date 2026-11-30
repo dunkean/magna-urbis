@@ -5,7 +5,6 @@ import type { HydrologyData } from '../../rust/bridge/hydrology';
 import type { TerrainLayer } from '../src/gen/types';
 import { defaultSettings, adaptedExtent } from '../src/v2/settings';
 import { effectiveTerrainSettings, validateTerrainSettings } from '../src/v2/terrainSettings';
-import { filledSymbolicZones } from '../src/v2/symbolicMap';
 import { generateEngineHeight } from '../src/v2/platform';
 import { generateTerrain, terrainCacheKey, retainedTerrainMatchesSettings } from '../src/v2/engine';
 import { projectEngineTerrain, type V2TerrainLayer } from '../src/v2/terrainProjection';
@@ -315,33 +314,15 @@ describe('V2 bench terrain contract', () => {
     expect((cleared.terrain as V2TerrainLayer).v2NaturalForest?.every(v => v === 0)).toBe(true);
     expect(cleared.landuse?.areas.some(a => a.kind === 'forest')).toBe(false);
   });
-  it('recognises a coherent .2 native recipe with uncompressed sketch/zones and rejects changed native drafts', async () => {
+  it('keeps a saved native recipe and rejects changes to its terrain inputs', async () => {
     const settings = defaultSettings();
     settings.extent = 2400;
     settings.runtime!.compute = 'cpu';
     settings.terrain = { resolution: 64, coastMask: 169, sketch: { version: 1, resolution: 8, heights: new Array(64).fill(20) }, zones: { version: 1, resolution: 8, weights: new Array(64 * 5).fill(0) }, hydrology: { density: 0.7 } };
     const world = await generateTerrain(settings, undefined, new TerrainCache(new Store()));
-    // .2 stored these complete numeric arrays where .3 stores their fingerprints.
-    const historical = JSON.parse(terrainCacheKey(settings));
-    historical[0] = 'mu-v2-bench-terrain-2026-10-28.2';
-    historical[10].sketch.heights = settings.terrain.sketch!.heights;
-    // The key records the effective zones: unpainted cells now carry the plain channel (filledSymbolicZones).
-    historical[10].zones.weights = filledSymbolicZones(settings.terrain.zones!).weights;
-    const canonical = (value: unknown): string =>
-      JSON.stringify(value, (_key, item) =>
-        item && typeof item === 'object' && !Array.isArray(item)
-          ? Object.fromEntries(
-              Object.keys(item)
-                .sort()
-                .map(key => [key, item[key]]),
-            )
-          : item,
-      );
-    world.stats['v2.terrainKey'] = canonical(historical);
     const originalKey = world.stats['v2.terrainKey'],
       snapshot = structuredClone((world.terrain as V2TerrainLayer).v2NativeTerrain);
     expect(retainedTerrainMatchesSettings(world, settings)).toBe(true);
-    expect(retainedTerrainMatchesSettings(world, settings)).toBe(true); // Verified memo, still no mutation.
     const loaded = parseProject(serializeProject(settings, world)).world!;
     expect(retainedTerrainMatchesSettings(loaded, settings)).toBe(true);
     expect((loaded.terrain as V2TerrainLayer).v2NativeTerrain).toEqual(snapshot);

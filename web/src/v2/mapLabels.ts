@@ -48,7 +48,7 @@ const centroid = (rings: Vec2[][]): Vec2 | undefined => {
   return { x: (Math.min(...points.map(p => p.x)) + Math.max(...points.map(p => p.x))) / 2, y: (Math.min(...points.map(p => p.y)) + Math.max(...points.map(p => p.y))) / 2 };
 };
 /** Native objects without generated names are available for naming without changing city geometry. */
-export function nativeLabelCandidates(world: World, townKey?: string): LabelCandidate[] {
+function nativeLabelCandidates(world: World, townKey?: string): LabelCandidate[] {
   const out: LabelCandidate[] = [];
   const native = nativeCityRecords(world) ?? {};
   const towns = [{ key: 'main', urban: world.urban }, ...(world.settlements ?? []).filter(s => !s.main && s.key !== 'main')];

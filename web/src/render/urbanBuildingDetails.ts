@@ -33,7 +33,7 @@ export interface BuildingDetailStatus {
   message?: string;
   diagnostics?: readonly string[];
 }
-export interface LoadedBuildingDetailPlan {
+interface LoadedBuildingDetailPlan {
   building: PlacedBuilding;
   scene: PlanArchiveScene;
 }

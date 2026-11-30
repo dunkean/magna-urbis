@@ -83,68 +83,6 @@ const rgbCanvas = (rgb: Uint8Array, w: number, h: number): HTMLCanvasElement => 
   ctx.putImageData(image, 0, 0);
   return canvas;
 };
-/** Terrain at 2048 px with the water drawn from the vector geometry (antialiased edges at any zoom) instead of the raster cells. */
-function smoothLandscape(r: SettlementRaster, geometry: { water: { x: number; y: number }[][][] }, style: V1LandscapeStyle, biome: BiomeName): HTMLCanvasElement {
-  const world = v1LandscapeWorld(r, biome),
-    pal = biomePalette(style, biome),
-    size = 2048,
-    k = size / r.width;
-  // The land layer carries no raster water: cells of the 1024 px grid would peek out beyond the vector mask as a blocky blue fringe.
-  const dry: World = { ...world, terrain: { ...world.terrain, water: new Uint8Array(r.water.length) } };
-  const land = renderTerrainPixels(dry, pal, { pixels: Math.min(1024, r.n * 2) }),
-    material = worldWaterPixels(world, pal);
-  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size }),
-    ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(rgbCanvas(land.rgb, land.w, land.h), 0, 0, size, size);
-  const mask = Object.assign(document.createElement('canvas'), { width: size, height: size }),
-    m = mask.getContext('2d')!;
-  m.fillStyle = '#fff';
-  for (const group of geometry.water) {
-    const path = new Path2D();
-    for (const ring of group) {
-      if (ring.length < 3) continue;
-      ring.forEach((p, i) => (i ? path.lineTo(p.x * k, p.y * k) : path.moveTo(p.x * k, p.y * k)));
-      path.closePath();
-    }
-    m.fill(path, 'evenodd');
-  }
-  m.globalCompositeOperation = 'source-in';
-  m.imageSmoothingQuality = 'high';
-  m.drawImage(rgbCanvas(material.rgb, material.n, material.n), 0, 0, size, size);
-  ctx.drawImage(mask, 0, 0);
-  return canvas;
-}
-export function v1LandscapeCanvas(r: SettlementRaster, style: V1LandscapeStyle, biome: BiomeName = 'temperate'): HTMLCanvasElement {
-  let entries = cache.get(r);
-  if (!entries) {
-    entries = new Map();
-    cache.set(r, entries);
-  }
-  const smooth = !!r.geometry?.water?.length,
-    key = `${style}:${biome}:${smooth}`,
-    found = entries.get(key);
-  if (found) return found;
-  if (smooth) {
-    const canvas = smoothLandscape(r, r.geometry!, style, biome);
-    entries.set(key, canvas);
-    return canvas;
-  }
-  const pixels = v1LandscapePixels(r, style, biome),
-    canvas = document.createElement('canvas');
-  canvas.width = pixels.w;
-  canvas.height = pixels.h;
-  const ctx = canvas.getContext('2d')!,
-    image = ctx.createImageData(pixels.w, pixels.h);
-  for (let i = 0; i < pixels.w * pixels.h; i++) {
-    image.data.set(pixels.rgb.subarray(i * 3, i * 3 + 3), i * 4);
-    image.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  entries.set(key, canvas);
-  return canvas;
-}
-
 /** The lit V1 land alone, transparent over sea, lakes and the `rivers` segments (x0 y0 x1 y1 w0 w1 r g b, the renderers' format):
  * the backdrop the multiply tints of the land use need on a transparent overlay, with the real water left visible below. */
 export function v1LandCanvas(r: SettlementRaster, style: V1LandscapeStyle, biome: BiomeName = 'temperate', rivers?: Float32Array): HTMLCanvasElement {
@@ -234,7 +172,7 @@ function snowSheet(r: SettlementRaster): HTMLCanvasElement | undefined {
 const seasonSheets = new WeakMap<HTMLCanvasElement, { key: number; canvas: HTMLCanvasElement }>();
 /** A lit land at the date of the map: the tint of its open ground and the snow of the zone's calendar, over the kept
  * summer sheet. Two fills and a stretched snow sheet: the relief and the water mask are never computed again. */
-export function seasonLand(land: HTMLCanvasElement, r: SettlementRaster): HTMLCanvasElement {
+function seasonLand(land: HTMLCanvasElement, r: SettlementRaster): HTMLCanvasElement {
   const key = mapLandSeasonRevision(),
     found = seasonSheets.get(land);
   if (found?.key === key) return found.canvas;
@@ -259,29 +197,4 @@ export function seasonLand(land: HTMLCanvasElement, r: SettlementRaster): HTMLCa
   }
   seasonSheets.set(land, { key, canvas });
   return canvas;
-}
-
-export class V1LandscapeLayer {
-  private image?: SVGImageElement;
-  private raster?: SettlementRaster;
-  private style?: V1LandscapeStyle;
-  draw(map: SVGSVGElement, raster: SettlementRaster | undefined, style: V1LandscapeStyle | undefined): void {
-    if (!raster || !style) {
-      this.image?.remove();
-      map.removeAttribute('data-v1-landscape');
-      return;
-    }
-    this.image ??= document.createElementNS('http://www.w3.org/2000/svg', 'image');
-    this.image.id = 'v1Landscape';
-    this.image.style.pointerEvents = 'none';
-    if (this.raster !== raster || this.style !== style) {
-      this.raster = raster;
-      this.style = style;
-      this.image.setAttribute('href', v1LandscapeCanvas(raster, style).toDataURL());
-      for (const [key, value] of Object.entries({ x: 0, y: 0, width: raster.width, height: raster.width })) this.image.setAttribute(key, String(value));
-    }
-    const anchor = map.querySelector('#landuseLayer, #hydrologyOverlay, #urbanOverlay, #roadOverlay, #settlementOverlay');
-    if (this.image.parentNode !== map || this.image.nextSibling !== anchor) map.insertBefore(this.image, anchor);
-    map.dataset.v1Landscape = style;
-  }
 }

@@ -5,7 +5,7 @@ import type { BrushSources } from '../render/brushes';
 import { svgOptionsForDisplay, type V2ExportDisplay } from './appearance';
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
 const ctx = self as unknown as Worker;
-ctx.onmessage = async ({ data }: MessageEvent<{ id: number; world: World; options: RenderOptions; display?: Partial<V2ExportDisplay>; brushes?: BrushSources }>) => {
+ctx.onmessage = async ({ data }: MessageEvent<{ id: number; world: World; options: RenderOptions; display: V2ExportDisplay; brushes?: BrushSources }>) => {
   try {
     await loadRenderGeometry();
     ctx.postMessage({ id: data.id, blob: new Blob([renderSvg(data.world, svgOptionsForDisplay(data.options, data.display, data.brushes))], { type: 'image/svg+xml' }) });

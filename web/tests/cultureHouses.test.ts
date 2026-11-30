@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { silhouetteBuilding, surfaceArea } from '../src/render/city3dMeshes';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
+import { surfaceArea } from '../src/render/city3d/roofGeometry';
 import { buildingRoof, pieceTop, pieceVolumes, type MassingPiece, type VolumeDetail } from '../src/render/cityMassing';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { buildCityBuildings } from '../src/render/cityCanvas';

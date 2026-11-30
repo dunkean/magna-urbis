@@ -4,26 +4,24 @@
  * Geometry is built and uploaded once per scene (setScene) and once per building set (setBuildings); a view,
  * palette, layer or level-of-detail change rewrites per-feature colour tables (styleTables.ts), never geometry; a
  * frame (frame.ts) sets uniforms and issues a fixed handful of draws. Two owners: `createCityGlRenderer` on its own
- * canvas (City Bench, the V2's exact output of the drawn plans, through cityGlView.ts), which uploads when a build
+ * canvas (exact-frame plans, through cityGlView.ts), which uploads when a build
  * completes and handles context loss; `createCityGlRendererOn` on the live compositor's context (the live town
  * layer), where packing, uploads, table preparation and program links are sliced and run from the owner's work.
  * One closure on purpose: programs, packs, state keys and pending commits change together at every upload, context
  * loss and dispose, and nothing outside reads them except a frame, which receives them as `GpuTown`.
  */
-import { paintedTownBackdrop } from '../planPath';
 import { cityPaletteLook } from '../../style/cityPalette';
 import type { Point } from '../../../../../rust/bridge/urban';
 import { firstBuilding, sameBuildingTier, buildingById, type BuildingSet } from './buildingSet';
 import type { CityLod, CityScene } from '../model/contract';
 import { selectCityLod } from '../levels';
 import { buildGardenStrokes, buildStreetStrokes, buildTowers, cityOrigin, fillMesh, packBuildingsSteps, packPlanSteps, runSteps, STROKE_STRIDE, type CityGlFillMesh, type CityGlFillSource, type CityGlStrokes } from '../../cityGlBuild';
-import { buildingColorsSteps, DEFAULT_LAYERS, gardenColors, planColorsSteps, planMaterialTable, roofMaterialTable, streetColorsSteps, streetMaterialTable, type CityGlDraws, type CityGlStyleState } from './styleTables';
+import { buildingColorsSteps, DEFAULT_LAYERS, gardenColors, planColorsSteps, planMaterialTable, roofMaterialTable, streetColorsSteps, streetMaterialTable, type CityGlDraws, type TownStyleState } from './styleTables';
 import { SELECTION, gardenBedsShown } from '../look';
 import { YardStrokeBuilder, yardColors } from '../../cityGlYards';
 import type { YardBoundary } from '../../cityLotEnclosures';
 import { isBlended } from '../../groundBlend';
 import { roofSeasonKey } from '../../seasonPalette';
-import { toneKey } from '../../groundTone';
 import { loadMaterialImages, uploadMaterialArrays } from '../../buildingMaterials';
 import { cityWallDetails, cityWallColors, cityWallStrokes, createCityGlWalls, type CityGlWalls } from '../../cityWalls'; // walls hook (cityWalls.ts)
 import { CityGlDrawOptions, CityGlFrame, CityGlBuildStats, CityGlRenderer, CityGlSharedRenderer, CityGlCreateOptions } from './contract';
@@ -73,7 +71,7 @@ export function createCityGlRendererOn(gl: WebGL2RenderingContext, create: Pick<
 /** The renderer on `gl`. `canvas`: the renderer's own canvas (context events handled here); `deferUpload`: built meshes
  * wait for `upload()` instead of being uploaded when their build completes. */
 function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | OffscreenCanvas | undefined, create: CityGlCreateOptions, deferUpload: boolean): CityGlSharedRenderer {
-  let fillP: Program, strokeP: Program, casingP: Program, surfaceP: Program, discP: Program, pavedP: Program, tfillP: Program, texturedP: Program, waterP: Program;
+  let fillP: Program, strokeP: Program, discP: Program, pavedP: Program, tfillP: Program, texturedP: Program, waterP: Program;
   let water: { source: Float32Array; vbo: WebGLBuffer; vao: WebGLVertexArrayObject; count: number } | undefined,
     streetCrossings = 0;
   // Textured materials: the albedo array (loaded lazily on the first textured draw) and the key of each uploaded material table.
@@ -142,8 +140,6 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
   function init(): void {
     fillP = compile(gl, FILL_VS, FILL_FS);
     strokeP = compile(gl, strokeVariant(STROKE_VS, 0), strokeVariant(STROKE_FS, 0));
-    casingP = compile(gl, strokeVariant(STROKE_VS, 1), strokeVariant(STROKE_FS, 1));
-    surfaceP = compile(gl, strokeVariant(STROKE_VS, 2), strokeVariant(STROKE_FS, 2));
     discP = compile(gl, DISC_VS, DISC_FS);
     pavedP = compile(gl, PAVED_VS, PAVED_FS);
     tfillP = compile(gl, TFILL_VS, TFILL_FS);
@@ -167,20 +163,6 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       strokeVariant(STROKE_FS, 0),
       p => {
         strokeP = p;
-      },
-    ],
-    [
-      strokeVariant(STROKE_VS, 1),
-      strokeVariant(STROKE_FS, 1),
-      p => {
-        casingP = p;
-      },
-    ],
-    [
-      strokeVariant(STROKE_VS, 2),
-      strokeVariant(STROKE_FS, 2),
-      p => {
-        surfaceP = p;
       },
     ],
     [
@@ -222,7 +204,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
   const linking: { pending: PendingProgram; set: (p: Program) => void; done: boolean }[] = [];
   let programsReady = !deferUpload,
     wallsMade = !deferUpload;
-  const madePrograms = (): Program[] => [fillP, strokeP, casingP, surfaceP, discP, pavedP, tfillP, texturedP, waterP].filter(p => !!p);
+  const madePrograms = (): Program[] => [fillP, strokeP, discP, pavedP, tfillP, texturedP, waterP].filter(p => !!p);
   if (!deferUpload) init();
   /** The pages of a build on the GPU: the kept ones as they are (made again only when a later upload let them go), the
    * others from their new mesh; the pages of `previous` not kept are released. */
@@ -278,7 +260,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     }
     pages.forget(key);
   }
-  function* preparePlan(pl: FillPages<CityGlPlanPage>, key: string, style: CityGlStyleState) {
+  function* preparePlan(pl: FillPages<CityGlPlanPage>, key: string, style: TownStyleState) {
     yield* prepareColors(
       pl,
       key,
@@ -289,7 +271,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       () => plan === pl,
     );
   }
-  function* prepareBuildings(bb: FillPages<CityGlBuildingPage>, key: string, style: CityGlStyleState) {
+  function* prepareBuildings(bb: FillPages<CityGlBuildingPage>, key: string, style: TownStyleState) {
     yield* prepareColors(
       bb,
       key,
@@ -425,10 +407,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     const palette = o.palette ?? 'growth',
       layers = { ...DEFAULT_LAYERS, ...o.layers };
     const footprint = o.buildingStyle === 'silhouette';
-    // The live look stands in for the Canvas 2D frame of the V2, which has no render background.
-    const renderBackground = !o.live && paintedTownBackdrop(),
-      painted = !footprint && (o.paintedBuildings ?? renderBackground);
-    const style: CityGlStyleState = {
+    const painted = !footprint && !!o.paintedBuildings;
+    const style: TownStyleState = {
       buildingStyle: o.buildingStyle,
       roof: o.roof,
       view: o.view,
@@ -445,12 +425,12 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     };
     const colorKey = o.colors ? JSON.stringify(o.colors) : '',
       liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}` : '';
-    const key = JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, toneKey(), !!cityPaletteLook(palette).engravedPlan ? roofSeasonKey() : '']) + liveKey;
+    const key = JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, !!cityPaletteLook(palette).engravedPlan ? roofSeasonKey() : '']) + liveKey;
     const softStreets = !!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome),
-      sKey = `${palette}|${softStreets}|${colorKey}|${toneKey()}|${liveKey}`;
+      sKey = `${palette}|${softStreets}|${colorKey}|${liveKey}`;
     // Each page keeps the tables of its own buildings: no building generation in the key.
     const bKey = `${o.view}|${palette}|${style.diagnostic}|${o.buildingStyle}|${o.roof ?? ''}|${painted}|${colorKey}|${roofSeasonKey()}|${liveKey}`;
-    return { palette, layers, footprint, renderBackground, painted, style, key, softStreets, sKey, bKey };
+    return { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey };
   }
   function* prepareStreets(s: CityScene, st: ReturnType<typeof stateOf>, o: CityGlDrawOptions) {
     if (streetKey !== st.sKey || streetPaintDirty.size) {
@@ -483,7 +463,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     const s = scene!,
       pl = plan!;
     const state = stateOf(o, lod);
-    const { palette, layers, footprint, renderBackground, painted, style, key, softStreets, sKey, bKey } = state;
+    const { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey } = state;
     // Road surface layer toggled: rebuild the street strokes (round caps, one width when off).
     const surface = layers.roadSurface !== false;
     if (surface !== streetSurface) {
@@ -575,7 +555,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       }
     }
     const g = gardensOf(o, state, lod, true);
-    return { palette, layers, footprint, renderBackground, painted, softStreets, textured, d: draws!, gardens: g === 'missing' ? undefined : g };
+    return { palette, layers, footprint, painted, softStreets, textured, d: draws!, gardens: g === 'missing' ? undefined : g };
   }
   /** The garden strokes a frame draws (undefined: none shown); `make`: pack and colour them when missing. */
   function gardensOf(o: CityGlDrawOptions, st: ReturnType<typeof stateOf>, lod: CityLod, make: boolean): StrokePack | 'missing' | undefined {
@@ -911,7 +891,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
           selection = selectionStrokes(o);
           selectionKey = selKey;
         }
-        drawTownFrame({ gl, fillP, strokeP, casingP, surfaceP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, snowAltitude, streetCrossings, streetSurface, albedoTex, towerColors }, o, lod, style, frame);
+        drawTownFrame({ gl, fillP, strokeP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, snowAltitude, streetCrossings, streetSurface, albedoTex, towerColors }, o, lod, style, frame);
       }
       frame.cpuMs = performance.now() - start;
       lastFrame = frame;

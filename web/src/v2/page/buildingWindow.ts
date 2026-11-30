@@ -1,7 +1,7 @@
 /**
  * The building window: one building at a time, generated (culture, building type, house model and variant, seed) or
  * inspected (the building selected on the map), with its name and key data, a slowly turning 3D view and its plan.
- * It replaces the retired house bench. A generated building goes through the same houses-crate plan call as the
+ * A generated building goes through the same houses-crate plan call as the
  * houses of a town with compact or detailed architecture (`planUrbanBuildings`), on a flat rectangular lot with one
  * street front; an inspected one is the town's own retained building. Both are displayed through the town's 3D scene
  * adapter (city3dScene) and building pass. Nothing is computed or drawn while the window is closed; closing it
@@ -470,8 +470,7 @@ function openWindow(state: PageState, actions: PageActions, closed: () => void):
     void realize(inspected);
   }
 
-  /** The native exterior of a plan (roof meshes, features), realized on demand from its retained plan archive by the same
-   * call as City Bench's close-up houses (realizeUrbanBuilding, nativeExteriorDetail); the plan shows until it arrives. */
+  /** The native exterior of a plan (roof meshes, features), realized on demand from its retained plan archive by realizeUrbanBuilding and nativeExteriorDetail. The plan shows until detail arrives. */
   async function realize(shown: Shown): Promise<void> {
     const base = shown.scene?.buildings[0];
     if (!base || city3dKind(base) !== 'compact') return;

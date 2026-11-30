@@ -179,7 +179,7 @@ function drawBridges(ctx: CanvasRenderingContext2D, world: World, ink: Cartograp
 }
 
 /** The site marker is a screen-size symbol: constant pixels at any zoom (never metres that grow with the map). */
-export function drawSiteMarker(ctx: CanvasRenderingContext2D, world: World, ink: MapInk, sc: number, labels: boolean): void {
+function drawSiteMarker(ctx: CanvasRenderingContext2D, world: World, ink: MapInk, sc: number, labels: boolean): void {
   const c = world.site!.center,
     px = (v: number): number => v / sc;
   setMapInk(ctx, 'strokeStyle', ink);

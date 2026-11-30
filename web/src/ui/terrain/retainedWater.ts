@@ -1,5 +1,5 @@
 /**
- * Retained water of the 2D ground (City Bench style exports): exact SVG banks, including accumulated crop transforms.
+ * Retained water of the 2D ground: exact SVG banks, including accumulated crop transforms.
  * The vector paths are parsed once per input (RetainedWaterSource); each set of view targets rasterizes only its
  * visible viewport on a Canvas 2D (RetainedWaterRaster), without readback, then the backend uploads that canvas.
  */

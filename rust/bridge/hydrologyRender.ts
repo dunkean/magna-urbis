@@ -6,8 +6,6 @@ import { lakeMaterialSvg } from '../../web/src/render/terrainWater';
 import type { HydrologyData, HydrologyOverlay } from './hydrology';
 import type { TerrainStyle } from './terrainRender';
 import { headwaterGeometry } from '../../web/src/render/riverHeadwaters';
-
-export { HYDROLOGY_LEGENDS } from '../../web/src/render/displayDiagnostics';
 const format = (v: number): string => v.toFixed(2);
 const diagnosticImages = new WeakMap<HydrologyData, Map<HydrologyOverlay, string>>();
 
@@ -128,7 +126,7 @@ export function hydrologyLakePath(data: HydrologyData): string {
 }
 
 /** Shared lake material for live rendering and retained terrain exports. */
-export function hydrologyLakeMaterial(data: HydrologyData, style: TerrainStyle = 'render', colors?: RenderColors): string {
+function hydrologyLakeMaterial(data: HydrologyData, style: TerrainStyle = 'render', colors?: RenderColors): string {
   const lakes = hydrologyLakePath(data);
   return lakes ? lakeMaterialSvg(data.waterField, data.resolution, data.width, lakes, 'hydrology-lake-material', style, data.width, colors) : '';
 }

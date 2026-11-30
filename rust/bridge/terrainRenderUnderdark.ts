@@ -1,6 +1,6 @@
 /**
  * Underdark (Outreterre) ground for the satellite looks (Render v2 family, Satellite 2 · Painted), shared by the
- * 2D map shader (web/src/ui/terrainGl.ts, WebGPU twin generated from it) and the 3D ground (terrain3d.ts).
+ * map shader (web/src/ui/terrain/gl/shaders.ts) and its generated WebGPU counterpart.
  *
  * The world is one cave system: open floor keeps the relief, rock masses (the cave mask, 1 = rock) close it.
  * - floor: dark limestone/basalt and wet sediment, slope-dependent, damp near water, mineral streaks, teal moss
@@ -8,21 +8,20 @@
  * - light: a low, cold key light and a dim ambient; no sun, no sky, no snow, no season;
  * - rock: near-black textured stone, a soft occlusion onto the floor near walls and a thin cold rim;
  * - water: deep dark blue-green, a faint luminous edge, no sky reflection.
- * Every function depends on world metres and the pixel footprint only: 2D and 3D draw the same ground. Mushroom caps
+ * The ground is sampled in world metres at the pixel footprint. Mushroom caps
  * follow the crown rule over water (terrainCrownWater.ts): the host shader includes CROWN_WATER_GLSL and defines
  * crownFootWater(world) (water cover 0-1 at a point) before this module; it reads udCapCover for the water mix.
  */
-/** Fungus-farm look of the cultivated land (occupation class 13) in the satellite looks and the 3D (2D beds and 3D farm
- * mushrooms). Off: the user rejected it; the drawing code stays, unreachable, until a new look is validated. */
-export const UNDERDARK_FARMS = false;
 /** Dusty plum, bronze and verdigris cuticles, shared by painted and modelled wild caps. */
-export const FUNGUS_CAPS = [[0.36, 0.255, 0.365], [0.40, 0.28, 0.19], [0.235, 0.345, 0.32]] as const;
+export const FUNGUS_CAPS = [
+  [0.36, 0.255, 0.365],
+  [0.4, 0.28, 0.19],
+  [0.235, 0.345, 0.32],
+] as const;
 const capPigments = FUNGUS_CAPS.map(rgb => `vec3(${rgb.join(',')})`);
 export const UNDERDARK_GLSL = `
 // Resolved cover of the mushroom cap drawn at this fragment (0-1), set by underdarkFloor: the water mix keeps it whole.
 float udCapCover=0.;
-// Fungal farms (champignonnières): x, y, half-size (m), row angle of each farm lot, up to 32.
-uniform vec4 uFarmBeds[32]; uniform int uFarmBedCount;
 float udHash(vec2 p){
   uvec2 q=uvec2(ivec2(floor(p)));
   uint h=(q.x*374761393u)^(q.y*668265263u)^2654435769u;
@@ -89,7 +88,7 @@ vec2 underdarkFloorDetail(vec2 world,float px,float wet){
 }
 // Giant mushroom groves on damp floors, seen from above: domed caps (violet, rust, pale teal) lit by the key
 // light, pale spots, a cast shadow and, on some, a luminous gill rim. Below a few pixels a cap gives way to
-// the grove's mean tint. Returns the cap colour (rgb, unlit by the floor light) and its cover (a); shadow in .
+// the grove's mean tint. Returns the cap colour (rgb, unlit by the floor light) and its cover (a), with a separate shadow output.
 vec4 underdarkMushroomCell(vec2 world,float px,float grove,float CELL,vec2 seed,out float shadow){
   shadow=0.;
   vec2 g=world/CELL+seed,i=floor(g),f=g-i;
@@ -97,7 +96,7 @@ vec4 underdarkMushroomCell(vec2 world,float px,float grove,float CELL,vec2 seed,
   if(udHash(i+vec2(401.,77.))>.2)return vec4(0.);
   vec2 c=vec2(udHash(i+vec2(5.,71.)),udHash(i+vec2(61.,2.)))*.56+.22;
   // A cap is one object: whether it exists is decided once, by the grove field at its centre (fungusGroveAt in
-  // ui/terrain3dFungi.ts), never per pixel by the slope, the water or the land under each pixel.
+  // render/terrain3dFungi.ts), never per pixel by the slope, the water or the land under each pixel.
   vec2 cw=(i+c-seed)*CELL;
   float groveAt=smoothstep(.04,.2,udFbm(cw+vec2(-517.,233.),520.,px)+.2*smoothstep(.05,.25,udFbm(cw+vec2(191.,23.),240.,px)-.1)-.1);
   if(h>.7*groveAt)return vec4(0.);
@@ -143,55 +142,6 @@ vec4 underdarkMushrooms(vec2 world,float px,float grove,out float shadow){
   float haze=.16*grove*(1.-clamp(14./px-.5,0.,1.));
   return vec4(mix(mean,cap.rgb,cap.a),max(cap.a,haze));
 }
-// Fungus beds (occupation class 13, FUNGUS_BED in web/src/ui/forestOccupation.ts): organic patches of dense low
-// mushrooms, no straight edge, no rows. The bilinear share of class 13 over the 2×2 texels (as forestOpenShares), its
-// edge warped by an fbm; pale, ochre and violet caps on a dark compost, resolved near, an even tint far.
-float underdarkBedShare(vec2 world){
-  if(uHasOccupation==0)return 0.;
-  float n=uOccupationN;vec2 g=(world-uOccupationRect.xy)/uOccupationRect.z*n-.5,f=fract(g);ivec2 b=ivec2(floor(g)),hi=ivec2(int(n)-1);
-  float share=0.;
-  for(int k=0;k<4;k++){
-    ivec2 o=ivec2(k-2*(k/2),k/2);float cls=texelFetch(uOccupation,clamp(b+o,ivec2(0),hi),0).b*255.;
-    share+=(abs(cls-13.)<.5?1.:0.)*(o.x==1?f.x:1.-f.x)*(o.y==1?f.y:1.-f.y);
-  }
-  return share;
-}
-// Switch of the farm look (UNDERDARK_FARMS): off until a new look is validated; the cultivated land is bare floor.
-const bool UD_FARMS=${UNDERDARK_FARMS};
-vec3 udBedLight=vec3(0.);
-// Share of the painted grove caps (1 in 2D; the 3D ground lowers it where its modelled mushrooms stand).
-float udPaintCaps=1.;
-// A mushroom farm on the cultivated land: fields (44 m blocks) each with its own row direction and spacing; rows of
-// compost beds broken by cross paths, every fifth row a path; per bed one cap size and colour, caps at a jittered
-// spacing along the bed; a few beds glow (udBedLight). Same layout as the 3D farms (ui/terrain3dFungi.ts, section 3).
-vec4 underdarkFarmBeds(vec2 world,float px){
-  udBedLight=vec3(0.);
-  if(!UD_FARMS)return vec4(0.);
-  float share=underdarkBedShare(world);
-  if(share<=0.)return vec4(0.);
-  float cover=smoothstep(.3,.7,share+.45*udFbm(world+vec2(613.,-41.),55.,px));
-  if(cover<=0.)return vec4(0.);
-  vec2 b=floor(world/44.),d=world-(b+.5)*44.;
-  float angle=udHash(b+vec2(3001.,7.))*3.14159265,spacing=2.2+.9*udHash(b+vec2(3003.,11.));
-  vec2 dir=vec2(cos(angle),sin(angle));
-  float u=dot(d,dir),v=dot(d,vec2(-dir.y,dir.x)),r=floor(v/spacing+.5),dv=v-r*spacing;
-  float len=6.+6.*udHash(vec2(b.x+r,b.y+3005.)),seg=floor(u/len),within=u/len-seg;
-  float bed=udHash(vec2(b.x*131.+r,b.y*71.+seg)),size=bed<.4?.3:bed<.8?.5:.8;
-  bool path=mod(r,5.)>3.5||within>.84||bed>.93;
-  vec3 walk=vec3(.20,.185,.16),compost=vec3(.085,.07,.06)*(1.+.3*udFbm(world+vec2(31.,-77.),9.,px));
-  float rows=clamp(spacing/px*.5-.5,0.,1.);
-  float ridge=path?0.:1.-smoothstep(.42,.6,abs(dv));
-  vec3 tint=bed<.45?vec3(.56,.52,.45):bed<.75?vec3(.50,.37,.24):vec3(.44,.35,.40);
-  float pitch=size*2.,k=floor(u/pitch),along=(fract(u/pitch)-.5)*pitch+(udHash(vec2(k,r+b.y))-.5)*size*.6;
-  float cap=ridge*(1.-smoothstep(size*.35,size*.5,length(vec2(along,dv))))*clamp(size*2.5/px-.6,0.,1.);
-  vec3 c=mix(walk,compost,ridge);
-  c=mix(c,tint*(.85+.3*udHash(vec2(k,seg+r))),cap);
-  vec3 mean=mix(walk,compost,.6);
-  if(!path&&udHash(vec2(b.x+seg,b.y+r*7.))<.06)udBedLight=(bed>.5?vec3(.62,.30,.95):vec3(.15,.85,.90))*(cap*.6+.05*ridge)*cover;
-  return vec4(mix(mean,c,rows),cover);
-}
-// The few glowing beds of the farms (set by underdarkFarmBeds).
-vec3 underdarkBedGlow(vec2 world,float px,float cover){return udBedLight;}
 // Cave floor. s: height and gradient (m/m); wet: dampness near water (0-1); ao: occlusion near walls (0-1).
 vec3 underdarkFloor(vec3 s,vec2 world,float px,float wet,float ao){
   float slope=length(s.yz);
@@ -204,20 +154,16 @@ vec3 underdarkFloor(vec3 s,vec2 world,float px,float wet,float ao){
   c=mix(c,c*vec3(.55,.62,.66),wet);                                                   // damp floor near water
   float moss=smoothstep(.05,.25,udFbm(world+vec2(191.,23.),240.,px)+.25*wet-.1)*(1.-rocky);
   c=mix(c,vec3(.15,.24,.20)*(1.+.5*fine),.7*moss);                                    // moss and lichen
-  vec4 beds=underdarkFarmBeds(world,px);
-  vec2 detail=underdarkFloorDetail(world,px,wet)*(1.-beds.a);
+  vec2 detail=underdarkFloorDetail(world,px,wet);
   c=c*(1.-detail.x)+vec3(.30,.29,.27)*detail.y;
-  c=mix(c,beds.rgb,beds.a);
   c*=udLight(s.yz)*(1.-.62*ao);
   // No damp-floor cut: near water a cap is kept or dropped whole by its foot (underdarkMushroomCell), not sliced by the shore.
   // Where caps may stand (an early out and the far haze); each cap is decided at its own centre (underdarkMushroomCell).
   float grove=smoothstep(-.02,.2,udFbm(world+vec2(-517.,233.),520.,px)+.2*moss-.1);
   float shade;vec4 cap=underdarkMushrooms(world,px,grove,shade);
-  cap.a*=udPaintCaps;shade*=udPaintCaps;
   c*=1.-.55*shade;
   c=mix(c,cap.rgb*(1.-.45*ao),cap.a);
-  if(uNight==0)c+=vec3(.20,.12,.05)*beds.a; // inhabited period: farm lamps, using the existing ambience flag
-  return c+underdarkBedGlow(world,px,beds.a)*(1.-.6*ao);
+  return c;
 }
 // Rock mass over the floor; rim: the thin cold light where floor meets wall (0-1).
 vec3 underdarkRock(vec3 s,vec2 world,float px,float rim){
@@ -279,37 +225,3 @@ vec3 underdarkPaper(vec3 c){
   return mix(vec3(.17,.13,.10),vec3(.66,.58,.44),l);
 }
 `;
-
-/** Underdark fungal farms for the ground shaders: x, y, half-size (m), row angle per lot, up to 32. The underdark
- * plans no rural holdings, so each town also gets a ring of mushroom beds around its built extent (deterministic);
- * rock and water drawn over them hide any that fall off the cave floor. */
-export function underdarkFarmBeds(farms: readonly { pos: { x: number; y: number }; angle: number; lot?: readonly { x: number; y: number }[] }[] | undefined, towns: readonly { center: { x: number; y: number }; radius?: number; main?: boolean }[] = []): Float32Array {
-  const out = new Float32Array(128);
-  let k = 0;
-  const push = (x: number, y: number, size: number, angle: number) => {
-    if (k < 32) out.set([x, y, size, angle], 4 * k++);
-  };
-  for (const f of farms ?? []) {
-    let size = 55;
-    if (f.lot?.length) {
-      const xs = f.lot.map(p => p.x),
-        ys = f.lot.map(p => p.y);
-      size = Math.max(25, Math.min(140, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.7));
-    }
-    push(f.pos.x, f.pos.y, size, f.angle);
-  }
-  const hash = (a: number, b: number) => {
-    const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
-    return v - Math.floor(v);
-  };
-  for (const t of towns) {
-    const r = Math.max(60, t.radius ?? 150),
-      count = t.main ? 4 : 2;
-    for (let j = 0; j < count; j++) {
-      const a = ((j + hash(t.center.x, t.center.y + j)) / count) * Math.PI * 2,
-        d = r * (1.15 + 0.45 * hash(t.center.y, t.center.x + j));
-      push(t.center.x + Math.cos(a) * d, t.center.y + Math.sin(a) * d, 30 + 25 * hash(j, t.center.x), a + Math.PI / 2 + (hash(t.center.x + j, 3) - 0.5) * 0.6);
-    }
-  }
-  return out;
-}

@@ -1,11 +1,5 @@
 import { cityPaletteLook } from './style/cityPalette';
-/** "Roads & ground: Classic / Blended" — one shared display setting.
- *
- * Classic keeps today's drawing. Blended replaces the opaque ground fills, white road bands and
- * dark casings with translucent earth / sepia washes, so roads and city ground sit
- * on the map (parchment or painted render) instead of on top of it. The mode is global: regional
- * roads (terrainRoads.ts), the city canvas (cityCanvas.ts) and its GL twin (cityGlStyle.ts)
- * read it here (river headwaters taper in every mode, riverHeadwaters.ts). Persisted in localStorage, overridable by `?blend=1`. */
+/** Blended streets and lots use translucent earth and sepia washes over the terrain. */
 export type GroundBlend = 'classic' | 'blended';
 const KEY = 'magna.groundBlend';
 function initial(): GroundBlend {
@@ -17,26 +11,8 @@ function initial(): GroundBlend {
     return 'classic';
   }
 }
-let mode: GroundBlend = initial();
-const listeners = new Set<() => void>();
-export const getGroundBlend = (): GroundBlend => mode;
+const mode = initial();
 export const isBlended = (): boolean => mode === 'blended';
-export function setGroundBlend(next: GroundBlend): void {
-  if (next === mode) return;
-  mode = next;
-  try {
-    globalThis.localStorage?.setItem(KEY, next);
-  } catch {
-    /* private mode */
-  }
-  for (const f of [...listeners]) f();
-}
-export function onGroundBlend(f: () => void): () => void {
-  listeners.add(f);
-  return () => {
-    listeners.delete(f);
-  };
-}
 /** Labels of the two modes and of the setting (fr, en, zh, es, pt: the urbanText order). */
 export const GROUND_BLEND_LABEL: Record<GroundBlend, readonly [string, string, string, string, string]> = { classic: ['Classique', 'Classic', '经典', 'Clásico', 'Clássico'], blended: ['Intégré', 'Blended', '融合', 'Integrado', 'Integrado'] };
 export const GROUND_BLEND_TITLE: readonly [string, string, string, string, string] = ['Voies et sols', 'Roads & ground', '道路与地面', 'Vías y suelos', 'Vias e solos'];
@@ -73,7 +49,7 @@ const WASH: Record<BlendTone, Record<WashKind, Wash>> = {
   },
 };
 export const groundWash = (kind: WashKind, tone: BlendTone): Wash => WASH[tone][kind];
-/** Canvas above a natural ground must leave its lit relief visible, even when groundTone supplies an opaque sample. */
+/** Canvas above a natural ground must leave its lit relief visible. */
 export function naturalGroundWash(wash: Wash, kind: WashKind): Wash {
   const alpha = kind === 'place' || kind === 'market' ? 0.26 : kind === 'garden' || kind === 'common' ? 0.19 : kind === 'footprint' ? 0.16 : 0.14;
   return { color: wash.color, alpha: Math.min(wash.alpha, alpha) };
@@ -104,6 +80,3 @@ export const STRUCTURE_ROLES = new Set(['bridge', 'ford', 'port-stairs', 'pier',
 /** Regional roads, blended: width floors (px) fall smoothly highway → trail, with the same opacity decay. */
 export const BLEND_ROAD_PX = { highway: 2.6, main: 2.1, local: 1.6, track: 1.2, trail: 0.9 } as const;
 export const BLEND_ROAD_ALPHA = { highway: 0.78, main: 0.68, local: 0.58, track: 0.44, trail: 0.34 } as const;
-export const BLEND_ROAD_COLOR: Record<BlendTone, string> = { sepia: '#6e4c2c', earth: '#7a5f3e' };
-/** Opacity factor of a road of steepest grade `g` (fraction, 0.12 = 12 %): none below 4 %, 65 % left from 20 %: roads read less up the slope. */
-export const gradeFade = (g: number): number => 1 - 0.35 * Math.min(1, Math.max(0, (g - 0.05) / 0.15));

@@ -45,12 +45,6 @@ export function specializeShader(source: string, constants: Record<string, numbe
   return fs.replace(/(for\s*\(\s*int\s+\w+\s*=\s*-?\d+\s*;\s*\w+\s*<=?\s*)(\d+)\s*;/g, (loop: string, start: string, bound: string, at: number, all: string) => (/\]\s*=[^=]/.test(all.slice(at, all.indexOf('\n', at))) ? loop : `${start}${bound}+uLoopZero;`));
 }
 
-/** Whether WebGL runs on ANGLE/D3D11, where FXC compiles the large variants in about a minute. */
-export function isAngleD3D11(gl: WebGL2RenderingContext): boolean {
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  return /Direct3D11|D3D11/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
-}
-
 /** Linked programs by variant key. `get` returns a variant once linked, or undefined while it links
  * in parallel (a redraw is then polled) or after it failed (logged once). */
 export class ShaderVariants {

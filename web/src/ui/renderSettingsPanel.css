@@ -215,15 +215,6 @@ nav:has(.render-settings-panel[open]) {
   }
 }
 
-#bench-render-settings {
-  --render-panel-bg: #fbfcf8;
-  --render-panel-fg: #264941;
-  --render-panel-muted: #66776e;
-  --render-panel-border: #d5dfd6;
-  --render-panel-input: #fff;
-  --render-panel-accent: #8a682b;
-  color: var(--render-panel-fg);
-}
 .render-settings-popup label,
 .render-settings-popup small,
 .render-settings-popup .control-group,

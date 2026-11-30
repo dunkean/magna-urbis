@@ -3,7 +3,7 @@ import type { Street, Shape, Point } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
 import { boardwalkWidth, isBoardwalk } from './cityGround';
-import type { City3dHeight } from './city3dMeshes';
+import type { City3dHeight } from './city3d/types';
 
 export function city3dBoardwalks(streets: readonly Street[], heightAt?: City3dHeight, waterAt?: City3dHeight): PlacedBuilding[] {
   return streets.flatMap((street, si) => {

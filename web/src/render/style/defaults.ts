@@ -91,7 +91,7 @@ export const liveLookPixelRatio = (dpr: number, quality: ResolvedDisplayQuality 
 /** Preset choices inherited by styles that omit them. */
 export const PRESET_DEFAULTS = { contours: false, vegetation: 'none', rural: 'off', urban: 'off', depth: 'surface', building: 'detailed-volumes', roads: 'ink', water: 'ink', blocks: false, parcels: false, season: 0.5 } as const;
 
-/** The single default table for 2D, 3D and export. */
+/** Town layers shared by 2D, perspective and export. */
 export const DEFAULT_CITY_LAYERS: Readonly<CityLayers> = Object.freeze({
   reserve: false,
   allocated: false,
@@ -126,9 +126,7 @@ export const DEFAULT_CITY = {
   groundShaping: true,
   terraces: true,
   readableGardens: false,
+  perspective: { view: 'parcels', palette: 'terrain', opacity: 1, domains: false },
 } as const;
-/** Previous 3D defaults, used while `unifiedDefaults` is off. */
-export const LEGACY_3D_CITY = { view: 'parcels', palette: 'terrain', opacity: 1 } as const;
-export const LEGACY_3D_LAYERS: Readonly<CityLayers> = Object.freeze({ ...DEFAULT_CITY_LAYERS, domains: false });
 
 export const DEFAULT_RIVER_INK: RiverInkSpec = { dry: '#86663f', bed: '#e3d4b2', ice: '#d4e2eb', iceLine: '#8fb0c6' };

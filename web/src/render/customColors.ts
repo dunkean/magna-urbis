@@ -7,7 +7,7 @@ export const COLOR_GROUPS = { ground: ['paper', 'groundLow', 'groundHigh'], reli
 export type RenderColorKey = (typeof COLOR_GROUPS)[keyof typeof COLOR_GROUPS][number];
 export type RenderColors = Partial<Record<RenderColorKey, string>>;
 export const COLOR_KEYS = Object.values(COLOR_GROUPS).flat() as RenderColorKey[];
-export const isRenderColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const isRenderColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 export function validateRenderColors(value: unknown): asserts value is RenderColors {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('appearance.colors: expected an object.');
   for (const [key, color] of Object.entries(value)) if (!COLOR_KEYS.includes(key as RenderColorKey) || !isRenderColor(color)) throw new Error(`appearance.colors.${key}: expected a #RRGGBB colour token.`);

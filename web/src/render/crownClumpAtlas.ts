@@ -40,8 +40,8 @@ export const leafClumps = (u: number, v: number, seed: number): number => 0.68 *
 
 /** Atlas: CROWN_CLUMP_LAYERS layers of CROWN_CLUMP_SIZE² RGBA8 texels, each one crown of unit radius over [-1, 1]²:
  * CROWN_CLUMP_VARIANTS motifs per clump scale, the `clumps` scale first, then the `clumps-fine` one. */
+const CROWN_CLUMP_VARIANTS = 4;
 export const CROWN_CLUMP_SIZE = 128,
-  CROWN_CLUMP_VARIANTS = 4,
   CROWN_CLUMP_LAYERS = 2 * CROWN_CLUMP_VARIANTS;
 /** Lobe radii per crown radius of each scale. One lobe per crown keeps the clumps as legible leaf masses (`clumps`);
  * 1.8 keeps the clump size of an elven crown, 4–6 lobes of about .54 of its radius, which reads as a fine grain at

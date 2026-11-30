@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import type { Layout, Partition } from '../../rust/bridge/urban';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { buildCityBuildings, buildCityScene } from '../src/render/cityCanvas';
-import { createCityGlRenderer } from '../src/render/cityGl';
+import { createCityGlRenderer } from '../src/render/city/gl/renderer';
 
 function context() {
   const driver = { lost: false, compileSucceeds: true };

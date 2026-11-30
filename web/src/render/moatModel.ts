@@ -1,5 +1,5 @@
 /**
- * Moats: one model for the 2D plans, the 3D ground and its water, and City Bench.
+ * Moats: one model for the 2D plans, the 3D ground and its water.
  *
  * - Form (how the ditch is cut) is data of the engine: the `moats` table of fortifications.json, whose id the engine sends
  *   per circuit (`enclosure.moat.form`): V-shaped dry ditch, earth-scarped moat, revetted flat-bottomed moat, double ditch...
@@ -117,7 +117,7 @@ export function moatFill(kind: string, bucket: number, form: MoatForm, state: Se
   return summer || frozen ? pick('grass', 'grass', garden) : pick('grass', 'marsh', garden);
 }
 /** A fill whose water covers the whole bed (the far plans draw it as water). */
-export const moatSheetFull = (fill: MoatFill): boolean => fill === 'full' || fill === 'stagnant' || fill === 'ice';
+const moatSheetFull = (fill: MoatFill): boolean => fill === 'full' || fill === 'stagnant' || fill === 'ice';
 /** Drop from the rim to the water (m) in a ditch `depth` deep; undefined: no water sheet. */
 export function moatFreeboard(fill: MoatFill, depth: number): number | undefined {
   if (fill === 'full') return Math.min(1.5, Math.max(0.8, 0.25 * depth));

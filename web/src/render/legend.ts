@@ -7,8 +7,7 @@ import { isUnderdarkBiome } from '../gen/biomes';
  * them on the interactive canvas, `panelSvg` emits the same thing for the SVG export.
  */
 import type { World } from '../gen/types';
-import type { Palette, MapStyle } from './styles';
-import { FONT_STACKS } from './labelStyles';
+import type { Palette } from './styles';
 import { SETTLEMENT_CLASS } from '../gen/names';
 import { NameFamily } from '../gen/names/types';
 import { underdarkMark } from './underdark';
@@ -140,37 +139,6 @@ export function cartoucheModel(world: World, pal: Palette, pxPerM: number, inclu
   }
   prims.push({ t: 'text', x: W / 2, y: H - 9, s: `seed ${world.seed}`, size: 9, anchor: 'middle', fill: pal.inkSoft, italic: true });
   return { w: W, h: H, prims };
-}
-
-const plainBackground = (pal: Palette, w: number, h: number): Prim[] => [{ t: 'rect', x: 0, y: 0, w, h, fill: pal.cart.fill, stroke: pal.cart.stroke, sw: 1, op: pal.cart.op }];
-/** Title block of the benches, which hold no World; the scale bar only when the view's px/m is known (2D). */
-export function plainCartouchePanel(pal: Palette, title: string, subtitle: string, pxPerM?: number, unit: DistanceUnit = 'm'): Panel {
-  const h = pxPerM ? 86 : 56,
-    prims: Prim[] = [...plainBackground(pal, 244, h), { t: 'text', x: 12, y: 25, s: title, size: 16, anchor: 'start', fill: pal.ink, bold: true }, { t: 'text', x: 12, y: 44, s: subtitle, size: 10, anchor: 'start', fill: pal.inkSoft }];
-  if (pxPerM) {
-    const scale = distanceScale(pxPerM, 120, unit),
-      length = scale.metres;
-    prims.push(
-      {
-        t: 'line',
-        pts: [
-          [12, 60],
-          [12 + length * pxPerM, 60],
-        ],
-        stroke: pal.ink,
-        sw: 2,
-      },
-      { t: 'text', x: 12, y: 76, s: `${scale.value} ${scale.unit}`, size: 10, anchor: 'start', fill: pal.ink },
-    );
-  }
-  return { w: 244, h, prims };
-}
-/** Legend of the benches: the visible semantic classes only. */
-export function plainLegendPanel(pal: Palette, entries: readonly SemanticLegendEntry[]): Panel {
-  const h = 16 + entries.length * 18,
-    prims = plainBackground(pal, 224, h);
-  entries.forEach((entry, i) => prims.push({ t: 'rect', x: 10, y: 9 + i * 18, w: 15, h: 11, fill: entry.look === 'outlines' ? 'none' : entry.color, stroke: entry.color, sw: 1 }, { t: 'text', x: 33, y: 19 + i * 18, s: entry.label, size: 10, anchor: 'start', fill: pal.ink }));
-  return { w: 224, h, prims };
 }
 
 /** The only map overlay on compact screens; its scale follows the actual view. */
@@ -761,5 +729,3 @@ export function panelSvg(panel: Panel, ox: number, oy: number, k: number, family
   }
   return s + '</g>';
 }
-
-export const panelFont = (style: MapStyle): string => FONT_STACKS[style];

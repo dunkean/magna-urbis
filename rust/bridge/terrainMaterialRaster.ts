@@ -239,7 +239,7 @@ function composeMaterialRaster(terrain: TerrainData, settings: Pick<TerrainSetti
   gl.uniform2f(u('uMaterialClimate'), climate.temperature, climate.precipitation);
   gl.uniform1ui(u('uMaterialSeed'), seedHash(settings.seed));
   if (enhanced3d) {
-    // Units 1 field, 2 occupation, 4 water, 5 bank envelope; undefined keeps the legacy macro canopy exactly.
+    // Units 1 field, 2 occupation, 4 water, 5 bank envelope; Without a forest field, the shader uses its procedural canopy.
     gl.uniform1i(u('uRenderV2'), forest?.renderV2 ?? 0);
     gl.uniform1i(u('uV2WaterVisible'), forest?.waterVisible === false ? 0 : 1);
     gl.uniform4fv(u('uV2GlacierSources[0]'), renderV2GlacierSources({ x: terrain.x, y: terrain.y, width: terrain.width, n, data: terrain.height }, climate));
@@ -360,9 +360,4 @@ function restoreContextState(gl: WebGL2RenderingContext, state: ReturnType<typeo
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture.array);
   });
   gl.activeTexture(state.activeTexture);
-}
-
-/** Compatibility API for callers which only need the opaque ground raster. */
-export function renderMaterialPixels(terrain: TerrainData, settings: Pick<TerrainSettings, 'seed' | 'climate' | 'climateValues' | 'climateZone'>, enhanced3d = false, forest?: ForestRaster): Uint8Array {
-  return renderMaterialRaster(terrain, settings, enhanced3d, forest).rgb;
 }

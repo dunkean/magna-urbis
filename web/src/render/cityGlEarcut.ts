@@ -16,8 +16,7 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 */
 /** Polygon triangulation (ear clipping with z-order hashing and hole bridging).
- * TypeScript port of mapbox/earcut 2.2.4 (ISC licence, © Mapbox), kept dependency-free
- * for the City Bench WebGL prototype. `data` is flat [x0, y0, x1, y1, …]; holes start
+ * TypeScript port of mapbox/earcut 2.2.4 (ISC licence, © Mapbox), used by the town and building meshes. `data` is flat [x0, y0, x1, y1, …]; holes start
  * at the vertex indices given in `holes`. Returns triangle vertex indices appended to `out`. */
 interface Node {
   i: number;

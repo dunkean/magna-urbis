@@ -9,13 +9,13 @@ import { City3dHeight } from './types';
 import { inRing, ringCentre } from './roofGeometry';
 
 /** Steepest footprint ground (rise over run) still read as a hillside. Steeper is a cliff (Rust `activities::ground_fits`): the building stands at its foot, into the face. */
-export const CITY3D_CLIFF_SLOPE = 1;
+const CITY3D_CLIFF_SLOPE = 1;
 /** Highest plinth of a building on a slope: its floor over the lowest ground under it, m. The cut into the hill takes the rest. */
 export const CITY3D_PLINTH_M = 0.6;
 /** Sink into the hill that any building takes, m; a high one takes all its walls but a door. Past it the floor stands over a
  * lower storey opened downhill (volumeDetails.ts), of this height at most: a deep building is cut deeper. */
 export const CITY3D_CUT_M = 5;
-export const CITY3D_LOWER_STOREY_M = 3;
+const CITY3D_LOWER_STOREY_M = 3;
 /** Wall left between the eave and a street that passes uphill of the house, m: its door opens there. */
 export const CITY3D_STREET_DOOR_M = 2.2;
 /** Sink where the ground is not cut back around the walls (caves keep their floors), m. */
@@ -133,7 +133,7 @@ const BODY_GAP_M = 0.5;
 /** Body index of each piece: pieces standing apart (a barn across the yard from its house) are bodies of their own;
  * pieces whose boxes touch or overlap (wings, nested tiers whose heights share one ground) form one body. `nested`: only
  * pieces standing on or inside another one (tiers, a hall in its court) share a body, wings do not. */
-export function pieceBodies(footprint: Surface, nested = false): number[] {
+function pieceBodies(footprint: Surface, nested = false): number[] {
   const body = footprint.map((_, i) => i);
   if (footprint.length < 2) return body;
   const boxes = footprint.map(shape => {
@@ -305,22 +305,5 @@ export function seatPlan(building: PlacedBuilding, heightAt?: City3dHeight, grou
     volumes,
     ...(bare ? { structural_foundations: [{ footprint: building.footprint, z_min_m: bottom, z_max_m: building.ground_z_m + dz }] } : building.structural_foundations ? { structural_foundations: building.structural_foundations.map(footing) } : {}),
     structural_features: building.structural_features?.map(f => ({ ...f, z_m: f.z_m + dz, vertices3d: f.vertices3d.map(p => ({ ...p, z: p.z + dz })) })),
-  };
-}
-
-/** Cubic B-spline of cell-centred samples, as Terrain3d samples its surface; water clamps to 0. */
-export function rasterHeight(data: Float32Array, n: number, width: number): City3dHeight {
-  const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
-  const weights = (t: number): number[] => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
-  return (x, y) => {
-    const gx = clamp(x / width, 0, 1) * n - 0.5,
-      gy = clamp(y / width, 0, 1) * n - 0.5,
-      bx = Math.floor(gx),
-      by = Math.floor(gy);
-    const wx = weights(gx - bx),
-      wy = weights(gy - by);
-    let h = 0;
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) h += data[clamp(by + j - 1, 0, n - 1) * n + clamp(bx + i - 1, 0, n - 1)] * wx[i] * wy[j];
-    return Math.max(0, h);
   };
 }

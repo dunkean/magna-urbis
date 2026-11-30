@@ -1,6 +1,6 @@
 /**
  * The GPU town (WebGL2): public types of render/city/gl — the options of a frame, the renderer on its own canvas
- * (`CityGlRenderer`: City Bench and the V2's exact output of the drawn plans) and on a context it does not own
+ * (`CityGlRenderer`: exact-frame plans) and on a context it does not own
  * (`CityGlSharedRenderer`: the live compositor's town layer), their statistics.
  */
 import type { Point } from '../../../../../rust/bridge/urban';
@@ -54,7 +54,7 @@ export interface CityGlDrawOptions {
   target?: { framebuffer: WebGLFramebuffer | null; width: number; height: number };
   /** Readable gardens (render/readableGardens.ts): their paths and beds from near, where the gardens layer is on. */
   readableGardens?: boolean;
-  /** Live look (render/live/cityLayer.ts): the GL stand-in of the looks only Canvas 2D paints exactly (natural roads and
+  /** Live look (render/city/live/townLayer.ts): the GL stand-in of the looks only Canvas 2D paints exactly (natural roads and
    * roof pans, hidden snow patches, the cast shadow tint of the Canvas path); no render background. */
   live?: CityGlLiveLook;
 }
@@ -73,7 +73,7 @@ export interface CityGlBuildStats {
   workers: number;
   totalMs: number;
 }
-export interface CityGlStats {
+interface CityGlStats {
   plan?: { vertices: number; triangles: number; edges: number; features: number };
   buildings?: { vertices: number; triangles: number; edges: number; features: number };
   /** Spatial pages of the plan and building fills (gl/pages.ts), each with its own buffers and colour tables. */

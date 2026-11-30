@@ -141,7 +141,7 @@ export class AppearancePasses {
       view.endAppearanceChange();
     }
     map.stats.style = r.ground.style;
-    map.stats.renderer = ground.gpuActive ? 'TerrainGl + CityBench' : 'RustBench raster + CityBench';
+    map.stats.renderer = ground.gpuActive ? 'GPU ground + city' : 'Raster ground + city';
     map.stats.terrainBackend = ground.gpuActive ? terrainRendererBackend(ground.gpu!) : 'cpu';
   }
 }

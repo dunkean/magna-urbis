@@ -31,10 +31,10 @@ export function materialBedSlot(c: CartographyContext, style: RoadStyle, track: 
   return slot.css === color && slot.valid ? slot : undefined;
 }
 
-export const canopyBoxesMeet = (a: Rect4, b: Rect4): boolean => a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
+const canopyBoxesMeet = (a: Rect4, b: Rect4): boolean => a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
 
 /** The path must cross the changed canopy, even when its bounding box is much larger. */
-export function canopyLineMeets(line: readonly { x: number; y: number }[], box: Rect4): boolean {
+function canopyLineMeets(line: readonly { x: number; y: number }[], box: Rect4): boolean {
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1],
       b = line[i],
@@ -91,7 +91,7 @@ export function paintRegionalRoads(c: CartographyContext, f: VectorFrame): void 
 
 export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters {
   const { pal, deps, cached, P } = c;
-  const { ctx, sc, lod, rect, band, minEdge, px, lw, linePaths, strokeLines } = f;
+  const { ctx, sc, rect, band, minEdge, px, lw, linePaths, strokeLines } = f;
   const edge = Math.max(0.5, 0.9 / sc);
   /** Casing + fill for a group of road-like layers (all casings first so junctions merge). */
   const roadGroup = (ls: LineLayer[], fillMinPx: (l: LineLayer) => number, edgeK: (l: LineLayer) => number = () => 1): void => {
@@ -175,7 +175,7 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
       if (ls.length) strokeLines(ls, c.ink('roadEdge'), () => px(0.8), Math.min(1, 0.7 * inkAlpha));
     };
     if (roadStyle.look === 'wash') {
-      // Pale translucent bands with a faint edge, as the bench draws them (terrainRoads.ts).
+      // Pale translucent bands with a faint edge.
       for (const kind of ['minor', 'major'] as const) {
         const ls = roads.filter(l => l.kind === kind),
           rank = kind === 'major' ? 'highway' : 'local',

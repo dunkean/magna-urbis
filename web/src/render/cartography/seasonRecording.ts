@@ -7,7 +7,6 @@ import { isRecordedRoadSurface, roadGroundKey } from '../roadStyle';
 import type { DensityMap } from '../scene';
 import { nativeTileInks } from '../gpu/recorder';
 import type { BandLook } from './bandRecording';
-import { whiteWaterRevision } from '../whiteWater';
 import type { CartographyContext } from './context';
 
 interface BitmapInputs {
@@ -56,17 +55,7 @@ function paintInputs(
 // Legacy water, town patterns and material roads/roofs can paint literal, dated pixels.
 // V2 owns water and towns in separate passes on the Parchment map.
 function seasonalOverlay(c: CartographyContext): boolean {
-  return (
-    !!mapDrawing(c.pal).engravedVegetation &&
-    !isUnderdarkBiome(c.world.options.biome) &&
-    !c.world.urban &&
-    !c.world.terrain.caverns &&
-    !c.polyL('rivers') &&
-    !c.polyL('sea') &&
-    !c.polyL('lakes') &&
-    !whiteWaterRevision() &&
-    !groundRoadLook(c.deps.roadStyle?.().look ?? c.deps.roadLook)
-  );
+  return !!mapDrawing(c.pal).engravedVegetation && !isUnderdarkBiome(c.world.options.biome) && !c.world.urban && !c.world.terrain.caverns && !c.polyL('rivers') && !c.polyL('sea') && !c.polyL('lakes') && !groundRoadLook(c.deps.roadStyle?.().look ?? c.deps.roadLook);
 }
 
 /** Observe the normal Canvas paint once, including inks already composited in the pen layer. */
@@ -145,7 +134,7 @@ export function seasonRecording(c: CartographyContext, list: DisplayList, bandLo
         opaqueImage ||= op.source !== mask;
       } else if (!(op.composite === 'destination-in' && op.source === mask)) {
         if (op.source !== terrain || !bandLook) return;
-        seasonal = false; // A legacy terrain provider can bake the date into the source.
+        seasonal = false; // A terrain provider can bake the date into the source.
         opaqueImage = true;
       }
     } else if (op.type !== 'clear' && op.paint.kind === 'pattern') {
@@ -184,7 +173,7 @@ export function seasonRecording(c: CartographyContext, list: DisplayList, bandLo
         bitmapBytes = 4 * paint.source.width * paint.source.height;
         seasonal = false;
       } else {
-        // A warm legacy pattern may hide literal reads made when its bitmap was first painted.
+        // A cached pattern may hide literal reads made when its bitmap was first painted.
         bandLook = undefined;
         if (!seasonal) return;
       }

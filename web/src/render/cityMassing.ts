@@ -3,6 +3,7 @@
  * ridges), and this module turns them into roof faces for the 2D map (shaded
  * roof pans, height shadows) and the 3D view. The building shown is the planned
  * silhouette raised in volume; no other house generator is involved. */
+import { newellNormal } from './faceNormal';
 import type { Point, Surface, Vertex3 } from '../../../rust/bridge/housesContract';
 import { netPolygonArea, polygonArea } from '../gen/core/geom';
 import { treeDwelling, treeCrownFaces, type TreeDwelling } from './cityTrees';
@@ -18,7 +19,7 @@ const ROOF_SHADOW_EAST_PER_METRE = 0.55;
 /** `wheel` (water mill): axle centre at (x, y), h above the piece's base; w = wheel radius, d = wheel width, `angle` = direction
  * of the axle (the wheel turns in the vertical plane across it), `turn` = phase of the paddles, `variant` = how the water
  * reaches it ('overshot' adds a launder to the top of the wheel). */
-export interface MassingFeature {
+interface MassingFeature {
   kind: 'stair' | 'dome' | 'windcatcher' | 'sails' | 'wheel';
   variant?: string;
   x: number;
@@ -44,7 +45,7 @@ export interface VolumeDetail {
 }
 export type MassingRoof = 'gable' | 'hip' | 'shed' | 'pyramid' | 'cone' | 'dome' | 'barrel' | 'ring' | 'tent' | 'flat';
 /** One sub-volume partitioning a preview piece: own ring, heights, roof and (optionally) materials. */
-export interface MassingVolume extends VolumeDetail {
+interface MassingVolume extends VolumeDetail {
   ring: [number, number][];
   floors?: number;
   eave_m: number;
@@ -89,7 +90,7 @@ export interface MassingPiece {
 }
 /** `terrace`: the level terrace the piece stands on (its box across the slope, run past it downhill, inside the lot) and
  * the height of its retaining wall on the downhill edge. */
-export interface MassingFooting {
+interface MassingFooting {
   /** `plinth` | `stilts` | `terrace`. */ way: string;
   base_z_m: number;
   low_z_m: number;
@@ -154,7 +155,7 @@ export interface ResolvedVolume {
   /** Wall colour asked for the volume ("#rrggbb", validated). */ tint?: string;
 }
 /** A wall tint as the massing sends it, or undefined when it is not "#rrggbb". */
-export const wallTint = (value: unknown): string | undefined => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined);
+const wallTint = (value: unknown): string | undefined => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const clamp01 = (v: unknown, d = 0.5): number => (finite(v) ? Math.max(0, Math.min(1, v)) : d);
 /** Faces sent as flat `[x, y, z, ...]` arrays; undefined when the list or any face of it is malformed. */
@@ -293,20 +294,9 @@ class Faces {
     private tint?: string,
   ) {}
   add(points: Vertex3[], hiddenEdge?: number): void {
-    let nx = 0,
-      ny = 0,
-      nz = 0;
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i],
-        b = points[(i + 1) % points.length];
-      nx += (a.y - b.y) * (a.z + b.z);
-      ny += (a.z - b.z) * (a.x + b.x);
-      nz += (a.x - b.x) * (a.y + b.y);
-    }
-    const l = Math.hypot(nx, ny, nz);
-    if (l < 1e-9) return;
-    const s = nz < 0 ? -1 : 1;
-    this.list.push({ points, hiddenEdge, normal: [(s * nx) / l, (s * ny) / l, (s * nz) / l], piece: this.piece, vol: this.vol, cover: this.cover, wall: this.wall, tone: this.tone, ...(this.tint ? { tint: this.tint } : {}) });
+    const normal = newellNormal(points);
+    if (!normal) return;
+    this.list.push({ points, hiddenEdge, normal, piece: this.piece, vol: this.vol, cover: this.cover, wall: this.wall, tone: this.tone, ...(this.tint ? { tint: this.tint } : {}) });
   }
 }
 const at = (p: Point, z: number): Vertex3 => ({ x: p.x, y: p.y, z });

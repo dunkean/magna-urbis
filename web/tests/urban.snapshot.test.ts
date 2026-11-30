@@ -7,7 +7,6 @@ import type { Decor } from '../src/ui/decor';
 import { encodeDecor, decodeDecor, encodeDecorAsync, decodeDecorAsync } from '../src/ui/decor';
 import { terrainFromDecor } from '../src/render/decorTerrainTransfer';
 import { applyWorkshopPopulation, appliedWorkshopSnapshot, buildingSettings, cityWorkshopState, mergeCityWorkshop, mergeWorkshopCities, translateWorkshopState, workshopSettings } from '../src/ui/urbanSnapshot';
-import { portableRecipe } from '../src/ui/recipeSharing';
 import { captureDecor, captureDecorData } from '../src/ui/decorCapture';
 import type { TerrainSettings } from '../../rust/bridge/terrain';
 import { urbanOptionSync } from '../src/ui/urbanOptionSync';
@@ -442,30 +441,5 @@ describe('applied urban scene transfers', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-  it('portable Urban recipes preserve the applied scene instead of losing the workshop input', async () => {
-    const input = decor(),
-      recipe = await portableRecipe('urban', 'artifact=applied-city&workshop=procedural-case', input);
-    expect(decodeDecor(recipe.decor!).meta.pipeline!.urban).toEqual(input.meta.pipeline!.urban);
-    expect(new URLSearchParams(recipe.query).has('workshop')).toBe(false);
-    const procedural = await portableRecipe('urban', 'workshop=procedural-case');
-    expect(new URLSearchParams(procedural.query).get('workshop')).toBe('procedural-case');
-    const regional = await portableRecipe('settlements', 'artifact=applied-city', input);
-    const retained = decodeDecor(regional.decor!);
-    expect(retained.meta.pipeline!.urban).toEqual(input.meta.pipeline!.urban);
-    expect(retained.meta.settlements).toEqual(input.meta.settlements);
-    expect(retained.meta.roads).toEqual(input.meta.roads);
-  });
-  it('embeds an applied city even on regenerable terrain, while plain settlements keep procedural replay', async () => {
-    const input = decor();
-    input.meta.regeneration = { query: 'seed=terrain&width=3200', crops: [] };
-    const applied = await portableRecipe('settlements', 'artifact=applied-city', input);
-    expect(applied.terrain).toBeUndefined();
-    expect(decodeDecor(applied.decor!).meta.pipeline!.urban).toEqual(input.meta.pipeline!.urban);
-    const plain = { ...input, meta: { ...input.meta, pipeline: undefined } };
-    const procedural = await portableRecipe('settlements', 'artifact=applied-city', plain);
-    expect(procedural.decor).toBeUndefined();
-    expect(procedural.terrain).toBeDefined();
-    expect(procedural.terrain!.meta.settlements).toEqual([]);
   });
 });

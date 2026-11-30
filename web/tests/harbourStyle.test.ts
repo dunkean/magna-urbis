@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Layout, Quay, Shape } from '../../rust/bridge/urban';
 import { buildCityScene } from '../src/render/cityCanvas';
 import { packPlan, buildFillMeshSync } from '../src/render/cityGlBuild';
-import { DEFAULT_LAYERS, planColors } from '../src/render/cityGlStyle';
+import { DEFAULT_LAYERS, planColors } from '../src/render/city/gl/styleTables';
 import { city3dQuays, kerbApron } from '../src/render/city3dQuays';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { HARBOUR_TYPES, HARBOUR_TYPE_NAMES, harbourPaint, harbourPrism, harbourShown } from '../src/render/harbourStyle';

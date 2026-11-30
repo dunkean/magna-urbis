@@ -20,7 +20,7 @@ export interface ViewLoadingOptions {
   warn?(message: string): void;
 }
 
-export const VIEW_LOADING_TIMEOUT_MS = 60_000;
+const VIEW_LOADING_TIMEOUT_MS = 60_000;
 
 interface JobRecord {
   key?: string;

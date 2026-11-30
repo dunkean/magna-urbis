@@ -1,5 +1,5 @@
 import { terrainLights, type TerrainLighting } from './terrainLighting';
-import { coastalSeaColor, coastalSeaColors, hasCoastalSea } from './terrainSea';
+import { waterSampler } from './waterStyle';
 import { zlibSync } from 'fflate';
 import type { World } from '../gen/types';
 import { Palette, hexToRgb } from './styles';
@@ -235,7 +235,8 @@ export function renderTerrainPixels(world: World, pal: Palette, options: Terrain
     return stops[stops.length - 1].c;
   };
   const paper = hexToRgb(pal.paper);
-  const seaColors = options.sea && hasCoastalSea(pal.name) ? coastalSeaColors(pal) : undefined;
+  const sea = options.sea;
+  const seaColor = sea && waterSampler(pal.water);
   const inkRgb = hexToRgb(pal.ink);
   const canopyColor = options.canopy && hexToRgb(options.canopy.color);
   const HP = 6; // hatch period in raster px
@@ -250,7 +251,7 @@ export function renderTerrainPixels(world: World, pal: Palette, options: Terrain
       const i = y * W + x;
       const hv = hs[i];
       const o = i * 3;
-      if (hv <= 0 && !seaColors) {
+      if (hv <= 0 && !seaColor) {
         out[o] = paper[0];
         out[o + 1] = paper[1];
         out[o + 2] = paper[2];
@@ -273,8 +274,8 @@ export function renderTerrainPixels(world: World, pal: Palette, options: Terrain
       const dd = sh - flat;
       let f = 1 + shade * (dd > 0 ? 1.0 : 0.8) * dd * 1.15;
       f = f < 0.58 ? 0.58 : f > 1.25 ? 1.25 : f;
-      if (hv <= 0 && seaColors) {
-        const c = coastalSeaColor(options.sea!.distance[i], options.sea!.bandWidth, f, seaColors);
+      if (hv <= 0 && seaColor) {
+        const c = seaColor(Math.max(0, sea.distance[i]) / Math.max(1e-6, sea.bandWidth));
         for (let channel = 0; channel < 3; channel++) out[o + channel] = Math.round(c[channel]);
         continue;
       }

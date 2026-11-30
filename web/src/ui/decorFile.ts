@@ -2,18 +2,14 @@ import { decodeDecorBounded, decorColdStates, encodeDecorAsync, type Decor } fro
 import { createIndexedDbBuildingChunkBackend } from './urbanBuildingChunkIndexedDb';
 import { exportUrbanBuildingChunks, importUrbanBuildingChunks, type BuildingChunkBackend, type BuildingChunkManifest } from './urbanBuildingChunkStore';
 
-export const COLD_DECOR_FORMAT = 'magna-cold-decor-1';
-export const DECOR_FILE_MEMORY_LIMIT = 64 * 1024 * 1024;
-export const DECOR_HEADER_LIMIT = 64 * 1024 * 1024;
+const COLD_DECOR_FORMAT = 'magna-cold-decor-1';
+const DECOR_FILE_MEMORY_LIMIT = 64 * 1024 * 1024;
+const DECOR_HEADER_LIMIT = 64 * 1024 * 1024;
 const RAW_TERRAIN_LIMIT = 128 * 1024 * 1024;
 type ColdState = ReturnType<typeof decorColdStates>[number];
 export interface DecorFileOptions {
   backend?: BuildingChunkBackend | Promise<BuildingChunkBackend>;
   signal?: AbortSignal;
-}
-export interface DecorReadOptions extends DecorFileOptions {
-  /** Consumer identity checks run before a cold stage can be published. */
-  validate?(decor: Decor): void;
 }
 let defaultBackend: Promise<BuildingChunkBackend> | undefined;
 function storage(options: DecorFileOptions): Promise<BuildingChunkBackend> {
@@ -102,7 +98,7 @@ async function* blobParts(file: Blob): AsyncGenerator<Uint8Array> {
 }
 /** Only the bounded metadata header is accumulated. The remainder is consumed by
  * the existing chunk importer, which authenticates each frame and commits at EOF. */
-export async function readDecorFile(file: Blob, options: DecorReadOptions = {}): Promise<Decor> {
+export async function readDecorFile(file: Blob, options: DecorFileOptions = {}): Promise<Decor> {
   options.signal?.throwIfAborted();
   const magic = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   if (magic[0] === 0x1f && magic[1] === 0x8b) {
@@ -110,7 +106,6 @@ export async function readDecorFile(file: Blob, options: DecorReadOptions = {}):
     const decor = decodeDecorBounded(new Uint8Array(await file.arrayBuffer()), RAW_TERRAIN_LIMIT);
     options.signal?.throwIfAborted();
     assert(!decorColdStates(decor).length, 'Incomplete cold decor: native building frames are missing.');
-    options.validate?.(decor);
     return decor;
   }
   const iterator = blobParts(file)[Symbol.asyncIterator]();
@@ -144,7 +139,6 @@ export async function readDecorFile(file: Blob, options: DecorReadOptions = {}):
       states = decorColdStates(decor);
     assert(states.length > 0, 'Cold decor header has no retained native scene.');
     validateSnapshots(decor);
-    options.validate?.(decor);
     const backend = await storage(options);
     // Keep prototype-backed implementations intact; only the atomic commit is
     // intercepted. Header mismatches must fail BEFORE publishing the generation.
@@ -177,7 +171,7 @@ export async function readDecorFile(file: Blob, options: DecorReadOptions = {}):
   }
 }
 
-export interface DecorFileWriter {
+interface DecorFileWriter {
   write(data: Uint8Array): Promise<void>;
   close(): Promise<void>;
   abort?(): Promise<void>;

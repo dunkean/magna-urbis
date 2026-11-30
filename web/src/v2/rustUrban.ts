@@ -230,7 +230,7 @@ export function rustSettlementRaster(world: World): SettlementRaster {
   // Native geometry uses closed water domains, including the measured width of each river segment.
   // Raster river widths remain authoritative when a vector ribbon is absent.
   for (const river of terrain.rivers) if (river.path.length > 1) water.push({ outer: ribbon(river.path, river.width), holes: [] });
-  // As in the original Rust bench adapter, the land envelope removes the sea;
+  // The land envelope excludes the sea;
   // lakes/rivers remain separate water constraints instead of a second expensive polygon boolean.
   const land = seaWater.length ? differenceS(square, seaWater) : [{ outer: square, holes: [] }];
   const raster: SettlementRaster = {
@@ -726,18 +726,7 @@ export async function generateRustTown(
   const { quarters: _quarterEdits, ...planEdits } = planLayout.overrides ?? {};
   const otherPlanEdits = Object.fromEntries(Object.entries(planEdits).filter(([, entries]) => entries && Object.keys(entries).length));
   const editState = editMerge.townEditState(
-    fingerprint([
-      compositionOf({ ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined }),
-      streetSeed,
-      parcelSeed,
-      programmeSeed,
-      buildingSeed,
-      houseSeed,
-      { ...config.parcels, overrides: undefined },
-      config.houses,
-      architecture,
-      target,
-    ]),
+    fingerprint([compositionOf({ ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined }), streetSeed, parcelSeed, programmeSeed, buildingSeed, houseSeed, { ...config.parcels, overrides: undefined }, config.houses, architecture, target]),
     { quarters: resolved.layout.overrides?.quarters, blocks: runtimeParcels.overrides?.blocks, parcels: resolved.parcels.overrides?.parcels, buildings: buildingEdits },
   );
   // Native chain through the programme: the cadastre stays in the engine (handle only, no download). A
@@ -852,7 +841,10 @@ export async function generateRustTown(
       blockCount(blocks) ? required<PlacementRequest[]>(await request('buildingSites', { ...siteInput(), partitions: seeded(blockPartitions(sitePartitions(), blocks)) }), 'placementRequests') : [];
     // A style edit (quarter, block, lot or building culture, massing, city-volume seed) regenerates the sites of its
     // lots only (the stage runs on their blocks); every other site keeps its retained object.
-    const styled = styleOnlyChange && snapshot.sites ? styleEditScope(snapshot.layouts, sitePartitions(), snapshot.sites, { profile: snapshot.siteProfile, quarterHouses: snapshot.siteQuarterHouses, seeds: snapshot.siteSeeds }, { profile: architectureSettings, quarterHouses, seeds: siteSeeds }) : undefined;
+    const styled =
+      styleOnlyChange && snapshot.sites
+        ? styleEditScope(snapshot.layouts, sitePartitions(), snapshot.sites, { profile: snapshot.siteProfile, quarterHouses: snapshot.siteQuarterHouses, seeds: snapshot.siteSeeds }, { profile: architectureSettings, quarterHouses, seeds: siteSeeds })
+        : undefined;
     if (styled && snapshot.sites) {
       report('urban-building-sites', `Rust · building sites of ${styled.lots.size} edited lot(s)…`, 3);
       const lots = styled.lots,
@@ -1111,7 +1103,7 @@ export async function generateRustTown(
       snapshot.scene = { ...snapshot.scene, buildings: [...snapshot.scene.buildings].sort(byParcel), refusals: [...snapshot.scene.refusals].sort(byParcel), open_spaces: [...snapshot.scene.open_spaces].sort(byParcel) };
       // Houses returns an open outcome; its architectural deficit is declared by
       // the actual Core request. Join the two on the whole retained scene (as
-      // the CityBench scene stream does) so built capacity and every display
+      // the scene stream does) so built capacity and every display
       // read one attested outcome. Idempotent on already carried baselines.
       snapshot.scene = carryUrbanOpenDeficits(snapshot.partitions!, snapshot.scene, snapshot.requests);
       for (const id of Object.keys(snapshot.houseBaseline!.originals)) if (!relevantOverrides[id]) delete snapshot.houseBaseline!.originals[id];
@@ -1199,7 +1191,16 @@ export async function generateRustTown(
         scopeNote = `merged ${merged.lots!.size} lot(s)`;
         const before = previous.sites && wasmSiteRequests.get(previous.sites),
           after = freshSites && wasmSiteRequests.get(freshSites);
-        if (snapshot.sites && snapshot.sites !== freshSites && before && after) wasmSiteRequests.set(snapshot.sites, editMerge.spliceByGroup(before, after, request => request.parcel_id, id => merged.lots!.has(id)));
+        if (snapshot.sites && snapshot.sites !== freshSites && before && after)
+          wasmSiteRequests.set(
+            snapshot.sites,
+            editMerge.spliceByGroup(
+              before,
+              after,
+              request => request.parcel_id,
+              id => merged.lots!.has(id),
+            ),
+          );
       }
     }
     snapshot.editState = editState;

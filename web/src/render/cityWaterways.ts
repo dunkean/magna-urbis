@@ -4,7 +4,7 @@ import type { Layout, Shape } from '../../../rust/bridge/urban';
 import { polygonArea } from '../gen/core/geom';
 import { CANAL } from './city/planLook';
 const cache = new WeakMap<object, { water: Path2D; bridges: Path2D }>();
-export function cityWaterwayPaths(layouts: readonly Layout[]): { water: Path2D; bridges: Path2D } {
+function cityWaterwayPaths(layouts: readonly Layout[]): { water: Path2D; bridges: Path2D } {
   const path = (shape: Shape): Path2D => {
     const p = new Path2D();
     for (const [index, source] of [shape.outer, ...shape.holes].entries()) {

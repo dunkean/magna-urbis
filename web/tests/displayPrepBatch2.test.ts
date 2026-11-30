@@ -5,7 +5,6 @@ import { packOccupationLanduse, unpackOccupationLanduse } from '../src/ui/occupa
 import { OccupationPreparation } from '../src/ui/occupationPreparation';
 import { OccupationQueue } from '../src/ui/occupationQueue';
 import { floatPyramid, retainFloatPyramid } from '../src/render/floatPyramid';
-import { heightPyramid } from '../src/ui/terrainSurface';
 import { planningWaterDistances, retainPlanningWaterDistances, lakeDistances, lakeDistancePyramid } from '../src/render/terrainWater';
 import { forestOccupation, packOccupationShapes, withOccupationShapes } from '../src/ui/forestOccupation';
 import { landDetail } from '../src/ui/landDetail';
@@ -162,18 +161,17 @@ describe('shared float mips and planning water revisions', () => {
       expected.push(to);
       n = half;
     }
-    expect(heightPyramid(data, 8)).toEqual(expected);
-    expect(heightPyramid(data, 8)).toBe(floatPyramid(data, 8));
+    expect(floatPyramid(data, 8)).toEqual(expected);
     expect(floatPyramid(data, 4)).not.toBe(floatPyramid(data, 8));
     expect(floatPyramid(data, 4, 2)).not.toBe(floatPyramid(data, 4));
     expect(floatPyramid(new Float32Array(9), 3)).toHaveLength(1);
     const fresh = data.slice(),
       descendants = expected.slice(1).map(a => a.slice());
     retainFloatPyramid(fresh, 8, descendants);
-    expect(heightPyramid(fresh, 8)[0]).toBe(fresh);
-    expect(heightPyramid(fresh, 8)[1]).toBe(descendants[0]);
+    expect(floatPyramid(fresh, 8)[0]).toBe(fresh);
+    expect(floatPyramid(fresh, 8)[1]).toBe(descendants[0]);
     retainFloatPyramid(fresh, 8, expected.slice(1));
-    expect(heightPyramid(fresh, 8)[1]).toBe(descendants[0]);
+    expect(floatPyramid(fresh, 8)[1]).toBe(descendants[0]);
   });
   it('publishes planning water by sample identity and retains lake distance mips', async () => {
     await loadRenderGeometry();

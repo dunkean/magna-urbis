@@ -19,8 +19,6 @@ import { headwaterGeometry, isHeadwater, type HeadwaterGeometry } from '../rende
 import { BANKFULL_RUNOFF, dischargeSize, drawnWaterClimate, meanDischarge, regimeRgb, riverState, riverSymbol, threadShare, type RiverState, type RiverSymbol, type WaterClimate, type WaterSeason } from '../render/waterRegime';
 import { styleTraits } from '../render/terrainStyle';
 import type { CourseCut } from '../render/moatEnvelope';
-
-export { VECTOR_OVERLAYS, VECTOR_LEGENDS } from '../render/displayDiagnostics';
 import type { VectorOverlay } from '../render/displayDiagnostics';
 export type { VectorOverlay } from '../render/displayDiagnostics';
 
@@ -172,8 +170,6 @@ const runoffOf = (water: VectorWater): number => water.runoff?.r0 ?? BANKFULL_RU
 export function widthRegimeSize(width: number, scale: number, r0: number): number {
   return dischargeSize(meanDischarge(channelArea(width, scale), r0));
 }
-/** Width of the running water inside a bed of width `width` (m) on this network: see `threadShare`. */
-export const threadWidth = (water: VectorWater, width: number): number => width * threadShare(runoffOf(water));
 interface ReachState extends RiverState {
   /** Fraction of the bed inundated by the adjacent lake. */
   backwater?: number;
@@ -492,9 +488,6 @@ function waterInk(display: Pick<WaterDisplay, 'style' | 'riverArea' | 'overlay' 
   const colourOf = (kind: number): string => (!styled ? edge : (['#2a6fc9', '#c62828', '#7b1fa2', '#ef6c00', '#d81b60', '#2e7d32'][kind] ?? edge));
   return { edge, colourOf };
 }
-
-/** Lake colour of a display style. */
-export const lakeColour = (display: Pick<WaterDisplay, 'style' | 'riverArea' | 'overlay' | 'colors'>): string => waterInk(display).edge;
 
 const rgb = (value: string): [number, number, number] => [parseInt(value.slice(1, 3), 16) / 255, parseInt(value.slice(3, 5), 16) / 255, parseInt(value.slice(5, 7), 16) / 255];
 
@@ -1009,23 +1002,10 @@ export function riverWidths(water: VectorWater, line: RiverLine, thinner = 0): n
   return widths;
 }
 
-const clearances = new WeakMap<VectorWater, (x: number, y: number) => number>();
 const riverClearances = new WeakMap<VectorWater, (x: number, y: number) => number>();
-/** Signed clearance (m) from the drawn water: at most 0 inside a river ribbon (the riverGeometry capsules both
- * renderers draw), a lake or the sea; else the distance to the nearest drawn river bank, capped at 64 m (lakes and sea
- * only answer wet or dry). Lines are indexed by their box and cut into capsules only when a query first reaches them,
- * so probing a few crossings never expands the whole network. Cached per network. */
-export function drawnWaterClearance(water: VectorWater): (x: number, y: number) => number {
-  return waterClearance(water, true);
-}
-/** As drawnWaterClearance, for running water only: lakes and the sea answer dry (at least 1 m), so a bridge deck snapped
- * onto this clearance ends at their shore and never spans still water (a lake, a harbour basin, the sea). */
+/** Clearance to the drawn river banks. Lakes and the sea answer dry (at least 1 m), so a bridge deck ends at their shore. */
 export function drawnRiverClearance(water: VectorWater): (x: number, y: number) => number {
-  return waterClearance(water, false);
-}
-function waterClearance(water: VectorWater, still: boolean): (x: number, y: number) => number {
-  const cache = still ? clearances : riverClearances,
-    cached = cache.get(water);
+  const cached = riverClearances.get(water);
   if (cached) return cached;
   const h = water.hydro,
     width = h.width,
@@ -1072,7 +1052,6 @@ function waterClearance(water: VectorWater, still: boolean): (x: number, y: numb
     const cx = Math.min(h.n - 1, Math.max(0, Math.floor((x / width) * h.n))),
       cy = Math.min(h.n - 1, Math.max(0, Math.floor((y / width) * h.n)));
     const stillWater = h.sea[cy * h.n + cx] || lakeSample(water.lakeField, width, x, y) >= 0;
-    if (stillWater && still) return 0;
     for (const i of boxes.query(x - CAP, y - CAP, x + CAP, y + CAP)) if (!expanded[i]) expand(i);
     let best = CAP;
     for (const id of capsules.query(x - CAP, y - CAP, x + CAP, y + CAP)) {
@@ -1086,7 +1065,7 @@ function waterClearance(water: VectorWater, still: boolean): (x: number, y: numb
     }
     return stillWater ? Math.max(1, best) : best;
   };
-  cache.set(water, probe);
+  riverClearances.set(water, probe);
   return probe;
 }
 
@@ -1146,125 +1125,8 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
   return svg + '</g>';
 }
 
-/**
- * The seasonal regime on a 3D ground tile, `ctx` transformed to map metres, `mpp` metres per tile pixel.
- * - `erase`: removes dry and frozen water (and frozen lakes, with `lakes`) from a water cover mask, then redraws the
- *   running courses in `fill` so a dry tributary never notches its trunk;
- * - `ground`: dry beds, ice and exposed lake shores as ground albedo (material grounds);
- * - `ink`: the map symbols of the style (map grounds).
- * Returns false when the regime changes nothing.
- */
-export function paintWaterRegime(ctx: CanvasRenderingContext2D, water: VectorWater, display: WaterDisplay, mode: 'erase' | 'ground' | 'ice' | 'ink', mpp: number, lakes?: Path2D, fill = '#4a86b3'): boolean {
-  const climate = displayClimate(display);
-  if (!climate || display.riverMode !== 'vector' || !water.rivers) return false;
-  const groups = regimeGroups(water, display),
-    { edge } = waterInk(display),
-    ink = regimeInk(display.style, edge);
-  const paths = groups.map(g => ({ ...g, banksPath: new Path2D(g.banks), axesPath: new Path2D(g.axes), innerPath: g.inner ? new Path2D(g.inner) : undefined }));
-  const lakeFrozen = climate.ice >= 0.5,
-    ring = lakeFrozen ? 0 : shoreRing(climate);
-  const clipShore = (shore: Path2D) => {
-    ctx.clip(shore, 'evenodd');
-    const mouths = inletPaths(water, climate);
-    if (mouths) {
-      const outside = new Path2D(mouths);
-      outside.rect(0, 0, water.hydro.width, water.hydro.width);
-      ctx.clip(outside, 'evenodd');
-    }
-  };
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (mode === 'erase') {
-    const cell = water.hydro.width / water.hydro.n;
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = ctx.strokeStyle = '#000';
-    // The banks and their antialiased edge alone: the covers hold the same banks (never the planning cells of the courses),
-    // and a wider eraser opened the sea along every dry mouth, showing the bed under it.
-    ctx.lineWidth = 2 * mpp;
-    for (const g of paths)
-      if (g.symbol !== 'water') {
-        ctx.fill(g.banksPath);
-        ctx.stroke(g.banksPath);
-      }
-    if (lakeFrozen && lakes) ctx.fill(lakes, 'evenodd');
-    if (ring > 1 && lakes) {
-      ctx.save();
-      clipShore(lakes);
-      ctx.lineWidth = 2 * ring;
-      ctx.stroke(lakes);
-      ctx.restore();
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = ctx.strokeStyle = fill;
-    for (const g of paths) if (g.symbol === 'water') ctx.fill(g.banksPath);
-    // A material water cover (3D) keeps a shrunken low-water thread in the intermittent courses whose water fills its bed
-    // (elsewhere the strands above are that water): a running trunk narrows into its bed instead of stopping short. Ink
-    // styles draw their symbol.
-    if (GROUND_STYLES[display.style].thinnedRiverThreads && seasonalThreadShare(water, climate) >= 1)
-      for (const g of paths)
-        if (g.symbol === 'intermittent') {
-          ctx.save();
-          ctx.clip(g.banksPath);
-          ctx.lineWidth = 1.4 * cell;
-          ctx.stroke(g.axesPath);
-          ctx.restore();
-        }
-    ctx.restore();
-    return true;
-  }
-  // Material grounds: `ground` paints the dry beds and exposed shores as albedo, `ice` the ice as a decal over the
-  // finished (snowed) ground, so a frozen course never vanishes under the snow cover.
-  const px = (v: number): number => v * mpp,
-    material = mode !== 'ink',
-    iceOn = mode !== 'ground',
-    dryOn = mode !== 'ice';
-  if (lakes && lakeFrozen && iceOn) {
-    ctx.fillStyle = material ? '#a9bac6' : ink.ice;
-    ctx.fill(lakes, 'evenodd');
-    ctx.strokeStyle = material ? '#55697a' : edge;
-    ctx.lineWidth = px(1.6);
-    ctx.stroke(lakes);
-  }
-  if (lakes && ring > 1 && dryOn) {
-    ctx.save();
-    clipShore(lakes);
-    ctx.strokeStyle = ink.bed;
-    ctx.lineWidth = 2 * ring;
-    ctx.stroke(lakes);
-    ctx.restore();
-  }
-  for (const g of paths) {
-    if (g.symbol === 'water' || (g.symbol === 'ice' ? !iceOn : !dryOn)) continue;
-    if (g.symbol === 'ice') {
-      ctx.strokeStyle = material ? '#7f97a8' : ink.iceLine;
-      ctx.lineWidth = px(1.2);
-      ctx.stroke(g.axesPath);
-      ctx.fillStyle = material ? '#55697a' : g.colour;
-      ctx.fill(g.banksPath);
-      if (g.innerPath) {
-        ctx.fillStyle = material ? '#a9bac6' : ink.ice;
-        ctx.fill(g.innerPath);
-      }
-      continue;
-    }
-    if (mode === 'ground') {
-      ctx.fillStyle = ink.bed;
-      ctx.fill(g.banksPath);
-    }
-    ctx.save();
-    ctx.clip(g.banksPath);
-    ctx.strokeStyle = ink.dry;
-    ctx.lineWidth = px(1.2);
-    ctx.stroke(g.banksPath);
-    ctx.restore();
-  }
-  ctx.restore();
-  return true;
-}
-
 /** Shared lake material for live rendering and retained terrain exports. */
-export function vectorLakeMaterial(water: VectorWater, style: TerrainStyle = 'render', colors?: RenderColors): string {
+function vectorLakeMaterial(water: VectorWater, style: TerrainStyle = 'render', colors?: RenderColors): string {
   const path = lakeShores(water);
   return path ? lakeMaterialSvg(water.lakeField.values, water.hydro.n, water.hydro.width, path, 'vector-lake-material', style, water.hydro.width, colors) : '';
 }

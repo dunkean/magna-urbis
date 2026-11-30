@@ -2,14 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { decodeRecipe, encodeRecipe } from '../src/ui/recipe';
 import { decodeCompact, encodeCompact } from '../src/ui/recipeCodec';
 import { encodeSituation, decodeSituation } from '../src/ui/citySituation';
-import { generationRecipe, restoreRecipe } from '../src/ui/recipeSharing';
 import defaults from '../src/ui/recipeDefaults.json';
 import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig } from '../../rust/bridge/urbanConfig';
-import type { Decor } from '../src/ui/decor';
 
 const query = (urban: unknown = defaults.cityQuery.urban) => new URLSearchParams(Object.entries({ ...defaults.cityQuery, urban }).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])).toString();
 const settings = (code: string) => JSON.parse(new URLSearchParams(decodeRecipe(code).query).get('urban')!);
-const decor = (id = defaults.cityQuery.artifact): Decor => ({ meta: { id, seed: '42', width: 2000 } }) as Decor;
 
 describe('MU2 sparse recipes', () => {
   it('stores a default city in a few dozen characters and grows with explicit changes', () => {
@@ -66,46 +63,6 @@ describe('MU2 sparse recipes', () => {
     }
     expect(() => decodeRecipe(code + 'AAAA')).toThrow();
     expect(() => encodeRecipe({ stage: 'city', query: 'unknown=' + 'x'.repeat(1024 * 1024) })).toThrow('volumineux');
-  });
-  it('shares catalogue settings without reading cold chunks or terrain arrays', async () => {
-    const source = decor();
-    Object.defineProperty(source, 'raster', {
-      get: () => {
-        throw new Error('must not read geometry');
-      },
-    });
-    const recipe = await generationRecipe('city', query(), source);
-    expect(recipe.decor).toBeUndefined();
-    expect(recipe.terrain).toBeUndefined();
-    const restored = await restoreRecipe(decodeRecipe(encodeRecipe(recipe)));
-    expect(restored.stage).toBe(recipe.stage);
-    const parse = (q: string) =>
-      Object.fromEntries(
-        [...new URLSearchParams(q)].map(([k, v]) => {
-          try {
-            return [k, JSON.parse(v)];
-          } catch {
-            return [k, v];
-          }
-        }),
-      );
-    expect(parse(restored.query)).toEqual(parse(recipe.query));
-  });
-  it('reconstructs local terrain from its recipe and keeps all geometry out of the code', async () => {
-    const source = decor('local');
-    source.meta.regeneration = { query: 'seed=42&width=2400&profile=local', crops: [{ x: 100, y: 200, width: 2000 }] };
-    const recipe = await generationRecipe('city', 'artifact=local&urban=' + encodeURIComponent(JSON.stringify(defaults.cityQuery.urban)), source);
-    expect(recipe.decor).toBeUndefined();
-    expect(recipe.stage).toBe('settlements');
-    expect(recipe.terrain!.meta.settlements).toEqual([]);
-    expect(recipe.terrain!.meta.roads).toBeNull();
-    expect(recipe.terrain!.crops).toEqual(source.meta.regeneration.crops);
-    expect(recipe.terrain!.query).not.toContain('profile');
-    const restored = decodeRecipe(encodeRecipe(recipe));
-    expect(restored.stage).toBe(recipe.stage);
-    expect(restored.terrain!.crops).toEqual(recipe.terrain!.crops);
-    expect(Object.fromEntries(new URLSearchParams(restored.terrain!.query))).toEqual(Object.fromEntries(new URLSearchParams(recipe.terrain!.query)));
-    await expect(generationRecipe('city', 'artifact=imported', decor('imported'))).rejects.toThrow('export complet .decor');
   });
   it('round-trips camera, notes and pins using the same format without a timestamp', async () => {
     const situation = { v: 1 as const, q: query(), pins: [{ x: 123.123456789, y: 5, note: 'café, toit ; 🏠' }], view: { cx: 100, cy: 200, scale: 0.4123 }, note: 'Observation' };

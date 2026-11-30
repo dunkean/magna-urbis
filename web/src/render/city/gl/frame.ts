@@ -41,8 +41,6 @@ export interface GpuTown {
   gl: WebGL2RenderingContext;
   fillP: Program;
   strokeP: Program;
-  casingP: Program;
-  surfaceP: Program;
   discP: Program;
   pavedP: Program;
   tfillP: Program;
@@ -70,7 +68,6 @@ interface TownFrameStyle {
   palette: CityPalette;
   layers: CityLayers;
   footprint: boolean;
-  renderBackground: boolean;
   painted: boolean;
   softStreets: boolean;
   textured: boolean;
@@ -80,7 +77,7 @@ interface TownFrameStyle {
 }
 /** Draws the town of `o` at level `lod`; counts its draws in `frame`. */
 export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod, style: TownFrameStyle, frame: CityGlFrame): void {
-  const { gl, fillP, strokeP, casingP, surfaceP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, snowAltitude, streetCrossings, streetSurface, albedoTex, towerColors } = town,
+  const { gl, fillP, strokeP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, snowAltitude, streetCrossings, streetSurface, albedoTex, towerColors } = town,
     mpp = o.metresPerPixel;
   // Without the live look the frame is the plan path of the look (render/city/planPath.ts).
   const planPath: PlanPath | undefined = o.live ? undefined : { painted: style.painted };
@@ -103,7 +100,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.clearColor(c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]);
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
-  const { palette, layers, footprint, renderBackground, painted, softStreets, textured, d, gardens } = style;
+  const { palette, layers, footprint, painted, softStreets, textured, d, gardens } = style;
   const v = o.viewport,
     sx = 2 / (v.maxX - v.minX),
     sy = -2 / (v.maxY - v.minY);
@@ -285,7 +282,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     fills(plan, 'quays', false);
     fills(plan, 'quays', true);
   }
-  const wallDraw = { view, mpp, lod, palette, painted: renderBackground && !paletteLook.monochrome, enabled: layers.enclosures, water: o.live?.waterColor, dug: o.dugMoats }; // walls hook
+  const wallDraw = { view, lod, palette, enabled: layers.enclosures, water: o.live?.waterColor, dug: o.dugMoats }; // walls hook
   frame.drawCalls += wallGl.draw('ground', wallDraw); // walls hook: ditches and glacis under the streets
   // Strokes: streets (casing then fill), walls (outer then inner line).
   let u = strokeP.u;
@@ -377,15 +374,13 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     // Casing, soft edge or shoulder width of the frame's street paint (the look's streetEdgePx; none far).
     const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets ? 'soft' : 'ink';
     const s = { edgePx: lod === 'far' ? 0 : streetEdgePx(mode, lod) * (mode === 'ink' ? Math.max(1, o.live?.emphasis ?? 1) : 1), inner: 1, minPx: 1, maxRank, crossings };
-    const paintRoads = renderBackground && !paletteLook.monochrome && !softStreets;
-    if (paintRoads) useStroke(casingP);
     if (d.streetCasing) strokes(streets, first, 0, s, softStreets && streetSurface);
     if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
       useStroke(texturedP);
       useTextured(texturedP, streets.mats, false);
       u = texturedP.u;
-    } else if (paintRoads) useStroke(surfaceP);
-    // The stone deck is render-background art: the look's bridges are their flat fill.
+    }
+    // The exact-frame plan normally shades the stone bridge deck.
     gl.uniform1i(u.uBridgeDeck, (o.bridgeDeck ?? !o.live) ? 1 : 0);
     gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' ? 1 : 0);
     strokes(streets, first, 1, s, softStreets && streetSurface);
@@ -402,8 +397,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1f(u.uFade, 1);
     if (jambs >= 0) strokes(yards.jambs, 0, 1, { edgePx: 0, inner: 1, minPx: 1, maxRank: jambs, crossings: false });
   }
-  frame.drawCalls += wallGl.draw('shadow', wallDraw);
-  useStroke(strokeP); // walls hook: painted wall shadows
+  useStroke(strokeP);
   if (d.walls && walls) {
     // Wall instances carry the near minimum width; far walls are thinner (the look's wallMinPx).
     const s = { edgePx: 0, inner: WALL_CORE, minPx: wallMinPx(lod) / wallMinPx('near'), maxRank: 15, crossings: false };

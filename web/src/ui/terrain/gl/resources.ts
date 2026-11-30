@@ -4,7 +4,7 @@
  * targets and caches. World tiles (renderWorldTile) keep their own GlViewTargets: the live view's auxiliary pass and
  * retained-water raster stay cached, and tiles of one size never reallocate a target.
  */
-import { heightPyramid } from '../../terrainSurface';
+import { floatPyramid } from '../../../render/floatPyramid';
 import { AuxPassKey } from '../redraw';
 import { RetainedWaterRaster } from '../retainedWater';
 import type { StackedLayer } from '../layers';
@@ -30,7 +30,7 @@ export function glTexture(gl: WebGL2RenderingContext, w: number, h: number, inte
 }
 
 export function uploadHeightLayer(gl: WebGL2RenderingContext, layer: HeightLayer, pyramid: boolean): GlHeightLayer {
-  const levels = pyramid ? heightPyramid(layer.data, layer.n) : [layer.data];
+  const levels = pyramid ? floatPyramid(layer.data, layer.n) : [layer.data];
   const texture = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);

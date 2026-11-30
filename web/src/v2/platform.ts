@@ -251,7 +251,7 @@ export interface EngineHeightRequest {
   neuralAssets?: string;
   resolution?: number;
   erosion?: number;
-  /** Flat bench parameters, fully merged by the orchestrator; optional for older callers. */
+  /** Flat terrain parameters merged by the orchestrator. */
   terrain?: V2TerrainSettings;
 }
 export interface EngineHeightResult {

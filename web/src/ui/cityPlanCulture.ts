@@ -19,7 +19,7 @@ export interface CityPlanCultureEvidence {
 export function bindCityPlanCulture(host: ParentNode & { open: boolean }, select: HTMLSelectElement, choose: (value: string) => void) {
   const reset = host.querySelector<HTMLButtonElement>('[data-plan-culture-site]');
   const note = host.querySelector<HTMLElement>('[data-plan-culture-note]');
-  if (!reset || !note) throw new Error('Missing CityBench plan culture controls.');
+  if (!reset || !note) throw new Error('Missing plan culture controls.');
   select.onchange = () => choose(select.value);
   reset.onclick = () => choose('site');
   return {

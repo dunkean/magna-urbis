@@ -1,7 +1,7 @@
 /** Inhabited isolated places: the land-use farms (Rust `landuse/rural_farms.rs`) that stand outside every
  * listed settlement, each a farmstead, and the farm groups of a hamlet lane as one hamlet.
  * They were drawn on the map but missing from the settlement list. This is the one rule shared by the V2
- * list, the population panel and any bench that lists places; nothing is generated here.
+ * list and the population panel.
  * Their households are the farming households of the listed places (`rural_households`): their people are
  * already counted in those places' population, never added a second time. */
 import type { Farmstead, Settlement, UrbanLayer, Vec2, World } from '../gen/types';

@@ -4,7 +4,9 @@ import { pieceRoof, roofLight, type MassingPiece } from '../src/render/cityMassi
 import { roofPlaneLight } from '../src/render/roofPlaneLight';
 import { roofCourseDirection } from '../src/render/buildingMaterials';
 import { treeDwelling } from '../src/render/cityTrees';
-import { CITY3D_FOOTING_DEPTH_M, city3dLotEnclosures, silhouetteBuilding } from '../src/render/city3dMeshes';
+import { CITY3D_FOOTING_DEPTH_M } from '../src/render/city3d/terrainSeat';
+import { city3dLotEnclosures } from '../src/render/city3d/yards';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
 import { yardMeshTint, yardStyle } from '../src/render/yardStyle';

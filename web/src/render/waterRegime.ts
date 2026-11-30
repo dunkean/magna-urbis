@@ -75,7 +75,7 @@ export function waterClimate(s: WaterSeason): WaterClimate {
 /** Step of the drawn rain (share of the yearly mean): dry beds, pools and lake draw-down move by tenths. */
 const DRAWN_RAIN_STEP = 0.1;
 /**
- * The regime of a date as the water products draw it (river segments, vector water, white water), or undefined where
+ * The regime of a date as the water products draw it (river segments and vector water), or undefined where
  * it draws nothing: arid zones dry their courses with the rain, held to steps of DRAWN_RAIN_STEP; cold zones freeze
  * rivers and lakes as a whole (ice 0 or 1, the rule of `riverState`). The products read the date through this state
  * only, so a date that keeps it (`drawnWaterKey`) redraws no water: a temperate year never does, a freeze, a thaw or a

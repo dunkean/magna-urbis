@@ -32,7 +32,7 @@ async function requireNativeArchitecture(runtime: ExecutionRuntime, input: unkno
     pending = nativeFetch(runtime, '/status', { cache: 'no-store' }, 4000).then(async response => {
       if (!response.ok) throw new Error('Moteur Rust local inaccessible.');
       const status = (await response.json()) as { service?: string; capabilities?: string[] };
-      if (status.service !== 'magna-urbis-local' || !status.capabilities?.includes('houses.placement')) throw new Error('Moteur Rust local ancien : reconstruisez le moteur local puis relancez les bancs pour activer les villes et les maisons.');
+      if (status.service !== 'magna-urbis-local' || !status.capabilities?.includes('houses.placement')) throw new Error('Moteur Rust local ancien : reconstruisez le moteur local puis rechargez la page pour activer les villes et les maisons.');
       return status.capabilities;
     });
     nativeCapabilities.set(runtime.server, pending);
@@ -53,7 +53,7 @@ async function requireNativeArchitecture(runtime: ExecutionRuntime, input: unkno
     const model = (input as PlacementBatchRequest | undefined)?.settings?.house_config;
     if (model && !capabilities.includes(model.workshop ? 'houses.workshop-template' : 'houses.config-template')) {
       nativeCapabilities.delete(runtime.server);
-      throw new Error('Ce moteur Rust doit être actualisé pour réutiliser les paramètres du banc Maisons.');
+      throw new Error('Ce moteur Rust doit être actualisé pour réutiliser les paramètres du modèle de bâtiment.');
     }
   } catch (error) {
     nativeCapabilities.delete(runtime.server);
@@ -141,7 +141,7 @@ export async function callArchitecture<T>(kind: ArchitectureCall, input: unknown
   const model = (input as PlacementBatchRequest | undefined)?.settings?.house_config;
   if (model || hasNativeMinimumCandidates(input)) {
     const capabilities = typeof api.architecture_capabilities_json === 'function' ? parseArchitectureResult<string[]>(api.architecture_capabilities_json()) : [];
-    if (model && !capabilities.includes(model.workshop ? 'houses.workshop-template' : 'houses.config-template')) throw new Error('Module maisons ancien : reconstruisez-le puis rechargez pour réutiliser un modèle du banc Maisons.');
+    if (model && !capabilities.includes(model.workshop ? 'houses.workshop-template' : 'houses.config-template')) throw new Error('Module maisons ancien : reconstruisez-le puis rechargez pour réutiliser un modèle de bâtiment.');
     if (hasNativeMinimumCandidates(input) && !capabilities.includes('houses.native-minimum-candidates-v1')) throw new Error('Module maisons ancien : reconstruisez-le puis rechargez pour vérifier les poses natives précalculées.');
   }
   const method =

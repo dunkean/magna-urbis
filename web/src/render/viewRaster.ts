@@ -17,12 +17,12 @@ export interface ViewRasterRegion {
 /** Coarsest accepted raster, relative to the screen density (pixels per metre). */
 export const VIEW_RASTER_COARSE = 1.25;
 /** Finest kept raster, relative to the screen density: beyond, a zoom-out re-rasterizes (memory). */
-export const VIEW_RASTER_FINE = 2.5;
+const VIEW_RASTER_FINE = 2.5;
 /** Largest raster side in pixels. */
 export const VIEW_RASTER_MAX_PX = 8192;
 
 /** Screen density a raster of `rect` can reach within `maxPx` (the screen's, except for views wider than the budget). */
-export function viewRasterDensity(rect: Rect4, density: number, mapSize: number, maxPx = VIEW_RASTER_MAX_PX): number {
+function viewRasterDensity(rect: Rect4, density: number, mapSize: number, maxPx = VIEW_RASTER_MAX_PX): number {
   const side = Math.max(Math.min(mapSize, rect.maxX) - Math.max(0, rect.minX), Math.min(mapSize, rect.maxY) - Math.max(0, rect.minY), 1e-9);
   return Math.min(density, maxPx / side);
 }

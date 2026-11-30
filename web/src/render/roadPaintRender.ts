@@ -1,4 +1,4 @@
-/** Painted regional roads for the `render` map style (terrainRoads.ts, preset "render").
+/** Painted regional roads for the `render` map style.
  *
  * Every road is a stack of strokes: a soft ground shadow, a dark casing, the surface,
  * then surface detail (a lit crown on paved roads, a stipple of joints or gravel, ruts on
@@ -9,11 +9,9 @@
  * (screen px per metre, CSS variable `--road-k` on the layer): a road keeps a cartographic
  * weight at region zoom and its true width (the city's regional streets) at town zoom. */
 import type { RoadClass, RoadSurface } from '../../../rust/bridge/settlements';
+import { roadStations, roadStationAt } from '../../../rust/bridge/urbanRoads';
 
-export type RoadStrokeLayer = 'ditch' | 'verge' | 'shadow' | 'casing' | 'fill' | 'detail';
-/** Bottom to top. Each (layer, colour, opacity) is one group with the opacity on the group,
- * so overlapping strokes at junctions never darken twice (no blobs). */
-export const ROAD_STROKE_LAYERS: readonly RoadStrokeLayer[] = ['ditch', 'verge', 'shadow', 'casing', 'fill', 'detail'];
+type RoadStrokeLayer = 'ditch' | 'verge' | 'shadow' | 'casing' | 'fill' | 'detail';
 export interface RoadStroke {
   layer: RoadStrokeLayer;
   color: string;
@@ -27,9 +25,6 @@ export interface RoadStroke {
   /** Ditches: the band between this stroke and a narrower cut (same base) is kept, through a mask. */
   cut?: { addPx: number; addM: number };
 }
-
-/** Cartographic floor of each class at region zoom, screen px. */
-export const RENDER_ROAD_PX: Record<RoadClass, number> = { highway: 4, main: 3.2, local: 2.4, track: 1.8, trail: 1.3 };
 
 const FILL: Record<RoadSurface, Partial<Record<RoadClass, string>> & { default: string }> = { paved: { highway: '#e0c088', main: '#d6b47c', default: '#ccb084' }, flagstone: { default: '#cfc3a6' }, gravel: { default: '#c6b594' }, dirt: { trail: '#a98a62', default: '#9f7c51' } };
 const CASING: Record<RoadSurface, string> = { paved: '#2e2216', flagstone: '#2a241c', gravel: '#392f23', dirt: '#3b2b1a' };
@@ -69,29 +64,6 @@ export function renderRoadStrokes(c: RoadClass, s: RoadSurface): RoadStroke[] {
   return strokes;
 }
 
-export function renderCrossingStrokes(kind: 'bridge' | 'ford' | 'causeway'): RoadStroke[] {
-  const butt = 'butt' as const;
-  if (kind === 'bridge')
-    return [
-      { layer: 'shadow', color: '#04090b', scale: 1, addPx: 7, addM: 6, opacity: 0.5, cap: butt },
-      { layer: 'casing', color: '#231a12', scale: 1, addPx: 4.4, addM: 3.4, cap: butt },
-      { layer: 'casing', color: '#dacba9', scale: 1, addPx: 3, addM: 2.4, cap: butt },
-      { layer: 'casing', color: '#4a3c2d', scale: 1, addPx: 1.2, addM: 0.8, cap: butt },
-      { layer: 'fill', color: '#a8957a', scale: 1, addPx: 0, addM: 0, cap: butt },
-    ];
-  if (kind === 'causeway')
-    return [
-      { layer: 'shadow', color: '#04090b', scale: 1, addPx: 5, addM: 4, opacity: 0.4 },
-      { layer: 'casing', color: '#2f281e', scale: 1, addPx: 2.6, addM: 2 },
-      { layer: 'casing', color: '#a69676', scale: 1, addPx: 1, addM: 0.8 },
-      { layer: 'fill', color: '#c4b493', scale: 1, addPx: 0, addM: 0 },
-    ];
-  return [
-    { layer: 'casing', color: '#7fb0b2', scale: 1, addPx: 0.6, addM: 0.4, opacity: 0.4 },
-    { layer: 'detail', color: '#d4e6e1', scale: 0.4, addPx: 0, addM: 0, opacity: 0.4 },
-  ];
-}
-
 /** CSS stroke width of one stroke on a road of base `px` (screen floor) and `metres`. */
 export function roadStrokeWidth(stroke: Pick<RoadStroke, 'scale' | 'addPx' | 'addM'>, px: number, metres: number): string {
   const f = (v: number): string => String(+v.toFixed(3));
@@ -99,37 +71,17 @@ export function roadStrokeWidth(stroke: Pick<RoadStroke, 'scale' | 'addPx' | 'ad
   return stroke.addPx || stroke.addM ? `calc(${base} + max(${f(stroke.addPx)}px, calc(var(--road-k, 0) * ${f(stroke.addM)}px)))` : base;
 }
 
-/** Station of the projection of `p` on `points` (metres along the polyline). */
-function project(points: readonly { x: number; y: number }[], station: number[], p: { x: number; y: number }): number {
-  let best = Infinity,
-    at = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1],
-      b = points[i],
-      dx = b.x - a.x,
-      dy = b.y - a.y;
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    const d = Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
-    if (d < best) {
-      best = d;
-      at = station[i - 1] + t * (station[i] - station[i - 1]);
-    }
-  }
-  return at;
-}
-
 /** The road cut at its crossings: pieces between crossings (to be curved) and the crossing
  * spans themselves (kept straight), so a smoothed road runs exactly onto its bridges. */
 export function splitAtCrossings<P extends { x: number; y: number }, K extends string>(path: readonly P[], crossings: readonly { path: readonly P[]; kind: K }[]): { path: P[]; crossing?: K }[] {
   if (path.length < 2 || !crossings.length) return [{ path: [...path] }];
-  const station = [0];
-  for (let i = 1; i < path.length; i++) station.push(station[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+  const station = roadStations(path);
   const total = station[station.length - 1];
   const spans = crossings
     .filter(c => c.path.length > 1)
     .map(c => {
-      const a = project(path, station, c.path[0]),
-        b = project(path, station, c.path[c.path.length - 1]);
+      const a = roadStationAt(path, station, c.path[0]),
+        b = roadStationAt(path, station, c.path[c.path.length - 1]);
       return [Math.min(a, b), Math.max(a, b), c.kind] as const;
     })
     .sort((a, b) => a[0] - b[0]);

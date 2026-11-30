@@ -8,8 +8,6 @@ import type { World, Vec2 } from '../gen/types';
 import type { MapStyle, Palette } from './styles';
 import { KindStyle, kindStyles, streetRankStyle } from './labelStyles';
 import { View, worldToScreen } from './view';
-import type { Layout, Partition } from '../../../rust/bridge/urban';
-import { roleLabel } from './cityRoles';
 
 export const RPG_PIN_KINDS = { stable: 'Stables', cave: 'Cave entrance', inn: 'Inn', quest: 'Quest', label: 'Label' };
 export type RpgPinKind = keyof typeof RPG_PIN_KINDS;
@@ -37,63 +35,11 @@ export function normalizeRpgPins(value: unknown): RpgPin[] | undefined {
   }
   return pins.length ? pins : undefined;
 }
-export interface LandmarkLabel {
-  id: string;
-  kind: 'castle' | 'church' | 'square' | 'gate';
-  text: string;
-  x: number;
-  y: number;
-}
 export interface MapAnnotations {
   enabled: boolean;
   pins?: RpgPin[];
-  landmarks?: LandmarkLabel[];
 }
 export type MapLabelWorld = Pick<World, 'names'> & { site?: { center: Vec2 }; urban?: unknown; mapAnnotations?: MapAnnotations; options?: { labels?: boolean; distanceUnit?: import('../gen/units').DistanceUnit } };
-
-/** Only placed programme features get labels: unmet demands have no map position. */
-export function nativeLandmarkLabels(layouts: Layout[] = [], partitions: Partition[] = []): LandmarkLabel[] {
-  const out: LandmarkLabel[] = [];
-  const add = (id: string, role: string | undefined, label: string | undefined, points: Vec2[], market = false): void => {
-    if (!points.length || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return;
-    let area = 0,
-      x = 0,
-      y = 0;
-    points.forEach((p, i) => {
-      const q = points[(i + 1) % points.length],
-        a = p.x * q.y - q.x * p.y;
-      area += a;
-      x += (p.x + q.x) * a;
-      y += (p.y + q.y) * a;
-    });
-    const anchor = Math.abs(area) > 1e-8 ? { x: x / (3 * area), y: y / (3 * area) } : { x: points.reduce((n, p) => n + p.x, 0) / points.length, y: points.reduce((n, p) => n + p.y, 0) / points.length };
-    const kind = role?.startsWith('defence.') || role?.startsWith('elite.') ? 'castle' : role?.startsWith('worship.') ? 'church' : 'square';
-    out.push({ id, kind, text: label || (role ? roleLabel(role) : market ? roleLabel('commerce.market') : 'Monument'), ...anchor });
-  };
-  const major = (role?: string): boolean => !!role && /^(defence\.(keep|castle|kasbah|fort|fortress)|elite\.palace|worship\.(cathedral|temple\.major)|commerce\.market)(\.|$)/.test(role);
-  for (const l of layouts) {
-    l.enclosures?.forEach((e, ei) =>
-      e.gates.forEach((p, i) => {
-        if (Number.isFinite(p.x) && Number.isFinite(p.y)) out.push({ id: `${l.key}:gate:${ei}:${i}`, kind: 'gate', text: roleLabel('defence.gate'), ...p });
-      }),
-    );
-    const partition = partitions.find(p => p.key === l.key),
-      programme = partition?.programme ?? l.programme;
-    const allocations = new Map((programme?.allocations ?? []).map(a => [a.parcelId, a as typeof a & { label?: string; landmark?: boolean }]));
-    const placedDemands = new Set<string>();
-    for (const p of partition?.parcels ?? []) {
-      const a = p.id ? allocations.get(p.id) : undefined;
-      if (a) placedDemands.add(a.demandId);
-      if (p.use === 'market' || a?.landmark || major(a?.role)) add(`${l.key}:parcel:${p.id ?? partition!.parcels.indexOf(p)}`, a?.role, a?.label, p.shape.outer, p.use === 'market');
-    }
-    for (const r of programme?.reservations ?? []) {
-      if (placedDemands.has(r.demandId)) continue;
-      const d = programme?.demands.find(d => d.id === r.demandId) as (NonNullable<typeof programme>['demands'][number] & { label?: string; landmark?: boolean }) | undefined;
-      if (d?.landmark || major(d?.role) || d?.function === 'market') add(`${l.key}:reservation:${r.id}`, d?.role, d?.label, r.shape.outer, d?.function === 'market');
-    }
-  }
-  return out;
-}
 
 export interface MapLabel {
   id: string;
@@ -152,7 +98,6 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
     });
   }
   if (world.mapAnnotations?.enabled) {
-    for (const l of world.mapAnnotations.landmarks ?? []) if (l.text.trim()) out.push({ ...l, manual: true, st: { ...styles[l.kind], minScale: 0, maxScale: Infinity } });
     for (const p of world.mapAnnotations.pins ?? []) {
       if (!p.text.trim()) continue;
       const symbol = ({ stable: 'square', cave: 'tri', inn: 'ring', quest: 'cross', label: undefined } as const)[p.kind];

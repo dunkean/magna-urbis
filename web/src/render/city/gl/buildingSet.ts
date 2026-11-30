@@ -8,7 +8,7 @@ export interface BuildingTown {
   faceOffset: number;
   parcelOffset: number;
 }
-export interface BuildingGroup {
+interface BuildingGroup {
   towns: BuildingTown[];
   roofs: boolean;
   first: CityBuildings['items'][number] | undefined;

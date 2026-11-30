@@ -1,7 +1,7 @@
 import { measureDisplayProduct, productKey } from './displayProduct';
 
 const pyramids = new WeakMap<Float32Array, Map<string, Float32Array[]>>();
-/** Immutable square FP32 grid, box-filtered exactly as the original heightPyramid.
+/** Immutable square FP32 grid, with box-filtered descendants.
  * Channels are interleaved; odd dimensions stop the chain rather than changing its filter. */
 export function floatPyramid(data: Float32Array, n: number, channels = 1): Float32Array[] {
   let entries = pyramids.get(data);

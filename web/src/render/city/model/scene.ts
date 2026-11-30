@@ -1,7 +1,7 @@
 /**
  * Builds the plan of a town (`CityScene`) from its layouts and partitions: blocks and parcels clipped against the
  * water, streets with their mean width, walls cut at their gates, districts, landmarks, spatial bins. Called once per
- * town by the pages (v2/nativeCityMap.ts, City Bench, the 3D city).
+ * town by the map and its volume view.
  */
 import type { Layout, Partition, Point, Quay, Shape } from '../../../../../rust/bridge/urban';
 // enclosures hook (cityLotEnclosures.ts)

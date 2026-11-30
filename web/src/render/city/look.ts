@@ -3,7 +3,7 @@
  *
  * Who reads it: the exact Canvas 2D town (canvas/town.ts, canvas/roofs.ts: captures, exports, sheets, the fallback
  * display, every frame at rest the GPU town does not cover) and the GPU town (gl/styleTables.ts, gl/frame.ts: the live
- * compositor's town layer, and the plan renderer of City Bench and of the V2's exact output for the drawn plans).
+ * compositor's town layer, and the exact-frame plan renderer).
  * Why: a rule held twice drifts, and every drift shows as a jump when the view comes to rest.
  *
  *   levels.ts        levels of detail: limits, hysteresis

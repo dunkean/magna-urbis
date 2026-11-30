@@ -67,16 +67,8 @@ export const limitationText: Record<string, string> = {
   'No rural land-use polygons in the retained products.': copy('No rural land-use polygons in the retained products.', 'Aucun polygone d’occupation rurale dans les produits conservés.'),
   'No urban land-use polygons in the retained products.': copy('No urban land-use polygons in the retained products.', 'Aucun polygone d’occupation urbaine dans les produits conservés.'),
   'No buildings in the retained products.': copy('No buildings in the retained products.', 'Aucun bâtiment dans les produits conservés.'),
-  'This bench has no retained resource diagnostics.': copy('This bench has no retained resource diagnostics.', 'Ce banc ne possède pas les données conservées des diagnostics de ressources.'),
-  'This bench has no retained data for the selected diagnostic.': copy('This bench has no retained data for the selected diagnostic.', 'Ce banc ne possède pas les données conservées du diagnostic choisi.'),
-  'This bench has no map legend or title cartouche data.': copy('This bench has no map legend or title cartouche data.', 'Ce banc ne possède pas les données de légende ni de cartouche de titre.'),
   'The raster backend cannot compose procedural canopy on map grounds.': copy('The raster backend cannot compose procedural canopy on map grounds.', 'Le rendu raster ne peut pas composer la canopée procédurale sur les fonds de carte.'),
   'No terrain raster in the retained products.': copy('No terrain raster in the retained products.', 'Aucun raster de terrain dans les produits conservés.'),
-  'No retained oxbow geometry in this bench.': copy('No retained oxbow geometry in this bench.', 'Aucune géométrie conservée de bras mort dans ce banc.'),
-  'This bench has no retained relief diagnostics.': copy('This bench has no retained relief diagnostics.', 'Ce banc ne possède pas les données conservées des diagnostics du relief.'),
-  'This bench has no painted vegetation atlas in 3D.': copy('This bench has no painted vegetation atlas in 3D.', 'Ce banc ne possède pas d’atlas de végétation peinte en 3D.'),
-  'This bench shows no procedural canopy on the 2D map with relief hidden.': copy('This bench shows no procedural canopy on the 2D map with relief hidden.', 'Ce banc n’affiche pas de canopée procédurale sur la carte 2D sans relief.'),
-  'The 3D bench cannot drape footprints from retained building projections.': copy('The 3D bench cannot drape footprints from retained building projections.', 'Le banc 3D ne peut pas draper les emprises des projections de bâtiments conservées.'),
 };
 // Level 1 and 2: every row writes appearance.composition (render/composition.ts) and nothing else.
 export const STYLE_ENTRIES = STYLE_IDS.map(id => [id, ...STYLE_SPECS[id].label] as const);

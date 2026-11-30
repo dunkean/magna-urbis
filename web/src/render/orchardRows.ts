@@ -10,12 +10,12 @@ import { forestHash } from '../../../rust/bridge/terrainForest';
 
 export const ORCHARD_SPACING = 8;
 /** Edge range of the land detail alpha on fine rasters (web/src/ui/landDetail.ts LAND_EDGE_RANGE). */
-export const ORCHARD_EDGE_RANGE = 6;
+const ORCHARD_EDGE_RANGE = 6;
 
 type Ring = readonly { x: number; y: number }[];
 
 /** Direction of the longest edge: rows of an orchard or a garden follow their plot. */
-export function longestEdgeAngle(ring: Ring): number {
+function longestEdgeAngle(ring: Ring): number {
   let best = 0,
     angle = 0;
   for (let i = 0; i < ring.length; i++) {

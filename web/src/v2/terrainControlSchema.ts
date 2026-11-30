@@ -1,8 +1,8 @@
-/** Public terrain control catalogue, read by terrainControls, terrainbench and the stage registry. This cohesive schema table keeps engine units and bilingual labels together. */
+/** Public terrain control catalogue, read by terrainControls and the stage registry. This cohesive schema table keeps engine units and bilingual labels together. */
 import type { ParameterField, ParameterChoice } from './parameterForm';
 import neuralModels from '../../../rust/models/neural-earth/catalog.json';
 
-/** Rust Terrainbench's public controls. Values retain the core's names and units. */
+/** Rust terrain controls. Values retain the core's names and units. */
 export const terrainControlMessages: Record<string, { en: string; fr: string }> = {};
 export function terrainCopy(en: string, fr: string): string {
   terrainControlMessages[en] = { en, fr };
@@ -526,7 +526,7 @@ export const terrainForestFields: ParameterField[] = [
   { ...number('forest.clearings', 'Natural clearings (%)', 'Clairières naturelles (%)', 0, 100, 5), toInput: value => Number(value) * 100, fromInput: value => Number(value) / 100 },
 ];
 /** Decomposed procedural recipe (`terrain.procedural`, rust/bridge/terrainGenerationRecipe.ts): the
- * stage controls of the Rustbench procedural inspector. Empty values keep the engine / biome default. */
+ * stage controls of the procedural terrain inspector. Empty values keep the engine / biome default. */
 const recipeNumber = (path: string, en: string, fr: string, min: number, max: number, step: number): ParameterField => ({ ...number(`procedural.${path}`, en, fr, min, max, step, undefined, true), placeholder: copy('Engine default', 'Défaut du moteur') });
 export const terrainProceduralStageFields: ParameterField[] = [
   {

@@ -161,7 +161,7 @@ const reliefOf = (landform: string): Relief => (landform === 'flat' || landform 
 export type ContourDetail = 'fixed' | 'zoom';
 /** Topography is a metre survey, with every fifth level indexed by contourSet. Other fixed maps retain their
  * physical V1 interval; `sparse` (cadastre) halves the line count. Neither decision depends on camera scale. */
-export function fixedContourInterval(relief: Relief, topographic = false, _range = Infinity, sparse = false): number {
+function fixedContourInterval(relief: Relief, topographic = false, _range = Infinity, sparse = false): number {
   return topographic ? 1 : CONTOUR_INTERVAL[relief] * (sparse ? 2 : 1);
 }
 function contourKey(entry: Entry, scale: number, topographic = false, detail: ContourDetail = 'zoom', sparse = false): { key: string; step: number; metresPerPixel: number } {
@@ -176,7 +176,7 @@ function contourKey(entry: Entry, scale: number, topographic = false, detail: Co
 
 export type ContourView = { minX: number; minY: number; maxX: number; maxY: number };
 /** UTF-8 encoded canonical SVG path commands; no point-object graph crosses the worker boundary. */
-export interface TypedContourPaths {
+interface TypedContourPaths {
   step: number;
   thin: Uint8Array;
   index: Uint8Array;
@@ -299,7 +299,7 @@ function stopWarmer(): void {
   }
 }
 
-/** Same samples, slope filtering and index levels as Terrain Bench, without repainting its raster; smoothing follows the zoom. */
+/** Contour samples and index levels are retained. Smoothing follows the zoom. */
 export function cityContourPaths(terrain: TerrainData, landform: string, scale: number, topographic = false, onReady?: () => void, detail: ContourDetail = 'zoom', sparse = false): CityContourPaths {
   if (terrain.caveMask.length || landform === 'cavern') return { step: 0, thin: '', index: '' };
   const relief = reliefOf(landform);
@@ -414,14 +414,6 @@ export function cityFineContours(terrain: TerrainData, landform: string, scale: 
       blocks.push(block);
     }
   return { step, blocks };
-}
-/** Captures can await requested fine blocks without starting synchronous page smoothing. */
-export function cityFineContoursReady(terrain: TerrainData, landform: string, scale: number, view: ContourView): Promise<CityFineContours | undefined> {
-  return new Promise(resolve => {
-    const ready = () => resolve(cityFineContours(terrain, landform, scale, view));
-    const fine = cityFineContours(terrain, landform, scale, view, ready);
-    if (fine || !cityContourPathsPending(terrain, landform, scale, false)) resolve(fine);
-  });
 }
 /** Worker transport for fine blocks; computed by the identical synchronous builder in that realm. */
 export function cityFineContourBlocks(terrain: TerrainData, landform: string, scale: number, view: ContourView): { key: string; block: FineBlock }[] {

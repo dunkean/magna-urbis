@@ -2,7 +2,7 @@
  * A genuine spring starts at zero width and grows to its retained width, instead of a disc of the full initial width:
  * every renderer then draws its own fine start (ink hairline, GPU cartographic minimum, physical fade in satellite).
  * Topology, discharge and downstream widths are untouched. Applied in every style (vectorWaterRender.ts). */
-export const HEADWATER_PROFILE = { version: 2, minimumWidthMetres: 0, minimumReachMetres: 220, maximumReachMetres: 900, widthMultiples: 40 };
+const HEADWATER_PROFILE = { version: 2, minimumWidthMetres: 0, minimumReachMetres: 220, maximumReachMetres: 900, widthMultiples: 40 };
 
 /** What the classifier reads of a river line (RiverLine, riverVectors.ts). */
 export interface HeadwaterLine {

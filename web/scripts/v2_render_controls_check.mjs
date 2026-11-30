@@ -33,7 +33,7 @@ try {
       const { w: resolution, data: height } = world.terrain.height;
       const elevation = height[0];
       // The existing flat workbench fixture supplies the terrain in both its legacy and native formats.
-      settings.appearance.renderer = 'bench';
+      settings.appearance.renderer = 'composite';
       world.terrain.v2NativeTerrain = {
         x: 0,
         y: 0,

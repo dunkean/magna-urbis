@@ -206,13 +206,11 @@ void main(){
   color=vec4(buildingCave(rgb,facadePosition,litWindow>.5,N),1.);
 }`;
 /** First material layer that keeps half its contrast in the natural texture mode (roads, places; not the stone wall layer). */
-export const SOFT_LAYER_FROM = Math.min(
+const SOFT_LAYER_FROM = Math.min(
   ...Object.entries(MATERIALS.road)
     .filter(([k]) => k !== 'wall')
     .map(([, v]) => v),
 );
-/** GLSL sources for the building preview. */
-export const BUILDING_3D_GLSL = { colorVertex: vertexColor, colorFragment: fragmentColor, texVertex, texFragment };
 function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
   const p = gl.createProgram()!;
   for (const [kind, source] of [
@@ -659,7 +657,7 @@ export class UrbanBuildingPass {
 }
 
 /** Coarse frustum and projected-size rejection of a grove block. */
-export function groveBlockVisible(block: GroveBlock, frame: BuildingFrame): boolean {
+function groveBlockVisible(block: GroveBlock, frame: BuildingFrame): boolean {
   const [x0, y0, z0, x1, y1, z1] = block.bounds,
     e = frame.exaggeration,
     m = frame.matrix;

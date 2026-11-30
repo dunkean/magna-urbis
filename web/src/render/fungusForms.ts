@@ -6,7 +6,7 @@
  * height share); radius = a · stem radius + b · cap radius. Rings 0-2 are the stem, 3-4 the cap underside (gills),
  * 5-8 the cap top, unless FUNGUS_PARTS says otherwise.
  */
-export const FUNGUS_FORMS = ['parasol', 'dome', 'bell', 'cone', 'funnel', 'puffball', 'morel', 'club', 'bracket', 'stalactite'] as const;
+const FUNGUS_FORMS = ['parasol', 'dome', 'bell', 'cone', 'funnel', 'puffball', 'morel', 'club', 'bracket', 'stalactite'] as const;
 export type FungusForm = (typeof FUNGUS_FORMS)[number];
 export const FUNGUS_FORM: Readonly<Record<FungusForm, number>> = Object.fromEntries(FUNGUS_FORMS.map((name, i) => [name, i])) as Record<FungusForm, number>;
 export const FUNGUS_RINGS = 9;

@@ -113,7 +113,7 @@ export function setWasmThreadsInfo(info: WasmThreadsInfo): void {
 export function wasmThreadsInfo(): WasmThreadsInfo {
   return current ?? scope.magnaWasmThreads ?? expectedWasmThreads();
 }
-/** Page side: record the mode a worker reported (read by the benches). */
+/** Record the WASM mode reported by a worker. */
 export function publishWasmThreads(info: WasmThreadsInfo | undefined): void {
   if (!info) return;
   scope.magnaWasmThreads = info;

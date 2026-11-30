@@ -9,7 +9,7 @@ import { inscribed } from '../../gen/geo/poly';
 import { buildingAt, townUrban } from '../edits';
 import type { PageState } from './contract';
 
-export type TownBuilding = { settlement: string; index: number; building: UrbanBuilding };
+type TownBuilding = { settlement: string; index: number; building: UrbanBuilding };
 type NativeBuilding = UrbanBuilding & { nativeId?: string };
 
 /** What a click on the map means: the point under the pixel (on the volume's box when one stands in front of the

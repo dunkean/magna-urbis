@@ -1,3 +1,4 @@
+import { newellNormal } from './faceNormal';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { RoofMesh } from './city3d/types';
 import type { BuildingVector } from './urbanBuildingGeometry';
@@ -38,21 +39,11 @@ export function buildHouseFront(frame: FrontFrame, dimensions: FrontDimensions, 
   function face(local: V[], material: string): void {
     if (local.length < 3) return;
     const ps = local.map(point);
-    let nx = 0,
-      ny = 0,
-      nz = 0;
-    for (let i = 0; i < ps.length; i++) {
-      const a = ps[i],
-        b = ps[(i + 1) % ps.length];
-      nx += (a.y - b.y) * (a.z + b.z);
-      ny += (a.z - b.z) * (a.x + b.x);
-      nz += (a.x - b.x) * (a.y + b.y);
-    }
-    const length = Math.hypot(nx, ny, nz);
-    if (length < 1e-8) return;
+    const normal = newellNormal(ps, 'winding', 1e-8);
+    if (!normal) return;
     const start = mesh.vertices.length;
     mesh.vertices.push(...ps);
-    mesh.faces.push({ vertices: ps.map((_, i) => start + i), normal: [nx / length, ny / length, nz / length], material, kind: 'pan' });
+    mesh.faces.push({ vertices: ps.map((_, i) => start + i), normal, material, kind: 'pan' });
   }
   function prism(lo: V[], hi: V[], material: string) {
     face([...lo].reverse(), material);

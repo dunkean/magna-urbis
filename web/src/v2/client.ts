@@ -495,8 +495,8 @@ export class StudioClient {
     this.syncRenderer = null;
     const settings = this.appearanceSettings;
     const resolved = settings && this.resolve(settings, world, true);
-    const useBench = !!settings && resolved!.path === 'composite';
-    if (useBench) {
+    const useComposite = !!settings && resolved!.path === 'composite';
+    if (useComposite) {
       const { MapRenderer } = await import('./mapRenderer');
       if (superseded()) return;
       this.map ??= new MapRenderer(() => {
@@ -814,7 +814,7 @@ export class StudioClient {
       throw error;
     }
   }
-  async exportBench(settings: V2Settings, resolved: ResolvedAppearance, size: number, layers: Partial<ExportLayers>, frame?: ExportFrame, source = this.world): Promise<HTMLCanvasElement> {
+  async exportComposite(settings: V2Settings, resolved: ResolvedAppearance, size: number, layers: Partial<ExportLayers>, frame?: ExportFrame, source = this.world): Promise<HTMLCanvasElement> {
     // Style switches may still be preparing the shared GPU resources. Export waits for that work.
     for (;;) {
       const work = this.appearanceWork;

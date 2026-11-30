@@ -18,6 +18,7 @@ import { TAU, polyPath } from '../geometry';
 import { forestClip } from '../forest';
 import { drawTexture } from '../symbols';
 import type { UrbanFrame } from './frame';
+import { paintOpenGroundStreets } from './grounds';
 
 /** The country fringe bands and their streets. */
 export function paintCountryFringe(c: CartographyContext, f: VectorFrame, u: UrbanFrame): void {
@@ -123,7 +124,7 @@ export function paintCountryFringe(c: CartographyContext, f: VectorFrame, u: Urb
 export function paintRestoredGround(c: CartographyContext, f: VectorFrame, u: UrbanFrame): void {
   const { pal, brushes, linesOf, timedRec, visibleClip } = c;
   const { ctx, sc, band, rect, budgetRect, fs, lw, strokeLines, drawRegionalRoads, tex, drawVisibleTerrain, luOn, fillLand, multiply, land, roads, tracks } = f;
-  const { U, uStreets, isEarth, open, earth, restored } = u;
+  const { uStreets, isEarth, open, restored } = u;
   if (restored && restored.index.query(rect).length) {
     const clip = visibleClip(restored, rect);
     if (clip) {
@@ -165,19 +166,7 @@ export function paintRestoredGround(c: CartographyContext, f: VectorFrame, u: Ur
       if (land) ctx.clip(land, 'evenodd');
       drawRegionalRoads(roads, tracks);
       // Restore native paths only where this opaque replay covered their earlier earth/causeway strokes.
-      if (open && !c.scene.earthStreets && restored.name === 'u-landscape-ground') {
-        strokeLines(
-          uStreets.filter(l => !(l.width >= 6.5 && Number(l.kind.slice(1, 2)) <= 1)),
-          earth,
-          l => Math.max(1.2, l.width * 0.92, 0.8 / sc),
-          0.8,
-        );
-        strokeLines(
-          uStreets.filter(l => l.width >= 6.5 && Number(l.kind.slice(1, 2)) <= 1),
-          U.street,
-          l => Math.max(1.2, l.width * 0.92, 0.8 / sc),
-        );
-      }
+      if (open && !c.scene.earthStreets && restored.name === 'u-landscape-ground') paintOpenGroundStreets(f, u);
       if (c.scene.earthStreets && restored.name === 'u-landscape-ground') strokeLines(uStreets.filter(isEarth), c.ink('yardEarth'), l => Math.max(1.2, l.width * 0.92, 0.8 / sc), 0.8);
       ctx.restore();
     }

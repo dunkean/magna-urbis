@@ -12,7 +12,7 @@ try {
   await page.goto('http://127.0.0.1:5173/trees-control.html');
   const report = await page.evaluate(
     async base => {
-      const { silhouetteBuilding, CITY3D_MATERIALS } = await import(`${base}render/city3dMeshes.ts`);
+      const [{ silhouetteBuilding }, { CITY3D_MATERIALS }] = await Promise.all([import(`${base}render/city3d/silhouette.ts`), import(`${base}render/city3d/materials.ts`)]);
       const { treeDwelling, TREE_FAMILIES } = await import(`${base}render/cityTrees.ts`);
       const { buildingRoof, roofLight } = await import(`${base}render/cityMassing.ts`);
       const { UrbanBuildingPass } = await import(`${base}render/city3d/buildingPass.ts`);

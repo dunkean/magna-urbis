@@ -3,7 +3,8 @@ import type { Surface } from '../../rust/bridge/housesContract';
 import type { Enclosure } from '../../rust/bridge/urban';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { Building3dVisual } from '../src/render/urbanBuildingGeometry';
-import { city3dWalls, silhouetteBuilding } from '../src/render/city3dMeshes';
+import { city3dWalls } from '../src/render/city3d/walls';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { projectNativeBuilding } from '../src/ui/urbanBuildingProjection';
 import { Terrain3dCollisions, WALK_RADIUS } from '../src/render/world/terrain3dCollisions';
 

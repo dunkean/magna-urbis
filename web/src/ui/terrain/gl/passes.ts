@@ -37,7 +37,7 @@ export interface GlWaterPass {
 
 /** Composite a coverage layer (texture unit `unit`, bound) as painted water; blending is set by the caller. Plain
  * composite while the painted-water program links. */
-export function paintWater(c: GlWaterPass, unit: number, regime: boolean | number): void {
+function paintWater(c: GlWaterPass, unit: number, regime: boolean | number): void {
   const { gl, frame, stylePixelRatio: dpr, band } = c;
   const ready = c.programs.water(c.waitPainted);
   if (!ready) {

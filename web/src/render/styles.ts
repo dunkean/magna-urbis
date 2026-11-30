@@ -11,12 +11,12 @@ import type { WaterStyle } from './waterStyle';
 import { MAP_STYLES } from './style';
 
 export type MapStyle = StyleName | 'minimal' | 'watabou' | 'engraving' | 'cadastre' | 'blueprint' | 'illuminated' | 'topographic' | 'white' | 'night';
-export type LandKindKey = 'field' | 'meadow' | 'pasture' | 'forest' | 'orchard' | 'garden' | 'marsh' | 'commons';
-export type FrameKind = 'double' | 'thin' | 'ticks' | 'blueprint' | 'illuminated' | 'none';
+type LandKindKey = 'field' | 'meadow' | 'pasture' | 'forest' | 'orchard' | 'garden' | 'marsh' | 'commons';
+type FrameKind = 'double' | 'thin' | 'ticks' | 'blueprint' | 'illuminated' | 'none';
 
 /** State of the trees of a seasonal palette (seasonPalette.ts): its `treeFill` and `treeInk` carry the mean deciduous
  * tone of the moment, this what one tree symbol needs besides. */
-export interface PaletteSeason {
+interface PaletteSeason {
   /** Foliage and ink as authored: conifers and palms keep them all year. */
   fill: string;
   ink: string;

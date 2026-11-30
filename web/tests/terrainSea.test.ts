@@ -4,7 +4,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { renderTerrainPixels } from '../src/render/raster';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { hexToRgb, PALETTES } from '../src/render/styles';
-import { coastDistances } from '../src/render/terrainSea';
+import { coastDistances } from '../../rust/bridge/renderGeometry';
 import { renderRustTerrain } from '../../rust/bridge/terrainRender';
 import type { TerrainData } from '../../rust/bridge/terrain';
 import type { World } from '../src/gen/types';

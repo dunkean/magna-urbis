@@ -515,7 +515,7 @@ export function localFields(scope: UrbanControlScope): UrbanParameterField[] {
   return urbanControlFields();
 }
 
-/** Shared native City Bench controls at world, settlement, quarter, lot and individual-house levels.
+/** Native urban controls at world, settlement, quarter, lot and individual-house levels.
  * Deliberately returns a stable form: sync updates values and inheritance without replacing controls. */
 export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Settings, changed: () => void, scope: UrbanControlScope = { kind: 'global' }, parts?: UrbanControlParts): UrbanControls {
   const extra = (name: UrbanControlExtra) => !parts?.extras || parts.extras.includes(name);

@@ -134,54 +134,13 @@ export function terrainCacheKey(settings: V2Settings): string {
         : null,
   ]);
 }
-const LEGACY_BENCH_KEY = 'mu-v2-bench-terrain-2026-10-28.2';
-const LEGACY_TS_KEY = 'mu-v2-ts-2026-10-28.1';
-const compatibleTerrainKeys = new WeakMap<TerrainLayer['height'], { retained: string; current: string }>();
-/** Exact historical fingerprint; used only to recognise saved keys, never for new cache entries. */
-function legacyPixelsFingerprint(bytes: Uint8Array | Uint8ClampedArray): string {
-  let a = 2166136261,
-    b = 0x9e3779b9;
-  for (let i = 0; i < bytes.length; i++) {
-    a = Math.imul(a ^ bytes[i], 16777619);
-    b = Math.imul(b ^ (bytes[i] + i), 0x85ebca6b);
-  }
-  return `${bytes.length}:${a >>> 0}:${b >>> 0}`;
-}
-function classicTerrain(settings: V2Settings): boolean {
-  return !settings.runtime || (settings.runtime.backend === 'typescript' && settings.runtime.source === 'procedural');
-}
-function historicalTerrainKey(settings: V2Settings, current: string, version: string): string {
-  const frame: unknown[] = JSON.parse(current),
-    image = settings.options.importedHeight;
-  frame[0] = version;
-  if (version === LEGACY_BENCH_KEY) {
-    const { forest: _forest, ...terrain } = effectiveTerrainSettings(settings, adaptedExtent(settings));
-    frame[10] = classicTerrain(settings) ? null : terrain;
-  } else frame.splice(10, 1); // The original TS key predates the typed bench terrain recipe.
-  frame[frame.length - 1] = image
-    ? [image.w, image.h, legacyPixelsFingerprint(image.elevations ? new Uint8Array(image.elevations.buffer, image.elevations.byteOffset, image.elevations.byteLength) : image.rgba), settings.options.heightScale ?? 120, settings.options.importSea ?? 0]
-    : null;
-  return stableStringify(frame);
-}
-/**
- * Cache-format changes do not invalidate a retained scientific snapshot. Match the entire historical
- * recipe before accepting it; retain its original key/provenance instead of rewriting project history.
- */
 export function retainedTerrainMatchesSettings(world: World, settings: V2Settings): boolean {
   if (seedRoot(world.seed) !== seedRoot(settings.options.seed) || (settings.extent !== 'auto' && Math.round(settings.extent) !== world.mapSize) || (settings.extent === 'auto' && settings.options.mapSize !== undefined && Math.round(settings.options.mapSize) !== world.mapSize))
     return false;
   const frozen = { ...settings, extent: world.mapSize },
     current = terrainCacheKey(frozen),
     retained = world.stats['v2.terrainKey'];
-  if (retained === current || matchesRustTransport(frozen, terrainCacheKey, retained)) return true;
-  if (typeof retained !== 'string') return false;
-  const version = retained.startsWith(`["${LEGACY_BENCH_KEY}",`) ? LEGACY_BENCH_KEY : retained.startsWith(`["${LEGACY_TS_KEY}",`) && classicTerrain(settings) && world.mapSize >= 600 && world.mapSize <= 40000 ? LEGACY_TS_KEY : undefined;
-  if (!version) return false;
-  const remembered = compatibleTerrainKeys.get(world.terrain.height);
-  if (remembered?.retained === retained && remembered.current === current) return true;
-  if (retained !== historicalTerrainKey(frozen, current, version)) return false;
-  compatibleTerrainKeys.set(world.terrain.height, { retained, current });
-  return true;
+  return retained === current || matchesRustTransport(frozen, terrainCacheKey, retained);
 }
 /** Resolve at execution time; portable recipes keep relative model assets even in blob workers. */
 export function resolveModelAssets(value: string | undefined, assetBase?: string): string {
@@ -582,11 +541,6 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
   return world;
 }
 
-function historicalClassicRegionKey(settings: V2Settings): string {
-  const frame: unknown[] = JSON.parse(regionKey(settings));
-  frame.splice(8, 2);
-  return stableStringify(frame);
-}
 /** Reuse exact sites, terrain and city geometry while replacing only the regional road network. */
 export async function rerouteRegion(source: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<World> {
   validateSettings(settings);
@@ -613,8 +567,7 @@ function localOverrides(options: Partial<Options>): SettlementOverrides {
 function assertRegion(world: World, settings: V2Settings): void {
   assertTerrain(world, settings);
   if (!world.site || !world.settlements?.length) throw new Error('Place the settlement sites and roads first.');
-  const legacyClassic = typeof world.stats['v2.terrainKey'] === 'string' && world.stats['v2.terrainKey'].startsWith(`["${LEGACY_TS_KEY}",`) && classicTerrain(settings);
-  if (!matchesRustTransport(settings, regionKey, world.stats['v2.planKey']) && !(legacyClassic && world.stats['v2.planKey'] === historicalClassicRegionKey(settings))) throw new Error('Placement settings have changed. Recalculate settlement sites and roads.');
+  if (!matchesRustTransport(settings, regionKey, world.stats['v2.planKey'])) throw new Error('Placement settings have changed. Recalculate settlement sites and roads.');
 }
 
 /** Independent native cities computed at once (the engine has one thread per connection). */

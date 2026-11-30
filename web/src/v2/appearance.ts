@@ -1,5 +1,4 @@
 import { CITY_GROUND_STYLES } from '../render/cityGroundModes';
-export { CITY_GROUND_STYLES } from '../render/cityGroundModes';
 /** Display-only validation and export preferences. This module never loads a generation engine. */
 import { isMapStyle } from '../render/styles';
 import { isTerrainStyle } from '../render/terrainStyle';
@@ -46,7 +45,7 @@ export function validateAppearance(value: unknown): asserts value is V2Appearanc
   if (value.composition !== undefined) validateComposition(value.composition);
   if (!isMapStyle(value.style as string)) throw new Error('appearance.style: unknown map palette.');
   if (value.terrainStyle !== undefined && (typeof value.terrainStyle !== 'string' || !isTerrainStyle(value.terrainStyle))) throw new Error('appearance.terrainStyle: unknown terrain style.');
-  enumeration(value.renderer, ['classic', 'bench'], 'appearance.renderer');
+  enumeration(value.renderer, ['classic', 'composite'], 'appearance.renderer');
   enumeration(value.vegetation, ['classic', 'canopy'], 'appearance.vegetation');
   enumeration(
     value.diagnostic,
@@ -162,9 +161,8 @@ export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {
 export function appearanceDisplayOptions(settings: V2Settings, world?: World): V2ExportDisplay {
   return resolvedDisplayOptions(resolveSettingsAppearance(settings, world, 'export'));
 }
-/** Keep the legacy RenderOptions request valid while accepting an explicit display snapshot. */
-export function svgOptionsForDisplay(options: RenderOptions, display?: Partial<V2ExportDisplay>, brushes?: BrushSources): RenderOptions {
-  if (!display) return options;
+/** Apply the captured display options to an SVG export request. */
+export function svgOptionsForDisplay(options: RenderOptions, display: Partial<V2ExportDisplay>, brushes?: BrushSources): RenderOptions {
   const result = { ...options };
   for (const key of ['text', 'style', 'colors', 'buildings', 'contours', 'landuse', 'labels', 'legend', 'cartouche', 'vegetation', 'semanticLegend', 'raster', 'fieldOutlines'] as const) if (display[key] !== undefined) Object.assign(result, { [key]: display[key] });
   result.layers = { ...display.layers, ...options.layers };

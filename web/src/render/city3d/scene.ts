@@ -4,7 +4,7 @@
  * Reads/writes: Reads source scenes and optional details; returns display batches and kind counts, preserving native records and projection identity.
  */
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
-import { isBuildingProjection, type Building3dScene, type Building3dVisual } from '../urbanBuildingGeometry';
+import type { Building3dScene, Building3dVisual } from '../urbanBuildingGeometry';
 import type { NativeBuildingProjection, NativeBuildingProjectionScene } from '../../ui/urbanBuildingProjection';
 import { City3dHeight } from './types';
 import { silhouetteBuilding, silhouetteSeats } from './silhouette';
@@ -19,8 +19,6 @@ export interface City3dDisplayScene extends Building3dScene {
   buildings: Building3dVisual[];
   kinds: Record<City3dKind, number>;
 }
-
-export const city3dDisplayKind = (building: Building3dVisual): City3dKind => (isBuildingProjection(building) ? 'compact' : city3dKind(building));
 
 /** A shared exterior belongs to this exact indexed accepted-plan projection. */
 export function projectionDetailMatches(base: NativeBuildingProjection, detail: PlacedBuilding): boolean {

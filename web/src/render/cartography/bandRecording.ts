@@ -1,7 +1,7 @@
 import type { Palette } from '../styles';
 
 /** A painter can also read ordinary palette values, e.g. a width, a blend mode, or the
- * literal ink of a legacy pattern. Track those reads while recording. A replay only
+ * literal ink of a cached pattern. Track those reads while recording. A replay only
  * compares the inputs the painter actually used. Colour slots bypass this object. */
 class Reads {
   private readonly fields = new Map<PropertyKey, unknown>();

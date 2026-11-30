@@ -5,7 +5,7 @@
  * Part of the town's look (city/look.ts). `streetLook` returns the strokes of one street by draw layer and, near and
  * close, its ground surface (roadSurface.ts rings: square junctions, curb returns, tapers); widths are world metres at
  * the frame's scale. A paint is a colour or a named pattern (`StreetPaint`): the Canvas town (cityCanvas.ts) resolves
- * a pattern with its context, the GPU town (cityGlStyle.ts) with its flat equivalent until it samples the pattern.
+ * a pattern with its context, the GPU town (gl/styleTables.ts) with its flat equivalent until it samples the pattern.
  */
 import type { Ambience } from '../composition';
 import { ambienceLook } from '../style/ambience';
@@ -17,7 +17,6 @@ import { groundRoadLook, type RoadLook } from '../composition';
 import { isBoardwalk } from '../cityGround';
 import { STRUCTURE_ROLES, blendTone, isBlended, softStreet, type BlendTone } from '../groundBlend';
 import type { SurfaceEnd } from '../roadSurface';
-import { streetToneAt } from '../groundTone';
 import { STREET_MIN_PX, cobbleTone, emphasisAlpha, naturalMarks, pavedMarks, pavedRank, roadFeather, quayFill, roadToneAt, sidewalkTone, streetRank, type RoadRank, type RoadStyle } from '../roadStyle';
 import { streetTraffic } from './streetTraffic';
 import type { RoadPavement } from '../roadPavement';
@@ -271,17 +270,13 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
     if (core) add(body, core.paint, w2 - 2 * feather, core.alpha, 'butt');
     return { mode: 'natural', strokes };
   }
-  const toned = f.roadLook === 'ink' || night ? undefined : streetToneAt(s.street.path, s.role, s.rank); // map-tinted street (groundTone.ts)
-  if (toned || (!night && f.soft && !structure)) {
+  if (!night && f.soft && !structure) {
     // Blended: earth wash at rank-decaying opacity and a faint soft edge instead of the dark casing.
-    const soft = toned ?? softStreet(s.role, s.rank, f.tone);
+    const soft = softStreet(s.role, s.rank, f.tone);
     soft.fill = custom ?? soft.fill;
     soft.edge = f.colors?.roadEdge ?? soft.edge;
     const edge = px(streetEdgePx('soft', lod));
-    if (toned && s.role !== 'track') add('casing', toned.ground, w + 7 * edge, 0.45, 'butt');
     if (surfaceOk()) return { mode: 'soft', strokes, surface: { w, edge, casing: lod !== 'far' ? { paint: soft.edge, alpha: soft.edgeAlpha } : undefined, fill: { paint: soft.fill, alpha: soft.alpha } } };
-    // The land use leaves a corridor along every street (the darker decor shows there): an apron of the ground tone hides it.
-    if (toned && s.role !== 'track') add('casing', toned.ground, w2 + 7 * edge, 0.45, 'butt');
     if (lod !== 'far') add('casing', soft.edge, w2 + 2 * edge, soft.edgeAlpha, 'butt');
     add(body, soft.fill, w2, soft.alpha, 'butt');
     return { mode: 'soft', strokes };
@@ -299,8 +294,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
   if (s.role === 'bridge' && w2 > px(3.5)) look.rails = { paint: ink.casing, width: Math.max(0.25, px(0.55)), offset: w2 / 2 - Math.max(0.4, px(0.8)) };
   return look;
 }
-/** The stroke of a street's body (its bed or ink fill) and of its casing (shoulder, soft edge or ink casing; not the
- * ground apron), whether the street is a surface or a stroked way: what a renderer without the marks draws. */
+/** The stroke of a street's body (its bed or ink fill) and of its casing (shoulder, soft edge or ink casing), whether the street is a surface or a stroked way: what a renderer without the marks draws. */
 export function streetBase(look: StreetLook): { fill?: StreetFill; casing?: StreetFill } {
   if (look.surface) return { fill: look.surface.inner ?? look.surface.fill, casing: look.surface.inner ? look.surface.fill : look.surface.casing };
   let fill: StreetFill | undefined, casing: StreetFill | undefined;
@@ -322,7 +316,7 @@ const materialGroundShown = (css: string): string => {
 export type StairPaintOptions = Pick<StreetFrameInput, 'palette' | 'roadLook' | 'roadEmphasis' | 'streetPalette' | 'colors' | 'groundBlend' | 'materialGround' | 'night'> & { appearance?: { colors?: RenderColors; ambience?: Ambience } };
 /** Bed colour of a stepped street in a ground drawn with `stairMeshes`, read once per flight for the treads and ramps of
  * its 3D steps (city3dStairs.ts): the branches and sources of `streetLook` for that street (natural road tone at
- * the flight's middle, map-tinted street, blended wash, or the plan's street paint), each pattern given as its base colour. */
+ * the flight's middle, blended wash, or the plan's street paint), each pattern given as its base colour. */
 export function stairStreetColor(street: { path: readonly Point[]; role: string; rank: number }, o: StairPaintOptions): string {
   const palette = o.palette,
     night = !!o.night,
@@ -334,8 +328,6 @@ export function stairStreetColor(street: { path: readonly Point[]; role: string;
     const tone = roadToneAt(mid.x, mid.y, streetRank(street.role, street.rank), style);
     return o.materialGround ? materialGroundShown(tone) : tone;
   }
-  const toned = o.roadLook === 'ink' || night ? undefined : streetToneAt(street.path, street.role, street.rank);
-  if (toned) return toned.fill;
   if (!night && o.roadLook !== 'ink' && (o.groundBlend ?? isBlended())) return softStreet(street.role, street.rank, o.materialGround ? 'earth' : blendTone(palette)).fill;
   return night ? cityPaletteLook(palette).nightStreet : streetInk(street.role, street.rank, o.streetPalette ?? palette).fill;
 }

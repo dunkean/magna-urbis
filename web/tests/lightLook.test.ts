@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setDisplayAppearanceQuality, setDisplayQualityPreference } from '../src/render/displayQuality';
 import { lookVariant, mapPasses, speculativePrewarmAllowed, terrainDrawQuality } from '../src/ui/terrain/variant';
-import { captureLook, lookPalettes, paintedWaterLook, separateWaterLayer } from '../src/ui/terrain/redraw';
+import { captureFrame, lookPalettes, paintedWaterLook, separateWaterLayer } from '../src/ui/terrain/redraw';
 import { writeLookParams, type LookBindings, type LookParamsState } from '../src/ui/terrain/lookParams';
 import { DEFAULT_TERRAIN_LAYERS, DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { DEFAULT_FRACTAL_DETAIL } from '../../rust/bridge/terrainAdjust';
@@ -54,7 +54,7 @@ describe('paper map tree symbols on the ground', () => {
     expect(lookVariant({ ...paper, style: 'copernicus' }, false).brushes).toBe(false);
     setDisplayAppearanceQuality('light');
     expect(lookVariant(paper, false)).toEqual({ mode: 0, v2: 0, forest: false, brushes: false });
-    expect(lookVariant(captureLook(paper, false), false).brushes).toBe(true);
+    expect(lookVariant(captureFrame(paper, { x: 0, y: 0, width: 512 }, 512).look, false).brushes).toBe(true);
   });
 });
 
@@ -122,7 +122,7 @@ describe('flat light look policy', () => {
     setDisplayAppearanceQuality('light');
     expect(lookVariant(look, true)).toEqual({ ...full, forest: false, brushes: false });
     expect(mapPasses(lookVariant(look, true))).toEqual(['aux', 'map']);
-    expect(lookVariant(captureLook(look, false), true)).toEqual(full);
+    expect(lookVariant(captureFrame(look, { x: 0, y: 0, width: 512 }, 512).look, true)).toEqual(full);
   });
   it('keeps satellite ground uniforms identical across full and fast quality', () => {
     const values = new Map<string, unknown>(),
@@ -162,7 +162,7 @@ describe('flat light look policy', () => {
     expect(light).toEqual({ mode: 0, v2: 0, forest: false, brushes: false });
     expect(mapPasses(light)).toEqual(['map']);
     expect(speculativePrewarmAllowed()).toBe(false);
-    expect(lookVariant(captureLook(look, false), true)).toEqual(full);
+    expect(lookVariant(captureFrame(look, { x: 0, y: 0, width: 512 }, 512).look, true)).toEqual(full);
   });
   it.each(['parchment'] as const)('writes no light noise or crown inputs even at close zoom (%s)', style => {
     const values = new Map<string, unknown>();

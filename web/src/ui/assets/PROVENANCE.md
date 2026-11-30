@@ -5,7 +5,7 @@
 `logo-magna-urbis.png` is a 64 × 64 PNG favicon, derived on 2026-10-14
 from the user-provided `docs/logo_magna_urbis.png` with the built-in ImageGen
 tool, then downscaled for browser tabs. The README retains the original logo.
-All application and bench pages embed the favicon in their offline builds.
+Application pages embed the favicon in their offline builds.
 
 Edit prompt: Remove the MAGNA URBIS title and decorative underline. Keep only
 the circular city-map and compass emblem, including its four compass points.

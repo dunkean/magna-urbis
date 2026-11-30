@@ -1,4 +1,4 @@
-import type { HouseBatch, HouseCatalogue, HouseUnit, HouseView, Surface, Point, Vertex3, HouseMaterial, MaterialPattern, Feature, Wall, HouseExterior } from './houses';
+import type { HouseCatalogue, HouseUnit, HouseView, Surface, Point, Vertex3, HouseMaterial, MaterialPattern, Feature, Wall, HouseExterior } from './houses';
 
 export const PAPER = '#f4efdf';
 const INK = '#393a31';
@@ -50,20 +50,9 @@ function rotate(point: Point, unit: HouseUnit): Point {
   const angle = (unit.transform.orientation_deg * Math.PI) / 180;
   return { x: unit.transform.origin.x + point.x * Math.cos(angle) - point.y * Math.sin(angle), y: unit.transform.origin.y + point.x * Math.sin(angle) + point.y * Math.cos(angle) };
 }
-export function unitBounds(unit: HouseUnit): ReturnType<typeof bounds> {
+function unitBounds(unit: HouseUnit): ReturnType<typeof bounds> {
   const points = [...surfacePoints(unit.lot), ...unit.roofs.vertices, ...unit.features.flatMap(f => surfacePoints(f.surface)), ...unit.site_context.flatMap(f => surfacePoints(f.surface))];
   return bounds(points.map(point => rotate(point, unit)));
-}
-export function commonHouseExtent(units: HouseUnit[]): number {
-  return (
-    Math.max(
-      8,
-      ...units.map(unit => {
-        const b = unitBounds(unit);
-        return Math.max(b.width, b.height);
-      }),
-    ) * 1.16
-  );
 }
 export type HouseMaterialCatalogue = Pick<HouseCatalogue, 'materials'>;
 export type { HouseExterior } from './housesContract';
@@ -325,14 +314,4 @@ export function renderHouseSvg(unit: HouseUnit, catalogue: HouseCatalogue, view:
   const measured = bounds(surfacePoints(unit.partition.occupied.length ? unit.partition.occupied : unit.lot).map(point => rotate(point, unit)));
   const dimensions = view.dimensions ? `<text x="${width - 12}" y="${height - 10}" text-anchor="end" font-size="10" stroke="none">${unit.partition.occupied.length ? 'Emprise' : 'Parcelle'} ${n(measured.width)} × ${n(measured.height)} m</text>` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${xml(unit.label)}"><title>${xml(unit.label)} — ${view.mode === 'roof' ? 'toitures' : `plan niveau ${view.level}`}</title><defs>${houseMaterialPatterns(prefix)}${roomStrokeMask}<clipPath id="${prefix}-map-clip"><rect x="8" y="8" width="${width - 16}" height="${height - 38}"/></clipPath></defs><rect width="100%" height="100%" fill="${PAPER}"/><g clip-path="url(#${prefix}-map-clip)"><g transform="${transform}">${drawing}</g></g><g fill="${INK}" stroke="${INK}" font-family="sans-serif"><path d="M15 ${height - 19}v-4M15 ${height - 21}h${n(barWidth)}M${n(15 + barWidth)} ${height - 19}v-4" fill="none" stroke-width="1"/><text x="15" y="${height - 6}" font-size="10" stroke="none">${n(barMeters)} m</text><path d="M${width - 19} 31V15m-3 5 3-5 3 5" fill="none" stroke-width="1"/><text x="${width - 19}" y="12" text-anchor="middle" font-size="9" stroke="none">N</text>${dimensions}</g></svg>`;
-}
-export function renderHouseSheet(batch: HouseBatch, catalogue: HouseCatalogue, view: HouseView): string {
-  const columns = Math.min(5, batch.units.length),
-    cellWidth = 340,
-    cellHeight = 340,
-    rows = Math.ceil(batch.units.length / columns);
-  const extent = commonHouseExtent(batch.units),
-    width = columns * cellWidth,
-    height = 84 + rows * cellHeight;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="${PAPER}"/><g fill="${INK}" font-family="serif"><text x="18" y="30" font-size="22">Magna Urbis · Atlas des maisons</text><text x="18" y="52" font-family="sans-serif" font-size="12">${xml(batch.settings.pack)} · graine ${xml(batch.settings.seed)} · ${xml(batch.generator_version)} · ${xml(batch.catalogue_version)}</text></g>${batch.units.map((unit, index) => `<g transform="translate(${(index % columns) * cellWidth} ${84 + Math.floor(index / columns) * cellHeight})"><text x="14" y="17" fill="${INK}" font-family="sans-serif" font-size="11">${xml(`${index + 1}. ${unit.label}`)}</text><svg x="0" y="25" width="${cellWidth}" height="290" viewBox="0 0 ${cellWidth} 290">${renderHouseSvg(unit, catalogue, view, { width: cellWidth, height: 290, extent, prefix: `sheet-${index}` }).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg></g>`).join('')}</svg>`;
 }

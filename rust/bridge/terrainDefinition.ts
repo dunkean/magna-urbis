@@ -66,7 +66,7 @@ export function hydrologyGrid(selected: number, sourceN: number): number {
   return Math.min(selected, 2 ** Math.max(8, Math.ceil(Math.log2(sourceN))));
 }
 
-/** What will run for a definition, shared by rustbench and V2 so both report the same plan. */
+/** The execution plan for a terrain definition. */
 export interface PhysicalPlanInput {
   definition: SourceDefinition;
   motifSize: number;

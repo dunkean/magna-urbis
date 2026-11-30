@@ -1,6 +1,6 @@
 import { validateProceduralRecipe } from '../../../rust/bridge/terrainGenerationRecipe';
 import { seedRoot, seedSubset, stepSeed } from '../../../rust/bridge/generationSeed';
-/** V2 recipes use the bench's names and units. This module never loads WASM. */
+/** Terrain recipes use the engine's names and units. This module never loads WASM. */
 import type { TerrainSettings, NeuralTuning, NeuralClimate } from '../../../rust/bridge/terrain';
 import type { HydrologySettings } from '../../../rust/bridge/hydrology';
 import type { ForestSettings } from '../../../rust/bridge/terrainForest';

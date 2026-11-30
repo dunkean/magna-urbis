@@ -9,7 +9,7 @@ import { type UrbanBuildingAppearance } from '../../urbanBuildingStyle';
 // walls hook (cityWalls.ts)
 import { Box, CityView, CityLod, CityPalette, CityLayers, CityBuildings } from '../model/contract';
 
-export interface CityBuildingRenderer {
+interface CityBuildingRenderer {
   draw(ctx: CanvasRenderingContext2D, options: { viewport: Box; metresPerPixel: number; appearance: UrbanBuildingAppearance; selectedId?: string }): { rasterTilesPending: number };
 }
 export interface CityDrawOptions {

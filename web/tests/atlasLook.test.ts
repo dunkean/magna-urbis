@@ -46,7 +46,7 @@ describe('Atlas display', () => {
       for (const [name, shown] of Object.entries(appearance.city.layers)) if (name !== 'streets') expect(shown, name).toBe(false);
       expect(city3dPlanOptions(appearance).layers).toMatchObject(appearance.city.layers);
       const frame = planFrame({ view: 'buildings', lod: 'near', palette: appearance.city.palette, layers: appearance.city.layers, width: appearance.city.width });
-      expect(footprintOps(frame, shape)).toEqual([]);
+      expect(footprintOps(frame)).toEqual([]);
       expect(blockOps(frame, { shape, kind: 'block' } as never, false)).toBeUndefined();
       for (const use of ['plot', 'garden', 'common', 'place', 'market', 'reserve']) expect(parcelOps(frame, { shape, use } as never, false)).toBeUndefined();
     }

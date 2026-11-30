@@ -12,8 +12,8 @@ import { bindCrownClumps, crownClumpMode } from '../../../render/crownClumpAtlas
 import { bindTreeSymbols } from '../../../render/treeSymbols';
 import { dropHiddenDetails } from '../layers';
 import { hasAuxPass, lookVariant, terrainDrawQuality, variantKey, type TerrainVariant } from '../variant';
-import { detailQuad, fadeProgress, lookPalettes, needsPaintedWater, paintedWaterLook, redrawFrame, separateWaterLayer, waterBand, type RedrawFrame, type ViewState } from '../redraw';
-import { writeFieldParams, writeLookParams, writeMapParamsAfterWaterLayer, writeWaterLayerParams, type LookBindings, type LookParamsState, type LookTexture } from '../lookParams';
+import { detailQuad, fadeProgress, needsPaintedWater, paintedWaterLook, redrawFrame, separateWaterLayer, waterBand, type RedrawFrame, type ViewState } from '../redraw';
+import { lookParamsState, writeFieldParams, writeLookParams, writeMapParamsAfterWaterLayer, writeWaterLayerParams, type LookBindings, type LookParamsState, type LookTexture } from '../lookParams';
 import { GlBakeScratch, GlViewTargets, emptyUintTexture, rgbaTarget, uintTarget, type GlHeightLayer } from './resources';
 import { renderRetainedWater, renderRivers, type GlWaterPass } from './passes';
 import { bindForest, bindLandDetail } from './forest';
@@ -82,9 +82,8 @@ export class GlRedraw {
   }
   /** The look's variant once linked; meanwhile the last drawn variant, or the preview, stands in
    * (undefined if none is linked yet). Captures wait for the link. */
-  private terrainProgram(look: TerrainLook, wait: boolean, capturing: boolean): WebGLProgram | undefined {
-    const v = this.lookVariant(look),
-      target = this.programs.map(v, wait);
+  private terrainProgram(v: TerrainVariant, wait: boolean, capturing: boolean): WebGLProgram | undefined {
+    const target = this.programs.map(v, wait);
     // Automated shots (v7 sheets) wait for data-map-variant-ready="1": until then a stand-in variant draws another look.
     const canvas = this.gl.canvas;
     if (typeof HTMLCanvasElement !== 'undefined' && canvas instanceof HTMLCanvasElement) {
@@ -143,12 +142,12 @@ export class GlRedraw {
       landDetail: () => bindLandDetail(gl, u, inputs.landDetail, inputs.empty),
       // Texture 14: baked shore ring and relief light (CPU, shared with the 3D view), only for the natural looks.
       shoreRing: mode => {
-        if (mode >= 2) inputs.updateShoreRing(this.request!.look.lighting.azimuth, this.hooks.shoreRingBaked);
-        const ring = inputs.shoreRing;
+        if (mode >= 2) inputs.shoreRing.update(inputs.base!.layer, this.request!.look.lighting.azimuth, this.hooks.shoreRingBaked);
+        const ring = inputs.shoreRing.current;
         gl.activeTexture(gl.TEXTURE14);
         gl.bindTexture(gl.TEXTURE_2D, ring?.texture ?? inputs.empty);
         gl.uniform1i(u('uShoreRing'), 14);
-        gl.uniform3f(u('uShoreRingRect'), ring?.x ?? 0, ring?.y ?? 0, ring?.width ?? 1);
+        gl.uniform3f(u('uShoreRingRect'), ring?.grid.x ?? 0, ring?.grid.y ?? 0, ring?.grid.width ?? 1);
       },
       landBackdrop: on => {
         const backdrop = on ? inputs.landBackdrop : undefined;
@@ -233,7 +232,7 @@ export class GlRedraw {
 
   private groundRoadTexture(look: TerrainLook, frame: RedrawFrame): WebGLTexture | undefined {
     const paint = this.hooks.roads();
-    const canvas = paint && !look.groundCapture && look.treePlane !== 'keys' && this.roadRaster.draw(paint, frame);
+    const canvas = paint && look.treePlane !== 'keys' && this.roadRaster.draw(paint, frame);
     if (!canvas) return undefined;
     if (this.roadRevision !== this.roadRaster.revision) {
       const gl = this.gl;
@@ -286,10 +285,9 @@ export class GlRedraw {
       { look, framebuffer } = req,
       base = inputs.base;
     if (!this.hooks.alive() || !base || gl.isContextLost()) return false;
-    const exact = req.capturing || framebuffer !== null || look.mesh3d === true,
-      wait = req.capturing || framebuffer !== null || look.mesh3d === true;
+    const wait = req.capturing || framebuffer !== null || look.mesh3d === true;
     // Live world tiles follow display quality; only captures force full. Tiles never wait for a link.
-    const quality = terrainDrawQuality(req.look, displayQualityUniform(!exact));
+    const quality = terrainDrawQuality(look, displayQualityUniform(!wait));
     const variant = this.lookVariant(look),
       baked = bakedGroundLook(look, variant);
     let program: WebGLProgram | undefined;
@@ -298,17 +296,17 @@ export class GlRedraw {
       this.canvas.dataset.mapVariant = variantKey(variant);
       this.canvas.dataset.mapVariantReady = ready ? '1' : '0';
       if (ready) program = this.programs.baked('present', wait);
-    } else program = this.terrainProgram(look, wait, req.capturing);
+    } else program = this.terrainProgram(variant, wait, req.capturing);
     if (!program) return false;
     this.programs.current = program;
     this.request = req;
     try {
-      return this.drawWith(req, program, quality, base, wait, baked);
+      return this.drawWith(req, program, quality, base, wait, baked, variant);
     } finally {
       this.request = undefined;
     }
   }
-  private drawWith(req: GlDrawRequest, program: WebGLProgram, quality: number, base: GlHeightLayer, wait: boolean, baked: boolean): boolean {
+  private drawWith(req: GlDrawRequest, program: WebGLProgram, quality: number, base: GlHeightLayer, wait: boolean, baked: boolean, v: TerrainVariant): boolean {
     const gl = this.gl,
       inputs = this.inputs,
       { look, framebuffer, targets } = req;
@@ -321,29 +319,9 @@ export class GlRedraw {
       this.canvas.height = frame.height;
     }
     gl.viewport(0, 0, frame.width, frame.height);
-    const palettes = lookPalettes(look),
-      v = this.lookVariant(look),
-      p = this.params;
-    const state: LookParamsState = {
-      look,
-      quality,
-      frame,
-      stylePixelRatio: req.stylePixelRatio,
-      dpr,
-      scale: req.view.view.scale,
-      palettes,
-      mode: v.mode,
-      forest: v.forest,
-      base: base.layer,
-      refined: req.enhanced.at(-1),
-      previousRefined: req.enhanced.at(-2),
-      coastal: !!inputs.coastDistance,
-      sea: inputs.seaSurface,
-      lake: inputs.lake ? inputs.lakeMode : 0,
-      lakeN: inputs.lakeN,
-      overlay: !!inputs.overlay,
-      city: inputs.retainedWater.city,
-    };
+    const p = this.params;
+    const state = lookParamsState(req, frame, inputs, base.layer, v, quality),
+      { palettes } = state;
     const water: GlWaterPass = {
       gl,
       programs: this.programs,
@@ -352,7 +330,7 @@ export class GlRedraw {
       frame,
       stylePixelRatio: req.stylePixelRatio,
       water: palettes.water,
-      painted: quality === 0 && paintedWaterLook(look) && !look.groundCapture,
+      painted: quality === 0 && paintedWaterLook(look),
       band: waterBand(look, inputs.seaSurface, palettes.water),
       waitPainted: req.capturing || look.mesh3d === true,
       empty: inputs.empty,

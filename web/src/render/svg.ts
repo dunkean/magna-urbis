@@ -4,7 +4,7 @@ import { cavernPathD, cavernWallsSvg, cavernFungalRoomsSvg } from './caverns';
 import { caveTunnelsSvg } from './caveTunnels';
 import type { World, LandKind } from '../gen/types';
 import { renderView } from '../gen/settlements/merge';
-import { Vec2, offsetRibbon } from '../gen/core/geom';
+import { offsetRibbon } from '../gen/core/geom';
 import { contourSet, ContourSet } from './contours';
 import { MAP_STROKES, svgMapStroke } from './strokes';
 import { countrysideFringe } from './countryside';

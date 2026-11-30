@@ -29,7 +29,7 @@ import { streetBase, streetFrame, streetLook, type StreetPaint } from '../street
 import { PAVED_ALPHA, planPathPan, type PlanPath } from '../planPath';
 import type { RoofMode } from '../../roofMode';
 
-export interface CityGlStyleState {
+export interface TownStyleState {
   view: CityView;
   roof?: RoofMode;
   lod: CityLod;
@@ -97,7 +97,7 @@ function put(out: Uint8Array, i: number, color: string | undefined, alpha = 1): 
   out[i * 4 + 3] = Math.round(Math.min(1, alpha) * 255);
 }
 /** The plan path of a state (absent for the live town): the look reads it at each rule it differs on. */
-const planPathOf = (s: CityGlStyleState): PlanPath | undefined => (s.live ? undefined : { painted: s.buildingStyle !== 'silhouette' && !!s.painted });
+const planPathOf = (s: TownStyleState): PlanPath | undefined => (s.live ? undefined : { painted: s.buildingStyle !== 'silhouette' && !!s.painted });
 // ---------------------------------------------------------------- plan
 export interface CityGlPlanColors {
   fill: Uint8Array;
@@ -133,9 +133,9 @@ function putPaintOps(tables: { fill: Uint8Array; line: Uint8Array; hatch?: Uint8
   return { filled: !!flat, lined: !!edge, hatched: !!hatch, paved };
 }
 /** Colours of the plan mesh (footprint, blocks, parcels, quays, canals) and the draw list. */
-export const planColors = (scene: CityScene, mesh: Pick<CityGlFillMesh, 'layers' | 'featureCount'>, s: CityGlStyleState): CityGlPlanColors => finish(planColorsSteps(scene, mesh, s));
+export const planColors = (scene: CityScene, mesh: Pick<CityGlFillMesh, 'layers' | 'featureCount'>, s: TownStyleState): CityGlPlanColors => finish(planColorsSteps(scene, mesh, s));
 /** `planColors` in resumable steps (the live town layer: a few milliseconds per call between frames). */
-export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh, 'layers' | 'featureCount'>, s: CityGlStyleState): Generator<void, CityGlPlanColors> {
+export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh, 'layers' | 'featureCount'>, s: TownStyleState): Generator<void, CityGlPlanColors> {
   const { view, lod, layers, live } = s,
     footprint = s.buildingStyle === 'silhouette';
   const plan = planFrame({ view, lod, palette: s.palette, layers, width: live?.lineWidth ?? 0.6, groundBlend: !!s.blended, roadLook: live?.roadLook, planPath: planPathOf(s) });
@@ -182,7 +182,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     const f0 = mesh.layers.footprint.features[0];
     for (let i = 0; i < scene.footprint.length; i++) {
       if ((i + 1) % COLOR_STEP === 0) yield;
-      const r = putPaintOps(tables, f0 + i, footprintOps(plan, scene.footprint[i]));
+      const r = putPaintOps(tables, f0 + i, footprintOps(plan));
       draws.footprint ||= r.filled;
       draws.footprintLines ||= r.lined;
       draws.hatch ||= r.hatched;
@@ -223,7 +223,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   return done();
 }
 /** Colours of the readable garden strokes (feature 0: paths, 1: beds), the look's `gardenPaint`, and their key. */
-export function gardenColors(s: CityGlStyleState): { table: Uint8Array; key: string } {
+export function gardenColors(s: TownStyleState): { table: Uint8Array; key: string } {
   const plan = planFrame({ view: s.view, lod: s.lod, palette: s.palette, layers: s.layers, width: s.live?.lineWidth ?? 0.6, groundBlend: !!s.blended, roadLook: s.live?.roadLook, planPath: planPathOf(s) }),
     paint = gardenPaint(plan),
     table = new Uint8Array(8);
@@ -249,11 +249,11 @@ function put16(out: Uint8Array, o: number, value: number): void {
   out[o + 1] = v & 255;
 }
 /** Colours of the building mesh (feature = item index, then one per roof pan, then one cast shadow per item). */
-export const buildingColors = (buildings: CityBuildings | undefined, s: CityGlStyleState): { fill: Uint8Array; line: Uint8Array; roofGrain?: CityGlRoofGrain } => finish(buildingColorsSteps(buildings, s));
+export const buildingColors = (buildings: CityBuildings | undefined, s: TownStyleState): { fill: Uint8Array; line: Uint8Array; roofGrain?: CityGlRoofGrain } => finish(buildingColorsSteps(buildings, s));
 /** `buildingColors` in resumable steps: bodies, roof pans and cast shadows as the look paints them. On a natural ground
  * (and `live.grain`) also the per-pan data the shader needs for what depends on the frame's scale: the grain family
  * and gain, the snow mantle of a patch, the wall-rim colour (CityGlRoofGrain). */
-export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: CityGlStyleState): Generator<void, { fill: Uint8Array; line: Uint8Array; roofGrain?: CityGlRoofGrain }> {
+export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: TownStyleState): Generator<void, { fill: Uint8Array; line: Uint8Array; roofGrain?: CityGlRoofGrain }> {
   const items = buildings?.items ?? [],
     roofs = buildings?.roofs,
     count = Math.max(1, items.length + (roofs ? roofs.shapes.length + items.length : 0));
@@ -367,7 +367,7 @@ const matPut = (out: Uint8Array, i: number, layer: number, g: number, bright: nu
   out[i * 4 + 3] = roof ? 255 : 0;
 };
 /** Roof pans keep their flat tint; the shader recentres texture detail around its mean. */
-export function roofMaterialTable(buildings: CityBuildings | undefined, s: CityGlStyleState): Uint8Array {
+export function roofMaterialTable(buildings: CityBuildings | undefined, s: TownStyleState): Uint8Array {
   const items = buildings?.items ?? [],
     roofs = buildings?.roofs,
     n = items.length + (roofs ? roofs.shapes.length + items.length : 0),

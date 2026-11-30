@@ -246,7 +246,7 @@ export const SEASON_CALENDAR_FIELDS: readonly { key: SeasonCalendarKey; en: stri
 const SNOW_PATCHES = 0.4,
   CROWN_SNOW = 0.7;
 /** The zone's own values, in calendar form. A map without a zone follows the temperate year. */
-export function zoneCalendar(zone: ClimateZone = 'temperate'): Required<SeasonCalendar> {
+function zoneCalendar(zone: ClimateZone = 'temperate'): Required<SeasonCalendar> {
   const z = ZONE_SEASONS[zone],
     thaw = z.thaw ?? NO_ICE;
   return {

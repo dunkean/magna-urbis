@@ -5,13 +5,10 @@ import type { CanvasLike } from './canvas';
 /** Engraved tree symbols for the parchment woods (assets/parchment-trees.json, see PROVENANCE.md): an ink mask and a crown
  * fill mask per cell, 6x6 cells. Colours come from the palette at draw time (canopy.ts tints, shades and casts the shadow). */
 export const TREE_CELLS = {
-  // A map seen from above: plan symbols only, few and close to each other (the side-view firs 27-29, the clumps 30-35 and
-  // the feathery or cauliflower crowns are not used). Rotation and size give the remaining variety.
+  // Plan-view cells. Rotation and size vary the crowns across the map.
   broadleaf: [1, 5, 11],
   fruit: [19, 22],
-  conifer: [24, 25, 26], // legacy engraved cells, no longer drawn (conifers are procedural serrated crowns in canopy.ts)
 } as const;
-export const TREE_SPRITE = sheet.size;
 
 let masks: Uint8Array | undefined;
 const sprites = new Map<string, CanvasImageSource | null>();

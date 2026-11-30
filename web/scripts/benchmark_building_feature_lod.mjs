@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { compactBuilding } from '../src/render/city3dMeshes.ts';
+import { compactBuilding } from '../src/render/city3d/compact.ts';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry.ts';
 import { buildingFeatureLod } from '../src/render/urbanBuildingFeatureLod.ts';
 
@@ -12,7 +12,7 @@ assert(folderArg && outputArg, 'Usage: node --import tsx scripts/benchmark_build
 const root = resolve(import.meta.dirname, '../..'),
   folder = resolve(root, folderArg);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const codeFiles = ['web/src/render/city3dMeshes.ts', 'web/src/render/urbanBuildingGeometry.ts', 'web/src/render/urbanBuildingFeatureLod.ts'];
+const codeFiles = ['web/src/render/city3d/compact.ts', 'web/src/render/urbanBuildingGeometry.ts', 'web/src/render/urbanBuildingFeatureLod.ts'];
 const code = Object.fromEntries(await Promise.all(codeFiles.map(async p => [p, hash(await readFile(resolve(root, p)))])));
 const triangles = (building, overview, lod) => {
   let count = 0;

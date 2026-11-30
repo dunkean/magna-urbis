@@ -19,7 +19,7 @@ const BRIDGE_CLEARANCE = 1.5,
 /** Camber (rise of the parabola at mid-span above the abutment line) of a bridge deck from `za` to `zb`: a shallow
  * default crown, raised so the deck top clears the water surface by BRIDGE_CLEARANCE in the inner span, but never
  * steeper than BRIDGE_GRADE at the ends. Near the banks the deck simply continues the road. */
-export function bridgeCamber(path: readonly Point[], span: number, za: number, zb: number, waterAt?: City3dHeight): number {
+function bridgeCamber(path: readonly Point[], span: number, za: number, zb: number, waterAt?: City3dHeight): number {
   const gentle = Math.min(2, span / 80),
     cap = Math.max(gentle, (span * BRIDGE_GRADE) / 4);
   let need = gentle,

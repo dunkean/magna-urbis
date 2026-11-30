@@ -651,7 +651,7 @@ vec3 surfaceMix(vec3 a,vec3 b,float t){return a*(1.-t)+b*t;}
 vec3 earthMaterial(vec3 s,vec2 world,float fp,float tpi,float shore,float openness){
   float t=uMaterialClimate.x;
   float p=uMaterialClimate.y;
-  // The bench has a regional annual climate, without Neural Earth's soil atlases.
+  // The procedural ground uses regional annual climate values.
   float arid=1.-sstep(.35,1.,p/max(20.*t+280.,120.));
   vec3 soil=mix(vec3(.34,.29,.22),vec3(.70,.50,.33),arid);
   return surfaceMaterial(s.x,s.yz,tpi,vec3(world,0.),vec2(0.),fp,soil,soil,.5,t+6.,p*.5,.0065,t-6.,p*.5,.0065,false,shore,openness);

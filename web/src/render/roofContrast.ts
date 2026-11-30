@@ -1,5 +1,4 @@
-/** Minimum roof/ground contrast, a rule of the palette (not per culture): a roof colour too close to the map ground tone
- * is moved along OKLab lightness (away from the ground, keeping its hue and chroma) until the distance reaches MIN_ROOF_CONTRAST. */
+/** Convert between sRGB and OKLab for perceptual colour mixing. */
 export type Rgb01 = [number, number, number];
 const lin = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const gam = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
@@ -19,30 +18,9 @@ export function fromOklab(L: number, a: number, b: number): Rgb01 {
   const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
   return rgb.map(v => Math.max(0, Math.min(1, gam(Math.max(0, v))))) as Rgb01;
 }
-/** Perceptual distance (OKLab) between two sRGB colours in 0..1. */
+/** Convert between sRGB and OKLab for perceptual colour mixing. */
 export function colourDistance(a: readonly number[], b: readonly number[]): number {
   const p = toOklab(a),
     q = toOklab(b);
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-}
-export const MIN_ROOF_CONTRAST = 0.13;
-/** `roof` and `ground` are sRGB 0..1. Returns the roof unchanged when it already reads against the ground. */
-export function roofAgainstGround(roof: Rgb01, ground: readonly number[], min = MIN_ROOF_CONTRAST): Rgb01 {
-  if (colourDistance(roof, ground) >= min) return roof;
-  const [L, a, b] = toOklab(roof),
-    gL = toOklab(ground)[0];
-  // Roofs are the darker mass on a light ground, the lighter one on a dark ground; fall back to the other side when out of gamut.
-  const preferred = L <= gL ? -1 : 1;
-  for (const dir of [preferred, -preferred]) {
-    let best: Rgb01 | undefined;
-    for (let k = 1; k <= 24; k++) {
-      const cand = fromOklab(Math.max(0, Math.min(1, L + dir * k * 0.015)), a, b);
-      if (colourDistance(cand, ground) >= min) {
-        best = cand;
-        break;
-      }
-    }
-    if (best) return best;
-  }
-  return roof;
 }

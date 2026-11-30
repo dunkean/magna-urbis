@@ -14,7 +14,7 @@ async function reruns(a: AppearanceInput, b: AppearanceInput, v2 = revisions, mo
   await state.run(() => keysOf(a), runners);
   return state.run(() => keysOf(b, v2, mode), runners);
 }
-const v2: AppearanceInput = { style: 'parchment', terrainStyle: 'render-v2', renderer: 'bench' };
+const v2: AppearanceInput = { style: 'parchment', terrainStyle: 'render-v2', renderer: 'composite' };
 
 describe('render passes', () => {
   it('declares a contract for every pass', () => {
@@ -52,7 +52,7 @@ describe('render passes', () => {
     ).toEqual(['terrainLook']);
   });
   it('water colours re-run the look (shared uniform) and the water pass, never the upload, forest or cartography', async () => {
-    const map: AppearanceInput = { style: 'parchment', terrainStyle: 'engraving', renderer: 'bench' };
+    const map: AppearanceInput = { style: 'parchment', terrainStyle: 'engraving', renderer: 'composite' };
     const ran = await reruns(map, { ...map, colors: { river: '#123456' } });
     expect(ran).toEqual(expect.arrayContaining(['terrainLook', 'water']));
     for (const other of ['terrainData', 'forest', 'cartography', 'overlays']) expect(ran).not.toContain(other);

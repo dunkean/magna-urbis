@@ -32,7 +32,7 @@ export class CanvasBrushes {
   private atlases: Pick<BrushImages, 'vegetation' | 'terrain'>;
   constructor(
     private world: World,
-    private pal: Palette,
+    pal: Palette,
     images: BrushImages,
     private makeCanvas: (w: number, h: number) => CanvasLike | null,
   ) {

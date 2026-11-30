@@ -111,7 +111,7 @@ function pickCrop(crops: Crops, u: number): readonly [tone: number, share: numbe
 }
 
 /** A place whose culture farms the holdings around it: a settlement (with its built radius) or a farmstead. */
-export interface LandPlace {
+interface LandPlace {
   x: number;
   y: number;
   r?: number;

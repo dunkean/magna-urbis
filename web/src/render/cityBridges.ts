@@ -385,7 +385,7 @@ const MISSED_DEPTH = 0.5;
  * - each deck is a piece of the road from `margin` metres before the first bank to `margin` metres past the last;
  *   a ford when the road is a track or a trail and the water is narrower than 3.5 m (as Rust `deck::spans`).
  * One trace per road, run once per routing result. */
-export function missedWaterCrossings(road: readonly Point[], crossings: readonly { path: Point[] }[], clearance: (x: number, y: number) => number, reach: number, minor = false, margin = 2): { kind: 'bridge' | 'ford'; path: Point[] }[] {
+function missedWaterCrossings(road: readonly Point[], crossings: readonly { path: Point[] }[], clearance: (x: number, y: number) => number, reach: number, minor = false, margin = 2): { kind: 'bridge' | 'ford'; path: Point[] }[] {
   if (road.length < 2 || !(reach > 0)) return [];
   const station = [0];
   for (let i = 1; i < road.length; i++) station.push(station[i - 1] + Math.hypot(road[i].x - road[i - 1].x, road[i].y - road[i - 1].y));

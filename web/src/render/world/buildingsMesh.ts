@@ -3,9 +3,7 @@
  * of each building (eachBuildingTriangle) with their paint (culture tint, cover and wall material classes, snow), in
  * groups that one program state draws.
  *
- * Shared by the two views that stand buildings on a terrain: V2's world view, top and tilted (buildingsLayer.ts, blocks
- * seated on TerrainHeights), and City Bench's separate 3D view (city3d/buildingPass.ts, sectors of 256 m, its own relief).
- * They differ only in where a vertex stands, which `BuildingSeat` decides; colours, classes and geometry are one code.
+ * The map and standalone building preview share the vertex builder. `BuildingSeat` sets where each vertex stands.
  *
  * Vertex layout (BUILDING_STRIDE floats): x and y relative to the block origin in the GL frame of the 3D view
  * (x, height, y south), the normal in that frame scaled by 1 + code / 32 (material class, town grain and drawing layer),
@@ -93,7 +91,7 @@ export const buildingGround = (building: Building3dVisual): number => (/^city3d-
  * buildingGround(building); `faceGround` the ground under this point when the face follows the terrain (yards). */
 export type BuildingSeat = (building: Building3dVisual, ground: number, x: number, y: number, z: number, faceGround: number | undefined, out: Float64Array) => void;
 /** The separate 3D view: the absolute height, and the ground of the vertex its shader lifts with the exaggeration. */
-export const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) => {
+const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) => {
   out[0] = z;
   out[1] = faceGround ?? Math.min(z, ground);
 };
@@ -142,7 +140,7 @@ function rgb(color: string): Vec3 {
       .map(v => v / 255) as Vec3;
   return [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255) as Vec3;
 }
-/** Material layer of a display material id `city3d:<cover|wall|road>:<key>` (city3dMeshes.ts); -1 for any other material. */
+/** Material layer of a display material id `city3d:<cover|wall|road>:<key>` (city3d/materials.ts). Returns -1 for any other material. */
 function materialLayer(id: string | undefined): number {
   const m = /^city3d:(cover|wall|road):(.+)$/.exec(id ?? '');
   if (!m) return -1;
@@ -237,7 +235,7 @@ function lightWalls(walls: readonly LitWall[], openings: readonly LitOpening[], 
     }
   }
 }
-/** Class of a window lit at night (city3dMeshes.ts `LIT_WINDOW`), in every appearance and in both programs: past the
+/** Class of a window lit at night (city3d/materials.ts `LIT_WINDOW`), in every appearance and in both programs: past the
  * grain classes, it only tells the shaders which faces glow (buildingNight). */
 const LIT_CLASS = 32;
 const WINDOW_COLOR = rgb('#647779');

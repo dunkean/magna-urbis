@@ -10,7 +10,6 @@ import {
   sampleRegistrationBSpline,
   type RegistrationField,
 } from '../src/surface/registrationBinding';
-import { createSurfaceBenchRevisionReader } from '../src/ui/surfaceBenchRevision';
 import type { TerrainGrid } from '../src/surface/model';
 
 function field(): RegistrationField {
@@ -169,29 +168,5 @@ describe('shared cancellable registration refresh', () => {
     const transport = vi.fn();
     await expect(createInfiniteRefinementProvider('http://source', field(), { seed: '47', signal: controller.signal }, transport as typeof fetch)).rejects.toMatchObject({ name: 'AbortError' });
     expect(transport).not.toHaveBeenCalled();
-  });
-});
-
-describe('settlement/climate live cache epochs', () => {
-  it('invalidates roads, placement, climate and workshop changes without camera/style invalidation', () => {
-    const read = createSurfaceBenchRevisionReader(),
-      terrain = {},
-      settings = {},
-      context = {},
-      scene = {},
-      layouts = {};
-    let snapshot = { query: 'climate=temperate&forestDensity=.4&view=1,2,3&style=parchment', workshop: '{}', draft: '{}', stage: 'settlements', terrain, settings, context, scene, layouts };
-    const initial = read(snapshot);
-    expect(read({ ...snapshot, query: 'view=100,200,3&style=satellite&forestDensity=.4&climate=temperate' })).toBe(initial);
-    snapshot = { ...snapshot, context: {} };
-    const roadsChanged = read(snapshot);
-    expect(roadsChanged.sourceEpoch).not.toBe(initial.sourceEpoch);
-    snapshot = { ...snapshot, query: 'climate=cold&forestDensity=.4' };
-    const climate = read(snapshot);
-    expect(climate.sourceEpoch).not.toBe(roadsChanged.sourceEpoch);
-    snapshot = { ...snapshot, workshop: '{"population":40000}' };
-    const city = read(snapshot);
-    expect(city.sceneEpoch).not.toBe(climate.sceneEpoch);
-    expect(read(snapshot)).toBe(city);
   });
 });

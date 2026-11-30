@@ -39,7 +39,7 @@ export async function streamSilhouetteScene(pages: ArchitectureRequestSource, op
   return counts;
 }
 
-/** City Bench silhouettes of a retained local source, read by native pages
+/** Silhouettes of a retained local source, read by native pages
  * (worker and main-thread fallback). False: the engine has no paged site read,
  * so the caller keeps its whole-city read. Once Begin is attempted every error
  * propagates; there is never a whole-city fallback after that point. */

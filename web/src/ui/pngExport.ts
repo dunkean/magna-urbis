@@ -2,7 +2,7 @@ import PngWorker from './pngWorker?worker&inline';
 import type { PngPhase, PngResponse } from './pngRaster';
 
 /** SVG decoding requires an Image on the page; it retains exactly the existing SVG export semantics. */
-export function decodeSvg(blob: Blob): Promise<HTMLImageElement> {
+function decodeSvg(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const load = (src: string, release = (): void => {}): void => {
       const img = new Image();

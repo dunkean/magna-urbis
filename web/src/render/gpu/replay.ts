@@ -18,7 +18,7 @@ import { GpuResources, type GeometryData, type Slice, type StrokeSlices, type To
 import { Program } from './program';
 import type { ProgramKind } from './shaders';
 
-export const emptyStats = (): ReplayStats => ({ drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, synced: false });
+const emptyStats = (): ReplayStats => ({ drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, synced: false });
 
 /**
  * A stripe seen from the device pixels of `m` (user -> device): across = gx X + gy Y + k in user units, k reduced modulo

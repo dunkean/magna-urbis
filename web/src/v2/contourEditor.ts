@@ -5,7 +5,7 @@ import { registerMessages, translate, onLanguageChange } from './i18n';
 import { pickRadius } from './pickRadius';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
 import { editableContours, contourAt, type ContourEdit, type ContourKind, type ContourState, type ContourTarget } from './contourEdits';
-import { contourRings, copyContour, contourPointAt, nearestContour, insertContourPoint, translateContour, removeContourSelection, splitContour, contourProblem, type ContourSelection } from './contourGeometry';
+import { contourRings, contourPointAt, nearestContour, insertContourPoint, translateContour, removeContourSelection, splitContour, contourProblem, type ContourSelection } from './contourGeometry';
 
 const copy = (en: string, fr: string) => {
   registerMessages({ [en]: { en, fr } });

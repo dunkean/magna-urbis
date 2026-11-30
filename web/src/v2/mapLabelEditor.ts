@@ -17,7 +17,7 @@ import { mountParameterForm } from './parameterForm';
 import { CULTURE_LABELS } from '../gen/options';
 import { editorButtonIcon } from './editorIcons';
 import { mountRpgPinEditor } from './rpgPinEditor';
-import { hasToponymOverride, renameToponym, resetToponymName, setToponymHidden, TOPONYM_MAX_LENGTH, type ToponymTarget } from './toponymOverrides';
+import { hasToponymOverride, renameToponym, resetToponymName, TOPONYM_MAX_LENGTH, type ToponymTarget } from './toponymOverrides';
 
 const copy = (en: string, fr: string): string => {
   registerMessages({ [en]: { en, fr } });

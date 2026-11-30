@@ -58,11 +58,6 @@ const softCap = (x: number, cap: number): number => cap * Math.tanh(x / cap);
 export const TREE_BLOCK = TREE_CELL_BLOCK;
 /** World blocks between two partial installs of a stream that is still being built (nearest blocks first). */
 const PARTIAL_BLOCKS = 96;
-/** Lathe of one tree: 10 segments around (even, for the alternating conifer bough tips), 8 bands between 9 rings: three
- * for the stem (flared foot, breast height, crown base), six for the crown profile. */
-const SEGMENTS = 10,
-  BANDS = 8;
-export const TREE_VERTICES = SEGMENTS * BANDS * 6;
 /** Floats per instance: (x, y, ground z, r) (h, crown length, form: 0 broadleaf 1 conifer 2 parasol broadleaf 3 parasol conifer, phase) (r, g, b, leafless flag + .45 x snow load). */
 export const TREE_STRIDE = 12;
 
@@ -511,7 +506,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     for (let j = j0; j <= j1; j++) {
       yield;
       for (let i = i0; i <= i1; i++) {
-        const { x, y, radius, height, h, h2 } = orchardTree(i, j, ca, sa, seed, tree);
+        const { x, y, radius, height, h2 } = orchardTree(i, j, ca, sa, seed, tree);
         const dx = x - view.x,
           dy = y - view.y;
         const d2 = dx * dx + dy * dy;

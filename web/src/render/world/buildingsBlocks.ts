@@ -198,8 +198,7 @@ export class TownAltitudes {
   }
 }
 
-/** What paints a scene's buildings in the world view: the flat-colour program (the textured one is City Bench's separate 3D view's), and
- * the top view's town look where the page gives it. With `slots`, the meshes carry colour slots and the look goes to
+/** What paints a scene's buildings in the world view: the flat-colour program and the optional top-view town look. With `slots`, the meshes carry colour slots and the look goes to
  * the look table (buildingsLookTable.ts). */
 export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppearance, altitudes: TownAltitudes, look?: VolumeTownLook, slots?: BuildingColorSlots): BuildingPaint {
   return {

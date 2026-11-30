@@ -1,6 +1,6 @@
 /**
  * Public types of the 2D ground renderers (TerrainGl, TerrainGpu): the inputs their callers build (height layers,
- * the look, water, overlay, retained water) and the surface sampler they hand to the 3D views.
+ * look, water, overlay and retained water).
  */
 import type { WaterSurface } from '../../render/terrainWater';
 import type { CrownDetail } from '../../render/crownClumpAtlas';
@@ -43,15 +43,13 @@ export interface TerrainLook {
    * land, in the palette of the overlay and with these species. Only the shaded paper ground (mode 0) draws them. */
   treeSymbols?: TreeSymbolLook;
   colors?: RenderColors;
-  /** V2 composes the retained canopy over every ground; standalone benches keep their material-only canopy. */
+  /** Compose the retained canopy over any ground. */
   independentCanopy?: boolean;
   /** Explicit opt-in for perspective captures; ordinary 2D styles retain their surface. */
   mesh3d?: boolean;
   v2Season?: number;
   /** Edits of the zone's year (appearance panel). */
   v2Calendar?: SeasonCalendar;
-  /** Internal premultiplied water/ink pass for the physically shaded flyover. */
-  groundCapture?: boolean;
   refinement3d?: TerrainRefinement;
   climate?: { temperature: number; precipitation: number };
   /** V2 climate zone (Render v2 styles); absent keeps the climate-only look. */
@@ -60,8 +58,6 @@ export interface TerrainLook {
   underdark?: boolean;
   /** Underdark: lantern glow on the cave floor around towns, x, y, radius (m) per town, up to 16. */
   townGlow?: Float32Array;
-  /** Underdark: fungal farm lots (underdarkFarmBeds): x, y, half-size, angle per farm, up to 32. */
-  farmBeds?: Float32Array;
   style: TerrainStyle;
   waterStyle?: TerrainStyle;
   mapWidth: number;
@@ -97,7 +93,7 @@ export interface WaterLayer {
   estuaries?: boolean;
 }
 
-/** Seasonal regime of retained water (City Bench): zone and season, and `city` for the city-zoom river colour. */
+/** Seasonal regime of retained water: zone and season, and `city` for the city-zoom river colour. */
 export interface RetainedWaterOptions {
   season?: WaterSeason;
   city?: boolean;
@@ -109,4 +105,3 @@ export interface OverlayLayer {
 }
 
 /** Height (metres) at a world point, refined at `metresPerPixel`. */
-export type SurfaceSample = (x: number, y: number, metresPerPixel?: number) => number;

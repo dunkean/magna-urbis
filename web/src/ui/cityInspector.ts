@@ -1,4 +1,4 @@
-/** City Bench inspector: what was clicked (quarter, lot, house), in French, with
+/** City inspector: the selected feature (quarter, lot, house), in French, with
  * the controls that edit that one item. It only reads the applied plan, the
  * programme and the retained building; edits go back through the hooks, which
  * re-run the right stage (plan, parcels or one native house). */

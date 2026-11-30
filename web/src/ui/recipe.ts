@@ -3,8 +3,8 @@ import defaults from './recipeDefaults.json';
 import type { DecorMeta } from './decor';
 
 export const RECIPE_STAGES = ['terrain', 'settlements', 'urban', 'houses', 'city'] as const;
-export type RecipeStage = (typeof RECIPE_STAGES)[number];
-export interface RecipeTerrain {
+type RecipeStage = (typeof RECIPE_STAGES)[number];
+interface RecipeTerrain {
   query: string;
   crops: { x: number; y: number; width: number }[];
   meta: Omit<DecorMeta, 'waterSvg' | 'waterMaterialSvg' | 'waterMaterial' | 'regeneration'>;

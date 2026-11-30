@@ -24,8 +24,8 @@ import type { WaterSurface } from '../../render/terrainWater';
 import { isNeuralRefinement } from '../terrainRefinement';
 import { treeSymbolSeason, treeSymbolSpecies, treeSymbolWash } from '../../render/treeSymbols';
 import type { Palette } from '../../render/styles';
-import { terrainDrawQuality, treeSymbolsOn } from './variant';
-import { fadeProgress, lookFreshWater, waterBand, type LookPalettes, type RedrawFrame } from './redraw';
+import { terrainDrawQuality, treeSymbolsOn, type TerrainVariant } from './variant';
+import { fadeProgress, lookFreshWater, lookPalettes, waterBand, type LookPalettes, type RedrawFrame, type ViewState } from './redraw';
 import type { HeightLayer, TerrainLook } from './contract';
 import type { StackedLayer } from './layers';
 
@@ -86,6 +86,39 @@ export interface LookParamsState {
   city: boolean;
 }
 
+interface LookInputs {
+  coastDistance?: object;
+  seaSurface?: WaterSurface;
+  lake?: object;
+  lakeMode: number;
+  lakeN: number;
+  overlay?: object;
+  retainedWater: { city: boolean };
+}
+
+export function lookParamsState(req: { look: TerrainLook; view: ViewState; pixelRatio: number; stylePixelRatio: number; enhanced: readonly StackedLayer[] }, frame: RedrawFrame, inputs: LookInputs, base: HeightLayer, variant: TerrainVariant, quality: number): LookParamsState {
+  return {
+    look: req.look,
+    quality,
+    frame,
+    stylePixelRatio: req.stylePixelRatio,
+    dpr: req.pixelRatio,
+    scale: req.view.view.scale,
+    palettes: lookPalettes(req.look),
+    mode: variant.mode,
+    forest: variant.forest,
+    base,
+    refined: req.enhanced.at(-1),
+    previousRefined: req.enhanced.at(-2),
+    coastal: !!inputs.coastDistance,
+    sea: inputs.seaSurface,
+    lake: inputs.lake ? inputs.lakeMode : 0,
+    lakeN: inputs.lakeN,
+    overlay: !!inputs.overlay,
+    city: inputs.retainedWater.city,
+  };
+}
+
 /** '#rgb' or '#rrggbb' as linear 0-1 components (no colour-space conversion). */
 const hex = (value: string): [number, number, number] => {
   const v = value.replace('#', '');
@@ -112,7 +145,6 @@ const LIGHT_SATELLITE_STOPS: [number, string][] = [
 ];
 const townGlow = new Float32Array(64),
   NO_TOWN_GLOW = new Float32Array(0),
-  NO_FARM_BEDS = new Float32Array(128),
   stopColors = new Float32Array(24),
   stopPositions = new Float32Array(8);
 
@@ -133,7 +165,7 @@ export function writeLookParams(b: LookBindings, s: LookParamsState): number {
   b.floats('uFreshWater', 4, lookFreshWater(look, water));
   b.floats('uWaterBed', 3, waterBed(look.climateZone));
   b.vec4('uForestTrees', 0, 0, 0, look.treePlane === 'floor' ? -3 : look.treePlane === 'keys' ? -4 : 0);
-  b.int('uGroundCapture', look.groundCapture ? 1 : 0);
+  b.int('uGroundCapture', 0);
   b.int('uNaturalWater', !light && look.waterLook === 'natural' ? 1 : 0);
   b.int('uNight', look.ambience === 'night' ? 1 : 0);
   b.int('uUnderdark', look.underdark ? 1 : 0);
@@ -144,13 +176,6 @@ export function writeLookParams(b: LookBindings, s: LookParamsState): number {
     for (let k = 0; k < count; k++) for (let c = 0; c < 3; c++) townGlow[k * 4 + c] = g[k * 3 + c];
     b.floats('uTownGlow[0]', 4, townGlow);
     b.int('uTownGlowCount', count);
-  }
-  {
-    const f = look.farmBeds ?? NO_FARM_BEDS;
-    b.floats('uFarmBeds[0]', 4, f);
-    let n = 0;
-    for (let k = 0; k < 32; k++) if (f[k * 4 + 2] > 0) n = k + 1;
-    b.int('uFarmBedCount', n);
   }
   b.float('uMapW', look.mapWidth);
   b.int('uRelief', look.layers.relief ? 1 : 0);

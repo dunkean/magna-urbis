@@ -38,7 +38,7 @@ export function springPoints(water: VectorWater | undefined, hydrology?: Hydrolo
 }
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-/** Flatten the midpoint quadratics used by Terrain Bench to a sub-metre tolerance. */
+/** Flatten the midpoint quadratics to a sub-metre tolerance. */
 export function landRings(height: Float32Array, n: number, width: number): Point[][] {
   const size = n + 4,
     cell = width / n,

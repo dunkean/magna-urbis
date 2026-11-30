@@ -79,13 +79,13 @@ export interface MinimalGeometry {
   buildMs: number;
   features: number;
 }
-export interface MinimalLabel extends MinimalPlace {
+interface MinimalLabel extends MinimalPlace {
   width: number;
 }
 export interface MinimalTextLayout {
   labels: MinimalLabel[];
 }
-export const MINIMAL_GRID = 8;
+const MINIMAL_GRID = 8;
 const BUILDING_SIZES = [2, 4, 8, 16, 32, 64, 128, 256];
 const palette = PALETTES.minimal;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));

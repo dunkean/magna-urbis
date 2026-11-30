@@ -11,14 +11,14 @@
  * - the climate's fresh-water tone over it (waterPalette.ts);
  * - with uRegime, the seasonal regime carried by the river colour (waterRegime.ts regimeRgb):
  *   exposed alluvium, broken riffles on steep open water, and ice with a darker edge line;
- *   uRegime 2 (City Bench retained banks, city zoom) fades the damp bank shadow on a dry bed.
+ *   uRegime 2 fades the damp bank shadow on a dry bed at city zoom.
  * Land pixels cost at most 24 taps; nothing is computed on the CPU per pixel. */
 import { FRESH_WATER_GLSL } from './waterPalette';
 import { WATER_STYLE_GLSL, WATER_SURFACE_GLSL } from './waterStyle';
 import { WATER_REGIME_GLSL } from './waterRegime';
 import { RIVER_NOISE_GLSL } from './riverSurface';
 
-export const RENDER_WATER_RINGS = 12;
+const RENDER_WATER_RINGS = 12;
 
 export const RENDER_WATER_FS = `#version 300 es
 precision highp float; precision highp int;

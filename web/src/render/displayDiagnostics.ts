@@ -2,8 +2,7 @@
  * visualizes retained computation data. A mask is input data, never a style. */
 import type { HydrologyOverlay } from '../../../rust/bridge/hydrology';
 export type VectorOverlay = 'none' | 'v-accumulation' | 'v-basins' | 'v-depth' | 'v-conditioning' | 'v-lakes' | 'v-styles';
-export const VECTOR_OVERLAYS: VectorOverlay[] = ['v-accumulation', 'v-basins', 'v-depth', 'v-conditioning', 'v-lakes', 'v-styles'];
-export const VECTOR_LEGENDS: Record<VectorOverlay, string> = {
+const VECTOR_LEGENDS: Record<VectorOverlay, string> = {
   none: '',
   'v-accumulation': 'Drained area (weighted by runoff), logarithmic scale.',
   'v-basins': 'One color per outlet: sea, map edge or closed lake.',
@@ -12,7 +11,7 @@ export const VECTOR_LEGENDS: Record<VectorOverlay, string> = {
   'v-lakes': 'Water balance: blue = spilling lake, purple = closed lake (evaporation equals inflow).',
   'v-styles': 'Channel styles: blue straight, red meandering, purple confluence links, orange braided, magenta anabranching, green delta.',
 };
-export const HYDROLOGY_LEGENDS: Record<HydrologyOverlay, string> = {
+const HYDROLOGY_LEGENDS: Record<HydrologyOverlay, string> = {
   none: 'Vector water: lakes and banks at their physical width.',
   basins: 'One color per watershed draining to the same outlet; transparent sea.',
   accumulation: 'Drained area: blue → turquoise → yellow → red, logarithmic scale in m².',

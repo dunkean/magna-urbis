@@ -1,15 +1,13 @@
 /** City walls — fortification structures of Rust `urban::fortification` in plan.
  *
- * One renderer-independent geometry per enclosure (cached): the curtain body as offset
+ * One geometry per enclosure: the curtain body as offset
  * centrelines (inner face at -h, body to c - h, broken at land gate passages, water
  * spans as arcades), and filled structures in draw order: ditch, glacis, outworks and
  * bastions, towers, gatehouses, lean-tos. Three back ends read it:
- *  - Canvas 2D (drawCity, the parchment plan and the 3D plan texture),
- *  - WebGL2 (cityGl: curtain as wall stroke instances, structures as one small mesh),
- *  - SVG (terrainUrban).
- * Enclosures without the new fields (older engines) are left to the legacy wall drawing:
- * cityWallDetails() returns undefined for them. */
-import { paintedTownBackdrop } from './city/planPath';
+ *  - Canvas 2D for the town plan,
+ *  - WebGL2 instances for the curtain and a triangle mesh for the structures,
+ *  - SVG paths for exports. */
+import { atLeast } from './city/levels';
 import { cityPaletteLook, type CityPaletteLook } from './style/cityPalette';
 import type { Enclosure, Point, Shape } from '../../../rust/bridge/urban';
 import { polygonArea } from '../gen/core/geom';
@@ -44,7 +42,6 @@ const isFarMoat = (cat: Cat): boolean => cat.startsWith('moat|far|');
 const CASTS = new Set<Cat>(['citadel', 'bastion', 'work', 'tower', 'gatehouse', 'attached']);
 // Bastions and the citadel are the trace itself: they show from the town view.
 const CAT_LOD: Record<WorkCat, CityLod> = { glacis: 'mid', sluice: 'mid', dam: 'mid', citadel: 'far', bastion: 'far', work: 'mid', chain: 'mid', tower: 'mid', gatehouse: 'mid', attached: 'near', gateRoof: 'close' };
-const LOD_ORDER: CityLod[] = ['close', 'near', 'mid', 'far'];
 /** Moat detail of the closest views only. */
 const MOAT_CLOSE = new Set<MoatPart>(['lily', 'plotA', 'plotB', 'hatchFine']);
 const detailLod = (lod: CityLod): boolean => lod === 'near' || lod === 'close';
@@ -53,19 +50,19 @@ const detailLod = (lod: CityLod): boolean => lod === 'near' || lod === 'close';
 export const moatDetailDrawn = (lod: CityLod, dug = false): boolean => detailLod(lod) && !dug;
 /** A moat shows its `far` level alone at the far level, its `mid` level from the standard views in, its `detail` over it close up. */
 const shown = (cat: Cat, lod: CityLod): boolean => {
-  if (!isMoat(cat)) return LOD_ORDER.indexOf(lod) <= LOD_ORDER.indexOf(CAT_LOD[cat]);
+  if (!isMoat(cat)) return atLeast(lod, CAT_LOD[cat]);
   const { level, part } = moatCatOf(cat);
   return level === 'far' ? lod === 'far' : level === 'mid' ? lod !== 'far' : MOAT_CLOSE.has(part) ? lod === 'close' : detailLod(lod);
 };
 
 /** `attached`: index in `Enclosure.attached` (lean-tos only). */
-export interface WallPoly {
+interface WallPoly {
   cat: Cat;
   family: Family;
   shape: Shape;
   attached?: number;
 }
-export interface WallPiece {
+interface WallPiece {
   points: Point[];
   closed: boolean;
   water: boolean;
@@ -600,7 +597,7 @@ function fillGroups(ctx: CanvasRenderingContext2D, o: CityWallDraw, look: CityPa
 /** Ditches and glacis, drawn under the streets (causeways stay visible); at the far level the moat's bed alone. */
 export function drawCityWallGround(ctx: CanvasRenderingContext2D, scene: CityScene, o: CityWallDraw): void {
   const look = cityPaletteLook(o.palette),
-    painted = (paintedTownBackdrop() || !!look.naturalMaterials) && !look.monochrome;
+    painted = !!look.naturalMaterials && !look.monochrome;
   for (const d of cityWallDetails(scene)) if (d && overlaps(d.box, o.viewport)) fillPolys(ctx, d, o, look, true, painted);
 }
 /** Curtains, outworks, towers, gatehouses and lean-tos of detailed walls. */
@@ -611,10 +608,10 @@ export function drawCityWalls(ctx: CanvasRenderingContext2D, scene: CityScene, o
     far = o.lod === 'far',
     minPx = px * (far ? 1.6 : 2.4),
     look = cityPaletteLook(o.palette),
-    painted = (paintedTownBackdrop() || !!look.naturalMaterials) && !look.monochrome;
+    painted = !!look.naturalMaterials && !look.monochrome;
   ctx.save();
   ctx.lineJoin = 'round';
-  // Painted (Render background): one ground shadow, south-east, under curtain and structures.
+  // Natural grounds: one ground shadow, south-east, under curtain and structures.
   if (painted && !far) {
     const s = shadowShift(px);
     ctx.save();
@@ -779,16 +776,15 @@ export function cityWallColors(scene: CityScene, palette: CityPalette): { outer:
 const WALL_VS = `#version 300 es
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in uint aClass;
-uniform vec4 uView; uniform vec2 uShift; uniform vec4 uTint; uniform int uLines;
+uniform vec4 uView; uniform int uLines;
 uniform vec4 uFill[120]; uniform vec4 uEdge[120];
 out vec4 vColor;
 void main() {
   int c = int(aClass);
   vec4 color = uLines == 1 ? uEdge[c] : uFill[c];
   bool visible = color.a > 0.0;
-  if (uTint.a > 0.0) color = uTint;
   vColor = color;
-  gl_Position = visible ? vec4((aPos + uShift) * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+  gl_Position = visible ? vec4(aPos * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 const WALL_FS = `#version 300 es
 precision mediump float;
@@ -805,18 +801,16 @@ interface WallMesh {
   lines: Uint32Array;
   classes_: Array<{ cat: Cat; family: Family }>;
   /** Index ranges (elements): the moat of the far level, the ground under the moat detail, the ground over it (causeways,
-   * glacis, dams, sluices), shadow-only curtain strips, cast structures, the rest; lines of the far moat and of the structures. */
+   * glacis, dams, sluices), the wall structures and their outlines. */
   far: Range;
   ground: Range;
   top: Range;
-  strips: Range;
-  cast: Range;
-  rest: Range;
+  works: Range;
   farEdges: Range;
   edges: Range;
 }
 type Range = [number, number];
-type MeshSection = 'far' | 'ground' | 'top' | 'strips' | 'cast' | 'rest';
+type MeshSection = 'far' | 'ground' | 'top' | 'works';
 /** Collects polygons into one triangle mesh, section by section; polygons with `lines` also get their outline as line pairs. */
 function meshBuilder(origin: Point) {
   const pos: number[] = [],
@@ -853,7 +847,7 @@ function meshBuilder(origin: Point) {
     for (let i = 0; i < flat.length / 2; i++) cls.push(cls_);
     for (const t of earcut(flat, holes)) tri.push(v0 + t);
   };
-  const ranges: Record<MeshSection, Range> = { far: [0, 0], ground: [0, 0], top: [0, 0], strips: [0, 0], cast: [0, 0], rest: [0, 0] },
+  const ranges: Record<MeshSection, Range> = { far: [0, 0], ground: [0, 0], top: [0, 0], works: [0, 0] },
     lineMarks = { far: 0, edges: 0 };
   return {
     classOf,
@@ -874,40 +868,28 @@ function meshBuilder(origin: Point) {
     mesh: (): WallMesh => ({ positions: new Float32Array(pos), classes: new Uint8Array(cls), triangles: new Uint32Array(tri), lines: new Uint32Array(lin), classes_: classes, ...ranges, farEdges: [0, lineMarks.far], edges: [lineMarks.edges, lin.length] }),
   };
 }
-/** Structures of the detailed walls as one triangle mesh (with curtain strips for shadows); the moat's far and mid levels. */
-export function cityWallMesh(scene: CityScene, origin: Point): WallMesh | undefined {
+/** Structures of the detailed walls as one triangle mesh; the moat's far and mid levels. */
+function cityWallMesh(scene: CityScene, origin: Point): WallMesh | undefined {
   const details = cityWallDetails(scene).filter((d): d is WallDetail => !!d);
   if (!details.length) return undefined;
   const b = meshBuilder(origin),
     ground = (keep: (cat: Cat) => boolean): void => {
       for (const d of details) for (const p of d.polys) if (isGround(p.cat) && keep(p.cat)) b.polygon(p.shape, b.classOf(p.cat, p.family), isFarMoat(p.cat));
     };
-  const strip = (p: WallPiece, d: WallDetail, cls_: number): void => {
-    const a = offsetLine(p.points, -d.width / 2, 1, p.closed),
-      o = offsetLine(p.points, d.width / 2, 1, p.closed);
-    // A closed curtain is a ring: the larger offset is the outer boundary, the other the hole.
-    const [outer, inner] = Math.abs(polygonArea(a)) > Math.abs(polygonArea(o)) ? [a, o] : [o, a];
-    b.polygon(p.closed ? { outer, holes: [inner] } : { outer: [...a, ...o.reverse()], holes: [] }, cls_, false);
-  };
   b.section('far', () => ground(isFarMoat));
   b.markFar();
   b.section('ground', () => ground(cat => !isFarMoat(cat) && !isGroundTop(cat)));
   b.section('top', () => ground(cat => !isFarMoat(cat) && isGroundTop(cat)));
-  b.section('strips', () => {
-    const c = b.classOf('work', 'stone');
-    for (const d of details) for (const p of d.pieces) if (!p.water && (!d.stakes || d.bank)) strip(p, d, c);
-  });
   b.markEdges();
-  b.section('cast', () => {
-    for (const d of details) for (const p of d.polys) if (CASTS.has(p.cat)) b.polygon(p.shape, b.classOf(p.cat, p.family), true);
-  });
-  b.section('rest', () => {
-    for (const d of details) for (const p of d.polys) if (!isGround(p.cat) && !CASTS.has(p.cat)) b.polygon(p.shape, b.classOf(p.cat, p.family), true);
+  b.section('works', () => {
+    for (const casts of [true, false]) {
+      for (const d of details) for (const p of d.polys) if (!isGround(p.cat) && CASTS.has(p.cat) === casts) b.polygon(p.shape, b.classOf(p.cat, p.family), true);
+    }
   });
   return b.mesh();
 }
 /** The moat's near-view detail of the detailed walls as a mesh of its own (`ground` range), built on the first near view. */
-export function cityWallDetailMesh(scene: CityScene, origin: Point): WallMesh | undefined {
+function cityWallDetailMesh(scene: CityScene, origin: Point): WallMesh | undefined {
   const details = cityWallDetails(scene).filter((d): d is WallDetail => !!d),
     b = meshBuilder(origin);
   b.section('ground', () => {
@@ -917,12 +899,10 @@ export function cityWallDetailMesh(scene: CityScene, origin: Point): WallMesh | 
   return mesh.triangles.length ? mesh : undefined;
 }
 
-export interface CityGlWallDraw {
+interface CityGlWallDraw {
   view: number[];
-  mpp: number;
   lod: CityLod;
   palette: CityPalette;
-  painted: boolean;
   enabled: boolean;
   /** Moat water (townWaterColour). */
   water?: string;
@@ -931,9 +911,8 @@ export interface CityGlWallDraw {
 }
 export interface CityGlWalls {
   upload(scene: CityScene | undefined, origin: Point): void;
-  /** One pass: 'ground' (ditch, glacis: before the streets), 'shadow' (painted ground shadow:
-   * before the wall strokes), 'works' (after the wall strokes). Returns the draw calls issued. */
-  draw(pass: 'ground' | 'shadow' | 'works', o: CityGlWallDraw): number;
+  /** Ditches and glacis before streets, wall structures after the curtain strokes. */
+  draw(pass: 'ground' | 'works', o: CityGlWallDraw): number;
   readonly bytes: number;
   dispose(): void;
 }
@@ -966,7 +945,7 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`cityWalls link: ${gl.getProgramInfoLog(program)}`);
-  const u = Object.fromEntries(['uView', 'uShift', 'uTint', 'uLines', 'uFill', 'uEdge'].map(n => [n, gl.getUniformLocation(program, n === 'uFill' || n === 'uEdge' ? `${n}[0]` : n)]));
+  const u = Object.fromEntries(['uView', 'uLines', 'uFill', 'uEdge'].map(n => [n, gl.getUniformLocation(program, n === 'uFill' || n === 'uEdge' ? `${n}[0]` : n)]));
   let main: Gpu | undefined,
     // The moat's near-view detail: built and sent on the first near view of the uploaded scene.
     detail: Gpu | undefined,
@@ -1011,7 +990,7 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
     g.edges.fill(0);
     g.mesh.classes_.forEach((c, i) => {
       if (!shown(c.cat, o.lod)) return;
-      const k = polyInk(c.cat, c.family, look, o.painted, o.water);
+      const k = polyInk(c.cat, c.family, look, false, o.water);
       if (k.fill && k.fillAlpha > 0) {
         const [r, gr, b] = rgbOf(k.fill);
         g.fills.set([r / 255, gr / 255, b / 255, k.fillAlpha], i * 4);
@@ -1023,7 +1002,7 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
     });
   };
   const colors = (o: CityGlWallDraw): void => {
-    const key = `${o.palette}|${o.lod}|${o.painted}|${o.water}|${mapSeasonKey()}|${detail ? 1 : 0}`;
+    const key = `${o.palette}|${o.lod}|${o.water}|${mapSeasonKey()}|${detail ? 1 : 0}`;
     if (key === colorKey || !main) return;
     colorKey = key;
     const look = cityPaletteLook(o.palette);
@@ -1040,7 +1019,7 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
       uploaded = { scene: scene!, origin };
     },
     draw(pass, o) {
-      if (!main || !o.enabled || (o.lod === 'far' && pass === 'shadow') || (pass === 'shadow' && !o.painted)) return 0;
+      if (!main || !o.enabled) return 0;
       const near = moatDetailDrawn(o.lod, o.dug);
       if (pass === 'ground' && near && !detail && uploaded) {
         const mesh = cityWallDetailMesh(uploaded.scene, uploaded.origin);
@@ -1051,8 +1030,6 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
       colors(o);
       gl.useProgram(program);
       gl.uniform4fv(u.uView, o.view);
-      gl.uniform2f(u.uShift, 0, 0);
-      gl.uniform4f(u.uTint, 0, 0, 0, 0);
       gl.uniform1i(u.uLines, 0);
       let calls = 0;
       const bind = (g: Gpu): void => {
@@ -1087,14 +1064,8 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
           bind(main);
         }
         tris(m.top);
-      } else if (pass === 'shadow') {
-        const s = shadowShift(o.mpp);
-        gl.uniform2f(u.uShift, s.x, s.y);
-        gl.uniform4f(u.uTint, 0x16 / 255, 0x12 / 255, 0x0a / 255, SHADOW_ALPHA);
-        // Curtain strips and cast structures: one contiguous range. Strips are drawn under the tint only.
-        tris([m.strips[0], m.cast[1]]);
       } else {
-        tris([m.cast[0], m.rest[1]]);
+        tris(m.works);
         lines(main, m.edges);
       }
       gl.bindVertexArray(null);

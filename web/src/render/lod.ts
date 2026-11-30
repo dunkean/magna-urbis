@@ -4,13 +4,13 @@ export type Band = 0 | 1 | 2; // 0 far, 1 mid, 2 near
 export const MID_SCALE = 0.06;
 export const NEAR_SCALE = 0.3;
 export const TEXTURE_SCALE = 0.7;
-export const SHADOW_SCALE = 0.9;
+const SHADOW_SCALE = 0.9;
 /** Plot hairlines: near zoom only. */
 export const PARCEL_SCALE = 0.6;
 /** Individual buildings (fill + outline): the narrowest houses (~5 m) are >= ~0.6 px wide, so outlines stay ~0.5 px apart. */
 export const BUILDING_SCALE = 0.12;
 /** Fine plan detail (stair treads, fence dashes, patio courts, pavement and landmark hatching). */
-export const FINE_SCALE = 0.2;
+const FINE_SCALE = 0.2;
 /** Field ways (cart tracks between the furlongs): from mid-close zoom only, so the far map is not hatched with lines. */
 export const WAY_SCALE = 0.1;
 /** Plough texture is useful only on readable holders; dense overviews retain field tones and boundaries. */

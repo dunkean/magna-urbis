@@ -46,8 +46,8 @@ export function pinsFromString(s: string | null): Pin[] {
   }
   return out;
 }
-export const viewToString = (v: ViewState): string => `${r1(v.cx)},${r1(v.cy)},${sig(v.scale)}`;
-export function viewFromString(s: string | null): ViewState | null {
+const viewToString = (v: ViewState): string => `${r1(v.cx)},${r1(v.cy)},${sig(v.scale)}`;
+function viewFromString(s: string | null): ViewState | null {
   if (!s) return null;
   const [cx, cy, scale] = s.split(',').map(Number);
   return [cx, cy, scale].every(n => Number.isFinite(n)) && scale > 0 ? { cx, cy, scale } : null;

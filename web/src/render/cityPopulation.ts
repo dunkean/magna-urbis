@@ -1,4 +1,4 @@
-/** Population actually reached by a built town, shared by the V2 (Places list, card, report) and City Bench.
+/** Population reached by a built town, for Places, the town card and the report.
  * Reached = households of the domestic allocations whose parcel received an admitted building, times persons per
  * household. It is an allocation-based count of what was built, not a certified habitation capacity. */
 import type { UrbanProgramme } from '../../../rust/bridge/urban';
@@ -61,7 +61,6 @@ export interface PopulationTextOptions {
   locale?: string;
 }
 const fill = (template: string, values: Record<string, string>): string => template.replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? '');
-export const POPULATION_TEMPLATES = ['{count} inh.', '{count} inh. (target {target})', 'Capacity shortfall: {households} households (≈ {people} inh.) not housed.'] as const;
 
 /** "8,640 inh. (target 10,000)" when the figures differ, the bare reached number when equal, the target before building. */
 export function populationText(target: number, reached: ReachedPopulation | undefined, o: PopulationTextOptions = {}): string {

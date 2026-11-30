@@ -17,8 +17,8 @@ import { baseVolume } from './volume';
  * WALL_CHUNK m so the building pass culls them by sector. Moats are dug into the
  * terrain (ui/urbanGroundCuts.ts), with their water and gate bridges here (city3dMoat.ts); the glacis stays on the plan texture; gate passages and water-gate spans leave the curtain open.
  * Display only, never authoritative geometry. */
-export const WALL_STEP = 8,
-  WALL_CHUNK = 80;
+const WALL_STEP = 8;
+export const WALL_CHUNK = 80;
 
 export type WallShape = { outer: Point[]; holes: Point[][] };
 

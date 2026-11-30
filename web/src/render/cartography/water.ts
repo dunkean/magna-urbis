@@ -1,16 +1,14 @@
 /**
  * Water (drawVector, after the semantic land use): river fills and edges, sea and lakes with the water material image
- * and the water-line pattern, their edges, then the white water of steep rivers.
+ * and the water-line pattern, their edges.
  * Reads: scene, palette, the water image.
  */
-import { drawWhiteWater } from '../whiteWater';
 import type { CartographyContext } from './context';
 import type { VectorFrame } from './frame';
 
 export function paintWater(c: CartographyContext, f: VectorFrame): void {
-  const { pal, S, u, P, polyL, linesOf, timedRec, getWater, getPattern } = c;
-  const { ctx, sc, px, lw, pathRect, polyPaths, fillPolys, strokePolys, strokeLines, roadStyle } = f;
-  // 3. rivers + water
+  const { pal, S, u, polyL, linesOf, getWater, getPattern } = c;
+  const { ctx, sc, px, lw, polyPaths, fillPolys, strokePolys, strokeLines } = f;
   const rivers = polyL('rivers');
   if (rivers) {
     const paths = polyPaths(rivers);
@@ -66,6 +64,4 @@ export function paintWater(c: CartographyContext, f: VectorFrame): void {
   }
   strokePolys('sea', pal.waterEdge, lw(1.5 * u, 1.2));
   strokePolys('lakes', pal.waterEdge, lw(1.3 * u, 1.1));
-  // White water of steep rivers over a satellite ground (whiteWater.ts): above the water, under the roads and bridges.
-  if (!c.activeLight && !roadStyle.night) timedRec('white-water', () => drawWhiteWater(ctx, P, pathRect, sc));
 }

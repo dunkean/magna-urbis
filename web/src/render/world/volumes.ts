@@ -19,7 +19,7 @@ import { getViewDepth } from './viewDepth';
 /** The names the compositor gives the volume layers: in LIVE_LAYER_ORDER after 'city', before 'text'. 'banks' is the plants
  * of the water's edge (bankPlantsLayer.ts), 'cave' the Underdark's roof and mushrooms
  * (caveLayer.ts). */
-export type VolumeLayerName = 'buildings' | 'trees' | 'banks' | 'cave';
+type VolumeLayerName = 'buildings' | 'trees' | 'banks' | 'cave';
 /** The compositor layer contract restricted to world volumes. */
 export interface VolumeLayer extends Omit<LiveLayer, 'name' | 'isolated' | 'tilts'> {
   readonly name: VolumeLayerName;

@@ -41,7 +41,7 @@ export function setMapSeason(next: number, nextZone: ClimateZone | undefined = z
   zone = nextZone;
   calendar = nextCalendar;
 }
-/** The benches load a map apart from the appearance that sets the season. */
+/** Set the season independently of the retained map. */
 export function setMapClimateZone(next: ClimateZone | undefined, values?: ClimateValues): void {
   landSeasonDirty = true;
   zone = next;
@@ -191,7 +191,7 @@ export function mapLandSnowGrid(n: number, size: number, urban = 0): Float32Arra
  * keeps it. */
 export const mapSnowCover = (altitude = 0): number => (zone ? Math.max(seasonPaint(season, zone, calendar).snow, mapGroundSnow(altitude)) : 0);
 /** Seasonal colour ratio of the open ground. */
-export const mapHerbTint = (): SeasonPaint['herb'] => (zone ? seasonPaint(season, zone, calendar).herb : [1, 1, 1]);
+const mapHerbTint = (): SeasonPaint['herb'] => (zone ? seasonPaint(season, zone, calendar).herb : [1, 1, 1]);
 /** Opacity of a full snow cover on the paper: the relief reads through it. */
 export const LAND_SNOW_ALPHA = 0.86;
 /** The date on the lit land of a paper map, laid over its summer sheet by the overlay's canvas copy (v1Landscape.ts

@@ -4,7 +4,7 @@ import { COVER_GRAINS } from '../src/render/buildingMaterials';
 import { houseSurfaceLayer } from '../src/render/houseSurfaceTexture';
 import { describe, expect, it } from 'vitest';
 import { MATERIALS, coverLayer, wallLayer, streetLayer, placeLayer } from '../src/render/buildingMaterials';
-import { CITY3D_MATERIALS } from '../src/render/city3dMeshes';
+import { CITY3D_MATERIALS } from '../src/render/city3d/materials';
 
 /** Roof covers and wall materials of the city massing (urban/massing.rs). */
 const ROOF_COVERS = ['tile', 'slate', 'thatch', 'reed', 'bamboo', 'palm', 'shingle', 'turf', 'bark', 'hide', 'felt', 'earth', 'plaster', 'stone', 'snow', 'metal', 'lead'],

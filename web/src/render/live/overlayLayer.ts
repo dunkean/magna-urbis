@@ -5,7 +5,7 @@
  * at this scale bucket. work also reports program/host warming, separately from those two presentation predicates.
  */
 import { resetLiveState, type LiveFrame, type LiveLayer } from './contract';
-import type { DisplayList, LivePart } from '../gpu/contract';
+import type { DisplayList } from '../gpu/contract';
 import { createLiveRasterizer } from '../gpu/liveRasterizer';
 import { createOverlayDiagnostics } from './overlayDiagnostics';
 import { createOverlayDrape } from './overlayDrape';

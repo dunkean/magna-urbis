@@ -44,7 +44,7 @@ try {
   });
   const parcelActions = ['Régénérer les parcelles', 'Regenerate parcels', '重新生成地块', 'Regenerar parcelas', 'Regenerar lotes'];
   const blocksLabels = ['Îlots', 'Blocks', '街区', 'Manzanas', 'Quadras'];
-  const compositionOptions = ['Secteur isolé · ancien banc', 'Single sector · legacy bench', '单个分区 · 旧工作台', 'Sector aislado · banco antiguo', 'Setor isolado · bancada antiga'];
+  const compositionOptions = ['Secteur isolé', 'Single sector', '单个分区', 'Sector aislado', 'Setor isolado'];
   const dimensionsLabels = ['Dimensions et budget', 'Dimensions and budget', '尺寸与预算', 'Dimensiones y presupuesto', 'Dimensões e orçamento'];
   const errors = ['erreur', 'error', '错误', 'error español', 'erro'];
   for (const [i, result] of results.entries()) {

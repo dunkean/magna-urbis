@@ -137,12 +137,3 @@ export function retainedWaterPaths(svg: string, width: number): readonly Retaine
   while (cache.size > 3) cache.delete(cache.keys().next().value!);
   return paths;
 }
-
-/** Context dimensions are pixels, region dimensions are world metres. No readback. */
-export function paintRetainedWater(context: CanvasRenderingContext2D, paths: readonly RetainedWaterPath[], region: { x: number; y: number; width: number; height: number }, pixels: { width: number; height: number }, color: string): void {
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.clearRect(0, 0, pixels.width, pixels.height);
-  context.setTransform(pixels.width / region.width, 0, 0, pixels.height / region.height, (-region.x * pixels.width) / region.width, (-region.y * pixels.height) / region.height);
-  context.fillStyle = color;
-  for (const item of paths) context.fill(item.path, item.rule);
-}

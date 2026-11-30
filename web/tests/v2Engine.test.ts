@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TerrainCache, type TerrainStore } from '../src/v2/cache';
 import { defaultSettings, adaptedExtent } from '../src/v2/settings';
 import { terrainCacheKey, retainedTerrainMatchesSettings, generateTerrain, planRegion, generateTown, generateTowns } from '../src/v2/engine';
@@ -41,7 +41,6 @@ function settings(): V2Settings {
   return settings;
 }
 // Captured historical .2 layout and its original 64-bit FP32-pixel fingerprint.
-const OLD_BENCH_KEY = '["mu-v2-bench-terrain-2026-10-28.2","procedural","magna-urbis-v2",1200,"flat","none","none",0,"auto",{"backend":"typescript","compute":"cpu","erosion":1,"resolution":512,"source":"procedural"},null,[8,8,"256:3226455237:1318026841",120,0]]';
 
 describe('V2 retained generation pipeline', () => {
   it('keeps metre heightmap imports usable by the classic TypeScript engine', async () => {
@@ -272,66 +271,14 @@ describe('V2 retained generation pipeline', () => {
     delete s.options.importedHeight;
     await expect(generateTerrain(s)).rejects.toThrow('modèle neuronal');
   });
-  it('continues a coherent saved .2 project without changing historical keys, terrain or complete geometry', async () => {
-    // The classic TypeScript engine is a local/desktop choice now: a web-profile load converts it to Rust in the browser.
-    vi.stubGlobal('window', { location: { hostname: 'localhost', protocol: 'http:', search: '?profile=local' } });
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
+  it('requires fresh terrain when an archived project has a retired terrain key', async () => {
     const s = settings(),
       terrain = await generateTerrain(s, undefined, new TerrainCache(new RetainedStore()));
     const region = await planRegion(terrain, s);
-    region.stats['v2.terrainKey'] = OLD_BENCH_KEY;
-    region.stats['v2.engine'] = 'mu-v2-bench-terrain-2026-10-28.2';
-    const loaded = parseProject(serializeProject(s, region, [{ type: 'note', value: 'Keep all geometry.' }]));
-    const oldStats = structuredClone(loaded.world!.stats),
-      oldHeight = loaded.world!.terrain.height.data.slice(),
-      oldRoads = structuredClone(loaded.world!.roads);
-    expect(retainedTerrainMatchesSettings(loaded.world!, loaded.settings)).toBe(true);
-    const town = await generateTown(loaded.world!, loaded.settings, 'main');
-    expect(town.urban?.buildings.length).toBeGreaterThan(0);
-    expect(town.terrain.height.data).toEqual(oldHeight);
-    expect(town.roads).toEqual(oldRoads);
-    expect(town.stats['v2.terrainKey']).toBe(OLD_BENCH_KEY);
-    expect(loaded.world!.stats).toEqual(oldStats);
-    expect(loaded.mods).toEqual([{ type: 'note', value: 'Keep all geometry.' }]);
-    for (const change of [
-      (draft: V2Settings) => {
-        draft.options.seed = 'different';
-      },
-      (draft: V2Settings) => {
-        draft.extent = 2400;
-      },
-      (draft: V2Settings) => {
-        draft.options.relief = 'mountains';
-      },
-      (draft: V2Settings) => {
-        draft.options.importedHeight!.elevations![0] += 0.001;
-      },
-    ]) {
-      const draft = structuredClone(s);
-      change(draft);
-      expect(retainedTerrainMatchesSettings(loaded.world!, draft)).toBe(false);
-      await expect(generateTown(loaded.world!, draft, 'main')).rejects.toThrow('topography');
-    }
-  });
-  it('accepts the identical .1 TypeScript retained pipeline but does not relabel the old mixed Rust/TS pipeline', async () => {
-    const s = settings(),
-      terrain = await generateTerrain(s, undefined, new TerrainCache(new RetainedStore()));
-    const region = await planRegion(terrain, s),
-      key = JSON.parse(OLD_BENCH_KEY);
+    const key = JSON.parse(String(region.stats['v2.terrainKey']));
     key[0] = 'mu-v2-ts-2026-10-28.1';
-    key.splice(10, 1);
     region.stats['v2.terrainKey'] = JSON.stringify(key);
-    const oldPlan = JSON.parse(String(region.stats['v2.planKey']));
-    oldPlan.splice(8, 2);
-    region.stats['v2.planKey'] = JSON.stringify(oldPlan);
-    expect(retainedTerrainMatchesSettings(region, s)).toBe(true);
-    const town = await generateTown(region, s, 'main');
-    expect(town.urban?.buildings.length).toBeGreaterThan(0);
-    expect(town.stats['v2.terrainKey']).toBe(region.stats['v2.terrainKey']);
-    const mixed = structuredClone(s);
-    mixed.runtime!.backend = 'rust';
-    expect(retainedTerrainMatchesSettings(region, mixed)).toBe(false);
+    expect(retainedTerrainMatchesSettings(region, s)).toBe(false);
+    await expect(generateTown(region, s, 'main')).rejects.toThrow('topography');
   });
 });

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import * as work from '../src/render/workCount';
 import { buildCityScene } from '../src/render/cityCanvas';
 import { buildYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
-import { city3dLotEnclosures } from '../src/render/city3dMeshes';
+import { city3dLotEnclosures } from '../src/render/city3d/yards';
 import { yardRuns, yardStyle } from '../src/render/yardStyle';
 import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
 import type { Layout, Partition, Point, Shape } from '../../rust/bridge/urban';

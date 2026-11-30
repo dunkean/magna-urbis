@@ -193,7 +193,7 @@ export class CartographyProducts implements Cartography {
     const world = this.map.world!,
       layers = this.map.exportLayers,
       r = this.map.resolved!;
-    // Native city plans and houses are drawn exactly once by CityBench. Natural vegetation, regional roads and names still use the original map renderer.
+    // The city renderer owns native plans and houses. Cartography draws vegetation, regional roads and names.
     const hideUrban = this.map.scene!.capabilities.nativeCities || layers.city === false;
     const { revisions, capabilities } = this.map.scene!;
     const key = JSON.stringify([capabilities.nativeCities, hideUrban, layers.roads, r.city.visible, revisions.roads, revisions.cities, revisions.settlements, revisions.names, revisions.landuse, revisions.terrain, this.ruralDetails()]);

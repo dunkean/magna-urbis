@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Layout, Quay, Shape } from '../../rust/bridge/urban';
 import { buildCityScene } from '../src/render/cityCanvas';
 import { packPlan, buildFillMeshSync, meshFeatureAt } from '../src/render/cityGlBuild';
-import { DEFAULT_LAYERS, planColors } from '../src/render/cityGlStyle';
+import { DEFAULT_LAYERS, planColors } from '../src/render/city/gl/styleTables';
 import { normalizeLayoutConfig } from '../../rust/bridge/urbanConfig';
 import { city3dQuays } from '../src/render/city3dQuays';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';

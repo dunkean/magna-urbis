@@ -8,7 +8,7 @@ const url = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5187/v2.html';
 const output = resolve('out/render-material-canvas');
 await mkdir(output, { recursive: true });
 const project = JSON.parse(await readFile(process.env.MAGNA_RENDER_FIXTURE ?? 'out/v2-rust-browser/06-native-houses.json', 'utf8'));
-project.settings.appearance = { style: 'parchment', terrainStyle: 'render', renderer: 'bench', labels: false, landuse: false };
+project.settings.appearance = { style: 'parchment', terrainStyle: 'render', renderer: 'composite', labels: false, landuse: false };
 const fixture = resolve(output, 'retained-render.json');
 await writeFile(fixture, JSON.stringify(project));
 const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });

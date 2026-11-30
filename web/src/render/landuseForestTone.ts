@@ -10,23 +10,14 @@ import { fromOklab, toOklab } from './roofContrast';
 export const FOREST_EDGE_WIDTH = 64;
 export const FOREST_EDGE_BLUR = 7;
 export type LanduseForestTone = 'ground' | 'marked';
-export const LANDUSE_FOREST_TONES: readonly LanduseForestTone[] = ['marked', 'ground'];
 export const DEFAULT_LANDUSE_FOREST_TONE: LanduseForestTone = 'marked';
-export const isLanduseForestTone = (v: unknown): v is LanduseForestTone => v === 'ground' || v === 'marked';
+const isLanduseForestTone = (v: unknown): v is LanduseForestTone => v === 'ground' || v === 'marked';
 /** The current value the painters read; set from the resolved recipe (`vegetation.forestTone`). */
 let mode: LanduseForestTone = DEFAULT_LANDUSE_FOREST_TONE;
-const listeners = new Set<() => void>();
 export const getLanduseForestTone = (): LanduseForestTone => mode;
 export function setLanduseForestTone(next: LanduseForestTone): void {
   if (next === mode || !isLanduseForestTone(next)) return;
   mode = next;
-  for (const f of [...listeners]) f();
-}
-export function onLanduseForestTone(f: () => void): () => void {
-  listeners.add(f);
-  return () => {
-    listeners.delete(f);
-  };
 }
 /** Labels (fr, en, zh, es, pt: the urbanText order). */
 export const LANDUSE_FOREST_TONE_TITLE: readonly [string, string, string, string, string] = ['Occupation du sol · forêt', 'Land use · forest', '土地利用 · 森林', 'Uso del suelo · bosque', 'Uso do solo · floresta'];

@@ -15,10 +15,10 @@ import type { Polygon, Polyline, Vec2, World, LandUseLayer } from '../gen/types'
 import { polygonArea } from '../gen/core/geom';
 
 const ROAD_WIDTH: Record<string, number> = { major: 8, minor: 3.6, track: 3 };
-export const ROAD_MARGIN = 2.5,
+const ROAD_MARGIN = 2.5,
   RIVER_MARGIN = 1.5,
-  EDGE_JITTER = 1.5,
-  FARM_MARGIN = 5;
+  EDGE_JITTER = 1.5;
+export const FARM_MARGIN = 5;
 /** Clearings hold back most of a crown, leaving a small, irregular overhang (the 3D forest's existing rule). */
 const CROWN_SETBACK_MIN = 0.7,
   CROWN_SETBACK_SPREAD = 0.3;
@@ -32,7 +32,7 @@ export interface ForestCorridor {
   /** Hold crowns back at a cleared road; rivers keep their existing overhang. */ crownSetback?: boolean;
 }
 /** Roads at least this wide (m) open a corridor in the forest; narrower earth ways run under the canopy. */
-export const CLEARING_ROAD_WIDTH = 6;
+const CLEARING_ROAD_WIDTH = 6;
 /** Room a way takes in the forest. Regional classes decide explicitly; town streets use their width or pavement. */
 export const roadCorridor = (path: Polyline, width: number, cleared = width >= CLEARING_ROAD_WIDTH): ForestCorridor => (cleared ? { path, half: width / 2 + ROAD_MARGIN, crownSetback: true } : { path, half: Math.max(1, width / 2), covered: true });
 /** Projected and native regional classes share the same policy, independent of paving or physical width. */
@@ -56,7 +56,7 @@ export function streetCorridors(streets: readonly TownStreet[], pavements?: read
 /** Clear yard (m, beyond the walls) kept free of rooted crowns around the buildings of an isolated activity site (chapel,
  * quarry, mill, fishing hut): their crowns still overhang it from the edge, so the site reads as a clearing, not as a
  * building lost in the canopy. */
-export const YARD_MARGIN = 8;
+const YARD_MARGIN = 8;
 /** Logging, charcoal and resin sites work inside the forest and keep their trees. */
 const WOODLAND_SITE = /^(forest_|resin_)/;
 type RegionSites = { placement?: { activities?: ActivitySiteRings[] }; roads?: { nodes?: ActivitySiteRings[] } | null };

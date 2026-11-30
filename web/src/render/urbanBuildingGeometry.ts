@@ -97,7 +97,7 @@ export interface Building3dScene {
   buildings: readonly Building3dVisual[];
   materials?: HouseMaterial[];
   /** Accepted source records for terrain/forest exclusion, independent of
-   * purely visual exterior overlays. Omitted on legacy scenes. */
+   * purely visual exterior overlays. Omitted when the source supplies no exterior overlays. */
   occupationBuildings?: readonly Building3dVisual[];
 }
 /** A projection whose walls start below its ground, at the bottom of the footing of the building it stands for. */
@@ -233,10 +233,10 @@ function yardStrip(line: YardLine, sides: boolean, materials: MaterialSlots, emi
       );
   }
 }
-/** A display volume seated below its building's ground (a barn downhill of its house, city3dMeshes.ts) names its own
+/** A display volume seated below its building's ground (for example, a barn downhill of its house) names its own
  * ground: under the relief exaggeration its walls keep their height above that ground, not above the building's. */
 export type SeatedVolume = PlacedBuilding['volumes'][number] & { ground_m?: number };
-/** `role` of a small decorative display volume (city3dMeshes.ts): drawn in the detailed mesh, left out of the overview. */
+/** `role` of a small decorative display volume drawn in the detailed mesh, left out of the overview. */
 export const MINOR_VOLUME_ROLE = 'minor';
 const PROXY_MATERIALS: MaterialSlots = { frame: '', infill: '', coating: '', cladding: '', base: '', roof_frame: '' };
 

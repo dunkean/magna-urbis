@@ -142,7 +142,6 @@ export class SceneBuilder {
   private staticScene: Scene | undefined;
   private staticInputs: unknown[] = [];
   private hints: UrbanLayer['renderHints'];
-  private legacy = false;
   /** Diagnostic counters count actual preparation, not redraws. */
   readonly stats = { staticBuilds: 0, partBuilds: 0, retainedParts: 0 };
 
@@ -151,14 +150,13 @@ export class SceneBuilder {
   update(world: World): Scene {
     world = cavernDisplayWorld(world);
     const t0 = typeof performance === 'undefined' ? Date.now() : performance.now();
-    // Legacy/hand-authored Worlds have different fringe semantics. Retain their original complete path.
+    // Incremental parts require prepared landscape ground to preserve the town fringe.
     if (!world.urban || world.landuse?.landscapeGround === undefined) {
-      this.legacy = true;
+      this.staticScene = undefined;
       return buildScene(world, this.tileSize);
     }
     const staticInputs = [world.terrain, world.landuse, world.roads, world.bridges, world.mapSize, !!world.options.contours, world.options.biome, world.site?.fields?.dWater, world.site?.fields?.hab];
-    const full = this.legacy || !this.staticScene || staticInputs.some((v, i) => v !== this.staticInputs[i]) || this.hints !== world.urban?.renderHints;
-    this.legacy = false;
+    const full = !this.staticScene || staticInputs.some((v, i) => v !== this.staticInputs[i]) || this.hints !== world.urban.renderHints;
     if (full) {
       this.staticScene = buildScene(world, this.tileSize, { scope: 'static', rendered: world });
       this.staticInputs = staticInputs;

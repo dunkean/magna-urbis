@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { silhouetteScene, type CityPlacementRequest } from '../src/ui/urbanSilhouettes';
-import { city3dScene } from '../src/render/city3dMeshes';
+import { city3dScene } from '../src/render/city3d/scene';
 import { buildCityBuildings } from '../src/render/cityCanvas';
 import { funeraryLandFill, lotRoleChoices } from '../src/render/cityRoles';
 

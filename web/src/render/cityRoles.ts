@@ -6,7 +6,7 @@ import services from '../../../rust/crates/core/src/urban/services.json';
 import { functionName, roleText, streetName, translateRole, translateState, uiRoleLocale, type RoleLocale } from './cityRolesLocale';
 export { uiRoleLocale, type RoleLocale };
 
-export const ROLE_LABELS: Record<string, string> = {
+const ROLE_LABELS: Record<string, string> = {
   // Housing.
   dwelling: 'Habitation',
   'dwelling.row': 'Maison en bande',
@@ -184,7 +184,7 @@ export function funeraryLandFill(role?: string): string | undefined {
 }
 
 /** English names of the role ids of `ROLE_LABELS` and of `services.json` `labels`. */
-export const ROLE_LABELS_EN: Record<string, string> = {
+const ROLE_LABELS_EN: Record<string, string> = {
   'civic.station': 'Railway station',
   'civic.courthouse': 'Courthouse',
   'civic.school': 'School',
@@ -387,7 +387,7 @@ export const ROLE_LABELS_EN: Record<string, string> = {
   'lore.magic': 'Place of magic',
 };
 /** English names of `services.json` `familyLabels`: the family's own buildings keep their names (a funduq stays a funduq). */
-export const FAMILY_ROLE_LABELS_EN: Record<string, Record<string, string>> = {
+const FAMILY_ROLE_LABELS_EN: Record<string, Record<string, string>> = {
   industrial: {
     'dwelling.row': 'Row house',
     'dwelling.tenement': 'Tenement',

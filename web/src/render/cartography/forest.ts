@@ -18,7 +18,7 @@ import { Rect4 } from '../view';
 import type { CartographyContext } from './context';
 import { frac, clumpNoise, addRing, layerHash } from './geometry';
 
-export const indicator = (field: Float32Array, test: (value: number, index: number) => boolean): Float32Array => {
+const indicator = (field: Float32Array, test: (value: number, index: number) => boolean): Float32Array => {
   const out = new Float32Array(field.length);
   for (let i = 0; i < out.length; i++) if (test(field[i], i)) out[i] = 1;
   return out;

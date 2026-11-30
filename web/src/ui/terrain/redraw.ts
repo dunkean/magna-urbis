@@ -99,7 +99,7 @@ export const needsPaintedWater = (look: TerrainLook, riverCount: number, retaine
 export const waterDrawn = (look: TerrainLook): boolean => look.layers.water !== false || styleTraits(look.style).waterAlwaysDrawn;
 /** Water first rendered into its own layer, read by the map pass (natural water, 3D grounds with relief and
  * hypsometry, forest looks); never for the premultiplied water-only capture. */
-export const separateWaterLayer = (look: TerrainLook, forest: boolean): boolean => (look.waterLook === 'natural' || (styleTraits(look.style).ground3d && look.layers.relief && look.layers.hypsometry) || forest) && waterDrawn(look) && !look.groundCapture;
+export const separateWaterLayer = (look: TerrainLook, forest: boolean): boolean => (look.waterLook === 'natural' || (styleTraits(look.style).ground3d && look.layers.relief && look.layers.hypsometry) || forest) && waterDrawn(look);
 /** Depth band of the sea and painted water, metres. */
 export const waterBand = (look: TerrainLook, sea: WaterSurface | undefined, water: { bandFraction: number }): number => (sea?.referenceWidth ?? look.mapWidth) * water.bandFraction;
 
@@ -115,9 +115,18 @@ export function tileViewState(box: Rect4, px: number, ratio: number): ViewState 
   return { view: { cx: box.minX + size / 2, cy: box.minY + size / 2, scale: px / size / ratio }, width: px / ratio, height: px / ratio };
 }
 /** View of a world-space capture of `size`² pixels. */
-export const captureViewState = (region: { x: number; y: number; width: number }, size: number): ViewState => ({ view: { cx: region.x + region.width / 2, cy: region.y + region.width / 2, scale: size / region.width }, width: size, height: size });
-/** Look of a world-space capture: 3D ground constants, no frame; the ground overlay is the water-only pass. */
-export const captureLook = (look: TerrainLook, groundOverlay: boolean): TerrainLook => ({ ...look, displayLight: false, frame: false, contours: groundOverlay ? false : look.contours, mesh3d: true, groundCapture: groundOverlay });
+export function captureFrame(look: TerrainLook, region: { x: number; y: number; width: number }, size: number) {
+  return {
+    look: { ...look, displayLight: false, frame: false, mesh3d: true },
+    view: { view: { cx: region.x + region.width / 2, cy: region.y + region.width / 2, scale: size / region.width }, width: size, height: size },
+    details: [],
+    enhanced: [],
+    pixelRatio: 1,
+    stylePixelRatio: 1,
+    capturing: false,
+    tile: false,
+  };
+}
 
 /** A value as JSON reads it back: undefined and non-finite numbers are null. */
 const jsonScalar = (v: unknown): unknown => (v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? null : v);

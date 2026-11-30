@@ -12,7 +12,7 @@ export const CITY_DEFAULT_PARCEL_FIT = true;
 export const parcelFitOf = (settings?: PlacementBatchSettings): boolean => settings?.parcel_fit !== false;
 
 /** Maps wider than this plan on the native terrain side, not on the (coarser) display grid. */
-export const CITY_NATIVE_RASTER_MAP_SIZE = 40000;
+const CITY_NATIVE_RASTER_MAP_SIZE = 40000;
 /** Side of the settlement raster sent to the engine (V2 rule): the display grid side, or on a map above
  * 40 km with a grid under 1024 the native terrain side (at least 16, at most 1024). */
 export const cityRasterSide = (o: { mapSize: number; gridSide: number; nativeSide?: number }): number => (o.mapSize > CITY_NATIVE_RASTER_MAP_SIZE && o.nativeSide && o.gridSide < CITY_RASTER_RESOLUTION ? Math.min(CITY_RASTER_RESOLUTION, Math.max(16, o.nativeSide)) : o.gridSide);

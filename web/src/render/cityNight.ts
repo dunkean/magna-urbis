@@ -174,7 +174,7 @@ const lampsOf = new WeakMap<CityScene, Float32Array>();
 /** The lanterns of a town's main streets and squares, and the fires of its camps (hearthLit: no lantern, a fire on each
  * common ground and before one dwelling in four, at the front of its lot): x, y, reach (m) and strength of each, kept per
  * scene. */
-export function nightLamps(scene: CityScene): Float32Array {
+function nightLamps(scene: CityScene): Float32Array {
   const held = lampsOf.get(scene);
   if (held) return held;
   const out: number[] = [];

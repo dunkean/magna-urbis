@@ -72,7 +72,7 @@ export function paintLandMask(c: CartographyContext, f: VectorFrame): void {
 
 export function landPainters(c: CartographyContext, f: FrameBase): LandPainters {
   const { pal, deps, brushes, polyL, visibleClip } = c;
-  const { ctx, sc, rect, dpr, polyPaths, fillPolys } = f;
+  const { ctx, rect, dpr, polyPaths, fillPolys } = f;
   const world = c.world;
   const brushFill = (name: string, kind: BrushKind, scale: number): void => {
     if (c.activeLight) return;

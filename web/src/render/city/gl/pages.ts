@@ -8,7 +8,7 @@ import { SpatialBins } from '../model/geometry';
 import type { CityFillPlan, CityGlPolygons, CityGlTriangulation } from '../../cityGlBuild';
 
 /** Page side (metres): 4 × 4 chunk cells of CITY_GL_CELL. */
-export const CITY_GL_PAGE = 2048;
+const CITY_GL_PAGE = 2048;
 export const CITY_EDIT_CELL = 256;
 export interface CellRect {
   x0: number;

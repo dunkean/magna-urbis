@@ -46,7 +46,7 @@ const FINAL_FALLBACK = ['illustrated ground', 'CPU ground', 'forced fallback', '
 const TILT_PREPARATION = ['buildings', 'trees', 'banks', 'cave'];
 const near = (a = 0, b = 0): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
 /** The frame shows this camera (centre, scale, tilt, eye). */
-export const sameView = (a: View, b: View): boolean => near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.scale, b.scale) && near(a.pitch, b.pitch) && near(a.yaw, b.yaw) && near(a.eye, b.eye);
+const sameView = (a: View, b: View): boolean => near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.scale, b.scale) && near(a.pitch, b.pitch) && near(a.yaw, b.yaw) && near(a.eye, b.eye);
 
 /** Why `state` is not yet a complete frame of the render request `wanted.request` (the last look asked of the map) and of
  * the camera `wanted.view` (empty: it is). A look only requested, a stand-in ground, tiles of another look or still

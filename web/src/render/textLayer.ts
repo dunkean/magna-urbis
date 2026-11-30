@@ -5,7 +5,6 @@ import type { MapLabel, PlacedMapLabel } from './mapLabels';
 import { fontString, kindStyles, type KindStyle } from './labelStyles';
 import type { Palette } from './styles';
 import type { CityScene } from './cityCanvas';
-import { roleLabel } from './cityRoles';
 import { authoredProper } from '../gen/names/roots';
 import { Rng } from '../gen/core/rng';
 import { resolveToponymProfile } from '../gen/names/profiles';
@@ -19,7 +18,7 @@ export type NameLevel = (typeof NAME_LEVELS)[number];
 const levelDefaults: Record<NameLevel, number> = { places: 70, rivers: 55, water: 70, nature: 55, districts: 0, streets: 30, buildings: 0, landmarks: 1, pins: 0 };
 const quietLimits: Partial<Record<NameLevel, number>> = { places: 10, rivers: 8, water: 6, nature: 8, streets: 3, landmarks: 1 };
 export const TEXT_AMOUNTS = ['few', 'normal', 'many', 'all'] as const;
-export type TextAmount = (typeof TEXT_AMOUNTS)[number];
+type TextAmount = (typeof TEXT_AMOUNTS)[number];
 /** One simple control scales every category; 'all' shows every candidate (collisions still apply). */
 const amountFactor: Record<TextAmount, number> = { few: 0.6, normal: 1, many: 1.45, all: Infinity };
 export interface TextSettings {
@@ -32,7 +31,7 @@ export interface TextSettings {
   /** 0 = none, 1 = principal feature, 100 = every candidate (collisions still apply). */ levels?: Partial<Record<NameLevel, number>>;
   amount?: TextAmount;
 }
-export const TEXT_SOURCE_GROUP: Record<NameKind | 'district' | 'landmark' | 'rpg' | 'site', TextGroup> = {
+const TEXT_SOURCE_GROUP: Record<NameKind | 'district' | 'landmark' | 'rpg' | 'site', TextGroup> = {
   town: 'places',
   village: 'places',
   sea: 'water',
@@ -59,7 +58,7 @@ export function defaultText(overrides: Partial<TextSettings> = {}): TextSettings
   return { visible: true, groups: { places: true, water: true, nature: true, countryside: true, city: true, landmarks: true, pins: true }, look: 'inherit', size: 1, density: 'normal', halo: 'inherit', levels: { ...levelDefaults }, ...overrides };
 }
 export const DEFAULT_TEXT = defaultText();
-export function nameLevel(kind: string): NameLevel {
+function nameLevel(kind: string): NameLevel {
   if (['town', 'village', 'farm'].includes(kind)) return 'places';
   if (kind === 'river') return 'rivers';
   if (['lake', 'sea'].includes(kind)) return 'water';
@@ -74,7 +73,7 @@ export function nameLevelValue(text: Readonly<TextSettings>, category: NameLevel
   return text.levels?.[category] ?? levelDefaults[category];
 }
 /** The level actually applied: the category level scaled by the global amount. */
-export function effectiveNameLevel(text: Readonly<TextSettings>, category: NameLevel): number {
+function effectiveNameLevel(text: Readonly<TextSettings>, category: NameLevel): number {
   const level = nameLevelValue(text, category);
   if (level <= 0) return 0;
   return Math.min(100, Math.round(level * amountFactor[text.amount ?? 'normal']));
@@ -128,7 +127,7 @@ function defaultDetail(l: MapLabel): number {
 function labelExtent(l: MapLabel): number {
   return l.path?.reduce((n, p, i, ps) => n + (i ? Math.hypot(p.x - ps[i - 1].x, p.y - ps[i - 1].y) : 0), 0) ?? l.span ?? 0;
 }
-export function textGroup(kind: string): TextGroup {
+function textGroup(kind: string): TextGroup {
   return TEXT_SOURCE_GROUP[kind.startsWith('rpg:') ? 'rpg' : (kind as keyof typeof TEXT_SOURCE_GROUP)] ?? 'landmarks';
 }
 export function textFamily(text: Readonly<TextSettings>, pal: Palette): string {

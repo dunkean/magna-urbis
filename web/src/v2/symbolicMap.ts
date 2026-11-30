@@ -1,6 +1,6 @@
 import type { TerrainZones } from '../../../rust/bridge/terrainZones';
 
-export const SYMBOLIC_RESOLUTION = 128;
+const SYMBOLIC_RESOLUTION = 128;
 export const ZONE_COLORS = [
   [38, 137, 222],
   [183, 215, 147],

@@ -30,8 +30,7 @@ const ROLE_ID = /^[a-z]+(\.[a-z0-9-]+)+$/;
 export function normalizeProgrammeCounts(value: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
-  for (const [role, count] of Object.entries(value as Record<string, unknown>))
-    if (ROLE_ID.test(role) && typeof count === 'number' && Number.isFinite(count)) out[role] = Math.max(0, Math.min(MAX_ROLE_COUNT, Math.round(count)));
+  for (const [role, count] of Object.entries(value as Record<string, unknown>)) if (ROLE_ID.test(role) && typeof count === 'number' && Number.isFinite(count)) out[role] = Math.max(0, Math.min(MAX_ROLE_COUNT, Math.round(count)));
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 /** A single structure without a town: one intent on one unsubdivided domain. */
@@ -548,7 +547,7 @@ export function normalizeLayoutConfig(saved?: Partial<Omit<LayoutConfig, 'footpr
   const defaults = defaultLayoutConfig();
   const config = contractFields(defaults, saved as Partial<LayoutConfig>);
   config.shantyScale = typeof saved?.shantyScale === 'number' && Number.isFinite(saved.shantyScale) ? Math.max(0, Math.min(3, saved.shantyScale)) : 1;
-  config.suburbs ||= defaults.suburbs; // an unset bench control sent an empty value, which the engine refuses
+  config.suburbs ||= defaults.suburbs; // The engine requires a concrete suburb policy.
   config.gateVillage = typeof saved?.gateVillage === 'number' && Number.isFinite(saved.gateVillage) ? Math.max(0, Math.min(1, saved.gateVillage)) : saved?.gateVillages === true ? 1 : 0;
   if (saved?.portShelter === undefined && saved?.shelteredHarbour) config.portShelter = 1;
   if (saved?.medievalWalls) {

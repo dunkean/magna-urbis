@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import type { BuildingStyleEntry, BuildingStyleIndex } from '../../rust/bridge/buildingStyles';
 import type { MaterialSlots, Surface } from '../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
-import { describeUrbanBuilding, inspectBuilding } from '../src/render/buildingInspection';
+import { describeUrbanBuilding } from '../src/render/buildingInspection';
 
 it('inspects oriented net geometry without meshes, distinguishes unknown capacity and keeps exact source evidence', () => {
   const transform = { origin: { x: 8020, y: 12050 }, orientation_deg: 37 };
@@ -62,7 +62,7 @@ it('inspects oriented net geometry without meshes, distinguishes unknown capacit
       throw new Error('Inspection must not decode retained plans.');
     },
   } as unknown as PlacedBuilding;
-  const compact = inspectBuilding(building);
+  const compact = describeUrbanBuilding(building);
   expect(compact.validation).toBe('plan_only');
   expect(compact.geometry.footprintAreaM2).toBeCloseTo(56, 7);
   expect(compact.geometry.roofAreaM2).toBeCloseTo(92, 7);
@@ -96,7 +96,7 @@ it('inspects oriented net geometry without meshes, distinguishes unknown capacit
 
   building.simplification = 'recipe_volumes';
   delete building.cartographic;
-  const native = inspectBuilding(building, index);
+  const native = describeUrbanBuilding(building, index);
   expect(native.validation).toBe('native');
   expect(native.geometry.heightM).toBe(9);
   expect(native.capacity).toEqual({ status: 'native', domesticUnits: 0, usefulAreaM2: 112 });
@@ -104,7 +104,7 @@ it('inspects oriented net geometry without meshes, distinguishes unknown capacit
   building.variant_id = 'silhouette';
   building.volumes = [];
   building.diagnostics = ['silhouette:preview'];
-  const preview = inspectBuilding(building, index);
+  const preview = describeUrbanBuilding(building, index);
   expect(preview.validation).toBe('preview');
   expect(preview.geometry.floors).toBeNull();
   expect(preview.geometry.heightM).toBeNull();

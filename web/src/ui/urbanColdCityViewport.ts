@@ -1,7 +1,6 @@
-/** Actual CityBench B4 consumer. Opens metadata/exact-window immediately; complete
+/** Opens the retained scene and exact view window immediately. The complete
  * raster builds asynchronously. Never calls the all-city projection accumulator.
- * Source layouts/sites/3D/terrain and explicit legacy operations still require C. */
-import { paintedTownBackdrop } from '../render/city/planPath';
+ * The source session supplies layouts, sites and terrain. */
 import type { Point, HouseMaterial } from '../../../rust/bridge/housesContract';
 import type { ColdCityState } from './urbanColdCitySession';
 import { openColdVisualSource, coldVisualVertices, type ColdVisualOptions, type ColdWindowLimits } from './urbanColdVisualWindow';
@@ -316,7 +315,7 @@ export async function openColdCityViewport(backend: BuildingChunkBackend, input:
       })
       .finally(() => life.signal.removeEventListener('abort', cancel));
   }
-  // Default actual CityBench appearance: relief background, shared cartography.
+  // Default overview appearance on the relief map.
   startOverview({ style: 'cartographic', diagnostic: 'none' }, false);
   return {
     state,
@@ -424,7 +423,7 @@ export async function openColdCityViewport(backend: BuildingChunkBackend, input:
       drawViewport = [draw.viewport.minX, draw.viewport.minY, draw.viewport.maxX, draw.viewport.maxY];
       const matrix = typeof ctx.getTransform === 'function' ? ctx.getTransform() : undefined;
       worldToCanvas = matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f] : undefined;
-      const painted = draw.painted ?? paintedTownBackdrop();
+      const painted = !!draw.painted;
       startOverview(draw.appearance, painted);
       const box = source.snapshot?.viewport,
         v = draw.viewport;

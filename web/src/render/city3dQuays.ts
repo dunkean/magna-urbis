@@ -6,7 +6,7 @@ import type { Layout, Point, Quay, Shape } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
 import { CityGlPacker, triangulatePolygons } from './cityGlBuild';
-import type { City3dHeight } from './city3dMeshes';
+import type { City3dHeight } from './city3d/types';
 import { harbourPlatform, harbourPrism } from './harbourStyle';
 
 /** Weathered timber of piles and posts (final sRGB): a lit deck never reads white from above. */

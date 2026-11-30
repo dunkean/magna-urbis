@@ -7,7 +7,7 @@
  */
 import { NEURAL_EARTH_MATERIAL_GLSL, GROUND_COVER_WATER_GLSL, groundCoverInputsGlsl } from '../../../../../rust/bridge/terrainMaterial';
 import { RENDER_3D_MATERIAL_GLSL } from '../../../../../rust/bridge/terrainMaterial3d';
-import { FOREST_GLSL, FOREST_PRELUDE_GLSL } from '../../../../../rust/bridge/terrainForest';
+import { FOREST_PRELUDE_GLSL } from '../../../../../rust/bridge/terrainForest';
 import { TREE_SYMBOLS_GLSL } from '../../../render/treeSymbolsGlsl';
 import { RENDER_V2_GLSL } from '../../../../../rust/bridge/terrainRenderV2';
 import { RENDER_V2_COAST_GLSL } from '../../../../../rust/bridge/terrainRenderV2Coast';
@@ -33,9 +33,6 @@ void main() {
   gl_Position = vec4(p.x / uCanvas.x * 2.0 - 1.0, 1.0 - p.y / uCanvas.y * 2.0, 0.0, 1.0);
 }`;
 
-/** The ground GLSL may already carry the forest functions; never declare them twice. */
-export const RENDER_3D_FOREST_GLSL = RENDER_3D_MATERIAL_GLSL.includes('applyForest(') ? '' : FOREST_GLSL;
-
 export const GROUND_GLSL = `uniform vec2 uCanvas;          // device pixels
 uniform vec2 uOrigin;          // world position of the canvas' top-left corner
 uniform float uPx;             // metres per device pixel
@@ -47,7 +44,7 @@ uniform sampler2D uCave; uniform int uHasCave;
 uniform sampler2D uLake; uniform int uHasLake; uniform float uLakeN; // uHasLake: 1 procedural shore, 2 exact shore
 uniform sampler2D uOverlay; uniform int uHasOverlay;
 uniform sampler2D uWaterLayer; uniform int uUseWaterLayer;
-// City Bench retained rivers (setRetainedWater city): 1 grades their depth from the bank.
+// Retained city rivers (setRetainedWater city) grade their depth from the bank.
 uniform int uCityWater;
 uniform int uWaterVisible; uniform int uRelief; uniform int uMode;             // 0 shaded, 1 elevation colours
 uniform vec3 uPaper, uSea, uBackground, uFrameColor, uContourColor;
@@ -115,7 +112,7 @@ float surfaceMean4(vec2 world, float r) {
   return sum * 0.25;
 }
 
-// Gradient noise (Perlin 2002 fade) with its derivatives; same lattice hash as the CPU bench.
+// Gradient noise (Perlin 2002 fade) with its derivatives; using the terrain lattice hash.
 vec3 gnoise(vec2 p, uint seed) {
   vec2 i = floor(p), f = p - i;
   uvec2 c = uvec2(ivec2(i));
@@ -206,7 +203,7 @@ float forestWaterCoverage(vec2 world) {
 ${NEURAL_EARTH_MATERIAL_GLSL}
 ${TERRAIN_3D_NOISE_GLSL}
 ${groundCoverInputsGlsl(RENDER_3D_MATERIAL_GLSL)}
-${RENDER_3D_FOREST_GLSL}
+
 ${TREE_SYMBOLS_GLSL}
 ${RENDER_V2_GLSL}
 ${WATER_FRESH_ICE_GLSL}
@@ -288,7 +285,7 @@ vec3 land(vec3 s, vec2 world) {
     int index = min(4, int(floor(position)));
     return mix(ELEV[index], ELEV[index + 1], position - float(index));
   }
-  // The bench's two-light hillshade, vertical exaggeration 2.
+  // Two-light hillshade, vertical exaggeration 2.
   float f = hillshade(s.yz);
   float t = clamp((s.x - uMinH) / max(1.0, uMaxH - uMinH), 0.0, 1.0);
   return hypso(pow(t, 0.85)) * f;
@@ -436,7 +433,7 @@ export const GROUND_WATER_INPUTS = `    // Fresh ice of the fragment (terrainRen
           float bareGround=underdark?1.:1.-v2Here.snow;
           wBase=mix(wBase,painted,bed*solid*bareGround*(uNaturalWater==1?.72:1.));wCover*=1.-solid;
           wBase*=1.-.3*wCover*damp;wCover*=1.-damp;
-          // City Bench: a retained river reads as water at city zoom instead of a near-black ribbon. Its depth grows
+          // A retained river at city zoom has shallow, bright margins. Its depth grows
           // from the bank (distance to the nearest dry pixel over 8 directions and 7 radii).
           if(uCityWater==1&&water.a>.002){
             float bank=128.;ivec2 here=ivec2(gl_FragCoord.xy),top=ivec2(uCanvas)-1;

@@ -16,12 +16,12 @@ import { ForestRoom, type ForestCorridor } from './forestRoom';
 import type { ForestOccupation } from '../../../rust/bridge/terrainForest';
 import { cavernRoofAt, cavernTexelAt, type CavernField } from './underdarkCavern';
 import { FUNGUS_BED } from '../ui/forestOccupation';
-import { FUNGUS_CAPS, UNDERDARK_FARMS } from '../../../rust/bridge/terrainRenderUnderdark';
+import { FUNGUS_CAPS } from '../../../rust/bridge/terrainRenderUnderdark';
 
 import { FUNGUS_FORM as F, FUNGUS_PARTS, FUNGUS_PROFILES, FUNGUS_RINGS } from './fungusForms';
 
-export const FUNGUS_SEGMENTS = 10;
-export const FUNGUS_VERTICES = FUNGUS_SEGMENTS * (FUNGUS_RINGS - 1) * 6;
+const FUNGUS_SEGMENTS = 10;
+const FUNGUS_VERTICES = FUNGUS_SEGMENTS * (FUNGUS_RINGS - 1) * 6;
 /** Geometric levels of detail (vertices per instance): 0 the full lathe (10 sides, 8 bands) near the focus and for large
  * forms up to 150 m; 1 six sides, three bands (foot, stem top, rim, apex) for the other forms over 1.5 m; 2 a six-sided
  * cap of one band for the small ones. Worst case at the 32 000 bound: 800 × 480 + 31 200 × 36 ≈ 1.5 M vertices. */
@@ -58,8 +58,6 @@ export interface FungusInputs {
   water(x: number, y: number): number;
   /** Town glow (x, y, radius) per town: the built extent is about .62 of the radius. */
   towns?: Float32Array;
-  /** Fungal farm lots (x, y, half-size, angle) × 32. */
-  farms?: Float32Array;
   /** Model the planted occupation beds in the detailed building appearance. */
   craftedBeds?: boolean;
   occupation?: ForestOccupation;
@@ -108,21 +106,24 @@ const ss = (a: number, b: number, v: number): number => {
 
 const wayRooms = new WeakMap<object, ForestRoom>();
 
-type PlaceFungus = (x: number, y: number, z: number, cap: number, height: number, stem: number,
-  form: number, phase: number, flags: number, tint: readonly number[], glow: number, hue: number) => void;
+type PlaceFungus = (x: number, y: number, z: number, cap: number, height: number, stem: number, form: number, phase: number, flags: number, tint: readonly number[], glow: number, hue: number) => void;
 
 /** Cultivated class-13 plots share the existing instanced stream and its three LODs. Flattened earth-coloured
  * puffballs overlap into low compost ridges. Oyster fans fruit from a common foot on each ridge, with occasional
  * young rounded pins. The lattice is anchored to the map, so panning never replants a crop. */
-function* plantCaveBeds(inputs: FungusInputs, view: { x: number; y: number }, bedAt: (x: number, y: number) => boolean,
-                        rockAt: (x: number, y: number) => number, ways: ForestRoom | undefined, place: PlaceFungus): Generator<void> {
+function* plantCaveBeds(inputs: FungusInputs, view: { x: number; y: number }, bedAt: (x: number, y: number) => boolean, rockAt: (x: number, y: number) => number, ways: ForestRoom | undefined, place: PlaceFungus): Generator<void> {
   const occ = inputs.occupation!;
   const radius = 95;
   if (view.x + radius < occ.x || view.y + radius < occ.y || view.x - radius > occ.x + occ.width || view.y - radius > occ.y + occ.width) return;
-  const azimuth = udHash(inputs.seed, 4861) * Math.PI, ca = Math.cos(azimuth), sa = Math.sin(azimuth);
-  const along = view.x * ca + view.y * sa, across = view.y * ca - view.x * sa;
-  const rowWidth = 3.12, interval = 1.28;
-  const first = Math.floor((along - radius) / interval), last = Math.ceil((along + radius) / interval);
+  const azimuth = udHash(inputs.seed, 4861) * Math.PI,
+    ca = Math.cos(azimuth),
+    sa = Math.sin(azimuth);
+  const along = view.x * ca + view.y * sa,
+    across = view.y * ca - view.x * sa;
+  const rowWidth = 3.12,
+    interval = 1.28;
+  const first = Math.floor((along - radius) / interval),
+    last = Math.ceil((along + radius) / interval);
   const tau = 2 * Math.PI;
   for (let row = Math.floor((across - radius) / rowWidth); row <= Math.ceil((across + radius) / rowWidth); row++) {
     yield;
@@ -131,30 +132,34 @@ function* plantCaveBeds(inputs: FungusInputs, view: { x: number; y: number }, be
     for (let col = first; col <= last; col++) {
       // A working aisle crosses the beds every 12-16 m; stagger the ends of neighbouring runs.
       if ((col + Math.floor(offset * 7)) % 11 === 0) continue;
-      const salt = inputs.seed + row, grain = udHash(col, salt);
-      const u = (col + offset + grain * .12) * interval;
-      const v = (row + (udHash(col + 79, salt) - .5) * .09) * rowWidth;
-      const x = ca * u - sa * v, y = sa * u + ca * v;
-      if ((x - view.x) ** 2 + (y - view.y) ** 2 > radius ** 2 || !bedAt(x, y) || rockAt(x, y) > .18 || inputs.water(x, y) >= .05) continue;
-      if (!bedAt(x + .72 * sa, y - .72 * ca) || !bedAt(x - .72 * sa, y + .72 * ca) || (ways && !ways.keeps(x, y, grain, .8))) continue;
+      const salt = inputs.seed + row,
+        grain = udHash(col, salt);
+      const u = (col + offset + grain * 0.12) * interval;
+      const v = (row + (udHash(col + 79, salt) - 0.5) * 0.09) * rowWidth;
+      const x = ca * u - sa * v,
+        y = sa * u + ca * v;
+      if ((x - view.x) ** 2 + (y - view.y) ** 2 > radius ** 2 || !bedAt(x, y) || rockAt(x, y) > 0.18 || inputs.water(x, y) >= 0.05) continue;
+      if (!bedAt(x + 0.72 * sa, y - 0.72 * ca) || !bedAt(x - 0.72 * sa, y + 0.72 * ca) || (ways && !ways.keeps(x, y, grain, 0.8))) continue;
       const z = inputs.height(x, y);
       if (z === undefined || cavernRoofAt(inputs.cavern, x, y) - z < 1) continue;
-      const mound = .095 + .04 * grain;
-      place(x, y, z, .75 + .08 * grain, mound, 0, F.puffball, grain * tau, 0, [.25 + .05 * grain, .187 + .035 * grain, .131 + .02 * grain], 0, CYAN);
-      if (udHash(col + 11, salt + 17) > Math.min(.89, .76 * inputs.abundance)) continue;
-      const age = udHash(col + 809, salt + 53), count = 2 + Math.floor(3 * age);
-      const strain = udHash(Math.floor(col / 11), salt) * .18;
+      const mound = 0.095 + 0.04 * grain;
+      place(x, y, z, 0.75 + 0.08 * grain, mound, 0, F.puffball, grain * tau, 0, [0.25 + 0.05 * grain, 0.187 + 0.035 * grain, 0.131 + 0.02 * grain], 0, CYAN);
+      if (udHash(col + 11, salt + 17) > Math.min(0.89, 0.76 * inputs.abundance)) continue;
+      const age = udHash(col + 809, salt + 53),
+        count = 2 + Math.floor(3 * age);
+      const strain = udHash(Math.floor(col / 11), salt) * 0.18;
       // The shader exaggerates terrain elevation independently of local instance heights. Root every
       // layer at the same ground level and vary the fruiting height to keep caps seated on the compost.
       const phase = grain * tau;
       for (let k = 0; k < count; k++) {
         const variation = udHash(col + k * 97, salt + 183);
-        const heading = phase + k * 2.40 + .47 * variation;
-        const px = x + .077 * Math.cos(heading), py = y + .077 * Math.sin(heading);
-        const cap = (.14 + .29 * age) * (1 - .12 * k) * (.88 + .24 * variation);
-        const tint = [.70 - strain - age * .16 + variation * .04, .65 - strain - age * .19, .55 - strain * .64 - age * .17];
-        if (age < .25) place(px, py, z, cap * .66, mound + cap * 1.05, cap * .28, F.dome, heading, 0, tint, 0, CYAN);
-        else place(px, py, z, cap, mound + cap * (.53 + .16 * k), 0, F.bracket, heading, RIBS, tint, 0, CYAN);
+        const heading = phase + k * 2.4 + 0.47 * variation;
+        const px = x + 0.077 * Math.cos(heading),
+          py = y + 0.077 * Math.sin(heading);
+        const cap = (0.14 + 0.29 * age) * (1 - 0.12 * k) * (0.88 + 0.24 * variation);
+        const tint = [0.7 - strain - age * 0.16 + variation * 0.04, 0.65 - strain - age * 0.19, 0.55 - strain * 0.64 - age * 0.17];
+        if (age < 0.25) place(px, py, z, cap * 0.66, mound + cap * 1.05, cap * 0.28, F.dome, heading, 0, tint, 0, CYAN);
+        else place(px, py, z, cap, mound + cap * (0.53 + 0.16 * k), 0, F.bracket, heading, RIBS, tint, 0, CYAN);
       }
     }
   }
@@ -200,8 +205,7 @@ export function* buildFungiSteps(inputs: FungusInputs, view: { x: number; y: num
     const e = 3;
     return Math.hypot(inputs.raw(x + e, y) - inputs.raw(x - e, y), inputs.raw(x, y + e) - inputs.raw(x, y - e)) / (2 * e);
   };
-  const far2 = FUNGUS_FAR * FUNGUS_FAR,
-    near2 = FUNGUS_NEAR * FUNGUS_NEAR;
+  const far2 = FUNGUS_FAR * FUNGUS_FAR;
   const d2 = (x: number, y: number): number => (x - view.x) ** 2 + (y - view.y) ** 2;
   // Floor fields of the 2D ground at a point (underdarkFloor): wetness, rocky slope, moss, grove, luminous clusters.
   const floor = (x: number, y: number): { wet: number; rocky: number; moss: number; grove: number; cluster: number } => {
@@ -247,7 +251,6 @@ export function* buildFungiSteps(inputs: FungusInputs, view: { x: number; y: num
           y = (j + cy - sy) * CELL;
         if (d2(x, y) > far2) continue;
         if (rockAt(x, y) > 0.35) continue;
-        const f = floor(x, y);
         if (h > 0.7 * fungusGroveAt(x, y) || inputs.water(x, y) >= 0.05) continue;
         if (udHash(i + 401, j + 77) > 0.2 * keepScale) continue;
         const room = Math.min(cx, 1 - cx, cy, 1 - cy) * CELL,
@@ -322,65 +325,8 @@ export function* buildFungiSteps(inputs: FungusInputs, view: { x: number; y: num
       );
     }
   }
-  // 3. Mushroom farms on the cultivated land (occupation class 13), near the focus: fields of a few beds each, every
-  // field (a 44 m block) with its own row direction and spacing; rows broken into beds by cross paths, every fifth row
-  // a path; per bed one size and form, caps at jittered spacing, a few beds glowing.
-  const FARM = 130,
-    farm2 = FARM * FARM,
-    BLOCK = 44;
+  // 3. Cultivated beds near the focus.
   if (inputs.craftedBeds && occ) yield* plantCaveBeds(inputs, view, bedAt, rockAt, ways, push);
-  if (UNDERDARK_FARMS && !inputs.craftedBeds) for (let by = Math.floor((view.y - FARM) / BLOCK); by <= Math.floor((view.y + FARM) / BLOCK); by++) {
-    for (let bx = Math.floor((view.x - FARM) / BLOCK); bx <= Math.floor((view.x + FARM) / BLOCK); bx++) {
-      yield;
-      const cxb = (bx + 0.5) * BLOCK,
-        cyb = (by + 0.5) * BLOCK;
-      if (d2(cxb, cyb) > (FARM + BLOCK) ** 2 || !occ) continue;
-      const angle = udHash(bx + 3001, by + 7) * Math.PI,
-        ca = Math.cos(angle),
-        sa = Math.sin(angle);
-      const spacing = 2.2 + 0.9 * udHash(bx + 3003, by + 11),
-        reach = BLOCK * 0.75;
-      for (let r = Math.floor(-reach / spacing); r <= Math.ceil(reach / spacing); r++) {
-        if (((r % 5) + 5) % 5 === 4) continue;
-        const bedLength = 6 + 6 * udHash(bx + r, by + 3005);
-        for (let u = -reach; u <= reach;) {
-          const seg = Math.floor(u / bedLength),
-            within = u / bedLength - seg,
-            sh = udHash(bx * 131 + r, by * 71 + seg);
-          const size = sh < 0.4 ? 0.3 : sh < 0.8 ? 0.5 : 0.8,
-            step = size * (1.6 + 0.9 * udHash(Math.floor(u * 7) + bx, r + by));
-          u += step;
-          if (within > 0.84 || sh > 0.93) continue;
-          const v = r * spacing + (udHash(Math.floor(u * 5), r * 3 + by) - 0.5) * 0.5;
-          const x = cxb + ca * u - sa * v,
-            y = cyb + sa * u + ca * v;
-          if (Math.floor(x / BLOCK) !== bx || Math.floor(y / BLOCK) !== by || d2(x, y) > farm2 || !bedAt(x, y)) continue;
-          if (ways && !ways.keeps(x, y, 1)) continue;
-          const z = inputs.height(x, y);
-          if (z === undefined) continue;
-          const jitter = 0.75 + 0.5 * udHash(Math.floor(u * 11), r + bx),
-            height = size * jitter,
-            form = sh < 0.45 ? F.dome : sh < 0.75 ? F.bell : F.parasol;
-          const glow = udHash(bx + seg, by + r * 7) < 0.3 ? 0.8 : 0,
-            tone = 0.85 + 0.3 * udHash(seg + bx, r);
-          push(
-            x,
-            y,
-            z,
-            height * (form === F.parasol ? 0.5 : 0.38),
-            height,
-            height * 0.1,
-            form,
-            u * 3.1,
-            0,
-            (sh < 0.45 ? [0.56, 0.52, 0.45] : sh < 0.75 ? [0.5, 0.37, 0.24] : [0.44, 0.35, 0.4]).map(c => c * tone),
-            glow,
-            glow && sh > 0.5 ? VIOLET : CYAN,
-          );
-        }
-      }
-    }
-  }
   // 4. Scattered mushrooms on the bare floor outside forests and farms: lone individuals and small groups of two to
   // five on a jittered 37 m lattice, mostly empty; sizes from ankle-high to a few metres, every form of the family.
   const SCATTER = [F.dome, F.bell, F.cone, F.parasol, F.morel, F.puffball, F.club, F.funnel] as const;
@@ -698,22 +644,4 @@ void main(){
 }`,
 };
 /** The 2D ground's giant-mushroom grove field at a dry, level point (0-1): where the groves stand (tests and shots). */
-export const fungusGroveAt = (x: number, y: number): number => ss(0.04, 0.2, udFbm(x - 517, y + 233, 520) + 0.2 * ss(0.05, 0.25, udFbm(x + 191, y + 23, 240) - 0.1) - 0.1);
-/** Caps the 2D ground paints on its 31 m lattice within a box (x, y, radius), decided at their centre as in
- * underdarkMushroomCell: for tests and shots. */
-export function fungusCapCells(x0: number, y0: number, x1: number, y1: number): { x: number; y: number; r: number }[] {
-  const out: { x: number; y: number; r: number }[] = [],
-    CELL = 31;
-  for (let j = Math.floor(y0 / CELL); j <= Math.ceil(y1 / CELL); j++)
-    for (let i = Math.floor(x0 / CELL); i <= Math.ceil(x1 / CELL); i++) {
-      if (udHash(i + 401, j + 77) > 0.2) continue;
-      const cx = udHash(i + 5, j + 71) * 0.56 + 0.22,
-        cy = udHash(i + 61, j + 2) * 0.56 + 0.22,
-        x = (i + cx) * CELL,
-        y = (j + cy) * CELL;
-      if (udHash(i + 17, j + 233) > 0.7 * fungusGroveAt(x, y)) continue;
-      const room = Math.min(cx, 1 - cx, cy, 1 - cy) * CELL;
-      out.push({ x, y, r: Math.min(room * 0.95, CELL * (0.16 + 0.2 * udHash(i + 23, j + 9))) });
-    }
-  return out;
-}
+const fungusGroveAt = (x: number, y: number): number => ss(0.04, 0.2, udFbm(x - 517, y + 233, 520) + 0.2 * ss(0.05, 0.25, udFbm(x + 191, y + 23, 240) - 0.1) - 0.1);

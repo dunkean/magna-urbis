@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import fixture from './fixtures/urban-building-chunks-c.json';
 import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
-import { city3dProjectionScene, projectionDetailMatches, surfaceArea } from '../src/render/city3dMeshes';
+import { city3dProjectionScene, projectionDetailMatches } from '../src/render/city3d/scene';
+import { surfaceArea } from '../src/render/city3d/roofGeometry';
 import { building3dHeight, buildingRayDistance, eachBuildingTriangle, type BuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { projectNativeBuildingRecords } from '../src/ui/urbanBuildingProjection';
 import { withBuildingOccupation } from '../src/ui/forestOccupation';

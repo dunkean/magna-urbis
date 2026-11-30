@@ -4,7 +4,7 @@ import { parseColor, RecordingContext } from './gpu/recorder';
 import type { Palette } from './styles';
 import { countWork } from './workCount';
 
-export const CONTOUR_RASTER_MAX_SIDE = 8192;
+const CONTOUR_RASTER_MAX_SIDE = 8192;
 export const contourRasterSide = (worldSize: number): number => Math.min(CONTOUR_RASTER_MAX_SIDE, Math.max(1024, Math.ceil(worldSize * 2)));
 
 export interface ContourRaster {
@@ -55,7 +55,7 @@ export function contourTint(palette: Pick<Palette, 'contour' | 'contourOpacity'>
   return { rgba: [r, g, b, a * palette.contourOpacity * opacity] };
 }
 
-export function createContourTintFilter(id: string): SVGFilterElement {
+function createContourTintFilter(id: string): SVGFilterElement {
   const ns = 'http://www.w3.org/2000/svg',
     filter = document.createElementNS(ns, 'filter');
   filter.id = id;
@@ -78,7 +78,7 @@ export function createContourTintFilter(id: string): SVGFilterElement {
   return filter;
 }
 
-export function setContourTintFilter(filter: SVGFilterElement, tint: ContourTint): void {
+function setContourTintFilter(filter: SVGFilterElement, tint: ContourTint): void {
   const [r, g, b, a] = tint.rgba,
     rgb = `0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b}`;
   filter.children[0].setAttribute('values', `${rgb} ${a * CONTOUR_THIN_OPACITY} 0 0 0 0`);

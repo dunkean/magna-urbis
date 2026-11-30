@@ -467,7 +467,7 @@
   color: var(--muted);
   line-height: 1.6;
 }
-/* The illustration client is shared with the benches; theme only its V2 instance. */
+/* Theme the illustration dialog within V2. */
 dialog.workbench-illustration {
   background: #25271f;
   color: #eee9db;

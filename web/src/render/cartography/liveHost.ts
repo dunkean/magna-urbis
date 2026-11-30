@@ -10,7 +10,6 @@ import { roadCanopyRevision, roadGroundKey, type RoadStyle } from '../roadStyle'
 import { groundRoadLook } from '../composition';
 import { mapLandSnowKey, mapSeasonKey } from '../seasonPalette';
 import { getLanduseForestTone } from '../landuseForestTone';
-import { whiteWaterRevision } from '../whiteWater';
 import { View, Rect4 } from '../view';
 import type { LiveLayer } from '../live/contract';
 import { createOverlayLayer, type OverlayBand, type OverlayPlan } from '../live/overlayLayer';
@@ -75,7 +74,6 @@ export function createLiveHost(c: CartographyContext) {
       !!c.canopy,
       landRecordingLook(c.pal),
       getLanduseForestTone(),
-      whiteWaterRevision(),
       road.look,
       road.emphasis,
       road.night,
@@ -110,7 +108,7 @@ export function createLiveHost(c: CartographyContext) {
   /** Everything a recorded region depends on besides its rectangle and the products made per view (`arrivals`). */
   const regionKey = (scale: number, dpr: number, light: boolean): string => {
     c.syncPalette();
-    return `${c.lookId}|${fixedRaster() ? 'fixed-cadastre' : `${scale}|${dpr}|${light}`}|${deps.semantic?.look() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${whiteWaterRevision()}|${deps.groundTrees?.() ?? false}`;
+    return `${c.lookId}|${fixedRaster() ? 'fixed-cadastre' : `${scale}|${dpr}|${light}`}|${deps.semantic?.look() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${deps.groundTrees?.() ?? false}`;
   };
   /** The region recorded for a view: a margin around it, edges on a lattice, the half-octave scale, horizontal bands. */
   function regionPlan(view: View, cssW: number, cssH: number, dpr: number, key: string): OverlayPlan {

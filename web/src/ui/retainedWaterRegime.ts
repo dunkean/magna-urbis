@@ -1,4 +1,4 @@
-/** Seasonal water regime (waterRegime.ts) on the retained water banks of City Bench (retainedWaterGeometry.ts).
+/** Seasonal water regime on the retained banks in retainedWaterGeometry.ts.
  *
  * Retained water is a set of filled bank outlines, without the river network: the size of a course is read from the
  * banks themselves. The banks are rasterized over the whole map, the distance to the nearest bank gives each water
@@ -292,21 +292,10 @@ const strokeAll = (c: CanvasRenderingContext2D, paths: readonly RetainedWaterPat
   for (const item of paths) c.stroke(item.path);
 };
 
-/**
- * The regime on a context transformed to map metres:
- * - `code`: the coverage in the regime code, for a material water compositor (RENDER_WATER_FS with uRegime);
- * - `cover`: the running water only, in `fill` (a material water cover, or the flat water of an ink style);
- * - `ink`: the map symbols of `style` over `cover`: running water, intermittent courses (pale water, dashed bank
- *   lines), wadis (exposed ground with a continuous bank edge), ice (pale sheet with an ink bank line);
- * - `symbols`: the same symbols without the running water (drawn by a material water elsewhere);
- * - `ground`: dry beds and exposed shores as ground albedo (3D material ground);
- * - `ice`: the ice as a decal over the finished ground (3D material ground).
- */
-export function paintRetainedRegime(ctx: CanvasRenderingContext2D, paths: readonly RetainedWaterPath[], regime: RetainedRegime, mode: 'code' | 'cover' | 'ink' | 'symbols' | 'ground' | 'ice', fill: string, style: TerrainStyle = 'parchment'): void {
-  const t = ctx.getTransform(),
-    px = 1 / Math.max(1e-9, Math.hypot(t.a, t.b)),
-    width = regime.width;
-  if (mode === 'code') {
+/** Paint the material compositor's regime code or the wet fill and seasonal bank ink. */
+function paintRetainedRegime(ctx: CanvasRenderingContext2D, paths: readonly RetainedWaterPath[], regime: RetainedRegime, painted: boolean, fill: string, style: TerrainStyle): void {
+  const width = regime.width;
+  if (painted) {
     ctx.save();
     ctx.fillStyle = '#fff';
     fillAll(ctx, paths);
@@ -317,61 +306,39 @@ export function paintRetainedRegime(ctx: CanvasRenderingContext2D, paths: readon
     ctx.restore();
     return;
   }
-  // Between the inked banks the exposed bed shows the seasonal ground underneath.
-  if (mode === 'ink' || mode === 'cover')
-    masked(ctx, regime.wet, width, c => {
-      c.fillStyle = fill;
-      fillAll(c, paths);
-    });
-  if (mode === 'cover') return;
-  if (mode === 'ink' || mode === 'symbols') {
-    const ink = regimeInk(style, fill);
-    if (regime.drying) {
-      for (const field of [regime.intermittent, regime.dry])
-        masked(ctx, field, width, c => {
-          // Clip the continuous edge to the bed so adjoining land stays untouched.
-          c.save();
-          const clip = new Path2D();
-          for (const item of paths) clip.addPath(item.path);
-          c.clip(clip);
-          c.strokeStyle = ink.dry;
-          c.lineWidth = 1.2 * px;
-          strokeAll(c, paths);
-          c.restore();
-        });
-    }
-    if (regime.frozen)
-      masked(ctx, regime.ice, width, c => {
-        c.fillStyle = ink.ice;
-        fillAll(c, paths);
-        // The course keeps its water-ink bank line, so a frozen river still reads as a river.
-        c.strokeStyle = fill;
-        c.lineWidth = 1.4 * px;
+  const t = ctx.getTransform(),
+    px = 1 / Math.max(1e-9, Math.hypot(t.a, t.b));
+  masked(ctx, regime.wet, width, c => {
+    c.fillStyle = fill;
+    fillAll(c, paths);
+  });
+  const ink = regimeInk(style, fill);
+  if (regime.drying) {
+    for (const field of [regime.intermittent, regime.dry])
+      masked(ctx, field, width, c => {
+        // Clip the continuous edge to the bed so adjoining land stays untouched.
+        c.save();
+        const clip = new Path2D();
+        for (const item of paths) clip.addPath(item.path);
+        c.clip(clip);
+        c.strokeStyle = ink.dry;
+        c.lineWidth = 1.2 * px;
         strokeAll(c, paths);
+        c.restore();
       });
-    return;
   }
-  if (mode === 'ground' && regime.drying) {
-    masked(ctx, regime.dry, width, c => {
-      c.fillStyle = regimeInk(style, fill).bed;
-      fillAll(c, paths);
-    });
-    masked(ctx, regime.intermittent, width, c => {
-      c.fillStyle = regimeInk(style, fill).bed;
-      fillAll(c, paths);
-    });
-  }
-  if (mode === 'ice' && regime.frozen)
+  if (regime.frozen)
     masked(ctx, regime.ice, width, c => {
-      c.fillStyle = '#a9bac6';
+      c.fillStyle = ink.ice;
       fillAll(c, paths);
-      c.strokeStyle = '#55697a';
-      c.lineWidth = Math.max(1.2 * px, 1.2);
+      // The water-ink bank line identifies a frozen river.
+      c.strokeStyle = fill;
+      c.lineWidth = 1.4 * px;
       strokeAll(c, paths);
     });
 }
 
-/** City Bench retained water of one view: flat (no regime), the regime code (material compositors) or the ink
+/** Retained water of one view: flat (no regime), the regime code (material compositors) or the ink
  * symbols. Context dimensions are pixels, region dimensions are world metres. Returns true when the canvas holds the
  * regime code (the compositor must decode it). */
 export function paintRetainedWaterView(
@@ -392,6 +359,6 @@ export function paintRetainedWaterView(
     fillAll(context, paths);
     return false;
   }
-  paintRetainedRegime(context, paths, regime, painted ? 'code' : 'ink', color, style);
+  paintRetainedRegime(context, paths, regime, painted, color, style);
   return painted;
 }

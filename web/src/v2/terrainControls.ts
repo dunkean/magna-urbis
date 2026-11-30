@@ -65,7 +65,10 @@ const HANDHELD_WORKING_BYTES = 300 * 2 ** 20;
 const ui = {
   width: copy('Map width', 'Largeur de la carte'),
   imageResolution: copy('Image resolution: {resolution} {unit} per pixel', 'Résolution de l’image : {resolution} {unit} par pixel'),
-  handheldLarge: copy('Large for this device: generation may run out of memory. Reduce the map width or increase the sample spacing.', 'Carte volumineuse pour cet appareil : la génération risque de manquer de mémoire. Réduisez la largeur de la carte ou augmentez le pas d’échantillonnage.'),
+  handheldLarge: copy(
+    'Large for this device: generation may run out of memory. Reduce the map width or increase the sample spacing.',
+    'Carte volumineuse pour cet appareil : la génération risque de manquer de mémoire. Réduisez la largeur de la carte ou augmentez le pas d’échantillonnage.',
+  ),
   imagePixels: copy('The image has {pixels} × {pixels} pixels: its size and its resolution go together.', 'L’image a {pixels} × {pixels} pixels : sa taille et sa résolution sont liées.'),
   extentHelp: copy('Square map. Choose its physical width and generation spacing. Changing spacing can change drainage for the same seed.', 'Carte carrée. Choisissez sa largeur physique et son pas de génération. Changer le pas peut modifier le drainage pour une même graine.'),
   unit: copy('Map distance unit', 'Unité de distance de la carte'),
@@ -193,7 +196,7 @@ export function setTerrainClimateChoice(settings: V2Settings, value: string): vo
   else if (value !== 'underdark' && fits) settings.options.culture = 'european-organic';
 }
 
-/** Structured access to the real Terrainbench recipe; hidden groups retain their settings. */
+/** Structured access to the terrain recipe; hidden groups retain their settings. */
 export function mountTerrainControls(root: HTMLElement, bindings: TerrainControlBindings): TerrainControls {
   const initial = bindings.getSettings();
   normalizeRuntime(initial);

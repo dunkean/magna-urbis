@@ -11,7 +11,6 @@ import type { CityBuilding, CityBuildings, CityPalette, CityScene } from './city
 import { polygonArea } from '../gen/core/geom';
 import { planBuildingColors } from './cityBuildingPalette';
 import { mapGroundSnow, roofSeasonKey } from './seasonPalette';
-import { toneStamp } from './groundTone';
 import { TURF_LOOK, turfCover, turfFarTone } from './city/turfLook';
 import { GROUND_SHADOW_EAST_PER_METRE } from './cityMassing';
 import { SATELLITE_SHADOW_OPACITY } from './city/buildingLook';
@@ -45,7 +44,7 @@ export interface FarRaster {
 const rasters = new WeakMap<CityBuildings, FarRaster>();
 const pending = new WeakSet<CityBuildings>();
 /** Last build time of a town raster (ms), for the shot harness and the report. */
-export const farTownStats = { buildMs: 0, builds: 0 };
+const farTownStats = { buildMs: 0, builds: 0 };
 (globalThis as { __farTownStats?: unknown }).__farTownStats = farTownStats;
 
 function surface(width: number, height: number): Source | undefined {
@@ -233,7 +232,7 @@ export function farTownRaster(scene: CityScene, buildings: CityBuildings, o: { p
   if (!buildings.items.length) return undefined;
   let raster = rasters.get(buildings);
   if (!raster) {
-    raster = buildRaster(scene, buildings, o.palette, o.night, o.custom, `${toneStamp()}|${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}`);
+    raster = buildRaster(scene, buildings, o.palette, o.night, o.custom, `${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}`);
     if (raster) rasters.set(buildings, raster);
   }
   return raster;
@@ -251,7 +250,7 @@ export function drawFarTown(
   o: { viewport: { minX: number; minY: number; maxX: number; maxY: number }; mpp: number; dpr: number; palette: CityPalette; night: boolean; /** One ink for every building (custom or night building colour). */ custom?: string; alpha: number; onReady?: () => void },
 ): boolean {
   if (!(o.alpha > 0) || !buildings.items.length) return false;
-  const keyNow = (): string => `${toneStamp()}|${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}`,
+  const keyNow = (): string => `${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}`,
     key = keyNow();
   let raster = rasters.get(buildings);
   if (!raster) {

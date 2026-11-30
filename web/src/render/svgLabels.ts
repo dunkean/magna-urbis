@@ -12,7 +12,7 @@ import { f1 } from './util';
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Notional export scale (px per meter): about 1300 px across the whole map, so big maps keep only the major names. */
-export function exportScale(mapSize: number): number {
+function exportScale(mapSize: number): number {
   return Math.max(0.3, Math.min(1.6, 1300 / mapSize));
 }
 

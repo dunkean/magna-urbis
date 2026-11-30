@@ -81,7 +81,7 @@ export function v2Terrain3dGround(world: World, settings: V2Settings, ground: Ci
     seed: world.seed,
     climate: config.climateValues!,
     climateZone: config.climateZone,
-    ...underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements, world.landuse?.farmsteads),
+    ...underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements),
     sourceCell: native ? native.width / (native.field?.n ?? native.resolution) : world.terrain.height.cell,
     relief: config.relief,
   });

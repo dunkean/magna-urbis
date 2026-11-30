@@ -1,7 +1,7 @@
 import { CITY_3D_MATERIAL_GROUNDS } from '../../src/render/cityGroundModes';
 import { cityGroundSettings, cityForestInput, cityOverlayLandKinds, cityOverlayLandKey, cityWaterCutsLand, cityCountrysideCanvasOptions, cityCountrysideTextureVisible } from '../../src/render/cityEnvironment';
 import { cityNamedSite } from '../../src/render/cityGeneration';
-import { cityGlOverlayLayers } from '../../src/render/cityGl';
+import { cityGlOverlayLayers } from '../../src/render/city/gl/hostTools';
 import { city3dWorldHeight } from '../../src/render/city3d/seatedMeshes';
 import { GroundShape } from '../../src/render/world/groundShape';
 import { TerrainHeights } from '../../src/render/world/heights';
@@ -34,7 +34,8 @@ import { DEFAULT_CITY, DEFAULT_CITY_LAYERS } from '../../src/render/style/defaul
 import { resolveStyle } from '../../src/render/style/resolve';
 import type { V2Settings } from '../../src/v2/contracts';
 import type { Options } from '../../src/gen/types';
-import { CITY3D_PLINTH_M, city3dScene } from '../../src/render/city3dMeshes';
+import { CITY3D_PLINTH_M } from '../../src/render/city3d/terrainSeat';
+import { city3dScene } from '../../src/render/city3d/scene';
 import { pieceShadow, pieceShadows, pieceVolumes, planRoof, volumeRoof, type MassingPiece } from '../../src/render/cityMassing';
 import { buildingRayDistance, eachBuildingTriangle, type BuildingTriangle } from '../../src/render/urbanBuildingGeometry';
 import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, withCompositionQuality, townPlanSwitches, DEFAULT_CROWN_DETAIL } from '../../src/render/composition';
@@ -46,7 +47,7 @@ import { DISPLAY_QUALITIES, displayQualityFor, displayQualityUniform, onDisplayQ
 import { StepwisePaint } from '../../src/render/stepwisePaint';
 import { drawFantasyRaster, suspendFantasyRaster, KEEP_NONE, type FantasyRaster } from '../../src/ui/fantasyRaster';
 import { STRUCTURE_ROLES } from '../../src/render/groundBlend';
-import { streetColors } from '../../src/render/cityGlStyle';
+import { streetColors } from '../../src/render/city/gl/styleTables';
 import { CROSSINGS } from '../../src/render/city/look';
 import { cityCultureCatalogue } from '../../src/render/cityCultureCatalogue';
 

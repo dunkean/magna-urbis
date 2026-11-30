@@ -7,7 +7,7 @@ import type { UrbanSceneBatch, UrbanSceneCompletion } from './urbanSceneProgress
 
 /** Messages between the City scene client and its worker. Kept apart from the
  * client so the inline worker does not import the module that bundles it. */
-/** City Bench architecture: lot silhouettes, compact native plans or detailed houses. */
+/** City architecture: lot silhouettes, compact native plans or detailed houses. */
 export type UrbanSceneMode = 'silhouette' | 'compact' | 'detailed';
 export interface UrbanSceneRequest {
   id: number;
@@ -21,7 +21,7 @@ export interface UrbanSceneRequest {
   seed: string;
   settings?: import('../../../rust/bridge/urbanArchitecture').PlacementBatchSettings;
   runtime?: ExecutionRuntime;
-  /** Flat silhouettes from the lot requests, without the house generator (City Bench). */
+  /** Flat silhouettes from the lot requests, without the house generator. */
   silhouettes?: boolean;
   /** Explicit architecture; overrides `silhouettes`. */
   mode?: UrbanSceneMode;
@@ -29,7 +29,7 @@ export interface UrbanSceneRequest {
   progressive?: boolean;
   /** Internal cold receiver guard: never enter the full-site compatibility path. */
   requireProjectedSiteStream?: true;
-  /** City Bench house edits by building id, applied to their placement requests before planning. */
+  /** House edits by building id, applied to their placement requests before planning. */
   buildingOverrides?: Record<string, import('./cityEdits').HouseEdit>;
 }
 export interface UrbanSceneResponse {

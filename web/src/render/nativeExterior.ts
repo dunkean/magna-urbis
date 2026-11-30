@@ -40,10 +40,10 @@ function assertRetainedBody(local: Surface, world: Surface, map: (point: Point) 
 /** Exact native local → world conversion. The complete roof mesh is installed
  * once on the first retained volume (faces retain their body/group/material IDs)
  * to avoid duplicating shared roof vertices. No footprint is regenerated. */
-export type NativeExteriorGeometryBase = Pick<PlacedBuilding, 'recipe_id' | 'variant_id' | 'transform' | 'ground_z_m' | 'volumes'>;
-/** Native geometry conversion shared by real legacy plans and real member plans.
+type NativeExteriorGeometryBase = Pick<PlacedBuilding, 'recipe_id' | 'variant_id' | 'transform' | 'ground_z_m' | 'volumes'>;
+/** Native geometry conversion shared by whole-town plans and partition member plans.
  * No programme/capacity/Single identity is manufactured by this helper. */
-export function nativeExteriorGeometry(base: NativeExteriorGeometryBase, result: HouseBatch, maxVertices = NATIVE_EXTERIOR_MAX_VERTICES) {
+function nativeExteriorGeometry(base: NativeExteriorGeometryBase, result: HouseBatch, maxVertices = NATIVE_EXTERIOR_MAX_VERTICES) {
   if (result.units.length !== 1) throw new Error('Native detail must contain exactly one retained unit.');
   const unit: HouseUnit = result.units[0];
   if (unit.recipe_id !== base.recipe_id || unit.variant_id !== base.variant_id || unit.bodies.length !== base.volumes.length || !unit.bodies.length) {

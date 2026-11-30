@@ -27,7 +27,7 @@ const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 /** Snow a roof face can hold under a full mantle, before exposure and the building's own heat (`roofSnowShare`):
  * a touch thinner on steep pitches; walls and near-vertical faces (nz < .12) hold none. */
-export function roofSnowCover(normal: readonly number[]): number {
+function roofSnowCover(normal: readonly number[]): number {
   const nz = normal[2];
   return nz < 0.12 ? 0 : 0.98 - 0.04 * (1 - nz);
 }

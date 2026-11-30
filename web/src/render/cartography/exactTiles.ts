@@ -20,7 +20,6 @@ import { mapDrawing } from '../style';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { roadCanopyRevision } from '../roadStyle';
 import { roadCanopyRegions } from './roads';
-import { whiteWaterRevision } from '../whiteWater';
 import { RasterTileCache } from '../rasterTiles';
 import { StepwisePaint } from '../stepwisePaint';
 import type { PolyLayer } from '../scene';
@@ -59,7 +58,7 @@ export function createExactTiles(c: CartographyContext) {
     paint.revision = revision;
     return image;
   };
-  const semanticKeyOf = (groundWoods = !!deps.groundTrees?.()) => `${c.lookId}|${deps.semantic?.key() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${whiteWaterRevision()}|${groundWoods}`;
+  const semanticKeyOf = (groundWoods = !!deps.groundTrees?.()) => `${c.lookId}|${deps.semantic?.key() ?? ''}|${deps.roadStyle?.().emphasis ?? 1}|${deps.urbanPlan?.() !== false}|${groundWoods}`;
   /** Where each stepwise tile lies and at which density: the stand-in of the 3D drape and of the miniature. */
   const mapPyramid = new Map<string, { x: number; y: number; span: number; pixels: number; gutter: number; density: number; semantic: string; light: boolean }>();
   const tileFill = new StepwisePaint(now);

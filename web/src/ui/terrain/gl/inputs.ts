@@ -5,18 +5,19 @@
  * a restored context. Setters say what changed; the renderer bumps its content revision and redraws.
  */
 import { riverInstances, RIVER_INSTANCE_FLOATS } from '../riverProfiles';
-import { shoreRingPixels, shoreRingTexture } from '../../../../../rust/bridge/terrainForestBeach';
+import { shoreRingTexture } from '../../../../../rust/bridge/terrainForestBeach';
 import type { ForestField, ForestOccupation, LandDetail } from '../../../../../rust/bridge/terrainForest';
 import { lakeTextureData, seaDistanceSurface, type WaterSurface } from '../../../render/terrainWater';
 import { mapGpuLight, mapTextureCap } from '../../glContextRecovery';
 import { RetainedWaterSource } from '../retainedWater';
-import { heightAt, pushLayer, SurfaceSamplerCache } from '../layers';
+import { pushLayer } from '../layers';
+import { ShoreRing } from '../shoreRing';
 import type { InputChange } from '../revision';
 import { glTexture, releaseHeightLayer, uploadHeightLayer, type GlHeightLayer } from './resources';
 import { cappedForest, deleteForestTextures, forestTexture, forestTextures, glLandDetailUnit, OCCUPATION_PAD, occupationPatch, occupationWorldRects, patchForestTexture, type ForestTextures } from './forest';
 import type { Rect4 } from '../../../render/view';
 import { landBackdropTexture } from '../../../render/treeSymbols';
-import type { HeightLayer, OverlayLayer, RetainedWaterOptions, SurfaceSample, TerrainLook, WaterLayer } from '../contract';
+import type { HeightLayer, OverlayLayer, RetainedWaterOptions, WaterLayer } from '../contract';
 
 export class GlInputs {
   base?: GlHeightLayer;
@@ -28,7 +29,10 @@ export class GlInputs {
   overlay?: WebGLTexture;
   coastDistance?: WebGLTexture;
   seaSurface?: WaterSurface;
-  shoreRing?: { layer: object; revision: number; texture: WebGLTexture; x: number; y: number; width: number };
+  readonly shoreRing = new ShoreRing(
+    pixels => shoreRingTexture(this.gl, pixels),
+    texture => this.gl.deleteTexture(texture),
+  );
   /** Canonical Render3D forest field and applied occupation, sampled by world coordinates. */
   forest?: ForestTextures;
   occupation?: { data: ForestOccupation; texture: WebGLTexture };
@@ -45,7 +49,6 @@ export class GlInputs {
   /** The world boxes the last setForest changed (a local edit's occupation); undefined: the whole map. */
   forestRegion?: readonly Rect4[];
   readonly empty: WebGLTexture;
-  private readonly surface = new SurfaceSamplerCache();
   private waterInput?: WaterLayer;
   private overlayInput?: OverlayLayer;
   /** The paper map's lit land and its upload (setLandBackdrop). */
@@ -222,27 +225,8 @@ export class GlInputs {
     this.forestVersion++;
     return 'content';
   }
-  /** The baked shore ring and relief light of the base (CPU, shared with the 3D view), uploaded again when a bake for
-   * the light azimuth landed; `baked` runs when a later bake lands. */
-  updateShoreRing(azimuth: number, baked: () => void): void {
-    if (!this.base) return;
-    const pixels = shoreRingPixels(this.base.layer, azimuth, baked);
-    if (this.shoreRing?.layer !== this.base.layer || this.shoreRing.revision !== pixels.revision) {
-      if (this.shoreRing) this.gl.deleteTexture(this.shoreRing.texture);
-      const grid = pixels.grid;
-      this.shoreRing = { layer: this.base.layer, revision: pixels.revision, texture: shoreRingTexture(this.gl, pixels), x: grid.x, y: grid.y, width: grid.width };
-    }
-  }
-
-  createSurfaceSampler(look: TerrainLook): SurfaceSample | undefined {
-    if (!this.base) return undefined;
-    return this.surface.sampler(this.base.layer, this.details[this.details.length - 1]?.layer, look);
-  }
-  heightAt(x: number, y: number, floor: number): number | undefined {
-    return heightAt(this.details, this.base, floor, x, y);
-  }
-
   dispose(): void {
+    this.shoreRing.dispose();
     const gl = this.gl;
     this.release(this.base);
     this.details.forEach(this.release);

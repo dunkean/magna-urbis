@@ -16,6 +16,28 @@ export interface ShoreField {
   data: ArrayLike<number>;
 }
 type Region = { outer: Polygon; holes: Polygon[] };
+interface BoundaryRing {
+  pts: Polygon;
+  area: number;
+  box: readonly [number, number, number, number];
+}
+
+export function measureBoundaryRing(pts: Polygon): BoundaryRing {
+  let area = 0,
+    minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  pts.forEach((p, k) => {
+    const q = pts[(k + 1) % pts.length];
+    area += p.x * q.y - q.x * p.y;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  });
+  return { pts, area: Math.abs(area / 2), box: [minX, minY, maxX, maxY] };
+}
 
 const weights = (t: number): [number, number, number, number] => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
 const derivatives = (t: number): [number, number, number, number] => [-0.5 * (1 - t) ** 2, 1.5 * t * t - 2 * t, -1.5 * t * t + t + 0.5, 0.5 * t * t];
@@ -243,28 +265,21 @@ export function shoreRegions(field: ShoreField, width: number, sea: ArrayLike<nu
     if (key === start && ring.length >= 3) chains.push(ring);
   }
   const rings = chains
-    .map(chain => {
-      const pts = simplified(chain, cell * 0.02);
-      let area = 0,
-        minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      pts.forEach((p, k) => {
-        const q = pts[(k + 1) % pts.length];
-        area += p.x * q.y - q.x * p.y;
-        minX = Math.min(minX, p.x);
-        minY = Math.min(minY, p.y);
-        maxX = Math.max(maxX, p.x);
-        maxY = Math.max(maxY, p.y);
-      });
-      return { pts, area: Math.abs(area / 2), box: [minX, minY, maxX, maxY] as const };
-    })
+    .map(chain => measureBoundaryRing(simplified(chain, cell * 0.02)))
     .filter(r => r.pts.length >= 3 && r.area > cell * cell * 0.1)
     .sort((a, b) => b.area - a.area);
-  // Nesting by containment: even depth = sea region, odd depth = its island.
-  const placed: { ring: (typeof rings)[number]; depth: number; region?: Region }[] = [],
+  return nestBoundaryRings(rings);
+}
+
+/** Group descending-area rings by containment. The optional frame is the first outer region. */
+export function nestBoundaryRings(rings: readonly BoundaryRing[], frame?: Polygon): Region[] {
+  const placed: { ring: Pick<BoundaryRing, 'pts' | 'box'>; depth: number; region?: Region }[] = [],
     out: Region[] = [];
+  if (frame) {
+    const region = { outer: frame, holes: [] as Polygon[] };
+    out.push(region);
+    placed.push({ ring: { pts: frame, box: [-Infinity, -Infinity, Infinity, Infinity] }, depth: 0, region });
+  }
   for (const ring of rings) {
     const p = ring.pts[0];
     let parent: (typeof placed)[number] | undefined;

@@ -4,22 +4,17 @@ import type { RetainedWaterMaterial } from './decorWater';
 import { coastalRiverMouths } from '../render/riverMouths';
 import type { RoadConfig, RoadOutput, Settlement, SettlementRaster } from '../../../rust/bridge/settlements';
 
-/**
- * A "decor": the base layers the urban stages read, captured from Terrain Bench so quarters
- * and parcels can be prototyped without the terrain, water, settlement and road stages.
- * The raster is exactly the one Terrain Bench sends to Rust (`settlementRaster`), so the
- * same urban seed gives the same quarters in both benches.
- */
+/** Retained terrain, water, settlements and roads for the urban stages. */
 export interface DecorMeta {
   format: 'magna-decor';
   version: 1;
   id: string;
   label: string;
-  /** Free classification used by the bench filters (relief, coast, river, roads…). */
+  /** Classification tags (relief, coast, river, roads…). */
   tags: Record<string, string>;
   seed: string;
   width: number;
-  /** Terrain Bench query string that regenerates this decor. */
+  /** Terrain query string that regenerates this decor. */
   query: string;
   created: string;
   /** Optional recipe for reconstructing a retained raster without sharing its binary samples. */
@@ -27,7 +22,7 @@ export interface DecorMeta {
   settlements: Settlement[];
   roadConfig: RoadConfig | null;
   roads: RoadOutput | null;
-  /** Vector water (lakes and rivers at their physical widths) as Terrain Bench draws it, in metres. */
+  /** Vector water (lakes and rivers at their physical widths), in metres. */
   waterSvg: string;
   /** Render's lake material, produced by the same renderer as the live terrain. */
   waterMaterialSvg?: string;
@@ -107,7 +102,7 @@ export function decorColdStates(decor: Decor) {
   return [decor.meta.pipeline?.urban?.buildingState?.cold, decor.meta.pipeline?.urbanDraft?.buildingState?.cold].filter((state): state is NonNullable<typeof state> => !!state);
 }
 export interface DecorCodecOptions {
-  /** Same-origin history or the metadata header of a complete cold export only. */
+  /** Allow local references in the metadata header of a complete cold export. */
   localReferences?: true;
 }
 function requirePortable(decor: Decor, options?: DecorCodecOptions): void {

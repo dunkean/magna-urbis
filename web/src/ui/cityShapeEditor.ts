@@ -1,4 +1,4 @@
-/** City Bench shape editor: vertex handles over the city plan, for one quarter or
+/** City shape editor: vertex handles over the city plan, for one quarter or
  * one lot outline (spec `_agents_blackboard/OPUS_EDITS_SPEC.md` c.2).
  *
  * It is an SVG layer (`<g id="cityShapeEditor">`) appended to `#map`, in world

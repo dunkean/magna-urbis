@@ -29,6 +29,7 @@ import ExportWorker from '../export.worker?worker';
 import { migrateUrbanSeeds } from '../urbanSeeds';
 import { $ } from './dom';
 import { projectJob } from './projectWorkers';
+import { recipeExportRequest } from './recipeSharing';
 import { captureWorldPng } from './worldNavigation';
 
 export function createExportsActions(state: PageState, actions: PageActions) {
@@ -117,7 +118,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       });
     }
     const frame = area && orthographicExportFrame(area.rect, width);
-    const image = await state.client.exportBench(settings, resolved, width, layers, frame, world);
+    const image = await state.client.exportComposite(settings, resolved, width, layers, frame, world);
     try {
       setText($('#export-note'), 'Encoding PNG…');
       return await canvasPng(image);
@@ -162,7 +163,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     setText($('#export-note'), 'Preparing the map preview…');
     const bounds = { x: 0, y: 0, width: world.mapSize, height: world.mapSize };
     const { settings, resolved } = appearance;
-    const preview = await state.client.exportBench(settings, resolved, 960, layers, undefined, world);
+    const preview = await state.client.exportComposite(settings, resolved, 960, layers, undefined, world);
     let png: Blob;
     try {
       png = await canvasPng(preview);
@@ -210,7 +211,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const problem = gridProblem(frame);
     if (problem) throw new Error(problem);
     setText($('#export-note'), 'Rendering the VTT map…');
-    const canvas = await state.client.exportBench(appearance.settings, appearance.resolved, width, layers, frame, world);
+    const canvas = await state.client.exportComposite(appearance.settings, appearance.resolved, width, layers, frame, world);
     try {
       const png = await canvasPng(canvas);
       const obstacles = $<HTMLInputElement>('#export-vtt-building-walls').checked;
@@ -235,7 +236,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const area = { x: bounds.minX, y: bounds.minY, width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY };
     let texture: Uint8Array | undefined;
     if (layers.terrain !== false) {
-      const canvas = await state.client.exportBench(appearance.settings, appearance.resolved, width, { ...layers, city: false, labels: false }, frame, world);
+      const canvas = await state.client.exportComposite(appearance.settings, appearance.resolved, width, { ...layers, city: false, labels: false }, frame, world);
       try {
         texture = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer());
       } finally {
@@ -401,12 +402,9 @@ export function mountExports(state: PageState, actions: PageActions): void {
         actions.download(await captureWorldPng(state), `${name}.3d.png`);
       } else if (format === 'project' || format === 'recipe') {
         actions.download(
-          await projectJob<Blob>({
-            action: 'serialize',
-            settings: format === 'recipe' && state.world ? { ...state.settings, extent: state.world.mapSize, options: { ...state.settings.options, mapSize: state.world.mapSize } } : state.settings,
-            world: format === 'project' ? (state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world) : undefined,
-            mods: state.mods,
-          }),
+          await projectJob<Blob>(
+            format === 'recipe' ? recipeExportRequest(state.settings, state.mods, state.world?.mapSize) : { action: 'serialize', settings: state.settings, world: state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world, mods: state.mods },
+          ),
           `${name}.${format}.json`,
         );
       } else if (format === 'names') {

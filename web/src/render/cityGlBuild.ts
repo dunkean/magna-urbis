@@ -212,14 +212,14 @@ export function mergeTriangulations(parts: Array<{ result: CityGlTriangulation; 
  * cell, contiguous in the buffers, so a frame draws only the chunks in view (consecutive
  * visible chunks merge into one draw call). */
 export type CityGlBox4 = [number, number, number, number];
-export const CITY_GL_CELL = 512;
+const CITY_GL_CELL = 512;
 export interface CityGlChunk {
   key?: number;
   box: CityGlBox4;
   triangles: CityGlRange;
   lines: CityGlRange;
 }
-export interface CityGlFillLayer {
+interface CityGlFillLayer {
   features: [number, number];
   polygons: [number, number];
   triangles: CityGlRange;
@@ -235,7 +235,7 @@ export interface CityGlFillMesh {
   layers: Record<string, CityGlFillLayer>;
   featureCount: number;
 }
-export interface CityGlSourceLayer {
+interface CityGlSourceLayer {
   features: [number, number];
   polygons: [number, number];
   chunks: Array<{ key?: number; box: CityGlBox4; polygons: [number, number] }>;
@@ -264,7 +264,7 @@ export const grow4 = (c: CityGlBox4, b: CityGlBox4): void => {
   if (b[2] > c[2]) c[2] = b[2];
   if (b[3] > c[3]) c[3] = b[3];
 };
-export const cellKey = (b: CityGlBox4): number => (Number.isFinite(b[0]) ? (Math.floor((b[1] + b[3]) / 2 / CITY_GL_CELL) + 32768) * 65536 + Math.floor((b[0] + b[2]) / 2 / CITY_GL_CELL) + 32768 : -1);
+const cellKey = (b: CityGlBox4): number => (Number.isFinite(b[0]) ? (Math.floor((b[1] + b[3]) / 2 / CITY_GL_CELL) + 32768) * 65536 + Math.floor((b[0] + b[2]) / 2 / CITY_GL_CELL) + 32768 : -1);
 /** Items packed between two pauses of the resumable packers (about a millisecond of work). */
 const PACK_STEP = 256;
 /** Runs a resumable packer to its end (the synchronous packers are their steps run at once: same output). */
@@ -610,16 +610,6 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
   strokes.firstWithRank = firstWithRank;
   strokes.chunks = chunks;
   return strokes;
-}
-/** Walls: feature = wall index; pieces already stop at the gates. Width 2 m (palisade,
- * dashed) or 3.5 m, at least 2.4 px (1.6 px far, set by the renderer). */
-export function buildWallStrokes(scene: CityScene, origin: Point): CityGlStrokes {
-  const w = strokeWriter(scene.walls.reduce((s, wall) => s + wall.pieces.reduce((t, p) => t + Math.max(0, p.length - 1), 0), 0));
-  scene.walls.forEach((wall, i) => {
-    const palisade = wall.kind === 'palisade';
-    for (const piece of wall.pieces) putPolyline(w, piece, origin, palisade ? 2 : 3.5, 2.4, i, 0, true);
-  });
-  return { data: w.buffer.slice(0, w.n * STROKE_STRIDE * 4), count: w.n, firstWithRank: new Array(16).fill(0) };
 }
 /** Readable gardens (readableGardens.ts townGardens), chunk by chunk as the Canvas town strokes them: the paths
  * (feature 0), then the beds (feature 1), butt-ended strokes of their width in metres; one stroke chunk per garden chunk. */

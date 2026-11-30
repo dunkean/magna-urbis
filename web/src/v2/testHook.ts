@@ -415,7 +415,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         yard = api.summary().focus;
       let view: View = yard ? { cx: yard.x, cy: yard.y, scale: 7 } : cityFocusView(extent, w, h);
       if (kind === '2d-core') view = { ...view, scale: 1.4 };
-      // The frame stays inside the map (no band past its edge), as the bench's clampViewToMap.
+      // Keep the requested frame inside the map.
       const hw = w / (2 * view.scale),
         hh = h / (2 * view.scale);
       if (2 * hw < world.mapSize) view.cx = Math.max(hw, Math.min(world.mapSize - hw, view.cx));

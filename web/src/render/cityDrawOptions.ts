@@ -3,15 +3,11 @@ import { cityPaletteLook } from './style/cityPalette';
 import { clearCityGroundUnderCanopy } from './cityCanopy';
 import { groundRoadLook } from './composition';
 import { STYLE_SPECS } from './style';
-/** Canvas 2D `drawCity` options shared by the V2 (nativeCityMap) and City Bench (paintCity).
- * One function maps the resolved appearance to the options (V2 values), so both pages paint the same
- * parchment/ink/night frame. What is truly page-specific stays a parameter, never a fork:
- * the bench's diagnostic palettes and crop (`city`, `view`, `layers`), its comparison style,
- * its under-building pass (`beforeBuildings`), the V2's native house renderer, export switches. */
+/** Canvas options shared by the map and its exports. */
 import type { CityComponent, ResolvedAppearance } from './appearanceRecipe';
 import type { Box, CityDrawOptions, CityLayers, CityLod, CityView } from './cityCanvas';
 import { cityCanvasLayers } from './cityGlView';
-import type { CityGlFrame } from './cityGl';
+import type { CityGlFrame } from './city/gl/contract';
 import { terrainStyle } from './terrainStyle';
 import { buildingColors, type UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { cityCanopy, drawCityCanopy } from './cityGrove';
@@ -60,10 +56,7 @@ export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { s
 
 export interface CityDrawInput {
   appearance: ResolvedAppearance;
-  /** Display component: `appearance.city` on the V2, the bench look (diagnostic palette, layers) on the bench. */
   city: Pick<CityComponent, 'view' | 'palette' | 'width' | 'groundBlend' | 'textured'>;
-  /** Overrides `city.view` (bench comparisons). */
-  view?: CityView;
   frame: { viewport: Box; mpp: number; dpr: number };
   lod: CityLod;
   /** Layers requested for the frame (the page composes its visibility switches); the GL overlay split is applied here. */
@@ -88,7 +81,7 @@ export function cityDrawOptions(i: CityDrawInput): CityDrawOptions {
     mpp: i.frame.mpp,
     dpr: i.frame.dpr,
     lod: i.lod,
-    view: i.view ?? i.city.view,
+    view: i.city.view,
     palette: i.city.palette,
     layers: cityCanvasLayers(i.layers, i.glFrame),
     width: finite(i.city.width, 0.6, 0, 5),
@@ -116,12 +109,13 @@ export function finishCityFrame(
   ctx: CanvasRenderingContext2D,
   scene: CityScene,
   buildings: readonly PlacedBuilding[] | undefined,
-  o: { viewport: Box; mpp: number; view: CityView; palette: CityDrawOptions['palette']; visible: boolean; diagnostic: UrbanBuildingAppearance['diagnostic']; night: boolean; streets: boolean; compare?: boolean },
+  o: { viewport: Box; mpp: number; view: CityView; palette: CityDrawOptions['palette']; visible: boolean; diagnostic: UrbanBuildingAppearance['diagnostic']; night: boolean; streets: boolean },
 ): void {
-  if (o.visible && o.view === 'buildings' && o.diagnostic === 'none' && !o.compare) drawCityCanopy(ctx, cityCanopy(scene.layouts, buildings), o);
+  const showDetails = o.visible && o.view === 'buildings' && o.diagnostic === 'none';
+  if (showDetails) drawCityCanopy(ctx, cityCanopy(scene.layouts, buildings), o);
   if (o.night && o.diagnostic === 'none') drawNightTown(ctx, scene, o.viewport, o.mpp, !!cityPaletteLook(o.palette).engravedPlan, o.streets);
   // Underdark ornaments (webs, forges, spikes, guard towers) above the lights: the embers glow with the town's lamps.
-  if (o.visible && o.view === 'buildings' && o.diagnostic === 'none' && !o.compare) drawUnderdarkOrnaments(ctx, underdarkOrnaments(scene.layouts, buildings), { viewport: o.viewport, mpp: o.mpp, palette: o.palette, lit: o.night });
+  if (showDetails) drawUnderdarkOrnaments(ctx, underdarkOrnaments(scene.layouts, buildings), { viewport: o.viewport, mpp: o.mpp, palette: o.palette, lit: o.night });
 }
 
 /** Ground-plan options consumed by the shared 3D host, including ink roads at night. */

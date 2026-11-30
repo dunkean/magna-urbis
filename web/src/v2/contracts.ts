@@ -1,7 +1,6 @@
 import type { Options, World } from '../gen/types';
 import type { LayoutConfig, ParcelConfig } from '../../../rust/bridge/urbanConfig';
 import type { PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
-import type { HouseConfig } from '../../../rust/bridge/housesContract';
 import type { WasmThreadsInfo } from '../../../rust/bridge/wasmThreads';
 import type { MapStyle } from '../render/styles';
 import type { TerrainStyle } from '../render/terrainStyle';
@@ -38,7 +37,7 @@ export interface V2UrbanSettings extends V2UrbanControls {
 }
 
 /** Rendering preferences never change the retained terrain or settlement generation recipe. */
-export interface V2CityAppearance {
+interface V2CityAppearance {
   view?: CityView;
   palette?: CityPalette;
   buildingStyle?: UrbanBuildingStyle;
@@ -74,7 +73,7 @@ export interface V2Appearance {
   /** The original cartographic palette remains valid for all historical V2 projects. */
   style: MapStyle;
   terrainStyle?: TerrainStyle;
-  renderer?: 'classic' | 'bench';
+  renderer?: 'classic' | 'composite';
   contours?: boolean;
   landuse?: boolean;
   labels?: boolean;
@@ -93,7 +92,7 @@ export interface V2Appearance {
   rural?: import('../render/ruralDetails').RuralRenderOptions;
   fantasy?: FantasyOptions;
   city?: V2CityAppearance;
-  /** To test (31/10): one default table for 2D, 3D and the classic canvas (off = previous per-view defaults). */
+  /** Use the shared city and vegetation defaults for every render target. */
   unifiedDefaults?: boolean;
 }
 
@@ -108,7 +107,7 @@ export interface V2Settings {
   /** A stable settlement key, not its display name or array position. */
   local: Record<string, Partial<Options>>;
   generation: 'procedural' | 'neural';
-  /** Full bench terrain recipe; legacy Options remain the settlement/biome defaults. */
+  /** Terrain recipe. Options supply settlement and biome defaults. */
   terrain?: V2TerrainSettings;
   region?: V2RegionSettings;
   roadOverrides?: import('./roadOverrides').RoadOverrides;

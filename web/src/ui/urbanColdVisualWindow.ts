@@ -354,7 +354,7 @@ export async function openColdVisualSource(backend: BuildingChunkBackend, sceneI
   };
 }
 
-/** Original blocking API kept for B1–B3 and batch callers. CityBench B4 uses
+/** The blocking API serves batch callers. The viewport uses
  * openColdVisualSource directly and rebuilds the overview in the background. */
 export async function openColdVisualWindow(backend: BuildingChunkBackend, sceneId: string, options: ColdVisualOptions = {}) {
   const source = await openColdVisualSource(backend, sceneId, options);

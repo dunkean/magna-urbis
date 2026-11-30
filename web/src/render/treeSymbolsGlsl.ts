@@ -7,7 +7,7 @@ export const TREE_SYMBOL_SIZE = 128,
   TREE_SYMBOL_KINDS = 16,
   TREE_SYMBOL_LAYERS = 4 * TREE_SYMBOL_KINDS;
 /** Keep the engraved crowns legible as individual marks instead of a nearly solid canopy. */
-export const TREE_SYMBOL_DENSITY = 0.5,
+const TREE_SYMBOL_DENSITY = 0.5,
   TREE_SYMBOL_LIGHT_DENSITY = 0.3;
 /** Drawn reach of a symbol from its centre, as a share of its sprite half-side (`ext`, 10 glyph units): the engraved
  * crown (about 6.5 units) and its cast shadow (1.3 units, canopy.ts paintEngraved). A symbol is rooted only that far

@@ -10,7 +10,7 @@ import { DISTRICT_ROLES, districtRoleKey, SpatialBins, type CityScene, type City
 import type { SemanticLegendEntry, SemanticPatternId } from './legend';
 import { newPath } from './gpu/path';
 
-export interface SemanticBox {
+interface SemanticBox {
   minX: number;
   minY: number;
   maxX: number;
@@ -29,7 +29,7 @@ export interface RuralSemanticOptions extends SemanticDrawOptions {
   fieldStrips?: boolean;
 }
 
-export interface SemanticClass {
+interface SemanticClass {
   color: string;
   label: string;
   pattern: SemanticPatternId;
@@ -38,7 +38,7 @@ export interface SemanticClass {
  * Soft survey washes, not poster colours (user, 2026-11-13: cadastre "plus douces et moins flashy"); hue and lightness still part the classes.
  * Fields and forests carry no pattern: the ground already draws each field's furrows in its own direction (a global hatch crossed
  * them), and a forest is its tinted zone (tree dots over it doubled the sign). */
-export const RURAL_SEMANTIC: Readonly<Record<LandKind, SemanticClass>> = {
+const RURAL_SEMANTIC: Readonly<Record<LandKind, SemanticClass>> = {
   field: { color: '#d6b878', label: 'Arable land', pattern: 'none' },
   meadow: { color: '#b2cf95', label: 'Meadow land', pattern: 'none' },
   pasture: { color: '#a3a46e', label: 'Grazing land', pattern: 'dots' },
@@ -83,7 +83,7 @@ function mute(hex: string, t: number): string {
   );
 }
 /** District usage classes: the role palette (cityCanvas DISTRICT_ROLES), muted like the rural washes, plus public spaces and a fallback. */
-export const URBAN_SEMANTIC: Readonly<Record<string, SemanticClass>> = {
+const URBAN_SEMANTIC: Readonly<Record<string, SemanticClass>> = {
   ...Object.fromEntries(Object.entries(DISTRICT_ROLES).map(([role, { color }]): [string, SemanticClass] => [role, { color: mute(color, 0.4), label: URBAN_LABELS_EN[role] ?? role, pattern: 'none' }])),
   public: { color: '#c9d6a0', label: 'Public space', pattern: 'none' },
   other: { color: '#8f8a84', label: 'Other / unknown', pattern: 'none' },
@@ -330,7 +330,7 @@ export function drawRuralSemantic(ctx: CanvasRenderingContext2D, landuse: LandUs
 
 // ---------------------------------------------------------------- urban
 /** Usage class of a block: its district role, public spaces, else unknown. Reserve blocks are rural land, not city usage. */
-export function urbanClassOf(block: CityBlock): string | undefined {
+function urbanClassOf(block: CityBlock): string | undefined {
   if (block.kind.startsWith('reserve')) return undefined;
   const role = districtRoleKey(block.district?.role);
   if (role && URBAN_SEMANTIC[role]) return role;

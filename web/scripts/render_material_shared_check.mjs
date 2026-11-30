@@ -8,7 +8,7 @@ const url = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5187/v2.html';
 const output = resolve('out/render-material-shared');
 await mkdir(output, { recursive: true });
 const project = JSON.parse(await readFile(process.env.MAGNA_RENDER_FIXTURE ?? 'out/v2-rust-browser/06-native-houses.json', 'utf8'));
-project.settings.appearance = { style: 'atlas', terrainStyle: 'atlas', renderer: 'bench', labels: false, landuse: false };
+project.settings.appearance = { style: 'atlas', terrainStyle: 'atlas', renderer: 'composite', labels: false, landuse: false };
 const fixture = resolve(output, 'retained-atlas.json');
 await writeFile(fixture, JSON.stringify(project));
 const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

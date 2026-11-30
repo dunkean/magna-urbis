@@ -71,7 +71,7 @@ export function addRing(path: Path2D, ring: Vec2[]): void {
 }
 
 /** Bounds of a ring, kept with it (rings are immutable scene products). */
-export const ringBounds = new WeakMap<readonly Vec2[], Float64Array>();
+const ringBounds = new WeakMap<readonly Vec2[], Float64Array>();
 function boundsOf(ring: readonly Vec2[]): Float64Array {
   let b = ringBounds.get(ring);
   if (!b) {

@@ -13,7 +13,7 @@ export function readUrbanHouseModel(text: string, appliedMode?: 'strict' | 'insp
   if (!code) throw new Error('Le lien Maisons doit contenir un code replay.');
   const { config } = decodeHouseReplay(code);
   validateHouseConfig(config);
-  if (config.workshop && (config.mode !== 'fantasy_mix' || appliedMode !== 'fantasy')) throw new Error('house_config_workshop_mode : choisissez Fantasy dans le banc Maisons et appliquez le programme Fantasy du lieu avant d’implanter un preset libre.');
+  if (config.workshop && (config.mode !== 'fantasy_mix' || appliedMode !== 'fantasy')) throw new Error('house_config_workshop_mode : choisissez Fantasy dans le modèle de bâtiment et appliquez le programme Fantasy du lieu avant d’implanter un preset libre.');
   return structuredClone(config);
 }
 export function urbanHouseModelCode(config?: HouseConfig): string {

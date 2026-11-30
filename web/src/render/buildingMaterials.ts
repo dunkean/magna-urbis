@@ -4,7 +4,7 @@
  * the two atlases are fetched lazily, once, when a renderer first asks for them. */
 import manifestJson from './assets/materials/materials.json';
 
-export interface MaterialLayer {
+interface MaterialLayer {
   id: string;
   source: string;
   extent_m: number;

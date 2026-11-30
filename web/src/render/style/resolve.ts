@@ -29,7 +29,7 @@ import { DEFAULT_TERRAIN_LIGHTING, DEFAULT_TERRAIN_LAYERS } from '../terrainLigh
 import { styleTraits, type StyleTraits, type TerrainStyle } from '../terrainStyle';
 import { DEFAULT_ROOF_MODE } from '../roofMode';
 import { GROUND_STYLES, STYLE_SPECS } from './index';
-import { BUILDING_PRESENTATION, DEFAULT_CITY, DEFAULT_CITY_LAYERS, LEGACY_3D_CITY, LEGACY_3D_LAYERS, PRESET_DEFAULTS } from './defaults';
+import { BUILDING_PRESENTATION, DEFAULT_CITY, DEFAULT_CITY_LAYERS, PRESET_DEFAULTS } from './defaults';
 import type { LandKind } from '../../gen/types';
 
 const townPlanLayers = (t: TownPlan): Pick<CityLayers, 'quarters' | 'blocks' | 'parcels' | 'parcelOverlay'> => ({ quarters: t.districts, blocks: t.blocks, parcels: t.parcels, parcelOverlay: t.parcels });
@@ -61,7 +61,7 @@ export function applyComposition(a: AppearanceInput, c: CompositionRecipe, under
     ...groundVegetation,
     style: isMapStyle(variant) ? variant : !underdark && c.effects.ambience === 'night' ? 'night' : traits.paperMap ? 'parchment' : a.style,
     terrainStyle: variant,
-    renderer: 'bench',
+    renderer: 'composite',
     contours: look.town !== 'roads-only' && c.ground.contours,
     terrainLayers: { ...DEFAULT_TERRAIN_LAYERS, ...a.terrainLayers, relief: c.effects.relief, water: true },
     // The land-use painter is the physical look of the fields on a map ground: the semantic layer never switches it off.
@@ -167,18 +167,7 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
   const diagnostic: DiagnosticId | 'none' = preview ? 'elevation' : (a?.diagnostic ?? 'none');
   const groundStyle: TerrainStyle = diagnostic === 'elevation' ? 'copernicus' : styleId,
     groundTraits = styleTraits(groundStyle);
-  const path: RenderPath = spec.path
-    ? spec.path
-    : preview
-      ? 'composite'
-      : a?.renderer === 'classic'
-        ? 'classic'
-        : a?.renderer === 'bench'
-          ? 'composite'
-          : // A style picked in the terrain look selector (terrainStyle) is drawn by the composite renderer, map palettes included.
-            a?.terrainStyle !== undefined || traits.family !== 'map' || diagnostic !== 'none' || capabilities.nativeCities
-            ? 'composite'
-            : 'classic';
+  const path: RenderPath = spec.path ? spec.path : preview ? 'composite' : (a?.renderer ?? (a?.terrainStyle !== undefined || traits.family !== 'map' || diagnostic !== 'none' || capabilities.nativeCities ? 'composite' : 'classic'));
 
   // Global effects live in the recipe; a caller without one keeps the neutral defaults.
   const effects = appearance?.composition?.effects;
@@ -193,9 +182,7 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     lakes: a?.lakes ?? true,
     oxbows: a?.oxbows ?? true,
   };
-  const unified = a?.unifiedDefaults === true,
-    legacy3d = !unified && target === 'view3d';
-  // Previously the classic 2D canvas drew classic vegetation symbols by default; export and composite used the canopy.
+  const unified = a?.unifiedDefaults === true;
   const symbols = a?.vegetation ?? (!unified && target === 'view2d' && path === 'classic' ? 'classic' : 'canopy');
   const forest = { ...a?.forest };
   const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark);
@@ -222,17 +209,18 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     rural: Object.freeze({ visiblePaddocks: a?.rural?.visiblePaddocks ?? false, concreteFieldBoundaries: a?.rural?.concreteFieldBoundaries ?? false }),
   };
   const c = a?.city;
+  const perspective = !unified && target === 'view3d' ? DEFAULT_CITY.perspective : undefined;
   const city: CityComponent = {
     visible: a?.buildings ?? true,
     textured: a?.textured ?? false,
-    view: c?.view ?? (legacy3d ? LEGACY_3D_CITY.view : DEFAULT_CITY.view),
-    palette: c?.palette ?? (legacy3d ? LEGACY_3D_CITY.palette : DEFAULT_CITY.palette),
+    view: c?.view ?? perspective?.view ?? DEFAULT_CITY.view,
+    palette: c?.palette ?? perspective?.palette ?? DEFAULT_CITY.palette,
     buildingStyle: c?.buildingStyle ?? DEFAULT_CITY.buildingStyle,
     diagnostic: c?.diagnostic ?? DEFAULT_CITY.diagnostic,
-    layers: { ...(legacy3d ? LEGACY_3D_LAYERS : DEFAULT_CITY_LAYERS), ...c?.layers },
+    layers: { ...DEFAULT_CITY_LAYERS, domains: perspective?.domains ?? DEFAULT_CITY_LAYERS.domains, ...c?.layers },
     groundBlend: c?.groundBlend ?? DEFAULT_CITY.groundBlend,
     painted: c?.painted ?? (traits.paintedCityByDefault || styleTraits(c?.ground ?? '').paintedCityByDefault),
-    opacity: c?.opacity ?? (legacy3d ? LEGACY_3D_CITY.opacity : DEFAULT_CITY.opacity),
+    opacity: c?.opacity ?? perspective?.opacity ?? DEFAULT_CITY.opacity,
     width: c?.width ?? DEFAULT_CITY.width,
     ground: c?.ground ?? (traits.ground3d ? (styleId as CityGround) : 'map'),
     plan: !roadsOnly && (c?.plan ?? DEFAULT_CITY.plan),

@@ -11,9 +11,9 @@ import type { Layout, MoatRun, Point } from '../../../rust/bridge/urban';
 import { pathDistance, runStrip, stationCount, stationWidth } from './moatLine';
 
 /** A regional deck whose middle lies this close (m) to the band between a curtain and its counterscarp is the town's. */
-export const MOAT_DECK_MARGIN = 6;
+const MOAT_DECK_MARGIN = 6;
 /** A captured stream runs at most the moat width + the berm + this (m) beyond the outer lip. */
-export const MOAT_CAPTURE_REACH = 60;
+const MOAT_CAPTURE_REACH = 60;
 
 /** Where a course is cut: on its segment `segment` (vertex `segment` to the next), at `t` along it. */
 export interface CourseCut {

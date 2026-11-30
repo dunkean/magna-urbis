@@ -1,4 +1,4 @@
-/** City Bench one-glance summary: what was requested, what the native plan
+/** City summary: what was requested, what the native plan
  * resolved, and what the land and admitted buildings actually support.
  * Pure: reads only the applied plan, its programme and the placement scene. */
 import type { Layout, UrbanProgramme } from '../../../rust/bridge/urban';

@@ -10,7 +10,7 @@ import { PASSES, type PassName } from '../../v2/passes/pass';
 import type { ExactFrameLayers } from '../../v2/display/exactFrame';
 import type { NativeCityMapStats } from '../../v2/nativeCityMap';
 
-export type StylePresentation =
+type StylePresentation =
   | { presenter: 'none' | 'previous-frame' }
   | { presenter: 'classic'; worker: boolean }
   | { presenter: 'minimal'; view: View; contours?: 'webgl2' | 'canvas2d'; cpuMs: number }

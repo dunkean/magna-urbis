@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TREE_FAMILIES, treeDwelling, treeCrownFaces } from '../src/render/cityTrees';
 import { buildingRoof, pieceTop, pieceVolumes, readMassing, type MassingPiece } from '../src/render/cityMassing';
-import { silhouetteBuilding, surfaceArea } from '../src/render/city3dMeshes';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
+import { surfaceArea } from '../src/render/city3d/roofGeometry';
 import { buildCityBuildings } from '../src/render/cityCanvas';
 import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';

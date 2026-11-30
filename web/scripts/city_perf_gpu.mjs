@@ -1,6 +1,6 @@
 // From web/ (Vite dev server running on :5173):
 //   node scripts/city_perf_gpu.mjs [--data out/city-perf/native] [--map city-01-river-plain-l] [--scales 1,10] [--gpu] [--out out/city-perf/gpu]
-// GPU city renderer (src/render/cityGl.ts) vs the Canvas 2D renderer (drawCity of
+// GPU city renderer (src/render/city/gl/renderer.ts) vs the Canvas 2D renderer (drawCity of
 // src/render/cityCanvas.ts, imported read-only), on the same scene objects:
 // the saved 100k plan (layout, partition, placement requests → silhouettes, written by
 // city_perf_native.mjs or city_replay.mjs) and N× tiled copies (10× = synthetic 1M).
@@ -95,8 +95,8 @@ try {
   const report = { map, gpu, unthrottled, renderer, scales: [] };
   for (const scale of scales) {
     const result = await page.evaluate(
-      async ({ scale, mods, gpu, views }) => {
-        const [cc, cg] = await Promise.all(mods.map(m => import(m)));
+      async ({ scale, canvasModule, rendererModule, hostModule, gpu, views }) => {
+        const [cc, { createCityGlRenderer }, { cityGlOverlayLayers }] = await Promise.all([import(canvasModule), import(rendererModule), import(hostModule)]);
         const input = await (await fetch('/__perf/data.json')).json();
         // Tile: copies side by side, each offset by the city extent.
         const pts = input.layout.blocks.flatMap(b => b.shape.outer),
@@ -157,7 +157,7 @@ try {
         const c2 = document.getElementById('c2'),
           cgl = document.getElementById('gl'),
           ov = document.getElementById('ov');
-        const renderer = cg.createCityGlRenderer(cgl, { allowSoftware: true });
+        const renderer = createCityGlRenderer(cgl, { allowSoftware: true });
         // Build: single thread, then with workers (the main-thread time is what blocks the UI).
         const longTasks = [];
         const obs = new PerformanceObserver(l => {
@@ -193,7 +193,7 @@ try {
         const fitMpp = Math.max((ex.maxX - ex.minX) / W, (ex.maxY - ex.minY) / H) * 1.05;
         const box = (x, y, mpp) => ({ minX: x - (W / 2) * mpp, minY: y - (H / 2) * mpp, maxX: x + (W / 2) * mpp, maxY: y + (H / 2) * mpp });
         const layers = { reserve: false, allocated: false, centers: false, domains: true, quarters: false, blocks: true, streets: true, enclosures: true, parcels: true, gardens: true, places: true, fronts: false, axes: false, access: false };
-        const overlayLayers = cg.cityGlOverlayLayers(layers);
+        const overlayLayers = cityGlOverlayLayers(layers);
         const raf = () => new Promise(r => requestAnimationFrame(r));
         const ctx = c2.getContext('2d'),
           octx = ov.getContext('2d');
@@ -344,7 +344,7 @@ try {
         window.__dispose = () => renderer.dispose();
         return res;
       },
-      { scale, mods: [fs('src/render/cityCanvas.ts'), fs('src/render/cityGl.ts')], gpu, views },
+      { scale, canvasModule: fs('src/render/cityCanvas.ts'), rendererModule: fs('src/render/city/gl/renderer.ts'), hostModule: fs('src/render/city/gl/hostTools.ts'), gpu, views },
     );
     report.scales.push(result);
     const r = v => (typeof v === 'number' ? Math.round(v * 10) / 10 : v);

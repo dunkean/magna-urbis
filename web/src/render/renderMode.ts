@@ -1,6 +1,6 @@
-/** Render mode of the city display and frame statistics for the bench.
+/** Render mode and frame statistics for the city display.
  * `render=gpu|cpu|auto`: URL parameter, persisted in localStorage. gpu draws everything WebGL2 can
- * (only comparisons and the parchment hatching stay on Canvas 2D), cpu forces the Canvas 2D path,
+ * where the plan supports it, cpu forces the Canvas 2D path,
  * auto uses WebGL2 whenever the frame allows it. */
 export type RenderMode = 'gpu' | 'cpu' | 'auto';
 export interface RenderStats {
@@ -9,11 +9,7 @@ export interface RenderStats {
   ms: number;
   drawCalls: number;
   frames: number;
-  /** Fill/street/building primitives Canvas 2D still painted in the last city frame (0 in a GL frame). */
-  canvas2dFills?: number;
   reason?: string;
-  /** Last 3D building pass: draw calls, drawn sectors, triangles. */
-  buildings3d?: { drawCalls: number; sectors: number; triangles: number };
 }
 const KEY = 'magna.renderMode';
 const valid = (v: unknown): v is RenderMode => v === 'gpu' || v === 'cpu' || v === 'auto';
@@ -57,14 +53,6 @@ export const onRenderMode = (fn: () => void): (() => void) => {
   return () => listeners.delete(fn);
 };
 
-/** Why Canvas 2D still draws the plan although the mode allows WebGL (null: GL draws). */
-export function cityGlBlocker(o: { mode: RenderMode; compare: boolean; parchment: boolean; ready: boolean }): string | null {
-  if (o.mode === 'cpu') return 'mode-cpu';
-  if (o.compare) return 'comparison';
-  if (o.parchment) return 'parchment';
-  if (!o.ready) return 'gl-not-ready';
-  return null;
-}
 const stats: RenderStats = { path: 'cpu', mode: 'auto', ms: 0, drawCalls: 0, frames: 0 };
 export function reportRenderStats(patch: Partial<RenderStats>): RenderStats {
   Object.assign(stats, patch, { mode: getRenderMode(), frames: stats.frames + (patch.path ? 1 : 0) });

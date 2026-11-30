@@ -1,17 +1,12 @@
 /**
  * The plan path of the town's look: where the GPU plan renderer on its own canvas reads the look differently.
  *
- * Who: gl/renderer.ts `createCityGlRenderer` (through cityGlView.ts): City Bench, and the V2's exact output of the
- * drawn plans — palettes growth, atlas, ink, and terrain with ink roads; never parchment, flat footprints, natural
- * roads, night or the painted style (cityContract.cityGlBlockReason keeps those on the Canvas town). The live town
- * (the compositor's layer) and the Canvas town read the look without these differences.
- *
- * Why it exists: captures and sheets of those looks are made of this renderer, so its values are kept as they are
- * until the owner decides to align them. Each difference is a rule marked `planPath` where the look states it:
+ * The exact-frame renderer (cityGlView.ts) uses these rules for its selected plan looks.
+ * The live compositor and the Canvas town have their own drawing rules for these cases:
  *
  *  1. planLook.planFrame      raw ground washes on the terrain palette (no natural-ground cap), no slush on squares.
  *  2. planLook.blockOps       no block wash on the terrain palette when blended (outlines stay).
- *  3. planLook.blockOps/parcelOps   render background of City Bench (`painted`): district-tinted yards, paved squares.
+ *  3. planLook.blockOps/parcelOps   painted plans: district-tinted yards, paved squares.
  *  4. buildingLook.buildingBody     wall base without the wall tint a building asks for; `painted`: dark party-wall
  *                                   edges at 0.8, pale landmark edges.
  *  5. buildingLook.roofPansShown    pans and cast shadows in every view (shaded by the body colour in the roles view
@@ -27,22 +22,14 @@
  * 10. the canals are left to the Canvas overlay drawn above this renderer (gl/hostTools.cityGlOverlayLayers).
  * 11. gl/styleTables.planColorsSteps   flat footprints show in the buildings and roles views only.
  */
-import { GROUND_STYLES } from '../style';
-import type { TerrainStyle } from '../terrainStyle';
 import { cityPaletteLook } from '../style/cityPalette';
 import type { CityBuilding, CityPalette, CityRoofs, CityView } from './model/contract';
 import type { RenderColors } from '../customColors';
 import { planRoofColor, planShade } from '../cityBuildingPalette';
 
-/** Older plan hosts can select a ground for the town backdrop independently of the map. */
-export const paintedTownBackdrop = (): boolean => {
-  const style = globalThis.document?.documentElement.dataset.cityBackground;
-  return !!(style && GROUND_STYLES[style as TerrainStyle]?.paintedTownBackdrop);
-};
-
 /** Present on a frame of the plan path. */
 export interface PlanPath {
-  /** Render background of City Bench: painted yards, squares and building edges. */ painted: boolean;
+  /** Painted yards, squares and building edges. */ painted: boolean;
 }
 /** Alpha byte 253 in a fill colour table marks a paved square of the render background: the paved pass of the GPU
  * plan draws its setts and wear (close level only). Visually opaque. */

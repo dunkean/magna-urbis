@@ -25,7 +25,7 @@ export interface ExportFrame {
 }
 
 /** Layers submitted by an exact paint, keyed by its actual presentation surface. */
-export type ExactFrameLayer = 'ground' | 'wash' | 'water' | 'export ground' | 'contours' | 'rural land use' | 'overlay' | 'stamps' | 'city' | 'text';
+type ExactFrameLayer = 'ground' | 'wash' | 'water' | 'export ground' | 'contours' | 'rural land use' | 'overlay' | 'stamps' | 'city' | 'text';
 export interface ExactFrameLayers {
   order: ExactFrameLayer[];
   groundWoods: boolean;

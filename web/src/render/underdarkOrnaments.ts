@@ -1,3 +1,4 @@
+import { newellNormal } from './faceNormal';
 import { cityPaletteLook } from './style/cityPalette';
 /** Underdark town ornaments (display only): drow spider webs strung between their tall towers, out to the cave floor
  * and over a couple of squares; duergar forge vents with an ember glow, iron spikes along the roofs of their keeps and
@@ -5,8 +6,7 @@ import { cityPaletteLook } from './style/cityPalette';
  *
  * One derivation from the layouts and the placed buildings (`underdarkOrnaments`, cached per input pair) feeds the 2D plan
  * (`drawUnderdarkOrnaments`, called by the shared `finishCityFrame`) and the volumes (`city3dUnderdarkOrnaments`, built
- * once with the other structures: V2's world volumes in v2/display/worldVolumes.ts, City Bench's `mountCity3d`), so V2,
- * City Bench and the render board draw the same ornaments.
+ * by v2/display/worldVolumes.ts alongside the other town structures).
  * Deterministic: everything hashes on the layout key and building ids, never on draw order.
  * Budget: a web is at most ~180 triangles, a forge 14, a spike 2, a guard tower ~40; their volumes are `minor`, so the
  * 3D overview LOD drops them with the chimneys. Ember faces use the lit-opening material: they glow only when the
@@ -18,16 +18,16 @@ import { polygonArea } from '../gen/core/geom';
 import { MINOR_VOLUME_ROLE, building3dHeight, type Building3dVisual } from './urbanBuildingGeometry';
 
 /** Culture data: which ornaments a town of the culture carries. */
-export const UNDERDARK_ORNAMENTS: Readonly<Record<string, { webs?: boolean; forges?: boolean; spikes?: boolean; guards?: boolean }>> = { 'drow-enclave': { webs: true }, 'duergar-hold': { forges: true, spikes: true, guards: true } };
+const UNDERDARK_ORNAMENTS: Readonly<Record<string, { webs?: boolean; forges?: boolean; spikes?: boolean; guards?: boolean }>> = { 'drow-enclave': { webs: true }, 'duergar-hold': { forges: true, spikes: true, guards: true } };
 
 /** A web anchor: on a building (`rise` = share of its height) or on the floor (`rise` in metres above the ground). */
-export interface WebAnchor {
+interface WebAnchor {
   x: number;
   y: number;
   rise: number;
   building?: string;
 }
-export interface OrnamentWeb {
+interface OrnamentWeb {
   id: string;
   kind: 'span' | 'canopy';
   frame: WebAnchor[];
@@ -35,7 +35,7 @@ export interface OrnamentWeb {
   turns: number;
   seed: number;
 }
-export interface OrnamentForge {
+interface OrnamentForge {
   id: string;
   building: string;
   x: number;
@@ -45,13 +45,13 @@ export interface OrnamentForge {
   normal: Point;
   ring: Point[];
 }
-export interface OrnamentSpikes {
+interface OrnamentSpikes {
   id: string;
   building: string;
   points: { x: number; y: number; ux: number; uy: number }[];
   ring: Point[];
 }
-export interface OrnamentGuard {
+interface OrnamentGuard {
   id: string;
   x: number;
   y: number;
@@ -278,7 +278,7 @@ function drowWebs(layout: Layout, items: Item[], out: UnderdarkOrnaments & { hei
 }
 
 /** Threads of a web from its frame in 3D (2D drops z): the frame, the radials and one spiral from the hub outwards. */
-export function webThreads(web: OrnamentWeb, frame: readonly { x: number; y: number; z: number }[]): { x: number; y: number; z: number }[][] {
+function webThreads(web: OrnamentWeb, frame: readonly { x: number; y: number; z: number }[]): { x: number; y: number; z: number }[][] {
   const m = frame.length;
   if (m < 3) return [];
   const perim: number[] = [0];
@@ -513,7 +513,7 @@ export interface OrnamentDrawOptions {
   /** Lamps on (shared Underdark lights decision). */ lit: boolean;
 }
 /** Webs and spikes from this scale down (m per pixel); forges and guard towers from FAR_MPP. */
-export const ORNAMENT_NEAR_MPP = 1.2,
+const ORNAMENT_NEAR_MPP = 1.2,
   ORNAMENT_FAR_MPP = 2.2;
 const WEB_PATHS = new WeakMap<OrnamentWeb, Path2D>();
 const disc = (path: Path2D, x: number, y: number, r: number): void => {
@@ -791,20 +791,9 @@ export function city3dUnderdarkOrnaments(plan: UnderdarkOrnaments, heightAt?: (x
     const threads = webThreads(web, frame);
     if (!threads.length) continue;
     // Newell normal of the frame: the plane the silk ribbons lie in.
-    let nx = 0,
-      ny = 0,
-      nz = 0;
-    for (let i = 0; i < frame.length; i++) {
-      const a = frame[i],
-        b = frame[(i + 1) % frame.length];
-      nx += (a.y - b.y) * (a.z + b.z);
-      ny += (a.z - b.z) * (a.x + b.x);
-      nz += (a.x - b.x) * (a.y + b.y);
-    }
-    const nl = Math.hypot(nx, ny, nz) || 1,
-      n: [number, number, number] = nl > 1e-6 ? [nx / nl, ny / nl, nz / nl] : [0, 0, 1];
+    const normal = newellNormal(frame, 'silk')!;
     const mesh: Mesh = { vertices: [], faces: [], edges: [], groups: [] };
-    for (const thread of threads) for (let i = 1; i < thread.length; i++) ribbon(mesh, thread[i - 1], thread[i], n, thread === threads[0] ? 0.22 : 0.15);
+    for (const thread of threads) for (let i = 1; i < thread.length; i++) ribbon(mesh, thread[i - 1], thread[i], normal, thread === threads[0] ? 0.22 : 0.15);
     const roof: Shape[] = [{ outer: frame.map(p => ({ x: p.x, y: p.y })), holes: [] }];
     out.push(placed(`city3d-underdark:web:${web.id}`, web.kind, mesh, [], roof, low, high, { x: frame[0].x, y: frame[0].y }));
   }

@@ -49,7 +49,7 @@ try {
       const draw = MapRenderer.prototype[name];
       if (!draw) continue;
       MapRenderer.prototype[name] = function (...args) {
-        window.__activeBench = this;
+        window.__activeComposite = this;
         const t = performance.now(),
           result = draw.apply(this, args);
         window.__displayProbe.frames.push({ kind: name, at: t, ms: performance.now() - t, w: args[1], h: args[2], view: args[0] });
@@ -118,7 +118,7 @@ try {
     if (!baseline) {
       const parity = await page.evaluate(() => {
         console.log('display-check: capture reference');
-        const renderer = window.__activeBench,
+        const renderer = window.__activeComposite,
           last = window.__displayProbe.frames.filter(f => f.w > 200).at(-1);
         const dpr = devicePixelRatio,
           canvas = document.createElement('canvas');
@@ -147,26 +147,6 @@ try {
     }
   }
   if (!baseline) {
-    const selector = '[data-setting-path="appearance.renderer"]';
-    await page.locator('#family-tab-map').click();
-    console.log('renderer controls', await page.locator(selector).count());
-    await page.locator(selector).evaluate(e => {
-      for (let p = e.parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true;
-    });
-    await page.locator(selector).evaluate(e => {
-      e.value = 'classic';
-      e.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    console.log('switching to classic');
-    await page.waitForFunction(() => document.querySelector('#map-canvas').dataset.renderer === 'Classic Canvas' && !document.querySelector('#map-canvas').dataset.presentation, undefined, { timeout: 15000 });
-    assert.equal(await page.locator('.viewer-direct').count(), 0);
-    await page.mouse.wheel(0, -80);
-    await page.waitForTimeout(150);
-    await page.locator(selector).evaluate(e => {
-      e.value = 'bench';
-      e.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await page.waitForFunction(() => document.querySelector('#render-status').hidden && document.querySelector('#map-canvas').dataset.presentation === 'direct');
     await page.setViewportSize({ width: 1100, height: 780 });
     await page.waitForTimeout(200);
     const dimensions = await page.locator('#map').evaluate(el => {
@@ -176,7 +156,7 @@ try {
     assert.equal(dimensions.cw, Math.round(dimensions.w * dimensions.dpr));
     assert.equal(dimensions.ch, Math.round(dimensions.h * dimensions.dpr));
     assert.equal(await page.evaluate(() => window.__displayProbe.jobs), 0);
-    report.transitions = { classicRoundTrip: true, resize: dimensions };
+    report.transitions = { resize: dimensions };
     if (process.argv.includes('--exports')) {
       await page.locator('#export-open').click();
       await page.locator('#export-format').selectOption('png');

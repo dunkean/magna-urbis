@@ -5,9 +5,9 @@ import type { MaterialSlots, Point, Surface } from '../../../rust/bridge/housesC
 import type { ArchitectureCulture, ArchitectureFunction, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import { retainedProgrammeOutcome, type RetainedProgrammeOutcome } from './programmeOutcome';
 
-export type BuildingValidation = 'preview' | 'plan_only' | 'native';
+type BuildingValidation = 'preview' | 'plan_only' | 'native';
 /** Optional city metadata; planned households are separate from native capacity. */
-export interface BuildingInspectionProgramme {
+interface BuildingInspectionProgramme {
   role?: string;
   archetype?: string;
   district_role?: string;
@@ -180,4 +180,3 @@ export function describeUrbanBuilding(building: PlacedBuilding, styles?: Buildin
 }
 
 /** Short alias for callers that already use inspection terminology. */
-export const inspectBuilding = describeUrbanBuilding;

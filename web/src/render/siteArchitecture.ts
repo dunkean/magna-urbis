@@ -6,7 +6,7 @@ import { roleFamily } from './city/planLook';
 import type { FrontDesign, HouseFront } from './houseFrontKit';
 
 /** The engine can split a single rural monument into a nave, belfry, boundary walls, etc. */
-export interface SitePart {
+interface SitePart {
   use: string;
   form: string;
   installation?: boolean;

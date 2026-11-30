@@ -185,7 +185,7 @@ function start(): void {
     iconLabel(housesButton, 'Generate architectural houses', 'houses');
   }
 
-  // Local profiling uses the same V2 native engine as the studio and the benches.
+  // Local profiling uses the same native engine as V2.
   const local = current.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(current.hostname);
   const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && current.searchParams.get('threads') !== 'off';
   let fromDetailed = false;

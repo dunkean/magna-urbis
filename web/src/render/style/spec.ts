@@ -57,7 +57,6 @@ export interface GroundSpec {
   shadedLandBackdrop?: true;
   fieldStrips?: true;
   townMaterial?: TerrainStyle;
-  paintedTownBackdrop?: true;
   thinnedRiverThreads?: true;
   naturalWaterDetail?: true;
   riverInk?: RiverInkSpec;

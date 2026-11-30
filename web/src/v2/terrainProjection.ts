@@ -1,4 +1,4 @@
-/** Adapt an already computed bench overview. No relief, drainage or river is regenerated here. */
+/** Project the retained terrain, drainage and water overview onto the V2 map. */
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import type { ForestField } from '../../../rust/bridge/terrainForest';
 import type { TerrainLayer, World, Polygon, River } from '../gen/types';
@@ -7,12 +7,11 @@ import { forCellsNearPolyline } from '../gen/core/field';
 import { vectorizeRegions } from '../../../rust/bridge/landuseNative';
 import { marchingSquares } from '../gen/terrain/contour';
 import { parseCaveTunnels } from '../gen/terrain/caveTunnels';
-import { pointInRing } from '../gen/geo/poly';
 import { lakeShores, riverWidths } from '../ui/vectorWaterRender';
 import { lakeSample } from '../ui/lakeGeometry';
 import { waterRings } from '../../../rust/bridge/urbanGeography';
 import { channelWidth } from '../ui/riverVectors';
-import { shoreRegions } from './shoreline';
+import { measureBoundaryRing, nestBoundaryRings, shoreRegions } from './shoreline';
 
 export interface V2TerrainLayer extends TerrainLayer {
   v2ModificationBase?: { n: number; height: Float32Array };
@@ -103,19 +102,7 @@ function isoRegions(field: Float32Array, n: number, cell: number, pad: number): 
   const rings = marchingSquares(padded, m, m, 0.5, cell, -cell / 2, -cell / 2)
     .filter(c => c.closed && c.pts.length >= 3)
     .map(c => {
-      let area = 0,
-        minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      c.pts.forEach((p, i) => {
-        const q = c.pts[(i + 1) % c.pts.length];
-        area += p.x * q.y - q.x * p.y;
-        minX = Math.min(minX, p.x);
-        minY = Math.min(minY, p.y);
-        maxX = Math.max(maxX, p.x);
-        maxY = Math.max(maxY, p.y);
-      });
+      const ring = measureBoundaryRing(c.pts);
       // Two Chaikin passes round the cell facets (a quarter-cell displacement at most).
       let pts = c.pts as Polygon;
       for (let k = 0; k < 2; k++)
@@ -126,46 +113,22 @@ function isoRegions(field: Float32Array, n: number, cell: number, pad: number): 
             { x: p.x * 0.25 + q.x * 0.75, y: p.y * 0.25 + q.y * 0.75 },
           ];
         });
-      return { pts, area: Math.abs(area / 2), box: [minX, minY, maxX, maxY] };
+      ring.pts = pts;
+      return ring;
     })
     .filter(r => r.area > cell * cell * 0.1)
     .sort((a, b) => b.area - a.area);
-  const placed: { ring: (typeof rings)[number]; depth: number; region?: { outer: Polygon; holes: Polygon[] } }[] = [],
-    out: { outer: Polygon; holes: Polygon[] }[] = [];
   // An inside value beyond the edge: the map border itself is the outer ring of every top-level contour.
   if (pad > 0.5) {
-    const e = n * cell + cell / 2,
-      frame: Polygon = [
-        { x: -cell / 2, y: -cell / 2 },
-        { x: e, y: -cell / 2 },
-        { x: e, y: e },
-        { x: -cell / 2, y: e },
-      ];
-    const region = { outer: frame, holes: [] as Polygon[] };
-    out.push(region);
-    placed.push({ ring: { pts: frame, area: e * e, box: [-Infinity, -Infinity, Infinity, Infinity] }, depth: 0, region });
+    const e = n * cell + cell / 2;
+    return nestBoundaryRings(rings, [
+      { x: -cell / 2, y: -cell / 2 },
+      { x: e, y: -cell / 2 },
+      { x: e, y: e },
+      { x: -cell / 2, y: e },
+    ]);
   }
-  for (const ring of rings) {
-    const p = ring.pts[0];
-    let parent: (typeof placed)[number] | undefined;
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const b = placed[i].ring.box;
-      if (p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3] && pointInRing(placed[i].ring.pts, p)) {
-        parent = placed[i];
-        break;
-      }
-    }
-    const depth = parent ? parent.depth + 1 : 0;
-    if (depth % 2 === 0) {
-      const region = { outer: ring.pts, holes: [] as Polygon[] };
-      out.push(region);
-      placed.push({ ring, depth, region });
-    } else {
-      parent!.region!.holes.push(ring.pts);
-      placed.push({ ring, depth });
-    }
-  }
-  return out;
+  return nestBoundaryRings(rings);
 }
 function riverClass(width: number): NonNullable<River['cls']> {
   return width >= 60 ? 'major' : width >= 12 ? 'river' : width >= 3 ? 'stream' : 'brook';
@@ -176,7 +139,7 @@ export function projectEngineTerrain(data: TerrainData): V2TerrainLayer {
     length = n * n,
     width = data.width,
     cell = width / n;
-  if (data.x !== 0 || data.y !== 0 || !Number.isInteger(n) || data.height.length !== length || !data.height.every(Number.isFinite)) throw new Error('An entire finite bench overview is required.');
+  if (data.x !== 0 || data.y !== 0 || !Number.isInteger(n) || data.height.length !== length || !data.height.every(Number.isFinite)) throw new Error('An entire finite terrain overview is required.');
   const height = { w: n, h: n, cell, data: data.height.slice() };
   const water = new Uint8Array(length),
     sea = new Uint8Array(length),

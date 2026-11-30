@@ -63,7 +63,7 @@ const paletteIdOf = (pal: Palette): number => {
 type FurrowPaths = { holder: Path2D; strips: Path2D; lines?: Path2D };
 export type DrawMode = 'all' | 'map' | 'overlays' | 'ground';
 
-export const emptyStats = (): FrameStats => ({ band: 0, scale: 0, ms: 0, tilesDrawn: 0, bigDrawn: 0, pathsBuilt: 0, pathCache: 0, buildingsCandidate: 0, buildingsDrawn: false, textureTiles: 0 });
+const emptyStats = (): FrameStats => ({ band: 0, scale: 0, ms: 0, tilesDrawn: 0, bigDrawn: 0, pathsBuilt: 0, pathCache: 0, buildingsCandidate: 0, buildingsDrawn: false, textureTiles: 0 });
 
 function defaultCreateCanvas(w: number, h: number): CanvasLike | null {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h) as unknown as CanvasLike;

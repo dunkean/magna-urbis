@@ -29,7 +29,7 @@ export function viewRect(v: View, w: number, h: number, pad = 0): Rect4 {
 export const worldToScreen = (v: View, w: number, h: number, x: number, y: number): [number, number] => [(x - v.cx) * v.scale + w / 2, (y - v.cy) * v.scale + h / 2];
 export const screenToWorld = (v: View, w: number, h: number, sx: number, sy: number): [number, number] => [(sx - w / 2) / v.scale + v.cx, (sy - h / 2) / v.scale + v.cy];
 
-export function fitScale(mapSize: number, w: number, h: number, margin = 24): number {
+function fitScale(mapSize: number, w: number, h: number, margin = 24): number {
   return Math.max(1, Math.min(w, h) - margin) / mapSize;
 }
 export function fitView(mapSize: number, w: number, h: number): View {

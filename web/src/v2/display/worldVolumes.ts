@@ -33,7 +33,6 @@ import { roadGroundKey } from '../../render/roadStyle';
 import { cityRegionalStreets } from '../../render/cityContract';
 import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '../../render/city/buildingLook';
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
-import { toneStamp } from '../../render/groundTone';
 import { roofSeasonKey } from '../../render/seasonPalette';
 import { city3dCanopySteps, cityCanopy, type City3dCanopy } from '../../render/cityGrove';
 import { placeholderPlacedBuildings } from '../../render/farmRoofs';
@@ -304,7 +303,6 @@ export class WorldVolumes {
       lamps: ground!.townSites ?? ground!.townGlow ?? NO_LAMPS,
       sparks: Float32Array.from((world.landuse?.farmsteads ?? []).flatMap(farm => [farm.pos.x, farm.pos.y, FARM_LIGHT])),
       lightsOn: !!ground!.townGlow,
-      farms: ground!.farmBeds,
       craftedBeds: ground!.craftedBeds,
       // Read when a mushroom stream starts, in a tilted view only: the ways and lots no wild mushroom grows on.
       get occupation() {
@@ -348,7 +346,7 @@ export class WorldVolumes {
   private townLook(): VolumeTownLook | undefined {
     const city = this.parts.town.city,
       resolved = this.map.resolved,
-      stamp = `${toneStamp()}|${roofSeasonKey()}`,
+      stamp = roofSeasonKey(),
       of = this.lookOf;
     if (of && of.city === city && of.resolved === resolved && of.stamp === stamp) return of.look;
     let input: Parameters<typeof roofFrame>[0] | undefined;

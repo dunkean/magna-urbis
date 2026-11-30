@@ -139,7 +139,7 @@ export function drawTexture(c: CartographyContext, ctx: CanvasRenderingContext2D
   return step.value;
 }
 function* drawTextureSteps(c: CartographyContext, ctx: CanvasRenderingContext2D, tl: TextureLayer, rect: Rect4, band: number, lw: (w: number, m: number) => number, budgetRect: Rect4 = rect): Generator<void, number> {
-  const { pal, deps, canopy, brushes } = c;
+  const { canopy, brushes } = c;
   if (c.activeLight || (c.deps.fullLanduse && !c.deps.fullLanduse(tl.kind))) return 0;
   if ((canopy || brushes) && (tl.kind === 'forest' || tl.kind === 'orchard')) {
     // Select centres inside the cover, then draw whole trees, including overhanging crowns.
@@ -470,11 +470,6 @@ function drawTextureMarks(c: CartographyContext, ctx: CanvasRenderingContext2D, 
   ctx.globalAlpha = 1;
   if (underground) ctx.restore();
   return tiles.length;
-}
-export function paintTextureLayers(c: CartographyContext, f: VectorFrame): void {
-  for (const _ of paintTextureLayerSteps(c, f)) {
-    /* Synchronous callers. */
-  }
 }
 export function* paintTextureLayerSteps(c: CartographyContext, f: VectorFrame): Generator<void> {
   // Flat land-use polygons carry every light zoom; no tree symbols, brush sprites or open-land marks.

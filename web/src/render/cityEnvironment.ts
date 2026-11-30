@@ -1,6 +1,6 @@
 import { GROUND_STYLES, STYLE_SPECS } from './style';
 import { NEAR_SCALE, TEXTURE_SCALE } from './lod';
-/** Physical and display inputs shared by V2 and City Bench. */
+/** Physical and display inputs for town rendering. */
 import type { ResolvedAppearance } from './appearanceRecipe';
 import type { LandKind } from '../gen/types';
 import { LAND_ORDER } from './scene';
@@ -24,11 +24,7 @@ export const cityGroundLook = (r: ResolvedAppearance) => ({
   groundCover: r.composition.vegetation.procedural,
 });
 
-export function cityGroundSettings(
-  r: ResolvedAppearance,
-  ground: CityGround,
-  source: Pick<Terrain3dGroundSettings, 'climate' | 'climateZone' | 'sourceCell' | 'underdark' | 'townGlow' | 'townSites' | 'farmBeds'> & { seed: string; relief: string },
-): Terrain3dGroundSettings | undefined {
+export function cityGroundSettings(r: ResolvedAppearance, ground: CityGround, source: Pick<Terrain3dGroundSettings, 'climate' | 'climateZone' | 'sourceCell' | 'underdark' | 'townGlow' | 'townSites'> & { seed: string; relief: string }): Terrain3dGroundSettings | undefined {
   if (ground === 'map' || !r.ground.layers.relief || !r.ground.layers.hypsometry) return;
   const style = terrainStyle(GROUND_STYLES[ground]?.townMaterial ?? ground, r.palette.colors);
   const relief = source.relief === 'flat' || source.relief === 'hills' || source.relief === 'valley' ? source.relief : 'mountains';
@@ -38,7 +34,7 @@ export function cityGroundSettings(
     climate: source.climate,
     climateZone: source.climateZone,
     sourceCell: source.sourceCell,
-    ...(source.underdark ? { underdark: true, townGlow: caveLook.townGlow, townSites: caveLook.townSites, ...(source.farmBeds ? { farmBeds: source.farmBeds } : {}), cavern: underdarkCavernOf(r.composition.recipe) } : {}),
+    ...(source.underdark ? { underdark: true, townGlow: caveLook.townGlow, townSites: caveLook.townSites, cavern: underdarkCavernOf(r.composition.recipe) } : {}),
     lighting: { ...r.ground.lighting },
     renderV2: style.traits.satelliteVariant,
     paperMap: !!style.traits.paperMap,
@@ -105,5 +101,5 @@ export function cityCountrysideCanvasOptions(r: ResolvedAppearance, mapSize: num
   };
 }
 
-/** Whole crowns remain readable at near town scale, including the narrower bench viewport. */
+/** Keep whole crowns readable at near town scale. */
 export const cityCountrysideTextureVisible = (kind: string, scale: number): boolean => scale >= TEXTURE_SCALE || (scale >= NEAR_SCALE && (kind === 'forest' || kind === 'orchard'));

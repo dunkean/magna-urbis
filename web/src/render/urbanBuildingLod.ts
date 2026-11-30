@@ -1,6 +1,5 @@
 /** Camera-dependent views of immutable native architecture. No procedural
  * architectural decisions, roof fitting or SVG/DOM construction occur here. */
-import { paintedTownBackdrop } from './city/planPath';
 import { ambienceLook } from './style/ambience';
 import type { HouseMaterial, MaterialSlots, Point, RoofEdgeKind, Surface } from '../../../rust/bridge/housesContract';
 import type { ArchitectureFunction, ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
@@ -23,7 +22,7 @@ export interface BuildingViewport {
   maxY: number;
 }
 export type BuildingLod = 'silhouette' | 'ridges' | 'facets';
-export interface CompactBuildingCartography {
+interface CompactBuildingCartography {
   height_m?: number;
   /** Already resolved world-space roof lines; absent/empty never invents a gable. */
   ridges: readonly (readonly [Point, Point])[];
@@ -100,7 +99,7 @@ export interface BuildingRenderMetrics extends BuildingQueryMetrics {
   rasterCacheBytes: number;
   rasterDrawCalls: number;
 }
-export interface VisibleLodBuilding<B extends CompactBuildingVisual = PlacedBuilding> {
+interface VisibleLodBuilding<B extends CompactBuildingVisual = PlacedBuilding> {
   building: B;
   bounds: BuildingViewport;
   lod: BuildingLod;
@@ -119,9 +118,7 @@ export interface BuildingDrawOptions {
   /** False draws retained plans even when native exterior overlays are cached.
    * Does not alter the cache or control native detail demand. Default true. */
   useDetails?: boolean;
-  /** Painted plans for the Render background (paintedBuildings): function/landmark tints for
-   * silhouettes, height-graded ground shadows, LOD-weighted dark edges. Default: City Bench
-   * « Rendu » background (`<html data-city-background="render">`). */
+  /** Painted plans use tinted silhouettes, height-graded ground shadows and zoom-weighted edges. */
   painted?: boolean;
 }
 
@@ -845,20 +842,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
         });
       for (const [color, paths] of fills) {
         ctx.fillStyle = color;
-        const batch = typeof Path2D === 'undefined' ? undefined : new Path2D();
-        if (batch) {
-          for (const path of paths) {
-            if (path.path) batch.addPath(path.path);
-            else appendRings(batch, path.rings);
-          }
-          ctx.fill(batch, 'nonzero');
-        } else {
-          ctx.beginPath();
-          for (const path of paths) appendGeometry(ctx, path);
-          ctx.fill('nonzero');
-        }
-        metrics.drawCalls++;
-        for (const path of paths) metrics.submittedVertices += path.vertices;
+        fillBatch(ctx, paths, metrics);
       }
       // Painted: one dark edge for every footprint (and its courtyards), weighted by zoom;
       // landmarks get a heavier, warmer one.
@@ -1122,7 +1106,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
 }
 
 // ---------------------------------------------------------------- painted plans (Render background)
-const paintedBuildings = (options: BuildingDrawOptions): boolean => options.appearance.style !== 'silhouette' && (options.painted ?? paintedTownBackdrop());
+const paintedBuildings = (options: BuildingDrawOptions): boolean => options.appearance.style !== 'silhouette' && !!options.painted;
 const PAINTED_SHADOW = 'rgba(22, 18, 10, 0.3)',
   PAINTED_EDGE = '#241d15',
   PAINTED_LANDMARK_EDGE = '#d9c79a';
