@@ -1,8 +1,64 @@
 # Qu’est-ce qui coûte encore cher dans `quarters` ?
 
-Audit du 30 novembre 2026. La référence est le moteur `cd8ccf144cae9163cb73b6364728c9afaa1b0f7a`. Sur les dix villes, la requête prend **39,44 s sur 46,00 s** de génération. Les quatre villes ci-dessous en concentrent **73,3 %**. Un « dessin » est ici un appel à `generate_once`, qui compose les quartiers, trace leurs rues, découpe les îlots et mesure leur capacité. La requête publique `quarters` fait aussi du travail après ce dessin, notamment pour les sources, les murs et les rues menant à des parcelles inoccupées.
+## Génération complète, passe du 30 novembre sur les cinq étapes
 
-## Objectif de génération complète depuis le moteur initial
+Le moteur natif `03872a15` génère les dix villes en **44,682 s**, contre **71,783 s** sur le moteur initial `1ffe1d80` et **45,999 s** sur `cd8ccf14`. Le gain cumulé atteint **27,101 s (37,8 %, ×1,61)**. Le gain médian par ville est de **27,1 %**. Seule la ville romaine côtière atteint déjà la moitié du temps initial. Pour atteindre cette moitié en cumul, il reste **8,790 s** à gagner. Pour atteindre le quart du temps initial, il reste **26,736 s**.
+
+Un seul processus neuf par ville, sur les mêmes douze cœurs, avec les requêtes du jeu de référence, sans sonde, depuis le chargement du raster jusqu’aux emplacements de bâtiments. Les 65 couples entrée/sortie des dix villes et des trois villes réservées concordent avec la référence selon la normalisation du protocole (temps interne retiré, identifiants de session normalisés, charge utile conservée). Le terrain amont, les maisons détaillées et le rendu sont hors chronométrage. Chaque durée est une observation unique.
+
+### Dix villes de la campagne principale
+
+| Ville | Initial (s) | Passe précédente (s) | Candidat (s) | Gain depuis l’initial | Gain de cette passe (s) |
+|---|---:|---:|---:|---:|---:|
+| Village organique, 600 | 0,644 | 0,633 | 0,549 | 14,7 % | 0,084 |
+| Mongol, 800 | 1,759 | 1,608 | 1,564 | 11,1 % | 0,044 |
+| Grille américaine, 20 000 | 2,375 | 1,639 | 1,541 | 35,1 % | 0,098 |
+| Romain, rivière, 15 000 | 5,495 | 3,771 | 3,924 | 28,6 % | -0,153 |
+| Romain, côte, 15 000 | 18,433 | 8,385 | 8,318 | 54,9 % | 0,067 |
+| Halfling, versant, 10 000 | 10,505 | 6,981 | 6,971 | 33,6 % | 0,010 |
+| Persan, vallée encaissée, 20 000 | 14,296 | 8,561 | 8,042 | 43,7 % | 0,518 |
+| Hanse, estuaire, 15 000 | 3,085 | 2,473 | 2,322 | 24,7 % | 0,151 |
+| Organique, intérieur, 10 000 | 3,169 | 2,576 | 2,502 | 21,0 % | 0,074 |
+| Organique, 100 000 | 12,023 | 9,372 | 8,949 | 25,6 % | 0,423 |
+| **Cumul** | 71,783 | 45,999 | 44,682 | 37,8 % | 1,317 |
+
+### Où change le temps
+
+| Étape | Initial (s) | Passe précédente (s) | Candidat (s) | Milliards de cycles, précédent → candidat |
+|---|---:|---:|---:|---:|
+| raster | 1,336 | 1,296 | 0,959 | 3,6 → 3,5 |
+| quarters | 64,151 | 39,442 | 38,431 | 352,4 → 332,3 |
+| parcels | 2,998 | 2,448 | 2,709 | 36,6 → 30,6 |
+| programme | 1,107 | 0,895 | 0,945 | 4,0 → 4,1 |
+| buildingSites | 2,191 | 1,917 | 1,638 | 43,4 → 38,7 |
+
+Sur cette passe, les bâtiments gagnent **279 ms (14,5 %)**. Les quartiers gagnent **1,011 s (2,6 %)**. Les parcelles prennent **261 ms** de plus, malgré **5,95 milliards de cycles** économisés. Le programme prend **50 ms** de plus. Le raster varie de **337 ms** et contribue au total mesuré. Sur les cinq étapes, le processus passe de **440,01 à 409,24 milliards de cycles (−7,0 %)**. Ce passage groupé ne permet pas d’attribuer des secondes à chaque modification.
+
+### Trois villes réservées à la validation
+
+| Ville | Initial (s) | Passe précédente (s) | Candidat (s) | Gain depuis l’initial | Gain de cette passe (s) |
+|---|---:|---:|---:|---:|---:|
+| Village portuaire, 2 500 | 2,420 | 1,793 | 2,113 | 12,7 % | -0,321 |
+| Médina | 4,414 | 3,748 | 3,565 | 19,2 % | 0,182 |
+| Byzantin, versant, 10 000 | 5,215 | 4,000 | 4,165 | 20,1 % | -0,165 |
+| **Cumul** | 12,049 | 9,540 | 9,844 | 18,3 % | -0,304 |
+
+Les trois villes gagnent **18,3 % depuis l’initial**. Cette dernière passe leur coûte **304 ms en cumul (+3,2 %)**, tandis que leurs cycles passent de **88,36 à 79,60 milliards (−9,9 %)**. La hausse du village portuaire se concentre dans les quartiers (+270 ms). Sur le versant byzantin elle se concentre dans les bâtiments (+127 ms). Sur ces deux scénarios, enregistrer moins de cycles de processus ne s’est pas traduit par une latence plus faible.
+
+### Modifications, parité et provenance
+
+- Le cadastre prépare une fois l’îlot et ses projections pour les demi-coupes, filtre les candidats dont le score ne peut plus gagner et reporte la seconde coupe jusqu’à la validation de la première. Les deux côtés gardent leurs emprises propres. La sélection des bâtiments peut s’arrêter dès que la bande proche manque de surface ou que l’aire éloignée a dépassé son seuil.
+- Les directions et largeurs de façades sont calculées à la construction de l’index. Le réseau filtre les voisins de pont et de quai avant les calculs exacts. Les recherches d’accès aux sources peuvent partir ensemble lorsque le premier essai nécessite le treillis. Sur la côte romaine, le pic mémoire natif au retour des quartiers passe de 602 à 601 Mio. Le pic du navigateur avec une première tentative coûteuse et acceptée reste à mesurer.
+- Chaque flux aléatoire conserve l’état du hachage de son nom. Créer un sous-flux traite seulement son suffixe et conserve la séquence historique. La géographie réutilise l’opérande fixe réduit sur la première tentative du solveur polygonal et reconstruit les opérandes originaux lors des replis.
+- Binaire Windows release `03872a154dd9c57ab5cd0b3c2f1c280fde5dbc1c`, SHA-256 `4d504cace327b23b890b9936036209cdd34ef316c21f6295a3dc72514a9c7400`. Les deux comparaisons JSON, rangées sous `web/out/profilage-native-10/fouille-1130/global-03872a15-{full,heldout}/`, contiennent les temps, cycles, pics mémoire et empreintes par étape. Le manifeste du binaire et les résultats des tests se trouvent sous `fouille-1130/03872a15/`.
+
+Les 14 tests de géométrie et les deux tests de parité du générateur aléatoire passent, ainsi que le contrôle de compilation WASM. La suite urbaine compte 906 succès, 25 tests ignorés et deux échecs de catalogue déjà reproduits sur le moteur antérieur (famille portuaire de copper-bastide, 116 profils pour 115 attendus).
+
+## Audit antérieur sur le moteur cd8ccf14
+
+La référence de cette section est le moteur `cd8ccf144cae9163cb73b6364728c9afaa1b0f7a`. Sur les dix villes, la requête prend **39,44 s sur 46,00 s** de génération. Les quatre villes ci-dessous en concentrent **73,3 %**. Un « dessin » est ici un appel à `generate_once`, qui compose les quartiers, trace leurs rues, découpe les îlots et mesure leur capacité. La requête publique `quarters` fait aussi du travail après ce dessin, notamment pour les sources, les murs et les rues menant à des parcelles inoccupées.
+
+### Génération complète au stade cd8ccf14
 
 La cible minimale est de diviser le temps par deux, la cible ambitieuse de le diviser par quatre, à ville identique. Les dix villes passent de **71,783 à 45,999 s**, soit **25,785 s gagnées (−35,9 %, accélération ×1,56)**. Le gain médian calculé ville par ville est de **26,5 %**. Une ville sur dix a atteint −50 %. Les mesures couvrent les cinq requêtes natives depuis le chargement du raster jusqu’aux emplacements des bâtiments, hors rendu et maisons détaillées. Chaque valeur provient d’un passage propre sur douze cœurs. Les empreintes normalisées des cinquante produits concordent entre les deux jeux de mesures.
 
