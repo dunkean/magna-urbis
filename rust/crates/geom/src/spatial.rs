@@ -201,21 +201,135 @@ pub fn band_within(
 /// the same arithmetic as contains(), but skip edges that cannot cross the ray.
 pub struct ContainmentIndex {
     bounds: (f64, f64, f64, f64),
-    rows: Vec<Vec<(Point, Point)>>,
+    /// A rectangle needs no rows: its right and upper boundaries are open.
+    rows: Vec<ContainmentRow>,
+    height: f64,
 }
+
+enum ContainmentRow {
+    Edges(Vec<(Point, Point)>),
+    Columns(Box<RayColumns>),
+}
+
+/// In crowded rows, most edges are wholly left or right of a query column.
+/// Left edges cannot cross a rightward ray. Right edges contribute exactly
+/// when the ordinate is in their half-open span. Their parity is the number
+/// of span endpoints at or below the ordinate, modulo two.
+struct RayColumns {
+    left: f64,
+    scale: f64,
+    columns: [RayColumn; RAY_COLUMNS],
+}
+
+const RAY_COLUMNS: usize = 8;
+
+#[derive(Default)]
+struct RayColumn {
+    right_events: Vec<f64>,
+    edges: Vec<(Point, Point)>,
+}
+
+fn ray_x(a: Point, b: Point, y: f64) -> f64 {
+    (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x
+}
+
+#[inline]
+fn ray_parity(edges: &[(Point, Point)], p: Point, mut inside: bool) -> bool {
+    for &(a, b) in edges {
+        if (a.y > p.y) != (b.y > p.y) && p.x < ray_x(a, b, p.y) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+impl RayColumns {
+    fn column(x: f64, left: f64, scale: f64) -> usize {
+        (((x - left) * scale) as usize).min(RAY_COLUMNS - 1)
+    }
+
+    fn new(edges: &[(Point, Point)]) -> Option<Self> {
+        if edges.len() < 32 {
+            return None;
+        }
+        let mut spans = Vec::with_capacity(edges.len());
+        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+        for &(a, b) in edges {
+            // Each operation in ray_x is monotone in y with all other
+            // operands fixed. Its actual endpoint values bound the rounded
+            // crossing, including when b.x differs from ray_x(a,b,b.y).
+            let (ax, bx) = (ray_x(a, b, a.y), ray_x(a, b, b.y));
+            if !ax.is_finite() || !bx.is_finite() {
+                return None;
+            }
+            let (lo, hi) = (ax.min(bx), ax.max(bx));
+            spans.push((lo, hi));
+            left = left.min(lo);
+            right = right.max(hi);
+        }
+        let scale = RAY_COLUMNS as f64 / (right - left);
+        if !scale.is_finite() || scale <= 0.0 {
+            return None;
+        }
+        let spans: Vec<_> = spans
+            .into_iter()
+            .map(|(lo, hi)| (Self::column(lo, left, scale), Self::column(hi, left, scale)))
+            .collect();
+        // Keep the direct row when long edges would fill most columns.
+        if spans.iter().map(|&(lo, hi)| hi - lo + 1).sum::<usize>()
+            >= edges.len() * (RAY_COLUMNS / 2)
+        {
+            return None;
+        }
+        let mut columns: [RayColumn; RAY_COLUMNS] = Default::default();
+        for (&(a, b), (lo, hi)) in edges.iter().zip(spans) {
+            for col in &mut columns[..lo] {
+                col.right_events.extend([a.y, b.y]);
+            }
+            for col in &mut columns[lo..=hi] {
+                col.edges.push((a, b));
+            }
+        }
+        for col in &mut columns {
+            col.right_events.sort_unstable_by(f64::total_cmp);
+        }
+        Some(Self { left, scale, columns })
+    }
+
+    fn contains(&self, p: Point) -> bool {
+        let column = &self.columns[Self::column(p.x, self.left, self.scale)];
+        let right = column.right_events.partition_point(|&y| y <= p.y) % 2 == 1;
+        ray_parity(&column.edges, p, right)
+    }
+}
+
+#[inline]
+fn containment_row(y: f64, low: f64, height: f64, count: usize) -> usize {
+    (((y - low) / height * count as f64) as usize).min(count - 1)
+}
+
 impl ContainmentIndex {
     pub fn new(shape: &Shape) -> Self {
         let bounds = bbox(shape);
-        let mut index = Self {
-            bounds,
-            // A long coastline should not scan scores of unrelated edges for
-            // every exact shore probe. Small rings keep a small index.
-            rows: vec![
-                vec![];
-                ((shape.outer.len() + shape.holes.iter().map(Vec::len).sum::<usize>()) / 4)
-                    .clamp(16, 1024)
-            ],
-        };
+        let height = (bounds.3 - bounds.1).max(1e-12);
+        if shape.holes.is_empty()
+            && let [a, b, c, d] = shape.outer.as_slice()
+            && bounds.0.is_finite()
+            && bounds.2.is_finite()
+            && bounds.0 < bounds.2
+            && bounds.1 < bounds.3
+            && height.is_finite()
+            && (a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x
+                || a.x == b.x && b.y == c.y && c.x == d.x && d.y == a.y)
+        {
+            return Self { bounds, rows: Vec::new(), height };
+        }
+        // A long coastline should not scan scores of unrelated edges for
+        // every exact shore probe. Small rings keep a small index.
+        let count = ((shape.outer.len() + shape.holes.iter().map(Vec::len).sum::<usize>()) / 4)
+            .clamp(16, 1024);
+        let mut rows = vec![vec![]; count];
+        let row = |y| containment_row(y, bounds.1, height, count);
         for ring in std::iter::once(&shape.outer).chain(shape.holes.iter()) {
             for (&a, &b) in ring
                 .iter()
@@ -225,37 +339,47 @@ impl ContainmentIndex {
                 if a.y == b.y {
                     continue;
                 }
-                let low = index.row(a.y.min(b.y));
-                let high = index.row(a.y.max(b.y));
-                for row in low..=high {
-                    index.rows[row].push((a, b));
+                let low = row(a.y.min(b.y));
+                let high = row(a.y.max(b.y));
+                for row in &mut rows[low..=high] {
+                    row.push((a, b));
                 }
             }
         }
-        index
+        let rows = rows
+            .into_iter()
+            .map(|edges| {
+                if let Some(columns) = RayColumns::new(&edges) {
+                    ContainmentRow::Columns(Box::new(columns))
+                } else {
+                    ContainmentRow::Edges(edges)
+                }
+            })
+            .collect();
+        Self {
+            bounds,
+            rows,
+            height,
+        }
     }
     /// The original shape's bounds, retained with its parity index.
     pub fn bounds(&self) -> (f64, f64, f64, f64) {
         self.bounds
     }
 
-    fn row(&self, y: f64) -> usize {
-        (((y - self.bounds.1) / (self.bounds.3 - self.bounds.1).max(1e-12) * self.rows.len() as f64)
-            .floor() as usize)
-            .min(self.rows.len() - 1)
-    }
+    #[inline]
     pub fn contains(&self, p: Point) -> bool {
         let (x0, y0, x1, y1) = self.bounds;
-        if p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 {
+        if self.rows.is_empty() {
+            return x0 <= p.x && p.x < x1 && y0 <= p.y && p.y < y1;
+        }
+        if !(x0 <= p.x && p.x <= x1 && y0 <= p.y && p.y <= y1) {
             return false;
         }
-        let mut inside = false;
-        for &(a, b) in &self.rows[self.row(p.y)] {
-            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-                inside = !inside;
-            }
+        match &self.rows[containment_row(p.y, y0, self.height, self.rows.len())] {
+            ContainmentRow::Edges(edges) => ray_parity(edges, p, false),
+            ContainmentRow::Columns(columns) => columns.contains(p),
         }
-        inside
     }
 }
 type Box4 = (f64, f64, f64, f64);
@@ -441,6 +565,60 @@ impl Region {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rectangle_containment_keeps_the_half_open_ray_boundaries() {
+        let mut shape = rectangle(-20.0, -30.0, 40.0, 50.0);
+        for _ in 0..4 {
+            let index = ContainmentIndex::new(&shape);
+            assert!(index.rows.is_empty());
+            for x in [-20.0_f64, 40.0] {
+                for y in [-30.0_f64, 50.0] {
+                    for x in [x.next_down(), x, x.next_up()] {
+                        for y in [y.next_down(), y, y.next_up()] {
+                            let p = Point { x, y };
+                            assert_eq!(index.contains(p), contains(&shape, p), "{p:?}");
+                        }
+                    }
+                }
+            }
+            shape.outer.rotate_left(1);
+        }
+    }
+
+    #[test]
+    fn crowded_containment_rows_preserve_holes_at_crossings_and_vertices() {
+        let mut shape = rectangle(0.0, 0.0, 100.0, 20.0);
+        shape.holes = (0..48)
+            .map(|i| {
+                let x = 1.0 + i as f64 * 2.0;
+                let y = 5.0 + (i % 4) as f64 * 0.125;
+                vec![
+                    Point { x: x + 0.1, y },
+                    Point { x: x + 0.8, y: y + 0.375 },
+                    Point { x: x + 1.0, y: y + 10.0 },
+                    Point { x: x + 0.25, y: y + 9.5 },
+                ]
+            })
+            .collect();
+        let index = ContainmentIndex::new(&shape);
+        assert!(
+            index.rows.iter().any(|row| matches!(row, ContainmentRow::Columns(_)))
+        );
+        for ring in &shape.holes {
+            for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                for y in [a.y, b.y, (a.y + b.y) * 0.5] {
+                    for y in [y.next_down(), y, y.next_up()] {
+                        let x = ray_x(a, b, y);
+                        for x in [x.next_down(), x, x.next_up()] {
+                            let p = Point { x, y };
+                            assert_eq!(index.contains(p), contains(&shape, p), "{p:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn adaptive_containment_rows_preserve_rays_and_boundary_answers() {

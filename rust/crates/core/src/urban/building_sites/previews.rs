@@ -1,6 +1,7 @@
 //! Lightweight occupation previews for building sites.
 
 use super::*;
+use super::programmes::programme_facts;
 
 /// Parcel IDs, in site order, of the sites whose request (`request_one`)
 /// carries a non-empty `preview`, without building the request: the same
@@ -118,9 +119,10 @@ fn preview_site(
             return Ok(None);
         }
         // Funerary land replaces any preview (`funerary::apply`, last step of `request_one`).
-        let programme = programme_of(allocation, parcel, layout, &layout_index.districts);
+        let programme = programme_facts(allocation, parcel, layout, &layout_index.districts);
+        let role = programme.role;
         let site_seed = super::super::edits::building_seed(seed, &parcel.id, partition);
-        if let Some(shown) = funerary::shown(programme["role"].as_str().unwrap_or(""), &site_seed, &parcel.shape, parcel.axis) {
+        if let Some(shown) = funerary::shown(role, &site_seed, &parcel.shape, parcel.axis) {
             return Ok(shown.then(|| parcel.id.clone()));
         }
         let building_culture = building_culture.as_str();
@@ -156,8 +158,8 @@ fn preview_site(
             })
         };
         let Some((zone, morph)) = tissue.as_ref() else { return Ok(None) };
-        let wealth = programme["wealth"].as_f64().unwrap_or(0.5);
-        let role = programme["role"].as_str().unwrap_or("").to_string();
+        // The full request's JSON represents a non-finite wealth as null.
+        let wealth = if programme.wealth.is_finite() { programme.wealth } else { 0.5 };
         // `activity` intent: the whole yard stands in the lot (request_one builds it).
         if pr.context.intent == "activity" && role == "craft.activity" {
             return Ok(Some(parcel.id.clone()));
@@ -166,8 +168,8 @@ fn preview_site(
             morph,
             zone: zone.as_str(),
             function: &allocation.function,
-            role: &role,
-            landmark: programme["landmark"].as_bool().unwrap_or(false),
+            role,
+            landmark: programme.landmark,
             party_walls: culture.admissibility.party_walls,
             wealth,
             seed: &site_seed,
@@ -204,7 +206,7 @@ fn preview_site(
                 .unwrap_or_else(|| lo + ((hi.saturating_sub(lo)) as f64 * parcel.pressure).round() as u32)
                 .clamp(culture.admissibility.floors[0], culture.admissibility.floors[1])
         };
-        let functional = super::super::culture::functional_programme(&culture.architecture_pack, &role,
+        let functional = super::super::culture::functional_programme(&culture.architecture_pack, role,
             &allocation.function, &pr.context.period, mode);
         let domestic = matches!(allocation.function.as_str(), "domestic" | "mixed");
         let collective_home = functional.is_none()
@@ -235,7 +237,7 @@ fn preview_site(
         } else {
             None
         };
-        let wish = floors_range.or_else(|| wish_of(&programme["floors"]));
+        let wish = floors_range;
         let drawable: Vec<_> = if feasible {
             feasibility::drawable(&culture.architecture_pack, building_culture, &pr.context.period, mode == "historical_strict").collect()
         } else {
@@ -246,7 +248,7 @@ fn preview_site(
                 .unwrap_or(wished);
             if round7() {
                 feasibility::programme_composition(c, wish,
-                    feasibility::programme_source_role(&role, &allocation.function), fits)
+                    feasibility::programme_source_role(role, &allocation.function), fits)
             } else {
                 c
             }
@@ -266,7 +268,7 @@ fn preview_site(
         let kind = realized.or_else(|| Some(super::super::parcels::occupation_kind(&occupancy)));
         let compound_tissue = morph.text("plotOp") == "compound";
         let composition = functional.map_or_else(
-            || match composition_of(&role, kind) {
+            || match composition_of(role, kind) {
                 "row" | "detached" if compound_tissue => "compound",
                 c => c,
             },
@@ -274,7 +276,7 @@ fn preview_site(
         );
         let mut composition = if feasible { asked(composition) } else { composition };
         if !domestic && functional.is_none() && composition == "courtyard"
-            && !super::super::culture::functional_choice_registered(building_culture,&culture.architecture_pack,&role,
+            && !super::super::culture::functional_choice_registered(building_culture,&culture.architecture_pack,role,
                 &allocation.function,composition,mode) {
             let sources = feasibility::recipe_sources(&culture.admissibility.recipe_id);
             if !sources.is_empty() && sources.iter().all(|p| p.layout == "single") {

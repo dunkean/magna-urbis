@@ -452,15 +452,34 @@ impl Geography {
         }
         false
     }
+    /// Certify a closed, on-map rectangle as wet. A box without a nearby
+    /// outline lies wholly on one side of every land or water ring.
+    pub(super) fn wet_box(&self, min: Point, max: Point) -> bool {
+        let width = self.cell * 64.0;
+        if !(0.0 <= min.x && min.x <= max.x && max.x <= width
+            && 0.0 <= min.y && min.y <= max.y && max.y <= width
+            && width < 1e150)
+        {
+            return false;
+        }
+        // Allow for rounding of the ray crossing in the containment test.
+        // The fixed margin also covers subnormal products on very shallow
+        // edges. Boxes close to any outline are left to point/segment tests.
+        let pad = 1.0 + width * (64.0 * f64::EPSILON);
+        self.wet(Point {
+            x: min.x + (max.x - min.x) * 0.5,
+            y: min.y + (max.y - min.y) * 0.5,
+        }) && !self.has_edge_in((min.x - pad, min.y - pad, max.x + pad, max.y + pad))
+    }
     /// Whether no land/water edge can cross the segment: every half-cell sample
     /// lies in a cell no edge comes within about one cell of.
-    fn uniform_segment(&self, a: Point, b: Point) -> bool {
-        let steps = ((a.x - b.x).hypot(a.y - b.y) / (self.fine * 0.5)).ceil() as usize;
-        (0..=steps.max(1)).all(|k| {
-            let t = k as f64 / steps.max(1) as f64;
+    fn uniform_segment(&self, a: Point, dx: f64, dy: f64, length: f64) -> bool {
+        let steps = ((length / (self.fine * 0.5)).ceil() as usize).max(1);
+        (0..=steps).all(|k| {
+            let t = k as f64 / steps as f64;
             let (x, y) = (
-                ((a.x + (b.x - a.x) * t) / self.fine).floor(),
-                ((a.y + (b.y - a.y) * t) / self.fine).floor(),
+                ((a.x + dx * t) / self.fine).floor(),
+                ((a.y + dy * t) / self.fine).floor(),
             );
             x >= 0.0
                 && y >= 0.0
@@ -472,41 +491,72 @@ impl Geography {
         })
     }
     pub(super) fn segment_dry(&self, a: Point, b: Point) -> bool {
-        if self.uniform_segment(a, b) {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let length = (a.x - b.x).hypot(a.y - b.y);
+        if self.uniform_segment(a, dx, dy, length) {
             return !self.wet(a);
         }
-        let mut cuts = vec![0.0, 1.0];
         // Edges are binned by their boxes, so an edge crossing the segment is
         // in a bin the segment itself passes through: the bins of the boxes of
         // cell-long pieces of the segment, not of its whole box (a long
         // diagonal sightline otherwise reads every edge of a square of bins).
-        let pieces = ((a.x - b.x).hypot(a.y - b.y) / self.cell).ceil().max(1.0) as usize;
-        let mut ids: Vec<usize> = vec![];
+        let pieces = (length / self.cell).ceil().max(1.0) as usize;
+        // A route step usually reads one occupied bin. Its edge ids are
+        // already sorted and unique, so use the slice directly in that case.
+        let mut first_bin = &[][..];
+        let mut ids = vec![];
         for k in 0..pieces {
             let (t0, t1) = (k as f64 / pieces as f64, (k + 1) as f64 / pieces as f64);
-            let (p, q) = (Point { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
-                if k + 1 == pieces { b } else { Point { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 } });
+            let p = Point { x: a.x + dx * t0, y: a.y + dy * t0 };
+            let q = if k + 1 == pieces { b } else { Point { x: a.x + dx * t1, y: a.y + dy * t1 } };
             let bb = (p.x.min(q.x), p.y.min(q.y), p.x.max(q.x), p.y.max(q.y));
             for y in (bb.1 / self.cell).floor() as i64..=(bb.3 / self.cell).floor() as i64 {
                 for x in (bb.0 / self.cell).floor() as i64..=(bb.2 / self.cell).floor() as i64 {
-                    if let Some(bin) = self.bins.get(&(x, y)) { ids.extend(bin); }
+                    if let Some(bin) = self.bins.get(&(x, y)) {
+                        if first_bin.is_empty() {
+                            first_bin = bin;
+                        } else if !std::ptr::eq(first_bin, bin.as_slice()) {
+                            if ids.is_empty() {
+                                ids.extend_from_slice(first_bin);
+                            }
+                            ids.extend_from_slice(bin);
+                        }
+                    }
                 }
             }
         }
-        ids.sort_unstable();
-        ids.dedup();
-        for i in ids {
+        let ids = if ids.is_empty() {
+            first_bin
+        } else {
+            ids.sort_unstable();
+            ids.dedup();
+            &ids
+        };
+        let mut short = [0.0; 8];
+        short[1] = 1.0;
+        let mut len = 2;
+        let mut long = vec![];
+        for &i in ids {
             let (c, d) = self.edges[i];
             if let Some((t, _)) = g::segment_hit(a, b, c, d) {
-                cuts.push(t);
+                if let Some(slot) = short.get_mut(len) {
+                    *slot = t;
+                    len += 1;
+                } else {
+                    if long.is_empty() {
+                        long.extend_from_slice(&short);
+                    }
+                    long.push(t);
+                }
             }
         }
+        let cuts = if long.is_empty() { &mut short[..len] } else { &mut long };
         cuts.sort_by(f64::total_cmp);
         cuts.windows(2).filter(|p| p[1] - p[0] > 1e-9).all(|t| {
             let t = (t[0] + t[1]) * 0.5;
             !self.wet(Point {
-                x: a.x + (b.x - a.x) * t,
-                y: a.y + (b.y - a.y) * t,
+                x: a.x + dx * t,
+                y: a.y + dy * t,
             })
         })
     }
@@ -1231,6 +1281,44 @@ mod tests {
             }
         }
         assert_eq!(geography.water_near((20.0, 12.0, 20.0, 12.0)), BTreeSet::from([0, 1]));
+    }
+
+    #[test]
+    fn wet_box_certificate_excludes_islands_and_shores() {
+        let mut basin = g::rectangle(40.0, 20.0, 100.0, 110.0);
+        basin.holes.push(g::rectangle(65.0, 45.0, 80.0, 60.0).outer);
+        let geography = Geography::build(vec![g::rectangle(0.0, 0.0, 128.0, 128.0)], vec![basin], 128.0);
+        let p = |x, y| Point { x, y };
+        assert!(geography.wet_box(p(45.0, 25.0), p(60.0, 65.0)));
+        assert!(!geography.wet_box(p(60.0, 40.0), p(90.0, 65.0)));
+        assert!(!geography.wet_box(p(67.0, 47.0), p(78.0, 58.0)));
+        assert!(!geography.wet_box(p(40.0, 25.0), p(60.0, 45.0)));
+        assert!(!geography.wet_box(p(20.0, 25.0), p(30.0, 45.0)));
+    }
+
+    #[test]
+    fn segment_dry_handles_single_and_multiple_bins_and_many_cuts() {
+        let water = (0..8).map(|i| {
+            let x = 30.125 + i as f64 * 0.125;
+            g::rectangle(x, 16.0, x + 0.03125, 64.0)
+        }).collect();
+        let geography = Geography::build(
+            vec![g::rectangle(0.0, 0.0, 128.0, 128.0)],
+            water,
+            128.0,
+        );
+        let p = |x, y| Point { x, y };
+        for (a, b, dry) in [
+            (p(27.0, 14.0), p(34.0, 14.0), true),
+            (p(30.0, 41.0), p(30.0625, 41.0625), true),
+            (p(30.0, 41.0), p(30.1875, 41.0), false),
+            (p(30.0, 41.0), p(31.25, 41.0), false),
+            (p(20.0, 41.0), p(80.0, 41.0), false),
+            (p(27.0, 64.0), p(34.0, 64.0), true),
+        ] {
+            assert_eq!(geography.segment_dry(a, b), dry, "{a:?} to {b:?}");
+            assert_eq!(geography.segment_dry(b, a), dry, "{b:?} to {a:?}");
+        }
     }
 
     #[test]

@@ -570,40 +570,48 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
     dead_ends(&mut segs);
     // Streets again, cut where a segment went.
     let old = std::mem::take(&mut layout.streets);
-    let walls: Vec<_> = layout.enclosures.iter().map(|e| Shape { outer:e.path.clone(), holes:vec![] }).collect();
+    let walls: Vec<_> = layout.enclosures.iter().filter(|_| !door_mode)
+        .map(|e| Shape { outer: e.path.clone(), holes: vec![] }).collect();
     for (si, s) in old.into_iter().enumerate() {
         let range = first_seg[si]..first_seg[si + 1];
         let split = matches!(s.role.as_str(), "outbound" | "peripheral");
         let any_front = range.clone().any(|k| segs[k].alive && segs[k].lined);
-        let mut rural = vec![false; range.len()];
+        // Door mode cannot downgrade a gap in otherwise served frontage.
+        let mut rural = if door_mode { Vec::new() } else { vec![false; range.len()] };
+        let candidate = |i: usize| {
+            let sg = &segs[range.start + i];
+            let (a, b) = (pos[sg.a], pos[sg.b]);
+            let mid = Point { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+            sg.alive && !sg.lined && (split || !walls.iter().any(|r| g::contains(r, mid)))
+        };
         let mut from = 0;
-        while from < range.len() {
-            let candidate = |i: usize| {
-                let sg = &segs[range.start+i];
-                let (a,b) = (pos[sg.a],pos[sg.b]);
-                let mid = Point { x:(a.x+b.x)*0.5, y:(a.y+b.y)*0.5 };
-                sg.alive && !sg.lined && (split || !walls.iter().any(|r|g::contains(r,mid)))
-            };
+        while from < rural.len() {
             if !candidate(from) { from += 1; continue; }
-            let mut to = from+1;
-            while to < range.len() && candidate(to) { to += 1; }
-            let length: f64 = (from..to).map(|i| { let sg=&segs[range.start+i]; (pos[sg.a].x-pos[sg.b].x).hypot(pos[sg.a].y-pos[sg.b].y) }).sum();
+            let mut to = from + 1;
+            while to < rural.len() && candidate(to) { to += 1; }
             // Keep short garden gaps continuous; a long empty fringe is a path.
-            if !door_mode && (split || length >= 30.) { rural[from..to].fill(true); }
+            if split || (from..to).map(|i| {
+                let sg = &segs[range.start + i];
+                (pos[sg.a].x - pos[sg.b].x).hypot(pos[sg.a].y - pos[sg.b].y)
+            }).sum::<f64>() >= 30.0 {
+                rural[from..to].fill(true);
+            }
             from = to;
         }
-        if !range.clone().any(|k| !segs[k].alive || audited(&s.role) && (!any_front || rural[k-range.start])) {
+        let audit_street = audited(&s.role);
+        let track_at = |i| audit_street && (!any_front || rural.get(i).copied().unwrap_or(false));
+        if !range.clone().any(|k| !segs[k].alive || track_at(k - range.start)) {
             layout.streets.push(s);
             continue;
         }
         let mut start: Option<usize> = None;
         let mut track = false;
         let emit_run = |from: usize, to: usize, track: bool, out: &mut Vec<Street>| {
-            let empty = audited(&s.role) && !(from..to).any(|i| segs[first_seg[si]+i].lined);
+            let empty = audit_street && !(from..to).any(|i| segs[first_seg[si]+i].lined);
             emit_kind(&s, from, to, track || empty, out);
         };
         for (i, k) in range.clone().enumerate() {
-            let next_track = audited(&s.role) && (!any_front || rural[i]);
+            let next_track = track_at(i);
             if let Some(from) = start && (!segs[k].alive || next_track != track) {
                 emit_run(from, i, track, &mut layout.streets);
                 start = None;
@@ -662,27 +670,41 @@ fn return_corridors(layout: &mut Layout, before: &[Street]) {
         std::iter::once(&s.outer).chain(&s.holes).map(|r| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b.x - a.x).hypot(b.y - a.y) }).sum::<f64>()).sum()
     };
     let blocks = g::BoxGrid::new(layout.blocks.iter().map(|b| g::bbox(&b.shape)).collect());
+    // Several lost stretches can border the same surviving street. Its ribbon
+    // and piece bounds stay fixed as the lost land is returned to blocks.
+    let mut street_ribbons = vec![None; layout.streets.len()];
     for (path, width) in lost {
         for zone in g::ribbon(&path, &vec![width + 2.0 * CORRIDOR_SLACK; path.len()]) {
             let zb = g::bbox(&zone);
-            let near: Vec<usize> = blocks.query(zb, 1.0).into_iter().collect();
+            let near = blocks.query(zb, 1.0);
             let mut gap = vec![zone];
             for i in grid.query(zb, 1e-6) {
-                let s = &layout.streets[i];
-                for r in g::ribbon(&s.path, &s.widths).iter().filter(|r| g::boxes_meet(zb, g::bbox(r))) {
-                    gap = gap.iter().flat_map(|x| g::difference(x, r)).collect();
+                if gap.is_empty() { break; }
+                let ribbon = street_ribbons[i].get_or_insert_with(|| {
+                    let s = &layout.streets[i];
+                    g::ribbon(&s.path, &s.widths).into_iter().map(|shape| {
+                        let bounds = g::bbox(&shape);
+                        (shape, bounds)
+                    }).collect::<Vec<_>>()
+                });
+                for (shape, bounds) in ribbon.iter() {
+                    if g::boxes_meet(zb, *bounds) {
+                        gap = gap.iter().flat_map(|x| g::difference(x, shape)).collect();
+                    }
                 }
             }
             for &i in &near {
+                if gap.is_empty() { break; }
                 gap = gap.iter().flat_map(|x| g::difference(x, &layout.blocks[i].shape)).collect();
             }
             for piece in gap.into_iter().filter(|x| g::area(x) >= 1.0) {
+                let perimeter = outline(&piece);
                 let joined = near.iter().filter(|&&i| matches!(layout.blocks[i].kind.as_str(), "block" | "reserve")).filter_map(|&i| {
                     let shape = &layout.blocks[i].shape;
                     let mut whole = g::union(&[shape.clone(), piece.clone()]);
                     if whole.len() != 1 { return None; }
                     let whole = whole.pop()?;
-                    let shared = 0.5 * (outline(shape) + outline(&piece) - outline(&whole));
+                    let shared = 0.5 * (outline(shape) + perimeter - outline(&whole));
                     (shared > 1.0).then_some((i, shared, whole))
                 }).max_by(|a, b| a.1.total_cmp(&b.1));
                 if let Some((i, _, whole)) = joined {

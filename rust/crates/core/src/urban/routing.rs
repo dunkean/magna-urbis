@@ -3,6 +3,8 @@
 //! The anisotropic path cost follows the approach of Galin et al. (2010), without
 //! changing the terrain or creating bridges. Existing regional crossings are owned
 //! by the regional road network and are not passed through this dry-land router.
+mod bank_barrier;
+
 use super::{Point, Shape, Surface, geometry as g};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -640,7 +642,7 @@ pub(super) struct RoutePlanner<'a> {
     flood_stamp: u32,
     /// Start and grade limit of a flood that ran out of cells: its marks are every cell that
     /// start can reach.
-    flood_whole: Option<[u64; 3]>,
+    flood_whole: Option<([u64; 3], u32)>,
     /// Searches the flood proved fruitless and that have not run. A search fills `grades` in its
     /// own order, so they run, in the order asked, before the next search that does run; a
     /// planner dropped before that never pays for them.
@@ -833,11 +835,14 @@ impl<'a> RoutePlanner<'a> {
         goals: &[(usize, f64)],
         max_grade: f64,
     ) -> bool {
-        let key = [start.x.to_bits(), start.y.to_bits(), max_grade.to_bits()];
-        if self.flood_whole == Some(key) {
-            // Same start and limit as a flood that ran out: the same origins, all it reaches marked.
-            let stamp = self.flood_stamp;
-            return !goals.iter().any(|&(cell, _)| self.flood_seen[cell] == stamp);
+        let root = |p: Point| [p.x.to_bits(), p.y.to_bits(), max_grade.to_bits()];
+        if let Some((key, stamp)) = self.flood_whole {
+            if key == root(start) {
+                return !goals.iter().any(|&(cell, _)| self.flood_seen[cell] == stamp);
+            }
+            if key == root(end) {
+                return !origins.iter().any(|&(cell, _)| self.flood_seen[cell] == stamp);
+            }
         }
         self.flood_whole = None;
         let cells = self.nx * self.ny;
@@ -847,53 +852,45 @@ impl<'a> RoutePlanner<'a> {
         if self.directed.is_empty() {
             self.directed.resize(cells * HEADINGS, f64::NAN);
         }
-        self.flood_stamp = self.flood_stamp.wrapping_add(1);
-        if self.flood_stamp == 0 {
+        if self.flood_stamp >= u32::MAX - 2 {
             self.flood_seen.fill(0);
-            self.flood_stamp = 1;
+            self.flood_stamp = 0;
         }
-        let stamp = self.flood_stamp;
-        let mut goal = vec![false; cells];
-        for &(cell, _) in goals {
-            goal[cell] = true;
-        }
-        // Cells nearest the end first, so a reachable goal is met after few cells. The order
-        // changes the work only: the answer is whether a goal is in the origins' component.
-        let mut open = BinaryHeap::new();
-        for &(cell, _) in origins {
-            if goal[cell] {
-                return false;
-            }
-            if self.flood_seen[cell] != stamp {
-                self.flood_seen[cell] = stamp;
-                open.push((std::cmp::Reverse(distance(self.position(cell), end).to_bits()), cell));
+        let stamps = [self.flood_stamp + 1, self.flood_stamp + 2];
+        self.flood_stamp += 2;
+        let mut fronts = [BinaryHeap::new(), BinaryHeap::new()];
+        let targets = [end, start];
+        for (side, anchors) in [origins, goals].into_iter().enumerate() {
+            for &(cell, _) in anchors {
+                if self.flood_seen[cell] == stamps[1 - side] { return false; }
+                self.flood_seen[cell] = stamps[side];
+                fronts[side].push((std::cmp::Reverse(distance(self.position(cell), targets[side]).to_bits()), cell));
             }
         }
+        // Either exhausted frontier proves disconnection. The union of the two
+        // directed grade tests defines an undirected graph, so growing inward
+        // from a small landing preserves even the last-bit threshold cases.
         let limit = max_grade + 1e-8;
-        while let Some((_, cell)) = open.pop() {
+        loop {
+            let side = usize::from(fronts[1].len() < fronts[0].len());
+            let Some((_, cell)) = fronts[side].pop() else {
+                self.flood_whole = Some((root(targets[1 - side]), stamps[side]));
+                break;
+            };
             let (x, y) = ((cell % self.nx) as isize, (cell / self.nx) as isize);
             for (dir, &(dx, dy)) in DIRS.iter().enumerate() {
                 let (xx, yy) = (x + dx, y + dy);
-                if xx < 0 || yy < 0 || xx >= self.nx as isize || yy >= self.ny as isize {
-                    continue;
-                }
+                if xx < 0 || yy < 0 || xx >= self.nx as isize || yy >= self.ny as isize { continue; }
                 let next = yy as usize * self.nx + xx as usize;
-                if self.flood_seen[next] == stamp {
-                    continue;
-                }
+                if self.flood_seen[next] == stamps[side] { continue; }
                 if self.directed_grade(cell, next, dir) > limit
-                    && self.directed_grade(next, cell, (dir + HEADINGS / 2) % HEADINGS) > limit
-                {
-                    continue;
-                }
-                if goal[next] {
-                    return false;
-                }
-                self.flood_seen[next] = stamp;
-                open.push((std::cmp::Reverse(distance(self.position(next), end).to_bits()), next));
+                    && self.directed_grade(next, cell, (dir + HALF_HEADINGS) % HEADINGS) > limit
+                { continue; }
+                if self.flood_seen[next] == stamps[1 - side] { return false; }
+                self.flood_seen[next] = stamps[side];
+                fronts[side].push((std::cmp::Reverse(distance(self.position(next), targets[side]).to_bits()), next));
             }
         }
-        self.flood_whole = Some(key);
         true
     }
 
@@ -1082,8 +1079,9 @@ impl<'a> RoutePlanner<'a> {
     ) -> Option<Vec<Point>> {
         debug_assert!(!INDEXED || self.bank && shape.is_none() && self.grades.is_empty() && self.slots.is_empty());
         let origins = self.anchors(start, max_grade, shape);
+        if origins.is_empty() { return None; }
         let goals = self.anchors(end, max_grade, shape);
-        if origins.is_empty() || goals.is_empty() {
+        if goals.is_empty() {
             return None;
         }
         // A goal across water or beyond a slope has no route, and the search would expand every

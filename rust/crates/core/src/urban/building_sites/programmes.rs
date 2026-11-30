@@ -2,16 +2,13 @@
 
 use super::*;
 
-/// Optional district role/wealth per quarter, read through serde so the stage
-/// works with and without the roles contract (`structure.districts[i].role`).
+/// Optional district role/wealth per quarter.
 pub(super) fn district_programmes(layout: &Layout) -> BTreeMap<usize, (String, Option<f64>)> {
     let mut out = BTreeMap::new();
     for district in layout.structure.iter().flat_map(|s| &s.districts) {
-        let value = serde_json::to_value(district).unwrap_or(Value::Null);
-        let role = value["role"].as_str().unwrap_or("").to_owned();
-        let wealth = value["wealth"].as_f64();
+        let wealth = district.wealth.is_finite().then_some(district.wealth);
         for &q in &district.quarters {
-            out.insert(q, (role.clone(), wealth));
+            out.insert(q, (district.role.clone(), wealth));
         }
     }
     out
@@ -29,28 +26,40 @@ fn default_role(function: &str) -> &'static str {
         _ => "dwelling",
     }
 }
-/// `programme` of a request: allocation role/landmark when present, the
-/// district role and wealth of its quarter, else wealth from occupation pressure.
+pub(super) struct ProgrammeFacts<'a> {
+    pub(super) role: &'a str,
+    pub(super) district_role: &'a str,
+    pub(super) wealth: f64,
+    pub(super) landmark: bool,
+}
+
+/// Facts shared by full building requests and occupancy-only previews.
+pub(super) fn programme_facts<'a>(
+    allocation: &'a super::super::programme::Allocation,
+    parcel: &Parcel,
+    layout: &Layout,
+    districts: &'a BTreeMap<usize, (String, Option<f64>)>,
+) -> ProgrammeFacts<'a> {
+    let district = layout
+        .blocks
+        .get(parcel.block)
+        .and_then(|b| districts.get(&b.quarter));
+    ProgrammeFacts {
+        role: if allocation.role.is_empty() { default_role(&allocation.function) } else { &allocation.role },
+        district_role: district.map_or("", |d| d.0.as_str()),
+        wealth: district.and_then(|d| d.1).unwrap_or(parcel.pressure).clamp(0.0, 1.0),
+        landmark: allocation.landmark,
+    }
+}
+
+/// `programme` of a request with descriptive allocation metadata.
 pub(super) fn programme_of(
     allocation: &super::super::programme::Allocation,
     parcel: &Parcel,
     layout: &Layout,
     districts: &BTreeMap<usize, (String, Option<f64>)>,
 ) -> Value {
-    let value = serde_json::to_value(allocation).unwrap_or(Value::Null);
-    let role = value["role"]
-        .as_str()
-        .filter(|r| !r.is_empty())
-        .unwrap_or(default_role(&allocation.function));
-    let landmark = value["landmark"].as_bool().unwrap_or(false);
-    let district = layout
-        .blocks
-        .get(parcel.block)
-        .and_then(|b| districts.get(&b.quarter));
-    let wealth = district
-        .and_then(|d| d.1)
-        .unwrap_or(parcel.pressure)
-        .clamp(0.0, 1.0);
+    let ProgrammeFacts { role, district_role, wealth, landmark } = programme_facts(allocation, parcel, layout, districts);
     // Empty buildings are flagged: a ruin previews broken walls, an abandoned
     // building keeps its masses.
     let state = if role.ends_with(".ruin") {
@@ -60,7 +69,7 @@ pub(super) fn programme_of(
     } else {
         None
     };
-    let mut programme = json!({"role":role,"district_role":district.map_or("", |d| d.0.as_str()),
+    let mut programme = json!({"role":role,"district_role":district_role,
         "wealth":wealth,"landmark":landmark});
     // Households the city allocates to this plot (compounds and tenements hold
     // several). Descriptive metadata for the houses side, not a certified capacity:

@@ -7,6 +7,7 @@ use super::spatial::{BoxGrid, EPS, Key, distance, key, lerp, segment_box};
 use super::street::width;
 use crate::urban::{Point, Street, Surface, profile::Lap};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Wet runs are crossing candidates. Apply before importing roads and after
 /// the last trim: bank snapping and waterfront joints can introduce wet metres.
@@ -51,6 +52,11 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
     }
     use crate::urban::{footprint::crossings, geometry as g, routing};
     struct Request<'a> { a: Point, b: Point, middle: Point, width: f64, rank: usize, path: Vec<Point>, retain: bool, crossing: bool, causeway: bool, surface: Surface<'a> }
+    enum RequestPlan {
+        Causeway,
+        Dry(Vec<Street>),
+        Deck { middle: Point, ends: [Point; 2], axis: (f64, f64) },
+    }
     let mut requests = vec![];
     let mut dry = vec![];
     let ground = surface;
@@ -185,28 +191,38 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
             if local && fine { continue; }
             let bounds = (a.x.min(b.x) - margin, a.y.min(b.y) - margin, a.x.max(b.x) + margin, a.y.max(b.y) + margin);
             let mut planner = if fine { routing::RoutePlanner::bank(surface, bounds) } else { routing::RoutePlanner::new(surface, bounds) };
+            if planner.bank_barrier(a, b) { continue; }
             if let Some(path) = planner.route(a, b, max_grade).or_else(|| planner.route(a, b, 2.0 * max_grade)) { return Some(path); }
         }
         if straight { return Some(vec![a, b]); }
         // A raised bank approach carries the road above a steep bed edge.
         // It still stays on this bank; its causeway record provides support.
         let margin = if local { 30.0 } else { 150.0 };
-        let mut planner = routing::RoutePlanner::bank(surface, (a.x.min(b.x) - margin, a.y.min(b.y) - margin, a.x.max(b.x) + margin, a.y.max(b.y) + margin));
-        if !local && let Some(path) = planner.route(a, b, 1e6) { return Some(path); }
-        let mut planner = routing::RoutePlanner::raised_bank(surface, (a.x.min(b.x) - margin, a.y.min(b.y) - margin, a.x.max(b.x) + margin, a.y.max(b.y) + margin));
+        let bounds = (a.x.min(b.x) - margin, a.y.min(b.y) - margin, a.x.max(b.x) + margin, a.y.max(b.y) + margin);
+        if !local {
+            let mut planner = routing::RoutePlanner::bank(surface, bounds);
+            if !planner.bank_barrier(a, b)
+                && let Some(path) = planner.route(a, b, 1e6)
+            {
+                return Some(path);
+            }
+        }
+        let mut planner = routing::RoutePlanner::raised_bank(surface, bounds);
+        if planner.bank_barrier(a, b) { return None; }
         planner.route(a, b, 1e6)
     };
     // Alternate deck positions and nearby segment projections revisit the same
-    // ramps. Cache failures as well as paths, on this exact planning surface.
-    let approach_cache = std::cell::RefCell::new(std::collections::HashMap::<_, Option<Vec<Point>>>::new());
-    let approach = |surface: Surface<'_>, a: Point, b: Point, local: bool| -> Option<Vec<Point>> {
-        let k = (surface.geometry.map_or(0, |g| g as *const _ as usize),
-            surface.height.as_ptr() as usize, surface.water.as_ptr() as usize, surface.n, surface.width.to_bits(),
-            a.x.to_bits(), a.y.to_bits(), b.x.to_bits(), b.y.to_bits(), local);
-        if let Some(path) = approach_cache.borrow().get(&k) { return path.clone(); }
-        let path = approach_uncached(surface, a, b, local);
-        approach_cache.borrow_mut().insert(k, path.clone());
-        path
+    // ramps. Use the request's choice of physical or planning surface as part
+    // of the key. Keep one result, including a failure, even for parallel callers.
+    let approach_cache = Mutex::new(HashMap::<_, Arc<OnceLock<Option<Vec<Point>>>>>::new());
+    let approach = |r: &Request<'_>, a: Point, b: Point, local: bool| -> Option<Vec<Point>> {
+        let key = (
+            physical.is_some() && r.crossing,
+            [a.x.to_bits(), a.y.to_bits(), b.x.to_bits(), b.y.to_bits()],
+            local,
+        );
+        let answer = Arc::clone(approach_cache.lock().unwrap().entry(key).or_default());
+        answer.get_or_init(|| crate::urban::par::holding_cell(|| approach_uncached(r.surface, a, b, local))).clone()
     };
     let bank_street = |surface: Surface<'_>, path: Vec<Point>, width: f64, rank: usize| {
         let role = if routing::path_clear(surface, &path, max_grade) { "approach" } else { "causeway" };
@@ -277,10 +293,10 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
                 if joined { return Some(vec![q, end]); }
                 if routing::segment_clear(r.surface, p, q, f64::INFINITY) { return Some(vec![p, q, end]); }
             }
-            if let Some(path) = approach(r.surface, p, end, r.rank > 1) { return Some(path); }
+            if let Some(path) = approach(r, p, end, r.rank > 1) { return Some(path); }
             for (_, q, a, b) in nearby.into_iter().take(12) {
                 if [a, b].iter().any(|&p| routing::segment_clear(r.surface, q, p, f64::INFINITY))
-                    && let Some(path) = approach(r.surface, q, end, r.rank > 1) { return Some(path); }
+                    && let Some(path) = approach(r, q, end, r.rank > 1) { return Some(path); }
             }
             None
         };
@@ -294,11 +310,14 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
             if routing::path_clear(r.surface, before, f64::INFINITY) { paths.push(before.to_vec()); continue; }
             if routing::path_clear(r.surface, after, f64::INFINITY) { paths.push(after.to_vec()); continue; }
             let end = if distance(p, ends[0]) < distance(p, ends[1]) { ends[0] } else { ends[1] };
-            paths.push(approach(r.surface, p, end, r.rank > 1)?);
+            paths.push(approach(r, p, end, r.rank > 1)?);
         }
         Some(paths)
     };
-    for r in requests {
+    // Landing searches for same-bank cuts and unfittable decks depend only on
+    // the original streets. Commit the plans in request order, because deck
+    // placement and merges depend on the decks accepted for earlier requests.
+    let plans = crate::urban::par::map(&requests, |_, r| {
         let surface = r.surface;
         // Reclaimed/stilt ground changes where streets can stand, not the
         // river's flow. Fit every deck against the physical channel.
@@ -312,16 +331,12 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
                 supported(p)
             })
         });
-        if on_platform {
-            // A supported quay joint is a causeway, not a second quay branch.
-            decks.push(Street { widths: vec![r.width; r.path.len()], path: r.path, rank: r.rank, role: "causeway".into() });
-            continue;
-        }
-        // A deck spans running water only. A causeway culture's raised road
-        // over a lake or the sea stays the causeway it was routed as.
-        if r.causeway && r.path.windows(2).any(|w| crossings::over_still_water(channel_surface, w[0], w[1])) {
-            decks.push(Street { widths: vec![r.width; r.path.len()], path: r.path, rank: r.rank, role: "causeway".into() });
-            continue;
+        // A supported quay joint becomes a causeway. An existing causeway
+        // over still water keeps its role, since a deck spans running water only.
+        if on_platform
+            || (r.causeway && r.path.windows(2).any(|w| crossings::over_still_water(channel_surface, w[0], w[1])))
+        {
+            return RequestPlan::Causeway;
         }
         let middle = if surface.wet(r.middle) { r.middle } else {
             r.path.windows(2).flat_map(|w| routing::water_intervals(surface, w[0], w[1]).into_iter().map(move |(a, b)|
@@ -331,8 +346,10 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
         let Some(mut ends) = crossings::deck(channel_surface, middle) else {
             #[cfg(test)]
             if std::env::var_os("BRIDGE_TRACE").is_some() { eprintln!("bridge/no-banks {:?} {:?}, middle {middle:?}", r.a, r.b); }
-            if let Some(path) = approach(surface, r.a, r.b, r.rank > 1).filter(|p| p.len() >= 2) { dry.push(bank_street(surface, path, r.width, r.rank)); }
-            continue;
+            let streets = approach(r, r.a, r.b, r.rank > 1)
+                .filter(|path| path.len() >= 2)
+                .map(|path| bank_street(surface, path, r.width, r.rank));
+            return RequestPlan::Dry(streets.into_iter().collect());
         };
         if distance(r.a, ends[0]) > distance(r.a, ends[1]) { ends.swap(0, 1); }
         if r.retain {
@@ -350,21 +367,23 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
         // A chord clipping a bend can enter water and return to the same
         // bank. Keep that street on land instead of bridging along the flow.
         if !surface.wet(r.a) && !surface.wet(r.b) && side(r.a) * side(r.b) > 0.0 {
-            let path = approach(surface, r.a, r.b, r.rank > 1).or_else(|| {
+            let mut streets = Vec::new();
+            let path = approach(r, r.a, r.b, r.rank > 1).or_else(|| {
                 let margin = 150.0;
                 let mut planner = routing::RoutePlanner::new(surface, (r.a.x.min(r.b.x) - margin, r.a.y.min(r.b.y) - margin, r.a.x.max(r.b.x) + margin, r.a.y.max(r.b.y) + margin));
+                if planner.bank_barrier(r.a, r.b) { return None; }
                 planner.route(r.a, r.b, max_grade)
             });
             if let Some(path) = path {
                 for &p in &r.path {
                     if surface.wet(p) || junctions.get(&key(p)).copied().unwrap_or(0) < 2 { continue; }
                     let Some((_, _, target)) = path.windows(2).map(|w| g::distance(p, w[0], w[1])).min_by(|a, b| a.0.total_cmp(&b.0)) else { continue; };
-                    if let Some(branch) = approach(surface, p, target, r.rank > 1).filter(|p| p.len() >= 2) {
-                        dry.push(bank_street(surface, branch, r.width, r.rank));
+                    if let Some(branch) = approach(r, p, target, r.rank > 1).filter(|p| p.len() >= 2) {
+                        streets.push(bank_street(surface, branch, r.width, r.rank));
                     }
                 }
-                if path.len() >= 2 { dry.push(bank_street(surface, path, r.width, r.rank)); }
-                continue;
+                if path.len() >= 2 { streets.push(bank_street(surface, path, r.width, r.rank)); }
+                return RequestPlan::Dry(streets);
             }
             // No buildable shortcut on this bank: retain its dry approaches,
             // rather than inventing a deck that runs along the watercourse.
@@ -373,13 +392,29 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
                 for (a, b) in routing::water_intervals(surface, w[0], w[1]).into_iter().chain(std::iter::once((1.0, 1.0))) {
                     if a - cursor > 1e-6 {
                         let path = vec![lerp(w[0], w[1], cursor), lerp(w[0], w[1], a)];
-                        dry.push(Street { widths: vec![r.width; 2], path, rank: r.rank, role: "approach".into() });
+                        streets.push(Street { widths: vec![r.width; 2], path, rank: r.rank, role: "approach".into() });
                     }
                     cursor = b;
                 }
             }
-            continue;
+            return RequestPlan::Dry(streets);
         }
+        RequestPlan::Deck { middle, ends, axis: u }
+    });
+    for (r, plan) in requests.into_iter().zip(plans) {
+        let (middle, mut ends, u) = match plan {
+            RequestPlan::Causeway => {
+                decks.push(Street { widths: vec![r.width; r.path.len()], path: r.path, rank: r.rank, role: "causeway".into() });
+                continue;
+            }
+            RequestPlan::Dry(streets) => {
+                dry.extend(streets);
+                continue;
+            }
+            RequestPlan::Deck { middle, ends, axis } => (middle, ends, axis),
+        };
+        let surface = r.surface;
+        let channel_surface = physical.unwrap_or(surface);
         // A landing ramp steeper than the street grade limit is not a site: look
         // along the channel for one whose two ramps respect it.
         let steep = |e: [Point; 2]| deck_landing_grade(channel_surface, e) > max_grade + 1e-6;
@@ -452,7 +487,7 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
             for p in [r.a, r.b].into_iter().filter(|&p| !surface.wet(p)) {
                 let mut landings: Vec<Point> = decks.iter().filter(|d| d.role == "bridge").flat_map(|d| [d.path[0], *d.path.last().unwrap()]).collect();
                 landings.sort_by(|a, b| distance(p, *a).total_cmp(&distance(p, *b)));
-                if let Some(path) = landings.into_iter().take(4).find_map(|q| approach(surface, p, q, true)).filter(|path| path.len() >= 2) {
+                if let Some(path) = landings.into_iter().take(4).find_map(|q| approach(&r, p, q, true)).filter(|path| path.len() >= 2) {
                     dry.push(bank_street(surface, path, r.width, r.rank));
                 }
             }
@@ -464,7 +499,7 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
             #[cfg(test)]
             if std::env::var_os("BRIDGE_TRACE").is_some() { eprintln!("bridge/no-ramps {:?} {:?}, deck {ends:?}, wet={}/{}", r.a, r.b, surface.wet(r.a), surface.wet(r.b)); }
             for (a, b) in [(r.a, ends[0]), (r.b, ends[1])] {
-                if let Some(path) = approach(surface, a, b, r.rank > 1).filter(|p| p.len() >= 2) { dry.push(bank_street(surface, path, r.width, r.rank)); }
+                if let Some(path) = approach(&r, a, b, r.rank > 1).filter(|p| p.len() >= 2) { dry.push(bank_street(surface, path, r.width, r.rank)); }
             }
             continue;
         }
