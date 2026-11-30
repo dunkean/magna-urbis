@@ -1,6 +1,6 @@
 ## Alpha 0.3.11
 
-- Town generation spends less time testing the slopes of bridge approaches.
+- Town generation reuses small parcel clipping buffers and avoids repeated slope checks on bridge approaches.
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
 - Town generation skips impossible bridge approaches and shares work when fitting crossings to a river.
 - Town generation reuses shoreline and street geometry, skips uncompetitive lot cuts, and avoids repeated checks when fitting buildings to narrow lots.

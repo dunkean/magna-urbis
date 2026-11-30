@@ -4118,6 +4118,7 @@ name = "magna-urbis-geom"
 version = "0.1.0"
 dependencies = [
  "geo",
+ "i_overlay",
  "serde",
  "serde_json",
 ]
