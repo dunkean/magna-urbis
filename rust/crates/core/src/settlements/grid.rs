@@ -1,6 +1,7 @@
 use super::{Point, Raster};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::sync::Arc;
 
 pub(super) const D8: [(isize, isize); 8] = [
     (-1, -1),
@@ -80,6 +81,26 @@ pub(super) struct Land {
     pub river_ids: Vec<i32>,
 }
 impl Land {
+    pub fn from_raster(r: Raster<'_>) -> Self {
+        Self {
+            width: r.width,
+            n: r.n,
+            height: r.height.to_vec(),
+            water: r.water.to_vec(),
+            water_level: r.water_level.to_vec(),
+            river_width: r.river_width.to_vec(),
+            river_ids: r.river_ids.to_vec(),
+        }
+    }
+
+    fn is_rock(&self, i: usize) -> bool {
+        self.water[i] == 2 && self.water_level[i] < self.height[i] - CAVE_ROCK_MARK
+    }
+
+    pub fn has_cave(&self) -> bool {
+        (0..self.water.len()).any(|i| self.is_rock(i))
+    }
+
     /// The raster pooled by `k` × `k` blocks (`n` a multiple of `k`): mean ground; a block is sea or
     /// lake/rock when at least half of it is, else river when any cell is (the widest one keeps its
     /// width and id, so narrow channels stay continuous), else dry. Water levels average the
@@ -154,7 +175,7 @@ impl Land {
 }
 
 pub(super) struct Fields {
-    pub r: Land,
+    pub r: Arc<Land>,
     pub cell: f64,
     pub slope: Vec<f32>,
     pub slope_s: Vec<f32>,
@@ -220,7 +241,7 @@ impl Cave {
 impl Fields {
     /// Cave rock: class 2 with the bridge's rock mark (`CAVE_ROCK_MARK`).
     pub fn is_rock(&self, i: usize) -> bool {
-        self.r.water[i] == 2 && self.r.water_level[i] < self.r.height[i] - CAVE_ROCK_MARK
+        self.r.is_rock(i)
     }
     /// Distance to water as placement reads it: real water only in the Underdark.
     pub fn place_dw(&self, i: usize) -> f64 {
@@ -235,12 +256,16 @@ impl Fields {
     pub fn reached(&self, i: usize) -> bool {
         self.cave.as_ref().is_none_or(|c| c.component[i] == c.main)
     }
+}
+
+impl Land {
     /// The cave rock as one even/odd ring group on the cell corners (rock masses with their
     /// chambers as holes), in metres, for the urban geometry: towns then clip to the open floor.
     /// A diagonal rock contact is closed first (its floor pair becomes rock: never more floor
     /// than the raster has), so every ring corner has a single way on.
     pub fn rock_rings(&self) -> Vec<Vec<[f64; 2]>> {
-        let n = self.r.n;
+        let n = self.n;
+        let cell = self.width / n as f64;
         let base: Vec<bool> = (0..n * n).map(|i| self.is_rock(i)).collect();
         // One planning cell of margin: the drawn wall follows the finer cave field, up to half a
         // cell either side of a planning cell edge, so a town keeps one cell clear of the rock
@@ -328,7 +353,7 @@ impl Fields {
                     (b.0 as i64 - a.0 as i64) * (c.1 as i64 - b.1 as i64)
                         != (b.1 as i64 - a.1 as i64) * (c.0 as i64 - b.0 as i64)
                 })
-                .map(|j| [corners[j].0 as f64 * self.cell, corners[j].1 as f64 * self.cell])
+                .map(|j| [corners[j].0 as f64 * cell, corners[j].1 as f64 * cell])
                 .collect();
             if ring.len() >= 3 {
                 rings.push(ring);
@@ -336,16 +361,15 @@ impl Fields {
         }
         rings
     }
+}
+
+impl Fields {
+    #[cfg(test)]
     pub fn new(r: Raster<'_>) -> Self {
-        let r = Land {
-            width: r.width,
-            n: r.n,
-            height: r.height.to_vec(),
-            water: r.water.to_vec(),
-            water_level: r.water_level.to_vec(),
-            river_width: r.river_width.to_vec(),
-            river_ids: r.river_ids.to_vec(),
-        };
+        Self::from_land(Arc::new(Land::from_raster(r)))
+    }
+
+    pub fn from_land(r: Arc<Land>) -> Self {
         let n = r.n;
         let cell = r.width / n as f64;
         let mut slope = vec![0.0; n * n];
@@ -411,9 +435,8 @@ impl Fields {
             .collect();
         // Underdark (the cave rock the bridge marks, `CAVE_ROCK_MARK`): one more distance field,
         // to real water only. Ordinary maps have no rock and keep every field as it was.
-        let is_rock = |i: usize| r.water[i] == 2 && r.water_level[i] < r.height[i] - CAVE_ROCK_MARK;
-        let rock_cells = (0..n * n).filter(|&i| is_rock(i)).count();
-        let cave = (rock_cells > 0).then(|| {
+        let is_rock = |i: usize| r.is_rock(i);
+        let cave = r.has_cave().then(|| {
             let (dw, nearest) = distance(n, cell, |i| r.water[i] != 0 && !is_rock(i));
             let hab = (0..n * n)
                 .map(|i| {

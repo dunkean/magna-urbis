@@ -224,9 +224,12 @@ impl Output {
     }
 }
 
-/// The adapted terrain with its derived fields, computed once and shared by placement and routing.
+/// The adapted terrain shared by urban generation, placement and routing.
 pub struct Terrain {
-    fields: grid::Fields,
+    raster: std::sync::Arc<grid::Land>,
+    has_cave: bool,
+    /// Regional placement and routing derive their fields on first use.
+    fields: std::sync::OnceLock<grid::Fields>,
     /// Authoritative physical metres; planning fields and wet routing retain their capped grid.
     physical_height: Option<PhysicalHeight>,
     urban_geometry: Option<crate::urban::Geography>,
@@ -242,9 +245,13 @@ enum PhysicalHeight {
 }
 
 impl Terrain {
+    fn fields(&self) -> &grid::Fields {
+        self.fields.get_or_init(|| grid::Fields::from_land(self.raster.clone()))
+    }
+
     fn urban_surface(&self) -> crate::urban::Surface<'_> {
         use crate::urban::HeightInterpolation;
-        let r = &self.fields.r;
+        let r = &self.raster;
         let (height, interpolation) = match &self.physical_height {
             Some(PhysicalHeight::Bilinear(height)) => (height.as_slice(), HeightInterpolation::PhysicalBilinear),
             Some(PhysicalHeight::BSpline(spline)) => (spline.height(), HeightInterpolation::PreparedBSpline(spline)),
@@ -285,8 +292,8 @@ impl Terrain {
         Self::validate_physical_height(n, &height)?;
         // The page traces its sea polygon with the shore detail on a field with a sea and no floor (no cave, no
         // floored relief): the town's ground follows the same line (v2/terrainProjection.ts).
-        let shore = floor <= 0.0 && self.fields.cave.is_none() && self.fields.r.water.contains(&1);
-        let spline = crate::urban::PreparedSpline::new(height, self.fields.r.width, n, floor, shore);
+        let shore = floor <= 0.0 && !self.has_cave && self.raster.water.contains(&1);
+        let spline = crate::urban::PreparedSpline::new(height, self.raster.width, n, floor, shore);
         self.physical_height = Some(PhysicalHeight::BSpline(spline));
         Ok(())
     }
@@ -299,7 +306,7 @@ impl Terrain {
         config: &crate::urban::LayoutConfig,
         roads: &[crate::urban::Street],
     ) -> Result<Vec<crate::urban::Layout>, String> {
-        let r = &self.fields.r;
+        let r = &self.raster;
         let mut layouts = crate::urban::generate_quarters(
             seed,
             sites,
@@ -311,7 +318,7 @@ impl Terrain {
         // Underdark invariant: nothing stands on cave rock. The clip to the solid rock keeps every
         // block on the floor; a block that still reaches into the rock (a corner deep inside it)
         // is dropped here, whatever stage drew it, and the town says how many.
-        if self.fields.cave.is_some() {
+        if self.has_cave {
             let surface = self.urban_surface();
             let deep = |p: &Point| {
                 [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
@@ -345,7 +352,7 @@ impl Terrain {
         partitions: &[crate::urban::Partition],
         architecture_culture: Option<&str>,
     ) -> Result<Vec<serde_json::Value>, String> {
-        let r = &self.fields.r;
+        let r = &self.raster;
         crate::urban::building_sites::requests(
             seed,
             layouts,
@@ -368,7 +375,7 @@ impl Terrain {
         version: u32,
         blocks: Option<&std::collections::BTreeMap<String, std::collections::BTreeSet<usize>>>,
     ) -> Result<Vec<u8>, String> {
-        let r = &self.fields.r;
+        let r = &self.raster;
         crate::urban::building_sites::display_buffers(
             seed,
             layouts,
@@ -393,7 +400,7 @@ impl Terrain {
         start: usize,
         end: usize,
     ) -> Result<Vec<serde_json::Value>, String> {
-        let r = &self.fields.r;
+        let r = &self.raster;
         crate::urban::building_sites::requests_range(
             seed,
             layouts,
@@ -419,7 +426,7 @@ impl Terrain {
         limit: usize,
         max_bytes: usize,
     ) -> Result<crate::urban::building_sites::SitePage, String> {
-        let r = &self.fields.r;
+        let r = &self.raster;
         index.page(
             seed,
             layouts,
@@ -456,8 +463,12 @@ impl Terrain {
         {
             return Err("Invalid settlement terrain raster".into());
         }
+        let raster = std::sync::Arc::new(grid::Land::from_raster(raster));
+        let has_cave = raster.has_cave();
         Ok(Self {
-            fields: grid::Fields::new(raster),
+            raster,
+            has_cave,
+            fields: Default::default(),
             physical_height: None,
             urban_geometry: None,
             route_fields: Default::default(),
@@ -473,7 +484,7 @@ impl Terrain {
     /// Resource fields (prior, geology, soil), computed on first use and kept with the terrain.
     pub fn resources(&self) -> &crate::resources::ResourceFields {
         self.resources.get_or_init(|| {
-            let r = &self.fields.r;
+            let r = &self.raster;
             crate::resources::compute(
                 &self.region,
                 crate::resources::Surface {
@@ -493,8 +504,8 @@ impl Terrain {
         // Underdark: the cave rock is solid ground for the urban stage (the vector water alone
         // leaves it dry): a town, its blocks and lots stay on the open floor, a chamber smaller
         // than the plan reports its shortfall, and no quay or bridge takes the rock for water.
-        let rock: Vec<Vec<crate::urban::Point>> = if self.fields.cave.is_some() {
-            self.fields
+        let rock: Vec<Vec<crate::urban::Point>> = if self.has_cave {
+            self.raster
                 .rock_rings()
                 .into_iter()
                 .map(|ring| ring.into_iter().map(|[x, y]| crate::urban::Point { x, y }).collect())
@@ -502,27 +513,28 @@ impl Terrain {
         } else {
             vec![]
         };
-        let mut geography = crate::urban::Geography::with_solid(input, rock, self.fields.r.width)?;
-        let r = &self.fields.r;
+        let r = &self.raster;
+        let mut geography = crate::urban::Geography::with_solid(input, rock, r.width)?;
         geography.set_water_levels(r.n, r.width, &r.water, &r.water_level);
         self.urban_geometry = Some(geography);
         Ok(())
     }
     pub fn place(&self, seed: &str, cfg: &Config) -> Result<Output, String> {
-        validate(cfg, self.fields.r.width)?;
-        let mut out = placement::place(seed, &self.fields, cfg);
-        out.activities = activities::place(&out.settlements, self.resources(), &self.fields);
+        validate(cfg, self.raster.width)?;
+        let fields = self.fields();
+        let mut out = placement::place(seed, fields, cfg);
+        out.activities = activities::place(&out.settlements, self.resources(), fields);
         // Rural places of worship, then the dispersed farms round every site already standing.
-        let worship = countryside::worship(&out.settlements, &self.fields, &out.activities);
+        let worship = countryside::worship(&out.settlements, fields, &out.activities);
         out.activities.extend(worship);
         // Remote places on the dramatic ground of the region, before the farms fill the rest.
         if cfg.remote_places > 0.0 {
             let potentials = &self.resources().potentials;
             let potential = |id: &str, p: Point| if potentials.nx == 0 { 0.0 } else { potentials.sample(id, p.x, p.y) as f64 };
-            let remote = remote::places(seed, &out.settlements, &self.fields, &potential, &out.activities, cfg.remote_places);
+            let remote = remote::places(seed, &out.settlements, fields, &potential, &out.activities, cfg.remote_places);
             out.activities.extend(remote);
         }
-        let farms = countryside::farms(&out.settlements, self.resources(), &self.fields, &out.activities, cfg.farm_density);
+        let farms = countryside::farms(&out.settlements, self.resources(), fields, &out.activities, cfg.farm_density);
         out.activities.extend(farms);
         Ok(out)
     }
@@ -532,20 +544,21 @@ impl Terrain {
         sites: &[roads::RoadSite],
         cfg: &roads::RoadConfig,
     ) -> Result<roads::RoadOutput, String> {
-        let n = self.fields.r.n;
+        let n = self.raster.n;
         // Smallest whole block bringing the grid within `cfg.grid` cells per side.
         let k = match cfg.grid {
             0 => 1,
             grid => (n.div_ceil(grid)..=n).find(|k| n % k == 0).unwrap_or(1),
         };
-        let mut out = if k == 1 { roads::route(seed, &self.fields, sites, cfg)? } else { self.pooled_roads(k, seed, sites, cfg)? };
+        let fields = self.fields();
+        let mut out = if k == 1 { roads::route(seed, fields, sites, cfg)? } else { self.pooled_roads(k, seed, sites, cfg)? };
         // Safety net of the road chain, on the full-resolution terrain: no road over the sea or
         // a lake, no road end without a destination; what it removes is said in the warnings.
-        roads::enforce(&self.fields, k as f64 * self.fields.cell, &mut out);
+        roads::enforce(fields, k as f64 * fields.cell, &mut out);
         // Network nodes read the finished network on the full-resolution terrain.
         if cfg.network_nodes {
-            out.nodes = nodes::place(seed, &self.fields, sites, &out);
-            let shrines = countryside::junctions(seed, &self.fields, sites, &out, &out.nodes);
+            out.nodes = nodes::place(seed, fields, sites, &out);
+            let shrines = countryside::junctions(seed, fields, sites, &out, &out.nodes);
             out.nodes.extend(shrines);
         }
         Ok(out)
@@ -565,16 +578,8 @@ impl Terrain {
             match cached.as_ref() {
                 Some((size, fields)) if *size == k => fields.clone(),
                 _ => {
-                    let land = self.fields.r.pooled(k);
-                    let fields = std::sync::Arc::new(grid::Fields::new(Raster {
-                        width: land.width,
-                        n: land.n,
-                        height: &land.height,
-                        water: &land.water,
-                        water_level: &land.water_level,
-                        river_width: &land.river_width,
-                        river_ids: &land.river_ids,
-                    }));
+                    let land = std::sync::Arc::new(self.raster.pooled(k));
+                    let fields = std::sync::Arc::new(grid::Fields::from_land(land));
                     *cached = Some((k, fields.clone()));
                     fields
                 }
@@ -732,13 +737,23 @@ mod physical_tests {
         let widths = vec![0.0f32; n * n];
         let ids = vec![-1i32; n * n];
         let width = 3200.0;
-        let terrain = Terrain::new(Raster { width, n, height: &height, water: &water,
+        let make_terrain = || Terrain::new(Raster { width, n, height: &height, water: &water,
             water_level: &height, river_width: &widths, river_ids: &ids }).unwrap();
+        let terrain = std::sync::Arc::new(make_terrain());
+        let shared = terrain.clone();
+        let eager = make_terrain();
+        eager.fields();
+        assert!(terrain.fields.get().is_none());
         let list = vec![
             SettlementSpec { key: "west".into(), population: 300, position: Some(Point { x: 600.0, y: 1600.0 }), ..Default::default() },
             SettlementSpec { key: "edge".into(), population: 300, position: Some(Point { x: width - 0.001, y: 1600.0 }), ..Default::default() },
         ];
-        let out = terrain.place("edge", &Config { mode: "list".into(), list, ..Default::default() }).unwrap();
+        let placement_cfg = Config { mode: "list".into(), list, ..Default::default() };
+        let out = shared.place("edge", &placement_cfg).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&terrain.raster, &terrain.fields.get().unwrap().r));
+        let expected = serde_json::to_vec(&eager.place("edge", &placement_cfg).unwrap()).unwrap();
+        assert_eq!(serde_json::to_vec(&out).unwrap(), expected);
+        assert_eq!(serde_json::to_vec(&terrain.place("edge", &placement_cfg).unwrap()).unwrap(), expected);
         let edge = out.settlements.iter().find(|s| s.spec.key == "edge").unwrap();
         assert!(edge.center.x <= width - 0.5 && edge.center.x > width - 1.0, "edge centre {:?}", edge.center);
         let mut sites: Vec<roads::RoadSite> = out.settlements.iter().map(|s| roads::RoadSite {
@@ -751,6 +766,11 @@ mod physical_tests {
             access: Some("track".into()), ..Default::default() });
         let cfg = roads::RoadConfig { density: 0.0, exits: roads::ExitCounts::default(), activity_access: true, ..Default::default() };
         let routed = terrain.roads("edge", &sites, &cfg).expect("roads, not an error");
+        let roads_first = make_terrain();
+        let expected = serde_json::to_vec(&routed).unwrap();
+        assert!(roads_first.fields.get().is_none());
+        assert_eq!(serde_json::to_vec(&roads_first.roads("edge", &sites, &cfg).unwrap()).unwrap(), expected);
+        assert_eq!(serde_json::to_vec(&roads_first.roads("edge", &sites, &cfg).unwrap()).unwrap(), expected);
         assert!(!routed.segments.is_empty());
         assert!(routed.warnings.iter().any(|w| w.ends_with(" — route simplified")), "{:?}", routed.warnings);
         assert!(routed.warnings.iter().any(|w| w.contains("outside the map")), "{:?}", routed.warnings);
@@ -772,6 +792,7 @@ mod physical_tests {
         assert_eq!(surface.water.len(), 16 * 16);
         assert_eq!(surface.height_resolution(), 32);
         assert_eq!(surface.height_at(Point { x: 10.5 * 250.0 / 32.0, y: 10.5 * 250.0 / 32.0 }), 80.0);
+        assert!(terrain.fields.get().is_none());
         assert!(terrain.set_physical_height(32, vec![f32::NAN; 32 * 32]).is_err());
     }
 
@@ -823,7 +844,7 @@ mod physical_tests {
         let level: Vec<f32> = height.iter().zip(&water).map(|(&h, &w)| if w == 2 { h - 1000.0 } else { h }).collect();
         let mut terrain = Terrain::new(Raster { width, n, height: &height, water: &water,
             water_level: &level, river_width: &widths, river_ids: &ids }).unwrap();
-        assert!(terrain.fields.cave.is_some());
+        assert!(terrain.has_cave);
         let square = vec![Point { x: 0.0, y: 0.0 }, Point { x: width, y: 0.0 },
             Point { x: width, y: width }, Point { x: 0.0, y: width }];
         terrain.set_urban_geometry(crate::urban::VectorGeography { land: vec![square], ..Default::default() }).unwrap();
@@ -831,6 +852,7 @@ mod physical_tests {
             culture: "drow-enclave".into(), center: Point { x: 800.0, y: 800.0 }, radius: extent_radius(3000),
             neighbours: Vec::new() };
         let layouts = terrain.urban_quarters("cave-town", &[site], &crate::urban::LayoutConfig::default(), &[]).unwrap();
+        assert!(terrain.fields.get().is_none());
         let blocks: Vec<_> = layouts.iter().flat_map(|l| &l.blocks).collect();
         assert!(!blocks.is_empty());
         // The rock is no water: no quay, pier or bridge in a chamber without any.
@@ -841,7 +863,7 @@ mod physical_tests {
         let open = vec![0u8; n * n];
         let plain = Terrain::new(Raster { width, n, height: &height, water: &open,
             water_level: &height, river_width: &widths, river_ids: &ids }).unwrap();
-        assert!(plain.fields.cave.is_none());
+        assert!(!plain.has_cave);
         // A vertex may sit on the wall line; none lies inside the rock (all four cells around it rock).
         let floor = |x: f64, y: f64| {
             let (cx, cy) = ((x / cell).floor(), (y / cell).floor());
