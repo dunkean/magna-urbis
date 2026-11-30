@@ -139,11 +139,22 @@ fn publish_plan(cell: &PlanCell, parallel_miss: bool, make: impl FnOnce() -> Pla
 /// in actual culturally admissible, road-connected homes. Scoring all blocks
 /// together preserves one common figure on both sides of a regional road.
 fn admitted_form(frame:&Frame,morph:&Morph,layout:&Layout)->(Vec<Tile>,Vec<Shape>) {
-    let mut best=forms::tiles(frame,morph,layout);
+    let best=forms::tiles(frame,morph,layout);
     let Some(pr)=&layout.programme else{return best;};
     let wanted:f64=pr.demands.iter().filter(|d|d.unit=="domesticUnits").map(|d|d.requested).sum();
     if wanted<=0.0{return best;}
-    let mut scored = scored_forms(frame, morph, layout, &pr.context.period, &best).into_iter();
+    // All candidates would draw and score the same plan. The score's
+    // scratch allocation and its warnings never leave the candidate; keep
+    // the exhaustive pass when explicitly auditing capacity diagnostics.
+    if forms::saturated_ring(frame, morph, layout) && std::env::var_os("URBAN_CAPACITY_DEBUG").is_none() {
+        return best;
+    }
+    let scored = scored_forms(frame, morph, layout, &pr.context.period, &best);
+    select_form(best, wanted, scored)
+}
+
+fn select_form(mut best: Plan, wanted: f64, scored: Vec<(Plan, f64)>) -> Plan {
+    let mut scored = scored.into_iter();
     let Some((first,mut admitted))=scored.next() else{return best;};
     best=first;
     for (candidate,n) in scored {

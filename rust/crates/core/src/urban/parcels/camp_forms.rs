@@ -748,12 +748,53 @@ mod review_tests {
 pub(super) fn tiles(frame: &Frame, morph: &Morph, layout: &Layout) -> (Vec<Tile>, Vec<Shape>) {
     tiles_with_allowance(frame,morph,layout,1.0)
 }
-pub(super) fn tiles_with_allowance(frame:&Frame,morph:&Morph,layout:&Layout,allowance:f64)->(Vec<Tile>,Vec<Shape>) {
-    let form = morph.text("campForm");
-    let mut rng = Rng::new(&format!("camp-form:{}:{form}", frame.key));
+
+struct PitchBudget {
+    depth: f64,
+    spacing: f64,
+    house: [f64; 2],
+    land: usize,
+    households: Option<usize>,
+}
+
+fn pitch_budget(frame: &Frame, morph: &Morph, layout: &Layout) -> PitchBudget {
     let depth = morph.number_or("campRow", 10.0).max(4.0);
     let [arc_lo, arc_hi] = morph.pair("campArc");
     let spacing = 0.5 * (arc_lo.max(4.0) + arc_hi.max(arc_lo.max(4.0)));
+    let house = morph.pair("campHouse");
+    let per_house = if morph.text("campForm") == "plaza" {
+        (house[0] * house[1] / 120.0).max(1.0)
+    } else {
+        1.0
+    };
+    let land = ((frame.equivalent * frame.equivalent * PI) / (spacing * depth * 2.5))
+        .ceil().clamp(3.0, 800.0) as usize;
+    PitchBudget { depth, spacing, house, land, households: households(layout, per_house) }
+}
+
+fn camp_growth(layout: &Layout) -> &str {
+    if layout.programme.is_some() {
+        layout.config.as_ref().map_or("ring", |c| c.camp_growth.as_str())
+    } else {
+        "ring"
+    }
+}
+
+/// A saturated default ring never reads the allowance: the tile count comes
+/// from the capped land budget, and only the grown figures can use it again.
+pub(super) fn saturated_ring(frame: &Frame, morph: &Morph, layout: &Layout) -> bool {
+    if camp_growth(layout) != "ring" {
+        return false;
+    }
+    let PitchBudget { households, land, .. } = pitch_budget(frame, morph, layout);
+    households.is_some_and(|h| h > 4 * land)
+}
+
+pub(super) fn tiles_with_allowance(frame:&Frame,morph:&Morph,layout:&Layout,allowance:f64)->(Vec<Tile>,Vec<Shape>) {
+    let form = morph.text("campForm");
+    let mut rng = Rng::new(&format!("camp-form:{}:{form}", frame.key));
+    let PitchBudget { depth, spacing, house: [house_w, house_l], land, households } =
+        pitch_budget(frame, morph, layout);
     let path = morph.number_or("campPath", 3.0).clamp(1.2, 8.0);
     let gap = morph.number_or("campGap", 0.0).clamp(0.0, 150.0).to_radians();
     let unit_max = morph.number_or("campUnitMax", 0.0).max(0.0) as usize;
@@ -761,17 +802,14 @@ pub(super) fn tiles_with_allowance(frame:&Frame,morph:&Morph,layout:&Layout,allo
     let entries=entries(layout,frame.centre);
     let on = |p: Point| on_land(layout, p);
     let mut plan = Plan { sites: vec![], paths: vec![], groups: 0 };
-    let [house_w, house_l] = morph.pair("campHouse");
-    let per_house = if form == "plaza" { (house_w * house_l / 120.0).max(1.0) } else { 1.0 };
     // Households, else what the land holds at the figure's density.
     // A capacity probe (no programme) sizes one figure from the land, never a
     // field of daughter camps over the whole territory.
     // The land bounds the camp: a probe's open-ended demand (or none) never
     // lays out more dwellings than the land holds at the figure's density.
-    let land = ((frame.equivalent * frame.equivalent * PI) / (spacing * depth * 2.5)).ceil().clamp(3.0, 800.0) as usize;
     // (A real programme is lodged in full; only an open-ended probe demand,
     // far beyond the land, is cut to it.)
-    let n = match households(layout, per_house) {
+    let n = match households {
         Some(h) if h <= 4 * land => (h as f64*allowance).ceil() as usize,
         Some(_) => land,
         None => land.min(400),
@@ -782,7 +820,7 @@ pub(super) fn tiles_with_allowance(frame:&Frame,morph:&Morph,layout:&Layout,allo
     // Figures (centre, outer radius) of a grown camp: the fine open ground
     // stays around them, the land between them is far ground.
     let mut figures: Vec<(Point, f64)> = vec![];
-    let growth = if layout.programme.is_some() { layout.config.as_ref().map_or("ring", |c| c.camp_growth.as_str()) } else { "ring" };
+    let growth = camp_growth(layout);
     // Cultural daughter-camp sizes (`camp.groupVariation`, 0 = equal groups).
     let varied = Morph {value:{let mut v=morph.value.clone();v["campGroupVariation"]=crate::urban::catalogue()["cultures"][&layout.culture]["camp"]["groupVariation"].clone();v}};
     let morph = &varied;
@@ -949,6 +987,69 @@ mod tests {
             "warnings": []
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn saturated_ring_matches_all_scored_forms_and_keeps_the_threshold_and_growth_rules() {
+        let shape = rectangle(-45.0, -147.0, 45.0, -52.0);
+        let mut l = layout(&shape);
+        l.culture = "mongol-ordu".into();
+        let morph = Morph {
+            value: crate::urban::catalogue()["presets"]["mongol-ordu/village"]["params"].clone(),
+        };
+        assert_eq!(morph.text("campForm"), "court");
+        let frame = Frame::of(&l);
+        let land = pitch_budget(&frame, &morph, &l).land;
+        let mut clamp = Frame::of(&l);
+        clamp.equivalent = 0.0;
+        assert_eq!(pitch_budget(&clamp, &morph, &l).land, 3);
+        clamp.equivalent = 100_000.0;
+        assert_eq!(pitch_budget(&clamp, &morph, &l).land, 800);
+        let signature = |(tiles, paths): &super::super::Plan| {
+            let tiles: Vec<_> = tiles.iter().map(|t| (&t.shape, t.hold as u8, t.nominal.to_bits(), t.cut)).collect();
+            serde_json::to_vec(&(tiles, paths)).unwrap()
+        };
+        assert!((3..=800).contains(&land));
+        for (growth, wanted, saturated) in [
+            ("ring", 4 * land - 1, false),
+            ("ring", 4 * land, false),
+            ("ring", 4 * land + 1, true),
+            ("clusters", 4 * land + 1, false),
+        ] {
+            l.config = (growth != "ring").then(|| crate::urban::LayoutConfig {
+                camp_growth: growth.into(), ..Default::default()
+            });
+            l.programme = Some(serde_json::from_value(serde_json::json!({
+                "version": 1, "population": 350, "context": {}, "cultures": [],
+                "demands": [{"id":"domestic", "role":"dwelling", "function":"domestic",
+                    "unit":"domesticUnits", "requested":wanted, "targetArea":4200.0,
+                    "targetFrontage":4.0, "provenance":[], "requires":[], "parcelCapacity":0.0,
+                    "builtCapacity":0.0, "openCapacity":0.0, "deficit":wanted, "reasons":[]}],
+                "reservations":[], "allocations":[], "adjacency":[], "environment":[],
+                "reconciliationPasses":0, "warnings":[]
+            })).unwrap());
+            let budget = pitch_budget(&frame, &morph, &l);
+            assert_eq!(budget.households, Some(wanted));
+            assert_eq!(budget.land, land);
+            assert_eq!(saturated_ring(&frame, &morph, &l), saturated);
+
+            // Use the historical exhaustive scorer directly, even for the
+            // saturated case. Four evaluated scores and tile/path signatures
+            // check the premise before comparing the selected plan.
+            let base = tiles(&frame, &morph, &l);
+            let scores = super::super::scored_forms(&frame, &morph, &l, "", &base);
+            assert_eq!(scores.len(), 4);
+            if saturated {
+                let base_bytes = signature(&base);
+                assert!(scores.iter().all(|(plan, score)| {
+                    plan.0.len() == base.0.len() && plan.1.len() == base.1.len()
+                        && score.to_bits() == scores[0].1.to_bits() && signature(plan) == base_bytes
+                }));
+            }
+            let exhaustive = super::super::select_form(base, wanted as f64, scores);
+            let selected = super::super::admitted_form(&frame, &morph, &l);
+            assert_eq!(signature(&selected), signature(&exhaustive), "{growth} {wanted}");
+        }
     }
 
     /// Invariant: a figure camp partitions its block exactly, lodges its
