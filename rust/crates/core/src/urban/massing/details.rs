@@ -158,6 +158,15 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
     let nrm = perp(f.u);
     let at = |s: f64, t: f64| Point { x: f.c.x + f.u.x * s + nrm.x * t, y: f.c.y + f.u.y * s + nrm.y * t };
     let mass = super::super::forms::roof::Mass { ring: &v.ring, kind: v.form_roof, axis: v.axis, eave: v.eave, rise: v.roof.rise, overhang: 0.0, high: v.high };
+    let height_at = |p| super::super::forms::roof::height_at(&mass, p);
+    let support = |ring: &[Point]| -> Option<f64> {
+        let mut low = f64::INFINITY;
+        for &p in ring {
+            if depth_in(&v.ring, p) < 0.04 * sc { return None; }
+            low = low.min(height_at(p)?);
+        }
+        Some(low)
+    };
     let small = |ring: Vec<Point>, base: f64, eave: f64, roof: Roof, form_roof: &'static str, axis: Point, cover: &'static str, wall: &'static str| Vol {
         ring, n: 1, eave, roof, cover, wall, tone: v.tone, parapet: 0.0, features: vec![], overhang: 0.0, trim: "", form: "", stilts: 0.0, body: v.body,
         base, stack: false, axis, high: nrm, form_roof, pitch: 40.0, eaves: None, pans: None,
@@ -169,22 +178,31 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
     let eps = 1e-8 * sc.max(1.0);
     if r.chance(kit.chimney) && f.half_l > 2.0 * sc + eps {
         let stack: &'static str = kit.stack.as_str();
+        let center = ring_centroid(&v.ring);
         let count = 1 + usize::from(f.half_l > 6.0 * sc + eps && r.chance(0.35));
         let first = if r.chance(0.5) { 1.0 } else { -1.0 };
         for k in 0..count {
             let side = if k == 0 { first } else { -first };
-            let p = at(side * (f.half_l - r.range(0.9, 1.6) * sc), r.range(-0.25, 0.25) * f.half_w);
-            let Some(z) = super::super::forms::roof::height_at(&mass, p) else { continue };
+            let proposed = at(side * (f.half_l - r.range(0.9, 1.6) * sc), r.range(-0.25, 0.25) * f.half_w);
             let h = r.range(0.3, 0.42) * sc;
             let (du, dn) = (Point { x: f.u.x * h, y: f.u.y * h }, Point { x: nrm.x * h, y: nrm.y * h });
-            let ring = vec![
-                Point { x: p.x - du.x - dn.x, y: p.y - du.y - dn.y },
-                Point { x: p.x + du.x - dn.x, y: p.y + du.y - dn.y },
-                Point { x: p.x + du.x + dn.x, y: p.y + du.y + dn.y },
-                Point { x: p.x - du.x + dn.x, y: p.y - du.y + dn.y },
-            ];
             let top = v.eave + v.roof.rise + r.range(0.5, 1.0) * sc;
-            out.push(small(ring, (z - 0.3 * sc).max(0.0), top, Roof { kind: "flat", rise: 0.0, ridges: vec![] }, "flat", f.u, stack, stack));
+            // A splayed end may miss the chimney's whole base. Move it
+            // towards the footprint's interior without drawing a new stack.
+            for step in 0..=8 {
+                let t = step as f64 / 8.0;
+                let p = Point { x: proposed.x + t * (center.x - proposed.x), y: proposed.y + t * (center.y - proposed.y) };
+                let ring = vec![
+                    Point { x: p.x - du.x - dn.x, y: p.y - du.y - dn.y },
+                    Point { x: p.x + du.x - dn.x, y: p.y + du.y - dn.y },
+                    Point { x: p.x + du.x + dn.x, y: p.y + du.y + dn.y },
+                    Point { x: p.x - du.x + dn.x, y: p.y - du.y + dn.y },
+                ];
+                if let Some(low) = support(&ring) {
+                    out.push(small(ring, (low - 0.3 * sc).max(0.0), top, Roof { kind: "flat", rise: 0.0, ridges: vec![] }, "flat", f.u, stack, stack));
+                    break;
+                }
+            }
         }
     }
     let sloped = matches!(v.form_roof, "gable" | "halfhip" | "gablet" | "gambrel" | "mansard" | "hip");
@@ -196,9 +214,10 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
         let (ta, tb) = (street * (f.half_w - front), street * (f.half_w - front - depth));
         for k in 0..count {
             let s = 0.7 * ((k as f64 + 0.5) / count as f64 * 2.0 - 1.0) * f.half_l;
-            let Some(z) = super::super::forms::roof::height_at(&mass, at(s, ta)) else { continue };
             let ring = vec![at(s - wd * 0.5, ta), at(s + wd * 0.5, ta), at(s + wd * 0.5, tb), at(s - wd * 0.5, tb)];
-            out.push(small(ring, z, z + 0.95 * sc, Roof { kind: "gable", rise: 0.45 * wd, ridges: vec![] }, "gable", nrm, v.cover, v.wall));
+            let Some(low) = support(&ring) else { continue };
+            let Some(z) = height_at(at(s, ta)) else { continue };
+            out.push(small(ring, low, z + 0.95 * sc, Roof { kind: "gable", rise: 0.45 * wd, ridges: vec![] }, "gable", nrm, v.cover, v.wall));
         }
     }
     out

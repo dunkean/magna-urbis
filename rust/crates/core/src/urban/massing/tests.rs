@@ -269,6 +269,16 @@ fn turning_a_home_preserves_its_roof_forms_and_heights() {
                 let parts: Vec<_> = original.iter().map(|(r, label)| (Shape { outer: r.outer.iter().map(turn).collect(), holes: vec![] }, *label)).collect();
                 let fronts = [[turn(&Point { x: 0.0, y: -0.3 }), turn(&Point { x: 12.0, y: -0.9 })]];
                 let m = massing(&Input { complex, ..input(&parts, &arch, &fronts, "home") });
+                if name == "Trapeze" && complex {
+                    let volumes = m[0]["volumes"].as_array().unwrap();
+                    assert!(volumes.iter().any(|v| v["minor"] == true && v["roof"] == "flat"), "trapezoid chimney, {degrees} degrees");
+                    for v in volumes.iter().filter(|v| v["minor"] == true) {
+                        for p in v["ring"].as_array().unwrap() {
+                            let p = Point { x: p[0].as_f64().unwrap(), y: p[1].as_f64().unwrap() };
+                            assert!(depth_in(&parts[0].0.outer, p) > 0.02, "uncovered roof detail at {p:?}, {degrees} degrees");
+                        }
+                    }
+                }
                 let signature: Vec<_> = m.as_array().unwrap().iter().flat_map(|piece| piece["volumes"].as_array().unwrap()).map(|v| {
                     (v["roof"].clone(), v["eave_m"].clone(), v["rise_m"].clone(), v["minor"].clone())
                 }).collect();

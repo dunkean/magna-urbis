@@ -21,6 +21,8 @@ pub(in crate::urban) type P3 = [f64; 3];
 const MIN_AREA: f64 = 0.02;
 /// Roof above the wall top by less than this is no gable wall.
 const MIN_GABLE: f64 = 0.12;
+/// Tolerance for matching outlines separated by the height tie in clipping.
+const EDGE_EPS: f64 = 1e-4;
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::urban) struct Plane {
@@ -134,6 +136,9 @@ fn centroid(r: &[Point]) -> Point {
 }
 fn bbox(r: &[Point]) -> [f64; 4] {
     r.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)])
+}
+fn bounds_overlap(a: [f64; 4], b: [f64; 4], margin: f64) -> bool {
+    a[0] <= b[2] + margin && b[0] <= a[2] + margin && a[1] <= b[3] + margin && b[1] <= a[3] + margin
 }
 fn convex(r: &[Point]) -> bool {
     let n = r.len();
@@ -362,7 +367,7 @@ fn faces(s: &Solid) -> Vec<(usize, Vec<Point>)> {
 
 /// The parts of `piece` (on plane `pi`) that solid `b` does not stand above.
 /// `tie` breaks coincident surfaces (the lower index stays).
-fn visible(piece: Vec<Point>, pi: &Plane, b: &Solid, tie: f64) -> Vec<Vec<Point>> {
+fn visible(piece: Vec<Point>, pi: &Plane, b: &Solid, tie: f64, out: &mut Vec<Vec<Point>>) {
     // Hidden: inside b's ring and under every plane of b.
     let mut hs: Vec<(f64, f64, f64)> = Vec::with_capacity(b.ring.len() + b.planes.len());
     for i in 0..b.ring.len() {
@@ -374,7 +379,8 @@ fn visible(piece: Vec<Point>, pi: &Plane, b: &Solid, tie: f64) -> Vec<Vec<Point>
         let (a, bb, d) = (pi.a - pj.a, pi.b - pj.b, pj.c - pi.c + tie);
         if a.abs() < 1e-9 && bb.abs() < 1e-9 {
             if d <= 0.0 {
-                return vec![piece];
+                out.push(piece);
+                return;
             }
             continue;
         }
@@ -384,11 +390,11 @@ fn visible(piece: Vec<Point>, pi: &Plane, b: &Solid, tie: f64) -> Vec<Vec<Point>
     for &(a, bb, d) in &hs {
         hidden = clip(&hidden, a, bb, d);
         if !kept(&hidden) {
-            return vec![piece];
+            out.push(piece);
+            return;
         }
     }
     let mut rest = piece;
-    let mut out = vec![];
     for (a, bb, d) in hs {
         let outside = clip(&rest, -a, -bb, -d);
         if kept(&outside) {
@@ -399,12 +405,12 @@ fn visible(piece: Vec<Point>, pi: &Plane, b: &Solid, tie: f64) -> Vec<Vec<Point>
             break;
         }
     }
-    out
 }
 
 struct Pan {
     ring: Vec<Point>,
-    source: usize,
+    bounds: [f64; 4],
+    source: Option<usize>,
     plane: Plane,
     owner: usize,
     solid: usize,
@@ -417,12 +423,13 @@ fn edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
 /// Ink the original contours, plus the lines where different slopes meet at
 /// the same height. A coplanar neighbour can cover part of an original edge.
 /// Cutouts and the intermediate cuts used to partition them supply no ink.
-fn pan_lines(pan: &Pan, source: &[Point], others: &[Pan]) -> Option<Vec<(usize, f64, f64)>> {
-    const EPS: f64 = 1e-4;
+fn pan_lines<'a>(pan: &Pan, source: &[Point], others: impl Iterator<Item = &'a Pan> + Clone) -> Option<Vec<(usize, f64, f64)>> {
+    let eps = EDGE_EPS;
     let mut lines = vec![];
+    let mut spans = vec![];
     for (edge, (p, q)) in edges(&pan.ring).enumerate() {
         let len = (q.x - p.x).hypot(q.y - p.y);
-        if len <= EPS {
+        if len <= eps {
             continue;
         }
         let u = Point { x: (q.x - p.x) / len, y: (q.y - p.y) / len };
@@ -432,10 +439,9 @@ fn pan_lines(pan: &Pan, source: &[Point], others: &[Pan]) -> Option<Vec<(usize, 
         };
         let original = edges(source).any(|(a, b)| {
             let ((a, da), (b, db)) = (position(a), position(b));
-            da < EPS && db < EPS && a <= EPS / len && b >= 1.0 - EPS / len
+            da < eps && db < eps && a <= eps / len && b >= 1.0 - eps / len
         });
-        let mut spans = vec![];
-        for other in others {
+        for other in others.clone() {
             // Slopes of one solid only meet along an original contour.
             if pan.solid == other.solid {
                 continue;
@@ -448,12 +454,12 @@ fn pan_lines(pan: &Pan, source: &[Point], others: &[Pan]) -> Option<Vec<(usize, 
                 let ((ta, da), (tb, db)) = (position(a), position(b));
                 let (from, to) = (tb.max(0.0), ta.min(1.0));
                 // CCW rings have opposite directions on their shared boundary.
-                if da >= EPS || db >= EPS || (to - from) * len <= EPS {
+                if da >= eps || db >= eps || (to - from) * len <= eps {
                     continue;
                 }
                 let same_height = |t: f64| {
                     let r = Point { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
-                    (pan.plane.z(r) - other.plane.z(r)).abs() < EPS
+                    (pan.plane.z(r) - other.plane.z(r)).abs() < eps
                 };
                 if same_height(from) && same_height(to) {
                     spans.push((from, to));
@@ -463,19 +469,19 @@ fn pan_lines(pan: &Pan, source: &[Point], others: &[Pan]) -> Option<Vec<(usize, 
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let first = lines.len();
         let mut covered = 0.0_f64;
-        for (from, to) in spans {
+        for (from, to) in spans.drain(..) {
             if original {
-                if (from - covered) * len > EPS {
+                if (from - covered) * len > eps {
                     lines.push((edge, covered, from));
                 }
-            } else if lines.len() > first && (from - covered) * len <= EPS {
+            } else if lines.len() > first && (from - covered) * len <= eps {
                 lines.last_mut().unwrap().2 = to.max(covered);
             } else {
                 lines.push((edge, from, to));
             }
             covered = covered.max(to);
         }
-        if original && (1.0 - covered) * len > EPS {
+        if original && (1.0 - covered) * len > eps {
             lines.push((edge, covered, 1.0));
         }
     }
@@ -619,40 +625,83 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
         }
     }
     let mut out: Vec<Option<Roofed>> = masses.iter().enumerate().map(|(i, _)| own[i].map(|_| Roofed::default())).collect();
+    let mut neighbours = if solids.len() > 1 { vec![vec![]; solids.len()] } else { vec![] };
+    for (ia, a) in solids.iter().enumerate() {
+        for (ib, b) in solids.iter().enumerate().skip(ia + 1) {
+            if (a.emit || b.emit) && bounds_overlap(a.bbox, b.bbox, EDGE_EPS) {
+                neighbours[ia].push(ib);
+                neighbours[ib].push(ia);
+            }
+        }
+    }
+    let independent = neighbours.iter().all(Vec::is_empty);
     let mut sources = vec![];
     let mut pans = vec![];
+    let mut starts = if independent { vec![] } else { Vec::with_capacity(solids.len() + 1) };
+    let (mut pieces, mut clipped_pieces) = (vec![], vec![]);
     for (ia, a) in solids.iter().enumerate() {
+        if !independent {
+            starts.push(pans.len());
+        }
         if !a.emit || out[a.owner].is_none() {
             continue;
         }
         for (pi, poly) in faces(a) {
             let plane = a.planes[pi];
-            let mut pieces = vec![poly.clone()];
-            for (ib, b) in solids.iter().enumerate() {
+            if independent {
+                let roof = out[a.owner].as_mut().unwrap();
+                roof.pans.push(poly.into_iter().map(|q| [q.x, q.y, plane.z(q)]).collect());
+                roof.lines.push(None);
+                roof.snow_sources.push(None);
+                continue;
+            }
+            if neighbours[ia].is_empty() {
+                // With no neighbouring solid the pan already is its visible outline.
+                pans.push(Pan { ring: poly, bounds: a.bbox, source: None, plane, owner: a.owner, solid: ia });
+                continue;
+            }
+            let bounds = bbox(&poly);
+            pieces.push(poly.clone());
+            for &ib in &neighbours[ia] {
                 // A mass's own solids (its extension, a gablet's gable) meet on coincident planes: the tie keeps one.
-                if ib == ia || b.bbox[0] > a.bbox[2] || b.bbox[2] < a.bbox[0] || b.bbox[1] > a.bbox[3] || b.bbox[3] < a.bbox[1] {
+                let b = &solids[ib];
+                if !bounds_overlap(bounds, b.bbox, 0.0) {
                     continue;
                 }
                 let tie = if ib < ia { 1e-6 } else { -1e-6 };
-                pieces = pieces.into_iter().flat_map(|p| visible(p, &plane, b, tie)).collect();
+                for piece in pieces.drain(..) {
+                    visible(piece, &plane, b, tie, &mut clipped_pieces);
+                }
+                std::mem::swap(&mut pieces, &mut clipped_pieces);
                 if pieces.is_empty() {
                     break;
                 }
             }
+            if pieces.is_empty() {
+                continue;
+            }
             let source = sources.len();
             sources.push(poly);
-            pans.extend(pieces.into_iter().map(|ring| Pan { ring, source, plane, owner: a.owner, solid: ia }));
+            pans.extend(pieces.drain(..).map(|ring| Pan { bounds: bbox(&ring), ring, source: Some(source), plane, owner: a.owner, solid: ia }));
         }
     }
-    let multiple_solids = solids.len() > 1;
+    if !independent {
+        starts.push(pans.len());
+    }
     for pan in &pans {
-        let source = &sources[pan.source];
         let points = |ring: &[Point]| ring.iter().map(|&q| [q.x, q.y, pan.plane.z(q)]).collect::<Vec<_>>();
         let r = out[pan.owner].as_mut().unwrap();
         r.pans.push(points(&pan.ring));
-        r.lines.push(if multiple_solids { pan_lines(pan, source, &pans) } else { None });
-        let clipped = pan.ring.len() != source.len() || (signed_area(&pan.ring) - signed_area(source)).abs() > 1e-6;
-        r.snow_sources.push(clipped.then(|| points(source)));
+        let (lines, snow_source) = pan.source.map_or((None, None), |source| {
+            let source = &sources[source];
+            let peers = neighbours[pan.solid].iter()
+                .flat_map(|&i| &pans[starts[i]..starts[i + 1]])
+                .filter(|other| bounds_overlap(pan.bounds, other.bounds, EDGE_EPS));
+            let clipped = pan.ring.len() != source.len() || (signed_area(&pan.ring) - signed_area(source)).abs() > 1e-6;
+            (pan_lines(pan, source, peers), clipped.then(|| points(source)))
+        });
+        r.lines.push(lines);
+        r.snow_sources.push(snow_source);
     }
     for i in 0..masses.len() {
         let (Some(si), Some(r)) = (own[i], out[i].as_mut()) else { continue };
@@ -741,6 +790,21 @@ mod tests {
     }
 
     #[test]
+    fn a_disjoint_roof_matches_the_same_roof_in_isolation() {
+        let body = rect(0.0, 0.0, 12.0, 6.0);
+        let shed = rect(20.0, 0.0, 24.0, 5.0);
+        let mass = Mass { ring: &body, kind: "gable", axis: X, eave: 5.0, rise: 3.0, overhang: 0.25, high: Y };
+        let other = Mass { ring: &shed, kind: "shed", axis: X, eave: 3.0, rise: 1.0, overhang: 0.0, high: Y };
+        let alone = compose(std::slice::from_ref(&mass));
+        let together = compose(&[mass, other]);
+        let (a, b) = (alone[0].as_ref().unwrap(), together[0].as_ref().unwrap());
+        assert_eq!(a.pans, b.pans);
+        assert_eq!(a.gables, b.gables);
+        assert_eq!(a.lines, b.lines);
+        assert_eq!(a.snow_sources, b.snow_sources);
+    }
+
+    #[test]
     fn a_gablet_cap_stays_inside_a_splayed_footprint() {
         let ring = vec![
             Point { x: 0.0, y: 0.0 }, Point { x: 12.0, y: 1.0 },
@@ -801,10 +865,10 @@ mod tests {
         let source = rect(0.0, 0.0, 10.0, 4.0);
         let plane = Plane::rising(Point { x: 0.0, y: 0.0 }, Y, 5.0, 0.5);
         let pans = [
-            Pan { ring: source.clone(), source: 0, plane, owner: 0, solid: 0 },
-            Pan { ring: rect(2.0, -2.0, 7.0, 0.0), source: 1, plane, owner: 1, solid: 1 },
+            Pan { ring: source.clone(), bounds: bbox(&source), source: Some(0), plane, owner: 0, solid: 0 },
+            Pan { ring: rect(2.0, -2.0, 7.0, 0.0), bounds: [2.0, -2.0, 7.0, 0.0], source: Some(1), plane, owner: 1, solid: 1 },
         ];
-        let lines = pan_lines(&pans[0], &source, &pans).unwrap();
+        let lines = pan_lines(&pans[0], &source, pans.iter()).unwrap();
         assert_eq!(lines, vec![(0, 0.0, 0.2), (0, 0.7, 1.0), (1, 0.0, 1.0), (2, 0.0, 1.0), (3, 0.0, 1.0)]);
     }
 
