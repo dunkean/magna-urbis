@@ -64,7 +64,10 @@ try {
   // The web edition offers Automatic / WebGPU / CPU only (Rust in the browser); pick the CPU path.
   await page.locator('#exec-engine').selectOption('cpu');
   if (await page.locator('#exec-compute').count()) await page.locator('#exec-compute').selectOption('cpu');
-  await page.locator('#hardware-dialog [data-close]').first().click();
+  // Changing the engine can rerender and close the hardware dialog.
+  await page.locator('#hardware-dialog').evaluate(dialog => {
+    if (dialog.open) dialog.querySelector('[data-close]')?.click();
+  });
   // This gate qualifies CPU/WASM and static assets; material rendering is covered by the real-GPU live check.
   await page.locator('#map-style').selectOption('parchment');
   await page.locator('#relief-advanced-open').click();
