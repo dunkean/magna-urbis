@@ -742,9 +742,9 @@ fn breach(height: &mut [f32], n: usize, width: f64, s: &Conditioning, pass: usiz
 /// rises over tens of kilometres and may raise the outlet of a kept lake below it: at 0.2 m/km the kept lakes of a
 /// flat 40 km map stood several metres higher.
 const SILT_SLOPE: f64 = 5e-5;
-/// Variation of that rise from cell to cell (share), over a few hundred metres: a silted floor is not a plane, whose
-/// steepest descent, straight to the outlet, would rule the courses across it.
-const SILT_ROUGHNESS: f64 = 0.9;
+/// Wavelength in metres of the folds in the deposits. Resolve each fold over at
+/// least eight cells on coarse grids, so neighbouring streams see the same swales.
+const SILT_NOISE_SCALE_M: f64 = 1200.0;
 /// Ordered key of the silting flood: lowest height first, then lowest cell (deterministic ties).
 #[derive(PartialEq)]
 struct Lowest(f64, usize);
@@ -759,47 +759,7 @@ impl Ord for Lowest {
         other.0.total_cmp(&self.0).then(other.1.cmp(&self.1))
     }
 }
-/// Preserve a remaining depression when filling it would require both a deep deposit
-/// on average and a regional volume of material. Small pits can still be drained,
-/// and shallow sediment fans can span a valley. The water budget decides how much
-/// of the preserved relief is wet, using the climate and runoff.
-fn protect_deep_basins(height: &[f32], n: usize, cell: f64, kept: &mut Vec<u8>) {
-    const MAX_MEAN_FILL_M: f64 = 8.0;
-    const MAX_FILL_VOLUME_M3: f64 = 8_000_000.0;
-    let filled = crate::priority_flood::flood_surface(height, n, false).filled;
-    let mut visited = vec![false; height.len()];
-    let mut basin = Vec::new();
-    for start in 0..height.len() {
-        let spill = filled[start];
-        if visited[start] || f64::from(spill - height[start]) <= MAX_MEAN_FILL_M {
-            continue;
-        }
-        basin.clear();
-        basin.push(start);
-        visited[start] = true;
-        let mut depth_sum = 0.0;
-        let mut head = 0;
-        while head < basin.len() {
-            let at = basin[head];
-            head += 1;
-            depth_sum += f64::from(spill - height[at]);
-            for (nb, _) in neighbours(at, n) {
-                if !visited[nb] && filled[nb] == spill && height[nb] < spill {
-                    visited[nb] = true;
-                    basin.push(nb);
-                }
-            }
-        }
-        if depth_sum > MAX_MEAN_FILL_M * basin.len() as f64 && depth_sum * cell * cell > MAX_FILL_VOLUME_M3 {
-            kept.resize(height.len(), 0);
-            for &at in &basin {
-                kept[at] = 1;
-            }
-        }
-    }
-}
-
-/// Grow shallow sediment floors uphill from physical outlets. A cell can receive
+/// Grow sediment floors uphill from physical outlets. A cell can receive
 /// competing offers until the cheapest one is popped. On a broad flat the old
 /// FIFO assigned it to the first eight-neighbour wave, producing parallel lanes.
 fn silt(height: &mut [f32], n: usize, width: f64, kept: &[u8]) {
@@ -814,7 +774,7 @@ fn silt(height: &mut [f32], n: usize, width: f64, kept: &[u8]) {
         }
     }
     let noise = crate::noise::Noise::new(crate::rng::Rng::new("silt"));
-    let scale = cell / (8.0 * cell).max(250.0);
+    let scale = cell / SILT_NOISE_SCALE_M.max(8.0 * cell);
     while let Some(Lowest(level, c)) = open.pop() {
         let z = level as f32;
         if z != surface[c] {
@@ -829,7 +789,10 @@ fn silt(height: &mut [f32], n: usize, width: f64, kept: &[u8]) {
             } else {
                 let x = ((nb % n) as f64 + 0.5) * scale;
                 let y = ((nb / n) as f64 + 0.5) * scale;
-                let rough = 1.0 + SILT_ROUGHNESS * noise.noise(x, y).clamp(-1.0, 1.0);
+                // Vary the cost of raising the floor with a continuous field.
+                // Low-cost bands attract adjacent tributaries. The positive
+                // rise gives every filled cell a downhill path to its outlet.
+                let rough = (3.0 * noise.noise(x, y)).exp();
                 let rise = SILT_SLOPE * rough * distance * cell;
                 ((level + rise) as f32).max(z.next_up())
             };
@@ -920,9 +883,8 @@ pub(super) fn condition_options(
             result[c] = (height[c] as f64).min(0.1) as f32
         }
     }
-    // Reassess the remaining basins at their actual post-breach spill heights.
+    // Fill every residual basin except those selected by the lake controls.
     if s.mode == "breach" || both {
-        protect_deep_basins(&result, n, width / n as f64, &mut kept);
         silt(&mut result, n, width, &kept);
     }
     let mut h = (stats || drainage).then(|| {

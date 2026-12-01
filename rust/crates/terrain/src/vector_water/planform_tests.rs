@@ -303,22 +303,32 @@ fn bowl_plain(n: usize, cell: f64) -> Vec<f32> {
         .collect()
 }
 
-/// A broad mountain basin whose sill cannot be breached stays available to
-/// the water budget. Filling it to the rim produced a fan of diagonal channels.
+/// evhz6v regression: when a deep basin is excluded from the lake selection,
+/// fill it and carry rivers across its interior.
 #[test]
-fn deep_regional_basin_drains_into_a_lake() {
+fn unselected_deep_basin_has_rivers_on_its_filled_floor() {
     let (n, width) = (128_usize, 12_800.0);
+    let cell = width / n as f64;
     let center = n / 2;
-    let height: Vec<_> = (0..n*n).map(|c| {
-        let radius = ((c % n).abs_diff(center) as f32).hypot((c / n).abs_diff(center) as f32);
-        200.0 - 4.0 * (32.0 - radius).max(0.0)
-    }).collect();
+    let height: Vec<_> = (0..n * n)
+        .map(|c| {
+            let radius = ((c % n).abs_diff(center) as f32).hypot((c / n).abs_diff(center) as f32);
+            200.0 - 4.0 * (32.0 - radius).max(0.0)
+        })
+        .collect();
     let settings = v2_settings(width);
     let climate = Climate { temperature: 4.5, precipitation: 850.0 };
     let (ground, water) = condition_and_water(&height, n, width, &v2_conditioning("both"), &settings, climate, "basin", false);
-    let bottom = center*n + center;
-    assert!(ground.height[bottom] < 80.0, "the original floor is at 72 m");
-    assert_ne!(water.lake[bottom], 0, "the water budget covers the basin floor");
+    assert!(ground.height[center * n + center] > 180.0, "the deep basin is filled");
+    let interior = |x: f64, y: f64| (x - width / 2.0).hypot(y - width / 2.0) < 2400.0;
+    for (c, &wet) in water.lake.iter().enumerate() {
+        if interior(((c % n) as f64 + 0.5) * cell, ((c / n) as f64 + 0.5) * cell) {
+            assert_eq!(wet, 0, "the excluded lake reappeared inside the fill");
+        }
+    }
+    let network = water.rivers.unwrap();
+    assert!(network.rivers.iter().any(|r| r.points.chunks_exact(2).any(|p| interior(p[0], p[1]))),
+        "streams must cross the interior of the filled basin");
 }
 
 /// A shallow basin that is not kept is silted
