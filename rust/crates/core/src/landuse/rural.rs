@@ -1784,7 +1784,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     }
     stats.insert("ms.lu.fields".into(), fields_clock.ms());
     lap.lap("clear-ways");
-    let reserve_polys = if !foot.is_empty() {
+    let mut reserve_polys: Vec<Polygon> = if !foot.is_empty() {
         foot.into_iter().map(|r| r.outer).collect()
     } else {
         let ind = reserve
@@ -1808,6 +1808,9 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         .map(|r| r.outer)
         .collect()
     };
+    // The existing occupation raster treats reserve rings as cleared ground. This also keeps
+    // the procedural canopy out of small excavations with no class cell of their own.
+    reserve_polys.extend(activity_reserve.into_iter().map(|r| r.outer));
     for (k, v) in [
         ("furlongs", furlong_count),
         ("closes", close_count),

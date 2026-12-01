@@ -360,6 +360,7 @@ fn small_excavation_cuts_cultivated_polygons_exactly() {
     study.plan.as_mut().unwrap()["activityReserve"] = serde_json::json!([footprint]);
     let excavated = generate_rural(&study).unwrap();
     assert!(agricultural_overlap(&excavated.layer, &footprint) < 0.01);
+    assert!(excavated.layer.reserve.contains(&footprint.outer));
     assert!(excavated.layer.areas.iter().any(|a| a.kind == "field"));
 }
 
