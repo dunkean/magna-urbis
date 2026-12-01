@@ -6,6 +6,8 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod forest;
 mod landuse;
+mod material_cache;
+mod material_session;
 mod site;
 mod water;
 mod terrain_session;
@@ -41,6 +43,7 @@ struct Session {
     field: Vec<f32>,
     field_n: usize,
     field_exact: bool,
+    material: material_session::MaterialSession,
     /// Immutable once built; city-lane sessions share one copy (see `raster_upload`).
     settlements: Option<Arc<settlements::Terrain>>,
     layouts: Option<(u64, Arc<Vec<urban::Layout>>)>,
@@ -1193,19 +1196,19 @@ fn urban_guard<T>(state: &mut Session, work: impl FnOnce(&mut Session) -> ApiRes
 thread_local! { static CLIENT_PROBE: std::cell::RefCell<Option<TcpStream>> = const { std::cell::RefCell::new(None) }; }
 /// True when the peer already closed the connection (non-blocking peek sees EOF or a reset).
 fn client_gone() -> bool {
-    CLIENT_PROBE.with(|probe| {
-        let probe = probe.borrow();
-        let Some(stream) = probe.as_ref() else { return false };
-        if stream.set_nonblocking(true).is_err() { return false; }
-        let mut byte = [0u8; 1];
-        let gone = match stream.peek(&mut byte) {
-            Ok(0) => true,
-            Ok(_) => false,
-            Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted),
-        };
-        let _ = stream.set_nonblocking(false);
-        gone
-    })
+    CLIENT_PROBE.with(|probe| probe.borrow().as_ref().is_some_and(socket_gone))
+}
+
+fn socket_gone(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() { return false; }
+    let mut byte = [0u8; 1];
+    let gone = match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted),
+    };
+    let _ = stream.set_nonblocking(false);
+    gone
 }
 /// Identity of this engine binary (package version, executable size and modification time): the page
 /// keys its retained stage results with it, so a rebuilt and redeployed engine is asked again instead
@@ -1226,7 +1229,7 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
     if path == "/status" {
         return json_reply(
             json!({"ok": true, "service": "magna-urbis-local", "backend": "rust-native", "version": 1, "build": engine_build(),
-                "capabilities": ["landuse.stage-v1", "terrain.water-v1", "terrain.relief-session-v1","site.choose-v1", "terrain.forest-v1", "urban.programme", "urban.programme-functions-v1", "urban.building-sites", "urban.building-site-pages", "urban.building-site-read", "urban.built-capacity", "urban.architecture-culture", "urban.house-mix", "urban.retained-source", "urban.display-buffers", "urban.parcel-pack-v1", "urban.site-visuals-v2",
+                "capabilities": ["landuse.stage-v1", "terrain.water-v1", "terrain.relief-session-v1", "terrain.material-v1", "terrain.material-cache-v1", "site.choose-v1", "terrain.forest-v1", "urban.programme", "urban.programme-functions-v1", "urban.building-sites", "urban.building-site-pages", "urban.building-site-read", "urban.built-capacity", "urban.architecture-culture", "urban.house-mix", "urban.retained-source", "urban.display-buffers", "urban.parcel-pack-v1", "urban.site-visuals-v2",
                     "houses.placement", "houses.profiles", "houses.enrich", "houses.config-template", "houses.workshop-template", "houses.parcel-fit", "houses.compact-plans", "houses.style-index", "houses.native-minimum-candidates-v1", "houses.functional-choices-v1", "houses.native-assembly-pair-1", "houses.native-assembly-std-json-v1", "houses.native-parent-batch-1"]}),
         );
     }
@@ -1235,6 +1238,12 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
     }
     if path == "/terrain/relief" {
         return terrain_session::handle(body, sessions);
+    }
+    if path == material_session::PATH {
+        return material_session::handle(body, sessions);
+    }
+    if let Some(op) = path.strip_prefix(material_cache::PREFIX) {
+        return material_cache::handle(op, body);
     }
     if path == "/site/choose" {
         return site::handle(body);
@@ -1518,6 +1527,15 @@ fn handle_one(stream: &mut TcpStream, sessions: &Mutex<Sessions>, bytes: &mut Ve
         }
         return false;
     }
+    let cache_op = path.strip_prefix(material_cache::PREFIX);
+    if cache_op.is_some() && length > material_cache::MAX_BODY {
+        let _ = respond(stream, "413 Payload Too Large", origin, Reply { kind: "text/plain", body: b"Material cache request exceeds the record budget.".to_vec() });
+        return false;
+    }
+    if (path == material_session::PATH || cache_op.is_some()) && !matches!(method, "POST" | "OPTIONS") {
+        let _ = respond(stream, "405 Method Not Allowed", origin, Reply { kind: "text/plain", body: b"Material operations require POST.".to_vec() });
+        return false;
+    }
     if length > MAX_BODY || !matches!(method, "GET" | "POST" | "OPTIONS") {
         let _ = respond(stream, "400 Bad Request", origin, Reply { kind: "text/plain", body: b"Invalid request".to_vec() });
         return false;
@@ -1556,8 +1574,14 @@ fn handle_one(stream: &mut TcpStream, sessions: &Mutex<Sessions>, bytes: &mut Ve
     let path_text = path.to_owned();
     // Keep only what follows this request (nothing, unless the client pipelines).
     bytes.drain(..head_end + length);
+    if path == material_session::PATH && bytes.capacity() > 8 * 1024 * 1024 {
+        bytes.shrink_to(8192);
+    }
     let written = if method == "OPTIONS" {
         result.is_ok_and(|reply| respond_with(stream, "204 No Content", origin, reply, keep_alive).is_ok())
+    } else if let (Some(op), Ok(reply)) = (cache_op, &result) && reply.body.is_empty() {
+        let status = if op == "read" { "404 Not Found" } else { "204 No Content" };
+        result.is_ok_and(|reply| respond_with(stream, status, origin, reply, keep_alive).is_ok())
     } else {
         respond_result_with(stream, origin, result, keep_alive)
     };

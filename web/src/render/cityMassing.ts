@@ -7,7 +7,7 @@ import { newellNormal } from './faceNormal';
 import type { Point, Surface, Vertex3 } from '../../../rust/bridge/housesContract';
 import { netPolygonArea, polygonArea } from '../gen/core/geom';
 import { treeDwelling, treeCrownFaces, type TreeDwelling } from './cityTrees';
-import { roofPlaneLight } from './roofPlaneLight';
+import { roofPlaneLight, type RoofSun } from './roofPlaneLight';
 import { intersectionS, unionS } from '../gen/geo/bool';
 type Shape = Surface[number];
 
@@ -736,7 +736,7 @@ export function planRoof(footprint: Surface, massing: readonly MassingPiece[]): 
           // Merge overlapping casters: one shade per terrace, clipped around its courts.
           const merged = shadows.length ? unionS(shadows[0], ...shadows.slice(1)) : [];
           // Ten percent per storey, independent of its physical height and the map palette.
-          return flatPlanRoof(s.v, face, receiver.shape.holes, merged, true).map(f => ({ ...f, light: (1 + (f.light ?? roofLight(f.normal))) * 1.1 ** tier - 1 }));
+          return flatPlanRoof(s.v, face, receiver.shape.holes, merged, true).map(f => ({ ...f, light: (1 + (f.light ?? 0)) * 1.1 ** tier - 1 }));
         }),
   );
 }
@@ -828,8 +828,13 @@ export const pieceTop = (m: MassingPiece): number => {
 };
 
 /** Per-plane roof light shared with the retained 3D mesh. */
-export function roofLight(normal: readonly [number, number, number]): number {
-  return roofPlaneLight(normal) - 1;
+export function roofLight(normal: readonly [number, number, number], sun?: RoofSun): number {
+  return roofPlaneLight(normal, sun) - 1;
+}
+
+/** Plan pans use their normal in daylight; authored terrace and shadow inks keep their own tone. */
+export function planFaceLight(face: Pick<PlanRoofFace, 'normal' | 'light'>, sun?: RoofSun): number {
+  return face.light ?? roofLight(face.normal, sun);
 }
 
 /** Ground shadow of a piece (sun from the north-west): the sweep of the outline and

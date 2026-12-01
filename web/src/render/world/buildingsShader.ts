@@ -155,13 +155,13 @@ float wallGlow(vec3 extra,vec3 N,vec3 p,float height,float fp){
 }
 // Moonlit snow of a roof: lighter than the ground's, its facets apart by the light of the relief (north-west), a flat
 // roof at 1.
-float moonFacet(vec3 N){return 1.22*(.5+.8*max(dot(N,vec3(-.70,.62,-.36)),0.));}
+float moonFacet(vec3 N){return 1.22*(.5+.8*max(dot(N,roofSunDirection()),0.));}
 // rgb: the snow's own colour (shaded faces take the blue of the sky); a: its cover.
 vec4 roofSnow(float extra,vec3 N,vec3 p,float fp){
   float drift=0.;
   if(fp<1.6)drift=.75*grainKeep(5.2,fp)*grainNoise(p.xz/5.2);
   if(fp<.72)drift+=.4*grainKeep(2.4,fp)*grainNoise(p.xz/2.4+17.3);
-  float shade=clamp((N.x+N.z)*.72,0.,1.);
+  float shade=clamp(uRoofSun.w>0.?(1.-buildingLight(N))*1.8:(N.x+N.z)*.72,0.,1.);
   return vec4((vec3(.955,.965,.97)-shade*vec3(.18,.14,.09))*(uNight==0?1.:moonFacet(N))*(1.+.12*drift),mix(.48*smoothstep(0.,.6,extra/15.),1.,smoothstep(.3,.66,extra/15.+.64*drift)));
 }
 `;
@@ -197,6 +197,7 @@ uniform bool uSelected;
 uniform mat4 uProjection;
 // Block origin relative to the target (x, y) and minus the target's height.
 uniform vec4 uBlock; // w: local ground luma, or -1 without a sample
+uniform vec4 uRoofSun;
 uniform vec2 uPlanRoof; // plan strength and street-scale material simplification
 flat out float planGrainFade;
 uniform float uRise;
@@ -245,7 +246,7 @@ void main(){
     // Favour a dark mass on a pale ground at equal luma, a pale one on dark ground.
     float split=mix(-.035,.035,smoothstep(.23,.43,uBlock.w));
     float shift=mix(-.09,.09,smoothstep(split-.035,split+.035,luma-uBlock.w))*nearGround;
-    float pan=dot(n.xz,vec2(-.89,-.46));
+    float pan=uRoofSun.w>0.?(uRoofSun.w-1.)*dot(n.xz,uRoofSun.xz):dot(n.xz,vec2(-.89,-.46));
     base=clamp(base*(1.+.23*uPlanRoof.x*pan)+uPlanRoof.x*shift,0.,1.);
     planGrainFade=.55*uPlanRoof.x*uPlanRoof.y;
   }

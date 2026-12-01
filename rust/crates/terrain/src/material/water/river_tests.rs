@@ -1,5 +1,5 @@
 use super::*;
-use crate::satellite::{
+use crate::material::{
     HeightEncoding, HeightPyramid, LandInputs, MaterialPlanes, MaterialSample, bake_water_tile,
     water::{WaterClimate, WaterInputs, WaterMaterial, WaterSite, apply},
 };
@@ -52,7 +52,13 @@ fn subpixel_streams_keep_the_gpu_bank_ramp_at_every_footprint() {
         let [x, y] = t.world(16, 16);
         for phase in [0.0, 0.125, 0.25, 0.375, 0.5] {
             let dy = phase * fp;
-            let lines = [capsule([x - fp, y + dy], [x + fp, y + dy], [width; 2], 1.0, 0.0)];
+            let lines = [capsule(
+                [x - fp, y + dy],
+                [x + fp, y + dy],
+                [width; 2],
+                1.0,
+                0.0,
+            )];
             let rivers = RiverTile::new(t, &lines);
             let expected = (0.5 + 0.5 * width / fp - phase).min(1.0);
             let alpha = rivers.coverage([x, y], fp);
@@ -77,9 +83,28 @@ fn mean_canopy_does_not_hide_the_water_beneath_it() {
         canopy: 0.95,
         ..MaterialSample::default()
     };
-    let site = WaterSite { world, footprint: fp, height: 15.0, ..WaterSite::default() };
-    let clear = apply(&water, WaterSite { resolved_crown: Some(0.0), ..site }, base);
-    let crown = apply(&water, WaterSite { resolved_crown: Some(0.75), ..site }, base);
+    let site = WaterSite {
+        world,
+        footprint: fp,
+        height: 15.0,
+        ..WaterSite::default()
+    };
+    let clear = apply(
+        &water,
+        WaterSite {
+            resolved_crown: Some(0.0),
+            ..site
+        },
+        base,
+    );
+    let crown = apply(
+        &water,
+        WaterSite {
+            resolved_crown: Some(0.75),
+            ..site
+        },
+        base,
+    );
     assert!((clear.liquid - (0.5 + 1.0 / fp)).abs() < 1e-5);
     assert!((crown.liquid - clear.liquid * 0.25).abs() < 1e-5);
     assert!(clear.albedo[0] < crown.albedo[0]);

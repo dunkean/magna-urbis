@@ -10,8 +10,8 @@ import type { TreeIdImage } from '../../../../rust/bridge/treeOwnership';
  * drape one texture array, and the only data sent while the camera moves is the list of the squares to draw, a few
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
-import type { LiveFrame } from '../live/contract';
-import type { SatelliteLight } from '../live/satelliteLight';
+import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
+import type { MaterialLight } from '../live/materialLight';
 import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapeTier } from './footprint';
 import type { GroundShape } from './groundShape';
@@ -40,6 +40,7 @@ export class DrapedGround {
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
   private treeTexture?: WebGLTexture;
   private treeTextureReady = false;
+  private presented = false;
   private treeImage?: TreeIdImage;
   private mesh?: TerrainMesh;
   /** The height texture and the grid it holds; `flat` stands in for a map without relief. */
@@ -84,10 +85,15 @@ export class DrapedGround {
     this.shape = new GroundShapeTexture(gl);
   }
 
+  get ready(): boolean {
+    return this.mesh?.ready === true && !!this.flat;
+  }
+
   /** Between frames: the program and the mesh, and the heights of the map when they changed (once per terrain). */
-  prepare(heights: TerrainHeights | undefined): void {
+  prepare(heights: TerrainHeights | undefined): boolean {
     const gl = this.gl;
     this.mesh ??= new TerrainMesh(gl, this.material);
+    if (!this.mesh.prepare()) return false;
     if (!this.flat) {
       this.flat = gl.createTexture()!;
       gl.activeTexture(gl.TEXTURE0);
@@ -98,10 +104,11 @@ export class DrapedGround {
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
     this.shape.prepare(heights?.shape);
-    if (heights?.data === this.uploaded) return;
+    if (heights?.data === this.uploaded) return true;
     if (this.heightTexture) gl.deleteTexture(this.heightTexture);
     this.heightTexture = heights && createHeightTexture(gl, heights);
     this.uploaded = heights?.data;
+    return true;
   }
 
   /** The frame was selected for these very values: its squares are in the instance buffer. */
@@ -182,7 +189,10 @@ export class DrapedGround {
         iy = list.iy[i],
         finer = 2 ** (tier - 1),
         key = tileKey(tier, ix, iy);
-      const shown = drapeTier(camera.focal, drapeFootprintDepth(list.depth[i], eyeHeight), mapSize, tiles.tilePixels, tier, finest, previous.get(key) ?? (tier > 0 ? (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1) : -1));
+      const depth = drapeFootprintDepth(list.depth[i], eyeHeight);
+      const old = previous.get(key) ?? (tier > 0 ? (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1) : -1);
+      const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
+      const shown = this.material && wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
       current.set(key, shown);
       if (!tiles.resolve(tier, ix, iy, shown, list.centreOffset[i], tile) || tile.page >= MAX_PAGES) continue;
       // The part of the wanted tile under the square: another span means another tier stands in.
@@ -235,14 +245,16 @@ export class DrapedGround {
     this.stats.uploads++;
   }
 
+  prepared(heights: TerrainHeights | undefined): boolean {
+    return this.ready && heights?.data === this.uploaded && heights?.shape === this.shape.current;
+  }
+
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, trees?: TreeIdImage, lighting?: SatelliteLight): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, trees?: TreeIdImage, lighting?: MaterialLight): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
-    // Normally done by a work slice; a first tilted frame that comes before it prepares here, once.
-    if (!this.mesh || !this.flat || heights?.data !== this.uploaded || heights?.shape !== this.shape.current) this.prepare(heights);
     const mesh = this.mesh!,
       rise = camera.rise;
     if (!this.selected(frame, heights)) this.select(frame, heights);
@@ -256,6 +268,7 @@ export class DrapedGround {
     stats.patches = this.count;
     stats.triangles = this.count * SQUARE_TRIANGLES;
     if (!this.draws) return;
+    const first = !this.presented ? performance.now() : 0;
     const u = mesh.uniforms,
       eyeX = camera.eye[0] - camera.target[0],
       eyeY = camera.eye[1] - camera.target[1],
@@ -264,7 +277,7 @@ export class DrapedGround {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     mesh.bind();
-    if (lighting) mesh.lightUniforms?.(lighting, this.tiles.mapSize());
+    if (lighting) mesh.lightUniforms?.(lighting, frame.quality);
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
     gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
     gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);
@@ -287,19 +300,21 @@ export class DrapedGround {
     }
     // Tile colours, floor and crown keys stay immutable under camera motion. Only this
     // small lookup changes when a streamed tree acquires or loses its volume.
-    gl.activeTexture(gl.TEXTURE0 + 7);
-    this.treeTexture ??= gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.treeTexture);
-    if (trees !== this.treeImage || !this.treeTextureReady) {
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32UI, trees?.width ?? 1, trees?.height ?? 1, 0, gl.RG_INTEGER, gl.UNSIGNED_INT, trees?.data ?? new Uint32Array(2));
-      this.treeImage = trees;
-      this.treeTextureReady = true;
+    if (!this.material) {
+      gl.activeTexture(gl.TEXTURE0 + 7);
+      this.treeTexture ??= gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, this.treeTexture);
+      if (trees !== this.treeImage || !this.treeTextureReady) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32UI, trees?.width ?? 1, trees?.height ?? 1, 0, gl.RG_INTEGER, gl.UNSIGNED_INT, trees?.data ?? new Uint32Array(2));
+        this.treeImage = trees;
+        this.treeTextureReady = true;
+      }
+      gl.uniform1i(u.uTreeIds, 7);
+      gl.uniform1i(u.uCrownTiles, 8);
+      gl.uniform1i(u.uHasTrees, trees ? 1 : 0);
     }
-    gl.uniform1i(u.uTreeIds, 7);
-    gl.uniform1i(u.uCrownTiles, 8);
-    gl.uniform1i(u.uHasTrees, trees ? 1 : 0);
     gl.uniform1i(u.uTiles, 0);
     gl.uniform1i(u.uHeights, 1);
     gl.uniform1i(u.uDrape, 2);
@@ -319,9 +334,11 @@ export class DrapedGround {
     gl.activeTexture(gl.TEXTURE0);
     for (let d = 0; d < this.draws; d++) {
       const page = ranges[d * 3];
-      gl.activeTexture(gl.TEXTURE0 + 8);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tiles.crownPage?.(page) ?? this.tiles.page(page));
-      gl.activeTexture(gl.TEXTURE0);
+      if (!this.material) {
+        gl.activeTexture(gl.TEXTURE0 + 8);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tiles.crownPage?.(page) ?? this.tiles.page(page));
+        gl.activeTexture(gl.TEXTURE0);
+      }
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tiles.page(page));
       mesh.drawSquares(ranges[d * 3 + 1], ranges[d * 3 + 2]);
     }
@@ -335,11 +352,16 @@ export class DrapedGround {
     mesh.unbind();
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
+    if (!this.presented) {
+      this.presented = true;
+      if (this.material) performance.mark('material:first-draw-tilted', { detail: { cpuMs: performance.now() - first } });
+    }
   }
 
   /** Every GL handle is dead; the next `prepare` builds them again. */
   contextLost(): void {
     this.treeTextureReady = false;
+    this.presented = false;
     this.treeTexture = this.treeImage = undefined;
     this.mesh = undefined;
     this.shape.contextLost();

@@ -47,7 +47,8 @@ import type { Rect4, View } from '../view';
 import type { DrapeSource, DrapeTiles, FrameCamera, WorldRelief } from '../world/contract';
 import type { TerrainHeights } from '../world/heights';
 import type { WorldCave } from '../world/cave';
-import type { SatelliteLight } from './satelliteLight';
+import type { RoofSun } from '../roofPlaneLight';
+import type { MaterialLight } from './materialLight';
 
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
 export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
@@ -78,6 +79,9 @@ export interface LiveFrame {
   /** The map drape of a tilted frame: the tiles of the flat layers, which the ground's terrain shows over its own.
    * Undefined in the top view. */
   readonly drape: DrapeTiles | undefined;
+  /** Scene daylight supplied by the material ground. */
+  readonly materialLight?: MaterialLight;
+  readonly sceneSun?: RoofSun;
   /** Framebuffer the layer draws into: null (the canvas), the isolated group, or the scene of a tilted frame. */
   readonly target: WebGLFramebuffer | null;
   /** `performance.now()` of the frame. */
@@ -106,6 +110,8 @@ export interface LiveLayer {
    * `frame.camera`, as the header says. A layer without it only knows the 2D mapping: the compositor leaves it out of
    * a tilted frame. */
   readonly tilts?: boolean;
+  materialLight?(): MaterialLight | undefined;
+  sceneSun?(): RoofSun;
   /** What the layer shows that lies flat on the ground, for the map drape of the tilted frames: the layer's picture
    * of a tilted frame when it has no `tilts`, the flat part of it when it has. */
   readonly drape?: DrapeSource;
@@ -179,9 +185,29 @@ export interface RasterGroundTiles extends GroundTileRevision {
   renderWorldTile(box: Rect4, px: number, treePlane?: 'floor' | 'keys'): TexImageSource | undefined;
 }
 
+export const MATERIAL_ROOT_PIXELS = 128;
+export const MATERIAL_TILE_PIXELS = 512;
+export const MATERIAL_TILE_GUTTER = 12;
+export const MATERIAL_LAYOUT_VERSION = 1;
+
+export type ConstantMaterialPlane = readonly [number, number, number, number];
+export type MaterialTileSource = 'memory' | 'disk' | 'producer';
+export interface MaterialTilePlanes {
+  header: {
+    layoutVersion: typeof MATERIAL_LAYOUT_VERSION;
+    heightEncoding: { min: number; span: number };
+    /** One RGBA8 quartet or null per plane. Omitted payloads are concatenated in plane order. */
+    constantPlanes: readonly [ConstantMaterialPlane | null, ConstantMaterialPlane | null, ConstantMaterialPlane | null];
+  };
+  bytes: Uint8Array;
+  source?: MaterialTileSource;
+}
+
+/** The controller validates the echoed address and identity and exposes upload-ready bytes.
+ * Contiguous bytes are the layout-1 payload used by the retained Satellite producer. */
 export interface MaterialGroundTiles extends GroundTileRevision {
-  lighting(): SatelliteLight;
-  materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<Uint8Array>;
+  lighting(): MaterialLight;
+  materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<Uint8Array | MaterialTilePlanes>;
 }
 
 export type GroundTileRenderer = RasterGroundTiles | MaterialGroundTiles;

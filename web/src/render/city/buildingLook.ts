@@ -10,11 +10,11 @@ import { cityPaletteLook } from '../style/cityPalette';
 import type { CityBuilding, CityLod, CityPalette, CityRoofs, CityView } from './model/contract';
 import type { RenderColors } from '../customColors';
 import { COVER_GRAINS, coverGrainFrame, roofGrain } from '../buildingMaterials';
-import { roofLight } from '../cityMassing';
+import { planFaceLight, roofLight } from '../cityMassing';
 import { tintedWallColor } from '../buildingPalette';
 import { planBuildingColors, planRoofColor, planShade } from '../cityBuildingPalette';
 import { caveRoof, nightRoof } from '../cityNight';
-import { PAINTED_ROOF_RELIEF, planPanLight } from '../roofPlaneLight';
+import { PAINTED_ROOF_RELIEF, planPanLight, roofSunKey, type RoofSun } from '../roofPlaneLight';
 import { mapGroundSnow, roofSeasonKey } from '../seasonPalette';
 import { urbanFunctionColor } from '../urbanBuildingStyle';
 import { CITY_LOD_OFF, atLeast } from './levels';
@@ -23,6 +23,7 @@ import { farTownBuildingsShown } from './farTown';
 import { paintedBuildings, type PlanPath } from './planPath';
 import { TURF_LOOK, turfCover } from './turfLook';
 import type { RoofMode } from '../roofMode';
+import { buildingHeat, roofSnowShare } from '../roofSnow';
 
 // ---------------------------------------------------------------- when buildings show
 export interface BuildingsShownInput {
@@ -145,6 +146,7 @@ export const SNOW_SHIFT: readonly [number, number] = [53.1, 71.9],
 export const PAN_EDGE = { parchment: { color: '#2c2117', alpha: 0.4, widthPx: 0.25 }, natural: { color: '#1f1811', alpha: 0.3, widthPx: 0.35 }, plan: { color: '#1f1811', alpha: 0.4, widthPx: 0.35 } } as const;
 
 interface RoofFrameInput {
+  sun?: RoofSun;
   smoothRoofs?: boolean;
   roof?: RoofMode;
   palette: CityPalette;
@@ -162,6 +164,7 @@ interface RoofFrameInput {
  * palette, which keep their tint (the grain is mean-centred). Ink plans, the paper map and night stay flat. */
 export const roofsGrained = (palette: CityPalette, rendered: boolean): boolean => !!cityPaletteLook(palette).naturalMaterials || (rendered && !!cityPaletteLook(palette).engravedPlan);
 export interface RoofFrame {
+  sun?: RoofSun;
   palette: CityPalette;
   night: boolean;
   cave: boolean;
@@ -185,6 +188,7 @@ export function roofFrame(o: RoofFrameInput): RoofFrame {
     rims = natural && !o.smoothRoofs && device <= RIM_DEVICE_MPP;
   const grain = (natural || painted) && !o.textured && o.roof !== 'flat' && o.roof !== 'minimal' ? coverGrainFrame(device) : undefined;
   return {
+    ...(o.sun ? { sun: o.sun } : {}),
     palette: o.palette,
     night: !!o.night,
     cave: !!o.cave,
@@ -195,23 +199,31 @@ export function roofFrame(o: RoofFrameInput): RoofFrame {
     grain,
     unevenSnow: natural && grain ? grain.alpha[0] : 0,
     edge: parchment ? PAN_EDGE.parchment : natural ? PAN_EDGE.natural : PAN_EDGE.plan,
-    key: '-2|' + o.palette + '|' + roofSeasonKey() + '|' + (custom ?? '') + '|' + (o.cave ? 2 : o.night ? 1 : 0) + '|' + (rims ? 1 : 0) + '|' + (o.roof ?? '') + '|' + (painted ? 1 : 0),
+    key: '-2|' + o.palette + '|' + roofSeasonKey() + '|' + (custom ?? '') + '|' + (o.cave ? 2 : o.night ? 1 : 0) + '|' + (rims ? 1 : 0) + '|' + (o.roof ?? '') + '|' + (painted ? 1 : 0) + (o.sun ? '|' + roofSunKey(o.sun) : ''),
   };
 }
 /** Snow on the ground of a building (0: none): a snow patch shows only with it. */
 export const buildingGroundSnow = (item: CityBuilding): number => mapGroundSnow(item.snowAltitude ?? item.building.ground_z_m);
+export function roofPanLighting(f: RoofFrame, item: CityBuilding, roofs: CityRoofs, k: number): { light: number; snow: number } {
+  const pan = f.sun && roofs.shapes[k]?.pan;
+  const light = pan ? planFaceLight(pan, f.sun) : roofs.light[k];
+  const snow = roofs.snow?.[k] ?? 0;
+  return { light, snow: pan && snow ? roofSnowShare(pan.normal, light, buildingHeat(item.fn), roofs.cover[k]) : snow };
+}
+
 /** Colour of pan `k` and the share of the grain it takes. On a natural ground a pitched pan takes the capped light of
  * its cover (thatch never shines) and its weathering; the rim of a flat roof on masonry walls is the top of those
  * walls, in their colour, its sunlit and shaded sides a little apart; elsewhere the shared plan colour. */
-export function roofPanPaint(f: RoofFrame, item: CityBuilding, roofs: CityRoofs, k: number, ground: number): { color: string; gain: number; wallRim: boolean } {
-  const snowed = !!(roofs.snow?.[k] && ground),
+export function roofPanPaint(f: RoofFrame, item: CityBuilding, roofs: CityRoofs, k: number, ground: number, lighting = roofPanLighting(f, item, roofs, k)): { color: string; gain: number; wallRim: boolean } {
+  const { light, snow } = lighting;
+  const snowed = !!(snow && ground),
     wallRim = f.rims && !!roofs.rim?.[k] && MASONRY.test(roofs.wall?.[k] ?? '');
   const base = wallRim
-    ? planShade(tintedWall(planBuildingColors(item, f.palette, roofs.cover[k], roofs.wall?.[k], roofs.tone[k]).wall, roofs.tint?.[k], f.palette, roofs.wall?.[k]), Math.max(-0.12, Math.min(0.1, roofs.light[k] * 0.3)))
+    ? planShade(tintedWall(planBuildingColors(item, f.palette, roofs.cover[k], roofs.wall?.[k], roofs.tone[k]).wall, roofs.tint?.[k], f.palette, roofs.wall?.[k]), Math.max(-0.12, Math.min(0.1, light * 0.3)))
     : f.natural && !roofs.flat?.[k] && !snowed
-      ? planShade(planBuildingColors(item, f.palette, roofs.cover[k], roofs.wall?.[k], roofs.tone[k]).roof, planPanLight(roofs.light[k], roofs.cover[k]))
-      : planRoofColor(item, roofs, k, f.palette, f.custom, f.painted && !roofs.flat?.[k] ? PAINTED_ROOF_RELIEF : 1);
-  const aged = f.natural && !roofs.snow?.[k] && !wallRim ? weatheredRoof(base, roofs.light[k], item.age ?? 0.5, roofs.cover[k]) : base;
+      ? planShade(planBuildingColors(item, f.palette, roofs.cover[k], roofs.wall?.[k], roofs.tone[k]).roof, planPanLight(light, roofs.cover[k]))
+      : planRoofColor(item, roofs, k, f.palette, f.custom, f.painted && !roofs.flat?.[k] ? PAINTED_ROOF_RELIEF : 1, light, snow);
+  const aged = f.natural && !snow && !wallRim ? weatheredRoof(base, light, item.age ?? 0.5, roofs.cover[k]) : base;
   // Grade after snow/material colour: a custom night ink must not leave daylight snow above it.
   return { color: f.cave ? caveRoof(aged) : f.night ? nightRoof(aged, !!cityPaletteLook(f.palette).engravedPlan) : aged, gain: (f.natural || f.painted) && !wallRim ? grainGain(aged) : 0, wallRim };
 }
@@ -260,7 +272,7 @@ const onePan = { shapes: [], owner: new Uint32Array(1), light: new Float32Array(
  * on the face's own slope, so a tilted roof keeps the tone it has from above. Snow stays the volume's own. */
 export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan): { color: string; gain: number; family: number } {
   const flat = Math.abs(pan.normal[2]) > 0.995 * (Math.hypot(pan.normal[0], pan.normal[1], pan.normal[2]) || 1);
-  onePan.light[0] = roofLight(pan.normal);
+  onePan.light[0] = roofLight(pan.normal, f.sun);
   onePan.cover[0] = pan.cover;
   onePan.wall[0] = pan.wall;
   onePan.tone[0] = pan.tone;

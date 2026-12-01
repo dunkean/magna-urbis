@@ -1202,7 +1202,7 @@ describe('V2 city generation and display', () => {
   });
 
   it('invalidates forest occupation with the city once, without a second city-pass upload', () => {
-    const r = resolveStyle({ style: 'render3d' as never, composition: presetComposition('satellite') }, {} as never, { nativeCities: true }, 'view2d');
+    const r = resolveStyle({ style: 'parchment', composition: presetComposition('satellite') }, {} as never, { nativeCities: true }, 'view2d');
     const input = { r, revisions: { terrain: 1, roads: 1, landuse: 1, settlements: 1, names: 1, cities: { a: 1 } }, layers: {}, mode: 'gpu' as const, effective: '', forestEffective: '', worldSig: '' };
     expect(passKeys({ ...input, revisions: { ...input.revisions, cities: { a: 2 } } }).forest).not.toBe(passKeys(input).forest);
     const town = read('../../src/v2/display/townProducts.ts');

@@ -218,6 +218,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     topViewMapping(view, width, height, dpr, frame.worldToClip, frame.worldToPixel);
     frameCamera(camera, view, cssW, cssH, width, height, dpr, isTilted(view) ? options.relief() : undefined);
     frame.drape = camera.tilted ? drape.tiles : undefined;
+    frame.materialLight = layers.ground?.materialLight?.();
+    frame.sceneSun = frame.materialLight ?? layers.city?.sceneSun?.();
     frame.target = null;
     frame.now = now;
     frame.moving = moving;
@@ -431,6 +433,22 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     return drapePending;
   };
 
+  const clearGroundPresentation = (): void => {
+    const ground = states.ground;
+    delete ground.presentedRevision;
+    delete ground.materialPending;
+    delete ground.materialFailed;
+    delete ground.materialMemoryTiles;
+    delete ground.materialDiskTiles;
+    delete ground.materialProducerTiles;
+  };
+
+  const noteGroundWork = (layer: LiveLayer): void => {
+    const ground = layer.stats?.();
+    states.ground.materialPending = ground?.materialPending ?? 0;
+    states.ground.materialFailed = ground?.materialFailed ?? 0;
+  };
+
   const runWork = (budgetMs: number, refine = true): boolean => {
     if (lost || disposed) return false;
     // Still behind: the slice is due, later (the caller schedules it again).
@@ -489,6 +507,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         const unit = performance.now();
         more = layer.work(left, last);
         noteLiveUnit(WORK_UNIT[name], unit);
+        if (name === 'ground') noteGroundWork(layer);
         // A layer that was not ready for the last frame and now is: the frame is due (its `invalidate` may say so too).
         if (last && shown[name] && !preferRaster[name] && !states[name].ready && (!last.camera.tilted || layer.tilts) && layer.ready(last)) {
           states[name].ready = true;
@@ -562,6 +581,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       states[name].ready = false;
       states[name].standIn = false;
     }
+    clearGroundPresentation();
     stats.active = false;
     stats.reason = 'context lost';
     noteDisplayLoss('compositor', 'webglcontextlost');
@@ -610,7 +630,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       states[name].ready = false;
       // A new ground layer is the ground of another terrain (composedView.ts contentChanged): the map drape's tiles
       // were baked over the previous one.
-      if (name === 'ground') drape.forget();
+      if (name === 'ground') {
+        drape.forget();
+        clearGroundPresentation();
+      }
       stats.pending[name] = !!layer?.work;
       if (stats.errors) delete stats.errors[name];
       try {
@@ -741,6 +764,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         const unit = performance.now();
         more = layer.work(budgetMs, frameValid ? frame : undefined);
         noteLiveUnit(WORK_UNIT[name], unit);
+        if (name === 'ground') noteGroundWork(layer);
         resetLiveState(gl, null, frame.width, frame.height);
         fenceWork(unit);
       } catch (error) {

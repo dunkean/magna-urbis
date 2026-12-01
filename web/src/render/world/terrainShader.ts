@@ -1,5 +1,5 @@
 import { GROUND_PAGE_LAYERS } from './contract';
-import { SATELLITE_LIGHT_GLSL } from '../live/satelliteLight';
+import { MATERIAL_LIGHT_GLSL } from '../live/materialLight';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 /**
  * GLSL of the terrain of the world view (contract.ts), linked by terrainMesh.ts.
@@ -99,9 +99,7 @@ void main() {
 export const terrainFragmentSource = (material: boolean) => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
 uniform sampler2DArray uTiles;
-uniform highp usampler2D uTreeIds;
-uniform sampler2DArray uCrownTiles;
-uniform int uHasTrees;
+${material ? '' : 'uniform highp usampler2D uTreeIds; uniform sampler2DArray uCrownTiles; uniform int uHasTrees;'}
 uniform sampler2DArray uDrape;
 // Direction of the slope light (x east, y south, z up).
 uniform vec3 uLight;
@@ -122,16 +120,23 @@ ${
   material
     ? `uniform vec3 uEye;
 uniform vec3 uTarget;
-${SATELLITE_LIGHT_GLSL}`
+${MATERIAL_LIGHT_GLSL}`
     : ''
 }
-float caveHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float caveNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(caveHash(i), caveHash(i + vec2(1.0, 0.0)), f.x), mix(caveHash(i + vec2(0.0, 1.0)), caveHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+${
+  material
+    ? ''
+    : `float caveHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float caveNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(caveHash(i), caveHash(i + vec2(1.0, 0.0)), f.x), mix(caveHash(i + vec2(0.0, 1.0)), caveHash(i + vec2(1.0, 1.0)), f.x), f.y); }`
+}
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
 // walls, read along the wall and its height; a dim ambient; the lanterns as point lights above their town.
 vec3 caveGround(vec3 rgb, vec3 normal) {
   float dark = uCave.w, steep = smoothstep(0.35, 0.75, 1.0 - normal.z);
-  if (steep > 0.0) {
+  ${
+    material
+      ? ''
+      : `if (steep > 0.0) {
     float px = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
     vec2 across = length(normal.xy) > 1e-3 ? normalize(vec2(-normal.y, normal.x)) : vec2(1.0, 0.0);
     float t = dot(vWorld.xy, across), y = vWorld.z;
@@ -140,6 +145,7 @@ vec3 caveGround(vec3 rgb, vec3 normal) {
     float resolved = clamp(2.1 / px * 0.6 - 0.4, 0.0, 1.0);
     vec3 stone = vec3(0.12, 0.125, 0.14) * (0.8 + 0.4 * caveHash(vec2(column, 31.0))) * (0.75 + 0.5 * caveNoise(vec2(t, y * 1.4) * 0.35)) * (1.0 - 0.3 * resolved * joint);
     rgb = mix(rgb, stone, steep);
+  }`
   }
   // Walls keep an ambient floor: a rock mass is never a flat black silhouette.
   float ambient = max(mix(1.15, 0.8, dark), 0.42 * steep + 0.2);
@@ -194,7 +200,7 @@ void main() {
   float excess = max(0.0, 1.0 - 1.0 / max(squeeze, 1e-9));
   ${
     material
-      ? `vec3 rgb = lightSatellite(vec3(uv, vUv.z), vPerMetre.x, uEye + uTarget - vWorld);`
+      ? `vec3 rgb = lightMaterial(vUv, vPerMetre.x, uEye + uTarget - vWorld);`
       : `vec2 spread = along * excess;
   vec2 world=vWorld.xy+push;
   vec3 rgb;

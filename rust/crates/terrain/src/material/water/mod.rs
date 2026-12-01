@@ -1,18 +1,12 @@
 //! Satellite water material. All inputs are season, terrain or retained
 //! surface data. The presenter lights the material using the output planes.
 
-#[path = "coast.rs"]
 mod coast;
-#[path = "water_math.rs"]
 mod math;
-#[path = "water_raster.rs"]
 mod raster;
-#[path = "river.rs"]
 mod river;
 #[cfg(test)]
-#[path = "water_tests.rs"]
 mod tests;
-#[path = "winter.rs"]
 mod winter;
 
 pub use super::LandSite as WaterSite;
@@ -22,8 +16,9 @@ use math::{mix, normal, offset, pattern, rgb};
 use raster::LakeSite;
 pub use raster::{InlandWater, WaterGrid};
 pub use river::RiverTile;
+use winter::FreshIceSite;
 pub use winter::WaterClimate;
-use winter::{FreshIceSite, Winter};
+pub(super) use winter::Winter;
 
 /// Seasonal suspended sediment and the world-scale reach palette.
 #[derive(Clone, Copy)]
@@ -106,7 +101,10 @@ pub struct WaterMaterial<'a> {
 
 impl<'a> WaterMaterial<'a> {
     pub fn new(input: WaterInputs<'a>) -> Self {
-        let winter = Winter::new(input.climate);
+        Self::with_winter(input, Winter::new(input.climate))
+    }
+
+    pub(super) fn with_winter(input: WaterInputs<'a>, winter: Winter) -> Self {
         let coast = input
             .coast_distance
             .filter(|_| input.coastal && input.coast_waves > 0.0)
@@ -706,8 +704,7 @@ pub fn apply(
             .map_or(0.0, |lake| (lake.inside_px + 0.5).clamp(0.0, 1.0))
     };
     let channel = channels.as_ref().filter(|channel| {
-        lake.as_ref().is_none_or(|lake| lake.shore <= 0.0)
-            && (alpha <= 0.0 || channel.liquid > 0.0)
+        lake.as_ref().is_none_or(|lake| lake.shore <= 0.0) && (alpha <= 0.0 || channel.liquid > 0.0)
     });
     let interior = lake.as_ref().filter(|lake| {
         lake.shore > 0.0 || (input.inland.is_none() && alpha > 0.0 && channel.is_none())

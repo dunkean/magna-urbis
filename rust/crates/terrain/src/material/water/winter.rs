@@ -30,7 +30,8 @@ impl Default for WaterClimate {
     }
 }
 
-pub(super) struct Winter {
+#[derive(Clone, Copy)]
+pub(in crate::material) struct Winter {
     warmest: f32,
     coldest: f32,
     rainfall: f32,
@@ -41,7 +42,7 @@ pub(super) struct Winter {
 }
 
 impl Winter {
-    pub(super) fn new(climate: WaterClimate) -> Self {
+    pub(in crate::material) fn new(climate: WaterClimate) -> Self {
         let amplitude = 6.0 + 0.5 * (10.0 - climate.temperature).max(0.0);
         let mut winter = Self {
             warmest: climate.temperature + amplitude,

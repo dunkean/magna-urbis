@@ -1,5 +1,6 @@
 //! Coverage and GPU-replay tests for the Satellite material.
 
+use super::forest::CrownCache;
 use super::*;
 use std::path::{Path, PathBuf};
 

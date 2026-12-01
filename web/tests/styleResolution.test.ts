@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { resolvedValues, type AppearanceInput, type RenderTarget } from '../src/render/appearanceRecipe';
 import { DEFAULT_CITY_LAYERS } from '../src/render/style/defaults';
-import { resolveStyle } from '../src/render/style/resolve';
+import { prepareMaterialRecipe, resolveStyle } from '../src/render/style/resolve';
+import { decodeMaterialRecipe, type ResolvedStyle, type StylePass } from '../src/render/style/spec';
 import { AMBIENCES, groundVariants, PRESET_IDS, lookOfVariant, presetComposition, withCompositionQuality, type PresetId } from '../src/render/composition';
 import { PALETTES, STYLE_LIST } from '../src/render/styles';
 import { TERRAIN_STYLE_LIST, terrainStyle, type TerrainStyle } from '../src/render/terrainStyle';
@@ -39,12 +40,14 @@ const overrides: Partial<AppearanceInput> = {
   rural: { concreteFieldBoundaries: true },
 };
 
-// Baseline captured at aa7dcc73 before moving the tables. Hash every complete result independently,
-// including explicit undefined properties and the verbatim pass keys.
+// Baseline captured at aa7dcc73 before moving the tables. Keep hashing the full renderer-facing shape,
+// including explicit undefined properties and pass keys. The new stack has its own assertions below.
 const digest = (value: unknown): string =>
   createHash('sha256')
     .update(JSON.stringify(value, (_key, entry) => (entry === undefined ? { $undefined: true } : entry)))
     .digest('hex');
+
+const rendererValues = ({ stack: _stack, ...resolved }: ResolvedStyle) => resolved;
 
 function* resolutionCases(): Generator<[string, unknown]> {
   yield ['style lists', [STYLE_LIST, TERRAIN_STYLE_LIST.map(style => style.id), PRESET_IDS]];
@@ -80,7 +83,7 @@ function* combinations(preset: PresetId, variant: TerrainStyle): Generator<[stri
             } as TerrainLook,
             false,
           );
-          yield [`${preset}/${variant}/${season}/${ambience}/${tier}/${target}`, [normal, resolvedValues(normal), resolvedDisplayOptions(normal), program]];
+          yield [`${preset}/${variant}/${season}/${ambience}/${tier}/${target}`, [rendererValues(normal), resolvedValues(normal), resolvedDisplayOptions(normal), program]];
 
           // Exercise saved advanced fields, pass switches and target-specific exceptions on the same grid.
           Object.assign(composition.buildings, { look: 'simple-volumes', parcels: true, blocks: false, districts: true });
@@ -94,7 +97,7 @@ function* combinations(preset: PresetId, variant: TerrainStyle): Generator<[stri
           const capabilities = { nativeCities: false, parcels: false, urbanLanduse: false, paintedTextures: false };
           yield [
             `${preset}/${variant}/${season}/${ambience}/${tier}/${target}/overrides`,
-            [resolveStyle(tuned, base, capabilities, target), resolveStyle(tuned, base, capabilities, target, { biome: 'underdark' }), resolveStyle(tuned, base, capabilities, target, { preview: true })],
+            [resolveStyle(tuned, base, capabilities, target), resolveStyle(tuned, base, capabilities, target, { biome: 'underdark' }), resolveStyle(tuned, base, capabilities, target, { preview: true })].map(rendererValues),
           ];
         }
 }
@@ -105,6 +108,112 @@ describe('style resolution against the pre-spec resolver', () => {
     const expected = JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, string>;
     expect(Object.keys(actual)).toEqual(Object.keys(expected));
     for (const [name, hash] of Object.entries(actual)) expect(hash, name).toBe(expected[name]);
+  });
+});
+
+const passById = (r: ResolvedStyle, id: StylePass['id']) => r.stack.passes.find(pass => pass.id === id)?.inputs;
+const stackFor = (id: PresetId, patch?: (recipe: ReturnType<typeof presetComposition>) => void, target: RenderTarget = 'view2d', flags?: Parameters<typeof resolveStyle>[4]) => {
+  const composition = presetComposition(id);
+  patch?.(composition);
+  return resolveStyle({ style: base.mapStyle, composition }, base, { nativeCities: true }, target, flags);
+};
+
+describe('backend style stack', () => {
+  it.each([...TERRAIN_STYLE_LIST.map(style => style.id), 'copernicus'] as const)('resolves %s to a material and an ordered stack', variant => {
+    const r = stackFor(lookOfVariant(variant), c => (c.ground.variant = variant));
+    expect(r.stack.requestedVariant).toBe(variant);
+    expect(r.stack.modules.length).toBeGreaterThan(0);
+    const order = r.stack.passes.map(pass => pass.id);
+    expect(order.at(0)).toBe('ground');
+    expect(order.slice(-2)).toEqual(['text', 'furniture']);
+    expect(new Set(order).size).toBe(order.length);
+    if (r.stack.material.kind === 'physical' && r.stack.material.water) {
+      expect(passById(r, 'water')).toMatchObject({ freshwater: false, sea: !r.stack.material.water.sea });
+    }
+  });
+
+  it('resolves physical light as a detail change and keeps full-quality exports', () => {
+    const trees = resolveStyle({ style: 'parchment', composition: presetComposition('satellite-light'), city: { trees3d: true } }, base, { nativeCities: true }, 'view3d');
+    const full = stackFor('satellite');
+    const exportStyle = stackFor('satellite-light', undefined, 'export', { effectiveQuality: 'light' });
+    const demoted = stackFor('satellite', undefined, 'view2d', { effectiveQuality: 'light' });
+    expect(trees.stack).toMatchObject({ look: 'satellite', effectiveVariant: 'render-v2', quality: { requested: 'light', effective: 'light' }, material: { kind: 'physical', forest: { floor: true, crowns: false, brushes: false } } });
+    expect(passById(trees, 'trees')).toMatchObject({ enabled: true });
+    expect(passById(trees, 'overlay')).toMatchObject({ simpleRoads: true });
+    expect(exportStyle.stack.quality).toEqual({ requested: 'light', effective: 'full' });
+    expect(exportStyle.stack.material).toEqual(full.stack.material);
+    expect(demoted.stack.quality).toEqual({ requested: 'full', effective: 'light' });
+    expect(demoted.stack.material).toEqual(trees.stack.material);
+  });
+
+  it('keeps light and night as parameters of paper looks', () => {
+    const day = stackFor('parchment');
+    const light = stackFor('parchment-light');
+    const night = stackFor('parchment', c => (c.effects.ambience = 'night'));
+    const direct = resolveStyle({ style: 'night' }, base, { nativeCities: true }, 'view2d');
+    expect(day.stack.modules).toContain('symbols');
+    expect(passById(day, 'landuse')).toMatchObject({ woods: false });
+    expect(light.stack.modules).not.toContain('symbols');
+    expect(passById(light, 'landuse')).toMatchObject({ simple: true });
+    expect(night.stack).toMatchObject({ look: 'parchment', effectiveVariant: 'night', material: { kind: 'paper', paper: { color: '#0c111f', grain: 0.12 } } });
+    expect(direct.stack).toMatchObject({ look: 'atlas', requestedVariant: 'night', ambience: 'night', effectiveVariant: 'night' });
+    expect(passById(direct, 'city')).toMatchObject({ look: { plan: false } });
+    expect(passById(night, 'city')).toMatchObject({ look: { plan: true } });
+    expect(stackFor('white', c => (c.effects.ambience = 'night')).stack.ambience).toBe('day');
+  });
+
+  it('keeps sun and the night grade outside the physical recipe', () => {
+    const day = stackFor('satellite');
+    const night = stackFor('satellite', c => Object.assign(c.effects, { ambience: 'night', lighting: { ...c.effects.lighting, azimuth: 70 } }));
+    expect(night.stack.material).toEqual(day.stack.material);
+    expect(passById(night, 'ground')).toMatchObject({ moonlight: true, lighting: { azimuth: 70 } });
+    expect(passById(night, 'buildings')).toMatchObject({ lamps: true });
+    const pictured = stackFor('satellite-2');
+    expect(pictured.stack.material).toMatchObject({ kind: 'physical', paper: { color: '#eee2c3' }, water: { sea: false, width: 'cartographic' } });
+    expect(passById(pictured, 'water')).toMatchObject({ sea: true, freshwater: false });
+  });
+
+  it('replays illustration stamps after roads and retains cave ambience on both cave biomes', () => {
+    const illustration = stackFor('illustration', c => (c.effects.ambience = 'night'));
+    const order = illustration.stack.passes.map(pass => pass.id);
+    expect(order.indexOf('stamps')).toBeGreaterThan(order.indexOf('overlay'));
+    expect(order.indexOf('stamps')).toBeLessThan(order.indexOf('city'));
+    expect(passById(illustration, 'ground')).toMatchObject({ tint: '#26324f' });
+    for (const biome of ['underdark', 'underdark-caverns']) {
+      const day = stackFor('parchment', undefined, 'view3d', { biome });
+      const night = stackFor('parchment', c => (c.effects.ambience = 'night'), 'view3d', { biome });
+      expect(night.stack.material).toEqual(day.stack.material);
+      expect(passById(day, 'cave')).toMatchObject({ visible: true, lamps: true });
+      expect(passById(night, 'cave')).toMatchObject({ visible: true, lamps: false });
+    }
+  });
+
+  it('binds only the implemented recipes to the B1 wire payload', () => {
+    const sat = stackFor('satellite');
+    const world = {
+      kind: 'physical',
+      seed: 303,
+      climate: { temperature: 12, rainfall: 850 },
+      water: { coldOffset: 0, thaw: 0, seaIce: null, lakeDrawdown: 0, riverMouths: false, proceduralLakeShore: true, fresh: [0, 0, 0, 0], reach: [0.12, 0.38, 0.3], bed: [0.63, 0.46, 0.28] },
+    } as const;
+    const physical = prepareMaterialRecipe(sat.stack.material, world);
+    expect(physical).toMatchObject({ schemaVersion: 1, kind: 'physical', climate: { temperature: 12, rainfall: 850, date: 0.5 }, water: { visible: true, lakes: true, waves: 1 } });
+    expect(decodeMaterialRecipe(JSON.stringify(physical))).toEqual(physical);
+    expect(prepareMaterialRecipe(stackFor('satellite-light').stack.material, world)).toBeUndefined();
+    expect(prepareMaterialRecipe(stackFor('satellite-2').stack.material, world)).toBeUndefined();
+    const sheet = resolveStyle({ style: 'minimal', terrainLayers: { relief: false, hypsometry: false, frame: false } }, base, { nativeCities: true }, 'export');
+    const flat = prepareMaterialRecipe(sheet.stack.material, { kind: 'flat', height: -8 });
+    expect(flat).toEqual({ schemaVersion: 1, kind: 'flat', albedo: [244 / 255, 241 / 255, 234 / 255], height: -8 });
+    expect(decodeMaterialRecipe(JSON.stringify(flat))).toEqual(flat);
+    expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, schemaVersion: 2 }))).toThrow('Unsupported material recipe schema');
+    expect(() => decodeMaterialRecipe(JSON.stringify({ ...flat, albedo: [1, 0] }))).toThrow('Invalid material recipe');
+  });
+
+  it('decodes both recipes in the Rust contract fixture', () => {
+    const shared = JSON.parse(readFileSync(new URL('../../rust/crates/terrain/src/material/contract_fixture.json', import.meta.url), 'utf8'));
+    expect(decodeMaterialRecipe(JSON.stringify(shared.physical))).toEqual(shared.physical);
+    expect(decodeMaterialRecipe(JSON.stringify(shared.flat))).toEqual(shared.flat);
+    expect(() => decodeMaterialRecipe(JSON.stringify({ ...shared.physical, lighting: { azimuth: 70 } }))).toThrow('Invalid material recipe');
   });
 });
 

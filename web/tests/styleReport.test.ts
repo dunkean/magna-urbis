@@ -41,4 +41,36 @@ describe('V2 style report', () => {
     report.requested!.recipe.ground.contours = false;
     expect(requested.composition.recipe.ground.contours).toBe(true);
   });
+
+  it('shows a Parchment material override and reports requested and presented revisions separately', () => {
+    const composition = presetComposition('parchment');
+    const requested = resolveStyle({ style: 'parchment', composition, colors: { paper: '#b89574', groundHigh: '#493b34', road: '#121314' } }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const report = styleReport({
+      requested,
+      presentedLook: requested,
+      request: 9,
+      presentedRequest: 8,
+      material: { producer: 'Rust/WASM', presentedRevision: 'm1-fixture', cacheStatus: 'disk', timings: { rootMs: 8 } },
+      tier: 'light',
+      presentation: { presenter: 'fallback', exact: { order: ['ground', 'overlay'], groundWoods: false } },
+    });
+    expect(report).toMatchObject({
+      requested: { variant: 'parchment', effectiveVariant: 'parchment', tier: 'full', material: { kind: 'paper', paper: { color: '#b89574' } } },
+      presentedVariant: 'parchment',
+      displayTier: 'light',
+      request: 9,
+      presentedRequest: 8,
+      presentedRevision: 'm1-fixture',
+      cacheStatus: 'disk',
+      timings: { rootMs: 8 },
+    });
+    expect(report.requested?.material?.kind === 'paper' && report.requested.material.paper.ramp.at(-1)).toEqual([1, '#493b34']);
+    expect(report.layers[0]).toMatchObject({ owner: 'Rust/WASM', inputs: { cacheStatus: 'disk', presentedRevision: 'm1-fixture', timings: { rootMs: 8 } } });
+    expect(report.materialModules).toContain('paper');
+  });
+
+  it('leaves scene evidence pending while a previous frame is held', () => {
+    const report = styleReport({ requested: resolve('satellite'), request: 7, presentedRequest: 6, material: { presentedRevision: 3, cacheStatus: 'pending' }, tier: 'full', presentation: { presenter: 'previous-frame' } });
+    expect(report).toMatchObject({ request: 7, presentedRequest: 6, presentedRevision: 3, cacheStatus: 'pending', layers: [] });
+  });
 });

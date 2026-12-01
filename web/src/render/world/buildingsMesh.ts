@@ -22,6 +22,7 @@ import { craftedMageCity } from '../craftedMageCity';
 import { includeCraftedMassing } from '../craftedMassingBounds';
 import { roofCourseDirection, roofGrain, coverLayer, wallLayer, layerExtent, MATERIALS, type CoverGrain } from '../buildingMaterials';
 import { buildingTint } from '../buildingPalette';
+import { roofPlaneLight, type RoofSun } from '../roofPlaneLight';
 import { buildingHeat, nightSnow, roofSnowShare, snowRoofTint } from '../roofSnow';
 import { mapGroundSnow } from '../seasonPalette';
 import { buildingPaint, showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
@@ -99,6 +100,7 @@ const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) =
 /** What paints the faces: the appearance, the scene's material catalogue, the town altitudes that set the snow. */
 export interface BuildingPaint {
   appearance: UrbanBuildingAppearance;
+  sun?: RoofSun;
   materials: readonly HouseMaterial[];
   /** Keep the separate 3D viewer's inspectable list of distinct face colours. */
   collectPalette?: boolean;
@@ -506,9 +508,15 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
     const slot = slots.list[s];
     if (!slot) continue;
     if (ink?.building !== slot.building) ink = buildingInk(slot.building, paint);
-    const look = faceLook(ink, slot, slot.raw, slot.aperture, paint),
-      snow = (ink.snow * slot.share) / 8,
-      color = slot.project && snow ? snowRoofTint(look.color, snow, -(slot.normal[0] + slot.normal[1]) * 0.4, look.townRoof && paint.look!.frame.night ? nightSnow : undefined) : look.color;
+    const look = faceLook(ink, slot, slot.raw, slot.aperture, paint);
+    let slopeLight = -(slot.normal[0] + slot.normal[1]) * 0.4,
+      snow = (ink.snow * slot.share) / 8;
+    if (paint.sun && snow) {
+      slopeLight = roofPlaneLight(slot.normal, paint.sun) - 1;
+      const cover = /^city3d:cover:([a-z]+)/.exec(slot.raw)?.[1];
+      snow = ink.snow * roofSnowShare(slot.normal, slopeLight, buildingHeat(slot.building.function), cover);
+    }
+    const color = slot.project && snow ? snowRoofTint(look.color, snow, slopeLight, look.townRoof && paint.look!.frame.night ? nightSnow : undefined) : look.color;
     out[4 * s] = color[0];
     out[4 * s + 1] = color[1];
     out[4 * s + 2] = color[2];

@@ -42,6 +42,7 @@ import { FAR_TOWN_FADE, farTownAlpha, usesSatelliteTown } from '../farTown';
 import { townRestGaps, type RestState, type TownContent } from '../restCoverage';
 import { townOpacity } from '../look';
 import { groundRoadLook } from '../../composition';
+import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
 import { mapSnowPossible } from '../../seasonPalette';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
@@ -231,6 +232,16 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     preparing?.steps.return();
     preparing = undefined;
   };
+  let sceneLighting: ResolvedAppearance['ground']['lighting'] | undefined, sun: RoofSun;
+  const sceneSun = (): RoofSun => {
+    const lighting = env.appearance().ground.lighting;
+    if (sceneLighting !== lighting) {
+      sceneLighting = lighting;
+      sun = roofSceneSun(lighting);
+    }
+    return sun;
+  };
+
   /** The look of the current appearance and visibility, rebuilt when what it reads of them changes: another style with
    * the same town look keeps its colour tables, drape tiles and far rasters. */
   function lookNow(): Look {
@@ -274,6 +285,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         readableGardens: city.readableGardens,
         live: {
           roadLook: roads.look,
+          roofSun: sceneSun(),
           emphasis: roads.emphasis ?? 1,
           waterColor: townWaterColour(appearance),
           // Natural grounds: the Canvas town lays its procedural grain unless textured materials replace it.
@@ -563,6 +575,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   }
   return {
     name: 'city',
+    sceneSun,
     isolated: true,
     drape,
     retarget(next) {

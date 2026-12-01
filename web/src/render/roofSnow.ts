@@ -39,7 +39,7 @@ export function buildingHeat(fn = 'domestic'): number {
 }
 
 /** Share of a full mantle left on a roof face (0..1), so a snowy town is not one white sheet: steep faces shed, faces
- * turned to the scene sun (`light` > 0, the plan light of `roofLight`) thaw, heated buildings thaw more and mostly where
+ * turned to the scene sun (positive plane light) thaw, heated buildings thaw more and mostly where
  * the sun helps; smooth covers (metal, lead, slate) let the slab slide, thatch and turf insulate and keep it.
  * Shaded pitches of cold buildings stay white. */
 export function roofSnowShare(normal: readonly number[], light: number, heat = 0, cover = ''): number {

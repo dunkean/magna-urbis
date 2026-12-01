@@ -1,5 +1,5 @@
 use super::*;
-use crate::satellite::{
+use crate::material::{
     HeightEncoding, HeightPyramid, LandInputs, MaterialPlanes, Tile, bake_water_tile,
 };
 use serde::Deserialize;
@@ -282,7 +282,7 @@ fn water_tile_seams_and_determinism() {
         bank_ribbon: None,
         inland_water: None,
         forest: None,
-        coast_distance: Some(crate::satellite::ScalarGrid::new(
+        coast_distance: Some(crate::material::ScalarGrid::new(
             [0.0; 2], width, n, &land_dist,
         )),
         seed: 493,

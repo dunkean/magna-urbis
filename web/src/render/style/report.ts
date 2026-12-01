@@ -9,6 +9,7 @@ import { isTilted } from '../world/camera';
 import { PASSES, type PassName } from '../../v2/passes/pass';
 import type { ExactFrameLayers } from '../../v2/display/exactFrame';
 import type { NativeCityMapStats } from '../../v2/nativeCityMap';
+import { styleStack } from './spec';
 
 type StylePresentation =
   | { presenter: 'none' | 'previous-frame' }
@@ -24,12 +25,22 @@ export interface StyleReportInput {
   tier: ResolvedDisplayQuality;
   view?: View;
   request?: number;
+  /** Request of the drawn frame, including a previous frame held through a style change. */
+  presentedRequest?: number;
+  material?: MaterialPresentation;
   groundBackend?: 'webgl2' | 'webgpu' | 'cpu' | 'none';
   groundProgram?: string;
   groundDrawMs?: number;
   waterRegime?: string;
   overlay?: FrameStats;
   city?: NativeCityMapStats;
+}
+
+export interface MaterialPresentation {
+  producer?: string;
+  presentedRevision?: number | string;
+  cacheStatus?: 'memory' | 'disk' | 'producer' | 'disabled' | 'pending';
+  timings?: Readonly<Record<string, number>>;
 }
 
 interface LayerRow {
@@ -97,7 +108,9 @@ function canvasLayer(id: LiveLayerName, frame: StyleReportInput): Pick<LayerRow,
   return { owner: 'CanvasRenderer on exact canvas', program: 'Canvas 2D text' };
 }
 
-function groundProducer(frame: StyleReportInput): string {
+function groundProducer(frame: StyleReportInput, material: boolean): string {
+  if (frame.material?.producer) return frame.material.producer;
+  if (material) return 'Rust material tile producer';
   if (frame.groundBackend === 'webgl2') return `TerrainGl${frame.groundProgram ? ` ${frame.groundProgram}` : ''}`;
   if (frame.groundBackend === 'webgpu') return 'TerrainGpu terrain pipelines';
   return 'CPU terrain raster';
@@ -115,7 +128,8 @@ function composedStack(frame: StyleReportInput, inputs: ReturnType<typeof layerI
     const { ms: cpuMs, drawCalls, triangles, bakeMs, bytes, baked, tiles, tier } = state;
     const cost = { cpuMs, drawCalls, triangles, ...(typeof bytes === 'number' ? { bytes } : {}), ...(typeof bakeMs === 'number' && bakeMs > 0 ? { bakeMs } : {}) };
     if (state.standIn) return { ...row, state: 'stand-in', owner: 'LiveCompositor', program: 'cached raster quad', cost };
-    if (id === 'ground') return { ...row, inputs: { ...row.inputs, producer: groundProducer(frame), baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
+    if (id === 'ground')
+      return { ...row, inputs: { ...row.inputs, producer: groundProducer(frame, typeof state.presentedRevision === 'number'), baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
     return { ...row, state: 'drawn', owner: 'WebGL2 compositor', program: livePrograms[id], cost };
   });
   if (tilted && layers[0]?.state === 'drawn' && stats.drape?.tiles) {
@@ -138,7 +152,7 @@ function composedStack(frame: StyleReportInput, inputs: ReturnType<typeof layerI
 
 function exactStack(frame: StyleReportInput, inputs: ReturnType<typeof layerInputs>, r: ResolvedAppearance, exact: ExactFrameLayers | undefined): LayerRow[] {
   return (exact?.order ?? []).map(id => {
-    if (id === 'ground') return { id, state: 'drawn', owner: groundProducer(frame), program: frame.groundBackend === 'cpu' ? 'terrain raster on Canvas 2D' : 'terrain material', ...inputs.ground, cost: measured(frame.groundDrawMs) };
+    if (id === 'ground') return { id, state: 'drawn', owner: groundProducer(frame, frame.material !== undefined), program: frame.groundBackend === 'cpu' ? 'terrain raster on Canvas 2D' : 'terrain material', ...inputs.ground, cost: measured(frame.groundDrawMs) };
     if (id === 'wash' || id === 'stamps') return { id: `illustration ${id}`, state: 'drawn', owner: 'ExactFrame', program: id === 'wash' ? 'Canvas 2D fantasy wash' : 'Canvas 2D fantasy stamp raster', inputs: { style: r.ground.style, ...r.vegetation.fantasy } };
     if (id === 'export ground' || id === 'rural land use') return { id, state: 'drawn', owner: 'CartographyProducts', program: 'Canvas 2D land use', ...inputs.overlay };
     if (id === 'contours') return { id, state: 'drawn', owner: 'ContourInk', program: 'Canvas 2D contour ink', ...inputs.overlay };
@@ -182,27 +196,52 @@ export function styleReport(frame: StyleReportInput) {
   const gpu = frame.groundBackend;
   const programs = records.programs.filter(p => (gpu === 'webgl2' && p.owner === 'ground-webgl' && frame.groundProgram && (p.key === frame.groundProgram || p.key === `aux.${frame.groundProgram}`)) || (composed && p.owner === 'vector'));
   const recipe = requested?.composition.recipe;
+  const wanted = styleStack(requested),
+    shown = layers.length ? styleStack(r) : undefined;
+  const liveGround = composed ? stats.layers.ground : undefined;
+  const liveRevision = liveGround?.presentedRevision;
+  const usingMaterial = frame.material !== undefined || typeof liveRevision === 'number';
+  const presentedRevision = frame.material?.presentedRevision ?? (typeof liveRevision === 'number' && liveRevision >= 0 ? liveRevision : undefined);
+  const cacheStatus = frame.material?.cacheStatus ?? (usingMaterial ? (liveGround?.materialPending ? 'pending' : 'unreported') : 'inactive');
+  const materialPending = usingMaterial ? !!liveGround?.materialPending || cacheStatus === 'pending' : undefined;
+  const frameCpuMs = composed ? stats.frameMs.at(-1) : presentation.presenter === 'minimal' ? presentation.cpuMs : undefined;
+  const frameGpuMs = composed ? stats.gpuMs.at(-1) : undefined;
+  const timings = { ...(frameCpuMs === undefined ? {} : { frameCpuMs }), ...(frameGpuMs === undefined ? {} : { frameGpuMs }), ...frame.material?.timings };
+  const groundLayer = layers.find(layer => layer.id === 'ground');
+  if (groundLayer) {
+    Object.assign(groundLayer.inputs, { modules: shown?.modules, materialRecipe: shown?.material, cacheStatus, materialPending, presentedRevision, presentedRequest: frame.presentedRequest, timings: frame.material?.timings });
+  }
   return structuredClone({
     requested: requested &&
       recipe && {
-        id: recipe.ground.look,
-        preset: recipe.preset,
-        variant: recipe.ground.variant,
-        effectiveVariant: requested.ground.style,
-        ambience: recipe.effects.ambience,
-        effectiveAmbience: requested.composition.ambience,
+        id: wanted?.look ?? recipe.ground.look,
+        preset: wanted?.preset ?? recipe.preset,
+        variant: wanted?.requestedVariant ?? recipe.ground.variant,
+        effectiveVariant: wanted?.effectiveVariant ?? requested.ground.style,
+        ambience: wanted?.requestedAmbience ?? recipe.effects.ambience,
+        effectiveAmbience: wanted?.ambience ?? requested.composition.ambience,
         season: requested.ground.season,
-        tier: requested.quality,
+        target: requested.target,
+        tier: wanted?.quality.requested ?? requested.quality,
+        material: wanted?.material,
+        modules: wanted?.modules,
+        passes: wanted?.passes,
         recipe,
       },
     presenter: presentation.presenter,
-    presentedVariant: layers.length ? r?.ground.style : undefined,
+    presentedVariant: layers.length ? (usingMaterial ? (shown?.effectiveVariant ?? r?.ground.style) : r?.ground.style) : undefined,
+    materialModules: shown?.modules,
     request: frame.request,
+    presentedRequest: frame.presentedRequest,
+    presentedRevision,
+    cacheStatus,
+    materialPending,
     view,
     camera: view && isTilted(view) ? 'tilted' : 'top',
     displayTier: presentation.presenter === 'capture' ? 'full' : frame.tier,
-    frameCpuMs: composed ? stats.frameMs.at(-1) : presentation.presenter === 'minimal' ? presentation.cpuMs : undefined,
-    frameGpuMs: composed ? stats.gpuMs.at(-1) : undefined,
+    frameCpuMs,
+    frameGpuMs,
+    timings,
     drape: composed && view && isTilted(view) ? stats.drape : undefined,
     layers,
     programs,

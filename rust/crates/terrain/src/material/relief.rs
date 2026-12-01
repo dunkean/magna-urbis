@@ -1,7 +1,11 @@
-//! Sampling conventions shared with the retained GPU textures.
+//! Terrain height pyramid and cubic reconstruction.
 
-use super::{Point, mix};
 use std::array::from_fn;
+
+use super::{
+    Point,
+    identity::{Digest, Footprint},
+};
 
 /// Retained controls and the renderer's box-filtered levels.
 pub struct HeightPyramid {
@@ -41,6 +45,42 @@ impl HeightPyramid {
             size,
             controls,
             mips,
+        }
+    }
+
+    pub(super) fn lod(&self, footprint: f32) -> f32 {
+        ((footprint / self.cell()).max(1.0).log2() - 0.5).clamp(0.0, self.mip_count() as f32)
+    }
+
+    pub(super) fn dependencies(&self, digest: &mut Digest, region: Footprint, spacing: f32) {
+        let lod = self.lod(spacing);
+        let lower = lod as usize;
+        let upper = if lod.fract() > 0.001 && lower < self.mip_count() {
+            lower + 1
+        } else {
+            lower
+        };
+        // The landform reads four height taps at this radius in addition to the local surface.
+        let region = region.expand(300.0_f32.max(self.cell() * 2.0) + 32.0);
+        for level in 0..=upper {
+            if level != 0 && level != lower && level != upper {
+                continue;
+            }
+            let side = self.size >> level;
+            let controls = if level == 0 {
+                &self.controls
+            } else {
+                &self.mips[level - 1]
+            };
+            digest.u32(level as u32);
+            region.expand(4.0 * self.width / side as f32).grid(
+                digest,
+                self.origin,
+                self.width,
+                side,
+                controls,
+                |d, v| d.f32(*v),
+            );
         }
     }
 
@@ -133,81 +173,4 @@ fn spline_weights(g: f32) -> (isize, [f32; 4], [f32; 4]) {
 pub(super) struct Surface {
     pub height: f32,
     pub gradient: Point,
-}
-
-/// Square world-space texture with GL's linear/clamp-to-edge addressing.
-pub struct ShoreRing<'a> {
-    origin: Point,
-    width: f32,
-    size: usize,
-    samples: &'a [[f32; 4]],
-}
-
-impl<'a> ShoreRing<'a> {
-    /// Shore distance (m), open-water fraction, sky occlusion, sun horizon tangent.
-    pub fn new(origin: Point, width: f32, size: usize, samples: &'a [[f32; 4]]) -> Self {
-        assert!(width.is_finite() && width > 0.0 && size > 0);
-        assert_eq!(size.checked_mul(size), Some(samples.len()));
-        Self {
-            origin,
-            width,
-            size,
-            samples,
-        }
-    }
-
-    pub fn sample(&self, world: Point) -> [f32; 4] {
-        let grid = Bilinear::at(world, self.origin, self.width, self.size);
-        from_fn(|i| grid.sample(|j| self.samples[j][i]))
-    }
-}
-
-/// Retained scalar texture already in the material's units.
-pub struct ScalarGrid<'a> {
-    origin: Point,
-    width: f32,
-    size: usize,
-    samples: &'a [f32],
-}
-
-impl<'a> ScalarGrid<'a> {
-    pub fn new(origin: Point, width: f32, size: usize, samples: &'a [f32]) -> Self {
-        assert!(width.is_finite() && width > 0.0 && size > 0);
-        assert_eq!(size.checked_mul(size), Some(samples.len()));
-        Self {
-            origin,
-            width,
-            size,
-            samples,
-        }
-    }
-
-    pub fn sample(&self, world: Point) -> f32 {
-        Bilinear::at(world, self.origin, self.width, self.size).sample(|i| self.samples[i])
-    }
-}
-
-pub(super) struct Bilinear {
-    corners: [usize; 4],
-    fraction: Point,
-}
-
-impl Bilinear {
-    pub fn at(world: Point, origin: Point, width: f32, n: usize) -> Self {
-        let [x, y] = from_fn(|i| {
-            (((world[i] - origin[i]) / width) * n as f32 - 0.5).clamp(0.0, (n - 1) as f32)
-        });
-        let (ix, iy) = (x as usize, y as usize);
-        let (jx, jy) = ((ix + 1).min(n - 1), (iy + 1).min(n - 1));
-        Self {
-            corners: [iy * n + ix, iy * n + jx, jy * n + ix, jy * n + jx],
-            fraction: [x - ix as f32, y - iy as f32],
-        }
-    }
-
-    pub fn sample(&self, texel: impl Fn(usize) -> f32) -> f32 {
-        let [a, b, c, d] = self.corners.map(texel);
-        let [u, v] = self.fraction;
-        mix(mix(a, b, u), mix(c, d, u), v)
-    }
 }

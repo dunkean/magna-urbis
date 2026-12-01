@@ -6,4 +6,5 @@ export const preset = {
   label: ['Satellite · Fast', 'Satellite · Rapide'],
   look: 'satellite',
   quality: 'light',
+  detail: { crowns: false, simpleRoads: true, boxes: true },
 } as const satisfies LightPresetSpec;

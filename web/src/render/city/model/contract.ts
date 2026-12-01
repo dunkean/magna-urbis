@@ -196,6 +196,8 @@ export interface CityRoofs {
   shadows: Shape[][];
 }
 export interface CityRoofShape extends Shape {
+  /** Physical pan normal and authored plane treatment, retained for live roof paint. */
+  pan?: Pick<import('../../cityMassing').PlanRoofFace, 'normal' | 'light'>;
   /** Side from this outer-ring vertex to the next, internal to a roof pan. */
   hiddenEdge?: number;
 }

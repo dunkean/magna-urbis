@@ -5,7 +5,8 @@
  */
 import { LATTICE, MAX_PATCHES } from './patches';
 import { terrainFragmentSource, TERRAIN_VS } from './terrainShader';
-import { noteSatelliteLightLink, satelliteLightUniforms } from '../live/satelliteLight';
+import { noteMaterialLightLink, materialLightUniforms } from '../live/materialLight';
+import { startVolumeProgram, uniformsOf, volumeProgramLinked } from './volumes';
 
 /** Floats of an instance: aSquare (4), aTile (3), aDrape (4), one of padding. */
 export const SQUARE_FLOATS = 12;
@@ -40,42 +41,37 @@ const UNIFORMS = [
 ] as const;
 type UniformName = (typeof UNIFORMS)[number];
 
-function link(gl: WebGL2RenderingContext, material: boolean): WebGLProgram {
-  const started = performance.now(),
-    fragment = terrainFragmentSource(material);
-  const program = gl.createProgram()!;
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, TERRAIN_VS],
-    [gl.FRAGMENT_SHADER, fragment],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`World terrain program: ${gl.getProgramInfoLog(program)}`);
-  if (material) noteSatelliteLightLink('tilted', started, TERRAIN_VS, fragment);
-  return program;
-}
-
 export class TerrainMesh {
   readonly program: WebGLProgram;
-  readonly uniforms = {} as Record<UniformName, WebGLUniformLocation | null>;
-  readonly lightUniforms?: ReturnType<typeof satelliteLightUniforms>;
-  private readonly vao: WebGLVertexArrayObject;
-  private readonly lattice: WebGLBuffer;
-  private readonly indices: WebGLBuffer;
-  private readonly instances: WebGLBuffer;
+  uniforms = {} as Record<UniformName, WebGLUniformLocation | null>;
+  lightUniforms?: ReturnType<typeof materialLightUniforms>;
+  private vao?: WebGLVertexArrayObject;
+  private lattice?: WebGLBuffer;
+  private indices?: WebGLBuffer;
+  private instances?: WebGLBuffer;
+  private readonly fragment: string;
+  private readonly started: number;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
-    material = false,
+    private readonly material: boolean,
   ) {
-    this.program = link(gl, material);
-    if (material) this.lightUniforms = satelliteLightUniforms(gl, this.program);
-    for (const name of UNIFORMS) this.uniforms[name] = gl.getUniformLocation(this.program, name);
+    this.fragment = terrainFragmentSource(material);
+    this.started = performance.now();
+    this.program = startVolumeProgram(gl, TERRAIN_VS, this.fragment);
+  }
+
+  get ready(): boolean {
+    return !!this.vao;
+  }
+
+  prepare(): boolean {
+    if (this.ready) return true;
+    const gl = this.gl;
+    if (!volumeProgramLinked(gl, this.program, 'World terrain')) return false;
+    if (this.material) noteMaterialLightLink('tilted', this.started, TERRAIN_VS, this.fragment);
+    this.uniforms = uniformsOf(gl, this.program, UNIFORMS);
+    if (this.material) this.lightUniforms = materialLightUniforms(gl, this.program);
     const side = LATTICE + 1,
       points = new Float32Array(side * side * 2),
       triangles = new Uint16Array(INDICES);
@@ -100,14 +96,14 @@ export class TerrainMesh {
     this.lattice = gl.createBuffer()!;
     this.indices = gl.createBuffer()!;
     this.instances = gl.createBuffer()!;
-    gl.bindVertexArray(this.vao);
+    gl.bindVertexArray(this.vao!);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lattice);
     gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances!);
     gl.bufferData(gl.ARRAY_BUFFER, MAX_PATCHES * SQUARE_FLOATS * 4, gl.DYNAMIC_DRAW);
     for (const location of [1, 2, 3]) {
       gl.enableVertexAttribArray(location);
@@ -115,12 +111,13 @@ export class TerrainMesh {
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return true;
   }
 
   /** Replaces the squares of the frame: `count` instances of SQUARE_FLOATS floats. */
   setSquares(data: Float32Array, count: number): void {
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances!);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * SQUARE_FLOATS);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
@@ -129,8 +126,8 @@ export class TerrainMesh {
   bind(): void {
     const gl = this.gl;
     gl.useProgram(this.program);
-    gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.bindVertexArray(this.vao!);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances!);
   }
   /** One draw call: `count` squares from the instance `first`. */
   drawSquares(first: number, count: number): void {
@@ -151,9 +148,9 @@ export class TerrainMesh {
   dispose(): void {
     const gl = this.gl;
     gl.deleteProgram(this.program);
-    gl.deleteVertexArray(this.vao);
-    gl.deleteBuffer(this.lattice);
-    gl.deleteBuffer(this.indices);
-    gl.deleteBuffer(this.instances);
+    gl.deleteVertexArray(this.vao ?? null);
+    gl.deleteBuffer(this.lattice ?? null);
+    gl.deleteBuffer(this.indices ?? null);
+    gl.deleteBuffer(this.instances ?? null);
   }
 }

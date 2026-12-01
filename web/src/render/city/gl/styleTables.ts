@@ -24,7 +24,7 @@ import { layoutStreetPavements } from '../../roadPavement';
 import { isBoardwalk } from '../../cityGround';
 import { atLeast } from '../levels';
 import { CANAL, REFUSED_PARCEL, blockOps, flatFill, footprintOps, gardenPaint, outlineOf, parcelOps, parcelsShown, planFrame, quayPaint, rgb, type PaintOp } from '../planLook';
-import { RIM_DEVICE_MPP, SNOW_SHADE_LIGHT, buildingBody, buildingGroundSnow, roofFrame, roofPanBare, roofPanPaint, roofPansShown, snowMantle } from '../buildingLook';
+import { RIM_DEVICE_MPP, SNOW_SHADE_LIGHT, buildingBody, buildingGroundSnow, roofFrame, roofPanBare, roofPanLighting, roofPanPaint, roofPansShown, snowMantle } from '../buildingLook';
 import { streetBase, streetFrame, streetLook, type StreetPaint } from '../streetLook';
 import { PAVED_ALPHA, planPathPan, type PlanPath } from '../planPath';
 import type { RoofMode } from '../../roofMode';
@@ -50,6 +50,7 @@ export interface TownStyleState {
 }
 /** What the live town reads from the appearance besides the plan state. */
 export interface CityGlLiveLook {
+  roofSun?: import('../../roofPlaneLight').RoofSun;
   roadLook: RoadLook;
   emphasis: number;
   /** Canal water (townWaterColour). */ waterColor?: string;
@@ -284,7 +285,7 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
     return { fill, line };
   }
   // The pan as a roof, and as the wall top where a rim shows (the frame's device scale decides, in the shader).
-  const state = { palette: s.palette, diagnostic: s.diagnostic, colors: s.colors, dpr: 1, rendered: s.live?.roadLook === 'rendered' },
+  const state = { palette: s.palette, diagnostic: s.diagnostic, colors: s.colors, dpr: 1, rendered: s.live?.roadLook === 'rendered', sun: s.live?.roofSun },
     f = roofFrame({ ...state, mpp: 2 * RIM_DEVICE_MPP }),
     rimmed = roofFrame({ ...state, mpp: RIM_DEVICE_MPP });
   const out = (f.natural || f.painted) && s.roof !== 'flat' && s.live?.grain ? { grain: new Uint8Array(count * 4), rim: new Uint8Array(count * 4), lay: new Uint8Array(count * 4) } : undefined;
@@ -296,12 +297,13 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
     const ground = buildingGroundSnow(item);
     // Without snow on the ground a snow patch repeats the pan under it.
     if (roofs.patch?.[k] && !ground) continue;
-    const pan = roofPanPaint(f, item, roofs, k, ground);
+    const lighting = roofPanLighting(f, item, roofs, k);
+    const pan = roofPanPaint(f, item, roofs, k, ground, lighting);
     put(fill, feature, pan.color);
     put(line, feature, f.edge.color, roofs.snow?.[k] ? 0 : f.edge.alpha);
     if (!out) continue;
     const o = feature * 4,
-      snowed = !!(roofs.snow?.[k] && ground);
+      snowed = !!(lighting.snow && ground);
     if (!snowed && roofPanBare(roofs, k, ground) && roofs.grain?.[k]) {
       out.grain[o] = roofs.grain[k];
       out.grain[o + 1] = Math.round(Math.max(0, Math.min(1, pan.gain)) * 255);
@@ -310,10 +312,10 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
       put16(out.lay, o + 2, Math.max(0, Math.min(1, item.age ?? 0.5)));
     }
     if (snowed && roofs.patch?.[k]) {
-      out.grain[o + 2] = Math.max(1, Math.round(snowMantle(roofs.snow![k], ground) * 255));
-      if (roofs.light[k] < SNOW_SHADE_LIGHT) out.grain[o + 3] |= 1;
+      out.grain[o + 2] = Math.max(1, Math.round(snowMantle(lighting.snow, ground) * 255));
+      if (lighting.light < SNOW_SHADE_LIGHT) out.grain[o + 3] |= 1;
     }
-    const rim = rimmed.rims ? roofPanPaint(rimmed, item, roofs, k, ground) : undefined;
+    const rim = rimmed.rims ? roofPanPaint(rimmed, item, roofs, k, ground, lighting) : undefined;
     if (rim?.wallRim) {
       out.grain[o + 3] |= 2;
       put(out.rim, feature, rim.color);

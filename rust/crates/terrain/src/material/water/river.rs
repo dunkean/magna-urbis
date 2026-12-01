@@ -1,6 +1,6 @@
 //! Analytic water geometry for one tile, including its guard pixels.
 
-use super::super::{Tile, dot, length, smooth};
+use super::super::{MaterialError, Tile, dot, length, smooth};
 use super::math::mix;
 
 #[cfg(test)]
@@ -43,7 +43,17 @@ pub struct RiverTile {
 
 impl RiverTile {
     /// Records match the GPU instance layout. Widths are full widths in metres.
-    pub fn new(tile: Tile, records: &[[f32; 12]]) -> Self {
+    #[cfg(test)]
+    pub(crate) fn new(tile: Tile, records: &[[f32; 12]]) -> Self {
+        Self::try_new(tile, records).unwrap()
+    }
+
+    pub(in crate::material) fn try_new(
+        tile: Tile,
+        records: &[[f32; 12]],
+    ) -> Result<Self, MaterialError> {
+        const MAX_BIN_ENTRIES: usize = 2 * 1024 * 1024;
+        let mut entries = 0;
         let bins_per_side = tile.size.div_ceil(BIN_PIXELS);
         let mut result = Self {
             first: tile.world(0, 0),
@@ -79,6 +89,10 @@ impl RiverTile {
             let y = bin(1, capsule.start[1].min(capsule.end[1]) - padding).max(0)
                 ..=bin(1, capsule.start[1].max(capsule.end[1]) + padding)
                     .min(bins_per_side as i32 - 1);
+            entries += x.clone().count() * y.clone().count();
+            if entries > MAX_BIN_ENTRIES {
+                return Err(MaterialError::InvalidCapsules);
+            }
             for row in y {
                 for col in x.clone() {
                     result.bins[row as usize * bins_per_side + col as usize]
@@ -87,7 +101,7 @@ impl RiverTile {
             }
             result.capsules.push(capsule);
         }
-        result
+        Ok(result)
     }
 
     fn candidates(&self, world: [f32; 2]) -> impl Iterator<Item = &Capsule> {
@@ -107,7 +121,7 @@ impl RiverTile {
         running_cover(self.candidates(world), world, footprint)
     }
 
-    pub(in crate::satellite) fn root_is_dry(&self, world: [f32; 2]) -> bool {
+    pub(in crate::material) fn root_is_dry(&self, world: [f32; 2]) -> bool {
         // A crown over a tile edge can be rooted in the adjoining tile, even
         // when this region is one of the worker's internal bake quadrants.
         let inside = (0..2).all(|i| {

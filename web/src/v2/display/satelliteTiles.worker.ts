@@ -1,25 +1,38 @@
 import { loadCoreWasm, wasmThreadsInfo } from '../../../../rust/bridge/wasmRuntime';
 import { SatelliteRivers } from './satelliteRivers';
 import { bakeSatelliteTile } from './satelliteBake';
-import type { SatelliteRasters, SatelliteReply, SatelliteRequest, SatelliteSource } from './satelliteTileProtocol';
+import { MATERIAL_GRID_ORDER, materialTileRequest, satelliteEncoding, satelliteRecipe, validateSatellitePlanes, type SatelliteMaterial, type SatelliteRasters, type SatelliteReply, type SatelliteRequest, type SatelliteSource } from './satelliteTileProtocol';
+
+interface MaterialTileOutput {
+  header(): string;
+  take_bytes(): Uint8Array;
+  free(): void;
+}
 
 interface MaterialSource {
   set_float_raster(kind: string, x: number, y: number, width: number, n: number, data: Float32Array): void;
   set_byte_raster(kind: string, x: number, y: number, width: number, n: number, data: Uint8Array): void;
-  set_material(json: string): void;
-  bake(x: number, y: number, side: number, metresPerPixel: number, riverCapsules: Float32Array): Uint8Array;
+  register(handle: number, identityJson: string): void;
+  fork(): MaterialSource;
+  configure(recipeJson: string, encodingJson: string): string;
+  bake_tile(requestJson: string, capsules: Float32Array): MaterialTileOutput;
   free(): void;
 }
 
 type MaterialConstructor = new (x: number, y: number, width: number, n: number, height: Float32Array) => MaterialSource;
 let engine: MaterialSource | undefined;
+let nextHandle = 0;
+let sourceHandle: number | undefined;
+let configured: { material: SatelliteMaterial; identity: string } | undefined;
 let waterGeometry: { key: string; index: SatelliteRivers } | undefined;
 let frame: Pick<SatelliteSource['height'], 'x' | 'y' | 'width'>;
 const pendingTiles = new Map<number, boolean>();
 const messageTurn = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
 function retainRasters(source: MaterialSource, rasters: SatelliteRasters): void {
-  for (const [kind, field] of Object.entries(rasters)) {
+  for (const kind of MATERIAL_GRID_ORDER) {
+    if (kind === 'height') continue;
+    const field = rasters[kind];
     if (!field) continue;
     const { x, y, width, n, data } = field;
     if (data instanceof Float32Array) source.set_float_raster(kind, x, y, width, n, data);
@@ -28,10 +41,10 @@ function retainRasters(source: MaterialSource, rasters: SatelliteRasters): void 
 }
 
 async function retain(source: SatelliteSource): Promise<void> {
-  const wasm = (await loadCoreWasm()) as Awaited<ReturnType<typeof loadCoreWasm>> & { SatelliteMaterialSource?: MaterialConstructor };
-  if (!wasm.SatelliteMaterialSource) throw new Error('The active terrain WASM package lacks the Satellite tile producer');
+  const wasm = (await loadCoreWasm()) as Awaited<ReturnType<typeof loadCoreWasm>> & { MaterialSource?: MaterialConstructor };
+  if (!wasm.MaterialSource) throw new Error('The active terrain WASM package lacks the tile producer');
   const { height, ...rasters } = source;
-  const next = new wasm.SatelliteMaterialSource(height.x, height.y, height.width, height.n, height.data);
+  const next = new wasm.MaterialSource(height.x, height.y, height.width, height.n, height.data);
   try {
     retainRasters(next, rasters);
   } catch (error) {
@@ -40,8 +53,35 @@ async function retain(source: SatelliteSource): Promise<void> {
   }
   engine?.free();
   engine = next;
+  sourceHandle = undefined;
+  configured = undefined;
   frame = { x: height.x, y: height.y, width: height.width };
   waterGeometry = undefined;
+}
+
+function configure(source: MaterialSource, material: SatelliteMaterial): string {
+  return source.configure(JSON.stringify(satelliteRecipe(material)), JSON.stringify(satelliteEncoding(material)));
+}
+
+function patchRasters(source: MaterialSource, rasters: SatelliteRasters): void {
+  if (!Object.values(rasters).some(Boolean)) return;
+  if (sourceHandle === undefined) {
+    retainRasters(source, rasters);
+    return;
+  }
+  const next = source.fork();
+  const handle = ++nextHandle;
+  try {
+    retainRasters(next, rasters);
+    next.register(handle, 'null');
+    if (configured) configured = { material: configured.material, identity: configure(next, configured.material) };
+  } catch (error) {
+    next.free();
+    throw error;
+  }
+  source.free();
+  engine = next;
+  sourceHandle = handle;
 }
 
 async function run(message: Exclude<SatelliteRequest, { kind: 'cancel' }>): Promise<void> {
@@ -59,28 +99,44 @@ async function run(message: Exclude<SatelliteRequest, { kind: 'cancel' }>): Prom
       if (!engine) throw new Error('Satellite material source is missing');
       const source = engine;
       if (message.kind === 'rasters') {
-        retainRasters(source, message.rasters);
+        patchRasters(source, message.rasters);
         reply({ id, kind: 'configured' });
       } else if (message.kind === 'material') {
-        const { rivers, estuaries, riverRegime, waterGeometryKey, ...material } = message.material;
-        if (waterGeometry?.key !== waterGeometryKey) {
-          waterGeometry = { key: waterGeometryKey, index: new SatelliteRivers(frame.x, frame.y, frame.width, rivers, estuaries, riverRegime) };
+        const material = message.material;
+        const { rivers, estuaries, riverRegime, waterGeometryKey } = material;
+        const geometry = waterGeometry?.key === waterGeometryKey ? waterGeometry : { key: waterGeometryKey, index: new SatelliteRivers(frame.x, frame.y, frame.width, rivers, estuaries, riverRegime) };
+        if (sourceHandle === undefined) {
+          const handle = ++nextHandle;
+          source.register(handle, 'null');
+          sourceHandle = handle;
         }
-        source.set_material(JSON.stringify({ ...material, riverMouths: !!estuaries?.length, proceduralLakeShore: riverRegime }));
+        configured = { material, identity: configure(source, material) };
+        waterGeometry = geometry;
         reply({ id, kind: 'configured' });
       } else {
-        const { x, y, pixels, gutter, metresPerPixel } = message.tile,
+        const { x, y, pixels, gutter, metresPerPixel, level } = message.tile,
           { stop } = message;
         const start = performance.now();
         const geometry = waterGeometry?.index;
-        if (!geometry) throw new Error('Satellite material is not configured');
+        const handle = sourceHandle;
+        const material = configured;
+        if (!geometry || handle === undefined || !material) throw new Error('Satellite material is not configured');
+        const encoding = satelliteEncoding(material.material);
         const bytes = await bakeSatelliteTile(
           x,
           y,
           pixels + 2 * gutter,
           (left, top, side) => {
-            const capsules = geometry.forTile({ x: left, y: top, pixels: side, gutter: 0, metresPerPixel });
-            return source.bake(left, top, side, metresPerPixel, capsules);
+            const tile = side === pixels + 2 * gutter ? message.tile : { x: left, y: top, pixels: side, gutter: 0, metresPerPixel };
+            const request = materialTileRequest(handle, material.identity, id, level, tile);
+            const output = source.bake_tile(JSON.stringify(request), geometry.forTile(tile));
+            try {
+              const bytes = output.take_bytes();
+              validateSatellitePlanes(JSON.parse(output.header()), bytes, request, encoding);
+              return bytes;
+            } finally {
+              output.free();
+            }
           },
           () => (stop ? Atomics.load(stop, 0) !== 0 : pendingTiles.get(id) === true),
           stop ? undefined : messageTurn,

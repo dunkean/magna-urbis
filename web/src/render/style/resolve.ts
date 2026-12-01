@@ -16,20 +16,37 @@ import {
   type RenderCapabilities,
   type RenderPath,
   type RenderTarget,
-  type ResolveFlags,
   type ResolvedAppearance,
   type VegetationComponent,
 } from '../appearanceRecipe';
 import type { CityLayers } from '../city/model/contract';
-import { COAST_WAVES_DEFAULT, LAND_KINDS, contourDrawOf, crownDetailOf, presetComposition, townPlanOf, townPlanSwitches, type BuildingLook, type CompositionRecipe, type Limitation, type ResolvedComposition, type TownPlan, type VegetationLook } from '../composition';
-import type { RenderColors } from '../customColors';
+import {
+  COAST_WAVES_DEFAULT,
+  LAND_KINDS,
+  contourDrawOf,
+  crownDetailOf,
+  lookOfVariant,
+  presetComposition,
+  townPlanOf,
+  townPlanSwitches,
+  type BuildingLook,
+  type CompositionRecipe,
+  type Limitation,
+  type ResolvedComposition,
+  type TownPlan,
+  type VegetationLook,
+} from '../composition';
+import { applyRenderColors, type RenderColors } from '../customColors';
 import type { DiagnosticId } from '../displayDiagnostics';
-import { isMapStyle } from '../styles';
+import { hexToRgb, isMapStyle } from '../styles';
 import { DEFAULT_TERRAIN_LIGHTING, DEFAULT_TERRAIN_LAYERS } from '../terrainLighting';
 import { styleTraits, type StyleTraits, type TerrainStyle } from '../terrainStyle';
 import { DEFAULT_ROOF_MODE } from '../roofMode';
-import { GROUND_STYLES, STYLE_SPECS } from './index';
-import { BUILDING_PRESENTATION, DEFAULT_CITY, DEFAULT_CITY_LAYERS, PRESET_DEFAULTS } from './defaults';
+import { GROUND_STYLES, lightPresetSpec, MAP_STYLES, STYLE_SPECS } from './index';
+import { BUILDING_PRESENTATION, DEFAULT_CITY, DEFAULT_CITY_LAYERS, DEFAULT_RIVER_INK, PRESET_DEFAULTS } from './defaults';
+import { ambienceLook } from './ambience';
+import { isUnderdarkBiome } from '../../gen/biomes';
+import { MATERIAL_RECIPE_VERSION, type ResolveStyleFlags, type ResolvedStyle, type ResolvedStyleStack, type StyleMaterialRecipe, type MaterialModule, type MaterialRecipe, type MaterialWorldInputs, type StylePass } from './spec';
 import type { LandKind } from '../../gen/types';
 
 const townPlanLayers = (t: TownPlan): Pick<CityLayers, 'quarters' | 'blocks' | 'parcels' | 'parcelOverlay'> => ({ quarters: t.districts, blocks: t.blocks, parcels: t.parcels, parcelOverlay: t.parcels });
@@ -152,7 +169,7 @@ function applicable(colors: RenderColors | undefined, traits: StyleTraits): Rend
 }
 
 /** Resolve a style and its recipe for one render target. The input carries the map palette and any ground variant or recipe overrides. */
-export function resolveStyle(appearance: AppearanceInput | undefined, base: AppearanceBase, capabilities: RenderCapabilities, target: RenderTarget, flags: ResolveFlags = {}): ResolvedAppearance {
+export function resolveStyle(appearance: AppearanceInput | undefined, base: AppearanceBase, capabilities: RenderCapabilities, target: RenderTarget, flags: ResolveStyleFlags = {}): ResolvedStyle {
   const underdark = (flags.biome ?? capabilities.biome) === 'underdark';
   // A composition owns its plan drawing. Keep only physical layer overrides from the saved project.
   const configured = appearance?.composition && appearance.city?.layers ? { ...appearance, city: { ...appearance.city, layers: Object.fromEntries(Object.entries(appearance.city.layers).filter(([layer]) => !URBAN_PLAN_LAYER_NAMES.has(layer))) } } : appearance;
@@ -321,8 +338,225 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     incompatibilities: Object.freeze(incompatibilities),
     keys: Object.freeze(keys),
   };
-  return Object.freeze(result);
+  return Object.freeze({ ...result, stack: resolveStack(result, appearance, capabilities, flags) });
 }
 function pick(colors: RenderColors, tokens: readonly string[]): unknown[] {
   return tokens.map(token => (colors as Record<string, string | undefined>)[token]);
+}
+
+const PHYSICAL_DIAGNOSTICS = ['substrate', 'moisture', 'vegetation', 'snow'] as const;
+
+function materialModules(recipe: StyleMaterialRecipe): MaterialModule[] {
+  switch (recipe.kind) {
+    case 'physical': {
+      const modules: MaterialModule[] = ['relief', 'land', 'climate', 'occupation', 'snow'];
+      if (recipe.forest.floor || recipe.forest.crowns) modules.push('forest');
+      if (recipe.forest.brushes) modules.push('brushes');
+      if (recipe.paper) modules.push('paper');
+      if (recipe.water) modules.push('water');
+      if (recipe.cavern) modules.push('cavern');
+      return modules;
+    }
+    case 'paper': {
+      const modules: MaterialModule[] = ['paper'];
+      if (recipe.paper.shade) modules.push('relief', 'hillshade');
+      if (recipe.paper.ramp.length) modules.push('hypsometry');
+      if (recipe.symbols) modules.push('symbols');
+      if (recipe.cavern) modules.push('cavern');
+      return modules;
+    }
+    case 'illustration':
+      return recipe.wash ? ['relief', 'paper', 'climate', 'brushes'] : ['paper'];
+    case 'elevation':
+      return ['relief', 'hypsometry'];
+  }
+}
+
+function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, capabilities: RenderCapabilities, flags: ResolveStyleFlags): ResolvedStyleStack {
+  const { target, ground, vegetation, cartography, city } = r;
+  const biome = flags.biome ?? capabilities.biome;
+  const underdark = isUnderdarkBiome(biome);
+  const configured = a?.composition;
+  const requestedVariant = configured?.ground.variant ?? r.styleId;
+  const nightSelection = GROUND_STYLES[requestedVariant].selectAsNight;
+  const look = nightSelection ?? configured?.ground.look ?? lookOfVariant(requestedVariant);
+  const preset = STYLE_SPECS[look];
+  const fallback = configured ?? presetComposition(look);
+  const requestedAmbience = nightSelection ? 'night' : fallback.effects.ambience;
+  const ambience = preset.dayOnly && !underdark ? 'day' : requestedAmbience;
+  const variant = nightSelection ? preset.variants[0] : requestedVariant;
+  const effectiveVariant = r.diagnostic === 'elevation' ? ground.style : ambience === 'night' && !underdark && styleTraits(variant).family === 'map' ? 'night' : variant;
+  const spec = GROUND_STYLES[effectiveVariant];
+  const { traits } = spec.definition;
+  const changedLook = !configured || look !== configured.ground.look;
+  const c = changedLook ? resolveComposition({ ...fallback, ground: { ...fallback.ground, look, variant } }, traits, target, capabilities, underdark) : r.composition;
+  const requested = configured?.quality ?? lightPresetSpec(configured?.preset)?.quality ?? 'full';
+  const effective = target === 'export' ? 'full' : (flags.effectiveQuality ?? requested);
+  const detail = effective === 'light' ? lightPresetSpec(preset.lightPreset)?.detail : undefined;
+  const grade = ambienceLook(ambience),
+    moonlight = traits.family === 'material' && grade.moonlight && !underdark,
+    tint = traits.fantasy ? grade.illustrationTint : undefined;
+  const colors = applicable(a?.colors, traits);
+  const authored = spec.definition;
+  const groundPalette = applyRenderColors(authored.water === authored.palette.water ? authored.palette : { ...authored.palette, water: authored.water }, colors);
+  const palette = traits.family === 'map' || traits.paperMap ? groundPalette : applyRenderColors(MAP_STYLES[ambience === 'night' && !underdark ? 'night' : r.palette.mapStyle].definition.palette, r.palette.colors);
+  const relief = configured ? ground.layers.relief : (a?.terrainLayers?.relief ?? preset.relief ?? ground.layers.relief);
+  const season = Object.freeze({ ...(biome ? { biome } : {}), date: ground.season, calendar: Object.freeze({ ...ground.calendar }) });
+  const paper = Object.freeze({ color: groundPalette.paper, ramp: ground.layers.hypsometry ? groundPalette.hypso : [], shade: relief ? groundPalette.shade : 0, grain: groundPalette.grain, hatch: relief ? groundPalette.hatch : 0 });
+
+  const forestVisible = (c.vegetation.procedural || traits.forestBrushes) && vegetation.forestSettings.enabled;
+  const crowns = forestVisible && relief && detail?.crowns !== false;
+  const paperSymbols = traits.family === 'map' && !!spec.groundWoods && !underdark && cartography.landuse && c.vegetation.look === 'symbols' && detail?.groundSymbols !== false;
+  const woods = c.vegetation.cartographic && !paperSymbols && !underdark && effectiveVariant !== 'night' && detail?.groundSymbols !== false;
+  const water = c.networks.water;
+  const waterVisible = (a?.terrainLayers?.water ?? ground.layers.water) || traits.waterAlwaysDrawn;
+  const freshwaterInMaterial = waterVisible && traits.family === 'material' && water.look === 'natural';
+  const seaInMaterial = freshwaterInMaterial && (traits.seaInMaterial || !traits.paperMap);
+  const materialWater = freshwaterInMaterial
+    ? Object.freeze({
+        sea: seaInMaterial,
+        lakes: ground.lakes,
+        oxbows: ground.oxbows,
+        width: traits.physicalRiverWidth ? ('physical' as const) : spec.thinnedRiverThreads ? ('thinned' as const) : ('cartographic' as const),
+        waves: seaInMaterial && water.waves,
+        ramp: groundPalette.water,
+        ...(traits.customWaterColors ? { river: groundPalette.riverFill, ink: spec.riverInk ?? DEFAULT_RIVER_INK } : {}),
+      })
+    : undefined;
+
+  let material: StyleMaterialRecipe;
+  if (traits.family === 'material') {
+    const diagnostic = PHYSICAL_DIAGNOSTICS[traits.satelliteVariant - 2];
+    material = Object.freeze({
+      kind: 'physical',
+      land: traits.satelliteVariant ? 'zoned' : traits.neuralEarth ? 'neural' : 'multiscale',
+      ...(diagnostic ? { diagnostic } : {}),
+      relief,
+      season,
+      forest: Object.freeze({ floor: forestVisible, crowns, brushes: crowns && traits.forestBrushes, ...(crowns ? { crownDetail: c.vegetation.crownDetail } : {}) }),
+      ...(traits.paperMap ? { paper } : {}),
+      ...(materialWater ? { water: materialWater } : {}),
+      ...(underdark && biome ? { cavern: biome } : {}),
+    });
+  } else if (traits.fantasy) {
+    material = Object.freeze({ kind: 'illustration', paper: groundPalette.paper, ...(relief ? { wash: Object.freeze({ atlas: traits.fantasy, season }) } : {}) });
+  } else if (traits.elevation) {
+    material = Object.freeze({ kind: 'elevation', ramp: groundPalette.hypso });
+  } else {
+    material = Object.freeze({ kind: 'paper', paper, ...(paperSymbols ? { symbols: Object.freeze({ fill: groundPalette.treeFill, ink: groundPalette.treeInk, season }) } : {}), ...(underdark && biome ? { cavern: biome } : {}) });
+  }
+
+  const landusePass: StylePass = { id: 'landuse', inputs: { visible: cartography.landuse, rural: cartography.rural, semantic: c.landuse, forestTone: c.vegetation.forestTone, woods, forestOnly: !!preset.forestWashOnly, simple: !!detail?.flatLanduse } };
+  const waterPass: StylePass = {
+    id: 'water',
+    inputs: {
+      sea: waterVisible && !seaInMaterial,
+      freshwater: waterVisible && !freshwaterInMaterial,
+      lakes: ground.lakes,
+      oxbows: ground.oxbows,
+      look: water.look,
+      ramp: groundPalette.water,
+      river: groundPalette.riverFill,
+      ink: spec.riverInk,
+      climateTint: spec.climateWaterTint ?? 0,
+      moonlight,
+    },
+  };
+  const tilted = target === 'view3d',
+    trees = tilted && city.trees3d && vegetation.forestSettings.enabled,
+    night = ambience === 'night' || underdark,
+    lamps = underdark ? grade.caveLamps : grade.moonlight,
+    boxes = !!detail?.boxes && c.buildings.meshes !== 'none';
+  const town = preset.town === 'roads-only' ? { ...city, plan: false, layers: buildingsAndRoadsOnly(city.layers) } : city;
+  const buildings = grade.buildingInk && !underdark ? { ...grade.buildingInk, ...r.palette.colors } : r.palette.colors;
+  const passes: StylePass[] = [
+    { id: 'ground', inputs: { lighting: ground.lighting, moonlight, tint } },
+    ...(groundPalette.waterAboveLand || spec.shadedLandBackdrop ? [landusePass, waterPass] : [waterPass, landusePass]),
+    {
+      id: 'overlay',
+      inputs: {
+        roads: { ...c.networks.roads, visible: cartography.roads },
+        simpleRoads: !!detail?.simpleRoads,
+        night,
+        contours: { ...contourDrawOf(c.recipe), visible: changedLook ? (a?.contours ?? preset.contours ?? ground.contours) : ground.contours },
+        hideInstallations: !!preset.hideInstallations,
+      },
+    },
+  ];
+  if (traits.fantasy) {
+    const { density, size, spacing, followLanduse, forestsOnly, lod } = vegetation.fantasy;
+    passes.push({ id: 'stamps', inputs: { atlas: traits.fantasy, options: { density, size, spacing, followLanduse, forests: c.vegetation.groundForests && a?.fantasy?.forests !== false, forestsOnly: forestsOnly || !relief, lod }, tint } });
+  }
+  passes.push(
+    { id: 'city', inputs: { look: town, night, urbanLanduse: c.landuse.urban, townMaterial: spec.townMaterial, farSilhouette: !!preset.farTownSilhouette } },
+    {
+      id: 'buildings',
+      inputs: {
+        ...c.buildings,
+        visible: city.visible,
+        look: boxes ? 'simple-volumes' : c.buildings.look,
+        meshes: boxes ? 'simple' : c.buildings.meshes,
+        style: boxes ? 'geometric' : city.buildingStyle,
+        colors: buildings,
+        lighting: ground.lighting,
+        season: ground.season,
+        night,
+        lamps,
+      },
+    },
+    { id: 'trees', inputs: { enabled: trees, distance: city.treeDistance, forest: vegetation.forestSettings, crownDetail: c.vegetation.crownDetail } },
+    { id: 'banks', inputs: { enabled: trees && waterVisible && !underdark, distance: city.treeDistance } },
+    { id: 'cave', inputs: { visible: tilted && underdark, lamps, settings: configured?.effects.underdark } },
+    { id: 'text', inputs: { ...c.text, visible: cartography.labels } },
+    { id: 'furniture', inputs: { frame: ground.layers.frame && palette.frameKind !== 'none', legend: cartography.legend, cartouche: cartography.cartouche } },
+  );
+
+  for (const pass of passes) {
+    Object.freeze(pass.inputs);
+    Object.freeze(pass);
+  }
+
+  return Object.freeze({
+    look,
+    preset: configured?.preset ?? look,
+    requestedVariant,
+    effectiveVariant,
+    requestedAmbience,
+    ambience,
+    target,
+    quality: Object.freeze({ requested, effective }),
+    palette,
+    mapDrawing: MAP_STYLES[palette.name].mapDrawing,
+    material,
+    modules: Object.freeze(materialModules(material)),
+    passes: Object.freeze(passes),
+  });
+}
+
+/** Bind only the recipes implemented by the current kernel. Family ports add their own payloads here. */
+export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: MaterialWorldInputs): MaterialRecipe | undefined {
+  if (style.kind === 'paper' && world.kind === 'flat' && !style.paper.ramp.length && !style.paper.shade && !style.paper.hatch && !style.paper.grain && !style.symbols && !style.cavern) {
+    const [r, g, b] = hexToRgb(style.paper.color);
+    return { schemaVersion: MATERIAL_RECIPE_VERSION, kind: 'flat', albedo: [r / 255, g / 255, b / 255], height: world.height };
+  }
+  if (
+    style.kind !== 'physical' ||
+    world.kind !== 'physical' ||
+    style.land !== 'zoned' ||
+    !style.relief ||
+    style.diagnostic ||
+    style.paper ||
+    style.cavern ||
+    (style.season.biome && style.season.biome !== 'temperate') ||
+    (style.forest.floor && (!style.forest.crowns || style.forest.crownDetail !== 'plain')) ||
+    (style.water && (!style.water.sea || style.water.width !== 'physical'))
+  )
+    return undefined;
+  return {
+    schemaVersion: MATERIAL_RECIPE_VERSION,
+    kind: 'physical',
+    seed: world.seed,
+    climate: { temperature: world.climate.temperature, rainfall: world.climate.rainfall, date: style.season.date },
+    water: { ...world.water, visible: !!style.water, lakes: style.water?.lakes ?? false, waves: Number(style.water?.waves ?? false) },
+  };
 }

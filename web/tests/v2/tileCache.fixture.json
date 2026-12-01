@@ -1,0 +1,6 @@
+{
+  "descriptor": { "producerKey": "t1-0123456789abcdef0123456789abcdef", "layoutVersion": 1, "heightEncoding": { "min": -45, "span": 320 }, "level": 2, "signedPixelOrigin": [-1, 3], "interiorSize": 1, "gutter": 0, "metresPerTexel": 2.5 },
+  "payload": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  "key": "d0dd25517c0c940e2d6ef88fa7476f3b36285f78449493918d7a1cd27031b190",
+  "recordHex": "4d5443310c000000d0dd25517c0c940e2d6ef88fa7476f3b36285f78449493918d7a1cd27031b190fff3a9bcdd37363d703c1c4f9512533686157868f0d4f16a0f02d0f1da24f9a2000102030405060708090a0b"
+}

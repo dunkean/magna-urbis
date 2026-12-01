@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
-const root = new URL('../../../../../', import.meta.url);
+const root = new URL('../../../../../../', import.meta.url);
 const require = createRequire(new URL('web/package.json', root));
 const { chromium } = require('playwright');
 const read = file => readFile(new URL(file, root), 'utf8');

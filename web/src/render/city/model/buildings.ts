@@ -9,7 +9,7 @@ import { buildingHeat, roofSnowPatches, roofSnowRidgeMelt, roofSnowShare } from 
 import { COVER_GRAINS, roofCourseDirection, roofGrain as roofGrainFamily } from '../../buildingMaterials';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
-import { massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, roofLight as roofLight3, type ResolvedVolume } from '../../cityMassing';
+import { massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, planFaceLight, type ResolvedVolume } from '../../cityMassing';
 import { differenceS, unionS } from '../../../gen/geo/bool';
 import { ruinFootprint } from '../../cityRuins';
 import { roleFamily } from '../look';
@@ -170,7 +170,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     }
     const snowSeed = Math.round(idUnit(building.id, 0x2b7) * 0xffff);
     for (const face of planned.flatMap((face, fi) => {
-      const light = face.light ?? roofLight3(face.normal),
+      const light = planFaceLight(face),
         share = roofSnowShare(face.normal, light, heat, face.cover);
       const top = tops.get(face.piece * 4096 + face.vol)!,
         ridge = face.points.some(p => p.z > top - 0.05) ? roofSnowRidgeMelt(heat, light) : 0.055;
@@ -189,9 +189,9 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       roofRim.push(face.rim ? 1 : 0);
       roofTint.push(face.tint);
       const hiddenEdge = 'patch' in face ? undefined : face.hiddenEdge;
-      roofShapes.push({ outer: face.points.map(p => ({ x: p.x, y: p.y })), holes: face.holes ?? [], ...(hiddenEdge === undefined ? {} : { hiddenEdge }) });
+      roofShapes.push({ outer: face.points.map(p => ({ x: p.x, y: p.y })), holes: face.holes ?? [], pan: { normal: face.normal, light: face.light }, ...(hiddenEdge === undefined ? {} : { hiddenEdge }) });
       roofOwner.push(owner);
-      roofLight.push(face.light ?? roofLight3(face.normal));
+      roofLight.push(planFaceLight(face));
       roofCover.push(face.cover);
       roofWall.push(face.wall);
       roofTone.push(face.tone);

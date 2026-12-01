@@ -1,6 +1,7 @@
 import { wasmWorkerOptions } from '../../../../rust/bridge/wasmThreads';
 import type { MaterialGroundTiles } from '../../render/live/contract';
 import { SATELLITE_GUTTER, SATELLITE_ROOT_PIXELS, type SatelliteLight } from '../../render/live/satelliteLight';
+import { NativeMaterialTiles, nativeMaterialRuntime } from './nativeMaterialTiles';
 import type { SatelliteJob, SatelliteMaterial, SatelliteReply, SatelliteSource } from './satelliteTileProtocol';
 
 let prewarmed: Worker | undefined;
@@ -23,7 +24,7 @@ function startWorker(): Worker {
 /** Start the pool while the V2 page mounts and the first map opens. */
 export function warmSatellitePool(): void {
   try {
-    if (prewarmed || typeof Worker === 'undefined') return;
+    if (prewarmed || typeof Worker === 'undefined' || nativeMaterialRuntime()) return;
     const worker = (prewarmed = startWorker());
     worker.addEventListener(
       'error',
@@ -39,8 +40,9 @@ export function warmSatellitePool(): void {
   }
 }
 
-/** One persistent controller for the existing terrain WASM Rayon pool. */
+/** One persistent controller for the material producer selected by the V2 runtime. */
 export class SatelliteTiles implements MaterialGroundTiles {
+  private readonly native?: NativeMaterialTiles;
   private worker?: Worker;
   private id = 0;
   private readonly jobs = new Map<number, { resolve: (value: SatelliteReply) => void; reject: (error: Error) => void }>();
@@ -62,7 +64,10 @@ export class SatelliteTiles implements MaterialGroundTiles {
   constructor(
     private readonly invalidate: () => void,
     private readonly onError: (error: unknown) => void,
-  ) {}
+  ) {
+    const runtime = nativeMaterialRuntime();
+    if (runtime) this.native = new NativeMaterialTiles(runtime);
+  }
 
   prepareTerrain(source: SatelliteSource): void {
     if (this.source || this.stagedTerrain?.source === source) return;
@@ -162,8 +167,8 @@ export class SatelliteTiles implements MaterialGroundTiles {
       signal?.throwIfAborted();
       const metresPerPixel = this.source!.height.width / (2 ** tier * pixels);
       performance.mark('satellite:tile-submit', { detail: { tier, x, y, revision } });
-      const stop = crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
-      const result = await this.call({ kind: 'tile', tile: { x: x * pixels - gutter, y: y * pixels - gutter, pixels, gutter, metresPerPixel }, stop }, [revisionSignal, signal]);
+      const stop = !this.native && crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined' ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
+      const result = await this.call({ kind: 'tile', tile: { x: x * pixels - gutter, y: y * pixels - gutter, pixels, gutter, metresPerPixel, level: tier }, stop }, [revisionSignal, signal]);
       if (result.kind === 'cancelled') performance.mark('satellite:tile-discarded', { detail: { tier, x, y, revision } });
       revisionSignal.throwIfAborted();
       signal?.throwIfAborted();
@@ -179,6 +184,10 @@ export class SatelliteTiles implements MaterialGroundTiles {
   }
 
   private call(job: SatelliteJob, signals: (AbortSignal | undefined)[] = []): Promise<SatelliteReply> {
+    if (this.native) {
+      const active = signals.filter((signal): signal is AbortSignal => !!signal);
+      return this.native.call(++this.id, job, active.length > 1 ? AbortSignal.any(active) : active[0]);
+    }
     let cancel: (() => void) | undefined;
     const reply = new Promise<SatelliteReply>((resolve, reject) => {
       if (!this.worker) {
@@ -277,6 +286,7 @@ export class SatelliteTiles implements MaterialGroundTiles {
   dispose(): void {
     this.revision++;
     this.revisionAbort.abort();
+    this.native?.dispose();
     this.stop(new DOMException('Satellite tile producer disposed', 'AbortError'));
   }
 }

@@ -1,6 +1,8 @@
 //! Satellite stand and crown material from terrainForest.ts and Render V2.
 
-use super::land::{LandInputs, Season, pattern, quintic};
+use super::climate::Season;
+use super::identity::{Digest, Footprint};
+use super::land::{LandInputs, pattern, quintic};
 use super::occupation::Paint;
 use super::raster::Bilinear;
 use super::water::RiverTile;
@@ -9,7 +11,7 @@ use super::{
     to_display, to_linear, unit,
 };
 use crate::forest::forest_hash;
-use std::array::from_fn;
+use std::{array::from_fn, sync::Arc};
 
 const BARE: f32 = 0.085;
 const TAU_TABLE: [f32; 33] = [
@@ -73,6 +75,24 @@ impl ByteTexture {
         }
     }
 
+    fn dependencies(&self, digest: &mut Digest, region: Footprint, footprint: f32) {
+        // Stand softening uses up to two extra levels and holdings contrast uses 1.5.
+        let highest = ((footprint / self.cell()).log2().max(0.0) + 2.0).ceil() as usize;
+        let last = highest.min(self.levels.len() - 1);
+        digest.u32(last as u32);
+        for (lod, data) in self.levels.iter().enumerate().take(last + 1) {
+            let side = self.size >> lod;
+            region.expand(4.0 * self.width / side as f32).grid(
+                digest,
+                self.origin,
+                self.width,
+                side,
+                data,
+                |d, v| d.bytes(v),
+            );
+        }
+    }
+
     pub(super) fn contains(&self, world: Point) -> bool {
         (0..2).all(|c| world[c] >= self.origin[c] && world[c] <= self.origin[c] + self.width)
     }
@@ -124,13 +144,14 @@ impl ByteTexture {
 }
 
 /// Retained forest textures. Level zero is RGBA8 cover, height / 50 m, needle share and tone.
+#[derive(Clone)]
 pub struct ForestField {
-    stand: ByteTexture,
+    stand: Arc<ByteTexture>,
     has_stands: bool,
-    bank: Option<ByteTexture>,
-    occupation: Option<ByteTexture>,
-    land_detail: Option<ByteTexture>,
-    beach: Option<Beach>,
+    bank: Option<Arc<ByteTexture>>,
+    occupation: Option<Arc<ByteTexture>>,
+    land_detail: Option<Arc<ByteTexture>>,
+    beach: Option<Arc<Beach>>,
 }
 
 struct Beach {
@@ -143,7 +164,7 @@ struct Beach {
 impl ForestField {
     pub fn new(origin: Point, width: f32, size: usize, rgba: &[u8]) -> Self {
         Self {
-            stand: ByteTexture::new(origin, width, size, rgba, true),
+            stand: Arc::new(ByteTexture::new(origin, width, size, rgba, true)),
             has_stands: true,
             bank: None,
             occupation: None,
@@ -161,20 +182,51 @@ impl ForestField {
 
     /// Add or replace the stand raster on an existing retained source.
     pub fn with_stands(mut self, origin: Point, width: f32, size: usize, rgba: &[u8]) -> Self {
-        self.stand = ByteTexture::new(origin, width, size, rgba, true);
+        self.stand = Arc::new(ByteTexture::new(origin, width, size, rgba, true));
         self.has_stands = true;
         self
     }
 
+    pub(super) fn accepts_bank(&self, origin: Point, width: f32, size: usize) -> bool {
+        self.has_stands
+            && self.stand.origin == origin
+            && self.stand.width == width
+            && self.stand.size == size
+    }
+
+    pub(super) fn dependencies(&self, digest: &mut Digest, region: Footprint, footprint: f32) {
+        digest.bytes(&[u8::from(self.has_stands)]);
+        if self.has_stands {
+            self.stand.dependencies(digest, region, footprint);
+        }
+        for field in [&self.bank, &self.occupation, &self.land_detail] {
+            digest.bytes(&[u8::from(field.is_some())]);
+            if let Some(field) = field {
+                field.dependencies(digest, region, footprint);
+            }
+        }
+        digest.bytes(&[u8::from(self.beach.is_some())]);
+        if let Some(beach) = &self.beach {
+            region.expand(2.0 * beach.width / beach.size as f32).grid(
+                digest,
+                beach.origin,
+                beach.width,
+                beach.size,
+                &beach.data,
+                |d, v| d.bytes(&[*v]),
+            );
+        }
+    }
+
     /// The retained bank texture uses the same extent as the stand.
     pub fn with_bank(mut self, rgba: &[u8]) -> Self {
-        self.bank = Some(ByteTexture::new(
+        self.bank = Some(Arc::new(ByteTexture::new(
             self.stand.origin,
             self.stand.width,
             self.stand.size,
             rgba,
             true,
-        ));
+        )));
         self
     }
 
@@ -182,31 +234,31 @@ impl ForestField {
     pub fn with_beach(mut self, origin: Point, width: f32, size: usize, data: Vec<u8>) -> Self {
         assert!(width.is_finite() && width > 0.0 && size > 0);
         assert_eq!(size.checked_mul(size), Some(data.len()));
-        self.beach = Some(Beach {
+        self.beach = Some(Arc::new(Beach {
             origin,
             width,
             size,
             data,
-        });
+        }));
         self
     }
 
     /// Retained RGBA8 occupation, including signed open/wood distances and class.
     pub fn with_occupation(mut self, origin: Point, width: f32, size: usize, rgba: &[u8]) -> Self {
-        self.occupation = Some(ByteTexture::new(origin, width, size, rgba, false));
+        self.occupation = Some(Arc::new(ByteTexture::new(origin, width, size, rgba, false)));
         self
     }
 
     /// Retained holdings: crop, double-angle row direction and signed strip-edge distance.
     pub fn with_land_detail(mut self, origin: Point, width: f32, size: usize, rgba: &[u8]) -> Self {
-        self.land_detail = Some(ByteTexture::new(origin, width, size, rgba, true));
+        self.land_detail = Some(Arc::new(ByteTexture::new(origin, width, size, rgba, true)));
         self
     }
 
     pub(super) fn land_occupation(&self) -> Option<(&ByteTexture, Option<&ByteTexture>)> {
         self.occupation
-            .as_ref()
-            .map(|classes| (classes, self.land_detail.as_ref()))
+            .as_deref()
+            .map(|classes| (classes, self.land_detail.as_deref()))
     }
 
     fn beach_at(&self, world: Point) -> Option<f32> {
@@ -921,7 +973,11 @@ impl<'a> ForestTile<'a> {
                 );
                 let vis = crown_vis;
                 albedo = mix_color(albedo, near, vis);
-                normal = mix_color(stand_normal, mix_color(original_normal, crown_normal, shown), vis);
+                normal = mix_color(
+                    stand_normal,
+                    mix_color(original_normal, crown_normal, shown),
+                    vis,
+                );
                 crown_height = mix(crown_height, crown_hit.top * shown, vis);
             } else {
                 albedo = mix_color(
@@ -1048,7 +1104,9 @@ impl<'a> ForestTile<'a> {
         };
         if !survives
             || !self.inputs.root_is_dry(centre)
-            || self.rivers.is_some_and(|rivers| !rivers.root_is_dry(centre))
+            || self
+                .rivers
+                .is_some_and(|rivers| !rivers.root_is_dry(centre))
             || draw(forest_hash(x, y, level * 2 + 37, seed), 0)
                 < self.field.beach_at(centre).unwrap_or(0.0)
         {
