@@ -534,6 +534,11 @@ fn settlement_reply(input: Value, state: &Session) -> ApiResult<Reply> {
         // Compact resource payload (resources/export.rs), computed once per terrain.
         result["resources"] = serde_json::to_value(terrain.resources().payload()).map_err(|e| e.to_string())?;
     }
+    if input["soil"].as_bool() == Some(true) {
+        if let Some(soil) = terrain.cached_soil() {
+            result["soil"] = serde_json::to_value(soil).map_err(|e| e.to_string())?;
+        }
+    }
     json_reply(result)
 }
 

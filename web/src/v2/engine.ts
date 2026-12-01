@@ -696,13 +696,17 @@ export function namesRenamedAfterActions(): void {
 }
 async function finishTowns(world: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<void> {
   // Rebuild cultivation from the retained plans, never from the expensive terrain stage.
-  await (await import('./region')).settleRegionSite(world);
+  const { cachedRegionSoil, settleRegionSite } = await import('./region');
+  await settleRegionSite(world);
   report(onProgress, 'landuse', 'Updating cultivated land and names…', 0, 1);
   world.options = { ...effectiveOptions(settings, world.mapSize), workflow: world.options.workflow };
   const nativeRegion = world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined;
   const nativeCities = Object.values((world.debug?.v2RustCities ?? {}) as Record<string, import('./rustUrban').RustTownSnapshot>);
+  const landuseStart = performance.now();
+  const resources = cachedRegionSoil(world, settings);
+  const soil = resources && (await import('./resourceSoil')).ruralSoilGrid(resources);
+  const activities = await import('./activitySites');
   if (nativeRegion && nativeCities.length) {
-    const landuseStart = performance.now();
     const { rustSettlementRaster } = await import('./rustUrban');
     const raster = rustSettlementRaster(world),
       config = effectiveTerrainSettings(settings, world.mapSize),
@@ -711,10 +715,26 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       partitions = nativeCities.flatMap(city => city.partitions ?? []);
     const city = nativeRegion.placement.settlements.find(s => s.key === world.settlements?.find(s => s.main)?.key) ?? nativeRegion.placement.settlements[0];
     const parcel = partitions.find(p => p.key === city?.key);
+    const { activityLandReserve, urbanGreenAreas } = await import('./urbanGreenLanduse');
+    const urbanGreen = nativeCities.flatMap(town => {
+      const byLayout = new Map(town.layouts.map(layout => [layout.key, layout]));
+      return (town.partitions ?? []).flatMap(partition => {
+        const layout = byLayout.get(partition.key);
+        return layout ? urbanGreenAreas(layout, partition, town.scene) : [];
+      });
+    });
+    const townBridges = (world.debug?.v2TownBridges ?? {}) as Record<string, NonNullable<World['bridges']>>;
     const rural = await generateUrbanLanduse({
       raster,
       seed: world.seed,
       biome: world.options.biome ?? 'temperate',
+      climate: config.climateZone ?? config.climate,
+      cropSurplus: effectiveRegion(settings).cropSurplus,
+      rivers: world.terrain.rivers,
+      crossings: Object.values(townBridges).flatMap(bridges => bridges.map(bridge => [bridge.a, bridge.b])),
+      soil,
+      activityReserve: activityLandReserve(activities.activitySitesOf(world)),
+      urbanGreen,
       relief: (['flat', 'hills', 'valley'].includes(config.relief) ? config.relief : 'mountains') as import('../gen/options').Relief,
       city,
       neighbours: nativeRegion.placement.settlements.filter(s => s.key !== city?.key),
@@ -731,15 +751,13 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
     world.stats['ms.landuse'] = Math.round(performance.now() - landuseStart);
   } else if (world.urban) {
     const mainOptions = { ...world.options, ...settings.local.main };
-    // Rust resource soil (depth, stoniness, drainage); the noise field only when no resource payload exists (TypeScript backend).
-    const resources = await (await import('./region')).regionResources(world, settings);
     const rural = await generateRuralNative(
       { ...world, options: mainOptions },
       new Rng('magna-urbis:' + world.seed),
       Number(world.stats['v2.regionalRoads'] ?? world.roads?.length ?? 0),
       undefined,
       (world.terrain as V2TerrainLayer).v2NaturalForest ? { footprint: world.urban.footprintH ?? [], population: world.urban.population, naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest, cropSurplus: effectiveRegion(settings).cropSurplus } : undefined,
-      resources && (await import('./resourceSoil')).ruralSoilField(resources),
+      soil,
       settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined,
     );
     world.landuse = rural.layer;
@@ -748,7 +766,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
   if (!renamedAfterActions) nameWorld(world, settings.local.main);
   refreshCavernMask(world);
   // Isolated buildings (farms, mills, chapels…) follow the architecture in use, like the towns.
-  await (await import('./activitySites')).planActivityArchitecture(world, settings);
+  await activities.planActivityArchitecture(world, settings);
   report(onProgress, 'complete', 'Settlements generated', 1, 1);
 }
 /** One town with the never-built neighbours it needs first and the built neighbours that follow it. */

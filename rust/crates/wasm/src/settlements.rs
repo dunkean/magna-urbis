@@ -226,6 +226,11 @@ impl SettlementTerrain {
         serde_json::to_string(&self.inner.resources().payload()).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    /// Export the soil already calculated during placement; never start the resource model here.
+    pub fn cached_soil(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.inner.cached_soil()).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     /// Settlement points from a placement configuration (JSON).
     pub fn place(&self, seed: &str, config: &str) -> Result<String, JsValue> {
         let cfg = serde_json::from_str(config).map_err(|e| JsValue::from_str(&e.to_string()))?;

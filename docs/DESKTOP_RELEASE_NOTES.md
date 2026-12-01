@@ -1,6 +1,8 @@
 ## Alpha 0.3.11
 
 - Vector hydrology preserves deep regional basins for lakes and reduces parallel tributaries on shallow sediment-filled valley floors.
+- Fields, orchards and kitchen gardens follow suitable soils, slopes and water access. Dry regions can grow irrigated groves beside dependable freshwater, and working quarries and other activity sites keep their ground clear.
+- Town gardens and parks use the town's existing parcels and public spaces.
 - Towns generate faster on Windows, and steppe camps skip redundant street and parcel checks. Bridge approaches reuse terrain samples and small parcel cuts reuse geometry buffers.
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
 - Town generation skips impossible bridge approaches and reuses survey results when fitting crossings and checking streets near city walls.

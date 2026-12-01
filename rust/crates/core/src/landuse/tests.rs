@@ -258,6 +258,149 @@ fn underdark_rural_land_is_fungus_beds_and_cave_floor() {
     let caps = [0.0, 2600.0, 15000.0, 1e6].map(rural::cave_farm_cap);
     assert_eq!(caps, [0, 6, 30, 40]);
 }
+
+fn rural_study() -> Input {
+    let (n, cell) = (64, 25.0);
+    let total = n * n;
+    let center = p(450.0, 800.0);
+    let footprint = piece(rect(center.x, center.y, 100.0, 100.0, 0.0));
+    let mut study: Input = serde_json::from_value(serde_json::json!({
+        "seed": "rural-terrain-study", "w": n, "h": n, "cell": cell, "mapSize": n as f64 * cell,
+        "biome": "temperate", "height": vec![30.0; total], "slope": vec![0.025; total],
+        "water": vec![0; total], "hab": vec![10.0; total],
+        "dWater": vec![500.0; total], "dSea": vec![1e6; total],
+        "soil": vec![0.70; total],
+        "soilContext": { "w": n, "h": n, "cell": cell, "x0": 0.0, "y0": 0.0 },
+        "options": { "culture": "frankish", "relief": "hills", "climate": "temperate", "mapSize": n as f64 * cell },
+        "geometry": {
+            "site": { "center": center, "reserveRadius": 70.0 },
+            "roads": [], "terrain": { "rivers": [] },
+            "settlements": [{ "main": true, "key": "west", "center": center, "population": 120 }]
+        },
+        "plan": { "footprint": [footprint], "population": 120, "cropSurplus": 0.2, "farmsteads": false }
+    })).unwrap();
+    study.pass = vec![1; total];
+    let start = (center.y / cell) as usize * n + (center.x / cell) as usize;
+    study.travel_from = Some(start);
+    study.cost = crate::site::travel_cost(n, cell, start, &study.pass, &study.height);
+    study
+}
+
+fn agricultural_overlap(layer: &Layer, sample: &Region) -> f64 {
+    layer
+        .areas
+        .iter()
+        .filter(|a| ["field", "orchard", "garden"].contains(&a.kind.as_str()))
+        .flat_map(|a| boolean::safe(&[a.region()], std::slice::from_ref(sample), boolean::Op::Intersection))
+        .map(|r| region_area(&r))
+        .sum()
+}
+
+#[test]
+fn fertile_terrace_can_outweigh_settlement_distance() {
+    let mut study = rural_study();
+    for (i, soil) in study.soil.iter_mut().enumerate() {
+        *soil = if i % study.w < 29 { -0.95 } else { 0.85 };
+    }
+    let result = generate_rural(&study).unwrap();
+    let near = piece(rect(400.0, 800.0, 550.0, 1300.0, 0.0));
+    let terrace = piece(rect(1000.0, 800.0, 450.0, 1300.0, 0.0));
+    let near_area = agricultural_overlap(&result.layer, &near);
+    let terrace_area = agricultural_overlap(&result.layer, &terrace);
+    assert!(near_area < 1.0, "{near_area} m² cultivated on sterile ground");
+    assert!(terrace_area >= 10_000.0, "only {terrace_area} m² on the fertile terrace");
+    let repeated = generate_rural(&study).unwrap();
+    assert_eq!(
+        serde_json::to_value(&result.layer.areas).unwrap(),
+        serde_json::to_value(&repeated.layer.areas).unwrap()
+    );
+}
+
+#[test]
+fn isolated_bank_needs_its_own_workers() {
+    let mut study = rural_study();
+    let river = piece(rect(800.0, 800.0, 50.0, 1600.0, 0.0));
+    study.geometry["terrain"]["water"] = serde_json::json!([[river.outer]]);
+    for i in 0..study.water.len() {
+        if (31..=32).contains(&(i % study.w)) {
+            study.water[i] = 3;
+            study.pass[i] = 0;
+        }
+    }
+    study.cost = crate::site::travel_cost(
+        study.w, study.cell, study.travel_from.unwrap(), &study.pass, &study.height,
+    );
+    let bank = piece(rect(1160.0, 800.0, 500.0, 1300.0, 0.0));
+    let isolated = generate_rural(&study).unwrap();
+    assert!(agricultural_overlap(&isolated.layer, &bank) < 1.0);
+
+    let center = p(1090.0, 810.0);
+    let footprint = piece(rect(center.x, center.y, 100.0, 100.0, 0.0));
+    study.geometry["settlements"].as_array_mut().unwrap().push(serde_json::json!({
+        "main": false, "key": "east", "center": center, "population": 120, "extent": footprint.outer
+    }));
+    study.plan.as_mut().unwrap()["settlementFootprints"] = serde_json::json!({ "east": [footprint] });
+    let settled = generate_rural(&study).unwrap();
+    assert!(agricultural_overlap(&settled.layer, &bank) >= 10_000.0);
+}
+
+#[test]
+fn small_excavation_cuts_cultivated_polygons_exactly() {
+    let mut study = rural_study();
+    let initial = generate_rural(&study).unwrap();
+    let crops: Vec<_> = initial.layer.areas.iter()
+        .filter(|a| ["field", "orchard", "garden"].contains(&a.kind.as_str()))
+        .map(Area::region)
+        .collect();
+    let footprint = (0..study.w * study.h)
+        .map(|i| p((i % study.w) as f64 * study.cell + 6.0, (i / study.w) as f64 * study.cell + 6.0))
+        .map(|q| piece(rect(q.x, q.y, 7.0, 7.0, 0.0)))
+        .find(|r| crops.iter().any(|crop| r.outer.iter().all(|&q| inside(crop, q))))
+        .expect("a sub-cell excavation should fit inside a cultivated polygon");
+    study.plan.as_mut().unwrap()["activityReserve"] = serde_json::json!([footprint]);
+    let excavated = generate_rural(&study).unwrap();
+    assert!(agricultural_overlap(&excavated.layer, &footprint) < 0.01);
+    assert!(excavated.layer.areas.iter().any(|a| a.kind == "field"));
+}
+
+#[test]
+fn arid_cultivation_requires_dependable_freshwater() {
+    let mut study = rural_study();
+    study.biome = "desert".into();
+    study.options["climate"] = serde_json::json!("desert");
+    let path = [p(770.0, 0.0), p(770.0, 1600.0)];
+    for i in 0..study.water.len() {
+        let x = (i % study.w) as f64 * study.cell + 0.5 * study.cell;
+        let d = (x - 770.0).abs();
+        study.d_water[i] = d as f32;
+        study.hab[i] = if d < 22.0 { 0.0 } else { 5.0 };
+        study.height[i] = study.hab[i];
+        if d < 22.0 {
+            study.water[i] = 3;
+            study.pass[i] = 0;
+        }
+    }
+    study.geometry["terrain"]["rivers"] = serde_json::json!([
+        { "path": path, "width": [44.0, 44.0], "seasonal": true }
+    ]);
+    let map = piece(rect(800.0, 800.0, 1600.0, 1600.0, 0.0));
+    let dry = generate_rural(&study).unwrap();
+    assert!(agricultural_overlap(&dry.layer, &map) < 1.0);
+    study.geometry["terrain"]["rivers"][0]["seasonal"] = serde_json::json!(false);
+    let watered = generate_rural(&study).unwrap();
+    assert!(agricultural_overlap(&watered.layer, &map) >= 5_000.0);
+    assert!(watered.layer.areas.iter().any(|a| ["garden", "orchard"].contains(&a.kind.as_str())));
+
+    study.geometry["terrain"]["rivers"] = serde_json::json!([]);
+    for water in &mut study.water {
+        if *water == 3 {
+            *water = 1;
+        }
+    }
+    let shore = generate_rural(&study).unwrap();
+    assert!(agricultural_overlap(&shore.layer, &map) < 1.0);
+}
+
 #[test]
 fn ts_rural_and_farm_fixture() {
     let f = fixture();

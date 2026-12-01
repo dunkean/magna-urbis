@@ -3,6 +3,7 @@ use super::{
     fields::{self, Context, Net},
     geom::*,
     raster::*,
+    suitability::{self, Climate, FORBIDDEN},
     *,
 };
 use std::{collections::BTreeMap, f64::consts::PI};
@@ -33,12 +34,14 @@ pub(crate) struct Soil<'a> {
     input: &'a Input,
     noise: &'a Noise,
     grid: (usize, usize, f64, f64, f64),
+    normalized: bool,
 }
 impl<'a> Soil<'a> {
     pub(crate) fn new(input: &'a Input, noise: &'a Noise) -> Self {
         Self {
             input,
             noise,
+            normalized: yes(&input.soil_context["normalized"]),
             grid: (
                 num(&input.soil_context["w"]) as usize,
                 num(&input.soil_context["h"]) as usize,
@@ -55,7 +58,7 @@ impl<'a> Soil<'a> {
             return self.noise.fbm(x / 380.0, y / 380.0, 3);
         }
         let (w, h, cell, origin_x, origin_y) = self.grid;
-        if w == 0 || h == 0 || i.soil.len() != w * h || cell <= 0.0 {
+        if w == 0 || h == 0 || w.checked_mul(h) != Some(i.soil.len()) || cell <= 0.0 {
             return f64::NAN;
         }
         let gx = ((x - origin_x) / cell - 0.5).clamp(0.0, w as f64 - 1.0);
@@ -63,8 +66,23 @@ impl<'a> Soil<'a> {
         let (x0, y0) = (gx.floor() as usize, gy.floor() as usize);
         let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
         let (tx, ty) = (gx - x0 as f64, gy - y0 as f64);
-        (i.soil[y0 * w + x0] as f64 * (1.0 - tx) + i.soil[y0 * w + x1] as f64 * tx) * (1.0 - ty)
-            + (i.soil[y1 * w + x0] as f64 * (1.0 - tx) + i.soil[y1 * w + x1] as f64 * tx) * ty
+        let fertility = (i.soil[y0 * w + x0] as f64 * (1.0 - tx) + i.soil[y0 * w + x1] as f64 * tx) * (1.0 - ty)
+            + (i.soil[y1 * w + x0] as f64 * (1.0 - tx) + i.soil[y1 * w + x1] as f64 * tx) * ty;
+        if self.normalized { 2.0 * fertility - 1.0 } else { fertility }
+    }
+
+    fn drainage_at(&self, x: f64, y: f64) -> Option<f64> {
+        let drainage = &self.input.soil_drainage;
+        if drainage.is_empty() {
+            return None;
+        }
+        let (w, h, cell, origin_x, origin_y) = self.grid;
+        if w == 0 || h == 0 || w.checked_mul(h) != Some(drainage.len()) || cell <= 0.0 {
+            return Some(f64::NAN);
+        }
+        let gx = ((x - origin_x) / cell).floor().clamp(0.0, w as f64 - 1.0) as usize;
+        let gy = ((y - origin_y) / cell).floor().clamp(0.0, h as f64 - 1.0) as usize;
+        Some(drainage[gy * w + gx] as f64)
     }
 }
 fn component(c: &[u8], seen: &mut [bool], seed: usize, n: usize) -> Vec<usize> {
@@ -145,6 +163,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let soil = Soil::new(input, &noise);
     let roads = roads(input);
     let b = input.biome.as_str();
+    let surface = !["underdark", "underdark-caverns"].contains(&b);
+    let climate = Climate::from_input(b, s(&input.options["climate"]));
     let mut stats = BTreeMap::new();
     let mut road_m = vec![0; total];
     let mut road_ang_c = vec![0_f32; total];
@@ -367,6 +387,17 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     }
     lap.lap("secondary");
     let mut farm_reserve = reserve.clone();
+    let activity_reserve = if surface { regions(&pl["activityReserve"]) } else { Vec::new() };
+    let activity_mask = if activity_reserve.is_empty() {
+        Vec::new()
+    } else {
+        let mut mask = vec![0; total];
+        raster_regions(&activity_reserve, n, n, cell, &mut mask);
+        for (requirement, &active) in farm_reserve.iter_mut().zip(&mask) {
+            *requirement |= active;
+        }
+        mask
+    };
     for u in ground::layers(input) {
         if u["macro"].is_object()
             && arr(&u["macro"]["quarters"]).iter().any(|q| {
@@ -461,7 +492,6 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
     };
     let mut cls = vec![0_u8; total];
-    let mut cultivation = vec![0_u8; total];
     let hb = blur(
         &input.height,
         n,
@@ -518,6 +548,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     };
     let u3 = 0.42 * lm;
     let u4 = 0.55 * lm;
+    // Keep the nominal extent of the old field rings as an independent area ceiling.
+    let field_envelope_cells = ((PI / (cell * cell))
+        * (u3.powi(2) + secondary.iter().map(|st| {
+            let pop = num(&st["population"]);
+            let scale = if planned { cultivation_scale(pop) } else { ring_scale(pop) };
+            (0.42 * scale).powi(2)
+        }).sum::<f64>())).floor().min(total as f64) as usize;
     let verge = |u: f64| {
         if ["desert", "tundra", "underdark"].contains(&b) {
             8
@@ -534,7 +571,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     // Working reach: rural classes are human use and exist only within the travel cost u4 (0.55 lm, the outer ring
     // of the settlements' land); beyond it the land is wild, unclassified unless it is wood.
     let beyond = |u: f64, soil: f64| u > u4 * (1.0 + 0.2 * soil);
-    par::for_each2(&mut cls, &mut cultivation, |i, class, cultivated| {
+    par::for_each(&mut cls, |i, class| {
         let (x, y) = (i % n, i / n);
         let dw = input.d_water[i] as f64;
         if wet[i] != 0
@@ -551,38 +588,27 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         let prom = input.height[i] as f64 - hb[i] as f64;
         let gb = || noise.fbm(wx / 110.0 + 40.0, wy / 110.0 - 17.0, 2);
         let gc = || noise.fbm(wx / 70.0 - 9.0, wy / 70.0 + 5.0, 2);
-        if planned
-            && !["underdark", "underdark-caverns"].contains(&b)
-            && sl < field_max
-            && soil > -0.6
-        {
-            let crop = if u < u1 {
-                if d_road[i] < 85.0 && soil > -0.35 {
-                    6
-                } else if d_road[i] < 190.0 && soil > -0.15 {
-                    5
+        if surface {
+            *class = if flood[i] {
+                2
+            } else if climate == Climate::Desert {
+                if soil > 0.22 && sl < pasture_max { 3 } else { 8 }
+            } else if sl > pasture_max || (prom > prom_hi * 1.15 && sl > field_max) {
+                if matches!(climate, Climate::Cold | Climate::Steppe) { 8 } else { 4 }
+            } else if beyond(u, soil) {
+                if !input.natural_forest.is_empty() || matches!(b, "forest" | "tropical") {
+                    4
                 } else {
-                    1
+                    0
                 }
-            } else if u < u2 {
-                if d_road[i] < 240.0 && soil > -0.05 {
-                    5
-                } else if soil > -0.35 {
-                    1
-                } else {
-                    2
-                }
-            } else if u < u3 * (1.0 + 0.28 * soil) {
-                1
+            } else if sl > field_max && soil > 0.15 && climate == Climate::Temperate {
+                4
+            } else if soil < -0.15 || gb() > 0.35 {
+                8
             } else {
-                0
+                3
             };
-            if excl[i] == 0 && crop != 0 {
-                let k = biome_kind(crop, b, dw, hab, sl, soil, u, u3);
-                if [1, 5, 6].contains(&k) {
-                    *cultivated = k;
-                }
-            }
+            return;
         }
         let mut k = if hab < 1.4
             && sl < 0.02
@@ -669,20 +695,22 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         *class = k;
     });
     lap.lap("classes");
-    let fm: Vec<_> = cls.iter().map(|&k| u8::from(k == 1 || k == 9)).collect();
-    let (df, _) = distance_field(&fm, n, n, cell, None);
-    for i in 0..total {
-        if cls[i] != 4 || df[i] > 95.0 {
-            continue;
-        }
-        let (wx, wy) = (((i % n) as f64 + 0.5) * cell, ((i / n) as f64 + 0.5) * cell);
-        let a = noise.fbm(wx / 95.0 + 200.0, wy / 95.0 + 77.0, 2);
-        if a > 0.05
-            && (df[i] as f64) < 30.0 + 90.0 * a
-            && (slope_l[i] as f64) < field_max * 1.15
-            && input.hab[i] > 2.5
-        {
-            cls[i] = 9;
+    if !surface {
+        let fm: Vec<_> = cls.iter().map(|&k| u8::from(k == 1 || k == 9)).collect();
+        let (df, _) = distance_field(&fm, n, n, cell, None);
+        for i in 0..total {
+            if cls[i] != 4 || df[i] > 95.0 {
+                continue;
+            }
+            let (wx, wy) = (((i % n) as f64 + 0.5) * cell, ((i / n) as f64 + 0.5) * cell);
+            let a = noise.fbm(wx / 95.0 + 200.0, wy / 95.0 + 77.0, 2);
+            if a > 0.05
+                && (df[i] as f64) < 30.0 + 90.0 * a
+                && (slope_l[i] as f64) < field_max * 1.15
+                && input.hab[i] > 2.5
+            {
+                cls[i] = 9;
+            }
         }
     }
     for _ in 0..2 {
@@ -766,6 +794,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let mut cover_ground = natural_ground.clone();
     cover_ground.extend(landscape_cover_ground(input, &landscape_ground));
     lap.lap("ground");
+    let mut urban_cover = Vec::new();
     if !cover_ground.is_empty() {
         if cover_reserve.is_none() {
             cover_reserve = Some(reserve.clone());
@@ -798,7 +827,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             } else if k == 7 && (hab >= 4.5 || dw >= 240.0) {
                 k = 2;
             }
-            if b != "temperate" {
+            if !surface {
                 k = biome_kind(
                     k,
                     b,
@@ -814,8 +843,12 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 cls[i] = k;
             }
         }
+        if surface {
+            urban_cover = mask;
+        }
     }
     lap.lap("cover");
+    let mut compact_wood = Vec::new();
     if !input.natural_forest.is_empty() {
         let stands = blur(&input.natural_forest, n, n, 3, 2);
         let local = blur(
@@ -834,7 +867,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
         let relief = 0.5_f64.max(2.2 * sum / (count.max(1) as f64));
-        let claimed = wood_claims(&cls, &dense_wood(&stands, n), n);
+        let dense = dense_wood(&stands, n);
+        let claimed = if surface {
+            compact_wood = dense;
+            Vec::new()
+        } else {
+            wood_claims(&cls, &dense, n)
+        };
         par::for_each(&mut cls, |i, class| {
             let spur = ((input.height[i] as f64 - local[i] as f64) / relief).clamp(-1.0, 1.0);
             let score = (stands[i] as f64
@@ -846,6 +885,19 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                     )
                 - 0.17 * spur) as f32;
             let sl = input.slope[i] as f64;
+            if surface {
+                if wet[i] != 0 || farm_mask[i] == 1
+                    || cover_reserve.as_ref().unwrap_or(&reserve)[i] != 0
+                {
+                    return;
+                }
+                if compact_wood[i] || (*class != 2 && score >= 0.22) {
+                    *class = 4;
+                } else if *class == 4 && sl < pasture_max {
+                    *class = if u_dist[i] as f64 > u4 { 0 } else { 3 };
+                }
+                return;
+            }
             if *class == 0 {
                 return;
             }
@@ -868,45 +920,21 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         });
     }
-    if planned && !["underdark", "underdark-caverns"].contains(&b) {
-        let mut wet = vec![0_f32; total];
-        let mut damp = vec![0_f32; total];
+    let hsm = blur(&input.height, n, n, 2, 2);
+    let mut arable_quality = if surface { vec![FORBIDDEN; total] } else { Vec::new() };
+    let mut uncultivated = Vec::new();
+    if surface {
+        let wet_ground = suitability::wet_ground(input, &slope_l, &hb, field_max);
         for i in 0..total {
-            let hab = input.hab[i] as f64;
-            let d = input.d_water[i];
-            let sl = slope_l[i] as f64;
-            wet[i] = if hab >= -0.5
-                && hab < 0.35
-                && d < 70.0
-                && sl < 0.012
-                && (input.height[i] as f64 - hb[i] as f64) < -4.0
-            {
-                1.0
-            } else {
-                0.0
-            };
-            damp[i] = if hab >= -0.5 && hab < 2.0 && d < 70.0 && sl < 0.5 * field_max {
-                1.0
-            } else {
-                0.0
-            };
-        }
-        let rad = ((40.0 / cell + 0.5).floor() as usize).max(1);
-        let marsh = blur(&wet, n, n, rad, 2);
-        let meadow = blur(&damp, n, n, rad, 2);
-        for i in 0..total {
-            if cls[i] != 7 && cls[i] != 2 {
-                continue;
-            }
-            if marsh[i] > 0.55 {
-                cls[i] = 7;
-            } else if meadow[i] > 0.5 {
-                cls[i] = 2;
-            } else if cultivation[i] != 0 {
-                cls[i] = cultivation[i];
-                *stats.entry("wet.cultivatedHa".into()).or_insert(0.0) += cell * cell / 1e4;
-            } else {
-                cls[i] = 3;
+            if wet[i] == 0 && cover_reserve.as_ref().unwrap_or(&reserve)[i] == 0 && farm_mask[i] != 1 {
+                if wet_ground[i] != 0 {
+                    cls[i] = wet_ground[i];
+                } else if flood[i] {
+                    cls[i] = 2;
+                } else if cls[i] == 2 {
+                    // A smoothed meadow edge does not make an otherwise dry terrace wet.
+                    cls[i] = 3;
+                }
             }
         }
         let mut seen = vec![false; total];
@@ -921,20 +949,112 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 }
             }
         }
+        uncultivated = cls.clone();
+        let score_clock = timing::Clock::new();
+        let supply = if climate == Climate::Desert { suitability::fresh_supply(input) } else { Vec::new() };
+        let enclosure = pl["fieldEnclosure"].as_f64().unwrap_or(0.4).clamp(0.0, 1.0);
+        let horticulture = if yes(&pl["denserSmallholdings"]) { 0.05 } else { 0.0 };
+        par::for_each2(&mut cls, &mut arable_quality, |i, class, score| {
+            let irrigation = supply.get(i).copied().unwrap_or_default();
+            if wet[i] != 0 || reserve[i] != 0 || excl[i] != 0 || farm_mask[i] == 1
+                || urban_cover.get(i).is_some_and(|&k| k != 0)
+                || activity_mask.get(i).is_some_and(|&k| k != 0)
+                || compact_wood.get(i).copied().unwrap_or(false)
+                || wet_ground[i] != 0 || flood[i]
+                || climate == Climate::Desert && irrigation == 0
+            {
+                return;
+            }
+            let (x, y) = ((i % n) as f64, (i / n) as f64);
+            let (wx, wy) = ((x + 0.5) * cell, (y + 0.5) * cell);
+            let dw = input.d_water[i] as f64;
+            let hab = input.hab[i] as f64;
+            let prom = (input.height[i] - hb[i]) as f64;
+            let sample = soil_at(x, y);
+            let fertility = if input.soil.is_empty() {
+                0.62 + 0.19 * sample - 0.18 * smooth(prom, 5.0, 45.0)
+            } else {
+                0.5 + 0.5 * sample
+            };
+            let drainage = soil.drainage_at(wx, wy).unwrap_or_else(|| suitability::drainage(dw, hab, prom));
+            let q = suitability::quality(input.slope[i] as f64, slope_l[i] as f64, field_max, field_cap, fertility, drainage);
+            if q < 0.0 {
+                return;
+            }
+            let grade = slope_l[i] as f64;
+            let preference = q as f64 + climate.aspect(&hsm, i, n, cell);
+            let crop_preference = match climate {
+                Climate::Cold => 0.52,
+                Climate::Steppe => 0.46,
+                _ => 0.30,
+            };
+            if preference < crop_preference {
+                return;
+            }
+            let farm_access = 1.0 - smooth(d_farm[i] as f64, 30.0, 175.0);
+            let road_access = 1.0 - smooth(d_road[i] as f64, 20.0, 145.0);
+            let fringe = if irrigation == 0 { 170.0 } else { 350.0 };
+            let home_access = 1.0 - smooth(u_dist[i] as f64, 22.0, fringe);
+            let direct = farm_access.max(road_access * 0.82).max(home_access * 0.78);
+            let garden = noise.fbm(wx / 70.0 - 9.0, wy / 70.0 + 5.0, 2);
+            let horticulture_quality = preference + 0.17 * direct + horticulture;
+            *class = if irrigation != 0 {
+                if grade > 0.055 || direct < 0.18 {
+                    return;
+                }
+                let spring = if irrigation == 2 { 0.16 } else { 0.0 };
+                if garden + 0.35 * farm_access + spring > 0.1 { 6 } else { 5 }
+            } else if direct > 0.40 && horticulture_quality + 0.13 * garden > 0.82 {
+                6
+            } else if direct > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
+                5
+            } else if enclosure > 0.02 && boc_noise.fbm(wx / 640.0, wy / 640.0, 2)
+                + 0.55 * enclosure + 0.23 * farm_access + if climate == Climate::Steppe { 0.13 } else { 0.0 } > 0.49
+            {
+                9
+            } else {
+                1
+            };
+            *score = q;
+        });
+        stats.insert("ms.lu.suitability".into(), score_clock.ms());
     }
     lap.lap("forest+wet");
-    // Invariants on cultivated land (fields, enclosed fields, orchards, gardens):
-    // - it is worked by people living within walking distance: a place works its fields up to
-    //   `working_reach` of its size (farmstead 0.8 km ... town 2.5 km), a farm its land up to
-    //   `FARM_REACH`;
-    // - its area follows the settled population (towns, villages, hamlets, placed farmsteads):
-    //   budget = people x BASE_HA_PER_HEAD x (1 + plan.cropSurplus); 0 = subsistence, ~2 = export;
-    // - and the hands that work it: one `holding_ha` per farming household (`rural_households`).
-    // Within the budget, the cells nearest to their farmers are kept. Suited land that no farmer
-    // reaches gets new farmsteads, one holding each, while farming households remain; unsuited
-    // out-of-reach land returns to forest or pasture, and the surplus becomes pasture. A farm
-    // that cannot be built leaves its holding to pasture: no field without its farmer.
-    {
+    let activity_cells = activity_mask.iter().filter(|&&k| k != 0).count();
+    for (i, &k) in activity_mask.iter().enumerate() {
+        if k != 0 {
+            cls[i] = 0;
+        }
+    }
+    stats.insert("activity.maskCells".into(), activity_cells as f64);
+    stats.insert("activity.reserveHa".into(), activity_reserve.iter().map(region_area).sum::<f64>() / 1e4);
+    if surface {
+        let main_pop = if planned {
+            num(&pl["population"])
+        } else if empty_main {
+            0.0
+        } else {
+            urban["population"].as_f64().unwrap_or(100.0)
+        };
+        allocation::Surface {
+            input,
+            quality: &arable_quality,
+            fallback: &uncultivated,
+            wet: &wet,
+            road: &d_road,
+            farm_reserve: &farm_reserve,
+            market: &u_dist,
+            soils: &soil,
+            roads: &roads,
+            slope: &slope_l,
+            ring: lm,
+            envelope: field_envelope_cells,
+            main_pop,
+            secondary: &secondary,
+        }
+        .allocate(&mut cls, &rr, &mut farmsteads, &mut stats);
+    } else {
+        // The cave economy keeps the specialized fungal cultivation and holding rules.
         const FARM_REACH: f64 = 800.0;
         const BASE_HA_PER_HEAD: f64 = 0.7;
         let crop_surplus = pl["cropSurplus"].as_f64().unwrap_or(0.2).clamp(0.0, 3.0);
@@ -1084,23 +1204,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
         surplus += orphan;
-        if !added.is_empty() {
-            let mut mask = vec![0_u8; total];
-            let lots: Vec<_> = added.iter().map(|f| poly(&f["lot"])).collect();
-            rasterize(&lots, n, n, cell, &mut mask);
-            for fm in &added {
-                near_line(&closed(&poly(&fm["lot"])), n, n, cell, 0.75 * cell, |i| mask[i] = 1);
-                let drive = poly(&fm["drive"]);
-                if drive.first().zip(drive.last()).is_some_and(|(&a, &b)| dist(a, b) > 0.5) {
-                    near_line(&drive, n, n, cell, 3.0 + 0.75 * cell, |i| mask[i] = 1);
-                }
-            }
-            for i in 0..total {
-                if mask[i] == 1 {
-                    cls[i] = 0;
-                }
-            }
-        }
+        clear_added_farms(&mut cls, &added, n, cell);
         let ha = cell * cell / 1e4;
         stats.insert("field.people".into(), people.round());
         stats.insert("field.cropSurplus".into(), crop_surplus);
@@ -1130,14 +1234,15 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 && (d[i] as f64) <= 1.5 * cell
                 && held[i] == 0
                 && farm_mask[i] != 1
+                && activity_mask.get(i).copied().unwrap_or(0) == 0
             {
                 cls[i] = near[i] as u8;
             }
         }
     }
-    // Road verges likewise: a cultivated holding runs under the verge cells of its road and the exact road cut below
-    // draws its limit along the road, instead of a staircase of verge cells (the verge stays on wild land).
-    {
+    // Keep the old verge extension underground. Surface class exclusions already accounted
+    // for the verge before the crop budget.
+    if !surface {
         let src: Vec<u8> = (0..total).map(|i| u8::from(cls[i] != 0 && excl[i] == 0)).collect();
         let carry: Vec<f32> = cls.iter().map(|&k| k as f32).collect();
         let (d, near) = distance_field(&src, n, n, cell, Some(&carry));
@@ -1232,6 +1337,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let road_index = bo::cut_index(&road_cuts);
     let foot_index = bo::cut_index(&cover_foot);
     let ground_index = bo::cut_index(&cover_ground);
+    let activity_index = bo::cut_index(&activity_reserve);
     // The drawn water, tiled over the land-use extent: every class is cut by it (fields never on a river or a lake).
     let lakes = windows
         .iter()
@@ -1360,9 +1466,34 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
     }
     stats.insert("ms.lu.vector".into(), vector_clock.ms());
+    let activity_clock = timing::Clock::new();
+    if !activity_reserve.is_empty() {
+        for regions in [&mut field_regions, &mut close_regions] {
+            *regions = std::mem::take(regions)
+                .into_iter()
+                .flat_map(|r| cut_activity(r, &activity_reserve, &activity_index, &mut failures))
+                .collect();
+        }
+        horticulture = horticulture
+            .into_iter()
+            .flat_map(|(k, r)| {
+                cut_activity(r, &activity_reserve, &activity_index, &mut failures)
+                    .into_iter()
+                    .map(move |r| (k, r))
+            })
+            .collect();
+        areas = areas
+            .into_iter()
+            .flat_map(|a| {
+                cut_activity(a.region(), &activity_reserve, &activity_index, &mut failures)
+                    .into_iter()
+                    .map(move |r| Area { poly: r.outer, holes: r.holes, ..a.clone() })
+            })
+            .collect();
+    }
+    stats.insert("ms.lu.activityCut".into(), activity_clock.ms());
     lap.lap("vector");
     let fields_clock = timing::Clock::new();
-    let hsm = blur(&input.height, n, n, 2, 2);
     let mut ft_rng = rr.fork("furlong");
     let angle_noise = Noise::new(rr.fork("angle"));
     let dir = |x: f64, y: f64| {
@@ -1475,6 +1606,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             .chain(&field_regions)
             .chain(&close_regions)
             .chain(horticulture.iter().map(|(_, r)| r))
+            .chain(&activity_reserve)
             .collect();
         let protected_index = BoxIndex::new(protected_land.iter().map(|r| bbox(&r.outer)).collect());
         let linked = fields::connect(
@@ -1687,6 +1819,14 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         stats.insert(k.into(), v as f64);
     }
     stats.insert("fieldHa".into(), (field_area / 1e4 + 0.5).floor());
+    if surface {
+        let cultivated_m2: f64 = areas
+            .iter()
+            .filter(|a| ["field", "orchard", "garden"].contains(&a.kind.as_str()))
+            .map(|a| area(&a.poly).abs() - a.holes.iter().map(|h| area(h).abs()).sum::<f64>())
+            .sum();
+        stats.insert("field.geometricHa".into(), cultivated_m2 / 1e4);
+    }
     stats.extend(counts);
     if failures > 0.0 {
         stats.insert("lu.cutFailures".into(), failures);
@@ -1706,6 +1846,44 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         },
         stats,
     })
+}
+#[path = "allocation.rs"]
+mod allocation;
+
+fn clear_added_farms(cls: &mut [u8], farms: &[Value], n: usize, cell: f64) {
+    if farms.is_empty() {
+        return;
+    }
+    let mut mask = vec![0; cls.len()];
+    let lots: Vec<_> = farms.iter().map(|f| poly(&f["lot"])).collect();
+    rasterize(&lots, n, n, cell, &mut mask);
+    for farm in farms {
+        near_line(&closed(&poly(&farm["lot"])), n, n, cell, 0.75 * cell, |i| mask[i] = 1);
+        let drive = poly(&farm["drive"]);
+        if drive.first().zip(drive.last()).is_some_and(|(&a, &b)| dist(a, b) > 0.5) {
+            near_line(&drive, n, n, cell, 3.0 + 0.75 * cell, |i| mask[i] = 1);
+        }
+    }
+    for (class, mask) in cls.iter_mut().zip(mask) {
+        if mask == 1 {
+            *class = 0;
+        }
+    }
+}
+
+fn cut_activity(r: Region, activity: &[Region], index: &BoxIndex, failures: &mut f64) -> Vec<Region> {
+    let near = bo::cuts_touching(&r, activity, index);
+    if near.is_empty() {
+        return vec![r];
+    }
+    match bo::exact(&[r], &near, Op::Difference) {
+        Ok(parts) => parts,
+        Err(()) => {
+            // Clearance is required even if a polygon fails validation during clipping.
+            *failures += 1.0;
+            Vec::new()
+        }
+    }
 }
 /// People per farming household.
 const HOUSEHOLD: f64 = 5.5;

@@ -15,7 +15,7 @@ import { loopbackServer } from './platform';
 import { sampleGrid } from '../gen/core/grid';
 import { stepSeed } from '../../../rust/bridge/generationSeed';
 import { effectiveTerrainSettings } from './terrainSettings';
-import type { ResourcePayload } from '../../../rust/bridge/resources';
+import type { ResourcePayload, ResourceSoilPayload } from '../../../rust/bridge/resources';
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
 import { captureRequest, capturingRequests } from './requestCapture';
@@ -74,13 +74,26 @@ async function engineFor(runtime: ReturnType<typeof runtimeOf>, engine: string):
 }
 /** Compact resource payload of the retained terrain (view layers, rural soil): once per terrain, undefined without a Rust region. */
 let retainedResources: { key: string; payload: ResourcePayload } | undefined;
+let retainedSoil: { key: string; payload: ResourceSoilPayload } | undefined;
+function resourceTerrainKey(world: World, settings: V2Settings): string {
+  return JSON.stringify([world.stats['v2.terrainKey'] ?? null, world.stats['v2.waterEditRevision'] ?? 0, world.mapSize, effectiveRegion(settings).resolution]);
+}
+function resourceKey(terrainKey: string, settings: V2Settings): string {
+  return JSON.stringify([runtimeOf(settings), engineIdentityOf(settings), terrainKey, settings.options.seed]);
+}
+/** Read the matching regional soil payload without starting the resource model. */
+export function cachedRegionSoil(world: World, settings: V2Settings): ResourceSoilPayload | undefined {
+  const key = resourceKey(resourceTerrainKey(world, settings), settings);
+  if (retainedSoil?.key === key) return retainedSoil.payload;
+  return retainedResources?.key === key ? retainedResources.payload : undefined;
+}
 export async function regionResources(world: World, settings: V2Settings): Promise<ResourcePayload | undefined> {
   if (!settings.runtime?.backend || settings.runtime.backend === 'typescript') return undefined;
   const { resolution } = effectiveRegion(settings),
     runtime = runtimeOf(settings);
   const identity = engineIdentityOf(settings),
-    terrainKey = JSON.stringify([world.stats['v2.terrainKey'] ?? null, world.stats['v2.waterEditRevision'] ?? 0, world.mapSize, resolution]),
-    key = JSON.stringify([runtime, identity, terrainKey, settings.options.seed]);
+    terrainKey = resourceTerrainKey(world, settings),
+    key = resourceKey(terrainKey, settings);
   if (retainedResources?.key === key) return retainedResources.payload;
   const engine = await engineFor(runtime, identity);
   const raster = engine.terrainKey === terrainKey && world.stats['v2.terrainKey'] !== undefined ? undefined : await regionalRaster(world, resolution, settings);
@@ -142,7 +155,8 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const runtime = runtimeOf(settings);
   onProgress?.({ stage: 'sites', label: roadsOnly ? 'Routing roads between retained sites…' : 'Rust · evaluating regional settlement sites…', completed: 0, total: 3 });
   if (roadsOnly && !world.settlements?.length) throw new Error('Place settlements before routing their roads.');
-  const terrainKey = JSON.stringify([world.stats['v2.terrainKey'] ?? null, world.stats['v2.waterEditRevision'] ?? 0, world.mapSize, resolution]);
+  const terrainKey = resourceTerrainKey(world, settings),
+    soilKey = resourceKey(terrainKey, settings);
   const engine = await engineFor(runtime, engineIdentityOf(settings));
   // The worker serializes requests. A route-only change reuses both the sampled raster and the native/WASM handle.
   const raster = engine.terrainKey === terrainKey && world.stats['v2.terrainKey'] !== undefined ? undefined : await regionalRaster(world, resolution, settings);
@@ -159,12 +173,13 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     engine.terrainKey = '';
     return new Error(error);
   };
-  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(roadsOnly ? { sites: retainedSites() } : { place: placement }), roads: roadsOnly ? roads : null };
+  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(roadsOnly ? { sites: retainedSites() } : { place: placement, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: roadsOnly ? roads : null };
   const captured = capturingRequests() ? (raster ?? (await regionalRaster(world, resolution, settings))) : undefined;
   captureRequest(roadsOnly ? 'roads' : 'sites', undefined, sent, captured);
   let response = await engine.engine.run({ id: 1, ...sent, ...(raster ? { raster } : {}), runtime });
   if ('error' in response) throw failed(response.error);
   if (!roadsOnly) {
+    if (response.soil) retainedSoil = { key: soilKey, payload: response.soil };
     const placed = response.settlements;
     if (!placed) throw new Error('Missing retained settlement placement.');
     placed.activities = chooseIsolatedSites(placed.activities ?? [], populationPlan.isolatedCount, settings.options.seed);

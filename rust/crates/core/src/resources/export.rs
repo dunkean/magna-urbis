@@ -56,6 +56,17 @@ pub struct Payload {
     pub anchors: Vec<AnchorView>,
 }
 
+/// The subset from the cached regional model needed by rural land use.
+#[derive(Serialize)]
+pub struct SoilPayload {
+    pub nx: usize,
+    pub ny: usize,
+    pub cell: f64,
+    pub x0: f64,
+    pub y0: f64,
+    pub fields: Vec<Field>,
+}
+
 /// Soil fields shown by the layers, with their quantisation range.
 const SOIL: [(&str, f32, f32); 5] =
     [("soil_depth", 0.0, 3.0), ("stoniness", 0.0, 1.0), ("moisture", 0.0, 1.0), ("drainage", 0.0, 4.0), ("alluvial", 0.0, 1.0)];
@@ -82,6 +93,21 @@ fn quantise(id: &'static str, values: impl Iterator<Item = f32>, lo: f32, hi: f3
 }
 
 impl ResourceFields {
+    pub fn soil_payload(&self) -> SoilPayload {
+        SoilPayload {
+            nx: self.nx,
+            ny: self.ny,
+            cell: self.cell,
+            x0: self.x0,
+            y0: self.y0,
+            fields: vec![
+                quantise("soil_depth", self.soil_depth.iter().copied(), 0.0, 3.0),
+                quantise("stoniness", self.stoniness.iter().copied(), 0.0, 1.0),
+                quantise("drainage", self.drainage.iter().map(|&d| d as f32), 0.0, 4.0),
+            ],
+        }
+    }
+
     pub fn payload(&self) -> Payload {
         let mut fields = Vec::with_capacity(SOIL.len() + potentials::IDS.len());
         for (id, lo, hi) in SOIL {

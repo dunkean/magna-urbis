@@ -64,6 +64,7 @@ pub fn execute(header: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
             "dSea" => input.d_sea = values,
             "naturalForest" => input.natural_forest = values,
             "soil" => input.soil = values,
+            "soilDrainage" => input.soil_drainage = values,
             _ => return Err("Unknown float landuse plane".into()),
         }
     }

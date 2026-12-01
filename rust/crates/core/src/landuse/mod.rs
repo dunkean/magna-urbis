@@ -10,6 +10,7 @@ mod par;
 mod raster;
 mod rural;
 mod rural_farms;
+mod suitability;
 #[cfg(test)]
 mod tests;
 mod timing;
@@ -128,6 +129,9 @@ pub struct Input {
     /// Samples at exactly the TS coarse soil lattice (including its extra border).
     #[serde(default)]
     pub soil: Vec<f32>,
+    /// Arable drainage coefficients on the same lattice as fertility, when available.
+    #[serde(default)]
+    pub soil_drainage: Vec<f32>,
     /// Exact context samples at candidate farm positions are supplied by the resource model.
     #[serde(default)]
     pub soil_context: Value,
@@ -324,7 +328,7 @@ pub(crate) fn biome_kind(
 
 /// Width (m) a river needs before its banks keep a meadow in this biome: in arid climates runoff keeps grass only
 /// beside large perennial rivers, never along a wadi or a dry bed.
-fn meadow_river_width(biome: &str) -> f64 {
+pub(crate) fn meadow_river_width(biome: &str) -> f64 {
     match biome {
         "desert" => 30.0,
         "steppe" => 10.0,

@@ -315,9 +315,11 @@ export interface SettlementRequest {
   sites?: RoadSite[];
   roads: RoadConfig | null;
   resources?: boolean;
+  /** Return only soil from the existing regional resource cache. */
+  soil?: boolean;
   runtime?: ExecutionRuntime;
 }
-export type SettlementResponse = { id: number; settlements?: SettlementOutput; roads: RoadOutput | null; resources?: import('./resources').ResourcePayload } | { id: number; error: string };
+export type SettlementResponse = { id: number; settlements?: SettlementOutput; roads: RoadOutput | null; resources?: import('./resources').ResourcePayload; soil?: import('./resources').ResourceSoilPayload } | { id: number; error: string };
 
 /** Fallback for browsers that refuse the inline worker in a standalone file. */
 let fallbackEngine: SettlementEngine | undefined;

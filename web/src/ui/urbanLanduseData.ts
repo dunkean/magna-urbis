@@ -8,8 +8,8 @@ import { differenceS, unionS } from '../gen/geo/bool';
 import { DEFAULTS, SITE_ARCHETYPES, classOfPop, sizeForPop } from '../gen/options';
 import type { Relief, SiteArchetype } from '../gen/options';
 import type { BiomeName } from '../gen/biomes';
-import type { PolyH, SiteFields, TerrainLayer, World } from '../gen/types';
-import { generateRuralNative, generateNaturalCoverNative } from '../../../rust/bridge/landuseNative';
+import type { LandArea, PolyH, SiteFields, TerrainLayer, Vec2, World } from '../gen/types';
+import { generateRuralNative, generateNaturalCoverNative, type SoilGrid } from '../../../rust/bridge/landuseNative';
 import type { ExecutionRuntime } from './executionProfile';
 import { buildForestField, type ForestField, type ForestFieldInput, type ForestSettings } from '../../../rust/bridge/terrainForest';
 import { CLIMATE_VALUES } from '../../../rust/bridge/terrainClimate';
@@ -30,6 +30,13 @@ export interface UrbanLanduseInput {
   runtime?: ExecutionRuntime;
   ruralOptions?: { streetAlignedHomes?: boolean; denserSmallholdings?: boolean; fieldEnclosure?: number; fieldMaterial?: 'hedge' | 'wall' | 'fence' };
   raster: SettlementRaster;
+  climate?: string;
+  cropSurplus?: number;
+  rivers?: TerrainLayer['rivers'];
+  crossings?: Vec2[][];
+  soil?: SoilGrid;
+  activityReserve?: PolyH[];
+  urbanGreen?: LandArea[];
   seed: string;
   biome: BiomeName;
   relief: Relief;
@@ -175,7 +182,7 @@ export function urbanLanduseWorld(input: UrbanLanduseInput): World {
     // it. Without it the fields were decided on the coarse water raster only and ran over the drawn rivers.
     coastline: [],
     lakes: [],
-    rivers: [],
+    rivers: input.rivers ?? [],
     waterGeometry: r.geometry?.water,
     receiver: new Int32Array(count).fill(-1),
     filled: r.height,
@@ -202,16 +209,24 @@ export function urbanLanduseWorld(input: UrbanLanduseInput): World {
         if (width > 0) world.roads.push({ path: [street.path[i - 1], street.path[i]], width, kind: 'minor' });
       }
     }
-  for (const road of world.roads)
-    for (let i = 1; i < road.path.length; i++) {
-      visitSegmentCells(height, road.path[i - 1], road.path[i], index => {
+  const crossings = [
+    ...(input.crossings ?? []).map(path => ({ path, kind: 'bridge' })),
+    ...(input.roads?.segments ?? []).flatMap(road => road.crossings),
+    ...(input.layouts ?? []).flatMap(layout =>
+      layout.streets.filter(street => ['bridge', 'ford', 'causeway'].includes(street.role)).map(street => ({ path: street.path, kind: street.role })),
+    ),
+  ];
+  const pass = new Uint8Array(count);
+  for (const { path, kind } of crossings)
+    for (let i = 1; i < path.length; i++) {
+      visitSegmentCells(height, path[i - 1], path[i], index => {
         bridgeZone[index] = 1;
+        pass[index] = Math.max(pass[index], kind === 'ford' ? 2 : 3);
       });
     }
   const fields: SiteFields = { dWater: waterDistance.dist, dSea, dMain, hab, slopeS, riverMask, bridgeZone, wide };
   // Passability classes; the engine runs the travel-cost search from the town centre (site::travel_cost).
-  const pass = new Uint8Array(count);
-  for (let i = 0; i < count; i++) pass[i] = r.water[i] === 0 ? 1 : r.rock?.[i] || r.water[i] === 4 ? 0 : bridgeZone[i] ? 3 : r.water[i] === 3 && !wide[i] ? 2 : 0;
+  for (let i = 0; i < count; i++) pass[i] = r.water[i] === 0 ? 1 : r.rock?.[i] || r.water[i] === 4 ? 0 : pass[i];
   const index = Math.max(0, Math.min(n - 1, Math.floor(city.center.y / cell))) * n + Math.max(0, Math.min(n - 1, Math.floor(city.center.x / cell)));
   world.site = {
     center: city.center,
@@ -270,7 +285,10 @@ export async function generateUrbanLanduseWith(input: UrbanLanduseInput, buildin
   const profile = input.city?.profile ?? input.layouts?.find(layout => layout.key === input.city?.key)?.programme?.context;
   if (input.city) {
     const settlementFootprints = input.layouts && Object.fromEntries(input.layouts.map(layout => [layout.key, ruralFootprint(layout)]));
-    const footprint = input.layouts === undefined ? [extent(input.city)] : unionS(Object.values(settlementFootprints!).flat());
+    const footprint = unionS([
+      ...(input.layouts === undefined ? [extent(input.city)] : Object.values(settlementFootprints!).flat()),
+      ...(input.urbanGreen ?? []).map(area => ({ outer: area.poly, holes: area.holes ?? [] })),
+    ]);
     const generated = await generateRuralNative(
       world,
       root,
@@ -284,10 +302,13 @@ export async function generateUrbanLanduseWith(input: UrbanLanduseInput, buildin
         farmsteads: (profile?.functions?.agricultural ?? 0) > 0 || !!input.ruralOptions?.denserSmallholdings,
         naturalForest,
         settlementFootprints,
+        climate: input.climate,
+        cropSurplus: input.cropSurplus,
+        activityReserve: input.activityReserve,
         outbuildings: input.layouts?.find(layout => layout.key === input.city?.key)?.config?.outbuildings,
         ...input.ruralOptions,
       },
-      undefined,
+      input.soil,
       input.runtime,
     );
     world.landuse = generated.layer;
@@ -300,6 +321,7 @@ export async function generateUrbanLanduseWith(input: UrbanLanduseInput, buildin
   } else {
     world.landuse = await generateNaturalCoverNative(world.terrain, input.biome, root, naturalForest, input.runtime);
   }
+  if (input.urbanGreen?.length) world.landuse.areas.push(...input.urbanGreen);
   // Keep urban streets as well as regional roads in the displayed forest's
   // occupation. The rural reserve alone does not clear a continuous road core.
   world.landuse.forestCorridors = forestCorridors(world, false);
