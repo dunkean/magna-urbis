@@ -403,6 +403,22 @@ fn arid_cultivation_requires_dependable_freshwater() {
 }
 
 #[test]
+fn draining_lake_supports_a_compact_oasis() {
+    let mut study = rural_study();
+    let outlet = p(700.0, 800.0);
+    let lake_cell = geom::idx(outlet, study.w, study.h, study.cell);
+    let shore_cell = geom::idx(p(520.0, 800.0), study.w, study.h, study.cell);
+    study.water[lake_cell] = 2;
+    study.height[lake_cell] = 25.0;
+    study.geometry["terrain"]["rivers"] = serde_json::json!([{
+        "path": [outlet, p(950.0, 800.0)], "width": [14.0, 14.0], "perennial": true, "source": "lake"
+    }]);
+    assert_eq!(suitability::fresh_supply(&study)[shore_cell], 2);
+    study.geometry["terrain"]["rivers"][0]["source"] = serde_json::json!("edge");
+    assert_eq!(suitability::fresh_supply(&study)[shore_cell], 0);
+}
+
+#[test]
 fn ts_rural_and_farm_fixture() {
     let f = fixture();
     let result = generate_rural(&input(&f)).unwrap();

@@ -103,13 +103,14 @@ pub(super) fn wet_ground(input: &Input, slope: &[f32], broad_height: &[f32], fie
         .collect()
 }
 
-/// Usable water on an arid surface: a short lift from a river trunk or a compact spring
-/// catchment. Width is the existing conservative perennial proxy for the river geometry.
+/// Usable water on an arid surface: a short lift from a river trunk, a mapped spring or
+/// a lake outlet. Width is the conservative perimeter proxy when persistence is unknown.
 pub(super) fn fresh_supply(input: &Input) -> Vec<u8> {
     let n = input.w;
     let cell = input.cell;
     let mut source = vec![0; n * n];
     let mut supply = vec![0; n * n];
+    let mut oasis_seeds = Vec::new();
     let terrain = &input.geometry["terrain"];
     for river in arr(&terrain["rivers"]) {
         if river["seasonal"].as_bool() == Some(true) || river["perennial"].as_bool() == Some(false) {
@@ -120,9 +121,21 @@ pub(super) fn fresh_supply(input: &Input) -> Vec<u8> {
         if width.len() != path.len() {
             continue;
         }
+        let established = river["perennial"].as_bool() == Some(true)
+            || width.iter().any(|w| num(w) > meadow_river_width("desert"));
+        if established && river["source"].as_str() == Some("lake") {
+            if let Some(&outlet) = path.first() {
+                let i = super::geom::idx(outlet, n, n, cell);
+                // The retained hydrology identifies a draining inland lake. The outlet
+                // spot can rasterize as lake or river water at this resolution.
+                if matches!(input.water[i], 2 | 3) && input.height[i].is_finite() {
+                    oasis_seeds.push(i);
+                }
+            }
+        }
         for (segment, widths) in path.windows(2).zip(width.windows(2)) {
             let width = 0.5 * (num(&widths[0]) + num(&widths[1]));
-            if width > meadow_river_width("desert") {
+            if river["perennial"].as_bool() == Some(true) || width > meadow_river_width("desert") {
                 near_line(segment, n, n, cell, 0.75 * cell, |i| {
                     if input.water[i] != 1 && input.water[i] != 2 && input.height[i].is_finite() {
                         source[i] = 1;
@@ -133,6 +146,9 @@ pub(super) fn fresh_supply(input: &Input) -> Vec<u8> {
     }
     spread_supply(input, &source, &mut supply, 140.0, 1);
     source.fill(0);
+    for i in oasis_seeds {
+        source[i] = 1;
+    }
     for spring in arr(&terrain["springs"]) {
         let Ok(Point { x, y }) = serde_json::from_value(spring.clone()) else {
             continue;
