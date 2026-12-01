@@ -1,12 +1,15 @@
 use serde::{Deserialize, Serialize};
 
+use super::{cavern::{self, CavernRecipe}, climate::PhysicalTerrain};
 use super::water::{FreshWaterPalette, Winter};
+use super::variants::{Appearance, ForestAppearance};
 use super::{HeightEncoding, MaterialError, climate::Season, water::WaterClimate};
+pub use super::water::WaterRecipe;
 
 pub const RECIPE_SCHEMA_VERSION: u16 = 1;
 
 // Bump the relevant domain whenever a sampler or a baked asset changes its bytes.
-pub(super) const PHYSICAL_VERSION: &str = "physical-temperate/1";
+pub(super) const PHYSICAL_VERSION: &str = "physical/2";
 pub(super) const FLAT_VERSION: &str = "flat/1";
 
 /// Effective inputs on the wire. The transport binds style values to world climate and seed.
@@ -23,11 +26,32 @@ pub enum MaterialRecipe {
         seed: u32,
         climate: ClimateRecipe,
         water: WaterRecipe,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terrain: Option<PhysicalTerrain>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        appearance: Option<Appearance>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        forest: Option<ForestAppearance>,
     },
     Flat {
         schema_version: u16,
         albedo: [f32; 3],
         height: f32,
+    },
+    Paper {
+        schema_version: u16,
+        paper: super::paper::PaperRecipe,
+    },
+    PaintedMap {
+        schema_version: u16,
+        painted_map: super::painted_map::PaintedMapRecipe,
+    },
+    Illustration {
+        schema_version: u16,
+        seed: u32,
+        paper: [f32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wash: Option<super::brushes::BrushWash>,
     },
 }
 
@@ -40,26 +64,12 @@ pub struct ClimateRecipe {
     pub date: f32,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WaterRecipe {
-    pub visible: bool,
-    pub lakes: bool,
-    pub waves: f32,
-    pub cold_offset: f32,
-    pub thaw: f32,
-    pub sea_ice: Option<f32>,
-    pub lake_drawdown: f32,
-    pub river_mouths: bool,
-    pub procedural_lake_shore: bool,
-    pub fresh: [f32; 4],
-    pub reach: [f32; 3],
-    pub bed: [f32; 3],
-}
-
 pub(super) enum Sampler {
     Physical(PreparedPhysical),
     Flat { albedo: [f32; 3], height: f32 },
+    Paper(super::paper::PaperRecipe),
+    PaintedMap(super::painted_map::PaintedMap),
+    Illustration(super::brushes::Illustration),
 }
 
 pub(super) struct PreparedPhysical {
@@ -70,6 +80,9 @@ pub(super) struct PreparedPhysical {
     pub water_climate: WaterClimate,
     pub water: WaterRecipe,
     pub palette: FreshWaterPalette,
+    pub appearance: Option<Appearance>,
+    pub forest: ForestAppearance,
+    pub cavern: Option<CavernRecipe>,
 }
 
 impl MaterialRecipe {
@@ -82,14 +95,25 @@ impl MaterialRecipe {
             return Err(MaterialError::InvalidHeightEncoding);
         }
         let version = match self {
-            Self::Physical { schema_version, .. } | Self::Flat { schema_version, .. } => {
-                *schema_version
-            }
+            Self::Physical { schema_version, .. }
+            | Self::Flat { schema_version, .. }
+            | Self::Paper { schema_version, .. }
+            | Self::PaintedMap { schema_version, .. }
+            | Self::Illustration { schema_version, .. } => *schema_version,
         };
         if version != RECIPE_SCHEMA_VERSION {
             return Err(MaterialError::UnsupportedRecipe);
         }
         match self {
+            Self::Illustration { seed, paper, wash, .. } => {
+                let look = super::brushes::Illustration { seed: *seed, paper: *paper, wash: *wash };
+                if !look.valid() {
+                    return Err(MaterialError::InvalidRecipe);
+                }
+                Ok(Sampler::Illustration(look))
+            }
+            Self::Paper { paper, .. } => paper.validated().map(Sampler::Paper),
+            Self::PaintedMap { painted_map, .. } => painted_map.prepare(encoding).map(Sampler::PaintedMap),
             Self::Flat { albedo, height, .. } => {
                 if !height.is_finite() || !albedo.iter().copied().all(unit_interval) {
                     return Err(MaterialError::InvalidRecipe);
@@ -103,25 +127,28 @@ impl MaterialRecipe {
                 seed,
                 climate,
                 water,
+                appearance,
+                forest,
+                terrain,
                 ..
             } => {
                 if !climate.temperature.is_finite()
                     || !climate.rainfall.is_finite()
                     || climate.rainfall < 0.0
                     || !unit_interval(climate.date)
-                    || !unit_interval(water.waves)
-                    || !water.cold_offset.is_finite()
-                    || !water.thaw.is_finite()
-                    || !water.sea_ice.is_none_or(unit_interval)
-                    || !unit_interval(water.lake_drawdown)
-                    || !water
-                        .fresh
-                        .into_iter()
-                        .chain(water.reach)
-                        .chain(water.bed)
-                        .all(unit_interval)
+                    || !water.valid()
+                    || appearance.is_some_and(|appearance| !appearance.valid())
+                    || forest.is_some_and(|forest| forest.crowns && !forest.floor)
                 {
                     return Err(MaterialError::InvalidRecipe);
+                }
+                let (season, cavern) = terrain.map_or_else(
+                    || Ok((Season::new(climate.date), None)),
+                    |terrain| terrain.prepare(climate.date),
+                )?;
+                let mut water = water.clone();
+                if cavern.is_some() {
+                    cavern::prepare_water(&mut water);
                 }
                 let water_climate = WaterClimate {
                     temperature: climate.temperature,
@@ -134,48 +161,61 @@ impl MaterialRecipe {
                 Ok(Sampler::Physical(PreparedPhysical {
                     seed: *seed,
                     climate: climate.clone(),
-                    season: Season::new(climate.date),
+                    season,
                     winter: Winter::new(water_climate),
                     water_climate,
-                    palette: FreshWaterPalette {
-                        seasonal: water.fresh,
-                        reach: water.reach,
-                        bed: water.bed,
-                    },
-                    water: water.clone(),
+                    palette: water.palette(),
+                    water,
+                    appearance: *appearance,
+                    forest: forest.unwrap_or_default(),
+                    cavern,
                 }))
             }
         }
     }
 
     pub(super) fn canonicalize(&mut self) {
-        if let Self::Physical { water, .. } = self {
-            if !water.visible {
-                *water = WaterRecipe {
-                    visible: false,
-                    lakes: false,
-                    waves: 0.0,
-                    cold_offset: 0.0,
-                    thaw: 0.0,
-                    sea_ice: None,
-                    lake_drawdown: 0.0,
-                    river_mouths: false,
-                    procedural_lake_shore: false,
-                    fresh: [0.0; 4],
-                    reach: [0.0; 3],
-                    bed: [0.0; 3],
-                };
-            } else if !water.lakes {
-                water.lake_drawdown = 0.0;
-                water.procedural_lake_shore = false;
+        if let Self::PaintedMap { painted_map, .. } = self {
+            painted_map.canonicalize();
+        }
+        if let Self::Paper { paper, .. } = self {
+            paper.canonicalize();
+        }
+        if let Self::Physical { water, climate, forest, terrain, .. } = self {
+            if matches!(terrain, Some(PhysicalTerrain::Cavern(_))) {
+                climate.date = 0.0;
+                cavern::prepare_water(water);
             }
+            water.canonicalize();
+            if forest.is_some_and(|forest| forest == ForestAppearance::default()) {
+                *forest = None;
+            }
+        }
+    }
+
+    pub(super) fn appearance_version(&self) -> Option<&'static str> {
+        match self {
+            Self::Physical { appearance, forest, .. } if appearance.is_some() || forest.is_some() => {
+                Some(super::variants::VERSION)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn terrain_version(&self) -> Option<&'static str> {
+        match self {
+            Self::Physical { terrain, .. } => terrain.map(PhysicalTerrain::version),
+            _ => None,
         }
     }
 
     pub(super) fn module_version(&self) -> &'static str {
         match self {
+            Self::Illustration { .. } => super::brushes::VERSION,
             Self::Physical { .. } => PHYSICAL_VERSION,
             Self::Flat { .. } => FLAT_VERSION,
+            Self::Paper { .. } => super::paper::VERSION,
+            Self::PaintedMap { .. } => super::painted_map::VERSION,
         }
     }
 }

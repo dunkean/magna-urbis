@@ -1,5 +1,5 @@
-//! Temperate land material from terrainMaterial, terrainGround and Render V2.
-use super::climate::Season;
+//! Physical land, from climate and substrate to occupation and canopy.
+use super::climate::{ClimateZone, Season};
 #[cfg(test)]
 use super::dot3;
 use super::forest::{CrownCache, ForestField, ForestMaterial, ForestTile};
@@ -7,6 +7,7 @@ use super::occupation;
 use super::raster::{ScalarGrid, ShoreRing};
 use super::relief::{HeightPyramid, Surface};
 use super::snow::{perennial_snow, snow_cover, snow_distribution};
+use super::variants::{Appearance, DiagnosticSample, ForestAppearance, LandContext, PaperContext};
 use super::water::RiverTile;
 use super::{Color, MaterialSample, Point, Tile, dot, length, mix, mix_color, smooth, tint, unit};
 use crate::forest::forest_hash;
@@ -574,6 +575,7 @@ fn substrate(site: Site, temperature: f32, rainfall: f32, seed: u32) -> Substrat
 struct Environment {
     temperature: f32,
     sand: f32,
+    clay: f32,
     moisture: f32,
     bare: f32,
     slope: f32,
@@ -582,10 +584,23 @@ struct Environment {
     rock: f32,
     grass: f32,
     snow: f32,
+    perennial: f32,
     thin_snow: f32,
     tone: f32,
     mottle: f32,
     wet: f32,
+    units: Landforms,
+    regional_forest: Point,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Landforms {
+    sand: f32,
+    gravel: f32,
+    pavement: f32,
+    pan: f32,
+    rim: f32,
+    wash: f32,
 }
 
 pub(super) fn pattern(world: Point, scale: f32, fp: f32, salt: u32) -> f32 {
@@ -600,7 +615,8 @@ pub(super) fn rotate([x, y]: Point, [c, s]: Point) -> Point {
     [c * x - s * y, s * x + c * y]
 }
 
-fn temperate_environment(
+#[allow(clippy::too_many_arguments)]
+fn environment(
     site: Site,
     temperature: f32,
     rainfall: f32,
@@ -608,6 +624,9 @@ fn temperate_environment(
     bank: f32,
     water: f32,
     season: Season,
+    woody: f32,
+    tended: f32,
+    floor_only: bool,
 ) -> Environment {
     let Site {
         world,
@@ -642,7 +661,7 @@ fn temperate_environment(
     let annual = temperature - 0.0065 * surface.height;
     let amplitude = 6.0 + 0.5 * (10.0 - temperature).max(0.0);
     let warm = annual + amplitude;
-    let cold = annual - amplitude - 1.0; // temperate calendar's winter cooling
+    let cold = annual - amplitude - season.winter_cooling;
     let phase = 0.5 - 0.5 * (std::f32::consts::TAU * (season.date + 1.0 - 0.08).fract()).cos();
     let seasonal_temperature = mix(cold, warm, phase);
     let arid = 1.0
@@ -661,26 +680,27 @@ fn temperate_environment(
         0.0
     };
     let threshold = (120.0_f32).max(20.0 * ((warm + cold) * 0.5) + 280.0);
-    let summer_rain = rainfall * 0.5 * (1.0 + 0.1);
-    let winter_rain = rainfall * 0.5 * (1.0 - 0.1);
+    let summer_rain = rainfall * 0.5 * (1.0 + season.rain);
+    let winter_rain = rainfall * 0.5 * (1.0 - season.rain);
     let supply = ((summer_rain + winter_rain) / threshold).clamp(0.0, 5.0);
     let potential = ((summer_rain + winter_rain) / threshold
         * (0.12 * mosaic).exp()
         * (1.0 + 0.45 * valley - 0.14 * ridge)
         + bank * 0.8)
         .clamp(0.0, 5.0);
-    let sand = ((0.15 + 0.50 * arid) * (1.0 - 0.65 * smooth(0.16, 0.7, slope))
+    let mut sand = ((0.15 + 0.50 * arid) * (1.0 - 0.65 * smooth(0.16, 0.7, slope))
         + 0.13 * valley * (1.0 - smooth(0.5, 1.4, potential)))
     .clamp(0.0, 1.0);
     let clay = (0.18 + 0.25 * valley + 0.16 * (1.0 - sand) - 0.12 * slope).clamp(0.0, 1.0 - sand);
     let room = (1.0 - sand - clay).max(0.0);
-    let rock = (smooth(0.20, 0.85, slope) * (0.65 + 0.35 * smooth(-0.5, 0.9, mosaic))
+    let mut rock = (smooth(0.20, 0.85, slope) * (0.65 + 0.35 * smooth(-0.5, 0.9, mosaic))
         + 0.12 * ridge * (1.0 - smooth(0.5, 1.5, potential)))
     .clamp(0.0, 1.0);
     let local_temperature = seasonal_temperature + snow_exposure + 0.35 * mosaic;
-    let snow = snow_cover(seasonal_temperature + snow_exposure, supply, slope, valley)
-        .max(perennial_snow(warm + snow_exposure, supply, slope));
-    let grass =
+    let perennial = perennial_snow(warm + snow_exposure, supply, slope);
+    let snow =
+        snow_cover(seasonal_temperature + snow_exposure, supply, slope, valley).max(perennial);
+    let mut grass =
         (smooth(0.12, 0.8, potential) * smooth(0.0, 9.0, warm) * (1.0 - rock) * (1.0 - snow))
             .clamp(0.0, 1.0);
     let snow_temperature = local_temperature + season.thaw;
@@ -702,19 +722,20 @@ fn temperate_environment(
         exposure,
         rock,
         seed,
+        season.snow_patches,
     );
     let mottle = pattern(world, 900.0, fp, seed.wrapping_add(701));
     let low = smooth(0.0, -0.05, tpi).max(smooth(35.0, 6.0, surface.height));
-    let wet = 0.25
+    let art = season.art();
+    let wet = (art.forest[3] * season.wet).min(1.0)
         * (1.0 - smooth(0.012, 0.06, slope))
         * low
         * (0.35 + 0.65 * smooth(-0.6, 0.5, mottle))
         * (1.0 - snow);
-    let organic = (room.min(
+    let trace_organic = room.min(
         (0.18 * smooth(0.6, 2.0, potential) * (1.0 - smooth(0.12, 0.7, slope)) + 0.13 * valley)
             .clamp(0.0, 0.6),
-    ) + 0.05 * (0.4 + 0.6 * wet))
-        .clamp(0.0, room);
+    );
     let rain = mix(winter_rain, summer_rain, phase) * 2.0 / threshold;
     let moisture = ((0.62 * potential + 0.38 * rain)
         * (1.0 - 0.18 * smooth(16.0, 34.0, local_temperature))
@@ -722,10 +743,6 @@ fn temperate_environment(
         + bank * 0.6)
         .clamp(0.0, 4.0);
     let moisture = (moisture + 1.6 * wet).clamp(0.0, 4.0);
-    let bare = 0.7 * wet;
-    let fringe = bank * (1.0 - smooth(0.12, 0.45, slope)) * (1.0 - snow) * (1.0 - rock);
-    let grass = grass.max(0.9 * fringe) * (1.0 - water);
-    let wet = wet.max(mix(0.4, 0.8, arid) * fringe);
     let mineral = mix(
         0.5,
         (0.5 + 0.42 * province).clamp(0.0, 1.0),
@@ -736,9 +753,69 @@ fn temperate_environment(
         (0.5 + 0.13 * mosaic - 0.06 * valley).clamp(0.0, 1.0),
         1.0 - smooth(120.0, 500.0, fp),
     );
+    let [rock_bias, sand_bias, organic_bias, grass_scale] = art.soil;
+    let units = landforms(
+        site,
+        art.landforms,
+        art.gravel[3],
+        mottle,
+        (tone - 0.5 + 0.06 * valley) / 0.13,
+        (1.0 - smooth(0.15, 0.5, woody)) * (1.0 - wet) * (1.0 - water),
+        tended,
+        seed,
+    );
+    let mut bare = 0.7 * wet;
+    if rock_bias != 0.0 || sand_bias != 0.0 || art.landforms != [0.0; 4] || art.wet[3] != 0.0 {
+        sand =
+            (sand + sand_bias * (1.0 - smooth(0.1, 0.5, slope)) * (1.0 - wet) + 0.5 * units.sand)
+                .clamp(0.0, 1.0);
+        let knob = smooth(0.0, 0.08, tpi) * smooth(-0.1, 0.5, mottle) * smooth(0.05, 0.2, slope);
+        let exposed = (rock_bias * smooth(0.05, 0.35, slope).max(0.75 * knob) * (1.0 - wet)
+            + 0.6 * units.pavement)
+            .clamp(-rock, 1.0 - rock);
+        bare = (exposed.max(0.0) + bare + units.sand + units.pan).clamp(0.0, 1.0);
+        let treeline_shift = art.wet[3];
+        if treeline_shift > 0.0 {
+            let above = 1.0 - smooth(6.0 + treeline_shift, 8.0 + treeline_shift, warm);
+            bare = bare.max(above);
+            grass = grass.max(above * smooth(-1.0, 3.0, warm) * (1.0 - rock) * (1.0 - snow));
+        }
+        rock += exposed;
+        grass *= (1.0 - exposed.max(0.0))
+            * (1.0 - (units.sand + 0.7 * units.gravel + units.pavement + units.pan).min(1.0));
+    }
+    grass *= grass_scale;
+    let organic =
+        (trace_organic + organic_bias * (0.4 + 0.6 * wet)).clamp(0.0, (1.0 - sand - clay).max(0.0));
+    let fringe = bank * (1.0 - smooth(0.12, 0.45, slope)) * (1.0 - snow) * (1.0 - rock);
+    let grass = grass.max(0.9 * fringe) * (1.0 - water);
+    let wet = wet.max(mix(0.4, 0.8, arid) * fringe);
+    let regional_forest = if floor_only {
+        let tropical = smooth(16.0, 23.0, cold) * smooth(1.5, 3.0, potential);
+        let tree_climate = smooth(5.0, 9.0, warm + 0.7 * mosaic + 0.6 * valley);
+        let stands = (1.0 + (0.20 - 0.15 * tropical) * mosaic
+            - 0.17 * smooth(0.7, 1.4, mosaic) * (1.0 - tropical))
+            .clamp(0.55, 1.15);
+        let cover = (smooth(0.38, 1.65, potential)
+            * (0.72 + 0.25 * tropical)
+            * tree_climate
+            * stands
+            * (1.0 - rock)
+            + 0.5 * bank * tree_climate)
+            .clamp(0.0, 0.985);
+        let needle = (1.0 - smooth(9.0, 19.0, warm) + 0.25 * smooth(0.2, 0.8, province) - tropical)
+            .clamp(0.0, 1.0);
+        [
+            cover * art.forest[0],
+            mix(needle, art.forest[1], art.forest[2]),
+        ]
+    } else {
+        [0.0; 2]
+    };
     Environment {
         temperature: local_temperature,
         sand,
+        clay,
         moisture,
         bare,
         slope,
@@ -747,10 +824,91 @@ fn temperate_environment(
         rock,
         grass,
         snow,
+        perennial,
         thin_snow,
         tone,
         mottle,
         wet,
+        units,
+        regional_forest,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn landforms(
+    site: Site,
+    [sand_share, gravel_share, pavement_share, pan_share]: [f32; 4],
+    wash_strength: f32,
+    mottle: f32,
+    mosaic: f32,
+    open: f32,
+    tended: f32,
+    seed: u32,
+) -> Landforms {
+    if open <= 0.003 || sand_share + gravel_share + pavement_share + pan_share == 0.0 {
+        return Landforms::default();
+    }
+    let Site {
+        world,
+        surface,
+        tpi,
+        footprint: fp,
+        ..
+    } = site;
+    let slope = length(surface.gradient);
+    let edge = 0.42 * pattern(world, 210.0, fp, seed.wrapping_add(771))
+        + 0.2 * pattern(world, 48.0, fp, seed.wrapping_add(772));
+    let free = open * (1.0 - smooth(0.2, 0.8, tended + 0.3 * edge * tended * (1.0 - tended)));
+    let rel = (tpi * 40.0).clamp(-1.0, 1.0);
+    let width = (0.006 * fp).clamp(0.035, 0.6);
+    let soft = width.max(0.3);
+    let gentle = 1.0 - smooth(0.10, 0.28, slope);
+    let quantile = |share: f32| {
+        let p = share.clamp(0.001, 0.999);
+        0.5 * ((1.0 - p) / p).ln()
+    };
+    let band = |share, feather, field| {
+        if share <= 0.0 {
+            0.0
+        } else {
+            let q = quantile(share);
+            smooth(q - feather, q + feather, field)
+        }
+    };
+    let basin = -0.6 * (mosaic + mottle) - 1.4 * rel + 0.5 * edge;
+    let level = 1.0 - smooth(0.012, 0.04, slope);
+    let pan = band(pan_share, width, basin) * level;
+    let rim = if pan_share > 0.0 {
+        let q = quantile(pan_share);
+        smooth(q - 0.3 - width, q - 0.1, basin) * level * (1.0 - pan)
+    } else {
+        0.0
+    };
+    let sand = band(sand_share, soft, 0.95 * mosaic - 0.8 * rel + 0.3 * edge)
+        * (1.0 - smooth(0.06, 0.18, slope))
+        * (1.0 - pan);
+    let pavement = band(pavement_share, width, 0.6 * mosaic + 1.4 * rel + edge)
+        * gentle
+        * (1.0 - pan)
+        * (1.0 - sand);
+    let gravel = band(gravel_share, soft, -0.95 * mosaic + 0.5 * rel + 0.3 * edge)
+        * gentle
+        * (1.0 - pan)
+        * (1.0 - sand)
+        * (1.0 - pavement);
+    let wash = wash_strength
+        * smooth(0.15, 0.6, -rel)
+        * smooth(0.015, 0.06, slope)
+        * (1.0 - smooth(0.2, 0.4, slope))
+        * (1.0 - pan)
+        * (1.0 - sand);
+    Landforms {
+        sand: sand * free,
+        gravel: gravel * (1.0 - 0.7 * wash) * free,
+        pavement: pavement * (1.0 - 0.85 * wash) * free,
+        pan: pan * free,
+        rim: rim * free,
+        wash: wash * free,
     }
 }
 
@@ -909,7 +1067,7 @@ fn overview_micro(site: Site, env: Environment, base: &Substrate, seed: u32, wat
     }
 }
 
-fn mineral_palette(mineral: f32) -> Color {
+pub(super) fn mineral_palette(mineral: f32) -> Color {
     let dark = mix_color(
         [0.19, 0.19, 0.175],
         [0.39, 0.335, 0.27],
@@ -923,7 +1081,185 @@ fn mineral_palette(mineral: f32) -> Color {
     mix_color(dark, pale, smooth(0.34, 0.66, mineral))
 }
 
-// v2GroundTint, v2ZoneOpen and the snow/sediment composite from v2GroundEnv.
+fn dunes(site: Site, amount: f32, seed: u32) -> (f32, Point) {
+    let fp = site.footprint;
+    let wavelength = 150.0 + 350.0 * ((seed >> 10) & 255) as f32 / 255.0;
+    if amount <= 0.01 || fp >= 0.3 * wavelength {
+        return (0.0, [0.0; 2]);
+    }
+    let (sin, cos) = (0.006_135_923 * (seed & 1023) as f32).sin_cos();
+    let bend = noise_band(site.world, 3.6 * wavelength, seed.wrapping_add(781));
+    let kink = noise_band(site.world, 1.3 * wavelength, seed.wrapping_add(782));
+    let swell = (0.55 + 0.45 * smooth(-1.2, 0.8, bend[0] - 0.6 * kink[0])) * amount;
+    let mut tone = 0.0;
+    let mut slope = [0.0; 2];
+    for (length, direction, bend_gain, kink_gain, rise, pigment) in [
+        (wavelength, [cos, sin], 3.2, 1.5, 0.03, 0.032),
+        (
+            0.23 * wavelength,
+            rotate([cos, sin], [0.906, 0.423]),
+            5.0,
+            3.5,
+            0.022,
+            0.025,
+        ),
+    ] {
+        let wave = std::f32::consts::TAU / length;
+        let phase = dot(site.world, direction) * wave + bend_gain * bend[0] + kink_gain * kink[0];
+        let rate =
+            from_fn(|i| direction[i] * wave + bend_gain * bend[i + 1] + kink_gain * kink[i + 1]);
+        let gain = swell
+            * (1.0
+                - smooth(
+                    0.125,
+                    0.25,
+                    fp * super::length(rate) / std::f32::consts::TAU,
+                ));
+        let skew = phase - 0.7 * phase.sin();
+        let amplitude = rise * length * gain * skew.cos() * (1.0 - 0.7 * phase.cos());
+        slope = from_fn(|i| slope[i] + amplitude * rate[i]);
+        tone += pigment * gain * skew.sin();
+    }
+    (tone, slope)
+}
+
+fn pan_floor(site: Site, color: [f32; 4], tone: f32, seed: u32) -> Color {
+    let Site {
+        world,
+        footprint: fp,
+        ..
+    } = site;
+    let pigment = rgb(color);
+    let basin = pattern(world, 85.0, fp, seed.wrapping_add(1701));
+    let clay_tone = pattern(world, 19.0, fp, seed.wrapping_add(1702));
+    let salt = color[3] * smooth(-1.05, 0.85, basin + 0.48 * clay_tone);
+    let clay = tint(
+        pigment,
+        mix_color(
+            [0.79, 0.68, 0.56],
+            [1.02, 0.90, 0.76],
+            smooth(-1.0, 1.2, clay_tone + 0.32 * basin),
+        ),
+    );
+    let crust = mix_color(
+        [0.78, 0.75, 0.67],
+        [0.91, 0.90, 0.83],
+        smooth(-1.0, 1.0, basin + 0.65 * clay_tone),
+    );
+    let mut floor = mix_color(clay, crust, salt).map(|v| v * (0.97 + 0.06 * tone));
+    if fp < 3.0 {
+        let warp = [clay_tone, pattern(world, 17.0, fp, seed.wrapping_add(1703))];
+        let turned = rotate(world, [0.85, 0.53]);
+        let q = from_fn(|i| turned[i] + 1.05 * warp[i]);
+        let grain = pattern(world, 1.3, fp, seed.wrapping_add(1704));
+        for (i, (size, p, shift, lip)) in [
+            (8.0, [q[0], q[1] / 0.73], 0.65, 0.024),
+            (1.35, rotate(q, [0.79, -0.62]), -0.45, 0.040),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let pixel = fp / size;
+            if pixel > 0.3 {
+                continue;
+            }
+            let [plate, edge, ..] = facets(
+                [(p[0] + 0.12 * grain) / size, (p[1] - 0.09 * grain) / size],
+                seed.wrapping_add(1705 + i as u32),
+            );
+            let broken = smooth(-0.9, 0.65, clay_tone + 0.5 * grain + shift);
+            let width = lip * (0.65 + 0.7 * broken);
+            let aa = pixel.max(0.006);
+            let gap = 1.0 - smooth((width - aa).max(0.0), width + aa, edge);
+            let lip = (1.0 - smooth(width, width * 2.5 + aa, edge)) * (1.0 - gap);
+            let visible = broken * (1.0 - smooth(0.045, 0.26, pixel));
+            floor = floor.map(|v| {
+                v + visible
+                    * (0.035 * plate + lip * (0.052 + 0.065 * salt) - gap * (0.20 - 0.16 * salt))
+            });
+        }
+        let powder = 0.016 * grain + 0.022 * pattern(world, 0.48, fp, seed.wrapping_add(1710));
+        floor = floor.map(|v| v + powder);
+    }
+    floor
+}
+
+fn rgb([r, g, b, _]: [f32; 4]) -> Color {
+    [r, g, b]
+}
+
+fn paint_landforms(
+    mut color: Color,
+    site: Site,
+    env: Environment,
+    micro: Color,
+    season: Season,
+    seed: u32,
+    [stripe, thread]: Point,
+) -> Color {
+    let Landforms {
+        sand,
+        gravel,
+        pavement,
+        pan,
+        rim,
+        wash,
+    } = env.units;
+    let art = season.art();
+    let frost = art.pavement[3];
+    let tone = 0.93 + 0.14 * env.tone;
+    let fp = site.footprint;
+    let mut block = 0.0;
+    let mut joint = 0.0;
+    let mut border = 0.0;
+    if gravel + pavement > 0.01 && fp < 7.5 {
+        for (i, (size, amplitude)) in [(14.0, 0.1), (3.2, 0.07)].into_iter().enumerate() {
+            let keep = 1.0 - smooth(size * 0.1, size * 0.25, fp);
+            if keep > 0.0 {
+                let [facet, edge, ..] = facets(
+                    site.world.map(|v| v / size),
+                    seed.wrapping_add(791 + i as u32),
+                );
+                block += keep * amplitude * facet;
+                if i == 1 {
+                    joint = keep * (1.0 - smooth(0.02, 0.08 + fp / size, edge));
+                    border = keep * (0.55 - smooth(0.03, 0.2, edge));
+                }
+            }
+        }
+    }
+    let grit = micro.map(|v| 1.0 + 1.6 * (v - 1.0));
+    let gravel_tone =
+        tone * (1.0 + (0.35 + 0.25 * frost) * block + frost * (0.09 * stripe - 0.10 * border));
+    let rock_tone = tone * (1.0 + 1.3 * block - 0.16 * joint + 0.07 * frost * stripe);
+    let sand_color = tint(tint(rgb(art.bare), [1.07, 1.04, 0.97]), micro);
+    color = mix_color(
+        color,
+        tint(rgb(art.gravel).map(|v| v * gravel_tone), grit),
+        gravel,
+    );
+    color = mix_color(
+        color,
+        tint(rgb(art.pavement).map(|v| v * rock_tone), micro),
+        pavement,
+    );
+    color = mix_color(color, sand_color.map(|v| v * tone), sand);
+    color = mix_color(
+        color,
+        sand_color.map(|v| v * (1.0 + 0.10 * thread)),
+        0.6 * wash,
+    );
+    color = mix_color(
+        color,
+        tint(rgb(art.pan).map(|v| v * 0.56), micro),
+        0.75 * rim,
+    );
+    if pan > 0.001 {
+        color = mix_color(color, pan_floor(site, art.pan, env.tone, seed), pan);
+    }
+    color
+}
+
 fn open_ground(
     site: Site,
     base_gradient: Point,
@@ -931,8 +1267,8 @@ fn open_ground(
     base: &Substrate,
     micro: &Micro,
     seed: u32,
-    herb_tint: Color,
-) -> Color {
+    season: Season,
+) -> (Color, Point) {
     let Site {
         world,
         tpi,
@@ -950,15 +1286,28 @@ fn open_ground(
         micro.tone,
     );
     let cover = env.grass * (1.0 - env.rock);
-    let bare = [0.42, 0.36, 0.27].map(|v| v * (0.86 + 0.28 * env.tone));
-    let grass = tint([0.29, 0.39, 0.17], base.herb_tone);
+    let art = season.art();
+    let bare = rgb(art.bare).map(|v| v * (0.86 + 0.28 * env.tone));
+    let grass = tint(rgb(art.sward), base.herb_tone);
     let zone = tint(mix_color(bare, grass, cover), micro.tone);
-    open = mix_color(open, zone, mix(0.20 * (1.0 - 0.8 * env.rock), 0.35, cover));
+    open = mix_color(
+        open,
+        zone,
+        mix(art.bare[3] * (1.0 - 0.8 * env.rock), art.sward[3], cover),
+    );
 
     let rel = (tpi * 40.0).clamp(-1.0, 1.0);
+    let stripes = art.pavement[3] * (env.units.gravel + env.units.pavement) > 0.2 && fp < 0.72;
+    let across = if stripes { 2.4 } else { 30.0 };
     let keep = smooth(0.03, 0.10, env.slope)
         * (1.0 - smooth(0.5, 0.9, env.slope))
-        * (1.0 - smooth(3.6, 9.0, fp));
+        * (1.0
+            - smooth(
+                if stripes { 0.288 } else { 3.6 },
+                if stripes { 0.72 } else { 9.0 },
+                fp,
+            ));
+    let (mut stripe, mut rill) = (0.0, 0.0);
     if keep > 0.0 {
         let steepness = length(base_gradient);
         let fall = if steepness > 0.0001 {
@@ -968,30 +1317,65 @@ fn open_ground(
         };
         let mut streak = 0.0;
         for i in 0..4 {
-            let distance = 0.75 * 30.0 * (i as f32 - 1.5);
+            let distance = 0.75 * across * (i as f32 - 1.5);
             let point = [
-                (world[0] + fall[0] * distance) / 30.0,
-                (world[1] + fall[1] * distance) / 30.0,
+                (world[0] + fall[0] * distance) / across,
+                (world[1] + fall[1] * distance) / across,
                 0.0,
             ];
             streak += noise(point, seed.wrapping_add(731));
         }
         streak *= 0.38 * keep;
-        let rill = keep * ((-14.0 * streak * streak / (keep * keep)).exp2() - 0.22);
-        let strength = 0.028 * streak - (0.03 + 0.05 * smooth(0.0, 0.5, -rel)) * cover * rill;
-        open = tint(open, [1.0, 0.8, 0.9].map(|v| 1.0 + v * strength));
+        if stripes {
+            stripe = streak;
+        } else {
+            rill = keep * ((-14.0 * streak * streak / (keep * keep)).exp2() - 0.22);
+            let strength = 0.028 * streak - (0.03 + 0.05 * smooth(0.0, 0.5, -rel)) * cover * rill;
+            open = tint(open, [1.0, 0.8, 0.9].map(|v| 1.0 + v * strength));
+        }
     }
-    let scrub = 0.10 * cover;
+    let scrub = art.canopy[3] * cover;
     if scrub > 0.004 {
         let speck = 0.45 * pattern(world, 1600.0, fp, seed.wrapping_add(711))
             + 0.35 * pattern(world, 220.0, fp, seed.wrapping_add(713))
             + 0.2 * pattern(world, 60.0, fp, seed.wrapping_add(717));
         let crisp = 1.0 - smooth(4.0, 20.0, fp);
         let speck = smooth(mix(-0.4, -0.02, crisp), mix(0.6, 0.22, crisp), speck);
-        open = mix_color(open, [0.27, 0.30, 0.20], scrub * (0.3 + 0.5 * speck));
+        open = mix_color(
+            open,
+            tint([0.27, 0.30, 0.20], rgb(art.canopy)),
+            scrub * (0.3 + 0.5 * speck),
+        );
     }
-    let wet = [0.27, 0.38, 0.18];
-    let wet_color = if env.wet > 0.003 && fp < 45.0 {
+    let units = env.units;
+    let mut form_slope = [0.0; 2];
+    if units.sand + units.gravel + units.pavement + units.pan + units.rim + units.wash > 0.003 {
+        open = paint_landforms(open, site, env, micro.tone, season, seed, [stripe, rill]);
+        let (tone, slope) = dunes(site, units.sand, seed);
+        form_slope = slope;
+        open = open.map(|v| v * (1.0 + tone));
+    }
+    let wet = rgb(art.wet);
+    let wet_color = if season.zone == Some(ClimateZone::Tropical) && env.wet > 0.003 {
+        let [x, y] = rotate(world, [0.94, 0.34]);
+        let hash = forest_hash(
+            (x / 170.0).floor() as i32,
+            (y / 75.0).floor() as i32,
+            709,
+            seed,
+        );
+        let tone = (hash & 255) as f32 / 255.0;
+        let water = ((hash >> 8) & 255) as f32 / 255.0;
+        let patch = if water > 0.7 {
+            [0.49, 0.46, 0.32]
+        } else if water < 0.1 {
+            [0.20, 0.27, 0.28]
+        } else {
+            wet
+        };
+        let parcel = mix_color(wet.map(|v| v * (0.82 + 0.36 * tone)), patch, 0.55);
+        mix_color(wet, parcel, 1.0 - smooth(60.0, 170.0, fp))
+    } else if env.wet > 0.003 && fp < 45.0 {
         let broad = pattern(world, 150.0, fp, seed.wrapping_add(741));
         let fine = if fp < 10.0 {
             pattern(world, 34.0, fp, seed.wrapping_add(742))
@@ -1017,7 +1401,7 @@ fn open_ground(
     open = mix_color(open, wet_color, 0.8 * env.wet);
     open = tint(
         open,
-        mix_color([1.0; 3], herb_tint, env.grass.max(0.3) * (1.0 - env.rock)),
+        mix_color([1.0; 3], season.herb, env.grass.max(0.3) * (1.0 - env.rock)),
     );
 
     let coastal = (1.0 - smooth(160.0, 400.0, site.shore)) * smooth(0.0, 0.15, site.openness);
@@ -1035,7 +1419,10 @@ fn open_ground(
             .map(|v| v * (1.0 + 0.035 * (drift * 1.7).clamp(-1.0, 1.0) + 0.018 * grain));
         open = mix_color(open, snow, env.snow * (1.0 - 0.35 * env.thin_snow));
     }
-    mix_color(open, base.sediment, base.beach * (1.0 - env.snow))
+    (
+        mix_color(open, base.sediment, base.beach * (1.0 - env.snow)),
+        form_slope,
+    )
 }
 
 /// Retained fields sampled in map world coordinates. Heights are relative to sea level.
@@ -1074,6 +1461,8 @@ impl LandInputs<'_> {
                 .forest
                 .map(|field| ForestTile::new(field, tile, self, season)),
             rivers: None,
+            appearance: None,
+            forest_appearance: ForestAppearance::default(),
         }
     }
 
@@ -1104,6 +1493,8 @@ pub(super) struct LandTile<'a> {
     blend: f32,
     forest: Option<ForestTile<'a>>,
     rivers: Option<&'a RiverTile>,
+    appearance: Option<&'a Appearance>,
+    forest_appearance: ForestAppearance,
 }
 
 struct Pixel {
@@ -1122,6 +1513,19 @@ struct ReferenceLight {
 }
 
 impl<'a> LandTile<'a> {
+    pub(super) fn with_appearance(
+        mut self,
+        appearance: Option<&'a Appearance>,
+        forest: ForestAppearance,
+    ) -> Self {
+        self.appearance = appearance;
+        self.forest_appearance = forest;
+        if let Some(tile) = &mut self.forest {
+            tile.brushes = appearance.is_some_and(Appearance::forest_brushes);
+        }
+        self
+    }
+
     pub(super) fn with_rivers(mut self, rivers: Option<&'a RiverTile>) -> Self {
         self.rivers = rivers;
         if let Some(forest) = &mut self.forest {
@@ -1137,14 +1541,7 @@ impl<'a> LandTile<'a> {
         } else {
             h.level(world, self.lower)
         };
-        if self.blend <= 0.001 || self.lower == h.mip_count() {
-            return low;
-        }
-        let high = h.level(world, self.lower + 1);
-        Surface {
-            height: mix(low.height, high.height, self.blend),
-            gradient: from_fn(|i| mix(low.gradient[i], high.gradient[i], self.blend)),
-        }
+        h.blend_surface(world, self.lower, self.blend, low)
     }
 
     fn height(&self, world: Point) -> f32 {
@@ -1244,7 +1641,38 @@ impl<'a> LandTile<'a> {
         if let Some(beach) = retained_beach {
             substrate.beach = beach;
         }
-        let env = temperate_environment(
+        let art = self.season.art();
+        let has_landforms = art.landforms != [0.0; 4];
+        let diagnostic = matches!(self.appearance, Some(Appearance::Diagnostic { .. }));
+        let brushes = self.appearance.is_some_and(Appearance::forest_brushes);
+        let floor_only = self.forest_appearance.floor && !self.forest_appearance.crowns;
+        let [woody, leaf, needle] = if has_landforms || diagnostic || brushes {
+            self.forest.as_ref().map_or(
+                [
+                    (substrate.woods * art.forest[0]).min(1.0),
+                    self.season.broadleaf,
+                    art.forest[1],
+                ],
+                |forest| forest.environment(world),
+            )
+        } else {
+            [0.0; 3]
+        };
+        let tended = if has_landforms || floor_only {
+            input
+                .forest
+                .and_then(|forest| forest.land_occupation())
+                .map_or(0.0, |(classes, _)| {
+                    if classes.contains(world) {
+                        occupation::tended_share(classes.classes(world))
+                    } else {
+                        0.0
+                    }
+                })
+        } else {
+            0.0
+        };
+        let env = environment(
             env_site,
             input.temperature,
             input.rainfall,
@@ -1252,6 +1680,9 @@ impl<'a> LandTile<'a> {
             bank,
             water,
             self.season,
+            woody,
+            tended,
+            floor_only,
         );
         let env = Environment {
             grass: env.grass * (1.0 - retained_beach.unwrap_or(0.0)),
@@ -1259,15 +1690,16 @@ impl<'a> LandTile<'a> {
             ..env
         };
         let micro = overview_micro(site, env, &substrate, input.seed, water);
-        let open = open_ground(
+        let (open, form_slope) = open_ground(
             env_site,
             base.gradient,
             env,
             &substrate,
             &micro,
             input.seed,
-            self.season.herb,
+            self.season,
         );
+        let ground_gradient = from_fn(|i| surface.gradient[i] + form_slope[i]);
         let gain = mix(
             0.02 + 0.43 * env.rock + 0.07 * (1.0 - env.grass),
             0.008,
@@ -1281,11 +1713,10 @@ impl<'a> LandTile<'a> {
             env.rock,
         );
         let normal = unit([
-            -surface.gradient[0] - (detail[1] + micro.slope[0] + substrate.rock_slope[0]) * gain,
-            -surface.gradient[1] - (detail[2] + micro.slope[1] + substrate.rock_slope[1]) * gain,
+            -ground_gradient[0] - (detail[1] + micro.slope[0] + substrate.rock_slope[0]) * gain,
+            -ground_gradient[1] - (detail[2] + micro.slope[1] + substrate.rock_slope[1]) * gain,
             1.0,
         ]);
-        #[cfg(test)]
         let ao = (1.0
             - (0.10 * (-detail[0] * 12.0).max(0.0)
                 + 0.09 * (substrate.rock_cavity + micro.cavity) * (1.0 - env.snow))
@@ -1310,7 +1741,62 @@ impl<'a> LandTile<'a> {
             roughness,
             ..MaterialSample::default()
         };
-        let occupation = input.forest.map(|forest| forest.occupation(world));
+        let closed = tint(substrate.closed, rgb(art.canopy));
+        let woods = (substrate.woods * art.forest[0]).min(1.0);
+        let skip_occupation = self.appearance.is_some_and(|appearance| {
+            let site = if matches!(appearance, Appearance::Multiscale { .. }) {
+                site
+            } else {
+                env_site
+            };
+            appearance.apply_land(
+                LandContext {
+                    site,
+                    seed: input.seed,
+                    temperature: input.temperature,
+                    rainfall: input.rainfall,
+                    open: substrate.open,
+                    closed,
+                    woods: if self.forest_appearance.floor {
+                        woods
+                    } else {
+                        0.0
+                    },
+                    flats: substrate.flats,
+                    beach: substrate.beach,
+                    sediment: substrate.sediment,
+                    diagnostic: DiagnosticSample {
+                        temperature: env.temperature,
+                        sand: env.sand,
+                        clay: env.clay,
+                        organic: env.organic,
+                        mineral: env.mineral,
+                        rock: env.rock,
+                        moisture: env.moisture,
+                        grass: env.grass,
+                        woody: woody * (1.0 - env.bare) * (1.0 - water),
+                        leaf,
+                        needle,
+                        glacier: env.perennial,
+                    },
+                },
+                &mut material,
+            )
+        });
+        let neural = matches!(self.appearance, Some(Appearance::Neural));
+        let variant_substrate =
+            neural || matches!(self.appearance, Some(Appearance::Multiscale { .. }));
+        let macro_sample = material;
+        let (open, floor) = if variant_substrate {
+            (material.albedo, 1.0)
+        } else {
+            (open, floor)
+        };
+        let occupation = if skip_occupation {
+            None
+        } else {
+            input.forest.map(|forest| forest.occupation(world))
+        };
         let occupation_site = occupation::Site {
             world,
             footprint: fp,
@@ -1321,44 +1807,85 @@ impl<'a> LandTile<'a> {
             snow: env.snow,
             floor,
             micro: micro.tone,
-            gradient: surface.gradient,
+            gradient: ground_gradient,
         };
-        let paint = occupation.and_then(|sample| {
-            let (classes, detail) = input.forest?.land_occupation()?;
-            occupation::paint(
-                classes,
-                detail,
-                [sample.open, sample.woods],
-                &occupation_site,
-                open,
-            )
-        });
+        let paint = occupation
+            .filter(|_| !variant_substrate)
+            .and_then(|sample| {
+                let (classes, detail) = input.forest?.land_occupation()?;
+                occupation::paint(
+                    classes,
+                    detail,
+                    [sample.open, sample.woods],
+                    &occupation_site,
+                    open,
+                )
+            });
         if let Some(paint) = &paint {
             paint.apply(&occupation_site, &mut material);
         }
-        let resolved_crown = self.forest.as_ref().map_or(0.0, |forest| {
-            forest.apply(
-                world,
-                ForestMaterial {
-                    open,
-                    occupied_open: paint.as_ref().map_or(open, |paint| paint.guide(open)),
-                    paint: paint.as_ref(),
-                    occupation: occupation.unwrap_or_default(),
-                    closed: substrate.closed,
-                    woods: substrate.woods,
-                    flats: substrate.flats,
-                    sediment: substrate.sediment,
-                    floor,
-                    beach: substrate.beach,
-                    water,
-                    bare: env.bare,
-                    gradient: surface.gradient,
-                    temperature: env.temperature,
-                },
+        if floor_only && !skip_occupation {
+            let [cover, needle] = env.regional_forest;
+            let available =
+                (1.0 - tended) * (1.0 - water) * (1.0 - env.bare) * (1.0 - substrate.beach);
+            super::forest::apply_regional_forest(
                 &mut material,
-                cache,
-            )
-        });
+                closed,
+                cover * available,
+                needle,
+                env.temperature,
+                self.season,
+            );
+        }
+        let resolved_crown = self
+            .forest
+            .as_ref()
+            .filter(|_| !skip_occupation && self.forest_appearance.crowns)
+            .map_or(0.0, |forest| {
+                forest.apply(
+                    world,
+                    ForestMaterial {
+                        open,
+                        occupied_open: paint.as_ref().map_or(open, |paint| paint.guide(open)),
+                        paint: paint.as_ref(),
+                        occupation: occupation.unwrap_or_default(),
+                        closed,
+                        woods,
+                        flats: substrate.flats,
+                        sediment: substrate.sediment,
+                        floor,
+                        beach: substrate.beach,
+                        water,
+                        bare: env.bare,
+                        gradient: ground_gradient,
+                        temperature: env.temperature,
+                    },
+                    &mut material,
+                    cache,
+                )
+            });
+        if neural {
+            super::variants::blend_neural_forest(macro_sample, &mut material, fp);
+        }
+        if self.season.zone == Some(ClimateZone::Temperate)
+            && self.appearance.is_none()
+            && paint.is_none()
+        {
+            // Unresolved ground pores darken the diffuse substrate at map scale.
+            let ground_ambient = mix(1.0, 0.978, smooth(1.5, 5.0, fp) * (1.0 - env.snow));
+            material.albedo = material
+                .albedo
+                .map(|v| v * ground_ambient * mix(ao, 1.0, 0.5));
+        }
+        let paper_wash = if matches!(self.appearance, Some(Appearance::PaperWash { .. })) {
+            self.forest
+                .as_ref()
+                .map_or_else(PaperContext::default, |forest| {
+                    forest.paper_context(world, woods)
+                })
+        } else {
+            PaperContext::default()
+        };
         Pixel {
             site: LandSite {
                 world,
@@ -1374,6 +1901,8 @@ impl<'a> LandTile<'a> {
                 beach: substrate.beach,
                 water_coverage: water,
                 resolved_crown: Some(resolved_crown),
+                woodland_cover: if brushes { woody } else { 0.0 },
+                paper_wash,
             },
             material,
             #[cfg(test)]
@@ -1496,4 +2025,6 @@ pub struct LandSite {
     /// lighting input. A standalone water sample can supply its cover through
     /// the material sample instead.
     pub resolved_crown: Option<f32>,
+    pub woodland_cover: f32,
+    pub paper_wash: PaperContext,
 }

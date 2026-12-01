@@ -3,8 +3,9 @@
 use super::{ApiResult, CLIENT_PROBE, Reply, Session, Sessions, decode, socket_gone};
 use magna_urbis_core::material::{
     ConfiguredMaterial, HeightEncoding, MaterialRecipe, MaterialSourceBuilder, RegisteredSource,
-    SourceIdentity, TileRequest,
+    MaterialIdentity, SourceIdentity, TileRequest,
 };
+use magna_urbis_core::material::brushes::{BrushClearance, BrushOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -96,6 +97,11 @@ enum Operation {
         #[serde(default)]
         key_only: bool,
     },
+    BrushStamps {
+        source_handle: u32,
+        material_identity: MaterialIdentity,
+        options: BrushOptions,
+    },
     Release {
         source_handle: u32,
     },
@@ -114,6 +120,7 @@ enum RasterKind {
     Occupation,
     LandDetail,
     Beach,
+    Cave,
 }
 
 impl RasterKind {
@@ -129,6 +136,7 @@ impl RasterKind {
             Self::Occupation => ("occupation", 4, false),
             Self::LandDetail => ("landDetail", 4, false),
             Self::Beach => ("beach", 1, false),
+            Self::Cave => ("cave", 1, false),
         }
     }
 }
@@ -170,6 +178,9 @@ pub(crate) fn handle(body: &[u8], sessions: &Mutex<Sessions>) -> ApiResult<Reply
             configure(sessions, &session, source_handle, recipe, height_encoding)
         }
         Operation::Tile { request, key_only } => tile(sessions, &session, request, key_only, bytes),
+        Operation::BrushStamps { source_handle, material_identity, options } => {
+            brush_stamps(sessions, &session, source_handle, material_identity, options, bytes)
+        }
         Operation::Release { source_handle } if bytes.is_empty() => {
             release(sessions, &session, source_handle)
         }
@@ -437,6 +448,37 @@ fn tile(
         return Err(SUPERSEDED.into());
     }
     frame(reply.header, reply.bytes)
+}
+
+fn brush_stamps(
+    sessions: &Mutex<Sessions>,
+    id: &str,
+    source_handle: u32,
+    material_identity: MaterialIdentity,
+    options: BrushOptions,
+    bytes: &[u8],
+) -> ApiResult<Reply> {
+    if bytes.len() > MAX_CAPSULE_BYTES {
+        return Err("Brush clearance geometry exceeds the transport budget.".into());
+    }
+    let revision = {
+        let entry = existing(sessions, id)?;
+        let state = entry.lock().map_err(|_| "Material session unavailable.")?;
+        retained(&state, source_handle)?
+            .revision
+            .clone()
+            .ok_or("Material source is unconfigured.")?
+    };
+    if revision.prepared.material_identity() != material_identity {
+        return Err(SUPERSEDED.into());
+    }
+    let geometry: BrushClearance = decode(bytes)?;
+    let disconnect = Disconnect::new();
+    let stamps = revision.prepared.brush_stamps(options, &geometry, || {
+        revision.cancelled.load(Ordering::Relaxed) || disconnect.as_ref().is_some_and(Disconnect::gone)
+    }).map_err(|error| error.to_string())?;
+    let bytes = stamps.packed().into_iter().flat_map(f32::to_le_bytes).collect();
+    frame(json!({ "sourceHandle": source_handle, "materialIdentity": material_identity }), bytes)
 }
 
 fn release(sessions: &Mutex<Sessions>, id: &str, handle: u32) -> ApiResult<Reply> {

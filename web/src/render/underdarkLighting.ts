@@ -1,3 +1,4 @@
+import { isUnderdarkBiome } from '../gen/biomes';
 import { ambienceLook } from './style/ambience';
 
 /** Display-only inhabited period: underground, day means lamps on; the cave never gets sunlight. */
@@ -13,6 +14,6 @@ export function underdarkLightingLook<T extends { underdark?: boolean; townGlow?
 
 /** The map and its 3D view share the same town lamps. */
 export function underdarkSceneLook(biome: string | undefined, ambience: 'day' | 'night', towns: readonly { center: { x: number; y: number }; radius?: number }[] = []) {
-  const underdark = biome === 'underdark';
+  const underdark = isUnderdarkBiome(biome);
   return underdarkLightingLook({ underdark, townGlow: underdark ? Float32Array.from(towns.slice(0, 16).flatMap(s => [s.center.x, s.center.y, Math.max(120, (s.radius ?? 200) * 1.6)])) : undefined }, ambience);
 }

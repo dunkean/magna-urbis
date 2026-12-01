@@ -91,7 +91,7 @@ export class AppearancePasses {
       const moats = nativeCitiesOf(world)
         .map(city => moatEnvelopeKey(city.layouts))
         .join('|');
-      map.input = () => ({ r, revisions: scene.revisions, layers, mode: ground.mode(), effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
+      map.input = () => ({ r, revisions: scene.revisions, layers, mode: ground.mode(), material: ground.materialPassKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
       map.paper = terrainStyle(r.styleId, r.palette.colors).palette.paper;
       // What the ground shader itself lays under and around the map (setLook `background`): the live ground tiles' paper.
       map.groundPaper = terrainStyle(r.ground.style, r.palette.colors).palette.paper;
@@ -131,10 +131,7 @@ export class AppearancePasses {
         ran = await map.passes.run(keys, runners, GROUND_PASSES);
         // Start city plan preparation once the ground producer has its inputs.
         // The live plan's paint hooks read water and semantics when the view draws.
-        const [mapPasses, city] = await Promise.allSettled([
-          map.passes.run(keys, runners, MAP_PASSES),
-          map.passes.run(keys, runners, ['city']),
-        ]);
+        const [mapPasses, city] = await Promise.allSettled([map.passes.run(keys, runners, MAP_PASSES), map.passes.run(keys, runners, ['city'])]);
         if (mapPasses.status === 'rejected') throw mapPasses.reason;
         if (city.status === 'rejected') throw city.reason;
         ran.push(...mapPasses.value, ...city.value);
@@ -158,8 +155,8 @@ export class AppearancePasses {
       view.endAppearanceChange();
     }
     map.stats.style = r.ground.style;
-    map.stats.renderer = ground.ownsSatelliteMaterial ? 'Rust Satellite tiles + city' : ground.gpuActive ? 'GPU ground + city' : 'Raster ground + city';
-    map.stats.terrainBackend = ground.ownsSatelliteMaterial ? 'wasm-material' : ground.gpuActive ? terrainRendererBackend(ground.gpu!) : 'cpu';
+    map.stats.renderer = ground.ownsMaterialGround ? 'Rust material tiles + city' : ground.gpuActive ? 'GPU ground + city' : 'Raster ground + city';
+    map.stats.terrainBackend = ground.ownsMaterialGround ? ground.materialBackend : ground.gpuActive ? terrainRendererBackend(ground.gpu!) : 'cpu';
   }
 }
 

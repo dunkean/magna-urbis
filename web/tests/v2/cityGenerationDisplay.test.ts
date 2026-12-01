@@ -418,6 +418,7 @@ describe('V2 city generation and display', () => {
   });
   it('lists light presets beside their full versions and changes only their quality', () => {
     expect(PRESET_OPTIONS.map(o => o.value)).toEqual([...PRESET_IDS.filter(id => !isHiddenPreset(id)), 'custom']);
+    expect(compositionMessages[PRESET_OPTIONS.find(o => o.value === 'painted-map')!.label]).toEqual({ en: 'Painted map', fr: 'Carte peinte' });
     for (const base of ['satellite', 'parchment'] as const) {
       const full = presetComposition(base),
         light = presetComposition(`${base}-light`);
@@ -651,7 +652,7 @@ describe('V2 city generation and display', () => {
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: retained }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(r.composition.networks.roads, `${style} ${target}`).toMatchObject({ look: roadLook, visible: false });
-        expect(r.composition.networks.water, `${style} ${target}`).toMatchObject({ look: satellite ? 'natural' : 'ink', visible: true });
+        expect(r.composition.networks.water, `${style} ${target}`).toMatchObject({ look: satellite || style === 'painted-map' ? 'natural' : 'ink', visible: true });
         expect(r.ground.layers.water).toBe(true);
         const frame = { viewport: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, mpp: 1, dpr: 1 };
         expect(cityDrawOptions({ appearance: r, city: r.city, frame, lod: 'near', layers: r.city.layers, labelsAllowed: true, buildingAppearance: cityBuildingAppearance(r), page: { buildingsVisible: true } }).roadLook).toBe(r.composition.networks.roads.look);
@@ -737,7 +738,7 @@ describe('V2 city generation and display', () => {
     for (const style of PRESET_IDS)
       for (const target of ['view2d', 'view3d'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
-        const fences = r.composition.recipe.ground.look !== 'atlas' && r.composition.recipe.ground.look !== 'white' && r.composition.buildings.visible;
+        const fences = !['atlas', 'white', 'painted-map'].includes(r.composition.recipe.ground.look) && r.composition.buildings.visible;
         expect(r.city.layers.lotEnclosures, `${style} ${target}`).toBe(fences);
         expect(city3dPlanOptions(r).layers.lotEnclosures, `${style} ${target} 3D`).toBe(fences);
       }

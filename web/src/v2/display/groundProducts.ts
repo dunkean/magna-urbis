@@ -10,12 +10,16 @@ import { ambienceLook } from '../../render/style/ambience';
 import { rasterizeSvg as imageOf } from '../../render/svgRaster';
 import type { MaterialRasterContext } from '../../../../rust/bridge/terrainMaterialContext';
 import type { World } from '../../gen/types';
+import type { ResolvedAppearance } from '../../render/appearanceRecipe';
+import type { V2Settings } from '../contracts';
 import { forestCanopyAt, setRoadCanopy } from '../../render/roadStyle';
 import { v2DisplayForestAsync, v2ForestOccupationParts, withBuildingOccupationAsync } from '../displayForest';
 import { localEditRegions } from '../localEditRegion';
+import { fingerprintBytes } from '../terrainFingerprint';
 import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { activityScene } from '../activitySites';
 import { terrainStyle } from '../../render/terrainStyle';
+import { brushClearance, brushOptions, brushTint, type StampProduct } from '../../render/live/stampProducts';
 import { renderTerrainPixels } from '../../render/raster';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { moonlightSvg } from '../../render/materialLook';
@@ -31,7 +35,9 @@ import { fantasyClearance, prepareFantasyRaster, type FantasyRaster } from '../.
 import { BackgroundJob, passKeys } from '../passes/pass';
 import { getDisplayQuality, reportDisplayRenderer, type ResolvedDisplayQuality } from '../../render/displayQuality';
 import type { GroundTileRenderer, RasterGroundTiles } from '../../render/live/contract';
-import { satelliteLight } from '../../render/live/satelliteLight';
+import { materialLight } from '../../render/live/materialLight';
+import { styleStack } from '../../render/style/spec';
+import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
 import { nativeCitiesOf } from '../nativeProducts';
 import { retainTerrainDisplayPreparation } from '../displayPrep';
@@ -53,9 +59,9 @@ import { patchBackgroundCapture } from '../../ui/terrain/backgroundCapture';
 import { renderWaterRings } from '../../render/renderWaterShader';
 import { growRect } from '../../render/cartography/geometry';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../../render/displayReport';
-import { SatelliteTiles } from './satelliteTiles';
-import { satelliteMaterial, satelliteSource, satelliteTerrainSource } from './satelliteInputs';
-import type { SatelliteMaterial, SatelliteSource } from './satelliteTileProtocol';
+import { MaterialTiles } from './materialTiles';
+import { materialCaveRaster, materialConfiguration, materialSource, materialSourceIdentity, materialTerrainSource } from './materialInputs';
+import type { MaterialConfiguration, MaterialSource } from './materialTileProtocol';
 
 /** `image`: the 2D base, with the crowns of a hidden relief. */
 type BaseRaster = { image?: HTMLCanvasElement; fantasy?: FantasyRaster };
@@ -70,12 +76,16 @@ function prepareGroundOccupation(world: World, region?: Parameters<typeof withBu
   return { coverage, full };
 }
 
-/** Prepare world-derived Satellite fields while the Minimal view is on screen. */
-export function warmSatelliteFields(world: World, terrain: TerrainData): void {
+/** Prepare retained material inputs while the Minimal view is on screen. */
+export function warmMaterialFields(world: World, terrain: TerrainData): void {
   if (isUnderdarkBiome(world.options.biome)) return;
   void prepareGroundOccupation(world).full.catch(() => {});
   retainTerrainDisplayPreparation(world);
-  satelliteTerrainSource(terrain);
+  void materialSourceIdentity(materialTerrainSource(terrain, world.terrain), materialWorldId(world, terrain));
+}
+
+function materialWorldId(world: World, terrain: TerrainData): string {
+  return fingerprintBytes(new TextEncoder().encode(JSON.stringify(['v2-ground', world.seed, terrain.x, terrain.y, terrain.width])));
 }
 
 export class GroundProducts implements Ground {
@@ -85,11 +95,17 @@ export class GroundProducts implements Ground {
   gpuActive = false;
   private gpuUnavailable: boolean;
   private uploaded?: TerrainData;
-  private satellite?: SatelliteTiles;
-  private satellitePreparation?: Promise<void>;
-  private satelliteInput?: { terrain: TerrainData; forest?: ForestField; occupation?: ForestOccupation; source: SatelliteSource };
-  private satelliteLook?: { terrain: TerrainData; key: string; material: SatelliteMaterial };
-  satelliteRivers?: Float32Array;
+  private tiles?: MaterialTiles;
+  private materialInput?: { terrain: TerrainData; world: World; key: string; source: MaterialSource; occupation?: ForestOccupation };
+  private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; key: string; configuration?: MaterialConfiguration };
+  private materialPatch?: Promise<void>;
+  private materialPatchAbort?: AbortController;
+  materialPresentedRevision?: number;
+  private rootPresentation?: { revision: number; resolve: () => void };
+  materialRivers?: Float32Array;
+  stampProduct?: StampProduct;
+  private stampWork?: Promise<void>;
+  private stampPlan?: { world: World; source: MaterialSource; key: string; plan: Promise<Float32Array>; abort: AbortController };
   /** Terrain raster (CPU relief, sea): natural content, whole map. */
   base?: HTMLCanvasElement;
   /** Illustrated grounds: washes and stamps painted on canvas over `base` (web/src/ui/fantasyRaster.ts). */
@@ -116,22 +132,94 @@ export class GroundProducts implements Ground {
   rasterContext(): MaterialRasterContext | undefined {
     return this.materialContext?.gl.isContextLost() ? undefined : this.materialContext;
   }
-  get ownsSatelliteMaterial(): boolean {
-    const r = this.map.resolved;
-    return !!r && r.target === 'view2d' && r.ground.style === 'render-v2' && r.ground.layers.relief && !this.map.canvasSatellite && this.map.exportLayers.terrain !== false && !isUnderdarkBiome(this.map.world?.options.biome);
+  private get material(): MaterialConfiguration | undefined {
+    const { resolved: r, native: terrain, world, settings } = this.map;
+    if (!r || r.target === 'export' || !terrain || !world || !settings || this.map.canvasSatellite || this.map.exportLayers.terrain === false) return undefined;
+    const water = this.map.exportLayers.water !== false && r.ground.layers.water && r.composition.networks.water.visible;
+    const held = this.materialLook;
+    if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water) return held.configuration;
+    const effective = displayTerrainSettings(settings, world.mapSize);
+    const stack = styleStack(r);
+    const cities = nativeCitiesOf(world);
+    const moats = cities.map(city => moatEnvelopeKey(city.layouts)).join('|');
+    const key = JSON.stringify([
+      stack?.material,
+      stack?.passes.find(pass => pass.id === 'stamps')?.inputs,
+      stack?.passes.find(pass => pass.id === 'cave')?.inputs.settings,
+      stack?.quality.effective,
+      r.ground.style,
+      effective.climateZone,
+      climateOf(effective),
+      effective.hydrology?.riverMode,
+      water,
+      moats,
+    ]);
+    const configuration = held?.terrain === terrain && held.world === world && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world.seed, cities, water, moats);
+    this.materialLook = { appearance: r, terrain, world, settings, water, key, configuration };
+    return configuration;
+  }
+
+  get materialPassKey(): string | undefined {
+    return this.material ? this.materialLook?.key : undefined;
+  }
+
+  get ownsMaterialGround(): boolean {
+    return !!this.material;
+  }
+
+  get ownsMaterialWater(): boolean {
+    const style = styleStack(this.map.resolved)?.material;
+    return !!this.material && !!this.map.layers().water && style?.kind === 'physical' && !!style.water;
+  }
+
+  get ownsMaterialCaverns(): boolean {
+    const recipe = this.material?.recipe;
+    const terrain = this.map.native;
+    return !!terrain && ((recipe?.kind === 'physical' && recipe.terrain?.kind === 'cavern') || (recipe?.kind === 'paper' && !!recipe.paper.cavern)) && !!materialCaveRaster(terrain, this.map.world?.terrain);
+  }
+
+  get ownsMaterialStamps(): boolean {
+    return this.material?.recipe.kind === 'illustration';
+  }
+
+  get materialBackend() {
+    return this.tiles?.backend;
+  }
+
+  get materialRevision(): number | undefined {
+    return this.ownsMaterialGround ? this.tiles?.contentRevision() : undefined;
+  }
+
+  materialEvidence(revision: number) {
+    return this.tiles?.evidence(revision);
+  }
+
+  noteMaterialPresented(revision = this.tiles?.presentedPreviewRevision()): void {
+    if (revision === undefined || revision < 0 || !this.ownsMaterialGround) return;
+    this.materialPresentedRevision = revision;
+    const pending = this.rootPresentation;
+    if (!pending || pending.revision !== revision) return;
+    this.rootPresentation = undefined;
+    performance.mark('material:provisional-presented', { detail: { revision, request: this.map.request?.id } });
+    pending.resolve();
+  }
+
+  private cancelMaterialPatch(): void {
+    this.materialPatchAbort?.abort();
+    this.materialPatchAbort = this.materialPatch = this.rootPresentation = undefined;
   }
 
   /** The terrain draws on the GPU when it can; the CPU raster otherwise. Evaluated lazily: the terrainData pass may demote it. */
   mode(): 'gpu' | 'cpu' {
     const r = this.map.resolved!;
-    if (this.map.canvasSatellite || this.ownsSatelliteMaterial) return 'cpu';
+    if (this.map.canvasSatellite || this.ownsMaterialGround) return 'cpu';
     if (r.target === 'view2d' && r.ground.traits.satelliteVariant > 0 && !requestedTerrainBackend() && prefersCpuSatelliteGround()) return 'cpu';
     return this.map.exportLayers.terrain !== false && r.ground.layers.relief && !isFantasyStyle(r.ground.style) && !this.gpuUnavailable ? 'gpu' : 'cpu';
   }
   preparePrograms(): Promise<void> {
     const request = this.map.request,
       gpu = this.gpuActive ? this.gpu : undefined;
-    const work = this.ownsSatelliteMaterial ? this.satellitePreparation?.then(() => this.satellite?.ready()) ?? Promise.resolve() : gpu ? gpu.variantReady() : Promise.resolve();
+    const work = this.ownsMaterialGround ? (this.tiles?.ready() ?? Promise.resolve()) : gpu ? gpu.variantReady() : Promise.resolve();
     const pending = (this.programWork = work.then(
       () => {
         if (this.programWork !== pending || this.map.request !== request) return;
@@ -197,7 +285,7 @@ export class GroundProducts implements Ground {
   rollback(gpuWasActive: boolean): void {
     this.gpuActive = gpuWasActive && !!this.gpu;
     this.forestUpdate.cancel();
-    this.satellitePreparation = undefined;
+    this.cancelMaterialPatch();
   }
   /** GPU: context, height/cave/water-surface textures (once per terrain product). CPU: nothing. */
   async terrainDataPass(): Promise<void> {
@@ -295,11 +383,15 @@ export class GroundProducts implements Ground {
   async terrainLookPass(displayLight?: boolean): Promise<void> {
     this.dropBackground();
     this.terrainPaintLook = undefined;
-    if (this.ownsSatelliteMaterial) {
-      this.satelliteLookPass();
+    const material = this.material;
+    if (material) {
+      this.materialLookPass(material);
       return;
     }
-    this.satellitePreparation = undefined;
+    this.cancelMaterialPatch();
+    this.tiles?.dispose();
+    this.tiles = this.materialInput = this.materialPresentedRevision = undefined;
+    this.clearStamps();
     if (this.gpuActive) {
       this.base = undefined;
       this.fantasy = undefined;
@@ -425,80 +517,134 @@ export class GroundProducts implements Ground {
     }
   }
 
-  private satelliteLookPass(): void {
+  private materialLookPass(material: MaterialConfiguration): void {
     const map = this.map,
       terrain = map.native!,
       world = map.world!,
       r = map.resolved!,
       settings = map.settings!,
-      effective = displayTerrainSettings(settings, world.mapSize);
-    const satellite = (this.satellite ??= new SatelliteTiles(
+      stack = styleStack(r)!;
+    this.cancelMaterialPatch();
+    const tiles = (this.tiles ??= new MaterialTiles(
       () => {
-        if (map.disposed || !this.ownsSatelliteMaterial) return;
-        this.base = this.satellite?.preview() ?? this.base;
+        if (map.disposed || !this.ownsMaterialGround) return;
+        this.base = tiles.preview();
         map.invalidate();
       },
       error => {
-        if (map.disposed || !this.ownsSatelliteMaterial) return;
+        if (map.disposed || !this.ownsMaterialGround) return;
         this.programError = error;
+        this.cancelMaterialPatch();
         map.invalidate();
       },
     ));
+    const ground = stack.passes.find(pass => pass.id === 'ground')?.inputs;
+    const style = stack.material;
+    const cavern = material.recipe.kind === 'physical' && material.recipe.terrain?.kind === 'cavern';
+    const mode = style.kind === 'physical' && style.relief && !style.diagnostic && !cavern ? (style.land === 'neural' ? 'hillshade' : 'physical') : stack.modules.includes('hillshade') ? 'hillshade' : 'unlit';
+    const townGlow = cavern ? underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements).townGlow : undefined;
+    const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, tint: ground?.tint ? brushTint(ground.tint) : undefined, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span });
     this.fantasy = undefined;
-    this.base ??= rasterCanvas(renderTerrainPixels(world, terrainStyle(r.ground.style, r.palette.colors).palette, { pixels: 128, lighting: r.ground.lighting }));
-    const started = performance.now();
-    const occupation = this.groundOccupationProducts();
-    const occupationReady = occupation.coverage.then(occupation => {
-      performance.measure('satellite:occupation', { start: started });
-      return occupation;
-    });
-    const forestReady = v2DisplayForestAsync(world, settings, r).then(forest => {
-      performance.measure('satellite:forest', { start: started });
-      return forest;
-    });
-    const terrainSource = satelliteTerrainSource(terrain);
-    satellite.prepareTerrain(terrainSource);
-    performance.measure('satellite:terrain-input', { start: started });
-    const water = !!map.layers().water && r.composition.networks.water.visible,
-      heightMin = Math.min(0, terrain.globalMinHeight) - 4,
-      heightSpan = Math.max(0, terrain.globalMaxHeight) + 64 - heightMin,
-      key = JSON.stringify([world.seed, r.ground.season, r.ground.calendar, climateOf(effective), effective.climateZone, effective.hydrology?.riverMode, water, r.ground.lakes, r.ground.oxbows, r.composition.networks.water.waves, map.input().moats]);
-    if (this.satelliteLook?.terrain !== terrain || this.satelliteLook.key !== key) {
-      const materialStarted = performance.now();
-      this.satelliteLook = { terrain, key, material: satelliteMaterial(terrain, effective, r, world.seed, nativeCitiesOf(world), water, heightMin, heightSpan, map.input().moats) };
-      performance.measure('satellite:material-input', { start: materialStarted });
+    this.materialRivers = material.rivers;
+    const terrainSource = materialTerrainSource(terrain, world.terrain);
+    const worldId = materialWorldId(world, terrain);
+    const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;
+    const needsForest = !!stamps || stack.modules.some(module => module === 'forest' || module === 'symbols' || module === 'brushes');
+    const needsOccupation = needsForest || stack.modules.includes('occupation');
+    const fieldKey = JSON.stringify([needsForest, needsOccupation, r.keys.forest, map.input().forestEffective]);
+    const held = this.materialInput;
+    const matching = held?.terrain === terrain && held.key === fieldKey;
+    if (!matching) this.base = undefined;
+    const source = matching ? held.source : terrainSource;
+    const patch = material.recipe.kind !== 'flat' && needsOccupation && (!matching || held.world !== world);
+    const root = tiles.configure(source, worldId, material, light, patch);
+    noteDisplayRenderer('ground', tiles.backend === 'native-material' ? 'Rust native tiles + WebGL2 light' : 'Rust WASM tiles + WebGL2 light');
+    if (!stamps || patch) this.clearStamps();
+    if (!patch) {
+      if (stamps) this.planStamps(tiles, source, world, settings, r, root, matching ? held.occupation : undefined);
+      return;
     }
-    const { material } = this.satelliteLook;
-    this.satelliteRivers = material.rivers;
-    const light = satelliteLight(r.ground.lighting, ambienceLook(r.composition.ambience).moonlight, heightMin, heightSpan);
-    const detail = occupation.full.then(merged => {
-      performance.measure('satellite:holdings', { start: started });
-      const field = merged?.detail;
-      return field && { x: field.x, y: field.y, width: field.width, n: field.n, data: field.rgba };
+
+    const started = performance.now();
+    const cancel = (this.materialPatchAbort = new AbortController());
+    const revision = tiles.contentRevision();
+    const presented = new Promise<void>((resolve, reject) => {
+      this.rootPresentation = { revision, resolve };
+      cancel.signal.addEventListener('abort', () => reject(cancel.signal.reason), { once: true });
     });
-    void detail.catch(() => {});
-    const preparation = Promise.all([forestReady, occupationReady]).then(([forest, occupation]) => {
-      if (map.disposed || this.satellitePreparation !== preparation || !this.ownsSatelliteMaterial) return;
-      setRoadCanopy(forest, occupation);
-      const held = this.satelliteInput;
-      if (held?.terrain !== terrain || held.forest !== forest || held.occupation !== occupation) {
-        this.satelliteInput = { terrain, forest, occupation, source: satelliteSource(terrainSource, forest, occupation) };
-      }
-      performance.measure('satellite:inputs', { start: started });
-      satellite.configure(this.satelliteInput!.source, material, key, light, detail);
-      this.base = satellite.preview() ?? this.base;
-      map.invalidate();
-    });
-    this.satellitePreparation = preparation;
-    void preparation.catch(() => {});
-    noteDisplayRenderer('ground', 'Rust WASM tiles + WebGL2 light');
+    const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);
+    const occupation = this.groundOccupationProducts().full;
+    const work = (this.materialPatch = Promise.all([root, presented, forest, occupation])
+      .then(async ([, , field, land]) => {
+        cancel.signal.throwIfAborted();
+        setRoadCanopy(field, land);
+        const source = materialSource(terrainSource, field, land);
+        this.materialInput = { terrain, world, key: fieldKey, source, occupation: land };
+        performance.measure('material:retained-inputs', { start: started });
+        const patched = tiles.configure(source, worldId, material, light);
+        if (stamps) this.planStamps(tiles, source, world, settings, r, patched, land);
+        await patched;
+      })
+      .then(
+        () => {
+          if (this.materialPatch !== work) return;
+          this.materialPatch = this.materialPatchAbort = undefined;
+          map.invalidate();
+        },
+        error => {
+          if (this.materialPatch !== work || cancel.signal.aborted) return;
+          this.cancelMaterialPatch();
+          this.programError = error;
+          map.invalidate();
+        },
+      ));
   }
+
+  private clearStamps(): void {
+    this.stampPlan?.abort.abort();
+    this.stampPlan = this.stampProduct = this.stampWork = undefined;
+  }
+
+  private planStamps(tiles: MaterialTiles, source: MaterialSource, world: World, settings: V2Settings, appearance: ResolvedAppearance, root: Promise<unknown>, occupation?: ForestOccupation): void {
+    const stack = styleStack(appearance)!;
+    const pass = stack.passes.find(pass => pass.id === 'stamps')!;
+    const { temperature, precipitation } = climateOf(displayTerrainSettings(settings, world.mapSize));
+    const options = brushOptions(pass.inputs, { temperature, rainfall: precipitation }, stack.quality.effective === 'full');
+    const key = JSON.stringify(options);
+    if (this.stampPlan?.world !== world || this.stampPlan.source !== source || this.stampPlan.key !== key) {
+      this.clearStamps();
+      const abort = new AbortController();
+      const plan = root.then(() => {
+        abort.signal.throwIfAborted();
+        return tiles.brushStamps(options, brushClearance(world, occupation), abort.signal);
+      });
+      this.stampPlan = { world, source, key, plan, abort };
+    }
+    const candidate = this.stampPlan;
+    const work = (this.stampWork = candidate.plan.then(
+      plan => {
+        if (this.stampWork !== work || this.map.world !== world || !this.ownsMaterialStamps || this.map.disposed) return;
+        this.stampProduct = { atlas: pass.inputs.atlas, plan, size: options.size, tint: brushTint(pass.inputs.tint), holdings: occupation?.detail };
+        this.stampWork = undefined;
+        this.map.invalidate();
+      },
+      error => {
+        if (this.stampWork !== work || candidate.abort.signal.aborted || this.map.disposed) return;
+        this.clearStamps();
+        this.programError = error;
+        this.map.invalidate();
+      },
+    ));
+  }
+
   private terrainPaintLook?: TerrainLook;
   private woodsOwnership?: { look: TerrainLook; quality: ResolvedDisplayQuality; gpuLight: boolean; live: boolean; capture: boolean };
 
   /** Paper woods are submitted only when this draw has a brush-enabled mode-zero ground program. */
   ownsPaperWoods(capturing = false): boolean {
     const look = this.terrainPaintLook;
+    const material = styleStack(this.map.resolved)?.material;
+    if (this.ownsMaterialGround) return material?.kind === 'paper' && !!material.symbols && this.map.exportLayers.landuse !== false;
     if (!this.gpuActive || !look?.treeSymbols) return false;
     const quality = getDisplayQuality(),
       gpuLight = mapGpuLight();
@@ -552,7 +698,7 @@ export class GroundProducts implements Ground {
   /** Forest update still running after set() returned (progressive display). */
   private forestUpdate = new BackgroundJob();
   get forestJob(): Promise<void> | undefined {
-    return this.forestUpdate.running;
+    return this.materialPatch ?? this.stampWork ?? this.forestUpdate.running;
   }
   private forestShown = false;
   private applyForest(gpu: TerrainRenderer, field?: ForestField, occupation?: ForestOccupation): boolean {
@@ -571,7 +717,7 @@ export class GroundProducts implements Ground {
   async forestPass(): Promise<void> {
     // The pass runs again: its key moved, an update still in flight is for an older key.
     this.forestUpdate.cancel();
-    if (this.ownsSatelliteMaterial) return;
+    if (this.ownsMaterialGround) return;
     // The natural road painter fades ways under the same canopy as the ground shader (roadStyle.ts setRoadCanopy).
     if (!this.gpuActive) {
       // Raster and Illustrated grounds carry the same forest product as the GPU ground.
@@ -612,7 +758,7 @@ export class GroundProducts implements Ground {
   }
   /** The capture already lives in a 2D canvas, independently of the renderer's drawing buffer. */
   miniGround(): HTMLCanvasElement | undefined {
-    if (this.ownsSatelliteMaterial) return this.satellite?.preview();
+    if (this.ownsMaterialGround) return this.tiles?.preview();
     if (!this.gpuActive || this.programWork || this.programError) return undefined;
     if (this.forestJob) return this.backgroundImage;
     const gpu = this.gpu!,
@@ -645,7 +791,7 @@ export class GroundProducts implements Ground {
    * neither can draw the map (passes running, an illustrated ground). */
   groundTiles(): GroundTileRenderer | undefined {
     if (this.map.canvasSatellite) return undefined;
-    if (this.ownsSatelliteMaterial) return this.programError || !this.satellite?.ready() ? undefined : this.satellite;
+    if (this.ownsMaterialGround) return this.programError || !this.tiles?.ready() ? undefined : this.tiles;
     const ground = this.gpu as Partial<RasterGroundTiles> | undefined;
     if (this.gpuActive) return ground?.renderWorldTile && ground.contentRevision ? (ground as RasterGroundTiles) : undefined;
     const r = this.map.resolved;
@@ -685,7 +831,9 @@ export class GroundProducts implements Ground {
     };
   })();
   dispose(): void {
-    this.satellite?.dispose();
+    this.cancelMaterialPatch();
+    this.clearStamps();
+    this.tiles?.dispose();
     this.gpu?.dispose();
     if (this.ownsMaterialContext) this.materialContext?.gl.getExtension('WEBGL_lose_context')?.loseContext();
     this.materialContext = undefined;

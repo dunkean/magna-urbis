@@ -34,10 +34,13 @@
  * the building volume in front of the ground, else the ground point), and its picture is the compositor's frame read
  * back (`capture`).
  */
+import { isUnderdarkBiome } from '../../gen/biomes';
+import { styleStack } from '../../render/style/spec';
 import { traceStyle } from '../../render/style/trace';
 import { createLiveCompositor, type LiveCompositor } from '../../render/live/compositor';
 import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
+import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
 import type { LiveCityEnv, LiveLayer } from '../../render/live/contract';
 import type { CanvasRenderer } from '../../render/canvas';
@@ -64,6 +67,7 @@ import type { TerrainRenderer } from '../../ui/terrainRenderer';
 import type { NativeCityMap } from '../nativeCityMap';
 import { reportDrawnLabels } from '../drawnLabels';
 import type { DisplayParts } from './contract';
+import { materialCaveRaster } from './materialInputs';
 import type { MapState } from './mapState';
 import type { DisplayReadiness } from './readiness';
 import { SETTLE_MS, type ViewMotion } from './viewMotion';
@@ -71,6 +75,18 @@ import { type CaveSection, WorldVolumes } from './worldVolumes';
 import { machineDecision, reportMachineCompositor } from '../machineTier';
 import { volumeTownBuildings } from '../../render/cityDrawOptions';
 import { noteDisplayFallback } from '../../render/displayReport';
+
+/** Gallery products may have a different resolution from the compositor's relief grid. */
+function sectionMask({ n, data }: { n: number; data: Uint8Array }, side: number): Uint8Array {
+  if (n === side) return data;
+  const mask = new Uint8Array(side * side);
+  const scale = n / side;
+  for (let y = 0; y < side; y++) {
+    const row = Math.floor((y + 0.5) * scale) * n;
+    for (let x = 0; x < side; x++) mask[y * side + x] = data[row + Math.floor((x + 0.5) * scale)];
+  }
+  return mask;
+}
 
 /** Why the composed view waits (`blocked`): the ground layer has no tile yet. Its baking goes on while it waits. */
 export const GROUND_WARMING = 'ground warming';
@@ -133,6 +149,7 @@ export class ComposedView {
   private owners: { gpu?: TerrainRenderer; material?: boolean; terrain?: TerrainData; cartography?: CanvasRenderer; city?: NativeCityMap; text?: boolean; volumes?: boolean; /** The ground layer had a renderer to bake from. */ ground?: boolean } = {};
   /** The compositor's canvas and the exact canvases are in the page. */
   private onPage = false;
+  private stamps?: StampLayer;
   /** Off the page, waiting for the first tile of the ground layer: its baking goes on. */
   private warming = false;
   /** The overlay canvas in the page (the cartography pass may swap the cartography's). */
@@ -161,7 +178,7 @@ export class ComposedView {
 
   /** The relief of the terrain on display, for the camera and the draped ground; made again for another terrain or
    * vertical exaggeration. */
-  private heights?: { terrain: TerrainData; roof: number | undefined; data: Float32Array; section?: CaveSection; relief: TerrainHeights };
+  private heights?: { terrain: TerrainData; cave?: Uint8Array; roof: number | undefined; data: Float32Array; section?: CaveSection; relief: TerrainHeights };
   /** Pitch and yaw of the last frame (0, 0: the top view). */
   private pitch = 0;
   private yaw = 0;
@@ -224,25 +241,24 @@ export class ComposedView {
     const terrain = this.map.native;
     if (!terrain) return undefined;
     const exaggeration = this.map.resolved?.city.exaggeration ?? 1;
-    const underdark = this.map.world?.options.biome === 'underdark',
-      grid = terrain.field ?? { n: terrain.resolution, data: terrain.height, cave: terrain.caveMask };
-    // Underdark: the relief is the cave's section model, rock cut at the roof of its chamber (the appearance's roof).
-    const roof = underdark && grid.cave ? underdarkCavernOf(this.map.resolved?.composition.recipe).roof : undefined;
-    if (this.heights?.terrain !== terrain || this.heights.roof !== roof || this.heights.relief.exaggeration !== exaggeration) {
-      // Another exaggeration keeps the section: only the roof clearance or the terrain cuts it again.
-      const kept = this.heights?.terrain === terrain && this.heights.roof === roof ? this.heights : undefined,
-        field = kept || roof === undefined ? undefined : cavernField({ x: 0, y: 0, width: terrain.width, n: grid.n, data: grid.data, cave: grid.cave }, roof),
-        section = kept ? kept.section : field && { field, raw: new TerrainHeights(grid.data, grid.n, terrain.width, -Infinity, 1) },
-        data = kept?.data ?? (field ? cavernSectionHeights(grid.data, field) : grid.data);
-      // The sea covers what lies below its level; the Underdark is drawn down to its floors.
-      // A coast traced from the field (v2/terrainProjection.ts) carries its shore detail in the mesh too.
-      const shore = !underdark && !!terrain.field && !terrain.caveMask.length && !(terrain.field.floor > 0) && (this.map.world?.terrain.seaFraction ?? 0) > 0;
-      const relief = new TerrainHeights(data, grid.n, terrain.width, underdark ? -Infinity : 0, exaggeration, shore);
-      // The cave's rock is solid for a flyer: only it stops him (render/world/navigation.ts).
-      if (section) relief.solidAt = (x, y) => cavernTexelAt(section.field, x, y, 0) > 0.5;
-      this.heights = { terrain, roof, data, section, relief };
-    }
-    return this.heights.relief;
+    const underdark = isUnderdarkBiome(this.map.world?.options.biome),
+      grid = terrain.field ?? { n: terrain.resolution, data: terrain.height },
+      cave = underdark ? materialCaveRaster(terrain, this.map.world?.terrain) : undefined;
+    // Underdark: the relief is the cave's section model, rock cut at the roof of its chamber.
+    const roof = cave ? underdarkCavernOf(this.map.resolved?.composition.recipe).roof : undefined;
+    const held = this.heights;
+    const kept = held?.terrain === terrain && held.cave === cave?.data && held.roof === roof ? held : undefined;
+    if (kept?.relief.exaggeration === exaggeration) return kept.relief;
+    // Another exaggeration keeps the section. A different roof or mask rebuilds it.
+    const field = kept || !cave || roof === undefined ? undefined : cavernField({ x: 0, y: 0, width: terrain.width, n: grid.n, data: grid.data, cave: sectionMask(cave, grid.n) }, roof);
+    const section = kept ? kept.section : field && { field, raw: new TerrainHeights(grid.data, grid.n, terrain.width, -Infinity, 1) };
+    const data = kept?.data ?? (field ? cavernSectionHeights(grid.data, field) : grid.data);
+    // The sea covers what lies below its level. The Underdark is drawn down to its floors.
+    const shore = !underdark && !!terrain.field && !terrain.caveMask.length && !(terrain.field.floor > 0) && (this.map.world?.terrain.seaFraction ?? 0) > 0;
+    const relief = new TerrainHeights(data, grid.n, terrain.width, underdark ? -Infinity : 0, exaggeration, shore);
+    if (section) relief.solidAt = (x, y) => cavernTexelAt(section.field, x, y, 0) > 0.5;
+    this.heights = { terrain, cave: cave?.data, roof, data, section, relief };
+    return relief;
   }
   /** The section cut the relief of an Underdark map was made from, and its heights before the cut. */
   private caveSection(): CaveSection | undefined {
@@ -257,11 +273,14 @@ export class ComposedView {
     return this.pitch !== 0 || this.yaw !== 0;
   }
 
+  private get quality() {
+    return styleStack(this.map.resolved)?.quality.effective ?? getDisplayQuality();
+  }
   private get presentation() {
-    return LIVE_LOOK_QUALITY[this.map.resolved?.quality ?? 'full'];
+    return LIVE_LOOK_QUALITY[this.quality];
   }
   private liveRatio(dpr: number): number {
-    return liveLookPixelRatio(dpr, this.map.resolved?.quality);
+    return liveLookPixelRatio(dpr, this.quality);
   }
   /** Why this frame cannot be composed (undefined: it can). Creates the compositor and its layers on the way. */
   blocked(view: View, w: number, h: number, dpr: number): string | undefined {
@@ -270,18 +289,17 @@ export class ComposedView {
     if (performance.now() < this.refusedUntil) return 'no hardware WebGL2';
     const r = map.resolved;
     if (!r || !map.world) return 'no map';
-    if (r.target !== 'view2d') return 'not the 2D view';
-    if (ground.fantasy || isFantasyStyle(r.ground.style)) return 'illustrated ground';
+    if (r.target !== 'view2d' && !ground.ownsMaterialGround) return 'not the 2D view';
+    if (!ground.ownsMaterialGround && (ground.fantasy || isFantasyStyle(r.ground.style))) return 'illustrated ground';
     // The GPU terrain renderer, or the CPU raster of a look without relief (GroundProducts.groundTiles).
-    if (!ground.groundTiles() && (!ground.ownsSatelliteMaterial || ground.programError)) return 'CPU ground';
+    if (!ground.groundTiles() && (!ground.ownsMaterialGround || ground.programError)) return 'CPU ground';
     const live = (this.live ??= createLiveCompositor({
       invalidate: map.compose,
       quality: getDisplayQuality,
       refineAtRest: () => this.presentation.refineAtRest,
       relief: () => this.relief(),
       mapSize: () => map.world?.mapSize ?? 0,
-      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited ||
-        (!!map.request && !map.request.has('visible-complete')),
+      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited || (!!map.request && !map.request.has('visible-complete')),
     }));
     if (!live) {
       noteDisplayFallback('2D view: fallback view', 'no hardware WebGL2 context for the compositor');
@@ -300,8 +318,8 @@ export class ComposedView {
     clearTimeout(this.restoreTimer);
     this.restoreTimer = undefined;
     try {
-      this.syncLayers(live);
       this.volumes.setTilted(isTilted(view));
+      this.syncLayers(live);
       if (this.volumeBuildings || isTilted(view)) {
         this.buildings?.prepareProgram();
         this.volumes.refresh();
@@ -322,7 +340,7 @@ export class ComposedView {
     // The miniature's capture stands in for the top view only; a tilted frame draws no stand-in.
     const ratio = this.liveRatio(dpr);
     if (!live.layerReady('ground', view, w, h, ratio)) {
-      if (ground.ownsSatelliteMaterial) {
+      if (ground.ownsMaterialGround) {
         // A ready worker root only needs uploading. Give it a slice in this frame while the compositor is warming.
         live.advanceLayer('ground', REST_SLICE_MS);
         if (!live.layerReady('ground', view, w, h, ratio)) return GROUND_WARMING;
@@ -352,7 +370,7 @@ export class ComposedView {
       { ground, cartography, town } = this.parts;
     // One ground layer per terrain and renderer: the baked tiles of another terrain must never show under this one (a
     // stale tile is only a fair stand-in for the same terrain in another look).
-    const material = ground.ownsSatelliteMaterial;
+    const material = ground.ownsMaterialGround;
     if (owners.gpu !== ground.gpu || owners.terrain !== map.native || owners.material !== material) {
       owners.gpu = ground.gpu;
       owners.terrain = map.native;
@@ -379,6 +397,13 @@ export class ComposedView {
     const baking = !!ground.groundTiles();
     if (baking && !owners.ground) live.invalidateLayer('ground');
     owners.ground = baking;
+    if (ground.ownsMaterialStamps) {
+      if (!this.stamps) live.setLayer('stamps', (this.stamps = createStampLayer(gl, map.compose)));
+      this.stamps.setContent(ground.stampProduct);
+    } else if (this.stamps) {
+      live.setLayer('stamps', undefined);
+      this.stamps = undefined;
+    }
     // One text layer for the page: it reads the placement of whichever cartography is current.
     if (!owners.text) {
       owners.text = true;
@@ -662,7 +687,7 @@ export class ComposedView {
     live.setLayerShown('text', !atOrAbove('text', this.shownFrom));
     live.setLayerShown('city', (this.volumeBuildings || !exactCity) && (map.exportLayers.city !== false || map.exportLayers.streets !== false), this.volumeBuildings && exactCity);
     live.setLayerShown('buildings', map.exportLayers.city !== false);
-    live.draw(view, w, h, ratio, moving);
+    const drawn = live.draw(view, w, h, ratio, moving);
     // Ground tiles not baked yet (the first frames of a map or of a look) and nothing to stand in for them: the
     // whole-map capture of the miniature does, uploaded once, and the frame is composed again in this task.
     const baked = liveStats().layers.ground;
@@ -673,6 +698,7 @@ export class ComposedView {
         live.draw(view, w, h, ratio, moving);
       }
     }
+    if (drawn && typeof baked?.presentedRevision === 'number' && !baked.materialPending) ground.noteMaterialPresented(baked.presentedRevision);
     if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
     // The rivers are in this frame: the vector water raster, or the GPU ground's own once the tiles of the view are baked
     // (a coarse tier, a stand-in or a tile of the previous map may not show them).
@@ -805,9 +831,10 @@ export class ComposedView {
   /** Of the overlay, the town and the names: the lowest whose live layer is not its picture at rest for this view and
    * cannot become it (`exact`), and below it the lowest whose live layer is still preparing it (`awaited`). */
   private restPlan(live: LiveCompositor, view: View, w: number, h: number, ratio: number, cityOn: boolean): { exact?: ExactLayer; awaited?: ExactLayer } {
-    const { cartography, town } = this.parts;
+    const { cartography, town, ground } = this.parts;
     let awaited: ExactLayer | undefined;
     for (const layer of EXACT_LAYERS) {
+      if (layer === 'overlay' && ground.ownsMaterialStamps) continue;
       // Without a cartography there is no overlay and no name to paint; a hidden town has nothing to paint either.
       if (layer === 'city' ? !cityOn || !town.city : !cartography.renderer) continue;
       if (!this.presentation.refineAtRest) {
@@ -874,13 +901,16 @@ export class ComposedView {
   /** Pending work that only concerns the view on screen: the picture at rest, a live layer preparing it, the town paint. */
   pendingViewOnly(): number {
     const visibleVolumes = !!this.volumeBuildings && this.map.exportLayers.city !== false;
-    const volumes = Number((this.tilted || visibleVolumes) && this.volumes.pending())
-      + Number(this.tilted && !!this.live?.layerPending('buildings'))
-      + Number(visibleVolumes && !this.buildings?.presented());
+    const volumes = Number((this.tilted || visibleVolumes) && this.volumes.pending()) + Number(this.tilted && !!this.live?.layerPending('buildings')) + Number(visibleVolumes && !this.buildings?.presented());
     const forest = !!(this.tilted && this.live?.active() && this.trees?.pendingPresentation());
     // A completed paint job still owes its final presentation frame. Tilted and fallback frames do not use `rest`.
     const picture = !this.tilted && this.live?.active() && (this.rest === 'due' || this.rest === 'painting');
-    return Number(this.motion.restOwed) + Number(!!this.awaited) + Number(this.townPending) + Number(!!picture) + volumes + Number(forest);
+    const stats = liveStats();
+    const ground = this.onPage ? this.parts.ground : undefined;
+    const revision = ground?.materialRevision;
+    const rootPending = revision !== undefined && stats.layers.ground?.presentedRevision !== revision;
+    const stampsPending = !!ground?.stampProduct && stats.layers.stamps?.ready === false && !stats.errors?.stamps;
+    return Number(rootPending) + Number(stampsPending) + Number(this.motion.restOwed) + Number(!!this.awaited) + Number(this.townPending) + Number(!!picture) + volumes + Number(forest);
   }
   /** Overlay rasters the exact overlay paint still waits for (none when the overlay at rest is the live layer). */
   pendingOverlay(): number {
@@ -922,5 +952,6 @@ export class ComposedView {
     this.live = undefined;
     this.buildings = undefined;
     this.trees = undefined;
+    this.stamps = undefined;
   }
 }

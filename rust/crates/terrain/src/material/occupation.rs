@@ -20,6 +20,15 @@ const BUILDING: usize = 8;
 const LANE: usize = 9;
 const MARSH: usize = 10;
 
+pub(super) fn tended_share(classes: [f32; 13]) -> f32 {
+    classes[FIELD]
+        + classes[ORCHARD]
+        + classes[GARDEN]
+        + classes[TOWN]
+        + classes[BUILDING]
+        + classes[LANE]
+}
+
 pub(super) struct Site {
     pub world: Point,
     pub footprint: f32,

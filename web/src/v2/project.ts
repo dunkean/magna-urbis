@@ -1,4 +1,5 @@
 import type { Options, World } from '../gen/types';
+import { BIOME_NAMES } from '../gen/biomes';
 import type { V2Settings, V2Project } from './contracts';
 import { V2_ENGINE_VERSION } from './cache';
 import { CULTURES, SITE_ARCHETYPES, WALL_STYLES } from '../gen/options';
@@ -37,7 +38,7 @@ function validateOptions(o: unknown, partial = false): asserts o is Options {
     style: ['parchment', 'atlas'],
     walls: ['auto', 'yes', 'no', 'none', 'single', 'double'],
     castle: ['auto', 'yes', 'no'],
-    biome: ['temperate', 'forest', 'desert', 'steppe', 'tropical', 'tundra', 'underdark'],
+    biome: BIOME_NAMES,
   })) {
     if (!partial && ['size', 'relief', 'coast', 'river', 'style', 'walls', 'castle'].includes(key) && o[key] === undefined) throw new Error(`Paramètre manquant : ${key}`);
     checkEnum(o[key], values, key);

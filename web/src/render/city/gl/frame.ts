@@ -373,7 +373,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     const first = Math.min(streets.strokes.firstWithRank[maxRank], crossings ? streets.strokes.firstWithRank[0] : Infinity);
     // Casing, soft edge or shoulder width of the frame's street paint (the look's streetEdgePx; none far).
     const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets ? 'soft' : 'ink';
-    const s = { edgePx: lod === 'far' ? 0 : streetEdgePx(mode, lod) * (mode === 'ink' ? Math.max(1, o.live?.emphasis ?? 1) : 1), inner: 1, minPx: 1, maxRank, crossings };
+    const edgePx = lod === 'far' && !(mode === 'ink' && paletteLook.street) ? 0 : streetEdgePx(mode, lod, !!paletteLook.street);
+    const s = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, o.live?.emphasis ?? 1) : 1), inner: 1, minPx: 1, maxRank, crossings };
     if (d.streetCasing) strokes(streets, first, 0, s, softStreets && streetSurface);
     if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
       useStroke(texturedP);

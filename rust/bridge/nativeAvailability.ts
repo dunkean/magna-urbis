@@ -115,7 +115,8 @@ async function sendOnce(runtime: ExecutionRuntime, path: string, init: RequestIn
     const reason = cancelled();
     return reason !== undefined ? { error: reason } : { timedOut: controller.signal.aborted };
   }
-  if (!response.body) {
+  // Some browser engines expose an empty stream for a 204. Response cannot rewrap it at that status.
+  if (!response.body || response.status === 204 || response.status === 205 || response.status === 304) {
     stopTimer();
     return { response };
   }

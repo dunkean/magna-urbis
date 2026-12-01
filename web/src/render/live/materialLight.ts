@@ -13,9 +13,11 @@ export interface MaterialLight extends RoofSun {
   mode?: 'physical' | 'hillshade' | 'unlit';
   /** Optional display-space multiply for illustrated sheets. */
   tint?: readonly [number, number, number];
+  /** World x, y and radius triples for the live top-view cavern lamps. */
+  townGlow?: Float32Array;
 }
 
-export function materialLight(lighting: TerrainLighting, presentation: Pick<MaterialLight, 'mode' | 'night' | 'tint' | 'heightMin' | 'heightSpan'>): MaterialLight {
+export function materialLight(lighting: TerrainLighting, presentation: Pick<MaterialLight, 'mode' | 'night' | 'tint' | 'townGlow' | 'heightMin' | 'heightSpan'>): MaterialLight {
   return { ...roofSceneSun(lighting), ...presentation, exaggeration: lighting.exaggeration };
 }
 
@@ -125,6 +127,20 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
   return gradeMaterial(rgb);
 }`;
 
+/** Tilt uses the existing cave scenery lamps. Top view pools warm light around inhabited sites. */
+export const MATERIAL_CAVE_LAMPS_GLSL = `
+uniform int uMaterialLampCount;
+uniform vec3 uMaterialLamps[16];
+vec3 lightCavernTowns(vec3 rgb, vec2 world) {
+  float glow = 0.;
+  for (int i = 0; i < uMaterialLampCount; ++i) {
+    vec3 lamp = uMaterialLamps[i];
+    vec2 d = (world - lamp.xy) / max(lamp.z, 1.);
+    glow += exp(-.9 * dot(d, d));
+  }
+  return rgb + vec3(.20, .12, .05) * min(glow, 1.2);
+}`;
+
 export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGLProgram) {
   const sun = gl.getUniformLocation(program, 'uMaterialSun'),
     mode = gl.getUniformLocation(program, 'uMaterialMode'),
@@ -132,7 +148,9 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     relief = gl.getUniformLocation(program, 'uMaterialRelief'),
     steps = gl.getUniformLocation(program, 'uMaterialSteps'),
     night = gl.getUniformLocation(program, 'uMaterialNight'),
-    tint = gl.getUniformLocation(program, 'uMaterialTint');
+    tint = gl.getUniformLocation(program, 'uMaterialTint'),
+    lampCount = gl.getUniformLocation(program, 'uMaterialLampCount'),
+    lamps = gl.getUniformLocation(program, 'uMaterialLamps[0]');
   return (light: MaterialLight, quality: 'full' | 'light'): void => {
     gl.uniform4f(sun, ...light.direction, light.strength);
     gl.uniform3f(fill, ...light.fill);
@@ -141,6 +159,10 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     gl.uniform1i(steps, light.strength > 0 ? (quality === 'light' ? 4 : 8) : 0);
     gl.uniform1i(night, Number(light.night));
     gl.uniform3f(tint, light.tint?.[0] ?? 1, light.tint?.[1] ?? 1, light.tint?.[2] ?? 1);
+    if (lampCount) {
+      gl.uniform1i(lampCount, (light.townGlow?.length ?? 0) / 3);
+      if (light.townGlow?.length) gl.uniform3fv(lamps, light.townGlow);
+    }
   };
 }
 

@@ -408,7 +408,10 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
         c = face.surface === 'roof' ? t.roof : t.wall;
       }
     }
-    if (face.surface === 'roof' && appearance.diagnostic === 'none' && appearance.colors?.building && !(ink.crafted && (id?.startsWith('city3d:detail:') || explicitDetailPaint))) c = rgb(appearance.colors.building);
+    const stone = appearance.diagnostic === 'none' && building.id.startsWith('city3d-wall:') ? appearance.stoneWall : undefined;
+    if (stone && id === 'city3d:wall:stone') c = rgb(stone.fill);
+    else if (stone && face.surface === 'roof' && id === 'city3d:cover:tile') c = rgb(building.id.includes(':tower:') ? stone.tower : stone.gate);
+    else if (face.surface === 'roof' && appearance.diagnostic === 'none' && appearance.colors?.building && !(ink.crafted && (id?.startsWith('city3d:detail:') || explicitDetailPaint))) c = rgb(appearance.colors.building);
     const tree = /^city3d:tree:(crown|trunk)$/.exec(id ?? ''); // switch treeHouseGreens: forest greens, whatever the colour mode
     if (tree) c = rgb(tm?.[1].length === 6 ? `#${tm[1]}` : tree[1] === 'crown' ? '#5f8247' : '#4b5a36'); // a canopy layer may carry its own green
     if (id === 'city3d:water') c = rgb('#' + (tm?.[1] ?? '8aaeb8'));
@@ -564,7 +567,7 @@ export function buildingBatches(
     const mapper = craftedHouse ? houseSurfaceMapper(building) : undefined;
     const glow = house && !textured ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
     litWalls.length = litOpenings.length = 0;
-    const canInk = paint.roofInk && house && appearance.diagnostic === 'none';
+    const canInk = paint.roofInk && (house || (!!appearance.stoneWall && building.id.startsWith('city3d-wall:'))) && appearance.diagnostic === 'none';
     // Colour mode: the paint of the building's faces. The world view writes colour slots instead.
     const ink = slots ? undefined : buildingInk(building, paint);
     const paintFace = (face: BuildingTriangle, edges = 0, snow = 0, share = 0): void => {

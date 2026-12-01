@@ -366,13 +366,16 @@ export const WALL_CORE = 0.45;
 /** A town wall as a thick line broken at its gates, with its towers. */
 export function wallLook(kind: string, palette: CityPalette, lod: CityLod, mpp: number): WallLook {
   const palisade = kind === 'palisade',
-    ink = cityPaletteLook(palette).engravedPlan?.ink,
+    look = cityPaletteLook(palette),
+    ink = look.engravedPlan?.ink,
+    stone = look.stoneWall,
+    outlined = !palisade && (lod !== 'far' || !!stone),
     thick = Math.max(palisade ? 2 : 3.5, wallMinPx(lod) * mpp);
   return {
     thick,
-    outer: palisade ? '#72533a' : (ink?.wall ?? '#4b443b'),
-    inner: !palisade && lod !== 'far' ? { color: ink?.wallFill ?? '#b6a793', share: WALL_CORE } : undefined,
-    tower: !palisade && lod !== 'far' ? { radius: Math.max(thick * 0.95, 2.2 * mpp), fill: ink?.tower ?? '#5a5248', stroke: ink?.wall ?? '#2f2a24', strokePx: 0.6 } : undefined,
+    outer: palisade ? '#72533a' : (stone?.edge ?? ink?.wall ?? '#4b443b'),
+    inner: outlined ? { color: stone?.fill ?? ink?.wallFill ?? '#b6a793', share: WALL_CORE } : undefined,
+    tower: outlined ? { radius: Math.max(thick * 0.95, 2.2 * mpp), fill: stone?.tower ?? ink?.tower ?? '#5a5248', stroke: stone?.dark ?? ink?.wall ?? '#2f2a24', strokePx: 0.6 } : undefined,
   };
 }
 

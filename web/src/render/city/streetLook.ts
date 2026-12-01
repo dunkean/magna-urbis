@@ -39,6 +39,8 @@ export function streetInk(role: string, rank: number, palette: CityPalette): { f
     return { fill: ink, casing: ink };
   }
   if (role === 'mole') return { fill: quayFill('stone'), casing: '#2b2015' }; // stone port works: dark outline, legible zoomed out
+  const street = cityPaletteLook(palette).street;
+  if (street) return { fill: street.fill, casing: street.casing };
   if (!!cityPaletteLook(palette).flatInk) return { fill: '#6b5640', casing: '#3c3024' };
   if (isBoardwalk(role)) return { fill: '#b49a6d', casing: '#514431' };
   const engraved = cityPaletteLook(palette).engravedPlan?.ink;
@@ -77,7 +79,7 @@ const NATURAL_STREET_FLOOR_PX = 1.1;
 /** How streets are painted in a frame: a tone of the ground, a translucent wash, or the ink of the plan. */
 export type StreetMode = 'natural' | 'soft' | 'ink';
 /** Width of the casing (ink), soft edge (wash) or shoulder (natural, before its 9 % of the street width) on each side, CSS px. */
-export const streetEdgePx = (mode: StreetMode, lod: CityLod): number => (mode === 'natural' ? (lod === 'mid' ? 0.9 : 1.4) : mode === 'soft' ? (lod === 'mid' ? 0.8 : 1.1) : lod === 'far' ? 0 : lod === 'mid' ? 0.7 : 0.9);
+export const streetEdgePx = (mode: StreetMode, lod: CityLod, cased = false): number => (mode === 'natural' ? (lod === 'mid' ? 0.9 : 1.4) : mode === 'soft' ? (lod === 'mid' ? 0.8 : 1.1) : lod === 'far' ? (cased ? 0.55 : 0) : lod === 'mid' ? 0.7 : 0.9);
 /** Casing of bridges and moles on each side: metres, at least 1.4 px. */
 const deckEdge = (mpp: number): number => Math.max(1.2, 1.4 * mpp);
 
@@ -281,14 +283,16 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
     add(body, soft.fill, w2, soft.alpha, 'butt');
     return { mode: 'soft', strokes };
   }
+  const street = cityPaletteLook(f.streetPalette ?? f.palette).street;
   const deck = s.role === 'bridge' || s.role === 'mole',
-    edge = deck ? deckEdge(mpp) : px(streetEdgePx('ink', lod)),
+    edge = deck ? deckEdge(mpp) : px(streetEdgePx('ink', lod, !!street)),
     cap = 'butt' as const;
   const bodyPaint: StreetPaint = !custom && f.roadLook !== 'ink' && f.textured ? { material: streetLayer(s.role, s.rank), fallback: ink.fill } : ink.fill;
   const inkEdge = edge * Math.max(1, f.emphasis),
-    inkAlpha = Math.min(1, emphasisAlpha(f.emphasis));
-  if (surfaceOk()) return { mode: 'ink', strokes, surface: { w, edge: inkEdge, casing: edge > 0 ? { paint: ink.casing, alpha: inkAlpha } : undefined, fill: { paint: bodyPaint, alpha: inkAlpha } } };
-  if (edge > 0) add('casing', ink.casing, w2 + 2 * inkEdge, inkAlpha, cap);
+    inkAlpha = Math.min(1, emphasisAlpha(f.emphasis)),
+    casingAlpha = inkAlpha * ((!night && !deck ? street?.casingAlpha : undefined) ?? 1);
+  if (surfaceOk()) return { mode: 'ink', strokes, surface: { w, edge: inkEdge, casing: edge > 0 ? { paint: ink.casing, alpha: casingAlpha } : undefined, fill: { paint: bodyPaint, alpha: inkAlpha } } };
+  if (edge > 0) add('casing', ink.casing, w2 + 2 * inkEdge, casingAlpha, cap);
   add(body, bodyPaint, w2, inkAlpha, cap);
   const look: StreetLook = { mode: 'ink', strokes };
   if (s.role === 'bridge' && w2 > px(3.5)) look.rails = { paint: ink.casing, width: Math.max(0.25, px(0.55)), offset: w2 / 2 - Math.max(0.4, px(0.8)) };

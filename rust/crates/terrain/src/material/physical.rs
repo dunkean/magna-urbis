@@ -3,12 +3,15 @@ use super::{
     climate::Season,
     forest::CrownCache,
     planes::write_rows,
+    variants::{Appearance, ForestAppearance},
     water::{self, WaterMaterial},
 };
 
 pub(super) fn render(
     land: &LandInputs<'_>,
     season: Season,
+    appearance: Option<&Appearance>,
+    forest: ForestAppearance,
     water: &WaterMaterial<'_>,
     tile: Tile,
     encoding: HeightEncoding,
@@ -18,7 +21,9 @@ pub(super) fn render(
 ) -> Result<(), MaterialError> {
     let sampler = land
         .tile_with_season(tile, season)
+        .with_appearance(appearance, forest)
         .with_rivers(water.rivers());
+    let autumn = (-(std::f32::consts::TAU * season.date).sin()).max(0.0);
     write_rows(
         planes,
         tile,
@@ -26,9 +31,16 @@ pub(super) fn render(
         parallel,
         cancelled,
         |world, cache: &mut CrownCache| {
-            let (site, sample) = sampler.sample(world, cache);
+            let (site, mut sample) = sampler.sample(world, cache);
             if site.inside {
-                water::apply(water, site, sample)
+                if let Some(appearance) = appearance {
+                    appearance.finish_land(site, land.seed, autumn, &mut sample);
+                }
+                let mut wet = water::apply(water, site, sample);
+                if let Some(appearance) = appearance {
+                    appearance.finish_water(sample, &mut wet);
+                }
+                wet
             } else {
                 sample
             }
@@ -68,6 +80,8 @@ pub fn bake_water_tile(
     render(
         land,
         Season::new(land.season),
+        None,
+        ForestAppearance::default(),
         water,
         tile,
         encoding,

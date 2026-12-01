@@ -141,6 +141,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     // fallback's ground alone: its picture of the overlay, the town and the names would leave the screen when the
     // compositor takes over, and the map must only ever add to what it shows (paper, ground, water, overlay, town, names).
     this.fallback.draw(view, w, h, dpr, moved, now, blocked === GROUND_WARMING && !this.started);
+    if (blocked !== GROUND_WARMING) this.parts.ground.noteMaterialPresented();
     this.notePresented(now);
   }
   /** Notes the view in charge, and tells the viewer through the element whether it draws a tilted camera. */
@@ -185,7 +186,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   }
   stylePresentation() {
     if (this.frozen || (this.presented && this.presented.request !== this.map.request?.id)) return { presenter: 'previous-frame' } as const;
-    if (this.captured && !isTilted(this.captured.view)) return { presenter: 'capture', exact: this.exact.paintedLayers.get(this.captureCanvas) } as const;
+    if (this.captured && !isTilted(this.captured.view) && !this.parts.ground.ownsMaterialGround) return { presenter: 'capture', exact: this.exact.paintedLayers.get(this.captureCanvas) } as const;
     if (this.presented?.presenter === 'composed') return { presenter: 'composed', layers: this.composed.styleLayers() } as const;
     if (this.presented?.presenter === 'fallback') return { presenter: 'fallback', exact: this.fallback.styleLayers() } as const;
     return { presenter: 'none' } as const;
@@ -238,10 +239,9 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed.contentChanged(ran, before);
   }
   /** Flatten the currently presented map layers, redrawing non-preserved GPU buffers in this task. */
-  snapshot(): HTMLCanvasElement | undefined {
+  snapshot(canvas = document.createElement('canvas')): HTMLCanvasElement | undefined {
     const sources = this.current()?.frozenSources();
     if (!sources?.length) return undefined;
-    const canvas = document.createElement('canvas');
     canvas.width = Math.max(...sources.map(source => source.width));
     canvas.height = Math.max(...sources.map(source => source.height));
     if (!canvas.width || !canvas.height) return undefined;
@@ -313,6 +313,8 @@ export class MapView implements AppearanceListener, ViewStatus {
     // A tilted view is the compositor's frame read back: the exact renderers paint the top view only.
     if (isTilted(frame.view)) {
       if (this.presenter !== 'composed' || !this.composed.capture(frame.view, frame.w, frame.h, frame.dpr, canvas)) return;
+    } else if (this.presenter === 'composed' && this.parts.ground.ownsMaterialGround) {
+      if (!this.snapshot(canvas)) return;
     } else this.exact.paint(canvas, frame.view, frame.w, frame.h, frame.dpr, { stepwise: false, groundBeneath: false });
     canvas.style.cssText = `position:absolute;left:0;top:0;z-index:1;width:${frame.w}px;height:${frame.h}px`;
     this.element.append(canvas);

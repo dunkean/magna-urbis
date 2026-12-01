@@ -16,7 +16,7 @@ vi.mock('../../src/render/style/trace', () => ({ traceStyle: true }));
 const view = { cx: 128, cy: 128, scale: 1 };
 const canvas = () => Object.assign(mockCanvas(256, 256).canvas, { dataset: {} as DOMStringMap }) as HTMLCanvasElement;
 
-function setup() {
+function setup(target: 'view2d' | 'export' = 'view2d') {
   vi.stubGlobal('document', { createElement: canvas });
   const map = new MapState(
     () => {},
@@ -26,7 +26,7 @@ function setup() {
   );
   const settings = (map.settings = defaultSettings());
   const world = (map.world = fakeWorld({ mapSize: 256, buildings: 0, streets: 0, landAreas: 0 }));
-  map.resolved = resolveStyle({ style: 'parchment', composition: presetComposition('parchment-light') }, { mapStyle: 'parchment' }, { nativeCities: false }, 'view2d');
+  map.resolved = resolveStyle({ style: 'parchment', composition: presetComposition('parchment-light') }, { mapStyle: 'parchment' }, { nativeCities: false }, target);
   map.native = { width: world.mapSize, resolution: 8, globalMinHeight: 0, globalMaxHeight: 10 } as typeof map.native;
   const ground = new GroundProducts(map, () => {}, false);
   const parts = {
@@ -45,8 +45,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('switches paper woods from a light live overlay to full-quality capture ground and back', async () => {
-  const { map, parts, exact } = setup();
+it('switches paper woods between the stepwise overlay and full-quality exact export ground', async () => {
+  const { map, parts, exact } = setup('export');
   const { ground, cartography } = parts;
   ground.gpuActive = true;
   ground.gpu = { setLook: vi.fn(), setView: vi.fn(), drawMs: 1.1, redrawForCapture: () => Object.assign(ground.gpuCanvas.dataset, { mapVariant: '0.0.01', mapVariantReady: '1' }) } as unknown as typeof ground.gpu;

@@ -1,6 +1,6 @@
 import type { PresetSpec } from '../spec';
 
-// Satellite material with paper wash, parchment lettering and custom water inks.
+// The Painted Satellite stack selects the physical paper wash and replays its authored sea ink.
 export const preset = {
   embed: { button: 'painted', progress: 'Rendering painted satellite…', studio: true, sharedTown: {} },
   farTownSilhouette: true,

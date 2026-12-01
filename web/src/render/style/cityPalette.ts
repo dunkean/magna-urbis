@@ -1,5 +1,6 @@
 import type { CityPalette } from '../city/model/contract';
 import { atlasTownQuarters } from './styles/atlas';
+import { city as paintedMap } from './styles/painted-map';
 import { parchmentTownHatch, parchmentTownInk, parchmentTownSnow, parchmentWallTones } from './styles/parchment';
 export { nightTownInk } from './styles/parchment-night';
 
@@ -10,6 +11,9 @@ export const defaultTownHatch = parchmentTownHatch;
 export interface CityPaletteLook {
   engravedPlan?: { ink: TownInk; snow: typeof parchmentTownSnow; wall: typeof parchmentWallTones };
   flatInk?: { wall: typeof parchmentWallTones; block: string; parcel: string };
+  stoneWall?: typeof parchmentWallTones;
+  street?: Readonly<{ fill: string; casing: string; casingAlpha: number }>;
+  planRoofsAtOverview?: true;
   moat: { water: string; edge: string; dam: string; earth?: string };
   glacis: { fill: string; fillAlpha: number; edge: string; edgeAlpha: number };
   monochrome?: true;
@@ -47,6 +51,7 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
   terrain: { ...DEFAULT, naturalMaterials: true, snowBreakup: 1, streetPalette: 'parchment' },
   atlas: { ...DEFAULT, quarterColors: atlasTownQuarters, roofWash: 0.12 },
   growth: { ...DEFAULT, roofWash: 0.06 },
+  'painted-map': paintedMap,
 };
 
 export const cityPaletteLook = (palette: string | undefined): CityPaletteLook => (palette && CITY_PALETTES[palette as CityPalette]) || DEFAULT;

@@ -1,11 +1,17 @@
 //! Retained world material tiles in world coordinates. The presenter applies live lighting.
 
+pub mod brushes;
+mod cavern;
 mod climate;
 mod forest;
 mod ground_detail;
+mod hillshade;
+mod hypsometry;
 mod identity;
 mod land;
 mod occupation;
+pub mod painted_map;
+pub mod paper;
 mod physical;
 mod planes;
 mod raster;
@@ -14,9 +20,13 @@ mod relief;
 mod sampling;
 mod snow;
 mod source;
+mod symbols;
 mod tile;
+mod variants;
 pub mod water;
 
+pub use cavern::CavernRecipe;
+pub use climate::{ClimateZone, PhysicalTerrain, SeasonCalendar};
 pub use forest::ForestField;
 pub use identity::{MaterialIdentity, SourceIdentity};
 pub use land::{LandInputs, LandSite};
@@ -26,6 +36,7 @@ pub use recipe::{ClimateRecipe, MaterialRecipe, RECIPE_SCHEMA_VERSION, WaterReci
 pub use relief::HeightPyramid;
 pub use source::{MaterialSourceBuilder, RegisteredSource};
 pub use tile::{Tile, TileRequest};
+pub use variants::{Appearance, Diagnostic, ForestAppearance, PaperContext};
 
 use identity::Digest;
 use planes::encode;
@@ -35,7 +46,6 @@ use sampling::{
 };
 use std::fmt;
 use std::sync::Arc;
-use water::RiverTile;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MaterialError {
@@ -77,6 +87,7 @@ pub struct ConfiguredMaterial {
     encoding: HeightEncoding,
     identity: MaterialIdentity,
     recipe_key: Digest,
+    cavern: Option<(CavernRecipe, cavern::Vault)>,
 }
 
 impl RegisteredSource {
@@ -86,9 +97,24 @@ impl RegisteredSource {
         encoding: HeightEncoding,
     ) -> Result<ConfiguredMaterial, MaterialError> {
         let sampler = recipe.prepare(encoding)?;
+        let cavern = if let Sampler::Physical(look) = &sampler {
+            look.cavern.map(|settings| {
+                let mask = self.cave().ok_or(MaterialError::InvalidSource)?;
+                let vault = cavern::Vault::new(&mask, self.land(look).height, settings.roof);
+                Ok((settings, vault))
+            }).transpose()?
+        } else {
+            None
+        };
         recipe.canonicalize();
         let mut recipe_key = Digest::new("material-recipe/1");
         recipe_key.text(recipe.module_version());
+        if let Some(version) = recipe.terrain_version() {
+            recipe_key.text(version);
+        }
+        if let Some(version) = recipe.appearance_version() {
+            recipe_key.text(version);
+        }
         recipe_key.text(&serde_json::to_string(&recipe).map_err(|_| MaterialError::InvalidRecipe)?);
         recipe_key.f32(encoding.min);
         recipe_key.f32(encoding.span);
@@ -111,6 +137,7 @@ impl RegisteredSource {
             encoding,
             identity: MaterialIdentity(revision.value()),
             recipe_key,
+            cavern,
         })
     }
 }
@@ -138,6 +165,11 @@ impl ConfiguredMaterial {
             constant_planes: [None; 3],
         };
         let bytes = match &self.sampler {
+            Sampler::Illustration(look) => brushes::render(
+                self.source.brush_inputs(), look, tile, self.encoding, parallel, &cancelled,
+            )?,
+            Sampler::Paper(look) => self.bake_paper(look, tile, parallel, &cancelled)?,
+            Sampler::PaintedMap(look) => self.bake_painted_map(look, tile, capsules, parallel, &cancelled)?,
             Sampler::Flat { albedo, height } => {
                 let sample = MaterialSample {
                     albedo: *albedo,
@@ -149,7 +181,7 @@ impl ConfiguredMaterial {
             }
             Sampler::Physical(look) => {
                 let capsules = active_capsules(look.water.visible, capsules)?;
-                let rivers = RiverTile::try_new(tile, capsules)?;
+                let rivers = look.water.rivers(tile, capsules)?;
                 if cancelled() {
                     return Err(MaterialError::Cancelled);
                 }
@@ -159,16 +191,20 @@ impl ConfiguredMaterial {
                 let mut bytes = vec![0; stride * 3];
                 let (albedo, rest) = bytes.split_at_mut(stride);
                 let (relief, masks) = rest.split_at_mut(stride);
-                physical::render(
-                    &land,
-                    look.season,
-                    &water,
-                    tile,
-                    self.encoding,
-                    [albedo, relief, masks],
-                    parallel,
-                    &cancelled,
-                )?;
+                let planes = [albedo, relief, masks];
+                if let Some((settings, vault)) = &self.cavern {
+                    let mask = self.source.cave().ok_or(MaterialError::InvalidSource)?;
+                    cavern::render(
+                        &land, &mask, vault, *settings,
+                        matches!(look.appearance, Some(Appearance::PaperWash { .. })),
+                        &water, tile, self.encoding, planes, parallel, &cancelled,
+                    )?;
+                } else {
+                    physical::render(
+                        &land, look.season, look.appearance.as_ref(), look.forest,
+                        &water, tile, self.encoding, planes, parallel, &cancelled,
+                    )?;
+                }
                 bytes
             }
         };
@@ -199,9 +235,22 @@ impl ConfiguredMaterial {
         key.u32(u32::from(request.interior_size));
         key.u32(u32::from(request.gutter));
         key.f32(request.metres_per_texel);
+        if let Sampler::Illustration(look) = &self.sampler {
+            self.source.brush_dependencies(&mut key, tile, look.wash.is_some());
+        }
+        if let Sampler::Paper(look) = &self.sampler {
+            self.source.paper_dependencies(&mut key, look, tile);
+        }
+        if let Sampler::PaintedMap(look) = &self.sampler {
+            self.painted_map_dependencies(&mut key, look, tile, capsules)?;
+        }
         if let Sampler::Physical(look) = &self.sampler {
             let capsules = active_capsules(look.water.visible, capsules)?;
             self.source.dependencies(&mut key, look, tile);
+            if let Some((_, vault)) = &self.cavern {
+                self.source.cave_dependencies(&mut key, tile);
+                vault.dependencies(&mut key, tile);
+            }
             key.u32(capsules.len() as u32);
             for capsule in capsules {
                 for &value in capsule {

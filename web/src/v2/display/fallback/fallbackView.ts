@@ -65,7 +65,7 @@ export class FallbackView {
       else this.motion.restDone();
       return;
     }
-    const previewOnly = groundOnly && this.parts.ground.ownsSatelliteMaterial;
+    const previewOnly = groundOnly && this.parts.ground.ownsMaterialGround;
     const painted = this.painted;
     if (moving && painted && painted.w === w && painted.h === h && painted.dpr === dpr) {
       const k = view.scale / painted.view.scale,

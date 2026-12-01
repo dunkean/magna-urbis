@@ -1,9 +1,10 @@
-//! Satellite water material. All inputs are season, terrain or retained
-//! surface data. The presenter lights the material using the output planes.
+//! Water surfaces, beds and ice sampled from terrain and retained hydrology.
 
+mod cave;
 mod coast;
 mod math;
 mod raster;
+mod recipe;
 mod river;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ use coast::{Coast, sea_cover};
 use math::{mix, normal, offset, pattern, rgb};
 use raster::LakeSite;
 pub use raster::{InlandWater, WaterGrid};
+pub use recipe::{RiverInks, RiverWidth, WaterLook, WaterRamp, WaterRecipe};
 pub use river::RiverTile;
 use winter::FreshIceSite;
 pub use winter::WaterClimate;
@@ -97,6 +99,8 @@ pub struct WaterMaterial<'a> {
     winter: Winter,
     rivers: Option<&'a RiverTile>,
     river_mouths: bool,
+    sea_in_material: bool,
+    look: Option<&'a WaterLook>,
 }
 
 impl<'a> WaterMaterial<'a> {
@@ -115,7 +119,22 @@ impl<'a> WaterMaterial<'a> {
             winter,
             rivers: None,
             river_mouths: false,
+            sea_in_material: true,
+            look: None,
         }
+    }
+
+    pub(super) fn with_recipe(mut self, recipe: &'a WaterRecipe) -> Self {
+        self.sea_in_material = recipe.sea_in_material;
+        self.look = recipe.look.as_ref();
+        if !self.sea_in_material || self.cave() {
+            self.coast = None;
+        }
+        self
+    }
+
+    fn cave(&self) -> bool {
+        matches!(self.look, Some(WaterLook::Cave))
     }
 
     pub fn with_rivers(mut self, rivers: &'a RiverTile, has_mouths: bool) -> Self {
@@ -152,9 +171,48 @@ struct Fresh {
     foam: f32,
     inlet: f32,
     ice: FreshIceSite,
+    bank: f32,
 }
 
 impl Water<'_> {
+    fn inks(&self) -> Option<&RiverInks> {
+        self.material.look.and_then(WaterLook::inks)
+    }
+
+    fn bed_ink(&self) -> [f32; 3] {
+        self.inks()
+            .map_or(self.material.input.palette.bed, |ink| ink.bed)
+    }
+
+    fn authored_pigment(&self, kind: Kind, bank: f32, light: f32) -> Option<[f32; 3]> {
+        let input = &self.material.input;
+        match self.material.look? {
+            WaterLook::Painted { ramp, river, .. } => {
+                let [r, g, b, weight] = input.palette.seasonal;
+                let luma = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.05);
+                let color = if kind == Kind::River {
+                    river.map(|v| v * (1.0 + 0.24 * light))
+                } else {
+                    ramp.sample(bank, input.map_width)
+                };
+                Some(std::array::from_fn(|i| {
+                    color[i] * mix(1.0, [r, g, b][i] / luma, 0.3 * weight)
+                }))
+            }
+            WaterLook::Multiscale { ramp, .. } => {
+                let depth_px = bank / self.site.footprint;
+                let shelf = 1.0 - smooth(0.0, 3.0, depth_px);
+                let rim = smooth(0.2, 0.9, depth_px) * (1.0 - smooth(1.2, 2.4, depth_px));
+                let distance = if kind == Kind::Sea { bank } else { 0.85 * bank };
+                let color = ramp.sample(distance, input.map_width);
+                let color = rgb(color, [0.16, 0.33, 0.32], shelf * 0.30);
+                let color = rgb(color, [0.40, 0.55, 0.52], rim * 0.18);
+                Some(color.map(|v| v * (1.0 + 0.06 * self.pattern(170.0, 821))))
+            }
+            WaterLook::Cave => None,
+        }
+    }
+
     fn pattern(&self, scale: f32, salt: u32) -> f32 {
         pattern(
             self.site.world,
@@ -214,6 +272,32 @@ impl Water<'_> {
 
     fn sea_color(&self, depth: f32, cover: f32) -> ([f32; 3], f32) {
         let input = &self.material.input;
+        if self.material.cave() {
+            return (
+                cave::pigment(self.site.world, self.site.footprint, depth, cover),
+                0.0,
+            );
+        }
+        let shore = || {
+            input
+                .coast_distance
+                .map_or(depth / self.slope.max(0.004), |distance| {
+                    distance.quad(self.site.world, |v| v).value().max(0.0)
+                })
+        };
+        if let Some(color) = self
+            .material
+            .look
+            .and_then(|_| self.authored_pigment(Kind::Sea, shore(), 0.0))
+        {
+            return winter::sea_ice(
+                color,
+                self.site,
+                input.seed,
+                self.material.winter.sea_state(self.site.temperature),
+                input.coarse,
+            );
+        }
         let mut color = self.optical(Kind::Sea, depth, cover);
         let t = self.site.temperature;
         if !input.coarse {
@@ -265,11 +349,7 @@ impl Water<'_> {
             )
         };
         let n = 0.6 * noise(48.0) + 0.4 * noise(11.0);
-        self.material
-            .input
-            .palette
-            .bed
-            .map(|v| v * mix(0.92, 1.05, n))
+        self.bed_ink().map(|v| v * mix(0.92, 1.05, n))
     }
 
     fn fresh_tone(&self, water: [f32; 3], share: f32) -> [f32; 3] {
@@ -340,6 +420,9 @@ impl Water<'_> {
             depth: 8.0,
             ..Fresh::default()
         };
+        if self.material.cave() {
+            return fresh;
+        }
         if matches!(input.inland, Some(InlandWater::Painted(_))) {
             if input.natural_water {
                 fresh.light = (paint[2] - 92.0 / 255.0).clamp(-0.18, 0.35);
@@ -355,7 +438,8 @@ impl Water<'_> {
                 fresh.wet
             };
             let natural = if input.natural_water { 0.72 } else { 1.0 };
-            base.albedo = rgb(base.albedo, paint, bed * solid * bare * natural);
+            let pigment = self.inks().map_or(paint, |ink| ink.bed);
+            base.albedo = rgb(base.albedo, pigment, bed * solid * bare * natural);
             fresh.wet *= 1.0 - solid;
             base.albedo = base.albedo.map(|v| v * (1.0 - 0.3 * fresh.wet * damp));
             fresh.wet *= 1.0 - damp;
@@ -365,6 +449,7 @@ impl Water<'_> {
         }
 
         if let Some(lake) = lake {
+            fresh.bank = lake.distance.max(0.0);
             // Unpainted lake coverage is the box-filtered continuous outline.
             if input.inland.is_none() {
                 fresh.depth = lake_depth(lake.distance, self.slope) * alpha;
@@ -410,6 +495,13 @@ impl Water<'_> {
         let input = &self.material.input;
         let bare = 1.0 - base.snow;
         let crown = self.crown_transmission;
+        if self.material.cave() {
+            return Fresh {
+                wet: channel.liquid * crown,
+                depth: 8.0,
+                ..Fresh::default()
+            };
+        }
         if channel.bed > 0.0 {
             let [x, y] = self.site.world;
             let q = [0.83 * x + 0.56 * y, -0.56 * x + 0.83 * y];
@@ -424,14 +516,19 @@ impl Water<'_> {
             } else {
                 0.0
             };
-            let gravel = rgb(input.palette.bed, [0.66, 0.63, 0.56], 0.5);
+            let palette_bed = self.bed_ink();
+            let gravel = rgb(palette_bed, [0.66, 0.63, 0.56], 0.5);
             let mut bed = rgb(
                 gravel,
-                input.palette.bed.map(|v| v * 1.07),
+                palette_bed.map(|v| v * 1.07),
                 deposits * (1.0 - 0.45 * channel.scour),
             )
             .map(|v| v * mix(1.0, 0.47, channel.scour) + 0.055 * (wash - 0.5) + 0.048 * fine);
-            bed[2] = bed[2].min(bed[0] - 0.155);
+            if let Some(ink) = self.inks() {
+                bed = rgb(bed, ink.dry, 0.5 * (1.0 - channel.bed_interior));
+            } else {
+                bed[2] = bed[2].min(bed[0] - 0.155);
+            }
             let visible = if input.dry_bed_through_crowns {
                 1.0
             } else {
@@ -447,13 +544,17 @@ impl Water<'_> {
                 .map(|v| v * (1.0 - 0.3 * channel.damp * running * crown));
             base.albedo = rgb(
                 base.albedo,
-                input.palette.bed,
+                self.bed_ink(),
                 0.4 * channel.damp * (1.0 - running) * bare * crown,
             );
         }
         let fp = self.site.footprint;
         let wet = channel.liquid.max(channel.pools) * crown;
-        let freeze = self.material.winter.fresh_freeze(self.site.height);
+        let freeze = if matches!(self.material.look, Some(WaterLook::Multiscale { .. })) {
+            channel.freeze
+        } else {
+            self.material.winter.fresh_freeze(self.site.height)
+        };
         let ice = if wet > 0.0 && freeze > 0.001 {
             winter::channel_ice(
                 freeze,
@@ -484,6 +585,7 @@ impl Water<'_> {
                 0.0
             },
             ice,
+            bank: channel.bank.max(0.0),
             ..Fresh::default()
         }
     }
@@ -500,7 +602,15 @@ impl Water<'_> {
 
     fn fresh_ice_site(&self, lake: Option<&LakeSite>) -> FreshIceSite {
         let input = &self.material.input;
-        let freeze = self.material.winter.fresh_freeze(self.site.height);
+        let freeze = if let Some(WaterLook::Multiscale {
+            lake_ice: Some(lake_ice),
+            ..
+        }) = self.material.look
+        {
+            *lake_ice
+        } else {
+            self.material.winter.fresh_freeze(self.site.height)
+        };
         if freeze <= 0.001 {
             return FreshIceSite::default();
         }
@@ -669,7 +779,11 @@ pub fn apply(
     if !input.visible {
         return base;
     }
-    let sea = if input.coastal { sea_cover(site) } else { 0.0 };
+    let sea = if input.coastal && material.sea_in_material {
+        sea_cover(site)
+    } else {
+        0.0
+    };
     let (paint, alpha) = input
         .inland
         .map_or(([0.0; 3], 0.0), |field| field.read(site.world));
@@ -719,13 +833,25 @@ pub fn apply(
             fresh = water.inland(paint, alpha, &mut inland_base, interior);
         }
         if fresh.ice.freeze > 0.001 {
-            let (sheet, cover) = winter::fresh_ice(
-                site.world,
-                site.footprint,
-                input.seed,
-                fresh.ice,
-                input.coarse,
-            );
+            let (sheet, cover) = if let Some(ink) = water.inks() {
+                let grain = 0.04 * water.pattern(37.0, 773);
+                (
+                    rgb(
+                        ink.ice.map(|v| v * (1.0 + grain)),
+                        ink.ice_line,
+                        fresh.ice.edge * 0.9,
+                    ),
+                    fresh.ice.coverage(),
+                )
+            } else {
+                winter::fresh_ice(
+                    site.world,
+                    site.footprint,
+                    input.seed,
+                    &fresh.ice,
+                    input.coarse,
+                )
+            };
             freeze = fresh.wet * cover;
             inland_base.albedo = rgb(inland_base.albedo, sheet, freeze);
             fresh.wet *= 1.0 - cover;
@@ -757,16 +883,23 @@ pub fn apply(
             running * (1.0 - smooth(0.0, mixing_depth, depth))
         };
         let open = (1.0 - ice) * cover;
-        let pigment = if estuary > 0.002 {
+        let pigment = if estuary > 0.002 && !material.cave() {
             rgb(
                 sea_rgb,
-                water.optical(Kind::River, 8.0, cover),
+                water
+                    .authored_pigment(Kind::River, 0.0, fresh.light)
+                    .unwrap_or_else(|| water.optical(Kind::River, 8.0, cover)),
                 estuary * (1.0 - ice),
             )
         } else {
             sea_rgb
         };
-        let color = water.fresh_tone(rgb(base.albedo, pigment, cover), estuary * open);
+        let color = rgb(base.albedo, pigment, cover);
+        let color = if material.look.is_none() {
+            water.fresh_tone(color, estuary * open)
+        } else {
+            color
+        };
         let surf = material.coast.as_ref().map_or(
             coast::Surf {
                 color,
@@ -794,31 +927,19 @@ pub fn apply(
         Kind::River
     };
     if fresh.wet > 0.0 {
-        let mut pigment = water.optical(kind, fresh.depth, fresh.wet);
-        if fresh.inlet > 0.002 {
-            pigment = rgb(
-                pigment,
-                water.optical(Kind::River, 8.0, fresh.wet),
-                fresh.inlet,
-            );
-        }
-        let mut color = rgb(inland_base.albedo, pigment, fresh.wet);
-        if let Some(lake) = interior {
-            color = water.lake_surface(color, lake.distance, fresh.wet);
-        }
-        color = water.fresh_tone(color, fresh.wet);
-        if kind == Kind::Lake && input.natural_water && fresh.transmission > 0.002 {
-            color = water.sediment(color, fresh.transmission, fresh.wet);
-        }
-        let stream = if kind == Kind::River {
-            fresh.wet
+        if material.cave() {
+            let pigment = cave::pigment(site.world, site.footprint, fresh.depth, fresh.wet);
+            inland_base.albedo = rgb(inland_base.albedo, pigment, fresh.wet);
+        } else if let Some(mut pigment) = water.authored_pigment(kind, fresh.bank, fresh.light) {
+            if matches!(material.look, Some(WaterLook::Multiscale { .. })) {
+                let [r, g, b, weight] = input.palette.seasonal;
+                pigment = rgb(pigment, [r, g, b], weight);
+                pigment = rgb(pigment, [0.63, 0.74, 0.75], 0.34 * fresh.foam);
+            }
+            inland_base.albedo = rgb(inland_base.albedo, pigment, fresh.wet);
         } else {
-            fresh.wet * fresh.inlet
-        };
-        if stream > 0.0 {
-            color = water.stream(color, stream, fresh.light, fresh.foam);
+            inland_base.albedo = water.physical_fresh(kind, &fresh, interior, inland_base.albedo);
         }
-        inland_base.albedo = color;
     }
     apply_surface(
         &mut inland_base,
@@ -830,4 +951,40 @@ pub fn apply(
         [0.0; 2],
     );
     inland_base
+}
+
+impl Water<'_> {
+    fn physical_fresh(
+        &self,
+        kind: Kind,
+        fresh: &Fresh,
+        lake: Option<&LakeSite>,
+        ground: [f32; 3],
+    ) -> [f32; 3] {
+        let mut pigment = self.optical(kind, fresh.depth, fresh.wet);
+        if fresh.inlet > 0.002 {
+            pigment = rgb(
+                pigment,
+                self.optical(Kind::River, 8.0, fresh.wet),
+                fresh.inlet,
+            );
+        }
+        let mut color = rgb(ground, pigment, fresh.wet);
+        if let Some(lake) = lake {
+            color = self.lake_surface(color, lake.distance, fresh.wet);
+        }
+        color = self.fresh_tone(color, fresh.wet);
+        if kind == Kind::Lake && self.material.input.natural_water && fresh.transmission > 0.002 {
+            color = self.sediment(color, fresh.transmission, fresh.wet);
+        }
+        let stream = if kind == Kind::River {
+            fresh.wet
+        } else {
+            fresh.wet * fresh.inlet
+        };
+        if stream > 0.0 {
+            color = self.stream(color, stream, fresh.light, fresh.foam);
+        }
+        color
+    }
 }

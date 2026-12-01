@@ -53,9 +53,9 @@ import type { MaterialLight } from './materialLight';
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
 export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
 
-export type LiveLayerName = 'ground' | 'water' | 'overlay' | 'city' | 'buildings' | 'trees' | 'banks' | 'cave' | 'text';
+export type LiveLayerName = 'ground' | 'water' | 'overlay' | 'stamps' | 'city' | 'buildings' | 'trees' | 'banks' | 'cave' | 'text';
 /** Bottom to top. */
-export const LIVE_LAYER_ORDER: readonly LiveLayerName[] = ['ground', 'water', 'overlay', 'city', 'buildings', 'trees', 'banks', 'cave', 'text'];
+export const LIVE_LAYER_ORDER: readonly LiveLayerName[] = ['ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'trees', 'banks', 'cave', 'text'];
 
 export interface LiveFrame {
   readonly gl: WebGL2RenderingContext;
@@ -203,11 +203,10 @@ export interface MaterialTilePlanes {
   source?: MaterialTileSource;
 }
 
-/** The controller validates the echoed address and identity and exposes upload-ready bytes.
- * Contiguous bytes are the layout-1 payload used by the retained Satellite producer. */
+/** The controller validates the echoed address and identity and exposes upload-ready planes. */
 export interface MaterialGroundTiles extends GroundTileRevision {
   lighting(): MaterialLight;
-  materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<Uint8Array | MaterialTilePlanes>;
+  materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<MaterialTilePlanes>;
 }
 
 export type GroundTileRenderer = RasterGroundTiles | MaterialGroundTiles;

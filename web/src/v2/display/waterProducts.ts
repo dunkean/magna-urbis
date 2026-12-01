@@ -6,7 +6,10 @@
  * Holds the water and frame passes of `set()`. The views and the exact frames ask `vectorRaster` for the raster of
  * their view; the cartography cuts its land use with it (`cutWater`); the town keeps its ground off `cityWater`.
  */
+import { isUnderdarkBiome } from '../../gen/biomes';
 import { GROUND_STYLES } from '../../render/style';
+import { styleStack } from '../../render/style/spec';
+import { terrainLandClip } from '../../../../rust/bridge/terrainRender';
 import { ambienceLook } from '../../render/style/ambience';
 import { rasterizeSvg as imageOf } from '../../render/svgRaster';
 import { cityWaterCutsLand } from '../../render/cityEnvironment';
@@ -87,8 +90,8 @@ export class WaterProducts implements Water {
     // The next frame that draws this water marks `mu:water-2d-shown` (ExactFrame.paint, ComposedView.composeFrame).
     this.waterShownDue = visible && !!(t.water || t.hydrology || retainedDecorOf(this.map.world!.terrain));
     const vectorDisplay = { ...water, style: ink ? r.palette.mapStyle : ('render3d' as const) };
-    const materialWater = this.parts.ground.ownsSatelliteMaterial && !ink;
-    if (materialWater) this.cityWater = this.parts.ground.satelliteRivers;
+    const materialWater = this.parts.ground.ownsMaterialWater;
+    if (materialWater) this.cityWater = this.parts.ground.materialRivers;
     if (this.parts.ground.gpuActive) {
       if (t.water) {
         // The painted compositor (natural water) reads the seasonal regime from the segment colour.
@@ -118,6 +121,11 @@ export class WaterProducts implements Water {
     }
     const decor = retainedDecorOf(this.map.world!.terrain);
     let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
+    const ownership = styleStack(r)?.passes.find(pass => pass.id === 'water')?.inputs;
+    if (this.parts.ground.ownsMaterialGround && ownership?.sea && visible && t.globalMinHeight < 0 && !isUnderdarkBiome(this.map.world!.options.biome)) {
+      const sea = terrainStyle(ink ? r.palette.mapStyle : style, colors).palette.seaFill;
+      svg += `<path class="water-sea" d="M0,0H${t.width}V${t.width}H0Z${terrainLandClip(t)}" fill="${sea}" fill-rule="evenodd"/>`;
+    }
     if (t.water && visible) {
       if (ink || (!this.parts.ground.gpuActive && !materialWater) || isFantasyStyle(style)) svg += vectorWaterSvg(t.water, vectorDisplay, !ink);
       if (!this.parts.ground.gpuActive && water.overlay !== 'none') svg += vectorOverlaySvg(t.water, water.overlay, t.conditioning?.delta ? { values: t.conditioning.delta, n: t.conditioning.n } : undefined);

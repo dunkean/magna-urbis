@@ -20,6 +20,7 @@ import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { CanvasRenderer } from '../../render/canvas';
 import type { SemanticLook } from '../../render/composition';
 import type { ExportLayers } from '../../render/exportLayers';
+import type { StampProduct } from '../../render/live/stampProducts';
 import type { GroundTileRenderer } from '../../render/live/contract';
 import type { OverlayInk } from '../../render/live/contourInk';
 import type { Rect } from '../../render/tileindex';
@@ -61,8 +62,14 @@ export interface Ground {
   readonly gpuCanvas: HTMLCanvasElement;
   /** The terrain renderer holds the current terrain and can draw it. */
   readonly gpuActive: boolean;
-  readonly ownsSatelliteMaterial: boolean;
-  readonly satelliteRivers?: Float32Array;
+  readonly ownsMaterialGround: boolean;
+  readonly ownsMaterialWater: boolean;
+  readonly ownsMaterialCaverns: boolean;
+  readonly ownsMaterialStamps: boolean;
+  readonly stampProduct?: StampProduct;
+  readonly materialRevision?: number;
+  noteMaterialPresented(revision?: number): void;
+  readonly materialRivers?: Float32Array;
   /** CPU ground: the terrain raster of the whole map. */
   readonly base?: HTMLCanvasElement;
   /** Illustrated ground: its washes and stamps. */

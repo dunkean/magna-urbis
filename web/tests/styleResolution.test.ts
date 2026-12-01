@@ -29,6 +29,9 @@ import { mapFreshTone } from '../src/render/waterPalette';
 import { regimeInk } from '../src/ui/vectorWaterRender';
 
 const fixture = new URL('./fixtures/style-resolution.json', import.meta.url);
+// The stored digests cover the styles present at the checkpoint.
+const baselineTerrainStyles = TERRAIN_STYLE_LIST.map(style => style.id).filter(style => style !== 'painted-map');
+const baselinePresets = PRESET_IDS.filter(preset => preset !== 'painted-map');
 const seasons = [0, 0.25, 0.5, 0.75, 1];
 const tiers = ['full', 'light'] as const;
 const targets: RenderTarget[] = ['view2d', 'view3d', 'export'];
@@ -50,10 +53,10 @@ const digest = (value: unknown): string =>
 const rendererValues = ({ stack: _stack, ...resolved }: ResolvedStyle) => resolved;
 
 function* resolutionCases(): Generator<[string, unknown]> {
-  yield ['style lists', [STYLE_LIST, TERRAIN_STYLE_LIST.map(style => style.id), PRESET_IDS]];
-  for (const id of [...TERRAIN_STYLE_LIST.map(style => style.id), 'copernicus'] as const) yield [`definition/${id}`, [lookOfVariant(id), terrainStyle(id)]];
+  yield ['style lists', [STYLE_LIST, baselineTerrainStyles, baselinePresets]];
+  for (const id of [...baselineTerrainStyles, 'copernicus'] as const) yield [`definition/${id}`, [lookOfVariant(id), terrainStyle(id)]];
 
-  for (const preset of PRESET_IDS) {
+  for (const preset of baselinePresets) {
     const defaults = presetComposition(preset);
     yield [`preset/${preset}`, defaults];
     for (const variant of groundVariants(defaults.ground.look)) yield* combinations(preset, variant);
@@ -188,7 +191,7 @@ describe('backend style stack', () => {
     }
   });
 
-  it('binds only the implemented recipes to the B1 wire payload', () => {
+  it('binds physical variants and light to the shared material wire recipe', () => {
     const sat = stackFor('satellite');
     const world = {
       kind: 'physical',
@@ -199,14 +202,39 @@ describe('backend style stack', () => {
     const physical = prepareMaterialRecipe(sat.stack.material, world);
     expect(physical).toMatchObject({ schemaVersion: 1, kind: 'physical', climate: { temperature: 12, rainfall: 850, date: 0.5 }, water: { visible: true, lakes: true, waves: 1 } });
     expect(decodeMaterialRecipe(JSON.stringify(physical))).toEqual(physical);
-    expect(prepareMaterialRecipe(stackFor('satellite-light').stack.material, world)).toBeUndefined();
-    expect(prepareMaterialRecipe(stackFor('satellite-2').stack.material, world)).toBeUndefined();
+    expect(physical).not.toHaveProperty('appearance');
+    expect(physical).not.toHaveProperty('forest');
+    const light = prepareMaterialRecipe(stackFor('satellite-light').stack.material, world);
+    expect(light).toMatchObject({ kind: 'physical', forest: { floor: true, crowns: false } });
+    expect(decodeMaterialRecipe(JSON.stringify(light))).toEqual(light);
+    const painted = prepareMaterialRecipe(stackFor('satellite-2').stack.material, world);
+    expect(painted).toMatchObject({ kind: 'physical', appearance: { kind: 'paperWash', paper: [238 / 255, 226 / 255, 195 / 255], grain: 0.022 }, water: { seaInMaterial: false, riverWidth: 'cartographic', look: { kind: 'painted' } } });
+    expect(decodeMaterialRecipe(JSON.stringify(painted))).toEqual(painted);
+    const customized = resolveStyle({ style: 'parchment', composition: presetComposition('satellite-2'), colors: { paper: '#b2c1d4', river: '#70949f' } }, base, { nativeCities: true }, 'view2d');
+    expect(prepareMaterialRecipe(customized.stack.material, world)).toMatchObject({ appearance: { kind: 'paperWash', paper: [178 / 255, 193 / 255, 212 / 255] }, water: { look: { kind: 'painted', river: [112 / 255, 148 / 255, 159 / 255] } } });
+    const styles = [
+      ['render-v2-substrate', { kind: 'diagnostic', channel: 'substrate' }],
+      ['render-v2-moisture', { kind: 'diagnostic', channel: 'moisture' }],
+      ['render-v2-vegetation', { kind: 'diagnostic', channel: 'vegetation' }],
+      ['render-v2-snow', { kind: 'diagnostic', channel: 'snow' }],
+      ['render', { kind: 'neural' }],
+      ['render3d', { kind: 'multiscale', brushes: false }],
+      ['render3d-brush', { kind: 'multiscale', brushes: true }],
+    ] as const;
+    for (const [variant, appearance] of styles) {
+      const style = stackFor('satellite', composition => (composition.ground.variant = variant));
+      const recipe = prepareMaterialRecipe(style.stack.material, world);
+      expect(recipe, variant).toMatchObject({ kind: 'physical', appearance });
+      expect(decodeMaterialRecipe(JSON.stringify(recipe))).toEqual(recipe);
+    }
     const sheet = resolveStyle({ style: 'minimal', terrainLayers: { relief: false, hypsometry: false, frame: false } }, base, { nativeCities: true }, 'export');
     const flat = prepareMaterialRecipe(sheet.stack.material, { kind: 'flat', height: -8 });
     expect(flat).toEqual({ schemaVersion: 1, kind: 'flat', albedo: [244 / 255, 241 / 255, 234 / 255], height: -8 });
     expect(decodeMaterialRecipe(JSON.stringify(flat))).toEqual(flat);
     expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, schemaVersion: 2 }))).toThrow('Unsupported material recipe schema');
     expect(() => decodeMaterialRecipe(JSON.stringify({ ...flat, albedo: [1, 0] }))).toThrow('Invalid material recipe');
+    expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, appearance: { kind: 'diagnostic', channel: 'height' } }))).toThrow('Invalid material recipe');
+    expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, forest: { floor: false, crowns: true } }))).toThrow('Invalid material recipe');
   });
 
   it('decodes both recipes in the Rust contract fixture', () => {
@@ -214,6 +242,30 @@ describe('backend style stack', () => {
     expect(decodeMaterialRecipe(JSON.stringify(shared.physical))).toEqual(shared.physical);
     expect(decodeMaterialRecipe(JSON.stringify(shared.flat))).toEqual(shared.flat);
     expect(() => decodeMaterialRecipe(JSON.stringify({ ...shared.physical, lighting: { azimuth: 70 } }))).toThrow('Invalid material recipe');
+  });
+
+  it('resolves Painted map with lit roof pans, owned water and a separate prepared recipe', () => {
+    const shared = JSON.parse(readFileSync(new URL('../../rust/crates/terrain/src/material/contract_fixture.json', import.meta.url), 'utf8'));
+    const { climate, water, seed } = shared.physical;
+    const world = { kind: 'physical', seed, climate, water } as const;
+    const top = stackFor('painted-map');
+    const tilt = stackFor('painted-map', c => (c.effects.lighting.azimuth = 80), 'view3d');
+    expect(top.stack).toMatchObject({ look: 'painted-map', effectiveVariant: 'painted-map', material: { kind: 'paintedMap', forest: true } });
+    expect(top.city).toMatchObject({ palette: 'painted-map', layers: { enclosures: true, lotEnclosures: false } });
+    expect(tilt.city.palette).toBe(top.city.palette);
+    const withVolumeTrees = resolveStyle({ style: base.mapStyle, composition: tilt.composition.recipe, city: { trees3d: true } }, base, { nativeCities: true }, 'view3d');
+    expect(passById(withVolumeTrees, 'trees')).toMatchObject({ enabled: false });
+    expect(passById(top, 'water')).toMatchObject({ sea: false, freshwater: false });
+    expect(passById(top, 'buildings')).toMatchObject({ roof: 'v1', lighting: { azimuth: 315 } });
+    expect(passById(tilt, 'buildings')).toMatchObject({ roof: 'v1', lighting: { azimuth: 80 } });
+    const recipe = prepareMaterialRecipe(top.stack.material, world);
+    if (recipe?.kind !== 'paintedMap') throw new Error('Expected the Painted map wire recipe');
+    expect(prepareMaterialRecipe(tilt.stack.material, world)).toEqual(recipe);
+    expect(decodeMaterialRecipe(JSON.stringify(recipe))).toEqual(recipe);
+    expect(() => decodeMaterialRecipe(JSON.stringify({ ...recipe, paintedMap: { ...recipe.paintedMap, paint: { ...recipe.paintedMap.paint, crownSpacing: 40 } } }))).toThrow('Invalid material recipe');
+    expect(prepareMaterialRecipe(stackFor('satellite-2').stack.material, world)?.kind).toBe('physical');
+    expect(streetInk('road', 1, top.city.palette)).toEqual({ fill: '#f0e5c7', casing: '#766e57' });
+    expect(wallLook('wall', top.city.palette, 'far', 6)).toMatchObject({ outer: '#504d40', inner: { color: '#ddd6b9' }, tower: { stroke: '#4d483c' } });
   });
 });
 
@@ -259,7 +311,7 @@ function* styleConsumerCases(): Generator<[string, unknown]> {
   try {
     for (const season of [0, 0.5]) {
       setMapSeason(season, 'nordic');
-      for (const id of [...TERRAIN_STYLE_LIST.map(style => style.id), 'copernicus'] as const) {
+      for (const id of [...baselineTerrainStyles, 'copernicus'] as const) {
         yield [`water/${id}/${season}`, [mapFreshTone(id, '#353b57'), regimeInk(id, '#726451')]];
       }
       const townPalettes: CityPalette[] = ['parchment', 'ink', 'atlas', 'growth', 'terrain'];
@@ -280,7 +332,7 @@ function* styleConsumerCases(): Generator<[string, unknown]> {
   }
 
   const base = { mapStyle: 'parchment' as const };
-  for (const preset of PRESET_IDS)
+  for (const preset of baselinePresets)
     for (const variant of groundVariants(presetComposition(preset).ground.look)) {
       const outputs = AMBIENCES.flatMap(ambience =>
         (['view2d', 'view3d'] as const).map(target => {

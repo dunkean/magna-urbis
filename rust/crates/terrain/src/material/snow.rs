@@ -1,4 +1,4 @@
-//! Temperate land snow accumulation and melt.
+//! Land snow accumulation and melt.
 
 use super::land::{Site, pattern, rotate};
 use super::{Point, length, mix, smooth};
@@ -13,8 +13,6 @@ pub(super) fn perennial_snow(warmest: f32, supply: f32, slope: f32) -> f32 {
     smooth(2.5, -2.5, warmest) * smooth(0.12, 0.7, supply) * (1.0 - smooth(0.45, 1.25, slope))
 }
 
-// v2EvaluateDomains and the open-ground fields from v2Local. Temperate's
-// table has no geomorphic units or treeline shift.
 // The relief-dependent threshold, fine drifts, and snow left on cliff ledges.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn snow_distribution(
@@ -25,6 +23,7 @@ pub(super) fn snow_distribution(
     exposure: f32,
     rock: f32,
     seed: u32,
+    patchiness: f32,
 ) -> (f32, f32) {
     let Site {
         world,
@@ -63,7 +62,7 @@ pub(super) fn snow_distribution(
             (10.0, [0.28, -0.96], 0.027),
             (4.2, [-0.66, -0.75], 0.020),
         ];
-        let ragged = mix(0.85, 1.3, rock); // 0.5 + 1.25 * default snow patchiness (0.4)
+        let ragged = (0.5 + 1.25 * patchiness) * mix(0.85, 1.3, rock);
         let mut noise = 0.0;
         for (i, (scale, rotation, amplitude)) in fine.into_iter().enumerate() {
             let keep = 1.0 - smooth(scale * 0.12, scale * 0.3, fp);
@@ -80,7 +79,7 @@ pub(super) fn snow_distribution(
         }
         let relief = mix(0.16, 0.24, smooth(0.35, 0.9, slope)) * (valley - ridge)
             - 0.08 * surface.gradient[1] / 0.2_f32.max(slope) * (1.0 - smooth(0.35, 0.8, slope));
-        bend = (mix(0.12, 0.30, 0.4) * drift + relief + noise) * window;
+        bend = (mix(0.12, 0.30, patchiness) * drift + relief + noise) * window;
     }
     let cut = (0.015625_f32 - 4.6 * spread).max(0.0004).sqrt();
     let pack = snow + bend;

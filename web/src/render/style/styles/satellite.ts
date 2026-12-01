@@ -1,4 +1,6 @@
-import type { PresetSpec } from '../spec';
+import { SEASON_CALENDAR_FIELDS } from '../../../../../rust/bridge/terrainRenderV2Zones';
+import { UNDERDARK_CAVERN_DEFAULTS } from '../../underdarkCavern';
+import type { MaterialRecipe, MaterialWorldInputs, PresetSpec, StyleMaterialRecipe } from '../spec';
 
 // Natural water and canopy are drawn in the ground material. The town has no plan ink.
 export const preset = {
@@ -12,3 +14,18 @@ export const preset = {
   text: { look: 'sans', halo: 'strong' },
   lightPreset: 'satellite-light',
 } as const satisfies PresetSpec;
+
+/** Sea ice belongs to the water recipe. These controls affect the land planes. */
+export const SURFACE_CALENDAR_FIELDS = SEASON_CALENDAR_FIELDS.filter(({ key }) => !key.startsWith('seaIce'));
+
+export function prepareSatelliteTerrain(style: Extract<StyleMaterialRecipe, { kind: 'physical' }>, world: Extract<MaterialWorldInputs, { kind: 'physical' }>): NonNullable<Extract<MaterialRecipe, { kind: 'physical' }>['terrain']> | undefined {
+  if (style.cavern) return { kind: 'cavern', ...(world.cave ?? UNDERDARK_CAVERN_DEFAULTS) };
+  const { zone } = world.climate;
+  const calendar = Object.fromEntries(
+    SURFACE_CALENDAR_FIELDS.flatMap(({ key, min, max }) => {
+      const value = style.season.calendar[key];
+      return typeof value === 'number' && Number.isFinite(value) ? [[key, Math.min(max, Math.max(min, value))]] : [];
+    }),
+  );
+  if (zone || Object.keys(calendar).length) return { kind: 'surface', zone, calendar };
+}

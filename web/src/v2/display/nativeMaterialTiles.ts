@@ -1,22 +1,23 @@
 import { nativeFetch } from '../../../../rust/bridge/nativeAvailability';
 import { nativeSession } from '../../../../rust/bridge/nativeEngine';
 import type { ExecutionRuntime } from '../../ui/executionProfile';
+import { readNativeStampPlan, type BrushOptions, type BrushClearance } from '../../render/live/stampProducts';
 import { loopbackServer, runtimeOptions } from '../platform';
-import { SatelliteRivers } from './satelliteRivers';
+import { MaterialRivers } from './materialRivers';
 import {
   MATERIAL_GRID_ORDER,
   matchesMaterialEncoding,
   materialTileRequest,
-  satelliteEncoding,
-  satelliteRecipe,
-  validateSatellitePlanes,
-  type SatelliteJob,
-  type SatelliteMaterial,
-  type SatelliteRasters,
-  type SatelliteReply,
-  type SatelliteSource,
-  type SatelliteTileAddress,
-} from './satelliteTileProtocol';
+  matchesMaterialRequest,
+  validateMaterialPlanes,
+  type MaterialJob,
+  type MaterialConfiguration,
+  type MaterialRasters,
+  type MaterialReply,
+  type MaterialSource,
+  type MaterialSourceIdentity,
+  type MaterialTileAddress,
+} from './materialTileProtocol';
 
 const PATH = '/terrain/material';
 const MAX_HEADER = 16 * 1024;
@@ -61,11 +62,11 @@ function unpack(buffer: ArrayBuffer): { header: Record<string, unknown>; bytes: 
   return { header: header as Record<string, unknown>, bytes: new Uint8Array(buffer, 4 + length) };
 }
 
-function rasterPayload(fields: SatelliteRasters | SatelliteSource) {
+function rasterPayload(fields: MaterialRasters | MaterialSource) {
   const rasters = [];
   const payload = [];
   for (const kind of MATERIAL_GRID_ORDER) {
-    const field = (fields as Partial<SatelliteSource>)[kind];
+    const field = (fields as Partial<MaterialSource>)[kind];
     if (!field) continue;
     const { data, ...frame } = field;
     rasters.push({ kind, ...frame });
@@ -89,9 +90,9 @@ export class NativeMaterialTiles {
   private controls: Promise<unknown> = Promise.resolve();
   private handle?: number;
   private identity?: string;
-  private source?: SatelliteSource;
-  private material?: SatelliteMaterial;
-  private waterGeometry?: { key: string; index: SatelliteRivers };
+  private source?: { rasters: MaterialSource; identity: MaterialSourceIdentity | null };
+  private material?: MaterialConfiguration;
+  private waterGeometry?: { key: string; index: MaterialRivers };
   private closed = false;
 
   constructor(private readonly runtime: ExecutionRuntime) {}
@@ -120,31 +121,32 @@ export class NativeMaterialTiles {
     return result;
   }
 
-  call(id: number, job: SatelliteJob, signal?: AbortSignal): Promise<SatelliteReply> {
-    if (job.kind === 'tile') return this.tile(id, job.tile, signal);
+  call(id: number, job: MaterialJob, signal?: AbortSignal): Promise<MaterialReply> {
+    if (job.kind === 'tile' || job.kind === 'key') return this.tile(id, job.tile, job.kind === 'key', signal);
+    if (job.kind === 'stamps') return this.stamps(id, job.options, job.geometry, signal);
     return this.control(async () => {
       if (this.closed) throw new DOMException('Native material producer disposed', 'AbortError');
       if (job.kind === 'source') {
-        await this.register(job.source);
-        this.source = job.source;
+        await this.register(job.source, job.sourceIdentity);
+        this.source = { rasters: job.source, identity: job.sourceIdentity };
         this.material = this.waterGeometry = undefined;
       } else if (job.kind === 'rasters') {
         if (!this.source) throw new Error('Native material source is missing');
-        const source = { ...this.source, ...Object.fromEntries(Object.entries(job.rasters).filter(([, field]) => field !== undefined)) };
+        const source = { ...this.source.rasters, ...job.rasters };
         try {
-          await this.register(job.rasters, this.handle);
+          await this.register(job.rasters, job.sourceIdentity, this.handle);
         } catch (error) {
           if (!(error instanceof MaterialRequestError && error.missing)) throw error;
-          await this.register(source);
-          if (this.material) await this.configure(this.material);
+          await this.register(source, job.sourceIdentity);
         }
-        this.source = source;
+        this.source = { rasters: source, identity: job.sourceIdentity };
       } else if (job.kind === 'material') {
+        if (this.material === job.material && this.identity) return { id, kind: 'configured', mode: 'native' };
         try {
           await this.configure(job.material);
         } catch (error) {
           if (!(error instanceof MaterialRequestError && error.missing) || !this.source) throw error;
-          await this.register(this.source);
+          await this.register(this.source.rasters, this.source.identity);
           await this.configure(job.material);
         }
         this.material = job.material;
@@ -153,10 +155,10 @@ export class NativeMaterialTiles {
     });
   }
 
-  private async register(fields: SatelliteRasters | SatelliteSource, previousSourceHandle?: number): Promise<void> {
+  private async register(fields: MaterialRasters | MaterialSource, sourceIdentity: MaterialSourceIdentity | null, previousSourceHandle?: number): Promise<void> {
     const { rasters, payload } = rasterPayload(fields);
     if (!rasters.length && previousSourceHandle !== undefined) return;
-    const reply = await this.request({ op: 'register', previousSourceHandle, rasters }, payload);
+    const reply = await this.request({ op: 'register', previousSourceHandle, sourceIdentity, rasters }, payload);
     const { sourceHandle, materialIdentity } = reply.header;
     if (typeof sourceHandle !== 'number' || !Number.isInteger(sourceHandle) || sourceHandle < 1 || sourceHandle > 0xffffffff || (typeof materialIdentity !== 'string' && materialIdentity !== null) || reply.bytes.length) {
       throw new Error('Invalid native material registration reply');
@@ -165,15 +167,15 @@ export class NativeMaterialTiles {
     this.identity = materialIdentity ?? undefined;
   }
 
-  private async configure(material: SatelliteMaterial): Promise<void> {
+  private async configure(material: MaterialConfiguration): Promise<void> {
     const source = this.source;
     const sourceHandle = this.handle;
     if (!source || sourceHandle === undefined) throw new Error('Native material source is missing');
-    const { x, y, width } = source.height;
-    const { rivers, estuaries, riverRegime, waterGeometryKey } = material;
-    const geometry = this.waterGeometry?.key === waterGeometryKey ? this.waterGeometry : { key: waterGeometryKey, index: new SatelliteRivers(x, y, width, rivers, estuaries, riverRegime) };
-    const heightEncoding = satelliteEncoding(material);
-    const reply = await this.request({ op: 'configure', sourceHandle, recipe: satelliteRecipe(material), heightEncoding });
+    const { x, y, width } = source.rasters.height;
+    const { rivers, estuaries, riverRegime, cartographicRivers, waterGeometryKey } = material;
+    const geometry = this.waterGeometry?.key === waterGeometryKey ? this.waterGeometry : { key: waterGeometryKey, index: new MaterialRivers(x, y, width, rivers, estuaries, riverRegime, cartographicRivers) };
+    const { heightEncoding, recipe } = material;
+    const reply = await this.request({ op: 'configure', sourceHandle, recipe, heightEncoding });
     const { materialIdentity } = reply.header;
     if (reply.header.sourceHandle !== sourceHandle || typeof materialIdentity !== 'string' || !/^m1-[0-9a-f]{32}$/.test(materialIdentity) || !matchesMaterialEncoding(reply.header.heightEncoding, heightEncoding) || reply.bytes.length) {
       throw new Error('Invalid native material configuration reply');
@@ -182,7 +184,7 @@ export class NativeMaterialTiles {
     this.waterGeometry = geometry;
   }
 
-  private async tile(id: number, tile: SatelliteTileAddress & { level: number }, signal?: AbortSignal): Promise<SatelliteReply> {
+  private async tile(id: number, tile: MaterialTileAddress & { level: number }, keyOnly: boolean, signal?: AbortSignal): Promise<MaterialReply> {
     signal?.throwIfAborted();
     const material = this.material;
     const geometry = this.waterGeometry;
@@ -190,29 +192,60 @@ export class NativeMaterialTiles {
     if (this.closed || !material || !geometry || initialHandle === undefined) throw new Error('Native material source is unconfigured');
     const start = performance.now();
     const capsules = bytes(geometry.index.forTile(tile));
-    const produce = async () => {
+    const produce = async (): Promise<MaterialReply> => {
       if (this.material !== material || !this.identity || this.handle === undefined || this.closed) throw new DOMException('Native material revision superseded', 'AbortError');
       const request = materialTileRequest(this.handle, this.identity, id, tile.level, tile);
-      const reply = await this.request({ op: 'tile', request }, [capsules], signal);
-      validateSatellitePlanes(reply.header, reply.bytes, request, satelliteEncoding(material));
+      const reply = await this.request({ op: 'tile', request, keyOnly }, [capsules], signal);
       if (this.handle !== request.sourceHandle || this.identity !== request.materialIdentity || this.closed) throw new DOMException('Native material revision superseded', 'AbortError');
-      return reply.bytes;
+      if (keyOnly) {
+        const { request: echo, cacheKey } = reply.header;
+        if (typeof echo !== 'object' || !echo || !matchesMaterialRequest(echo as Record<string, unknown>, request) || (cacheKey !== null && (typeof cacheKey !== 'string' || !/^t1-[0-9a-f]{32}$/.test(cacheKey))) || reply.bytes.length) {
+          throw new Error('Invalid native material cache key reply');
+        }
+        return { id, kind: 'key', key: cacheKey ?? undefined };
+      }
+      return { id, kind: 'tile', tile: validateMaterialPlanes(reply.header, reply.bytes, request, material.heightEncoding), ms: performance.now() - start };
     };
-    let result: Uint8Array;
     try {
-      result = await produce();
+      return await produce();
+    } catch (error) {
+      if (keyOnly || !(error instanceof MaterialRequestError && error.missing)) throw error;
+      await this.restore(material, initialHandle, signal);
+      return produce();
+    }
+  }
+
+  private async restore(material: MaterialConfiguration, handle: number, signal?: AbortSignal): Promise<void> {
+    await this.control(async () => {
+      signal?.throwIfAborted();
+      if (this.material !== material || !this.source || this.closed) throw new DOMException('Native material revision superseded', 'AbortError');
+      if (this.handle !== handle) return;
+      await this.register(this.source.rasters, this.source.identity);
+      await this.configure(material);
+    });
+  }
+
+  private async stamps(id: number, options: BrushOptions, geometry: BrushClearance, signal?: AbortSignal): Promise<MaterialReply> {
+    const initialHandle = this.handle,
+      material = this.material;
+    if (initialHandle === undefined || !material || this.closed) throw new Error('Native stamp source is unconfigured');
+    const payload = encoder.encode(JSON.stringify(geometry));
+    const produce = async (): Promise<MaterialReply> => {
+      const sourceHandle = this.handle,
+        materialIdentity = this.identity;
+      if (sourceHandle === undefined || !materialIdentity || this.material !== material || this.closed) throw new DOMException('Native stamp revision superseded', 'AbortError');
+      const reply = await this.request({ op: 'brushStamps', sourceHandle, materialIdentity, options }, [payload], signal);
+      if (reply.header.sourceHandle !== sourceHandle || reply.header.materialIdentity !== materialIdentity) throw new Error('Invalid native stamp reply');
+      if (this.handle !== sourceHandle || this.identity !== materialIdentity || this.closed) throw new DOMException('Native stamp revision superseded', 'AbortError');
+      return { id, kind: 'stamps', plan: readNativeStampPlan(reply.bytes) };
+    };
+    try {
+      return await produce();
     } catch (error) {
       if (!(error instanceof MaterialRequestError && error.missing)) throw error;
-      await this.control(async () => {
-        signal?.throwIfAborted();
-        if (this.material !== material || !this.source || this.closed) throw new DOMException('Native material revision superseded', 'AbortError');
-        if (this.handle !== initialHandle) return;
-        await this.register(this.source);
-        await this.configure(material);
-      });
-      result = await produce();
+      await this.restore(material, initialHandle, signal);
+      return produce();
     }
-    return { id, kind: 'tile', bytes: result, ms: performance.now() - start };
   }
 
   dispose(): void {

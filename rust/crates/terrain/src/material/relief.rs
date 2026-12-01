@@ -100,8 +100,40 @@ impl HeightPyramid {
         self.width / self.size as f32
     }
 
+    pub(super) fn controls(&self) -> (usize, &[f32]) {
+        (self.size, &self.controls)
+    }
+
+    pub(super) fn controls_at(&self, origin: Point, width: f32, size: usize) -> Option<&[f32]> {
+        (self.origin == origin && self.width == width && self.size == size)
+            .then_some(&self.controls)
+    }
+
     pub(super) fn level(&self, world: Point, lod: usize) -> Surface {
         self.sample_level::<true>(world, lod)
+    }
+
+    pub(super) fn filtered(&self, world: Point, lod: f32) -> Surface {
+        let level = lod as usize;
+        let lower = self.level(world, level);
+        self.blend_surface(world, level, lod.fract(), lower)
+    }
+
+    pub(super) fn blend_surface(
+        &self,
+        world: Point,
+        level: usize,
+        blend: f32,
+        lower: Surface,
+    ) -> Surface {
+        if blend <= 0.001 || level == self.mip_count() {
+            return lower;
+        }
+        let upper = self.level(world, level + 1);
+        Surface {
+            height: super::mix(lower.height, upper.height, blend),
+            gradient: from_fn(|i| super::mix(lower.gradient[i], upper.gradient[i], blend)),
+        }
     }
 
     pub(super) fn height_level(&self, world: Point, lod: usize) -> f32 {

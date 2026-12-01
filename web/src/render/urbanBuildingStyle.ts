@@ -19,6 +19,7 @@ export interface UrbanBuildingAppearance {
   /** Lamp visibility is independent of the cave's permanent darkness. */ lightsOn?: boolean;
   nightInk?: boolean;
   colors?: RenderColors;
+  stoneWall?: Readonly<{ fill: string; tower: string; gate: string }>;
   style: UrbanBuildingStyle;
   diagnostic: UrbanBuildingDiagnostic;
   /** Physical satellite ground driving roof snow, including season cache invalidation. */ roofSnow?: GroundSnowSettings;

@@ -126,7 +126,7 @@ export function presetComposition(id: PresetId): CompositionRecipe {
     vegetation: { look: p.vegetation ?? defaults.vegetation, forestTone: 'marked' },
     landuse: { rural: p.rural ?? defaults.rural, urban: p.urban ?? defaults.urban, opacity: 0.4, depth: p.depth ?? defaults.depth, ...(p.fieldsOnly ? { classes: Object.fromEntries(LAND_KINDS.map(kind => [kind, kind === 'field'])) } : {}) },
     networks: { roads: { visible: true, emphasis: 1 }, water: {} },
-    buildings: { visible: true, look: p.building ?? defaults.building, roof: DEFAULT_ROOF_MODE },
+    buildings: { visible: true, look: p.building ?? defaults.building, roof: p.roof ?? DEFAULT_ROOF_MODE },
     text: structuredClone(text),
     annotations: { legend: false, cartouche: false },
     effects: { ambience: 'day', season: defaults.season, relief: p.relief ?? true, lighting: { ...DEFAULT_TERRAIN_LIGHTING } },

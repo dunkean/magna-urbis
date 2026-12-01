@@ -63,7 +63,7 @@ describe('render composition', () => {
       const c = presetComposition(id);
       expect(() => validateComposition(c), id).not.toThrow();
       expect(groundVariants(c.ground.look)).toContain(c.ground.variant);
-      expect(c.buildings.roof).toBe('v2');
+      expect(c.buildings.roof, id).toBe(id === 'painted-map' ? 'v1' : 'v2');
     }
   });
   it.each(ROOF_MODES)('validates and resolves the %s roof mode in both views', roof => {
@@ -169,7 +169,7 @@ describe('render composition', () => {
     expect(resolve(c).composition.recipe.effects.ambience).toBe('night');
   });
   it('lists the styles, a cadastre default variant and validated global effects', () => {
-    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'white', 'satellite', 'satellite-2', 'parchment', 'illustration']);
+    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'white', 'satellite', 'satellite-2', 'painted-map', 'parchment', 'illustration']);
     expect(groundVariants('cadastre')[0]).toBe('cadastre');
     expect(presetComposition('cadastre').ground.variant).toBe('cadastre');
     expect(presetComposition('atlas').effects).toMatchObject({ ambience: 'day', season: 0.5, relief: true });

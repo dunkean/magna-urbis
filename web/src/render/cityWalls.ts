@@ -49,7 +49,8 @@ const detailLod = (lod: CityLod): boolean => lod === 'near' || lod === 'close';
  * up, unless the plan lies on a 3D ground that digs the moats (`dug`: the relief shows their scarps). */
 export const moatDetailDrawn = (lod: CityLod, dug = false): boolean => detailLod(lod) && !dug;
 /** A moat shows its `far` level alone at the far level, its `mid` level from the standard views in, its `detail` over it close up. */
-const shown = (cat: Cat, lod: CityLod): boolean => {
+const shown = (cat: Cat, lod: CityLod, stoneOutline = false): boolean => {
+  if (stoneOutline && cat === 'tower') return true;
   if (!isMoat(cat)) return atLeast(lod, CAT_LOD[cat]);
   const { level, part } = moatCatOf(cat);
   return level === 'far' ? lod === 'far' : level === 'mid' ? lod !== 'far' : MOAT_CLOSE.has(part) ? lod === 'close' : detailLod(lod);
@@ -435,6 +436,7 @@ const TONES: Record<Family, Tone> = {
   hedge: { edge: '#4f6b3a', fill: '#7d9461', tower: '#4f6b3a', gate: '#6b5a3a', dark: '#33452a' },
 };
 const tone = (family: Family, look: CityPaletteLook): Tone => {
+  if (family === 'stone' && look.stoneWall) return look.stoneWall;
   const etched = look.engravedPlan?.wall;
   return etched ? (family === 'hedge' ? { ...etched, edge: '#4f5a33' } : etched) : (look.flatInk?.wall ?? TONES[family]);
 };
@@ -574,7 +576,7 @@ function fillPolys(ctx: CanvasRenderingContext2D, d: WallDetail, o: CityWallDraw
 function fillGroups(ctx: CanvasRenderingContext2D, o: CityWallDraw, look: CityPaletteLook, painted: boolean, groups: Iterable<{ cat: Cat; family: Family; path: Path2D }>, keep: (g: { cat: Cat }) => boolean): void {
   const px = o.mpp;
   for (const g of groups) {
-    if (!keep(g) || !shown(g.cat, o.lod)) continue;
+    if (!keep(g) || !shown(g.cat, o.lod, g.family === 'stone' && !!look.stoneWall)) continue;
     const k = polyInk(g.cat, g.family, look, painted, o.water);
     if (o.night) {
       if (k.fill) k.fill = nightRoof(k.fill, !!look.engravedPlan);
@@ -645,7 +647,7 @@ export function drawCityWalls(ctx: CanvasRenderingContext2D, scene: CityScene, o
       ctx.stroke(c.solid);
       ctx.stroke(c.closedSolid);
     }
-    if (k.core && !far && d.width - 2 * d.edge > px * 0.5) {
+    if (k.core && (!far || (d.family === 'stone' && look.stoneWall)) && d.width - 2 * d.edge > px * 0.5) {
       ctx.strokeStyle = k.core;
       ctx.lineWidth = d.width - 2 * d.edge;
       ctx.stroke(c.solid);
@@ -759,8 +761,8 @@ export function cityWallColors(scene: CityScene, palette: CityPalette): { outer:
     const d = details[i];
     if (!d) {
       const palisade = w.kind === 'palisade';
-      put(outer, i, palisade ? '#72533a' : parchment ? '#3b2c1c' : '#4b443b');
-      put(inner, i, palisade ? undefined : parchment ? '#6b5540' : '#b6a793');
+      put(outer, i, palisade ? '#72533a' : (look.stoneWall?.edge ?? (parchment ? '#3b2c1c' : '#4b443b')));
+      put(inner, i, palisade ? undefined : (look.stoneWall?.fill ?? (parchment ? '#6b5540' : '#b6a793')));
       return;
     }
     const k = curtainInk(d, look),
@@ -770,7 +772,7 @@ export function cityWallColors(scene: CityScene, palette: CityPalette): { outer:
     put(outer, f0 + 2, k.stakes);
     put(outer, f0 + 3, k.arcade);
   });
-  return { outer, inner, tower: [parchment ? '#4e3b28' : '#5a5248', parchment ? '#3b2c1c' : '#2f2a24'] };
+  return { outer, inner, tower: [look.stoneWall?.tower ?? (parchment ? '#4e3b28' : '#5a5248'), look.stoneWall?.dark ?? (parchment ? '#3b2c1c' : '#2f2a24')] };
 }
 
 const WALL_VS = `#version 300 es
@@ -989,7 +991,7 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
     g.fills.fill(0);
     g.edges.fill(0);
     g.mesh.classes_.forEach((c, i) => {
-      if (!shown(c.cat, o.lod)) return;
+      if (!shown(c.cat, o.lod, c.family === 'stone' && !!look.stoneWall)) return;
       const k = polyInk(c.cat, c.family, look, false, o.water);
       if (k.fill && k.fillAlpha > 0) {
         const [r, gr, b] = rgbOf(k.fill);

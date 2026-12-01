@@ -1,6 +1,7 @@
 use magna_urbis_core::material::{
     ConfiguredMaterial, MaterialError, MaterialSourceBuilder, RegisteredSource, TileReply,
 };
+use magna_urbis_core::material::brushes::{BrushClearance, BrushOptions};
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -101,6 +102,15 @@ impl MaterialSource {
     ) -> Result<Option<String>, JsValue> {
         self.configured()?
             .tile_cache_key(decode(request_json)?, records(capsules)?)
+            .map_err(js_error)
+    }
+
+    pub fn brush_stamps(&self, options_json: &str, geometry_json: &str) -> Result<Vec<f32>, JsValue> {
+        let options: BrushOptions = decode(options_json)?;
+        let geometry: BrushClearance = decode(geometry_json)?;
+        self.configured()?
+            .brush_stamps(options, &geometry, || false)
+            .map(|plan| plan.packed())
             .map_err(js_error)
     }
 

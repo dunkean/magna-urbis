@@ -78,4 +78,4 @@ const palette = derivePalette(parchment, 'illuminated', 'Illuminated', {
   cart: { fill: '#f6e9c2', stroke: '#c59a1c', accent: '#2f58a8', ornate: true, op: 0.97 },
 });
 
-export const ground = mapGround(palette, { variantLabel: ['Illuminated', 'Enluminure'] as const, climateWaterTint: 0.3 });
+export const ground = mapGround(palette, { variantLabel: ['Illuminated', 'Enluminure'] as const, climateWaterTint: 0.3, paperSymbols: { density: 0.72, fill: '#5c945d' } });

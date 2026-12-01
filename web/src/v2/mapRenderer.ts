@@ -19,7 +19,7 @@
  *   readiness.ts           pending work and readiness marks
  */
 import { RenderReadiness } from '../render/renderReadiness';
-import { noteLiveUnit } from '../render/live/liveStats';
+import { liveStats, noteLiveUnit } from '../render/live/liveStats';
 import { getDisplayQuality } from '../render/displayQuality';
 import type { StyleReportInput } from '../render/style/report';
 import type { MaterialRasterContext } from '../../../rust/bridge/terrainMaterialContext';
@@ -184,7 +184,7 @@ export class MapRenderer {
       frame = this.view.drawnFrame(),
       error = ground.programError;
     return {
-      ground: map.resolved ? (ground.gpuActive ? (String(map.stats.terrainBackend) === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu') : 'none',
+      ground: !map.resolved ? 'none' : ground.ownsMaterialGround && frame?.presenter === 'composed' ? 'webgl2' : ground.gpuActive ? (map.stats.terrainBackend === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu',
       view: frame?.presenter === 'composed' ? 'compositor-webgl2' : frame?.presenter === 'fallback' ? 'fallback-canvas' : 'none',
       tilt: frame?.presenter === 'composed' ? 'compositor-webgl2' : 'unavailable',
       ...(typeof map.stats.live === 'string' ? { live: map.stats.live } : {}),
@@ -202,13 +202,22 @@ export class MapRenderer {
     const groundBackend = gpu ? (terrainRendererBackend(gpu) === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu';
     const canvas = gpu && terrainRendererCanvas(gpu, ground.gpuCanvas);
     const presentation = this.view.stylePresentation();
+    const frame = this.view.drawnFrame();
+    const tiles = (presentation.presenter === 'composed' || presentation.presenter === 'capture') && frame?.presenter === 'composed' ? liveStats().layers.ground : undefined;
+    const revision = presentation.presenter === 'none' ? undefined : ground.materialPresentedRevision;
+    const pending = ground.ownsMaterialGround && (revision !== ground.materialRevision || !!tiles?.materialPending);
+    const evidence = revision !== undefined ? ground.materialEvidence(revision) : undefined;
+    const cacheStatus: NonNullable<StyleReportInput['material']>['cacheStatus'] = tiles?.materialProducerTiles ? 'producer' : tiles?.materialDiskTiles ? 'disk' : tiles?.materialMemoryTiles ? 'memory' : (evidence?.rootSource ?? (pending ? 'pending' : undefined));
+    const material = ground.ownsMaterialGround || evidence ? { producer: evidence?.producer ?? ground.materialBackend, presentedRevision: revision, cacheStatus, timings: evidence?.timings } : undefined;
     const groundProgram = presentation.presenter === 'capture' ? presentation.exact?.groundProgram : canvas?.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
     return {
       presentedLook: this.map.resolved,
       presentation,
       tier: getDisplayQuality(),
-      view: this.view.drawnFrame()?.view,
+      view: frame?.view,
       request: this.map.request?.id,
+      presentedRequest: frame?.request,
+      material,
       groundBackend,
       groundProgram,
       groundDrawMs: presentation.presenter === 'capture' ? presentation.exact?.groundDrawMs : presentation.presenter === 'fallback' ? gpu?.drawMs : undefined,

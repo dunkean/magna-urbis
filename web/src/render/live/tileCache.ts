@@ -24,6 +24,11 @@ export class TileCache {
     private readonly lookupMs = LOOKUP_MS,
   ) {}
 
+  /** Overlap storage opening with registration of a persistent source. */
+  prepare(): void {
+    void this.backend();
+  }
+
   /** The producer validates its reply echo and completes transfer before resolving. Its bytes remain immutable and attached. */
   async load(tile: TileCacheDescriptor, produce: () => Promise<Uint8Array<ArrayBuffer>>, signal?: AbortSignal): Promise<TileCacheResult> {
     signal?.throwIfAborted();

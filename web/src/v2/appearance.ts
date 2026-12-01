@@ -5,7 +5,7 @@ import { isTerrainStyle } from '../render/terrainStyle';
 import { DIAGNOSTICS } from '../render/displayDiagnostics';
 import { POTENTIAL_IDS } from '../../../rust/bridge/resources';
 import { CLIMATE_ZONES } from '../../../rust/bridge/terrainClimate';
-import { displayBiomeName } from './displayBiome';
+import { displayBiomeName, displayTerrainSettings } from './displayBiome';
 import { TREE_DISTANCE_MAX, TREE_DISTANCE_MIN } from '../render/terrain3dTrees';
 import { setLanduseForestTone } from '../render/landuseForestTone';
 import { RURAL_DETAIL_OPTIONS } from '../render/ruralDetails';
@@ -20,6 +20,8 @@ import type { V2Appearance, V2Settings } from './contracts';
 import type { World } from '../gen/types';
 import { type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
 import { resolveStyle } from '../render/style/resolve';
+import { displayQualityForAppearance } from '../render/displayQuality';
+import { materialWorldInputs, prepareWorldMaterial } from './display/materialInputs';
 import { worldCapabilities } from './nativeProducts';
 import { presetComposition, validateComposition, withoutHiddenStyle } from '../render/composition';
 import { GROUND_STYLES, MAP_STYLES } from '../render/style';
@@ -134,7 +136,15 @@ export function resolveSettingsAppearance(settings: V2Settings, world: World | u
   }
   // The land-use painters (2D canvas, SVG export, legend) read the shared value; the recipe is its source of truth.
   setLanduseForestTone(appearance.composition.vegetation.forestTone);
-  return resolveStyle(appearance, { mapStyle: o.style, contours: o.contours, landuse: o.landuse, labels: o.labels, legend: o.legend, forest: settings.terrain?.forest }, worldCapabilities(world), target, { ...flags, biome: displayBiomeName(settings, world) });
+  const effectiveQuality = target === 'export' ? 'full' : displayQualityForAppearance(appearance.composition.quality ?? 'full');
+  const resolved = resolveStyle(appearance, { mapStyle: o.style, contours: o.contours, landuse: o.landuse, labels: o.labels, legend: o.legend, forest: settings.terrain?.forest }, worldCapabilities(world), target, {
+    ...flags,
+    effectiveQuality,
+    biome: displayBiomeName(settings, world),
+  });
+  if (target === 'export' || !world || resolved.path === 'composite') return resolved;
+  const inputs = materialWorldInputs(displayTerrainSettings(settings, world.mapSize), resolved, world.seed, false);
+  return prepareWorldMaterial(resolved.stack.material, inputs.world) ? { ...resolved, path: 'composite' } : resolved;
 }
 /** Classic-renderer / export display options derived from the resolved cartography. */
 export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {

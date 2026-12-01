@@ -53,6 +53,10 @@ impl<'a> ScalarGrid<'a> {
     pub fn sample(&self, world: Point) -> f32 {
         Bilinear::at(world, self.origin, self.width, self.size).sample(|i| self.samples[i])
     }
+
+    pub(super) fn data(&self) -> (Point, f32, usize, &'a [f32]) {
+        (self.origin, self.width, self.size, self.samples)
+    }
 }
 
 pub(super) struct Bilinear {

@@ -216,7 +216,7 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
 /** What the meshes of the world view read of an appearance (with colour slots): the roof mode, the diagnostic, and the
  * season of crafted houses, whose snowed faces leave the surface atlas. Every other choice (style, colours, season of
  * other roofs, ambience, the town look) is the look table's: looks with one key share their meshes. */
-export const meshKey = (appearance: UrbanBuildingAppearance, season: string): string => JSON.stringify([appearance.roof ?? '', appearance.diagnostic, showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0]);
+export const meshKey = (appearance: UrbanBuildingAppearance, season: string): string => JSON.stringify([appearance.roof ?? '', appearance.diagnostic, showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0, ...(appearance.roof === 'v1' && appearance.stoneWall ? [true] : [])]);
 
 /** The vertices of the buildings `from` to `to` of a block at a level, all groups in one array: a block of a dense town
  * is built in parts over several work slices, then copied part by part into one buffer (one draw). */

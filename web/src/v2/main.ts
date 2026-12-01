@@ -62,9 +62,10 @@ import { mountPreferences } from './page/preferences';
 import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
 import { startJournal } from './deviceJournal';
-import { warmSatellitePool } from './display/satelliteTiles';
+import { warmMaterialPool } from './display/materialTiles';
+import { onDisplayQualityChange } from '../render/displayQuality';
 
-warmSatellitePool();
+warmMaterialPool();
 const state = createPageState();
 const actions = createPageActions(state);
 
@@ -94,6 +95,10 @@ mountProjectFiles(state, actions);
 mountExports(state, actions);
 // Its beforeunload listener disposes the controls mounted above.
 mountPageDisposal(state, actions);
+const unlistenQuality = onDisplayQualityChange(({ reason }) => {
+  if (reason === 'auto' && state.world) queueMicrotask(() => void actions.refreshAppearance());
+});
+window.addEventListener('beforeunload', unlistenQuality, { once: true });
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.
 mountPreferences(state, actions);
 startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));

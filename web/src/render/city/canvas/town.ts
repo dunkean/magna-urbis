@@ -368,7 +368,7 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
   // for them above the fade band, whatever the level's hysteresis, so zooming either way crosses the same blend.
   const footprint = o.appearance.style === 'silhouette',
     minimalRoof = o.appearance.roof === 'minimal',
-    shown: BuildingsShownInput = { view, lod, mpp, footprint, diagnostic: o.appearance.diagnostic, buildingsVisible: o.buildingsVisible && !!o.buildings, farTown: o.farTown, houseRenderer: !!o.renderer };
+    shown: BuildingsShownInput = { view, lod, mpp, footprint, diagnostic: o.appearance.diagnostic, buildingsVisible: o.buildingsVisible && !!o.buildings, farTown: o.farTown, overviewRoofs: paletteLook.planRoofsAtOverview, houseRenderer: !!o.renderer };
   const farTown = farTownShown(shown);
   if (o.buildings && buildingsShown(shown)) {
     countWork('town.canvasHousePaint');

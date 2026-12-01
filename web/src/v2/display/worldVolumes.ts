@@ -149,7 +149,7 @@ export class WorldVolumes {
   private palette: TreePalette = SATELLITE_TREES;
   /** What the products were made for: the map (`content`: MapState.townContent, bumped by every set()), the relief. */
   private madeFor: { world?: World; content: number; resolved?: ResolvedAppearance; heights?: TerrainHeights; city?: NativeCityMap; tiltRequested?: boolean } = { content: -1 };
-  private tilted = false;
+  private tilted?: boolean;
   /** What the town was composed from, besides the world and the relief. */
   private townOf: { cities: readonly RustTownSnapshot[]; world?: World; heights?: TerrainHeights; city?: NativeCityMap; key: string } = { cities: [], key: '' };
   /** Layout and source arrays shared by every look of the same town content. */
@@ -291,7 +291,7 @@ export class WorldVolumes {
       city = this.parts.town.city,
       made = this.madeFor,
       sameInputs = world === made.world && map.townContent === made.content && resolved === made.resolved && heights === made.heights && city === made.city,
-      tiltRequested = this.tilted || (sameInputs && !!made.tiltRequested);
+      tiltRequested = this.tilted !== false || (!!made.tiltRequested && world?.terrain === made.world?.terrain);
     if (sameInputs && tiltRequested === made.tiltRequested) return;
     this.madeFor = { world, content: map.townContent, resolved, heights, city, tiltRequested };
     if (world !== made.world || heights !== made.heights || (world && map.townContent !== made.content && !sameV2NativeInputs(this.townOf.cities, v2NativeCities(world), 'scene'))) {
@@ -316,8 +316,8 @@ export class WorldVolumes {
       ground = v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'),
       buildingsOnly = !!STYLE_SPECS[r.composition.recipe.ground.look].volumesWithoutPlan,
       shown = r.city.buildingStyle !== 'silhouette' && r.composition.buildings.visible && r.composition.buildings.meshes !== 'none';
-    // The top view draws fences as strokes in the city plan. Seat their 3D
-    // meshes on first tilt and retain them for subsequent camera changes.
+    // A view that starts overhead draws fences as plan strokes until its first tilt.
+    // Keep seating their meshes through subsequent edits on the same terrain.
     this.yardMeshes = tiltRequested && !!city && shown && !buildingsOnly && r.city.layers.lotEnclosures !== false;
     this.moatCuts = shown && !r.underdark && heights.exaggeration > 0;
     this.treesOn = r.city.trees3d;

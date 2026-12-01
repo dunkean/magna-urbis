@@ -140,6 +140,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   const { view, lod, layers, live } = s,
     footprint = s.buildingStyle === 'silhouette';
   const plan = planFrame({ view, lod, palette: s.palette, layers, width: live?.lineWidth ?? 0.6, groundBlend: !!s.blended, roadLook: live?.roadLook, planPath: planPathOf(s) });
+  const paletteLook = cityPaletteLook(s.palette);
   const tables = { fill: new Uint8Array(mesh.featureCount * 4), line: new Uint8Array(mesh.featureCount * 4), hatch: plan.parchment && !plan.blend ? new Uint8Array(mesh.featureCount * 4) : undefined };
   const draws: CityGlDraws = {
     footprint: false,
@@ -151,11 +152,11 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     streets: layers.streets,
     streetCasing: layers.streets,
     walls: layers.enclosures,
-    wallInner: layers.enclosures && lod !== 'far',
-    towers: layers.enclosures && lod !== 'far',
+    wallInner: layers.enclosures && (lod !== 'far' || !!paletteLook.stoneWall),
+    towers: layers.enclosures && (lod !== 'far' || !!paletteLook.stoneWall),
     // On satellite grounds the frame's scale decides (frame.ts, farTownBuildingsShown): the tables allow them. Flat
     // footprints show in every view, except on the plan path (planPath.ts).
-    buildings: s.buildingsVisible && (footprint || !!live?.farTown || atLeast(lod, 'near')) && ((footprint && !!live) || view === 'buildings' || view === 'roles'),
+    buildings: s.buildingsVisible && (footprint || !!live?.farTown || !!paletteLook.planRoofsAtOverview || atLeast(lod, 'near')) && ((footprint && !!live) || view === 'buildings' || view === 'roles'),
     buildingLines: false,
   };
   draws.buildingLines = draws.buildings;

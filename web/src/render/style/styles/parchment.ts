@@ -106,6 +106,7 @@ export const ground = mapGround(palette, {
   climateWaterTint: 0.22,
   vegetation: 'canopy',
   groundWoods: true,
+  paperSymbols: { density: 0.5, fill: '#89956e' },
   shadedLandBackdrop: true,
   paperCanopy: true,
   mapDrawing: { engravedVegetation: true },

@@ -1,7 +1,7 @@
 //! Analytic water geometry for one tile, including its guard pixels.
 
 use super::super::{MaterialError, Tile, dot, length, smooth};
-use super::math::mix;
+use super::{RiverWidth, math::mix};
 
 #[cfg(test)]
 #[path = "river_tests.rs"]
@@ -23,9 +23,11 @@ struct Capsule {
     tangent: [f32; 2],
     metres: f32,
     radius: [f32; 2],
+    display_radius: [f32; 2],
+    coverage_bias: [f32; 2],
     running: f32,
     marker: f32,
-    skew: f32,
+    open_or_skew: f32,
     bend: [f32; 2],
     run: f32,
     kind: Kind,
@@ -39,22 +41,26 @@ pub struct RiverTile {
     bins_per_side: usize,
     bins: Vec<Vec<usize>>,
     capsules: Vec<Capsule>,
+    authored_ice: bool,
 }
 
 impl RiverTile {
     /// Records match the GPU instance layout. Widths are full widths in metres.
     #[cfg(test)]
     pub(crate) fn new(tile: Tile, records: &[[f32; 12]]) -> Self {
-        Self::try_new(tile, records).unwrap()
+        Self::try_new(tile, records, RiverWidth::Physical, None).unwrap()
     }
 
     pub(in crate::material) fn try_new(
         tile: Tile,
         records: &[[f32; 12]],
+        width: RiverWidth,
+        look: Option<&super::WaterLook>,
     ) -> Result<Self, MaterialError> {
         const MAX_BIN_ENTRIES: usize = 2 * 1024 * 1024;
         let mut entries = 0;
         let bins_per_side = tile.size.div_ceil(BIN_PIXELS);
+        let cave = matches!(look, Some(super::WaterLook::Cave));
         let mut result = Self {
             first: tile.world(0, 0),
             footprint: tile.metres_per_pixel,
@@ -68,12 +74,30 @@ impl RiverTile {
                     .collect()
             },
             capsules: Vec::with_capacity(records.len()),
+            authored_ice: matches!(look, Some(super::WaterLook::Multiscale { .. })),
         };
         for &record in records {
-            let Some(capsule) = Capsule::new(record) else {
+            let Some(mut capsule) = Capsule::new(record) else {
                 continue;
             };
-            let radius = capsule.radius[0].max(capsule.radius[1]);
+            if cave && capsule.kind == Kind::Channel {
+                capsule.running = 1.0;
+            }
+            if capsule.kind == Kind::Channel {
+                let fp = result.footprint;
+                capsule.display_radius = capsule.radius.map(|r| width.radius(r, fp));
+                if width == RiverWidth::Physical && !cave && capsule.running > 0.0 {
+                    // Fixed-grid texels then pass through a bilinear display filter. Recover
+                    // some of the contrast lost on unresolved currents around the fit scale.
+                    // Resolved banks, root clearance, mouths and dry beds keep their geometry.
+                    let recovery = 0.26 * fp * smooth(1.0, 4.0, fp) * (1.0 - smooth(8.0, 16.0, fp));
+                    capsule.coverage_bias = capsule
+                        .radius
+                        .map(|r| recovery * (1.0 - smooth(0.5, 1.5, 2.0 * r / fp)));
+                }
+            }
+            let [a, b] = capsule.display_radius;
+            let radius = a.max(b);
             let padding = match capsule.kind {
                 Kind::Channel => radius + bank_reach(result.footprint) * 1.25 + result.footprint,
                 Kind::Plume => std::f32::consts::SQRT_2 * (radius + result.footprint),
@@ -116,7 +140,8 @@ impl RiverTile {
             .map(|&i| &self.capsules[i])
     }
 
-    /// Running coverage for terrain and forest shading before water composition.
+    /// Physical running coverage for terrain and crown roots.
+    /// Screen-width inks do not change the terrain that supports them.
     pub fn coverage(&self, world: [f32; 2], footprint: f32) -> f32 {
         running_cover(self.candidates(world), world, footprint)
     }
@@ -148,22 +173,35 @@ impl RiverTile {
         let mut nearest: Option<(Section, f32)> = None;
         let mut core = 0.0_f32;
         let mut scour = 0.0_f32;
+        let mut open = 0.0_f32;
         let mut wet_bank = f32::NEG_INFINITY;
         for capsule in self.candidates(world).filter(|c| c.kind == Kind::Channel) {
-            let section = capsule.point(world);
+            let mut section = capsule.point(world);
+            let [a, b] = capsule.display_radius;
+            section.radius = mix(a, b, section.progress);
             let bank = section.bank();
             if nearest.is_none_or(|(hit, _)| bank > hit.bank()) {
                 nearest = Some((section, capsule.running));
             }
             let alpha = section.coverage(footprint);
-            if alpha <= 0.0 {
+            let [a, b] = capsule.coverage_bias;
+            let bias = mix(a, b, section.progress);
+            let wet_alpha = if bias > 0.0 {
+                bank_alpha(section.radius + bias, section.distance, footprint)
+            } else {
+                alpha
+            };
+            if wet_alpha <= 0.0 {
                 continue;
             }
             let running = capsule.running;
             let dry = 1.0 - running;
-            let wet = alpha * running;
+            let wet = wet_alpha * running;
             out.liquid = out.liquid.max(wet);
             out.bed = out.bed.max(alpha * dry);
+            if self.authored_ice {
+                open = open.max(alpha * capsule.open_or_skew.clamp(0.0, 1.0));
+            }
             if running > 0.0 {
                 wet_bank = wet_bank.max(bank);
                 let [depth, foam] = capsule.optics(section, world, footprint);
@@ -171,6 +209,7 @@ impl RiverTile {
                 out.foam = out.foam.max(wet * foam);
             }
             if dry > 0.0 {
+                out.bed_interior = out.bed_interior.max(smooth(0.0, footprint, bank));
                 let hollow = noise(world.map(|x| x / 39.0));
                 let spread = 2.0 * section.radius * capsule.marker / 0.45;
                 let pool = smooth(0.97, 1.14, spread) * smooth(0.26, 0.77, hollow);
@@ -195,6 +234,10 @@ impl RiverTile {
             // The thread and its exposed bed are separate surfaces at fit scale.
             out.bed *= 1.0 - out.liquid;
             out.pools *= 1.0 - out.liquid;
+        }
+        let wet = out.liquid.max(out.pools);
+        if self.authored_ice && wet > 0.0 {
+            out.freeze = 1.0 - (open / wet).min(1.0);
         }
         if let Some((section, running)) = nearest.filter(|_| out.liquid < 0.999) {
             let max_reach = bank_reach(footprint) * 1.25 + footprint;
@@ -262,6 +305,8 @@ pub(super) struct Channel {
     pub depth: f32,
     pub foam: f32,
     pub scour: f32,
+    pub bed_interior: f32,
+    pub freeze: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -292,7 +337,7 @@ impl Capsule {
             width,
             end_width,
             running,
-            skew,
+            open_or_skew,
             marker,
             bend0,
             bend1,
@@ -303,6 +348,7 @@ impl Capsule {
         }
         let axis = [end_x - x, end_y - y];
         let metres = length(axis);
+        let radius = [width.max(0.0) * 0.5, end_width.max(0.0) * 0.5];
         Some(Self {
             start: [x, y],
             end: [end_x, end_y],
@@ -313,10 +359,12 @@ impl Capsule {
                 [1.0, 0.0]
             },
             metres,
-            radius: [width.max(0.0) * 0.5, end_width.max(0.0) * 0.5],
+            radius,
+            display_radius: radius,
+            coverage_bias: [0.0; 2],
             running: running.clamp(0.0, 1.0),
             marker,
-            skew,
+            open_or_skew,
             bend: [bend0, bend1],
             run,
             kind: if marker < -1.5 {
@@ -396,7 +444,7 @@ impl Capsule {
         {
             return 0.0;
         }
-        let travel = (along - self.skew * across.clamp(-0.5 * width, 0.5 * width)).max(0.0);
+        let travel = (along - self.open_or_skew * across.clamp(-0.5 * width, 0.5 * width)).max(0.0);
         let t = travel / self.metres.max(1.0);
         if t >= 1.0 {
             return 0.0;

@@ -30,8 +30,7 @@ const ZONE: Partial<Record<ClimateZone, Pick<TreeMix, 'conifer' | 'palm'>>> = {
   savanna: { conifer: 0, palm: 0.1 },
   wetland: { conifer: 0.08, palm: 0 },
 };
-export function treeMix(biome: string | undefined): TreeMix {
-  const { zone, larch } = mapZone(),
-    shares = (zone && ZONE[zone]) ?? BIOME[biomeName(biome)] ?? { conifer: 0, palm: 0 };
+export function treeMix(biome: string | undefined, { zone, larch } = mapZone()): TreeMix {
+  const shares = (zone && ZONE[zone]) ?? BIOME[biomeName(biome)] ?? { conifer: 0, palm: 0 };
   return { ...shares, larch };
 }

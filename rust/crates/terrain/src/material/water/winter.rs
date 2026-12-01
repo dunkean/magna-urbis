@@ -288,6 +288,15 @@ pub(super) struct FreshIceSite {
     pub edge: f32,
 }
 
+impl FreshIceSite {
+    pub(super) fn coverage(&self) -> f32 {
+        let closed = smooth(0.91, 0.99, self.freeze);
+        let river = closed.max((1.0 - self.channel) * smooth(0.0, 0.08, self.freeze));
+        let lake = closed.max(smooth(-0.05, 0.05, self.freeze - 0.92 * self.shore));
+        mix(river, lake, self.still)
+    }
+}
+
 pub(super) fn channel_ice(freeze: f32, bank: f32, fp: f32, dpr: f32, coarse: bool) -> FreshIceSite {
     let (channel, edge) = if coarse {
         (if freeze <= 0.5 { 1.0 } else { 0.0 }, 0.0)
@@ -317,20 +326,17 @@ pub(super) fn fresh_ice(
     world: [f32; 2],
     fp: f32,
     seed: u32,
-    site: FreshIceSite,
+    site: &FreshIceSite,
     coarse: bool,
 ) -> ([f32; 3], f32) {
+    let cover = site.coverage();
     let FreshIceSite {
         freeze,
-        channel,
         still,
-        shore,
         edge,
-    } = site;
+        ..
+    } = *site;
     let closed = smooth(0.91, 0.99, freeze);
-    let river = closed.max((1.0 - channel) * smooth(0.0, 0.08, freeze));
-    let lake = closed.max(smooth(-0.05, 0.05, freeze - 0.92 * shore));
-    let cover = mix(river, lake, still);
     let mut ice = [0.75, 0.82, 0.87];
     if cover > 0.0 && !coarse {
         let frequency = if still < 0.5 { 9.0 } else { 1.35 };

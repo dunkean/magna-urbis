@@ -4,7 +4,7 @@ import { derivePalette, mapGround, ALL_TEX } from '../defaults';
 import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
-// Dedicated Canvas presenter. During navigation its contour plate may use WebGL2.
+// Neutral paper with retained contour and feature geometry.
 export const preset = {
   machineFallback: true,
   embed: { button: 'plan', progress: 'Drawing the map…' },

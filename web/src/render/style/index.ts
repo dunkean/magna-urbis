@@ -26,6 +26,7 @@ import { ground as fantasyColorGround } from './styles/fantasy-color';
 import { ground as copernicusGround } from './styles/copernicus';
 import { preset as satellitePreset } from './styles/satellite';
 import { preset as satellite2Preset } from './styles/satellite-2';
+import { ground as paintedMapGround, preset as paintedMapPreset } from './styles/painted-map';
 import { preset as illustrationPreset } from './styles/illustration';
 import { preset as satelliteLightPreset } from './styles/satellite-light';
 import { preset as parchmentLightPreset } from './styles/parchment-light';
@@ -39,6 +40,7 @@ const presets = {
   white: whitePreset,
   satellite: satellitePreset,
   'satellite-2': satellite2Preset,
+  'painted-map': paintedMapPreset,
   parchment: parchmentPreset,
   illustration: illustrationPreset,
 } as const satisfies Readonly<Record<string, PresetSpec>>;
@@ -75,6 +77,7 @@ export const GROUND_STYLES: Readonly<Record<TerrainStyle, GroundSpec>> = {
   'render-v2-vegetation': renderV2VegetationGround,
   'render-v2-snow': renderV2SnowGround,
   'parchment-render': parchmentRenderGround,
+  'painted-map': paintedMapGround,
   'fantasy-ink': fantasyInkGround,
   'fantasy-color': fantasyColorGround,
   copernicus: copernicusGround,

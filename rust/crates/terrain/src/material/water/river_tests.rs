@@ -68,6 +68,17 @@ fn subpixel_streams_keep_the_gpu_bank_ramp_at_every_footprint() {
 }
 
 #[test]
+fn cartographic_width_keeps_the_analytic_crown_footprint() {
+    let fp = 24.0;
+    let tile = tile(0, 0, 16, fp);
+    let [x, y] = tile.world(6, 6);
+    let records = [capsule([x - fp, y], [x + fp, y], [2.0; 2], 1.0, 0.0)];
+    let river = RiverTile::try_new(tile, &records, RiverWidth::Cartographic, None).unwrap();
+    assert!((river.channel([x, y], fp).liquid - 0.675).abs() < 1e-6);
+    assert!((river.coverage([x, y], fp) - (0.5 + 1.0 / fp)).abs() < 1e-6);
+}
+
+#[test]
 fn mean_canopy_does_not_hide_the_water_beneath_it() {
     let fp = 5.859375;
     let t = tile(0, 0, 32, fp);
@@ -105,7 +116,9 @@ fn mean_canopy_does_not_hide_the_water_beneath_it() {
         },
         base,
     );
-    assert!((clear.liquid - (0.5 + 1.0 / fp)).abs() < 1e-5);
+    let physical = rivers.coverage(world, fp);
+    assert!((physical - (0.5 + 1.0 / fp)).abs() < 1e-5);
+    assert!((clear.liquid - physical - 0.26).abs() < 1e-5);
     assert!((crown.liquid - clear.liquid * 0.25).abs() < 1e-5);
     assert!(clear.albedo[0] < crown.albedo[0]);
     assert_eq!(clear.canopy, base.canopy);

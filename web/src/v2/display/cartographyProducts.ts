@@ -155,7 +155,7 @@ export class CartographyProducts implements Cartography {
   private dryBackdrop(): typeof this.dryLand {
     const t = this.map.native,
       r = this.map.resolved!;
-    if (!t || !GROUND_STYLES[r.composition.variant].shadedLandBackdrop || !r.ground.layers.relief) return undefined;
+    if (!t || this.parts.ground.ownsMaterialGround || !GROUND_STYLES[r.composition.variant].shadedLandBackdrop || !r.ground.layers.relief) return undefined;
     if (this.landRaster?.terrain !== t) this.landRaster = { terrain: t, raster: settlementRaster(t) };
     // Every course cuts the backdrop, dry beds included: their symbols are drawn in the vector water below.
     const raster = this.landRaster.raster,
@@ -247,7 +247,7 @@ export class CartographyProducts implements Cartography {
       r.quality,
       this.roadsOnGround,
       r.cartography.landuseForestTone,
-      !!GROUND_STYLES[r.composition.variant].shadedLandBackdrop && r.ground.layers.relief,
+      !this.parts.ground.ownsMaterialGround && !!GROUND_STYLES[r.composition.variant].shadedLandBackdrop && r.ground.layers.relief,
       r.ground.traits.family === 'material',
       r.vegetation.symbols,
       !!brushes,
@@ -308,7 +308,7 @@ export class CartographyProducts implements Cartography {
       buildingClearings: () => buildingOccupationShapes({ buildings: clearingBuildings(this.map.world!) } as never)?.map(shape => shape.outer) ?? [],
       volumeBuildings: () => this.map.volumeBuildings,
       transparentBackground: true,
-      groundCaverns: () => this.parts.ground.gpuActive && this.map.resolved?.ground.traits.family === 'material',
+      groundCaverns: () => this.parts.ground.ownsMaterialCaverns || (this.parts.ground.gpuActive && this.map.resolved?.ground.traits.family === 'material'),
       terrain: (_world, _palette, groundWoods) => this.landBackdrop(groundWoods),
       scene: built,
       urbanPlan: () => !!this.map.resolved && cityOverlayPlanMarks(this.map.resolved),

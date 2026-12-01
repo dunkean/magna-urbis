@@ -34,13 +34,14 @@ export interface BuildingsShownInput {
   diagnostic: string;
   buildingsVisible: boolean;
   /** Satellite grounds: the far raster stands for the buildings above its fade band. */ farTown?: boolean;
+  /** Show the plan's individual roofs at the overview levels. */ overviewRoofs?: boolean;
   /** A native house renderer draws the buildings (no far raster, no pans). */ houseRenderer?: boolean;
 }
 /** The far raster of a satellite town is drawn (cross-faded with the buildings, whatever the level's hysteresis). */
 export const farTownShown = (o: BuildingsShownInput): boolean => !!o.farTown && o.buildingsVisible && o.view === 'buildings' && !o.footprint && o.diagnostic === 'none' && !o.houseRenderer && !CITY_LOD_OFF;
 /** The building bodies are drawn. */
 export const buildingsShown = (o: BuildingsShownInput): boolean =>
-  o.buildingsVisible && (o.footprint || (o.farTown && o.houseRenderer && o.view === 'buildings') || (farTownShown(o) ? farTownBuildingsShown(o.mpp) : atLeast(o.lod, 'near'))) && (o.footprint || o.view === 'buildings' || o.view === 'roles');
+  o.buildingsVisible && (o.footprint || o.overviewRoofs || (o.farTown && o.houseRenderer && o.view === 'buildings') || (farTownShown(o) ? farTownBuildingsShown(o.mpp) : atLeast(o.lod, 'near'))) && (o.footprint || o.view === 'buildings' || o.view === 'roles');
 /** Roof pans and cast shadows are drawn over the bodies. */
 export const roofPansShown = (o: Pick<BuildingsShownInput, 'view' | 'footprint' | 'diagnostic'> & { planPath?: PlanPath }): boolean => !o.footprint && (!!o.planPath || (o.view === 'buildings' && o.diagnostic !== 'uses'));
 

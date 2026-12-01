@@ -1,10 +1,11 @@
 //! Satellite stand and crown material from terrainForest.ts and Render V2.
 
-use super::climate::Season;
+use super::climate::{ClimateZone, Season};
 use super::identity::{Digest, Footprint};
 use super::land::{LandInputs, pattern, quintic};
 use super::occupation::Paint;
 use super::raster::Bilinear;
+use super::variants::{PaperContext, brush};
 use super::water::RiverTile;
 use super::{
     Color, MaterialSample, Point, Tile, dot, dot3, length, mix, mix_color, smooth, tint,
@@ -75,9 +76,13 @@ impl ByteTexture {
         }
     }
 
-    fn dependencies(&self, digest: &mut Digest, region: Footprint, footprint: f32) {
+    pub(super) fn dependencies(&self, digest: &mut Digest, region: Footprint, footprint: f32) {
         // Stand softening uses up to two extra levels and holdings contrast uses 1.5.
         let highest = ((footprint / self.cell()).log2().max(0.0) + 2.0).ceil() as usize;
+        self.level_dependencies(digest, region, highest);
+    }
+
+    fn level_dependencies(&self, digest: &mut Digest, region: Footprint, highest: usize) {
         let last = highest.min(self.levels.len() - 1);
         digest.u32(last as u32);
         for (lod, data) in self.levels.iter().enumerate().take(last + 1) {
@@ -99,6 +104,15 @@ impl ByteTexture {
 
     pub(super) fn cell(&self) -> f32 {
         self.width / self.size as f32
+    }
+
+    pub(super) fn brush_texel(&self, world: Point) -> Option<[u8; 4]> {
+        let xy = from_fn::<_, 2, _>(|axis| (world[axis] - self.origin[axis]) / self.cell());
+        if xy.iter().all(|v| (0.0..self.size as f32).contains(v)) {
+            Some(self.levels[0][xy[1] as usize * self.size + xy[0] as usize])
+        } else {
+            None
+        }
     }
 
     pub(super) fn level(&self, world: Point, lod: usize) -> [f32; 4] {
@@ -194,15 +208,28 @@ impl ForestField {
             && self.stand.size == size
     }
 
-    pub(super) fn dependencies(&self, digest: &mut Digest, region: Footprint, footprint: f32) {
+    pub(super) fn dependencies(
+        &self,
+        digest: &mut Digest,
+        region: Footprint,
+        footprint: f32,
+        paper: bool,
+    ) {
         digest.bytes(&[u8::from(self.has_stands)]);
         if self.has_stands {
             self.stand.dependencies(digest, region, footprint);
         }
-        for field in [&self.bank, &self.occupation, &self.land_detail] {
+        for (index, field) in [&self.bank, &self.occupation, &self.land_detail]
+            .into_iter()
+            .enumerate()
+        {
             digest.bytes(&[u8::from(field.is_some())]);
             if let Some(field) = field {
-                field.dependencies(digest, region, footprint);
+                if index == 1 {
+                    field.level_dependencies(digest, region, if paper { 5 } else { 0 });
+                } else {
+                    field.dependencies(digest, region, footprint);
+                }
             }
         }
         digest.bytes(&[u8::from(self.beach.is_some())]);
@@ -245,7 +272,7 @@ impl ForestField {
 
     /// Retained RGBA8 occupation, including signed open/wood distances and class.
     pub fn with_occupation(mut self, origin: Point, width: f32, size: usize, rgba: &[u8]) -> Self {
-        self.occupation = Some(Arc::new(ByteTexture::new(origin, width, size, rgba, false)));
+        self.occupation = Some(Arc::new(ByteTexture::new(origin, width, size, rgba, true)));
         self
     }
 
@@ -259,6 +286,39 @@ impl ForestField {
         self.occupation
             .as_deref()
             .map(|classes| (classes, self.land_detail.as_deref()))
+    }
+
+    pub(super) fn brush_cover(&self, world: Point) -> Option<f32> {
+        self.has_stands.then(|| {
+            let stand = &self.stand;
+            let point = from_fn(|axis| {
+                world[axis].clamp(
+                    stand.origin[axis],
+                    stand.origin[axis] + stand.width - stand.cell() * 0.5,
+                )
+            });
+            f32::from(stand.brush_texel(point).map_or(0, |r| r[0])) / 255.0
+        })
+    }
+
+    pub(super) fn brush_dependencies(&self, digest: &mut Digest, region: Footprint) {
+        for texture in [
+            self.has_stands.then_some(self.stand.as_ref()),
+            self.occupation.as_deref(),
+            self.land_detail.as_deref(),
+        ] {
+            digest.bytes(&[u8::from(texture.is_some())]);
+            if let Some(texture) = texture {
+                region.grid(
+                    digest,
+                    texture.origin,
+                    texture.width,
+                    texture.size,
+                    &texture.levels[0],
+                    |d, v| d.bytes(v),
+                );
+            }
+        }
     }
 
     fn beach_at(&self, world: Point) -> Option<f32> {
@@ -291,12 +351,19 @@ impl ForestField {
             })
     }
 
-    fn stand(&self, world: Point, lod: f32, climate: Climate) -> Stand {
+    fn stand(&self, world: Point, lod: f32, climate: Climate, season: Season) -> Stand {
         let [cover, height, needle, tone] = self.stand.sample(world, lod);
+        let [cover_scale, target, weight, _] = season.art().forest;
         Stand {
-            cover,
-            height: height * 50.0,
-            needle: mix(needle, 0.12, 0.45),
+            cover: (cover * cover_scale).min(1.0),
+            height: height
+                * 50.0
+                * if season.zone == Some(ClimateZone::Arctic) {
+                    0.35
+                } else {
+                    1.0
+                },
+            needle: mix(needle, target, weight),
             tone,
             climate,
         }
@@ -332,9 +399,9 @@ impl ForestField {
 pub(super) struct Occupation {
     pub open: f32,
     pub woods: f32,
-    cell: f32,
-    class: u8,
-    clearing: bool,
+    pub cell: f32,
+    pub class: u8,
+    pub clearing: bool,
 }
 
 impl Default for Occupation {
@@ -350,6 +417,14 @@ impl Default for Occupation {
 }
 
 impl Occupation {
+    pub(super) fn cave_clearance(self, footprint: f32) -> f32 {
+        if self.clearing || matches!(self.class, 7 | 8 | 9) {
+            0.0
+        } else {
+            1.0 - smooth(-footprint, footprint, self.open)
+        }
+    }
+
     fn allow(self, height: f32) -> f32 {
         let allow = match self.class {
             2 => 0.02,
@@ -445,7 +520,7 @@ impl Stand {
     }
 
     fn foliage(self, season: Season) -> f32 {
-        mix(season.broadleaf, 1.0, self.needle)
+        mix(season.broadleaf, 1.0, self.needle * (1.0 - season.larch))
     }
 }
 
@@ -521,6 +596,12 @@ fn patch(world: Point, seed: u32) -> [f32; 3] {
     ]
 }
 
+pub(super) fn stand_mosaic(world: Point, seed: u32) -> (f32, f32) {
+    let glade = patch(world, seed)[0];
+    let grade = (glade * 0.6 + 0.5).clamp(0.0, 1.0);
+    (glade, table(&PATCH_CDF, grade * 16.0).0)
+}
+
 /// A short-lived crown lookup owned by one serial scan or one Rayon job.
 #[derive(Default)]
 pub(super) struct CrownCache {
@@ -567,6 +648,7 @@ pub(super) struct ForestTile<'a> {
     lod: f32,
     stand_lod: f32,
     reveal: f32,
+    pub(super) brushes: bool,
     pub(super) rivers: Option<&'a RiverTile>,
 }
 
@@ -607,7 +689,39 @@ impl<'a> ForestTile<'a> {
             lod,
             stand_lod,
             reveal,
+            brushes: false,
             rivers: None,
+        }
+    }
+
+    fn stand(&self, world: Point, lod: f32) -> Stand {
+        self.field.stand(world, lod, self.climate, self.season)
+    }
+
+    pub fn environment(&self, world: Point) -> [f32; 3] {
+        if !self.field.has_stands || !self.field.stand.contains(world) {
+            return [0.0, self.season.broadleaf, 0.0];
+        }
+        let st = self.stand(world, 0.0);
+        [st.cover, st.foliage(self.season), st.needle]
+    }
+
+    pub fn paper_context(&self, world: Point, macro_woods: f32) -> PaperContext {
+        let [_, leaf, _] = self.environment(world);
+        let bare_ink = macro_woods * crown_show(leaf) * (1.0 - leaf);
+        let Some(grid) = self.field.occupation.as_ref().filter(|r| r.contains(world)) else {
+            return PaperContext {
+                bare_ink,
+                ..PaperContext::default()
+            };
+        };
+        let weights = grid.classes(world);
+        PaperContext {
+            woods_far: grid.sample(world, 5.0)[1],
+            woods_near: grid.sample(world, 3.5)[1],
+            commons: weights[2] + weights[3] + weights[6],
+            tended: super::occupation::tended_share(weights),
+            bare_ink,
         }
     }
 
@@ -640,7 +754,8 @@ impl<'a> ForestTile<'a> {
         let seed = self.inputs.seed;
         let season = self.season;
         let snow = material.snow;
-        let mut st = self.field.stand(world, self.stand_lod, self.climate);
+        let crown_snow = snow * (season.crown_snow / 0.7);
+        let mut st = self.stand(world, self.stand_lod);
         let occupation = base.occupation;
         let beach_available = 1.0 - base.beach;
         let open_width = fp.max(occupation.cell * 0.5);
@@ -681,7 +796,6 @@ impl<'a> ForestTile<'a> {
         {
             return 0.0;
         }
-
         let crown_vis = smooth(0.9, 2.0, st.radius() / fp);
         let patch_detail = smooth(0.2, 0.7, st.radius() / fp);
         let crisp = smooth(0.5, 1.4, st.radius() / fp);
@@ -695,11 +809,23 @@ impl<'a> ForestTile<'a> {
                     .max(patch_detail * (1.0 - krumm))
                     .max(snowy_mosaic),
             );
-        let local = self.field.stand(world, 0.0, self.climate);
+        let local = self.stand(world, 0.0);
+        // Keep the retained clearing boundary. Average the smaller gaps between densely
+        // snow-covered needles when their footprint can no longer resolve the crowns.
+        let snowy_needles = if season.zone.is_some() {
+            snow * local.needle * smooth(0.48, 0.82, local.cover) * smooth(2.0, 6.0, fp)
+        } else {
+            0.0
+        };
         let leaf = local.foliage(season);
         let show = crown_show(leaf);
         let available = beach_available * (1.0 - base.water) * (1.0 - base.bare);
         let guide = seasonal_guide(base.closed, local.needle, leaf, base.temperature);
+        let snowed_guide = mix_color(
+            wood_mean(guide, leaf),
+            [0.72, 0.79, 0.77],
+            crown_snow * snow_load(local.needle),
+        );
         if occupation.class == 4 && !occupation.clearing {
             let share = base.paint.map_or(1.0, |paint| paint.orchard);
             let cover =
@@ -709,7 +835,7 @@ impl<'a> ForestTile<'a> {
             let bark = mix_color([0.41, 0.375, 0.34], [0.21, 0.18, 0.16], 0.25);
             let crown = snowed(
                 mix_color(palette, bark, 1.0 - season.broadleaf),
-                snow * snow_load(0.0),
+                crown_snow * snow_load(0.0),
             );
             let floor = to_linear(base.occupied_open.map(|v| v * base.floor));
             let current = mix_color(to_linear(material.albedo), floor, share);
@@ -721,7 +847,7 @@ impl<'a> ForestTile<'a> {
         }
         let crown = snowed(
             wood_mean(crown_color(st, guide, st.needle, season), leaf),
-            snow * snow_load(st.needle),
+            crown_snow * snow_load(st.needle),
         );
         let gallery_leaf = season.broadleaf;
         let gallery_tint = [1.06, 1.08, 0.96];
@@ -737,7 +863,7 @@ impl<'a> ForestTile<'a> {
 
         // Physical footprint (groundStandMeanGlsl) and the resolved stand mosaic
         // both use the same foliage and litter pigments.
-        let mean = self.field.stand(world, self.lod, self.climate);
+        let mean = self.stand(world, self.lod);
         let use_mean = self.field.occupation.is_none() && gallery_area < 0.001;
         let (mean_color, mean_cover) = if use_mean {
             let mean_canopy = mean.cover * show * available;
@@ -747,7 +873,7 @@ impl<'a> ForestTile<'a> {
             .max(mean_canopy);
             let mean_crown = snowed(
                 wood_mean(crown_color(mean, guide, mean.needle, season), leaf),
-                snow * snow_load(mean.needle),
+                crown_snow * snow_load(mean.needle),
             );
             (
                 stand_color(
@@ -774,11 +900,7 @@ impl<'a> ForestTile<'a> {
                 snow_stands * local.needle,
             );
             let macro_crown = to_linear(mix_color(
-                mix_color(
-                    wood_mean(guide, leaf),
-                    [0.72, 0.79, 0.77],
-                    snow * snow_load(local.needle),
-                ),
+                snowed_guide,
                 base.sediment.map(|v| v * 0.9),
                 base.flats * (1.0 - snow),
             ));
@@ -811,7 +933,7 @@ impl<'a> ForestTile<'a> {
                     mix_color(
                         [1.0; 3],
                         ratio,
-                        cover * (1.0 - snow * snow_load(st.needle)) * leaf,
+                        cover * (1.0 - crown_snow * snow_load(st.needle)) * leaf,
                     ),
                 );
             }
@@ -921,7 +1043,7 @@ impl<'a> ForestTile<'a> {
             let hit = self.crowns(world, cache);
             let mut shown = 0.0;
             if let Some(crown_hit) = hit.crown {
-                let crown_leaf = if crown_hit.crown.needle {
+                let crown_leaf = if crown_hit.crown.needle && !crown_hit.crown.larch(season) {
                     1.0
                 } else {
                     season.broadleaf
@@ -933,13 +1055,22 @@ impl<'a> ForestTile<'a> {
                 };
                 shown = hit.cover * mix(bare, 1.0, crown_leaf);
                 resolved_crown = shown * crown_vis * reveal;
-                let mut slope = crown_hit.slope.map(|v| v * mix(0.2, 1.0, crown_leaf));
-                if crown_hit.crown.needle {
+                let relief = if self.brushes {
+                    0.25
+                } else {
+                    mix(0.2, 1.0, crown_leaf)
+                };
+                let mut slope = crown_hit.slope.map(|v| v * relief);
+                if crown_hit.crown.needle && !self.brushes {
                     slope = slope.map(|v| {
                         v * (0.34 * crown_hit.relative / length(slope).max(0.001)).min(1.0)
                     });
                 }
-                let clump = leaf_clump(world, crown_hit.crown, fp, seed);
+                let clump = if self.brushes {
+                    [0.0; 3]
+                } else {
+                    leaf_clump(world, crown_hit.crown, fp, seed)
+                };
                 let foliage_detail = if crown_hit.crown.needle {
                     0.3
                 } else {
@@ -999,7 +1130,21 @@ impl<'a> ForestTile<'a> {
             canopy,
             reveal,
         );
-        material.albedo = to_display(mix_color(mean_color, albedo, reveal));
+        let mut appearance = mix_color(mean_color, albedo, reveal);
+        let snow_mean = snowy_needles * (1.0 - opened) * available;
+        if snow_mean > 0.0 {
+            appearance = mix_color(appearance, to_linear(snowed_guide), snow_mean);
+        }
+        // Pack the diffuse share of the stand's self-occlusion into its colour. The
+        // footprint averages crown shadows before the live sun models individual crowns.
+        let occlusion = if season.zone == Some(ClimateZone::Temperate) {
+            let closure = smooth(0.25, 0.65, local.cover) * (1.0 - opened) * available;
+            let stand_ambient = mix(1.0, 0.72, closure * leaf);
+            mix(1.0, stand_ambient, 0.5 * smooth(1.5, 5.0, fp))
+        } else {
+            1.0
+        };
+        material.albedo = to_display(appearance.map(|v| v * occlusion));
         let mean_normal = mix_color(original_normal, macro_normal, mean_cover);
         material.normal = unit(mix_color(mean_normal, normal, reveal));
         material.height += mix(mean.height * mean_cover, crown_height, reveal);
@@ -1023,7 +1168,7 @@ impl<'a> ForestTile<'a> {
             for y in lo[1]..=hi[1] {
                 for x in lo[0]..=hi[0] {
                     if let Some(crown) = cache.get([x, y, level], self, spacing) {
-                        hit.add(crown, world, aa, self.climate.kind[2]);
+                        hit.add(crown, world, aa, self.climate.kind[2], self.brushes);
                     }
                 }
             }
@@ -1042,13 +1187,20 @@ impl<'a> ForestTile<'a> {
         if !self.field.stand.contains(centre) {
             return None;
         }
-        let mut st = self.field.stand(centre, 0.0, self.climate);
+        let mut st = self.stand(centre, 0.0);
         let occupation = self.field.occupation(centre);
         if occupation.clearing || matches!(occupation.class, 4 | 5 | 8 | 9 | 11 | 12) {
             return None;
         }
         if occupation.woods > 0.0 {
             st.cover = st.cover.max(0.25 * smooth(2.0, 6.0, st.height));
+        }
+        let treeline_shift = self.season.art().wet[3];
+        if treeline_shift > 0.0 {
+            let temp = self.inputs.temperature;
+            let warm = temp + 6.0 + 0.5 * (10.0 - temp).max(0.0)
+                - 0.0065 * self.inputs.height.height_level(centre, 0).max(0.0);
+            st.cover *= smooth(6.0 + treeline_shift, 8.0 + treeline_shift, warm);
         }
         let gallery = gallery(self.field.bank_margin(centre));
         let riparian = gallery > st.cover;
@@ -1160,6 +1312,7 @@ impl<'a> ForestTile<'a> {
         Some(Crown {
             centre,
             radius,
+            spacing,
             height,
             depth,
             needle,
@@ -1239,6 +1392,7 @@ fn giant(p: Point, draw_value: f32, share: f32, seed: u32) -> bool {
 struct Crown {
     centre: Point,
     radius: f32,
+    spacing: f32,
     height: f32,
     depth: f32,
     needle: bool,
@@ -1258,6 +1412,12 @@ fn crown_phases(id: u32) -> [Point; 2] {
 }
 
 impl Crown {
+    fn larch(self, season: Season) -> bool {
+        self.needle
+            && season.larch > 0.0
+            && draw(self.id.wrapping_mul(0x85eb_ca6b), 16) < season.larch
+    }
+
     fn outline(self, n: Point, aa: f32) -> f32 {
         let h = self.id.wrapping_mul(0x9e37_79b9);
         let [phase, phase3] = self.phases;
@@ -1305,6 +1465,7 @@ struct CrownHit {
     top: f32,
     relative: f32,
     slope: Point,
+    ink: f32,
 }
 
 struct Hit {
@@ -1314,7 +1475,7 @@ struct Hit {
 }
 
 impl Hit {
-    fn add(&mut self, crown: Crown, world: Point, aa: f32, umbrella: f32) {
+    fn add(&mut self, crown: Crown, world: Point, aa: f32, umbrella: f32, brushes: bool) {
         let mut d: Point = from_fn(|i| world[i] - crown.centre[i]);
         if crown.needle {
             let reach = (length(d) / crown.radius.max(0.001)).min(1.0);
@@ -1328,7 +1489,18 @@ impl Hit {
         let radial = d.map(|p| p / dist.max(1e-4));
         let radius = crown.outline(radial, aa);
         self.near = self.near.min(dist / radius);
-        let alpha = ((radius - dist) / aa + 0.5).clamp(0.0, 1.0);
+        let [alpha, ink] = if brushes {
+            brush(
+                from_fn(|i| world[i] - crown.centre[i]),
+                crown.radius,
+                crown.spacing,
+                aa,
+                crown.id,
+                crown.needle,
+            )
+        } else {
+            [((radius - dist) / aa + 0.5).clamp(0.0, 1.0), 1.0]
+        };
         if alpha <= 0.0 {
             return;
         }
@@ -1357,12 +1529,33 @@ impl Hit {
             top: top.max(0.0),
             relative,
             slope: radial.map(|v| -slope * v),
+            ink,
         });
     }
 }
 
 fn crown_show(leaf: f32) -> f32 {
     leaf + BARE * (1.0 - leaf)
+}
+
+/// Area-mean pigment for a style that keeps forest colour with crown detail disabled.
+pub(super) fn apply_regional_forest(
+    material: &mut MaterialSample,
+    closed: Color,
+    cover: f32,
+    needle: f32,
+    temperature: f32,
+    season: Season,
+) {
+    let leaf = mix(season.broadleaf, 1.0, needle * (1.0 - season.larch));
+    let guide = seasonal_guide(closed, needle, leaf, temperature);
+    let frost = material.snow * (season.crown_snow / 0.7) * snow_load(needle);
+    let canopy = mix_color(wood_mean(guide, leaf), [0.72, 0.79, 0.77], frost);
+    material.albedo = to_display(mix_color(
+        to_linear(material.albedo),
+        to_linear(canopy),
+        cover * crown_show(leaf),
+    ));
 }
 
 fn snow_load(needle: f32) -> f32 {
@@ -1447,14 +1640,18 @@ fn crown_color(st: Stand, guide: Color, needle: f32, season: Season) -> Color {
     let base = crown_base_color(st, guide, needle, season);
     let fall = (-(season.date * std::f32::consts::TAU).sin()).max(0.0)
         * (1.0 - st.climate.kind.iter().sum::<f32>());
-    if fall <= 0.0 || needle >= 1.0 {
+    if fall <= 0.0 || (needle >= 1.0 && season.larch == 0.0) {
         return base;
     }
     let broad = crown_base_color(st, guide, 0.0, season);
     let luma = dot3(broad, LUMA);
     // Mean of the 256 discrete tint draws in terrainForestSeason.ts.
     let hue = [1.541_294_8, 0.866_267_9, 0.161_478_8];
-    from_fn(|i| base[i] + (luma * hue[i] - broad[i] * 0.739_982_9) * fall * (1.0 - needle))
+    let larch = needle * season.larch * fall;
+    from_fn(|i| {
+        let broad_turn = (luma * hue[i] - broad[i] * 0.739_982_9) * fall * (1.0 - needle);
+        mix(base[i] + broad_turn, [0.62, 0.41, 0.10][i], larch)
+    })
 }
 
 const LUMA: Color = [0.2126, 0.7152, 0.0722];
@@ -1545,6 +1742,12 @@ fn resolved_color(
     if crown.riparian {
         color = tint(color, [1.06, 1.08, 0.96]);
     }
+    if crown.larch(season) {
+        let fall = (-(season.date * std::f32::consts::TAU).sin()).max(0.0);
+        color = mix_color(color, [0.62, 0.41, 0.10], fall);
+    }
+    let [red, green, blue, _] = season.art().canopy;
+    color = tint(color, [red, green, blue]).map(|v| v * hit.ink);
     color = mix_color(
         color,
         [0.21, 0.18, 0.16].map(|v| v * (0.88 + 0.24 * tone)),
@@ -1559,7 +1762,10 @@ fn resolved_color(
     let thin = mix(0.395, 0.12, needle);
     let load = (thin + (snow_load(needle) - thin) / 0.54 * cap)
         * (1.0 + 0.3 * ((tone * 4.37).fract() - 0.5));
-    snowed(color, (snow * load * mix(0.4, 1.0, leaf)).clamp(0.0, 0.97))
+    snowed(
+        color,
+        (snow * load * mix(0.4, 1.0, leaf) * (season.crown_snow / 0.7)).clamp(0.0, 0.97),
+    )
 }
 
 fn leaf_clump(world: Point, crown: Crown, fp: f32, seed: u32) -> [f32; 3] {

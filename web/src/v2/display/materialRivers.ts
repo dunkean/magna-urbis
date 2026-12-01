@@ -1,6 +1,6 @@
 import { GridIndex } from '../../gen/geo/spatial';
 import { riverInstances, RIVER_INSTANCE_FLOATS } from '../../ui/terrain/riverProfiles';
-import type { SatelliteTileAddress } from './satelliteTileProtocol';
+import type { MaterialTileAddress } from './materialTileProtocol';
 
 const EMPTY = new Float32Array();
 const SEGMENT_FLOATS = 9;
@@ -9,14 +9,22 @@ const PLUME_EXTENT = Math.SQRT2;
 // a bake boundary can be rooted up to (1.36 + .5) cells away on either axis.
 const CROWN_ROOT_REACH = 30;
 
-/** Retain the GPU's course profiles once per geometry revision and cull the
- * lists sent into WASM. The worker keeps map-local bounds for its queries. */
-export class SatelliteRivers {
+/** Retain the course profiles once per geometry revision and cull the
+ * capsules sent to the kernel using map-local bounds. */
+export class MaterialRivers {
   private readonly records: Float32Array;
   private readonly index: GridIndex<number>;
   private readonly bounds: Float32Array;
 
-  constructor(x: number, y: number, width: number, rivers?: Float32Array, estuaries?: Float32Array, regime = true) {
+  constructor(
+    x: number,
+    y: number,
+    width: number,
+    rivers?: Float32Array,
+    estuaries?: Float32Array,
+    regime = true,
+    private readonly cartographic = false,
+  ) {
     const segments = new Float32Array((rivers?.length ?? 0) + (estuaries?.length ?? 0));
     if (rivers) segments.set(rivers);
     if (!regime) {
@@ -49,13 +57,13 @@ export class SatelliteRivers {
     }
   }
 
-  forTile({ x, y, pixels, gutter, metresPerPixel: fp }: SatelliteTileAddress): Float32Array {
+  forTile({ x, y, pixels, gutter, metresPerPixel: fp }: MaterialTileAddress): Float32Array {
     if (!this.records.length) return EMPTY;
     const side = pixels + 2 * gutter;
     // Bank damp uses up to 1.25 × the GPU bank reach. Include the crown-foot
     // queries across the region edges and the half-texel capsule ramp.
     const bank = Math.min(6 * fp, Math.max(1.5 * fp, 7));
-    const margin = Math.max(1.25 * bank + fp, CROWN_ROOT_REACH + fp);
+    const margin = Math.max(1.25 * bank + fp, CROWN_ROOT_REACH + fp) + (this.cartographic ? 1.6 * fp : 0);
     const minX = x * fp - margin,
       minY = y * fp - margin,
       maxX = (x + side) * fp + margin,

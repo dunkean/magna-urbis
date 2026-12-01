@@ -43,6 +43,7 @@ import { townRestGaps, type RestState, type TownContent } from '../restCoverage'
 import { townOpacity } from '../look';
 import { groundRoadLook } from '../../composition';
 import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
+import { cityPaletteLook } from '../../style/cityPalette';
 import { mapSnowPossible } from '../../seasonPalette';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
@@ -189,7 +190,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       layers = o.layers as CityLayers,
       live = o.live!;
     const footprint = o.buildingStyle === 'silhouette',
-      shown = { view: o.view, lod: level, mpp, footprint, diagnostic: o.diagnostic ?? 'none', buildingsVisible: !!o.buildingsVisible, farTown: l.farTown };
+      shown = { view: o.view, lod: level, mpp, footprint, diagnostic: o.diagnostic ?? 'none', buildingsVisible: !!o.buildingsVisible, farTown: l.farTown, overviewRoofs: cityPaletteLook(o.palette).planRoofsAtOverview };
     const state: RestState = {
       palette: o.palette ?? 'parchment',
       view: o.view,

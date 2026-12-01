@@ -596,7 +596,9 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
      * or pipeline with its compile time (`compiling`: still in the driver). */
     display() {
       const record = displayRecord();
-      return { ...bindings.displayReport(), ...record, programs: record.programs.map(p => ({ ...p, compiling: p.ms === undefined })) };
+      const frame = bindings.styleReportInput();
+      const report = styleReport(frame);
+      return { ...bindings.displayReport(), ...record, styleReport: report, presentedRequest: frame.presentedRequest, effectiveQuality: frame.tier, programs: record.programs.map(p => ({ ...p, compiling: p.ms === undefined })) };
     },
     style() {
       return styleReport(bindings.styleReportInput());

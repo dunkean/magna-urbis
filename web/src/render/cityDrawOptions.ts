@@ -40,7 +40,8 @@ export function smoothTownBuildings(a: ResolvedAppearance | undefined): boolean 
 export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { style?: UrbanBuildingAppearance['style']; nightInk?: boolean } = {}): UrbanBuildingAppearance {
   // Underdark: no night ink; the culture colours stay and the cave light darkens them (caveRoof; the cave lighting in 3D).
   const ambience = appearance.underdark ? 'night' : appearance.composition.ambience,
-    city = appearance.city;
+    city = appearance.city,
+    palette = cityPaletteLook(city.palette);
   return {
     colors: buildingColors(appearance.palette.colors, appearance.underdark ? undefined : ambience),
     ambience,
@@ -50,7 +51,8 @@ export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { s
     smoothRoofs: smoothTownBuildings(appearance),
     roof: appearance.composition.buildings.roof,
     diagnostic: city.diagnostic,
-    nightInk: over.nightInk ?? !!cityPaletteLook(city.palette).engravedPlan,
+    nightInk: over.nightInk ?? !!palette.engravedPlan,
+    ...(palette.stoneWall && { stoneWall: palette.stoneWall }),
   };
 }
 

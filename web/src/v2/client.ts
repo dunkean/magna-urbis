@@ -24,7 +24,8 @@ import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
 import type { MinimalRenderer } from './minimalRenderer';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from './appearance';
-import { getDisplayQuality } from '../render/displayQuality';
+import { displayQualityForAppearance, getDisplayQuality } from '../render/displayQuality';
+import { styleStack } from '../render/style/spec';
 import type { StyleReportInput } from '../render/style/report';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { prefersCpuSatelliteGround } from './machineTier';
@@ -468,8 +469,8 @@ export class StudioClient {
         const preparedWorld = world;
         void import('./mapRenderer').catch(() => {});
         void import('./display/groundProducts')
-          .then(({ warmSatelliteFields }) => {
-            if (this.world === preparedWorld) warmSatelliteFields(preparedWorld, terrain);
+          .then(({ warmMaterialFields }) => {
+            if (this.world === preparedWorld) warmMaterialFields(preparedWorld, terrain);
           })
           .catch(() => {});
       }
@@ -777,7 +778,7 @@ export class StudioClient {
   /** Resolve the appearance for the current products. `previewAware`: a stage-preview world is inspected through its elevation. */
   private resolve(settings: V2Settings, world: World | undefined, previewAware: boolean): ResolvedAppearance {
     const preview = previewAware && !!world && !!world.stats['v2.previewStage'];
-    const hit = this.resolutions.find(entry => entry.settings === settings && entry.world === world && entry.preview === preview);
+    const hit = this.resolutions.find(entry => entry.settings === settings && entry.world === world && entry.preview === preview && styleStack(entry.resolved)?.quality.effective === displayQualityForAppearance(entry.resolved.quality));
     if (hit) return hit.resolved;
     const resolved = resolveSettingsAppearance(settings, world, 'view2d', { preview });
     this.resolutions = [{ settings, world, preview, resolved }, ...this.resolutions.slice(0, 3)];

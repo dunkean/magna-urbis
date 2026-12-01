@@ -4,6 +4,189 @@ use crate::material::{
 };
 use serde::Deserialize;
 
+fn styled_recipe(look: WaterLook, sea_in_material: bool) -> WaterRecipe {
+    let mut recipe: WaterRecipe = serde_json::from_value(
+        serde_json::from_str::<serde_json::Value>(include_str!("../contract_fixture.json"))
+            .unwrap()["physical"]["water"]
+            .clone(),
+    )
+    .unwrap();
+    recipe.look = Some(look);
+    recipe.sea_in_material = sea_in_material;
+    recipe
+}
+
+fn authored_ramp() -> WaterRamp {
+    WaterRamp {
+        band_fraction: 0.02,
+        stops: vec![
+            (0.0, [0.2, 0.4, 0.3]),
+            (0.5, [0.1, 0.5, 0.4]),
+            (1.0, [0.0, 0.1, 0.3]),
+        ],
+    }
+}
+
+fn authored_ink() -> RiverInks {
+    RiverInks {
+        dry: [0.6, 0.3, 0.2],
+        bed: [0.8, 0.5, 0.3],
+        ice: [0.7, 0.85, 0.91],
+        ice_line: [0.3, 0.5, 0.6],
+    }
+}
+
+#[test]
+fn painted_water_applies_authored_freshwater_and_leaves_sea_to_replay() {
+    let recipe = styled_recipe(
+        WaterLook::Painted {
+            ramp: authored_ramp(),
+            river: [0.71, 0.08, 0.52],
+            ink: authored_ink(),
+        },
+        false,
+    );
+    let tile = Tile {
+        origin: [0.0; 2],
+        pixel_origin: [0; 2],
+        size: 32,
+        metres_per_pixel: 1.0,
+    };
+    let river = [[
+        2.0, 10.0, 25.0, 10.0, 8.0, 8.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+    ]];
+    let rivers = recipe.rivers(tile, &river).unwrap();
+    let material = WaterMaterial::new(WaterInputs {
+        coastal: true,
+        ..WaterInputs::default()
+    })
+    .with_recipe(&recipe)
+    .with_rivers(&rivers, false);
+    let base = MaterialSample {
+        albedo: [0.4, 0.5, 0.3],
+        ..MaterialSample::default()
+    };
+    let site = WaterSite {
+        world: [12.0, 10.0],
+        footprint: 1.0,
+        height: 10.0,
+        ..WaterSite::default()
+    };
+    let wet = apply(&material, site, base);
+    let marine = apply(
+        &material,
+        WaterSite {
+            height: -30.0,
+            ..site
+        },
+        base,
+    );
+    assert_eq!(wet.liquid, 1.0);
+    assert!(wet.albedo[0] > 0.65 && wet.albedo[1] < 0.1 && wet.albedo[2] > 0.47);
+    assert_eq!(marine.albedo, base.albedo);
+    assert_eq!([marine.liquid, marine.ice], [0.0; 2]);
+}
+
+#[test]
+fn multiscale_reads_ramp_stops_and_paints_the_retained_ice() {
+    let ramp = authored_ramp();
+    assert_eq!(ramp.sample(60.0, 6000.0), [0.1, 0.5, 0.4]);
+    let mid = ramp.sample(90.0, 6000.0);
+    assert!(
+        mid.into_iter()
+            .zip([0.05, 0.3, 0.35])
+            .all(|(a, b)| (a - b).abs() < 1e-6)
+    );
+    let ink = authored_ink();
+    let recipe = styled_recipe(
+        WaterLook::Multiscale {
+            ramp,
+            ink,
+            lake_ice: None,
+        },
+        true,
+    );
+    let tile = Tile {
+        origin: [0.0; 2],
+        pixel_origin: [0; 2],
+        size: 48,
+        metres_per_pixel: 1.0,
+    };
+    let river = [[
+        4.0, 20.0, 40.0, 20.0, 24.0, 24.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ]];
+    let rivers = recipe.rivers(tile, &river).unwrap();
+    let material = WaterMaterial::new(WaterInputs::default())
+        .with_recipe(&recipe)
+        .with_rivers(&rivers, false);
+    let base = MaterialSample::default();
+    let site = WaterSite {
+        world: [14.0, 20.0],
+        footprint: 1.0,
+        height: 10.0,
+        ..WaterSite::default()
+    };
+    let center = apply(&material, site, base);
+    let bank = apply(
+        &material,
+        WaterSite {
+            world: [14.0, 32.0],
+            ..site
+        },
+        base,
+    );
+    assert_eq!([center.liquid, center.ice], [0.0, 1.0]);
+    assert_eq!([bank.liquid, bank.ice], [0.0, 0.5]);
+    assert!((center.albedo[0] - ink.ice[0]).abs() < 0.04);
+    assert!(bank.albedo[0] < 0.5 * center.albedo[0]);
+}
+
+#[test]
+fn cave_water_keeps_the_whole_channel_through_a_frozen_dry_season() {
+    let recipe = styled_recipe(WaterLook::Cave, true);
+    let tile = Tile {
+        origin: [0.0; 2],
+        pixel_origin: [0; 2],
+        size: 24,
+        metres_per_pixel: 1.0,
+    };
+    let river = [[
+        2.0, 10.0, 22.0, 10.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ]];
+    let rivers = recipe.rivers(tile, &river).unwrap();
+    let material = WaterMaterial::new(WaterInputs {
+        climate: WaterClimate {
+            temperature: -20.0,
+            season: 0.0,
+            ..WaterClimate::default()
+        },
+        ..WaterInputs::default()
+    })
+    .with_recipe(&recipe)
+    .with_rivers(&rivers, false);
+    let base = MaterialSample::default();
+    let site = WaterSite {
+        world: [12.0, 10.0],
+        footprint: 1.0,
+        height: 10.0,
+        ..WaterSite::default()
+    };
+    let center = apply(&material, site, base);
+    let edge = apply(
+        &material,
+        WaterSite {
+            world: [12.0, 14.0],
+            ..site
+        },
+        base,
+    );
+    assert_eq!(
+        [center.liquid, center.ice, edge.liquid, edge.ice],
+        [1.0, 0.0, 0.5, 0.0]
+    );
+    assert!(edge.albedo[1] > center.albedo[1]);
+}
+
 #[derive(Deserialize)]
 struct GpuFixture {
     seed: u32,

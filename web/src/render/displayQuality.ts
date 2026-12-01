@@ -46,12 +46,13 @@ let previousFrame = 0,
   frameCount = 0;
 
 export const getDisplayQualityPreference = (): DisplayQuality => (override as DisplayQuality | null) ?? preference;
-export const getDisplayQuality = (): ResolvedDisplayQuality => {
+export const getDisplayQuality = (): ResolvedDisplayQuality => displayQualityForAppearance(appearanceQuality);
+export function displayQualityForAppearance(quality: ResolvedDisplayQuality): ResolvedDisplayQuality {
   if (override) return override as ResolvedDisplayQuality;
-  if (appearanceQuality === 'light') return 'light';
+  if (quality === 'light') return 'light';
   const choice = getDisplayQualityPreference();
   return choice !== 'auto' ? choice : (policy ?? (demoted ? 'light' : 'full'));
-};
+}
 /** The probe measures while the hints decide Auto: a policy decides in their place. */
 const probing = (): boolean => getDisplayQualityPreference() === 'auto' && policy === undefined && !demoted;
 /** Quality chosen by the page's performance level; undefined restores the hint/probe automatic quality. */

@@ -46,7 +46,7 @@ import { findTile, tileKey } from '../world/tilePyramid';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_LAYOUT_VERSION, MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import type { ConstantMaterialPlane, MaterialTilePlanes, MaterialTileSource } from './contract';
-import { noteMaterialLightLink, MATERIAL_LIGHT_GLSL, materialLightUniforms, type MaterialLight } from './materialLight';
+import { noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, materialLightUniforms, type MaterialLight } from './materialLight';
 
 /** Device pixels of a baked tile. */
 const TILE = MATERIAL_TILE_PIXELS;
@@ -92,12 +92,13 @@ uniform vec2 uSize;
 // the instances stay in world metres, a moving view changes these two uniforms only.
 uniform vec4 uOrigin; uniform vec2 uScale;
 out vec3 vUv; out float vAlpha;
-${material ? 'flat out float vPerMetre;' : ''}
+${material ? 'flat out float vPerMetre; out vec2 vWorld;' : ''}
 void main() {
   vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-  vec2 p = ((mix(aDst.xy, aDst.zw, c) - uOrigin.xy) - uOrigin.zw) * uScale;
+  vec2 world = mix(aDst.xy, aDst.zw, c);
+  vec2 p = ((world - uOrigin.xy) - uOrigin.zw) * uScale;
   vUv = vec3(mix(aSrc.xy, aSrc.zw, c), aLayerAlpha.x); vAlpha = aLayerAlpha.y;
-  ${material ? 'vPerMetre = (aSrc.z - aSrc.x) / (aDst.z - aDst.x);' : ''}
+  ${material ? 'vPerMetre = (aSrc.z - aSrc.x) / (aDst.z - aDst.x); vWorld = world;' : ''}
   gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.0, 1.0);
 }`;
 const fragmentSource = (material: boolean) => `#version 300 es
@@ -105,8 +106,8 @@ precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray uTiles;
 in vec3 vUv; in float vAlpha;
 out vec4 outColor;
-${material ? `flat in float vPerMetre; ${MATERIAL_LIGHT_GLSL}` : ''}
-void main() { outColor = vec4(${material ? 'lightMaterial(vUv, vPerMetre, vec3(0., 0., 1.))' : 'texture(uTiles, vUv).rgb'} * vAlpha, vAlpha); }`;
+${material ? `flat in float vPerMetre; in vec2 vWorld; ${MATERIAL_LIGHT_GLSL}${MATERIAL_CAVE_LAMPS_GLSL}` : ''}
+void main() { outColor = vec4(${material ? 'lightCavernTowns(lightMaterial(vUv, vPerMetre, vec3(0., 0., 1.)), vWorld)' : 'texture(uTiles, vUv).rgb'} * vAlpha, vAlpha); }`;
 
 interface Tile {
   tier: number;
@@ -125,12 +126,8 @@ const instanceSlot = (tile: Tile): number => tile.slot + (tile.constantPlanes ??
 
 type MaterialPlane = Uint8Array | ConstantMaterialPlane;
 
-function materialPlanes(reply: Uint8Array | MaterialTilePlanes, pixels: number, light: MaterialLight): readonly MaterialPlane[] {
+function materialPlanes(reply: MaterialTilePlanes, pixels: number, light: MaterialLight): readonly MaterialPlane[] {
   const bytes = (pixels + 2 * MATERIAL_TILE_GUTTER) ** 2 * 4;
-  if (reply instanceof Uint8Array) {
-    if (reply.byteLength !== 3 * bytes) throw new Error('Invalid packed material tile length');
-    return [reply.subarray(0, bytes), reply.subarray(bytes, 2 * bytes), reply.subarray(2 * bytes)];
-  }
   const { layoutVersion, heightEncoding, constantPlanes } = reply.header;
   if (layoutVersion !== MATERIAL_LAYOUT_VERSION || constantPlanes.length !== 3) throw new Error('Unsupported material plane layout');
   if (!Number.isFinite(heightEncoding.min) || !Number.isFinite(heightEncoding.span) || heightEncoding.span <= 0 || Math.fround(light.heightMin) !== Math.fround(heightEncoding.min) || Math.fround(light.heightSpan) !== Math.fround(heightEncoding.span))
@@ -621,12 +618,16 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       .then(reply => {
         if (materialJobs.get(key) !== job) return;
         job.planes = materialPlanes(reply, pixels, job.light);
-        job.source = (reply instanceof Uint8Array ? undefined : reply.source) ?? 'producer';
+        job.source = reply.source ?? 'producer';
         options.invalidate();
       })
       .catch(error => {
         if (materialJobs.get(key) !== job) return;
         materialJobs.delete(key);
+        if (renderer.contentRevision() !== seenRevision) {
+          options.invalidate();
+          return;
+        }
         materialFailure = job.generation;
         console.warn('Ground material tile failed', error);
         options.invalidate();
@@ -865,8 +866,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     // Keep the installed encoding and presentation mode while displaying a previous root.
     const active = renderer === seenRenderer && renderer?.contentRevision() === rootRevision && tiles.get(0)?.generation === generation;
     if (active && current.heightMin === rootLight.heightMin && current.heightSpan === rootLight.heightSpan) return current;
-    const { mode, tint } = active ? current : rootLight;
-    return { ...current, heightMin: rootLight.heightMin, heightSpan: rootLight.heightSpan, mode, tint };
+    const { mode, tint, townGlow } = active ? current : rootLight;
+    return { ...current, heightMin: rootLight.heightMin, heightSpan: rootLight.heightSpan, mode, tint, townGlow };
   }
 
   return {

@@ -53,6 +53,7 @@ export interface PassInput {
   /** Climate zone of the display: with the date, it sets the drawn water regime (waterRegime.ts drawnWaterKey). */
   climateZone?: ClimateZone;
   forestEffective: string;
+  material?: string;
   /** mapSize, seed, biome: read by the overlay renderer outside the products. */
   worldSig: string;
   /** The moat runs of the native towns (render/moatEnvelope.ts `moatEnvelopeKey`): a stream a moat takes in ends at its lip. */
@@ -67,13 +68,13 @@ export function passKeys(i: PassInput): Record<PassName, string> {
   const cartLayers = j(l.roads, l.landuse, l.city, l.streets, l.labels, l.decor, l.background, l.terrain, l.water, l.decor);
   const woods = mode === 'gpu' && paperWoodsEnabled(r, l.landuse) ? [r.palette.mapStyle, r.palette.colors?.forest] : undefined;
   return {
-    terrainData: j(v.terrain, rel(i), mode),
-    terrainLook: j(k.terrainLook, i.effective, mode, rel(i), l.decor, l.background, v.terrain, woods, ...(mode === 'cpu' ? [k.terrainBase, k.forest, k.water, l.water, l.terrain, i.forestEffective, v.roads, v.landuse, v.cities, v.settlements, ...(r.ground.style === 'render-v2' ? [i.moats] : [])] : [])),
+    terrainData: j(v.terrain, rel(i), mode, !!i.material),
+    terrainLook: j(k.terrainLook, i.effective, mode, i.material, rel(i), l.decor, l.background, v.terrain, woods, ...(mode === 'cpu' ? [k.terrainBase, k.forest, k.water, l.water, l.terrain, i.forestEffective, v.roads, v.landuse, v.cities, v.settlements] : [])),
     forest: mode === 'cpu' ? 'in-terrain' : j(k.forest, v.terrain, v.roads, v.landuse, v.cities, v.settlements, i.forestEffective, rel(i)),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
-    water: j(k.water, v.terrain, l.water, mode, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
+    water: j(k.water, v.terrain, l.water, mode, !!i.material, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
     frame: j(r.ground.style, r.palette.colors, rel(i), r.ground.layers.frame, l.decor),
-    cartography: j(k.cartography, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
+    cartography: j(k.cartography, !!i.material, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
     overlays: j(k.overlays, k.roads, l.labels, l.decor),
     semantic: j(k.semantic, v.landuse, JSON.stringify(v.cities), l.landuse),
     city: j(k.city, JSON.stringify(v.cities), v.settlements, v.terrain),
