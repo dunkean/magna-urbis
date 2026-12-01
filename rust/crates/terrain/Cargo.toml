@@ -11,6 +11,8 @@ publish.workspace = true
 magna-urbis-random = { path = "../random" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Decodes the embedded painted-tree brush atlas; already in the workspace through the neural crates.
+png = "0.17"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.12"

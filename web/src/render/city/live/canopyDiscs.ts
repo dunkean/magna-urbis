@@ -245,7 +245,8 @@ export class CanopyDiscs {
     gl.bindVertexArray(null);
     if (!natural) this.drawWalkways(frame, palette, night, mpp, stats);
   }
-  private drawWalkways(frame: LiveFrame, palette: string, night: boolean, mpp: number, stats: LiveLayerStats): void {
+  /** The timber walkways between the platforms (the painted tree stamps draw the crowns over them). */
+  drawWalkways(frame: LiveFrame, palette: string, night: boolean, mpp: number, stats: LiveLayerStats): void {
     const gl = this.gl,
       d = this.walkProgram,
       ways = this.walks;

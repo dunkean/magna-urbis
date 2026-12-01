@@ -35,7 +35,8 @@ import { cityRegionalStreets } from '../../render/cityContract';
 import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '../../render/city/buildingLook';
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
 import { roofSeasonKey } from '../../render/seasonPalette';
-import { city3dCanopySteps, cityCanopy, yardCanopySteps, type City3dCanopy } from '../../render/cityGrove';
+import { city3dCanopySteps, cityCanopy, type City3dCanopy } from '../../render/cityGrove';
+import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
 import { placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/underdarkOrnaments';
 import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
@@ -171,9 +172,9 @@ export class WorldVolumes {
     shape: GroundShape | undefined;
     display: City3dDisplayScene | undefined;
     farms: Building3dVisual[];
-    grove?: City3dCanopy;
-    yardGrove?: City3dCanopy;
-    groveJob?: Generator<void, City3dCanopy>;
+    /** The grove, for the crown colours of `key` (the painted tree season, or '' for the 3D greens). */
+    grove?: { key: string; canopy: City3dCanopy };
+    groveJob?: { key: string; steps: Generator<void, City3dCanopy> };
     scenes: Map<string, { display?: City3dDisplayScene }>;
   };
   /** The meshes made for the buildings on one relief and ground options, kept across compositions: a local edit gives
@@ -549,20 +550,23 @@ export class WorldVolumes {
     yield;
     const enclosures = yards && city ? city3dLotEnclosures(yield* city.lotEnclosureSteps(), heightAt, plan.palette, this.yardReuse) : [];
     yield;
-    if (!buildingsOnly && !meshes!.grove) {
-      // A look change can replace the surrounding composition while the grove is still seating on this ground.
-      meshes!.groveJob ??= city3dCanopySteps(cityCanopy(layouts, source?.buildings), heightAt);
-      meshes!.grove = yield* meshes!.groveJob;
-      meshes!.groveJob = undefined;
+    if (!buildingsOnly) {
+      // Where the town trees are painted brushes (the yard trees lie flat in the map drape), the grove and the tree
+      // dwellings keep their 3D crowns in the tint of their painted family.
+      const canopy = cityCanopy(layouts, source?.buildings),
+        palette = cityPaletteLook(plan.palette),
+        season = palette.townTrees ? treeSeason(canopy.altitude) : undefined,
+        key = season?.key ?? '';
+      if (meshes!.grove?.key !== key) {
+        const value = palette.buildingValue ?? 1,
+          crown = season && ((t: Parameters<typeof townTreeBrush>[0]) => townTreeBrush(t, world.options.biome, season, value).tint.reduce((rgb, c) => (rgb << 8) | Math.round(c * 255), 0));
+        // A look change can replace the surrounding composition while the grove is still seating on this ground.
+        if (meshes!.groveJob?.key !== key) meshes!.groveJob = { key, steps: city3dCanopySteps(canopy, heightAt, crown) };
+        meshes!.grove = { key, canopy: yield* meshes!.groveJob.steps };
+        meshes!.groveJob = undefined;
+      }
     }
-    const yardTrees = !buildingsOnly && city && source && cityPaletteLook(plan.palette).yardTrees;
-    if (yardTrees && !meshes!.yardGrove) {
-      const canopy = cityCanopy(layouts, source.buildings);
-      const parcels = city.scenes().flatMap(scene => scene.parcels);
-      const trees = yield* yardCanopySteps(parcels, source.buildings, yardTrees.radiusScale);
-      meshes!.yardGrove = yield* city3dCanopySteps({ ...canopy, trees: [...canopy.trees, ...trees] }, heightAt);
-    }
-    const grove = buildingsOnly ? undefined : yardTrees ? meshes!.yardGrove : meshes!.grove;
+    const grove = buildingsOnly ? undefined : meshes!.grove?.canopy;
     yield;
     const ornaments = buildingsOnly ? [] : city3dUnderdarkOrnaments(underdarkOrnaments(layouts, source?.buildings), heightAt, display?.buildings);
     yield;

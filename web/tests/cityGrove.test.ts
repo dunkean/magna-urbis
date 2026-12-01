@@ -13,6 +13,8 @@ it('draws the grove from shared meshes and keeps its buffers when the view chang
     h: 7,
     trunk: 0.6,
     seed: 4,
+    culture: 'elven',
+    site: 'grove',
     lobes: [
       { x: 110, y: 100, z: 8, r: 3, tone: 0.25 },
       { x: 111, y: 99, z: 9, r: 4, tone: 0.8 },

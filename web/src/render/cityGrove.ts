@@ -14,6 +14,7 @@ import { roofPlaneLight } from './roofPlaneLight';
 import { leafClumps } from './crownClumpAtlas';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
 import { GROVE_BLOCK, GROVE_TRUNK_COLOR, type GroveBlock, type GroveInstances } from './city3d/groveInstances';
+import type { TreeSite } from './paintedTrees';
 
 /** Culture data: trunk spacing of the grove between the buildings (m), share of giant trees carrying a platform,
  * longest walkway span (m), share of the grid kept (clearings). A culture absent here grows no town grove. */
@@ -35,7 +36,9 @@ export interface CanopyTree {
   trunk: number;
   seed: number;
   lobes: CanopyLobe[];
-  painted?: true;
+  /** Who planted it and where (the painted tree families, paintedTrees.ts). */
+  culture: string;
+  site: TreeSite;
   /** Platform deck above the ground (m), radius (m); giants and tree dwellings. */ deck?: number;
   deckR?: number;
   dwelling?: boolean;
@@ -163,9 +166,23 @@ function dwellingTrees(b: PlacedBuilding): { tree: CanopyTree; culture: string }
           const top = t.platforms.reduce<TreeDwelling['platforms'][number] | undefined>((best, p) => (!best || p.height > best.height ? p : best), undefined);
           const x = t.center.x,
             y = t.center.y;
+          const culture = b.culture?.culture ?? '';
           out.push({
-            culture: b.culture?.culture ?? '',
-            tree: { x, y, r: t.radius, h: t.height, trunk: t.trunkRadius, seed: hashText(b.id) + i, dwelling: true, lobes: t.crowns.map(c => ({ x: c.x, y: c.y, r: (c.rx + c.ry) / 2, z: c.z, tone: c.tone ?? 0.5 })), deck: top ? top.height + 0.22 : undefined, deckR: top?.radius },
+            culture,
+            tree: {
+              x,
+              y,
+              r: t.radius,
+              h: t.height,
+              trunk: t.trunkRadius,
+              seed: hashText(b.id) + i,
+              dwelling: true,
+              culture,
+              site: 'dwelling',
+              lobes: t.crowns.map(c => ({ x: c.x, y: c.y, r: (c.rx + c.ry) / 2, z: c.z, tone: c.tone ?? 0.5 })),
+              deck: top ? top.height + 0.22 : undefined,
+              deckR: top?.radius,
+            },
           });
         }
       });
@@ -176,8 +193,19 @@ function dwellingTrees(b: PlacedBuilding): { tree: CanopyTree; culture: string }
 
 const CACHE = new WeakMap<object, WeakMap<object, CityCanopy>>();
 
-/** Yard crowns rooted in open space within the retained parcels. */
-export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[], radiusScale: number): Generator<void, CanopyTree[]> {
+/** The parcel uses that grow trees: the site, the chance that a parcel has any, and its crowns per 100 m² (at least
+ * one, at most `most`). */
+const PLANTED: Readonly<Record<string, { site: TreeSite; chance: number; per100: number; most: number }>> = {
+  plot: { site: 'yard', chance: 0.85, per100: 0.25, most: 3 },
+  garden: { site: 'yard', chance: 0.95, per100: 0.4, most: 4 },
+  court: { site: 'court', chance: 0.95, per100: 0.2, most: 2 },
+  common: { site: 'park', chance: 0.9, per100: 0.5, most: 14 },
+  place: { site: 'square', chance: 0.5, per100: 0.12, most: 6 },
+};
+const ringArea = (ring: readonly Point[]): number => Math.abs(ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0)) / 2;
+
+/** Yard, park and square crowns rooted in open space within the retained parcels, with the culture of their layout. */
+export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[], radiusScale: number, layouts: readonly Pick<Layout, 'culture'>[]): Generator<void, CanopyTree[]> {
   const roofs = new Bins<Shape>(16);
   const bounds = (ring: readonly Point[]) => {
     const xs = ring.map(p => p.x),
@@ -196,35 +224,45 @@ export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: read
       shape: { outer, holes },
       id,
       use,
+      layout,
     } = parcels[i];
-    if (outer.length < 3 || (use !== 'plot' && use !== 'garden' && use !== 'court')) continue;
+    const planted = PLANTED[use];
+    if (outer.length < 3 || !planted) continue;
     const [x0, y0, x1, y1] = bounds(outer);
     const seed = id ? hashText(id) : Math.floor(hash2(x0, y0, 71) * 0xffffffff);
-    if (hash2(x0, y0, seed) > (use === 'plot' ? 0.78 : 0.95)) continue;
-    const radius = 1.36 + 0.79 * hash2(x1, y1, seed + 2);
-    let tree: CanopyTree | undefined;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const base = attempt < 6 ? radius : radius * 0.82;
-      const wanted = base * radiusScale;
-      const x = x0 + (x1 - x0) * hash2(x0, y0, seed + 4 + 2 * attempt);
-      const y = y0 + (y1 - y0) * hash2(x0, y0, seed + 5 + 2 * attempt);
-      if (!inside(outer, x, y) || holes.some(hole => inside(hole, x, y))) continue;
-      let r = Math.min(wanted, edgeDistance(outer, x, y) / 0.82);
-      for (const hole of holes) r = Math.min(r, edgeDistance(hole, x, y) / 0.84);
-      if (r < base) continue;
-      const clear = r + 0.28;
-      for (const shape of roofs.near(x - clear, y - clear, x + clear, y + clear)) {
-        const hole = shape.holes.find(ring => inside(ring, x, y));
-        const distance = hole ? edgeDistance(hole, x, y) : inside(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
-        r = Math.min(r, distance - 0.28);
-        if (r < base) break;
+    if (hash2(x0, y0, seed) > planted.chance) continue;
+    const culture = layouts[layout]?.culture ?? '',
+      count = Math.max(1, Math.min(planted.most, Math.round((ringArea(outer) / 100) * planted.per100))),
+      first = trees.length;
+    for (let k = 0; k < count; k++) {
+      const salt = seed + 97 * k;
+      const radius = 1.36 + 0.79 * hash2(x1, y1, salt + 2);
+      let tree: CanopyTree | undefined;
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const base = attempt < 6 ? radius : radius * 0.82;
+        const wanted = base * radiusScale;
+        const x = x0 + (x1 - x0) * hash2(x0, y0, salt + 4 + 2 * attempt);
+        const y = y0 + (y1 - y0) * hash2(x0, y0, salt + 5 + 2 * attempt);
+        if (!inside(outer, x, y) || holes.some(hole => inside(hole, x, y))) continue;
+        let r = Math.min(wanted, edgeDistance(outer, x, y) / 0.82);
+        for (const hole of holes) r = Math.min(r, edgeDistance(hole, x, y) / 0.84);
+        // Crowns of one park touch at most, they never stack.
+        for (let j = first; j < trees.length; j++) r = Math.min(r, Math.hypot(trees[j].x - x, trees[j].y - y) - trees[j].r * 0.8);
+        if (r < base) continue;
+        const clear = r + 0.28;
+        for (const shape of roofs.near(x - clear, y - clear, x + clear, y + clear)) {
+          const hole = shape.holes.find(ring => inside(ring, x, y));
+          const distance = hole ? edgeDistance(hole, x, y) : inside(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
+          r = Math.min(r, distance - 0.28);
+          if (r < base) break;
+        }
+        if (r < base) continue;
+        // Keep the largest safe crown where a roof or parcel edge limits the requested size.
+        if (!tree || r > tree.r) tree = { x, y, r, h: 1.05 + base * 0.73, trunk: 0.16, seed: salt >>> 0, lobes: [], culture, site: planted.site };
+        if (r === wanted) break;
       }
-      if (r < base) continue;
-      // Keep the largest safe crown where a roof or parcel edge limits the requested size.
-      if (!tree || r > tree.r) tree = { x, y, r, h: 1.05 + base * 0.73, trunk: 0.16, seed, lobes: [], painted: true };
-      if (r === wanted) break;
+      if (tree) trees.push(tree);
     }
-    if (tree) trees.push(tree);
   }
   return trees;
 }
@@ -303,7 +341,7 @@ function deriveCanopy(layouts: readonly Layout[], buildings: readonly PlacedBuil
             trunk = 0.22 + r * (giant ? 0.09 : 0.06),
             seed = (salt + i * 7919 + j * 104729) >>> 0;
           const deck = giant ? Math.min(14, Math.max(6, h * 0.82)) : undefined;
-          trees.push({ x, y, r, h, trunk, seed, lobes: lobesOf(x, y, r, h, seed), ...(deck ? { deck, deckR: Math.max(trunk + 1.4, r * 0.42) } : {}) });
+          trees.push({ x, y, r, h, trunk, seed, culture: layout.culture, site: 'grove', lobes: lobesOf(x, y, r, h, seed), ...(deck ? { deck, deckR: Math.max(trunk + 1.4, r * 0.42) } : {}) });
         }
     }
   }
@@ -739,9 +777,10 @@ type Rgb = [number, number, number];
 /** Sun direction in the plan (toward the sun, world y southwards), as roofPlaneLight. */
 const SUN = { x: -0.7 / Math.hypot(0.7, 0.36), y: -0.36 / Math.hypot(0.7, 0.36) };
 const BARE_TWIGS: Rgb = [0.4, 0.36, 0.32],
-  AUTUMN_LEAF: Rgb = [0.718, 0.541, 0.243],
-  SPRING_LEAF: Rgb = [0.651, 0.737, 0.447],
   SNOW_RGB: Rgb = [0.945, 0.953, 0.937];
+/** Leaf tints of autumn and spring, shared by every town crown (the painted brushes too, paintedTrees.ts). */
+export const AUTUMN_LEAF: Readonly<Rgb> = [0.718, 0.541, 0.243],
+  SPRING_LEAF: Readonly<Rgb> = [0.651, 0.737, 0.447];
 type SpriteCanvas = OffscreenCanvas | HTMLCanvasElement;
 interface CrownSprites {
   key: string;
@@ -757,7 +796,7 @@ const rgbOf = (hex: string): Rgb => {
   const v = parseInt(hex, 16);
   return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 };
-const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const mixRgb = (a: Readonly<Rgb>, b: Readonly<Rgb>, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const scaleRgb = (a: Rgb, k: number): Rgb => [a[0] * k, a[1] * k, a[2] * k];
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -1092,6 +1131,7 @@ function placed(id: string, mesh: Mesh, footprint: Shape[], low: number, high: n
     resolved: null,
   } as unknown as PlacedBuilding;
 }
+const scalePacked = (rgb: number, k: number): number => [16, 8, 0].reduce((out, shift) => out | (Math.min(255, Math.round(((rgb >> shift) & 255) * k)) << shift), 0);
 /** Above this many grove trees, each one takes its light mesh (fewer sides and lobes). */
 const LIGHT_GROVE_FROM = 1500;
 export interface City3dCanopy {
@@ -1099,16 +1139,17 @@ export interface City3dCanopy {
   instances: GroveInstances;
 }
 const EMPTY_3D: City3dCanopy = { buildings: [], instances: { light: false, blocks: [] } };
-/** The grove seats once on the shaped ground. Only the unique limbs, platforms, walkways and stairs are baked. */
-export function city3dCanopy(canopy: CityCanopy, heightAt?: (x: number, y: number) => number): City3dCanopy {
-  const steps = city3dCanopySteps(canopy, heightAt);
+/** The grove seats once on the shaped ground. Only the unique limbs, platforms, walkways and stairs are baked. `crown`:
+ * the packed colour of a tree's crown (its painted family's tint), lit lobes lighter; the 3D greens without it. */
+export function city3dCanopy(canopy: CityCanopy, heightAt?: (x: number, y: number) => number, crown?: (t: CanopyTree) => number): City3dCanopy {
+  const steps = city3dCanopySteps(canopy, heightAt, crown);
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
   }
 }
 
-export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y: number) => number): Generator<void, City3dCanopy> {
+export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y: number) => number, crown?: (t: CanopyTree) => number): Generator<void, City3dCanopy> {
   if (!canopy.trees.length && !canopy.walkways.length && !canopy.stairs.length) return EMPTY_3D;
   const CHUNK = 48,
     chunks = new Map<string, { mesh: Mesh; footprint: Shape[]; low: number; high: number; origin: Point; kind: string }>();
@@ -1155,42 +1196,20 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     bounds[3] = Math.max(bounds[3], t.x + t.trunk * 2.16 + Math.abs(lean.x));
     bounds[4] = Math.max(bounds[4], t.y + t.trunk * 2.16 + Math.abs(lean.y));
     bounds[5] = Math.max(bounds[5], high);
-    if (t.painted) {
-      const add = (x: number, y: number, z: number, radius: number, depth: number, pigment: number, leaf = false): void => {
-        b.lobes.push(x - bx, y - by, z, low, radius, depth, 0, 0, 0, 0, pigment, leaf ? 3 : 2);
-        bounds[0] = Math.min(bounds[0], x - radius);
-        bounds[1] = Math.min(bounds[1], y - radius);
-        bounds[5] = Math.max(bounds[5], z + depth);
-        bounds[3] = Math.max(bounds[3], x + radius);
-        bounds[4] = Math.max(bounds[4], y + radius);
-      };
-      const { x, y, r, h } = t;
-      const green = (t.seed >>> 4) % 4;
-      const angle = ((t.seed & 255) * Math.PI) / 128;
-      const rim = [0x547345, 0x60804d, 0x49704e, 0x6a854e][green];
-      add(x + 0.69, y + 0.89, g + 0.12, r * 1.02, 0.11, 0x666952);
-      add(x, y, g + h, r * 0.89, r * 0.43, 0x2d4435);
-      for (let i = 0; i < 6; i++) {
-        const a = angle + (i * Math.PI) / 3;
-        const variation = ((t.seed >>> (i * 3)) & 7) / 7;
-        add(x + Math.cos(a) * r * 0.58, y + Math.sin(a) * r * 0.58, g + h + r * 0.027, r * (0.39 + 0.04 * variation), r * (0.35 + 0.07 * variation), rim, true);
-      }
-      add(x - r * 0.08, y - r * 0.1, g + h + r * 0.19, r * 0.64, r * 0.46, [0x658449, 0x739256, 0x507e56, 0x79975b][green]);
-      add(x - r * 0.21, y - r * 0.23, g + h + r * 0.34, r * 0.32, r * 0.36, [0x86a45e, 0x96ad6d, 0x79975f, 0x9cb371][green]);
-    } else
-      t.lobes.forEach((l, j) => {
-        if (light && j > 0 && j < t.lobes.length - 1 && j % 2 === 0) return;
-        const x = l.x + lean.x,
-          y = l.y + lean.y,
-          z = g + l.z;
-        b.lobes.push(x - bx, y - by, z, low, l.r, l.r, 0, 0, 0, 0, CROWN[Math.min(CROWN.length - 1, Math.floor(l.tone * CROWN.length))], 0);
-        bounds[0] = Math.min(bounds[0], x - l.r);
-        bounds[1] = Math.min(bounds[1], y - l.r);
-        bounds[2] = Math.min(bounds[2], z - l.r * 0.25);
-        bounds[3] = Math.max(bounds[3], x + l.r);
-        bounds[4] = Math.max(bounds[4], y + l.r);
-        bounds[5] = Math.max(bounds[5], z + l.r * 0.85);
-      });
+    const tint = crown?.(t);
+    t.lobes.forEach((l, j) => {
+      if (light && j > 0 && j < t.lobes.length - 1 && j % 2 === 0) return;
+      const x = l.x + lean.x,
+        y = l.y + lean.y,
+        z = g + l.z;
+      b.lobes.push(x - bx, y - by, z, low, l.r, l.r, 0, 0, 0, 0, tint === undefined ? CROWN[Math.min(CROWN.length - 1, Math.floor(l.tone * CROWN.length))] : scalePacked(tint, 0.72 + 0.32 * l.tone), 0);
+      bounds[0] = Math.min(bounds[0], x - l.r);
+      bounds[1] = Math.min(bounds[1], y - l.r);
+      bounds[2] = Math.min(bounds[2], z - l.r * 0.25);
+      bounds[3] = Math.max(bounds[3], x + l.r);
+      bounds[4] = Math.max(bounds[4], y + l.r);
+      bounds[5] = Math.max(bounds[5], z + l.r * 0.85);
+    });
     c.footprint.push({
       outer: [
         { x: t.x - t.trunk, y: t.y - t.trunk },

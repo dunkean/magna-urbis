@@ -22,9 +22,17 @@ const MAX_ITEMS = 2048;
 const FLOATS = 10;
 /** Tiles a tilted frame may ask for: one per square it draws at most. */
 const MAX_WANTED = 1024;
-/** Tiles baked after a moving frame (each costs about 0.4 ms of CPU and a 576 px square of the ground shader on the
- * GPU, a fraction of the whole view the display without tiles drew every frame); the work budget stops it sooner. */
+/** Tiles uploaded after a moving frame; the per-frame upload budget and the work budget stop it sooner. */
 const MOVING_BAKES = 3;
+/** Tiles uploaded per presented frame, moving or not (about 0.5 ms each): a gesture shows each tile as it lands. */
+const FRAME_UPLOAD_BYTES = 4 * MATERIAL_UPLOAD_BYTES;
+/** Requests kept waiting in the producer: its lane holds the next tiles while one bakes (a cheap style bakes several
+ * per frame), and each lane slot costs at most one superseded tile when the view moves on (cancelled jobs stop
+ * between quarters). */
+const IN_FLIGHT = 4;
+/** Where a view tile's nearest drawable ancestor is more than this many tiers coarser, the ancestor this many tiers up
+ * is baked first: one tile of it covers 16 view tiles for the price of one. */
+const COVER_TIERS = 2;
 
 export const GROUND_VS = `#version 300 es
 layout(location=0) in vec4 aDst;
@@ -88,6 +96,17 @@ interface Tile {
 const instanceSlot = (tile: Tile): number => tile.slot + (tile.constantPlanes ?? 0) / 8;
 
 type MaterialPlane = Uint8Array | ConstantMaterialPlane;
+interface MaterialJob {
+  generation: number;
+  tier: number;
+  x: number;
+  y: number;
+  abort: AbortController;
+  planes?: readonly MaterialPlane[];
+  bytes: number;
+  light: MaterialLight;
+  source?: MaterialTileSource;
+}
 
 function materialPlanes(reply: MaterialTilePlanes, pixels: number, light: MaterialLight): readonly MaterialPlane[] {
   const bytes = (pixels + 2 * MATERIAL_TILE_GUTTER) ** 2 * 4;
@@ -183,7 +202,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   let lastMaterialLight: MaterialLight | undefined;
   let seenRenderer: MaterialGroundTiles | undefined,
     seenRevision = NaN;
-  const materialJobs = new Map<number, { generation: number; tier: number; x: number; y: number; abort: AbortController; planes?: readonly MaterialPlane[]; bytes: number; light: MaterialLight; source?: MaterialTileSource }>();
+  /** Producer requests by tileKey, in the order they were made (nearest first); `planes` once arrived. */
+  const materialJobs = new Map<number, MaterialJob>();
   let uploadFrame: number | undefined,
     uploadedMaterialBytes = 0;
   let materialFailure = -1;
@@ -221,7 +241,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   let wantedCount = 0;
   /** Bumped whenever a tile is baked, dropped or made stale (DrapeTiles.revision). */
   let tileRevision = 0;
-  // Scan result of nextBake.
+  // Scan result of nextRequest.
   let foundTier = 0,
     foundX = 0,
     foundY = 0;
@@ -394,9 +414,10 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   }
   const drawable = (tile: Tile): boolean => tile.generation >= shownFrom;
 
-  /** The tile needing a bake nearest to (cx, cy) (distance from its centre: the picture refines from the centre of the
-   * view outwards, in rings, never in rows or columns), within the world rectangle grown by `pad` tiles. */
-  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number, skipQueued = false): boolean {
+  /** The tile needing a bake and not yet asked for nearest to (cx, cy) (distance from its centre: the picture refines
+   * from the centre of the view outwards, in rings, never in rows or columns), within the world rectangle grown by
+   * `pad` tiles. */
+  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number): boolean {
     const n = 2 ** tier,
       ts = gridSize / n;
     if (maxX <= 0 || maxY <= 0 || minX >= gridSize || minY >= gridSize) return false;
@@ -411,7 +432,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     for (let iy = y0; iy <= y1; iy++)
       for (let ix = x0; ix <= x1; ix++) {
         const d = (ix - px) ** 2 + (iy - py) ** 2;
-        if (d < best && needs(tier, ix, iy) && !(skipQueued && materialJobs.has(tileKey(tier, ix, iy)))) {
+        if (d < best && needs(tier, ix, iy) && !materialJobs.has(tileKey(tier, ix, iy))) {
           best = d;
           foundX = ix;
           foundY = iy;
@@ -429,10 +450,53 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     return true;
   }
 
-  /** Request the root first, then visible refinements from the centre out. */
-  function nextBake(frame: LiveFrame | undefined, skipQueued = false): boolean {
+  /** What the top view draws for a view tile: its tier, its four children's (tier + 1), or its nearest drawable
+   * ancestor's; -1 for nothing. */
+  function standInTier(tier: number, ix: number, iy: number): number {
+    const tile = tiles.get(tileKey(tier, ix, iy));
+    if (tile && drawable(tile)) return tier;
+    if (children(tier, ix, iy)) return tier + 1;
+    for (let a = tier - 1; a >= 0; a--) {
+      const ancestor = tiles.get(tileKey(a, ix >> (tier - a), iy >> (tier - a)));
+      if (ancestor && drawable(ancestor)) return a;
+    }
+    return -1;
+  }
+
+  /** The coarse cover of the view: the ancestor COVER_TIERS up of the visible view tile nearest to (cx, cy) that needs
+   * a bake and shows nothing finer than that ancestor would. */
+  function scanCover(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number): boolean {
+    const cover = tier - COVER_TIERS;
+    if (cover < 1 || maxX <= 0 || maxY <= 0 || minX >= gridSize || minY >= gridSize) return false;
+    const n = 2 ** tier,
+      ts = gridSize / n;
+    const x0 = Math.max(0, Math.floor(minX / ts)),
+      x1 = Math.min(n - 1, Math.ceil(maxX / ts) - 1);
+    const y0 = Math.max(0, Math.floor(minY / ts)),
+      y1 = Math.min(n - 1, Math.ceil(maxY / ts) - 1);
+    const px = cx / ts - 0.5,
+      py = cy / ts - 0.5;
+    let best = Infinity;
+    for (let iy = y0; iy <= y1; iy++)
+      for (let ix = x0; ix <= x1; ix++) {
+        const d = (ix - px) ** 2 + (iy - py) ** 2,
+          ax = ix >> COVER_TIERS,
+          ay = iy >> COVER_TIERS;
+        if (d >= best || !needs(cover, ax, ay) || materialJobs.has(tileKey(cover, ax, ay)) || !needs(tier, ix, iy) || standInTier(tier, ix, iy) >= cover) continue;
+        best = d;
+        foundX = ax;
+        foundY = ay;
+      }
+    if (best === Infinity) return false;
+    foundTier = cover;
+    return true;
+  }
+
+  /** The next tile to ask the producer for: the root, the coarse cover of the view, its tiles from the centre out, then
+   * at rest the ring of tiles around it, which a pan reaches first. */
+  function nextRequest(frame: LiveFrame | undefined): boolean {
     if (needs(0, 0, 0)) {
-      if (skipQueued && materialJobs.has(0)) return false;
+      if (materialJobs.has(0)) return false;
       foundTier = 0;
       foundX = 0;
       foundY = 0;
@@ -453,7 +517,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         const tier = wantedTier[i],
           x = wantedX[i],
           y = wantedY[i];
-        if (skipQueued && materialJobs.has(tileKey(tier, x, y))) continue;
+        if (materialJobs.has(tileKey(tier, x, y))) continue;
         const beforeNearest = nearest < 0 || wantedDepth[i] < wantedDepth[nearest];
         if (beforeNearest && needs(tier, x, y)) nearest = i;
       }
@@ -472,7 +536,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       cx = frame.view.cx;
       cy = frame.view.cy;
       k = viewTier(frame);
-      return scan(k, minX, minY, maxX, maxY, cx, cy, 0, skipQueued);
+      return scanCover(k, minX, minY, maxX, maxY, cx, cy) || scan(k, minX, minY, maxX, maxY, cx, cy, 0) || (!frame.moving && scan(k, minX, minY, maxX, maxY, cx, cy, 1));
     }
     return false;
   }
@@ -502,8 +566,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     if (materialJobs.has(key)) return;
     const pixels = tier === 0 ? MATERIAL_ROOT_PIXELS : TILE;
     const light = renderer.lighting();
-    const job = { generation, tier, x, y, abort: new AbortController(), planes: undefined as readonly MaterialPlane[] | undefined, bytes: 0, light: { ...light }, source: undefined as MaterialTileSource | undefined };
+    const job: MaterialJob = { generation, tier, x, y, abort: new AbortController(), bytes: 0, light: { ...light } };
     materialJobs.set(key, job);
+    performance.mark('material:tile-request', { detail: { level: tier, x, y } });
     void renderer
       .materialTile(tier, x, y, pixels, MATERIAL_TILE_GUTTER, job.abort.signal)
       .then(reply => {
@@ -526,18 +591,16 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       });
   }
 
-  /** Renders and uploads one tile. A refused render must not cost an eviction. */
-  function bake(s: GlState, renderer: MaterialGroundTiles, tier: number, ix: number, iy: number, uploadBudget: number, tilted: boolean): 'ok' | 'waiting' | 'deferred' | 'full' {
-    const key = tileKey(tier, ix, iy),
+  /** Uploads the planes of one arrived job. A refused upload must not cost an eviction. */
+  function upload(s: GlState, key: number, job: MaterialJob, planes: readonly MaterialPlane[], tilted: boolean): 'ok' | 'deferred' | 'full' {
+    const { tier, x: ix, y: iy } = job,
       existing = tiles.get(key);
-    requestMaterial(renderer, tier, ix, iy);
-    const job = materialJobs.get(key)!;
-    if (!job.planes) return 'waiting';
     const root = tier === 0;
-    if (!root && uploadedMaterialBytes + job.bytes > uploadBudget) return 'deferred';
+    if (!root && uploadedMaterialBytes + job.bytes > FRAME_UPLOAD_BYTES) return 'deferred';
     const slot = existing?.slot ?? allocate(s, tier);
     if (slot < 0) return 'full';
     const side = (root ? MATERIAL_ROOT_PIXELS : TILE) + 2 * MATERIAL_TILE_GUTTER;
+    const uploadStarted = performance.now();
     gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
@@ -545,14 +608,15 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, s.pages[Math.floor(slot / LAYERS)]);
     let constants = 0;
-    for (const [plane, data] of job.planes.entries()) {
+    for (const [plane, data] of planes.entries()) {
       const size = data instanceof Uint8Array ? side : 1;
       if (size === 1) constants |= 1 << plane;
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, (slot % LAYERS) + plane * (root ? 1 : LAYERS), size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, data instanceof Uint8Array ? data : Uint8Array.from(data));
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    performance.mark('material:tile-upload', { detail: { level: tier, x: ix, y: iy, ms: performance.now() - uploadStarted } });
     materialJobs.delete(key);
-    storeTile(key, existing, tier, ix, iy, slot, constants, job.source, job.planes[0]);
+    storeTile(key, existing, tier, ix, iy, slot, constants, job.source, planes[0]);
     if (root) {
       if (generation === replacementGeneration) retireMaterialRefinements(s, tilted);
       rootLight = job.light;
@@ -649,14 +713,17 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     }
   }
 
-  /** The tile is shown by the frame (directly or as an ancestor of a shown tile). */
-  function shown(frame: LiveFrame, tier: number, ix: number, iy: number): boolean {
-    // A tilted frame is selected again for any new tile (DrapeTiles.revision).
-    if (frame.camera.tilted) return true;
-    if (tier > viewTier(frame)) return false;
+  /** The top-view tile meets the frame grown by `pad` tiles. */
+  function inView(frame: LiveFrame, tier: number, ix: number, iy: number, pad: number): boolean {
     const [sx, sy, tx, ty] = frame.worldToPixel,
       ts = gridSize / 2 ** tier;
-    return ix * ts * sx + tx < frame.width && (ix + 1) * ts * sx + tx > 0 && iy * ts * sy + ty < frame.height && (iy + 1) * ts * sy + ty > 0;
+    return (ix - pad) * ts * sx + tx < frame.width && (ix + 1 + pad) * ts * sx + tx > 0 && (iy - pad) * ts * sy + ty < frame.height && (iy + 1 + pad) * ts * sy + ty > 0;
+  }
+
+  /** The tile is shown by the frame (directly, as an ancestor or as a child of a shown tile). */
+  function shown(frame: LiveFrame, tier: number, ix: number, iy: number): boolean {
+    // A tilted frame is selected again for any new tile (DrapeTiles.revision).
+    return frame.camera.tilted || (tier <= viewTier(frame) + 1 && inView(frame, tier, ix, iy, 0));
   }
 
   function pushItem(items: Float32Array, index: number, x0: number, y0: number, x1: number, y1: number, u0: number, v0: number, u1: number, v1: number, slot: number, alpha: number): void {
@@ -704,6 +771,31 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       return true;
     }
     return false;
+  }
+
+  /** The four children of a tile when all of them can be drawn (the view after a zoom out), else undefined. */
+  function children(tier: number, ix: number, iy: number): Tile[] | undefined {
+    if (tier >= MAX_TIER) return undefined;
+    const found: Tile[] = [];
+    for (let c = 0; c < 4; c++) {
+      const tile = tiles.get(tileKey(tier + 1, 2 * ix + (c & 1), 2 * iy + (c >> 1)));
+      if (!tile || !drawable(tile)) return undefined;
+      found.push(tile);
+    }
+    return found;
+  }
+
+  /** The four children of tile (tier, ix, iy) as opaque items over its rectangle; false if one of them is missing. */
+  function pushChildren(tier: number, ix: number, iy: number, x0: number, y0: number, x1: number, y1: number): boolean {
+    const found = children(tier, ix, iy);
+    if (!found || opaqueCount + 4 > MAX_ITEMS) return false;
+    const xm = (x0 + x1) / 2,
+      ym = (y0 + y1) / 2;
+    for (const [c, tile] of found.entries()) {
+      markDrawn(tile);
+      pushItem(opaqueItems, opaqueCount++, c & 1 ? xm : x0, c >> 1 ? ym : y0, c & 1 ? x1 : xm, c >> 1 ? y1 : ym, 0, 0, 1, 1, instanceSlot(tile), 1);
+    }
+    return true;
   }
 
   /** The tiles as the draped ground of a tilted frame reads them. */
@@ -828,7 +920,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
               tile = tiles.get(key);
             if (!tile || !drawable(tile)) {
               diagnostics?.ancestor(key, frame.now);
-              pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
+              if (!pushChildren(k, ix, iy, wx0, wy0, wx1, wy1)) pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
               continue;
             }
             markDrawn(tile);
@@ -949,38 +1041,34 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
           for (let i = 0; i < wantedCount; i++) if (tier === wantedTier[i] && x === wantedX[i] && y === wantedY[i]) return true;
           return false;
         }
-        const targetTier = viewTier(frame);
-        return tier === targetTier && shown(frame, tier, x, y);
+        const target = viewTier(frame);
+        return (tier === target || tier === target - COVER_TIERS) && inView(frame, tier, x, y, 1);
       });
       stats.materialPending = Number(rootRevision !== seenRevision || tiles.get(0)?.generation !== generation);
       stats.materialFailed = Number(materialFailure === generation);
       if (materialFailure === generation && !tiles.has(0)) return false;
       const started = performance.now();
       const limit = frame?.moving ? MOVING_BAKES : 4;
-      // The resident pyramid covers a gesture while the producer works ahead. At rest allow one
-      // padded three-plane tile's worth of uploads per presented frame, including all its idle slices.
+      // The upload budget is per presented frame, including all its idle slices.
       if (uploadFrame !== frame?.now) {
         uploadFrame = frame?.now;
         uploadedMaterialBytes = 0;
       }
-      const uploadBudget = frame?.moving ? 0 : MATERIAL_UPLOAD_BYTES;
       let baked = 0,
+        waiting = 0,
         arrived = false,
         pending = false;
       try {
-        while (materialFailure !== generation && nextBake(frame)) {
+        // The arrived tiles, in the order they were asked for.
+        for (const [key, job] of materialJobs) {
+          if (materialFailure === generation) break;
+          if (!job.planes) continue;
           if (baked >= limit || performance.now() - started >= budgetMs) {
             pending = true;
             break;
           }
           const t = performance.now(),
-            result = bake(s, renderer, foundTier, foundX, foundY, uploadBudget, !!frame?.camera.tilted);
-          if (result === 'waiting') {
-            // Have the next visible job waiting in the producer's lane while this tile bakes.
-            if (materialJobs.size < 2 && nextBake(frame, true)) requestMaterial(renderer, foundTier, foundX, foundY);
-            pending = true;
-            break;
-          }
+            result = upload(s, key, job, job.planes, !!frame?.camera.tilted);
           if (result === 'deferred') {
             pending = true;
             break;
@@ -990,8 +1078,15 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
           baked++;
           stats.baked++;
           stats.bakeMs = performance.now() - t;
-          if (foundTier === 0 || (frame && shown(frame, foundTier, foundX, foundY))) arrived = true;
+          if (job.tier === 0 || (frame && shown(frame, job.tier, job.x, job.y))) arrived = true;
         }
+        // The producer stays IN_FLIGHT requests ahead of the uploads, whether or not this frame could upload.
+        for (const job of materialJobs.values()) if (!job.planes) waiting++;
+        while (materialFailure !== generation && waiting < IN_FLIGHT && nextRequest(frame)) {
+          requestMaterial(renderer, foundTier, foundX, foundY);
+          waiting++;
+        }
+        pending ||= waiting > 0;
       } finally {
         gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.target ?? null);
       }

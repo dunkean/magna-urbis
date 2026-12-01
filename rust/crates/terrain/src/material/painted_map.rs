@@ -13,15 +13,26 @@ use super::{
     length, mix, mix_color,
     planes::write_rows,
     recipe::{ClimateRecipe, PreparedPhysical, Sampler},
-    smooth, unit,
+    smooth,
+    tree_brushes::{self, Atlas, Brush, Flora, Setting},
+    unit,
     water::{self, WaterMaterial, WaterRecipe},
 };
 use crate::forest::forest_hash;
 
-pub(super) const VERSION: &str = "painted-map/6b";
+pub(super) const VERSION: &str = "painted-map/7b";
 const MAP_VALUE: f32 = 0.94;
 /// Woodland crowns sit on a lattice this share of the crown spacing, close enough to overlap as a drawn forest does.
 const WOOD_CELL: f32 = 0.6;
+/// Away from the shared northwest sun: the side on which crowns cast their shadow.
+const SHADE_SIDE: Point = [0.6, 0.8];
+/// Crown shadows reach this many crown radii, longer and darker than the approved brush mock, as in the reference.
+const SHADOW_REACH: f32 = 0.8;
+const SHADOW: f32 = 0.66;
+/// The owner asked for brush ink about 30 % heavier than the approved mock.
+const INK_WEIGHT: f32 = 1.3;
+/// Overlapping crowns laid at one pixel; any further back are hidden by these.
+const LAYERS: usize = 6;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -42,7 +53,6 @@ pub struct Paint {
     pub wood: Color,
     pub crown_ink: Color,
     pub crowns: [Color; 4],
-    pub glaze: Color,
     pub grain: f32,
     pub beach_width: f32,
     pub shelf_width: f32,
@@ -67,7 +77,6 @@ impl Paint {
             self.orchard,
             self.wood,
             self.crown_ink,
-            self.glaze,
         ]
         .into_iter()
         .chain(self.crops)
@@ -163,9 +172,19 @@ impl ConfiguredMaterial {
         let forest = land
             .forest
             .map(|field| ForestTile::new(field, tile, &land, shared.season));
+        let paint = &look.paint;
+        let atlas = tree_brushes::atlas();
         let painter = Painter {
             look,
             land: &land,
+            atlas,
+            flora: Flora::new(atlas, land.temperature, land.rainfall, land.season),
+            leaf: shared.season.broadleaf,
+            crown_mean: std::array::from_fn(|i| {
+                paint.crowns.iter().map(|c| c[i]).sum::<f32>() / 4.0
+            }),
+            // The brushes were drawn in black ink; the palette's crown ink keeps its hue but darkens toward it.
+            ink: paint.crown_ink.map(|v| v * 0.5),
             forest,
             water: &water,
             coast: self.source.brush_inputs().coast,
@@ -213,6 +232,12 @@ impl ConfiguredMaterial {
 struct Painter<'a> {
     look: &'a PaintedMap,
     land: &'a LandInputs<'a>,
+    atlas: &'static Atlas,
+    flora: Flora,
+    /// Foliage of the season's broadleaf trees, 0 bare to 1 in full leaf, for crowns outside the stands.
+    leaf: f32,
+    crown_mean: Color,
+    ink: Color,
     forest: Option<ForestTile<'a>>,
     water: &'a WaterMaterial<'a>,
     coast: Option<ScalarGrid<'a>>,
@@ -277,127 +302,6 @@ fn wash([x, y]: Point, seed: u32) -> f32 {
 
 fn tone(color: Color, delta: f32) -> Color {
     color.map(|v| v + delta)
-}
-
-/// Six rounded leaf clusters, with a seeded rotation and an edge that fades as it becomes subpixel.
-fn foliage_profile(at: Point, phase: usize, aa: f32) -> (f32, f32) {
-    let radial = length(at);
-    if radial <= 0.40 || radial >= 1.10 + aa {
-        return (radial, 0.0);
-    }
-    let [x, y] = at.map(|v| v / radial);
-    let cos3 = x * (4.0 * x * x - 3.0);
-    let sin3 = y * (3.0 - 4.0 * y * y);
-    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    const PHASES: [Point; 8] = [
-        [1.0, 0.0],
-        [D, D],
-        [0.0, 1.0],
-        [-D, D],
-        [-1.0, 0.0],
-        [-D, -D],
-        [0.0, -1.0],
-        [D, -D],
-    ];
-    let [c, s] = PHASES[phase];
-    let cluster = (cos3 * cos3 - sin3 * sin3) * c + 2.0 * cos3 * sin3 * s;
-    let weight = smooth(0.40, 0.84, radial) * (1.0 - smooth(0.18, 0.48, aa));
-    (radial - 0.095 * weight * cluster, cluster * weight)
-}
-
-fn foliage_pigment(leaf: Color, ink: Color, distance: f32, cluster: f32, aa: f32) -> Color {
-    let rim = smooth(0.56, 0.92, distance + 0.14 * cluster);
-    let edge = smooth(0.85 - 0.14 * aa, 0.99 + 0.25 * aa, distance);
-    mix_color(leaf, ink, mix(rim * 0.48, 0.98, edge))
-}
-
-/// Distance from a woodland root in crown radii: a smooth ovoid, slightly longer along its seeded axis.
-fn ovoid_crown([x, y]: Point, phase: f32) -> f32 {
-    let [c, s] = [phase.cos(), phase.sin()];
-    length([(x * c + y * s) * 0.93, (y * c - x * s) * 1.06])
-}
-
-/// Away from the shared northwest sun: the side of a crown and of each leaf clump that falls in shade.
-const SHADE_SIDE: Point = [0.6, 0.8];
-
-/// A woodland crown's outline in crown radii, with the angle around its root: the ovoid swells into a few rounded lobes
-/// with soft creases between them, of uneven size per tree, as a drawn cumulus edge (never a star: no outward points).
-fn lobed_crown(at: Point, stamp: &Stamp) -> (f32, f32) {
-    let radial = ovoid_crown(at, stamp.phase);
-    // The lobes never reach past 1.1 radii: farther out the crown is not drawn.
-    if radial > 1.2 {
-        return (radial, 0.0);
-    }
-    let angle = at[1].atan2(at[0]);
-    let seed = stamp.seed;
-    let turn = |shift: u32| ((seed >> shift) & 255) as f32 / 255.0 * std::f32::consts::TAU;
-    let lobes = (5 + ((seed >> 28) & 3)) as f32;
-    let swell = (0.5 * lobes * angle + turn(0)).cos().abs() - 0.64;
-    let uneven = 1.0 + 0.45 * (3.0 * angle + turn(8)).sin();
-    let lobe = 0.12 * swell * uneven + 0.035 * (2.0 * angle + turn(16)).sin();
-    (radial / (1.0 + lobe), angle)
-}
-
-/// A woodland crown seen from above, as the drawn maps show it: darker leaf clumps scattered toward the rim (two
-/// staggered broken arcs, irregular in angle, radius and size), each lit on its northwest side with a dark crescent to
-/// the southeast, around a calmer centre; the rim darkens on the shade side under an ink outline. The clumps fade
-/// before they turn subpixel, leaving the shaded crown.
-fn woodland_crown_pigment(
-    leaf: Color,
-    ink: Color,
-    glaze: Color,
-    distance: f32,
-    angle: f32,
-    seed: u32,
-    aa: f32,
-) -> Color {
-    let detail = 1.0 - smooth(0.10, 0.26, aa);
-    let [c, s] = [angle.cos(), angle.sin()];
-    let shaded = 0.5 + 0.5 * (c * SHADE_SIDE[0] + s * SHADE_SIDE[1]);
-    let mut dark = smooth(0.50, 1.0, distance) * (0.14 + 0.36 * shaded);
-    let mut light: f32 = 0.0;
-    // The clumps lie between 0.38 and 0.98 radii.
-    if detail > 0.0 && (0.38..0.98).contains(&distance) {
-        let at = [distance * c, distance * s];
-        for (band, (radius, arcs, size)) in [(0.62_f32, 6_u32, 0.15_f32), (0.80, 9, 0.10)]
-            .into_iter()
-            .enumerate()
-        {
-            let arcs = arcs + ((seed >> (24 + band)) & 1);
-            let offset = ((seed >> (8 * band)) & 255) as f32 / 255.0;
-            let along = (angle / std::f32::consts::TAU + 0.5) * arcs as f32 + offset;
-            let slot = along.floor();
-            let h = forest_hash((slot as i32).rem_euclid(arcs as i32), band as i32, 0, seed);
-            // About a third of the clumps are missing: the arcs stay broken.
-            if (h >> 24) > 170 {
-                continue;
-            }
-            let unit = |shift: u32| ((h >> shift) & 255) as f32 / 255.0 - 0.5;
-            let centre_angle =
-                ((slot + 0.5 + 0.6 * unit(0) - offset) / arcs as f32 - 0.5) * std::f32::consts::TAU;
-            let centre_radius = radius + 0.08 * unit(8);
-            let clump = size * (1.0 + 0.4 * unit(16));
-            let v = [
-                at[0] - centre_radius * centre_angle.cos(),
-                at[1] - centre_radius * centre_angle.sin(),
-            ];
-            let reach = length(v);
-            let q = reach / clump;
-            let aq = aa / clump;
-            if q >= 1.0 + aq {
-                continue;
-            }
-            let facing = (v[0] * SHADE_SIDE[0] + v[1] * SHADE_SIDE[1]) / reach.max(1e-4);
-            let crescent = smooth(0.45, 0.92, q)
-                * (1.0 - smooth(1.0 - aq, 1.0 + aq, q))
-                * smooth(-0.35, 0.5, facing);
-            dark = dark.max(0.46 * crescent * detail);
-            light = light
-                .max(0.26 * (1.0 - smooth(0.15, 0.85, q)) * smooth(-0.2, 0.7, -facing) * detail);
-        }
-    }
-    let edge = smooth(0.86 - 0.14 * aa, 0.99 + 0.25 * aa, distance);
-    mix_color(mix_color(leaf, glaze, light), ink, mix(dark, 0.96, edge))
 }
 
 fn line(distance: f32, width: f32, aa: f32) -> f32 {
@@ -658,24 +562,30 @@ impl Painter<'_> {
                         length([x, y]),
                     )
                 };
-                fill = mix_color(
-                    fill,
-                    p.field_ink,
-                    wash * disk(radius, x - 0.07, y - 0.06) * 0.57,
-                );
-                let leaf = mix_color(p.crowns[0], p.crowns[1], variation(24) * 0.74);
                 if orchard > 0.0 {
-                    let aa = feather / radius;
-                    let local = [x * mix(1.22, 1.0, orchard) / radius, y / radius];
-                    let (distance, cluster) =
-                        foliage_profile(local, ((seed >> 24) & 7) as usize, aa);
-                    let crown = foliage_pigment(leaf, p.crown_ink, distance, cluster, aa);
+                    // Orchard crowns are brushes in world axes, so the shared sun lights and shadows them whatever
+                    // the row direction.
+                    let [across, along] = [x * spacing, y * 0.78 * spacing];
+                    let metres = radius * spacing;
+                    let local = [
+                        (c * along - s * across) / metres,
+                        (s * along + c * across) / metres,
+                    ];
+                    let brush = self.flora.pick(Setting::Orchard, 0.0, self.leaf, seed);
+                    let level = self.atlas.level(&brush, metres, self.fp);
+                    let cast =
+                        self.atlas
+                            .sample(level.saturating_sub(1), &brush, shadow_side(local))[3];
+                    fill = mix_color(fill, p.crown_ink, wash * SHADOW * cast);
+                    let leaf = self.leaf_color(&brush, ((seed >> 24) & 3) as usize, self.leaf);
+                    fill = self.crown(fill, leaf, self.atlas.sample(level, &brush, local), wash);
+                } else {
                     fill = mix_color(
                         fill,
-                        crown,
-                        wash * (1.0 - smooth(1.0 - aa, 1.0 + aa, distance)),
+                        p.field_ink,
+                        wash * disk(radius, x - 0.07, y - 0.06) * 0.57,
                     );
-                } else {
+                    let leaf = mix_color(p.crowns[0], p.crowns[1], variation(24) * 0.74);
                     fill = mix_color(fill, p.crown_ink, wash * disk(radius, x * 1.22, y));
                     fill = mix_color(
                         fill,
@@ -718,7 +628,7 @@ impl Painter<'_> {
         if open && !hedges {
             return;
         }
-        let [cover, foliage, _] = forest.environment(at);
+        let [cover, _, _] = forest.environment(at);
         let cover = if open {
             0.0
         } else {
@@ -728,8 +638,9 @@ impl Painter<'_> {
         sample.albedo = mix_color(sample.albedo, p.wood, cover * (0.25 + 0.55 * coarse));
         sample.canopy = cover * coarse * 0.75;
         let woods = !open && coarse < 1.0 && !(cover < 0.012 && local.open > 0.0);
-        // The crown in front (the southernmost root) is the only one painted: dense woods overlap two or three deep.
-        let mut front: Option<(Stamp, f32, f32, f32, Point, f32, bool)> = None;
+        // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front.
+        let mut layers = [Layer::default(); LAYERS];
+        let mut count = 0;
         let mut shadow: f32 = 0.0;
         for (enabled, spacing, stamps, hedge) in [
             (woods, gap * WOOD_CELL, &mut cache.woods, false),
@@ -760,55 +671,100 @@ impl Painter<'_> {
                 }) else {
                     continue;
                 };
-                let [x, y] = std::array::from_fn(|i| (at[i] - stamp.root[i]) / stamp.radius);
-                let aa = (0.58 * self.fp / stamp.radius).clamp(0.018, 0.48);
-                if x.abs().max(y.abs()) > 1.78 {
+                let local: Point = std::array::from_fn(|i| (at[i] - stamp.root[i]) / stamp.radius);
+                if local[0].abs().max(local[1].abs()) > 1.0 + SHADOW_REACH {
                     continue;
                 }
-                let shade = 1.0
-                    - smooth(
-                        0.83 - aa * 0.25,
-                        1.02 + aa * 0.46,
-                        length([x - 0.25, y - 0.32]),
-                    );
-                shadow = shadow.max(0.49 * shade);
-                // Hedge plants keep their small leaf clusters; woodland crowns swell into soft lobes.
-                let (distance, cluster) = if hedge {
-                    foliage_profile([x, y], stamp.leaf_phase, aa)
-                } else {
-                    lobed_crown([x, y], &stamp)
+                let cast = self.atlas.sample(
+                    stamp.level.saturating_sub(1),
+                    &stamp.brush,
+                    shadow_side(local),
+                )[3];
+                shadow = shadow.max(SHADOW * cast);
+                let texel = self.atlas.sample(stamp.level, &stamp.brush, local);
+                if texel[3] <= 0.0 {
+                    continue;
+                }
+                let layer = Layer {
+                    north: stamp.root[1],
+                    texel,
+                    leaf: stamp.leaf,
+                    bump: stamp.radius * (0.9 + texel[3]) * texel[3],
                 };
-                let alpha = 1.0 - smooth(1.0 - aa, 1.0 + aa, distance);
-                if alpha > 0.0 && front.is_none_or(|(other, ..)| stamp.root[1] > other.root[1]) {
-                    front = Some((stamp, distance, cluster, alpha, [x, y], aa, hedge));
+                if count < LAYERS {
+                    layers[count] = layer;
+                    count += 1;
+                } else if let Some(back) = layers
+                    .iter_mut()
+                    .min_by(|a, b| a.north.total_cmp(&b.north))
+                    .filter(|back| back.north < layer.north)
+                {
+                    *back = layer;
                 }
             }
         }
         let detail = 1.0 - coarse;
         sample.albedo = mix_color(sample.albedo, p.crown_ink, shadow * detail);
-        if let Some((stamp, distance, cluster, alpha, [x, y], aa, hedge)) = front {
-            let glaze = 1.0 - smooth(0.10, 0.92, length([x + 0.32, y + 0.37]));
-            let pigment = 0.016
-                * (9.0 * y + x + stamp.phase).sin()
-                * (8.0 * x - 5.0 * y + stamp.phase * 1.5).sin();
-            let leaf = mix_color(p.crowns[stamp.color], p.wood, (1.0 - foliage) * 0.32);
-            let leaf = mix_color(tone(leaf, pigment + mottle * 0.026), p.glaze, glaze * 0.30);
-            let color = if hedge {
-                foliage_pigment(leaf, p.crown_ink, distance, cluster, aa)
-            } else {
-                woodland_crown_pigment(
-                    leaf,
-                    p.crown_ink,
-                    p.glaze,
-                    distance,
-                    cluster,
-                    stamp.seed,
-                    aa,
-                )
-            };
-            sample.albedo = mix_color(sample.albedo, color, alpha * detail);
-            sample.canopy = sample.canopy.max(alpha * detail);
-            sample.height += stamp.radius * (1.9 - distance.min(1.0)) * alpha * detail;
+        let layers = &mut layers[..count];
+        layers.sort_unstable_by(|a, b| a.north.total_cmp(&b.north));
+        let mut bump: f32 = 0.0;
+        for layer in layers.iter() {
+            sample.albedo = self.crown(
+                sample.albedo,
+                tone(layer.leaf, mottle * 0.026),
+                layer.texel,
+                detail,
+            );
+            sample.canopy = sample.canopy.max(layer.texel[3] * detail);
+            bump = bump.max(layer.bump);
+        }
+        sample.height += bump * detail;
+    }
+
+    /// A crown's pigment before its shade: the family tint, varied per tree by the palette's crown colours around
+    /// their mean, then toward the wood colour as the leaves turn.
+    fn leaf_color(&self, brush: &Brush, color: usize, foliage: f32) -> Color {
+        let p = &self.look.paint;
+        let own = p.crowns[color];
+        let luma = |c: Color| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let lightness = luma(own) / luma(self.crown_mean).max(0.02);
+        // The palette's crowns vary each tree's lightness; only a third of their hue shift carries over, so bare,
+        // blossoming or blue-green families keep their own hue instead of turning purple.
+        let varied = std::array::from_fn(|i| {
+            let hue = own[i] / (self.crown_mean[i] * lightness).max(0.02);
+            brush.tint[i] * lightness * mix(1.0, hue, 0.3)
+        });
+        mix_color(varied, p.wood, (1.0 - foliage) * 0.32)
+    }
+
+    /// Lays one brush texel over `color`: the tinted shade by its coverage, then the ink.
+    fn crown(
+        &self,
+        color: Color,
+        leaf: Color,
+        [shade, ink, _, cover]: [f32; 4],
+        opacity: f32,
+    ) -> Color {
+        let painted = mix_color(color, leaf.map(|v| v * shade), cover * opacity);
+        mix_color(painted, self.ink, (INK_WEIGHT * ink).min(cover) * opacity)
+    }
+
+    fn crown_stamp(
+        &self,
+        root: Point,
+        radius: f32,
+        setting: Setting,
+        [needle, foliage]: [f32; 2],
+        hash: u32,
+        color: usize,
+    ) -> Stamp {
+        let brush = self.flora.pick(setting, needle, foliage, hash);
+        Stamp {
+            root,
+            radius,
+            level: self.atlas.level(&brush, radius, self.fp),
+            leaf: self.leaf_color(&brush, color, foliage),
+            brush,
         }
     }
 
@@ -828,19 +784,26 @@ impl Painter<'_> {
         {
             return None;
         }
-        let [cover, _, _] = forest.environment(root);
+        let [cover, foliage, needle] = forest.environment(root);
         let cover = cover.max(smooth(-6.0, 16.0, place.woods) * 0.97);
         if cover < 0.018 || fraction(24) > 0.13 + 0.94 * cover || !self.dry_root(root) {
             return None;
         }
-        Some(Stamp {
+        // Trees on pasture and heath are scrub, on marsh the wetland families.
+        let setting = match place.class {
+            3 | 6 => Setting::Scrub,
+            10 => Setting::Marsh,
+            _ => Setting::Woods,
+        };
+        let hash = forest_hash(x, y, 1, self.land.seed.wrapping_add(912));
+        Some(self.crown_stamp(
             root,
-            radius: gap * mix(0.46, 0.72, fraction(16)),
-            phase: fraction(16) * std::f32::consts::TAU,
-            leaf_phase: ((h >> 16) & 7) as usize,
-            color: ((h >> 21) & 3) as usize,
-            seed: forest_hash(x, y, 1, self.land.seed.wrapping_add(912)),
-        })
+            gap * mix(0.46, 0.72, fraction(16)),
+            setting,
+            [needle, foliage],
+            hash,
+            ((h >> 21) & 3) as usize,
+        ))
     }
 
     fn dry_root(&self, root: Point) -> bool {
@@ -878,26 +841,39 @@ impl Painter<'_> {
         if matches!(place.class, 7..=10) || !self.dry_root(root) {
             return None;
         }
-        Some(Stamp {
+        Some(self.crown_stamp(
             root,
-            radius: mix(1.02, 1.55, fraction(16)),
-            phase: fraction(16) * std::f32::consts::TAU,
-            leaf_phase: ((seed >> 16) & 7) as usize,
-            color: ((seed >> 21) & 3) as usize,
+            mix(1.02, 1.55, fraction(16)),
+            Setting::Hedge,
+            [0.0, self.leaf],
             seed,
-        })
+            ((seed >> 21) & 3) as usize,
+        ))
     }
+}
+
+/// The southeast shadow of a crown at `local` crown radii: the crown's own coverage, offset away from the sun.
+fn shadow_side(local: Point) -> Point {
+    std::array::from_fn(|i| local[i] - SHADE_SIDE[i] * SHADOW_REACH)
 }
 
 #[derive(Clone, Copy)]
 struct Stamp {
     root: Point,
     radius: f32,
-    phase: f32,
-    leaf_phase: usize,
-    color: usize,
-    /// Lobes and leaf clumps of a woodland crown.
-    seed: u32,
+    brush: Brush,
+    /// Atlas level that fits the crown's pixel size.
+    level: usize,
+    leaf: Color,
+}
+
+/// One crown's brush texel at a pixel, kept until the crowns are laid north to south.
+#[derive(Clone, Copy, Default)]
+struct Layer {
+    north: f32,
+    texel: [f32; 4],
+    leaf: Color,
+    bump: f32,
 }
 
 #[cfg(test)]
@@ -953,7 +929,6 @@ mod tests {
                     wood: [0.25, 0.32, 0.20],
                     crown_ink: [0.15, 0.21, 0.14],
                     crowns: [grass; 4],
-                    glaze: [0.82, 0.85, 0.63],
                     grain: 0.018,
                     beach_width: 13.0,
                     shelf_width: 95.0,
@@ -1136,71 +1111,6 @@ mod tests {
                 .bytes
         };
         assert_eq!(baked(false), baked(true));
-    }
-
-    #[test]
-    fn painted_map_woodland_crowns_swell_into_lobes_with_clumps_toward_the_rim() {
-        let stamp = Stamp {
-            root: [0.0, 0.0],
-            radius: 7.0,
-            phase: 0.7,
-            leaf_phase: 0,
-            color: 0,
-            seed: 0x5d3a_91c7,
-        };
-        let around: Vec<f32> = (0..360)
-            .map(|i| {
-                let a = i as f32 * std::f32::consts::TAU / 360.0;
-                lobed_crown([a.cos(), a.sin()], &stamp).0
-            })
-            .collect();
-        let [low, high] = [
-            around.iter().copied().fold(f32::MAX, f32::min),
-            around.iter().copied().fold(f32::MIN, f32::max),
-        ];
-        // Lobed, not a disc, yet without jumps or points along the outline.
-        assert!(high - low > 0.05 && low > 0.8 && high < 1.25);
-        assert!(around.windows(2).all(|w| (w[0] - w[1]).abs() < 0.02));
-
-        let leaf = [0.45, 0.60, 0.30];
-        let ink = [0.15, 0.24, 0.14];
-        let glaze = [0.82, 0.85, 0.63];
-        let green = |d: f32, a: f32, aa: f32| {
-            woodland_crown_pigment(leaf, ink, glaze, d, a, stamp.seed, aa)[1]
-        };
-        // The rim darkens on the southeast side, away from the northwest sun.
-        let southeast = SHADE_SIDE[1].atan2(SHADE_SIDE[0]);
-        assert!(
-            green(0.9, southeast - std::f32::consts::PI, 0.3) > green(0.9, southeast, 0.3) + 0.03
-        );
-        // Along the outer arc some clumps darken the crown and some gaps remain; far out they merge.
-        let arc: Vec<[f32; 2]> = (0..720)
-            .map(|i| {
-                let a = i as f32 * std::f32::consts::TAU / 720.0 - std::f32::consts::PI;
-                [green(0.72, a, 0.03), green(0.72, a, 0.3)]
-            })
-            .collect();
-        assert!(arc.iter().any(|[near, far]| *near < far - 0.05));
-        assert!(
-            arc.iter()
-                .filter(|[near, far]| (near - far).abs() < 1e-4)
-                .count()
-                > 20
-        );
-    }
-
-    #[test]
-    fn painted_map_hedge_plants_have_scallops_and_a_leafy_rim() {
-        let (tip, _) = foliage_profile([1.0, 0.0], 0, 0.04);
-        let (recess, _) = foliage_profile([0.866_025_4, 0.5], 0, 0.04);
-        assert!(tip < 0.92 && recess > 1.08);
-
-        let leaf = [0.45, 0.60, 0.30];
-        let ink = [0.15, 0.24, 0.14];
-        let pigment = |distance, cluster| foliage_pigment(leaf, ink, distance, cluster, 0.04)[1];
-        assert!(pigment(0.30, 0.0) > pigment(0.76, 0.6));
-        assert!(pigment(0.76, -0.6) > pigment(0.76, 0.6));
-        assert!(pigment(0.76, 0.6) > pigment(0.99, 0.0));
     }
 
     #[test]

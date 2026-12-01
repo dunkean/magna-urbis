@@ -161,7 +161,7 @@ export type MaterialModule = 'relief' | 'hillshade' | 'hypsometry' | 'paper' | '
 export const MATERIAL_RECIPE_VERSION = 1;
 
 type Rgb = readonly [number, number, number];
-const paintedMapColors = ['grass', 'moss', 'dryGrass', 'stone', 'town', 'sand', 'seaDeep', 'seaMiddle', 'seaShallow', 'waterLine', 'fieldInk', 'orchard', 'wood', 'crownInk', 'glaze'] as const;
+const paintedMapColors = ['grass', 'moss', 'dryGrass', 'stone', 'town', 'sand', 'seaDeep', 'seaMiddle', 'seaShallow', 'waterLine', 'fieldInk', 'orchard', 'wood', 'crownInk'] as const;
 const paintedMapScaleLimits = { beachWidth: [1, 200], shelfWidth: [10, 1000], crownSpacing: [4, 32], rowSpacing: [1, 64] } as const;
 type ColorQuartet = readonly [Rgb, Rgb, Rgb, Rgb];
 export type PaintedMapPaint = Readonly<Record<(typeof paintedMapColors)[number], Rgb> & Record<keyof typeof paintedMapScaleLimits, number> & { crops: ColorQuartet; crowns: ColorQuartet; grain: number }>;

@@ -1,0 +1,3110 @@
+{
+  "version": 1,
+  "cell": [
+    256,
+    256
+  ],
+  "format": "RGBA PNG",
+  "compositing": "sRGB shade value times tint; black ink source-over; use shade alpha for the shadow",
+  "radiusConvention": "Half the longest alpha-bound span divided by the 256 px cell width.",
+  "boundsConvention": "x, y, width, height in master pixels, with an exclusive right and bottom.",
+  "light": "northwest",
+  "rustCrownKinds": {
+    "broadleaf": "Broadleaf",
+    "conifer": "Needle",
+    "bare": "Bare",
+    "palm": "Palm"
+  },
+  "types": {
+    "broadleaf-large": {
+      "name": "Mature round broadleaf",
+      "biomes": [
+        "temperate",
+        "forest"
+      ],
+      "cultures": [
+        "european-organic",
+        "bastide",
+        "elven",
+        "halfling",
+        "barbarian-celtic",
+        "celtic-oppidum",
+        "native-iroquoian"
+      ],
+      "landUses": [
+        "forest",
+        "commons"
+      ],
+      "placements": [
+        "park",
+        "town-grove",
+        "tree-dwelling"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#84CC76",
+      "paletteNote": "Green mature cushions in forest-east and forest-south.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-east.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/broadleaf-large/01-ink.png",
+          "shade": "source/broadleaf-large/01-shade.png",
+          "original": "broadleaf-large/01.png",
+          "originalSha256": "c90bc295f5a3adc8eb3a0228aeea8ef7781159b96f55ae57c66e8956f2bd7d6b",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/broadleaf-large/02-ink.png",
+          "shade": "source/broadleaf-large/02-shade.png",
+          "original": "broadleaf-large/02.png",
+          "originalSha256": "c64a1d6ec738aa263c2d12e6be15261736026f65383686c57e84bba6546af157",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            21,
+            218,
+            213
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/broadleaf-large/03-ink.png",
+          "shade": "source/broadleaf-large/03-shade.png",
+          "original": "broadleaf-large/03.png",
+          "originalSha256": "18c0fdc31cb4a48cc76ce09ffe482e3e5ee81e8a5f66149a336d5e718e311b69",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            23,
+            19,
+            210,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/broadleaf-large/04-ink.png",
+          "shade": "source/broadleaf-large/04-shade.png",
+          "original": "broadleaf-large/04.png",
+          "originalSha256": "6294f84b38bc2c187c5ee354a610be7d91c47d2df2fa503da56ec517b98f2c27",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            210
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/broadleaf-large/05-ink.png",
+          "shade": "source/broadleaf-large/05-shade.png",
+          "original": "broadleaf-large/05.png",
+          "originalSha256": "ff9a5bfaf3706ae8155f258847337849f58e4a4ddea8dec9ec6dee28b6d97e3a",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            212
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/broadleaf-large/06-ink.png",
+          "shade": "source/broadleaf-large/06-shade.png",
+          "original": "broadleaf-large/06.png",
+          "originalSha256": "f6dba9d251b93456ba4536771019c3e6921ff086e243abab0b3c9b1ab39aa8ea",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            27,
+            218,
+            201
+          ]
+        }
+      ]
+    },
+    "broadleaf-medium": {
+      "name": "Medium broadleaf",
+      "biomes": [
+        "temperate",
+        "forest"
+      ],
+      "cultures": [
+        "european-organic",
+        "bastide",
+        "barbarian",
+        "halfling",
+        "flemish-cloth-town",
+        "garden-city"
+      ],
+      "landUses": [
+        "garden",
+        "pasture",
+        "forest"
+      ],
+      "placements": [
+        "yard",
+        "park",
+        "street",
+        "plot",
+        "court"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#89CB7A",
+      "paletteNote": "Warm broadleaf greens in the yard and park crops.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "yard-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/broadleaf-medium/01-ink.png",
+          "shade": "source/broadleaf-medium/01-shade.png",
+          "original": "broadleaf-medium/01.png",
+          "originalSha256": "6d8e35694d8a47bfa3e30bb0022abdfa56288cf8c0ae2d9dccba156b2c7b267b",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            22,
+            19,
+            211,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/broadleaf-medium/02-ink.png",
+          "shade": "source/broadleaf-medium/02-shade.png",
+          "original": "broadleaf-medium/02.png",
+          "originalSha256": "cbf1393c761f172f56fbc85b78dbd271ea69d4423a66e7d05d70d5c92aa0b085",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            21,
+            19,
+            214,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/broadleaf-medium/03-ink.png",
+          "shade": "source/broadleaf-medium/03-shade.png",
+          "original": "broadleaf-medium/03.png",
+          "originalSha256": "4fd608b7572f8949e8b9494030b10fa8a65f5da7ee3167cb7d3ee90059bd58c1",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            34,
+            218,
+            188
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/broadleaf-medium/04-ink.png",
+          "shade": "source/broadleaf-medium/04-shade.png",
+          "original": "broadleaf-medium/04.png",
+          "originalSha256": "2f92a6f2d900877efe5be16d3e396cfc47e7721833ee14025898cc4d6cd5666c",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            28,
+            19,
+            200,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/broadleaf-medium/05-ink.png",
+          "shade": "source/broadleaf-medium/05-shade.png",
+          "original": "broadleaf-medium/05.png",
+          "originalSha256": "5e68f311d5bda188d65731b3f0b2f6a199ffd1af2ee31df30e6e29cab8c09ec8",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            216
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/broadleaf-medium/06-ink.png",
+          "shade": "source/broadleaf-medium/06-shade.png",
+          "original": "broadleaf-medium/06.png",
+          "originalSha256": "b3f2055c6062a7e1f141d180f408643c05c74f8a26b19b8b259c6c4bd8b63bf8",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            27,
+            19,
+            201,
+            218
+          ]
+        }
+      ]
+    },
+    "spruce": {
+      "name": "Spruce and fir",
+      "biomes": [
+        "forest",
+        "tundra",
+        "temperate"
+      ],
+      "cultures": [
+        "barbarian-norse",
+        "norse-ringfort",
+        "hanseatic",
+        "dwarven",
+        "siberian-camp",
+        "pnw-plank-village",
+        "russian-kremlin"
+      ],
+      "landUses": [
+        "forest"
+      ],
+      "placements": [
+        "town-grove",
+        "yard"
+      ],
+      "crownKinds": [
+        "conifer"
+      ],
+      "suggestedBaseColor": "#4F8474",
+      "paletteNote": "Deep teal needle crowns in forest-east and forest-north.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-east.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/spruce/01-ink.png",
+          "shade": "source/spruce/01-shade.png",
+          "original": "spruce/01.png",
+          "originalSha256": "b140376b4556450ed37d476207311d1450625c4edb0cde7e6d353ebb876047d5",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            211
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/spruce/02-ink.png",
+          "shade": "source/spruce/02-shade.png",
+          "original": "spruce/02.png",
+          "originalSha256": "a1d799eb8b407d17884154ae9a46732bf739aa346cab69e9dbee0d3da7661cbc",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            19,
+            217,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/spruce/03-ink.png",
+          "shade": "source/spruce/03-shade.png",
+          "original": "spruce/03.png",
+          "originalSha256": "454b9ecc9c0b983b200d9adbdec0c1a59c5c4c9cc1f198779c178212266d85f0",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            33,
+            218,
+            190
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/spruce/04-ink.png",
+          "shade": "source/spruce/04-shade.png",
+          "original": "spruce/04.png",
+          "originalSha256": "ff875bc2b8a5c8d44ca1df4d1d6f3ef0673bf797940e572ca82fe653afb61eb6",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/spruce/05-ink.png",
+          "shade": "source/spruce/05-shade.png",
+          "original": "spruce/05.png",
+          "originalSha256": "7390e71f3ba60adcde1fe3d2fc74f51b09b31a50253dec65b953b3ef91ec9c67",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/spruce/06-ink.png",
+          "shade": "source/spruce/06-shade.png",
+          "original": "spruce/06.png",
+          "originalSha256": "4fe5468c5c21400c5ca158660c8e5671f199afb44c5a5507ed966769a899a9d4",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            207
+          ]
+        }
+      ]
+    },
+    "umbrella-pine": {
+      "name": "Umbrella pine",
+      "biomes": [
+        "temperate",
+        "steppe"
+      ],
+      "cultures": [
+        "roman-core",
+        "italian-comune",
+        "byzantine-greek",
+        "ottoman",
+        "al-andalus",
+        "mediterranean-modern"
+      ],
+      "landUses": [
+        "forest",
+        "garden",
+        "commons"
+      ],
+      "placements": [
+        "park",
+        "street"
+      ],
+      "crownKinds": [
+        "conifer"
+      ],
+      "suggestedBaseColor": "#83A862",
+      "paletteNote": "Warm olive accents in scattered-trees, adjusted for stone pine.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/umbrella-pine/01-ink.png",
+          "shade": "source/umbrella-pine/01-shade.png",
+          "original": "umbrella-pine/01.png",
+          "originalSha256": "cb8ac434d48b43abbec19cbd929d3283bc73567417e066fa35e9c50e9fa3693c",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            63,
+            218,
+            130
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/umbrella-pine/02-ink.png",
+          "shade": "source/umbrella-pine/02-shade.png",
+          "original": "umbrella-pine/02.png",
+          "originalSha256": "3434013e77655939cfbc97f22b9ed8e5dc8af245437f6fd776cc6f5cc4187f1b",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            42,
+            218,
+            172
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/umbrella-pine/03-ink.png",
+          "shade": "source/umbrella-pine/03-shade.png",
+          "original": "umbrella-pine/03.png",
+          "originalSha256": "46ffad93c987537efc5e88923a078fa6d0f842feeb806606b40d8dce47f4411f",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            57,
+            218,
+            141
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/umbrella-pine/04-ink.png",
+          "shade": "source/umbrella-pine/04-shade.png",
+          "original": "umbrella-pine/04.png",
+          "originalSha256": "01d82490635bcbb0cbce65d84bd3c18d6618f6951da2e1f0314e364178e6b2ee",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/umbrella-pine/05-ink.png",
+          "shade": "source/umbrella-pine/05-shade.png",
+          "original": "umbrella-pine/05.png",
+          "originalSha256": "1a0b49379f4cc22106d509cf6f878da5afd5941314157381aed4bda672125caf",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            55,
+            218,
+            145
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/umbrella-pine/06-ink.png",
+          "shade": "source/umbrella-pine/06-shade.png",
+          "original": "umbrella-pine/06.png",
+          "originalSha256": "138cc90dc40a05dd0bcc7890747a1b2f79d1a9cf2cfec2f06de5675b73884428",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            25,
+            218,
+            205
+          ]
+        }
+      ]
+    },
+    "narrow-cypress-poplar": {
+      "name": "Narrow cypress and poplar",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe"
+      ],
+      "cultures": [
+        "roman-core",
+        "italian-comune",
+        "persian",
+        "ottoman",
+        "slavic-gord",
+        "venetian-lagoon"
+      ],
+      "landUses": [
+        "garden"
+      ],
+      "placements": [
+        "street",
+        "park",
+        "yard",
+        "riparian"
+      ],
+      "crownKinds": [
+        "conifer",
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#638D58",
+      "paletteNote": "Dark garden greens in park-square, suitable for the narrow canopy footprint.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "park-square.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/narrow-cypress-poplar/01-ink.png",
+          "shade": "source/narrow-cypress-poplar/01-shade.png",
+          "original": "narrow-cypress-poplar/01.png",
+          "originalSha256": "3339a9ff4a045939fa4e528c4a8de4d8e3eb77fd683877e9cf975588f8d8854a",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            68,
+            19,
+            119,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/narrow-cypress-poplar/02-ink.png",
+          "shade": "source/narrow-cypress-poplar/02-shade.png",
+          "original": "narrow-cypress-poplar/02.png",
+          "originalSha256": "abfcdf5207293d813a757cd1906da7b295b7086aa3b0d9192de39ae482e68d9e",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            69,
+            19,
+            118,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/narrow-cypress-poplar/03-ink.png",
+          "shade": "source/narrow-cypress-poplar/03-shade.png",
+          "original": "narrow-cypress-poplar/03.png",
+          "originalSha256": "4f90ab78cb8f9d6e46965317f5af659269c14426388d3f83590d39c6a039689c",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            20,
+            19,
+            216,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/narrow-cypress-poplar/04-ink.png",
+          "shade": "source/narrow-cypress-poplar/04-shade.png",
+          "original": "narrow-cypress-poplar/04.png",
+          "originalSha256": "e5c20d104c45fef2071a7ef0268184f41a54875f2b589e7a984596c971dde597",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            62,
+            19,
+            132,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/narrow-cypress-poplar/05-ink.png",
+          "shade": "source/narrow-cypress-poplar/05-shade.png",
+          "original": "narrow-cypress-poplar/05.png",
+          "originalSha256": "45dea4ee595d23c7fcec30480be2af3f9c49916c6819e22d8f9aab68a6f2086d",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            62,
+            19,
+            131,
+            218
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/narrow-cypress-poplar/06-ink.png",
+          "shade": "source/narrow-cypress-poplar/06-shade.png",
+          "original": "narrow-cypress-poplar/06.png",
+          "originalSha256": "05befcbb51df153cff13860aa49dcde3fd2693a5f87b55510b37d22c726a37f3",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            60,
+            19,
+            136,
+            218
+          ]
+        }
+      ]
+    },
+    "birch": {
+      "name": "Light birch",
+      "biomes": [
+        "forest",
+        "temperate",
+        "tundra"
+      ],
+      "cultures": [
+        "barbarian-norse",
+        "norse-ringfort",
+        "siberian-camp",
+        "russian-kremlin",
+        "slavic-gord",
+        "rynek-town"
+      ],
+      "landUses": [
+        "forest",
+        "commons"
+      ],
+      "placements": [
+        "park",
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#A4C691",
+      "paletteNote": "Paler park greens, cooled for birch.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-north.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/birch/01-ink.png",
+          "shade": "source/birch/01-shade.png",
+          "original": "birch/01.png",
+          "originalSha256": "0b0f1d9e664ba19d6c0b51e2b91b33c41c536f711d3dcc41614bd1c0b2fbf27b",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            27,
+            19,
+            202,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/birch/02-ink.png",
+          "shade": "source/birch/02-shade.png",
+          "original": "birch/02.png",
+          "originalSha256": "6d9ec6cbb7bb1b5ca43d5e6cf52b071a92f0af9c0effe5032d969175a8a0520a",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            37,
+            19,
+            181,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/birch/03-ink.png",
+          "shade": "source/birch/03-shade.png",
+          "original": "birch/03.png",
+          "originalSha256": "99e1d338a295d0f057cd5661cb91fbd5f1c0c36d00f714540bd2d4dcecdd76db",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            210
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/birch/04-ink.png",
+          "shade": "source/birch/04-shade.png",
+          "original": "birch/04.png",
+          "originalSha256": "7e23f036993c950240e63a9ab637eed0d8e3f65b9e4ad376d2d97742d7c020df",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            30,
+            19,
+            196,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/birch/05-ink.png",
+          "shade": "source/birch/05-shade.png",
+          "original": "birch/05.png",
+          "originalSha256": "ff54e4534b1c2fd055720af10de167b69a0631d2555fc89992d53895b81912aa",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/birch/06-ink.png",
+          "shade": "source/birch/06-shade.png",
+          "original": "birch/06.png",
+          "originalSha256": "f2e3005ddb1188737ba02e31071cbec268c6d8aea4f31ca41f773f13904fde76",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        }
+      ]
+    },
+    "willow": {
+      "name": "Willow",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tundra"
+      ],
+      "cultures": [
+        "venetian-lagoon",
+        "flemish-cloth-town",
+        "slavic-gord",
+        "stilt-town",
+        "elven",
+        "khmer"
+      ],
+      "landUses": [
+        "marsh",
+        "forest"
+      ],
+      "placements": [
+        "riparian",
+        "pond-edge",
+        "park"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#9BB871",
+      "paletteNote": "Yellow-green bank and park accents in the reference.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-south.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/willow/01-ink.png",
+          "shade": "source/willow/01-shade.png",
+          "original": "willow/01.png",
+          "originalSha256": "841d4cd13493367032a978a8d041da1fef570c18c121e834821171d1e362699d",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/willow/02-ink.png",
+          "shade": "source/willow/02-shade.png",
+          "original": "willow/02.png",
+          "originalSha256": "467487217dcdd155c7976fbba69b8f07557db1547867493710c48fe1aa16c672",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            216
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/willow/03-ink.png",
+          "shade": "source/willow/03-shade.png",
+          "original": "willow/03.png",
+          "originalSha256": "2289d4304547edae40b05b06d3dd0a6c8db9e1de70d99d9851a3013ddb7aba54",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            211
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/willow/04-ink.png",
+          "shade": "source/willow/04-shade.png",
+          "original": "willow/04.png",
+          "originalSha256": "928e619e6e8f13dd7f6301a4b9325da788c1a4d4c3676364d8d2517372703bd0",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            207
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/willow/05-ink.png",
+          "shade": "source/willow/05-shade.png",
+          "original": "willow/05.png",
+          "originalSha256": "2cdafa81daddf99b17c07635e1ef3adc85e0a8c564b6e63f237d5b522c84caf3",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            30,
+            218,
+            196
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/willow/06-ink.png",
+          "shade": "source/willow/06-shade.png",
+          "original": "willow/06.png",
+          "originalSha256": "37691eaf9865cc3f8bb37f2ca637961a4039cb1a4800d5d85a5d21a0496c4cd9",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            36,
+            218,
+            184
+          ]
+        }
+      ]
+    },
+    "bare-winter": {
+      "name": "Bare winter deciduous",
+      "biomes": [
+        "temperate",
+        "forest",
+        "tundra",
+        "steppe"
+      ],
+      "cultures": [
+        "russian-kremlin",
+        "hanseatic",
+        "barbarian-norse",
+        "european-organic",
+        "inuit-camp",
+        "native-plains"
+      ],
+      "landUses": [
+        "forest"
+      ],
+      "placements": [
+        "yard",
+        "street",
+        "park"
+      ],
+      "crownKinds": [
+        "bare"
+      ],
+      "suggestedBaseColor": "#B5A68D",
+      "paletteNote": "Warm bark and soil hues in the reference, with a value scheme for winter branches.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/bare-winter/01-ink.png",
+          "shade": "source/bare-winter/01-shade.png",
+          "original": "bare-winter/01.png",
+          "originalSha256": "49c49a21d597c9efe0599ec5b9b8422250f6b61d3ef3c5ab9ff6e4d2af8e2a69",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            24,
+            19,
+            208,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/bare-winter/02-ink.png",
+          "shade": "source/bare-winter/02-shade.png",
+          "original": "bare-winter/02.png",
+          "originalSha256": "cb978a6f1f42a23f4e97d74bd0277d2eea9f46974066e8b267bd8661e318e27e",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            23,
+            19,
+            209,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/bare-winter/03-ink.png",
+          "shade": "source/bare-winter/03-shade.png",
+          "original": "bare-winter/03.png",
+          "originalSha256": "9f087e6acbd7ece45bd4c0154d72ee5aaf991449c7b17e1da8c019b3f08f5e67",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            215
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/bare-winter/04-ink.png",
+          "shade": "source/bare-winter/04-shade.png",
+          "original": "bare-winter/04.png",
+          "originalSha256": "e2f4f7aec556ba595d2b90f994d4e2d001474622673ae3afe42529448c2c0f59",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            20,
+            19,
+            216,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/bare-winter/05-ink.png",
+          "shade": "source/bare-winter/05-shade.png",
+          "original": "bare-winter/05.png",
+          "originalSha256": "fe7d68a10a806c04365eb17c57de00e64ad484a328fae1ab6ffe54de951b17f7",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            218
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/bare-winter/06-ink.png",
+          "shade": "source/bare-winter/06-shade.png",
+          "original": "bare-winter/06.png",
+          "originalSha256": "a2c5859fbb62b62b48ddc7c2e6a46012ad9a7af2176b62b2cfc2cadd943f14c9",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            30,
+            218,
+            196
+          ]
+        }
+      ]
+    },
+    "fruit-orchard": {
+      "name": "Fruit and orchard tree",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "bastide",
+        "european-organic",
+        "halfling",
+        "italian-comune",
+        "persian",
+        "newar",
+        "maya",
+        "native-iroquoian"
+      ],
+      "landUses": [
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#80A65D",
+      "paletteNote": "Olive-green orchard pellets in the two orchard crops.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "orchard-north.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/fruit-orchard/01-ink.png",
+          "shade": "source/fruit-orchard/01-shade.png",
+          "original": "fruit-orchard/01.png",
+          "originalSha256": "4dc7dca4554771d272d391016ea59b4409e4c3ab092f070f9a88c2d3144a26c7",
+          "referenceCrop": "orchard-north.png",
+          "alphaBounds": [
+            19,
+            19,
+            217,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/fruit-orchard/02-ink.png",
+          "shade": "source/fruit-orchard/02-shade.png",
+          "original": "fruit-orchard/02.png",
+          "originalSha256": "22086769bfd0bb864270f218c3d24a3f494b033388fad054047e766e6c3fa0bb",
+          "referenceCrop": "orchard-north.png",
+          "alphaBounds": [
+            19,
+            21,
+            218,
+            214
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/fruit-orchard/03-ink.png",
+          "shade": "source/fruit-orchard/03-shade.png",
+          "original": "fruit-orchard/03.png",
+          "originalSha256": "7c1ebaad2e6c5e86d23b4181c5e77a1941e8e0aa9778def55d3beaff42b27c9e",
+          "referenceCrop": "orchard-north.png",
+          "alphaBounds": [
+            22,
+            19,
+            211,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/fruit-orchard/04-ink.png",
+          "shade": "source/fruit-orchard/04-shade.png",
+          "original": "fruit-orchard/04.png",
+          "originalSha256": "384035608f249f0e1346e15f8c5901b9e8ff45da107f3f2a22b500438ce0247d",
+          "referenceCrop": "orchard-north.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            216
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/fruit-orchard/05-ink.png",
+          "shade": "source/fruit-orchard/05-shade.png",
+          "original": "fruit-orchard/05.png",
+          "originalSha256": "b411806ea1d39b5b935bf7534dbca22f5aa403c4628ef653bf309e9ea49ca72e",
+          "referenceCrop": "orchard-north.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            215
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/fruit-orchard/06-ink.png",
+          "shade": "source/fruit-orchard/06-shade.png",
+          "original": "fruit-orchard/06.png",
+          "originalSha256": "54c00f16b3240f51e32ec4393a8b58ae2343c39134143d02ae63871d672bb376",
+          "referenceCrop": "orchard-north.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            216
+          ]
+        }
+      ]
+    },
+    "olive": {
+      "name": "Olive",
+      "biomes": [
+        "temperate",
+        "desert",
+        "steppe"
+      ],
+      "cultures": [
+        "al-andalus",
+        "italian-comune",
+        "byzantine-greek",
+        "roman-core",
+        "levantine-tell",
+        "ottoman",
+        "mediterranean-modern"
+      ],
+      "landUses": [
+        "orchard",
+        "garden",
+        "commons"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#A5AB70",
+      "paletteNote": "Muted field and canopy olives in orchard-rows, shifted toward silver foliage.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "orchard-rows.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/olive/01-ink.png",
+          "shade": "source/olive/01-shade.png",
+          "original": "olive/01.png",
+          "originalSha256": "f1238daa9f966a1d106c1a1c9411e804c7dda9cb7655abc1fdd19c1731463cd9",
+          "referenceCrop": "orchard-rows.png",
+          "alphaBounds": [
+            19,
+            42,
+            218,
+            171
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/olive/02-ink.png",
+          "shade": "source/olive/02-shade.png",
+          "original": "olive/02.png",
+          "originalSha256": "a1f731c738cdf72658a65946cbf6d28295261943e01eb48bf7b9e2b424f7e377",
+          "referenceCrop": "orchard-rows.png",
+          "alphaBounds": [
+            19,
+            25,
+            218,
+            206
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/olive/03-ink.png",
+          "shade": "source/olive/03-shade.png",
+          "original": "olive/03.png",
+          "originalSha256": "e622982d7c64746ea64dded7d32f58e842fbf1bc02e2bd782d69f6131506634a",
+          "referenceCrop": "orchard-rows.png",
+          "alphaBounds": [
+            19,
+            33,
+            218,
+            189
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/olive/04-ink.png",
+          "shade": "source/olive/04-shade.png",
+          "original": "olive/04.png",
+          "originalSha256": "7d56776dbff4dc62e08b71464e2bb781a97d1ccc19e9f97a0e1ff724e1a8b55c",
+          "referenceCrop": "orchard-rows.png",
+          "alphaBounds": [
+            19,
+            38,
+            218,
+            180
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/olive/05-ink.png",
+          "shade": "source/olive/05-shade.png",
+          "original": "olive/05.png",
+          "originalSha256": "ecffde93be3a7b2dc3cef2007485a43bae823b8dfaa63bf98dc3b04f4a6b0ce6",
+          "referenceCrop": "orchard-rows.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            210
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/olive/06-ink.png",
+          "shade": "source/olive/06-shade.png",
+          "original": "olive/06.png",
+          "originalSha256": "7a5acf1b3f3e2d557c6ff1209903938adb922f31d30745f11ac02c7aa6b4609f",
+          "referenceCrop": "orchard-rows.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            210
+          ]
+        }
+      ]
+    },
+    "date-palm": {
+      "name": "Date palm",
+      "biomes": [
+        "desert",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "medina",
+        "egyptian-planned",
+        "mesopotamian",
+        "nubian-fortified",
+        "oasis-caravan",
+        "ksar-oasis",
+        "hadhrami-tower"
+      ],
+      "landUses": [
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "oasis",
+        "yard"
+      ],
+      "crownKinds": [
+        "palm"
+      ],
+      "suggestedBaseColor": "#A5A460",
+      "paletteNote": "Small olive palm crowns in scattered-trees and the full map.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/date-palm/01-ink.png",
+          "shade": "source/date-palm/01-shade.png",
+          "original": "date-palm/01.png",
+          "originalSha256": "a68231430ee6515ac9930d5408c18affb09082c2b3d87f47890ea79130a6b5ab",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            23,
+            19,
+            210,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/date-palm/02-ink.png",
+          "shade": "source/date-palm/02-shade.png",
+          "original": "date-palm/02.png",
+          "originalSha256": "cf8a7c70eaa5ff402fb8cd8247eb7694f10c49fc8bf4d96e8856d7537ff5cbee",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            25,
+            19,
+            206,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/date-palm/03-ink.png",
+          "shade": "source/date-palm/03-shade.png",
+          "original": "date-palm/03.png",
+          "originalSha256": "b1cbd8f92a4e0ea912ae4d2ef06166176adc7cb4bbf9a74eebf529842dfba288",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            29,
+            19,
+            198,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/date-palm/04-ink.png",
+          "shade": "source/date-palm/04-shade.png",
+          "original": "date-palm/04.png",
+          "originalSha256": "8b616daf5b5f679557555cc75cdadb2db73a7f244edceb21c29798d5d1e1a01f",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            212
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/date-palm/05-ink.png",
+          "shade": "source/date-palm/05-shade.png",
+          "original": "date-palm/05.png",
+          "originalSha256": "2d0de675f6577f32512b756996c19bc97e29d4679717aed865ca0c26229afafa",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            23,
+            19,
+            209,
+            218
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/date-palm/06-ink.png",
+          "shade": "source/date-palm/06-shade.png",
+          "original": "date-palm/06.png",
+          "originalSha256": "bff82bad7406ac1898ff369836a95fac8876ba421313b7b12a362731e02f18b7",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            24,
+            19,
+            207,
+            218
+          ]
+        }
+      ]
+    },
+    "coconut-palm": {
+      "name": "Coconut palm",
+      "biomes": [
+        "tropical"
+      ],
+      "cultures": [
+        "swahili-stone-town",
+        "khmer",
+        "javanese-courts",
+        "guarani-village",
+        "vietnamese-citadel",
+        "dravidian-temple"
+      ],
+      "landUses": [
+        "forest",
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "coast",
+        "yard"
+      ],
+      "crownKinds": [
+        "palm"
+      ],
+      "suggestedBaseColor": "#8FBC67",
+      "paletteNote": "Reference palm greens lightened for the broader tropical fronds.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/coconut-palm/01-ink.png",
+          "shade": "source/coconut-palm/01-shade.png",
+          "original": "coconut-palm/01.png",
+          "originalSha256": "a323e59bf547a3d6bd4bf3d52b15b639f838aee1e785dbe0896639a966db8583",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            20,
+            19,
+            216,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/coconut-palm/02-ink.png",
+          "shade": "source/coconut-palm/02-shade.png",
+          "original": "coconut-palm/02.png",
+          "originalSha256": "82a312efcaeaed2cbec12334b954131ca0d19e818aa30282832786493b49ffc6",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            26,
+            218,
+            203
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/coconut-palm/03-ink.png",
+          "shade": "source/coconut-palm/03-shade.png",
+          "original": "coconut-palm/03.png",
+          "originalSha256": "6d508dc14600ee917ad5954a08935e0b11ecf6e6483843096f151eaf928b041d",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            26,
+            19,
+            204,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/coconut-palm/04-ink.png",
+          "shade": "source/coconut-palm/04-shade.png",
+          "original": "coconut-palm/04.png",
+          "originalSha256": "a42179e6056894ba119c17ccbe3e1328201a66e5a85c6debd16d6071b4cb0927",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/coconut-palm/05-ink.png",
+          "shade": "source/coconut-palm/05-shade.png",
+          "original": "coconut-palm/05.png",
+          "originalSha256": "9266e0c1a9ef3fe8edda2e6270329a7fb80dd3aa6c04b999cb3221b49616cbba",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/coconut-palm/06-ink.png",
+          "shade": "source/coconut-palm/06-shade.png",
+          "original": "coconut-palm/06.png",
+          "originalSha256": "aa72ece7dd9a0705b6125be3e966185ca12fbf8313f65553adae027c37b2eadf",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            23,
+            19,
+            210,
+            218
+          ]
+        }
+      ]
+    },
+    "doum-palm": {
+      "name": "Doum or fan palm",
+      "biomes": [
+        "desert",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "egyptian-planned",
+        "nubian-fortified",
+        "sahel",
+        "hausa-kano",
+        "oasis-caravan"
+      ],
+      "landUses": [
+        "orchard",
+        "garden",
+        "marsh"
+      ],
+      "placements": [
+        "oasis"
+      ],
+      "crownKinds": [
+        "palm"
+      ],
+      "suggestedBaseColor": "#99AD65",
+      "paletteNote": "Reference palm greens with a sage tint for the fan foliage.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/doum-palm/01-ink.png",
+          "shade": "source/doum-palm/01-shade.png",
+          "original": "doum-palm/01.png",
+          "originalSha256": "288269d18864702a68e44d7f77f3ce371307e3b35589af4ee0e32bacdabfb342",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            24,
+            19,
+            208,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/doum-palm/02-ink.png",
+          "shade": "source/doum-palm/02-shade.png",
+          "original": "doum-palm/02.png",
+          "originalSha256": "8f1787a98a28f8510e9ffe358775267b078ac9eb548c205a52c503ea537a7720",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            22,
+            19,
+            211,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/doum-palm/03-ink.png",
+          "shade": "source/doum-palm/03-shade.png",
+          "original": "doum-palm/03.png",
+          "originalSha256": "fef653cbffb9f9479f829adf7a9c02c8171ee797f7bf71be201b50ff92de8916",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/doum-palm/04-ink.png",
+          "shade": "source/doum-palm/04-shade.png",
+          "original": "doum-palm/04.png",
+          "originalSha256": "a47636f56a08f44db5201db6e6d0e059464dac91762e814030b447575119bf89",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            30,
+            19,
+            196,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/doum-palm/05-ink.png",
+          "shade": "source/doum-palm/05-shade.png",
+          "original": "doum-palm/05.png",
+          "originalSha256": "c98071c2655f8b210357d4e9dc52d3d4857c8c5d16fbcd8098e2f634431adfe7",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            217
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/doum-palm/06-ink.png",
+          "shade": "source/doum-palm/06-shade.png",
+          "original": "doum-palm/06.png",
+          "originalSha256": "fac8e694dbad6ba94869aea2ae16bfdb7b0973f8fcccd41d03bc54d293b0fd90",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            217
+          ]
+        }
+      ]
+    },
+    "jungle-broadleaf": {
+      "name": "Tropical broadleaf",
+      "biomes": [
+        "tropical"
+      ],
+      "cultures": [
+        "maya",
+        "aztec",
+        "khmer",
+        "guarani-village",
+        "javanese-courts",
+        "yoruba",
+        "indian-temple"
+      ],
+      "landUses": [
+        "forest",
+        "garden"
+      ],
+      "placements": [
+        "town-grove",
+        "yard",
+        "park"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#79B779",
+      "paletteNote": "Deeper shade greens from the forest crops.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-south.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/jungle-broadleaf/01-ink.png",
+          "shade": "source/jungle-broadleaf/01-shade.png",
+          "original": "jungle-broadleaf/01.png",
+          "originalSha256": "323de8578a160f3b7726b1d7618a58cff1454f5f222d3556f97a80e41ad80125",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/jungle-broadleaf/02-ink.png",
+          "shade": "source/jungle-broadleaf/02-shade.png",
+          "original": "jungle-broadleaf/02.png",
+          "originalSha256": "bd9402344ff1f74945ef947c2447b3611e72a57d26f23eba4f8ba2e27be74870",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            30,
+            218,
+            195
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/jungle-broadleaf/03-ink.png",
+          "shade": "source/jungle-broadleaf/03-shade.png",
+          "original": "jungle-broadleaf/03.png",
+          "originalSha256": "76bde3bc7e3539706562135639d8ae1afddeb443da8954ea41d67c5e92858aaa",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            28,
+            218,
+            200
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/jungle-broadleaf/04-ink.png",
+          "shade": "source/jungle-broadleaf/04-shade.png",
+          "original": "jungle-broadleaf/04.png",
+          "originalSha256": "b21d6f9b95577cd5e36b5f3909bf87a47da041b31d714fbd1caed72b50ecbe94",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            215
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/jungle-broadleaf/05-ink.png",
+          "shade": "source/jungle-broadleaf/05-shade.png",
+          "original": "jungle-broadleaf/05.png",
+          "originalSha256": "49448071eed421aa828d96e877dfde19f7e379a4b7b6ce3ee88f220427434289",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            32,
+            218,
+            191
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/jungle-broadleaf/06-ink.png",
+          "shade": "source/jungle-broadleaf/06-shade.png",
+          "original": "jungle-broadleaf/06.png",
+          "originalSha256": "df922a5118ddaa1a3a7ae388956b3df97b390cae003e1be5239efc1423d2d3bd",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            27,
+            218,
+            201
+          ]
+        }
+      ]
+    },
+    "acacia": {
+      "name": "Savanna acacia",
+      "biomes": [
+        "steppe",
+        "desert",
+        "tropical"
+      ],
+      "cultures": [
+        "kraal",
+        "sahel",
+        "hausa-kano",
+        "nubian-fortified",
+        "great-zimbabwe",
+        "bagan",
+        "ethiopian-highland"
+      ],
+      "landUses": [
+        "pasture",
+        "commons",
+        "forest"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#9BA960",
+      "paletteNote": "Warm olive transition between scattered foliage and dry fields.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-north.png",
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/acacia/01-ink.png",
+          "shade": "source/acacia/01-shade.png",
+          "original": "acacia/01.png",
+          "originalSha256": "123b39db0d1444a29b70f5f911c831c0400be76ef85927f9f79690dc9db3e47b",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            47,
+            218,
+            161
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/acacia/02-ink.png",
+          "shade": "source/acacia/02-shade.png",
+          "original": "acacia/02.png",
+          "originalSha256": "9b9530cdf3b5cf33ac7e7850b57b2469c310d47d6910a45ee48c76922a4b94e2",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            29,
+            218,
+            197
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/acacia/03-ink.png",
+          "shade": "source/acacia/03-shade.png",
+          "original": "acacia/03.png",
+          "originalSha256": "adfa20fcdecde6ab028a4fbe7633011632ea5c0ca3a6ae5179c75dac800aed3a",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            64,
+            218,
+            127
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/acacia/04-ink.png",
+          "shade": "source/acacia/04-shade.png",
+          "original": "acacia/04.png",
+          "originalSha256": "9ba9f29e0897e781365b86a1ae16240c4879b80a47c40d747529b86f232bfb08",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            49,
+            218,
+            157
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/acacia/05-ink.png",
+          "shade": "source/acacia/05-shade.png",
+          "original": "acacia/05.png",
+          "originalSha256": "52e1d8d259ab2eb1008123fabd34e4042b59cae9c421cddc016f1cac9f4e812e",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            64,
+            218,
+            127
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/acacia/06-ink.png",
+          "shade": "source/acacia/06-shade.png",
+          "original": "acacia/06.png",
+          "originalSha256": "3b2dfd07e3e360f1c298a070e4da0d1f67e8d79aa67403ff640ce3d025e13026",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            66,
+            218,
+            123
+          ]
+        }
+      ]
+    },
+    "baobab": {
+      "name": "Baobab",
+      "biomes": [
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "kraal",
+        "sahel",
+        "yoruba",
+        "great-zimbabwe",
+        "swahili-stone-town",
+        "hausa-kano"
+      ],
+      "landUses": [
+        "commons",
+        "pasture"
+      ],
+      "placements": [
+        "park",
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#A4AA60",
+      "paletteNote": "Warm olive family of the pasture accents and field margins.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "park-square.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/baobab/01-ink.png",
+          "shade": "source/baobab/01-shade.png",
+          "original": "baobab/01.png",
+          "originalSha256": "bdf67587294c9ecae26c4713335431658af7aabcb99a7f9eb25ffe8f04b81f03",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/baobab/02-ink.png",
+          "shade": "source/baobab/02-shade.png",
+          "original": "baobab/02.png",
+          "originalSha256": "4bff14df589580719dea477507615bdafff1448125d113cd892d6b7652ed99ec",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            215
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/baobab/03-ink.png",
+          "shade": "source/baobab/03-shade.png",
+          "original": "baobab/03.png",
+          "originalSha256": "f0f7d4d29201f088dca3bb5f9a6839ae5129265a15e271fd3399b7b480465a89",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            24,
+            19,
+            208,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/baobab/04-ink.png",
+          "shade": "source/baobab/04-shade.png",
+          "original": "baobab/04.png",
+          "originalSha256": "83eeabaa19bfeb386ffb2a2262f75a796279452f3090362f116b9bdb2c56abce",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            29,
+            218,
+            197
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/baobab/05-ink.png",
+          "shade": "source/baobab/05-shade.png",
+          "original": "baobab/05.png",
+          "originalSha256": "6f1ef181f444b5a7845c2489b6a3016319cb1c7ec0ebd88682778776850deea9",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            212
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/baobab/06-ink.png",
+          "shade": "source/baobab/06-shade.png",
+          "original": "baobab/06.png",
+          "originalSha256": "54997858bb3cd2a758c6cf3b7150879c54a12eb1bdbb6c202461249c492fb3b8",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            21,
+            218,
+            214
+          ]
+        }
+      ]
+    },
+    "desert-scrub": {
+      "name": "Desert scrub and tamarisk",
+      "biomes": [
+        "desert",
+        "steppe"
+      ],
+      "cultures": [
+        "native-pueblo",
+        "nomad-camp",
+        "persian",
+        "ksar-oasis",
+        "oasis-caravan",
+        "hadhrami-tower"
+      ],
+      "landUses": [
+        "commons",
+        "pasture",
+        "meadow"
+      ],
+      "placements": [
+        "oasis",
+        "riparian"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#A9AC73",
+      "paletteNote": "Dusty yellow-grey tones from the field-edge vegetation.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/desert-scrub/01-ink.png",
+          "shade": "source/desert-scrub/01-shade.png",
+          "original": "desert-scrub/01.png",
+          "originalSha256": "7f2628db5ae52f75327006802734263ae24f19d6cba57833b104c4552cec1977",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            33,
+            218,
+            189
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/desert-scrub/02-ink.png",
+          "shade": "source/desert-scrub/02-shade.png",
+          "original": "desert-scrub/02.png",
+          "originalSha256": "5b255f7de17f6bea964e886fcc03c2799ae640225cca74c0a41dabd53e03b079",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            30,
+            218,
+            196
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/desert-scrub/03-ink.png",
+          "shade": "source/desert-scrub/03-shade.png",
+          "original": "desert-scrub/03.png",
+          "originalSha256": "9ca1da1231b864617f0e5add31242d73ee6dbc043d81da03902b15faf832ecb5",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            211
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/desert-scrub/04-ink.png",
+          "shade": "source/desert-scrub/04-shade.png",
+          "original": "desert-scrub/04.png",
+          "originalSha256": "3bccdecf98849f14859f976c6d8b1e1b78f3ba79e369696a703a6252312089b6",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            35,
+            218,
+            185
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/desert-scrub/05-ink.png",
+          "shade": "source/desert-scrub/05-shade.png",
+          "original": "desert-scrub/05.png",
+          "originalSha256": "57bba38edad95218003e292c859abd42799e794e869dc1c201f25e08a75fc985",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            36,
+            218,
+            183
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/desert-scrub/06-ink.png",
+          "shade": "source/desert-scrub/06-shade.png",
+          "original": "desert-scrub/06.png",
+          "originalSha256": "6b777f4972e8e410c05fc2513a8ce608240d97789dcfe710aee6bb4ec3a6bb9f",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            31,
+            218,
+            193
+          ]
+        }
+      ]
+    },
+    "cactus-succulent": {
+      "name": "Cactus and succulent",
+      "biomes": [
+        "desert",
+        "steppe"
+      ],
+      "cultures": [
+        "native-pueblo",
+        "aztec",
+        "rajput-fort"
+      ],
+      "landUses": [
+        "commons",
+        "garden",
+        "pasture"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [],
+      "suggestedBaseColor": "#83A968",
+      "paletteNote": "Dry sage accent adapted from the reference’s scattered vegetation.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "scattered-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/cactus-succulent/01-ink.png",
+          "shade": "source/cactus-succulent/01-shade.png",
+          "original": "cactus-succulent/01.png",
+          "originalSha256": "390b5c6a10bc8373ca3a0dbbb0eb874c40f36ff53cdef3a85624458bb7882e1f",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            25,
+            19,
+            206,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/cactus-succulent/02-ink.png",
+          "shade": "source/cactus-succulent/02-shade.png",
+          "original": "cactus-succulent/02.png",
+          "originalSha256": "7bf865b776f24635649cb7549c0ea8a57d2ea0bbfb56ff1227e7c20d4820de47",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            28,
+            19,
+            199,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/cactus-succulent/03-ink.png",
+          "shade": "source/cactus-succulent/03-shade.png",
+          "original": "cactus-succulent/03.png",
+          "originalSha256": "2b7f1fb648a973002bce87520a8d45126e57552b6fe9329b13e4ea16b0cb551a",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            23,
+            19,
+            210,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/cactus-succulent/04-ink.png",
+          "shade": "source/cactus-succulent/04-shade.png",
+          "original": "cactus-succulent/04.png",
+          "originalSha256": "d91bac87c666c3f6a2ea89b497031c238461bf22c0ac39becdb76ec218ae8542",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            23,
+            19,
+            209,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/cactus-succulent/05-ink.png",
+          "shade": "source/cactus-succulent/05-shade.png",
+          "original": "cactus-succulent/05.png",
+          "originalSha256": "9a27de27c07006102bf7adcedde99c983b6c1faf77d5c443603dcf4f9eab3e99",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            34,
+            19,
+            187,
+            218
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/cactus-succulent/06-ink.png",
+          "shade": "source/cactus-succulent/06-shade.png",
+          "original": "cactus-succulent/06.png",
+          "originalSha256": "e91204076b1cacb8df046c9ce4e514cdf345b84a1f842f220dc02826583094f8",
+          "referenceCrop": "scattered-trees.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        }
+      ]
+    },
+    "shrub-bush": {
+      "name": "Shrub and bush",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tropical",
+        "tundra"
+      ],
+      "cultures": [
+        "halfling",
+        "garden-city",
+        "european-organic",
+        "maori-pa",
+        "inuit-camp",
+        "siberian-camp"
+      ],
+      "landUses": [
+        "garden",
+        "commons",
+        "pasture",
+        "meadow"
+      ],
+      "placements": [
+        "yard",
+        "park"
+      ],
+      "crownKinds": [],
+      "suggestedBaseColor": "#93B274",
+      "paletteNote": "Sheared and free-growing small clumps in the yard and park crops.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "yard-trees.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/shrub-bush/01-ink.png",
+          "shade": "source/shrub-bush/01-shade.png",
+          "original": "shrub-bush/01.png",
+          "originalSha256": "d36fe5cafb2c6d20f26c41fc6e02b44f751576bcf54998311fbdc05fca3af809",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            24,
+            218,
+            208
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/shrub-bush/02-ink.png",
+          "shade": "source/shrub-bush/02-shade.png",
+          "original": "shrub-bush/02.png",
+          "originalSha256": "e0aecf4bd99017675d50c4e08c83169be6828c58eea405c7481469c1db216145",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            74,
+            218,
+            107
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/shrub-bush/03-ink.png",
+          "shade": "source/shrub-bush/03-shade.png",
+          "original": "shrub-bush/03.png",
+          "originalSha256": "b89703bfa98b8d81733ca4aaa1fead979f06287ab32cdb733d67f41b0a2b3678",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            26,
+            218,
+            204
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/shrub-bush/04-ink.png",
+          "shade": "source/shrub-bush/04-shade.png",
+          "original": "shrub-bush/04.png",
+          "originalSha256": "94f7c0b2f88b61e1985671624046ccb8ce9c7c70b7a4bc9f0b303b865ac6970d",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            43,
+            218,
+            169
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/shrub-bush/05-ink.png",
+          "shade": "source/shrub-bush/05-shade.png",
+          "original": "shrub-bush/05.png",
+          "originalSha256": "cd1aec6abec252b1649d3f6e2e08cb9ff7c4040b0dd9212354cac4316cca8a27",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            44,
+            218,
+            167
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/shrub-bush/06-ink.png",
+          "shade": "source/shrub-bush/06-shade.png",
+          "original": "shrub-bush/06.png",
+          "originalSha256": "6045ca78fb6142d58d214042757bb81e4909b54bcb9292ca9b318494d0a1f493",
+          "referenceCrop": "yard-trees.png",
+          "alphaBounds": [
+            19,
+            63,
+            218,
+            130
+          ]
+        }
+      ]
+    },
+    "hedge-clump": {
+      "name": "Hedge clump",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "halfling",
+        "bastide",
+        "celtic-oppidum",
+        "barbarian-celtic",
+        "european-organic",
+        "garden-city",
+        "flemish-cloth-town"
+      ],
+      "landUses": [
+        "field",
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "hedgerow",
+        "yard",
+        "park"
+      ],
+      "crownKinds": [],
+      "suggestedBaseColor": "#87AD63",
+      "paletteNote": "Dark olive clumps in hedge-fields.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "hedge-fields.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/hedge-clump/01-ink.png",
+          "shade": "source/hedge-clump/01-shade.png",
+          "original": "hedge-clump/01.png",
+          "originalSha256": "630fc43c659460becb92a2a4c083061ca676f32d875f905620c2b378ae93fb40",
+          "referenceCrop": "hedge-fields.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/hedge-clump/02-ink.png",
+          "shade": "source/hedge-clump/02-shade.png",
+          "original": "hedge-clump/02.png",
+          "originalSha256": "0e227cb023d1694aa5c02c0dd44ecf3593e697cca90901d1348eb5ff51293894",
+          "referenceCrop": "hedge-fields.png",
+          "alphaBounds": [
+            19,
+            43,
+            218,
+            169
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/hedge-clump/03-ink.png",
+          "shade": "source/hedge-clump/03-shade.png",
+          "original": "hedge-clump/03.png",
+          "originalSha256": "264e8858e6b35dbfc77698dc0cd7742707be61cd3915c615d801075e51887e92",
+          "referenceCrop": "hedge-fields.png",
+          "alphaBounds": [
+            19,
+            25,
+            218,
+            205
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/hedge-clump/04-ink.png",
+          "shade": "source/hedge-clump/04-shade.png",
+          "original": "hedge-clump/04.png",
+          "originalSha256": "eedb6fdfa80a3a9a7609765617f77fc2f17bf93b8b9e902b171d578a736ae46f",
+          "referenceCrop": "hedge-fields.png",
+          "alphaBounds": [
+            19,
+            56,
+            218,
+            144
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/hedge-clump/05-ink.png",
+          "shade": "source/hedge-clump/05-shade.png",
+          "original": "hedge-clump/05.png",
+          "originalSha256": "b04dcd7e8f22dcbcf7cc6060198bd3a30c1fe97a707e2b1fec7006a0838f123c",
+          "referenceCrop": "hedge-fields.png",
+          "alphaBounds": [
+            19,
+            31,
+            218,
+            193
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/hedge-clump/06-ink.png",
+          "shade": "source/hedge-clump/06-shade.png",
+          "original": "hedge-clump/06.png",
+          "originalSha256": "5e5128cbff5b53b1458770e51153c1d3845a2d836b69e00000551685df5a71b6",
+          "referenceCrop": "hedge-fields.png",
+          "alphaBounds": [
+            19,
+            58,
+            218,
+            140
+          ]
+        }
+      ]
+    },
+    "mangrove": {
+      "name": "Mangrove",
+      "biomes": [
+        "tropical",
+        "temperate"
+      ],
+      "cultures": [
+        "stilt-town",
+        "lizardfolk-swamp",
+        "merfolk-tidal",
+        "swahili-stone-town",
+        "khmer",
+        "vietnamese-citadel"
+      ],
+      "landUses": [
+        "marsh",
+        "forest"
+      ],
+      "placements": [
+        "riparian",
+        "coast"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#79AC73",
+      "paletteNote": "Cool water-edge greens with the reference’s dark foliage register.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-east.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/mangrove/01-ink.png",
+          "shade": "source/mangrove/01-shade.png",
+          "original": "mangrove/01.png",
+          "originalSha256": "068ce3e9ce5aeaabd400ebfafdaba4776b6967d68f69e5c6cf91613bd1063dc9",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/mangrove/02-ink.png",
+          "shade": "source/mangrove/02-shade.png",
+          "original": "mangrove/02.png",
+          "originalSha256": "0600c8a1932c9461e8054ac77adf7584d36e5e2a78f6c308a445415244d2ddfa",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            24,
+            19,
+            208,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/mangrove/03-ink.png",
+          "shade": "source/mangrove/03-shade.png",
+          "original": "mangrove/03.png",
+          "originalSha256": "00ca09765de860af05f00919e4b89c57b0c55e5e1f97682354aa6b914782c5a7",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            215
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/mangrove/04-ink.png",
+          "shade": "source/mangrove/04-shade.png",
+          "original": "mangrove/04.png",
+          "originalSha256": "f3d79eb16e6bdbb34293ddfec33c7b09bc615454d31ed1183cd2b2f80f8f2598",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/mangrove/05-ink.png",
+          "shade": "source/mangrove/05-shade.png",
+          "original": "mangrove/05.png",
+          "originalSha256": "3b9cb4eb5972a3d54962eec2a2060eedc8966a12c861426525c2624fb9a1b4fd",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            42,
+            218,
+            172
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/mangrove/06-ink.png",
+          "shade": "source/mangrove/06-shade.png",
+          "original": "mangrove/06.png",
+          "originalSha256": "31dacefec49c16d474b41a9a1f0d373ea592479042fd1c873a808d0ccdbdc954",
+          "referenceCrop": "forest-east.png",
+          "alphaBounds": [
+            19,
+            22,
+            218,
+            211
+          ]
+        }
+      ]
+    },
+    "bamboo": {
+      "name": "Bamboo clump",
+      "biomes": [
+        "temperate",
+        "forest",
+        "tropical"
+      ],
+      "cultures": [
+        "chinese",
+        "japanese-jokamachi",
+        "korean",
+        "khmer",
+        "vietnamese-citadel",
+        "javanese-courts"
+      ],
+      "landUses": [
+        "garden",
+        "forest"
+      ],
+      "placements": [
+        "yard",
+        "riparian",
+        "park"
+      ],
+      "crownKinds": [],
+      "suggestedBaseColor": "#97BC63",
+      "paletteNote": "Pale park greens with a brighter olive tint for lance foliage.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-north.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/bamboo/01-ink.png",
+          "shade": "source/bamboo/01-shade.png",
+          "original": "bamboo/01.png",
+          "originalSha256": "ed66296c0af66ee3e0526c4042d72a6b2f1c052c342a8d772f72b8a21fa45d1a",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            28,
+            218,
+            200
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/bamboo/02-ink.png",
+          "shade": "source/bamboo/02-shade.png",
+          "original": "bamboo/02.png",
+          "originalSha256": "a575af47a62fc31f8b4b9f011ba3a78c4671b147fa767ba0549a44bdc0742887",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            35,
+            218,
+            186
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/bamboo/03-ink.png",
+          "shade": "source/bamboo/03-shade.png",
+          "original": "bamboo/03.png",
+          "originalSha256": "6788950609f9108d31b8f49c34afe0adf959ee993a7e4ce047b1991551d08858",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            35,
+            218,
+            186
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/bamboo/04-ink.png",
+          "shade": "source/bamboo/04-shade.png",
+          "original": "bamboo/04.png",
+          "originalSha256": "beee703bbf0c86913befd99d49b1ab7921cfe47111e7c0e03631bac9b73ab392",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            31,
+            218,
+            194
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/bamboo/05-ink.png",
+          "shade": "source/bamboo/05-shade.png",
+          "original": "bamboo/05.png",
+          "originalSha256": "7924b8071408e6e53144b86d38d158da4f983f20516b6e18a078d1c32d2c32cc",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            27,
+            218,
+            201
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/bamboo/06-ink.png",
+          "shade": "source/bamboo/06-shade.png",
+          "original": "bamboo/06.png",
+          "originalSha256": "d981ec807681daa25093316ca56147b0381cc8d90a3edd69f0b62f30cc10fa6c",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            41,
+            218,
+            173
+          ]
+        }
+      ]
+    },
+    "flowering-garden": {
+      "name": "Flowering garden tree",
+      "biomes": [
+        "temperate",
+        "forest",
+        "tropical"
+      ],
+      "cultures": [
+        "japanese-jokamachi",
+        "japanese-contemporary",
+        "chinese",
+        "korean",
+        "newar",
+        "indian-temple"
+      ],
+      "landUses": [
+        "garden"
+      ],
+      "placements": [
+        "park",
+        "yard",
+        "street"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ],
+      "suggestedBaseColor": "#E4ACC4",
+      "paletteNote": "Dusty pink accent for blossoms, using the reference’s crown values.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "park-square.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/flowering-garden/01-ink.png",
+          "shade": "source/flowering-garden/01-shade.png",
+          "original": "flowering-garden/01.png",
+          "originalSha256": "d5011e9037a89cb247df3fcb2dc8caa889c6c33904ac09c8f033174236f14d8c",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            21,
+            218,
+            214
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/flowering-garden/02-ink.png",
+          "shade": "source/flowering-garden/02-shade.png",
+          "original": "flowering-garden/02.png",
+          "originalSha256": "7d1136c16768fe11554814ce2840edda7f9084cb50335ec694cd7664beb6c6be",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            19,
+            217,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/flowering-garden/03-ink.png",
+          "shade": "source/flowering-garden/03-shade.png",
+          "original": "flowering-garden/03.png",
+          "originalSha256": "d63ae1ce4081d7660e6564b496963f793e00b7603bba5dee9076ad39b630cc83",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            27,
+            218,
+            202
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/flowering-garden/04-ink.png",
+          "shade": "source/flowering-garden/04-shade.png",
+          "original": "flowering-garden/04.png",
+          "originalSha256": "9884a67671df060014730cfd929ada62cfd8594c8674cc859044381f3ed3e60a",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            33,
+            218,
+            190
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/flowering-garden/05-ink.png",
+          "shade": "source/flowering-garden/05-shade.png",
+          "original": "flowering-garden/05.png",
+          "originalSha256": "5c248532f1659c6d710728cb71d4d64960a8a6d3af9a2d6255f79fc8ddecfd33",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            31,
+            218,
+            193
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/flowering-garden/06-ink.png",
+          "shade": "source/flowering-garden/06-shade.png",
+          "original": "flowering-garden/06.png",
+          "originalSha256": "7f6779bd62a0ca2bc0f2e2397171486bac16b3f84b220a04378b8b14eca9272d",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            217
+          ]
+        }
+      ]
+    },
+    "giant-fungus": {
+      "name": "Underdark giant fungus",
+      "biomes": [
+        "underdark",
+        "underdark-caverns"
+      ],
+      "cultures": [
+        "drow-enclave",
+        "duergar-hold",
+        "myconid-colony"
+      ],
+      "landUses": [
+        "marsh",
+        "garden",
+        "commons"
+      ],
+      "placements": [
+        "fungal-grove"
+      ],
+      "crownKinds": [],
+      "suggestedBaseColor": "#BFA9D0",
+      "paletteNote": "Muted lilac accent based on the Underdark fungal palette.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "park-square.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/giant-fungus/01-ink.png",
+          "shade": "source/giant-fungus/01-shade.png",
+          "original": "giant-fungus/01.png",
+          "originalSha256": "c95ccf01bda9d8b3ffa0892459b73216353dcbea12bc92ddedc6c5550a0ac5cb",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            19,
+            217,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/giant-fungus/02-ink.png",
+          "shade": "source/giant-fungus/02-shade.png",
+          "original": "giant-fungus/02.png",
+          "originalSha256": "22d85db79f2291cc903bae5d8cd7ed62b39440f21d225fb276283b010d70b867",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            46,
+            218,
+            163
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/giant-fungus/03-ink.png",
+          "shade": "source/giant-fungus/03-shade.png",
+          "original": "giant-fungus/03.png",
+          "originalSha256": "49b7d9d3e32f41967c55a614e9736347dc58842be0f568866d0a1d84f90cad77",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            20,
+            19,
+            216,
+            218
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/giant-fungus/04-ink.png",
+          "shade": "source/giant-fungus/04-shade.png",
+          "original": "giant-fungus/04.png",
+          "originalSha256": "8ae570e50ea88d8b32358dd859a532c26e9a4d614e1ef1891c7f9c16da15ab19",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            20,
+            218,
+            215
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/giant-fungus/05-ink.png",
+          "shade": "source/giant-fungus/05-shade.png",
+          "original": "giant-fungus/05.png",
+          "originalSha256": "01d83c0167659b690e587a68d628945b6d4f8e8d48eb3e262227da099a18fb10",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/giant-fungus/06-ink.png",
+          "shade": "source/giant-fungus/06-shade.png",
+          "original": "giant-fungus/06.png",
+          "originalSha256": "09df3a26239b320ee5467517195bdfdc34b8773c286e4927a99e97a3c207f04d",
+          "referenceCrop": "park-square.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        }
+      ]
+    },
+    "banana-clump": {
+      "name": "Banana clump",
+      "biomes": [
+        "tropical"
+      ],
+      "cultures": [
+        "maya",
+        "guarani-village",
+        "khmer",
+        "javanese-courts",
+        "indian-temple",
+        "dravidian-temple"
+      ],
+      "landUses": [
+        "garden",
+        "orchard",
+        "forest"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [],
+      "suggestedBaseColor": "#8FC06E",
+      "paletteNote": "Broadleaf forest greens lightened for warm tropical leaves.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-south.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/banana-clump/01-ink.png",
+          "shade": "source/banana-clump/01-shade.png",
+          "original": "banana-clump/01.png",
+          "originalSha256": "7ca5dfa87bcd36bb6cd39eed90dd10bcfdca84e5d46eb841ba9ab94a6fbcb6cd",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            26,
+            218,
+            204
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/banana-clump/02-ink.png",
+          "shade": "source/banana-clump/02-shade.png",
+          "original": "banana-clump/02.png",
+          "originalSha256": "0a601863e2c69176d202f02aef28bc3e77ba9087561c9bcc345b3179016418ba",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            24,
+            19,
+            208,
+            218
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/banana-clump/03-ink.png",
+          "shade": "source/banana-clump/03-shade.png",
+          "original": "banana-clump/03.png",
+          "originalSha256": "ca92d8bb0d6e0fad80651f9ea8ab9cd5d3919aa73938d0a994b2b2aa3f0ee36b",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            25,
+            218,
+            205
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/banana-clump/04-ink.png",
+          "shade": "source/banana-clump/04-shade.png",
+          "original": "banana-clump/04.png",
+          "originalSha256": "3aaca0bfead7c1d8bf300ed7fb24967e47119a2f7aedb3556b27da7adc284d4a",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            24,
+            19,
+            207,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/banana-clump/05-ink.png",
+          "shade": "source/banana-clump/05-shade.png",
+          "original": "banana-clump/05.png",
+          "originalSha256": "32ed9c77db0a56877c8dc118f54ccaf807ea422bc0a70f277499581cec16a6e6",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            27,
+            218,
+            201
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/banana-clump/06-ink.png",
+          "shade": "source/banana-clump/06-shade.png",
+          "original": "banana-clump/06.png",
+          "originalSha256": "f344a29cbe39815e905220c0da272cfad96d1281ded6bcbee030c75dd6d1bb8a",
+          "referenceCrop": "forest-south.png",
+          "alphaBounds": [
+            19,
+            33,
+            218,
+            189
+          ]
+        }
+      ]
+    },
+    "fern-thicket": {
+      "name": "Fern clump",
+      "biomes": [
+        "forest",
+        "temperate",
+        "tropical"
+      ],
+      "cultures": [
+        "elven",
+        "pnw-plank-village",
+        "maori-pa",
+        "khmer",
+        "lizardfolk-swamp"
+      ],
+      "landUses": [
+        "forest",
+        "marsh",
+        "garden",
+        "meadow"
+      ],
+      "placements": [],
+      "crownKinds": [],
+      "suggestedBaseColor": "#7DA56B",
+      "paletteNote": "Cool low-cover greens in the reference forest and forest floor.",
+      "crownRadiusFraction": 0.42578125,
+      "referenceCrops": [
+        "forest-north.png"
+      ],
+      "files": [
+        {
+          "id": "01",
+          "ink": "source/fern-thicket/01-ink.png",
+          "shade": "source/fern-thicket/01-shade.png",
+          "original": "fern-thicket/01.png",
+          "originalSha256": "8a0f2d2cb52c855a85102ed354aa128ec1ae095faf2635927a564d230defe5da",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            24,
+            19,
+            207,
+            218
+          ]
+        },
+        {
+          "id": "02",
+          "ink": "source/fern-thicket/02-ink.png",
+          "shade": "source/fern-thicket/02-shade.png",
+          "original": "fern-thicket/02.png",
+          "originalSha256": "db4a3596c859634ab623c3f5491a48113a92e2d95bd9d37f361bb54dbbf6ed0d",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            21,
+            218,
+            213
+          ]
+        },
+        {
+          "id": "03",
+          "ink": "source/fern-thicket/03-ink.png",
+          "shade": "source/fern-thicket/03-shade.png",
+          "original": "fern-thicket/03.png",
+          "originalSha256": "582a5199922eceea689fe210c0bea7b8e7a842f7c23287a2fc1d72550a885c72",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            23,
+            218,
+            209
+          ]
+        },
+        {
+          "id": "04",
+          "ink": "source/fern-thicket/04-ink.png",
+          "shade": "source/fern-thicket/04-shade.png",
+          "original": "fern-thicket/04.png",
+          "originalSha256": "a75ff6918ddc561b9ca8b72be7f8d7667eb4fdaafb439874508831310109db85",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            19,
+            218,
+            218
+          ]
+        },
+        {
+          "id": "05",
+          "ink": "source/fern-thicket/05-ink.png",
+          "shade": "source/fern-thicket/05-shade.png",
+          "original": "fern-thicket/05.png",
+          "originalSha256": "4c8f83c48b3e9df7459d61df561c27dd9718979d694803748cd603f8a9eae007",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            30,
+            218,
+            195
+          ]
+        },
+        {
+          "id": "06",
+          "ink": "source/fern-thicket/06-ink.png",
+          "shade": "source/fern-thicket/06-shade.png",
+          "original": "fern-thicket/06.png",
+          "originalSha256": "524dbb87482bc474f4306e6f997ec0b94ba2c21d7ac3b51aab87a7f56532f0a3",
+          "referenceCrop": "forest-north.png",
+          "alphaBounds": [
+            19,
+            30,
+            218,
+            195
+          ]
+        }
+      ]
+    }
+  },
+  "masterBytes": 8190097,
+  "originalBytes": 156022818
+}

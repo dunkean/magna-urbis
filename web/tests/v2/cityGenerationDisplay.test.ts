@@ -1133,8 +1133,8 @@ describe('retained city environment parity', () => {
     expect(driver).toContain("p.evaluate(hideOverlays, '.map-area')");
   });
   it('shares grove seating and instance templates across the display passes', () => {
-    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(cityCanopy(layouts, source?.buildings), heightAt)');
-    expect(read('../../src/render/cityGrove.ts')).toContain('const steps = city3dCanopySteps(canopy, heightAt)');
+    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(canopy, heightAt, crown)');
+    expect(read('../../src/render/cityGrove.ts')).toContain('const steps = city3dCanopySteps(canopy, heightAt, crown)');
   });
 });
 

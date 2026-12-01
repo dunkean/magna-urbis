@@ -1,6 +1,8 @@
 import { cityPaletteLook, defaultTownHatch } from '../src/render/style/cityPalette';
 import { city3dCanopy, yardCanopySteps } from '../src/render/cityGrove';
 import { GROVE_STRIDE } from '../src/render/city3d/groveInstances';
+import { townTreeBrush, type TreeSite } from '../src/render/paintedTrees';
+import treeAtlas from '../src/render/assets/painted-trees/runtime/atlas.json';
 /** The town's look (src/render/city/look.ts) is the one description both town renderers draw from: for the same block,
  * parcel, street and building, at every level of detail, the Canvas town (drawCity) paints the look's operations and
  * the GPU town's tables (cityGlStyle, live town) hold their flat equivalent. */
@@ -292,14 +294,14 @@ describe('roofs in volume', () => {
 it('enlarges Painted map garden crowns and caps their size under tight roof clearance', () => {
   const garden = scene.parcels.find(p => p.id === 'p-garden')!;
   const grow = (scale: number, buildings: Parameters<typeof yardCanopySteps>[1] = []) => {
-    const steps = yardCanopySteps([garden], buildings, scale);
+    const steps = yardCanopySteps([garden], buildings, scale, scene.layouts);
     for (let step = steps.next(); ; step = steps.next()) if (step.done) return step.value;
   };
-  const scale = cityPaletteLook('painted-map').yardTrees!.radiusScale;
+  const scale = cityPaletteLook('painted-map').townTrees!.yardScale;
   const [original] = grow(1);
   const [enlarged] = grow(scale);
-  expect(enlarged).toMatchObject({ x: original.x, y: original.y, h: original.h, painted: true });
-  expect(enlarged.r).toBeCloseTo(original.r * 1.35);
+  expect(enlarged).toMatchObject({ x: original.x, y: original.y, h: original.h, site: 'yard' });
+  expect(enlarged.r).toBeCloseTo(original.r * scale);
 
   const half = original.r + 0.42;
   const hole = ring(original.x - half, original.y - half, half * 2, half * 2);
@@ -309,13 +311,22 @@ it('enlarges Painted map garden crowns and caps their size under tight roof clea
   expect(courtyard.r).toBeLessThan(enlarged.r);
 });
 
-it('draws Painted map yard crowns with a ring of leaf clusters around the centre', () => {
-  const tree = { x: 20, y: 20, r: 2, h: 3, trunk: 0.16, seed: 379, lobes: [], painted: true as const };
-  const grove = city3dCanopy({ trees: [tree], dwellings: [], walkways: [], stairs: [], altitude: 0 });
-  const { lobes } = grove.instances.blocks[0];
-  const flags = [...lobes.filter((_, i) => i % GROVE_STRIDE === GROVE_STRIDE - 1)];
-  expect(flags).toEqual([2, 2, 3, 3, 3, 3, 3, 3, 2, 2]);
-  for (let i = 2; i < 8; i++) expect(Math.hypot(lobes[i * GROVE_STRIDE] - tree.x, lobes[i * GROVE_STRIDE + 1] - tree.y)).toBeCloseTo(1.16);
+it('picks Painted map town trees from the brush families of the biome, the culture, the site and the season', () => {
+  const summer = { key: '', leaf: 1, spring: 0, autumn: 0, snow: 0 };
+  const familyOf = (brush: number): string => Object.entries(treeAtlas.families).find(([, f]) => brush >= f.first && brush < f.first + f.count)![0];
+  const families = (culture: string, site: TreeSite, biome: string, season = summer) => new Set(Array.from({ length: 96 }, (_, seed) => familyOf(townTreeBrush({ seed, culture, site }, biome, season, 1).brush)));
+  expect(families('european-organic', 'yard', 'temperate')).toEqual(new Set(['broadleaf-medium', 'fruit-orchard']));
+  expect(families('european-organic', 'park', 'temperate')).toEqual(new Set(['broadleaf-large']));
+  expect(families('medina', 'yard', 'desert')).toEqual(new Set(['date-palm']));
+  expect(families('european-organic', 'yard', 'temperate', { ...summer, leaf: 0 })).toEqual(new Set(['bare-winter']));
+  expect(families('japanese-jokamachi', 'yard', 'temperate')).not.toContain('flowering-garden');
+  expect(families('japanese-jokamachi', 'yard', 'temperate', { ...summer, spring: 1 })).toContain('flowering-garden');
+});
+
+it('tints the 3D grove crowns from their painted family where the town trees are brushes', () => {
+  const tree = { x: 20, y: 20, r: 2, h: 3, trunk: 0.2, seed: 379, culture: 'elven', site: 'grove' as const, lobes: [{ x: 20, y: 20, z: 3, r: 2, tone: 0.25 }] };
+  const { lobes } = city3dCanopy({ trees: [tree], dwellings: [], walkways: [], stairs: [], altitude: 0 }, undefined, () => 0x808080).instances.blocks[0];
+  expect(lobes[GROVE_STRIDE - 2]).toBe(0x666666);
 });
 
 describe('turf roofs', () => {

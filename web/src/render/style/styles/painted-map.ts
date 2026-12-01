@@ -36,7 +36,8 @@ export const city = {
   houseInset: 0.34,
   houseShadows: { opacity: 0.53, lengthScale: 1.12 },
   roofFittings: { chimney: 1.1, skylight: 0.82 },
-  yardTrees: { radiusScale: 1.35 },
+  // The owner's reviews: bigger garden trees, ink a third heavier than the brush mock, longer and darker shadows.
+  townTrees: { yardScale: 1.7, ink: shade('#263f31'), inkWeight: 1.3, shadowAlpha: 0.5, shadowLength: 0.55 },
   moat: { water: shade('#78a5a2'), edge: shade('#546e60'), dam: shade('#9b8e73') },
   glacis: { fill: shade('#a0a289'), fillAlpha: 0.35, edge: shade('#787c64'), edgeAlpha: 0.35 },
   nightStreet: shade('#677784'),
@@ -81,7 +82,6 @@ const paint = {
   wood: rgb(89, 113, 81),
   crownInk: rgb(38, 63, 49),
   crowns: [rgb(83, 125, 70), rgb(108, 153, 85), rgb(61, 102, 74), rgb(63, 107, 96)],
-  glaze: rgb(230, 221, 193),
   grain: 0.018,
   beachWidth: 42,
   shelfWidth: 180,

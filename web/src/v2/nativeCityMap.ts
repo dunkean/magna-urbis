@@ -5,7 +5,7 @@ import { buildCityBuildings } from '../render/city/model/buildings';
 import { buildCityScene, cityGroundSubjects } from '../render/city/model/scene';
 import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '../render/city/model/contract';
 import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
-import { LiveCrownCells, type CityCanopy } from '../render/cityGrove';
+import { LiveCrownCells, yardCanopySteps, type CityCanopy } from '../render/cityGrove';
 import { usesNativeHouseRenderer } from '../render/cityContract';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { LotEnclosure } from '../../../rust/bridge/urban';
@@ -249,6 +249,19 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     }
     return (volumeLots ??= lots);
   }
+  let yardTrees: { scale: number; groves: readonly CityCanopy[] } | undefined;
+  function* yardTreeSteps(scale: number): Generator<void, readonly CityCanopy[]> {
+    if (yardTrees?.scale === scale) return yardTrees.groves;
+    const groves: CityCanopy[] = [];
+    for (const entry of entries) {
+      const buildings = entry.canopyBuildings ?? [];
+      const trees = yield* yardCanopySteps(entry.plan.parcels, buildings, scale, entry.plan.layouts);
+      // The mean ground of the houses: the snow line of the crowns, as the grove's (cityGrove.ts).
+      if (trees.length) groves.push({ trees, dwellings: [], walkways: [], stairs: [], altitude: buildings.reduce((sum, b) => sum + (b.ground_z_m || 0), 0) / Math.max(1, buildings.length) });
+    }
+    yardTrees = { scale, groves };
+    return groves;
+  }
   /** Both building tiers share the merged plan and its derived enclosures. */
   let volumePlan: CityScene | undefined;
   let liveBinding: LiveBinding | undefined;
@@ -316,6 +329,8 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
           if (liveBinding) liveBinding.crownCells = { revision: options.revision!, towns: cells };
           return canopies;
         },
+        yardTreeSteps,
+        biome: () => world.options.biome,
         buildingsFor: entries.some(entry => entry.large) ? liveBuildings : undefined,
         layers: townLayers,
         farTowns,

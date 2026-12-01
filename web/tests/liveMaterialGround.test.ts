@@ -151,25 +151,22 @@ describe('live material ground', () => {
     ).toEqual([10, 300, 2]);
   });
 
-  it('keeps the root during motion and budgets refinement across work slices of the same frame', async () => {
-    const { get, frame, layer, work, deliver } = fixture(true);
+  it('keeps the producer ahead and uploads refinements as they land during motion', async () => {
+    const { get, frame, layer, jobs, work, deliver } = fixture(true);
     work();
     await deliver(0);
     const upload = get('texSubImage3D');
     expect(upload).toHaveBeenCalledTimes(3);
+    expect(jobs.slice(1).map(job => job.tier)).toEqual([1, 1, 1, 1]);
 
     const moving = { ...frame, moving: true, now: 10 };
-    await deliver(1, moving);
-    await deliver(2, moving);
+    for (const job of jobs.slice(1)) job.deliver();
+    await Promise.resolve();
+    work(moving);
+    expect(upload).toHaveBeenCalledTimes(3 + 3 * 3);
+    work(moving);
+    expect(upload).toHaveBeenCalledTimes(3 + 4 * 3);
     expect(layer.ready(moving)).toBe(true);
-    expect(upload).toHaveBeenCalledTimes(3);
-
-    const resting = { ...frame, now: 20 };
-    work(resting);
-    work(resting);
-    expect(upload).toHaveBeenCalledTimes(6);
-    work({ ...resting, now: 30 });
-    expect(upload).toHaveBeenCalledTimes(9);
   });
 
   it('moves roof highlights and slope snow when the scene sun turns', () => {

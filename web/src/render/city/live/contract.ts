@@ -31,6 +31,11 @@ export interface LiveCityTowns {
   enclosures(): readonly (readonly YardBoundary[] | undefined)[];
   /** Each town's trees, dwellings and walkways, in entry order. */
   canopies(): readonly CityCanopy[];
+  /** Each town's yard, park and square trees (cityGrove.ts yardCanopySteps), crowns `yardScale` times larger, one
+   * canopy per town with its altitude, in resumable steps: the same array for a scale while the towns do not change. */
+  yardTreeSteps(yardScale: number): Generator<void, readonly CityCanopy[]>;
+  /** The map's biome (gen/biomes.ts), where the painted tree families grow. */
+  biome(): string | undefined;
   /** Refused parcels of every town (access diagnostic). */
   refused(): ReadonlySet<string>;
 }

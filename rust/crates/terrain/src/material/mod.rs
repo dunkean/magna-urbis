@@ -22,6 +22,7 @@ mod snow;
 mod source;
 mod symbols;
 mod tile;
+mod tree_brushes;
 mod variants;
 pub mod water;
 

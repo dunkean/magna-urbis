@@ -1,0 +1,783 @@
+{
+  "cells": [
+    32,
+    64
+  ],
+  "columns": 16,
+  "brushes": 156,
+  "families": {
+    "broadleaf-large": {
+      "first": 0,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#84CC76",
+      "biomes": [
+        "temperate",
+        "forest"
+      ],
+      "cultures": [
+        "european-organic",
+        "bastide",
+        "elven",
+        "halfling",
+        "barbarian-celtic",
+        "celtic-oppidum",
+        "native-iroquoian"
+      ],
+      "landUses": [
+        "forest",
+        "commons"
+      ],
+      "placements": [
+        "park",
+        "town-grove",
+        "tree-dwelling"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "broadleaf-medium": {
+      "first": 6,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#89CB7A",
+      "biomes": [
+        "temperate",
+        "forest"
+      ],
+      "cultures": [
+        "european-organic",
+        "bastide",
+        "barbarian",
+        "halfling",
+        "flemish-cloth-town",
+        "garden-city"
+      ],
+      "landUses": [
+        "garden",
+        "pasture",
+        "forest"
+      ],
+      "placements": [
+        "yard",
+        "park",
+        "street",
+        "plot",
+        "court"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "spruce": {
+      "first": 12,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#4F8474",
+      "biomes": [
+        "forest",
+        "tundra",
+        "temperate"
+      ],
+      "cultures": [
+        "barbarian-norse",
+        "norse-ringfort",
+        "hanseatic",
+        "dwarven",
+        "siberian-camp",
+        "pnw-plank-village",
+        "russian-kremlin"
+      ],
+      "landUses": [
+        "forest"
+      ],
+      "placements": [
+        "town-grove",
+        "yard"
+      ],
+      "crownKinds": [
+        "conifer"
+      ]
+    },
+    "umbrella-pine": {
+      "first": 18,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#83A862",
+      "biomes": [
+        "temperate",
+        "steppe"
+      ],
+      "cultures": [
+        "roman-core",
+        "italian-comune",
+        "byzantine-greek",
+        "ottoman",
+        "al-andalus",
+        "mediterranean-modern"
+      ],
+      "landUses": [
+        "forest",
+        "garden",
+        "commons"
+      ],
+      "placements": [
+        "park",
+        "street"
+      ],
+      "crownKinds": [
+        "conifer"
+      ]
+    },
+    "narrow-cypress-poplar": {
+      "first": 24,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#638D58",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe"
+      ],
+      "cultures": [
+        "roman-core",
+        "italian-comune",
+        "persian",
+        "ottoman",
+        "slavic-gord",
+        "venetian-lagoon"
+      ],
+      "landUses": [
+        "garden"
+      ],
+      "placements": [
+        "street",
+        "park",
+        "yard",
+        "riparian"
+      ],
+      "crownKinds": [
+        "conifer",
+        "broadleaf"
+      ]
+    },
+    "birch": {
+      "first": 30,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#A4C691",
+      "biomes": [
+        "forest",
+        "temperate",
+        "tundra"
+      ],
+      "cultures": [
+        "barbarian-norse",
+        "norse-ringfort",
+        "siberian-camp",
+        "russian-kremlin",
+        "slavic-gord",
+        "rynek-town"
+      ],
+      "landUses": [
+        "forest",
+        "commons"
+      ],
+      "placements": [
+        "park",
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "willow": {
+      "first": 36,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#9BB871",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tundra"
+      ],
+      "cultures": [
+        "venetian-lagoon",
+        "flemish-cloth-town",
+        "slavic-gord",
+        "stilt-town",
+        "elven",
+        "khmer"
+      ],
+      "landUses": [
+        "marsh",
+        "forest"
+      ],
+      "placements": [
+        "riparian",
+        "pond-edge",
+        "park"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "bare-winter": {
+      "first": 42,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#B5A68D",
+      "biomes": [
+        "temperate",
+        "forest",
+        "tundra",
+        "steppe"
+      ],
+      "cultures": [
+        "russian-kremlin",
+        "hanseatic",
+        "barbarian-norse",
+        "european-organic",
+        "inuit-camp",
+        "native-plains"
+      ],
+      "landUses": [
+        "forest"
+      ],
+      "placements": [
+        "yard",
+        "street",
+        "park"
+      ],
+      "crownKinds": [
+        "bare"
+      ]
+    },
+    "fruit-orchard": {
+      "first": 48,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#80A65D",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "bastide",
+        "european-organic",
+        "halfling",
+        "italian-comune",
+        "persian",
+        "newar",
+        "maya",
+        "native-iroquoian"
+      ],
+      "landUses": [
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "olive": {
+      "first": 54,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#A5AB70",
+      "biomes": [
+        "temperate",
+        "desert",
+        "steppe"
+      ],
+      "cultures": [
+        "al-andalus",
+        "italian-comune",
+        "byzantine-greek",
+        "roman-core",
+        "levantine-tell",
+        "ottoman",
+        "mediterranean-modern"
+      ],
+      "landUses": [
+        "orchard",
+        "garden",
+        "commons"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "date-palm": {
+      "first": 60,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#A5A460",
+      "biomes": [
+        "desert",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "medina",
+        "egyptian-planned",
+        "mesopotamian",
+        "nubian-fortified",
+        "oasis-caravan",
+        "ksar-oasis",
+        "hadhrami-tower"
+      ],
+      "landUses": [
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "oasis",
+        "yard"
+      ],
+      "crownKinds": [
+        "palm"
+      ]
+    },
+    "coconut-palm": {
+      "first": 66,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#8FBC67",
+      "biomes": [
+        "tropical"
+      ],
+      "cultures": [
+        "swahili-stone-town",
+        "khmer",
+        "javanese-courts",
+        "guarani-village",
+        "vietnamese-citadel",
+        "dravidian-temple"
+      ],
+      "landUses": [
+        "forest",
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "coast",
+        "yard"
+      ],
+      "crownKinds": [
+        "palm"
+      ]
+    },
+    "doum-palm": {
+      "first": 72,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#99AD65",
+      "biomes": [
+        "desert",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "egyptian-planned",
+        "nubian-fortified",
+        "sahel",
+        "hausa-kano",
+        "oasis-caravan"
+      ],
+      "landUses": [
+        "orchard",
+        "garden",
+        "marsh"
+      ],
+      "placements": [
+        "oasis"
+      ],
+      "crownKinds": [
+        "palm"
+      ]
+    },
+    "jungle-broadleaf": {
+      "first": 78,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#79B779",
+      "biomes": [
+        "tropical"
+      ],
+      "cultures": [
+        "maya",
+        "aztec",
+        "khmer",
+        "guarani-village",
+        "javanese-courts",
+        "yoruba",
+        "indian-temple"
+      ],
+      "landUses": [
+        "forest",
+        "garden"
+      ],
+      "placements": [
+        "town-grove",
+        "yard",
+        "park"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "acacia": {
+      "first": 84,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#9BA960",
+      "biomes": [
+        "steppe",
+        "desert",
+        "tropical"
+      ],
+      "cultures": [
+        "kraal",
+        "sahel",
+        "hausa-kano",
+        "nubian-fortified",
+        "great-zimbabwe",
+        "bagan",
+        "ethiopian-highland"
+      ],
+      "landUses": [
+        "pasture",
+        "commons",
+        "forest"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "baobab": {
+      "first": 90,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#A4AA60",
+      "biomes": [
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "kraal",
+        "sahel",
+        "yoruba",
+        "great-zimbabwe",
+        "swahili-stone-town",
+        "hausa-kano"
+      ],
+      "landUses": [
+        "commons",
+        "pasture"
+      ],
+      "placements": [
+        "park",
+        "yard"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "desert-scrub": {
+      "first": 96,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#A9AC73",
+      "biomes": [
+        "desert",
+        "steppe"
+      ],
+      "cultures": [
+        "native-pueblo",
+        "nomad-camp",
+        "persian",
+        "ksar-oasis",
+        "oasis-caravan",
+        "hadhrami-tower"
+      ],
+      "landUses": [
+        "commons",
+        "pasture",
+        "meadow"
+      ],
+      "placements": [
+        "oasis",
+        "riparian"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "cactus-succulent": {
+      "first": 102,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#83A968",
+      "biomes": [
+        "desert",
+        "steppe"
+      ],
+      "cultures": [
+        "native-pueblo",
+        "aztec",
+        "rajput-fort"
+      ],
+      "landUses": [
+        "commons",
+        "garden",
+        "pasture"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": []
+    },
+    "shrub-bush": {
+      "first": 108,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#93B274",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tropical",
+        "tundra"
+      ],
+      "cultures": [
+        "halfling",
+        "garden-city",
+        "european-organic",
+        "maori-pa",
+        "inuit-camp",
+        "siberian-camp"
+      ],
+      "landUses": [
+        "garden",
+        "commons",
+        "pasture",
+        "meadow"
+      ],
+      "placements": [
+        "yard",
+        "park"
+      ],
+      "crownKinds": []
+    },
+    "hedge-clump": {
+      "first": 114,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#87AD63",
+      "biomes": [
+        "temperate",
+        "forest",
+        "steppe",
+        "tropical"
+      ],
+      "cultures": [
+        "halfling",
+        "bastide",
+        "celtic-oppidum",
+        "barbarian-celtic",
+        "european-organic",
+        "garden-city",
+        "flemish-cloth-town"
+      ],
+      "landUses": [
+        "field",
+        "orchard",
+        "garden"
+      ],
+      "placements": [
+        "hedgerow",
+        "yard",
+        "park"
+      ],
+      "crownKinds": []
+    },
+    "mangrove": {
+      "first": 120,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#79AC73",
+      "biomes": [
+        "tropical",
+        "temperate"
+      ],
+      "cultures": [
+        "stilt-town",
+        "lizardfolk-swamp",
+        "merfolk-tidal",
+        "swahili-stone-town",
+        "khmer",
+        "vietnamese-citadel"
+      ],
+      "landUses": [
+        "marsh",
+        "forest"
+      ],
+      "placements": [
+        "riparian",
+        "coast"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "bamboo": {
+      "first": 126,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#97BC63",
+      "biomes": [
+        "temperate",
+        "forest",
+        "tropical"
+      ],
+      "cultures": [
+        "chinese",
+        "japanese-jokamachi",
+        "korean",
+        "khmer",
+        "vietnamese-citadel",
+        "javanese-courts"
+      ],
+      "landUses": [
+        "garden",
+        "forest"
+      ],
+      "placements": [
+        "yard",
+        "riparian",
+        "park"
+      ],
+      "crownKinds": []
+    },
+    "flowering-garden": {
+      "first": 132,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#E4ACC4",
+      "biomes": [
+        "temperate",
+        "forest",
+        "tropical"
+      ],
+      "cultures": [
+        "japanese-jokamachi",
+        "japanese-contemporary",
+        "chinese",
+        "korean",
+        "newar",
+        "indian-temple"
+      ],
+      "landUses": [
+        "garden"
+      ],
+      "placements": [
+        "park",
+        "yard",
+        "street"
+      ],
+      "crownKinds": [
+        "broadleaf"
+      ]
+    },
+    "giant-fungus": {
+      "first": 138,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#BFA9D0",
+      "biomes": [
+        "underdark",
+        "underdark-caverns"
+      ],
+      "cultures": [
+        "drow-enclave",
+        "duergar-hold",
+        "myconid-colony"
+      ],
+      "landUses": [
+        "marsh",
+        "garden",
+        "commons"
+      ],
+      "placements": [
+        "fungal-grove"
+      ],
+      "crownKinds": []
+    },
+    "banana-clump": {
+      "first": 144,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#8FC06E",
+      "biomes": [
+        "tropical"
+      ],
+      "cultures": [
+        "maya",
+        "guarani-village",
+        "khmer",
+        "javanese-courts",
+        "indian-temple",
+        "dravidian-temple"
+      ],
+      "landUses": [
+        "garden",
+        "orchard",
+        "forest"
+      ],
+      "placements": [
+        "yard"
+      ],
+      "crownKinds": []
+    },
+    "fern-thicket": {
+      "first": 150,
+      "count": 6,
+      "radius": 0.42578125,
+      "tint": "#7DA56B",
+      "biomes": [
+        "forest",
+        "temperate",
+        "tropical"
+      ],
+      "cultures": [
+        "elven",
+        "pnw-plank-village",
+        "maori-pa",
+        "khmer",
+        "lizardfolk-swamp"
+      ],
+      "landUses": [
+        "forest",
+        "marsh",
+        "garden",
+        "meadow"
+      ],
+      "placements": [],
+      "crownKinds": []
+    }
+  }
+}

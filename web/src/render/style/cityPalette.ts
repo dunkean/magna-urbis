@@ -32,7 +32,10 @@ export interface CityPaletteLook {
   houseShadows?: Readonly<{ opacity: number; lengthScale: number }>;
   /** Roof fittings drawn as their roof's paint times these values, outlined by the roof ink. */
   roofFittings?: Readonly<{ chimney: number; skylight: number }>;
-  yardTrees?: Readonly<{ radiusScale: number }>;
+  /** Town trees drawn as painted brushes (render/paintedTrees.ts, render/city/live/treeStamps.ts): yard crowns grow
+   * `yardScale` times larger; the brush ink is laid `inkWeight` times heavier in `ink`, over a cast shadow of `shadowAlpha`
+   * reaching `shadowLength` metres per metre of tree height. */
+  townTrees?: Readonly<{ yardScale: number; ink: string; inkWeight: number; shadowAlpha: number; shadowLength: number }>;
   snowBreakup?: number;
   streetPalette?: CityPalette;
   nightStreet: string;

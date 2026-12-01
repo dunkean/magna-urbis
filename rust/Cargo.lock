@@ -4204,6 +4204,7 @@ name = "magna-urbis-terrain"
 version = "0.1.0"
 dependencies = [
  "magna-urbis-random",
+ "png 0.17.16",
  "rayon",
  "serde",
  "serde_json",

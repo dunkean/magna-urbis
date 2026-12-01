@@ -1,3 +1,4 @@
+import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { wasmWorkerOptions } from '../../../../rust/bridge/wasmThreads';
 import { MATERIAL_LAYOUT_VERSION, MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type MaterialGroundTiles, type MaterialTileSource } from '../../render/live/contract';
 import type { MaterialLight } from '../../render/live/materialLight';
@@ -11,9 +12,18 @@ import { NativeMaterialTiles, nativeMaterialRuntime } from './nativeMaterialTile
 let prewarmed: Worker | undefined;
 let nextRevision = 0;
 
-function startWorker(): Worker {
+/** The producer is what a navigation waits for: on a desktop it takes all cores but the page's and the GPU process's
+ * (the shared default keeps 8 for the other WASM jobs). Small or handheld devices keep the shared default. */
+function materialThreads(): number | undefined {
   const requested = Number(new URLSearchParams(location.search).get('materialThreads'));
-  const worker = new Worker(new URL('./materialTiles.worker.ts', import.meta.url), { ...wasmWorkerOptions('magna-material', requested === 4 || requested === 15 ? requested : undefined), type: 'module' });
+  if (requested === 4 || requested === 15) return requested;
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
+  if (handheldDevice() || (memory !== undefined && memory <= 4) || !(navigator.hardwareConcurrency > 0)) return undefined;
+  return Math.max(1, Math.min(15, navigator.hardwareConcurrency - 2));
+}
+
+function startWorker(): Worker {
+  const worker = new Worker(new URL('./materialTiles.worker.ts', import.meta.url), { ...wasmWorkerOptions('magna-material', materialThreads()), type: 'module' });
   performance.mark('material:pool-start');
   const started = (event: MessageEvent<MaterialReply>): void => {
     const reply = event.data;
@@ -245,10 +255,14 @@ export class MaterialTiles implements MaterialGroundTiles {
     const header: MaterialTilePayload['header'] = { layoutVersion: MATERIAL_LAYOUT_VERSION, heightEncoding: revision.configuration.heightEncoding, constantPlanes: STORED_MATERIAL_PLANES };
     const lookupStarted = performance.now();
     let lookupEnded: number | undefined;
-    const cached = await this.cache.load({ ...materialTileCoordinates(level, tile), ...header, producerKey }, async () => {
-      lookupEnded = performance.now();
-      return (await produce()).bytes;
-    }, signal);
+    const cached = await this.cache.load(
+      { ...materialTileCoordinates(level, tile), ...header, producerKey },
+      async () => {
+        lookupEnded = performance.now();
+        return (await produce()).bytes;
+      },
+      signal,
+    );
     performance.measure('material:cache-load', { start: lookupStarted, end: lookupEnded, detail: { level, x, y, revision: revision.id, source: cached.source } });
     return { header, ...cached };
   }

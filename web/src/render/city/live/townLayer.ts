@@ -20,6 +20,9 @@ import { townWaterColour } from '../../townWater';
 import { CoverGrainTexture } from '../../world/buildingsGrain';
 import type { YardBoundary } from '../../cityLotEnclosures';
 import { CanopyDiscs } from './canopyDiscs';
+import { TreeStamps } from './treeStamps';
+import { cityPaletteLook } from '../../style/cityPalette';
+import type { CityCanopy } from '../../cityGrove';
 import { NightLamps } from './nightLamps';
 import { FarRasters } from './farRasters';
 import type { LiveCityLayer, LiveCityTowns } from './contract';
@@ -32,6 +35,8 @@ interface Look {
   /** The flat satellite roofscape fades in as roofs become subpixel. */
   farTown: boolean;
   canopy: boolean;
+  /** The town trees as painted brushes (treeStamps.ts), with the palette's tree look; undefined: the canopy discs. */
+  trees: ReturnType<typeof cityPaletteLook>['townTrees'];
   /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
   /** Options of every frame of this look but the view, the level of detail, the water and the target. */
@@ -50,6 +55,8 @@ const LEVEL_MPP: Record<CityLod, number> = { close: 0.4, near: 1.2, mid: 4, far:
 function frozenTowns(t: LiveCityTowns): LiveCityTowns {
   const enclosures = t.enclosures(),
     canopies = t.canopies(),
+    yardTreeSteps = t.yardTreeSteps,
+    biome = t.biome(),
     farTowns = t.farTowns(),
     houses = t.houses(),
     refused = t.refused();
@@ -61,6 +68,8 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
     layers: t.layers,
     enclosures: () => enclosures,
     canopies: () => canopies,
+    yardTreeSteps,
+    biome: () => biome,
     farTowns: () => farTowns,
     houses: () => houses,
     refused: () => refused,
@@ -104,7 +113,13 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   const parallelLink = !!gl.getExtension('KHR_parallel_shader_compile'),
     far = new FarRasters(gl),
     canopy = new CanopyDiscs(gl),
+    stamps = new TreeStamps(gl, () => env.invalidate()),
     lamps = new NightLamps(gl);
+  /** The yard trees of the towns for a scale, and their steps while they are derived (in work, at rest). */
+  let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
+  const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
+  const treeValue = (l: Look): number => cityPaletteLook(l.base.palette ?? 'parchment').buildingValue ?? 1;
+  const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), towns.canopies(), towns.biome(), treeValue(l));
   /** Share the authored cover and snow tiles across every building page. */
   const grainTiles = new CoverGrainTexture(gl, true);
   let grainTilesDone = false;
@@ -193,6 +208,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       opacity: townOpacity(city.opacity),
       farTown,
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
+      trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
       base: {
         view: city.view,
@@ -227,7 +243,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         },
       },
     };
-    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.lamps, next.canopyClearance, next.surveyMotion, next.base]);
+    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.canopyClearance, next.surveyMotion, next.base]);
     if (look?.key && look.key === next.key) {
       look.appearance = appearance;
       look.visibility = visibility;
@@ -295,6 +311,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   function dropExtras(deleteHandles: boolean): void {
     far.drop(deleteHandles);
     canopy.drop(deleteHandles);
+    stamps.drop(deleteHandles);
     lamps.drop(deleteHandles);
     if (deleteHandles) grainTiles.dispose();
     else grainTiles.lost();
@@ -348,7 +365,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       },
     );
   };
-  const bytes = (): number => meshBytes + far.bytes + canopy.bytes;
+  const bytes = (): number => meshBytes + far.bytes + canopy.bytes + stamps.bytes;
   /** Advances a generator for about `budget` ms from `start`; true once it is done. */
   const advance = <T>(steps: Generator<void, T>, start: number, budget: number, done: (value: T) => void): boolean => {
     do {
@@ -366,7 +383,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     const farLinked = !usesRasters || far.linked;
     if (!farLinked) far.link(parallelLink);
     if (l.canopy && (parallelLink || farLinked)) canopy.link(parallelLink);
-    return (usesRasters && !far.linked) || (l.canopy && !canopy.linked);
+    if (l.trees && (parallelLink || canopy.linked)) stamps.link(parallelLink);
+    return (usesRasters && !far.linked) || (l.canopy && !canopy.linked) || (!!l.trees && !stamps.linked);
   }
   /** The town and any canopy drawn above it, from retained data. Warm-up draws every eligible pass. */
   function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean, cached = false): void {
@@ -377,7 +395,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       stats.instances = f.instances;
     }
     const alpha = l.farTown && far.count ? (warmup ? 1 : farTownAlpha(mpp)) : 0;
-    const crowns = l.canopy && canopy.bytes > 0;
+    const crowns = l.canopy && (canopy.bytes > 0 || !!l.trees);
     if (!(alpha > 0) && !crowns) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame.target);
     gl.viewport(0, 0, frame.width, frame.height);
@@ -389,8 +407,11 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     gl.blendEquation(gl.FUNC_ADD);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     far.draw(frame, alpha, warmup, stats);
-    // Crown silhouettes cover roofs where their overhang reaches a building.
-    if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
+    // Crown silhouettes cover roofs where their overhang reaches a building; the timber walkways go under the leaves.
+    if (crowns && l.trees) {
+      canopy.drawWalkways(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
+      stamps.draw(frame.worldToClip, l.trees, !!l.base.live?.night, false, stats);
+    } else if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
   }
   const surveyKey = (level: CityLod): string => [drapeRevision, level, roofSeasonKey()].join('|');
   /** One level of detail drawn into a small offscreen target of the group's format (RGBA8 + depth24/stencil8,
@@ -444,6 +465,14 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       target: { framebuffer: target ?? null, width: tile.pixels, height: tile.pixels },
     };
   };
+  const tileClip = new Float32Array(9);
+  /** World to clip of a drape tile, north at the top. */
+  const tileMatrix = ({ minX, minY, maxX, maxY }: Box): Float32Array => {
+    const sx = 2 / (maxX - minX),
+      sy = -2 / (maxY - minY);
+    tileClip.set([sx, 0, 0, 0, sy, 0, -minX * sx - 1, 1 - minY * sy, 1]);
+    return tileClip;
+  };
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
   const drape: DrapeSource = {
     revision(): number {
@@ -465,7 +494,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
       // The plan is all the drape draws: a building tier being packed or uploaded does not hold it back.
       if (!renderer || !renderer.programsLinked || !requested || !renderer.ready) return false;
-      if (!grainReady(l)) return false;
+      if (!grainReady(l) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
       // Its tables at this level are not kept: `work` computes them in slices, one state of the renderer at a time.
@@ -486,6 +515,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         // `ready` saw the tables kept; a state that changed since is completed here, once.
         if (renderer.check(options)) renderer.prepare(options);
         renderer.draw(options);
+        // The yard crowns lie on the ground; the grove and the tree dwellings stand as volumes.
+        if (l.trees) stamps.draw(tileMatrix(tile.rect), l.trees, !!l.base.live?.night, true);
         tile.putGroup(l.opacity);
         if (l.opacity < 1 && renderer.hasWaterways) {
           const waterTarget = tile.group();
@@ -505,7 +536,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (broken) return 'broken';
     if (!renderer) return 'no renderer';
     const l = lookNow();
-    if (!renderer.programsLinked || (l.farTown && !far.linked) || (l.canopy && !canopy.linked)) return 'linking programs';
+    if (!renderer.programsLinked || (l.farTown && !far.linked) || (l.canopy && !canopy.linked) || (l.trees && !stamps.linked)) return 'linking programs';
     if (!requested) return merging ? 'merging' : 'no scene requested';
     // A later building tier packing or uploading keeps the uploaded one drawable; only the first scene waits.
     if (!renderer.ready) return renderer.packing ? 'packing' : 'scene not uploaded';
@@ -514,6 +545,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     // Wait until the retained grain tiles are resident.
     if (!grainReady(l)) return 'roof grain';
     if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
+    if (!treesReady(l)) return 'tree brushes';
     const level = selectCityLod(1 / frame.view.scale, lod);
     // The colour tables of the frame's level of detail are prepared in `work`; a draw never computes them.
     if (!preparedLods.has(level)) return 'tables not prepared';
@@ -737,6 +769,27 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             canopy.prepare(l.base.palette ?? 'parchment', !!l.base.live?.night);
             warmedLods.clear();
             return true;
+          }
+          // The painted tree stamps, top view and drape alike: the yard trees in slices, then one upload.
+          if (l.trees && !treesReady(l)) {
+            const scale = l.trees.yardScale;
+            const groves = yardsOf(l);
+            if (!groves) {
+              if (yardJob?.towns !== towns || yardJob.scale !== scale) yardJob = { towns, scale, steps: towns.yardTreeSteps(scale) };
+              const job = yardJob;
+              advance(job.steps, start, budgetMs, result => {
+                yards = { towns: job.towns, scale, groves: result };
+                yardJob = undefined;
+              });
+              return true;
+            }
+            if (stamps.set(groves, towns.canopies(), towns.biome(), treeValue(l))) {
+              stats.gpuBytes = bytes();
+              warmedLods.clear();
+              drapeRevision++;
+              return true;
+            }
+            // Otherwise the atlas is loading: its arrival invalidates the layer.
           }
         }
         if (tilted) return building > 0;

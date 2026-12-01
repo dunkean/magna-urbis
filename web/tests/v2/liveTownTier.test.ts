@@ -107,7 +107,19 @@ describe('live town layer across styles', () => {
       yield;
       return planOnly ? { plan } : { plan, buildings };
     });
-    const towns: LiveCityTowns = { sceneSteps, layers: a => a.city.layers, farTowns: () => [], houses: () => [], enclosures: () => [], canopies: () => [], refused: () => new Set() };
+    const towns: LiveCityTowns = {
+      sceneSteps,
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => [],
+      enclosures: () => [],
+      canopies: () => [],
+      yardTreeSteps: function* () {
+        return [];
+      },
+      biome: () => undefined,
+      refused: () => new Set(),
+    };
     // Satellite stands the buildings as volumes (the layer draws the plan only), the topographic map draws them flat.
     const looks = (['satellite', 'topographic'] as const).map(style => ({ volumes: style === 'satellite', appearance: resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') }));
     let shown = looks[0];
@@ -149,6 +161,10 @@ describe('live town layer across styles', () => {
       houses: () => [],
       enclosures: () => [],
       canopies: () => [],
+      *yardTreeSteps() {
+        return [];
+      },
+      biome: () => undefined,
       refused: () => new Set(),
     };
     const planFor = (style: 'satellite' | 'cadastre', underdark: boolean, night: boolean) => {
