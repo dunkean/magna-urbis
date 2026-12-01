@@ -1,20 +1,30 @@
-// Browser builds of the core WASM crate (crates/wasm):
-//   pkg/wasm          single thread, wasm-release profile (fat LTO, 1 CGU)
-//   pkg/wasm-threads  shared memory + wasm-bindgen-rayon pool (`threads` feature), thread-caching
-//                     allocator, panic=unwind with wasm exception handling. Needs nightly flags:
-//                     RUSTC_BOOTSTRAP=1 on the pinned stable toolchain and `-Z build-std` (rust-src).
+// Browser builds of the WASM crates:
+//   pkg/wasm, pkg/houses  single thread
+//   pkg/wasm-threads      shared memory + wasm-bindgen-rayon pool (`threads` feature), thread-caching
+//                         allocator, panic=unwind with wasm exception handling. Needs nightly flags:
+//                         RUSTC_BOOTSTRAP=1 on the pinned stable toolchain and `-Z build-std` (rust-src).
 // The browser picks one at runtime (rust/bridge/wasmThreads.ts, `?threads=auto|on|off|pool`).
-// Measured on the hanseatic 10k case (web/scripts/bench_urban_wasm.mjs, best of 3-4 runs, noise
-// about +-15%): fat LTO ~ thin LTO, +simd128 no gain, wasm-opt -O3 no gain (-9% size, 5 min with
-// binaryen.js) and the caching allocator neutral single-threaded, so none is on by default.
+//
+// Profiles. Published packages use `release` (opt 3, thin LTO, 16 codegen units). Measured on the
+// hanseatic 10k case (web/scripts/bench_urban_wasm.mjs, noise about +-15%): fat LTO with one codegen
+// unit ~ thin LTO at run time, but it ran the whole-program optimisation on one core; +simd128 no
+// gain, wasm-opt -O3 no gain (-9% size, 5 min with binaryen.js), the caching allocator neutral
+// single-threaded. `dev: true` uses `wasm-dev` (Cargo.toml): incremental, urban at opt 1, for
+// iterating in the browser only; never publish it.
+//
+// Cache. Every checkout and worktree builds into the main checkout's rust/target/wasm-<variant>
+// (MAGNA_WASM_TARGET_DIR overrides the root), so a new worktree reuses std and the dependencies.
+// Cargo names path cdylibs without a hash: the module last built by another worktree would look
+// fresh here, so the final crate is relinked whenever the building tree changes.
+//
 // MAGNA_WASM_OPT=1 runs wasm-opt -O3 (WASM_OPT=<path>, else web/node_modules/binaryen, else PATH).
-import { existsSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const rustDir = fileURLToPath(new URL('..', import.meta.url));
+const rustDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const webDir = resolve(rustDir, '../web');
 const cargoBin = join(homedir(), '.cargo', 'bin');
 const windows = process.platform === 'win32';
@@ -32,18 +42,31 @@ function run(command, args, extraEnv = {}, cwd = rustDir) {
   });
 }
 
+/** rust/target of the main checkout, shared by its worktrees (this checkout's own when git is unavailable). */
+function targetRoot() {
+  if (process.env.MAGNA_WASM_TARGET_DIR) return resolve(process.env.MAGNA_WASM_TARGET_DIR);
+  const git = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: rustDir, encoding: 'utf8', windowsHide: true });
+  const common = git.status === 0 ? git.stdout.trim() : '';
+  const shared = common && join(dirname(common), 'rust');
+  return join(shared && existsSync(shared) ? shared : rustDir, 'target');
+}
+
 // Rust's wasm32 default features (wasm-opt must accept what the module uses).
 const BASE_FEATURES = ['--enable-bulk-memory', '--enable-nontrapping-float-to-int', '--enable-sign-ext',
   '--enable-mutable-globals', '--enable-reference-types', '--enable-multivalue'];
+const CRATES = {
+  wasm: { pkg: 'magna-urbis-wasm', out: { single: 'pkg/wasm', threads: 'pkg/wasm-threads' } },
+  'houses-wasm': { pkg: 'magna-urbis-houses-wasm', out: { single: 'pkg/houses' } },
+};
 export const VARIANTS = {
   single: {
-    outDir: 'pkg/wasm', targetDir: 'target/wasm-single',
+    targetDir: 'wasm-single',
     rustflags: '',
     cargo: [],
     opt: BASE_FEATURES,
   },
   threads: {
-    outDir: 'pkg/wasm-threads', targetDir: 'target/wasm-threads',
+    targetDir: 'wasm-threads',
     // Atomics need std rebuilt with them. The target default is panic=abort:
     // unwind (catch_unwind in the urban kernels) needs wasm exception handling,
     // in the standard exnref encoding (try_table: Chrome 137+, Firefox 131+,
@@ -70,43 +93,65 @@ function wasmOptCommand() {
   return probe.status === 0 ? ['wasm-opt'] : undefined;
 }
 
-export async function buildWasmVariant(name) {
+/** Forces the unhashed cdylib to relink when another tree built it last into the shared target. */
+function claimFinalCrate(profileDir, pkg) {
+  const marker = join(profileDir, `${pkg}.source-tree`);
+  const previous = existsSync(marker) ? readFileSync(marker, 'utf8') : '';
+  if (previous === rustDir) return () => {};
+  const fingerprints = join(profileDir, '.fingerprint');
+  if (existsSync(fingerprints)) {
+    for (const entry of readdirSync(fingerprints)) if (entry.startsWith(`${pkg}-`)) rmSync(join(fingerprints, entry), { recursive: true, force: true });
+  }
+  return () => writeFileSync(marker, rustDir);
+}
+
+export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {}) {
   const variant = VARIANTS[name];
-  const outDir = join(rustDir, variant.outDir);
+  const { pkg, out } = CRATES[crate];
+  const outDir = join(rustDir, out[name]);
+  const profile = dev ? 'wasm-dev' : 'release';
+  const targetDir = join(targetRoot(), variant.targetDir);
+  const claimed = claimFinalCrate(join(targetDir, 'wasm32-unknown-unknown', profile), pkg);
   rmSync(outDir, { recursive: true, force: true });
   const started = performance.now();
-  await run(executable('wasm-pack'), ['build', 'crates/wasm', '--target', 'web', '--out-dir', join('../..', variant.outDir),
-    '--profile', 'wasm-release', '--no-opt', ...variant.cargo], {
+  await run(executable('wasm-pack'), ['build', `crates/${crate}`, '--target', 'web', '--out-dir', join('../..', out[name]),
+    '--profile', profile, '--no-opt', ...variant.cargo], {
     CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '-2',
     ...variant.env,
-    CARGO_TARGET_DIR: join(rustDir, variant.targetDir),
+    CARGO_TARGET_DIR: targetDir,
     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: variant.rustflags,
   });
-  const wasm = join(outDir, 'magna_urbis_wasm_bg.wasm');
+  claimed();
+  const wasm = join(outDir, `${pkg.replaceAll('-', '_')}_bg.wasm`);
   const before = statSync(wasm).size;
-  const opt = process.env.MAGNA_WASM_OPT === '1' ? wasmOptCommand() : undefined;
+  const opt = process.env.MAGNA_WASM_OPT === '1' && !dev ? wasmOptCommand() : undefined;
   if (opt) {
     const [command, ...prefix] = opt;
     await run(command, [...prefix, wasm, '-o', wasm, '-O3', ...variant.opt]);
-  } else if (process.env.MAGNA_WASM_OPT === '1') {
+  } else if (process.env.MAGNA_WASM_OPT === '1' && !dev) {
     console.warn('wasm-opt not found (npm i -D binaryen in web/, or WASM_OPT=<path>): module left as built.');
   }
-  console.log(`${variant.outDir}: ${(before / 1048576).toFixed(1)} MiB${opt ? ` -> ${(statSync(wasm).size / 1048576).toFixed(1)} MiB after wasm-opt` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
+  console.log(`${out[name]} (${profile}): ${(before / 1048576).toFixed(1)} MiB${opt ? ` -> ${(statSync(wasm).size / 1048576).toFixed(1)} MiB after wasm-opt` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
 }
 
 /** Both browser variants. A failing threads build leaves the single package usable (auto falls back). */
-export async function buildWasmVariants({ threads = true } = {}) {
-  await buildWasmVariant('single');
+export async function buildWasmVariants({ threads = true, dev = false } = {}) {
+  await buildWasmVariant('single', { dev });
   if (!threads) return;
-  try { await buildWasmVariant('threads'); }
+  try { await buildWasmVariant('threads', { dev }); }
   catch (error) {
-    rmSync(join(rustDir, VARIANTS.threads.outDir), { recursive: true, force: true });
+    rmSync(join(rustDir, CRATES.wasm.out.threads), { recursive: true, force: true });
     console.warn(`pkg/wasm-threads not built (${error.message}); browsers will use pkg/wasm.`);
   }
 }
 
+// node wasmVariants.mjs [single] [threads] [--houses] [--dev]
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const names = process.argv.slice(2);
-  (async () => { for (const name of names.length ? names : ['single', 'threads']) await buildWasmVariant(name); })()
+  const args = process.argv.slice(2);
+  const dev = args.includes('--dev');
+  const names = args.filter(arg => !arg.startsWith('--'));
+  const builds = (names.length ? names : ['single', 'threads']).map(name => [name, 'wasm']);
+  if (args.includes('--houses')) builds.push(['single', 'houses-wasm']);
+  (async () => { for (const [name, crate] of builds) await buildWasmVariant(name, { crate, dev }); })()
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

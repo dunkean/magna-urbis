@@ -303,7 +303,35 @@ fn bowl_plain(n: usize, cell: f64) -> Vec<f32> {
         .collect()
 }
 
-/// Invariant of the conditioning: no closed depression is left but the kept lakes. A basin that is not kept is silted
+/// evhz6v regression: when a deep basin is excluded from the lake selection,
+/// fill it and carry rivers across its interior.
+#[test]
+fn unselected_deep_basin_has_rivers_on_its_filled_floor() {
+    let (n, width) = (128_usize, 12_800.0);
+    let cell = width / n as f64;
+    let center = n / 2;
+    let height: Vec<_> = (0..n * n)
+        .map(|c| {
+            let radius = ((c % n).abs_diff(center) as f32).hypot((c / n).abs_diff(center) as f32);
+            200.0 - 4.0 * (32.0 - radius).max(0.0)
+        })
+        .collect();
+    let settings = v2_settings(width);
+    let climate = Climate { temperature: 4.5, precipitation: 850.0 };
+    let (ground, water) = condition_and_water(&height, n, width, &v2_conditioning("both"), &settings, climate, "basin", false);
+    assert!(ground.height[center * n + center] > 180.0, "the deep basin is filled");
+    let interior = |x: f64, y: f64| (x - width / 2.0).hypot(y - width / 2.0) < 2400.0;
+    for (c, &wet) in water.lake.iter().enumerate() {
+        if interior(((c % n) as f64 + 0.5) * cell, ((c / n) as f64 + 0.5) * cell) {
+            assert_eq!(wet, 0, "the excluded lake reappeared inside the fill");
+        }
+    }
+    let network = water.rivers.unwrap();
+    assert!(network.rivers.iter().any(|r| r.points.chunks_exact(2).any(|p| interior(p[0], p[1]))),
+        "streams must cross the interior of the filled basin");
+}
+
+/// A shallow basin that is not kept is silted
 /// (raised to its spill, never lowered, by no more than its depth and the floor slope), and a kept one keeps its water.
 #[test]
 fn an_unkept_basin_is_silted_and_a_kept_one_stays() {

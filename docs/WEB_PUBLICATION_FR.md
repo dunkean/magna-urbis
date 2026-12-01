@@ -56,6 +56,10 @@ Il compile aussi toujours le paquet multithread `rust/pkg/wasm-threads`
 multithread quand la page est isolée (`coi-serviceworker.js` sur GitHub Pages),
 sinon le paquet monothread. Le déploiement échoue si le paquet multithread
 manque dans `dist-v2/assets`. `--no-threads` (CI bureau) l'omet.
+Les paquets publiés utilisent le profil `release` (LTO thin) et le cache
+WASM partagé du `rust/target` du checkout principal, y compris depuis le
+worktree de publication (`rust/scripts/wasmVariants.mjs`). Les paquets
+`prepare:v2:dev` (profil `wasm-dev`) ne doivent jamais être publiés.
 Pour la V2, le contrôle navigateur
 `test:v2:static` doit passer avant la publication ; Microsoft Edge est utilisé
 par défaut, ou le canal Playwright indiqué par `MAGNA_BROWSER_CHANNEL`.

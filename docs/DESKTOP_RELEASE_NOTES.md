@@ -1,6 +1,11 @@
 ## Alpha 0.3.11
 
 - V2 map styles use Rust material tiles and a shared WebGL2 compositor. Browsers without usable WebGL2 show a simplified Canvas 2D map with a visible notice.
+- Pitched roofs follow the actual walls on diagonal streets and irregular lots. Adjoining wings share roof valleys, and chimneys no longer draw seams across an unbroken slope.
+- Where a lot has room, detached town houses can face the street with their long or short side, with the mix guided by local building traditions.
+- River tributaries converge across sediment-filled valley floors, including deep basins excluded from the lake selection.
+- Fields, orchards and kitchen gardens follow suitable soils, slopes and water access. Dry regions can grow irrigated groves beside dependable freshwater, and working quarries and other activity sites keep their ground clear.
+- Town gardens and parks use the town's existing parcels and public spaces.
 - Towns generate faster on Windows, and steppe camps skip redundant street and parcel checks. Bridge approaches reuse terrain samples and small parcel cuts reuse geometry buffers.
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
 - Town generation skips impossible bridge approaches and reuses survey results when fitting crossings and checking streets near city walls.

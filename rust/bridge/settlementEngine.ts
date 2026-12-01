@@ -1,6 +1,6 @@
 import { loadCoreWasm } from './wasmRuntime';
 import type { RoadOutput, SettlementOutput, SettlementRequest, SettlementResponse } from './settlements';
-import type { ResourcePayload } from './resources';
+import type { ResourcePayload, ResourceSoilPayload } from './resources';
 import { nativeRasterClient } from './nativeEngine';
 import { validatePhysicalTerrain } from './settlements';
 import { roadSitesOf } from './roadSites';
@@ -67,7 +67,8 @@ export async function createSettlementEngine(runtime?: ExecutionRuntime): Promis
           roads.ms = performance.now() - start;
         }
         const resources = request.resources ? (JSON.parse(terrain.resources()) as ResourcePayload) : undefined;
-        return { id: request.id, settlements, roads, ...(resources ? { resources } : {}) };
+        const soil = request.soil ? (JSON.parse((terrain as typeof terrain & { cached_soil(): string }).cached_soil()) as ResourceSoilPayload | null) : undefined;
+        return { id: request.id, settlements, roads, ...(resources ? { resources } : {}), ...(soil ? { soil } : {}) };
       } catch (error) {
         return { id: request.id, error: String(error) };
       }

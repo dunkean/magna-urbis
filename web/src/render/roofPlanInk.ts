@@ -6,7 +6,7 @@ import { COVER_GRAINS, MATERIALS, coverGrainPattern, coverLayer, layerExtent, ty
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
 import { GRAIN_SHIFT, SNOW_SHIFT, buildingBody, buildingEdgeInk, buildingEdgePx, buildingGroundSnow, castShadowFill, roofFrame, roofPanGrain, roofPanPaint, roofPanSnow, type BuildingFrame, MILL_MARKS } from './city/look';
-import type { Box, CityBuilding, CityRoofs, CityBuildings, CityPalette } from './city/model/contract';
+import type { Box, CityBuilding, CityRoofs, CityBuildings, CityPalette, CityRoofShape } from './city/model/contract';
 import { polygonArea } from '../gen/core/geom';
 import type { UrbanBuildingAppearance } from './urbanBuildingStyle';
 import type { RoadLook } from './composition';
@@ -43,16 +43,28 @@ export function shapePath(shape: Shape, Path: new () => Path2D = Path2D): Path2D
 
 const roofIndex = new WeakMap<CityRoofs, { byOwner: number[][]; paths: (Path2D | undefined)[]; outlines: (Path2D | undefined)[] }>();
 export const roofShadowPaths = new WeakMap<CityRoofs, (Path2D | undefined)[]>();
-/** Start after the hidden side so the two remaining sides can be stroked as one open path. */
-function splitPanOutline(outer: readonly Point[], hiddenEdge: number, Path: new () => Path2D = Path2D): Path2D {
+/** Start after an omitted side so adjacent visible sides can share a line join. */
+function panOutline(shape: CityRoofShape, Path: new () => Path2D = Path2D): Path2D {
+  const { outer, holes, hiddenEdge, omitOutline } = shape,
+    skipped = new Set(omitOutline);
+  if (hiddenEdge !== undefined) skipped.add(hiddenEdge);
+  if (!skipped.size) return shapePath(shape, Path);
   const path = new Path(),
     n = outer.length,
-    start = hiddenEdge + 1;
-  const first = outer[start % n];
-  path.moveTo(first.x, first.y);
-  for (let i = 1; i < n; i++) {
-    const p = outer[(start + i) % n];
-    path.lineTo(p.x, p.y);
+    start = (skipped.values().next().value ?? 0) + 1;
+  for (let i = 0; i < n; i++) {
+    const side = (start + i) % n;
+    if (skipped.has(side)) continue;
+    const a = outer[side],
+      b = outer[(side + 1) % n];
+    if (skipped.has((side + n - 1) % n)) path.moveTo(a.x, a.y);
+    path.lineTo(b.x, b.y);
+  }
+  for (const hole of holes) {
+    if (hole.length < 3) continue;
+    path.moveTo(hole[0].x, hole[0].y);
+    for (const p of hole.slice(1)) path.lineTo(p.x, p.y);
+    path.closePath();
   }
   return path;
 }
@@ -189,8 +201,8 @@ export function* drawPlanRoofsSteps(ctx: CanvasRenderingContext2D, b: CityBuildi
           }
         }
       }
-      if (!o.appearance.smoothRoofs && !roofs.snow?.[k]) {
-        ctx.stroke(shape.hiddenEdge === undefined ? path : (index.outlines[k] ??= splitPanOutline(shape.outer, shape.hiddenEdge, b.pathClass)));
+      if (!o.appearance.smoothRoofs && !roofs.snow?.[k] && !roofs.patch?.[k]) {
+        ctx.stroke(shape.hiddenEdge === undefined && !shape.omitOutline ? path : (index.outlines[k] ??= panOutline(shape, b.pathClass)));
       }
     }
     if (f.natural && item.marks) drawMillMarks(ctx, b, item, o);

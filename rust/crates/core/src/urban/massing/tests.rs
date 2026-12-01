@@ -12,8 +12,13 @@ fn a_roof_edit_keeps_the_authored_procedural_bodies_without_replacing_their_plan
     let shapes: Vec<Shape> = parts.iter().map(|(shape,_)|shape.clone()).collect();
     let arch = json!({"typology":"stone-house","roof":"gable","storeys":[2,2],"material":"stone"});
     let mut original = massing(&input(&parts,&arch,&[],"roof-edit"));
+    let volume = &mut original[0]["volumes"][0];
+    volume["pan_lines"] = json!([[[0,0.0,0.5]]]);
+    volume["pan_snow_sources"] = json!([[0.0,0.0,5.0,12.0,0.0,5.0,0.0,3.0,8.0]]);
     let rings: Vec<Value> = original.as_array().unwrap().iter().map(|piece|piece["volumes"].as_array().map(|volumes|json!(volumes.iter().map(|v|v["ring"].clone()).collect::<Vec<_>>())).unwrap_or(Value::Null)).collect();
     apply_edit(&mut original,&shapes,&json!({"overrides":{"roof":"RF-FLAT","floors":3}})).unwrap();
+    assert!(original[0]["volumes"][0].get("pan_lines").is_none());
+    assert!(original[0]["volumes"][0].get("pan_snow_sources").is_none());
     for (index,piece) in original.as_array().unwrap().iter().enumerate() {
         assert_eq!(piece["roof"],"flat"); assert_eq!(piece["floors"],3);
         if let Some(volumes)=piece["volumes"].as_array(){assert_eq!(json!(volumes.iter().map(|v|v["ring"].clone()).collect::<Vec<_>>()),rings[index]);}
@@ -23,17 +28,90 @@ fn a_roof_edit_keeps_the_authored_procedural_bodies_without_replacing_their_plan
     assert_eq!(original,retained);
 }
 
-/// A complex home: the wing takes its rule, the roofs are composed (the
-/// wing's pans run into the body) and every volume carries explicit pans.
-/// The same parts in simple mode keep the plain contract.
 #[test]
-fn a_complex_home_composes_its_roofs_and_a_simple_one_keeps_the_plain_contract() {
+fn a_floor_edit_lifts_composed_roofs_and_their_raised_details() {
+    let outline = rect(0.0, 0.0, 10.0, 8.0);
+    let minor = rect(4.0, 3.0, 5.0, 5.0);
+    let pan = json!([0,0,6,10,0,6,5,4,9]);
+    let gable = json!([0,0,6,0,8,6,0,4,9]);
+    let dormer = json!([4,3,8,5,3,8,4,4,8.5]);
+    let mut m = json!([{"volumes":[
+        {"ring":ring_json(&outline.outer),"floors":2,"eave_m":6.0,"rise_m":3,"roof":"gable","ridges":[],
+            "pans":[pan],"gables":[gable],"pan_snow_sources":[null,pan],"pan_lines":[[[0,0,1]]]},
+        {"ring":ring_json(&minor.outer),"floors":1,"base_m":7.0,"eave_m":8.0,"rise_m":0.5,"roof":"gable",
+            "pans":[dormer],"minor":true},
+    ]}]);
+    let lines = m[0]["volumes"][0]["pan_lines"].clone();
+    apply_edit(&mut m, &[outline], &json!({"overrides":{"floors":3}})).unwrap();
+    let main = &m[0]["volumes"][0];
+    assert_eq!(main["pans"], json!([[0,0,9.0,10,0,9.0,5,4,12.0]]));
+    assert_eq!(main["gables"], json!([[0,0,9.0,0,8,9.0,0,4,12.0]]));
+    assert_eq!(main["pan_snow_sources"], json!([null,[0,0,9.0,10,0,9.0,5,4,12.0]]));
+    assert_eq!(main["pan_lines"], lines);
+    assert_eq!(m[0]["eave_m"], 9.0);
+    let raised = &m[0]["volumes"][1];
+    assert_eq!(raised["floors"], 1);
+    assert_eq!(raised["base_m"], 10.0);
+    assert_eq!(raised["eave_m"], 11.0);
+    assert_eq!(raised["pans"], json!([[4,3,11.0,5,3,11.0,4,4,11.5]]));
+    assert!(raised.get("gables").is_none());
+}
+
+#[test]
+fn a_pitch_edit_recomposes_the_same_irregular_hip() {
+    let ring = vec![
+        Point { x: 0.0, y: 0.0 }, Point { x: 12.0, y: 0.0 },
+        Point { x: 10.0, y: 8.0 }, Point { x: 3.0, y: 8.0 },
+    ];
+    let shape = Shape { outer: ring.clone(), holes: vec![] };
+    let mut m = json!([{"volumes":[{"ring":ring_json(&ring),"floors":2,"eave_m":6.0,"rise_m":2.0,
+        "roof":"hip","ridges":[[4,4,7,4]],"pans":[]}]}]);
+    for pitch in [25.0, 45.0] {
+        apply_edit(&mut m, std::slice::from_ref(&shape), &json!({"overrides":{"roof_pitch_deg":pitch}})).unwrap();
+        let v = &m[0]["volumes"][0];
+        assert_eq!(v["ring"], ring_json(&ring));
+        assert_eq!(v["roof"], "hip");
+        assert_eq!(v["pans"].as_array().unwrap().len(), 4);
+        assert!(v.get("gables").is_none());
+    }
+    assert!(m[0]["rise_m"].as_f64().unwrap() > 2.0);
+}
+
+#[test]
+fn unequal_floor_changes_rebuild_a_roof_join_with_its_original_overhang() {
+    let house = rect(0.0, 0.0, 12.0, 6.0);
+    let wing = rect(2.0, 6.0, 6.0, 12.0);
+    let volume = |shape: &Shape, floors: u32, eave: f64, axis: [f64; 2]| json!({"volumes":[{
+        "ring":ring_json(&shape.outer),"floors":floors,"eave_m":eave,"rise_m":2.0,
+        "roof":"gable","ridges":[],"pans":[],
+        "roof_input":[axis[0],axis[1],1.0,0.0,2.0,0.25],
+    }]});
+    let mut m = json!([volume(&house, 2, 6.0, [1.0, 0.0]), volume(&wing, 1, 2.6, [0.0, 1.0])]);
+    apply_edit(&mut m, &[house, wing], &json!({"overrides":{"floors":3}})).unwrap();
+    let first = &m[0]["volumes"][0];
+    let second = &m[1]["volumes"][0];
+    assert_eq!(first["eave_m"], 9.0);
+    assert_eq!(second["eave_m"], 7.8);
+    assert!(first["pans"].as_array().unwrap().iter().any(|pan| pan.as_array().unwrap().chunks(3)
+        .any(|p| p[1].as_f64().unwrap() < -0.2)));
+    assert!(second["pans"].as_array().unwrap().iter().any(|pan| pan.as_array().unwrap().chunks(3)
+        .any(|p| p[1].as_f64().unwrap() < 5.9)), "{m}");
+    assert_eq!(second["roof_input"][5], 0.25);
+}
+
+/// A wing needs a roof junction in both modes. A standalone rectangular
+/// dwelling in simple mode can still carry just the ridge.
+#[test]
+fn both_plan_modes_compose_touching_roofs_and_simple_rectangles_keep_their_ridge() {
     let parts = [(rect(0.0, 0.0, 12.0, 6.0), "building"), (rect(1.0, 6.0, 5.5, 12.0), "wing")];
     let arch = json!({"typology":"stone-house","roof":"gable","storeys":[2,2],"material":"stone"});
     let fronts = [[Point { x: 0.0, y: 0.0 }, Point { x: 12.0, y: 0.0 }]];
     let simple = massing(&Input { zone: "village", ..input(&parts, &arch, &fronts, "home") });
     let volumes = |m: &Value| -> Vec<Value> { m.as_array().unwrap().iter().flat_map(|p| p["volumes"].as_array().cloned().unwrap_or_default()).collect() };
-    assert!(volumes(&simple).iter().all(|v| v.get("pans").is_none() && v.get("base_m").is_none()));
+    assert!(volumes(&simple).iter().any(|v| v["pans"].as_array().is_some_and(|p| !p.is_empty())));
+    assert!(volumes(&simple).iter().all(|v| v.get("minor").is_none()));
+    let rectangle = massing(&input(&parts[..1], &arch, &fronts, "home"));
+    assert!(volumes(&rectangle).iter().all(|v| v.get("pans").is_none()));
     let complex = massing(&Input { zone: "village", complex: true, ..input(&parts, &arch, &fronts, "home") });
     let vols = volumes(&complex);
     let pitched: Vec<&Value> = vols.iter().filter(|v| v["roof"] != "flat").collect();
@@ -116,6 +194,110 @@ fn gabled_row_house_turns_its_gable_to_the_street() {
     assert!(dy.abs() > 6.0 && dx.abs() < 0.5, "{m}");
     let floors = m[0]["floors"].as_u64().unwrap();
     assert!((2..=4).contains(&floors), "{m}");
+}
+
+#[test]
+fn rotated_roof_follows_its_wall_and_uses_the_matching_corner_access() {
+    let theta: f64 = 0.63;
+    let (s, c) = theta.sin_cos();
+    let at = |x: f64, y: f64| Point { x: 30.0 + c * x - s * y, y: -15.0 + s * x + c * y };
+    let ring = [at(0.0, 0.0), at(10.0, 0.0), at(10.0, 7.0), at(0.0, 7.0)];
+    let fronts = [
+        [at(0.0, 15.0), at(0.0, 22.0)],
+        [at(-0.2, 0.0), at(-0.2, 3.0)],
+        [at(0.0, -0.5), at(10.0, -1.0)],
+    ];
+    let front = frontage(&ring, &fronts, 1.5).expect("street beside the front wall");
+    assert!((front.axis.x - c).abs() < 1e-8 && (front.axis.y - s).abs() < 1e-8);
+    let eaves_to_street = roof_axis(&ring, "gable", Some(front), false);
+    let gable_to_street = roof_axis(&ring, "gable", Some(front), true);
+    assert!((eaves_to_street.x - c).abs() < 1e-8 && (eaves_to_street.y - s).abs() < 1e-8);
+    assert!((gable_to_street.x + s).abs() < 1e-8 && (gable_to_street.y - c).abs() < 1e-8);
+    assert!(roofing::rectangular_eaves(&ring, gable_to_street));
+
+    let wing = [at(-6.0, 0.0), at(-0.5, 0.0), at(-0.5, 6.0), at(-6.0, 6.0)];
+    assert!(frontage(&wing, &fronts, 1.5).is_some_and(|f| f.axis.x.abs() < c));
+    let rear = [at(1.0, 8.0), at(9.0, 8.0), at(9.0, 13.0), at(1.0, 13.0)];
+    assert!(frontage(&rear, &fronts, 1.5).is_none());
+    let a = [at(0.0, 0.0), at(5.0, 0.0)];
+    let b = [at(0.0, 0.0), at(0.0, 5.0)];
+    let preferred = frontage(&ring, &[a, b], 1.5).unwrap().axis;
+    let reordered = frontage(&ring, &[b, a], 1.5).unwrap().axis;
+    assert_eq!((preferred.x, preferred.y), (reordered.x, reordered.y));
+}
+
+#[test]
+fn deeply_skewed_plans_keep_their_walls_in_both_roof_modes() {
+    let ring = vec![
+        Point { x: 0.0, y: 0.0 },
+        Point { x: 10.0, y: 0.0 },
+        Point { x: 13.0, y: 7.0 },
+        Point { x: 7.0, y: 9.0 },
+    ];
+    let fronts = [[ring[0], ring[1]]];
+    let parts = [(Shape { outer: ring.clone(), holes: vec![] }, "building")];
+    let arch = json!({"roof":"gable","typology":"gabled-row-house","storeys":[2,2],"material":"timber"});
+    let axis = roof_axis(&ring, "gable", frontage(&ring, &fronts, 1.5), true);
+    assert_eq!(fitted_kind(&ring, "gable", axis), "hip");
+    assert_eq!(fitted_kind(&ring, "gambrel", axis), "hip");
+    assert!(!roofing::rectangular_eaves(&ring, axis));
+    for complex in [false, true] {
+        let m = massing(&Input { complex, ..input(&parts, &arch, &fronts, "a") });
+        let volume = &m[0]["volumes"][0];
+        assert_eq!(volume["ring"], ring_json(&ring));
+        assert_eq!(volume["roof"], "hip");
+        assert!(volume["rise_m"].as_f64().unwrap() > 0.05, "{m}");
+    }
+}
+
+#[test]
+fn turning_a_home_preserves_its_roof_forms_and_heights() {
+    let arch = json!({"roof":"gable","typology":"stone-house","storeys":[2,2],"material":"stone"});
+    let cases = [
+        ("Rectangle", vec![(rect(0.0, 0.0, 12.0, 7.0), "building")]),
+        ("Trapeze", vec![(shape(&[(0.0, 0.0), (12.0, 0.0), (10.0, 7.0), (4.0, 8.0)]), "building")]),
+        ("L", vec![(rect(0.0, 0.0, 12.0, 6.0), "building"), (rect(1.0, 6.0, 5.5, 12.0), "wing")]),
+    ];
+    let mut fixtures = Vec::new();
+    let mut differences = Vec::new();
+    for (name, original) in cases {
+        for complex in [false, true] {
+            let mut reference = None;
+            for degrees in [0_u32, 25, 45] {
+                let (s, c) = (degrees as f64).to_radians().sin_cos();
+                let turn = |p: &Point| Point { x: 120.0 + c*p.x - s*p.y, y: 80.0 + s*p.x + c*p.y };
+                let parts: Vec<_> = original.iter().map(|(r, label)| (Shape { outer: r.outer.iter().map(turn).collect(), holes: vec![] }, *label)).collect();
+                let fronts = [[turn(&Point { x: 0.0, y: -0.3 }), turn(&Point { x: 12.0, y: -0.9 })]];
+                let m = massing(&Input { complex, ..input(&parts, &arch, &fronts, "home") });
+                if name == "Trapeze" && complex {
+                    let volumes = m[0]["volumes"].as_array().unwrap();
+                    assert!(volumes.iter().any(|v| v["minor"] == true && v["roof"] == "flat"), "trapezoid chimney, {degrees} degrees");
+                    for v in volumes.iter().filter(|v| v["minor"] == true) {
+                        for p in v["ring"].as_array().unwrap() {
+                            let p = Point { x: p[0].as_f64().unwrap(), y: p[1].as_f64().unwrap() };
+                            assert!(depth_in(&parts[0].0.outer, p) > 0.02, "uncovered roof detail at {p:?}, {degrees} degrees");
+                        }
+                    }
+                }
+                let signature: Vec<_> = m.as_array().unwrap().iter().flat_map(|piece| piece["volumes"].as_array().unwrap()).map(|v| {
+                    (v["roof"].clone(), v["eave_m"].clone(), v["rise_m"].clone(), v["minor"].clone())
+                }).collect();
+                if let Some(expected) = &reference {
+                    if &signature != expected {
+                        differences.push(format!("{name}, complex={complex}, {degrees}°: {signature:?} (0°: {expected:?})"));
+                    }
+                } else {
+                    reference = Some(signature);
+                }
+                fixtures.push(json!({"name":name, "degrees":degrees, "complex":complex,
+                    "footprint":parts.iter().map(|(shape,_)| shape).collect::<Vec<_>>(), "massing":m, "front":fronts[0]}));
+            }
+        }
+    }
+    if let Ok(path) = std::env::var("ROOF_ROTATIONS_OUT") {
+        std::fs::write(path, serde_json::to_vec(&fixtures).unwrap()).unwrap();
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 #[test]

@@ -54,24 +54,23 @@ async function prepare() {
   } catch {
     throw new Error('wasm-pack est requis. Installez Rust/rustup puis exécutez cargo install wasm-pack --locked; la toolchain et la cible wasm32 sont définies dans rust/rust-toolchain.toml.');
   }
-  // The single-thread packages (rust/target) and the threads package (its own target dir, std
-  // rebuilt) share no build directory: they compile at the same time, with the same commands and
-  // outputs as one after the other. Their final fat-LTO links are single-threaded each.
+  // The single-thread packages and the threads package (std rebuilt) have separate target dirs
+  // (rust/scripts/wasmVariants.mjs): they compile at the same time, with the same outputs as one
+  // after the other. --wasm-dev builds the incremental, less optimised `wasm-dev` packages for
+  // iterating in the browser; never publish them.
+  const dev = flags.includes('--wasm-dev');
   const singleThread = (async () => {
-    for (const [crate, output] of [
-      ['wasm', 'wasm'],
-      ['houses-wasm', 'houses'],
-    ]) {
-      console.log(`Préparation V2 · Rust ${crate} → WASM release (${output})…`);
-      await run(wasmPack, ['build', `crates/${crate}`, '--target', 'web', '--out-dir', `../../pkg/${output}`, '--release', '--no-opt'], rust);
+    for (const crate of ['wasm', 'houses-wasm']) {
+      console.log(`V2 preparation · Rust ${crate} → WASM single thread…`);
+      await buildWasmVariant('single', { crate, dev });
     }
   })();
   // Browsers prefer the shared-memory package (pkg/wasm-threads) when the page is cross-origin
   // isolated (COOP/COEP or coi-serviceworker.js) and fall back to pkg/wasm otherwise. Always rebuilt,
   // so a fresh checkout (web deploy) ships it and workers never run an older Rust schema.
-  // --no-threads skips it (the desktop app generates with the native engine and is not isolated)
-  // and removes any stale package so the bundle cannot pick it up.
-  const threads = flags.includes('--no-threads') ? rm(join(rust, 'pkg/wasm-threads'), { recursive: true, force: true }) : (console.log('V2 preparation · Rust wasm → WASM threads (shared memory, rayon pool)…'), buildWasmVariant('threads'));
+  // --no-threads skips it (the desktop app generates with the native engine and is not isolated;
+  // when iterating, it halves the build) and removes any stale package so the bundle cannot pick it up.
+  const threads = flags.includes('--no-threads') ? rm(join(rust, 'pkg/wasm-threads'), { recursive: true, force: true }) : (console.log('V2 preparation · Rust wasm → WASM threads (shared memory, rayon pool)…'), buildWasmVariant('threads', { dev }));
   // Wait for both before failing, so a failed side never leaves the other compiling unattended.
   const results = await Promise.allSettled([singleThread, threads]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;

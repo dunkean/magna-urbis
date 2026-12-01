@@ -29,6 +29,8 @@ export interface RuralPlan {
   outbuildings?: number;
   /** Cultivated budget = settled people x base ha per head x (1 + cropSurplus); 0 = subsistence (Rust default 0.2). */
   cropSurplus?: number;
+  climate?: string;
+  activityReserve?: Region[];
 }
 export interface SoilGrid {
   w: number;
@@ -37,6 +39,8 @@ export interface SoilGrid {
   x0: number;
   y0: number;
   data: Float32Array;
+  normalized?: boolean;
+  drainage?: Float32Array;
 }
 export type RuralSoil = ((x: number, y: number) => number) & { landuseGrid?: SoilGrid };
 type Output = { layer: LandUseLayer; stats: Record<string, number> };
@@ -81,6 +85,7 @@ const urban = (u?: UrbanLayer, appearance = false): unknown => {
     sites: appearance ? u.sites?.map(s => ({ role: s.role, lot: s.lot })) : undefined,
   };
 };
+type LanduseRiver = TerrainLayer['rivers'][number] & { seasonal?: boolean; perennial?: boolean };
 function geometry(w: World, appearance = false): unknown {
   return {
     site: w.site && { center: w.site.center, reserveRadius: w.site.reserveRadius },
@@ -92,7 +97,10 @@ function geometry(w: World, appearance = false): unknown {
       coastline: w.terrain.coastline,
       islands: w.terrain.islands,
       lakes: w.terrain.lakes,
-      rivers: w.terrain.rivers.map(r => ({ path: r.path, width: r.width, main: r.main, edgeFed: r.edgeFed })),
+      rivers: w.terrain.rivers.map((r: LanduseRiver) => ({
+        path: r.path, width: r.width, main: r.main, edgeFed: r.edgeFed,
+        source: r.source, seasonal: r.seasonal, perennial: r.perennial,
+      })),
       // The drawn water domains: the land use is cut by them (landuse ground::water_regions).
       ...(w.terrain.waterGeometry ? { water: w.terrain.waterGeometry } : {}),
     },
@@ -176,24 +184,24 @@ export function decodeLanduse<T>(bytes: Uint8Array): T {
 function base(t: TerrainLayer, root: Rng, biome: string | undefined): Record<string, unknown> {
   return { seed: root.seedKey, w: t.height.w, h: t.height.h, cell: t.height.cell, biome: biomeName(biome), seaLevel: t.seaLevel, seaFraction: t.seaFraction };
 }
-function ruralRequest(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil) {
+function ruralRequest(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil | SoilGrid) {
   const t = world.terrain,
     fields = world.site!.fields,
-    soil = soilField?.landuseGrid,
+    soil = typeof soilField === 'function' ? soilField.landuseGrid : soilField,
     travel = world.site!.travel;
   if (soilField && !soil) throw new Error('A rural soil sampler must expose its source landuseGrid.');
-  const { naturalForest, ...scalars } = plan ?? {};
+  const { naturalForest, climate, ...scalars } = plan ?? {};
   return request(
     {
       ...base(t, root, world.options.biome),
       operation: 'rural',
       mapSize: world.mapSize,
-      options: { mapSize: world.options.mapSize, size: world.options.size, culture: world.options.culture, relief: world.options.relief },
+      options: { mapSize: world.options.mapSize, size: world.options.size, culture: world.options.culture, relief: world.options.relief, climate },
       geometry: geometry(world),
       plan: plan && scalars,
       mainRoads,
       stripLod,
-      soilContext: soil && { w: soil.w, h: soil.h, cell: soil.cell, x0: soil.x0, y0: soil.y0 },
+      soilContext: soil && { w: soil.w, h: soil.h, cell: soil.cell, x0: soil.x0, y0: soil.y0, normalized: soil.normalized },
       travelFrom: travel?.from,
     },
     [
@@ -206,6 +214,7 @@ function ruralRequest(world: World, root: Rng, mainRoads?: number, stripLod?: { 
       ['dSea', fields.dSea],
       ...(naturalForest ? [['naturalForest', naturalForest] as const] : []),
       ...(soil ? [['soil', soil.data] as const] : []),
+      ...(soil?.drainage ? [['soilDrainage', soil.drainage] as const] : []),
     ],
   );
 }
@@ -261,10 +270,10 @@ async function run<T>(r: ReturnType<typeof request>, runtime: ExecutionRuntime):
   return decodeLanduse<T>(wasm.landuse_stage(r.header, r.planes));
 }
 /** Synchronous classic pipeline and fixtures use the same Rust stage through WASM. */
-export function generateRural(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil): Output {
+export function generateRural(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil | SoilGrid): Output {
   return sync(ruralRequest(world, root, mainRoads, stripLod, plan, soilField));
 }
-export function generateRuralNative(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil, runtime = executionRuntime): Promise<Output> {
+export function generateRuralNative(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil | SoilGrid, runtime = executionRuntime): Promise<Output> {
   return run(ruralRequest(world, root, mainRoads, stripLod, plan, soilField), runtime);
 }
 export function generateNaturalCover(terrain: TerrainLayer, biome: string | undefined, root: Rng, naturalForest?: Float32Array): LandUseLayer {

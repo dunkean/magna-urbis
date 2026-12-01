@@ -37,6 +37,8 @@ export interface CityGlPolygons {
   features: Uint32Array;
   /** Optional outer-ring side to omit from the outline, stored as index + 1 (0 draws all sides). */
   hiddenEdges?: Uint8Array;
+  /** 1 at each starting vertex whose outgoing outline side is omitted. */
+  omitOutline?: Uint8Array;
 }
 
 class Grow<T extends Float32Array | Uint32Array> {
@@ -63,6 +65,7 @@ export class CityGlPacker {
   private polys = new Grow(new Uint32Array(64));
   private features = new Grow(new Uint32Array(64));
   private hiddenEdges?: Map<number, number>;
+  private omitOutline?: number[];
   constructor(readonly origin: Point) {
     this.rings.push(0);
     this.polys.push(0);
@@ -77,6 +80,8 @@ export class CityGlPacker {
    * a repeated closing point is dropped (earcut and the outlines close rings). */
   add(shape: CityRoofShape, feature: number): void {
     if (!shape?.outer || shape.outer.length < 3) return;
+    const start = this.vertexCount,
+      outerRing = this.rings.length - 1;
     let added = 0;
     for (const ring of [shape.outer, ...(shape.holes ?? [])]) {
       if (!ring || ring.length < 3) continue;
@@ -95,15 +100,24 @@ export class CityGlPacker {
     }
     if (!added) return;
     if (shape.hiddenEdge !== undefined) (this.hiddenEdges ??= new Map()).set(this.polygonCount, shape.hiddenEdge + 1);
+    if (shape.omitOutline?.length) {
+      const end = this.rings.data[outerRing + 1] - start;
+      for (const i of shape.omitOutline) if (i < end) (this.omitOutline ??= []).push(start + i);
+    }
     this.polys.push(this.rings.length - 1);
     this.features.push(feature);
   }
   done(): CityGlPolygons {
-    const packed = { coords: this.coords.done(), rings: this.rings.done(), polys: this.polys.done(), features: this.features.done() };
-    if (!this.hiddenEdges) return packed;
-    const hiddenEdges = new Uint8Array(this.polygonCount);
-    for (const [polygon, edge] of this.hiddenEdges) hiddenEdges[polygon] = edge;
-    return { ...packed, hiddenEdges };
+    const packed: CityGlPolygons = { coords: this.coords.done(), rings: this.rings.done(), polys: this.polys.done(), features: this.features.done() };
+    if (this.hiddenEdges) {
+      packed.hiddenEdges = new Uint8Array(this.polygonCount);
+      for (const [polygon, edge] of this.hiddenEdges) packed.hiddenEdges[polygon] = edge;
+    }
+    if (this.omitOutline) {
+      packed.omitOutline = new Uint8Array(this.vertexCount);
+      for (const i of this.omitOutline) packed.omitOutline[i] = 1;
+    }
+    return packed;
   }
 }
 
@@ -118,7 +132,7 @@ export interface CityGlTriangulation {
   polyLines: Uint32Array;
 }
 /** Triangulate polygons [from, to) of a packing. Vertex indices are global. */
-type PolygonSlice = Pick<CityGlPolygons, 'coords' | 'rings' | 'polys' | 'hiddenEdges'>;
+type PolygonSlice = Pick<CityGlPolygons, 'coords' | 'rings' | 'polys' | 'hiddenEdges' | 'omitOutline'>;
 export function triangulatePolygons(p: PolygonSlice, from = 0, to = p.polys.length - 1): CityGlTriangulation {
   const tri = new Grow(new Uint32Array(1 << 14)),
     lin = new Grow(new Uint32Array(1 << 14));
@@ -145,7 +159,7 @@ export function triangulatePolygons(p: PolygonSlice, from = 0, to = p.polys.leng
       const a = p.rings[r],
         b = p.rings[r + 1];
       for (let i = a; i < b; i++) {
-        if (i === hidden) continue;
+        if (i === hidden || p.omitOutline?.[i]) continue;
         lin.data[lin.length++] = i;
         lin.data[lin.length++] = i + 1 < b ? i + 1 : a;
       }
@@ -186,7 +200,7 @@ export function slicePolygons(p: CityGlPolygons, from: number, to: number): Poly
     polys = new Uint32Array(to - from + 1);
   for (let r = r0; r <= r1; r++) rings[r - r0] = p.rings[r] - v0;
   for (let q = from; q <= to; q++) polys[q - from] = p.polys[q] - r0;
-  return { coords: p.coords.slice(v0 * 2, v1 * 2), rings, polys, hiddenEdges: p.hiddenEdges?.slice(from, to), vertexOffset: v0 };
+  return { coords: p.coords.slice(v0 * 2, v1 * 2), rings, polys, hiddenEdges: p.hiddenEdges?.slice(from, to), omitOutline: p.omitOutline?.slice(v0, v1), vertexOffset: v0 };
 }
 /** Concatenate slice results (in order), shifting each by its vertex offset. */
 export function mergeTriangulations(parts: Array<{ result: CityGlTriangulation; vertexOffset: number }>): CityGlTriangulation {

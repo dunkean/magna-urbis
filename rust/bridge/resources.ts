@@ -24,6 +24,8 @@ export interface ResourceAnchor {
   annual_t: number;
   season_mask: number;
 }
+export type ResourceSoilPayload = Pick<ResourcePayload, 'nx' | 'ny' | 'cell' | 'x0' | 'y0' | 'fields'>;
+
 export interface ResourcePayload {
   version: number;
   nx: number;

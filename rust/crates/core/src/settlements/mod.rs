@@ -497,6 +497,10 @@ impl Terrain {
             )
         })
     }
+    pub fn cached_soil(&self) -> Option<crate::resources::export::SoilPayload> {
+        self.resources.get().map(crate::resources::ResourceFields::soil_payload)
+    }
+
     pub fn set_urban_geometry(
         &mut self,
         input: crate::urban::VectorGeography,

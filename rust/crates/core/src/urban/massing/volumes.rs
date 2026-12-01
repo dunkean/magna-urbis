@@ -36,14 +36,38 @@ pub(super) struct Vol {
     pub(super) eaves: Option<f64>,
     /// Composed roof (`forms::roof`): visible pans, and wall faces above the wall top.
     pub(super) pans: Option<Vec<Vec<[f64; 3]>>>,
+    /// Optional architectural outline and unclipped mantle source, aligned with the visible pans.
+    pub(super) pan_lines: Vec<Option<Vec<(usize, f64, f64)>>>,
+    pub(super) pan_snow_sources: Vec<Option<Vec<[f64; 3]>>>,
+    /// Axis x/y, side sign, eave offset, rise and overhang supplied to the
+    /// roof solver. The offset is measured from the displayed wall top.
+    pub(super) roof_input: Option<[f64; 6]>,
     pub(super) gables: Vec<Vec<[f64; 3]>>,
     /// Small decorative volume (chimney, dormer, porch).
     pub(super) minor: bool,
     /// `none` | `door` | "" (windows by storey).
     pub(super) openings: &'static str,
 }
+fn face_json(face: &[[f64; 3]]) -> Value {
+    Value::Array(face.iter().flat_map(|p| p.iter().map(|&c| json!(round2(c)))).collect())
+}
 fn faces_json(faces: &[Vec<[f64; 3]>]) -> Value {
-    Value::Array(faces.iter().map(|f| Value::Array(f.iter().flat_map(|p| p.iter().map(|&c| json!(round2(c)))).collect())).collect())
+    Value::Array(faces.iter().map(|face| face_json(face)).collect())
+}
+pub(super) fn write_roof_faces(
+    v: &mut Value, pans: &[Vec<[f64; 3]>], lines: &[Option<Vec<(usize, f64, f64)>>],
+    snow_sources: &[Option<Vec<[f64; 3]>>], gables: &[Vec<[f64; 3]>],
+) {
+    let obj = v.as_object_mut().expect("native roof volume");
+    obj.insert("pans".into(), faces_json(pans));
+    for key in ["pan_lines", "pan_snow_sources", "gables"] { obj.remove(key); }
+    if lines.iter().any(Option::is_some) { obj.insert("pan_lines".into(), json!(lines)); }
+    if snow_sources.iter().any(Option::is_some) {
+        obj.insert("pan_snow_sources".into(), Value::Array(snow_sources.iter()
+            .map(|source| source.as_ref().map_or(Value::Null, |face| face_json(face)))
+            .collect()));
+    }
+    if !gables.is_empty() { obj.insert("gables".into(), faces_json(gables)); }
 }
 impl Vol {
     /// Whether `forms::roof` composes this volume's roof: a pitched kind on a
@@ -62,6 +86,9 @@ impl Vol {
         for p in self.pans.iter_mut().flatten().chain(self.gables.iter_mut()).flatten() {
             p[2] += d;
         }
+        for p in self.pan_snow_sources.iter_mut().flatten().flatten() {
+            p[2] += d;
+        }
     }
     pub(super) fn json(&self) -> Value {
         let mut v = json!({"ring":ring_json(&self.ring),"floors":self.n,"eave_m":round2(self.eave),"rise_m":round2(self.roof.rise),
@@ -70,11 +97,9 @@ impl Vol {
             v["base_m"] = json!(round2(self.base));
         }
         if let Some(pans) = &self.pans {
-            v["pans"] = faces_json(pans);
-            if !self.gables.is_empty() {
-                v["gables"] = faces_json(&self.gables);
-            }
+            write_roof_faces(&mut v, pans, &self.pan_lines, &self.pan_snow_sources, &self.gables);
         }
+        if let Some(input) = self.roof_input { v["roof_input"] = json!(input); }
         if self.form_roof != self.roof.kind {
             v["roof_form"] = json!(self.form_roof);
         }

@@ -17,6 +17,7 @@ import { detailedHouseFront } from './houseFronts';
 import { craftedRoofRoom } from './craftedRoofRoom';
 import { craftedIndianMassing } from './craftedIndianMassing';
 import { compactRoofFittings } from './craftedRoofFitting';
+import { splitRoofOutline } from './roofOutline';
 
 export type BuildingVector = [number, number, number];
 export interface OverviewVolume extends ArchitectureVolume {
@@ -58,7 +59,29 @@ function faceTriangles(mesh: RoofMesh, face: RoofMesh['faces'][number]): number[
 function emitRoofFaces(mesh: RoofMesh, materials: MaterialSlots, emit: (triangle: BuildingTriangle) => void, start = 0, end = mesh.faces.length, exterior = false): void {
   for (let f = start; f < end && f < mesh.faces.length; f++) {
     const face = mesh.faces[f],
-      { hiddenEdge } = face;
+      { hiddenEdge, lines } = face;
+    if (lines) {
+      // Composed fragments are convex. Keep every outline split in the
+      // triangulation so the per-side ink can end inside a collinear edge.
+      const { points, omitOutline } = splitRoofOutline(
+        face.vertices.map(i => mesh.vertices[i]),
+        lines,
+        (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }),
+      );
+      const centre = points.reduce<BuildingVector>((c, p) => [c[0] + p.x / points.length, c[1] + p.y / points.length, c[2] + p.z / points.length], [0, 0, 0]);
+      let omit = 0;
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i],
+          b = points[(i + 1) % points.length],
+          hidden = omitOutline[omit] === i;
+        if (hidden) omit++;
+        if (a.x === b.x && a.y === b.y) continue;
+        const triangle: BuildingTriangle = { points: [centre, [a.x, a.y, a.z], [b.x, b.y, b.z]], normal: face.normal, materials, material: face.material, surface: exterior && face.kind === 'gable' ? 'wall' : 'roof', roofInk: hidden ? 0 : 1 };
+        if (face.entrance) triangle.entrance = true;
+        emit(triangle);
+      }
+      continue;
+    }
     const triangles = faceTriangles(mesh, face);
     for (let i = 0; i + 2 < triangles.length; i += 3) {
       const points = triangles.slice(i, i + 3).map(index => mesh.vertices[index]);
@@ -82,6 +105,8 @@ export interface BuildingTriangle {
   entrance?: true;
   /** Side from this vertex to the next, internal to a roof pan. */
   hiddenEdge?: number;
+  /** Architectural roof ink, on the three sides opposite vertices 0 through 2. */
+  roofInk?: number;
   ground?: [number, number, number];
   lateral?: [Point, Point, Point];
 }

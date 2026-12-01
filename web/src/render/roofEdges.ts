@@ -18,12 +18,13 @@ export function roofEdgeMasks(triangles: readonly BuildingTriangle[], wallCap = 
   const masks = new Uint8Array(triangles.length);
   const edges = new Map<string, { face: number; bit: number }>();
   for (let face = 0; face < triangles.length; face++) {
-    const { surface, normal, points, material, materials, hiddenEdge } = triangles[face],
+    const { surface, normal, points, material, materials, hiddenEdge, roofInk } = triangles[face],
       id = material ?? materials.cladding;
     if (surface !== 'roof' || normal[2] <= 0.001 || /^city3d:(tree|road|water)|^city3d:detail:stone-wall-/.test(id) || (!wallCap && id.startsWith('city3d:wall') && !isRim(triangles[face]))) continue;
     const keys = points.map(p => p.map(v => Math.round(v * 1000)).join(','));
     const length = Math.hypot(...normal);
-    masks[face] = 7;
+    // Composed pan fragments carry their architectural ink; matching only drops coplanar seams and marks inner widths.
+    masks[face] = roofInk ?? 7;
     for (let i = 0; i < 3; i++) {
       const start = (i + 1) % 3,
         bit = 1 << i;
@@ -45,7 +46,7 @@ export function roofEdgeMasks(triangles: readonly BuildingTriangle[], wallCap = 
         masks[face] &= ~(bit | (bit << 3));
       } else if (splitWidths) {
         masks[first.face] |= (masks[first.face] & first.bit) << 3;
-        masks[face] |= bit << 3;
+        masks[face] |= (masks[face] & bit) << 3;
       }
     }
   }

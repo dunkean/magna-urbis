@@ -89,6 +89,63 @@ describe('terraced plan roofs', () => {
   });
 });
 
+describe('pitched courtyard roofs', () => {
+  const rectangle = (x0: number, y0: number, x1: number, y1: number): P[] => [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+  const fit = (shape: { outer: P[]; holes: P[][] }) => {
+    const m = piece({ roof: 'ring' });
+    const faces = planRoof([shape], [m]);
+    expect(faces).toEqual(buildingRoof([shape], [m]));
+    const points = faces.flatMap(f => f.points);
+    expect(Math.max(...points.map(p => p.z))).toBeCloseTo(9, 8);
+    expect(faces.reduce((sum, f) => sum + Math.abs(area(f.points)), 0)).toBeCloseTo(Math.abs(area(shape.outer)) - shape.holes.reduce((sum, h) => sum + Math.abs(area(h)), 0), 6);
+    for (const outline of [shape.outer, ...shape.holes]) for (const p of outline) expect(points.some(q => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6 && Math.abs(q.z - 6) < 1e-6)).toBe(true);
+    for (const f of faces) {
+      expect(f.normal[2]).toBeGreaterThan(0);
+      const sample = f.points.reduce((p, q) => ({ x: p.x + q.x / f.points.length, y: p.y + q.y / f.points.length }), { x: 0, y: 0 });
+      expect(inside(sample, shape.outer) && !shape.holes.some(h => inside(sample, h))).toBe(true);
+    }
+    return faces;
+  };
+  it('joins roofs over an offset court in the axes of a rotated building', () => {
+    const rotate = (p: P): P => ({ x: 125 + 0.8 * p.x - 0.6 * p.y, y: -79 + 0.6 * p.x + 0.8 * p.y });
+    const faces = fit({ outer: rectangle(0, 0, 22, 18).map(rotate), holes: [rectangle(3, 5, 14, 14).reverse().map(rotate)] });
+    expect(faces.filter(f => f.lines?.length).length).toBeGreaterThan(4);
+  });
+  it('covers the occupied plan around multiple courts, including a concave outer wall', () => {
+    const holes = [rectangle(2, 4, 7, 12), rectangle(11, 3, 17, 7)];
+    fit({ outer: rectangle(0, 0, 22, 18), holes });
+    const shape = {
+      outer: [
+        { x: 0, y: 0 },
+        { x: 22, y: 0 },
+        { x: 22, y: 10 },
+        { x: 18, y: 10 },
+        { x: 18, y: 18 },
+        { x: 0, y: 18 },
+      ],
+      holes,
+    };
+    const rotate = (p: P): P => ({ x: 100 + 0.6 * p.x - 0.8 * p.y, y: 180 + 0.8 * p.x + 0.6 * p.y });
+    const before = fit(shape);
+    const after = fit({ outer: shape.outer.map(rotate), holes: holes.map(h => h.map(rotate)) });
+    expect(after).toHaveLength(before.length);
+    before.forEach((face, i) =>
+      face.points.forEach((p, j) => {
+        const actual = after[i].points[j],
+          expected = rotate(p);
+        expect(actual.x).toBeCloseTo(expected.x, 6);
+        expect(actual.y).toBeCloseTo(expected.y, 6);
+        expect(actual.z).toBeCloseTo(p.z, 6);
+      }),
+    );
+  });
+});
+
 /** Random convex trapezoid / slanted quad with a ridge along its long axis, strictly inside. */
 function quad() {
   const w = 8 + rnd() * 10,

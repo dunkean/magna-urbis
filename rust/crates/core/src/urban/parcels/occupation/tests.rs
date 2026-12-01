@@ -185,6 +185,174 @@ fn tissue(op: &str, typology: &str) -> Morph {
 }
 
 #[test]
+fn ordinary_urban_homes_mix_frontage_orientations_at_equal_area() {
+    use crate::urban::massing::{Input, massing};
+
+    let mut gabled = tissue("streetFrontRow", "gabled-row-house");
+    gabled.value["arch"]["roof"] = json!("gable");
+    gabled.value["sideGap"] = json!({"core":[1.5, 1.5]});
+    gabled.value["plotOp"] = json!("frontage");
+    gabled.value["_backBuildings"] = json!(0.0);
+    let mut hipped = gabled.clone();
+    hipped.value["arch"]["roof"] = json!("hip");
+    let p = lot(rectangle(0.0, 0.0, 28.0, 32.0), [Point { x: 0.0, y: 0.0 }, Point { x: 28.0, y: 0.0 }], 0.6);
+    let fronts = [p.front.unwrap()];
+    let public_front = unit(sub(fronts[0][1], fronts[0][0]));
+    let direction = |axis: Option<Point>| match axis.filter(|&axis| length(axis) > 1e-6) {
+        Some(axis) if dot(unit(axis), public_front).abs() >= 0.999 => 0,
+        Some(axis) if dot(unit(axis), public_front).abs() <= 0.045 => 1,
+        _ => 2,
+    };
+    let mut deep = [0; 2];
+    let mut switched = 0;
+    let mut walls = [[0; 3]; 2];
+    let mut ridges = [[0; 3]; 2];
+    for k in 0..96 {
+        let seed = format!("urban-frontage-{k}");
+        let mut stats = [(0.0, 0.0); 2];
+        for (i, morph) in [&gabled, &hipped].into_iter().enumerate() {
+            let o = home(morph, "dwelling.house", &seed);
+            let (parts, _) = preview_parts(&p, &o);
+            let body_i = parts.iter().position(|(_, label)| *label == "building").unwrap();
+            let body = &parts[body_i].0;
+            let frame = Site::new(&p, &o, None).unwrap().main;
+            let (s0, s1, t0, t1) = frame.range(&body.outer);
+            let (w, d) = (s1 - s0, t1 - t0);
+            let ratio = w.max(d) / w.min(d);
+            assert!((1.27..=1.61).contains(&ratio), "{seed}: {w} × {d}");
+            assert!((area(body) - w * d).abs() < 1e-6);
+            assert!(difference(body, &p.shape).iter().map(area).sum::<f64>() < 0.01);
+            deep[i] += usize::from(d > w);
+            stats[i] = (d - w, area(body));
+
+            let longest = |a: &Point, b: &Point| length(*a).total_cmp(&length(*b));
+            let wall = body.outer.iter().zip(body.outer.iter().cycle().skip(1))
+                .map(|(&a, &b)| sub(b, a)).max_by(longest);
+            walls[i][direction(wall)] += 1;
+            let buildings = massing(&Input {
+                parts: &parts, arch: &morph.value["arch"], culture: "european-organic",
+                zone: o.zone, role: o.role, function: o.function, landmark: o.landmark,
+                wealth: o.wealth, pressure: p.pressure, small_home: false, population: 0,
+                fronts: &fronts, low_rural: false, distance: 0.0, seed: o.seed,
+                archetype: "", complex: false, user_core: false,
+            });
+            let ridge = buildings[body_i]["ridges"].as_array().into_iter().flatten()
+                .filter_map(|line| Some(Point {
+                    x: line[2].as_f64()? - line[0].as_f64()?,
+                    y: line[3].as_f64()? - line[1].as_f64()?,
+                }))
+                .max_by(longest);
+            ridges[i][direction(ridge)] += 1;
+        }
+        assert!((stats[0].1 - stats[1].1).abs() < 1e-6, "{seed}: {stats:?}");
+        switched += usize::from(stats[0].0 > 0.0 && stats[1].0 < 0.0);
+    }
+    assert!(deep.iter().all(|&count| (10..86).contains(&count)), "{deep:?}");
+    assert!(switched >= 15, "{deep:?}, switched={switched}");
+    for (i, &count) in deep.iter().enumerate() {
+        assert_eq!(walls[i], [96 - count, count, 0]);
+    }
+    assert!(ridges.iter().all(|r| r[0] >= 12 && r[1] >= 12), "{ridges:?}");
+    if let Some(path) = std::env::var_os("ROOF_FRONTAGE_OUT") {
+        let counts = |[parallel, perpendicular, other]: [usize; 3]| {
+            json!({"parallel":parallel,"perpendicular":perpendicular,"other":other})
+        };
+        let report = json!({
+            "seeds_per_tradition": 96,
+            "gable": {"longest_wall": counts(walls[0]), "main_ridge": counts(ridges[0])},
+            "hip": {"longest_wall": counts(walls[1]), "main_ridge": counts(ridges[1])},
+        });
+        std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn frontage_variants_need_buildable_ground_and_real_street_access() {
+    let fit = |site: &Site, d: &Domain, dims| {
+        street_home_body(site, d, site.main, (d.s0, d.s1, site.tf, d.t1), dims, 3.5)
+    };
+    let morph = tissue("streetFrontRow", "gabled-row-house");
+    let front = [Point { x: 0.0, y: 0.0 }, Point { x: 7.0, y: 0.0 }];
+    let narrow = lot(rectangle(0.0, 0.0, 7.0, 25.0), front, 0.6);
+    let o = home(&morph, "dwelling.row", "narrow-front");
+    let site = Site::new(&narrow, &o, Some(Kind::Detached)).unwrap();
+    let d = Domain::new(&site, &o).unwrap();
+    assert!(fit(&site, &d, (4.0, 8.0)).is_some());
+    assert!(fit(&site, &d, (8.0, 4.0)).is_none());
+    let mut obstructed = narrow.clone();
+    obstructed.shape.holes.push(rectangle(0.5, 0.25, 6.5, 0.4).outer);
+    let site = Site::new(&obstructed, &o, Some(Kind::Detached)).unwrap();
+    let d = Domain::new(&site, &o).unwrap();
+    assert!(fit(&site, &d, (4.0, 8.0)).is_none());
+}
+
+#[test]
+fn street_home_variants_follow_a_skewed_faubourg_parcel() {
+    let mut morph = tissue("streetFrontRow", "gabled-row-house");
+    morph.value["sideGap"] = json!({"faubourg":[1.5, 1.5]});
+    let p = lot(
+        poly(&[(0.0, 0.0), (24.0, 8.0), (24.0, 36.0), (0.0, 36.0)]),
+        [Point { x: 0.0, y: 0.0 }, Point { x: 24.0, y: 8.0 }],
+        0.5,
+    );
+    let mut deep = 0;
+    let mut broad = 0;
+    for k in 0..32 {
+        let seed = format!("skewed-faubourg-{k}");
+        let mut o = home(&morph, "dwelling.row", &seed);
+        o.zone = "faubourg";
+        let site = Site::new(&p, &o, None).unwrap();
+        let d = Domain::new(&site, &o).unwrap();
+        assert!(dot(d.lf.n, site.main.n) < LEAN);
+        let bounds = d.lf.range(&d.b);
+        assert!(street_home_body(&site, &d, d.lf, bounds, (5.0, 8.0), 12.0).is_some());
+        assert!(street_home_body(&site, &d, d.lf, bounds, (8.0, 5.0), 12.0).is_some());
+        let parts = preview_parts(&p, &o).0;
+        let (body, _) = parts.iter().find(|(_, label)| *label == "building").unwrap();
+        let (s0, s1, t0, t1) = d.lf.range(&body.outer);
+        let (w, h) = (s1 - s0, t1 - t0);
+        assert!(difference(body, &p.shape).iter().map(area).sum::<f64>() < 0.01);
+        if (area(body) - w * h).abs() < 1e-6 {
+            deep += usize::from(h >= 1.27 * w);
+            broad += usize::from(w >= 1.27 * h);
+        }
+    }
+    assert!(deep >= 4 && broad >= 4, "deep={deep}, broad={broad}");
+}
+
+#[test]
+fn a_zero_setback_home_can_open_directly_onto_its_street() {
+    let mut morph = tissue("streetFrontRow", "gabled-row-house");
+    morph.value["setback"]["core"] = json!([0.0, 0.0]);
+    morph.value["sideGap"]["core"] = json!([0.6, 0.6]);
+    let p = lot(rectangle(0.0, 0.0, 8.0, 22.0), [Point { x: 0.0, y: 0.0 }, Point { x: 8.0, y: 0.0 }], 0.5);
+    let o = home(&morph, "dwelling.row", "street-wall");
+    let site = Site::new(&p, &o, None).unwrap();
+    assert_eq!(site.kind, Kind::Detached);
+    let d = Domain::new(&site, &o).unwrap();
+    let body = street_home_body(&site, &d, site.main, (d.s0, d.s1, site.tf, d.t1), (6.0, 8.0), 4.0).unwrap();
+    assert_eq!(body[2], 0.0);
+}
+
+#[test]
+fn frontage_orientation_preserves_party_walls_and_longhouses() {
+    let mut morph = tissue("streetFrontRow", "gabled-row-house");
+    let p = lot(rectangle(0.0, 0.0, 8.0, 24.0), [Point { x: 0.0, y: 0.0 }, Point { x: 8.0, y: 0.0 }], 0.7);
+    for typology in ["gabled-row-house", "longhouse"] {
+        morph.value["arch"]["typology"] = json!(typology);
+        morph.value["arch"]["roof"] = json!("gable");
+        let o = home(&morph, "dwelling.row", "unaltered-front");
+        let site = Site::new(&p, &o, None).unwrap();
+        assert_eq!(site.attached, typology == "gabled-row-house");
+        let before = preview(&p, &o);
+        morph.value["arch"]["roof"] = json!("hip");
+        let after = preview(&p, &home(&morph, "dwelling.row", "unaltered-front"));
+        assert!(!before.is_empty());
+        assert_eq!(serde_json::to_vec(&before).unwrap(), serde_json::to_vec(&after).unwrap(), "{typology}");
+    }
+}
+
+#[test]
 fn reddit_street_alignment_keeps_loose_homes_square_to_their_frontage() {
     let mut morph = tissue("streetFrontRow", "gabled-row-house");
     morph.value["sideGap"]["edge"] = json!([1.5, 2.5]);

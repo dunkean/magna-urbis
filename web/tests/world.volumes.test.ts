@@ -6,6 +6,8 @@ import { roofEdgeMasks } from '../src/render/roofEdges';
 import type { RoofMode } from '../src/render/roofMode';
 import { buildCityBuildings } from '../src/render/cityCanvas';
 import { packBuildings, slicePolygons, triangulatePolygons } from '../src/render/cityGlBuild';
+import { concatPolygons } from '../src/render/city/gl/pages';
+import { assembleTriangulation, polygonHashes, reusePlan } from '../src/render/city/gl/triangulationCache';
 import { city3dBuildings, city3dBuildingsSteps } from '../src/render/city3d/display';
 import { city3dLotEnclosures } from '../src/render/city3d/yards';
 import type { LiveFrame } from '../src/render/live/contract';
@@ -54,6 +56,75 @@ function frame(gl: WebGL2RenderingContext, view: View, heights: TerrainHeights, 
 }
 
 describe('world buildings', () => {
+  it('carries partial composed-roof outlines through 2D packing and 3D triangle ink', () => {
+    const base = sources(1)[0];
+    const outer = [
+      { x: 0, y: 0 },
+      { x: 8, y: 0 },
+      { x: 8, y: 3 },
+      { x: 0, y: 3 },
+    ];
+    const footprint = [{ outer, holes: [] }];
+    const pan = [0, 0, 2, 8, 0, 2, 8, 3, 5, 0, 3, 5];
+    const make = (pan_lines: [number, number, number][][]) => {
+      const volumes = [{ ring: outer.map(p => [p.x, p.y]), roof: 'shed', eave_m: 2, rise_m: 3, pans: [pan], pan_lines }];
+      const source = { ...base, footprint, roof_footprint: footprint, programme: { massing: [{ eave_m: 2, roof: 'shed', rise_m: 3, cover: 'tile', wall: 'plaster', volumes }] } } as PlacedBuilding;
+      return batch([source]);
+    };
+    const changedSource = make([
+      [
+        [0, 0.25, 0.75],
+        [1, 0, 1],
+      ],
+    ]);
+    const origin = { x: 0, y: 0 },
+      kept = packBuildings(
+        buildCityBuildings(
+          make([
+            [
+              [0, 0, 0.25],
+              [0, 0.75, 1],
+              [1, 0, 1],
+            ],
+          ]),
+        ),
+        origin,
+      ).polygons,
+      changed = packBuildings(buildCityBuildings(changedSource), origin).polygons;
+    const joined = concatPolygons([kept, changed]);
+    const q = kept.polys.length - 1 + changed.polys.findIndex(r => !!changed.omitOutline?.[changed.rings[r]]);
+    const slice = slicePolygons(joined, q, q + 1);
+    const outline = triangulatePolygons(slice);
+    expect(outline.triangles.length).toBeGreaterThan(0);
+    expect(Array.from(outline.lines, i => [slice.coords[i * 2], slice.coords[i * 2 + 1]])).toEqual([
+      [2, 0],
+      [6, 0],
+      [8, 0],
+      [8, 3],
+    ]);
+    const prior = { polygons: kept, result: triangulatePolygons(kept) };
+    const fresh = reusePlan(prior, changed, polygonHashes(changed));
+    const assembled = assembleTriangulation(prior, changed, fresh.from, fresh.missing, triangulatePolygons(fresh.missing));
+    expect(assembled).toEqual(triangulatePolygons(changed));
+
+    const model = city3dBuildings(changedSource, { heightAt: () => 0 })!;
+    const triangles: BuildingTriangle[] = [];
+    eachBuildingTriangle(model.buildings[0], triangle => triangles.push(triangle));
+    const masks = roofEdgeMasks(triangles);
+    const strokes = triangles.flatMap((triangle, i) => (triangle.roofInk === undefined || !masks[i] ? [] : [triangle.points.slice(1).map(p => p.slice(0, 2))]));
+    expect(strokes).toEqual([
+      [
+        [2, 0],
+        [6, 0],
+      ],
+      [
+        [8, 0],
+        [8, 3],
+      ],
+    ]);
+    expect(triangles.filter(triangle => triangle.roofInk === 0)).toHaveLength(4);
+  });
+
   it('assigns the building samplers before the warm-up draw', () => {
     const gl = mockGl(),
       heights = relief(4000),

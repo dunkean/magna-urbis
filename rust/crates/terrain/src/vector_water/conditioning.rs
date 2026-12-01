@@ -742,9 +742,9 @@ fn breach(height: &mut [f32], n: usize, width: f64, s: &Conditioning, pass: usiz
 /// rises over tens of kilometres and may raise the outlet of a kept lake below it: at 0.2 m/km the kept lakes of a
 /// flat 40 km map stood several metres higher.
 const SILT_SLOPE: f64 = 5e-5;
-/// Variation of that rise from cell to cell (share), over a few hundred metres: a silted floor is not a plane, whose
-/// steepest descent, straight to the outlet, would rule the courses across it.
-const SILT_ROUGHNESS: f64 = 0.9;
+/// Wavelength in metres of the folds in the deposits. Resolve each fold over at
+/// least eight cells on coarse grids, so neighbouring streams see the same swales.
+const SILT_NOISE_SCALE_M: f64 = 1200.0;
 /// Ordered key of the silting flood: lowest height first, then lowest cell (deterministic ties).
 #[derive(PartialEq)]
 struct Lowest(f64, usize);
@@ -759,61 +759,50 @@ impl Ord for Lowest {
         other.0.total_cmp(&self.0).then(other.1.cmp(&self.1))
     }
 }
-/// Invariant: after the conditioning, no closed depression is left but the lakes kept (`kept`: lake 1, rim 2, both
-/// left as they are; silting the rim raised the outlets of the marsh ponds, 3.7 m deep at the median instead of 1 m).
-/// What the breaches did not drain is silted up: filled to its spill with a floor that rises from the outlet by
-/// `SILT_SLOPE` (priority flood with a slope; Barnes et al. 2014, with a FIFO for the raised cells), so it drains and
-/// holds no standing water. The old pass (`settle`) raised a basin towards its spill with a floor sloping down to its
-/// middle: a closed bowl that the water budget filled again (18–20 % of a flat 40 km map under water).
-/// Outlets: the map border and the ground at or under the sea level. Returns the number of cells raised.
-fn silt(height: &mut [f32], n: usize, width: f64, kept: &[u8]) -> usize {
+/// Grow sediment floors uphill from physical outlets. A cell can receive
+/// competing offers until the cheapest one is popped. On a broad flat the old
+/// FIFO assigned it to the first eight-neighbour wave, producing parallel lanes.
+fn silt(height: &mut [f32], n: usize, width: f64, kept: &[u8]) {
     let cell = width / n as f64;
-    let total = n * n;
-    let mut done = vec![false; total];
+    let mut surface = vec![f32::INFINITY; height.len()];
     let mut open = std::collections::BinaryHeap::new();
-    let mut pit = std::collections::VecDeque::new();
-    for c in 0..total {
+    for (c, &z) in height.iter().enumerate() {
         let (x, y) = (c % n, c / n);
-        if x == 0 || y == 0 || x == n - 1 || y == n - 1 || height[c] <= 0.0 {
-            done[c] = true;
-            open.push(Lowest(height[c] as f64, c));
+        if x == 0 || y == 0 || x == n - 1 || y == n - 1 || z <= 0.0 || kept.get(c).is_some_and(|&v| v != 0) {
+            surface[c] = z;
+            open.push(Lowest(f64::from(z), c));
         }
     }
     let noise = crate::noise::Noise::new(crate::rng::Rng::new("silt"));
-    let scale = 1.0 / (8.0 * cell).max(250.0);
-    let mut raised = 0;
-    loop {
-        let c = match pit.pop_front() {
-            Some(c) => c,
-            None => match open.pop() {
-                Some(Lowest(_, c)) => c,
-                None => break,
-            },
-        };
-        let z = height[c];
-        for (nb, d) in neighbours(c, n) {
-            if done[nb] {
+    let scale = cell / SILT_NOISE_SCALE_M.max(8.0 * cell);
+    while let Some(Lowest(level, c)) = open.pop() {
+        let z = level as f32;
+        if z != surface[c] {
+            continue;
+        }
+        for (nb, distance) in neighbours(c, n) {
+            if surface[nb] <= z || surface[nb] == height[nb] {
                 continue;
             }
-            done[nb] = true;
-            if height[nb] <= z && kept.get(nb).is_none_or(|&k| k == 0) {
-                let (x, y) = (((nb % n) as f64 + 0.5) * cell * scale, ((nb / n) as f64 + 0.5) * cell * scale);
-                let rough = 1.0 + SILT_ROUGHNESS * noise.noise(x, y).clamp(-1.0, 1.0);
-                let mut up = (z as f64 + SILT_SLOPE * rough * d * cell) as f32;
-                if up <= z {
-                    // Under a metre-scale slope a raised cell is at least one step above its outlet (z > 0 here:
-                    // ground at or under the sea is an outlet itself).
-                    up = f32::from_bits(z.to_bits() + 1);
-                }
-                height[nb] = up;
-                raised += 1;
-                pit.push_back(nb);
+            let candidate = if height[nb] > z {
+                height[nb]
             } else {
-                open.push(Lowest(height[nb] as f64, nb));
+                let x = ((nb % n) as f64 + 0.5) * scale;
+                let y = ((nb / n) as f64 + 0.5) * scale;
+                // Vary the cost of raising the floor with a continuous field.
+                // Low-cost bands attract adjacent tributaries. The positive
+                // rise gives every filled cell a downhill path to its outlet.
+                let rough = (3.0 * noise.noise(x, y)).exp();
+                let rise = SILT_SLOPE * rough * distance * cell;
+                ((level + rise) as f32).max(z.next_up())
+            };
+            if candidate < surface[nb] {
+                surface[nb] = candidate;
+                open.push(Lowest(f64::from(candidate), nb));
             }
         }
     }
-    raised
+    height.copy_from_slice(&surface);
 }
 pub fn condition_relief(
     height: &[f32],
@@ -894,7 +883,7 @@ pub(super) fn condition_options(
             result[c] = (height[c] as f64).min(0.1) as f32
         }
     }
-    // What the breaches left closed and no kept lake holds is silted up before the drainage is computed.
+    // Fill every residual basin except those selected by the lake controls.
     if s.mode == "breach" || both {
         silt(&mut result, n, width, &kept);
     }
