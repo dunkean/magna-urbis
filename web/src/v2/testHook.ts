@@ -512,7 +512,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       bindings.getViewer().setView(view);
       return bindings.getViewer().getView();
     },
-    /** Complete the exact, full-quality 2D overlay before a review-sheet screenshot. */
+    /** Hold the settled presentation for a review-sheet screenshot. */
     prepareCapture: () => bindings.prepareCapture?.(),
     /** The map's camera, its tilt included (centre, scale, pitch, yaw, navigation). */
     camera3d: () => {

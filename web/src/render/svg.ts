@@ -53,6 +53,7 @@ export interface RenderOptions {
   style?: MapStyle;
   contours?: boolean;
   raster?: boolean;
+  groundImage?: { href: string; x: number; y: number; width: number; height: number };
   landuse?: boolean;
   debug?: boolean;
   /** Land-use kinds drawn (mask: the others belong to another layer, e.g. the ground material draws the forest). */
@@ -124,8 +125,8 @@ export function renderSvg(world0: World, opts: RenderOptions = {}): string {
   parts.push('<g clip-path="url(#mapclip)">');
 
   if (raster) {
-    const r = renderTerrainRaster(world, pal);
-    parts.push(`<g class="layer-terrain"><image id="terrain-ground" x="0" y="0" width="${S}" height="${S}" preserveAspectRatio="none" xlink:href="${pngDataUrl(r.png)}"/></g>`);
+    const image = opts.groundImage ?? { href: pngDataUrl(renderTerrainRaster(world, pal).png), x: 0, y: 0, width: S, height: S };
+    parts.push(`<g class="layer-terrain"><image id="terrain-ground" x="${image.x}" y="${image.y}" width="${image.width}" height="${image.height}" preserveAspectRatio="none" xlink:href="${image.href}"/></g>`);
   }
   if (t.caverns) parts.push(`<defs><clipPath id="cavern-floor"><path d="${cavernPathD(t.caverns.floor)}" clip-rule="evenodd"/></clipPath></defs><g clip-path="url(#cavern-floor)">`);
   if (layers.decor !== false && pal.grid) parts.push(gridSvg(world, pal, u));

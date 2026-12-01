@@ -141,7 +141,7 @@ export function createCanvasRenderer(canvas: CanvasLike, world0: World, style: M
     },
     suspendStepwise: tiles.suspendStepwise,
     createLiveLayer: live.createLiveLayer,
-    drawFurniture: (target, view, cssW, cssH) => drawFurniture(c, target, view, cssW, cssH),
+    drawFurniture: (target, view, cssW, cssH, tile) => drawFurniture(c, target, view, cssW, cssH, tile),
     setLabels(l: Label[]) {
       c.labels = l;
     },

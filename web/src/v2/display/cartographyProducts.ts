@@ -362,7 +362,7 @@ export class CartographyProducts implements Cartography {
     if (this.cartographyState) this.syncGroundRoads(this.cartographyState.scene);
     this.renderer!.setOverlays({ text: r.composition.text, labels: layers.labels !== false && r.cartography.labels, legend: layers.decor !== false && r.cartography.legend, cartouche: layers.decor !== false && r.cartography.cartouche });
     this.exportRaster = undefined;
-    if (Object.keys(layers).length === 0) return;
+    if (r.target === 'export' || Object.keys(layers).length === 0) return;
     const sources = r.cartography.painted ? (await import('../../render/assets/brushAssets')).BRUSH_SOURCES : undefined;
     this.semanticPass(true); // the legend reads the semantic state, which may not be computed yet at this point
     const landuseOn = layers.landuse !== false && r.cartography.landuse;

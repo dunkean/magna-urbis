@@ -281,7 +281,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   const finestTier = (dpr: number): number => Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2((MAX_SCALE * dpr) / density0()) - 1e-9)));
   /** Coarsest tier whose density is at least the frame's (device pixels per metre). */
   const viewTier = (frame: LiveFrame): number => {
-    const max = finestTier(frame.dpr);
+    const max = frame.exportBackground === undefined ? finestTier(frame.dpr) : MAX_TIER;
     const density = frame.view.scale * frame.dpr * (frame.quality === 'light' ? 0.5 : 1);
     if (material && max > 0 && density > MATERIAL_ROOT_PIXELS / gridSize && density <= density0()) return 1;
     return Math.max(0, Math.min(max, Math.ceil(Math.log2(density / density0()) - 1e-9)));
@@ -953,8 +953,10 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       beginTiles();
       track(frame);
       paperRgb();
-      gl.clearColor(paper[0], paper[1], paper[2], 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (frame.exportBackground !== false) {
+        gl.clearColor(paper[0], paper[1], paper[2], 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
       const sx = frame.worldToPixel[0],
         sy = frame.worldToPixel[1],
         tx = frame.worldToPixel[2],

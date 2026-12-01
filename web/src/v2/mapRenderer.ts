@@ -14,7 +14,7 @@
  *   mapView.ts             the view on screen: motion, style-switch stand-in, capture frame
  *     composedView.ts        the live compositor, moving and at rest (the display path)
  *     fallback/              the view when the compositor cannot draw it
- *   exactFrame.ts          captures and exports
+ *   exactFrame.ts          fallback view painting
  *   miniature.ts           the miniature of the page
  *   readiness.ts           pending work and readiness marks
  */
@@ -36,13 +36,14 @@ import { AppearancePasses } from './display/appearance';
 import { CartographyProducts } from './display/cartographyProducts';
 import { ContourInk } from './display/contours';
 import type { SharedPassResources } from './display/contract';
-import { ExactFrame, type ExportFrame } from './display/exactFrame';
+import { ExactFrame } from './display/exactFrame';
+import type { ExportFrame } from '../render/live/readback';
 import { GroundProducts } from './display/groundProducts';
 import { MapState } from './display/mapState';
 import { MapView } from './display/mapView';
 import type { MapPick } from './display/composedView';
 import { Miniature } from './display/miniature';
-import { DisplayReadiness, type FrameState } from './display/readiness';
+import { DisplayReadiness, frameProblems, nextFrame, type FrameState } from './display/readiness';
 import { TownProducts } from './display/townProducts';
 import { WaterProducts } from './display/waterProducts';
 import { terrainRendererBackend, terrainRendererCanvas } from '../ui/terrainRenderer';
@@ -70,11 +71,9 @@ export class MapRenderer {
   private readonly products: { ground: GroundProducts; water: WaterProducts; contours: ContourInk; cartography: CartographyProducts; town: TownProducts };
   private readonly appearance: AppearancePasses;
   private readonly readiness: DisplayReadiness;
-  private readonly exact: ExactFrame;
   private readonly view: MapView;
   private readonly miniature: Miniature;
-  /** A capture or export only: one exact frame per `draw`. */
-  private readonly surface = document.createElement('canvas');
+  private lastReadback?: StyleReportInput['readback'];
 
   /** `invalidate`: asks the page for an animation frame. `rasterOnly`: never the GPU ground. `materialContext` and
    * `shared`: the page renderer's, for an export renderer that reuses its products. */
@@ -92,8 +91,7 @@ export class MapRenderer {
     const parts = (this.products = { ground, water, contours, cartography, town });
     this.appearance = new AppearancePasses(map, { ground, water, cartography, town });
     this.readiness = new DisplayReadiness(map, parts, () => this.view);
-    this.exact = new ExactFrame(map, parts);
-    this.view = new MapView(map, parts, this.exact, this.readiness);
+    this.view = new MapView(map, parts, new ExactFrame(map, parts), this.readiness);
     this.miniature = new Miniature(map, parts, this.view, () => this.readiness.pendingWork());
   }
 
@@ -114,13 +112,6 @@ export class MapRenderer {
   /** Resource payload provider (StudioClient): fetched lazily, only when a resource diagnostic is shown. */
   set resourceSource(source: ResourceSource | undefined) {
     this.map.resourceSource = source;
-  }
-  /** Resources an export renderer may reuse (read-only for it). */
-  sharedResources(): SharedPassResources {
-    return this.map.shared;
-  }
-  rasterContext(): MaterialRasterContext | undefined {
-    return this.products.ground.rasterContext();
   }
   useCanvasFastSatellite(): void {
     this.map.canvasFastSatellite = true;
@@ -203,13 +194,13 @@ export class MapRenderer {
     const canvas = gpu && terrainRendererCanvas(gpu, ground.gpuCanvas);
     const presentation = this.view.stylePresentation();
     const frame = this.view.drawnFrame();
-    const tiles = (presentation.presenter === 'composed' || presentation.presenter === 'capture') && frame?.presenter === 'composed' ? liveStats().layers.ground : undefined;
+    const tiles = presentation.presenter === 'composed' && frame?.presenter === 'composed' ? liveStats().layers.ground : undefined;
     const revision = presentation.presenter === 'none' ? undefined : ground.materialPresentedRevision;
     const pending = ground.ownsMaterialGround && (revision !== ground.materialRevision || !!tiles?.materialPending);
     const evidence = revision !== undefined ? ground.materialEvidence(revision) : undefined;
     const cacheStatus: NonNullable<StyleReportInput['material']>['cacheStatus'] = tiles?.materialProducerTiles ? 'producer' : tiles?.materialDiskTiles ? 'disk' : tiles?.materialMemoryTiles ? 'memory' : (evidence?.rootSource ?? (pending ? 'pending' : undefined));
     const material = ground.ownsMaterialGround || evidence ? { producer: evidence?.producer ?? ground.materialBackend, presentedRevision: revision, cacheStatus, timings: evidence?.timings } : undefined;
-    const groundProgram = presentation.presenter === 'capture' ? presentation.exact?.groundProgram : canvas?.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
+    const groundProgram = canvas?.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
     return {
       presentedLook: this.map.resolved,
       presentation,
@@ -220,28 +211,41 @@ export class MapRenderer {
       material,
       groundBackend,
       groundProgram,
-      groundDrawMs: presentation.presenter === 'capture' ? presentation.exact?.groundDrawMs : presentation.presenter === 'fallback' ? gpu?.drawMs : undefined,
+      groundDrawMs: presentation.presenter === 'fallback' ? gpu?.drawMs : undefined,
       waterRegime: water.regime,
       overlay: cartography.renderer?.lastStats(),
       city: this.map.stats.city as NativeCityMapStats | undefined,
+      readback: this.lastReadback,
     };
   }
 
-  // --- exact frames --------------------------------------------------------------------------------------------------
-  /** Capture/export only: combines the layers into a single raster. */
-  draw(view: View, w: number, h: number, dpr: number, canvas = this.surface): HTMLCanvasElement {
-    return this.exact.paint(canvas, view, w, h, dpr, { stepwise: false, groundBeneath: false });
-  }
+  // --- readback ------------------------------------------------------------------------------------------------------
   snapshot(): HTMLCanvasElement | undefined {
     return this.view.snapshot();
   }
-  /** The export frame, defaulting to the whole map at the given size. */
-  async capture(size: number, layers?: Partial<ExportLayers>, frame?: ExportFrame): Promise<HTMLCanvasElement> {
+  /** Use the display's products and context, keeping the visible map in place until its appearance is restored. */
+  async exportMap(world: World, settings: V2Settings, appearance: ResolvedAppearance, layers: Partial<ExportLayers>, frame: ExportFrame, groundOnly: boolean): Promise<Blob> {
+    const map = this.map;
+    const previous = { world: map.world, settings: map.settings, appearance: map.resolved, layers: map.exportLayers, request: map.request, dpr: map.dpr };
     const capture = new RenderReadiness('capture');
-    if (layers) await this.set(this.map.world!, this.map.settings!, this.map.resolved!, layers);
-    return this.exact.capture(size, this.surface, capture, frame);
+    const started = performance.now();
+    this.view.beginReadback();
+    try {
+      await this.set(world, settings, appearance, layers, capture);
+      const png = await this.view.exportMap(frame, groundOnly);
+      capture.mark('capture-complete');
+      this.lastReadback = { output: groundOnly ? 'ground' : 'map', width: frame.width, height: frame.height, request: capture.id, ms: performance.now() - started };
+      return png;
+    } finally {
+      try {
+        if (previous.world && previous.settings && previous.appearance && !map.disposed) await this.set(previous.world, previous.settings, previous.appearance, previous.layers, previous.request);
+      } finally {
+        map.dpr = previous.dpr;
+        this.view.endReadback();
+      }
+    }
   }
-  /** An exact frame of the view on screen, laid over it for a screenshot. */
+  /** The settled frame of the view on screen, held in place for a screenshot. */
   prepareCapture(): void {
     if (this.readiness.pendingWork()) throw new Error('HD loading… Wait for the renderer before capturing.');
     if (this.products.ground.programError) throw this.products.ground.programError;
@@ -250,9 +254,23 @@ export class MapRenderer {
     this.view.prepareCapture();
     capture.mark('capture-complete');
   }
-  /** The tilted view on screen as a picture (the PNG of the view); undefined in the top view. */
+  /** The settled view on screen as a picture. */
   captureView(): HTMLCanvasElement | undefined {
-    return this.view.captureView();
+    const started = performance.now();
+    const image = this.view.captureView();
+    if (image) this.lastReadback = { output: 'view', width: image.width, height: image.height, request: this.requestId, ms: performance.now() - started };
+    return image;
+  }
+  async settleReadback(view: () => View): Promise<void> {
+    const signal = AbortSignal.timeout(60000);
+    await this.settled(signal);
+    while (!this.map.disposed) {
+      const state = this.frameState();
+      if (state.programError) throw new Error(state.programError);
+      if (state.frame?.presenter === 'fallback') throw new Error('The WebGL compositor is unavailable for capture.');
+      if (!frameProblems(state, { view: view(), request: this.requestId }).length) return;
+      await nextFrame(signal);
+    }
   }
   /** The ground point under a CSS pixel of `view`, and in a tilted view the building volume in front of it. */
   pick(view: View, w: number, h: number, sx: number, sy: number): MapPick | undefined {

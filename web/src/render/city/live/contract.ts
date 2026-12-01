@@ -51,7 +51,8 @@ export interface LiveCityLayer extends LiveLayer {
  * checked in `ready`. */
 export function liveCityBlock(appearance: ResolvedAppearance, visibility: Partial<ExportLayers> | undefined, illustratedVolumePlan = false): string | null {
   const c = appearance.composition;
-  // Partial exports keep Canvas 2D, which honours each layer switch.
+  // The compositor applies the requested layer mask to its export target.
+  if (appearance.target === 'export') return null;
   if (visibility?.city === false || visibility?.roads === false || visibility?.streets === false) return 'export-layers';
   // An urban land use is drawn without its tint (restCoverage: the town at rest is the Canvas town's): blocked, a look
   // such as the cadastre would show no town while the view moves nor in a tilted view.

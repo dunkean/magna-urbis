@@ -16,7 +16,7 @@ vi.mock('../../src/render/style/trace', () => ({ traceStyle: true }));
 const view = { cx: 128, cy: 128, scale: 1 };
 const canvas = () => Object.assign(mockCanvas(256, 256).canvas, { dataset: {} as DOMStringMap }) as HTMLCanvasElement;
 
-function setup(target: 'view2d' | 'export' = 'view2d') {
+function setup() {
   vi.stubGlobal('document', { createElement: canvas });
   const map = new MapState(
     () => {},
@@ -26,7 +26,8 @@ function setup(target: 'view2d' | 'export' = 'view2d') {
   );
   const settings = (map.settings = defaultSettings());
   const world = (map.world = fakeWorld({ mapSize: 256, buildings: 0, streets: 0, landAreas: 0 }));
-  map.resolved = resolveStyle({ style: 'parchment', composition: presetComposition('parchment-light') }, { mapStyle: 'parchment' }, { nativeCities: false }, target);
+  const { stack: _material, ...fallback } = resolveStyle({ style: 'parchment', composition: presetComposition('parchment-light') }, { mapStyle: 'parchment' }, { nativeCities: false }, 'view2d');
+  map.resolved = fallback;
   map.native = { width: world.mapSize, resolution: 8, globalMinHeight: 0, globalMaxHeight: 10 } as typeof map.native;
   const ground = new GroundProducts(map, () => {}, false);
   const parts = {
@@ -45,8 +46,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('switches paper woods between the stepwise overlay and full-quality exact export ground', async () => {
-  const { map, parts, exact } = setup('export');
+it('switches paper woods between the stepwise fallback overlay and a flattened fallback frame', async () => {
+  const { map, parts, exact } = setup();
   const { ground, cartography } = parts;
   ground.gpuActive = true;
   ground.gpu = { setLook: vi.fn(), setView: vi.fn(), drawMs: 1.1, redrawForCapture: () => Object.assign(ground.gpuCanvas.dataset, { mapVariant: '0.0.01', mapVariantReady: '1' }) } as unknown as typeof ground.gpu;
@@ -63,8 +64,8 @@ it('switches paper woods between the stepwise overlay and full-quality exact exp
   expect(cartography.paintOverlay).toHaveBeenLastCalledWith(view, 256, 256, false, true);
   ground.gpuCanvas.dataset.mapVariant = '0.0.00';
   expect(exact.paintedLayers.get(surface)).toMatchObject({ groundProgram: '0.0.01', groundDrawMs: 1.1 });
-  const report = styleReport({ requested: map.resolved, tier: 'light', presentation: { presenter: 'capture', exact: exact.paintedLayers.get(surface) } });
-  expect(report.displayTier).toBe('full');
+  const report = styleReport({ requested: map.resolved, tier: 'light', presentation: { presenter: 'fallback', exact: exact.paintedLayers.get(surface) } });
+  expect(report.displayTier).toBe('light');
   expect(report.layers.map(({ inputs }) => inputs.ownsPaperWoods ?? inputs.paperWoodsInGround)).toEqual([true, true]);
 
   paint(true);

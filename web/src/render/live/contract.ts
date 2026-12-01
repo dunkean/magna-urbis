@@ -92,6 +92,7 @@ export interface LiveFrame {
   readonly quality: 'full' | 'light';
   /** False for a Fast look: the live picture also serves at rest. */
   readonly refineAtRest?: boolean;
+  readonly exportBackground?: boolean;
 }
 
 export interface LiveLayerStats {

@@ -33,7 +33,7 @@ import type { FrameRequest } from '../ui/viewer';
 import type { ExportLayers } from '../render/exportLayers';
 import type { MapPick } from './display/composedView';
 import { screenToWorld } from '../render/view';
-import type { ExportFrame } from './display/exactFrame';
+import type { ExportFrame } from '../render/live/readback';
 import { createCameraPose, groundPoint, isTilted, poseCamera } from '../render/world/camera';
 import { publishWasmThreads, wasmWorkerFailed, wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
 import { loadRenderGeometry, renderGeometryReady } from '../../../rust/bridge/renderGeometry';
@@ -100,12 +100,12 @@ export class StudioClient {
   private presentations = new WeakMap<World, { key: string; inputs: unknown[]; world: World }>();
   /** Presentation creates a names product. Its identity changes with its inputs,
    * never merely because the same retained map is shown in another style. */
-  private presentWorld(world: World): World {
-    const key = JSON.stringify([getLanguage(), getDistanceUnit(), this.appearanceSettings?.naming?.mode, this.appearanceSettings?.naming?.mapLanguage, this.appearanceSettings?.naming?.script]);
+  private presentWorld(world: World, settings = this.appearanceSettings): World {
+    const key = JSON.stringify([getLanguage(), getDistanceUnit(), settings?.naming?.mode, settings?.naming?.mapLanguage, settings?.naming?.script]);
     const inputs = [world.terrain, world.roads, world.landuse, world.settlements, world.names, world.options, world.debug, world.urban, world.site, world.stats, world.seed, world.mapSize];
     const hit = this.presentations.get(world);
     if (hit?.key === key && inputs.every((input, i) => input === hit.inputs[i])) return hit.world;
-    const shown = mapPresentation(world, this.appearanceSettings);
+    const shown = mapPresentation(world, settings);
     this.presentations.set(world, { key, inputs, world: shown });
     return shown;
   }
@@ -118,6 +118,7 @@ export class StudioClient {
   private showRequest = 0;
   /** The renderer set() in flight, if any. */
   private mapSetting?: Promise<void>;
+  private exporting?: Promise<Blob>;
   private retained?: { id: number; world: World };
   private pendingDraw: { gen: number; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   private display: DisplayOpts = { style: 'parchment', contours: true, landuse: true, labels: true, legend: false, cartouche: false };
@@ -443,6 +444,7 @@ export class StudioClient {
     await this.init();
   }
   async show(world: World, keepView = false, requested?: RenderReadiness): Promise<void> {
+    if (this.exporting) await this.exporting.catch(() => {});
     const nextRequest = requested ?? new RenderReadiness('2d');
     this.readiness = nextRequest;
     // A preference redraw (language, units) or a new world may start while a style switch is still preparing its
@@ -523,8 +525,8 @@ export class StudioClient {
       this.map.resourceSource = w => this.resources(w);
       // One renderer set() at a time: two interleaved sets (style switch + language redraw) share the renderer's passes and
       // could leave the older look on screen. A newer show() waits for the one in flight; a superseded one gives up.
-      while (this.mapSetting) {
-        await this.mapSetting.catch(() => {});
+      while (this.mapSetting || this.exporting) {
+        await (this.mapSetting ?? this.exporting)!.catch(() => {});
         if (superseded()) return;
       }
       this.mapPreparing++;
@@ -742,9 +744,14 @@ export class StudioClient {
   displayPending(): number {
     return this.mapActive && this.map ? this.map.pendingWork() : 0;
   }
-  /** The tilted view on screen as a picture (the PNG of the view); undefined in the top view or without the map. */
-  captureView(): HTMLCanvasElement | undefined {
-    return this.mapActive ? this.map?.captureView() : undefined;
+  /** The settled map presentation as a picture. */
+  async captureView(): Promise<HTMLCanvasElement | undefined> {
+    await this.appearanceIdle();
+    const map = this.mapActive ? this.map : undefined;
+    if (!map) return undefined;
+    await this.viewer.waitForFrame();
+    await map.settleReadback(() => this.viewer.getView());
+    return map === this.map ? map.captureView() : undefined;
   }
   /** The ground point under the CSS pixel (sx, sy) of the map, in the top view or tilted; undefined in the sky. */
   groundAt(sx: number, sy: number, w: number, h: number): { x: number; y: number } | undefined {
@@ -772,7 +779,6 @@ export class StudioClient {
     this.map?.highlightBuilding(id);
   }
   prepareViewportCapture(): void {
-    if (this.minimalActive) this.minimal?.prepareCapture();
     if (this.mapActive) this.map?.prepareCapture();
   }
   /** Resolve the appearance for the current products. `previewAware`: a stage-preview world is inspected through its elevation. */
@@ -827,44 +833,31 @@ export class StudioClient {
       throw error;
     }
   }
-  async exportComposite(settings: V2Settings, resolved: ResolvedAppearance, size: number, layers: Partial<ExportLayers>, frame?: ExportFrame, source = this.world): Promise<HTMLCanvasElement> {
-    // Style switches may still be preparing the shared GPU resources. Export waits for that work.
-    for (;;) {
-      const work = this.appearanceWork;
-      await work;
-      if (work === this.appearanceWork) break;
-    }
-    if (!source) throw new Error('Create a region first.');
-    if (resolved.path === 'minimal') {
-      const { MinimalRenderer } = await import('./minimalRenderer'),
-        renderer = new MinimalRenderer(() => {});
+  exportMapPng(source: World, settings: V2Settings, resolved: ResolvedAppearance, frame: ExportFrame, layers: Partial<ExportLayers>, groundOnly = false): Promise<Blob> {
+    const work = this.appearanceWork.then(async () => {
+      const { MapRenderer } = await import('./mapRenderer');
+      if (!renderGeometryReady()) await loadRenderGeometry();
+      while (this.mapSetting) await this.mapSetting;
+      const world = this.presentWorld(source, settings);
+      const existing = this.map;
+      const renderer = existing ?? new MapRenderer(() => {});
+      renderer.resourceSource = w => this.resources(w);
+      this.mapPreparing++;
+      const output = renderer.exportMap(world, settings, resolved, layers, frame, groundOnly);
+      this.exporting = output;
       try {
-        await renderer.set(source, settings, resolved, layers);
-        return await renderer.capture(size, frame);
+        return await output;
       } finally {
-        renderer.dispose();
+        if (!existing) renderer.dispose();
+        this.exporting = undefined;
+        this.mapPreparing--;
       }
-    }
-    const { MapRenderer } = await import('./mapRenderer');
-    // Use the viewer's async GPU path for exports too. Forcing the raster path recompiles the
-    // satellite material in synchronous WebGL even when the viewer already runs on WebGPU.
-    const world = mapPresentation(source, settings),
-      snapshot = { ...settings, appearance: settings.appearance ? structuredClone(settings.appearance) : undefined },
-      renderer = new MapRenderer(() => {}, false, this.map?.rasterContext(), this.map?.sharedResources());
-    renderer.resourceSource = w => this.resources(w);
-    let rendered: HTMLCanvasElement | undefined;
-    try {
-      await renderer.set(world, snapshot, resolved, layers);
-      rendered = await renderer.capture(size, undefined, frame);
-      const copy = document.createElement('canvas');
-      copy.width = rendered.width;
-      copy.height = rendered.height;
-      copy.getContext('2d')!.drawImage(rendered, 0, 0);
-      return copy;
-    } finally {
-      if (rendered) rendered.width = rendered.height = 0;
-      renderer.dispose();
-    }
+    });
+    this.appearanceWork = work.then(
+      () => {},
+      () => {},
+    );
+    return work;
   }
   setDisplay(patch: Partial<DisplayOpts>): void {
     const next = { ...this.display, ...patch };

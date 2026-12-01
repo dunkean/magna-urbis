@@ -39,13 +39,14 @@ import { styleStack } from '../../render/style/spec';
 import { traceStyle } from '../../render/style/trace';
 import { createLiveCompositor, type LiveCompositor } from '../../render/live/compositor';
 import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
+import { exportTiledPng, type ExportFrame } from '../../render/live/readback';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
 import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
 import type { LiveCityEnv, LiveLayer } from '../../render/live/contract';
 import type { CanvasRenderer } from '../../render/canvas';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
-import type { View } from '../../render/view';
+import { viewRect, type View } from '../../render/view';
 import { clampPitch, createCameraPose, groundHit, isFreeEye, isTilted, pixelRay, poseCamera, riseAt } from '../../render/world/camera';
 import { createWorldBuildingsLayer, type WorldBuildingsLayer } from '../../render/world/buildingsLayer';
 import type { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
@@ -683,6 +684,8 @@ export class ComposedView {
       live.setWaterDetail(detail?.image, detail?.region, water.vectorDue);
     }
     live.setPaper(map.groundPaper);
+    live.setLayerShown('ground', true);
+    live.setLayerShown('water', true);
     const exactOverlay = atOrAbove('overlay', this.shownFrom),
       exactCity = atOrAbove('city', this.shownFrom) && (!this.volumeBuildings || this.exactPlan);
     live.setLayerShown('overlay', this.volumeBuildings || !exactOverlay, this.volumeBuildings && exactOverlay);
@@ -889,9 +892,74 @@ export class ComposedView {
     this.highlighted = id;
     this.buildings?.highlight(id);
   }
-  /** The tilted view as a picture, the compositor's frame at `dpr` (LiveCompositor.capture). */
-  capture(view: View, w: number, h: number, dpr: number, out: HTMLCanvasElement): boolean {
-    return !!this.live?.active() && this.live.capture(view, w, h, Math.min(2, dpr), out);
+  /** Read the same GPU frame and composite the visible DOM layers above it. */
+  readPresented(view: View, w: number, h: number, dpr: number, out: HTMLCanvasElement): boolean {
+    const pixels = this.live?.readPresented(view, w, h, this.liveRatio(dpr));
+    if (!pixels) return false;
+    out.width = Math.round(w * dpr);
+    out.height = Math.round(h * dpr);
+    const ctx = out.getContext('2d')!;
+    const surface = document.createElement('canvas');
+    surface.width = pixels.width;
+    surface.height = pixels.height;
+    surface.getContext('2d')!.putImageData(pixels, 0, 0);
+    ctx.fillStyle = this.map.groundPaper;
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(surface, 0, 0, out.width, out.height);
+    surface.width = surface.height = 0;
+    for (const layer of this.layerCanvases()) if (layer.width && layer.height) ctx.drawImage(layer, 0, 0, out.width, out.height);
+    return true;
+  }
+
+  /** Prepare one common label layout and replay bounded regions in the existing compositor context. */
+  async exportMap(frame: ExportFrame, groundOnly: boolean): Promise<Blob> {
+    const { view, width, height } = frame;
+    const { ground, water, cartography, contours } = this.parts;
+    const layers = this.map.exportLayers;
+    await ground.exactReady();
+    const blocked = this.blocked(view, Math.min(width, 1024), Math.min(height, 1024), 1);
+    const live = this.live;
+    if (!live || (blocked && blocked !== GROUND_WARMING)) throw new Error(`The WebGL compositor is unavailable for export (${blocked}).`);
+    live.setPaused(true);
+    live.setPaper(this.map.groundPaper);
+    live.setLayerShown('ground', layers.terrain !== false);
+    live.setLayerShown('water', layers.water !== false);
+    live.setLayerShown('overlay', true);
+    live.setLayerShown('stamps', layers.terrain !== false);
+    live.setLayerShown('city', layers.city !== false || layers.streets !== false);
+    live.setLayerShown('buildings', layers.city !== false);
+    live.setLayerShown('text', layers.labels !== false);
+    live.setWaterDetail(undefined);
+    this.map.dpr = 1;
+    const renderer = cartography.renderer;
+    if (!groundOnly && layers.labels !== false) renderer?.placeText(view, width, height);
+    const furniture = !groundOnly && layers.decor !== false && renderer ? document.createElement('canvas') : undefined;
+    const ctx = furniture?.getContext('2d');
+    try {
+      return await exportTiledPng(frame, async (tile, pixels) => {
+        if (!groundOnly) {
+          if (layers.water !== false) {
+            await water.vectorsReadyFor(tile.view, tile.width, tile.height, 1);
+            const vectors = water.vectorRaster(tile.view, tile.width, tile.height, 1);
+            live.setWater(vectors?.image, vectors?.region);
+          }
+          await contours.contoursAt(tile.view.scale, viewRect(tile.view, tile.width, tile.height));
+        }
+        if (furniture && ctx && renderer) {
+          furniture.width = tile.width;
+          furniture.height = tile.height;
+          renderer.drawFurniture(ctx, view, width, height, tile);
+        }
+        const deadline = performance.now() + 120000;
+        while (!live.readTile(tile, pixels, { background: layers.background !== false, groundOnly, furniture })) {
+          if (performance.now() > deadline) throw new Error('Timed out preparing an export tile.');
+          await new Promise<void>(resolve => setTimeout(resolve, 8));
+        }
+      });
+    } finally {
+      if (furniture) furniture.width = furniture.height = 0;
+      live.finishReadback();
+    }
   }
 
   // --- pending work, style switch, disposal --------------------------------------------------------------------------
@@ -929,7 +997,11 @@ export class ComposedView {
     // would be bare paper. Nothing is frozen: the canvases stay as they are through the passes.
     if (!live.layerReady('ground', shown.view, shown.w, shown.h, this.liveRatio(shown.dpr))) return undefined;
     if (!live.draw(shown.view, shown.w, shown.h, this.liveRatio(shown.dpr), false)) return undefined;
-    const sources = [live.canvas];
+    return [live.canvas, ...this.layerCanvases()];
+  }
+
+  private layerCanvases(): HTMLCanvasElement[] {
+    const sources: HTMLCanvasElement[] = [];
     if (!this.volumeBuildings && atOrAbove('overlay', this.shownFrom) && this.overlayOnPage) sources.push(this.overlayOnPage);
     if (!this.volumeBuildings && atOrAbove('city', this.shownFrom)) sources.push(this.cityCanvas);
     if (atOrAbove('text', this.shownFrom)) sources.push(this.textCanvas);

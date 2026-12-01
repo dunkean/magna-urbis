@@ -1,6 +1,6 @@
 import { terrainLights, type TerrainLighting } from './terrainLighting';
 import { waterSampler } from './waterStyle';
-import { zlibSync } from 'fflate';
+import { Zlib, zlibSync } from 'fflate';
 import type { World } from '../gen/types';
 import { Palette, hexToRgb } from './styles';
 
@@ -20,7 +20,7 @@ function crc32(buf: Uint8Array, start: number, end: number): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-function chunk(type: string, data: Uint8Array): Uint8Array {
+function chunk(type: string, data: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(12 + data.length);
   const dv = new DataView(out.buffer);
   dv.setUint32(0, data.length);
@@ -44,6 +44,18 @@ export function encodePng(pixels: Uint8Array | Uint8ClampedArray, w: number, h: 
     }
   }
   const idat = zlibSync(raw, { level: compression });
+  const parts = [...pngHeader(w, h, channels), chunk('IDAT', idat), chunk('IEND', new Uint8Array(0))];
+  const total = parts.reduce((s, p) => s + p.length, 0);
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+function pngHeader(w: number, h: number, channels: 3 | 4): Uint8Array<ArrayBuffer>[] {
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
   dv.setUint32(0, w);
@@ -53,15 +65,28 @@ export function encodePng(pixels: Uint8Array | Uint8ClampedArray, w: number, h: 
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
-  const parts = [Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', new Uint8Array(0))];
-  const total = parts.reduce((s, p) => s + p.length, 0);
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
+  return [Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', ihdr)];
+}
+
+/** Incremental PNG encoder used when the output bitmap exceeds the render target. */
+export function pngRows(width: number, height: number) {
+  const parts: BlobPart[] = pngHeader(width, height, 4);
+  const stream = new Zlib({ level: 3 }, bytes => {
+    if (bytes.length) parts.push(chunk('IDAT', bytes));
+  });
+  const scanline = new Uint8Array(width * 4 + 1);
+  scanline[0] = 1;
+  return {
+    row(rgba: Uint8Array): void {
+      for (let x = 0; x < rgba.length; x++) scanline[x + 1] = rgba[x] - (x < 4 ? 0 : rgba[x - 4]);
+      stream.push(scanline);
+    },
+    finish(): Blob {
+      stream.push(new Uint8Array(0), true);
+      parts.push(chunk('IEND', new Uint8Array(0)));
+      return new Blob(parts, { type: 'image/png' });
+    },
+  };
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

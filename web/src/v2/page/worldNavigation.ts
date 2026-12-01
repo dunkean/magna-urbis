@@ -1,7 +1,7 @@
 /**
  * The controls of the tilted map: a bar of the toolbar, shown while the map is tilted, with its navigation select
  * (orbit, walk, free flight: Viewer.setNavigation, render/world/navigation.ts) and the modelled trees (worldTrees.ts,
- * mounted after this), and the PNG of the view (the compositor's tilted frame read back, LiveCompositor.capture).
+ * mounted after this), and the PNG read back from the compositor.
  * While tilted, the measure tool, which reads the map through the 2D mapping, is put away. Mounted by view3d.ts.
  */
 import { isTilted } from '../../render/world/camera';
@@ -32,8 +32,7 @@ registerMessages({
 });
 
 export async function captureWorldPng({ client }: PageState): Promise<Blob> {
-  await client.viewer.waitForFrame();
-  const image = client.captureView();
+  const image = await client.captureView();
   if (!image) throw new Error('The view is not ready for a capture yet.');
   try {
     return await canvasPng(image);

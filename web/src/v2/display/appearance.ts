@@ -69,6 +69,7 @@ export class AppearancePasses {
       map.world = world;
       map.scene = scene;
       map.native = scene.terrain;
+      if (r.target === 'export' && !ground.ownsMaterialGround) throw new Error('The selected map style has no material tiles for export.');
       if (previous.native !== map.native) performance.mark('mu:terrain-data');
       const effective = displayTerrainSettings(settings, world.mapSize);
       setMapSeason(r.ground.season, effective.climateZone, r.ground.calendar);

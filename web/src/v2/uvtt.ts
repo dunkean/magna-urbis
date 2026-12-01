@@ -4,7 +4,7 @@ import { enclosureSightLines } from '../render/cityWalls';
 import { viewRect, worldToScreen, type Rect4 } from '../render/view';
 import { exportPixelSize, type ExportRect } from '../ui/exportCropGeometry';
 import { activityScene } from './activitySites';
-import type { ExportFrame } from './display/exactFrame';
+import type { ExportFrame } from '../render/live/readback';
 import { nativeCitiesOf } from './nativeProducts';
 
 interface Portal {

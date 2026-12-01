@@ -257,9 +257,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       buildingsVisible = vis.city !== false && city.visible,
       planOnlyLook = planOnly(),
       illustratedVolumePlan = planOnlyLook && !!appearance.traits.fantasy,
-      night = illustratedVolumePlan && ambienceLook(appearance.composition.ambience).moonlight;
+      night = (illustratedVolumePlan || appearance.target === 'export') && (appearance.underdark || ambienceLook(appearance.composition.ambience).moonlight);
     // As drawCitySteps decides it (the look's farTownShown), for the towns of city volumes.
-    const farTown = !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
+    const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
     const next: Look = {
       appearance,
       visibility,
@@ -267,7 +267,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       reason: liveCityBlock(appearance, visibility, illustratedVolumePlan),
       opacity: townOpacity(city.opacity),
       farTown,
-      // As cityDrawOptions hands them to drawFarTown by day: the city palette, the building ink of the appearance.
       far: { palette: city.palette, night: false, custom: buildingAppearance.colors?.building },
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
       lamps: !!buildingAppearance.lightsOn && !appearance.underdark && buildingAppearance.diagnostic === 'none' && vis.city !== false && !!towns.layers(appearance, vis).streets,

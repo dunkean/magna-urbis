@@ -85,7 +85,9 @@ export function warmMaterialFields(world: World, terrain: TerrainData, parts = (
   const worldId = materialWorldId(world, terrain);
   void materialSourceIdentity(materialSource(source, forest), worldId);
   if (world.landuse || nativeCitiesOf(world).length) {
-    void parts().full.then(land => materialSourceIdentity(materialSource(source, forest, land), worldId)).catch(() => {});
+    void parts()
+      .full.then(land => materialSourceIdentity(materialSource(source, forest, land), worldId))
+      .catch(() => {});
   }
 }
 
@@ -102,7 +104,7 @@ export class GroundProducts implements Ground {
   private uploaded?: TerrainData;
   private tiles?: MaterialTiles;
   private materialInput?: { terrain: TerrainData; world: World; key: string; source: MaterialSource; occupation?: ForestOccupation };
-  private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; key: string; configuration?: MaterialConfiguration };
+  private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; woods: boolean; key: string; configuration?: MaterialConfiguration };
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
   materialPresentedRevision?: number;
@@ -139,10 +141,11 @@ export class GroundProducts implements Ground {
   }
   private get material(): MaterialConfiguration | undefined {
     const { resolved: r, native: terrain, world, settings } = this.map;
-    if (!r || r.target === 'export' || !terrain || !world || !settings || this.map.canvasSatellite || this.map.exportLayers.terrain === false) return undefined;
+    if (!r || !terrain || !world || !settings || this.map.canvasSatellite) return undefined;
     const water = this.map.exportLayers.water !== false && r.ground.layers.water && r.composition.networks.water.visible;
+    const woods = this.map.exportLayers.landuse !== false;
     const held = this.materialLook;
-    if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water) return held.configuration;
+    if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water && held.woods === woods) return held.configuration;
     const effective = displayTerrainSettings(settings, world.mapSize);
     const stack = styleStack(r);
     const cities = nativeCitiesOf(world);
@@ -157,15 +160,17 @@ export class GroundProducts implements Ground {
       climateOf(effective),
       effective.hydrology?.riverMode,
       water,
+      woods,
       moats,
     ]);
-    const configuration = held?.terrain === terrain && held.world === world && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world.seed, cities, water, moats);
-    this.materialLook = { appearance: r, terrain, world, settings, water, key, configuration };
+    const prepared = held?.terrain === terrain && held.world === world && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world.seed, cities, water, moats);
+    const configuration = !woods && prepared?.recipe.kind === 'paper' && prepared.recipe.paper.symbols ? { ...prepared, recipe: { ...prepared.recipe, paper: { ...prepared.recipe.paper, symbols: undefined } } } : prepared;
+    this.materialLook = { appearance: r, terrain, world, settings, water, woods, key, configuration };
     return configuration;
   }
 
   get materialPassKey(): string | undefined {
-    return this.material ? this.materialLook?.key : undefined;
+    return this.material ? `${this.map.resolved?.target === 'export' ? 'export:' : ''}${this.materialLook!.key}` : undefined;
   }
 
   get ownsMaterialGround(): boolean {
@@ -173,6 +178,7 @@ export class GroundProducts implements Ground {
   }
 
   get ownsMaterialWater(): boolean {
+    if (this.map.exportLayers.terrain === false) return false;
     const recipe = this.material?.recipe;
     return recipe?.kind === 'physical' ? recipe.water.visible : recipe?.kind === 'paintedMap' && recipe.paintedMap.water.visible;
   }
@@ -573,10 +579,13 @@ export class GroundProducts implements Ground {
     const started = performance.now();
     const cancel = (this.materialPatchAbort = new AbortController());
     const revision = tiles.contentRevision();
-    const presented = new Promise<void>((resolve, reject) => {
-      this.rootPresentation = { revision, resolve };
-      cancel.signal.addEventListener('abort', () => reject(cancel.signal.reason), { once: true });
-    });
+    const presented =
+      r.target === 'export'
+        ? Promise.resolve()
+        : new Promise<void>((resolve, reject) => {
+            this.rootPresentation = { revision, resolve };
+            cancel.signal.addEventListener('abort', () => reject(cancel.signal.reason), { once: true });
+          });
     const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);
     const occupation = this.groundOccupationProducts().full;
     const work = (this.materialPatch = Promise.all([root, presented, forest, occupation])

@@ -442,7 +442,11 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
   const townLayers = (appearance: ResolvedAppearance, visibility: Partial<ExportLayers>): CityLayers => {
     // The map style's plan policy is already folded into city.layers.
     const requestedLayers = appearance.city.layers;
-    return { ...(visibility.city === false ? EMPTY_LAYERS : requestedLayers), streets: appearance.composition.networks.roads.visible && visibility.streets !== false && requestedLayers.streets, ...(appearance.composition.networks.water.visible ? {} : { waterways: false }) };
+    return {
+      ...(visibility.city === false ? EMPTY_LAYERS : requestedLayers),
+      streets: appearance.composition.networks.roads.visible && visibility.streets !== false && requestedLayers.streets,
+      ...(visibility.water !== false && appearance.composition.networks.water.visible ? {} : { waterways: false }),
+    };
   };
   const newStats = (): NativeCityMapStats => ({ native: entries.length > 0, cities: entries.length, layouts, buildings, visibleBuildings: 0, renderer: 'canvas2d', submitted: false, pending: false, ms: 0, materialFaces: 0, frames: [], houses: [] });
   /** Paints every town of a frame into `ctx` (the frame's device pixels), in resumable steps: the same Canvas calls in

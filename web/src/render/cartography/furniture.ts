@@ -40,10 +40,10 @@ export function paintGraticule(c: CartographyContext, f: VectorFrame): void {
 }
 
 /** Map frame, labels, names, cartouche, legend: screen space, over the map. */
-export function paintFurniture(c: CartographyContext, ctx: CanvasRenderingContext2D, view: View, cssW: number, cssH: number, dpr: number, sc: number): void {
+export function paintFurniture(c: CartographyContext, ctx: CanvasRenderingContext2D, view: View, cssW: number, cssH: number, dpr: number, sc: number, x = 0, y = 0): void {
   const { pal, S, deps, overlays, family, world } = c;
   // 7. map frame (screen space, around the map rectangle)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, -x, -y);
   ctx.setLineDash([]);
   {
     const side = S * sc,
@@ -98,19 +98,22 @@ export function paintFurniture(c: CartographyContext, ctx: CanvasRenderingContex
 }
 
 /** The screen-space furniture alone, as the last step of a live frame draws it over the overlay layer. */
-export function drawFurniture(c: CartographyContext, target: CanvasRenderingContext2D, view: View, cssW: number, cssH: number): void {
+export function drawFurniture(c: CartographyContext, target: CanvasRenderingContext2D, view: View, cssW: number, cssH: number, tile?: { x: number; y: number }): void {
   const surface = target.canvas as unknown as CanvasLike;
   if (!(cssW > 0 && cssH > 0) || !(surface.width > 0 && surface.height > 0)) return;
   const kept = c.stats,
     dprBefore = c.activeDpr;
   // drawVector derives the CSS size from the canvas and the pixel ratio: give it the ratio of this canvas.
-  c.activeDpr = surface.width / cssW;
+  c.activeDpr = tile ? 1 : surface.width / cssW;
   try {
     target.setTransform(1, 0, 0, 1, 0, 0);
     target.globalAlpha = 1;
     target.globalCompositeOperation = 'source-over';
     target.clearRect(0, 0, surface.width, surface.height);
-    drawVector(c, view, surface, 'overlays');
+    if (tile) {
+      c.syncPalette();
+      paintFurniture(c, target, view, cssW, cssH, 1, view.scale, tile.x, tile.y);
+    } else drawVector(c, view, surface, 'overlays');
   } finally {
     c.activeDpr = dprBefore;
     c.stats = kept;

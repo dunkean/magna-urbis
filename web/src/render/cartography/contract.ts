@@ -173,7 +173,7 @@ export interface CanvasRenderer {
   createLiveLayer(gl: WebGL2RenderingContext): LiveLayer | undefined;
   /** Frame, cartouche, legend and scale bar alone (screen space) on `target`, cleared first: a canvas of `cssW` x
    * `cssH` CSS pixels at any pixel ratio. What a live frame draws over the overlay layer. */
-  drawFurniture(target: CanvasRenderingContext2D, view: View, cssW: number, cssH: number): void;
+  drawFurniture(target: CanvasRenderingContext2D, view: View, cssW: number, cssH: number, tile?: { x: number; y: number }): void;
   /** Estimated storage of the renderer's active and reusable products (native Path2D memory is estimated). */
   retainedBytes(): number;
   /** Title and legend of the actual renderer, without a view-specific scale in the external drawer. */

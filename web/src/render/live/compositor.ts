@@ -39,6 +39,8 @@ import type { DrapeSource, WorldRelief } from '../world/contract';
 import { traceStyle } from '../style/trace';
 import { MapDrape } from '../world/mapDrape';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
+import { readFramePixels, type ExportTile } from './readback';
+import { parseColor } from '../gpu/colors';
 
 const WORK_MOVING_MS = 3,
   WORK_REST_MS = 8,
@@ -114,11 +116,9 @@ export interface LiveCompositor {
   hasStandIn(name: LiveLayerName): boolean;
   /** Draws one frame. False: nothing was presented (context lost). */
   draw(view: View, cssW: number, cssH: number, dpr: number, moving: boolean): boolean;
-  /** A tilted view as a picture: the frame of `view` drawn by the same layers into an offscreen multisampled target of
-   * `cssW * dpr` x `cssH * dpr` device pixels (cut to the context's limit), read back over the paper into `out`. A
-   * synchronous readback, for a capture only. False in the top view (its exact renderers capture it), with the
-   * context lost, or when the target cannot be made. */
-  capture(view: View, cssW: number, cssH: number, dpr: number, out: HTMLCanvasElement): boolean;
+  readPresented(view: View, cssW: number, cssH: number, dpr: number): ImageData | undefined;
+  readTile(tile: ExportTile, bytes: Uint8Array, output: { background: boolean; groundOnly: boolean; furniture?: HTMLCanvasElement }): boolean;
+  finishReadback(): void;
   requestFrame(): void;
   /** Stops the background work (the page is hidden behind another view). */
   setPaused(paused: boolean): void;
@@ -185,8 +185,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     moving: false,
     quality: 'full',
   };
-  /** The whole view of the last frame drawn (`frame.view` holds its centre and scale only). */
-  const screenView: View = { cx: 0, cy: 0, scale: 1 };
   /** A frame was drawn since the context was (re)created: `frame` describes it. */
   let frameValid = false,
     lastFrameAt = 0,
@@ -227,6 +225,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     frame.moving = moving;
     frame.quality = options.quality();
     frame.refineAtRest = options.refineAtRest?.() ?? true;
+    frame.exportBackground = undefined;
     frameValid = true;
   };
 
@@ -598,7 +597,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   canvas.addEventListener('webglcontextrestored', onRestored);
   if (!lost) init();
 
-  const drawIsolated = (layer: LiveLayer, width: number, height: number): void => {
+  const drawIsolated = (layer: LiveLayer, width: number, height: number, target: WebGLFramebuffer | null): void => {
     const g = group.target!;
     frame.target = g.fbo;
     resetLiveState(gl, g.fbo, width, height);
@@ -609,7 +608,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     try {
       layer.draw(frame);
     } finally {
-      frame.target = null;
+      frame.target = target;
     }
     // The blit obeys the scissor and the colour mask the layer may have left.
     gl.disable(gl.SCISSOR_TEST);
@@ -617,9 +616,23 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, g.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, g.resolve);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    resetLiveState(gl, null, width, height);
+    resetLiveState(gl, target, width, height);
     const opacity = layer.opacity ? layer.opacity() : 1;
     quad!.draw(g.texture, -1, -1, 1, 1, opacity >= 1 ? 1 : opacity > 0 ? opacity : 0);
+  };
+
+  const submitLayer = (layer: LiveLayer, target: WebGLFramebuffer | null, samples: number, isolated: boolean, started?: number): boolean => {
+    const { width, height } = frame;
+    frame.target = target;
+    resetLiveState(gl, target, width, height);
+    if (!layer.ready(frame)) return false;
+    if (!isolated || !layer.isolated) layer.draw(frame);
+    else {
+      if (!group.ensure(width, height, samples)) return false;
+      if (started !== undefined) noteLiveUnit('group', started);
+      drawIsolated(layer, width, height, target);
+    }
+    return true;
   };
 
   return {
@@ -789,14 +802,35 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         busy--;
       }
     },
-    capture(view, cssW, cssH, dpr, out) {
-      if (lost || disposed || !init() || !isTilted(view)) return false;
+    readPresented(view, cssW, cssH, dpr) {
+      if (lost || disposed || !init()) return undefined;
       busy++;
       try {
-        return captureFrame(view, cssW, cssH, dpr, out);
+        if (!drawFrame(view, cssW, cssH, dpr, false, true)) return undefined;
+        const { width, height } = frame;
+        const pixels = new Uint8ClampedArray(width * height * 4);
+        readFramePixels(gl, width, height, new Uint8Array(pixels.buffer));
+        return new ImageData(pixels, width, height);
       } finally {
         busy--;
       }
+    },
+    readTile(tile, bytes, output) {
+      if (lost || disposed || !init()) throw new Error('The WebGL compositor is unavailable for export.');
+      busy++;
+      try {
+        return readTile(tile, bytes, output);
+      } finally {
+        frame.exportBackground = undefined;
+        frame.target = null;
+        resetLiveState(gl, null, canvas.width, canvas.height);
+        frameValid = false;
+        busy--;
+      }
+    },
+    finishReadback() {
+      captureGroup.drop();
+      group.drop();
     },
     requestFrame() {
       if (!disposed) options.invalidate();
@@ -840,63 +874,70 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     },
   };
 
-  /** LiveCompositor.capture: the layers that take the camera draw the tilted frame into the capture target, as
-   * drawFrame draws it on screen (no stand-in, no statistics); the frame object is then refilled for the view on
-   * screen, which the work slices go on preparing. */
-  function captureFrame(view: View, cssW: number, cssH: number, dpr: number, out: HTMLCanvasElement): boolean {
-    const onScreen = frameValid ? { view: { ...screenView }, cssW: frame.cssW, cssH: frame.cssH, dpr: frame.dpr, moving: frame.moving } : undefined;
-    const limit = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096;
-    fillFrame(view, cssW, cssH, Math.min(dpr, limit / Math.max(cssW, cssH)), false, performance.now());
-    const width = frame.width,
-      height = frame.height,
-      samples = frame.quality === 'light' ? 0 : Math.min(4, maxSamples);
-    let pixels: Uint8Array | undefined;
-    if (captureGroup.ensure(width, height, samples) || (samples > 0 && captureGroup.ensure(width, height, 0))) {
-      const scene = captureGroup.target!;
-      resetLiveState(gl, scene.fbo, width, height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clearDepth(1);
-      gl.clearStencil(0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-      for (const name of LIVE_LAYER_ORDER) {
-        const layer = layers[name];
-        if (!shown[name] || !layer?.tilts) continue;
-        frame.target = scene.fbo;
-        resetLiveState(gl, scene.fbo, width, height);
-        try {
-          if (layer.ready(frame)) layer.draw(frame);
-        } catch (error) {
-          fail(name, error);
-        }
-      }
-      frame.target = null;
-      gl.disable(gl.SCISSOR_TEST);
-      gl.colorMask(true, true, true, true);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.fbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.resolve);
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, scene.resolve);
-      pixels = new Uint8Array(width * height * 4);
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  function readTile(tile: ExportTile, pixels: Uint8Array, output: { background: boolean; groundOnly: boolean; furniture?: HTMLCanvasElement }): boolean {
+    const { view, width, height } = tile;
+    fillFrame(view, width, height, 1, false, performance.now());
+    frame.quality = 'full';
+    frame.refineAtRest = true;
+    frame.exportBackground = output.background;
+    const selected = (name: LiveLayerName) => shown[name] && (!output.groundOnly || name === 'ground');
+    let pending = false;
+    for (const name of LIVE_LAYER_ORDER) {
+      const layer = layers[name];
+      if (!selected(name) || !layer?.work || layer.tiltOnly) continue;
+      resetLiveState(gl, null, width, height);
+      pending = layer.work(WORK_VISIBLE_MS, frame) || pending;
+      if (name === 'stamps' && !layer.ready(frame)) pending = true;
     }
-    captureGroup.drop();
-    resetLiveState(gl, null, width, height);
-    if (onScreen) fillFrame(onScreen.view, onScreen.cssW, onScreen.cssH, onScreen.dpr, onScreen.moving, performance.now());
-    else frameValid = false;
-    if (!pixels) return false;
-    composeOverPaper(pixels, width, height, paper, out);
+    const material = selected('ground') ? layers.ground?.stats?.() : undefined;
+    if (material?.materialFailed) throw new Error('The export ground tile could not be baked.');
+    if (pending) return false;
+    if (material?.pending) throw new Error('The compositor could not retain the export ground tiles.');
+    if (water.pending && selected('water')) upload(water);
+    if (!captureGroup.ensure(width, height, 0)) throw new Error('Could not allocate the export framebuffer.');
+    const { fbo, resolve } = captureGroup.target!;
+    resetLiveState(gl, fbo, width, height);
+    const background = output.background ? (parseColor(paper) ?? [1, 1, 1, 1]) : [0, 0, 0, 0];
+    gl.clearColor(background[0] * background[3], background[1] * background[3], background[2] * background[3], background[3]);
+    gl.clearDepth(1);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    const samples = Math.min(4, maxSamples);
+    for (const name of LIVE_LAYER_ORDER) {
+      const layer = layers[name];
+      if (!selected(name) || !layer || layer.tiltOnly) continue;
+      if (!submitLayer(layer, fbo, samples, true)) throw new Error(`The export ${name} layer is unavailable.`);
+    }
+    const furniture = output.furniture;
+    if (furniture) {
+      const raster: Raster = { source: furniture, pending: true, mipmaps: false, minX: 0, minY: 0, maxX: 0, maxY: 0 };
+      resetLiveState(gl, fbo, width, height);
+      try {
+        upload(raster);
+        if (!raster.texture) throw new Error('Could not upload the export furniture.');
+        quad!.draw(raster.texture, -1, 1, 1, -1, 1);
+      } finally {
+        dropRaster(gl, raster);
+      }
+    }
+    blit(fbo, resolve, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resolve);
+    readFramePixels(gl, width, height, pixels);
+    if (traceStyle) performance.mark('readback:tile', { detail: { x: tile.x, y: tile.y, width, height, scale: view.scale, tier: material?.tier, groundBytes: material?.bytes, samples } });
     return true;
   }
 
-  function drawFrame(view: View, cssW: number, cssH: number, dpr: number, moving: boolean): boolean {
+  function blit(from: WebGLFramebuffer, to: WebGLFramebuffer, width: number, height: number): void {
+    gl.disable(gl.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  }
+
+  function drawFrame(view: View, cssW: number, cssH: number, dpr: number, moving: boolean, readback = false): boolean {
     const started = performance.now();
     fillFrame(view, cssW, cssH, dpr, moving, started);
-    screenView.cx = view.cx;
-    screenView.cy = view.cy;
-    screenView.scale = view.scale;
-    screenView.pitch = view.pitch;
-    screenView.yaw = view.yaw;
-    screenView.eye = view.eye;
     const width = frame.width,
       height = frame.height;
     if (canvas.width !== width) canvas.width = width;
@@ -956,18 +997,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         target = scene ? scene.fbo : null;
       let ready = false,
         standIn = false;
-      frame.target = target;
-      resetLiveState(gl, target, width, height);
       if (layer && (tilted || !preferRaster[name] || !standIns[name])) {
         try {
-          ready = layer.ready(frame);
-          if (ready) {
-            if (tilted || !layer.isolated) layer.draw(frame);
-            else if (group.ensure(width, height, samples)) {
-              noteLiveUnit('group', t);
-              drawIsolated(layer, width, height);
-            } else ready = false;
-          }
+          ready = submitLayer(layer, target, samples, !tilted, t);
         } catch (error) {
           fail(name, error);
           ready = false;
@@ -1006,16 +1038,13 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     frame.target = null;
     if (scene) {
       // The blit obeys the scissor and the colour mask a layer may have left.
-      gl.disable(gl.SCISSOR_TEST);
-      gl.colorMask(true, true, true, true);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.fbo);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, scene.resolve);
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      blit(scene.fbo, scene.resolve, width, height);
       resetLiveState(gl, null, width, height);
       quad!.draw(scene.texture, -1, -1, 1, 1, 1);
     }
     resetLiveState(gl, null, width, height);
     timer.end();
+    if (readback) return !lost;
     stats.active = true;
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     delete stats.reason;
@@ -1044,29 +1073,4 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk)) schedule();
     return !lost;
   }
-}
-
-/** Premultiplied pixels read back from GL (first row at the bottom) laid over the paper colour, into `out`: an opaque
- * picture, north at the top. */
-function composeOverPaper(pixels: Uint8Array, width: number, height: number, paper: string, out: HTMLCanvasElement): void {
-  out.width = width;
-  out.height = height;
-  const ctx = out.getContext('2d')!;
-  ctx.fillStyle = paper || '#fff';
-  ctx.fillRect(0, 0, 1, 1);
-  const [pr, pg, pb] = ctx.getImageData(0, 0, 1, 1).data,
-    image = ctx.createImageData(width, height),
-    data = image.data;
-  for (let y = 0; y < height; y++) {
-    let from = (height - 1 - y) * width * 4,
-      to = y * width * 4;
-    for (let x = 0; x < width; x++, from += 4, to += 4) {
-      const keep = (255 - pixels[from + 3]) / 255;
-      data[to] = pixels[from] + pr * keep;
-      data[to + 1] = pixels[from + 1] + pg * keep;
-      data[to + 2] = pixels[from + 2] + pb * keep;
-      data[to + 3] = 255;
-    }
-  }
-  ctx.putImageData(image, 0, 0);
 }

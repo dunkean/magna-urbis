@@ -10,6 +10,7 @@
  */
 import { traceStyle } from '../../render/style/trace';
 import type { RenderReadiness } from '../../render/renderReadiness';
+import type { ExportFrame } from '../../render/live/readback';
 import { type View, viewRect } from '../../render/view';
 import { terrainRendererCanvas } from '../../ui/terrainRenderer';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyTerrain';
@@ -17,12 +18,6 @@ import { drawFantasyRaster, KEEP_NONE } from '../../ui/fantasyRaster';
 import { reportDrawnLabels } from '../drawnLabels';
 import type { DisplayParts, ExactPaint } from './contract';
 import type { MapState } from './mapState';
-
-export interface ExportFrame {
-  view: View;
-  width: number;
-  height: number;
-}
 
 /** Layers submitted by an exact paint, keyed by its actual presentation surface. */
 type ExactFrameLayer = 'ground' | 'wash' | 'water' | 'export ground' | 'contours' | 'rural land use' | 'overlay' | 'stamps' | 'city' | 'text';

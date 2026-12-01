@@ -7,7 +7,7 @@ import { retainedMinimalContours } from './minimalContourCache';
 import type { MinimalContourSet } from '../render/minimalContours';
 import { createMinimalContourPainter, type MinimalContourPainter } from '../render/minimalContourPainter';
 import type { RenderReadiness } from '../render/renderReadiness';
-import type { ExportFrame } from './display/exactFrame';
+import type { ExportFrame } from '../render/live/readback';
 
 const LIVE_DEFER_MS = 40,
   LIVE_SETTLE_MS = 160,

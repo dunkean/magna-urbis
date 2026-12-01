@@ -7,8 +7,7 @@
  *  - the camera's motion (viewMotion.ts): moving or at rest;
  *  - the frozen picture of a style switch: while the appearance passes run, a copy of the last picture stays on screen
  *    and follows the view;
- *  - the capture frame: an exact frame laid over the view for a screenshot, kept until the camera moves (a tilted
- *    view: the compositor's frame read back, the exact renderers paint the top view only);
+ *  - the captured frame: the presented view laid over the map for a screenshot until the camera moves;
  *  - picking: the ground point and the building under a pixel (the 2D mapping in the top view, the camera's ray when
  *    tilted).
  *
@@ -28,6 +27,7 @@ import { onVectorEngineChange } from '../../render/vectorEngine';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
+import type { ExportFrame } from '../../render/live/readback';
 import type { WorldRelief } from '../../render/world/contract';
 import type { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
 import { suspendFantasyRaster } from '../../ui/fantasyRaster';
@@ -55,8 +55,9 @@ export class MapView implements AppearanceListener, ViewStatus {
   private started = false;
   /** The picture kept on screen while the appearance passes run, and the view it shows. */
   private frozen?: { element: HTMLDivElement; view: View; w: number; h: number };
-  /** An exact frame covers the view (prepareCapture), through late invalidations, until the camera moves. */
+  /** The captured frame covers the view through late invalidations until the camera moves. */
   private captured?: ViewFrame;
+  private exporting = false;
   /** The last frame presented (drawnFrame). */
   private presented?: DrawnFrame;
   private readonly captureCanvas = document.createElement('canvas');
@@ -65,7 +66,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   constructor(
     private readonly map: MapState,
     private readonly parts: DisplayParts,
-    private readonly exact: ExactFrame,
+    exact: ExactFrame,
     readiness: DisplayReadiness,
   ) {
     this.element.className = 'viewer-direct';
@@ -186,7 +187,6 @@ export class MapView implements AppearanceListener, ViewStatus {
   }
   stylePresentation() {
     if (this.frozen || (this.presented && this.presented.request !== this.map.request?.id)) return { presenter: 'previous-frame' } as const;
-    if (this.captured && !isTilted(this.captured.view) && !this.parts.ground.ownsMaterialGround) return { presenter: 'capture', exact: this.exact.paintedLayers.get(this.captureCanvas) } as const;
     if (this.presented?.presenter === 'composed') return { presenter: 'composed', layers: this.composed.styleLayers() } as const;
     if (this.presented?.presenter === 'fallback') return { presenter: 'fallback', exact: this.fallback.styleLayers() } as const;
     return { presenter: 'none' } as const;
@@ -211,6 +211,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   // --- style switch ---------------------------------------------------------------------------------------------------
 
   beginAppearanceChange(): void {
+    if (this.exporting) return;
     const map = this.map;
     this.releaseCapture();
     this.suspendStepwisePaints();
@@ -224,6 +225,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed.syncWork();
   }
   endAppearanceChange(): void {
+    if (this.exporting) return;
     const map = this.map;
     map.preparing = false;
     this.parts.ground.gpu?.setLivePaused(handheldDevice() && document.hidden);
@@ -292,40 +294,33 @@ export class MapView implements AppearanceListener, ViewStatus {
 
   // --- capture --------------------------------------------------------------------------------------------------------
 
-  /** Lays an exact frame of the view on screen over it (an explicit readback of the ground; ordinary navigation
-   * never does this). The caller has checked that no display work is pending. */
+  /** Hold the presented view while its compositor renders a separate export camera. */
+  beginReadback(): void {
+    this.beginAppearanceChange();
+    this.exporting = true;
+  }
+  endReadback(): void {
+    this.exporting = false;
+    this.endAppearanceChange();
+  }
+  exportMap(frame: ExportFrame, groundOnly: boolean): Promise<Blob> {
+    return this.composed.exportMap(frame, groundOnly);
+  }
+
+  /** Hold a copy of the settled presentation during a browser screenshot. */
   prepareCapture(): void {
-    const map = this.map,
-      frame = this.motion.frame;
-    this.suspendStepwisePaints();
-    this.motion.restDone();
-    if (!frame || !map.world) {
-      if (this.parts.ground.gpuActive) this.parts.ground.gpu!.redrawForCapture();
-      return;
-    }
-    // The settled compositor already presents the overhead volumes and labels. An exact Canvas
-    // repaint here would replace those roofs with the fallback plan in V2 review shots.
-    if (!isTilted(frame.view) && map.volumeBuildings && this.presenter === 'composed') {
-      this.releaseCapture();
-      return;
-    }
-    const canvas = this.captureCanvas;
-    // A tilted view is the compositor's frame read back: the exact renderers paint the top view only.
-    if (isTilted(frame.view)) {
-      if (this.presenter !== 'composed' || !this.composed.capture(frame.view, frame.w, frame.h, frame.dpr, canvas)) return;
-    } else if (this.presenter === 'composed' && this.parts.ground.ownsMaterialGround) {
-      if (!this.snapshot(canvas)) return;
-    } else this.exact.paint(canvas, frame.view, frame.w, frame.h, frame.dpr, { stepwise: false, groundBeneath: false });
+    const frame = this.motion.frame,
+      canvas = this.captureCanvas;
+    if (!frame || !this.captureView(canvas)) return;
     canvas.style.cssText = `position:absolute;left:0;top:0;z-index:1;width:${frame.w}px;height:${frame.h}px`;
     this.element.append(canvas);
     this.captured = { view: { ...frame.view }, w: frame.w, h: frame.h, dpr: frame.dpr };
   }
-  /** The tilted view on screen as a picture at its pixel ratio (the PNG of the view); undefined in the top view. */
-  captureView(): HTMLCanvasElement | undefined {
-    const frame = this.motion.frame,
-      canvas = document.createElement('canvas');
-    if (!frame || !isTilted(frame.view) || this.presenter !== 'composed') return undefined;
-    return this.composed.capture(frame.view, frame.w, frame.h, frame.dpr, canvas) ? canvas : undefined;
+  /** The settled presentation at its displayed pixel ratio. */
+  captureView(canvas = document.createElement('canvas')): HTMLCanvasElement | undefined {
+    const frame = this.motion.frame;
+    if (!frame || !this.presented || this.presented.moving || this.map.preparing || this.presenter !== 'composed') return undefined;
+    return this.composed.readPresented(frame.view, frame.w, frame.h, frame.dpr, canvas) ? canvas : undefined;
   }
   /** The ground point under the CSS pixel (sx, sy) of `view`, and in a tilted view the building volume in front of it;
    * undefined when the pixel shows no ground (the sky of a tilted view). */

@@ -15,7 +15,7 @@ type StylePresentation =
   | { presenter: 'none' | 'previous-frame' }
   | { presenter: 'classic'; worker: boolean }
   | { presenter: 'minimal'; view: View; contours?: 'webgl2' | 'canvas2d'; cpuMs: number }
-  | { presenter: 'fallback' | 'capture'; exact?: ExactFrameLayers }
+  | { presenter: 'fallback'; exact?: ExactFrameLayers }
   | { presenter: 'composed'; layers: { exact: readonly ('overlay' | 'city' | 'text')[]; furniture: boolean; groundWoods: boolean } };
 
 export interface StyleReportInput {
@@ -34,6 +34,7 @@ export interface StyleReportInput {
   waterRegime?: string;
   overlay?: FrameStats;
   city?: NativeCityMapStats;
+  readback?: Readonly<{ output: 'view' | 'map' | 'ground'; width: number; height: number; request?: number; ms: number }>;
 }
 
 export interface MaterialPresentation {
@@ -71,7 +72,7 @@ const measured = (ms: number | undefined): LayerRow['cost'] => (ms === undefined
 function layerInputs(r: ResolvedAppearance, frame: StyleReportInput): Record<LiveLayerName, Pick<LayerRow, 'inputs' | 'passInputs'>> {
   const { composition: c, ground, palette, city, cartography, vegetation } = r;
   const presentation = frame.presentation;
-  const groundWoods = presentation.presenter === 'capture' || presentation.presenter === 'fallback' ? presentation.exact?.groundWoods : presentation.presenter === 'composed' ? presentation.layers.groundWoods : undefined;
+  const groundWoods = presentation.presenter === 'fallback' ? presentation.exact?.groundWoods : presentation.presenter === 'composed' ? presentation.layers.groundWoods : undefined;
   return {
     ground: {
       inputs: {
@@ -191,7 +192,7 @@ export function styleReport(frame: StyleReportInput) {
   let layers: LayerRow[] = [];
   if (r && inputs) {
     if (composed) layers = composedStack(frame, inputs, stats);
-    else if (presentation.presenter === 'fallback' || presentation.presenter === 'capture') layers = exactStack(frame, inputs, r, presentation.exact);
+    else if (presentation.presenter === 'fallback') layers = exactStack(frame, inputs, r, presentation.exact);
     else if (presentation.presenter === 'minimal') layers = minimalStack(r, presentation.contours);
     else if (presentation.presenter === 'classic') layers = [{ id: 'classic frame', state: 'drawn', owner: presentation.worker ? 'Canvas render worker' : 'CanvasRenderer', program: 'Canvas 2D', inputs: { palette: r.palette.mapStyle, ...r.cartography } }];
   }
@@ -240,12 +241,13 @@ export function styleReport(frame: StyleReportInput) {
     materialPending,
     view,
     camera: view && isTilted(view) ? 'tilted' : 'top',
-    displayTier: presentation.presenter === 'capture' ? 'full' : frame.tier,
+    displayTier: frame.tier,
     frameCpuMs,
     frameGpuMs,
     timings,
     drape: composed && view && isTilted(view) ? stats.drape : undefined,
     layers,
     programs,
+    readback: frame.readback && { owner: 'WebGL2 compositor', ...frame.readback },
   });
 }

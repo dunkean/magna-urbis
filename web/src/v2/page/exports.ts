@@ -21,11 +21,10 @@ import type { ExportRect } from '../../ui/exportCropGeometry';
 import type { World } from '../../gen/types';
 import type { ExportLayers } from '../../render/exportLayers';
 import { chooseExportArea, type ExportArea } from '../../ui/exportCrop';
-import { canvasPng } from '../../ui/canvasExport';
 import { supportsSvgExport } from '../exportOptions';
-import { exportPng } from '../../ui/pngExport';
 import { heightmapPng } from '../../ui/terrainHeightmap';
 import ExportWorker from '../export.worker?worker';
+import type { SvgGroundImage } from '../export.worker';
 import { migrateUrbanSeeds } from '../urbanSeeds';
 import { $ } from './dom';
 import { projectJob } from './projectWorkers';
@@ -56,6 +55,13 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const lu = resolved.composition.landuse;
     if (layers.landuse !== false && lu.rural !== 'off') display.semanticLegend = ruralSemanticLegend(world.landuse, lu.classes, lu.rural); // urban entries need the city scenes (composite path only)
     const brushes = resolved.cartography.painted ? (await import('../../render/assets/brushAssets')).BRUSH_SOURCES : undefined;
+    const frame = mapExportFrame(world, width, area?.rect);
+    const rect = frameBounds(frame);
+    let ground: SvgGroundImage | undefined;
+    if (display.raster !== false && layers.terrain !== false) {
+      const png = await state.client.exportMapPng(world, settings, resolved, frame, { ...layers, water: false, landuse: false }, true);
+      ground = { png, rect };
+    }
     const worker = new ExportWorker();
     try {
       return await new Promise<Blob>((resolve, reject) => {
@@ -78,7 +84,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
             world: exportWorld(withRuralDetails(mapPresentation(world, settings), layers.landuse === false ? {} : resolved.cartography.rural)),
             options: {
               width,
-              viewport: area && { viewBox: [area.rect.x, area.rect.y, area.rect.width, area.rect.height], width: area.width, height: area.height },
+              viewport: area && { viewBox: [rect.x, rect.y, rect.width, rect.height], width: frame.width, height: frame.height },
               style: resolved.palette.mapStyle,
               layers,
               roadLook: resolved.composition.networks.roads.look,
@@ -87,6 +93,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
             },
             display,
             brushes,
+            ground,
           });
         } catch (error) {
           clearTimeout(timer);
@@ -102,6 +109,15 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     return Object.fromEntries(Array.from($('#export-dialog').querySelectorAll<HTMLInputElement>('[data-layer]')).map(c => [c.dataset.layer, c.checked]));
   }
 
+  function mapExportFrame(world: World, width: number, rect = { x: 0, y: 0, width: world.mapSize, height: world.mapSize }) {
+    return orthographicExportFrame(rect, width);
+  }
+
+  function frameBounds(frame: ReturnType<typeof orthographicExportFrame>): ExportRect {
+    const { minX, minY, maxX, maxY } = viewRect(frame.view, frame.width, frame.height);
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  }
+
   async function pngMapExport(width: number, crop: boolean): Promise<Blob | null> {
     const world = state.world!;
     const appearance = exportAppearance(world);
@@ -110,21 +126,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const area = crop ? await mapExportArea(world, width, appearance, layers) : undefined;
     if (area === null) return null;
     setText($('#export-note'), 'Rendering the export…');
-    if (resolved.path === 'classic') {
-      const blob = await svgExport(world, width, appearance, layers, area);
-      return exportPng(blob, area ?? width, phase => {
-        setText($('#export-note'), `Export PNG : ${phase}`);
-        actions.log(`Export PNG : ${phase}`);
-      });
-    }
-    const frame = area && orthographicExportFrame(area.rect, width);
-    const image = await state.client.exportComposite(settings, resolved, width, layers, frame, world);
-    try {
-      setText($('#export-note'), 'Encoding PNG…');
-      return await canvasPng(image);
-    } finally {
-      image.width = image.height = 0;
-    }
+    return state.client.exportMapPng(world, settings, resolved, mapExportFrame(world, width, area?.rect), layers);
   }
 
   async function svgMapExport(width: number, crop: boolean): Promise<Blob | null> {
@@ -163,13 +165,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     setText($('#export-note'), 'Preparing the map preview…');
     const bounds = { x: 0, y: 0, width: world.mapSize, height: world.mapSize };
     const { settings, resolved } = appearance;
-    const preview = await state.client.exportComposite(settings, resolved, 960, layers, undefined, world);
-    let png: Blob;
-    try {
-      png = await canvasPng(preview);
-    } finally {
-      preview.width = preview.height = 0;
-    }
+    const png = await state.client.exportMapPng(world, settings, resolved, mapExportFrame(world, 960), layers);
     return chooseExportArea(png, bounds, width, bindTree, validate);
   }
 
@@ -211,17 +207,12 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const problem = gridProblem(frame);
     if (problem) throw new Error(problem);
     setText($('#export-note'), 'Rendering the VTT map…');
-    const canvas = await state.client.exportComposite(appearance.settings, appearance.resolved, width, layers, frame, world);
-    try {
-      const png = await canvasPng(canvas);
-      const obstacles = $<HTMLInputElement>('#export-vtt-building-walls').checked;
-      const output = uvttDocument(world, frame, '', obstacles, layers.city !== false);
-      const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), rect, layers) : undefined;
-      const archive = await encodeVttMap(format, output, frame, png, areaName(name, rect, crop), metadata);
-      return { ...archive, metres: frame.metresPerGrid };
-    } finally {
-      canvas.width = canvas.height = 0;
-    }
+    const png = await state.client.exportMapPng(world, appearance.settings, appearance.resolved, frame, layers);
+    const obstacles = $<HTMLInputElement>('#export-vtt-building-walls').checked;
+    const output = uvttDocument(world, frame, '', obstacles, layers.city !== false);
+    const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), rect, layers) : undefined;
+    const archive = await encodeVttMap(format, output, frame, png, areaName(name, rect, crop), metadata);
+    return { ...archive, metres: frame.metresPerGrid };
   }
 
   async function meshMapExport(format: MeshExport, name: string, width: number, crop: boolean): Promise<{ blob: Blob; extension: string } | null> {
@@ -232,16 +223,11 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     if (!rect) return null;
     setText($('#export-note'), 'Building the 3D export…');
     const frame = orthographicExportFrame(rect, width);
-    const bounds = viewRect(frame.view, frame.width, frame.height);
-    const area = { x: bounds.minX, y: bounds.minY, width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY };
+    const area = frameBounds(frame);
     let texture: Uint8Array | undefined;
     if (layers.terrain !== false) {
-      const canvas = await state.client.exportComposite(appearance.settings, appearance.resolved, width, { ...layers, city: false, labels: false }, frame, world);
-      try {
-        texture = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer());
-      } finally {
-        canvas.width = canvas.height = 0;
-      }
+      const png = await state.client.exportMapPng(world, appearance.settings, appearance.resolved, frame, { ...layers, city: false, labels: false });
+      texture = new Uint8Array(await png.arrayBuffer());
     }
     const { mapMesh } = await import('../mapMesh');
     const resolution = Number($<HTMLSelectElement>('#export-mesh-grid').value);
@@ -284,8 +270,11 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     setText(svg, available ? 'SVG vector map' : 'SVG vector map · unavailable for this style');
     const select = $<HTMLSelectElement>('#export-format');
     const capture = $<HTMLOptionElement>('#export-format option[value="capture3d"]');
-    capture.hidden = capture.disabled = !isTilted(state.client.viewer.getView());
-    if ((!available && select.value === 'svg') || (capture.disabled && select.value === 'capture3d')) select.value = 'png';
+    const overhead = $<HTMLOptionElement>('#export-format option[value="capture2d"]');
+    const tilted = isTilted(state.client.viewer.getView());
+    capture.hidden = capture.disabled = !tilted;
+    overhead.hidden = overhead.disabled = tilted;
+    if ((!available && select.value === 'svg') || (capture.disabled && select.value === 'capture3d') || (overhead.disabled && select.value === 'capture2d')) select.value = 'png';
     const format = select.value;
     $('#export-map-options').hidden = !['png', 'svg'].includes(format) && !isVttExport(format) && !isMeshExport(format);
     $('#export-vtt-options').hidden = !isVttExport(format);
@@ -304,6 +293,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       roll20: 'Import this UVTT from the Roll20 page menu using Upload Background.',
       dd2vtt: 'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.',
       capture3d: 'Capture the current 3D camera at the displayed size.',
+      capture2d: 'Capture the current map view at the displayed size.',
     };
     const visual = available ? 'Visual exports use the current map without rerunning generation.' : 'SVG is unavailable for the current style. Use PNG.';
     setText($('#export-note'), explicit[format] ?? (isMeshExport(format) ? 'Exports metric meshes and a terrain texture. Resolution controls the texture size.' : visual));
@@ -361,6 +351,9 @@ export function mountExports(state: PageState, actions: PageActions): void {
     'Encoding PNG…': { en: 'Encoding PNG…', fr: 'Encodage du PNG…' },
     'Overhead map · PNG': { en: 'Overhead map · PNG', fr: 'Carte vue du dessus · PNG' },
     'Current 3D view · PNG': { en: 'Current 3D view · PNG', fr: 'Vue 3D actuelle · PNG' },
+    'Current map view · PNG': { en: 'Current map view · PNG', fr: 'Vue actuelle de la carte · PNG' },
+    '5,600 px · large': { en: '5,600 px · large', fr: '5 600 px · grand format' },
+    'Capture the current map view at the displayed size.': { en: 'Capture the current map view at the displayed size.', fr: 'Capturez la vue actuelle de la carte à la taille affichée.' },
     'Capture the current 3D camera at the displayed size.': { en: 'Capture the current 3D camera at the displayed size.', fr: 'Capture la caméra 3D actuelle aux dimensions de la vue affichée.' },
     'Preparing the map preview…': { en: 'Preparing the map preview…', fr: 'Préparation de l’aperçu de la carte…' },
     'Rendering the export…': { en: 'Rendering the export…', fr: 'Rendu de l’export…' },
@@ -398,8 +391,8 @@ export function mountExports(state: PageState, actions: PageActions): void {
       if (format === 'binary') {
         const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world, mods: state.mods });
         actions.download(new Blob([buffer], { type: 'application/octet-stream' }), `${name}.project.muproj`);
-      } else if (format === 'capture3d') {
-        actions.download(await captureWorldPng(state), `${name}.3d.png`);
+      } else if (format === 'capture3d' || format === 'capture2d') {
+        actions.download(await captureWorldPng(state), `${name}.${format === 'capture3d' ? '3d' : 'view'}.png`);
       } else if (format === 'project' || format === 'recipe') {
         actions.download(
           await projectJob<Blob>(
