@@ -1,5 +1,7 @@
 ## Alpha 0.3.11
 
+- Pitched roofs follow the actual walls on diagonal streets and irregular lots. Adjoining wings share roof valleys, and chimneys no longer draw seams across an unbroken slope.
+- Where a lot has room, detached town houses can face the street with their long or short side, with the mix guided by local building traditions.
 - River tributaries converge across sediment-filled valley floors, including deep basins excluded from the lake selection.
 - Fields, orchards and kitchen gardens follow suitable soils, slopes and water access. Dry regions can grow irrigated groves beside dependable freshwater, and working quarries and other activity sites keep their ground clear.
 - Town gardens and parks use the town's existing parcels and public spaces.

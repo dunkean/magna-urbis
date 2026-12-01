@@ -43,12 +43,14 @@ pub(super) fn min_frame(ring: &[Point]) -> Option<Frame> {
         }
         let f = frame_along(ring, Point { x: (b.x - a.x) / l, y: (b.y - a.y) / l });
         let area = f.half_l * f.half_w;
-        if best.as_ref().is_none_or(|(a, _)| area < *a) {
+        // Opposite walls of a rectangle give the same box. Keep the first wall
+        // on numerical ties so rotating the plan does not reverse its local frame.
+        if best.as_ref().is_none_or(|(a, _)| area < *a - 1e-10 * a.max(1.0)) {
             best = Some((area, f));
         }
     }
     best.map(|(_, f)| {
-        if f.half_l >= f.half_w {
+        if f.half_l >= f.half_w - 1e-10 * f.half_w.max(1.0) {
             f
         } else {
             frame_along(ring, Point { x: -f.u.y, y: f.u.x })

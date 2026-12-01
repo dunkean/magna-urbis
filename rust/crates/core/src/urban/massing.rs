@@ -50,7 +50,7 @@ const TALL_FLOORS: u32 = 9;
 
 mod traditions;
 use traditions::{Tradition, tradition};
-pub(super) use traditions::house_traits;
+pub(super) use traditions::{house_gable_to_street, house_traits};
 pub(super) struct Input<'a> {
     pub parts: &'a [(Shape, &'static str)],
     pub arch: &'a Value,
@@ -91,7 +91,7 @@ pub(super) fn user_core(layout: &super::Layout, block: usize) -> bool {
 }
 
 mod shape_geometry;
-use shape_geometry::{frame_along, min_frame, near_segment, touches, cross3, ring_area, orient, reflex_count, convex_parts, clip_half, perp, chord, at_st, ring_centroid, ring_json};
+use shape_geometry::{frame_along, min_frame, touches, cross3, ring_area, orient, reflex_count, convex_parts, clip_half, perp, chord, at_st, ring_centroid, ring_json};
 pub(super) use shape_geometry::clip_band;
 /// roofless stubs broken at a quarter to three quarters of the eaves `full_m`,
 /// corners standing to them, low rubble mounds; masonry (a timber or hide
@@ -133,7 +133,7 @@ pub(super) use footings::{hillside, FOOTING_MIN_DROP_M, footing};
 mod storeys;
 use storeys::{body_scale, facade_openness, size_of, small_home, lot_floors};
 mod roofing;
-use roofing::{Roof, roof_of, split_body};
+use roofing::{Roof, fitted_kind, frontage, roof_axis, roof_of, split_body};
 mod edits;
 pub(super) use edits::{is_shape_edit, apply_edit};
 mod volumes;
@@ -200,10 +200,11 @@ pub(super) fn massing(m: &Input) -> Value {
     };
     let shop = m.function == "mixed" || m.role.starts_with("dwelling.shop") || m.role.starts_with("commerce");
     let areas: Vec<f64> = m.parts.iter().map(|(s, _)| super::geometry::area(s)).collect();
-    let on_front = |s: &Shape| m.fronts.iter().any(|f| near_segment(s, f[0], f[1], 1.5));
+    let front_tolerance = 1.5 * metric_scale.max(1.0);
+    let fronts: Vec<_> = m.parts.iter().map(|(s, _)| frontage(&s.outer, m.fronts, front_tolerance)).collect();
     // The main body: the largest piece on the street, else the largest.
     let main = (0..m.parts.len())
-        .filter(|&i| m.parts[i].1 == "building" && on_front(&m.parts[i].0))
+        .filter(|&i| m.parts[i].1 == "building" && fronts[i].is_some())
         .max_by(|&a, &b| areas[a].total_cmp(&areas[b]))
         .or_else(|| (0..m.parts.len()).max_by(|&a, &b| areas[a].total_cmp(&areas[b])))
         .unwrap_or(0);
@@ -218,10 +219,8 @@ pub(super) fn massing(m: &Input) -> Value {
     let landmark_scale = (areas.iter().sum::<f64>().sqrt() / 12.0).clamp(0.8, 2.2);
     // A village's nave stands lower than a city's.
     let nave_eave = (7.5 + 3.5 * landmark_scale) * (0.75 + 0.25 * size);
-    let front_dir = m.fronts.first().map(|f| {
-        let l = (f[1].x - f[0].x).hypot(f[1].y - f[0].y).max(1e-9);
-        Point { x: (f[1].x - f[0].x) / l, y: (f[1].y - f[0].y) / l }
-    });
+    let gable_to_street = |kind| tr.gable_to_street ^ (flip && kind == "gable" && !m.landmark);
+    let main_axis = roof_axis(&m.parts[main].0.outer, "gable", fronts[main], gable_to_street("gable"));
     let main_c = super::geometry::centroid(&m.parts[main].0);
     let detail_rng = rng.fork("details");
     let look = lot_look(m, &tr);
@@ -255,6 +254,7 @@ pub(super) fn massing(m: &Input) -> Value {
     let stepped = m.landmark && !terraces.is_empty() && m.parts.iter().any(|(_, label)| *label == "shrine");
     let tier_height = (terraces.iter().filter_map(|s| min_frame(&s.outer)).map(|f| 2.0 * f.half_w).fold(0.0_f64, f64::max)
         / (2.0 * (terraces.len() + 1) as f64)).clamp(1.2 * metric_scale, 4.0 * metric_scale);
+    let mut compose_roofs = m.complex || !home;
     let mut pieces: Vec<Piece> = m
         .parts
         .iter()
@@ -396,7 +396,7 @@ pub(super) fn massing(m: &Input) -> Value {
                     // Street bodies take the lot's height, rear wings one or two
                     // floors less, small annexes one floor under a lean-to.
                     if i != main {
-                        let front = on_front(shape);
+                        let front = fronts[i].is_some();
                         let drop = if front { rng.int(0, 1) } else { 1 + u32::from(rng.chance(0.35)) };
                         n = floors.saturating_sub(drop).max(1);
                         if area < 32.0 && kind != "flat" && !tribal && touches(&m.parts[main].0, shape) {
@@ -445,27 +445,12 @@ pub(super) fn massing(m: &Input) -> Value {
             if rings.len() > 1 && matches!(kind, "cone" | "tent" | "dome") {
                 kind = "pyramid";
             }
-            // Ridge axis: gabled row houses turn their gable to the street,
-            // other street bodies run their ridge along it; the rest, and any
-            // part much longer than wide, along its long side.
-            let axis = |vr: &[Point], kind: &str| -> Point {
-                let part = Shape { outer: vr.to_vec(), holes: vec![] };
-                if let Some(d) = front_dir.filter(|_| kind != "barrel") {
-                    if matches!(kind, "gable" | "hip" | "barrel") && on_front(&part) {
-                        let along = frame_along(vr, d);
-                        let across = frame_along(vr, perp(d));
-                        let to_street = tr.gable_to_street || (flip && kind == "gable" && !m.landmark);
-                        let (choice, other) = if to_street { (across, along) } else { (along, across) };
-                        return if choice.half_l * 2.0 < choice.half_w { other.u } else { choice.u };
-                    }
-                }
-                min_frame(vr).map_or(Point { x: 1.0, y: 0.0 }, |f| f.u)
-            };
-            // Ridge of the lot's main body, for parts whose rule follows or crosses it.
-            let main_axis = axis(&m.parts[main].0.outer, "gable");
             let plain = super::forms::roof::plain;
             let mut vols: Vec<Vol> = Vec::new();
+            let attached_piece = std::cell::LazyCell::new(|| m.parts.iter().enumerate()
+                .any(|(j, (other, _))| j != i && touches(shape, other)));
             for (pi, vr) in rings.iter().enumerate() {
+                let front = if rings.len() == 1 { fronts[i] } else { frontage(vr, m.fronts, front_tolerance) };
                 let mut vkind = kind;
                 let mut vn = n;
                 if composable && pi > 0 {
@@ -474,10 +459,10 @@ pub(super) fn massing(m: &Input) -> Value {
                         vkind = if kind == "gable" { "hip" } else { "gable" };
                     }
                 }
-                let u = axis(vr, plain(vkind));
+                let u = roof_axis(vr, plain(vkind), front, gable_to_street(plain(vkind)));
                 let u = match rule.and_then(|r| r.axis.as_deref()) {
                     Some("short") => perp(min_frame(vr).map_or(u, |f| f.u)),
-                    Some("street") => front_dir.unwrap_or(u),
+                    Some("street") => front.map_or(u, |f| f.axis),
                     Some("main") => main_axis,
                     Some("cross") => perp(main_axis),
                     _ => u,
@@ -541,14 +526,17 @@ pub(super) fn massing(m: &Input) -> Value {
                     }
                     let su = if cross { perp(u) } else { u };
                     let c = ring_centroid(&sr);
-                    let high = if i != main {
+                    let high = if let Some(front) = front {
+                        Point { x: -front.outward.x, y: -front.outward.y }
+                    } else if i != main {
                         Point { x: main_c.x - c.x, y: main_c.y - c.y }
                     } else {
-                        front_dir.map_or(Point { x: 0.0, y: 1.0 }, |d| Point { x: -d.x, y: -d.y })
+                        perp(su)
                     };
+                    let toward = || front.map(|f| f.outward).or_else(|| to_street(c));
                     let high = match rule.and_then(|r| r.high.as_deref()) {
-                        Some("street") => to_street(c).unwrap_or(high),
-                        Some("back") => to_street(c).map_or(high, |d| Point { x: -d.x, y: -d.y }),
+                        Some("street") => toward().unwrap_or(high),
+                        Some("back") => toward().map_or(high, |d| Point { x: -d.x, y: -d.y }),
                         // A lean-to rises towards the body it touches (the largest one), not
                         // always the lot's main body: an aisle to its nave, a gallery to its hall.
                         Some("main") => (0..m.parts.len())
@@ -566,6 +554,7 @@ pub(super) fn massing(m: &Input) -> Value {
                         _ => su,
                     };
                     let vp = if mage { 68.0 } else { pitch * (1.0 + rng.range(-0.04, 0.04)) };
+                    let sk = fitted_kind(&sr, sk, su);
                     let roof = roof_of(&sr, plain(sk), vp, su, high);
                     let rise_cap = metric_scale * if *label == "tower" { 14.0 } else { 12.0 };
                     let roof = Roof { rise: roof.rise.min(rise_cap), ..roof };
@@ -586,7 +575,13 @@ pub(super) fn massing(m: &Input) -> Value {
                         _ => roof,
                     };
                     let stilts = if out_stilts > 0.0 { out_stilts * body } else if tr.form == "stilt" { (1.6 + 0.6 * drng.float()) * body } else { 0.0 };
-                    let composed_hut = hut && m.complex && home && matches!(roof.kind, "hip" | "gable");
+                    // A standalone rectangular home needs just its ridge. Skew walls and
+                    // adjoining bodies use the same roof planes as complex house plans.
+                    let shaped_home = home && !m.complex && exterior.is_empty() && stilts == 0.0
+                        && matches!(roof.kind, "hip" | "gable" | "shed" | "pyramid")
+                        && (rings.len() > 1 || multi || !roofing::rectangular_eaves(&sr, su) || *attached_piece);
+                    compose_roofs |= shaped_home;
+                    let composed_hut = hut && home && matches!(roof.kind, "hip" | "gable") && (m.complex || shaped_home);
                     let (eave_v, overhang) = match (hut, roof.kind) {
                         (true, "tent") if tent && tr.form == "yurt" => (1.6, 0.2),
                         (true, "tent") if tent && tr.form == "tipi" => (0.1, 0.0),
@@ -655,6 +650,9 @@ pub(super) fn massing(m: &Input) -> Value {
                         pitch: vp,
                         eaves: rule.and_then(|r| r.overhang).or(composed_hut.then_some(kit.overhang.max(0.5))),
                         pans: None,
+                        pan_lines: vec![],
+                        pan_snow_sources: vec![],
+                        roof_input: None,
                         gables: vec![],
                         minor: rule.is_some_and(|r| r.minor),
                         openings: if tunnel.is_some() { "none" } else { rule.and_then(|r| r.openings.as_deref()).unwrap_or("") },
@@ -668,7 +666,8 @@ pub(super) fn massing(m: &Input) -> Value {
                         vols.push(Vol {
                             ring, n: 1, eave: 0.4 * width, roof: Roof { kind: "barrel", rise: 0.45 * width, ridges },
                             cover, wall, tone: vol.tone, parapet: 0.0, features: vec![], overhang: 0.0, trim: "", form: "igloo", stilts: 0.0, body,
-                            base: 0.0, stack: false, axis, high, form_roof: "barrel", pitch: vp, eaves: None, pans: None, gables: vec![], minor: false, openings: "door",
+                            base: 0.0, stack: false, axis, high, form_roof: "barrel", pitch: vp, eaves: None, pans: None,
+                            pan_lines: vec![], pan_snow_sources: vec![], roof_input: None, gables: vec![], minor: false, openings: "door",
                         });
                     }
                     match rule.and_then(|r| r.tiers.as_ref()) {
@@ -715,9 +714,8 @@ pub(super) fn massing(m: &Input) -> Value {
             }
         }
     }
-    // Composed roofs: homes in complex mode, every other building always.
-    if m.complex || !home {
-        let all: Vec<&Vol> = pieces.iter().flat_map(|p| match p { Piece::Vols(v, _) => v.iter().collect::<Vec<_>>(), Piece::Raw(_) => vec![] }).collect();
+    if compose_roofs {
+        let all: Vec<&Vol> = pieces.iter().filter_map(|p| match p { Piece::Vols(v, _) => Some(v), Piece::Raw(_) => None }).flatten().collect();
         if all.iter().any(|v| v.composes()) {
             // Eaves pass the walls where the building stands free: a rural home, any singular building.
             let rural = matches!(m.zone, "village" | "hamlet" | "rural");
@@ -735,15 +733,23 @@ pub(super) fn massing(m: &Input) -> Value {
                 })
                 .collect();
             let mut roofs = super::forms::roof::compose(&masses).into_iter();
+            let overhangs: Vec<_> = masses.iter().map(|m| m.overhang).collect();
             drop(masses);
             drop(all);
+            let mut overhangs = overhangs.into_iter();
             for p in pieces.iter_mut() {
                 if let Piece::Vols(vols, _) = p {
                     for v in vols.iter_mut() {
+                        let overhang = overhangs.next().unwrap_or_default();
                         if let Some(Some(r)) = roofs.next() {
+                            let side = v.high.x * -v.axis.y + v.high.y * v.axis.x;
+                            v.roof_input = Some([v.axis.x, v.axis.y, if side < 0.0 { -1.0 } else { 1.0 },
+                                v.eave - round2(r.eave), v.roof.rise, overhang]);
                             v.eave = r.eave;
                             v.roof.rise = r.rise;
                             v.pans = Some(r.pans);
+                            v.pan_lines = r.lines;
+                            v.pan_snow_sources = r.snow_sources;
                             v.gables = r.gables;
                         }
                     }

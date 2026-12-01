@@ -167,3 +167,8 @@ pub(in crate::urban) fn house_traits(arch: &Value, culture: &str) -> (&'static s
     let t = tradition(arch, culture);
     (t.roof, t.pitch, t.cover, t.wall)
 }
+
+/// Whether the tradition favors a narrower house front and a deeper body.
+pub(in crate::urban) fn house_gable_to_street(arch: &Value, culture: &str) -> bool {
+    tradition(arch, culture).gable_to_street
+}

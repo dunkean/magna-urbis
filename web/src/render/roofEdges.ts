@@ -16,9 +16,13 @@ export function roofEdgeMasks(triangles: readonly BuildingTriangle[]): Uint8Arra
   const masks = new Uint8Array(triangles.length);
   const edges = new Map<string, { face: number; bit: number }>();
   for (let face = 0; face < triangles.length; face++) {
-    const { surface, normal, points, material, materials, hiddenEdge } = triangles[face],
+    const { surface, normal, points, material, materials, hiddenEdge, roofInk } = triangles[face],
       id = material ?? materials.cladding;
     if (surface !== 'roof' || normal[2] <= 0.001 || /^city3d:(tree|road|water)/.test(id) || (id.startsWith('city3d:wall') && !isRim(triangles[face]))) continue;
+    if (roofInk !== undefined) {
+      masks[face] = roofInk;
+      continue;
+    }
     const keys = points.map(p => p.map(v => Math.round(v * 1000)).join(','));
     const length = Math.hypot(...normal);
     masks[face] = 7;

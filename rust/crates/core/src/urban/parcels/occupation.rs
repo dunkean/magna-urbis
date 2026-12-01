@@ -1176,6 +1176,89 @@ fn warehouse(lot: &Site, d: &Domain) -> Vec<Piece> {
     lay.pieces
 }
 
+/// A whole street-facing body and a clear approach to its front door.
+fn street_home_body(
+    lot: &Site,
+    d: &Domain,
+    frame: Frame,
+    (s0, s1, tf, t1): (f64, f64, f64, f64),
+    (width, depth): (f64, f64),
+    anchor: f64,
+) -> Option<[f64; 4]> {
+    const DOOR_APPROACH: f64 = 1.2;
+    const EPS: f64 = 1e-4;
+    if width < lot.wing || depth < lot.wing || width > s1 - s0 || tf + depth > t1 + EPS {
+        return None;
+    }
+    let fronts = lot.street_runs.first()?;
+    let point = |s, t| add(scale(frame.u, s), scale(frame.n, t));
+    let within_lot = |s, t, w, h| {
+        super::lot_envelopes::rect_within(&lot.shape, point(s, t), frame.u, frame.n, w, h)
+    };
+    for front in fronts {
+        // The footprint's front wall must face this contact, including when
+        // the house follows skewed parcel sides. Courts and gates keep their
+        // prescribed access layout.
+        if front.gate || front.shared || dot(unit(sub(front.b, front.a)), frame.u).abs() < 0.65 {
+            continue;
+        }
+        let (a, b) = (frame.s(front.a), frame.s(front.b));
+        let (front_l, front_r) = (a.min(b), a.max(b));
+        if front_r - front_l < DOOR_APPROACH {
+            continue;
+        }
+        let sa = frame.t(front.a);
+        let slope = (frame.t(front.b) - sa) / (b - a);
+        let street_level = |s| sa + (s - a) * slope;
+        let access_anchor = anchor.clamp(front_l + DOOR_APPROACH / 2.0, front_r - DOOR_APPROACH / 2.0);
+        // On a skewed frontage, the street line at this house can be deeper
+        // in the frame than the lot's front corner.
+        let start = tf.max(street_level(access_anchor));
+        for step in 0..=8 {
+            let t = start + 0.5 * step as f64;
+            if t + depth > t1 + EPS {
+                break;
+            }
+            let Some((l, r)) = fit_any(&d.b, &frame, t, t + depth, access_anchor) else {
+                continue;
+            };
+            let lo = l.max(front_l + DOOR_APPROACH - width);
+            let hi = (r - width).min(front_r - DOOR_APPROACH);
+            if lo > hi {
+                continue;
+            }
+            let s = (anchor - width / 2.0).clamp(lo, hi);
+            let approach_l = s.max(front_l);
+            let approach_r = (s + width).min(front_r) - DOOR_APPROACH;
+            let approach = (access_anchor - DOOR_APPROACH / 2.0).max(approach_l).min(approach_r);
+            let left = street_level(approach);
+            let right = street_level(approach + DOOR_APPROACH);
+            if left.max(right) > t + EPS || !lot.shape.holes.is_empty() && !within_lot(s, t, width, depth) {
+                continue;
+            }
+            let clear = if (left - right).abs() <= EPS {
+                // A zero-setback wall can open directly onto its frontage.
+                t - left <= EPS || within_lot(approach, left, DOOR_APPROACH, t - left)
+            } else {
+                let path = Shape {
+                    outer: dedup(vec![
+                        point(approach, left.min(t)),
+                        point(approach + DOOR_APPROACH, right.min(t)),
+                        point(approach + DOOR_APPROACH, t),
+                        point(approach, t),
+                    ]),
+                    holes: vec![],
+                };
+                difference(&path, &lot.shape).iter().map(area).sum::<f64>() <= EPS
+            };
+            if clear {
+                return Some([s, s + width, t, t + depth]);
+            }
+        }
+    }
+    None
+}
+
 /// A detached house, a farmstead or a long house: the house square to its
 /// street or to its lot's sides, its plan's parts in a complex tissue, and
 /// its barn, byre or shed.
@@ -1273,9 +1356,44 @@ fn home(lot: &Site, d: &Domain, o: &Occupancy) -> Vec<Piece> {
             (s, leaning)
         })
         .filter(|(s, _)| size(&s.2) >= 0.8 * size(&street_site.2));
-    let (((s0, s1, tf, t1), (_, house_d, hw, at), house), frame, mut rng) = match chosen {
+    let (((s0, s1, tf, t1), (house_w, house_d, hw, at), house), frame, mut rng) = match chosen {
         Some((s, leaning)) => (s, lf, leaning),
         None => (street_site, main, square),
+    };
+    let house = if kind == Kind::Detached
+        && matches!(o.role, "dwelling" | "dwelling.house" | "dwelling.row" | "dwelling.townhouse" | "dwelling.shop")
+        && matches!(o.function, "domestic" | "mixed")
+        && !lot.collective
+        && !lot.court_wish
+        && !lot.walled
+        && o.morph.text("campLayout").is_empty()
+        && super::super::culture::house_parameters(culture).1.is_empty()
+    {
+        // The two orientations use the same area budget and aspect draw.
+        // Keep the choice on its own stream so it cannot change the size,
+        // position or the draws for outbuildings.
+        let mut orientation = lot.seed.fork("home-frontage-orientation");
+        let aspect = orientation.range(1.28, 1.60);
+        let long = (house_w * house_d * aspect).sqrt();
+        let short = long / aspect;
+        let anchor = at + hw / 2.0;
+        let bounds = (s0, s1, tf, t1);
+        let short_front_share = if super::super::massing::house_gable_to_street(&o.morph.value["arch"], culture) {
+            0.72
+        } else if matches!(o.morph.text("plotOp"), "burgage" | "machiya") {
+            0.60
+        } else {
+            0.35
+        };
+        let (preferred, alternate) = if orientation.chance(short_front_share) {
+            ((short, long), (long, short))
+        } else {
+            ((long, short), (short, long))
+        };
+        let fit_body = |dims| street_home_body(lot, d, frame, bounds, dims, anchor);
+        fit_body(preferred).or_else(|| fit_body(alternate)).or(house)
+    } else {
+        house
     };
     lay.f = frame;
     let (width, plot_depth) = (s1 - s0, t1 - tf);

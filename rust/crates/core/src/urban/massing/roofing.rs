@@ -2,6 +2,140 @@
 
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) struct Frontage {
+    pub(super) axis: Point,
+    pub(super) outward: Point,
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a.x * b.x + a.y * b.y
+}
+
+fn wall(a: Point, b: Point) -> Option<(Point, f64)> {
+    let d = Point { x: b.x - a.x, y: b.y - a.y };
+    let length = d.x.hypot(d.y);
+    (length > 1e-6).then(|| (Point { x: d.x / length, y: d.y / length }, length))
+}
+
+/// Match a wall to the public access that actually runs beside it. Crossing
+/// segments, incidental corner contacts and accesses serving other wings do
+/// not define a façade. A corner body uses its strongest frontage.
+pub(super) fn frontage(ring: &[Point], fronts: &[[Point; 2]], tolerance: f64) -> Option<Frontage> {
+    if fronts.is_empty() {
+        return None;
+    }
+    let winding = orient(ring);
+    let mut best = None::<(f64, usize, Frontage)>;
+    for &[a, b] in fronts {
+        let Some((street, length)) = wall(a, b) else { continue };
+        let normal = perp(street);
+        for (index, (&p, &q)) in ring.iter().zip(ring.iter().cycle().skip(1)).enumerate() {
+            let Some((axis, wall_length)) = wall(p, q) else { continue };
+            let alignment = dot(axis, street).abs();
+            if alignment < 0.90 {
+                continue;
+            }
+            let p = Point { x: p.x - a.x, y: p.y - a.y };
+            let q = Point { x: q.x - a.x, y: q.y - a.y };
+            let (s0, s1) = (dot(p, street), dot(q, street));
+            let (lo, hi) = (s0.min(s1).max(0.0), s0.max(s1).min(length));
+            let overlap = hi - lo;
+            if overlap < 0.35_f64.min(0.25 * wall_length).max(0.15) {
+                continue;
+            }
+            let (t0, t1) = (dot(p, normal), dot(q, normal));
+            let gap = |s| (t0 + (s - s0) / (s1 - s0) * (t1 - t0)).abs();
+            if gap(lo).max(gap(hi)) > tolerance {
+                continue;
+            }
+            let midpoint = (lo + hi) / 2.0;
+            let outward = Point { x: winding * axis.y, y: -winding * axis.x };
+            let t_midpoint = t0 + (midpoint - s0) / (s1 - s0) * (t1 - t0);
+            if -t_midpoint * dot(normal, outward) < -0.15 {
+                continue;
+            }
+            let score = (overlap * alignment / (1.0 + t_midpoint.abs() / tolerance) * 1e8).round();
+            if best.is_none_or(|(weight, edge, _)| score > weight || (score == weight && index < edge)) {
+                best = Some((score, index, Frontage { axis, outward }));
+            }
+        }
+    }
+    best.map(|(_, _, front)| front)
+}
+
+/// Legacy ridges describe a rectangular roof exactly when its eaves and ends
+/// follow the local frame.
+pub(super) fn rectangular_eaves(ring: &[Point], axis: Point) -> bool {
+    ring.len() == 4 && ring.iter().zip(ring.iter().cycle().skip(1)).all(|(&p, &q)| {
+        wall(p, q).is_some_and(|(edge, _)| dot(edge, axis).abs().max(dot(edge, perp(axis)).abs()) >= 0.99985)
+    })
+}
+
+/// Enough of each side of the frame must be a real wall for a gabled roof.
+/// Short chamfers may interrupt the corners. A deeply splayed end or a missing
+/// opposite eave (a triangle, for example) calls for hips along the actual walls.
+fn supports_gable(ring: &[Point], axis: Point) -> bool {
+    if rectangular_eaves(ring, axis) {
+        return true;
+    }
+    let frame = frame_along(ring, axis);
+    let along = frame.half_l;
+    let across = frame.half_w;
+    if along.min(across) < 1e-6 {
+        return false;
+    }
+    let normal = perp(axis);
+    let mut eaves = [0.0; 2];
+    let mut ends = [0.0; 2];
+    for (&p, &q) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        let Some((edge, length)) = wall(p, q) else { continue };
+        let midpoint = Point { x: (p.x + q.x) / 2.0 - frame.c.x, y: (p.y + q.y) / 2.0 - frame.c.y };
+        let side = dot(midpoint, normal);
+        let end = dot(midpoint, axis);
+        let parallel = dot(edge, axis).abs();
+        let perpendicular = dot(edge, normal).abs();
+        if parallel >= 0.97 && side.abs() >= 0.80 * across {
+            eaves[usize::from(side > 0.0)] += length * parallel;
+        } else if perpendicular >= 0.96 && end.abs() >= 0.78 * along {
+            ends[usize::from(end > 0.0)] += length * perpendicular;
+        }
+    }
+    eaves.into_iter().all(|length| length >= along)
+        && ends.into_iter().all(|length| length >= across)
+}
+
+pub(super) fn roof_axis(ring: &[Point], kind: &str, front: Option<Frontage>, gable_to_street: bool) -> Point {
+    let feasible = |axis| {
+        let fit = frame_along(ring, axis);
+        fit.half_l * 2.0 + 1e-8 >= fit.half_w && supports_gable(ring, axis)
+    };
+    if let Some(front) = front.filter(|_| matches!(kind, "gable" | "hip")) {
+        let preferred = if gable_to_street { perp(front.axis) } else { front.axis };
+        if feasible(preferred) {
+            return preferred;
+        }
+        if let Some(frame) = min_frame(ring) {
+            // A splayed façade may point slightly away from the rest of the
+            // building. The other walls still define its two roof directions.
+            let mut candidates = [perp(preferred), frame.u, perp(frame.u)];
+            candidates.sort_by(|&a, &b| dot(b, preferred).abs().total_cmp(&dot(a, preferred).abs()));
+            return candidates.into_iter().find(|&axis| feasible(axis)).unwrap_or(frame.u);
+        }
+    }
+    min_frame(ring).map_or(Point { x: 1.0, y: 0.0 }, |frame| frame.u)
+}
+
+pub(super) fn fitted_kind(ring: &[Point], kind: &'static str, axis: Point) -> &'static str {
+    if matches!(kind, "gable" | "halfhip" | "gambrel" | "saltbox" | "gablet")
+        && !supports_gable(ring, axis)
+    {
+        "hip"
+    } else {
+        kind
+    }
+}
+
 pub(super) struct Roof {
     pub(super) kind: &'static str,
     pub(super) rise: f64,
@@ -37,7 +171,7 @@ pub(super) fn roof_of(ring: &[Point], mut kind: &'static str, mut pitch: f64, u:
     }
     let tan = pitch.to_radians().tan();
     let n = perp(u);
-    let tg = g.x * n.x + g.y * n.y;
+    let tg = if matches!(kind, "gable" | "barrel") { dot(fr.c, n) } else { dot(g, n) };
     let Some((s0, s1)) = chord(ring, u, tg) else { return flat };
     let e = 0.05;
     let ridge = |a: f64, b: f64, t: f64| {

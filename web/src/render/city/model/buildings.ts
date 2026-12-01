@@ -3,19 +3,41 @@
  * material culture, roof pans with their light, snow share and grain family, cast shadows, mill marks. Called once per
  * town by the pages, or per chunk by the parallel build (cityBuildingsParallel.ts).
  */
-import type { Shape } from '../../../../../rust/bridge/urban';
+import type { Point, Shape } from '../../../../../rust/bridge/urban';
 import type { PlacementBatch, PlacedBuilding } from '../../../../../rust/bridge/urbanArchitecture';
 import { buildingHeat, roofSnowPatches, roofSnowRidgeMelt, roofSnowShare } from '../../roofSnow';
+import { splitRoofOutline } from '../../roofOutline';
 import { COVER_GRAINS, roofCourseDirection, roofGrain as roofGrainFamily } from '../../buildingMaterials';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
-import { massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, roofLight as roofLight3, type ResolvedVolume } from '../../cityMassing';
+import { massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, roofLight as roofLight3, type PlanRoofFace, type ResolvedVolume } from '../../cityMassing';
 import { differenceS, unionS } from '../../../gen/geo/bool';
+import { polygonArea } from '../../../gen/core/geom';
+import { clipHalfPlaneConvex } from '../../../gen/geo/split';
 import { ruinFootprint } from '../../cityRuins';
 import { roleFamily } from '../look';
 import { CityAllocation, CityScene, CityBuilding, CityBuildings, CityRoofShape } from './contract';
 import { surfaceBox, SpatialBins } from './geometry';
 import { AllocationContract } from './scene';
+
+/** Split a pan side at the ends of each visible stretch so both renderers can use the same outline. */
+function roofShape(face: PlanRoofFace): CityRoofShape {
+  const outer = face.points.map(({ x, y }) => ({ x, y })),
+    holes = face.holes ?? [];
+  if (!face.lines) return { outer, holes, ...(face.hiddenEdge === undefined ? {} : { hiddenEdge: face.hiddenEdge }) };
+  const { points, omitOutline } = splitRoofOutline(outer, face.lines, (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }));
+  return { outer: points, holes, omitOutline };
+}
+
+function clipSnowPatch(points: Point[], ring: readonly Point[]): Point[] {
+  const winding = polygonArea(ring) < 0 ? -1 : 1;
+  for (let i = 0; i < ring.length && points.length; i++) {
+    const a = ring[i],
+      b = ring[(i + 1) % ring.length];
+    points = clipHalfPlaneConvex(points, a, { x: (a.y - b.y) * winding, y: (b.x - a.x) * winding });
+  }
+  return points;
+}
 
 /** Sails and water wheels of a building's volumes (massing features), with their height above the building ground. */
 function millMarks(volumes: readonly ResolvedVolume[] | undefined): CityBuilding['marks'] {
@@ -169,12 +191,26 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       tops.set(key, top);
     }
     const snowSeed = Math.round(idUnit(building.id, 0x2b7) * 0xffff);
+    let mantles: Map<NonNullable<PlanRoofFace['snowSource']>, ReturnType<typeof roofSnowPatches>> | undefined;
     for (const face of planned.flatMap((face, fi) => {
       const light = face.light ?? roofLight3(face.normal),
         share = roofSnowShare(face.normal, light, heat, face.cover);
-      const top = tops.get(face.piece * 4096 + face.vol)!,
-        ridge = face.points.some(p => p.z > top - 0.05) ? roofSnowRidgeMelt(heat, light) : 0.055;
-      return face.minor && share ? [{ ...face, snow: share }] : [{ ...face, snow: 0 }, ...(face.snow === 0 ? [] : roofSnowPatches(face.points, face.normal, 0.055, ridge, snowSeed + fi * 131, 0.09).map(p => ({ ...face, points: p.points, snow: share, patch: 1 })))];
+      if (face.minor && share) return [{ ...face, snow: share }];
+      if (face.snow === 0 || !share) return [{ ...face, snow: 0 }];
+      const source = face.snowSource ?? face.points;
+      let mantle = mantles?.get(source);
+      if (!mantle) {
+        const top = tops.get(face.piece * 4096 + face.vol)!,
+          ridge = source.some(p => p.z > top - 0.05) ? roofSnowRidgeMelt(heat, light) : 0.055;
+        mantle = roofSnowPatches(source, face.normal, 0.055, ridge, snowSeed + fi * 131, 0.09);
+        // All fragments of a clipped pan use the same mantle before clipping it to each piece.
+        if (face.snowSource) (mantles ??= new Map()).set(source, mantle);
+      }
+      const patches = mantle.flatMap(p => {
+        const points = face.snowSource ? clipSnowPatch(p.points, face.points).map(q => ({ ...q, z: source[0].z - ((q.x - source[0].x) * face.normal[0] + (q.y - source[0].y) * face.normal[1]) / face.normal[2] })) : p.points;
+        return points.length < 3 ? [] : [{ ...face, points, snow: share, patch: 1 }];
+      });
+      return [{ ...face, snow: 0 }, ...patches];
     })) {
       if (face.normal[2] < 0.08 || face.points.length < 3) continue; // gable ends and walls are edge-on from above
       if (face.flat) items[owner].flat = true;
@@ -188,8 +224,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       roofPatch.push('patch' in face ? face.patch : 0);
       roofRim.push(face.rim ? 1 : 0);
       roofTint.push(face.tint);
-      const hiddenEdge = 'patch' in face ? undefined : face.hiddenEdge;
-      roofShapes.push({ outer: face.points.map(p => ({ x: p.x, y: p.y })), holes: face.holes ?? [], ...(hiddenEdge === undefined ? {} : { hiddenEdge }) });
+      roofShapes.push(roofShape('patch' in face ? { ...face, lines: undefined, hiddenEdge: undefined } : face));
       roofOwner.push(owner);
       roofLight.push(face.light ?? roofLight3(face.normal));
       roofCover.push(face.cover);

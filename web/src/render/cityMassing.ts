@@ -8,7 +8,9 @@ import type { Point, Surface, Vertex3 } from '../../../rust/bridge/housesContrac
 import { netPolygonArea, polygonArea } from '../gen/core/geom';
 import { treeDwelling, treeCrownFaces, type TreeDwelling } from './cityTrees';
 import { roofPlaneLight } from './roofPlaneLight';
+import type { RoofOutline } from './roofOutline';
 import { intersectionS, unionS } from '../gen/geo/bool';
+import { earcut } from './cityGlEarcut';
 type Shape = Surface[number];
 
 export const GROUND_SHADOW_EAST_PER_METRE = 0.9;
@@ -61,6 +63,10 @@ interface MassingVolume extends VolumeDetail {
    * against the other volumes of the lot. When present (even empty: a hidden roof) they are the whole roof; `roof`, `ridges`
    * and `rise_m` derive none. With pans, `eave_m` is the lowest roof height along the walls and `rise_m` the highest pan point above it. */
   pans?: number[][];
+  /** Visible portions of each pan's sides, as [side, from, to] with normalized positions. */
+  pan_lines?: (RoofOutline | null)[];
+  /** Unclipped pans for snow, aligned with the visible polygons. */
+  pan_snow_sources?: (number[] | null)[];
   /** Vertical wall faces above the wall top (gable ends, the high wall under a shed roof), encoded like `pans`. */
   gables?: number[][];
   /** Small decorative volume (chimney, dormer, porch): no openings, no ground shadow, dropped by the 3D overview. */
@@ -119,6 +125,8 @@ interface RoofPan {
   points: Vertex3[];
   /** Side from this vertex to the next, introduced when splitting a warped pan. */
   hiddenEdge?: number;
+  lines?: RoofOutline;
+  snowSource?: Vertex3[];
 }
 /** One roof face: 3D polygon (z above the building ground) and its upward unit normal.
  * `vol` is the volume index inside the piece (0 when the piece has none), `cover`/`wall`/`tone`
@@ -149,6 +157,8 @@ export interface ResolvedVolume {
   tree?: TreeDwelling;
   /** Wall bottom above the building ground, when the volume stands on another one (0 < base_m < eave_m). */ base_m?: number;
   /** Explicit roof faces (see `MassingVolume.pans`): the whole roof of the volume. */ pans?: Vertex3[][];
+  panLines?: (RoofPan['lines'] | undefined)[];
+  panSnowSources?: (Vertex3[] | undefined)[];
   /** Vertical wall faces above the wall top, drawn in the wall material; nothing in plan. */ gables?: Vertex3[][];
   minor?: boolean;
   roof_form?: string;
@@ -202,7 +212,35 @@ export function pieceVolumes(shape: Shape, m: MassingPiece): ResolvedVolume[] {
         pans = readFaces(v.pans),
         gables = readFaces(v.gables);
       if (finite(v.base_m) && v.base_m > 0) resolved.base_m = Math.min(v.base_m, v.eave_m);
-      if (pans) resolved.pans = pans;
+      if (pans) {
+        resolved.pans = pans;
+        if (Array.isArray(v.pan_lines))
+          resolved.panLines = pans.map((pan, i) => {
+            const lines = v.pan_lines![i];
+            return Array.isArray(lines) &&
+              lines.every((line, j) => {
+                if (!Array.isArray(line) || line.length !== 3) return false;
+                const [side, from, to] = line,
+                  prev = lines[j - 1];
+                return Number.isInteger(side) && side >= 0 && side < pan.length && finite(from) && finite(to) && from >= 0 && to <= 1 && from < to && (!prev || prev[0] < side || (prev[0] === side && prev[2] <= from));
+              })
+              ? lines
+              : undefined;
+          });
+        if (Array.isArray(v.pan_snow_sources)) {
+          const sources = new Map<string, Vertex3[]>();
+          resolved.panSnowSources = pans.map((_, i) => {
+            const source = v.pan_snow_sources![i];
+            if (!Array.isArray(source) || source.length < 9 || source.length % 3 !== 0 || !source.every(finite)) return undefined;
+            const key = source.join(',');
+            const cached = sources.get(key);
+            if (cached) return cached;
+            const points = readFaces([source])?.[0];
+            if (points) sources.set(key, points);
+            return points;
+          });
+        }
+      }
       if (gables?.length) resolved.gables = gables;
       if (v.minor === true) resolved.minor = true;
       const tint = wallTint(v.tint) ?? wallTint(m.tint);
@@ -293,10 +331,10 @@ class Faces {
     private tone = 0.5,
     private tint?: string,
   ) {}
-  add(points: Vertex3[], hiddenEdge?: number): void {
-    const normal = newellNormal(points);
+  add(points: Vertex3[], hiddenEdge?: number, lines?: RoofPan['lines'], snowSource?: Vertex3[]): void {
+    const normal = newellNormal(snowSource ?? points);
     if (!normal) return;
-    this.list.push({ points, hiddenEdge, normal, piece: this.piece, vol: this.vol, cover: this.cover, wall: this.wall, tone: this.tone, ...(this.tint ? { tint: this.tint } : {}) });
+    this.list.push({ points, hiddenEdge, normal, piece: this.piece, vol: this.vol, cover: this.cover, wall: this.wall, tone: this.tone, ...(this.tint ? { tint: this.tint } : {}), ...(lines ? { lines } : {}), ...(snowSource ? { snowSource } : {}) });
   }
 }
 const at = (p: Point, z: number): Vertex3 => ({ x: p.x, y: p.y, z });
@@ -602,28 +640,171 @@ function barrel(f: Faces, ring: readonly Point[], [r0, r1]: [Point, Point], eave
       }
     }
 }
-/** Court range: outer and court eaves rise to a ridge half way across the range. */
-function ring(f: Faces, shape: Shape, eave: number, rise: number): void {
-  const perimeter = [shape.outer, ...shape.holes].reduce(
-    (s, r) =>
-      s +
-      r.reduce((t, p, i) => {
-        const n = r[(i + 1) % r.length];
-        return t + Math.hypot(n.x - p.x, n.y - p.y);
-      }, 0),
-    0,
-  );
-  const area = netPolygonArea(shape.outer, shape.holes);
-  if (perimeter <= 0 || area <= 0) return;
-  const d = Math.min(6, area / perimeter),
-    top = eave + rise;
-  for (const [r, outer] of [[shape.outer, true], ...shape.holes.map(h => [h, false] as const)] as [Point[], boolean][]) {
-    const inner = insetRing(r, d, outer);
-    for (let i = 0; i < r.length; i++) {
-      const j = (i + 1) % r.length;
-      f.add([at(r[i], eave), at(r[j], eave), at(inner[j], top), at(inner[i], top)]);
+type CourtPlane = { x: number; y: number; c: number };
+type CourtPan = { points: Vertex3[]; lines: NonNullable<RoofPan['lines']> };
+const courtDepth = (p: Point, plane: CourtPlane) => p.x * plane.x + p.y * plane.y + plane.c;
+const sameCourtPlane = (a: CourtPlane, b: CourtPlane) => Math.abs(a.x - b.x) < 1e-8 && Math.abs(a.y - b.y) < 1e-8 && Math.abs(a.c - b.c) < 1e-7;
+function courtPlanes(outline: Point[], inner: boolean): CourtPlane[] {
+  const winding = Math.sign(polygonArea(outline)) * (inner ? -1 : 1);
+  const planes: CourtPlane[] = [];
+  for (const [i, p] of outline.entries()) {
+    const q = outline[(i + 1) % outline.length],
+      dx = q.x - p.x,
+      dy = q.y - p.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1e-8) continue;
+    const x = (-winding * dy) / length,
+      y = (winding * dx) / length;
+    const plane = { x, y, c: -p.x * x - p.y * y };
+    if (!planes.some(other => sameCourtPlane(plane, other))) planes.push(plane);
+  }
+  return planes;
+}
+
+function clipCourtFace(points: Point[], depth: (p: Point) => number): Point[] {
+  const out: Point[] = [];
+  for (const [i, p] of points.entries()) {
+    const q = points[(i + 1) % points.length],
+      a = depth(p),
+      b = depth(q);
+    if (a >= -1e-8) out.push(p);
+    if ((a > 1e-8 && b < -1e-8) || (a < -1e-8 && b > 1e-8)) {
+      const t = a / (a - b);
+      out.push({ x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y) });
     }
   }
+  return out.length >= 3 && Math.abs(polygonArea(out)) > 1e-8 ? out : [];
+}
+
+/** The outer walls shrink inward while the courts expand. For convex rings the
+ * first advancing wall to meet a point gives its height. Split the plan into
+ * sectors for the active wall of each court, then intersect the roof planes. */
+function convexCourtPans(outline: Point[], outer: CourtPlane[], holes: CourtPlane[][]): CourtPan[] | undefined {
+  let sectors = [{ points: outline, planes: outer }];
+  for (const court of holes) {
+    const next: typeof sectors = [];
+    for (const sector of sectors)
+      for (const plane of court) {
+        let points = clipCourtFace(sector.points, p => courtDepth(p, plane));
+        for (const other of court) {
+          if (other !== plane) points = clipCourtFace(points, p => courtDepth(p, plane) - courtDepth(p, other));
+          if (!points.length) break;
+        }
+        if (points.length) next.push({ points, planes: sector.planes.some(other => sameCourtPlane(plane, other)) ? sector.planes : [...sector.planes, plane] });
+      }
+    if (next.length > 120) return undefined;
+    sectors = next;
+  }
+  const depth = (p: Point) => Math.min(...outer.map(plane => courtDepth(p, plane)), ...holes.map(court => Math.max(...court.map(plane => courtDepth(p, plane)))));
+  return sectors.flatMap(sector =>
+    sector.planes.flatMap(plane => {
+      let points = sector.points;
+      for (const other of sector.planes) {
+        if (other !== plane) points = clipCourtFace(points, p => courtDepth(p, other) - courtDepth(p, plane));
+        if (!points.length) return [];
+      }
+      const winding = Math.sign(polygonArea(points)),
+        lines: NonNullable<RoofPan['lines']> = [];
+      for (const [i, p] of points.entries()) {
+        const q = points[(i + 1) % points.length],
+          dx = q.x - p.x,
+          dy = q.y - p.y;
+        const length = Math.hypot(dx, dy);
+        if (length < 1e-7) continue;
+        const mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+        const d = winding * Math.min(0.005 / length, 0.1);
+        const probe = { x: mid.x + d * dy, y: mid.y - d * dx };
+        if (courtDepth(mid, plane) < 1e-7 || Math.abs(depth(probe) - courtDepth(probe, plane)) > 1e-5) lines.push([i, 0, 1]);
+      }
+      return [{ points: points.map(p => at(p, Math.max(0, courtDepth(p, plane)))), lines }];
+    }),
+  );
+}
+
+/** Concave courts retain the same eave boundary through the shared polygon
+ * triangulator. Shared edge midpoints keep the sampled slopes continuous. */
+function triangulatedCourtPans(shape: Shape): CourtPan[] {
+  const outlines = [shape.outer, ...shape.holes],
+    vertices: Point[] = [],
+    holes: number[] = [];
+  const edges: Seg[] = [];
+  for (const outline of outlines) {
+    if (outline.length < 3) continue;
+    if (vertices.length) holes.push(vertices.length);
+    vertices.push(...outline);
+    for (const [i, p] of outline.entries()) edges.push([p, outline[(i + 1) % outline.length]]);
+  }
+  // Earcut bridges holes towards its local left. Use the same wall as its x
+  // axis at every rotation. Only the triangulator keys are rounded (metres).
+  const origin = shape.outer[0];
+  const end = shape.outer.find(p => Math.hypot(p.x - origin.x, p.y - origin.y) > 1e-7);
+  if (!end) return [];
+  const length = Math.hypot(end.x - origin.x, end.y - origin.y);
+  const ux = (end.x - origin.x) / length,
+    uy = (end.y - origin.y) / length;
+  const triangles = earcut(
+    vertices.flatMap(p => {
+      const dx = p.x - origin.x,
+        dy = p.y - origin.y;
+      return [Math.round((dx * ux + dy * uy) * 1e8), Math.round((dy * ux - dx * uy) * 1e8)];
+    }),
+    holes,
+  );
+  const lifted = (p: Point) =>
+    at(
+      p,
+      edges.reduce((d, edge) => Math.min(d, onRidge(p, edge).d), Infinity),
+    );
+  const midpoints = new Map<number, Vertex3>();
+  const pans: CourtPan[] = [];
+  for (let i = 0; i < triangles.length; i += 3) {
+    const indices = triangles.slice(i, i + 3);
+    const triangle = indices.map(index => vertices[index]);
+    const middle = lifted(centroid(triangle));
+    for (const [j, p] of triangle.entries()) {
+      const k = (j + 1) % 3,
+        q = triangle[k];
+      const key = Math.min(indices[j], indices[k]) * vertices.length + Math.max(indices[j], indices[k]);
+      let mid = midpoints.get(key);
+      if (!mid) {
+        mid = lifted({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+        midpoints.set(key, mid);
+      }
+      const lines: NonNullable<RoofPan['lines']> = mid.z < 1e-7 ? [[0, 0, 1]] : [];
+      pans.push({ points: [at(p, 0), mid, middle], lines }, { points: [mid, at(q, 0), middle], lines });
+    }
+  }
+  return pans;
+}
+
+function ring(f: Faces, shape: Shape, eave: number, rise: number): void {
+  if (rise < 1e-6) {
+    flat(f, shape.outer, eave);
+    if (f.list.length) f.list[0].holes = shape.holes;
+    return;
+  }
+  const outlines = [shape.outer, ...shape.holes];
+  const planes =
+    outlines.reduce((sum, r) => sum + r.length, 0) <= 48 && outlines.every(isConvex)
+      ? convexCourtPans(
+          shape.outer,
+          courtPlanes(shape.outer, false),
+          shape.holes.map(h => courtPlanes(h, true)),
+        )
+      : undefined;
+  const pans = planes?.length ? planes : triangulatedCourtPans(shape);
+  const peak = pans.reduce((high, { points }) => points.reduce((h, p) => Math.max(h, p.z), high), 0);
+  if (peak <= 1e-8) {
+    flat(f, shape.outer, eave);
+    if (f.list.length) f.list[0].holes = shape.holes;
+    return;
+  }
+  for (const { points, lines } of pans)
+    f.add(
+      points.map(p => at(p, eave + (rise * p.z) / peak)),
+      undefined,
+      lines,
+    );
 }
 function flat(f: Faces, ring: readonly Point[], z: number): void {
   f.add(ring.map(p => at(p, z)));
@@ -642,7 +823,7 @@ export function volumeRoof(v: ResolvedVolume, piece: number, vol: number): RoofF
   }
   // Explicit pans are the whole roof: nothing is derived from the roof kind, the ridges or the rise.
   if (v.pans) {
-    for (const points of v.pans) f.add(points);
+    for (const [i, points] of v.pans.entries()) f.add(points, undefined, v.panLines?.[i], v.panSnowSources?.[i]);
     return f.list;
   }
   const ridges = v.ridges.map(

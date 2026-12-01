@@ -386,6 +386,7 @@ export function concatPolygons(list: readonly CityGlPolygons[]): CityGlPolygons 
   }
   const out: CityGlPolygons = { coords: new Float32Array(coords), rings: new Uint32Array(rings), polys: new Uint32Array(polys), features: new Uint32Array(polys - 1) };
   const hidden = list.some(p => p.hiddenEdges) ? new Uint8Array(polys - 1) : undefined;
+  const omitOutline = list.some(p => p.omitOutline) ? new Uint8Array(coords / 2) : undefined;
   let c = 0,
     r = 0,
     q = 0;
@@ -396,11 +397,13 @@ export function concatPolygons(list: readonly CityGlPolygons[]): CityGlPolygons 
     for (let i = 1; i < p.polys.length; i++) out.polys[q + i] = p.polys[i] + r;
     out.features.set(p.features, q);
     if (hidden && p.hiddenEdges) hidden.set(p.hiddenEdges, q);
+    if (omitOutline && p.omitOutline) omitOutline.set(p.omitOutline, v0);
     c += p.coords.length;
     r += p.rings.length - 1;
     q += p.polys.length - 1;
   }
   if (hidden) out.hiddenEdges = hidden;
+  if (omitOutline) out.omitOutline = omitOutline;
   return out;
 }
 /** The triangulation of `concatPolygons(list)` given back per packing (vertex indices local again). */

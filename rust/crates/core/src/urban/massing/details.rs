@@ -132,6 +132,9 @@ pub(super) fn tiered(v: Vol, t: &'static super::super::forms::roles::Tiers, rng:
             pitch: v.pitch,
             eaves: v.eaves,
             pans,
+            pan_lines: vec![],
+            pan_snow_sources: vec![],
+            roof_input: None,
             gables: vec![],
             minor: v.minor,
             openings: v.openings,
@@ -157,7 +160,8 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
     let mass = super::super::forms::roof::Mass { ring: &v.ring, kind: v.form_roof, axis: v.axis, eave: v.eave, rise: v.roof.rise, overhang: 0.0, high: v.high };
     let small = |ring: Vec<Point>, base: f64, eave: f64, roof: Roof, form_roof: &'static str, axis: Point, cover: &'static str, wall: &'static str| Vol {
         ring, n: 1, eave, roof, cover, wall, tone: v.tone, parapet: 0.0, features: vec![], overhang: 0.0, trim: "", form: "", stilts: 0.0, body: v.body,
-        base, stack: false, axis, high: nrm, form_roof, pitch: 40.0, eaves: None, pans: None, gables: vec![], minor: true, openings: "none",
+        base, stack: false, axis, high: nrm, form_roof, pitch: 40.0, eaves: None, pans: None,
+        pan_lines: vec![], pan_snow_sources: vec![], roof_input: None, gables: vec![], minor: true, openings: "none",
     };
     let mut r = Rng::new(seed).fork("home-details");
     if r.chance(kit.chimney) && f.half_l > 2.0 * sc {
@@ -252,7 +256,8 @@ pub(super) fn activity_details(v: &Vol, l: LotLook, has_wheel: bool, fronts: &[[
     let part = |ring: Vec<Point>, eave: f64, wall: &'static str| Vol {
         ring, n: 1, eave, roof: Roof { kind: "flat", rise: 0.0, ridges: vec![] }, cover: v.cover, wall, tone: v.tone,
         parapet: 0.0, features: vec![], overhang: 0.0, trim: "", form: "", stilts: v.stilts, body: 0.0,
-        base: 0.0, stack: false, axis: f.u, high: n, form_roof: "flat", pitch: 0.0, eaves: None, pans: None, gables: vec![], minor: false, openings: "",
+        base: 0.0, stack: false, axis: f.u, high: n, form_roof: "flat", pitch: 0.0, eaves: None, pans: None,
+        pan_lines: vec![], pan_snow_sources: vec![], roof_input: None, gables: vec![], minor: false, openings: "",
     };
     let mut out = vec![];
     if l.chimney {

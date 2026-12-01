@@ -1,6 +1,6 @@
 /**
  * Earcut results kept between two packings of the same renderer (triangulator.ts): a new packing that repeats a polygon
- * of the last one exactly (same rings, same origin-relative coordinates, same hidden edge) takes its triangles and
+ * of the last one exactly (same rings, origin-relative coordinates and outline) takes its triangles and
  * outline edges from it, and only the other polygons are triangulated. A local edit of a town re-packs the whole scene
  * but triangulates only the lots, blocks and buildings it changed.
  *
@@ -16,7 +16,7 @@ export interface HeldTriangulation {
 }
 const bitsOf = (coords: Float32Array): Uint32Array => new Uint32Array(coords.buffer, coords.byteOffset, coords.length);
 
-/** One 32-bit hash per polygon: its ring sizes, coordinate bits and hidden edge. */
+/** One 32-bit hash per polygon: its ring sizes, coordinate bits and outline. */
 export function polygonHashes(p: CityGlPolygons): Uint32Array {
   const n = p.polys.length - 1,
     out = new Uint32Array(Math.max(0, n)),
@@ -29,13 +29,16 @@ export function polygonHashes(p: CityGlPolygons): Uint32Array {
       const a = p.rings[r],
         b = p.rings[r + 1];
       h = Math.imul(h ^ (b - a), 0x01000193);
-      for (let i = a * 2; i < b * 2; i++) h = Math.imul(h ^ bits[i], 0x01000193);
+      for (let i = a; i < b; i++) {
+        h = Math.imul(h ^ bits[2 * i] ^ (p.omitOutline?.[i] ?? 0), 0x01000193);
+        h = Math.imul(h ^ bits[2 * i + 1], 0x01000193);
+      }
     }
     out[q] = (h ^ (h >>> 15)) >>> 0;
   }
   return out;
 }
-/** Polygon `q` of `a` and polygon `k` of `b` have the same rings, coordinates and hidden edge. */
+/** Polygon `q` of `a` and polygon `k` of `b` have the same rings, coordinates and outline. */
 function samePolygon(a: CityGlPolygons, q: number, aBits: Uint32Array, b: CityGlPolygons, k: number, bBits: Uint32Array): boolean {
   const ar0 = a.polys[q],
     ar1 = a.polys[q + 1],
@@ -47,6 +50,9 @@ function samePolygon(a: CityGlPolygons, q: number, aBits: Uint32Array, b: CityGl
     bv = b.rings[br0] * 2,
     len = a.rings[ar1] * 2 - av;
   for (let i = 0; i < len; i++) if (aBits[av + i] !== bBits[bv + i]) return false;
+  if (a.omitOutline || b.omitOutline) {
+    for (let i = 0; i < len / 2; i++) if ((a.omitOutline?.[av / 2 + i] ?? 0) !== (b.omitOutline?.[bv / 2 + i] ?? 0)) return false;
+  }
   return true;
 }
 /** For each polygon of `next`, the polygon of `held` it repeats (-1: none), and the packing of the others alone (vertex
@@ -76,6 +82,7 @@ export function reusePlan(held: HeldTriangulation | undefined, next: CityGlPolyg
       vertices += next.rings[next.polys[q + 1]] - next.rings[next.polys[q]];
     }
   const missing: CityGlPolygons = { coords: new Float32Array(vertices * 2), rings: new Uint32Array(rings + 1), polys: new Uint32Array(polys + 1), features: new Uint32Array(polys), ...(next.hiddenEdges ? { hiddenEdges: new Uint8Array(polys) } : {}) };
+  if (next.omitOutline) missing.omitOutline = new Uint8Array(vertices);
   let p = 0,
     r = 0,
     v = 0;
@@ -88,6 +95,7 @@ export function reusePlan(held: HeldTriangulation | undefined, next: CityGlPolyg
     missing.coords.set(next.coords.subarray(v0 * 2, v1 * 2), v * 2);
     for (let k = r0; k < r1; k++) missing.rings[++r] = v + next.rings[k + 1] - v0;
     if (next.hiddenEdges) missing.hiddenEdges![p] = next.hiddenEdges[q];
+    if (next.omitOutline) missing.omitOutline!.set(next.omitOutline.subarray(v0, v1), v);
     missing.polys[++p] = r;
     v += v1 - v0;
   }

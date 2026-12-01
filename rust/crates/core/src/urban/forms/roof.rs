@@ -79,6 +79,11 @@ pub(in crate::urban) struct Mass<'a> {
 pub(in crate::urban) struct Roofed {
     /// Visible roof pans (already clipped by the other masses).
     pub pans: Vec<Vec<P3>>,
+    /// Architectural outline, as (edge, from, to) in normalized side coordinates.
+    /// None draws the full perimeter.
+    pub lines: Vec<Option<Vec<(usize, f64, f64)>>>,
+    /// Original slopes for the snow mantle on clipped fragments.
+    pub snow_sources: Vec<Option<Vec<P3>>>,
     /// Wall faces above the wall top (gable ends, the high wall of a shed).
     pub gables: Vec<Vec<P3>>,
     /// Lowest roof height along the walls: the wall top to extrude to.
@@ -397,6 +402,86 @@ fn visible(piece: Vec<Point>, pi: &Plane, b: &Solid, tie: f64) -> Vec<Vec<Point>
     out
 }
 
+struct Pan {
+    ring: Vec<Point>,
+    source: usize,
+    plane: Plane,
+    owner: usize,
+    solid: usize,
+}
+
+fn edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    ring.iter().copied().zip(ring.iter().copied().cycle().skip(1))
+}
+
+/// Ink the original contours, plus the lines where different slopes meet at
+/// the same height. A coplanar neighbour can cover part of an original edge.
+/// Cutouts and the intermediate cuts used to partition them supply no ink.
+fn pan_lines(pan: &Pan, source: &[Point], others: &[Pan]) -> Option<Vec<(usize, f64, f64)>> {
+    const EPS: f64 = 1e-4;
+    let mut lines = vec![];
+    for (edge, (p, q)) in edges(&pan.ring).enumerate() {
+        let len = (q.x - p.x).hypot(q.y - p.y);
+        if len <= EPS {
+            continue;
+        }
+        let u = Point { x: (q.x - p.x) / len, y: (q.y - p.y) / len };
+        let position = |r: Point| {
+            let d = Point { x: r.x - p.x, y: r.y - p.y };
+            (dot(d, u) / len, dot(d, perp(u)).abs())
+        };
+        let original = edges(source).any(|(a, b)| {
+            let ((a, da), (b, db)) = (position(a), position(b));
+            da < EPS && db < EPS && a <= EPS / len && b >= 1.0 - EPS / len
+        });
+        let mut spans = vec![];
+        for other in others {
+            // Slopes of one solid only meet along an original contour.
+            if pan.solid == other.solid {
+                continue;
+            }
+            let coplanar = (pan.plane.a - other.plane.a).hypot(pan.plane.b - other.plane.b) < 1e-7;
+            if coplanar != original {
+                continue;
+            }
+            for (a, b) in edges(&other.ring) {
+                let ((ta, da), (tb, db)) = (position(a), position(b));
+                let (from, to) = (tb.max(0.0), ta.min(1.0));
+                // CCW rings have opposite directions on their shared boundary.
+                if da >= EPS || db >= EPS || (to - from) * len <= EPS {
+                    continue;
+                }
+                let same_height = |t: f64| {
+                    let r = Point { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+                    (pan.plane.z(r) - other.plane.z(r)).abs() < EPS
+                };
+                if same_height(from) && same_height(to) {
+                    spans.push((from, to));
+                }
+            }
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let first = lines.len();
+        let mut covered = 0.0_f64;
+        for (from, to) in spans {
+            if original {
+                if (from - covered) * len > EPS {
+                    lines.push((edge, covered, from));
+                }
+            } else if lines.len() > first && (from - covered) * len <= EPS {
+                lines.last_mut().unwrap().2 = to.max(covered);
+            } else {
+                lines.push((edge, from, to));
+            }
+            covered = covered.max(to);
+        }
+        if original && (1.0 - covered) * len > EPS {
+            lines.push((edge, covered, 1.0));
+        }
+    }
+    (!lines.iter().copied().eq((0..pan.ring.len()).map(|i| (i, 0.0, 1.0)))).then_some(lines)
+}
+
 /// Roof height of a solid at `p` (inside its ring).
 fn height(s: &Solid, p: Point) -> f64 {
     s.planes.iter().map(|pl| pl.z(p)).fold(f64::MAX, f64::min)
@@ -502,9 +587,11 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
             if b - a > 0.5 {
                 let k = m.rise / f.half();
                 let neg = Point { x: -f.n.x, y: -f.n.y };
-                let top = vec![f.at(a, f.t0), f.at(b, f.t0), f.at(b, f.t1), f.at(a, f.t1)];
+                let top = clip(&clip(&rings[i], -f.u.x, -f.u.y, -a), f.u.x, f.u.y, b);
                 let sides = vec![Plane::rising(f.at(0.0, f.t0), f.n, m.eave, k), Plane::rising(f.at(0.0, f.t1), neg, m.eave, k)];
-                solids.push(Solid { bbox: bbox(&top), ring: ccw(&top), planes: sides, owner: i, emit: true, gable_base: Some(m.eave + k * g) });
+                if kept(&top) {
+                    solids.push(Solid { bbox: bbox(&top), ring: top, planes: sides, owner: i, emit: true, gable_base: Some(m.eave + k * g) });
+                }
             }
         }
         // A gabled end against a pitched body at least as high runs into it up to its ridge.
@@ -532,13 +619,15 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
         }
     }
     let mut out: Vec<Option<Roofed>> = masses.iter().enumerate().map(|(i, _)| own[i].map(|_| Roofed::default())).collect();
+    let mut sources = vec![];
+    let mut pans = vec![];
     for (ia, a) in solids.iter().enumerate() {
         if !a.emit || out[a.owner].is_none() {
             continue;
         }
         for (pi, poly) in faces(a) {
             let plane = a.planes[pi];
-            let mut pieces = vec![poly];
+            let mut pieces = vec![poly.clone()];
             for (ib, b) in solids.iter().enumerate() {
                 // A mass's own solids (its extension, a gablet's gable) meet on coincident planes: the tie keeps one.
                 if ib == ia || b.bbox[0] > a.bbox[2] || b.bbox[2] < a.bbox[0] || b.bbox[1] > a.bbox[3] || b.bbox[3] < a.bbox[1] {
@@ -550,10 +639,20 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
                     break;
                 }
             }
-            if let Some(r) = out[a.owner].as_mut() {
-                r.pans.extend(pieces.into_iter().map(|p| p.into_iter().map(|q| [q.x, q.y, plane.z(q)]).collect::<Vec<P3>>()));
-            }
+            let source = sources.len();
+            sources.push(poly);
+            pans.extend(pieces.into_iter().map(|ring| Pan { ring, source, plane, owner: a.owner, solid: ia }));
         }
+    }
+    let multiple_solids = solids.len() > 1;
+    for pan in &pans {
+        let source = &sources[pan.source];
+        let points = |ring: &[Point]| ring.iter().map(|&q| [q.x, q.y, pan.plane.z(q)]).collect::<Vec<_>>();
+        let r = out[pan.owner].as_mut().unwrap();
+        r.pans.push(points(&pan.ring));
+        r.lines.push(if multiple_solids { pan_lines(pan, source, &pans) } else { None });
+        let clipped = pan.ring.len() != source.len() || (signed_area(&pan.ring) - signed_area(source)).abs() > 1e-6;
+        r.snow_sources.push(clipped.then(|| points(source)));
     }
     for i in 0..masses.len() {
         let (Some(si), Some(r)) = (own[i], out[i].as_mut()) else { continue };
@@ -603,6 +702,23 @@ mod tests {
     const X: Point = Point { x: 1.0, y: 0.0 };
     const Y: Point = Point { x: 0.0, y: 1.0 };
 
+    fn roof_lines(roof: &Roofed) -> Vec<(P3, P3)> {
+        roof.pans.iter().zip(&roof.lines).flat_map(|(pan, lines)| {
+            let full;
+            let lines = if let Some(lines) = lines {
+                lines
+            } else {
+                full = (0..pan.len()).map(|i| (i, 0.0, 1.0)).collect();
+                &full
+            };
+            lines.iter().map(|&(i, a, b)| {
+                let (p, q) = (pan[i], pan[(i + 1) % pan.len()]);
+                let at = |t| std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t);
+                (at(a), at(b))
+            }).collect::<Vec<_>>()
+        }).collect()
+    }
+
     #[test]
     fn a_gable_has_two_pans_covering_its_footprint_and_two_gable_walls() {
         let ring = rect(0.0, 0.0, 10.0, 6.0);
@@ -625,6 +741,18 @@ mod tests {
     }
 
     #[test]
+    fn a_gablet_cap_stays_inside_a_splayed_footprint() {
+        let ring = vec![
+            Point { x: 0.0, y: 0.0 }, Point { x: 12.0, y: 1.0 },
+            Point { x: 12.0, y: 5.0 }, Point { x: 0.0, y: 7.0 },
+        ];
+        let result = compose(&[Mass { ring: &ring, kind: "gablet", axis: X, eave: 5.0, rise: 3.0, overhang: 0.0, high: Y }]);
+        let roof = result[0].as_ref().unwrap();
+        assert!(roof.pans.iter().flatten().all(|p| inside(&ring, Point { x: p[0], y: p[1] })));
+        assert!((roof.pans.iter().map(|p| area3(p)).sum::<f64>() - signed_area(&ring)).abs() < 0.03);
+    }
+
+    #[test]
     fn a_wing_runs_into_its_body_with_valleys_and_the_plan_stays_covered_once() {
         // Body along x, a lower wing behind it along y: an L.
         let body = rect(0.0, 0.0, 12.0, 6.0);
@@ -640,6 +768,8 @@ mod tests {
         assert!((total - (72.0 + 25.0)).abs() < 0.05, "covered {total}");
         // The wing keeps its free gable only.
         assert_eq!(w.gables.len(), 1);
+        assert!(roof_lines(b).iter().any(|(a, b)| (a[0] - b[0]).abs() > 0.1
+            && (a[1] - b[1]).abs() > 0.1 && a[1] <= 6.0 + 1e-4 && b[1] <= 6.0 + 1e-4));
     }
 
     #[test]
@@ -651,8 +781,31 @@ mod tests {
             Mass { ring: &tower, kind: "flat", axis: X, eave: 14.0, rise: 0.0, overhang: 0.0, high: Y },
         ]);
         assert!(r[1].is_none());
-        let total: f64 = r[0].as_ref().unwrap().pans.iter().map(|p| area3(p)).sum();
+        let body = r[0].as_ref().unwrap();
+        let total: f64 = body.pans.iter().map(|p| area3(p)).sum();
         assert!((total - (72.0 - 16.0)).abs() < 0.05, "covered {total}");
+        let lines = roof_lines(body);
+        let along = |a: P3, b: P3, axis: usize, k: f64| (a[axis] - k).abs() < 1e-4 && (b[axis] - k).abs() < 1e-4;
+        assert!(lines.iter().all(|&(a, b)| along(a, b, 0, 0.0) || along(a, b, 0, 12.0)
+            || [0.0, 3.0, 6.0].iter().any(|&y| along(a, b, 1, y))));
+        let ridge_length: f64 = lines.into_iter().filter(|&(a, b)| along(a, b, 1, 3.0)).map(|(a, b)| {
+            assert!(a[0].max(b[0]) <= 4.0 + 1e-4 || a[0].min(b[0]) >= 8.0 - 1e-4);
+            (a[0] - b[0]).abs()
+        }).sum();
+        assert!((ridge_length - 16.0).abs() < 1e-4);
+        assert!(body.snow_sources.iter().flatten().all(|p| (area3(p) - 36.0).abs() < 1e-4));
+    }
+
+    #[test]
+    fn a_coplanar_roof_suppresses_only_the_shared_part_of_an_eave() {
+        let source = rect(0.0, 0.0, 10.0, 4.0);
+        let plane = Plane::rising(Point { x: 0.0, y: 0.0 }, Y, 5.0, 0.5);
+        let pans = [
+            Pan { ring: source.clone(), source: 0, plane, owner: 0, solid: 0 },
+            Pan { ring: rect(2.0, -2.0, 7.0, 0.0), source: 1, plane, owner: 1, solid: 1 },
+        ];
+        let lines = pan_lines(&pans[0], &source, &pans).unwrap();
+        assert_eq!(lines, vec![(0, 0.0, 0.2), (0, 0.7, 1.0), (1, 0.0, 1.0), (2, 0.0, 1.0), (3, 0.0, 1.0)]);
     }
 
     #[test]

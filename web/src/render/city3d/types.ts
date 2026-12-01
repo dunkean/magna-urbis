@@ -3,10 +3,11 @@
  * Reads/writes: Types only; no runtime state.
  */
 import type { ArchitectureVolume } from '../../../../rust/bridge/urbanArchitecture';
+import type { RoofOutline } from '../roofOutline';
 
 type VolumeRoofMesh = ArchitectureVolume['roof_mesh'];
 
-export type RoofMeshFace = VolumeRoofMesh['faces'][number] & { hiddenEdge?: number; entrance?: true };
+export type RoofMeshFace = VolumeRoofMesh['faces'][number] & { hiddenEdge?: number; lines?: RoofOutline; entrance?: true };
 export type RoofMesh = VolumeRoofMesh & { faces: RoofMeshFace[] };
 
 /** Ground sampler in metres (physical, before display exaggeration). */

@@ -198,6 +198,8 @@ export interface CityRoofs {
 export interface CityRoofShape extends Shape {
   /** Side from this outer-ring vertex to the next, internal to a roof pan. */
   hiddenEdge?: number;
+  /** Sides of the expanded outer ring to skip when drawing architectural edges. */
+  omitOutline?: number[];
 }
 export interface CityBuildings {
   items: CityBuilding[];

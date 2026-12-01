@@ -91,10 +91,11 @@ export class Triangulator {
               clearTimeout(timer);
               resolve({ result: r, vertexOffset: slice.vertexOffset });
             });
-            const { coords, rings, polys, hiddenEdges } = slice;
+            const { coords, rings, polys, hiddenEdges, omitOutline } = slice;
             const transfer: Transferable[] = [coords.buffer, rings.buffer, polys.buffer];
             if (hiddenEdges) transfer.push(hiddenEdges.buffer);
-            pool[k].postMessage({ id, coords, rings, polys, hiddenEdges }, transfer);
+            if (omitOutline) transfer.push(omitOutline.buffer);
+            pool[k].postMessage({ id, coords, rings, polys, hiddenEdges, omitOutline }, transfer);
           });
         }),
       );

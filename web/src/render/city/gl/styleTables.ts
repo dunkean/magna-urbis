@@ -278,7 +278,7 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
       if ((k + 1) % COLOR_STEP === 0) yield;
       const pan = planPathPan(body, items[roofs.owner[k]], roofs, k, bodies[roofs.owner[k]]);
       put(fill, items.length + k, pan.color);
-      put(line, items.length + k, pan.edge, pan.edgeAlpha);
+      put(line, items.length + k, pan.edge, roofs.patch?.[k] ? 0 : pan.edgeAlpha);
     }
     for (let i = 0; i < items.length; i++) put(fill, items.length + roofs.shapes.length + i, '#000000', 1);
     return { fill, line };
@@ -298,7 +298,7 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
     if (roofs.patch?.[k] && !ground) continue;
     const pan = roofPanPaint(f, item, roofs, k, ground);
     put(fill, feature, pan.color);
-    put(line, feature, f.edge.color, roofs.snow?.[k] ? 0 : f.edge.alpha);
+    put(line, feature, f.edge.color, roofs.snow?.[k] || roofs.patch?.[k] ? 0 : f.edge.alpha);
     if (!out) continue;
     const o = feature * 4,
       snowed = !!(roofs.snow?.[k] && ground);

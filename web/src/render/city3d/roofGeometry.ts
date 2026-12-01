@@ -120,22 +120,23 @@ export function insetRing(ring: readonly Point[], distance: number, outer: boole
 export class RoofBuilder {
   readonly vertices: Vertex3[] = [];
   readonly faces: RoofMeshFace[] = [];
-  face(points: Vertex3[], material: string, hiddenEdge?: number): void {
+  face(points: Vertex3[], material: string, hiddenEdge?: number, lines?: RoofMeshFace['lines']): void {
     const normal = newellNormal(points);
-    if (normal) this.addFace(points, normal, material, Math.abs(normal[2]) < 0.05 ? 'gable' : Math.abs(normal[2]) > 0.999 ? 'slab' : 'pan', hiddenEdge);
+    if (normal) this.addFace(points, normal, material, Math.abs(normal[2]) < 0.05 ? 'gable' : Math.abs(normal[2]) > 0.999 ? 'slab' : 'pan', hiddenEdge, lines);
   }
   /** Vertical wall face above the wall top (gable end), its normal turned away from `centre`. */
   gable(points: Vertex3[], material: string, centre: Point): void {
     const normal = newellNormal(points, centre);
     if (normal) this.addFace(points, normal, material, 'gable');
   }
-  private addFace(points: Vertex3[], normal: RoofMeshFace['normal'], material: string, kind: RoofMeshFace['kind'], hiddenEdge?: number): void {
+  private addFace(points: Vertex3[], normal: RoofMeshFace['normal'], material: string, kind: RoofMeshFace['kind'], hiddenEdge?: number, lines?: RoofMeshFace['lines']): void {
     const start = this.vertices.length;
     this.vertices.push(...points);
     const vertices = new Array<number>(points.length);
     for (let i = 0; i < points.length; i++) vertices[i] = start + i;
     const face: RoofMeshFace = { vertices, normal, material, kind };
     if (hiddenEdge !== undefined) face.hiddenEdge = hiddenEdge;
+    if (lines) face.lines = lines;
     this.faces.push(face);
   }
   mesh(): RoofMesh {
