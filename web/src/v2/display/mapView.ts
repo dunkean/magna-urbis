@@ -117,6 +117,9 @@ export class MapView implements AppearanceListener, ViewStatus {
   walkCollisions(): Terrain3dCollisions | undefined {
     return this.presenter === 'composed' ? this.composed.walkCollisions() : undefined;
   }
+  groundBakeParity(tier: number, x: number, y: number) {
+    return this.composed.groundBakeParity(tier, x, y);
+  }
   // --- what the rest of the display asks or tells the view -----------------------------------------------------------
 
   busy(): boolean {

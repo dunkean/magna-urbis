@@ -1,0 +1,135 @@
+// forest.rs pieces shared by the crown search pass and the forest pass: tables, stand density and radius, galleries, occupation trees, forest noise, Crown and Hit.
+
+const float PATCH_CDF[17] = float[17](0.0, 0.0, 0.0001, 0.001, 0.0085, 0.0401, 0.1202, 0.2729, 0.5009, 0.7274, 0.8801, 0.9598, 0.9914, 0.999, 0.9999, 1.0, 1.0);
+const float CROWN_CDF[17] = float[17](0.0, 0.0, 0.0, 0.0005, 0.0063, 0.0336, 0.1125, 0.2742, 0.4998, 0.7261, 0.8874, 0.9665, 0.9936, 0.9994, 1.0, 1.0, 1.0);
+
+// table(): (value, delta) by linear interpolation; `crown` picks CROWN_CDF over PATCH_CDF.
+vec2 cdf(float index, bool crown) {
+  int i = min(int(index), 15);
+  float a = crown ? CROWN_CDF[i] : PATCH_CDF[i], b = crown ? CROWN_CDF[i + 1] : PATCH_CDF[i + 1];
+  return vec2(a + (b - a) * (index - float(i)), b - a);
+}
+
+float draw(uint h, int shift) {
+  return (float((h >> shift) & 255u) + 0.5) / 256.0;
+}
+
+float standDensity(Stand st) {
+  float c = min(st.cover, 0.985);
+  Climate k = st.climate;
+  float kappa = mix(0.25, 0.78, sm(0.9, 1.8, k.humid)) * mix(0.55, 1.0, sm(3.0, 10.0, st.height)) * mix(1.0, 0.85, st.needle) * (1.0 - 0.6 * k.trop) * (1.0 - 0.5 * k.kind.x) * (1.0 - 0.85 * k.kind.z);
+  return c + kappa * (1.0 - 0.5 * sm(0.55, 0.9, c)) * (0.985 - c);
+}
+
+float standRadius(Stand st) {
+  return mix((0.24 * st.height + 1.0) * (1.0 + 0.45 * st.climate.dry) * 0.95, (0.07 * st.height + 0.55) * 1.15, st.needle);
+}
+
+float krummholz(Stand st) {
+  return (1.0 - sm(3.0, 7.0, st.height)) * sm(0.35, 0.7, st.needle);
+}
+
+float gallery(vec2 mw) {
+  if (mw.x < 0.0 || mw.y <= 0.0) return 0.0;
+  return (0.55 + 0.35 * sm(8.0, 36.0, mw.y)) * (1.0 - 0.6 * sm(0.35, 1.0, 1.0 - mw.x / max(mw.y, 1.0)));
+}
+
+// ForestField::bank_margin
+vec2 bankMargin(vec2 world) {
+  if (!bankHere(world)) return vec2(-1000.0, 0.0);
+  vec4 b = mBankLevel(world, 0);
+  float width = b.z * 255.0 / 2.0;
+  return vec2(width - length(b.xy * 255.0 - 128.0) * ((48.0 + 3.0 * standCell()) / 127.0), width);
+}
+
+float beachAt(vec2 world) {
+  return mHasBeach() ? mBeach(world) : 0.0;
+}
+
+float occAllow(Occupation o, float height) {
+  float a = o.cls == 2 ? 0.02 : o.cls == 3 ? 0.05 : o.cls == 6 ? 0.12 : o.cls == 7 ? 0.03 : 0.0;
+  return a * sm(2.0, 6.0, height);
+}
+
+float occHedge(Occupation o, float height, float dry) {
+  return o.cls >= 1 && o.cls <= 3 ? 0.6 * sm(3.0, 8.0, height) * (1.0 - dry) : 0.0;
+}
+
+float occTrees(Occupation o, float height, float dry) {
+  return occAllow(o, height) + (o.open < (o.cls == 1 ? 2.5 : 5.0) ? occHedge(o, height, dry) : 0.0);
+}
+
+vec3 forestNoise(vec2 point, ivec2 offset, uint seed) {
+  vec2 base = floor(point);
+  vec2 p = point - base;
+  ivec2 c = ivec2(base) + offset;
+  uint s = seed ^ 0x6a09e667u;
+  uint ha = fhash(ivec3(c, 991), s), hb = fhash(ivec3(c + ivec2(1, 0), 991), s), hc = fhash(ivec3(c + ivec2(0, 1), 991), s), hd = fhash(ivec3(c + 1, 991), s);
+  vec2 a = vec2(draw(ha, 0), draw(ha, 8)) * 2.0 - 1.0, b = vec2(draw(hb, 0), draw(hb, 8)) * 2.0 - 1.0;
+  vec2 cc = vec2(draw(hc, 0), draw(hc, 8)) * 2.0 - 1.0, d = vec2(draw(hd, 0), draw(hd, 8)) * 2.0 - 1.0;
+  float n00 = dot(a, p), n10 = dot(b, p - vec2(1, 0)), n01 = dot(cc, p - vec2(0, 1)), n11 = dot(d, p - 1.0);
+  float k = n00 - n10 - n01 + n11;
+  vec2 u = vec2(quintic(p.x), quintic(p.y));
+  vec2 du = 30.0 * p * p * (p * (p - 2.0) + 1.0);
+  vec2 g = a + u.x * (b - a) + u.y * (cc - a) + u.x * u.y * (a - b - cc + d);
+  return vec3(n00 + u.x * (n10 - n00) + u.y * (n01 - n00) + u.x * u.y * k, g + du * vec2(n10 - n00 + u.y * k, n01 - n00 + u.x * k));
+}
+
+vec3 forestPatch(vec2 world, uint seed) {
+  vec3 fine = forestNoise(world / 56.0, ivec2(0), seed);
+  vec3 n = forestNoise(vec2(dot(world, vec2(0.83, -0.21)) / 210.0 + 43.1, dot(world, vec2(0.39, 1.27)) / 210.0 - 17.7), ivec2(7919, -4421), seed);
+  return vec3(0.5 * fine.x + 0.866 * n.x, 0.5 * fine.yz / 56.0 + 0.866 * vec2(0.83 * n.y + 0.39 * n.z, -0.21 * n.y + 1.27 * n.z) / 210.0);
+}
+
+struct Crown {
+  bool alive;
+  vec2 centre;
+  float radius;
+  float spacing;
+  float height;
+  float depth;
+  bool needle;
+  bool riparian;
+  float edge;
+  uint id;
+  vec4 phases;
+};
+
+struct Hit {
+  float cover;
+  float near;
+  bool has;
+  Crown crown;
+  float top;
+  float relative;
+  vec2 slope;
+};
+
+bool isLarch(Crown c) {
+  return c.needle && uClimateYear.y > 0.0 && draw(c.id * 0x85ebca6bu, 16) < uClimateYear.y;
+}
+
+vec3 snowed(vec3 crown, float load) {
+  return mix(crown, vec3(0.84, 0.88, 0.90), load);
+}
+
+vec3 forestPalette(Stand st, float needle) {
+  vec3 broad = mix(vec3(0.21, 0.31, 0.13), vec3(0.16, 0.30, 0.11), st.climate.trop);
+  broad = mix(broad, vec3(0.31, 0.32, 0.19), st.climate.dry * (1.0 - 0.5 * st.climate.trop));
+  return mix(broad, mix(vec3(0.15, 0.25, 0.16), vec3(0.20, 0.24, 0.15), st.climate.dry), needle);
+}
+
+float autumnFall() {
+  return max(-sin(uClimateSeason.x * 6.2831855), 0.0);
+}
+
+// The shaded resolved crown of a pixel: land-crown-shade writes it, land-cover blends it.
+struct CrownShade {
+  bool has;
+  float shown;
+  float nearFade; // 1 - smooth(1, 1.8, near): litter under and around the crowns
+  float crownLeaf;
+  vec3 color;
+  vec2 slope;
+  float top; // crown top times shown
+};

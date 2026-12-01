@@ -44,6 +44,8 @@ import type { TerrainHeights } from '../world/heights';
 import type { WorldCave } from '../world/cave';
 import type { RoofSun } from '../roofPlaneLight';
 import type { MaterialLight } from './materialLight';
+import type { GroundBakeContext } from '../ground/module';
+import type { GroundFamily } from '../ground/assemble';
 
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
 export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
@@ -187,6 +189,8 @@ export interface MaterialGroundTiles {
   contentChanges?(since: number): readonly Rect4[] | undefined;
   lighting(): MaterialLight;
   materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<MaterialTilePlanes>;
+  /** The current revision when the GPU bakes its refinements (render/ground/baker.ts); undefined: this producer bakes them. The root always comes from `materialTile`. */
+  groundBake?(): { context: GroundBakeContext; family: GroundFamily } | undefined;
 }
 
 export interface LiveGroundOptions {

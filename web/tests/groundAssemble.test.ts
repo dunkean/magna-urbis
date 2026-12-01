@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { assembleFamily, assemblePass, inputSections, orderModules, type GroundFamily } from '../src/render/ground/assemble';
+import { byteLevels, gridUniforms, heightLevels, heightMipCount } from '../src/render/ground/inputs';
+import type { GroundModule } from '../src/render/ground/module';
+
+const module = (name: string, requires: string[] = [], inputs: GroundModule['inputs'] = []): GroundModule => ({ name, glsl: `float ${name}Fn() { return 0.0; }`, requires, inputs, uniforms: () => ({}) });
+
+describe('ground assembler', () => {
+  const registry = new Map([module('noise'), module('climate', ['noise']), module('land', ['climate', 'noise'], ['height', 'forest']), module('water', ['land'], ['coast'])].map(m => [m.name, m]));
+
+  it('orders dependencies first, each module once', () => {
+    expect(orderModules(['water', 'land'], registry).map(m => m.name)).toEqual(['noise', 'climate', 'land', 'water']);
+  });
+
+  it('rejects cycles and unknown modules', () => {
+    expect(() => orderModules(['a'], new Map([module('a', ['b']), module('b', ['a'])].map(m => [m.name, m])))).toThrow(/cycle/);
+    expect(() => orderModules(['ghost'], registry)).toThrow(/not registered/);
+  });
+
+  it('includes only the declared input sections and their helpers', () => {
+    const family: GroundFamily = { name: 't', registry, passes: [{ name: 'a', kind: 'tile', modules: ['water'], main: 'void main() {}' }] };
+    const pass = assemblePass(family, 0);
+    expect(pass.final).toBe(true);
+    expect(pass.samplers).toEqual(['uHeight', 'uCoast', 'uForest']);
+    expect(pass.source).toContain('vec4 byteLevel(');
+    expect(pass.source).toContain('oPlane2');
+    expect(pass.source).not.toContain('uLakeCoverage');
+  });
+
+  it('wires world outputs and tile intermediates by name', () => {
+    const family: GroundFamily = {
+      name: 't',
+      registry,
+      passes: [
+        { name: 'fields', kind: 'world', modules: ['climate'], main: 'void main() {}', outputs: [{ name: 'climateField', format: 'rgba16f' }], metres: 64 },
+        { name: 'site', kind: 'tile', modules: ['noise'], main: 'void main() { oLandSite = uvec4(1u); oTone = wClimateField(bakeWorld()); }', outputs: [{ name: 'landSite', format: 'rgba32ui' }, { name: 'tone', format: 'rgba8' }], reads: ['climateField'] },
+        { name: 'surface', kind: 'tile', modules: ['noise'], main: 'void main() { Material m = materialDefault(); m.albedo = vec3(tLandSite().xyz); encodeMaterial(m); }', reads: ['landSite', 'climateField'] },
+      ],
+    };
+    const [world, site, surface] = assembleFamily(family);
+    expect(world.source).toContain('layout(location = 0) out vec4 oClimateField;');
+    expect(world.source).not.toContain('oPlane0');
+    expect(site.source).toContain('layout(location = 0) out uvec4 oLandSite;');
+    expect(site.source).toContain('layout(location = 1) out vec4 oTone;');
+    expect(site.source).toContain('vec4 wClimateField(vec2 world)');
+    expect(surface.samplers).toEqual(['uLandSite', 'uClimateField']);
+    expect(surface.source).toContain('uvec4 tLandSite()');
+    // Accessors only when called; a name the code declares itself is not declared again.
+    expect(surface.source).not.toContain('wClimateField');
+    expect(assemblePass({ ...family, passes: [{ ...family.passes[0], main: 'out vec4 oClimateField; void main() {}' }, family.passes[2]] }, 0).source.match(/oClimateField;/g)).toHaveLength(1);
+    expect(surface.source).toContain('void encodeMaterial(Material m)');
+  });
+
+  it('rejects a broken pass graph', () => {
+    const tile = (name: string, extra: object = {}) => ({ name, kind: 'tile' as const, modules: ['noise'], main: 'void main() {}', ...extra });
+    const graph = (...passes: GroundFamily['passes']): GroundFamily => ({ name: 't', registry, passes });
+    expect(() => assemblePass(graph(tile('a', { reads: ['ghost'] })), 0)).toThrow(/no earlier pass/);
+    expect(() => assemblePass(graph(tile('a', { outputs: [{ name: 'x', format: 'rgba8' }] })), 0)).toThrow(/only the last pass/);
+    expect(() => assemblePass(graph(tile('a', { outputs: [{ name: 'x', format: 'rgba8' }] }), { name: 'w', kind: 'world', modules: [], main: '', outputs: [{ name: 'y', format: 'rgba8' }], reads: ['x'] }, tile('b')), 1)).toThrow(/cannot read tile output/);
+  });
+
+  it('splits inputs.glsl into named sections', () => {
+    expect([...inputSections().sections.keys()]).toEqual(['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'bytes', 'forest', 'bank', 'occupation', 'landDetail', 'beach']);
+  });
+});
+
+describe('ground input packing', () => {
+  it('builds the HeightPyramid mips while the side is even', () => {
+    const levels = heightLevels(Float32Array.from({ length: 16 }, (_, i) => i), 4);
+    expect(levels.map(l => l.length)).toEqual([16, 4, 1]);
+    expect([...levels[1]]).toEqual([2.5, 4.5, 10.5, 12.5]);
+    expect(levels[2][0]).toBe(7.5);
+    expect(heightMipCount(12)).toBe(2);
+  });
+
+  it('builds ByteTexture mips with Rust rounding', () => {
+    const rgba = new Uint8Array([0, 10, 255, 1, 1, 10, 255, 2, 0, 10, 255, 2, 0, 11, 255, 2]);
+    const levels = byteLevels(rgba, 2);
+    expect(levels.length).toBe(2);
+    // Means 0.25, 10.25, 255, 1.75 round to 0, 10, 255, 2.
+    expect([...levels[1]]).toEqual([0, 10, 255, 2]);
+    expect(byteLevels(new Uint8Array(3 * 3 * 4), 3).map(l => l.length)).toEqual([36, 4]);
+  });
+
+  it('gives absent grids zero presence and the stand extent to a bank-less forest field', () => {
+    const height = { x: -100, y: 50, width: 1000, n: 8, data: new Float32Array(64) };
+    const occupation = { x: 0, y: 0, width: 500, n: 4, data: new Uint8Array(64) };
+    const u = gridUniforms({ height, occupation });
+    expect(u.uHeightRect).toEqual([-100, 50, 1000, 3]);
+    expect(u.uOccupationRect).toEqual([0, 0, 500, 2]);
+    expect(u.uHasOccupation).toBe(1);
+    expect(u.uHasCoast).toBe(0);
+    expect(u.uForestRect).toEqual([-100, 50, 1000, 0]);
+    expect(u.uHasForestField).toBe(1);
+    expect(u.uBakeOrigin).toEqual([-100, 50]);
+  });
+});

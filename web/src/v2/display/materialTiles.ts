@@ -8,6 +8,9 @@ import { openNativeTileCache } from '../../render/live/tileCacheNative';
 import { materialSourceIdentity } from './materialInputs';
 import { MATERIAL_GRID_ORDER, STORED_MATERIAL_PLANES, materialTileCoordinates, type MaterialConfiguration, type MaterialJob, type MaterialReply, type MaterialSource, type MaterialTilePayload } from './materialTileProtocol';
 import { NativeMaterialTiles, nativeMaterialRuntime } from './nativeMaterialTiles';
+import { gpuFamilyFor } from '../../render/ground/families';
+import type { GroundBakeContext } from '../../render/ground/module';
+import type { GroundFamily } from '../../render/ground/assemble';
 
 let prewarmed: Worker | undefined;
 let nextRevision = 0;
@@ -67,6 +70,8 @@ interface MaterialRevision {
   root: Promise<MaterialTilePayload>;
   rootSource?: MaterialTileSource;
   rootMs?: number;
+  /** Set when the GPU bakes this revision's refinements: the same recipe JSON and grids the producer received. */
+  gpu?: { context: GroundBakeContext; family: GroundFamily };
 }
 
 /** One controller, with either the native desktop transport or the browser worker. */
@@ -131,6 +136,9 @@ export class MaterialTiles implements MaterialGroundTiles {
         return tile;
       });
     const revision: MaterialRevision = { id, source, world, configuration, key, provisional, abort, ready, root };
+    const family = gpuFamilyFor(configuration.recipe);
+    // Phase 1 seam: the GPU bakes the Physical refinements it supports; the Rust producer keeps the root and every other recipe.
+    if (family && configuration.recipe.kind === 'physical') revision.gpu = { family, context: { recipe: configuration.recipe, source, configuration, heightEncoding: configuration.heightEncoding } };
     this.previous = this.rootTile?.revision;
     this.current = revision;
     performance.mark('material:revision', { detail: { revision: id, recipe: configuration.recipe.kind } });
@@ -189,6 +197,11 @@ export class MaterialTiles implements MaterialGroundTiles {
 
   presentedPreviewRevision(): number | undefined {
     return this.rootTile?.revision.id;
+  }
+
+  groundBake(): { context: GroundBakeContext; family: GroundFamily } | undefined {
+    const revision = this.current;
+    return revision && !revision.provisional && !revision.abort.signal.aborted ? revision.gpu : undefined;
   }
 
   materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<MaterialTilePayload> {

@@ -1,4 +1,4 @@
-/** Uploads Rust material planes and lights the retained tiles in the overhead and tilted views. */
+/** Uploads Rust material planes, or bakes them on the GPU (render/ground/baker.ts), and lights the retained tiles in the overhead and tilted views. */
 import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialGroundTiles } from './contract';
 import { MAX_SCALE, type Rect4 } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
@@ -7,6 +7,8 @@ import { findTile, tileKey } from '../world/tilePyramid';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_LAYOUT_VERSION, MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import type { ConstantMaterialPlane, MaterialTilePlanes, MaterialTileSource } from './contract';
+import { GroundBaker } from '../ground/baker';
+import { albedoUrl, fullPlane, planeDifference, type GroundParity } from '../ground/parity';
 import { noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, materialLightUniforms, type MaterialLight } from './materialLight';
 
 /** Device pixels of a baked tile. */
@@ -96,6 +98,7 @@ interface Tile {
 const instanceSlot = (tile: Tile): number => tile.slot + (tile.constantPlanes ?? 0) / 8;
 
 type MaterialPlane = Uint8Array | ConstantMaterialPlane;
+type GroundBakeRevision = NonNullable<ReturnType<NonNullable<MaterialGroundTiles['groundBake']>>>;
 interface MaterialJob {
   generation: number;
   tier: number;
@@ -182,7 +185,10 @@ function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
   return program;
 }
 
-export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void } {
+export function createLiveGroundLayer(
+  gl: WebGL2RenderingContext,
+  options: LiveGroundOptions,
+): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; bakeParity(tier: number, x: number, y: number): Promise<GroundParity> } {
   const pageBytes = MATERIAL_UPLOAD_BYTES * LAYERS;
   let state: GlState | undefined;
   /** Baked tiles only (slot >= 0), by tileKey. */
@@ -233,6 +239,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
    * optional coarse-tile probes are owned by layerDiagnostics.ts. */
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, tiles: 0, bytes: 0, pending: 0, bakeMs: 0, baked: 0, tier: 0, patches: 0, patchUploads: 0, fading: 0 };
   const diagnostics = layerDiagnosticsEnabled() ? new GroundDiagnostics(stats) : undefined;
+  /** Bakes refinements on the GPU when the producer hands over its revision (MaterialGroundTiles.groundBake). */
+  let baker: GroundBaker | undefined;
   /** The tiles the last tilted frame wanted and did not find fresh, with the depth of the square that wants each. */
   const wantedTier = new Uint8Array(MAX_WANTED),
     wantedX = new Int32Array(MAX_WANTED),
@@ -297,6 +305,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
   function release(): void {
     cancelMaterialJobs();
+    baker?.dispose();
+    baker = undefined;
     if (state && !gl.isContextLost()) {
       gl.deleteProgram(state.program);
       if (state.canopyMask) gl.deleteProgram(state.canopyMask.program);
@@ -616,7 +626,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     performance.mark('material:tile-upload', { detail: { level: tier, x: ix, y: iy, ms: performance.now() - uploadStarted } });
     materialJobs.delete(key);
-    storeTile(key, existing, tier, ix, iy, slot, constants, job.source, planes[0]);
+    storeTile(key, existing, tier, ix, iy, slot, constants, job.source, hasCanopy(planes[0]));
     if (root) {
       if (generation === replacementGeneration) retireMaterialRefinements(s, tilted);
       rootLight = job.light;
@@ -626,13 +636,12 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     return 'ok';
   }
 
-  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number, constantPlanes: number, source: MaterialTileSource | undefined, plane: MaterialPlane): void {
-    let hasCanopy = false;
-    for (let i = 3; i < plane.length; i += 4) {
-      if (!plane[i]) continue;
-      hasCanopy = true;
-      break;
-    }
+  function hasCanopy(plane: MaterialPlane): boolean {
+    for (let i = 3; i < plane.length; i += 4) if (plane[i]) return true;
+    return false;
+  }
+
+  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number, constantPlanes: number, source: MaterialTileSource | undefined, hasCanopy: boolean): void {
     if (existing) {
       existing.generation = generation;
       existing.constantPlanes = constantPlanes;
@@ -640,6 +649,40 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       existing.hasCanopy = hasCanopy;
     } else tiles.set(key, { tier, ix, iy, slot, generation, constantPlanes, source, hasCanopy, used: stamp });
     tileRevision++;
+  }
+
+  /** Bakes the next tiles in request order straight into their slots, within the baker's GPU budget and the slice's
+   * time; the root still comes from the producer. `more`: tiles remain for a later slice. */
+  function bakeOnGpu(s: GlState, renderer: MaterialGroundTiles, gpu: GroundBakeRevision, frame: LiveFrame | undefined, started: number, budgetMs: number): { arrived: boolean; more: boolean } {
+    const allowed = baker!.tilesAllowed(!!frame?.moving);
+    let baked = 0,
+      arrived = false;
+    baker!.begin();
+    try {
+      for (;;) {
+        if (baked >= allowed || performance.now() - started >= budgetMs) return { arrived, more: true };
+        if (!nextRequest(frame)) return { arrived, more: false };
+        if (foundTier === 0) {
+          requestMaterial(renderer, 0, 0, 0);
+          return { arrived, more: true };
+        }
+        const key = tileKey(foundTier, foundX, foundY),
+          existing = tiles.get(key),
+          slot = existing?.slot ?? allocate(s, foundTier);
+        // No layer can be freed before the next frame marks what it still shows.
+        if (slot < 0) return { arrived, more: false };
+        const t = performance.now();
+        baker!.bake(gpu.context, gpu.family, { page: s.pages[Math.floor(slot / LAYERS)], layer: slot % LAYERS, stride: LAYERS }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER });
+        // Canopy is unknown without a readback: the town canopy mask reads the tile (one draw) instead of skipping it.
+        storeTile(key, existing, foundTier, foundX, foundY, slot, 0, undefined, true);
+        baked++;
+        stats.baked++;
+        stats.bakeMs = performance.now() - t;
+        if (frame && shown(frame, foundTier, foundX, foundY)) arrived = true;
+      }
+    } finally {
+      baker!.end();
+    }
   }
 
   /** Destination-out with the same canopy coverage that the ground material renders.
@@ -856,10 +899,28 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   /** Tier 0 covers the map. A tilt also needs the prepared relief mesh. */
   const covers = (tilted: boolean): boolean => !!state && gridSize > 0 && options.mapSize() === gridSize && tiles.has(0) && (!tilted || draped?.prepared(options.terrain()) === true);
 
+  /** Test hook only: one tile baked on the GPU and by the Rust producer, compared plane by plane (readPixels). */
+  async function bakeParity(tier: number, x: number, y: number): Promise<GroundParity> {
+    const renderer = options.renderer(),
+      gpu = renderer?.groundBake?.();
+    if (!renderer || !gpu) throw new Error('The current look is not baked on the GPU');
+    const probe = (baker ??= new GroundBaker(gl));
+    let readiness = probe.prepare(gpu.context, gpu.family);
+    for (; readiness === 'compiling'; readiness = probe.prepare(gpu.context, gpu.family)) await new Promise(resolve => requestAnimationFrame(resolve));
+    if (readiness === 'failed') throw new Error(`Ground family ${gpu.family.name} failed to link`);
+    const pixels = tier === 0 ? MATERIAL_ROOT_PIXELS : TILE,
+      side = pixels + 2 * MATERIAL_TILE_GUTTER;
+    const ours = probe.bakeToBytes(gpu.context, gpu.family, { level: tier, x, y, pixels, gutter: MATERIAL_TILE_GUTTER });
+    const theirs = materialPlanes(await renderer.materialTile(tier, x, y, pixels, MATERIAL_TILE_GUTTER), pixels, renderer.lighting()).map(plane => fullPlane(plane, side));
+    options.invalidate();
+    return { tier, x, y, side, planes: ours.map((plane, i) => planeDifference(plane, theirs[i])), gpuAlbedo: albedoUrl(ours[0], side), rustAlbedo: albedoUrl(theirs[0], side) };
+  }
+
   return {
     name: 'ground',
     covers,
     eraseTownCanopy,
+    bakeParity,
     materialLight,
     tilts: true,
 
@@ -1080,11 +1141,22 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
           stats.bakeMs = performance.now() - t;
           if (job.tier === 0 || (frame && shown(frame, job.tier, job.x, job.y))) arrived = true;
         }
-        // The producer stays IN_FLIGHT requests ahead of the uploads, whether or not this frame could upload.
         for (const job of materialJobs.values()) if (!job.planes) waiting++;
-        while (materialFailure !== generation && waiting < IN_FLIGHT && nextRequest(frame)) {
-          requestMaterial(renderer, foundTier, foundX, foundY);
-          waiting++;
+        // Once the root has landed, a GPU-baked revision refines on the GPU; stand-ins show while its programs link.
+        // A family whose program fails to link stays on the producer.
+        const gpu = tiles.has(0) && materialFailure !== generation ? renderer.groundBake?.() : undefined;
+        const readiness = gpu && (baker ??= new GroundBaker(gl)).prepare(gpu.context, gpu.family);
+        if (gpu && readiness === 'ready') {
+          const result = bakeOnGpu(s, renderer, gpu, frame, started, budgetMs);
+          arrived ||= result.arrived;
+          pending ||= result.more;
+        } else if (gpu && readiness === 'compiling') pending = true;
+        else {
+          // The producer stays IN_FLIGHT requests ahead of the uploads, whether or not this frame could upload.
+          while (materialFailure !== generation && waiting < IN_FLIGHT && nextRequest(frame)) {
+            requestMaterial(renderer, foundTier, foundX, foundY);
+            waiting++;
+          }
         }
         pending ||= waiting > 0;
       } finally {
@@ -1112,6 +1184,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
     contextLost(): void {
       cancelMaterialJobs();
+      // Its programs, textures and queries died with the context.
+      baker = undefined;
       state = undefined;
       sentCount = -1;
       firstTopDraw = true;

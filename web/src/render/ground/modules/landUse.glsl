@@ -1,0 +1,34 @@
+// forest.rs occupation ByteTexture queries shared by every land stage (ForestField::occupation, ByteTexture::classes, occupation.rs tended_share).
+// Class ids: 1 field, 2 meadow, 3 pasture, 4 orchard, 5 garden, 6 heath, 7 town, 8 building, 9 lane, 10 marsh, 11 farmstead clearing, 12 hard.
+
+struct Occupation {
+  float open;
+  float woods;
+  float cell;
+  int cls;
+  bool clearing;
+};
+
+// ByteTexture::classes: bilinear weights of the four nearest level-0 class bytes. Each class sums its corners with constant
+// indices: accumulating into c[class] made an indexable temporary array, which FXC (D3D11) compiles slowly.
+float[13] occClasses(vec2 world) {
+  ivec4 q;
+  vec2 f = bilinearAt(world, uOccupationRect, textureSize(uOccupation, 0).x, q);
+  ivec4 cls = min(ivec4(uvec4(texelFetch(uOccupation, q.xy, 0).b, texelFetch(uOccupation, q.zy, 0).b, texelFetch(uOccupation, q.xw, 0).b, texelFetch(uOccupation, q.zw, 0).b)), 12);
+  vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  return float[13](dot(w, vec4(equal(cls, ivec4(0)))), dot(w, vec4(equal(cls, ivec4(1)))), dot(w, vec4(equal(cls, ivec4(2)))), dot(w, vec4(equal(cls, ivec4(3)))), dot(w, vec4(equal(cls, ivec4(4)))), dot(w, vec4(equal(cls, ivec4(5)))), dot(w, vec4(equal(cls, ivec4(6)))), dot(w, vec4(equal(cls, ivec4(7)))), dot(w, vec4(equal(cls, ivec4(8)))), dot(w, vec4(equal(cls, ivec4(9)))), dot(w, vec4(equal(cls, ivec4(10)))), dot(w, vec4(equal(cls, ivec4(11)))), dot(w, vec4(equal(cls, ivec4(12)))));
+}
+
+float tendedShare(float c[13]) {
+  return c[1] + c[4] + c[5] + c[7] + c[8] + c[9];
+}
+
+// ForestField::occupation: signed open/wood distances (m), clearing flag and the nearest class.
+Occupation occAt(vec2 world) {
+  vec4 g = uOccupationRect;
+  if (!mHasOccupation() || !rectContains(g, world)) return Occupation(-1000.0, -1000.0, 0.0, 0, false);
+  float cell = byteCell(uOccupation, g);
+  vec4 l = mOccupationLevel(world, 0);
+  int cls = int(texelFetch(uOccupation, min(ivec2(max((world - g.xy) / cell, 0.0)), textureSize(uOccupation, 0).x - 1), 0).b);
+  return Occupation((l.x * 255.0 - 128.0) * cell / 16.0, (l.y * 255.0 - 128.0) * cell / 16.0, cell, cls, l.w * 255.0 <= 128.0);
+}

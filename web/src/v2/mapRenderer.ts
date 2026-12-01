@@ -100,6 +100,9 @@ export class MapRenderer {
   walkCollisions(): Terrain3dCollisions | undefined {
     return this.view.walkCollisions();
   }
+  groundBakeParity(tier: number, x: number, y: number) {
+    return this.view.groundBakeParity(tier, x, y);
+  }
   retainedBytes(): number {
     return this.products.cartography.retainedBytes();
   }

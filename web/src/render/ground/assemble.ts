@@ -1,0 +1,177 @@
+/**
+ * Composes one fragment source per pass of a ground family from small GLSL modules: common API, only the input
+ * sections the modules declare, accessors of the earlier outputs the pass reads, the modules in dependency order (each
+ * once), then the pass main. Continuous parameters stay uniforms, so a style or season change re-binds and never
+ * recompiles.
+ *
+ * A family is a pass graph:
+ * - world passes draw once per bake context into world-space textures over the height rectangle (`metres` per texel,
+ *   256..`maxSide` texels a side, linear filtering); later passes read output N through sampler `uN` with `uNRect` (and
+ *   `u<Pass>Rect`) = (x, y, width, 0), or the generated `wN(world)` (bilinear on texel centres, like raster.rs
+ *   Bilinear) and `wNTexel(ivec2)`;
+ * - tile passes draw per tile; an intermediate tile pass writes its outputs `oN` into pooled scratch targets of the
+ *   tile's size, read by later tile passes at the same pixel through sampler `uN` or the generated `tN()`;
+ * - the last pass is a tile pass without outputs of its own: it writes the three ground planes (`encodeMaterial`).
+ * A module or main may declare `oN` / `uN` / `uNRect` itself; the assembler then does not. Accessors are generated only
+ * when the pass calls them.
+ */
+import COMMON from './glsl/common.glsl?raw';
+import INPUTS from './glsl/inputs.glsl?raw';
+import PLANES from './glsl/planes.glsl?raw';
+import type { GroundBakeContext, GroundInput, GroundModule } from './module';
+
+export type GroundTargetFormat = 'rgba8' | 'rgba16f' | 'rgba32ui';
+
+export interface GroundOutput {
+  name: string;
+  format: GroundTargetFormat;
+}
+
+export interface GroundPass {
+  name: string;
+  kind: 'world' | 'tile';
+  /** Modules the main calls directly; their `requires` are pulled in from the family registry. */
+  modules: readonly string[];
+  main: string;
+  /** Written as `o<Name>` (layout locations in order; at most 4). Empty for the final pass, which writes the ground planes. */
+  outputs?: readonly GroundOutput[];
+  /** Outputs of earlier passes this pass samples. */
+  reads?: readonly string[];
+  /** World passes: texel size in metres and the texel budget of a side (large worlds get coarser texels). */
+  metres?: number;
+  maxSide?: number;
+  /** Tile passes: true skips the draw for this tile (its outputs keep whatever they hold; readers must not depend on them). */
+  skip?(context: GroundBakeContext, metresPerPixel: number): boolean;
+}
+
+export interface GroundFamily {
+  name: string;
+  /** Every module the passes may use, by name. */
+  registry: ReadonlyMap<string, GroundModule>;
+  passes: readonly GroundPass[];
+}
+
+export interface AssembledPass {
+  family: string;
+  pass: string;
+  index: number;
+  kind: GroundPass['kind'];
+  final: boolean;
+  outputs: readonly GroundOutput[];
+  source: string;
+  modules: readonly GroundModule[];
+  inputs: ReadonlySet<GroundInput>;
+  samplers: readonly string[];
+  /** Comments and whitespace removed, as glsl_check.mjs counts it. */
+  strippedBytes: number;
+}
+
+export const MAX_PASS_OUTPUTS = 4;
+const HEADER = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\nprecision highp usampler2D;\n';
+
+/** Sections of inputs.glsl a declared grid also needs. */
+const IMPLIED: Partial<Record<GroundInput, readonly string[]>> = { forest: ['bytes'], bank: ['bytes'], occupation: ['bytes'], landDetail: ['bytes'] };
+
+const capital = (name: string): string => name[0].toUpperCase() + name.slice(1);
+/** Sampler of a pass output. */
+export const outputSampler = (name: string): string => `u${capital(name)}`;
+
+export function stripGlsl(source: string): string {
+  return source
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ');
+}
+
+export function glslBytes(source: string): number {
+  return new TextEncoder().encode(stripGlsl(source)).byteLength;
+}
+
+/** Sampler uniforms the source declares, in order. */
+export function glslSamplers(source: string): string[] {
+  return [...stripGlsl(source).matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?[iu]?sampler\w+\s+(\w+)/g)].map(match => match[1]);
+}
+
+/** inputs.glsl split at its `// @input name` markers; the text before the first marker is the preamble. */
+export function inputSections(text = INPUTS): { preamble: string; sections: Map<string, string> } {
+  const parts = text.split(/^\/\/ @input (\w+)\s*$/m);
+  const sections = new Map<string, string>();
+  for (let i = 1; i < parts.length; i += 2) sections.set(parts[i], parts[i + 1]);
+  return { preamble: parts[0], sections };
+}
+
+/** Dependencies before dependants, each module once; throws on an unknown name or a cycle. */
+export function orderModules(roots: readonly string[], registry: ReadonlyMap<string, GroundModule>): GroundModule[] {
+  const ordered: GroundModule[] = [];
+  const state = new Map<string, 'visiting' | 'done'>();
+  const visit = (name: string, from: string): void => {
+    const seen = state.get(name);
+    if (seen === 'done') return;
+    if (seen === 'visiting') throw new Error(`Ground module cycle through '${name}'`);
+    const module = registry.get(name);
+    if (!module) throw new Error(`Ground module '${name}' required by '${from}' is not registered`);
+    state.set(name, 'visiting');
+    for (const dependency of module.requires) visit(dependency, name);
+    state.set(name, 'done');
+    ordered.push(module);
+  };
+  for (const root of roots) visit(root, 'pass');
+  return ordered;
+}
+
+const declares = (code: string, name: string): boolean => new RegExp(`\\b(?:uniform|out)\\b[^;{}]*\\b${name}\\s*;`).test(code);
+const calls = (code: string, name: string): boolean => new RegExp(`\\b${name}\\s*\\(`).test(code);
+
+/** Declarations and the called accessors of an earlier output: world outputs by world position (bilinear for float
+ * formats), tile outputs at this pixel. `code` is the pass's stripped modules and main. */
+function readAccessor(output: GroundOutput, kind: GroundPass['kind'], code: string): string {
+  const name = capital(output.name),
+    sampler = outputSampler(output.name),
+    rect = `${sampler}Rect`,
+    integer = output.format === 'rgba32ui',
+    texel = integer ? 'uvec4' : 'vec4';
+  let text = declares(code, sampler) ? '' : `uniform highp ${integer ? 'usampler2D' : 'sampler2D'} ${sampler};\n`;
+  if (kind === 'tile') return text + (calls(code, `t${name}`) ? `${texel} t${name}() {\n  return texelFetch(${sampler}, bakePixel(), 0);\n}\n` : '');
+  if (!declares(code, rect)) text += `uniform vec4 ${rect};\n`;
+  if (calls(code, `w${name}Texel`)) text += `${texel} w${name}Texel(ivec2 p) {\n  return texelFetch(${sampler}, p, 0);\n}\n`;
+  if (!integer && calls(code, `w${name}`)) text += `vec4 w${name}(vec2 world) {\n  ivec4 c;\n  vec2 f = bilinearAt(world, ${rect}, textureSize(${sampler}, 0).x, c);\n  return bilinearMix4(texelFetch(${sampler}, c.xy, 0), texelFetch(${sampler}, c.zy, 0), texelFetch(${sampler}, c.xw, 0), texelFetch(${sampler}, c.zw, 0), f);\n}\n`;
+  return text;
+}
+
+/** Outputs written by the passes before `index`, by name. */
+function outputsBefore(family: GroundFamily, index: number): Map<string, { output: GroundOutput; kind: GroundPass['kind'] }> {
+  const known = new Map<string, { output: GroundOutput; kind: GroundPass['kind'] }>();
+  for (const pass of family.passes.slice(0, index)) for (const output of pass.outputs ?? []) known.set(output.name, { output, kind: pass.kind });
+  return known;
+}
+
+export function assemblePass(family: GroundFamily, index: number): AssembledPass {
+  const pass = family.passes[index];
+  const final = index === family.passes.length - 1;
+  const outputs = pass.outputs ?? [];
+  if (final !== !outputs.length || (final && pass.kind !== 'tile')) throw new Error(`Ground pass ${family.name}/${pass.name}: only the last pass, a tile pass, writes the ground planes`);
+  if (outputs.length > MAX_PASS_OUTPUTS) throw new Error(`Ground pass ${family.name}/${pass.name}: at most ${MAX_PASS_OUTPUTS} outputs`);
+  const known = outputsBefore(family, index);
+  const reads = (pass.reads ?? []).map(name => {
+    const found = known.get(name);
+    if (!found) throw new Error(`Ground pass ${family.name}/${pass.name} reads '${name}', which no earlier pass writes`);
+    // A world pass has no tile pixel grid to share.
+    if (pass.kind === 'world' && found.kind === 'tile') throw new Error(`World pass ${family.name}/${pass.name} cannot read tile output '${name}'`);
+    return found;
+  });
+  const modules = orderModules(pass.modules, family.registry);
+  const inputs = new Set<GroundInput>(modules.flatMap(module => module.inputs));
+  const wanted = new Set<string>([...inputs].flatMap(input => [input, ...(IMPLIED[input] ?? [])]));
+  const { preamble, sections } = inputSections();
+  for (const name of wanted) if (!sections.has(name)) throw new Error(`No input section '${name}' in inputs.glsl`);
+  const chosen = [...sections].filter(([name]) => wanted.has(name)).map(([, text]) => text);
+  const code = stripGlsl([...modules.map(module => module.glsl), pass.main].join('\n'));
+  const needsPreamble = inputs.size > 0 || reads.some(read => read.kind === 'world');
+  const declared = final ? PLANES : outputs.map((output, i) => (declares(code, `o${capital(output.name)}`) ? '' : `layout(location = ${i}) out ${output.format === 'rgba32ui' ? 'uvec4' : 'vec4'} o${capital(output.name)};\n`)).join('');
+  const source = [HEADER, COMMON, declared, needsPreamble ? preamble : '', ...chosen, ...reads.map(read => readAccessor(read.output, read.kind, code)), ...modules.map(module => `// module ${module.name}\n${module.glsl}`), pass.main].join('\n');
+  return { family: family.name, pass: pass.name, index, kind: pass.kind, final, outputs, source, modules, inputs, samplers: glslSamplers(source), strippedBytes: glslBytes(source) };
+}
+
+export function assembleFamily(family: GroundFamily): AssembledPass[] {
+  return family.passes.map((_, index) => assemblePass(family, index));
+}

@@ -469,6 +469,10 @@ export class StudioClient {
   frameState(): FrameState | undefined {
     return this.mapActive ? this.map?.frameState() : undefined;
   }
+  groundBakeParity(tier: number, x: number, y: number) {
+    if (!this.mapActive || !this.map) throw new Error('No map on screen');
+    return this.map.groundBakeParity(tier, x, y);
+  }
   /** What draws the map (`__v2Test.display`, `?debug=display`). */
   displayReport(): { path: 'composite' | 'none' } & Partial<MapDisplayReport> {
     if (this.mapActive && this.map) return { path: 'composite', ...this.map.displayReport() };

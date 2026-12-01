@@ -194,6 +194,11 @@ export class ComposedView {
     return this.relief() ? this.heights?.section : undefined;
   }
   /** Walking uses the current town scene, independently of visible mesh LOD. */
+  /** Test hook only (`__v2Test.groundBakeParity`). */
+  groundBakeParity(tier: number, x: number, y: number) {
+    if (!this.groundLayer) throw new Error('No live ground layer');
+    return this.groundLayer.bakeParity(tier, x, y);
+  }
   walkCollisions(): Terrain3dCollisions | undefined {
     return this.map.exportLayers.city !== false ? this.volumes.walkCollisions() : undefined;
   }
