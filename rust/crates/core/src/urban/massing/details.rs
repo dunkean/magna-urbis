@@ -158,7 +158,8 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
     let nrm = perp(f.u);
     let at = |s: f64, t: f64| Point { x: f.c.x + f.u.x * s + nrm.x * t, y: f.c.y + f.u.y * s + nrm.y * t };
     let mass = super::super::forms::roof::Mass { ring: &v.ring, kind: v.form_roof, axis: v.axis, eave: v.eave, rise: v.roof.rise, overhang: 0.0, high: v.high };
-    let height_at = |p| super::super::forms::roof::height_at(&mass, p);
+    let heights = std::cell::LazyCell::new(|| super::super::forms::roof::roof_heights(&mass));
+    let height_at = |p| heights.as_ref().map(|height| height(p));
     let support = |ring: &[Point]| -> Option<f64> {
         let mut low = f64::INFINITY;
         for &p in ring {

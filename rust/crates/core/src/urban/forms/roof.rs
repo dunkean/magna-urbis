@@ -727,15 +727,14 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
     out
 }
 
-/// Roof height above the ground at `p` of the roof `compose` would give `m`
-/// alone (chimneys and dormers are set on it). None: not a composed kind.
-pub(in crate::urban) fn height_at(m: &Mass, p: Point) -> Option<f64> {
+/// Slopes used to seat details on a single roof. All corners sample the same planes.
+pub(in crate::urban) fn roof_heights(m: &Mass) -> Option<impl Fn(Point) -> f64 + use<>> {
     let r = ccw(m.ring);
     if !composed(m.kind) || !convex(&r) {
         return None;
     }
     let pl = planes(m, &r, span(&r, m.axis), [false; 2])?;
-    Some(pl.iter().map(|q| q.z(p)).fold(f64::MAX, f64::min))
+    Some(move |p| pl.iter().map(|q| q.z(p)).fold(f64::MAX, f64::min))
 }
 
 #[cfg(test)]
