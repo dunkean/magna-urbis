@@ -252,7 +252,7 @@ fn ordinary_urban_homes_mix_frontage_orientations_at_equal_area() {
     for (i, &count) in deep.iter().enumerate() {
         assert_eq!(walls[i], [96 - count, count, 0]);
     }
-    assert!(ridges.iter().any(|r| r[0] > 0) && ridges.iter().any(|r| r[1] > 0), "{ridges:?}");
+    assert!(ridges.iter().all(|r| r[0] >= 12 && r[1] >= 12), "{ridges:?}");
     if let Some(path) = std::env::var_os("ROOF_FRONTAGE_OUT") {
         let counts = |[parallel, perpendicular, other]: [usize; 3]| {
             json!({"parallel":parallel,"perpendicular":perpendicular,"other":other})

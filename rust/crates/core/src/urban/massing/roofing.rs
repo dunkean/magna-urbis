@@ -110,7 +110,10 @@ pub(super) fn roof_axis(ring: &[Point], kind: &str, front: Option<Frontage>, gab
         let fit = frame_along(ring, axis);
         fit.half_l * 2.0 + 1e-8 >= fit.half_w && supports_gable(ring, axis)
     };
-    if let Some(front) = front.filter(|_| matches!(kind, "gable" | "hip")) {
+    // At equal pitch the shorter span closes first. Running a hip ridge
+    // across a rectangular body's short side would collapse it to a point.
+    // A broad-fronted plan already turns this ridge along the street.
+    if let Some(front) = front.filter(|_| kind == "gable") {
         let preferred = if gable_to_street { perp(front.axis) } else { front.axis };
         if feasible(preferred) {
             return preferred;

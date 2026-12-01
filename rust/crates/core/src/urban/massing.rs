@@ -189,7 +189,8 @@ pub(super) fn massing(m: &Input) -> Value {
     // a few tile roofs go slate / shingle by wealth; one tone per lot.
     let pitch_k = 1.0 + rng.range(-0.15, 0.15);
     let swap = rng.chance(0.12);
-    let flip = rng.chance(0.12);
+    let dwelling = !m.landmark && matches!(m.function, "domestic" | "mixed");
+    let flip = rng.chance(if dwelling { 0.25 } else { 0.12 });
     let lot_tone = rng.float();
     let lot_cover = if tr.cover == "tile" && tr.pitch >= 30.0 && m.wealth > 0.65 && rng.chance(0.25) {
         "slate"
@@ -228,7 +229,7 @@ pub(super) fn massing(m: &Input) -> Value {
     // mass rules may override the shared ones.
     let kit = super::forms::kit::house(m.culture, super::forms::kit::Traits { roof: tr.roof, pitch: tr.pitch, cover: tr.cover, wall: tr.wall });
     let family = super::culture::architecture_pack(m.culture).map_or("western", super::parcels::monument_family);
-    let home = !m.landmark && matches!(m.function, "domestic" | "mixed") && look.is_none();
+    let home = dwelling && look.is_none();
     // The wall tint the building asks for (its style's palette, `forms::kit`):
     // one draw per lot, from the singular list for a landmark, a lot that is
     // not a dwelling or a tall collective dwelling, from the homes list otherwise.
