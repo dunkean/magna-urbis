@@ -303,7 +303,25 @@ fn bowl_plain(n: usize, cell: f64) -> Vec<f32> {
         .collect()
 }
 
-/// Invariant of the conditioning: no closed depression is left but the kept lakes. A basin that is not kept is silted
+/// A broad mountain basin whose sill cannot be breached stays available to
+/// the water budget. Filling it to the rim produced a fan of diagonal channels.
+#[test]
+fn deep_regional_basin_drains_into_a_lake() {
+    let (n, width) = (128_usize, 12_800.0);
+    let center = n / 2;
+    let height: Vec<_> = (0..n*n).map(|c| {
+        let radius = ((c % n).abs_diff(center) as f32).hypot((c / n).abs_diff(center) as f32);
+        200.0 - 4.0 * (32.0 - radius).max(0.0)
+    }).collect();
+    let settings = v2_settings(width);
+    let climate = Climate { temperature: 4.5, precipitation: 850.0 };
+    let (ground, water) = condition_and_water(&height, n, width, &v2_conditioning("both"), &settings, climate, "basin", false);
+    let bottom = center*n + center;
+    assert!(ground.height[bottom] < 80.0, "the original floor is at 72 m");
+    assert_ne!(water.lake[bottom], 0, "the water budget covers the basin floor");
+}
+
+/// A shallow basin that is not kept is silted
 /// (raised to its spill, never lowered, by no more than its depth and the floor slope), and a kept one keeps its water.
 #[test]
 fn an_unkept_basin_is_silted_and_a_kept_one_stays() {

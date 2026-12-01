@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- Vector hydrology preserves deep regional basins for lakes and reduces parallel tributaries on shallow sediment-filled valley floors.
 - Towns generate faster on Windows, and steppe camps skip redundant street and parcel checks. Bridge approaches reuse terrain samples and small parcel cuts reuse geometry buffers.
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
 - Town generation skips impossible bridge approaches and reuses survey results when fitting crossings and checking streets near city walls.
