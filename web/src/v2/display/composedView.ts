@@ -1,50 +1,16 @@
-/**
- * The composed view: the 2D map on screen, moving and at rest, drawn by the live compositor
- * (render/live/compositor.ts) on one WebGL2 canvas from four live layers: the ground (baked tiles of the terrain
- * renderer), the overlay (the cartography's retained lists), the town (meshes) and the names (glyph atlas).
- *
- * This is the display path of the page; mapView.ts draws through it whenever `blocked()` answers undefined.
- *
- * A frame of a moving view is one compositor frame. When the view comes to rest, each of the overlay, the town and
- * the names is asked whether what its live layer draws is its picture at rest (LiveLayer.restExact):
- *  - yes: nothing else is painted for it, the compositor keeps drawing it, and a frame at rest costs what a moving
- *    frame costs;
- *  - not yet, and its live layer has work left (a region of the overlay being recorded for this view, the town's
- *    meshes, the names placed for it): the layer gets a slice of work, the compositor keeps drawing what it has, and
- *    the question is asked again at the frame its work ends or shows something new;
- *  - no, and no work left (a look its live layer does not cover, a layer that failed, the processor drawing the
- *    map): the exact renderer of that layer paints it in
- *    its stepwise mode (non-blocking: it paints what it has and asks for the frame again as it progresses) into a 2D
- *    canvas stacked above the compositor's, shown once its paint is complete.
- * The exact canvases lie above the compositor's canvas, so a layer shown by one takes the layers above it with it:
- * the picture at rest is split at one level (`exactFrom`), the compositor below, exact canvases from there up.
- * A complete exact canvas also becomes the stand-in of its layer: the raster the compositor shows, moved with the
- * view, whenever the live layer is not ready.
- *
- * The furniture (frame, cartouche, legend, scale bar) is screen-space: the live overlay layer does not draw it, a
- * small 2D canvas on top does.
- *
- * The map has one camera (render/world/): a view with a pitch or a yaw is the same world seen tilted, and one
- * compositor frame (`drawTilted`): the terrain with the water, the overlay and the town plan draped on it, the names
- * standing on it. No picture at rest is made for it and no exact canvas is shown (they are pictures of the top view);
- * the furniture is hidden (a scale bar measures nothing in perspective). This view gives the compositor, the ground
- * layer and the names the relief of the map (`relief`), and places the names of a tilted view at rest. The town's
- * buildings and modelled trees stand on the terrain as volumes (render/world/volumes.ts), fed by worldVolumes.ts.
- * Volume-style houses also use that layer overhead; modelled trees belong to the tilted view. A click on a tilted view picks with the camera's ray (`pick`:
- * the building volume in front of the ground, else the ground point), and its picture is the compositor's frame read
- * back (`capture`).
- */
+/** WebGL2 presentation of the retained scene in overhead and tilted views. */
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
 import { traceStyle } from '../../render/style/trace';
 import { createLiveCompositor, type LiveCompositor } from '../../render/live/compositor';
 import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
 import { exportTiledPng, type ExportFrame } from '../../render/live/readback';
+import { createWaterLayer } from '../../render/live/waterLayer';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
 import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
 import type { LiveCityEnv, LiveLayer } from '../../render/live/contract';
-import type { CanvasRenderer } from '../../render/canvas';
+import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { viewRect, type View } from '../../render/view';
 import { clampPitch, createCameraPose, groundHit, isFreeEye, isTilted, pixelRay, poseCamera, riseAt } from '../../render/world/camera';
@@ -59,12 +25,9 @@ import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
 import { getDisplayQuality } from '../../render/displayQuality';
 import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
-import { StepwisePaint } from '../../render/stepwisePaint';
-import { isFantasyStyle } from '../../../../rust/bridge/fantasyTerrain';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { RESTORE_TIMEOUT_MS } from '../../ui/glContextRecovery';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
-import type { TerrainRenderer } from '../../ui/terrainRenderer';
 import type { NativeCityMap } from '../nativeCityMap';
 import { reportDrawnLabels } from '../drawnLabels';
 import type { DisplayParts } from './contract';
@@ -101,41 +64,13 @@ export interface MapPick {
   building?: Building3dVisual;
   metresPerPixel: number;
 }
-/** Exact layer canvases stacked above the compositor's: hidden until their exact paint is complete. */
-const EXACT_LAYER_CSS = 'position:absolute;left:0;top:0;visibility:hidden';
-/** The furniture canvas of a moving view (frame, cartouche, legend, scale bar) is redrawn at most this often. */
-const FURNITURE_MS = 100;
-/** Placeholder view of a stand-in that is being cleared. */
-const WHOLE_VIEW: View = { cx: 0, cy: 0, scale: 1 };
-/** The slice of work a live layer that is not its picture at rest yet gets in a frame of the view at rest. */
-const REST_SLICE_MS = 2;
-/** The names of a tilted view are those of the top view of its centre and scale, placed over a square this many
- * times the larger side of the viewport: a tilted camera sees further than the top view's rectangle, towards the
- * horizon and on both sides of it. Beyond, the names would fade anyway (render/live/textLayer.ts). */
-const TILTED_NAMES_REACH = 1.6;
+const REST_SLICE_MS = 2,
+  FURNITURE_MS = 100,
+  TILTED_NAMES_REACH = 1.6;
+const SURFACE_CSS = 'position:absolute;left:0;top:0;pointer-events:none';
 /** The whole map in this many pixels: the view the water raster of a tilted frame is asked for. */
-const DRAPED_WATER_PIXELS = 1024;
 
-/** The layers an exact canvas can show, bottom to top. */
-const EXACT_LAYERS = ['overlay', 'city', 'text'] as const;
-type ExactLayer = (typeof EXACT_LAYERS)[number];
-/** Notes one exact paint in the journal of slow units and starts the clock of the next. */
-const noteExact = (what: string, since: number): number => {
-  noteLiveUnit(what, since);
-  return performance.now();
-};
-/** `layer` is `from` or lies above it. */
-const atOrAbove = (layer: ExactLayer, from: ExactLayer | undefined): boolean => !!from && EXACT_LAYERS.indexOf(layer) >= EXACT_LAYERS.indexOf(from);
-
-/**
- * The picture of the view at rest:
- *   due      : not made for this view yet (the view moves, or has just arrived);
- *   live     : the compositor's layers are the picture; nothing else is painted;
- *   awaiting : as `live`, but a live layer (`awaited`) is still preparing its picture at rest for this view;
- *   painting : the exact renderers are painting the layers from `exactFrom` up, in steps;
- *   exact    : those exact canvases are complete and shown.
- */
-type RestPicture = 'due' | 'live' | 'awaiting' | 'painting' | 'exact';
+type RestPicture = 'due' | 'live' | 'awaiting';
 
 export class ComposedView {
   private live?: LiveCompositor;
@@ -147,33 +82,22 @@ export class ComposedView {
   private restoreTimer?: ReturnType<typeof setTimeout>;
   private retryTimer?: ReturnType<typeof setTimeout>;
   /** The objects the live layers were made from: a new terrain renderer, cartography or city map gets new layers. */
-  private owners: { gpu?: TerrainRenderer; material?: boolean; terrain?: TerrainData; cartography?: CanvasRenderer; city?: NativeCityMap; text?: boolean; volumes?: boolean; /** The ground layer had a renderer to bake from. */ ground?: boolean } = {};
-  /** The compositor's canvas and the exact canvases are in the page. */
+  private owners: { terrain?: TerrainData; cartography?: LiveCartography; city?: NativeCityMap; text?: boolean; water?: boolean; volumes?: boolean } = {};
+  /** The compositor is attached to the map. */
   private onPage = false;
   private stamps?: StampLayer;
   /** Off the page, waiting for the first tile of the ground layer: its baking goes on. */
   private warming = false;
   /** The overlay canvas in the page (the cartography pass may swap the cartography's). */
-  private overlayOnPage?: HTMLCanvasElement;
-  private readonly cityCanvas = document.createElement('canvas');
-  private readonly textCanvas = document.createElement('canvas');
   private readonly furnitureCanvas = document.createElement('canvas');
   private furnitureDrawn = 0;
   private paintedGroundWoods = false;
-  private readonly exactPaintOrder: ExactLayer[] | undefined = traceStyle ? [] : undefined;
   private readonly furnitureAt: View = { cx: NaN, cy: NaN, scale: NaN };
   private cssW = 0;
   private cssH = 0;
 
   private rest: RestPicture = 'due';
-  /** The lowest layer the picture at rest paints with its exact renderer (undefined: none). */
-  private exactFrom?: ExactLayer;
-  /** The lowest layer below `exactFrom` whose live layer is still preparing its picture at rest (undefined: none). */
-  private awaited?: ExactLayer;
-  /** The lowest layer whose exact canvas is on screen; the canvases above it are too, and the compositor draws none of them. */
-  private shownFrom?: ExactLayer;
-  /** The exact town paint of the picture at rest is incomplete. */
-  private townPending = false;
+  private awaited?: boolean;
   /** `MapState.paintRevision` the picture at rest was made for. */
   private paintedRevision = -1;
 
@@ -203,7 +127,6 @@ export class ComposedView {
   private groundLayer?: ReturnType<typeof createLiveGroundLayer>;
   private displayedClimate?: string;
   private volumeBuildings = false;
-  private exactPlan = false;
 
   constructor(
     private readonly map: MapState,
@@ -233,11 +156,6 @@ export class ComposedView {
     this.live?.invalidateLayer('overlay');
   }
   /** The whole-map capture of the ground may stand in for the live ground tiles (composeFrame): it showed the previous ground. */
-  groundCaptureDropped(): void {
-    this.live?.setStandIn('ground', undefined, WHOLE_VIEW, 1, 1);
-  }
-
-  /** The relief the camera stands on and the ground is draped over; undefined without a terrain. */
   relief(): TerrainHeights | undefined {
     const terrain = this.map.native;
     if (!terrain) return undefined;
@@ -283,31 +201,38 @@ export class ComposedView {
   private liveRatio(dpr: number): number {
     return liveLookPixelRatio(dpr, this.quality);
   }
-  /** Why this frame cannot be composed (undefined: it can). Creates the compositor and its layers on the way. */
-  blocked(view: View, w: number, h: number, dpr: number): string | undefined {
-    const map = this.map,
-      { ground } = this.parts;
-    if (performance.now() < this.refusedUntil) return 'no hardware WebGL2';
-    const r = map.resolved;
-    if (!r || !map.world) return 'no map';
-    if (r.target !== 'view2d' && !ground.ownsMaterialGround) return 'not the 2D view';
-    if (!ground.ownsMaterialGround && (ground.fantasy || isFantasyStyle(r.ground.style))) return 'illustrated ground';
-    // The GPU terrain renderer, or the CPU raster of a look without relief (GroundProducts.groundTiles).
-    if (!ground.groundTiles() && (!ground.ownsMaterialGround || ground.programError)) return 'CPU ground';
+  prepare(): LiveCompositor | undefined {
+    const map = this.map;
+    if (map.webglUnavailable) return undefined;
+    if (performance.now() < this.refusedUntil) return this.live;
     const live = (this.live ??= createLiveCompositor({
       invalidate: map.compose,
       quality: getDisplayQuality,
       refineAtRest: () => this.presentation.refineAtRest,
       relief: () => this.relief(),
       mapSize: () => map.world?.mapSize ?? 0,
-      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited,
+      restPending: () => this.motion.restOwed || this.rest === 'due' || !!this.awaited,
       visiblePending: () => !!map.request && !map.request.has('visible-complete'),
     }));
     if (!live) {
       noteDisplayFallback('2D view: fallback view', 'no hardware WebGL2 context for the compositor');
-      this.refuse();
-      return 'no hardware WebGL2';
+      map.webglUnavailable = true;
+      reportMachineCompositor(false);
+      return undefined;
     }
+    return live;
+  }
+
+  /** Why this frame cannot be composed (undefined: it can). Creates the compositor and its layers on the way. */
+  blocked(view: View, w: number, h: number, dpr: number): string | undefined {
+    const map = this.map,
+      { ground } = this.parts;
+    if (this.map.webglUnavailable) return 'no hardware WebGL2';
+    if (performance.now() < this.refusedUntil) return 'context lost';
+    const r = map.resolved;
+    if (!r || !map.world) return 'no map';
+    const live = this.prepare();
+    if (!live) return 'no hardware WebGL2';
     if (!live.active()) {
       this.restoreTimer ??= setTimeout(() => {
         this.restoreTimer = undefined;
@@ -319,6 +244,7 @@ export class ComposedView {
     }
     clearTimeout(this.restoreTimer);
     this.restoreTimer = undefined;
+    if (ground.programError) return 'material preparation failed';
     try {
       this.volumes.setTilted(isTilted(view));
       this.syncLayers(live);
@@ -339,15 +265,11 @@ export class ComposedView {
     if (this.volumeBuildings && !live.hasLayer('buildings')) return 'building meshes unavailable';
     if (!live.hasLayer('ground')) return 'no ground layer';
     // No baked tile covers the view yet and nothing stands in for the ground: a composed frame would show bare paper.
-    // The miniature's capture stands in for the top view only; a tilted frame draws no stand-in.
     if (this.groundLayer?.covers(isTilted(view))) return undefined;
     const ratio = this.liveRatio(dpr);
     if (!live.layerReady('ground', view, w, h, ratio)) {
-      if (ground.ownsMaterialGround) {
-        // A ready worker root only needs uploading. Give it a slice in this frame while the compositor is warming.
-        live.advanceLayer('ground', REST_SLICE_MS);
-        if (!live.layerReady('ground', view, w, h, ratio)) return GROUND_WARMING;
-      } else if (isTilted(view) || !ground.miniGround()) return GROUND_WARMING;
+      live.advanceLayer('ground', REST_SLICE_MS);
+      if (!live.layerReady('ground', view, w, h, ratio)) return GROUND_WARMING;
     }
     return undefined;
   }
@@ -373,33 +295,13 @@ export class ComposedView {
       { ground, cartography, town } = this.parts;
     // One ground layer per terrain and renderer: the baked tiles of another terrain must never show under this one (a
     // stale tile is only a fair stand-in for the same terrain in another look).
-    const material = ground.ownsMaterialGround;
-    if (owners.gpu !== ground.gpu || owners.terrain !== map.native || owners.material !== material) {
-      owners.gpu = ground.gpu;
+    if (owners.terrain !== map.native) {
       owners.terrain = map.native;
-      owners.material = material;
-      owners.ground = false;
       live.setLayer(
         'ground',
-        (this.groundLayer = createLiveGroundLayer(gl, {
-          material,
-          renderer: () => ground.groundTiles(),
-          treeMaterials: () => !!this.volumes.trees.inputs(),
-          treeSelection: frame => this.trees?.selection(frame),
-          mapSize: () => map.world?.mapSize ?? 1,
-          paper: () => map.groundPaper,
-          terrain: () => this.relief(),
-          cave: this.volumes.cave,
-          night: this.volumes.trees.night,
-          invalidate: map.compose,
-        })),
+        (this.groundLayer = createLiveGroundLayer(gl, { renderer: () => ground.groundTiles(), mapSize: () => map.world?.mapSize ?? 1, paper: () => map.groundPaper, terrain: () => this.relief(), cave: this.volumes.cave, night: this.volumes.trees.night, invalidate: map.compose })),
       );
     }
-    // The ground layer's work stops while it has no renderer to bake from: when one appears it is told, which also
-    // restarts the compositor's work loop.
-    const baking = !!ground.groundTiles();
-    if (baking && !owners.ground) live.invalidateLayer('ground');
-    owners.ground = baking;
     if (ground.ownsMaterialStamps) {
       if (!this.stamps) live.setLayer('stamps', (this.stamps = createStampLayer(gl, map.compose)));
       this.stamps.setContent(ground.stampProduct);
@@ -408,6 +310,11 @@ export class ComposedView {
       this.stamps = undefined;
     }
     // One text layer for the page: it reads the placement of whichever cartography is current.
+    const vectorWater = !!this.parts.water.ink;
+    if (owners.water !== vectorWater) {
+      owners.water = vectorWater;
+      live.setLayer('water', vectorWater ? createWaterLayer(gl, () => this.parts.water.ink, map.compose) : undefined);
+    }
     if (!owners.text) {
       owners.text = true;
       live.setLayer('text', createLiveTextLayer(gl, { placement: () => cartography.renderer?.liveText(), terrain: () => this.relief(), invalidate: map.compose }));
@@ -417,7 +324,7 @@ export class ComposedView {
       owners.volumes = true;
       live.setLayer('buildings', (this.buildings = createWorldBuildingsLayer(gl, this.volumes.buildings)));
       this.buildings.highlight(this.highlighted);
-      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, paint: () => this.groundLayer?.treePaint })));
+      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, this.volumes.trees)));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, this.volumes.trees));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
     }
@@ -433,10 +340,7 @@ export class ComposedView {
     const newTown = owners.city !== town.city;
     if (newTown || this.volumeBuildings !== volumeBuildings) {
       this.volumeBuildings = volumeBuildings;
-      live.setStandIn('city', undefined, WHOLE_VIEW, 1, 1);
-      this.shownFrom = undefined;
       this.rest = 'due';
-      this.applyVisibility();
       owners.city = town.city;
       if (newTown) {
         // A local edit: the new map adopts the layer of the previous one (the same object), which keeps its GPU data
@@ -455,16 +359,11 @@ export class ComposedView {
     const live = this.live,
       r = this.map.resolved!;
     if (!live) return;
-    // Another ground style or terrain: the rasters of the previous map must not stand in for this one.
-    if (before.resolved?.ground.style !== r.ground.style || before.native !== this.map.native) live.clearStandIns();
     // Another map style: the old look leaves the screen as soon as the coarsest tiles of the new one are baked (the
     // first thing baked), and nothing of it is ever drawn with the new one.
     const climate = this.map.settings && this.map.world && displayTerrainSettings(this.map.settings, this.map.world.mapSize).climateZone;
     if (before.resolved && (before.resolved.styleId !== r.styleId || (this.displayedClimate !== undefined && this.displayedClimate !== climate))) live.lookChanged();
     this.displayedClimate = climate;
-    // The terrain pass takes the renderer away while it runs (gpuActive), and the ground layer's work stops without
-    // one: its tiles are marked stale (they keep showing until re-baked) and the work loop starts again.
-    if (ran.includes('terrainData')) live.invalidateLayer('ground');
     // The semantic hook of the overlay (contours, rural semantics, water cut) and the town hooks (urban semantics,
     // rivers) are the display's own state. The town layer follows its look itself (townLayer.ts lookNow).
     if (ran.some(name => name === 'water' || name === 'frame') || (ran.includes('semantic') && before.resolved?.keys.semantic !== r.keys.semantic) || (ran.includes('overlays') && before.resolved?.keys.overlays !== r.keys.overlays)) live.invalidateLayer('overlay');
@@ -481,63 +380,37 @@ export class ComposedView {
   // --- the page ------------------------------------------------------------------------------------------------------
 
   private enter(live: LiveCompositor, w: number, h: number): void {
-    const overlay = this.parts.cartography.overlay;
     if (!this.onPage) {
       this.onPage = true;
-      this.overlayOnPage = undefined;
-      this.shownFrom = undefined;
       this.rest = 'due';
-      this.cssW = this.cssH = 0;
-      for (const canvas of [this.cityCanvas, this.textCanvas, this.furnitureCanvas]) canvas.style.cssText = EXACT_LAYER_CSS;
+      this.furnitureCanvas.style.cssText = SURFACE_CSS;
       live.canvas.style.visibility = 'visible';
       this.element.prepend(live.canvas);
-      this.element.append(this.cityCanvas, this.textCanvas, this.furnitureCanvas);
+      this.element.append(this.furnitureCanvas);
       this.syncWork();
-    }
-    if (this.overlayOnPage !== overlay) {
-      this.overlayOnPage?.remove();
-      this.overlayOnPage = overlay;
-      if (this.shownFrom === 'overlay') this.shownFrom = undefined;
-      this.rest = 'due';
-      overlay.style.cssText = EXACT_LAYER_CSS;
-      overlay.style.width = w + 'px';
-      overlay.style.height = h + 'px';
-      live.canvas.after(overlay);
-      this.applyVisibility();
     }
     if (w !== this.cssW || h !== this.cssH) {
       this.cssW = w;
       this.cssH = h;
-      for (const canvas of [overlay, this.cityCanvas, this.textCanvas, this.furnitureCanvas]) {
-        canvas.style.width = w + 'px';
-        canvas.style.height = h + 'px';
-      }
+      this.furnitureCanvas.style.width = w + 'px';
+      this.furnitureCanvas.style.height = h + 'px';
     }
   }
-  /** Another view takes the page: the compositor's canvas and the exact canvases leave it. */
+
   leave(): void {
     this.map.volumeBuildings = false;
     if (!this.onPage) return;
     this.onPage = false;
-    this.parts.water.tilted = false;
     this.live?.canvas.remove();
-    this.overlayOnPage?.remove();
-    this.overlayOnPage = undefined;
-    this.parts.cartography.overlay.style.cssText = '';
-    for (const canvas of [this.cityCanvas, this.textCanvas, this.furnitureCanvas]) {
-      canvas.remove();
-      canvas.width = canvas.height = 0;
-    }
-    this.shownFrom = this.exactFrom = this.awaited = undefined;
-    this.townPending = false;
+    this.furnitureCanvas.remove();
+    this.furnitureCanvas.width = this.furnitureCanvas.height = 0;
+    this.awaited = undefined;
     this.rest = 'due';
     this.cssW = this.cssH = 0;
     this.pitch = this.yaw = 0;
     clearTimeout(this.tiltTimer);
   }
-  /** While the composed view is off the page: `warming`, the ground layer still bakes its first tile and its work
-   * goes on; otherwise the compositor rests (its ground layer bakes in the terrain renderer's own canvas, which
-   * another view may be showing). */
+  /** Let the compositor prepare its first material tile before it enters the page. */
   standBy(warming: boolean): void {
     this.warming = warming;
     this.syncWork();
@@ -547,29 +420,8 @@ export class ComposedView {
   syncWork(): void {
     this.live?.setPaused(this.map.preparing || (handheldDevice() && document.hidden) || !(this.onPage || this.warming));
   }
-  /** A new foreground visit can try a context once more after the previous retry budget was exhausted. */
-  retryOnForeground(): void {
-    if (!this.live && this.refusedUntil === Infinity) this.refusedUntil = 0;
-  }
-  private applyVisibility(): void {
-    if (this.overlayOnPage) this.overlayOnPage.style.visibility = !this.volumeBuildings && atOrAbove('overlay', this.shownFrom) ? 'visible' : 'hidden';
-    this.cityCanvas.style.visibility = !this.volumeBuildings && atOrAbove('city', this.shownFrom) ? 'visible' : 'hidden';
-    this.textCanvas.style.visibility = atOrAbove('text', this.shownFrom) ? 'visible' : 'hidden';
-  }
-  private show(from: ExactLayer | undefined): void {
-    if (this.shownFrom === from) return;
-    this.shownFrom = from;
-    this.applyVisibility();
-  }
   styleLayers() {
-    return {
-      exact: (this.exactPaintOrder ?? []).filter(id => {
-        const canvas = id === 'overlay' ? this.overlayOnPage : id === 'city' ? this.cityCanvas : this.textCanvas;
-        return canvas?.style.visibility === 'visible';
-      }),
-      furniture: this.furnitureCanvas.style.visibility === 'visible',
-      groundWoods: this.paintedGroundWoods,
-    };
+    return { furniture: this.furnitureCanvas.style.visibility === 'visible', groundWoods: this.paintedGroundWoods };
   }
 
   // --- frames --------------------------------------------------------------------------------------------------------
@@ -580,7 +432,6 @@ export class ComposedView {
       map = this.map;
     this.enter(live, w, h);
     map.dpr = dpr;
-    this.parts.water.tilted = isTilted(view);
     if (isTilted(view)) {
       this.drawTilted(live, view, w, h, dpr, moved, now);
       return;
@@ -588,8 +439,6 @@ export class ComposedView {
     this.pitch = this.yaw = 0;
     this.tiltedNames.revision = -1;
     if (this.motion.phase(now) === 'moving') {
-      // A frame of a gesture: the compositor alone. No exact renderer runs; their canvases are hidden.
-      this.show(undefined);
       this.rest = 'due';
       this.composeFrame(live, view, w, h, dpr, true, now);
       this.motion.awaitRest(now, moved, this.viewRested);
@@ -598,7 +447,7 @@ export class ComposedView {
     // At rest: the picture at rest when it is due (the view came to rest, the content changed, a stepwise paint
     // progressed, the names were being prepared), else the compositor alone (a ground tile arrived, the page asked
     // for a frame of the same content).
-    if (this.rest === 'due' || this.rest === 'painting' || this.awaited || this.paintedRevision !== map.paintRevision) this.restFrame(live, view, w, h, dpr, now);
+    if (this.rest === 'due' || this.awaited || this.paintedRevision !== map.paintRevision) this.restFrame(live, view, w, h, dpr, now);
     else {
       this.composeFrame(live, view, w, h, dpr, false, now);
       this.readiness.notePresented();
@@ -617,13 +466,11 @@ export class ComposedView {
       changed = moved || pitch !== this.pitch || yaw !== this.yaw;
     this.pitch = pitch;
     this.yaw = yaw;
-    this.show(undefined);
     this.rest = 'due';
     // The picture at rest of the top view is not owed here: a layer awaited for it, or an exact paint under way, would
     // keep the page's pending work above 0 for as long as the view stays tilted, and the readiness loop (settled)
     // would ask for a frame at every animation frame.
-    this.exactFrom = this.awaited = undefined;
-    this.townPending = false;
+    this.awaited = undefined;
     this.motion.restDone();
     if (changed) {
       this.tiltMovingUntil = now + SETTLE_MS;
@@ -665,52 +512,28 @@ export class ComposedView {
     reportDrawnLabels(renderer.lastPlaced().map(p => p.label.id));
   }
 
-  /** One compositor frame: ground, water, and the live layers whose exact canvas is not shown. */
+  /** Draw the layers of the current view. */
   private composeFrame(live: LiveCompositor, view: View, w: number, h: number, dpr: number, moving: boolean, now: number, repaintFurniture = false): void {
     const ratio = this.liveRatio(dpr),
       map = this.map,
-      { ground, water } = this.parts,
-      tilted = isTilted(view);
-    // The water raster of this frame; a moving view keeps the one it has (a finer one is rasterized at rest). A
-    // tilted frame drapes it on the terrain as far as the horizon: it takes the raster of the whole map, and keeps it
-    // while it is tilted (another raster would bake every tile of the map drape again). That raster has metres per pixel:
-    // at rest the raster of the view, the one of the top view it tilts from, goes over it on the tiles it covers.
-    const size = map.world!.mapSize,
-      vectors = tilted ? water.vectorRaster({ cx: size / 2, cy: size / 2, scale: DRAPED_WATER_PIXELS / size }, DRAPED_WATER_PIXELS, DRAPED_WATER_PIXELS, 1, false) : water.vectorRaster(view, w, h, dpr, !moving && this.presentation.refineAtRest);
-    live.setWater(vectors?.image, vectors?.region);
-    if (!tilted || !this.presentation.refineAtRest) live.setWaterDetail(undefined);
-    else if (!moving) {
-      const detail = water.drapedDetail(view, w, h, dpr);
-      live.setWaterDetail(detail?.image, detail?.region, water.vectorDue);
-    }
+      { ground, water } = this.parts;
     live.setPaper(map.groundPaper);
     live.setLayerShown('ground', true);
     live.setLayerShown('water', true);
-    const exactOverlay = atOrAbove('overlay', this.shownFrom),
-      exactCity = atOrAbove('city', this.shownFrom) && (!this.volumeBuildings || this.exactPlan);
-    live.setLayerShown('overlay', this.volumeBuildings || !exactOverlay, this.volumeBuildings && exactOverlay);
-    live.setLayerShown('text', !atOrAbove('text', this.shownFrom));
-    live.setLayerShown('city', (this.volumeBuildings || !exactCity) && (map.exportLayers.city !== false || map.exportLayers.streets !== false), this.volumeBuildings && exactCity);
+    live.setLayerShown('overlay', true);
+    live.setLayerShown('text', true);
+    live.setLayerShown('city', map.exportLayers.city !== false || map.exportLayers.streets !== false);
     live.setLayerShown('buildings', map.exportLayers.city !== false);
     const drawn = live.draw(view, w, h, ratio, moving);
-    // Ground tiles not baked yet (the first frames of a map or of a look) and nothing to stand in for them: the
-    // whole-map capture of the miniature does, uploaded once, and the frame is composed again in this task.
     const baked = liveStats().layers.ground;
-    if (baked && !baked.ready && !baked.standIn) {
-      const coarse = ground.miniGround();
-      if (coarse) {
-        live.setStandIn('ground', coarse, { cx: size / 2, cy: size / 2, scale: 1 }, size, size);
-        live.draw(view, w, h, ratio, moving);
-      }
-    }
     if (drawn && typeof baked?.presentedRevision === 'number' && !baked.materialPending) ground.noteMaterialPresented(baked.presentedRevision);
     if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
     // The rivers are in this frame: the vector water raster, or the GPU ground's own once the tiles of the view are baked
-    // (a coarse tier, a stand-in or a tile of the previous map may not show them).
+    // A coarse tier or a tile of the previous map may omit them.
     if (water.waterShownDue) {
       const stats = liveStats(),
         tiles = stats.layers.ground;
-      if (vectors || (tiles?.ready && !tiles.standIn && !stats.pending.ground)) water.noteWaterShown();
+      if ((water.ink && !live.layerPending('water')) || (tiles?.ready && !stats.pending.ground)) water.noteWaterShown();
     }
     this.paintFurniture(view, w, h, dpr, now, moving, repaintFurniture);
   }
@@ -721,9 +544,8 @@ export class ComposedView {
     const canvas = this.furnitureCanvas,
       renderer = this.parts.cartography.renderer,
       hidden = canvas.style.visibility === 'hidden';
-    // The exact overlay canvas holds the furniture, and so does its raster when it stands in for the live layer.
     // The furniture belongs to the top view (its scale bar measures nothing in perspective).
-    if (!renderer || isTilted(view) || this.shownFrom === 'overlay' || liveStats().layers.overlay?.standIn) {
+    if (!renderer || isTilted(view)) {
       if (!hidden) canvas.style.visibility = 'hidden';
       return;
     }
@@ -748,125 +570,21 @@ export class ComposedView {
 
   // --- the picture at rest -------------------------------------------------------------------------------------------
 
-  /** Makes, or carries on making, the picture of the view at rest. */
   private restFrame(live: LiveCompositor, view: View, w: number, h: number, dpr: number, now: number): void {
-    const started = performance.now(),
-      map = this.map,
-      { cartography, town } = this.parts,
-      renderer = cartography.renderer,
-      ratio = this.liveRatio(dpr);
+    const started = performance.now();
+    const renderer = this.parts.cartography.renderer;
     this.motion.restDone();
-    // Taken before the paints: an invalidation they raise makes the picture due again.
-    this.paintedRevision = map.paintRevision;
-    const cityOn = map.exportLayers.city !== false || map.exportLayers.streets !== false;
-    // The names of this view, placed without a Canvas text paint: the text layer draws them from its atlas.
+    this.paintedRevision = this.map.paintRevision;
     if (renderer) {
       renderer.placeText(view, w, h);
       reportDrawnLabels(renderer.lastPlaced().map(p => p.label.id));
     }
-    const { exact: exactFrom, awaited } = this.restPlan(live, view, w, h, ratio, cityOn);
-    this.exactFrom = exactFrom;
-    this.awaited = awaited;
-    this.exactPlan = exactFrom === 'city' || exactFrom === 'overlay';
-    if (this.volumeBuildings && exactFrom === 'overlay' && cityOn && live.hasLayer('city')) {
-      const ready = live.layerReady('city', view, w, h, ratio);
-      // Its plan stands for the exact one, but for the quarter outlines that only the Canvas town draws.
-      if ((ready && !this.map.resolved?.city.layers.quarters) || live.layerPending('city')) {
-        this.exactPlan = false;
-        if (!ready) this.awaited ??= 'city';
-      }
-    }
-    const order = this.exactPaintOrder;
-    if (order) order.length = 0;
-    let overlayPending = false;
-    this.townPending = false;
-    if (exactFrom) {
-      const pixelW = Math.round(w * dpr),
-        pixelH = Math.round(h * dpr);
-      const cleared = (canvas: HTMLCanvasElement): CanvasRenderingContext2D => {
-        if (canvas.width !== pixelW) canvas.width = pixelW;
-        if (canvas.height !== pixelH) canvas.height = pixelH;
-        const ctx = canvas.getContext('2d')!;
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, pixelW, pixelH);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        return ctx;
-      };
-      // The exact renderers in their stepwise mode: each paints what it has now and asks for the frame again.
-      StepwisePaint.track(map, () => {
-        let t = performance.now();
-        if (exactFrom === 'overlay') {
-          const overlay = cartography.paintOverlay(view, pixelW, pixelH, true);
-          if (overlay) order?.push('overlay');
-          t = noteExact('exact:overlay', t);
-        }
-        if (this.exactPlan) {
-          const ctx = cleared(this.cityCanvas);
-          // The ground is the compositor's canvas below: the town clears its own pixels over the rivers, and those
-          // of the exact overlay canvas under it.
-          if (cityOn) {
-            const city = town.draw(ctx, view, w, h, dpr, { planOnly: this.volumeBuildings, stepwise: { key: map.townContent, moving: false }, overlayBelow: exactFrom === 'overlay' ? cartography.overlay.getContext('2d') : null });
-            map.stats.city = city;
-            if (city?.submitted) order?.push('city');
-          }
-          t = noteExact('exact:city', t);
-        }
-        const names = cleared(this.textCanvas);
-        renderer?.drawText(names, view, w, h);
-        if (order && renderer?.lastPlaced().length) order.push('text');
-        noteExact('exact:text', t);
-      });
-      this.townPending = this.exactPlan && cityOn && !!(map.stats.city as { pending?: boolean } | undefined)?.pending;
-      overlayPending = exactFrom === 'overlay' && (StepwisePaint.pending(map) > 0 || (renderer?.lastStats().rasterPending ?? 0) > 0);
-    }
-    const complete = !!exactFrom && !this.townPending && !overlayPending;
-    this.show(this.nextShown(exactFrom, complete, !!exactFrom && (live.layerReady(exactFrom, view, w, h, ratio) || live.hasStandIn(exactFrom))));
-    // The complete exact rasters stand in for their layers at the next gesture.
-    if (exactFrom) {
-      if (exactFrom === 'overlay' && !overlayPending) live.setStandIn('overlay', cartography.overlay, view, w, h);
-      if (this.exactPlan && !this.townPending) live.setStandIn('city', cityOn && town.city ? this.cityCanvas : undefined, view, w, h);
-      live.setStandIn('text', renderer ? this.textCanvas : undefined, view, w, h);
-    }
     this.composeFrame(live, view, w, h, dpr, false, now, true);
-    this.rest = exactFrom ? (complete ? 'exact' : 'painting') : awaited ? 'awaiting' : 'live';
-    liveStats().rest = { picture: this.rest, exactFrom, awaited };
+    this.awaited = (['water', 'overlay', 'city', 'text'] as const).some(layer => live.layerPending(layer));
+    this.rest = this.awaited ? 'awaiting' : 'live';
+    liveStats().rest = { picture: this.rest };
     noteLiveUnit('rest', started);
     this.readiness.notePresented();
-  }
-  /** Of the overlay, the town and the names: the lowest whose live layer is not its picture at rest for this view and
-   * cannot become it (`exact`), and below it the lowest whose live layer is still preparing it (`awaited`). */
-  private restPlan(live: LiveCompositor, view: View, w: number, h: number, ratio: number, cityOn: boolean): { exact?: ExactLayer; awaited?: ExactLayer } {
-    const { cartography, town, ground } = this.parts;
-    let awaited: ExactLayer | undefined;
-    for (const layer of EXACT_LAYERS) {
-      if (layer === 'overlay' && ground.ownsMaterialStamps) continue;
-      // Without a cartography there is no overlay and no name to paint; a hidden town has nothing to paint either.
-      if (layer === 'city' ? !cityOn || !town.city : !cartography.renderer) continue;
-      if (!this.presentation.refineAtRest) {
-        if (live.layerPending(layer)) {
-          awaited ??= layer;
-          continue;
-        }
-        if (live.layerReady(layer, view, w, h, ratio)) continue;
-      }
-      if (live.restExact(layer, view, w, h, ratio)) continue;
-      // The live layer holds another region, mesh tier or placement (it keeps following the map meanwhile): it gets
-      // a slice of work now, and the layer is painted exact only once it has nothing left to do and still cannot
-      // show its picture at rest.
-      if (live.advanceLayer(layer, REST_SLICE_MS)) awaited ??= layer;
-      else if (!live.restExact(layer, view, w, h, ratio)) return { exact: layer, awaited };
-    }
-    return { awaited };
-  }
-  /** The exact canvases to have on screen. Those from `from` up change hands together: when their paints are complete,
-   * or as they fill when the compositor has nothing to show for the lowest of them (`covered` false: no live layer
-   * ready, no stand-in). Canvases already on screen stay, repainted in place; those below `from` go back to the
-   * compositor. */
-  private nextShown(from: ExactLayer | undefined, complete: boolean, covered: boolean): ExactLayer | undefined {
-    if (!from) return undefined;
-    if (complete || !covered) return from;
-    const shown = this.shownFrom;
-    return shown && !atOrAbove(from, shown) ? shown : shown ? from : undefined;
   }
 
   // --- picking and captures of a tilted view --------------------------------------------------------------------------
@@ -914,9 +632,9 @@ export class ComposedView {
   /** Prepare one common label layout and replay bounded regions in the existing compositor context. */
   async exportMap(frame: ExportFrame, groundOnly: boolean): Promise<Blob> {
     const { view, width, height } = frame;
-    const { ground, water, cartography, contours } = this.parts;
+    const { ground, cartography, contours } = this.parts;
     const layers = this.map.exportLayers;
-    await ground.exactReady();
+    await ground.materialReady();
     const blocked = this.blocked(view, Math.min(width, 1024), Math.min(height, 1024), 1);
     const live = this.live;
     if (!live || (blocked && blocked !== GROUND_WARMING)) throw new Error(`The WebGL compositor is unavailable for export (${blocked}).`);
@@ -929,7 +647,6 @@ export class ComposedView {
     live.setLayerShown('city', layers.city !== false || layers.streets !== false);
     live.setLayerShown('buildings', layers.city !== false);
     live.setLayerShown('text', layers.labels !== false);
-    live.setWaterDetail(undefined);
     this.map.dpr = 1;
     const renderer = cartography.renderer;
     if (!groundOnly && layers.labels !== false) renderer?.placeText(view, width, height);
@@ -938,11 +655,6 @@ export class ComposedView {
     try {
       return await exportTiledPng(frame, async (tile, pixels) => {
         if (!groundOnly) {
-          if (layers.water !== false) {
-            await water.vectorsReadyFor(tile.view, tile.width, tile.height, 1);
-            const vectors = water.vectorRaster(tile.view, tile.width, tile.height, 1);
-            live.setWater(vectors?.image, vectors?.region);
-          }
           await contours.contoursAt(tile.view.scale, viewRect(tile.view, tile.width, tile.height));
         }
         if (furniture && ctx && renderer) {
@@ -974,18 +686,14 @@ export class ComposedView {
     const volumes = Number((this.tilted || visibleVolumes) && this.volumes.pending()) + Number(this.tilted && !!this.live?.layerPending('buildings')) + Number(visibleVolumes && !this.buildings?.presented());
     const forest = !!(this.tilted && this.live?.active() && this.trees?.pendingPresentation());
     // A completed paint job still owes its final presentation frame. Tilted and fallback frames do not use `rest`.
-    const picture = !this.tilted && this.live?.active() && (this.rest === 'due' || this.rest === 'painting');
+    const picture = !this.tilted && this.live?.active() && this.rest === 'due';
     const stats = liveStats();
     const ground = this.onPage ? this.parts.ground : undefined;
     const revision = ground?.materialRevision;
     const rootPending = revision !== undefined && stats.layers.ground?.presentedRevision !== revision;
     // Tilt composites stamps into the drape, so the flat layer's ready flag stays false.
     const stampsPending = !!ground?.stampProduct && !stats.errors?.stamps && (this.tilted ? !stats.drape?.tiles || stats.drape.pending > 0 : stats.layers.stamps?.ready === false);
-    return Number(rootPending) + Number(stampsPending) + Number(this.motion.restOwed) + Number(!!this.awaited) + Number(this.townPending) + Number(!!picture) + volumes + Number(forest);
-  }
-  /** Overlay rasters the exact overlay paint still waits for (none when the overlay at rest is the live layer). */
-  pendingOverlay(): number {
-    return this.exactFrom === 'overlay' ? (this.parts.cartography.renderer?.lastStats().rasterPending ?? 0) : 0;
+    return Number(rootPending) + Number(stampsPending) + Number(this.motion.restOwed) + Number(!!this.awaited) + Number(!!picture) + volumes + Number(forest);
   }
   /** The canvases that hold the picture on screen, for the frozen stand-in of a style switch. The compositor's buffer
    * is not preserved: it can only be copied in the task that drew it, so the frame is drawn again here. */
@@ -1001,19 +709,13 @@ export class ComposedView {
   }
 
   private layerCanvases(): HTMLCanvasElement[] {
-    const sources: HTMLCanvasElement[] = [];
-    if (!this.volumeBuildings && atOrAbove('overlay', this.shownFrom) && this.overlayOnPage) sources.push(this.overlayOnPage);
-    if (!this.volumeBuildings && atOrAbove('city', this.shownFrom)) sources.push(this.cityCanvas);
-    if (atOrAbove('text', this.shownFrom)) sources.push(this.textCanvas);
-    if (this.furnitureCanvas.style.visibility !== 'hidden') sources.push(this.furnitureCanvas);
-    return sources;
+    return this.furnitureCanvas.style.visibility === 'hidden' ? [] : [this.furnitureCanvas];
   }
   /** After a style switch: the canvases the frozen stand-in hid come back as they were (the previous map) until the
    * next frame makes the picture at rest again. */
   thaw(): void {
     if (this.onPage && this.live) {
       this.live.canvas.style.visibility = 'visible';
-      this.applyVisibility();
     }
     this.rest = 'due';
     this.syncWork();
@@ -1023,7 +725,10 @@ export class ComposedView {
     clearTimeout(this.restoreTimer);
     clearTimeout(this.retryTimer);
     this.restoreTimer = this.retryTimer = undefined;
-    this.live?.dispose();
+    if (this.live) {
+      this.parts.contours.releaseLiveInk(this.live.gl);
+      this.live.dispose();
+    }
     this.live = undefined;
     this.buildings = undefined;
     this.trees = undefined;

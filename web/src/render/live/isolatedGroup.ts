@@ -52,6 +52,7 @@ export function createIsolatedGroup(gl: WebGL2RenderingContext): IsolatedGroup {
     group = undefined;
   };
   const ensure = (width: number, height: number, samples: number): boolean => {
+    if (gl.isContextLost()) return false;
     if (group && group.width === width && group.height === height && group.samples === samples) return true;
     if (failed) return false;
     drop();
@@ -60,7 +61,14 @@ export function createIsolatedGroup(gl: WebGL2RenderingContext): IsolatedGroup {
       color = gl.createRenderbuffer(),
       depth = gl.createRenderbuffer(),
       texture = gl.createTexture();
-    if (!fbo || !resolve || !color || !depth || !texture) return false;
+    if (!fbo || !resolve || !color || !depth || !texture) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteFramebuffer(resolve);
+      gl.deleteRenderbuffer(color);
+      gl.deleteRenderbuffer(depth);
+      gl.deleteTexture(texture);
+      return false;
+    }
     gl.bindRenderbuffer(gl.RENDERBUFFER, color);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
@@ -109,6 +117,7 @@ export function createIsolatedGroup(gl: WebGL2RenderingContext): IsolatedGroup {
     contextLost() {
       group = undefined;
       failed = false;
+      checked.clear();
     },
   };
 }

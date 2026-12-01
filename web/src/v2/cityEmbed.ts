@@ -6,11 +6,10 @@ import { compactPreviewKey, readCompactPreview, saveCompactPreview, readCityView
 import { mountCityEmbedPopulation, randomCityEmbedUrl } from './cityEmbedDemo';
 import { mountCityEmbedNavigation } from './cityEmbedNavigation';
 import { mountCityEmbedOverlay } from './cityEmbedOverlay';
-import { MinimalCanvasRenderer } from './minimalCanvas';
 import { cityEmbedText, localizeCityEmbed, cityEmbedSummary, embedLocale, loadEmbedLocale } from './cityEmbedMessages';
 import { cityEmbedRegionalRoads, cityEmbedStartsWithBlocks, unpackMinimalFeatures, type CityDetailStyle, type CityPreviewResult, type DetailedCityResult, type CityPreviewMode, type CityPreviewResponse, type CityPreviewRequest } from './cityPreviewMap';
 import { CityEmbedRoadInk } from './cityEmbedRegionalRoads';
-import type { Rect4 } from '../render/view';
+import type { Rect4, View } from '../render/view';
 import type { World } from '../gen/types';
 
 const current = new URL(location.href);
@@ -77,7 +76,7 @@ function loadingView(target: HTMLButtonElement) {
   for (const button of views) button.disabled = true;
   target.setAttribute('aria-busy', 'true');
 }
-type MapRenderer = Pick<MinimalCanvasRenderer, 'drawLive' | 'dispose'> & { element: HTMLElement };
+type MapRenderer = { element: HTMLElement; drawLive(view: View, w: number, h: number, dpr: number): void; dispose(): void };
 let renderer: MapRenderer | undefined;
 let pendingRenderer: MapRenderer | undefined;
 let navigation: ReturnType<typeof mountCityEmbedNavigation> | undefined;
@@ -286,9 +285,10 @@ function start(): void {
   const showCompactMap = async (data: CityPreviewResult) => {
     showProgress('Drawing the map…', 6);
     const { map } = data;
-    const next = new MinimalCanvasRenderer(scheduleDraw);
+    const { compactEmbedMap } = await import('./cityEmbedCompact');
+    if (disposed) return;
+    const next = compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, scheduleDraw);
     pendingRenderer = next;
-    await next.setContent({ key: 'compact', terrainKey: 1, size: map.size, features: unpackMinimalFeatures(map.geometry), places: [] }, map.recipe, map.plan, { terrain: false, landuse: false, labels: false });
     if (disposed) return;
     roadInk.set([]);
     install(next, map.bounds);

@@ -16,6 +16,7 @@ import { ruralSiteDetails } from './ruralSiteDetail';
 import { detailedHouseFront } from './houseFronts';
 import { craftedRoofRoom } from './craftedRoofRoom';
 import { craftedIndianMassing } from './craftedIndianMassing';
+import { compactRoofFittings } from './craftedRoofFitting';
 
 export type BuildingVector = [number, number, number];
 export interface OverviewVolume extends ArchitectureVolume {
@@ -345,7 +346,7 @@ export function surfaceTriangles(surface: Surface): SurfaceTriangle[] {
 /** One display mesh iterator shared by GPU preparation and picking. All z are
  * absolute physical metres; roof faces are copied from native geometry. `yardStrips`: the coarse levels of a lot
  * boundary are strips (the tilted map) instead of ribbons of a fixed width per level. */
-export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle: BuildingTriangle) => void, overview = false, featureLod?: BuildingFeatureLod, yardLevel = overview ? 1 : 0, yardStrips = false, crafted = false): void {
+export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle: BuildingTriangle) => void, overview = false, featureLod?: BuildingFeatureLod, yardLevel = overview ? 1 : 0, yardStrips = false, crafted = false, roofFittings = false): void {
   const boundary = crafted && !overview && !isBuildingProjection(building) ? boundaryOf(building) : undefined;
   if (isYardMesh(building)) {
     const {
@@ -473,6 +474,7 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
       if (front?.volume === volume) emitRoofFaces(front.mesh, volume.materials, out);
       if (crafted && craftedYurt(volume, building.culture?.culture ?? '', out)) continue;
       if (mesh) emitRoofFaces(crafted ? craftedRoofMesh(volume, building.culture?.culture ?? '') : mesh, volume.materials, out);
+      if (roofFittings && mesh && !crafted && !volume.displayTree) emitRoofFaces(compactRoofFittings(volume, building.culture?.culture ?? ''), volume.materials, out);
       if (crafted && mesh && !volume.displayTree) {
         const hasRoom = roofRoom?.volume === volume;
         if (hasRoom) emitRoofFaces(roofRoom.mesh, volume.materials, out);
@@ -483,6 +485,7 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
     }
     if (mesh && volume.overview_roof_faces) {
       emitRoofFaces(mesh, volume.materials, out, ...volume.overview_roof_faces);
+      if (roofFittings && !crafted && !volume.displayTree) emitRoofFaces(compactRoofFittings(volume, building.culture?.culture ?? ''), volume.materials, out);
     } else {
       // Complex subpixel facets become a capped native body outline with the same holes and height.
       const eaves = volume.z_m + volume.wall_height_m,

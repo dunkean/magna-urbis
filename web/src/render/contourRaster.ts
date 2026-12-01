@@ -26,7 +26,8 @@ export function contourRaster(terrain: { width: number }, paths: Paths, palette:
   if (known?.paths === paths && known.plate.worldSize === worldSize && known.thin === thin && known.index === index) return known.plate;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = contourRasterSide(worldSize);
-  const ctx = canvas.getContext('2d', { alpha: false });
+  // The retained plate supplies bounded CPU strips to the GPU texture.
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   if (!ctx) throw new Error('Cannot create contour plate');
   const density = canvas.width / worldSize;
   // The opaque canvas starts black. Additive strokes encode the two white masks independently, including overlap.

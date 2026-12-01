@@ -10,16 +10,8 @@ const base = { mapStyle: 'parchment' as const };
 const resolve = (a: AppearanceInput | undefined, nativeCities = false, target: RenderTarget = 'view2d') => resolveStyle(a, base, { nativeCities }, target);
 
 describe('appearance recipe', () => {
-  it('decides the render path with one rule', () => {
-    expect(resolve(undefined).path).toBe('classic');
-    expect(resolve({ style: 'parchment', terrainStyle: 'engraving' }).path).toBe('composite');
-    expect(resolve({ style: 'engraving' }).path).toBe('classic');
-    expect(resolve({ style: 'parchment', terrainStyle: 'render-v2' }).path).toBe('composite');
-    expect(resolve({ style: 'parchment', diagnostic: 'elevation' }).path).toBe('composite');
-    expect(resolve({ style: 'parchment' }, true).path).toBe('composite');
-    expect(resolve({ style: 'parchment', terrainStyle: 'render-v2', renderer: 'classic' }, true).path).toBe('classic');
-    expect(resolve({ style: 'parchment', renderer: 'composite' }).path).toBe('composite');
-    expect(resolveStyle({ style: 'parchment' }, base, { nativeCities: false }, 'view2d', { preview: true })).toMatchObject({ path: 'composite', diagnostic: 'elevation', cartography: { labels: false } });
+  it('uses the elevation diagnostic for stage previews', () => {
+    expect(resolveStyle({ style: 'parchment' }, base, { nativeCities: false }, 'view2d', { preview: true })).toMatchObject({ diagnostic: 'elevation', cartography: { labels: false } });
   });
   it('shares the city defaults between 2D, 3D and export when unifiedDefaults is on', () => {
     for (const base of [{ style: 'parchment' as const }, { style: 'parchment' as const, terrainStyle: 'render-v2' as const }]) {
@@ -76,8 +68,8 @@ describe('appearance recipe', () => {
     expect(fantasy.incompatibilities.map(item => item.field)).not.toContain('terrainStyle');
     expect(resolve({ style: 'parchment', terrainStyle: 'render-v2', colors: { river: '#112233' } }).incompatibilities.map(item => item.field)).toContain('colors.river');
     const original: AppearanceInput = { style: 'parchment', city: { opacity: 0.4 } };
-    const next = applyAppearancePatch(original, 'parchment', { terrainStyle: 'render-v2', renderer: 'composite', city: { plan: false } });
-    expect(next).toMatchObject({ terrainStyle: 'render-v2', renderer: 'composite', city: { opacity: 0.4, plan: false } });
+    const next = applyAppearancePatch(original, 'parchment', { terrainStyle: 'render-v2', city: { plan: false } });
+    expect(next).toMatchObject({ terrainStyle: 'render-v2', city: { opacity: 0.4, plan: false } });
     expect(original).toEqual({ style: 'parchment', city: { opacity: 0.4 } });
   });
 });

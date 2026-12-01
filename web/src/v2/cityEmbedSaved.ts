@@ -1,6 +1,14 @@
+import type { ViewFrame } from './display/contract';
 import type { View } from '../render/view';
 import type { SavedCityView } from './cityEmbedCache';
-import { positionCityPicture } from './cityEmbedFrame';
+
+/** Positions an existing picture in the new view without asking its painter to redraw. */
+function positionCityPicture(element: HTMLElement, picture: ViewFrame, frame: ViewFrame): void {
+  const scale = frame.view.scale / picture.view.scale,
+    x = (frame.w - picture.w * scale) / 2 + (picture.view.cx - frame.view.cx) * frame.view.scale,
+    y = (frame.h - picture.h * scale) / 2 + (picture.view.cy - frame.view.cy) * frame.view.scale;
+  element.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+}
 
 /** A cached frame stays in map coordinates until the live renderer takes over on navigation. */
 export async function savedCityRenderer(saved: SavedCityView) {

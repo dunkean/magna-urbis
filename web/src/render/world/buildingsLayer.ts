@@ -83,7 +83,32 @@ const caveFog: [number, number] = [0, 1];
 const yardSizes: [number, number] = [0, 1];
 /** Look tables of a mesh set kept for a switch back, the shown one included (a few MiB each for a large town). */
 const LOOK_TABLES = 3;
-const UNIFORMS = ['uProjection', 'uBlock', 'uRise', 'uTop', 'uPlanRoof', 'uRoofInkDpr', 'uYard', 'uEye', 'uAir', 'uHaze', 'uNight', 'uRoofSun', 'uRoofFill', 'uCoverGrain', 'uCave', 'uHouseSurface', 'uHouseSurfaceReady', 'uLook', 'uSelection', 'uSelected'] as const;
+const UNIFORMS = [
+  'uProjection',
+  'uBlock',
+  'uRise',
+  'uTop',
+  'uPlanRoof',
+  'uRoofInkDpr',
+  'uRoofInk',
+  'uRoofInkWidth',
+  'uHouseShadow',
+  'uAuthoredRoofs',
+  'uYard',
+  'uEye',
+  'uAir',
+  'uHaze',
+  'uNight',
+  'uRoofSun',
+  'uRoofFill',
+  'uCoverGrain',
+  'uCave',
+  'uHouseSurface',
+  'uHouseSurfaceReady',
+  'uLook',
+  'uSelection',
+  'uSelected',
+] as const;
 
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null> };
 /** The meshes of one geometry of a town (meshKey: roof mode, diagnostic, crafted season), their colour slots and the
@@ -272,7 +297,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       nextSun = roofSunKey(sun),
       season = roofSeasonKey(),
       key = JSON.stringify({ ...nextAppearance, ambience: undefined, lightsOn: undefined }) + season + (nextLook ? '|' + nextLook.frame.key : '') + '|' + nextSun,
-      shape = meshKey(nextAppearance, season);
+      shape = meshKey(nextAppearance, season, cityPaletteLook(nextLook?.frame.palette));
     const isNight = ambienceLook(nextAppearance.ambience).moonlight;
     night = isNight ? ((nextAppearance.lightsOn ?? isNight) ? 1 : 2) : 0;
     if (!dirty && nextScene === scene && nextHeights === heights && key === appearanceKey && shape === shapeKey && nextLook === look && (nextScene || !adopting || options.composing?.())) return;
@@ -704,13 +729,19 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           gl.uniform1f(u.uRise, rise);
           // The same camera ramp raises the relief over the first 14 degrees. Keep close-up material detail.
           const palette = look?.frame.palette;
-          const strength = cityPaletteLook(palette).snowBreakup ?? 0;
+          const paletteLook = cityPaletteLook(palette),
+            strength = paletteLook.snowBreakup ?? 0;
+          gl.uniform1i(u.uAuthoredRoofs, paletteLook.roofShadeFloor === undefined ? 0 : 1);
           const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' || roof === 'v1' ? 0 : strength * (1 - rise);
           const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
           const groundKey = roadGroundKey();
           gl.uniform2f(u.uPlanRoof, planRoof, streetScale);
           gl.uniform1i(u.uTop, flat ? 1 : 0);
           gl.uniform1f(u.uRoofInkDpr, roof === 'v1' ? frame.dpr : 0);
+          const ink = paletteLook.roofInk;
+          const pigment = ink ? parseInt(ink.color.slice(1), 16) : 0;
+          gl.uniform4f(u.uRoofInk, (pigment >> 16) / 255, ((pigment >> 8) & 255) / 255, (pigment & 255) / 255, ink?.alpha ?? 0);
+          gl.uniform1f(u.uRoofInkWidth, ink?.widthPx ?? 0);
           yardRise(depthSetting, yardSizes);
           gl.uniform3f(u.uYard, focal, yardSizes[0], yardSizes[1]);
           gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
@@ -745,22 +776,53 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           gl.uniform1i(u.uSelected, marked ? 1 : 0);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
-          let block: Slot | undefined;
-          for (let i = 0; i < drawTotal; i++) {
-            const slot = drawSlot[i];
-            if (slot !== block) {
-              block = slot;
-              const b = slot.block;
-              if (planRoof > 0 && !b.yard && slot.planGround?.key !== groundKey) slot.planGround = { key: groundKey, lightness: mapGroundLightness((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2) };
-              gl.uniform4f(u.uBlock, b.origin[0] - tx, b.origin[1] - ty, -tz, slot.planGround?.lightness ?? -1);
+          const drawBlocks = (): void => {
+            let block: Slot | undefined;
+            for (let i = 0; i < drawTotal; i++) {
+              const slot = drawSlot[i];
+              if (slot !== block) {
+                block = slot;
+                const b = slot.block;
+                if (planRoof > 0 && !b.yard && slot.planGround?.key !== groundKey) slot.planGround = { key: groundKey, lightness: mapGroundLightness((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2) };
+                gl.uniform4f(u.uBlock, b.origin[0] - tx, b.origin[1] - ty, -tz, slot.planGround?.lightness ?? -1);
+              }
+              const level = drawLevel[i];
+              gl.bindVertexArray(level.vao);
+              if (level.indexBytes) gl.drawElements(gl.TRIANGLES, drawCount[i], level.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, drawFirst[i] * level.indexBytes);
+              else gl.drawArrays(gl.TRIANGLES, drawFirst[i], drawCount[i]);
+              stats.drawCalls++;
+              stats.triangles += drawCount[i] / 3;
             }
-            const level = drawLevel[i];
-            gl.bindVertexArray(level.vao);
-            if (level.indexBytes) gl.drawElements(gl.TRIANGLES, drawCount[i], level.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, drawFirst[i] * level.indexBytes);
-            else gl.drawArrays(gl.TRIANGLES, drawFirst[i], drawCount[i]);
-            stats.drawCalls++;
-            stats.triangles += drawCount[i] / 3;
+          };
+          const shadow = paletteLook.houseShadows && !night && !cave && roofSun?.strength && paletteLook.houseShadows * Math.min(1, 0.62 + 0.38 * roofSun.strength) * Math.min(1, frame.view.scale / 0.9);
+          if (shadow && roofSun) {
+            const [sx, sy] = roofSun.direction;
+            const norm = Math.hypot(sx, sy) || 1;
+            const offsets = frame.view.scale >= 0.9 ? [0.83, 1.19, 1.55] : [1.19];
+            const ink = 1 - (1 - shadow) ** (1 / offsets.length);
+            // Each offset claims a sample once. The stepped coverage softens the penumbra without
+            // darkening overlaps between roof pans or touching the other stencil bits.
+            const bit = 0x80;
+            gl.stencilMask(bit);
+            gl.clearStencil(0);
+            gl.enable(gl.STENCIL_TEST);
+            gl.stencilFunc(gl.EQUAL, 0, bit);
+            gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+            gl.depthMask(false);
+            gl.enable(gl.BLEND);
+            for (const metres of offsets) {
+              gl.clear(gl.STENCIL_BUFFER_BIT);
+              gl.uniform3f(u.uHouseShadow, (-sx * metres) / norm, (-sy * metres) / norm, ink);
+              drawBlocks();
+            }
+            gl.disable(gl.BLEND);
+            gl.depthMask(true);
+            gl.disable(gl.STENCIL_TEST);
+            gl.clear(gl.STENCIL_BUFFER_BIT);
+            gl.stencilMask(0xff);
+            gl.uniform3f(u.uHouseShadow, 0, 0, 0);
           }
+          drawBlocks();
           gl.bindVertexArray(null);
           if (detailed) {
             gl.activeTexture(gl.TEXTURE1);

@@ -198,7 +198,7 @@ flat in vec2 vMat;
 uniform highp sampler2DArray uAlbedo;
 uniform float uExt[32];
 #endif
-uniform float uMpp, uDevPx, uFade;
+uniform float uMpp, uDevPx, uFade, uCasingFeather;
 uniform int uPass, uBridgeDeck, uSingle, uRoadFeather;
 out vec4 outColor;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -233,6 +233,7 @@ void main() {
   else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - vHw, s - vLen) : length(vec2(s - vLen, t)) - vHw;
   else d = t - vHw;
   float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
+  if (uPass == 0 && uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
   // Single coverage (translucent streets under a stencil): a fragment claims its samples
   // whole, so overlapping segments of one class never blend twice; MSAA smooths the edge.
   if (uSingle == 1) a = a < 0.5 ? 0.0 : 1.0;

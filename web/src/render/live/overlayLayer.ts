@@ -271,6 +271,8 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       recording.clearFailedKey();
       recording.resetNeed();
       drape.invalidate();
+      raster.releasePreparedLists();
+      raster.releaseBakeScratch();
       refresh();
     },
     contextLost(): void {

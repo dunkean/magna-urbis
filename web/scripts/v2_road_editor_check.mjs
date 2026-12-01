@@ -13,7 +13,7 @@ const settings = defaultSettings(),
   n = 64;
 settings.extent = size;
 settings.runtime = { backend: 'rust', compute: 'cpu', source: 'procedural' };
-settings.appearance = { renderer: 'classic', style: 'parchment' };
+settings.appearance = { style: 'parchment' };
 settings.region = { resolution: n, roads: { wobble: 0, exits: { highway: 0, main: 1, local: 0, track: 0 } } };
 const p = (x, y) => ({ x, y }),
   grid = value => ({ w: n, h: n, cell: size / n, data: new Float32Array(n * n).fill(value) });

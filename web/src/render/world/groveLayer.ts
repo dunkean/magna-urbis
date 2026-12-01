@@ -27,6 +27,7 @@ void main(){
   facadePosition=vec3(p.x,h,p.y);grainPosition=facadePosition;
   vDistance=length(world-uEye);
   materialClass=townGain=houseLayer=planGrainFade=flatCoverDirection=0.;
+  if(aRootColor.w>1.5)townGain=.001;
   houseUv=extra=vec3(0.);roofEdge=vec3(1.);
   gl_Position=uProjection*vec4(world,1.);
   if(uTop)gl_Position.z=clamp(-height*.00001,-.95,.95);

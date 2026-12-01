@@ -2,7 +2,7 @@
  * The appearance passes: `set()` turns a world, its settings and a resolved appearance into the products of the
  * display (v2/display/*Products.ts), running only the passes whose key moved (v2/passes/pass.ts).
  *
- *   terrainData, terrainLook, forest : groundProducts.ts
+ *   terrainLook                     : groundProducts.ts
  *   water, frame                     : waterProducts.ts
  *   cartography, overlays, semantic  : cartographyProducts.ts
  *   city                             : townProducts.ts
@@ -25,7 +25,6 @@ import { setMapClimateZone, setMapSeason, setMapSnowRelief, snowReliefOf } from 
 import { terrainStyle } from '../../render/terrainStyle';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
 import { effectiveTerrainSettings } from '../terrainSettings';
-import { terrainRendererBackend } from '../../ui/terrainRenderer';
 import { renderScene } from '../renderScene';
 import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
@@ -38,7 +37,7 @@ import type { MapState } from './mapState';
 import type { TownProducts } from './townProducts';
 import type { WaterProducts } from './waterProducts';
 
-const GROUND_PASSES: readonly PassName[] = ['terrainData', 'terrainLook', 'forest', 'water', 'frame'];
+const GROUND_PASSES: readonly PassName[] = ['terrainLook', 'water', 'frame'];
 const MAP_PASSES = PASS_ORDER.filter(name => !GROUND_PASSES.includes(name) && name !== 'city');
 
 export class AppearancePasses {
@@ -50,16 +49,12 @@ export class AppearancePasses {
   async apply(world: World, settings: V2Settings, r: ResolvedAppearance, layers: Partial<ExportLayers>, request: RenderReadiness, view: AppearanceListener): Promise<void> {
     const map = this.map,
       { ground, water, cartography, town } = this.products;
-    // A forest update in flight stays wanted: this set() skips the forest pass unless its key moved (forestPass).
     map.request = request;
     ground.beginAppearance();
     map.townContent++;
-    // Worker-prepared terrain products (shore ring, distances, mips) before the passes that would build them on the page.
-    retainTerrainDisplayPreparation(world);
     if (r.target !== 'export') setDisplayAppearanceQuality(r.quality);
     view.beginAppearanceChange();
-    const previous = { world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native },
-      gpuWasActive = ground.gpuActive;
+    const previous = { world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native };
     try {
       map.settings = settings;
       map.resolved = r;
@@ -68,6 +63,15 @@ export class AppearancePasses {
       const scene = renderScene(world, settings);
       map.world = world;
       map.scene = scene;
+      if (map.webglUnavailable) {
+        if (r.target === 'export') throw new Error('The WebGL compositor is unavailable for export.');
+        map.stats.style = r.ground.style;
+        map.stats.renderer = 'Simplified Canvas 2D';
+        map.stats.terrainBackend = undefined;
+        request.mark('fields-ready');
+        return;
+      }
+      retainTerrainDisplayPreparation(world);
       map.native = scene.terrain;
       if (r.target === 'export' && !ground.ownsMaterialGround) throw new Error('The selected map style has no material tiles for export.');
       if (previous.native !== map.native) performance.mark('mu:terrain-data');
@@ -92,14 +96,12 @@ export class AppearancePasses {
       const moats = nativeCitiesOf(world)
         .map(city => moatEnvelopeKey(city.layouts))
         .join('|');
-      map.input = () => ({ r, revisions: scene.revisions, layers, mode: ground.mode(), material: ground.materialPassKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
+      map.input = () => ({ r, revisions: scene.revisions, layers, material: ground.materialPassKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
       if (r.target === 'view2d' && r.ground.style === 'minimal' && world !== previous.world) ground.warmMinimalMaterials();
       map.paper = terrainStyle(r.styleId, r.palette.colors).palette.paper;
       // What the ground shader itself lays under and around the map (setLook `background`): the live ground tiles' paper.
       map.groundPaper = terrainStyle(r.ground.style, r.palette.colors).palette.paper;
-      // The vector water raster (the whole river network decoded as one SVG) depends on the water and frame passes only:
-      // it starts before the first later pass, so its decode overlaps them instead of following the town and the
-      // cartography, and is awaited below.
+      // Compile retained water after its passes. Cartography reads the resulting ink when it records a frame.
       let vectors: Promise<void> | undefined;
       const startVectors = (): void => {
         const refresh = water.refreshStaleVectors();
@@ -114,13 +116,11 @@ export class AppearancePasses {
       };
       const keys = () => passKeys(map.input());
       const runners: Record<PassName, () => void | Promise<void>> = {
-        terrainData: () => step(() => ground.terrainDataPass()),
         terrainLook: () =>
           step(async () => {
             await ground.terrainLookPass();
             water.invalidateVectors();
           }),
-        forest: () => step(() => ground.forestPass()),
         water: () => step(() => water.waterPass()),
         frame: () => step(() => water.framePass()),
         cartography: after(() => cartography.cartographyPass()),
@@ -139,8 +139,8 @@ export class AppearancePasses {
         ran.push(...mapPasses.value, ...city.value);
       } else ran = await map.passes.run(keys, runners);
       request.mark('fields-ready');
-      const programs = ground.preparePrograms();
-      // The view on screen shows the ground it has while the programs compile. Exact consumers explicitly await them.
+      const programs = ground.prepareMaterial();
+      // Exports wait for a ready material source before beginning readback.
       if (r.target !== 'view2d') await programs;
       startVectors();
       await vectors;
@@ -150,15 +150,15 @@ export class AppearancePasses {
       // Restore the previous renderer state; every pass re-runs next time (a partial update must not look current).
       Object.assign(map, previous);
       map.passes.reset();
-      ground.rollback(gpuWasActive);
+      ground.cancelMaterialPatch();
       water.rollback();
       throw error;
     } finally {
       view.endAppearanceChange();
     }
     map.stats.style = r.ground.style;
-    map.stats.renderer = ground.ownsMaterialGround ? 'Rust material tiles + city' : ground.gpuActive ? 'GPU ground + city' : 'Raster ground + city';
-    map.stats.terrainBackend = ground.ownsMaterialGround ? ground.materialBackend : ground.gpuActive ? terrainRendererBackend(ground.gpu!) : 'cpu';
+    map.stats.renderer = 'Rust material tiles + WebGL2 compositor';
+    map.stats.terrainBackend = ground.materialBackend;
   }
 }
 

@@ -2,7 +2,7 @@ import type { TerrainLayer, LandUseLayer, World } from '../gen/types';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import type { ForestClearing, ForestField, ForestFieldInput, ForestSettings, ForestOccupation, LandDetail } from '../../../rust/bridge/terrainForest';
 import type { LandCultures } from '../ui/landDetail';
-import { retainShoreRing, retainReliefField, setReliefHorizonBaker, type ForestBeachLayer, type ShoreRingGrid, type ReliefField, type ReliefHeights } from '../../../rust/bridge/terrainForestBeach';
+import { retainShoreRing, type ForestBeachLayer, type ShoreRingGrid } from '../../../rust/bridge/terrainForestBeach';
 import { hasLakeSurface, lakeDistances, retainLakeDistances, retainPlanningWaterDistances, type WaterSurface } from '../render/terrainWater';
 import type { ForestCorridor } from '../render/forestRoom';
 import { DISPLAY_PRODUCT_VERSION, measureDisplayProduct, productRevision } from '../render/displayProduct';
@@ -24,7 +24,6 @@ interface TerrainPrepInput {
 }
 export interface TerrainPrepResult {
   shore: ShoreRingGrid;
-  relief?: ReliefField;
   lakes: Float32Array[];
   sea?: WaterSurface;
   planning: Float32Array;
@@ -34,8 +33,6 @@ export interface TerrainPrepResult {
 }
 interface DisplayJobs {
   terrain: { input: TerrainPrepInput; output: TerrainPrepResult };
-  // Cast-shadow channel of the shore ring for one light azimuth (terrainForestBeach: reliefHorizonChannel).
-  horizon: { input: { relief: ReliefHeights; azimuth: number; resolution: number }; output: Uint16Array };
   register: { input: { revision: number; packed: PackedOccupationLanduse }; output: void };
   release: { input: { revision: number }; output: void };
   occupation: { input: { landuseRevision: number; revision: number; corridors: ForestCorridor[]; clearings?: readonly ForestClearing[] }; output: ForestOccupation | undefined };
@@ -93,8 +90,6 @@ export function runDisplayJob<K extends keyof DisplayJobs>(kind: K, input: Displ
     }
   });
 }
-// A change of light azimuth re-bakes the ring's shadow channel on the preparation lane, never on a frame.
-if (typeof Worker !== 'undefined') setReliefHorizonBaker((relief, azimuth, resolution) => runDisplayJob('horizon', { relief, azimuth, resolution }));
 interface LanduseRegistration {
   revision: number;
   epoch: number;
@@ -183,7 +178,6 @@ export function retainTerrainDisplayPreparation(world: World): void {
   if (!prepared?.result || installed.has(prepared) || prepared.version !== DISPLAY_PRODUCT_VERSION || !sameInput(prepared.input, inputs(terrain, world.mapSize))) return;
   installed.add(prepared);
   retainShoreRing(prepared.input.layer, prepared.result.shore);
-  if (prepared.result.relief) retainReliefField(prepared.input.layer, prepared.result.relief);
   retainPlanningWaterDistances(prepared.input.planning.water, prepared.input.planning.n, prepared.input.planning.width, prepared.result.planning);
   retainFloatPyramid(prepared.input.layer.data, prepared.input.layer.n, prepared.result.heightMips);
   for (let i = 0; i < prepared.input.lakes.length; i++) {

@@ -65,17 +65,19 @@ describe('retained overlay contours', () => {
     expect(f.ink.stats()).toMatchObject({ drawCalls: 1, late: 0, bytes: 4096, strokeTriangles: 0, spriteTriangles: 2, ops: 1 });
   });
 
-  it('toggles visibility without uploading the retained image again', () => {
+  it('releases the retained image when the active look drops contours', () => {
     const f = fixture();
     f.ink.work(1000, f.frame());
     f.source(undefined);
     f.ink.work(1000, f.frame());
     f.ink.draw(f.frame());
     expect(f.raster.replayLive).not.toHaveBeenCalled();
+    expect(f.raster.dispose).toHaveBeenCalledOnce();
+    expect(f.ink.stats().bytes).toBe(0);
     f.source(f.initial);
     f.ink.work(1000, f.frame());
     f.ink.draw(f.frame());
-    expect(f.raster.prepareSteps).toHaveBeenCalledTimes(1);
+    expect(f.raster.prepareSteps).toHaveBeenCalledTimes(2);
     expect(vi.mocked(f.raster.replayLive).mock.lastCall![0][0].list).toBe(f.initial.list);
   });
 

@@ -58,4 +58,4 @@ const palette = derivePalette(parchment, 'minimal', 'Minimal', {
   lab: { town: '#4a443d', halo: '#f4f1ea', water: '#4a443d', wood: '#4a443d' },
 });
 
-export const ground = mapGround(palette, { climateWaterTint: 0.35, buildings2d: 'flat', path: 'minimal' });
+export const ground = mapGround(palette, { climateWaterTint: 0.35, buildings2d: 'flat' });

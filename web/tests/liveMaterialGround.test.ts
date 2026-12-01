@@ -74,7 +74,7 @@ function fixture(storedRefinements = false) {
         });
       }),
   };
-  const layer = createLiveGroundLayer(gl, { material: true, renderer: () => producer, mapSize: () => 1024, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
+  const layer = createLiveGroundLayer(gl, { renderer: () => producer, mapSize: () => 1024, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
   const work = (view = frame) => layer.work!(100, view);
   const deliver = async (index: number, view = frame) => {
     jobs[index].deliver();

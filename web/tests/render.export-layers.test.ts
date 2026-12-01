@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Resvg } from '@resvg/resvg-js';
 import { fakeWorld } from '../scripts/fakeworld';
 import { renderSvg } from '../src/render/svg';
+import { renderSvgDocument } from '../src/render/svgGeometry';
 import { exportLayerPreset } from '../src/render/exportLayers';
 import { exportSnapshot } from '../src/ui/exportSnapshot';
 import type { Polygon } from '../src/gen/types';
@@ -12,6 +13,12 @@ const rect = (x: number, y: number, w: number, h = w): Polygon => [
   { x: x + w, y: y + h },
   { x, y: y + h },
 ];
+it('embeds the supplied ground in the shared SVG document', () => {
+  const world = fakeWorld({ buildings: 0, streets: 0, landAreas: 0 });
+  expect(renderSvgDocument(world, {})).not.toContain('id="terrain-ground"');
+  expect(renderSvgDocument(world, { groundImage: { href: 'ground.png', x: 1, y: 2, width: 3, height: 4 } })).toContain('id="terrain-ground" x="1" y="2" width="3" height="4"');
+});
+
 function fixture() {
   const world = fakeWorld({ mapSize: 1600, buildings: 0, streets: 0, landAreas: 0 });
   const urban = world.urban!,

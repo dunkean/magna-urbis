@@ -23,7 +23,6 @@ export const FARM_MARGIN = 5;
 const CROWN_SETBACK_MIN = 0.7,
   CROWN_SETBACK_SPREAD = 0.3;
 export const forestCrownSetback = (radius: number, u: number): number => (CROWN_SETBACK_MIN + CROWN_SETBACK_SPREAD * u) * radius;
-export const FOREST_CROWN_SETBACK_GLSL = `float forestCrownSetback(float radius,float u){return (${CROWN_SETBACK_MIN}+${CROWN_SETBACK_SPREAD}*u)*radius;}`;
 
 export interface ForestCorridor {
   path: Polyline;

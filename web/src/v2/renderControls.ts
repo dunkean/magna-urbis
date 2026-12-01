@@ -32,8 +32,6 @@ import { worldCapabilities } from './nativeProducts';
 import { markStyleCustomized } from '../ui/renderStyleCustomization';
 import { applySceneClock } from './sceneClock';
 import { setDisplayQualityPreference } from '../render/displayQuality';
-import { getVectorEnginePreference, onVectorEngineChange, setVectorEnginePreference, vectorEngineWarning } from '../render/vectorEngine';
-import type { VectorEngineChoice, VectorEngineWarning } from '../render/vectorEngine';
 
 export interface RenderControlBindings {
   getSettings(): V2Settings;
@@ -61,39 +59,7 @@ const ui = {
   fantasy: copy('Fantasy brushes', 'Pinceaux fantasy'),
   diagnostics: copy('Terrain and water diagnostics', 'Diagnostics du relief et de l’eau'),
   unavailable: copy('This diagnostic needs retained data from the selected water engine.', 'Ce diagnostic nécessite les données conservées du moteur hydrologique correspondant.'),
-  vectorEngine: copy('Vector engine', 'Moteur vectoriel'),
-  vectorEngineHelp: copy('Draws the vector map on the graphics card; Auto falls back to the processor on slow or software graphics.', 'Dessine la carte vectorielle sur la carte graphique ; Auto revient au processeur sur un GPU lent ou logiciel.'),
-  vectorAuto: copy('Auto', 'Auto'),
-  vectorGpu: copy('GPU', 'GPU'),
   // Not plain "CPU": that key is already registered (compute choice) with a different French label.
-  vectorCpu: copy('CPU (processor)', 'Processeur'),
-};
-/** The note under the select while a forced choice is wrong here (vectorEngineWarning). */
-const vectorWarningText: Record<VectorEngineWarning, string> = {
-  'gpu-unavailable': copy(
-    'The graphics card path is not available on this page (no hardware WebGL2, lost context, or turned off after a failure): the processor draws the map instead. Auto is recommended.',
-    'Le moteur de la carte graphique n’est pas disponible sur cette page (pas de WebGL2 matériel, contexte perdu, ou coupé après une erreur) : le processeur dessine la carte à la place. Auto est recommandé.',
-  ),
-  'gpu-software': copy(
-    'This browser draws WebGL2 in software, without the graphics card: the GPU engine still draws the map, but it may be very slow. Auto is recommended: it uses the processor here.',
-    'Ce navigateur dessine WebGL2 en logiciel, sans la carte graphique : le moteur GPU dessine encore la carte, mais peut être très lent. Auto est recommandé : il utilise le processeur ici.',
-  ),
-  'cpu-forced': copy(
-    'The processor engine is the slow fallback for machines without a usable graphics card, and the graphics card works here. Auto is recommended.',
-    'Le moteur processeur est le recours lent des machines sans carte graphique utilisable, et la carte graphique fonctionne ici. Auto est recommandé.',
-  ),
-};
-/** Browser preference, not a render setting: it never enters the saved recipe. */
-const vectorEngineField: ParameterField = {
-  path: 'vectorEngine',
-  label: ui.vectorEngine,
-  help: ui.vectorEngineHelp,
-  type: 'select',
-  options: [
-    { value: 'auto', label: ui.vectorAuto },
-    { value: 'gpu', label: ui.vectorGpu },
-    { value: 'cpu', label: ui.vectorCpu },
-  ],
 };
 // These labels also localize the shared terrain-style selector mounted by the main UI.
 copy('Fantasy · Ink (B&W)', 'Fantasy · Encre N&B');
@@ -183,7 +149,6 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
   panel.popup.classList.add('v2-render-popup');
   for (const section of Object.values(panel.sections)) section.classList.add('v2-render-section');
   const forms: ParameterForm[] = [];
-  let unlistenEngine = (): void => {};
   const valueOf = (path: string) => readSettingPath({ appearance: renderControlValues(bindings.getSettings(), bindings.getWorld?.()) }, path);
   const mountIn = (parent: HTMLElement, fields: readonly ParameterField[]): void => {
     if (!fields.length) return;
@@ -234,28 +199,6 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
     return group;
   };
   const fantasy = conditional(ui.fantasy, fantasyFields);
-  {
-    const body = document.createElement('div');
-    levels.general.advanced.append(body);
-    const warning = document.createElement('small');
-    warning.className = 'v2-vector-engine-warning';
-    warning.style.cssText = NOTE_STYLE;
-    const showWarning = (): void => {
-      const reason = vectorEngineWarning();
-      warning.hidden = !reason;
-      setText(warning, reason ? vectorWarningText[reason] : '');
-    };
-    // Setting the preference notifies the listener below, which refreshes the note.
-    const engineForm = mountParameterForm(body, [vectorEngineField], { getValue: () => getVectorEnginePreference(), setValue: (_path, value) => setVectorEnginePreference(value as VectorEngineChoice) });
-    body.append(warning);
-    forms.push(engineForm);
-    showWarning();
-    // The engine can also change by itself (a demotion) or from another control: keep the select and its note true.
-    unlistenEngine = onVectorEngineChange(() => {
-      engineForm.sync();
-      showWarning();
-    });
-  }
   const forestLabel = copy('Satellite trees', 'Arbres satellite');
   registerMessages(renderControlMessages);
   const forest = conditional(forestLabel, forestFields);
@@ -345,7 +288,6 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
   return {
     sync,
     dispose: () => {
-      unlistenEngine();
       forms.forEach(form => form.dispose());
       panel.dispose();
     },

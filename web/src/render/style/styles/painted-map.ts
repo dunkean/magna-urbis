@@ -15,14 +15,21 @@ const water = {
     [1, '#335e78'],
   ],
 } as const;
-const street = { fill: '#f0e5c7', casing: '#766e57', casingAlpha: 0.76 } as const;
-const stoneWall = { edge: '#504d40', fill: '#ddd6b9', tower: '#b88e61', gate: '#c7b89a', dark: '#4d483c' };
+const street = { fill: '#f0e5c7', casing: '#493f33', casingAlpha: 0.86, casingPx: 2.65, casingFeatherPx: 1.4 } as const;
+const stoneWall = { edge: '#49463a', fill: '#e5dfcb', tower: '#966743', gate: '#d8ceb6', dark: '#403d33', plainCap: true, curtainWidth: 6.8, fineCrenels: true } as const;
 
 export const city = {
   street,
   stoneWall,
   planRoofsAtOverview: true,
-  roofRelief: 1.65,
+  roofRelief: 1.9,
+  roofShadeFloor: -0.22,
+  roofPigments: ['#b86840', '#ca8857', '#aa6543', '#d39964', '#b77551', '#9c6246', '#c67c49', '#a96a49', '#ca8d64', '#975f45'],
+  roofInk: { color: '#211c18', alpha: 0.84, widthPx: 0.75 },
+  houseInset: 0.34,
+  houseShadows: 0.48,
+  roofFittings: true,
+  yardTrees: true,
   moat: { water: '#78a5a2', edge: '#546e60', dam: '#9b8e73' },
   glacis: { fill: '#a0a289', fillAlpha: 0.35, edge: '#787c64', edgeAlpha: 0.35 },
   nightStreet: '#677784',
@@ -61,9 +68,9 @@ const paint = {
   seaMiddle: rgb(72, 131, 146),
   seaShallow: rgb(149, 194, 169),
   waterLine: rgb(198, 219, 194),
-  fieldInk: rgb(94, 98, 68),
-  crops: [rgb(156, 112, 75), rgb(223, 208, 155), rgb(197, 173, 112), rgb(162, 175, 118)],
-  orchard: rgb(167, 162, 109),
+  fieldInk: rgb(73, 78, 55),
+  crops: [rgb(146, 104, 71), rgb(225, 214, 174), rgb(203, 175, 112), rgb(142, 165, 107)],
+  orchard: rgb(169, 169, 120),
   wood: rgb(89, 113, 81),
   crownInk: rgb(38, 63, 49),
   crowns: [rgb(83, 125, 70), rgb(108, 153, 85), rgb(61, 102, 74), rgb(63, 107, 96)],
@@ -80,7 +87,7 @@ export const ground = {
   variantLabel: label,
   paintedMap: paint,
   cityPalette: 'painted-map',
-  buildingInk: { building: '#ad6c40', buildingEdge: '#503b2c' },
+  buildingInk: { buildingEdge: '#503b2c' },
   roadInk: { road: palette.roadFill, roadEdge: palette.roadEdge, track: palette.trackFill },
   riverInk: { ...DEFAULT_RIVER_INK, bed: '#cbb68f' },
   suppressPhysicalLanduse: true,

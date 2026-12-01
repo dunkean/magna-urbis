@@ -6,6 +6,7 @@ import type { ArchitectureFunction } from '../../../rust/bridge/urbanArchitectur
 import { nightRoof } from './cityNight';
 import type { GroundSnowSettings } from './seasonPalette';
 import type { RoofMode } from './roofMode';
+import type { CityPaletteLook } from './style/cityPalette';
 
 /** `silhouette`: flat occupied footprints with optional uniform ink; no relief or shadows. */
 export type UrbanBuildingStyle = 'geometric' | 'cartographic' | 'silhouette';
@@ -19,7 +20,7 @@ export interface UrbanBuildingAppearance {
   /** Lamp visibility is independent of the cave's permanent darkness. */ lightsOn?: boolean;
   nightInk?: boolean;
   colors?: RenderColors;
-  stoneWall?: Readonly<{ fill: string; tower: string; gate: string }>;
+  stoneWall?: CityPaletteLook['stoneWall'];
   style: UrbanBuildingStyle;
   diagnostic: UrbanBuildingDiagnostic;
   /** Physical satellite ground driving roof snow, including season cache invalidation. */ roofSnow?: GroundSnowSettings;

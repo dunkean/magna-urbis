@@ -10,7 +10,7 @@ const complete = (): FrameState => ({
   pendingWork: 0,
   frame: { view: { ...view }, w: 1400, h: 1000, dpr: 1, presenter: 'composed', moving: false, request: 3 },
   live: 'compositor',
-  compositor: { active: true, rest: { picture: 'exact' }, ground: { ready: true, standIn: false, pending: 0, fading: false }, pending: [], errors: {} },
+  compositor: { active: true, rest: { picture: 'live' }, ground: { ready: true, pending: 0, fading: false }, pending: [], errors: {} },
 });
 
 describe('frame drawn signal', () => {
@@ -23,12 +23,12 @@ describe('frame drawn signal', () => {
     fading.compositor.ground!.fading = true;
     expect(frameProblems(fading, { view })).toEqual(['ground tiles fading in']);
   });
-  it('refuses a stand-in ground, tiles of another look, a look still preparing and another camera', () => {
-    const standIn = complete();
-    standIn.compositor.ground = { ready: false, standIn: true, pending: 4, fading: false };
-    expect(frameProblems(standIn, { view })).toContain('ground tiles not ready');
+  it('refuses unfinished ground, tiles of another look, a look still preparing and another camera', () => {
+    const loading = complete();
+    loading.compositor.ground = { ready: false, pending: 4, fading: false };
+    expect(frameProblems(loading, { view })).toContain('ground tiles not ready');
     const stale = complete();
-    stale.compositor.ground = { ready: true, standIn: false, pending: 2, fading: false };
+    stale.compositor.ground = { ready: true, pending: 2, fading: false };
     expect(frameProblems(stale, { view })).toContain('ground tiles pending: 2');
     const requested = { ...complete(), preparing: true, visibleComplete: false };
     expect(frameProblems(requested, { view })).toEqual(['appearance passes running', 'render request not visible-complete']);
@@ -37,7 +37,7 @@ describe('frame drawn signal', () => {
   it('accepts the fallback view only in its own cases', () => {
     const fallback = complete();
     fallback.frame!.presenter = 'fallback';
-    fallback.live = 'illustrated ground';
+    fallback.live = 'no hardware WebGL2';
     expect(frameProblems(fallback, { view })).toEqual([]);
     fallback.live = 'ground warming';
     expect(frameProblems(fallback, { view })).toEqual(['fallback view: ground warming']);

@@ -591,8 +591,8 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       }
       return json;
     },
-    /** What draws the map and why (read-only): the display path, the 2D ground backend (webgpu, webgl2, cpu), the view in
-     * charge and the tilted view, the GL renderers and the WebGPU adapter, the fallbacks and losses, and each GPU program
+    /** What draws the map and why (read-only): the compositor or simplified view, material tiles, the GL renderer,
+     * the neural WebGPU adapter, the fallbacks and losses, and each GPU program
      * or pipeline with its compile time (`compiling`: still in the driver). */
     display() {
       const record = displayRecord();
@@ -606,10 +606,10 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     /** Resolves once the compositor (or the fallback view, in its own cases) has drawn a frame of the last look asked of
      * the map and of the camera `view` (default: the viewer's) with every layer complete: no generation running, no look
      * change owed (a change counts from the moment it is scheduled), the frame carrying the last render request, the ground
-     * tiles of this look baked and faded in (no stand-in, no tile of another look), water, contours, town and names done,
+     * tiles of this look uploaded and faded in, water, contours, town and names done,
      * the camera at rest when the frame was presented. Rejects with the failure of the last look, or after `timeout` ms
      * with the frame state and what is still missing (`error.state`, `error.problems`); every wait and repaint stops then.
-     * Resolves undefined when the Minimal or classic path draws the map (its own settled() only). */
+     * Resolves undefined when no world is displayed. */
     async settled(options: { timeout?: number; view?: View } = {}): Promise<FrameState | undefined> {
       const timeout = options.timeout ?? 180_000,
         deadline = new AbortController(),

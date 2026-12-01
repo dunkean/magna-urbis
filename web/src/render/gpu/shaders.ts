@@ -4,7 +4,6 @@
  * disc and join instances), sprite (instanced images), clear and baked (a baked band texture of the live overlay).
  */
 import { CONTOUR_THIN_OPACITY } from './contract';
-import { TREE_SYMBOLS_GLSL } from '../treeSymbolsGlsl';
 
 const COMMON_VS = `
 precision highp float;
@@ -233,15 +232,31 @@ void main() {
 `;
 // The ground declares the land filter alongside the woodland shader. Use the same
 // function and hash on both sides of a punched edge. The sprite's UV is world / mapWidth.
-const landStart = TREE_SYMBOLS_GLSL.indexOf('uniform vec4 uLandTint;');
-const landEnd = TREE_SYMBOLS_GLSL.indexOf('\n}', TREE_SYMBOLS_GLSL.indexOf('vec3 landSeason(')) + 2;
 const LAND_FS = `#version 300 es
 precision highp int;
 ${SPRITE_SAMPLE}
 const float uMapW = 1.;
 uniform float uMaxH;
 uniform sampler2D uHeight;
-${TREE_SYMBOLS_GLSL.slice(landStart, landEnd)}
+uniform vec4 uLandTint;uniform vec4 uLandSnow;
+float landSnowHash(ivec2 p,uint salt){uvec2 q=uvec2(p);uint h=(q.x*374761393u)^(q.y*668265263u)^salt;h=(h^(h>>13u))*1274126177u;h^=h>>16u;return float(h>>8u)/16777216.;}
+float landSnowOctave(vec2 q,uint salt){
+  vec2 i=floor(q),u=q-i;u=u*u*(3.-2.*u);ivec2 c=ivec2(i);
+  return mix(mix(landSnowHash(c,salt),landSnowHash(c+ivec2(1,0),salt),u.x),mix(landSnowHash(c+ivec2(0,1),salt),landSnowHash(c+ivec2(1,1),salt),u.x),u.y);
+}
+// Smooth ramp from a to b, also downwards (a > b).
+float landRamp(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+// The summer sheet of the lit land at the date of the map, as the overlay's canvas copy lays it (v1Landscape.ts
+// seasonLand): the tint of the open ground, then the snow of the altitude h, ragged near its line.
+vec3 landSeason(vec3 lit,vec2 world,float h){
+  vec2 g=(world/uMapW*512.-.5)/14.;
+  float ragged=min(max(0.,max(h,0.)+260.*(.65*landSnowOctave(g,0x2f6b1d35u)+.35*landSnowOctave(g*3.1,0x7c15a4e9u)-.5)),max(uMaxH,1.));
+  float lapse=.0065*ragged;
+  float supply=landRamp(.12,.7,uLandSnow.w/max(120.,uLandSnow.z-20.*lapse));
+  float cover=max(uLandTint.a,landRamp(.405,.465,max(landRamp(2.,-5.,uLandSnow.x-lapse),landRamp(2.5,-2.5,uLandSnow.y-lapse))*supply));
+  // .86: LAND_SNOW_ALPHA (seasonPalette.ts).
+  return mix(lit*uLandTint.rgb,vec3(246.,247.,243.)/255.,.86*cover);
+}
 void main() {
   vec4 land = texture(uImage, vUV);
   vec2 height = textureLod(uHeight, vUV, 0.).rg;

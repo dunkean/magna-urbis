@@ -20,17 +20,3 @@ export const AUTUMN_CROWN_MEAN = { weight: moments.reduce((sum, t) => sum + t.we
 const scalar = (v: number): string => v.toFixed(9);
 const vec3 = (v: Rgb): string => `vec3(${v.map(scalar).join(',')})`;
 const select = (value: (row: (typeof HUES)[number]) => string): string => HUES.map((row, i) => (i < HUES.length - 1 ? `pick<${row.end}?${value(row)}:` : value(row))).join('');
-export const FOREST_AUTUMN_GLSL = `
-// Absolute hue, preserving the crown's exposure. A minority of the population stays green.
-vec3 forestAutumnCrown(vec3 crown,float tint,float fall){
-  float pick=fract(tint*5.31),late=fract(tint*3.77);
-  vec3 hue=${select(row => vec3(row.color))};
-  float lift=${select(row => scalar(row.lift))};
-  float turn=${select(row => scalar(row.turn))};
-  return mix(crown,hue*dot(crown,${vec3(LUMA)})*lift/dot(hue,${vec3(LUMA)}),fall*turn*(.75+.25*late));
-}
-// Exact population mean of that hue transform for the forestU8 distribution, before bare limbs and snow.
-vec3 forestAutumnMean(vec3 crown,float fall){
-  return crown*(1.-fall*${scalar(AUTUMN_CROWN_MEAN.weight)})+dot(crown,${vec3(LUMA)})*${vec3(AUTUMN_CROWN_MEAN.hue)}*fall;
-}
-`;

@@ -20,7 +20,6 @@ import type { ResolvedDisplayQuality } from './displayQuality';
 import type { RuralRenderOptions } from './ruralDetails';
 
 export type RenderTarget = 'view2d' | 'view3d' | 'export';
-export type RenderPath = 'classic' | 'composite' | 'minimal';
 
 interface CityInput {
   view?: CityView;
@@ -61,7 +60,6 @@ export interface AppearanceInput {
   forest?: Partial<ForestSettings>;
   style: MapStyle;
   terrainStyle?: TerrainStyle;
-  renderer?: 'classic' | 'composite';
   contours?: boolean;
   landuse?: boolean;
   labels?: boolean;
@@ -203,7 +201,6 @@ export interface ResolvedAppearance {
   readonly quality: ResolvedDisplayQuality;
   readonly target: RenderTarget;
   readonly underdark: boolean;
-  readonly path: RenderPath;
   /** Selected style (terrain style, else map style). */
   readonly styleId: TerrainStyle;
   readonly traits: StyleTraits;
@@ -239,7 +236,6 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
     composition: { ...r.composition.recipe, buildings: { ...r.composition.recipe.buildings, districts: r.composition.buildings.districts, blocks: r.composition.buildings.blocks, parcels: r.composition.buildings.parcels } },
     style: r.palette.mapStyle,
     terrainStyle: r.styleId,
-    renderer: r.path === 'minimal' ? 'classic' : r.path,
     colors: r.palette.colors,
     contours: r.ground.contours,
     landuse: r.cartography.landuse,
@@ -286,7 +282,6 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
 /** An interaction's request to change the recipe. Views emit patches; the orchestration applies them. */
 export interface AppearancePatch {
   terrainStyle?: TerrainStyle;
-  renderer?: 'classic' | 'composite';
   city?: Partial<CityInput>;
 }
 export function applyAppearancePatch(appearance: AppearanceInput | undefined, mapStyle: MapStyle, patch: AppearancePatch): AppearanceInput {
@@ -294,6 +289,5 @@ export function applyAppearancePatch(appearance: AppearanceInput | undefined, ma
   if (patch.city) next.city = { ...appearance?.city, ...patch.city };
   if (patch.terrainStyle !== undefined) next.terrainStyle = patch.terrainStyle;
   if (patch.terrainStyle !== undefined && next.composition) next.composition = withGroundVariant(next.composition, patch.terrainStyle);
-  if (patch.renderer !== undefined) next.renderer = patch.renderer;
   return next;
 }

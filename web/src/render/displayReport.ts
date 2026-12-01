@@ -7,7 +7,7 @@
  */
 
 export interface DisplayProgram {
-  /** Who compiles it: `ground-webgl` (TerrainGl material variants), `ground-webgpu` (TerrainGpu pipelines), `vector` (overlay rasterizer). */
+  /** The layer or runtime that compiles this program. */
   owner: string;
   key: string;
   /** performance.now() at the start of the compile. */
@@ -24,7 +24,7 @@ interface DisplayEvent {
   at: number;
 }
 export interface DisplayRecord {
-  /** Renderer string (WEBGL_debug_renderer_info) of each GL context: `ground`, `compositor`. */
+  /** Renderer string (WEBGL_debug_renderer_info) for each reported GL context. */
   renderers: Record<string, string>;
   /** The WebGPU adapter of the map (vendor, architecture, device, description), once one was requested. */
   adapter?: string;

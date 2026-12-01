@@ -61,14 +61,14 @@ export interface CanvasRendererDeps {
   Path2D?: new () => Path2D;
   /** Offscreen canvas factory (default: OffscreenCanvas / document canvas). Return null if unavailable. */
   createCanvas?: (w: number, h: number) => CanvasLike | null;
-  /** Terrain bitmap provider (default: hillshade raster). Return null to skip terrain. */
+  /** Optional terrain bitmap provider. V1 supplies its hillshade by default. */
   terrain?: (world: World, pal: Palette, groundWoods: boolean) => CanvasImageSource | LandBackdrop | null;
   /** The land a transparent sheet keeps its tints on, when `terrain` leaves out what the ground paints (the woods of
    * `groundTrees`); default: the terrain bitmap. */
   land?: () => CanvasImageSource | undefined;
   /** Keep the map background transparent when composing a separate overlay. */
   transparentBackground?: boolean;
-  /** The ground under the overlay draws the cave rock itself (Underdark on material grounds, terrainGl.ts): the overlay
+  /** The ground under the overlay draws the cave rock itself in the Underdark: the overlay
    * keeps clipping to the cave floor but paints no rock walls. Read per frame. */
   groundCaverns?: () => boolean;
   dpr?: number;

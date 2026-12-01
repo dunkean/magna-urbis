@@ -18,7 +18,7 @@ use super::{
 };
 use crate::forest::forest_hash;
 
-pub(super) const VERSION: &str = "painted-map/1";
+pub(super) const VERSION: &str = "painted-map/3";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -276,6 +276,18 @@ fn line(distance: f32, width: f32, aa: f32) -> f32 {
     (1.0 - smooth((width - aa).max(0.0), width + aa, distance.abs())) * (width / aa).min(1.0)
 }
 
+fn holding_edge(grid: &super::forest::ByteTexture, at: Point) -> Option<f32> {
+    let edge = grid.edge(at);
+    // At either end of the range the raster only says that no edge is nearby.
+    (edge > 0.0 && edge < 1.0).then(|| (2.0 * edge - 1.0) * (2.5 * grid.cell()).max(6.0))
+}
+
+#[derive(Default)]
+struct Stamps {
+    woods: HashMap<[i32; 2], Option<Stamp>>,
+    hedges: HashMap<[i32; 2], Option<Stamp>>,
+}
+
 impl Painter<'_> {
     fn pigment(&self, at: Point, size: Point, salt: u32) -> f32 {
         let fade = 1.0 - smooth(0.22, 0.64, self.fp / size[0].min(size[1]));
@@ -308,7 +320,7 @@ impl Painter<'_> {
         pigment + 0.025 * self.pigment([at[0] + at[1] * 0.4, at[1] - at[0] * 0.4], [4.5, 1.6], 106)
     }
 
-    fn sample(&self, at: Point, cache: &mut HashMap<[i32; 2], Option<Stamp>>) -> MaterialSample {
+    fn sample(&self, at: Point, cache: &mut Stamps) -> MaterialSample {
         let p = &self.look.paint;
         if !self.land.height.contains(at) {
             return MaterialSample {
@@ -363,18 +375,18 @@ impl Painter<'_> {
             0.0
         };
         if beach < 0.98 {
-            self.holdings(&mut sample, at, grain + bloom * 0.012);
+            let parcel_edge = self.holdings(&mut sample, at, grain + bloom * 0.012);
             if let Some(forest) = self
                 .forest
                 .as_ref()
                 .filter(|_| self.look.forest && beach < 0.66)
             {
-                self.trees(&mut sample, forest, at, mottle, cache);
+                self.trees(&mut sample, forest, at, mottle, parcel_edge, cache);
             }
         }
         sample.albedo = mix_color(sample.albedo, tone(p.sand, grain + 0.025 * bloom), beach);
         if self.look.shared.water.visible {
-            sample = water::apply(
+            sample = water::apply_with_freshwater_pigment(
                 self.water,
                 LandSite {
                     world: at,
@@ -390,6 +402,7 @@ impl Painter<'_> {
                     ..LandSite::default()
                 },
                 sample,
+                Some(&|bank| self.water_wash(at, bank, 11.0)),
             );
         }
         if coast > -fp {
@@ -406,16 +419,24 @@ impl Painter<'_> {
     }
 
     fn sea(&self, at: Point, coast: f32) -> MaterialSample {
+        MaterialSample {
+            albedo: self.water_wash(at, coast, self.look.paint.shelf_width),
+            liquid: 1.0,
+            ..MaterialSample::default()
+        }
+    }
+
+    fn water_wash(&self, at: Point, distance: f32, shelf: f32) -> Color {
         let p = &self.look.paint;
-        let broad = pattern(at, 380.0, self.fp, self.land.seed.wrapping_add(312));
-        let bloom = pattern(at, 110.0, self.fp, self.land.seed.wrapping_add(381));
-        let pigment = pattern(at, 43.0, self.fp, self.land.seed.wrapping_add(357));
-        let shelf = p.shelf_width;
-        let shallow = smooth(0.0, shelf * 0.96, coast + 22.0 * bloom);
+        let scale = (shelf / p.shelf_width).min(1.0);
+        let broad = pattern(at, 380.0 * scale, self.fp, self.land.seed.wrapping_add(312));
+        let bloom = pattern(at, 110.0 * scale, self.fp, self.land.seed.wrapping_add(381));
+        let pigment = pattern(at, 43.0 * scale, self.fp, self.land.seed.wrapping_add(357));
+        let shallow = smooth(0.0, shelf * 0.96, distance + 22.0 * scale * bloom);
         let deep = smooth(
             shelf * 0.52,
             shelf * 4.1,
-            coast + 84.0 * broad + 23.0 * bloom,
+            distance + scale * (84.0 * broad + 23.0 * bloom),
         );
         let wash = mix_color(
             mix_color(p.sea_shallow, p.sea_middle, shallow),
@@ -427,28 +448,22 @@ impl Painter<'_> {
             0.039 * broad + 0.025 * bloom + (0.005 + 0.45 * p.grain) * pigment,
         );
         // Pale, footprint-filtered contours follow the actual retained shore.
-        let aa = (0.66 * self.fp).max(0.5);
-        let contour = |distance: f32, width: f32| line(coast - distance, width.max(aa * 0.25), aa);
-        let ink = 0.72 * contour(4.0, 1.8)
-            + 0.52 * contour(shelf * 0.24, 1.55)
-            + 0.43 * contour(shelf * 0.55, 1.4)
-            + 0.36 * contour(shelf * 1.03, 1.25);
-        MaterialSample {
-            albedo: mix_color(wash, p.water_line, (ink * self.look.sea_lines).min(1.0)),
-            liquid: 1.0,
-            ..MaterialSample::default()
-        }
+        let aa = (0.66 * self.fp).max(0.5 * scale);
+        let contour = |edge: f32, width: f32| line(distance - edge, width.max(aa * 0.25), aa);
+        let stroke = scale.sqrt();
+        let ink = 0.72 * contour(4.0 * stroke, 1.8 * stroke)
+            + 0.52 * contour(shelf * 0.24, 1.55 * stroke)
+            + 0.43 * contour(shelf * 0.55, 1.4 * stroke)
+            + 0.36 * contour(shelf * 1.03, 1.25 * stroke);
+        mix_color(wash, p.water_line, (ink * self.look.sea_lines).min(1.0))
     }
 
-    fn holdings(&self, sample: &mut MaterialSample, at: Point, texture: f32) {
-        let Some((classes, detail)) = self
+    fn holdings(&self, sample: &mut MaterialSample, at: Point, texture: f32) -> Option<f32> {
+        let (classes, detail) = self
             .land
             .forest
             .and_then(|field| field.land_occupation())
-            .filter(|(grid, _)| grid.contains(at))
-        else {
-            return;
-        };
+            .filter(|(grid, _)| grid.contains(at))?;
         let p = &self.look.paint;
         let k = classes.classes(at);
         sample.albedo = mix_color(
@@ -456,49 +471,90 @@ impl Painter<'_> {
             tone(p.town, texture),
             (k[7] + k[8] + k[9]) * 0.81,
         );
+        sample.albedo = mix_color(sample.albedo, tone(p.crops[3], 1.8 * texture), k[2] * 0.82);
+        let detail = detail.filter(|grid| grid.contains(at));
+        let distance = detail
+            .filter(|_| self.fp < 8.0)
+            .and_then(|grid| holding_edge(grid, at));
+        let edge = distance.map_or(0.0, |edge| {
+            line(edge, 0.70, (self.fp * 0.55).max(0.26)) * (1.0 - smooth(4.0, 8.0, self.fp))
+        });
         let cultivated = k[1] + k[4] + k[5];
         if cultivated < 0.001 {
-            return;
+            sample.albedo = mix_color(sample.albedo, p.field_ink, edge * 0.83);
+            return distance;
         }
-        let detail = detail.filter(|grid| grid.contains(at));
         let [crop, cos2, sin2, _] = detail.map_or([0.38, 0.5, 1.0, 0.0], |grid| grid.level(at, 0));
         let index = [0.19, 0.48, 0.71].partition_point(|&stop| crop >= stop);
         let orchard = k[4] / cultivated;
         let mut fill = mix_color(p.crops[index], p.orchard, orchard);
         let fade = 1.0 - smooth(0.18, 0.86, self.fp / p.row_spacing);
-        if fade > 0.0 {
+        // The retained crop ramp groups wheat and barley with stubble in the light palette band.
+        // Paint their rows by crop position within that band, not by its colour index.
+        let plough = if index == 0 {
+            0.46 * (1.0 - orchard)
+        } else {
+            0.0
+        };
+        let planted = smooth(0.25, 0.29, crop);
+        let plants = orchard + (1.0 - orchard) * planted;
+        if fade > 0.0 && (plough > 0.0 || plants > 0.0) {
             let angle = 0.5 * (2.0 * sin2 - 1.0).atan2(2.0 * cos2 - 1.0);
             let (s, c) = angle.sin_cos();
-            let band = |x: f32| (x - x.round()).abs();
-            let across = dot(at, [-s, c]) / p.row_spacing;
-            let along = dot(at, [c, s]) / (0.86 * p.row_spacing);
-            let row = band(across);
-            let dots = length([row, band(along + 0.5 * across.round())]);
+            let spacing = p.row_spacing * mix(0.58, 0.54, orchard);
+            let across = dot(at, [-s, c]) / spacing;
+            let row = across - across.round();
             fill = mix_color(
                 fill,
-                p.crown_ink,
-                orchard * fade * (1.0 - smooth(0.10, 0.29, dots)) * 0.82,
+                p.field_ink,
+                plough * fade * (1.0 - smooth(0.045, 0.15, row.abs())),
             );
-            fill = tone(
-                fill,
-                (1.0 - orchard) * (1.0 - smooth(0.02, 0.28, row)) * fade * 0.041,
-            );
+            if plants > 0.0 {
+                let along = dot(at, [c, s]) / (0.78 * spacing) + 0.5 * across.round();
+                let seed = forest_hash(
+                    across.round() as i32,
+                    along.round() as i32,
+                    0,
+                    self.land.seed.wrapping_add(496),
+                );
+                let variation = |shift| ((seed >> shift) & 255_u32) as f32 / 255.0;
+                let x = row + (variation(0) - 0.5) * 0.16;
+                let y = along - along.round() + (variation(8) - 0.5) * 0.28;
+                let radius = mix(0.18, 0.24, variation(16)) + 0.03 * orchard;
+                let feather = (0.60 * self.fp / spacing).clamp(0.025, 0.16);
+                let wash = plants * fade * mix(0.82, 1.0, variation(24));
+                let disk = |radius: f32, x, y| {
+                    1.0 - smooth(
+                        (radius - feather).max(0.0),
+                        radius + feather,
+                        length([x, y]),
+                    )
+                };
+                fill = mix_color(
+                    fill,
+                    p.field_ink,
+                    wash * disk(radius, x - 0.07, y - 0.06) * 0.57,
+                );
+                fill = mix_color(fill, p.crown_ink, wash * disk(radius, x * 1.22, y));
+                fill = mix_color(
+                    fill,
+                    mix_color(p.crowns[0], p.crowns[1], variation(24) * 0.74),
+                    wash * disk(radius * 0.61, (x + 0.03) * 1.22, y + 0.024),
+                );
+            }
         }
-        let edge = detail.map_or(0.0, |grid| {
-            let scale = grid.cell().max(2.4);
-            line(
-                grid.edge(at) - 0.5,
-                0.23 / scale,
-                self.fp.max(0.4) / (5.0 * scale),
-            )
-        });
-        let boundary = ((1.0 - cultivated) * 1.6).min(1.0) * (5.0 / self.fp).min(1.0);
-        fill = mix_color(
-            tone(fill, texture),
-            p.field_ink,
-            (edge * 0.74).max(boundary * 0.58),
-        );
-        sample.albedo = mix_color(sample.albedo, fill, cultivated);
+        sample.albedo = mix_color(sample.albedo, tone(fill, texture), cultivated);
+        sample.albedo = mix_color(sample.albedo, p.field_ink, edge * 0.83);
+        distance
+    }
+
+    fn holding_distance(&self, at: Point) -> Option<f32> {
+        self.land
+            .forest
+            .and_then(|field| field.land_occupation())
+            .and_then(|(_, detail)| detail)
+            .filter(|grid| grid.contains(at))
+            .and_then(|grid| holding_edge(grid, at))
     }
 
     fn trees(
@@ -507,33 +563,58 @@ impl Painter<'_> {
         forest: &ForestTile<'_>,
         at: Point,
         mottle: f32,
-        cache: &mut HashMap<[i32; 2], Option<Stamp>>,
+        parcel_edge: Option<f32>,
+        cache: &mut Stamps,
     ) {
         let field = self.land.forest.expect("forest tile requires a field");
         let p = &self.look.paint;
         let local = field.occupation(at);
-        if local.clearing || (local.open > 9.0 && local.woods < 0.0) {
+        let open = local.clearing || (local.open > 9.0 && local.woods < 0.0);
+        let gap = p.crown_spacing;
+        let hedge_gap = 5.2;
+        let hedges = self.fp < 3.0 && parcel_edge.is_some_and(|edge| (-5.0..=2.7).contains(&edge));
+        if open && !hedges {
             return;
         }
         let [cover, foliage, _] = forest.environment(at);
-        let cover = cover.max(smooth(-8.0, 15.0, local.woods) * 0.88);
-        let gap = p.crown_spacing;
+        let cover = if open {
+            0.0
+        } else {
+            cover.max(smooth(-8.0, 15.0, local.woods) * 0.88)
+        };
         let coarse = smooth(gap * 0.20, gap * 0.86, self.fp);
         sample.albedo = mix_color(sample.albedo, p.wood, cover * (0.25 + 0.55 * coarse));
         sample.canopy = cover * coarse * 0.75;
-        if coarse >= 1.0 || (cover < 0.012 && local.open > 0.0) {
-            return;
-        }
-        let [ix, iy] = at.map(|v| (v / gap).floor() as i32);
+        let woods = !open && coarse < 1.0 && !(cover < 0.012 && local.open > 0.0);
         let mut front: Option<(Stamp, f32, f32, Color)> = None;
         let mut shadow: f32 = 0.0;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
+        for (enabled, spacing, stamps, hedge) in [
+            (woods, gap, &mut cache.woods, false),
+            (hedges, hedge_gap, &mut cache.hedges, true),
+        ] {
+            if !enabled {
+                continue;
+            }
+            let [ix, iy] = at.map(|v| (v / spacing).floor() as i32);
+            for (dx, dy) in [
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+                (-1, 0),
+                (0, 0),
+                (1, 0),
+                (-1, 1),
+                (0, 1),
+                (1, 1),
+            ] {
                 let cell = [ix.wrapping_add(dx), iy.wrapping_add(dy)];
-                let Some(stamp) = *cache
-                    .entry(cell)
-                    .or_insert_with(|| self.stamp(forest, cell))
-                else {
+                let Some(stamp) = *stamps.entry(cell).or_insert_with(|| {
+                    if hedge {
+                        self.hedge(cell, spacing)
+                    } else {
+                        self.stamp(forest, cell)
+                    }
+                }) else {
                     continue;
                 };
                 let [x, y] = std::array::from_fn(|i| (at[i] - stamp.root[i]) / stamp.radius);
@@ -597,14 +678,7 @@ impl Painter<'_> {
         }
         let [cover, _, _] = forest.environment(root);
         let cover = cover.max(smooth(-6.0, 16.0, place.woods) * 0.97);
-        if cover < 0.018
-            || fraction(24) > 0.13 + 0.94 * cover
-            || !self.land.root_is_dry(root)
-            || self
-                .water
-                .rivers()
-                .is_some_and(|river| !river.root_is_dry(root))
-        {
+        if cover < 0.018 || fraction(24) > 0.13 + 0.94 * cover || !self.dry_root(root) {
             return None;
         }
         Some(Stamp {
@@ -612,6 +686,49 @@ impl Painter<'_> {
             radius: gap * mix(0.24, 0.51, fraction(16)),
             phase: fraction(16) * std::f32::consts::TAU,
             color: ((h >> 21) & 3) as usize,
+        })
+    }
+
+    fn dry_root(&self, root: Point) -> bool {
+        self.land.root_is_dry(root)
+            && self
+                .water
+                .rivers()
+                .is_none_or(|river| river.root_is_dry(root))
+    }
+
+    fn hedge(&self, [x, y]: [i32; 2], gap: f32) -> Option<Stamp> {
+        let seed = forest_hash(x, y, 0, self.land.seed.wrapping_add(614));
+        let fraction = |shift| ((seed >> shift) & 255_u32) as f32 / 255.0;
+        let site = [
+            (x as f32 + 0.20 + 0.60 * fraction(0)) * gap,
+            (y as f32 + 0.20 + 0.60 * fraction(8)) * gap,
+        ];
+        let edge = self.holding_distance(site)?;
+        if !(-3.7..=0.0).contains(&edge)
+            || wash(site.map(|v| v / 55.0), self.land.seed.wrapping_add(615)) < 0.06
+        {
+            return None;
+        }
+        let [x, y] = site;
+        let gradient = [
+            self.holding_distance([x + 0.7, y])? - self.holding_distance([x - 0.7, y])?,
+            self.holding_distance([x, y + 0.7])? - self.holding_distance([x, y - 0.7])?,
+        ];
+        let norm = length(gradient);
+        if norm < 0.60 {
+            return None;
+        }
+        let root = std::array::from_fn(|i| site[i] + gradient[i] / norm * (-0.9 - edge));
+        let place = self.land.forest?.occupation(root);
+        if matches!(place.class, 7..=10) || !self.dry_root(root) {
+            return None;
+        }
+        Some(Stamp {
+            root,
+            radius: mix(1.02, 1.55, fraction(16)),
+            phase: fraction(16) * std::f32::consts::TAU,
+            color: ((seed >> 21) & 3) as usize,
         })
     }
 }
@@ -761,6 +878,145 @@ mod tests {
             material.bake_tile(request(&material, 0), &[], true, || true),
             Err(MaterialError::Cancelled)
         ));
+    }
+
+    #[test]
+    fn painted_map_holding_has_an_inked_edge_and_dry_hedge_stamps() {
+        let n = 64;
+        let mut source = source(0);
+        let occupation = (0..n * n)
+            .flat_map(|i| [210, 80, u8::from(i % n >= 24), 0])
+            .collect();
+        let detail = (0..n * n)
+            .flat_map(|i| {
+                let distance = (i % n) as f32 * 4.0 + 2.0 - 96.0;
+                let edge = (0.5 + distance / 20.0).clamp(0.0, 1.0);
+                [52, 255, 128, (255.0 * edge).round() as u8]
+            })
+            .collect();
+        source
+            .set_byte_raster("occupation", 0.0, 0.0, 256.0, n, occupation)
+            .unwrap();
+        source
+            .set_byte_raster("landDetail", 0.0, 0.0, 256.0, n, detail)
+            .unwrap();
+        let mut recipe = recipe();
+        if let MaterialRecipe::PaintedMap { painted_map, .. } = &mut recipe {
+            painted_map.water.visible = false;
+            painted_map.paint.crops[1] = [0.87, 0.83, 0.68];
+            painted_map.paint.field_ink = [0.23, 0.25, 0.19];
+        }
+        let material = source
+            .register(1, None)
+            .unwrap()
+            .configure(recipe, ENCODING)
+            .unwrap();
+        let mut tile = request(&material, 0);
+        // The middle of this tile crosses the retained edge at x=96.
+        tile.signed_pixel_origin = [16, 25];
+        let result = material.bake_tile(tile, &[], false, || false).unwrap();
+        let pixel = |x: usize, y: usize| &result.bytes[4 * (y * 88 + x)..][..4];
+        let boundary = 44;
+        assert!(pixel(boundary, 20)[0] + 30 < pixel(boundary + 6, 20)[0]);
+        assert!((12..76).any(|y| (boundary - 5..=boundary).any(|x| pixel(x, y)[3] > 170)));
+        assert!((12..76).all(|y| pixel(boundary + 6, y)[3] == 0));
+    }
+
+    #[test]
+    fn painted_map_channel_shares_the_sea_wash_without_changing_coverage() {
+        let material = source(0)
+            .register(1, None)
+            .unwrap()
+            .configure(recipe(), ENCODING)
+            .unwrap();
+        let channel = [
+            54.0, 0.0, 54.0, 112.0, 46.0, 46.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ];
+        let result = material
+            .bake_tile(request(&material, 0), &[channel], false, || false)
+            .unwrap();
+        let pixel = |x: usize| 4 * (20 * 88 + x);
+        let near_bank = pixel(28);
+        let midstream = pixel(38);
+        let mask = 2 * 88 * 88 * 4;
+        assert!(result.bytes[mask + near_bank] > 230);
+        assert_eq!(result.bytes[mask + midstream], 255);
+        assert!(result.bytes[near_bank] > result.bytes[midstream] + 35);
+    }
+
+    #[test]
+    fn painted_map_saturated_parcel_distance_leaves_the_woods_alone() {
+        let baked = |detail: bool| {
+            let n = 128;
+            let mut source = source(180);
+            source
+                .set_byte_raster(
+                    "occupation",
+                    0.0,
+                    0.0,
+                    256.0,
+                    n,
+                    [128, 160, 0, 255].repeat(n * n),
+                )
+                .unwrap();
+            if detail {
+                source
+                    .set_byte_raster("landDetail", 0.0, 0.0, 256.0, n, vec![0; n * n * 4])
+                    .unwrap();
+            }
+            let material = source
+                .register(1, None)
+                .unwrap()
+                .configure(recipe(), ENCODING)
+                .unwrap();
+            material
+                .bake_tile(request(&material, 0), &[], true, || false)
+                .unwrap()
+                .bytes
+        };
+        assert_eq!(baked(false), baked(true));
+    }
+
+    #[test]
+    fn painted_map_wheat_keeps_plant_marks_in_the_stubble_colour_band() {
+        let n = 64;
+        let mut source = source(0);
+        source
+            .set_byte_raster(
+                "occupation",
+                0.0,
+                0.0,
+                256.0,
+                n,
+                [210, 80, 1, 0].repeat(n * n),
+            )
+            .unwrap();
+        source
+            .set_byte_raster(
+                "landDetail",
+                0.0,
+                0.0,
+                256.0,
+                n,
+                [82, 255, 128, 255].repeat(n * n),
+            )
+            .unwrap();
+        let mut recipe = recipe();
+        if let MaterialRecipe::PaintedMap { painted_map, .. } = &mut recipe {
+            painted_map.water.visible = false;
+            painted_map.paint.crops[1] = [0.87, 0.83, 0.68];
+        }
+        let material = source
+            .register(1, None)
+            .unwrap()
+            .configure(recipe, ENCODING)
+            .unwrap();
+        let result = material
+            .bake_tile(request(&material, 0), &[], false, || false)
+            .unwrap();
+        let pigment = |x: usize, y: usize| result.bytes[4 * (y * 88 + x)];
+        assert!((24..70).any(|x| (12..68).any(|y| pigment(x, y) < 144)));
+        assert!((24..70).any(|x| (12..68).any(|y| pigment(x, y) > 204)));
     }
 
     #[test]

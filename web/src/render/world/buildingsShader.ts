@@ -167,14 +167,14 @@ vec4 roofSnow(float extra,vec3 N,vec3 p,float fp){
 `;
 /** V1 roof edges, antialiased in pixels. The caller selects V1 with a uniform branch. */
 export const ROOF_INK_GLSL = `
-float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr){
+float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr, float widthPx, float alpha){
   vec3 ex=dFdx(edge),ey=dFdy(edge);
   vec3 edgePixel=sqrt(ex*ex+ey*ey);
-  float reach=.32*dpr;
+  float reach=widthPx*dpr;
   if(all(greaterThanEqual(edge,edgePixel*(reach+.5))))return 0.;
   vec3 d=edge/max(edgePixel,vec3(1.e-6));
   float mpp=sqrt(max(dot(gx.xz,gx.xz),dot(gy.xz,gy.xz)))*dpr;
-  return (1.-smoothstep(max(0.,reach-.5),reach+.5,min(d.x,min(d.y,d.z))))*.38*(1.-smoothstep(1.5,4.,mpp));
+  return (1.-smoothstep(max(0.,reach-.5),reach+.5,min(d.x,min(d.y,d.z))))*alpha*(1.-smoothstep(1.5,4.,mpp));
 }
 `;
 export const WORLD_BUILDING_VS = `#version 300 es
@@ -203,6 +203,8 @@ flat out float planGrainFade;
 uniform float uRise;
 uniform bool uTop;
 uniform float uRoofInkDpr;
+uniform vec3 uHouseShadow; // map x/y displacement and opacity
+uniform bool uAuthoredRoofs;
 // Lot boundary strips: CSS pixels per metre at a depth of one metre, pixels per metre between which they rise from the ground.
 uniform vec3 uYard;
 // Eye relative to the target.
@@ -238,6 +240,13 @@ void main(){
   materialClass=code-64.*painted;townGain=painted/15.;
   bool roof=materialClass>=35.;
   if(roof)materialClass-=35.;
+  if(roof&&uAuthoredRoofs)townGain=max(townGain,.001);
+  if(uHouseShadow.z>0.){
+    vec2 p=uBlock.xy+position.xz+uHouseShadow.xy*clamp(.83+.024*position.y,.83,1.14);
+    gl_Position=roof&&n.y>.05?uProjection*vec4(p,(seat+.18)*uRise+uBlock.z,1.):vec4(2.,2.,2.,1.);
+    if(uTop&&roof&&n.y>.05)gl_Position.z=clamp(-seat*.00001,-.95,.95);
+    return;
+  }
   planGrainFade=0.;
   if(roof&&n.y>.05&&uPlanRoof.x>0.){
     // A gently sloped luma adjustment keeps the order of light and dark pans.
@@ -276,7 +285,8 @@ flat in float flatCoverDirection;
 flat in float houseLayer; flat in vec3 extra;
 in vec3 houseUv;
 flat in float planGrainFade;
-in vec3 roofEdge; uniform float uRoofInkDpr;
+in vec3 roofEdge; uniform float uRoofInkDpr; uniform vec4 uRoofInk; uniform float uRoofInkWidth;
+uniform vec3 uHouseShadow;
 // Haze distance (m) and share; haze colour.
 uniform vec2 uAir;
 uniform vec3 uHaze;
@@ -288,6 +298,10 @@ ${COVER_GRAIN_GLSL}
 ${HOUSE_SURFACE_GLSL}
 ${ROOF_INK_GLSL}
 void main(){
+  if(uHouseShadow.z>0.){
+    color=vec4(uHouseShadow.z*vec3(.13,.11,.08),uHouseShadow.z);
+    return;
+  }
   vec3 N=normalize(n);
   vec3 gx=dFdx(grainPosition),gy=dFdy(grainPosition);
   float fp=length(abs(gx)+abs(gy));
@@ -313,7 +327,10 @@ void main(){
     float light=buildingLight(N);
     rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp));
   }
-  if(uRoofInkDpr>0.) rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr);
+  if(uRoofInkDpr>0.){
+    if(uRoofInk.a>0.)rgb=mix(rgb,uRoofInk.rgb,roofInk(roofEdge,gx,gy,uRoofInkDpr,uRoofInkWidth,uRoofInk.a));
+    else rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr,.32,.38);
+  }
   // The far town dissolves into the cave's darkness as the ground does (uHaze is that darkness then), else into the haze.
   float haze=uCave.x>.5?smoothstep(uCave.z,uCave.w,vDistance)*uAir.y:min(.62,1.-exp(-pow(vDistance/uAir.x,2.)*.11))*uAir.y;
   color=vec4(mix(rgb,uHaze,haze),1.);

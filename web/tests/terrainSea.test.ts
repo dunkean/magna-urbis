@@ -1,11 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadRenderGeometry } from '../../rust/bridge/renderGeometry';
-import { Resvg } from '@resvg/resvg-js';
 import { renderTerrainPixels } from '../src/render/raster';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { hexToRgb, PALETTES } from '../src/render/styles';
 import { coastDistances } from '../../rust/bridge/renderGeometry';
-import { renderRustTerrain } from '../../rust/bridge/terrainRender';
 import type { TerrainData } from '../../rust/bridge/terrain';
 import type { World } from '../src/gen/types';
 
@@ -63,16 +61,6 @@ describe.each(['parchment', 'atlas'] as const)('%s coastal sea', style => {
     expect(pixel(west, 0)).toEqual(hexToRgb(PALETTES[style].waterEdge));
     expect(height).toEqual(before);
     expect(render(style, { normals: tilted })).toEqual(render(style));
-  });
-
-  it('retains the same sea in SVG export with land contour lines enabled', () => {
-    const terrain = { x: 0, y: 0, width: 80, resolution: n, height, normalX: normals.x, normalY: normals.y, normalZ: normals.z, caveMask: new Uint8Array(), globalMinHeight: -100, globalMaxHeight: 20, motifSize: 80 } as TerrainData;
-    const scene = renderRustTerrain(terrain, style, false, { relief: 'hills', width: 80 }, true, 'test', lighting);
-    const rendered = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">${scene.svg}</svg>`).render();
-    // Mid-sea (about 33 m from the east shore, 26 bands of 1.28 m): past the last stop of every ramp.
-    const p = (40 * 80 + 40) * 4;
-    expect(Array.from(rendered.pixels.slice(p, p + 3))).toEqual(hexToRgb(PALETTES[style].seaFill));
-    expect(scene.svg.match(/<image /g)).toHaveLength(2);
   });
 });
 

@@ -136,35 +136,3 @@ export function forestGiant(x: number, y: number, draw: number, share: number, s
     cy = (gy + 0.3 + 0.4 * u8(8)) * FOREST_GROVE;
   return draw < share * (Math.hypot(x - cx, y - cy) < (0.12 + 0.18 * u8(16)) * FOREST_GROVE ? FOREST_GROVE_IN : FOREST_GROVE_OUT);
 }
-
-const f = (v: number): string => (Number.isInteger(v) ? `${v}.` : String(v));
-/** Needs groundHash, forestU8 and v2Zoned/v2Zone (RENDER_V2_ZONE_GLSL). */
-export const FOREST_STATURE_GLSL = `
-// Biome rows (terrainForestStature.ts FOREST_BIOMES): x/y broadleaf/conifer crown radius factor, z giant share, w giant crown widening.
-const vec4 FOREST_BIOME[12]=vec4[12](${FOREST_BIOMES.map(b => `vec4(${f(b.broad)},${f(b.needle)},${f(b.giant)},${f(b.giantWiden)})`).join(',')});
-// Shares added to the suppressed and young classes.
-const vec2 FOREST_BIOME_CLASS[12]=vec2[12](${FOREST_BIOMES.map(b => `vec2(${f(b.suppressed)},${f(b.young)})`).join(',')});
-const float FOREST_GROVE=${f(FOREST_GROVE)},FOREST_GROVE_IN=${f(FOREST_GROVE_IN)},FOREST_GROVE_OUT=${f(FOREST_GROVE_OUT)};
-const float FOREST_LONE_WIDEN=${f(FOREST_LONE_WIDEN)},FOREST_HEDGE_WIDEN=${f(FOREST_HEDGE_WIDEN)},FOREST_GIANT_PAINTED=${f(FOREST_GIANT_PAINTED)},FOREST_GIANT_LIFT=${f(FOREST_GIANT_LIFT)};
-const float FOREST_LANDMARK=${f(FOREST_LANDMARK)},FOREST_LANDMARK_MAX=${f(FOREST_LANDMARK_MAX)};
-int forestBiome(){return v2Zoned()?v2Zone():${FOREST_BIOME_NONE};}
-// Height share of the stand and crown width factor of one crown's social class (forestSocial).
-vec2 forestSocial(float u,float v,float size,float margin,float closure,float krumm,float tropical,bool openGrown){
-  float share=.6+.4*v,width=1.;
-  if(!openGrown){
-    vec2 add=FOREST_BIOME_CLASS[forestBiome()];
-    float young=.3*margin+(.06+add.y)*(1.-closure),supp=young+mix(.16,.04,closure)+add.x+.12*tropical,inter=supp+.14,codom=inter+.3-.1*margin;
-    float pick=clamp(u+.35*(size-.5),0.,.999);
-    share=pick<young?.38+.24*v:pick<supp?.45+.19*v:pick<inter?.66+.16*v:pick<codom?.82+.12*v:.94+.3*v*v*v;
-    width=pick<supp?.9:pick<inter?.98:1.04;
-    share*=1.-.12*margin;
-  }
-  return vec2(mix(share,.55+.6*v,krumm),width);
-}
-// Giants come in old-growth cores: one hashed disc per FOREST_GROVE cell, inset so no neighbour cell is searched.
-bool forestGiant(vec2 c,float draw,float share,uint seed){
-  ivec2 g=ivec2(floor(c/FOREST_GROVE));uint h=groundHash(ivec3(g,727),seed);
-  vec2 core=(vec2(g)+.3+.4*vec2(forestU8(h,0u),forestU8(h,8u)))*FOREST_GROVE;
-  return draw<share*(distance(c,core)<(.12+.18*forestU8(h,16u))*FOREST_GROVE?FOREST_GROVE_IN:FOREST_GROVE_OUT);
-}
-`;

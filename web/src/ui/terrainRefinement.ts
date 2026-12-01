@@ -1,5 +1,17 @@
-import type { HeightLayer } from './terrain/contract';
 import { assertRefinementRegistrationBudget } from '../surface/refinementBudget';
+
+import type { WaterSurface } from '../render/terrainWater';
+
+interface HeightLayer {
+  waterSurface?: WaterSurface;
+  x: number;
+  y: number;
+  width: number;
+  n: number;
+  data: Float32Array;
+  /** 1 where cavern rock (same grid), optional. */
+  cave?: Uint8Array;
+}
 
 export type TerrainAmplification = 'classic' | 'phasor' | 'mse' | 'hybrid';
 export type TerrainRefinement = 'source' | 'noise' | 'neural-earth' | 'neural-earth-phasor' | 'neural-earth-mse' | 'neural-earth-hybrid';

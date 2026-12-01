@@ -9,7 +9,7 @@ import type { SpriteOp, BakedPrefix, DisplayList, LiveRasterizer } from '../src/
 import type { LiveFrame } from '../src/render/live/contract';
 import type { DrapeCanvas } from '../src/render/world/contract';
 import { LIVE_LOOK_QUALITY } from '../src/render/style/defaults';
-import { RegionalRevision } from '../src/ui/terrain/revision';
+import { RegionalRevision } from '../src/render/regionalRevision';
 
 import { CartographyContext } from '../src/render/cartography/context';
 import { LandRecording } from '../src/render/cartography/landRecording';
@@ -129,6 +129,13 @@ function fixture() {
 beforeEach(() => vi.clearAllMocks());
 
 describe('live overlay layer', () => {
+  it('releases prepared lists and bake scratch when the look is replaced', () => {
+    const f = fixture();
+    f.layer.lookChanged!();
+    expect(f.raster.releasePreparedLists).toHaveBeenCalledOnce();
+    expect(f.raster.releaseBakeScratch).toHaveBeenCalledOnce();
+  });
+
   it('keeps unchanged baked bands across dates and replaces only a band whose ink changed', () => {
     const f = fixture(),
       original = f.host.record,

@@ -24,6 +24,7 @@ import type { WorldRelief } from './contract';
 import type { VolumeTownLook } from '../city/buildingLook';
 import { VIEW_DEPTH_MAX } from './viewDepth';
 import type { RoofMode } from '../roofMode';
+import { cityPaletteLook, type CityPaletteLook } from '../style/cityPalette';
 
 export const BUILDING_BLOCK = 256;
 /** Cells of a block per side (64 m): the parts of a near block that take their own level. */
@@ -205,7 +206,7 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
     appearance: { ...appearance, textured: false, ambience: undefined, lightsOn: undefined },
     materials: scene.materials ?? [],
     collectPalette: false,
-    planRoofs: !!look && appearance.roof !== 'v1',
+    planRoofs: !!look && (appearance.roof !== 'v1' || !!cityPaletteLook(look.frame.palette).houseShadows),
     roofInk: appearance.roof === 'v1',
     yardStrips: true,
     snowAltitudes: altitudes,
@@ -216,7 +217,14 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
 /** What the meshes of the world view read of an appearance (with colour slots): the roof mode, the diagnostic, and the
  * season of crafted houses, whose snowed faces leave the surface atlas. Every other choice (style, colours, season of
  * other roofs, ambience, the town look) is the look table's: looks with one key share their meshes. */
-export const meshKey = (appearance: UrbanBuildingAppearance, season: string): string => JSON.stringify([appearance.roof ?? '', appearance.diagnostic, showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0, ...(appearance.roof === 'v1' && appearance.stoneWall ? [true] : [])]);
+export const meshKey = (appearance: UrbanBuildingAppearance, season: string, look?: CityPaletteLook): string =>
+  JSON.stringify([
+    appearance.roof ?? '',
+    appearance.diagnostic,
+    showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0,
+    ...(appearance.roof === 'v1' && appearance.stoneWall ? [true] : []),
+    ...(look?.houseInset || look?.roofFittings || look?.houseShadows ? [[look.houseInset ?? 0, !!look.roofFittings, !!look.houseShadows]] : []),
+  ]);
 
 /** The vertices of the buildings `from` to `to` of a block at a level, all groups in one array: a block of a dense town
  * is built in parts over several work slices, then copied part by part into one buffer (one draw). */

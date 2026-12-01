@@ -4,7 +4,7 @@ import { freshWaterInk } from '../../web/src/render/waterPalette';
 import type { RenderColors } from '../../web/src/render/customColors';
 import { lakeMaterialSvg } from '../../web/src/render/terrainWater';
 import type { HydrologyData, HydrologyOverlay } from './hydrology';
-import type { TerrainStyle } from './terrainRender';
+import type { TerrainStyle } from '../../web/src/render/terrainStyle';
 import { headwaterGeometry } from '../../web/src/render/riverHeadwaters';
 const format = (v: number): string => v.toFixed(2);
 const diagnosticImages = new WeakMap<HydrologyData, Map<HydrologyOverlay, string>>();

@@ -1,8 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AUTUMN_CROWN_MEAN, autumnCrownTint } from '../../rust/bridge/terrainForestSeason';
-import { TerrainGl } from '../src/ui/terrainGl';
-import { TerrainGpu } from '../src/ui/terrainGpu';
-import { ContentRevision } from '../src/ui/terrain/revision';
 import { applySeason, type SeasonPaint } from '../src/render/seasonPalette';
 import { PALETTES } from '../src/render/styles';
 
@@ -41,24 +38,5 @@ describe('unresolved seasonal crowns', () => {
       for (let c = 0; c < 3; c++) expect(crown[c] * (1 - fall * AUTUMN_CROWN_MEAN.weight) + lum * AUTUMN_CROWN_MEAN.hue[c] * fall).toBeCloseTo(population[c], 12);
       if (fall === 1) expect(population[0]).toBeGreaterThan(population[1]);
     }
-  });
-
-  it.each([
-    ['WebGL2', TerrainGl],
-    ['WebGPU', TerrainGpu],
-  ] as const)('%s invalidates ground content on a season change, without uploading forest or terrain', (_, Renderer) => {
-    const revision = new ContentRevision();
-    const renderer = Object.create(Renderer.prototype);
-    renderer.look = { v2Season: 0.5 };
-    renderer.recovery = {};
-    renderer.changed = vi.fn((change: string) => {
-      if (change === 'content') revision.bump();
-    });
-    const before = revision.value();
-    renderer.setRenderV2Season(0.75);
-    expect(renderer.look.v2Season).toBe(0.75);
-    expect(renderer.changed).toHaveBeenCalledTimes(1);
-    expect(renderer.changed).toHaveBeenCalledWith('content');
-    expect(revision.value()).toBe(before + 1);
   });
 });

@@ -1,6 +1,6 @@
 import type { RenderColors } from '../render/customColors';
 import { hydrologyWaterColour } from '../../../rust/bridge/hydrologyRender';
-import type { TerrainStyle } from '../../../rust/bridge/terrainRender';
+import type { TerrainStyle } from '../render/terrainStyle';
 import { lakeMaterialSvg, decodeWaterField } from '../render/terrainWater';
 import type { Decor } from './decor';
 import { taperSpringBank } from '../render/riverHeadwaters';

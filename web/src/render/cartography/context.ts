@@ -19,7 +19,6 @@ import { renderView } from '../../gen/settlements/merge';
 import { biomePalette } from '../biomes';
 import { SeasonColorTable, seasonSource, mapLandSeasonRevision, type SeasonInk } from '../seasonPalette';
 import { applyRenderColors } from '../customColors';
-import { renderTerrainPixels } from '../raster';
 import { worldWaterPixels } from '../terrainWater';
 import { buildScene, type Scene, type PolyLayer, type LineLayer, type TextureLayer, type Mark } from '../scene';
 import { FURROW_HOLDER_BUDGET } from '../lod';
@@ -48,8 +47,6 @@ const CACHE_MAX = 8000;
 const PATTERN_PIXELS_PER_METRE = 14;
 type PatternTile = { source: CanvasImageSource; pattern?: CanvasPattern | null };
 const FURROW_CACHE_MAX = FURROW_HOLDER_BUDGET * 2;
-/** Terrain bitmaps shared by every renderer of one terrain and palette (the default hillshade only). */
-const TERRAIN_IMAGES = new WeakMap<World['terrain'], WeakMap<Palette, { mapSize: number; image: CanvasImageSource }>>();
 
 const paletteIds = new WeakMap<Palette, number>();
 let paletteCount = 0;
@@ -201,6 +198,7 @@ export class CartographyContext {
     world0: World,
     readonly style: MapStyle | Palette,
     readonly deps: CanvasRendererDeps,
+    private readonly defaultTerrain?: (context: CartographyContext) => CanvasImageSource | null,
   ) {
     this.sourceWorld = world0;
     const world = (this.world = cavernDisplayWorld(deps.scene?.renderedWorld ? { ...deps.scene.renderedWorld, options: world0.options, names: world0.names } : renderView(cavernDisplayWorld(world0))));
@@ -449,7 +447,7 @@ export class CartographyContext {
   };
 
   // ---- offscreen bitmaps -------------------------------------------------------------
-  private toBitmap(rgba: Uint8ClampedArray, w: number, h: number): CanvasImageSource | null {
+  toBitmap(rgba: Uint8ClampedArray, w: number, h: number): CanvasImageSource | null {
     const c = this.makeCanvas(w, h);
     const cx = c?.getContext('2d');
     if (!c || !cx || typeof ImageData === 'undefined') return null;
@@ -482,34 +480,11 @@ export class CartographyContext {
     let image: CanvasImageSource | null = null;
     let backdrop: LandBackdrop | undefined;
     try {
-      if (deps.terrain) {
-        const terrain = deps.terrain(world, pal, groundWoods);
-        if (terrain && 'summer' in terrain) {
-          backdrop = terrain;
-          image = backdrop.summer;
-        } else image = terrain;
-      } else {
-        const shared = !deps.createCanvas && TERRAIN_IMAGES.get(world.terrain)?.get(pal);
-        if (shared && shared.mapSize === world.mapSize) image = shared.image;
-        else {
-          const r = renderTerrainPixels(world, pal);
-          if (r.rgb) {
-            const rgba = new Uint8ClampedArray(r.w * r.h * 4);
-            for (let i = 0, j = 0; i < r.w * r.h; i++, j += 4) {
-              rgba[j] = r.rgb[i * 3];
-              rgba[j + 1] = r.rgb[i * 3 + 1];
-              rgba[j + 2] = r.rgb[i * 3 + 2];
-              rgba[j + 3] = 255;
-            }
-            image = this.toBitmap(rgba, r.w, r.h);
-            if (image && !deps.createCanvas) {
-              const palettes = TERRAIN_IMAGES.get(world.terrain) ?? new WeakMap<Palette, { mapSize: number; image: CanvasImageSource }>();
-              palettes.set(pal, { mapSize: world.mapSize, image });
-              TERRAIN_IMAGES.set(world.terrain, palettes);
-            }
-          }
-        }
-      }
+      const terrain = deps.terrain ? deps.terrain(world, pal, groundWoods) : (this.defaultTerrain?.(this) ?? null);
+      if (terrain && 'summer' in terrain) {
+        backdrop = terrain;
+        image = backdrop.summer;
+      } else image = terrain;
     } catch {
       image = null;
     }

@@ -5,16 +5,8 @@ import { setMapSeason, setMapClimateZone } from '../src/render/seasonPalette';
 import { renderTerrainPixels } from '../src/render/raster';
 import { PALETTES } from '../src/render/styles';
 import { regionalRoadSurface } from '../src/render/roadSurfaces';
-import { SHADERS } from '../src/render/gpu/shaders';
-import { TREE_SYMBOLS_GLSL } from '../src/render/treeSymbolsGlsl';
 
 const raster = (): SettlementRaster => ({ width: 160, n: 8, height: Float32Array.from({ length: 64 }, (_, i) => 10 + i * 0.2), water: new Uint8Array(64), waterLevel: new Float32Array(64), riverWidth: new Float32Array(64), riverIds: new Int32Array(64) });
-it('uses the ground snow function and its noise helpers in the punched-land fragment shader', () => {
-  const shared = SHADERS.land[1].match(/uniform vec4 uLandTint;[\s\S]*?vec3 landSeason\([\s\S]*?\n\}/)?.[0];
-  expect(shared).toBeDefined();
-  expect(TREE_SYMBOLS_GLSL).toContain(shared!);
-  expect(SHADERS.land[1]).not.toContain('treeWash(');
-});
 it('shares a packed metre-height texture between punched summer sheets and calendar dates', () => {
   vi.stubGlobal(
     'ImageData',

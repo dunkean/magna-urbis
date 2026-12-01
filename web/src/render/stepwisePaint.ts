@@ -2,8 +2,7 @@
  * One stepwise paint: a generator of work run in slices of at most 8 ms per animation frame, so an exact paint never
  * holds the main thread long. Each yield says whether something became drawable (the owner is asked for a repaint);
  * starting another job or suspending discards the unfinished one.
- * Users: the exact tiles of the cartography (cartography/exactTiles.ts), the illustrated ground's stamp tiles
- * (ui/fantasyRaster.ts). `track` and `pending` let a view count the stepwise paints its draw started.
+ * V1 uses this for cartography tiles. `track` and `pending` let a view count the paints its draw started.
  */
 export class StepwisePaint {
   private static scope?: object;

@@ -13,6 +13,7 @@ import { buildingTint } from '../buildingPalette';
 import { City3dHeight } from './types';
 import { tinted, hex6, mat, roofMat } from './materials';
 import { Curtain, WALL_CHUNK, WallMesh, wallPiece, WallShape, centroid } from './wallGeometry';
+import type { CityPaletteLook } from '../style/cityPalette';
 
 const WALL_PATTERN: Record<string, MaterialPattern> = { timber: 'wood', 'timber-earth': 'wood', thorn: 'thatch', stone: 'stone', brick: 'earth', 'rammed-earth': 'earth', 'earth-stone': 'stone' };
 
@@ -21,7 +22,7 @@ const ROUND_ROOFED = new Set(['curtain', 'flanked', 'concentric']);
 /** Curtains, towers, gatehouses, bastions, outworks and lean-tos of every
  * enclosure. Stone curtains carry a wall walk and merlons; palisades are a
  * timber line (on an earth bank for `gord`); thorn enclosures follow the same gate cuts. */
-export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dHeight, key = 'w', culture = '', waterColor?: string, engraved = false): PlacedBuilding[] {
+export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dHeight, key = 'w', culture = '', waterColor?: string, engraved = false, stoneLook?: CityPaletteLook['stoneWall']): PlacedBuilding[] {
   const out: PlacedBuilding[] = [];
   // The ground under a point is read once per call: the water sheet of a moat and the prisms of a curtain ask for the
   // same corners again and again (each triangle its three, each piece its neighbour's).
@@ -58,11 +59,13 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     if (L < (hedge ? 3 : 20)) return;
     const wall = e.kind === 'wall',
       style = e.style || (wall ? 'flanked' : 'palisade');
-    const h = hedge ? (e.curtain_width_m || 1.8) / 2 : wall ? 1.5 : 0.75,
-      c = e.curtain_width_m || (wall ? 3 : 1.5),
+    const pattern = WALL_PATTERN[e.material ?? ''] ?? (wall ? 'stone' : 'wood');
+    const stone = wall && pattern === 'stone' ? stoneLook : undefined;
+    const width = e.curtain_width_m || (wall ? 3 : 1.5);
+    const c = Math.max(width, stone?.curtainWidth ?? 0),
+      h = hedge ? (e.curtain_width_m || 1.8) / 2 : wall ? 1.5 + (c - width) / 2 : 0.75,
       H = e.height_m || (hedge ? 1.8 : wall ? 9 : 3.5);
-    const pattern = WALL_PATTERN[e.material ?? ''] ?? (wall ? 'stone' : 'wood'),
-      side = mat(pattern);
+    const side = mat(pattern);
     const top = mat(e.material === 'earth-stone' ? 'earth' : pattern),
       wood = mat('wood'),
       earth = mat('earth');
@@ -125,7 +128,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         if (s1 - s0 > 0.5) runs.push([s0, s1]);
       }
     // Curtain: wall walk at ground + height, merlons on the outer edge.
-    const crenel = wall && style !== 'bastioned';
+    const crenel = wall && style !== 'bastioned' && !stone?.plainCap;
     let piece = 0;
     for (const [r0, r1] of runs) {
       const k = Math.max(1, Math.ceil((r1 - r0) / WALL_CHUNK));
@@ -181,6 +184,31 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
             side,
             top,
           );
+          if (stone?.fineCrenels) {
+            const rim = `city3d:detail:stone-wall-rim@${stone.edge.slice(1)}`;
+            const merlon = 'city3d:detail:stone-wall-merlon@a59b83';
+            for (const [low, high] of [
+              [-h, -h + 0.39],
+              [c - h - 0.39, c - h],
+            ]) {
+              mesh.prism(
+                curtain.strip(s0, s1, low, high),
+                p => g(p) + H,
+                p => g(p) + H + 0.14,
+                rim,
+                rim,
+              );
+            }
+            for (let s = Math.ceil((s0 + 0.3) / 2.45) * 2.45; s + 1.25 < s1; s += 2.45) {
+              mesh.prism(
+                curtain.strip(s, s + 1.25, c - h - 1.32, c - h - 0.39, 2),
+                p => g(p) + H - 0.04,
+                p => g(p) + H + 0.73,
+                merlon,
+                merlon,
+              );
+            }
+          }
           if (crenel)
             for (let s = s0 + 0.6; s + 1.2 < s1; s += 2.4)
               mesh.prism(
@@ -227,7 +255,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         wall ? side : wood,
         wall ? top : wood,
       );
-      if (t.shape === 'round' && wall && ROUND_ROOFED.has(style) && t.kind !== 'flank') mesh.cone(ring, z, 1.4 * t.radius_m, roofMat('tile'));
+      if (!stone?.plainCap && t.shape === 'round' && wall && ROUND_ROOFED.has(style) && t.kind !== 'flank') mesh.cone(ring, z, 1.4 * t.radius_m, roofMat('tile'));
       else if (!wall) mesh.pitched({ outer: ring, holes: [] }, z, 1.6, wood);
       push(
         wallPiece(`${id}:tower:${ti}`, `${style}:tower:${t.shape}`, mesh, wall ? pattern : 'wood'),
@@ -297,22 +325,44 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         zTop = ground + (gh.height_m || H + 2);
       // Only the masses stand on the ground: the passage between them stays open.
       if (!gh.masses?.length) return;
-      for (const m of gh.masses)
+      const [a, b] = gh.passage;
+      const dx = b.x - a.x,
+        dy = b.y - a.y,
+        span = Math.hypot(dx, dy);
+      for (const mass of gh.masses) {
+        let shape = mass;
+        if (stone?.fineCrenels && span > 0.01) {
+          const center = centroid(mass.outer),
+            u = { x: dx / span, y: dy / span };
+          const transverse = Math.abs((center.x - a.x) * u.y - (center.y - a.y) * u.x);
+          const half = Math.min(4.5, Math.max(2.4, transverse - gh.passage_width_m * 0.5 + 0.35));
+          shape = {
+            outer: [
+              [-half, -half],
+              [half, -half],
+              [half, half],
+              [-half, half],
+            ].map(([x, y]) => ({ x: center.x + x * u.x - y * u.y, y: center.y + x * u.y + y * u.x })),
+            holes: [],
+          };
+        }
         mesh.prism(
-          m,
+          shape,
           p => g(p) - 1,
-          () => zTop,
+          () => zTop + (stone?.fineCrenels ? 1.15 : 0),
           material,
           top,
         );
+      }
       const clear = Math.min(5.5, Math.max(3, zTop - ground - 2));
       if (gh.shape?.outer?.length >= 3) {
+        const lintel = stone?.fineCrenels ? 'city3d:detail:stone-wall-gate-lintel@b9a489' : top;
         mesh.prism(
           gh.shape,
           () => ground + clear,
           () => zTop,
           material,
-          top,
+          lintel,
           true,
         );
         if (gh.kind === 'timber') mesh.pitched(gh.shape, zTop, 2, wood);

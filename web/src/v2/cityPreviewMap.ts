@@ -1,5 +1,5 @@
 /** Display geometry that a one-shot embed worker transfers to the shared Minimal painter. */
-import type { MinimalFeature, MinimalPoint } from '../render/minimalMap';
+import type { MinimalFeature, MinimalPoint } from '../render/flatMapGeometry';
 import type { Rect4 } from '../render/view';
 import type { CompositionRecipe, TownPlan } from '../render/composition';
 import type { ExternalCityHints } from './externalCity/types';
@@ -8,8 +8,7 @@ import type { Polyline, World } from '../gen/types';
 import type { V2Settings, V2Progress } from './contracts';
 
 export const cityEmbedStartsWithBlocks = (population = 2500): boolean => population >= 20_000;
-export const cityEmbedRegionalRoads = (world: World): Polyline[] =>
-  (world.roads ?? []).filter(road => !road.urban && road.kind === 'major' && road.path.length > 1).map(road => road.path);
+export const cityEmbedRegionalRoads = (world: World): Polyline[] => (world.roads ?? []).filter(road => !road.urban && road.kind === 'major' && road.path.length > 1).map(road => road.path);
 
 export type CityPreviewMode = 'compact' | 'detailed' | 'houses';
 export interface CityPreviewRequest {

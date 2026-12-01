@@ -6,7 +6,7 @@ import type { World } from '../src/gen/types';
 const settings = defaultSettings();
 settings.extent = 1000;
 settings.region = { autoBuildPopulation: 0, placement: { mode: 'counts', counts: { city: 1, town: 2, village: 3, hamlet: 4, farmstead: 5 } } };
-settings.appearance = { renderer: 'classic', style: 'parchment' };
+settings.appearance = { style: 'parchment' };
 settings.runtime = { backend: 'rust', compute: 'cpu', source: 'procedural' };
 const square = (x: number, y: number, size: number) => [
   { x, y },

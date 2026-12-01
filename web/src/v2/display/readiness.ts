@@ -5,7 +5,6 @@
  * capture; the marks (`first-useful-frame`, `programs-ready`, `visible-complete`) go to the RenderReadiness of the
  * last `set()`.
  */
-import { StepwisePaint } from '../../render/stepwisePaint';
 import { liveStats } from '../../render/live/liveStats';
 import type { LiveStats } from '../../render/live/contract';
 import type { View } from '../../render/view';
@@ -29,9 +28,8 @@ export interface FrameState {
     active: boolean;
     reason?: string;
     rest?: LiveStats['rest'];
-    /** The baked ground of the last frame: ready, drawn by a stand-in (the miniature's capture, a coarse raster), tiles
-     * still to bake, tiles still fading in over their ancestors. */
-    ground?: { ready: boolean; standIn: boolean; pending: number; fading: boolean; tier?: number };
+    /** Material tile readiness and transitions for the last frame. */
+    ground?: { ready: boolean; pending: number; fading: boolean; tier?: number };
     /** Layers with background work still pending (tiles to bake, meshes to upload). */
     pending: string[];
     errors: Record<string, string>;
@@ -40,8 +38,6 @@ export interface FrameState {
   };
 }
 
-/** The fallback view's own cases: a frame it draws there is the final picture (see mapView.ts). */
-const FINAL_FALLBACK = ['illustrated ground', 'CPU ground', 'forced fallback', 'no hardware WebGL2', 'not the 2D view'];
 /** Live layers whose work in the top view only prepares a tilt. */
 const TILT_PREPARATION = ['buildings', 'trees', 'banks', 'cave'];
 const near = (a = 0, b = 0): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -49,7 +45,7 @@ const near = (a = 0, b = 0): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, Ma
 const sameView = (a: View, b: View): boolean => near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.scale, b.scale) && near(a.pitch, b.pitch) && near(a.yaw, b.yaw) && near(a.eye, b.eye);
 
 /** Why `state` is not yet a complete frame of the render request `wanted.request` (the last look asked of the map) and of
- * the camera `wanted.view` (empty: it is). A look only requested, a stand-in ground, tiles of another look or still
+ * the camera `wanted.view` (empty: it is). A look only requested, tiles of another look or still
  * fading in, a moving camera or pending work are all refusals. */
 export function frameProblems(state: FrameState, wanted: { view?: View; request?: number } = {}): string[] {
   const problems: string[] = [],
@@ -63,13 +59,12 @@ export function frameProblems(state: FrameState, wanted: { view?: View; request?
   if (wanted.view && !sameView(frame.view, wanted.view)) problems.push('the last frame shows another camera');
   if (wanted.request !== undefined && frame.request !== wanted.request) problems.push(`the last frame belongs to render request ${frame.request ?? '?'}, not ${wanted.request}`);
   if (frame.presenter === 'none') problems.push('no view presented the frame');
-  if (frame.presenter === 'fallback' && !FINAL_FALLBACK.includes(state.live ?? '')) problems.push(`fallback view: ${state.live ?? '?'}`);
+  if (frame.presenter === 'fallback' && state.live !== 'no hardware WebGL2') problems.push(`fallback view: ${state.live ?? '?'}`);
   if (frame.presenter === 'composed') {
     if (!compositor.active) problems.push(`compositor did not present the last frame (${compositor.reason ?? '?'})`);
     if (state.live?.startsWith('holding')) problems.push(state.live);
     const ground = compositor.ground;
     if (!ground?.ready) problems.push('ground tiles not ready');
-    else if (ground.standIn) problems.push('ground drawn by a stand-in');
     else if (ground.pending) problems.push(`ground tiles pending: ${ground.pending}`);
     else if (ground.fading) problems.push('ground tiles fading in');
     const tilted = isTilted(frame.view),
@@ -79,7 +74,7 @@ export function frameProblems(state: FrameState, wanted: { view?: View; request?
     const errors = Object.entries(compositor.errors);
     if (errors.length) problems.push(`layer errors: ${errors.map(([name, error]) => `${name}: ${error}`).join('; ')}`);
     if (tilted && compositor.drapePending) problems.push(`drape tiles pending: ${compositor.drapePending}`);
-    if (!tilted && compositor.rest && compositor.rest.picture !== 'live' && compositor.rest.picture !== 'exact') problems.push(`picture at rest: ${compositor.rest.picture}`);
+    if (!tilted && compositor.rest && compositor.rest.picture !== 'live') problems.push(`picture at rest: ${compositor.rest.picture}`);
   }
   return problems;
 }
@@ -109,9 +104,10 @@ export class DisplayReadiness {
 
   /** Display work still owed to the map on screen; 0 once it is complete. */
   pendingWork(): number {
-    const { ground, water, contours } = this.parts,
+    const { ground, contours } = this.parts,
       view = this.view();
-    return Number(this.map.preparing) + Number(!!ground.forestJob) + Number(!!ground.programWork) + Number(!!ground.programError) + Number(water.vectorPending) + view.pendingViewOnly() + StepwisePaint.pending(this.map) + view.pendingOverlay() + contours.pending();
+    if (this.map.webglUnavailable) return Number(this.map.preparing);
+    return Number(!view.drawnFrame()) + Number(this.map.preparing) + Number(!!ground.forestJob) + Number(!!ground.programWork) + Number(!!ground.programError) + view.pendingViewOnly() + contours.pending();
   }
   /** A picture of the view at rest was presented. */
   notePresented(): void {
@@ -130,7 +126,7 @@ export class DisplayReadiness {
   frameState(): FrameState {
     const stats = liveStats(),
       ground = stats.layers.ground,
-      error = this.parts.ground.programError;
+      error = this.map.webglUnavailable ? undefined : this.parts.ground.programError;
     return {
       request: this.map.request?.id,
       visibleComplete: !!this.map.request?.has('visible-complete'),
@@ -143,7 +139,7 @@ export class DisplayReadiness {
         active: stats.active,
         ...(stats.reason ? { reason: stats.reason } : {}),
         ...(stats.rest ? { rest: { ...stats.rest } } : {}),
-        ...(ground ? { ground: { ready: ground.ready, standIn: ground.standIn, pending: Number(ground.pending ?? 0), fading: !!ground.fading, ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}) } } : {}),
+        ...(ground ? { ground: { ready: ground.ready, pending: Number(ground.pending ?? 0), fading: !!ground.fading, ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}) } } : {}),
         pending: Object.entries(stats.pending)
           .filter(([, pending]) => pending)
           .map(([name]) => name),
@@ -156,11 +152,10 @@ export class DisplayReadiness {
    * repaints) early, rejecting with its reason. */
   async settled(signal?: AbortSignal): Promise<void> {
     const ground = this.parts.ground;
-    await ground.exactReady();
     this.map.compose();
     while (!this.map.disposed && (this.pendingWork() || !this.map.request?.has('visible-complete'))) {
       signal?.throwIfAborted();
-      if (ground.programError) throw ground.programError;
+      if (!this.map.webglUnavailable && ground.programError) throw ground.programError;
       await nextFrame(signal);
     }
   }

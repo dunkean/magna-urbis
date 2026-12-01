@@ -1,7 +1,6 @@
 import { CLIMATE_ZONES, type ClimateZone } from './terrainClimate';
 
-/** `uMaterialZone` value: CLIMATE_ZONES index + 1. 0 (also the GLSL default of
- * a program that never sets it) keeps the climate-only Render v2 look. */
+/** Forest zone index. Zero uses the climate values without a zone override. */
 export const renderV2ZoneUniform = (zone?: ClimateZone): number => (zone ? CLIMATE_ZONES.indexOf(zone) + 1 : 0);
 
 type Tint = readonly [number, number, number];
@@ -276,39 +275,7 @@ export function calendarSeason(zone: ClimateZone = 'temperate', calendar?: Seaso
   const herb = z.herb.map(t => t.map(v => 1 + (v - 1) * c.greenery)) as unknown as Year<Tint>;
   return { ...z, herb, leaf: [c.leafWinter, c.leafSpring, 1, c.leafAutumn], seaIce: [c.seaIceWinter, c.seaIceSpring, c.seaIceSummer, c.seaIceAutumn], rain: c.rain, cool: -c.winterCold, larch: c.larch, thaw: [0, c.thawSpring, 0, c.thawAutumn] };
 }
-/** Uniform values of the calendar; `uV2Calendar` 0 keeps the compiled zone tables. */
-export function seasonCalendarUniforms(zone?: ClimateZone, calendar?: SeasonCalendar): { on: number; leaf: number[]; ice: number[]; thaw: number[]; climate: number[]; snow: number[] } {
-  const c = { ...zoneCalendar(zone), ...Object.fromEntries(Object.entries(calendar ?? {}).filter(([, v]) => typeof v === 'number')) } as Required<SeasonCalendar>;
-  return {
-    on: edited(calendar) ? 1 : 0,
-    leaf: [c.leafWinter, c.leafSpring, 1, c.leafAutumn],
-    ice: [c.seaIceWinter, c.seaIceSpring, c.seaIceSummer, c.seaIceAutumn],
-    thaw: [0, c.thawSpring, 0, c.thawAutumn],
-    climate: [c.rain, -c.winterCold, c.larch, c.greenery],
-    snow: [c.snowPatches, c.crownSnow, 0, 0],
-  };
-}
-/** Sets the calendar uniforms on a WebGL program; `u` resolves a uniform location. */
-export function setSeasonCalendarGl(gl: WebGL2RenderingContext, u: (name: string) => WebGLUniformLocation | null, zone?: ClimateZone, calendar?: SeasonCalendar): void {
-  const v = seasonCalendarUniforms(zone, calendar);
-  gl.uniform1i(u('uV2Calendar'), v.on);
-  gl.uniform4fv(u('uV2CalLeaf'), v.leaf);
-  gl.uniform4fv(u('uV2CalIce'), v.ice);
-  gl.uniform4fv(u('uV2CalThaw'), v.thaw);
-  gl.uniform4fv(u('uV2CalClimate'), v.climate);
-  gl.uniform4fv(u('uV2CalSnow'), v.snow);
-}
-/** Same for a WebGPU parameter block. */
-export function setSeasonCalendarGpu(p: { set(name: string, ...values: number[]): void; setArray(name: string, values: ArrayLike<number>): void }, zone?: ClimateZone, calendar?: SeasonCalendar): void {
-  const v = seasonCalendarUniforms(zone, calendar);
-  p.set('uV2Calendar', v.on);
-  p.setArray('uV2CalLeaf', v.leaf);
-  p.setArray('uV2CalIce', v.ice);
-  p.setArray('uV2CalThaw', v.thaw);
-  p.setArray('uV2CalClimate', v.climate);
-  p.setArray('uV2CalSnow', v.snow);
-}
-/** Weights of the four seasons at a point of the annual cycle; they sum to 1. */
+/** The weights of the four season centres, wrapping December into spring. */
 export function seasonWeights(season: number): Year<number> {
   const at = (((season % 1) + 1) % 1) * 4,
     i = Math.floor(at) % 4,
@@ -318,138 +285,3 @@ export function seasonWeights(season: number): Year<number> {
   w[(i + 1) % 4] = f;
   return w as unknown as Year<number>;
 }
-const glslFloats = (values: readonly number[]): string => values.map(v => (Number.isInteger(v) ? `${v}.` : String(v))).join(',');
-const zoneTable = (name: string, type: string, rows: readonly string[]): string => `const ${type} ${name}[${rows.length}]=${type}[${rows.length}](${rows.join(',')});`;
-const seasonRows = CLIMATE_ZONES.map(zone => ZONE_SEASONS[zone]);
-const RENDER_V2_SEASON_GLSL = [
-  zoneTable(
-    'V2_SEASON_HERB',
-    'vec3',
-    seasonRows.flatMap(row => row.herb.map(c => `vec3(${glslFloats(c)})`)),
-  ),
-  zoneTable(
-    'V2_SEASON_LEAF',
-    'vec4',
-    seasonRows.map(row => `vec4(${glslFloats(row.leaf)})`),
-  ),
-  zoneTable(
-    'V2_SEASON_ICE',
-    'vec4',
-    seasonRows.map(row => `vec4(${glslFloats(row.seaIce)})`),
-  ),
-  zoneTable(
-    'V2_SEASON_WET',
-    'vec4',
-    seasonRows.map(row => `vec4(${glslFloats(row.wet)})`),
-  ),
-  zoneTable(
-    'V2_SEASON_THAW',
-    'vec4',
-    seasonRows.map(row => `vec4(${glslFloats(row.thaw ?? NO_ICE)})`),
-  ),
-  // x rain regime, y winter cooling, z larch share.
-  zoneTable(
-    'V2_SEASON_CLIMATE',
-    'vec3',
-    seasonRows.map(row => `vec3(${glslFloats([row.rain, row.cool, row.larch])})`),
-  ),
-].join('\n');
-
-/** Per-zone appearance table of the Render v2 series, indexed by CLIMATE_ZONES.
- * Climate values (temperature, rain) still drive every physical field; a zone
- * only reweights what those values cannot tell apart: cover classes, substrate
- * colour, stand composition and the water table of low flat ground. */
-export const RENDER_V2_ZONE_GLSL = `
-uniform int uMaterialZone;
-// x canopy cover scale, y needle-leaf target, z its weight, w low-flat water table.
-const vec4 V2_ZONE_FOREST[11]=vec4[11](
-  vec4(1.,.12,.45,.25),vec4(.62,.30,.45,0.),vec4(1.,.55,.55,.15),vec4(1.,.92,.75,.45),
-  vec4(1.,.90,.85,.05),vec4(.05,.98,.95,.45),vec4(.22,.20,.50,.08),vec4(.12,0.,1.,0.),
-  vec4(.42,0.,1.,.10),vec4(1.,0.,1.,.55),vec4(.55,.08,.70,1.));
-// x rock exposure, y sand, z organic soil, w herbaceous cover scale.
-const vec4 V2_ZONE_SOIL[11]=vec4[11](
-  vec4(0.,0.,.05,1.),vec4(.35,0.,-.10,.75),vec4(0.,0.,.05,1.),vec4(.60,0.,.12,.95),
-  vec4(.30,0.,0.,1.),vec4(.45,0.,.15,.90),vec4(0.,.06,0.,1.),vec4(.25,.55,-.20,.12),
-  vec4(0.,.10,0.,1.),vec4(0.,0.,.10,1.),vec4(-.40,0.,.45,1.));
-// Herbaceous colour (rgb, display) and its blend over the climate meadow.
-const vec4 V2_ZONE_SWARD[11]=vec4[11](
-  vec4(.29,.39,.17,.35),vec4(.50,.50,.36,.60),vec4(.33,.40,.20,.30),vec4(.30,.36,.21,.40),
-  vec4(.33,.45,.19,.45),vec4(.44,.44,.33,.60),vec4(.58,.56,.34,.65),vec4(.66,.60,.46,.70),
-  vec4(.72,.61,.33,.80),vec4(.22,.37,.14,.45),vec4(.31,.38,.20,.45));
-// Bare substrate colour (rgb) and its blend over the climate soil/rock.
-const vec4 V2_ZONE_BARE[11]=vec4[11](
-  vec4(.42,.36,.27,.20),vec4(.78,.75,.66,.72),vec4(.40,.35,.27,.20),vec4(.52,.50,.48,.55),
-  vec4(.60,.60,.58,.55),vec4(.34,.33,.31,.55),vec4(.58,.52,.40,.40),vec4(.77,.69,.55,.82),
-  vec4(.67,.46,.31,.50),vec4(.52,.34,.23,.40),vec4(.23,.21,.15,.50));
-// Canopy tint ratio (rgb) and scattered scrub/grove speckle on open land.
-const vec4 V2_ZONE_CANOPY[11]=vec4[11](
-  vec4(1.,1.,1.,.10),vec4(1.06,1.03,.86,.55),vec4(.97,1.,1.,.05),vec4(.86,.95,1.02,.10),
-  vec4(.90,.97,1.,.05),vec4(1.05,1.,.90,.15),vec4(1.05,1.03,.86,.20),vec4(1.,1.06,.86,0.),
-  vec4(1.10,1.05,.76,.60),vec4(.86,1.10,.86,.10),vec4(1.,1.02,.90,.20));
-// Wet low-ground class colour (wet meadow, bog, paddy, reed bed) and the
-// treeline lowering (°C of warm season) that opens an alpine/tundra belt.
-const vec4 V2_ZONE_WET[11]=vec4[11](
-  vec4(.27,.38,.18,0.),vec4(.40,.42,.28,0.),vec4(.28,.36,.20,.5),vec4(.36,.33,.22,1.),
-  vec4(.30,.40,.20,3.5),vec4(.42,.40,.27,2.),vec4(.42,.46,.27,0.),vec4(.30,.40,.20,0.),
-  vec4(.36,.42,.22,0.),vec4(.36,.56,.24,0.),vec4(.30,.29,.18,0.));
-// Geomorphic units of the open ground (terrainRenderV2Ground), as shares of the level unwooded ground:
-// x sand sea with dunes, y gravel plain, z rock pavement, w salt or clay pan. A zone of zeros skips the work.
-const vec4 V2_ZONE_UNITS[11]=vec4[11](
-  vec4(0.),vec4(0.,0.,.05,0.),vec4(0.),vec4(0.,.04,.08,0.),
-  vec4(0.,.06,.10,0.),vec4(0.,.14,.12,0.),vec4(0.,.05,0.,.04),vec4(.45,.30,.06,.03),
-  vec4(0.,0.,.05,.02),vec4(0.),vec4(0.));
-// Rock pavement colour (limestone pavement, lichen-covered blockfield, desert varnish, lateritic crust) and the
-// frost sorting of stony ground (polygons on level ground, stripes on slopes).
-const vec4 V2_ZONE_PAVEMENT[11]=vec4[11](
-  vec4(.45,.43,.40,0.),vec4(.63,.60,.53,0.),vec4(.45,.43,.40,0.),vec4(.34,.35,.33,.6),
-  vec4(.42,.42,.41,.8),vec4(.34,.33,.31,1.),vec4(.50,.46,.40,0.),vec4(.36,.31,.27,0.),
-  vec4(.45,.32,.24,0.),vec4(.45,.30,.22,0.),vec4(.40,.38,.34,0.));
-// Gravel plain colour and the strength of the pale sand washes in hollows.
-const vec4 V2_ZONE_GRAVEL[11]=vec4[11](
-  vec4(.50,.46,.40,0.),vec4(.66,.62,.54,0.),vec4(.50,.46,.40,0.),vec4(.58,.57,.54,0.),
-  vec4(.64,.63,.61,0.),vec4(.54,.53,.50,0.),vec4(.60,.55,.45,.25),vec4(.69,.61,.48,.8),
-  vec4(.60,.44,.32,.3),vec4(.50,.40,.30,0.),vec4(.45,.42,.36,0.));
-// Pan colour (salt pan, saline flat, clay pan) and amount of salt bloom.
-const vec4 V2_ZONE_PAN[11]=vec4[11](
-  vec4(.80,.78,.72,0.),vec4(.80,.78,.72,0.),vec4(.80,.78,.72,0.),vec4(.80,.78,.72,0.),
-  vec4(.80,.78,.72,0.),vec4(.80,.78,.72,0.),vec4(.76,.73,.66,.6),vec4(.85,.81,.72,1.),
-  vec4(.74,.67,.55,.12),vec4(.80,.78,.72,0.),vec4(.80,.78,.72,0.));
-bool v2Zoned(){return uMaterialZone>0&&uRenderV2>0;}
-int v2Zone(){return clamp(uMaterialZone-1,0,10);}
-${RENDER_V2_SEASON_GLSL}
-// Calendar edited in the appearance panel; uV2Calendar 0 keeps the zone tables.
-uniform int uV2Calendar;
-uniform vec4 uV2CalLeaf;
-uniform vec4 uV2CalIce;
-uniform vec4 uV2CalThaw;
-// x rain regime, y winter cold, z larch share, w seasonal colour strength.
-uniform vec4 uV2CalClimate;
-// x snow patchiness, y snow held by tree crowns.
-uniform vec4 uV2CalSnow;
-// A map without a zone follows the temperate year.
-int v2SeasonZone(){return uMaterialZone>0?clamp(uMaterialZone-1,0,10):0;}
-vec4 v2SeasonWeights(){
-  float at=fract(uV2Season)*4.;
-  return max(vec4(0.),1.-min(abs(vec4(at)-vec4(0.,1.,2.,3.)),abs(vec4(at)-vec4(4.,5.,6.,7.))));
-}
-vec3 v2SeasonHerb(){
-  int z=v2SeasonZone()*4;vec4 w=v2SeasonWeights();
-  vec3 herb=V2_SEASON_HERB[z]*w.x+V2_SEASON_HERB[z+1]*w.y+V2_SEASON_HERB[z+2]*w.z+V2_SEASON_HERB[z+3]*w.w;
-  return uV2Calendar==1?mix(vec3(1.),herb,uV2CalClimate.w):herb;
-}
-float v2SeasonLeaf(){return dot(uV2Calendar==1?uV2CalLeaf:V2_SEASON_LEAF[v2SeasonZone()],v2SeasonWeights());}
-float v2SeasonSeaIce(){return dot(uV2Calendar==1?uV2CalIce:V2_SEASON_ICE[v2SeasonZone()],v2SeasonWeights());}
-float v2SeasonSnowPatches(){return uV2Calendar==1?uV2CalSnow.x:.4;}
-// Snow held by tree crowns where the ground is snowy (calendar 'crownSnow'): 0 bare crowns, 1 heavily laden.
-float v2SeasonCrownSnow(){return uV2Calendar==1?uV2CalSnow.y:.7;}
-float v2SeasonWet(){return dot(V2_SEASON_WET[v2SeasonZone()],v2SeasonWeights());}
-float v2SeasonThaw(){return dot(uV2Calendar==1?uV2CalThaw:V2_SEASON_THAW[v2SeasonZone()],v2SeasonWeights());}
-vec3 v2SeasonClimate(){return uV2Calendar==1?uV2CalClimate.xyz:V2_SEASON_CLIMATE[v2SeasonZone()];}
-vec4 v2ZoneForest(vec4 f){
-  if(!v2Zoned())return f;
-  vec4 z=V2_ZONE_FOREST[v2Zone()];
-  // Arctic woody cover is low, wind-pruned spruce, including trees retained in town reserves.
-  float stature=v2Zone()==5?.35:1.;
-  return vec4(clamp(f.r*z.x,0.,1.),f.g*stature,mix(f.b,z.y,z.z),f.a);
-}
-`;

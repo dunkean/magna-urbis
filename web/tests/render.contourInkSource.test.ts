@@ -21,7 +21,7 @@ vi.mock('../src/render/contourRaster', async importOriginal => {
   };
 });
 vi.mock('../src/render/composition', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/composition')>()), contourDrawOf: () => ({ detail: 'fixed', sparse: false, opacity: 1 }) }));
-vi.mock('../../rust/bridge/fantasyTerrain', () => ({ isFantasyStyle: () => false }));
+vi.mock('../../rust/bridge/fantasyPainting', () => ({ isFantasyStyle: () => false }));
 vi.mock('../src/v2/terrainSettings', () => ({ effectiveTerrainSettings: vi.fn(() => ({ relief: 'hills' })) }));
 vi.mock('../src/render/terrainStyle', () => ({ terrainStyle: (_style: string, colors?: { contour: string }) => ({ palette: { contour: colors?.contour ?? '#987654', contourOpacity: 0.4, contourThinW: 1, contourIndexW: 1.6 } }) }));
 vi.mock('../src/render/cityContours', () => ({ cityContourPaths: vi.fn(), cityContourPathsPending: vi.fn(), cityContoursPending: () => 1 }));

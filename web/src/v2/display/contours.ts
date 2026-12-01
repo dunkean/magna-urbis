@@ -14,7 +14,7 @@ import { createContourInk, type ContourInkSource, type OverlayInk } from '../../
 import { terrainStyle } from '../../render/terrainStyle';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { effectiveTerrainSettings } from '../terrainSettings';
-import { isFantasyStyle } from '../../../../rust/bridge/fantasyTerrain';
+import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { contourDrawOf } from '../../render/composition';
 import type { Rect } from '../../render/tileindex';
 import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourPathsReady } from '../../render/cityContours';
@@ -150,14 +150,20 @@ export class ContourInk implements Contours {
   private platePaint?: { resolved: MapState['resolved']; tint: ContourTint };
 
   createLiveInk(gl: WebGL2RenderingContext): OverlayInk | undefined {
-    if (!this.map.resolved?.ground.contours) return undefined;
-    if (contourDrawOf(this.map.resolved?.composition.recipe).detail !== 'fixed') return undefined;
+    if (!this.map.resolved?.ground.contours || contourDrawOf(this.map.resolved?.composition.recipe).detail !== 'fixed') {
+      this.releaseLiveInk(gl);
+      return undefined;
+    }
     let ink = this.liveInks.get(gl);
     if (!ink) {
       ink = createContourInk(gl, () => this.liveSource());
       if (ink) this.liveInks.set(gl, ink);
     }
     return ink;
+  }
+  releaseLiveInk(gl: WebGL2RenderingContext): void {
+    this.liveInks.get(gl)?.dispose();
+    this.liveInks.delete(gl);
   }
   private liveSource(): ContourInkSource | null | undefined {
     const previous = this.liveAppearance;

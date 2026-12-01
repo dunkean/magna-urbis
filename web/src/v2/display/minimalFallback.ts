@@ -1,0 +1,126 @@
+/** Retained flat geometry keeps the map readable when a browser cannot provide usable WebGL2. */
+import { registerMessages, translate } from '../i18n';
+import { isLanguage } from '../languages';
+import { minimalFeatures } from '../minimalFeatures';
+import type { RenderScene } from '../renderScene';
+import type { MinimalFeature, MinimalPoint } from '../../render/flatMapGeometry';
+import type { View } from '../../render/view';
+
+const message = 'WebGL2 is unavailable. Showing the simplified Canvas 2D map.';
+registerMessages({ [message]: { en: message, fr: 'WebGL2 est indisponible. Affichage de la carte simplifiée en Canvas 2D.' } });
+
+function createFallbackSurface(host: HTMLElement) {
+  const canvas = document.createElement('canvas');
+  const notice = document.createElement('div');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+  canvas.setAttribute('aria-hidden', 'true');
+  notice.className = 'glass';
+  notice.style.cssText = 'position:absolute;top:.75rem;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:.4rem .8rem;text-align:center';
+  notice.setAttribute('role', 'status');
+  return {
+    draw(w: number, h: number, dpr: number, paint: (ctx: CanvasRenderingContext2D) => void): void {
+      const current = document.documentElement.lang;
+      const text = translate(message, isLanguage(current) ? current : undefined);
+      if (notice.textContent !== text) notice.textContent = text;
+      if (!canvas.parentNode) host.append(canvas, notice);
+      dpr = Math.min(dpr, 1.5);
+      const width = Math.max(1, Math.round(w * dpr)),
+        height = Math.max(1, Math.round(h * dpr));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      paint(ctx);
+    },
+    leave(): void {
+      canvas.remove();
+      notice.remove();
+      canvas.width = canvas.height = 0;
+    },
+  };
+}
+
+const styles = { water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' } } satisfies Record<string, { fill?: string; stroke?: string }>;
+type Ink = keyof typeof styles;
+const inks = Object.keys(styles) as Ink[];
+
+function trace(path: Path2D, points: readonly MinimalPoint[], closed: boolean): void {
+  if (!points.length) return;
+  path.moveTo(points[0].x, points[0].y);
+  for (const { x, y } of points.slice(1)) path.lineTo(x, y);
+  if (closed) path.closePath();
+}
+
+export class MinimalFallback {
+  private size = 0;
+  private places: { name: string; point: MinimalPoint }[] = [];
+  private readonly surface: ReturnType<typeof createFallbackSurface>;
+  private scene?: RenderScene;
+  private paths: Record<Ink, Path2D> = { water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
+
+  constructor(host: HTMLElement) {
+    this.surface = createFallbackSurface(host);
+  }
+
+  drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number): void {
+    if (this.scene !== scene) {
+      this.scene = scene;
+      const names = new Map(scene.names?.entries.map(name => [name.id, name.text]));
+      const places = (scene.settlements ?? []).flatMap(place => {
+        const name = names.get('settlement:' + place.key) ?? place.name;
+        return name ? [{ name, point: place.core ?? place.center }] : [];
+      });
+      if (!places.length && scene.names?.town && scene.world.site) places.push({ name: scene.names.town, point: scene.world.site.center });
+      this.setMap(scene.world.mapSize, minimalFeatures(scene.world, scene), places);
+    }
+    this.draw(view, w, h, dpr);
+  }
+
+  setMap(size: number, features: Iterable<MinimalFeature>, places: { name: string; point: MinimalPoint }[] = []): void {
+    this.size = size;
+    this.places = places;
+    for (const key of inks) this.paths[key] = new Path2D();
+    for (const { layer, points, holes, closed } of features) {
+      const ink = layer === 'water' || layer === 'river' ? layer : /^(major|minor|path|streetMajor|streetMinor)$/.test(layer) ? 'road' : layer === 'building' || layer === 'landmark' ? 'building' : undefined;
+      if (!ink) continue;
+      trace(this.paths[ink], points, !!closed);
+      for (const hole of holes ?? []) trace(this.paths[ink], hole, true);
+    }
+  }
+
+  draw(view: View, w: number, h: number, dpr: number): void {
+    this.surface.draw(w, h, dpr, ctx => {
+      ctx.fillStyle = '#edece5';
+      ctx.fillRect(0, 0, w, h);
+      const scale = view.scale,
+        x = w / 2 - view.cx * scale,
+        y = h / 2 - view.cy * scale;
+      ctx.save();
+      ctx.transform(scale, 0, 0, scale, x, y);
+      ctx.beginPath();
+      ctx.rect(0, 0, this.size, this.size);
+      ctx.clip();
+      ctx.fillStyle = '#e2e8d6';
+      ctx.fillRect(0, 0, this.size, this.size);
+      ctx.fillStyle = styles.water.fill;
+      ctx.fill(this.paths.water, 'evenodd');
+      ctx.fill(this.paths.river);
+      ctx.lineWidth = 1.25 / scale;
+      ctx.strokeStyle = styles.road.stroke;
+      ctx.stroke(this.paths.road);
+      ctx.lineWidth = 0.85 / scale;
+      ctx.strokeStyle = styles.building.stroke;
+      ctx.stroke(this.paths.building);
+      ctx.restore();
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#30362d';
+      for (const { point, name } of this.places) ctx.fillText(name, point.x * scale + x, point.y * scale + y - 5);
+    });
+  }
+
+  leave(): void {
+    this.surface.leave();
+  }
+}

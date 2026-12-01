@@ -42,10 +42,8 @@ import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, wit
 import { crownClumpMode } from '../../src/render/crownClumpAtlas';
 import { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, RENDER_SECTION_FIELDS, compositionMessages, renderControlFields } from '../../src/ui/compositionControls';
 import { passKeys } from '../../src/v2/passes/pass';
-import { FallbackGround } from '../../src/ui/terrain/fallbackGround';
 import { DISPLAY_QUALITIES, displayQualityFor, displayQualityUniform, onDisplayQualityChange, setDisplayQualityPreference, setDisplayAppearanceQuality } from '../../src/render/displayQuality';
 import { StepwisePaint } from '../../src/render/stepwisePaint';
-import { drawFantasyRaster, suspendFantasyRaster, KEEP_NONE, type FantasyRaster } from '../../src/ui/fantasyRaster';
 import { STRUCTURE_ROLES } from '../../src/render/groundBlend';
 import { streetColors } from '../../src/render/city/gl/styleTables';
 import { CROSSINGS } from '../../src/render/city/look';
@@ -194,118 +192,9 @@ describe('shared live tile filling', () => {
       vi.unstubAllGlobals();
     }
   });
-  it('draws the Illustrated wash without visiting stamps or planning vegetation', () => {
-    const drawImage = vi.fn(),
-      restore = vi.fn();
-    const ctx = { save() {}, restore, beginPath() {}, rect() {}, clip() {}, drawImage } as unknown as CanvasRenderingContext2D;
-    const raster = {
-      painting: {
-        frame: { x: 0, y: 0, width: 100 },
-        get stamps() {
-          throw new Error('Wash visited stamps');
-        },
-      },
-      wash: {},
-      fields: [],
-    } as unknown as FantasyRaster;
-    drawFantasyRaster(ctx, raster, { minX: 0, minY: 0, maxX: 100, maxY: 100 }, 0.1, KEEP_NONE);
-    expect(drawImage).toHaveBeenCalledOnce();
-    expect(restore).toHaveBeenCalledOnce();
-  });
-  it('fills close Illustrated tiles centre first and cancels an unfinished stamp batch', () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let id = 0,
-      clock = 0;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-      frames.set(++id, callback);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (frame: number) => frames.delete(frame));
-    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
-    const targets: TileCanvas[] = [],
-      transforms: number[][] = [];
-    class TileCanvas {
-      constructor(
-        public width: number,
-        public height: number,
-      ) {
-        targets.push(this);
-      }
-      getContext() {
-        return {
-          imageSmoothingQuality: '',
-          setTransform: (...args: number[]) => transforms.push(args),
-          beginPath() {},
-          rect() {},
-          clip() {},
-          drawImage() {
-            clock += 10;
-          },
-        };
-      }
-    }
-    vi.stubGlobal('OffscreenCanvas', TileCanvas);
-    vi.stubGlobal('HTMLCanvasElement', class {});
-    const ctx = { save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, setTransform() {}, drawImage: vi.fn(), getTransform: () => ({ a: 8, b: 0, c: 0, d: 8, e: 0, f: 0 }) } as unknown as CanvasRenderingContext2D;
-    const stamp = { x: 48, y: 48, width: 20, brush: 0, flip: false, opacity: 1 };
-    const raster = {
-      painting: { frame: { x: 0, y: 0, width: 1000 }, stamps: [stamp], library: { offsets: [0], variants: 1, frames: [{ family: 'pines', rect: [0, 0, 10, 10] }] } },
-      images: new Map([['pines', {}]]),
-      heights: new Float32Array([20]),
-      up: 20,
-      down: 1,
-      half: 10,
-      fields: [],
-      tiles: new Map(),
-      onTiles: vi.fn(),
-    } as unknown as FantasyRaster;
-    try {
-      drawFantasyRaster(ctx, raster, { minX: 0, minY: 0, maxX: 96, maxY: 96 }, 8, undefined, false, false, true, true);
-      expect(targets).toHaveLength(0);
-      expect(ctx.drawImage).not.toHaveBeenCalled();
-      const [frame, callback] = frames.entries().next().value!;
-      frames.delete(frame);
-      callback(clock);
-      expect(targets).toHaveLength(1);
-      expect(transforms[0]).toEqual([8, 0, 0, 8, -254, -254]);
-      expect(raster.onTiles).not.toHaveBeenCalled();
-      suspendFantasyRaster(raster);
-      expect(targets[0].width).toBe(0);
-      expect(frames.size).toBe(0);
-    } finally {
-      suspendFantasyRaster(raster);
-      now.mockRestore();
-      vi.unstubAllGlobals();
-    }
-  });
-  it('finishes exact Illustrated captures, including missing fine vegetation, synchronously', () => {
-    const fine = vi.fn(() => [{ x: 100, y: 100, width: 4, height: 4, brush: 0, flip: false, opacity: 1 }]);
-    const raster = {
-      painting: { stamps: [], fine, treeWidth: 4, library: { offsets: [0], variants: 1, frames: [{ family: 'pines', aspect: 1, rect: [0, 0, 10, 10] }] } },
-      images: new Map([['pines', {}]]),
-      heights: new Float32Array(),
-      up: 0,
-      down: 0,
-      half: 0,
-      tiles: new Map(),
-      fields: [],
-    } as unknown as FantasyRaster;
-    const ctx = { save() {}, restore() {}, drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
-    drawFantasyRaster(ctx, raster, { minX: 99, minY: 99, maxX: 101, maxY: 101 }, 1, undefined, false, true, false);
-    expect(fine).toHaveBeenCalledOnce();
-    expect(ctx.drawImage).toHaveBeenCalledOnce();
-    expect(raster.tiles.size).toBe(1);
-  });
 });
 
 describe('V2 city generation and display', () => {
-  it('exposes Minimal only where the independent shared painter is wired', () => {
-    expect(read('../../src/v2/minimalRenderer.ts')).toContain("from '../render/minimalMap'");
-    const client = read('../../src/v2/client.ts');
-    expect(client).toContain("minimalAppearance?.path === 'minimal'");
-    expect(client).toContain("this.resolve(settings, world, true).path !== 'minimal'");
-  });
-
   it('budgets shared 3D preparation by frame, prioritises near work and cancels stale inputs', async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let serial = 0,
@@ -373,29 +262,6 @@ describe('V2 city generation and display', () => {
     expect(step.value.length).toBeGreaterThan(0);
     expect(step.value).toEqual(buildNearTrees(inputs, view));
     for (let i = 0; i < step.value.length; i += 12) expect(step.value[i]).toBeGreaterThanOrEqual(40);
-  });
-
-  it('moves the fallback ground painted at rest while the view moves, and paints it again at rest', () => {
-    const canvas = { style: {} } as HTMLCanvasElement,
-      ground = new FallbackGround();
-    let paints = 0;
-    const paint = (): boolean => {
-      paints++;
-      return true;
-    };
-    const view = { cx: 0, cy: 0, scale: 1 };
-    ground.present(canvas, view, 1000, 800, 2, false, paint);
-    // However far the view moves, the picture follows it by a transform: no paint until the view rests.
-    for (let x = 1; x <= 600; x += 10) ground.present(canvas, { ...view, cx: x }, 1000, 800, 2, true, paint);
-    ground.present(canvas, { cx: 591, cy: 0, scale: 0.25 }, 1000, 800, 2, true, paint);
-    expect(paints).toBe(1);
-    expect(canvas.style.transform).toBe('translate(-147.75px,0px) scale(0.25)');
-    ground.present(canvas, { ...view, cx: 500 }, 1000, 800, 2, false, paint);
-    expect(paints).toBe(2);
-    expect(canvas.style.transform).toBe('');
-    ground.invalidate(canvas); // A capture, a world tile or a changed input invalidates the picture.
-    ground.present(canvas, { ...view, cx: 501 }, 1000, 800, 2, true, paint);
-    expect(paints).toBe(3);
   });
 
   it('shares browser display choices while captures always retain full quality', () => {
@@ -794,23 +660,6 @@ describe('V2 city generation and display', () => {
     expect(townPlanSwitches('minimal')).toEqual(['districts', 'blocks', 'parcels']);
   });
 
-  it('shares drawCity options between immediate and incremental painting', () => {
-    const v2 = read('../../src/v2/nativeCityMap.ts');
-    expect(v2).toContain('cityBuildingAppearance(');
-    // The V2 paints at once (drawCity) or, for its live town layer, in steps (drawCitySteps): one set of options for both.
-    expect(v2).toContain('const options = cityDrawOptions({');
-    expect(v2).toContain('drawCity(ctx, entry.plan, options)');
-    expect(v2).toContain('drawCitySteps(ctx, entry.plan, options)');
-  });
-
-  it('passes the coastal swell option of the resolved water to the ground renderer', () => {
-    expect(read('../../src/v2/display/groundProducts.ts')).toContain('coastWaves: r.composition.networks.water.waves');
-  });
-
-  it('passes the crown detail option of the resolved vegetation to the ground renderer', () => {
-    expect(read('../../src/v2/display/groundProducts.ts')).toContain('crownDetail: r.composition.vegetation.crownDetail');
-  });
-
   it('resolves the crown detail to off by default, keeps it across presets, and keeps the three values', () => {
     expect(DEFAULT_CROWN_DETAIL).toBe('plain');
     const caps = { nativeCities: true, parcels: true, ruralLanduse: true, urbanLanduse: true, buildings: true };
@@ -1204,13 +1053,12 @@ describe('V2 city generation and display', () => {
 
   it('invalidates forest occupation with the city once, without a second city-pass upload', () => {
     const r = resolveStyle({ style: 'parchment', composition: presetComposition('satellite') }, {} as never, { nativeCities: true }, 'view2d');
-    const input = { r, revisions: { terrain: 1, roads: 1, landuse: 1, settlements: 1, names: 1, cities: { a: 1 } }, layers: {}, mode: 'gpu' as const, effective: '', forestEffective: '', worldSig: '' };
-    expect(passKeys({ ...input, revisions: { ...input.revisions, cities: { a: 2 } } }).forest).not.toBe(passKeys(input).forest);
+    const input = { r, revisions: { terrain: 1, roads: 1, landuse: 1, settlements: 1, names: 1, cities: { a: 1 } }, layers: {}, effective: '', forestEffective: '', worldSig: '' };
+    expect(passKeys({ ...input, revisions: { ...input.revisions, cities: { a: 2 } } }).terrainLook).not.toBe(passKeys(input).terrainLook);
     const town = read('../../src/v2/display/townProducts.ts');
     expect(town.slice(town.indexOf('async cityPass()'))).not.toContain('forestPass()');
     const ground = read('../../src/v2/display/groundProducts.ts');
-    expect(ground).toContain('patchBackgroundCapture(image,');
-    expect(ground).toContain('this.backgroundImage ??= gpu.captureMap(1024)');
+    expect(ground).toContain('this.groundOccupationProducts().full');
   });
 });
 
@@ -1235,7 +1083,7 @@ describe('retained city environment parity', () => {
         expect(city3dPlanOptions(resolve(ambience, 'view3d')).appearance.lightsOn).toBe(building.lightsOn);
       }
     }
-    for (const file of ['../../src/v2/display/groundProducts.ts', '../../src/v2/urban3d.ts']) expect(read(file)).toContain('...underdarkSceneLook(');
+    for (const file of ['../../src/v2/display/groundProducts.ts', '../../src/v2/urban3d.ts']) expect(read(file)).toContain('underdarkSceneLook(');
   });
 
   it('keeps water independent from streets and retains the decor vectors', () => {
@@ -1341,9 +1189,6 @@ describe('retained city environment parity', () => {
   it('shares grove seating and instance templates across the display passes', () => {
     expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(cityCanopy(layouts, source?.buildings), heightAt)');
     expect(read('../../src/render/cityGrove.ts')).toContain('const steps = city3dCanopySteps(canopy, heightAt)');
-  });
-  it('preserves the land-sea boundary through height refinement', () => {
-    expect(read('../../src/ui/terrain/gl/shaders.ts')).toContain('s.x = shoreH > 0.0 ? max(s.x, min(shoreH, 0.05)) : min(s.x, shoreH);');
   });
 });
 

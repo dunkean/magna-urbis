@@ -1,7 +1,6 @@
 /** Settings › compute and rendering backends. Shows what this machine can do and what each
  * generation actually used; unavailable choices stay visible, disabled, with the reason. */
 import { detectPlatform, loopbackServer, runtimeOptions, type PlatformCapabilities } from './platform';
-import { getRenderMode, setRenderMode, onRenderMode, type RenderMode, type RenderStats } from '../render/renderMode';
 import { registerMessages, setText, translate, onLanguageChange } from './i18n';
 import type { World } from '../gen/types';
 import { executionOverview } from './executionOverview';
@@ -33,7 +32,6 @@ export interface BackendStatus {
   python: { available: boolean; server: string; loaded: boolean; message?: string; error?: string };
   /** Native neural service (:8792), probed in the local profile and on desktop only. */
   nativeNeural?: { available: boolean; server: string; error?: string };
-  render: { mode: RenderMode; path?: 'gpu' | 'cpu'; reason?: string };
 }
 const copy = (en: string, fr: string) => {
   registerMessages({ [en]: { en, fr } });
@@ -56,17 +54,18 @@ const T = {
   balanced: copy('Balanced', 'Équilibré'),
   high: copy('High', 'Élevé'),
   journal: copy('Copy the device journal', 'Copier le journal de l’appareil'),
-  journalHelp: copy('What this page did on this device lately (graphics contexts, performance level, errors), for a bug report. No map content.', 'Ce que cette page a fait récemment sur cet appareil (contextes graphiques, niveau de performance, erreurs), pour un rapport de bogue. Aucun contenu de carte.'),
+  journalHelp: copy(
+    'What this page did on this device lately (graphics contexts, performance level, errors), for a bug report. No map content.',
+    'Ce que cette page a fait récemment sur cet appareil (contextes graphiques, niveau de performance, erreurs), pour un rapport de bogue. Aucun contenu de carte.',
+  ),
   journalCopied: copy('Journal copied.', 'Journal copié.'),
   performanceHelp: copy('Higher levels draw sharper and richer maps; lower levels keep navigation fluid.', 'Les niveaux élevés dessinent des cartes plus nettes et plus riches ; les niveaux bas gardent une navigation fluide.'),
   browser: copy('Compute in this browser', 'Calcul dans ce navigateur'),
   local: copy('Local services', 'Services locaux'),
-  drawing: copy('Map rendering', 'Rendu de la carte'),
   wasm: copy('Rust / WASM', 'Rust / WASM'),
   webgpu: copy('WebGPU', 'WebGPU'),
   native: copy('Native Rust engine', 'Moteur Rust natif'),
   python: copy('Python neural server', 'Serveur neuronal Python'),
-  render: copy('Render path', 'Chemin de rendu'),
   available: copy('Available', 'Disponible'),
   unavailable: copy('Unavailable', 'Indisponible'),
   online: copy('Online', 'En ligne'),
@@ -82,9 +81,6 @@ const T = {
   auto: copy('Automatic', 'Automatique'),
   isolation: copy('Needs cross-origin isolation (COOP / COEP headers or the coi service worker). This page is not isolated.', 'Nécessite l’isolation cross-origin (en-têtes COOP / COEP ou service worker coi). Cette page n’est pas isolée.'),
   noGpu: copy('No WebGPU adapter: the browser or driver does not expose one. CPU generation stays available.', 'Aucun adaptateur WebGPU : le navigateur ou le pilote n’en expose pas. Le calcul CPU reste disponible.'),
-  gpuMode: copy('GPU · WebGL2 everywhere possible', 'GPU · WebGL2 partout où c’est possible'),
-  cpuMode: copy('CPU · Canvas 2D', 'CPU · Canvas 2D'),
-  autoMode: copy('Automatic', 'Automatique'),
   noNative: copy('No Magna Urbis Rust service answered on this address. Start it with npm run dev:v2:local.', 'Aucun service Rust Magna Urbis ne répond à cette adresse. Lancez-le avec npm run dev:v2:local.'),
   noPython: copy('No Python/CUDA neural service answered on this address (npm run neural:python).', 'Aucun service neuronal Python/CUDA ne répond à cette adresse (npm run neural:python).'),
   execution: copy('Next execution', 'Prochaine exécution'),
@@ -118,16 +114,10 @@ const T = {
   uNative: copy('Rust · native service', 'Rust · service natif'),
   refresh: copy('Check again', 'Vérifier à nouveau'),
   cores: copy('{n} logical cores', '{n} cœurs logiques'),
-  lastPath: copy('Last frame: {path}', 'Dernière image : {path}'),
   used: copy('The log of each generation records the backend actually used.', 'Le journal de chaque génération indique le moteur réellement utilisé.'),
 };
 /** The Auto entry names the level in use. */
-const AUTO_LEVEL: Record<PerformanceLevel, string> = {
-  minimal: copy('Auto · Minimal', 'Auto · Minimal'),
-  economy: copy('Auto · Economy', 'Auto · Économie'),
-  balanced: copy('Auto · Balanced', 'Auto · Équilibré'),
-  high: copy('Auto · High', 'Auto · Élevé'),
-};
+const AUTO_LEVEL: Record<PerformanceLevel, string> = { minimal: copy('Auto · Minimal', 'Auto · Minimal'), economy: copy('Auto · Economy', 'Auto · Économie'), balanced: copy('Auto · Balanced', 'Auto · Équilibré'), high: copy('Auto · High', 'Auto · Élevé') };
 const OVERVIEW = {
   title: copy('Processes & engines', 'Traitements et moteurs'),
   process: copy('Process', 'Traitement'),
@@ -197,7 +187,6 @@ let status: BackendStatus = {
   threads: readThreads(),
   native: { available: false, server: 'http://127.0.0.1:8791', capabilities: [] },
   python: { available: false, server: 'http://127.0.0.1:8793', loaded: false },
-  render: { mode: getRenderMode() },
 };
 let advancedOpen = false;
 const listeners = new Set<(status: BackendStatus) => void>();
@@ -232,7 +221,6 @@ export async function refreshBackends(bindings: SettingsPanelBindings): Promise<
     listeners.forEach(listener => listener(status));
   };
   caps = await detectPlatform({ profile: local ? 'local' : 'web', probePython, localServer, pythonServer, neuralServer: settings?.runtime?.neuralServer, onProgress: event => bindings.log(event.message), onLateGpu });
-  const stats = (window as unknown as { magnaRenderStats?: RenderStats }).magnaRenderStats;
   status = {
     ...status,
     checked: true,
@@ -246,7 +234,6 @@ export async function refreshBackends(bindings: SettingsPanelBindings): Promise<
     native: { available: caps.local.available, server: caps.local.server, capabilities: caps.local.capabilities, error: caps.local.error },
     python: { available: caps.python.available, server: caps.python.server, loaded: caps.python.loaded, message: caps.python.message, error: caps.python.error },
     nativeNeural: local ? { ...caps.nativeNeural } : undefined,
-    render: { mode: getRenderMode(), path: stats?.path, reason: stats?.reason },
   };
   listeners.forEach(listener => listener(status));
   return status;
@@ -509,8 +496,7 @@ export function mountSettingsPanel(host: HTMLElement, bindings: SettingsPanelBin
         setText(th, label);
         head.append(th);
       }
-      const body = table.createTBody(),
-        stats = (window as unknown as { magnaRenderStats?: RenderStats }).magnaRenderStats;
+      const body = table.createTBody();
       const human = (value: string) => {
         if (BACKEND_LABELS[value]) return translate(BACKEND_LABELS[value]);
         let label = translate(value);
@@ -520,7 +506,7 @@ export function mountSettingsPanel(host: HTMLElement, bindings: SettingsPanelBin
           .map(part => translate(part))
           .join(' · ');
       };
-      for (const route of executionOverview(settings, bindings.getWorld?.(), stats?.path)) {
+      for (const route of executionOverview(settings, bindings.getWorld?.())) {
         const tr = body.insertRow();
         tr.dataset.process = route.process;
         for (const value of [route.process, route.configured, route.actual ?? (bindings.getWorld?.() ? 'Not recorded' : OVERVIEW.none)]) {
@@ -608,32 +594,6 @@ export function mountSettingsPanel(host: HTMLElement, bindings: SettingsPanelBin
         s.servicesChecked ? (s.python.available ? T.online : T.offline) : T.notChecked,
         s.python.available ? `${s.python.server} · ${translate(s.python.message ?? (s.python.loaded ? 'models loaded' : 'CUDA'))}` : s.servicesChecked ? `${s.python.server} · ${translate(T.noPython)}` : s.python.server,
       );
-    section(T.drawing);
-    const renderControl = document.createElement('div');
-    renderControl.className = 'backend-control';
-    const renderLabel = document.createElement('label');
-    renderLabel.htmlFor = 'settings-render-mode';
-    setText(renderLabel, T.render);
-    const renderSelect = select(
-      'settings-render-mode',
-      getRenderMode(),
-      [
-        ['auto', T.autoMode, undefined],
-        ['gpu', T.gpuMode, undefined],
-        ['cpu', T.cpuMode, undefined],
-      ],
-      value => setRenderMode(value as RenderMode),
-    );
-    renderControl.append(renderLabel, renderSelect);
-    const stats = (window as unknown as { magnaRenderStats?: RenderStats }).magnaRenderStats;
-    row(
-      stats?.path === 'gpu' || getRenderMode() === 'gpu' ? 'backend-gpu' : 'backend-cpu',
-      T.render,
-      'ok',
-      T.active,
-      stats ? translate(T.lastPath).replace('{path}', `${stats.path}${stats.reason ? ` (${stats.reason})` : ''} · ${stats.drawCalls} draw calls`) : `render=${getRenderMode()}`,
-      renderControl,
-    );
     const note = document.createElement('p');
     note.className = 'hint';
     setText(note, T.used);
@@ -646,7 +606,6 @@ export function mountSettingsPanel(host: HTMLElement, bindings: SettingsPanelBin
     host.append(again);
   };
   onBackendStatus(render);
-  onRenderMode(render);
   onLanguageChange(render);
   onUnitsChange(() => {
     const select = host.querySelector<HTMLSelectElement>('#units-select');

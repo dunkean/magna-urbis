@@ -19,6 +19,8 @@ function glProbe() {
     getUniformLocation: (_program: unknown, name: string) => name,
     uniform4f: vi.fn(),
     texImage2D: vi.fn(),
+    texStorage2D: vi.fn(),
+    texSubImage2D: vi.fn(),
     generateMipmap: vi.fn(),
     texParameteri: vi.fn(),
     deleteTexture: vi.fn(),
@@ -38,10 +40,10 @@ function glProbe() {
 }
 
 function plate(worldSize = 8192) {
-  const getContext = vi.fn(() => ({ setTransform() {} }));
+  const getContext = vi.fn(() => ({ setTransform() {}, getImageData: () => ({ data: new Uint8ClampedArray([19, 63, 0, 255]) }) }));
   vi.stubGlobal('document', { createElement: () => ({ getContext }) });
   const result = contourRaster({ width: worldSize }, { thin: '', index: '' }, { contourIndexW: 1.6 }, true);
-  expect(getContext).toHaveBeenCalledWith('2d', { alpha: false });
+  expect(getContext).toHaveBeenCalledWith('2d', { alpha: false, willReadFrequently: true });
   return result;
 }
 
@@ -63,7 +65,7 @@ function bake(raster: LiveRasterizer, list: DisplayList) {
   raster.releaseBaked(baked);
 }
 
-it('keeps the 8192-square coverage plate between tilted band bakes under the existing texture budget', () => {
+it('shares one immutable coverage plate across ink and tilted band bakes', () => {
   const produced = plate();
   function uploads(coverage: ContourRaster) {
     const { gl, calls } = glProbe();
@@ -79,7 +81,7 @@ it('keeps the 8192-square coverage plate between tilted band bakes under the exi
         bake(drape, band(undefined, image(32)));
         bake(drape, band(coverage, image(32)));
       }
-      return { count: calls.texImage2D.mock.calls.filter(args => args[5] === coverage.canvas).length, inkTextureBytes };
+      return { count: calls.texImage2D.mock.calls.filter(args => args[5] === coverage.canvas).length + calls.texStorage2D.mock.calls.filter(args => args[2] === gl.RG8).length, inkTextureBytes };
     } finally {
       ink.dispose();
       drape.dispose();
@@ -87,7 +89,7 @@ it('keeps the 8192-square coverage plate between tilted band bakes under the exi
   }
   // Same-sized untagged source follows the original mipmapped RGBA path and reproduces all seven uploads.
   expect(uploads({ ...produced, canvas: image(8192) })).toEqual({ count: 7, inkTextureBytes: Math.ceil(8192 ** 2 * 4 * 4 / 3) });
-  expect(uploads(produced)).toEqual({ count: 2, inkTextureBytes: Math.ceil(8192 ** 2 * 2 * 4 / 3) });
+  expect(uploads(produced)).toEqual({ count: 1, inkTextureBytes: Math.ceil(8192 ** 2 * 2 * 4 / 3) });
 });
 
 it('keeps ordinary and contour draws of the same source lossless in either order', () => {
@@ -105,14 +107,15 @@ it('keeps ordinary and contour draws of the same source lossless in either order
     const list = recorder.finish();
     expect(raster.warm()).toBe(true);
     raster.prepare(list);
-    expect(calls.texImage2D.mock.calls).toEqual([
-      [gl.TEXTURE_2D, 0, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, produced.canvas],
-      [gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ordinary],
-    ]);
+    expect(calls.texImage2D.mock.calls).toEqual([[gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ordinary]]);
+    expect(calls.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 12, gl.RG8, 2048, 2048);
+    expect(calls.texSubImage2D).toHaveBeenCalledTimes(8);
+    expect(calls.texSubImage2D.mock.calls.map(args => [args[3], args[5], args[8].byteLength])).toEqual(Array.from({ length: 8 }, (_, i) => [i * 256, 256, 1024 ** 2]));
+    expect([...calls.texSubImage2D.mock.calls[0][8].subarray(0, 2)]).toEqual([19, 63]);
     expect(calls.generateMipmap).toHaveBeenCalledTimes(2);
     expect(calls.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     replay(raster, list);
-    expect(calls.texImage2D).toHaveBeenCalledTimes(2);
+    expect(calls.texImage2D).toHaveBeenCalledOnce();
     expect(calls.uniform4f).toHaveBeenCalledWith('uContourTint', ...tint.rgba);
     expect(raster.liveTally()).toMatchObject({ late: 0, sprite: 8 });
   } finally {
@@ -130,20 +133,21 @@ it('evicts coverage under pressure and uploads it afresh after context loss and 
   try {
     raster.prepare(list);
     other.prepare(list);
-    expect(first.calls.texImage2D).toHaveBeenCalledOnce();
-    expect(second.calls.texImage2D).toHaveBeenCalledOnce();
+    const uploads = (probe: ReturnType<typeof glProbe>) => probe.calls.texStorage2D.mock.calls.filter(args => args[2] === probe.gl.RG8).length;
+    expect(uploads(first)).toBe(1);
+    expect(uploads(second)).toBe(1);
     replay(raster, band()); // Advance past the plate's last use.
     raster.prepare(band(undefined, image(6144)));
     expect(first.calls.deleteTexture).toHaveBeenCalledTimes(1);
     raster.prepare(list);
-    expect(first.calls.texImage2D.mock.calls.filter(args => args[5] === coverage.canvas)).toHaveLength(2);
+    expect(uploads(first)).toBe(2);
     raster.dropContext();
     expect(first.calls.deleteTexture).toHaveBeenCalledTimes(1);
     expect(raster.bytes()).toBe(0);
     raster.prepare(list);
-    expect(first.calls.texImage2D.mock.calls.filter(args => args[5] === coverage.canvas)).toHaveLength(3);
+    expect(uploads(first)).toBe(3);
     other.prepare(list);
-    expect(second.calls.texImage2D).toHaveBeenCalledOnce();
+    expect(uploads(second)).toBe(1);
   } finally {
     raster.dispose();
     other.dispose();

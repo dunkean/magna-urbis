@@ -5,20 +5,15 @@
  * GPU resources. The cost of a frame must not depend on the amount of map content: no Canvas 2D drawing, no
  * canvas-to-canvas copy, no per-frame upload proportional to the data, no per-frame allocation proportional to it.
  *
- *   ground  : baked world-space tiles of the terrain material (render/live/groundLayer.ts)
- *   overlay : the cartography overlay, retained display lists replayed in this context (CanvasRenderer.createLiveLayer)
+ *   ground  : world-space Rust material tiles (render/live/groundLayer.ts)
+ *   overlay : retained cartography display lists (render/retainedCartography.ts)
  *   city    : town meshes (NativeCityMap.createLiveLayer)
  *   buildings, trees : the volumes of a tilted frame (render/world/volumes.ts); they draw nothing in the top view
  *   cave    : the roof and the mushrooms of the Underdark in a tilted frame (render/world/caveLayer.ts)
  *   text    : names and symbols from a glyph atlas (render/live/textLayer.ts)
  *
- * The compositor (render/live/compositor.ts) owns the canvas, the context, the frame, the isolated group target and
- * the stand-ins. Each layer is written by one owner against this file only; the compositor never reaches into a layer.
- *
- * The exact renderers (tiles, Canvas 2D town, placed text) paint what must be exact by definition (captures, exports,
- * sheets, the miniature, the 3D drape) and, in the view at rest, a layer whose live layer does not answer `restExact`.
- * A layer that is not `ready` is shown by its stand-in: the last exact raster of that layer, uploaded once and moved
- * with the view.
+ * The compositor owns the context, canvas, scene framebuffer and isolated group target. Live layers supply the
+ * contents for moving, settled and captured frames. The compositor calls `work` to advance preparation of a layer.
  *
  * GL rules for every layer:
  *  - The context is shared. On entry of `draw` and `work` the state is the one `resetLiveState` sets; a layer sets
@@ -118,8 +113,7 @@ export interface LiveLayer {
   readonly drape?: DrapeSource;
   /** Group opacity 0..1 of an isolated layer (default 1). Read per frame. */
   opacity?(): number;
-  /** True when `draw` can show the layer for this frame from data already on the GPU. False: the compositor shows the
-   * layer's stand-in and keeps calling `work`. Must be cheap (no allocation). */
+  /** True when `draw` can show the layer from data already on the GPU. Keep this check allocation-free. */
   ready(frame: LiveFrame): boolean;
   /** Draws the layer. Only called when `ready(frame)` returned true for the same frame. */
   draw(frame: LiveFrame): void;
@@ -169,22 +163,7 @@ export function resetLiveState(gl: WebGL2RenderingContext, target: WebGLFramebuf
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Ground: baked tiles (owner: the ground stream; ui/terrainGl.ts, ui/terrainGpu.ts, render/live/groundLayer.ts)
-// ---------------------------------------------------------------------------------------------------------------------
-
-/** What the terrain renderers (TerrainGl, TerrainGpu) add for the live ground. */
-export interface GroundTileRevision {
-  contentRevision(): number;
-  contentChanges?(since: number): readonly Rect4[] | undefined;
-}
-
-export interface RasterGroundTiles extends GroundTileRevision {
-  /** Renders the complete ground of the world square `box` (map metres; it may reach past the map) at `px` x `px`
-   * device pixels, with the look, water, forest and season of the live 2D map and the detail level of that density
-   * (`px / (box.maxX - box.minX)` device pixels per metre), into a surface that can be uploaded with `texImage2D` in
-   * the same task. Undefined when the renderer cannot draw now (programs compiling, device lost). Never shows on screen. */
-  renderWorldTile(box: Rect4, px: number, treePlane?: 'floor' | 'keys'): TexImageSource | undefined;
-}
+// Ground material planes, validated by the tile controller.
 
 export const MATERIAL_ROOT_PIXELS = 128;
 export const MATERIAL_TILE_PIXELS = 512;
@@ -205,19 +184,15 @@ export interface MaterialTilePlanes {
 }
 
 /** The controller validates the echoed address and identity and exposes upload-ready planes. */
-export interface MaterialGroundTiles extends GroundTileRevision {
+export interface MaterialGroundTiles {
+  contentRevision(): number;
+  contentChanges?(since: number): readonly Rect4[] | undefined;
   lighting(): MaterialLight;
   materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<MaterialTilePlanes>;
 }
 
-export type GroundTileRenderer = RasterGroundTiles | MaterialGroundTiles;
-
 export interface LiveGroundOptions {
-  material?: boolean;
-  treeMaterials?(): boolean;
-  treeSelection?(frame: LiveFrame): import('../world/treeSelection').TreeSelection | undefined;
-  /** The current terrain renderer; undefined while none is ready (the layer is then not `ready`). */
-  renderer(): GroundTileRenderer | undefined;
+  renderer(): MaterialGroundTiles | undefined;
   /** Side of the map in metres. */
   mapSize(): number;
   /** Paper colour under and around the map (CSS colour). */
@@ -293,9 +268,8 @@ export interface LiveCityEnv {
 export interface LiveLayerState {
   drawCalls: number;
   triangles: number;
-  /** CPU time of the layer in the last frame (draw or stand-in), measured by the compositor. */ ms: number;
+  /** CPU time of the layer in the last frame, measured by the compositor. */ ms: number;
   /** `ready` answered true for the last frame. */ ready: boolean;
-  /** The stand-in was drawn instead. */ standIn: boolean;
   [key: string]: number | boolean;
 }
 /** `globalThis.__muLive`, always defined by the V2 page once a renderer exists. */
@@ -316,9 +290,9 @@ export interface LiveStats {
   drape?: import('../world/mapDrape').MapDrapeStats;
   /** Ordered sources of the last submitted tilted frame's completed drape batch. */
   drapeLayers?: readonly LiveLayerName[];
-  /** CPU time of each layer in the last frames it was shown in (live draw or stand-in), oldest first (at most 4000). */
+  /** CPU time of each layer in the last frames it was shown in, oldest first (at most 4000). */
   layerMs?: Partial<Record<LiveLayerName, number[]>>;
-  /** A layer whose `ready`, `draw` or `work` threw: the compositor dropped it (its stand-in shows instead). */
+  /** A layer whose `ready`, `draw` or `work` threw and was dropped by the compositor. */
   errors?: Partial<Record<LiveLayerName, string>>;
   /** The picture of the 2D view at rest (v2/display/composedView.ts): `picture` its state (due, live, awaiting,
    * painting, exact); `exactFrom` the lowest layer painted by its exact renderer because its live layer cannot show it

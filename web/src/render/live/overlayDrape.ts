@@ -10,7 +10,7 @@ import type { BakedPrefix, DisplayList, LivePart, LiveRasterizer } from '../gpu/
 import { boundedList, clipList, cullList } from '../gpu/listTools';
 import type { OverlayRegions } from './overlayRegions';
 import { boxOf, covers, meets, type OverlayBand, type OverlayHost, type Region } from './overlayTypes';
-import { RegionalRevision } from '../../ui/terrain/revision';
+import { RegionalRevision } from '../regionalRevision';
 
 /** Scale of a drape tile over the scale of the region shown, between which the region's lists paint the tile. The
  * tiles of the view's own tier are within 0.75 to 1.5 of the view's scale, and the region within a quarter octave. */

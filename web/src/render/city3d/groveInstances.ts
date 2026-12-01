@@ -22,7 +22,7 @@ export interface GroveBlock {
   origin: [number, number];
   bounds: [number, number, number, number, number, number];
   /** Three vec4 values per instance: local x/y, altitude, seat; radius, height, lean x/y;
-   * cosine/sine of the root phase, packed RGB, trunk flag. */
+   * cosine/sine of the root phase, packed RGB, ordinary lobe / trunk / painted lobe. */
   trunks: Float32Array;
   lobes: Float32Array;
 }
@@ -106,7 +106,7 @@ vec3 groveLocal(vec4 p){
   return vec3(xy,p.w*aScale.y);
 }
 vec3 groveNormal(){
-  if(aRootColor.w<.5)return aFaceA.xyz;
+  if(abs(aRootColor.w-1.)>.5)return aFaceA.xyz;
   vec3 a=groveLocal(aFaceA);
   return normalize(cross(groveLocal(aFaceB)-a,groveLocal(aFaceC)-a)).xzy;
 }

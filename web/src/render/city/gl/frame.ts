@@ -184,7 +184,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     layer === 'blocks' || layer === 'parcels'
       ? planLineWidthPx(o.live?.lineWidth ?? 0.6)
       : layer === 'roofs'
-        ? (parchment ? PAN_EDGE.parchment : PAN_EDGE.plan).widthPx
+        ? (paletteLook.roofInk ?? (parchment ? PAN_EDGE.parchment : PAN_EDGE.plan)).widthPx
         : layer === 'buildings'
           ? buildingEdgePx(false, parchment) * (hasPans ? 0.5 : 1)
           : layer === 'buildingFootprints'
@@ -373,9 +373,14 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     const first = Math.min(streets.strokes.firstWithRank[maxRank], crossings ? streets.strokes.firstWithRank[0] : Infinity);
     // Casing, soft edge or shoulder width of the frame's street paint (the look's streetEdgePx; none far).
     const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets ? 'soft' : 'ink';
-    const edgePx = lod === 'far' && !(mode === 'ink' && paletteLook.street) ? 0 : streetEdgePx(mode, lod, !!paletteLook.street);
+    const street = paletteLook.street;
+    const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street);
     const s = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, o.live?.emphasis ?? 1) : 1), inner: 1, minPx: 1, maxRank, crossings };
-    if (d.streetCasing) strokes(streets, first, 0, s, softStreets && streetSurface);
+    if (d.streetCasing) {
+      if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, street.casingFeatherPx);
+      strokes(streets, first, 0, s, softStreets && streetSurface);
+      if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, 0);
+    }
     if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
       useStroke(texturedP);
       useTextured(texturedP, streets.mats, false);

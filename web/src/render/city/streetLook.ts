@@ -79,7 +79,8 @@ const NATURAL_STREET_FLOOR_PX = 1.1;
 /** How streets are painted in a frame: a tone of the ground, a translucent wash, or the ink of the plan. */
 export type StreetMode = 'natural' | 'soft' | 'ink';
 /** Width of the casing (ink), soft edge (wash) or shoulder (natural, before its 9 % of the street width) on each side, CSS px. */
-export const streetEdgePx = (mode: StreetMode, lod: CityLod, cased = false): number => (mode === 'natural' ? (lod === 'mid' ? 0.9 : 1.4) : mode === 'soft' ? (lod === 'mid' ? 0.8 : 1.1) : lod === 'far' ? (cased ? 0.55 : 0) : lod === 'mid' ? 0.7 : 0.9);
+export const streetEdgePx = (mode: StreetMode, lod: CityLod, street?: { casingPx?: number }): number =>
+  mode === 'natural' ? (lod === 'mid' ? 0.9 : 1.4) : mode === 'soft' ? (lod === 'mid' ? 0.8 : 1.1) : (street?.casingPx ?? (lod === 'far' ? (street ? 0.55 : 0) : lod === 'mid' ? 0.7 : 0.9));
 /** Casing of bridges and moles on each side: metres, at least 1.4 px. */
 const deckEdge = (mpp: number): number => Math.max(1.2, 1.4 * mpp);
 
@@ -285,7 +286,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
   }
   const street = cityPaletteLook(f.streetPalette ?? f.palette).street;
   const deck = s.role === 'bridge' || s.role === 'mole',
-    edge = deck ? deckEdge(mpp) : px(streetEdgePx('ink', lod, !!street)),
+    edge = deck ? deckEdge(mpp) : px(streetEdgePx('ink', lod, street)),
     cap = 'butt' as const;
   const bodyPaint: StreetPaint = !custom && f.roadLook !== 'ink' && f.textured ? { material: streetLayer(s.role, s.rank), fallback: ink.fill } : ink.fill;
   const inkEdge = edge * Math.max(1, f.emphasis),

@@ -6,8 +6,6 @@ import { STYLE_SPECS } from './style';
 /** Canvas options shared by the map and its exports. */
 import type { CityComponent, ResolvedAppearance } from './appearanceRecipe';
 import type { Box, CityDrawOptions, CityLayers, CityLod, CityView } from './cityCanvas';
-import { cityCanvasLayers } from './cityGlView';
-import type { CityGlFrame } from './city/gl/contract';
 import { terrainStyle } from './terrainStyle';
 import { buildingColors, type UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { cityCanopy, drawCityCanopy } from './cityGrove';
@@ -61,9 +59,8 @@ export interface CityDrawInput {
   city: Pick<CityComponent, 'view' | 'palette' | 'width' | 'groundBlend' | 'textured'>;
   frame: { viewport: Box; mpp: number; dpr: number };
   lod: CityLod;
-  /** Layers requested for the frame (the page composes its visibility switches); the GL overlay split is applied here. */
+  /** Layers requested for the frame. */
   layers: CityLayers;
-  glFrame?: CityGlFrame;
   /** Page switch for names and glyphs (V2 export layer); the appearance still has to enable them. */
   labelsAllowed: boolean;
   buildingAppearance: UrbanBuildingAppearance;
@@ -85,7 +82,7 @@ export function cityDrawOptions(i: CityDrawInput): CityDrawOptions {
     lod: i.lod,
     view: i.city.view,
     palette: i.city.palette,
-    layers: cityCanvasLayers(i.layers, i.glFrame),
+    layers: i.layers,
     width: finite(i.city.width, 0.6, 0, 5),
     labels: i.labelsAllowed && a.cartography.labels,
     text: c.text,
@@ -96,7 +93,6 @@ export function cityDrawOptions(i: CityDrawInput): CityDrawOptions {
     groundBlend: i.city.groundBlend === 'blended',
     deferNightTown: true,
     farTown: usesSatelliteTown(a),
-    // Over a GL frame the gardens layer is the GPU town's (cityGlOverlayLayers), its beds with it.
     readableGardens: a.city.readableGardens,
     ...i.page,
     beforeBuildings: ctx => {

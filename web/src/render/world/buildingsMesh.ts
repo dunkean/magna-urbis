@@ -21,7 +21,7 @@ import { boundaryOf } from '../craftedBoundaries';
 import { craftedMageCity } from '../craftedMageCity';
 import { includeCraftedMassing } from '../craftedMassingBounds';
 import { roofCourseDirection, roofGrain, coverLayer, wallLayer, layerExtent, MATERIALS, type CoverGrain } from '../buildingMaterials';
-import { buildingTint } from '../buildingPalette';
+import { buildingPaintHash, buildingTint } from '../buildingPalette';
 import { roofPlaneLight, type RoofSun } from '../roofPlaneLight';
 import { buildingHeat, nightSnow, roofSnowShare, snowRoofTint } from '../roofSnow';
 import { mapGroundSnow } from '../seasonPalette';
@@ -34,6 +34,7 @@ import type { CityBuilding } from '../city/model/contract';
 import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
 import { roofFaceForm } from '../houseRoofArt';
 import { houseSurfaceMapper } from '../houseSurfaceUv';
+import { cityPaletteLook } from '../style/cityPalette';
 
 export type Vec3 = [number, number, number];
 /** min x, min y, min z, max x, max y, max z (map metres, absolute heights). */
@@ -333,11 +334,6 @@ interface BuildingInk {
   lastSlots?: BuildingTriangle['materials'];
   lastRoof?: { color: Vec3; gain: number; family: number };
 }
-const idHash = (id: string): number => {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-  return h;
-};
 function buildingInk(building: Building3dVisual, paint: BuildingPaint): BuildingInk {
   const appearance = paint.appearance,
     ground = buildingGround(building),
@@ -347,7 +343,7 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
   return {
     building,
     culture: building.culture?.culture ?? '',
-    tone: Math.round(((idHash(building.id) >>> 0) / 0xffffffff) * 15) / 15,
+    tone: Math.round((buildingPaintHash(building.id) / 0xffffffff) * 15) / 15,
     role: `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`,
     house,
     crafted: house && showsCraftedHouses(appearance),
@@ -409,7 +405,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
       }
     }
     const stone = appearance.diagnostic === 'none' && building.id.startsWith('city3d-wall:') ? appearance.stoneWall : undefined;
-    if (stone && id === 'city3d:wall:stone') c = rgb(stone.fill);
+    if (stone && id === 'city3d:wall:stone') c = rgb(face.surface !== 'roof' ? stone.fill : building.id.includes(':tower:') ? stone.tower : building.id.includes(':gate:') ? stone.gate : stone.fill);
     else if (stone && face.surface === 'roof' && id === 'city3d:cover:tile') c = rgb(building.id.includes(':tower:') ? stone.tower : stone.gate);
     else if (face.surface === 'roof' && appearance.diagnostic === 'none' && appearance.colors?.building && !(ink.crafted && (id?.startsWith('city3d:detail:') || explicitDetailPaint))) c = rgb(appearance.colors.building);
     const tree = /^city3d:tree:(crown|trunk)$/.exec(id ?? ''); // switch treeHouseGreens: forest greens, whatever the colour mode
@@ -548,6 +544,7 @@ export function buildingBatches(
     crafted = appearance.roof === 'crafted',
     textured = !!appearance.textured && !crafted,
     slots = textured ? undefined : paint.slots;
+  const { houseInset: inset, roofFittings } = cityPaletteLook(paint.look?.frame.palette);
   const patterns = showsCraftedHouses(appearance) ? new Map(paint.materials.map(m => [m.id, m.pattern])) : undefined;
   const litWalls: LitWall[] = [],
     litOpenings: LitOpening[] = [];
@@ -556,12 +553,23 @@ export function buildingBatches(
     const original = visualOf ? visualOf(source) : source;
     const building = patterns && original.culture?.culture === 'wizard-city' && !isBuildingProjection(original) ? craftedMageCity(original) : original;
     const culture = building.culture?.culture ?? '';
-    const h = idHash(building.id);
+    const h = buildingPaintHash(building.id);
     // Four lots can share one texture while retaining different course offsets and patinas.
     const finishOffset = (h >>> 30) * HOUSE_TILE_LAYERS;
     const programme = (building as unknown as { programme?: { role?: string; landmark?: boolean } }).programme;
     const ground = buildingGround(building);
     const house = Number.isFinite(ground) && !building.id.startsWith('city3d-');
+    let houseScale = 1,
+      cx = 0,
+      cy = 0;
+    if (inset && house && !programme?.landmark) {
+      const [x0, y0, , x1, y1] = buildingBounds(building);
+      if (x1 > x0 && y1 > y0) {
+        cx = (x0 + x1) / 2;
+        cy = (y0 + y1) / 2;
+        houseScale -= Math.min(0.065, (2 * inset) / Math.max(x1 - x0, y1 - y0));
+      }
+    }
     const flatDirection = roofCourseDirection([0, 0], building.footprint[0]?.outer ?? []);
     const craftedHouse = house ? patterns : undefined;
     const mapper = craftedHouse ? houseSurfaceMapper(building) : undefined;
@@ -679,9 +687,9 @@ export function buildingBatches(
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
         seat(building, ground, p[0], p[1], p[2], face.ground?.[i], seatOut);
-        data[at++] = p[0] - origin[0];
+        data[at++] = (houseScale === 1 ? p[0] : cx + (p[0] - cx) * houseScale) - origin[0];
         data[at++] = seatOut[0];
-        data[at++] = p[1] - origin[1];
+        data[at++] = (houseScale === 1 ? p[1] : cy + (p[1] - cy) * houseScale) - origin[1];
         data[at++] = (lateral ? lateral[i].x : face.normal[0]) * unit;
         data[at++] = (lateral ? 0 : face.normal[2]) * unit;
         data[at++] = (lateral ? lateral[i].y : face.normal[1]) * unit;
@@ -722,8 +730,8 @@ export function buildingBatches(
     const detailed = !!craftedHouse || (!!patterns && !isBuildingProjection(building) && !!boundaryOf(building));
     if (canInk) {
       const triangles: BuildingTriangle[] = [];
-      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed);
-      const masks = roofEdgeMasks(triangles);
+      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, roofFittings && house);
+      const masks = roofEdgeMasks(triangles, !house && !!appearance.stoneWall && building.id.startsWith('city3d-wall:'), roofFittings && house);
       triangles.forEach((face, i) => paintTriangle(face, masks[i]));
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed);
     if (litWalls.length) lightWalls(litWalls, litOpenings, overview ? (h >>> 16) % 32 : undefined, !!craftedHouse, !!slots);

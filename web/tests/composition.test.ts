@@ -44,7 +44,6 @@ describe('render composition', () => {
     expect(() => validateComposition(c)).not.toThrow();
     for (const target of ['view2d', 'view3d', 'export'] as const) {
       const r = resolveStyle({ style: 'minimal', composition: c }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
-      expect(r.path).toBe('minimal');
       expect(r.styleId).toBe('minimal');
       expect(r.palette.mapStyle).toBe('minimal');
       expect(r.traits.family).toBe('map');

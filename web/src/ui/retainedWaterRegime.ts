@@ -10,7 +10,7 @@
  *
  * Output: whole-map fields, sampled bilinearly by the painters below. Material water compositors read a regime code
  * (regimeRgb); ink styles and 3D tiles get the map symbols (wadi, intermittent course, ice) through alpha masks. */
-import type { TerrainStyle } from '../../../rust/bridge/terrainRender';
+import type { TerrainStyle } from '../render/terrainStyle';
 import { drawnWaterClimate, riverState, type WaterClimate, type WaterSeason } from '../render/waterRegime';
 import type { RetainedWaterPath } from '../render/retainedWaterGeometry';
 import { regimeInk } from './vectorWaterRender';

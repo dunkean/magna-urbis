@@ -17,7 +17,6 @@ const effectsComposition = (change: (c: CompositionRecipe) => void): Composition
 const complete = (): V2Appearance => ({
   style: 'parchment',
   terrainStyle: 'render-v2',
-  renderer: 'composite',
   contours: false,
   landuse: false,
   labels: false,
@@ -94,7 +93,6 @@ describe('V2 appearance recipes and export snapshots', () => {
     for (const patch of [
       { terrainStyle: 'satellite' },
       { style: 'render-v2' },
-      { renderer: 'native' },
       { vegetation: 'pbr' },
       { diagnostic: 'fake-water' },
       {

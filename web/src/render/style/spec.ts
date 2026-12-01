@@ -86,7 +86,6 @@ export interface GroundSpec {
   suppressLotEnclosures?: true;
   town?: 'roads-only';
   exportFieldOutlines?: true;
-  path?: 'minimal';
   /** V2's preset for an older project whose only setting is its map palette. */
   defaultPreset?: 'atlas';
   /** Selecting the night ground sets ambience on this base look. */
@@ -105,7 +104,6 @@ export interface EmbedStyleSpec {
   studio?: true;
   sharedTown?: { preset?: 'satellite-2' };
   ground?: TerrainStyle;
-  preferCanvas?: true;
 }
 
 export interface MapDrawingSpec {
@@ -240,10 +238,15 @@ function physicalTerrain(value: unknown): boolean {
   }
   if (value.kind !== 'surface' || !fields(value, ['kind'], ['zone', 'calendar']) || (value.zone != null && !CLIMATE_ZONES.some(zone => zone === value.zone))) return false;
   const { calendar } = value;
-  return calendar === undefined || (
-    record(calendar) &&
-    fields(calendar, [], SURFACE_CALENDAR_FIELDS.map(({ key }) => key)) &&
-    SURFACE_CALENDAR_FIELDS.every(({ key, min, max }) => calendar[key] == null || inRange(calendar[key], min, max))
+  return (
+    calendar === undefined ||
+    (record(calendar) &&
+      fields(
+        calendar,
+        [],
+        SURFACE_CALENDAR_FIELDS.map(({ key }) => key),
+      ) &&
+      SURFACE_CALENDAR_FIELDS.every(({ key, min, max }) => calendar[key] == null || inRange(calendar[key], min, max)))
   );
 }
 
@@ -307,11 +310,7 @@ function paperPaint(value: unknown): boolean {
     ramp.every((stop, i) => Array.isArray(stop) && stop.length === 2 && unit(stop[0]) && units(stop[1], 3) && (i === 0 || Math.fround(stop[0]) > Math.fround(ramp[i - 1][0]))) &&
     (hatch == null || (record(hatch) && fields(hatch, ['amount', 'ink']) && unit(hatch.amount) && units(hatch.ink, 3))) &&
     (symbols == null ||
-      (record(symbols) &&
-        fields(symbols, [...symbolColors, ...symbolAmounts], ['drawing']) &&
-        symbolColors.every(key => units(symbols[key], 3)) &&
-        symbolAmounts.every(key => unit(symbols[key])) &&
-        (symbols.drawing == null || symbols.drawing === 'scalloped'))) &&
+      (record(symbols) && fields(symbols, [...symbolColors, ...symbolAmounts], ['drawing']) && symbolColors.every(key => units(symbols[key], 3)) && symbolAmounts.every(key => unit(symbols[key])) && (symbols.drawing == null || symbols.drawing === 'scalloped'))) &&
     (cavern == null || (record(cavern) && fields(cavern, ['color', 'minerals']) && units(cavern.color, 3) && (cavern.minerals === 'natural' || cavern.minerals === 'blue' || cavern.minerals === 'none')))
   );
 }

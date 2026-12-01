@@ -17,8 +17,8 @@ import { ColorSlot } from './gpu/contract';
 import { ROAD_GRID as GRID, roadTerrain } from './roadTerrain';
 import type { RoadPavement } from './roadPavement';
 import type { ForestOccupation } from '../../../rust/bridge/terrainForest';
-import { occupationPatch, occupationWorldRects } from '../ui/terrain/gl/forest';
-import { RegionalRevision } from '../ui/terrain/revision';
+import type { TexelRect } from '../../../rust/bridge/terrainForest';
+import { RegionalRevision } from './regionalRevision';
 import type { Rect4 } from './view';
 
 export type RoadRank = 'major' | 'minor' | 'street' | 'lane' | 'track' | 'path';
@@ -682,6 +682,17 @@ interface CanopyRaster {
   rgba: Uint8Array;
 }
 type CanopyOccupation = CanopyRaster & Partial<Pick<ForestOccupation, 'key' | 'dirty'>>;
+function occupationPatch(held: CanopyOccupation | undefined, next: CanopyOccupation): readonly TexelRect[] | undefined {
+  if (!held || held.n !== next.n || held.x !== next.x || held.y !== next.y || held.width !== next.width) return undefined;
+  if (held.rgba === next.rgba) return [];
+  return next.dirty && next.dirty.base === held.key ? next.dirty.rects : undefined;
+}
+/** The world boxes (metres) of texel rectangles of an occupation, grown by `pad` texels (bilinear reads, mipmaps). */
+function occupationWorldRects(occupation: CanopyOccupation, rects: readonly TexelRect[], pad: number): Rect4[] {
+  const cell = occupation.width / occupation.n;
+  return rects.map(r => ({ minX: occupation.x + (r.x - pad) * cell, minY: occupation.y + (r.y - pad) * cell, maxX: occupation.x + (r.x + r.width + pad) * cell, maxY: occupation.y + (r.y + r.height + pad) * cell }));
+}
+
 let canopyField: CanopyRaster | undefined, canopyOccupation: CanopyOccupation | undefined;
 const canopyRevision = new RegionalRevision();
 /** The old mask of the most recent local change, for comparing the actual strokes of candidate ways. */

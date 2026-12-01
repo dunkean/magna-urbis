@@ -14,7 +14,7 @@ import { View, Rect4 } from '../view';
 import type { LiveLayer } from '../live/contract';
 import { createOverlayLayer, type OverlayBand, type OverlayPlan } from '../live/overlayLayer';
 import { meetsChange } from '../live/overlayTypes';
-import { liveVectorEngine, noteGpuFallback } from '../vectorEngine';
+import { noteDisplayFallback } from '../displayReport';
 import { noteLiveUnit } from '../live/liveStats';
 import { CanvasLike } from './contract';
 import type { CartographyContext } from './context';
@@ -31,7 +31,7 @@ import { growRect } from './geometry';
 import { releaseDrapeTemps, warmTreeMarks } from './woods';
 import { createMapRecording } from './mapRecording';
 import { materialBedSlot, roadCanopyRegions, trackSlot } from './roads';
-import { RegionalRevision } from '../../ui/terrain/revision';
+import { RegionalRevision } from '../regionalRevision';
 
 export function createLiveHost(c: CartographyContext) {
   const { deps, now } = c;
@@ -207,7 +207,7 @@ export function createLiveHost(c: CartographyContext) {
       if (drape) return { list, ...frame, provisional: partial, retainDrape: cache };
       return { list, ...frame, provisional: partial, pixelsMatch: cache(list)?.pixelsMatch };
     } catch (error) {
-      noteGpuFallback(`record: ${error instanceof Error ? error.message : String(error)}`);
+      noteDisplayFallback('vector overlay', error);
       regionFailed = plan.key;
       failedPaint = c.paintRevision();
       return undefined;
@@ -224,7 +224,7 @@ export function createLiveHost(c: CartographyContext) {
     const layer = createOverlayLayer(gl, {
       ink,
       fixedRaster,
-      active: () => !c.disposed && !c.rasterFailed && liveVectorEngine() === 'gpu',
+      active: () => !c.disposed,
       key: (scale, dpr, light) => {
         const key = regionKey(scale, dpr, light);
         return key === regionFailed && failedPaint === c.paintRevision() ? undefined : key;

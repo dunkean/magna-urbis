@@ -10,11 +10,9 @@ import type { World } from '../gen/types';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { nativeCityRecords } from './nativeProducts';
 import type { CityDetailStyle, DetailedCityResult } from './cityPreviewMap';
-import { isFirefox } from '../ui/firefox';
-import { CityEmbedFrame } from './cityEmbedFrame';
 import { cityEmbedShowsStreet } from './cityEmbedStreets';
 
-export function detailedCityMap(data: DetailedCityResult, invalidate: () => void, previous?: { source: MapRenderer; renderer: MapRenderer | CityEmbedFrame; world: World }) {
+export function detailedCityMap(data: DetailedCityResult, invalidate: () => void, previous?: { source: MapRenderer; renderer: MapRenderer; world: World }) {
   const world = unpackWorldPartitions(unpackWorldLanduse(data.world));
   if (previous) {
     // A worker hop clones these immutable products. Preserve their render revisions on a house upgrade.
@@ -32,12 +30,10 @@ export function detailedCityMap(data: DetailedCityResult, invalidate: () => void
       city.layouts = oldCity.layouts;
     }
   }
-  const firefox = isFirefox(),
-    source = previous?.source ?? new MapRenderer(invalidate);
+  const source = previous?.source ?? new MapRenderer(invalidate);
   source.usePlanarTown();
   source.townStreetFilter = cityEmbedShowsStreet;
-  const renderer = previous?.renderer ?? (firefox ? new CityEmbedFrame(source, invalidate) : source);
-  if (firefox) source.useCanvasFastSatellite();
+  const renderer = source;
   let satelliteTown: ResolvedAppearance | undefined;
   const setStyle = async (style: CityDetailStyle) => {
     await loadRenderGeometry();
@@ -59,7 +55,6 @@ export function detailedCityMap(data: DetailedCityResult, invalidate: () => void
       satelliteTown ??= townPreset ? resolveSettingsAppearance({ ...settings, appearance: { ...settings.appearance, composition: presetComposition(townPreset) } }, world, 'view2d') : appearance;
       await source.set(world, settings, { ...appearance, city: satelliteTown.city, keys: { ...appearance.keys, city: satelliteTown.keys.city } });
     }
-    if (renderer instanceof CityEmbedFrame) renderer.refresh();
   };
   const packForUpgrade = () => {
     const cover = packWorldLanduse(world);

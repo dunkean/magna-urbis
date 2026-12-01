@@ -22,6 +22,7 @@ import type { City3dHeight } from './types';
 import { moatMeshInputs } from '../city3dMoat';
 import { SeatedMeshes } from './seatedMeshes';
 import { city3dWalls } from './walls';
+import type { CityPaletteLook } from '../style/cityPalette';
 
 /** The buildings of a source scene (a placement batch, or a projection of accepted plans) as display meshes, each on
  * the ground under it; `waterAt` lifts stilt houses over the water, `details` are the exact meshes already made. */
@@ -50,6 +51,7 @@ export function city3dStructures(
   /** The town is drawn as a plan in ink: its moat water keeps the plan's wash. */
   engraved = false,
   wallReuse?: SeatedMeshes,
+  stoneLook?: CityPaletteLook['stoneWall'],
 ): { bridges: PlacedBuilding[]; walls: PlacedBuilding[]; quays: PlacedBuilding[]; boardwalks: PlacedBuilding[] } {
   const bridgeStreets = cityBridgeStreets(layouts, regional);
   return {
@@ -58,8 +60,8 @@ export function city3dStructures(
       layouts.flatMap((layout, li) => {
         const circuits = layout.enclosures;
         if (!circuits?.length) return [];
-        const inputs = wallReuse ? [layout.culture, waterColor, engraved, ...circuits.flatMap(e => [e, ...moatMeshInputs(e)])] : [];
-        return batch(String(li), inputs, ground.height, at => city3dWalls(circuits, at, String(li), layout.culture, waterColor, engraved));
+        const inputs = wallReuse ? [layout.culture, waterColor, engraved, ...(stoneLook ? [stoneLook] : []), ...circuits.flatMap(e => [e, ...moatMeshInputs(e)])] : [];
+        return batch(String(li), inputs, ground.height, at => city3dWalls(circuits, at, String(li), layout.culture, waterColor, engraved, stoneLook));
       }),
     ),
     quays: [...city3dQuays(layouts, ground.quayHeight, ground.quayWater), ...city3dWaterways(layouts, waterColor, canalSurfaces)],

@@ -95,6 +95,7 @@ class Arena {
     for (const p of this.pages) this.gl.deleteBuffer(p.buffer);
     this.pages.length = 0;
     this.capacity = 0;
+    this.nextSize = 64 * 1024;
   }
 }
 
@@ -110,12 +111,49 @@ export interface GeometryData {
   strokes: Map<string, StrokeSlices>;
   bytes: number;
 }
-interface TextureData {
+interface TextureImage {
   texture: WebGLTexture;
   width: number;
   height: number;
   bytes: number;
+}
+interface SharedContour extends TextureImage {
+  users: number;
+}
+interface TextureData extends TextureImage {
   used: number;
+  contour?: SharedContour;
+}
+
+// Top-view ink and drape replay share the immutable coverage within their WebGL context.
+const contourTextures = new WeakMap<WebGL2RenderingContext, WeakMap<ImageSource | ImageData, SharedContour>>();
+const CONTOUR_UPLOAD_BYTES = 1024 * 1024;
+
+function uploadContour(gl: WebGL2RenderingContext, source: HTMLCanvasElement, width: number, height: number, mipLevels: number): void {
+  const ctx = source.getContext('2d');
+  if (!ctx) throw new GpuRasterError('Contour coverage pixels are unavailable');
+  const rows = Math.max(1, Math.floor(CONTOUR_UPLOAD_BYTES / (width * 2)));
+  const channels = new Uint8Array(width * Math.min(height, rows) * 2);
+  gl.texStorage2D(gl.TEXTURE_2D, mipLevels, gl.RG8, width, height);
+  gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  try {
+    for (let y = 0; y < height; y += rows) {
+      if (gl.isContextLost()) throw new GpuRasterError('Context lost during contour upload', true);
+      const count = Math.min(rows, height - y);
+      const { data } = ctx.getImageData(0, y, width, count);
+      for (let from = 0, to = 0; from < data.length; from += 4, to += 2) {
+        channels[to] = data[from];
+        channels[to + 1] = data[from + 1];
+      }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, count, gl.RG, gl.UNSIGNED_BYTE, channels.subarray(0, width * count * 2));
+    }
+  } finally {
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  }
 }
 
 /** Which flattening tolerance a path is uploaded at. `m`: the op's transform under the replay matrix; `recorded`:
@@ -231,28 +269,44 @@ export class GpuResources {
       const width = dimensions.naturalWidth ?? dimensions.videoWidth ?? dimensions.displayWidth ?? dimensions.width ?? 0;
       const height = dimensions.naturalHeight ?? dimensions.videoHeight ?? dimensions.displayHeight ?? dimensions.height ?? 0;
       if (!(width > 0 && height > 0)) return null;
-      const texture = gl.createTexture();
-      if (!texture) throw new GpuRasterError('Cannot allocate vector texture');
-      this.noteLate();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       // RG8 samples as (r, g, 0, 1), exactly the producer's pixels even for ordinary drawImage and patterns.
       const coverage = opaqueContourPlates.has(source);
-      try {
-        gl.texImage2D(gl.TEXTURE_2D, 0, coverage ? gl.RG8 : gl.RGBA, coverage ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
-      } catch (error) {
-        gl.deleteTexture(texture);
-        throw error;
+      const size = Math.ceil((width * height * (coverage ? 2 : 4) * 4) / 3);
+      this.evictTextures(TEXTURE_BUDGET - size);
+      let shared = coverage ? contourTextures.get(gl) : undefined;
+      if (coverage && !shared) {
+        shared = new WeakMap();
+        contourTextures.set(gl, shared);
       }
-      // Patterns and sprites are often drawn far smaller than their texels (hatches at 14 px per metre, crown atlases):
-      // mipmaps keep them from shimmering, like the Canvas high-quality drawImage.
-      gl.generateMipmap(gl.TEXTURE_2D);
-      t = { texture, width, height, bytes: Math.ceil((width * height * (coverage ? 2 : 4) * 4) / 3), used: this.epoch };
+      let contour = shared?.get(source);
+      if (contour) {
+        contour.users++;
+        t = { texture: contour.texture, width, height, bytes: size, contour, used: this.epoch };
+      } else {
+        const texture = gl.createTexture();
+        if (!texture) throw new GpuRasterError('Cannot allocate vector texture');
+        this.noteLate();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        try {
+          if (coverage && width * height * 2 > CONTOUR_UPLOAD_BYTES) uploadContour(gl, source as HTMLCanvasElement, width, height, Math.floor(Math.log2(Math.max(width, height))) + 1);
+          else gl.texImage2D(gl.TEXTURE_2D, 0, coverage ? gl.RG8 : gl.RGBA, coverage ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          if (gl.isContextLost()) throw new GpuRasterError('Context lost during vector texture preparation', true);
+        } catch (error) {
+          gl.deleteTexture(texture);
+          throw error;
+        }
+        if (shared) {
+          contour = { texture, width, height, bytes: size, users: 1 };
+          shared.set(source, contour);
+        }
+        t = { texture, width, height, bytes: size, contour, used: this.epoch };
+      }
       this.textures.set(source, t);
       this.textureBytes += t.bytes;
-      this.evictTextures();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.bindTexture(gl.TEXTURE_2D, t.texture);
     } else {
       gl.bindTexture(gl.TEXTURE_2D, t.texture);
       this.textures.delete(source);
@@ -269,9 +323,7 @@ export class GpuResources {
   invalidateImage(source: ImageSource): void {
     const t = this.textures.get(source);
     if (t) {
-      this.gl.deleteTexture(t.texture);
-      this.textures.delete(source);
-      this.textureBytes -= t.bytes;
+      this.dropTexture(source, t);
     }
   }
 
@@ -315,14 +367,22 @@ export class GpuResources {
       this.spriteCapacity -= held.bytes;
     }
   }
-  private evictTextures(): void {
+  private evictTextures(limit: number): void {
     for (const [source, t] of this.textures) {
-      if (this.textureBytes <= TEXTURE_BUDGET) return;
+      if (this.textureBytes <= limit) return;
       if (t.used === this.epoch) continue;
-      this.gl.deleteTexture(t.texture);
-      this.textures.delete(source);
-      this.textureBytes -= t.bytes;
+      this.dropTexture(source, t);
     }
+  }
+  private dropTexture(source: ImageSource | ImageData, t: TextureData, deleteHandle = true): void {
+    if (t.contour) {
+      if (--t.contour.users === 0) {
+        contourTextures.get(this.gl)?.delete(source);
+        if (deleteHandle) this.gl.deleteTexture(t.texture);
+      }
+    } else if (deleteHandle) this.gl.deleteTexture(t.texture);
+    this.textures.delete(source);
+    this.textureBytes -= t.bytes;
   }
   private release(entry: GeometryData): void {
     this.arena.release(entry.fan ?? null);
@@ -342,9 +402,7 @@ export class GpuResources {
     this.arena.dispose();
     this.cache.clear();
     this.pinned.clear();
-    for (const t of this.textures.values()) this.gl.deleteTexture(t.texture);
-    this.textures.clear();
-    this.textureBytes = 0;
+    for (const [source, t] of this.textures) this.dropTexture(source, t);
     for (const held of this.spriteBuffers.values()) this.gl.deleteBuffer(held.buffer);
     this.spriteBuffers.clear();
     this.spriteCapacity = 0;
@@ -354,8 +412,7 @@ export class GpuResources {
     this.arena = new Arena(this.gl);
     this.cache.clear();
     this.pinned.clear();
-    this.textures.clear();
-    this.textureBytes = 0;
+    for (const [source, t] of this.textures) this.dropTexture(source, t, false);
     this.spriteBuffers.clear();
     this.spriteCapacity = 0;
   }

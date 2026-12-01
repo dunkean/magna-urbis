@@ -1,6 +1,7 @@
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { BuildingVector, OverviewVolume } from './urbanBuildingGeometry';
-import { inRing } from './city3d/roofGeometry';
+import { inRing, RoofBuilder } from './city3d/roofGeometry';
+import type { RoofMesh } from './city3d/types';
 
 type Quad = (a: BuildingVector, b: BuildingVector, c: BuildingVector, d: BuildingVector, material: string) => void;
 type Local = (u: number, v: number, z: number) => BuildingVector;
@@ -18,14 +19,14 @@ function box(p: Local, w: number, d: number, z0: number, z1: number, material: s
 }
 
 /** Sit a flue or ventilation unit on a measured pan, including the uphill side of the flashing. */
-export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad: Quad): void {
+export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad: Quad, compact = false): void {
   const plant = /^(cyberpunk|corporate-arcology|futuristic-space-colony|global-high-rise|dystopian-brutalism|modernist-functionalist|dieselpunk)$/.test(culture) && volume.displayRoofForm === 'flat';
-  const flue = /^(european-organic|bastide|hanseatic|flemish-cloth-town|industrial-victorian|italian-comune|garden-city|halfling)$/.test(culture) && !!volume.overview_roof_faces;
+  const flue = (compact || /^(european-organic|bastide|hanseatic|flemish-cloth-town|industrial-victorian|italian-comune|garden-city|halfling)$/.test(culture)) && !!volume.overview_roof_faces;
   if ((!flue && !plant) || volume.wall_height_m < 2.6 || volume.role === 'minor') return;
   let seed = 0;
   for (const c of volume.id) seed = (Math.imul(31, seed) + c.charCodeAt(0)) | 0;
   seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b) >>> 0;
-  if (seed % 100 > (plant ? 69 : 63)) return;
+  if (seed % 100 > (plant ? 69 : compact ? 86 : 63)) return;
   const mesh = volume.roof_mesh,
     [start, end] = volume.overview_roof_faces ?? [0, mesh.faces.length];
   let area = 0,
@@ -64,8 +65,8 @@ export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad
   const h = (xx: number, yy: number) => first.z - ((xx - first.x) * n[0] + (yy - first.y) * n[1]) / n[2];
   const base = h(x, y);
   const p: Local = (u, v, z) => [x + ux * u - uy * v, y + uy * u + ux * v, base + z];
-  const w = plant ? 0.84 : 0.37,
-    d = plant ? 0.56 : 0.29;
+  const w = plant ? 0.84 : compact ? 0.75 : 0.37,
+    d = plant ? 0.56 : compact ? 0.64 : 0.29;
   const corners = [p(-w, -d, 0), p(w, -d, 0), p(w, d, 0), p(-w, d, 0)];
   if (!corners.every(([xx, yy]) => inRing(pan, { x: xx, y: yy }))) return;
   // Avoid the roof furniture already present in the generated massing.
@@ -80,12 +81,40 @@ export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad
         quad(p(-w * 0.88, side * (d + 0.01), z), p(w * 0.88, side * (d + 0.01), z), p(w * 0.88, side * (d + 0.045), z + 0.043), p(-w * 0.88, side * (d + 0.045), z + 0.043), metal);
       }
   } else {
-    const [a, b, c, d0] = corners.map(([xx, yy]): BuildingVector => [xx, yy, h(xx, yy) + 0.018]);
-    quad(a, b, c, d0, metal);
+    const skylight = compact && (seed >>> 4) % 3 === 0;
+    const onPan = ([xx, yy]: BuildingVector, height: number): BuildingVector => [xx, yy, h(xx, yy) + height];
+    const [a, b, c, d0] = corners.map(point => onPan(point, compact ? 0.1 : 0.018));
+    quad(a, b, c, d0, compact && skylight ? 'city3d:detail:skylight-frame@d9c9ad' : metal);
+    if (skylight) {
+      const pane = (u: number, v: number): BuildingVector => onPan(p(u, v, 0), 0.18);
+      quad(pane(-0.52, -0.4), pane(0.52, -0.4), pane(0.52, 0.4), pane(-0.52, 0.4), 'city3d:detail:skylight@415360');
+      return;
+    }
     const high = Math.max(...corners.map(([xx, yy]) => h(xx, yy) - base)) + 0.71 + (seed % 4) * 0.12;
     const body = seed & 1 ? 'city3d:detail:chimney@926a53' : 'city3d:detail:chimney@a78c72';
     box(p, w - 0.082, d - 0.075, Math.min(...corners.map(([xx, yy]) => h(xx, yy) - base)) - 0.02, high, body, quad);
-    box(p, w - 0.036, d - 0.028, high, high + 0.13, 'city3d:detail:chimney-cap@967b64', quad);
-    quad(p(-w * 0.51, -d * 0.44, high + 0.135), p(w * 0.51, -d * 0.44, high + 0.135), p(w * 0.51, d * 0.44, high + 0.135), p(-w * 0.51, d * 0.44, high + 0.135), soot);
+    box(p, w - 0.036, d - 0.028, high, high + 0.13, compact ? 'city3d:detail:chimney-cap@dfc6a5' : 'city3d:detail:chimney-cap@967b64', quad);
+    const opening = high + (compact ? 0.21 : 0.135);
+    quad(p(-w * 0.51, -d * 0.44, opening), p(w * 0.51, -d * 0.44, opening), p(w * 0.51, d * 0.44, opening), p(-w * 0.51, d * 0.44, opening), soot);
   }
+}
+
+const compactFittings = new WeakMap<OverviewVolume, RoofMesh>();
+export function compactRoofFittings(volume: OverviewVolume, culture: string): RoofMesh {
+  let mesh = compactFittings.get(volume);
+  if (!mesh) {
+    const roof = new RoofBuilder();
+    craftedRoofFitting(
+      volume,
+      culture,
+      (a, b, c, d, material) =>
+        roof.face(
+          [a, b, c, d].map(([x, y, z]) => ({ x, y, z })),
+          material,
+        ),
+      true,
+    );
+    compactFittings.set(volume, (mesh = roof.mesh()));
+  }
+  return mesh;
 }

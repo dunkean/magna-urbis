@@ -16,7 +16,6 @@ import {
   type PaletteComponent,
   type PassKeys,
   type RenderCapabilities,
-  type RenderPath,
   type RenderTarget,
   type ResolvedAppearance,
   type VegetationComponent,
@@ -86,7 +85,6 @@ export function applyComposition(a: AppearanceInput, c: CompositionRecipe, under
     ...groundVegetation,
     style: isMapStyle(variant) ? variant : !underdark && c.effects.ambience === 'night' ? 'night' : traits.paperMap ? 'parchment' : a.style,
     terrainStyle: variant,
-    renderer: 'composite',
     contours: look.town !== 'roads-only' && c.ground.contours,
     terrainLayers: { ...DEFAULT_TERRAIN_LAYERS, ...a.terrainLayers, relief: c.effects.relief, water: true },
     // The land-use painter is the physical look of the fields on a map ground: the semantic layer never switches it off.
@@ -192,7 +190,6 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
   const diagnostic: DiagnosticId | 'none' = preview ? 'elevation' : (a?.diagnostic ?? 'none');
   const groundStyle: TerrainStyle = diagnostic === 'elevation' ? 'copernicus' : styleId,
     groundTraits = styleTraits(groundStyle);
-  const path: RenderPath = spec.path ? (capabilities.nativeTerrain ? 'composite' : spec.path) : preview ? 'composite' : (a?.renderer ?? (a?.terrainStyle !== undefined || traits.family !== 'map' || diagnostic !== 'none' || capabilities.nativeCities ? 'composite' : 'classic'));
 
   // Global effects live in the recipe; a caller without one keeps the neutral defaults.
   const effects = appearance?.composition?.effects;
@@ -208,7 +205,7 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     oxbows: a?.oxbows ?? true,
   };
   const unified = a?.unifiedDefaults === true;
-  const symbols = a?.vegetation ?? (!unified && target === 'view2d' && path === 'classic' ? 'classic' : 'canopy');
+  const symbols = a?.vegetation ?? (!unified && target === 'view2d' && !appearance?.composition && a?.terrainStyle === undefined && traits.family === 'map' && !capabilities.nativeCities ? 'classic' : 'canopy');
   const forest = { ...a?.forest };
   const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark);
   const vegetation: VegetationComponent = {
@@ -282,7 +279,6 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     else if (GROUND_COLOR_KEYS.has(token) && !groundTraits.customGroundColors) reject(`colors.${token}`, 'This ground colours itself from its material.');
   }
   if (cartography.painted && capabilities.paintedTextures === false) reject('painted', 'Painted textures are not available.');
-  if (diagnostic !== 'none' && path === 'classic') reject('diagnostic', 'Diagnostics need the composite renderer.');
   if (target === 'view3d') {
     if (diagnostic !== 'none') reject('diagnostic', 'Diagnostics are 2D overlays.');
   }
@@ -332,7 +328,6 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     target,
     underdark,
     quality: target === 'export' ? 'full' : (appearance?.composition?.quality ?? 'full'),
-    path,
     styleId,
     traits,
     ground: Object.freeze(ground),
@@ -582,40 +577,19 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
 export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: MaterialWorldInputs): MaterialRecipe | undefined {
   if (style.kind === 'paintedMap' && world.kind === 'physical') {
     const { temperature, rainfall } = world.climate;
-    return {
-      schemaVersion: MATERIAL_RECIPE_VERSION,
-      kind: 'paintedMap',
-      paintedMap: {
-        seed: world.seed >>> 0,
-        climate: { temperature, rainfall, date: style.season.date },
-        water: prepareMaterialWater(style, world.water),
-        forest: style.forest,
-        paint: style.paint,
-      },
-    };
+    return { schemaVersion: MATERIAL_RECIPE_VERSION, kind: 'paintedMap', paintedMap: { seed: world.seed >>> 0, climate: { temperature, rainfall, date: style.season.date }, water: prepareMaterialWater(style, world.water), forest: style.forest, paint: style.paint } };
   }
   if (style.kind === 'illustration' && world.kind === 'physical') {
     const [r, g, b] = hexToRgb(style.paper);
     const { temperature, rainfall } = world.climate;
-    return {
-      schemaVersion: MATERIAL_RECIPE_VERSION,
-      kind: 'illustration',
-      seed: world.seed >>> 0,
-      paper: [r / 255, g / 255, b / 255],
-      ...(style.wash && { wash: { atlas: style.wash.atlas, climate: { temperature, rainfall } } }),
-    };
+    return { schemaVersion: MATERIAL_RECIPE_VERSION, kind: 'illustration', seed: world.seed >>> 0, paper: [r / 255, g / 255, b / 255], ...(style.wash && { wash: { atlas: style.wash.atlas, climate: { temperature, rainfall } } }) };
   }
   if (style.kind === 'paper' && world.kind === 'flat' && !style.paper.ramp.length && !style.paper.shade && !style.paper.hatch && !style.paper.grain && !style.symbols && !style.cavern) {
     const [r, g, b] = hexToRgb(style.paper.color);
     return { schemaVersion: MATERIAL_RECIPE_VERSION, kind: 'flat', albedo: [r / 255, g / 255, b / 255], height: world.height };
   }
   if ((style.kind === 'paper' || style.kind === 'elevation') && world.kind === 'physical') return preparePaperMaterial(style, world);
-  if (
-    style.kind !== 'physical' ||
-    world.kind !== 'physical' ||
-    (style.forest.crowns && style.forest.crownDetail !== 'plain' && !style.cavern)
-  )
-    return undefined;
+  if (style.kind !== 'physical' || world.kind !== 'physical' || (style.forest.crowns && style.forest.crownDetail !== 'plain' && !style.cavern)) return undefined;
   const { floor, crowns } = style.forest;
   const appearance = preparePhysicalAppearance(style);
   const terrain = prepareSatelliteTerrain(style, world);

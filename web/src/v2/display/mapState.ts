@@ -18,7 +18,6 @@
  *   repaint    : same content, but the picture at rest is due again (a stepwise paint progressed, the view rested);
  *   compose    : same content, a frame for the compositor alone (a baked tile or a prepared layer arrived).
  */
-import { lightPresetSpec } from '../../render/style';
 import { RenderReadiness } from '../../render/renderReadiness';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
@@ -63,13 +62,9 @@ export class MapState {
   /** Bumped whenever the picture at rest is due again; a view compares it with the revision it painted. */
   paintRevision = 0;
   /** The embed can select the Canvas path for its fast satellite button. */
-  canvasFastSatellite = false;
+  webglUnavailable = false;
   /** A top-down-only host draws the town with the shared 2D roof and cast-shadow passes. */
   planarTown = false;
-
-  get canvasSatellite(): boolean {
-    return this.canvasFastSatellite && !!lightPresetSpec(this.resolved?.composition.recipe.preset)?.embed?.preferCanvas;
-  }
 
   constructor(
     private readonly notify: () => void,

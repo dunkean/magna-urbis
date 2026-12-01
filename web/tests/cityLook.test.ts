@@ -40,6 +40,8 @@ import {
 } from '../src/render/city/look';
 import { mockCanvas } from '../scripts/fakeworld';
 import { city3dScene } from '../src/render/city3d/scene';
+import { volumeRoofPaint } from '../src/render/city/buildingLook';
+import { planBuildingColors } from '../src/render/cityBuildingPalette';
 import { BUILDING_STRIDE, buildingBatches } from '../src/render/world/buildingsMesh';
 
 const ring = (x: number, y: number, w: number, h: number) => [
@@ -305,6 +307,14 @@ describe('roofs in volume', () => {
       for (let k = 0; k < roofs.shapes.length; k++) if (!roofs.patch?.[k]) pans.add(hex(rgb(roofPanPaint(frame, item, roofs, k, 0).color)));
       expect(painted.size).toBeGreaterThan(1);
       expect([...painted].sort()).toEqual([...pans].sort());
+    }
+    const palette = 'painted-map';
+    const shades = new Set(Array.from({ length: 12 }, (_, i) => planBuildingColors({ ...item, id: `house-${i}` }, palette).roof));
+    expect(shades.size).toBeGreaterThan(3);
+    for (const sign of [-1, 1]) {
+      const frame = roofFrame({ palette, mpp: 0.42, dpr: 1, diagnostic: 'none', roof: 'v1', sun: { direction: [sign * 0.8, 0, 0.6], fill: [-sign * 0.6, 0, 0.8], strength: 1 } });
+      const pan = (x: number) => volumeRoofPaint(frame, item, { normal: [x, 0, 0.8], cover: 'tile', wall: 'brick', tone: 0.37 }).color;
+      expect((rgb(pan(sign * 0.6)) >> 16) - (rgb(pan(-sign * 0.6)) >> 16)).toBeGreaterThan(20);
     }
   });
 });

@@ -83,7 +83,7 @@ export abstract class ListReplayer {
     this.vao = null;
   }
 
-  /** The fixed sheet has only baked quads left. Release the last clip and VAO bindings too. */
+  /** Discard prepared inputs and the clip and VAO bindings that refer to them. */
   releasePreparedLists(): void {
     this.resources.dispose();
     this.currentClip = undefined;

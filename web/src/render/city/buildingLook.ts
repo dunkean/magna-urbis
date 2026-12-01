@@ -175,14 +175,15 @@ export interface RoofFrame {
   /** Flat-roof rims on masonry are drawn as the wall top. */ rims: boolean;
   /** Level and strengths of the cover grain at this scale (natural, not textured). */ grain?: ReturnType<typeof coverGrainFrame>;
   /** Strength of the uneven snow mantle (0: the flat snow tint). */ unevenSnow: number;
-  edge: (typeof PAN_EDGE)[keyof typeof PAN_EDGE];
+  edge: Readonly<{ color: string; alpha: number; widthPx: number }>;
   /** Changes when the colour of some pan may change (ground tones, palette, season, ink, ambience, rims). */ key: string;
 }
 export function roofFrame(o: RoofFrameInput): RoofFrame {
+  const look = cityPaletteLook(o.palette);
   const custom = (o.diagnostic === 'none' && o.colors?.building) || undefined,
-    parchment = !!cityPaletteLook(o.palette).engravedPlan;
+    parchment = !!look.engravedPlan;
   const day = !o.night && !custom && o.diagnostic === 'none',
-    natural = !!cityPaletteLook(o.palette).naturalMaterials && day,
+    natural = !!look.naturalMaterials && day,
     painted = day && !natural && !o.cave && roofsGrained(o.palette, !!o.rendered);
   // A rim is about half a metre wide: under a device pixel it stays part of the roof.
   const device = o.mpp / (o.dpr || 1),
@@ -199,7 +200,7 @@ export function roofFrame(o: RoofFrameInput): RoofFrame {
     rims,
     grain,
     unevenSnow: natural && grain ? grain.alpha[0] : 0,
-    edge: parchment ? PAN_EDGE.parchment : natural ? PAN_EDGE.natural : PAN_EDGE.plan,
+    edge: look.roofInk ?? (parchment ? PAN_EDGE.parchment : natural ? PAN_EDGE.natural : PAN_EDGE.plan),
     key: '-2|' + o.palette + '|' + roofSeasonKey() + '|' + (custom ?? '') + '|' + (o.cave ? 2 : o.night ? 1 : 0) + '|' + (rims ? 1 : 0) + '|' + (o.roof ?? '') + '|' + (painted ? 1 : 0) + (o.sun ? '|' + roofSunKey(o.sun) : ''),
   };
 }

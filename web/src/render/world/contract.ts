@@ -90,8 +90,6 @@ export interface FrameCamera {
 export const GROUND_PAGE_LAYERS = 16;
 
 export interface DrapeTile {
-  /** Matching floor colour and crown keys are available in this slot. */
-  crowns?: boolean;
   /** Index of the texture array page, and the layer in it. */
   page: number;
   layer: number;
@@ -121,7 +119,6 @@ export interface DrapeTiles {
   resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean;
   pageCount(): number;
   page(index: number): WebGLTexture;
-  crownPage?(index: number): WebGLTexture | undefined;
 }
 
 /** One tile of the map drape while it is baked, as a `DrapeSource` paints it. The tile is premultiplied RGBA,

@@ -286,6 +286,9 @@ describe('world buildings', () => {
         [0.3, 0.2, 3],
       ];
     expect([...roofEdgeMasks([face(rim, 'city3d:wall:plaster'), face(ledge, 'city3d:wall:plaster'), face(rim, 'city3d:wall:plaster', [0, 0.6, 0.8])])]).toEqual([7, 0, 0]);
+    const [a, b, c] = rim;
+    const d: [number, number, number] = [0, 0.3, 5.2];
+    expect([...roofEdgeMasks([face(rim, 'city3d:wall:stone'), face([a, c, d], 'city3d:wall:stone', [0, -0.5, 0.8])], true)]).toEqual([0b101, 0b011]);
   });
 
   it('stands a far box on its footing, and weighs a farm by its buildings, not by the rails of its pens', () => {

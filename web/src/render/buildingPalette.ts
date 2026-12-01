@@ -12,6 +12,13 @@ export interface BuildingTint {
   wall: PaletteRgb;
   roof: PaletteRgb;
 }
+
+export function buildingPaintHash(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
 type Swatch = [string, string, string, string];
 const FAMILIES: Record<string, Swatch> = {
   european: ['c8bba3', '956551', 'b8af9b', '75818a'],

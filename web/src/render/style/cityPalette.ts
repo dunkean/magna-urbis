@@ -11,8 +11,8 @@ export const defaultTownHatch = parchmentTownHatch;
 export interface CityPaletteLook {
   engravedPlan?: { ink: TownInk; snow: typeof parchmentTownSnow; wall: typeof parchmentWallTones };
   flatInk?: { wall: typeof parchmentWallTones; block: string; parcel: string };
-  stoneWall?: typeof parchmentWallTones;
-  street?: Readonly<{ fill: string; casing: string; casingAlpha: number }>;
+  stoneWall?: typeof parchmentWallTones & { plainCap?: true; curtainWidth?: number; fineCrenels?: true };
+  street?: Readonly<{ fill: string; casing: string; casingAlpha: number; casingPx?: number; casingFeatherPx?: number }>;
   planRoofsAtOverview?: true;
   moat: { water: string; edge: string; dam: string; earth?: string };
   glacis: { fill: string; fillAlpha: number; edge: string; edgeAlpha: number };
@@ -22,6 +22,13 @@ export interface CityPaletteLook {
   roofSepia?: { strength: number; paperMix: number };
   roofWash?: number;
   roofRelief?: number;
+  roofShadeFloor?: number;
+  roofPigments?: readonly [string, ...string[]];
+  roofInk?: Readonly<{ color: string; alpha: number; widthPx: number }>;
+  houseInset?: number;
+  houseShadows?: number;
+  roofFittings?: true;
+  yardTrees?: true;
   snowBreakup?: number;
   streetPalette?: CityPalette;
   nightStreet: string;

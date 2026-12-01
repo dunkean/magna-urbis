@@ -113,9 +113,3 @@ export const bareDistantMesh = {
   ],
   indices: [0, 1, 2, 1, 3, 2, ...Array.from({ length: distantLimbs.length * 3 }, (_, i) => i + 4)],
 };
-const gl = (v: number) => v.toFixed(4);
-export const BARE_LIMBS_GLSL = `
-const int limbCount=${links.length};
-const vec4 limbA[limbCount]=vec4[limbCount](${bareLimbs.map(([a]) => 'vec4(' + a.map(gl).join(',') + ')').join(',')});
-const vec4 limbB[limbCount]=vec4[limbCount](${bareLimbs.map(([, b]) => 'vec4(' + b.map(gl).join(',') + ')').join(',')});
-`;

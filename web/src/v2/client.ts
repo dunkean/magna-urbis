@@ -2,33 +2,25 @@ import EngineWorker from './engine.worker?worker';
 import { runtimeWorkerOptions } from './platform';
 import { RenderReadiness } from '../render/renderReadiness';
 import { getLanguage } from './i18n';
+import { defaultSettings } from './settings';
 import { getDistanceUnit } from './units';
-import RenderWorker from '../ui/renderWorker?worker';
 import { internTerrain } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
-import { createCanvasRenderer, type CanvasRenderer } from '../render/canvas';
-import { displayWorld } from '../render/displayWorld';
-import { liveDevicePixelRatio } from '../render/displayQuality';
 import type { World } from '../gen/types';
 import type { V2Settings, V2Progress, V2TownStage, V2WorkerResponse } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
-import type { DisplayOpts, RResponse } from '../ui/protocol';
 import { generationWorldInput } from './workerWorld';
-import { renderProjection } from './renderProjection';
-import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
+import { unpackWorldLanduse } from './landusePack';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
-import { sameDisplay } from './displayState';
 import type { MapDisplayReport, MapRenderer } from './mapRenderer';
 import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
-import type { MinimalRenderer } from './minimalRenderer';
-import { resolveSettingsAppearance, resolvedDisplayOptions } from './appearance';
+import { resolveSettingsAppearance } from './appearance';
 import { displayQualityForAppearance, getDisplayQuality } from '../render/displayQuality';
 import { styleStack } from '../render/style/spec';
 import type { StyleReportInput } from '../render/style/report';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
-import { prefersCpuSatelliteGround } from './machineTier';
 import type { FrameRequest } from '../ui/viewer';
 import type { ExportLayers } from '../render/exportLayers';
 import type { MapPick } from './display/composedView';
@@ -42,8 +34,6 @@ import { ensureDesktopNeuralServer } from './desktopNeural';
 import { prepareBrowserNeuralDownload } from './neuralDownload';
 import { browserRuntimeSettings, engineIdentityOf, runtimeForRun, RuntimeFallbackState, type ServiceCapabilities } from './runtimeChoices';
 import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
-import { reportDrawnLabels } from './drawnLabels';
-import { nativeTerrainOf } from './nativeProducts';
 
 /** Delay of the miniature after a new live frame (its first frame must not wait for it). */
 const MINI_DELAY_MS = 350;
@@ -73,10 +63,7 @@ export class StudioClient {
   onEngineReset?: () => void;
   // The worker name carries `?threads=`; after a worker death, the single-thread package.
   private engine = new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2')));
-  private render: Worker | null = null;
-  private syncRenderer: CanvasRenderer | null = null;
   private id = 0;
-  private drawingId = 0;
   /** `local`: a local edit of town `key` made from `base` (`internLocalEdit` keeps the unchanged objects of `base`). */
   private pending: { id: number; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string } } | null = null;
   private neuralDownload?: AbortController;
@@ -86,11 +73,8 @@ export class StudioClient {
   private world: World | null = null;
   private appearanceSettings?: V2Settings;
   private map?: MapRenderer;
-  private minimal?: MinimalRenderer;
-  private minimalActive = false;
   private mapActive = false;
   private appearanceRevision = 0;
-  private brushSourcesSent = false;
   private appearanceWork: Promise<void> = Promise.resolve();
   private appearanceRequest = 0;
   private readiness?: RenderReadiness;
@@ -120,15 +104,13 @@ export class StudioClient {
   private mapSetting?: Promise<void>;
   private exporting?: Promise<Blob>;
   private retained?: { id: number; world: World };
-  private pendingDraw: { gen: number; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null = null;
-  private display: DisplayOpts = { style: 'parchment', contours: true, landuse: true, labels: true, legend: false, cartouche: false };
   readonly viewer: Viewer;
   constructor(
     private canvas: HTMLCanvasElement,
     container: HTMLElement,
     minimap: HTMLCanvasElement,
     private onProgress: (p: V2Progress) => void,
-    private onError: (e: Error) => void,
+    onError: (e: Error) => void,
     onView?: () => void,
   ) {
     this.viewer = createViewer({ canvas, container, minimap, onError, onView });
@@ -214,79 +196,6 @@ export class StudioClient {
     this.engine = new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2')));
     this.attachEngine();
   }
-  async init(): Promise<void> {
-    // Composite and Minimal own their surfaces; start the classic worker only when it is actually selected.
-    if (!this.appearanceSettings || this.resolve(this.appearanceSettings, this.world ?? undefined, true).path !== 'classic') return;
-    let render: Worker;
-    try {
-      render = new RenderWorker();
-    } catch {
-      return;
-    }
-    const ready = await new Promise<boolean>(resolve => {
-      const timeout = setTimeout(() => resolve(false), 5000);
-      render.onmessage = ({ data }: MessageEvent<RResponse>) => {
-        if (data.type === 'ready') {
-          clearTimeout(timeout);
-          resolve(data.ok);
-        }
-      };
-      render.onerror = () => {
-        clearTimeout(timeout);
-        resolve(false);
-      };
-      render.postMessage({ type: 'init', dpr: liveDevicePixelRatio() });
-    });
-    if (!ready) {
-      render.terminate();
-      return;
-    }
-    this.render = render;
-    this.brushSourcesSent = false;
-    this.viewer.setSource({ request: frame => render.postMessage({ type: 'view', ...frame }) });
-    render.onmessage = ({ data: m }: MessageEvent<RResponse>) => {
-      if (this.mapActive || this.minimalActive) {
-        if (m.type === 'frame') this.viewer.present(m, false);
-        return;
-      }
-      if (m.type === 'content') this.viewer.contentChanged(m.mapSize, true, m.marker);
-      else if (m.type === 'frame') {
-        const shown = this.viewer.present(m, m.gen === this.drawingId);
-        if (shown) {
-          reportDrawnLabels(m.labels.map(label => label.id));
-          this.canvas.dataset.renderer = 'Classic Canvas';
-          this.canvas.dataset.renderStyle = this.display.style;
-          this.canvas.dataset.cityRender = '{}';
-        }
-        if (shown && m.gen === this.pendingDraw?.gen) {
-          clearTimeout(this.pendingDraw.timer);
-          this.pendingDraw.resolve();
-          this.pendingDraw = null;
-        }
-      } else if (m.type === 'error') {
-        const error = new Error(m.error);
-        if (this.pendingDraw) {
-          clearTimeout(this.pendingDraw.timer);
-          this.pendingDraw.reject(error);
-          this.pendingDraw = null;
-        } else this.onError(error);
-      }
-    };
-    render.onerror = e => {
-      const error = new Error(e.message || 'Le rendu de la carte a été interrompu.');
-      if (this.pendingDraw) {
-        clearTimeout(this.pendingDraw.timer);
-        this.pendingDraw.reject(error);
-        this.pendingDraw = null;
-      } else this.onError(error);
-    };
-    render.postMessage({ type: 'display', display: this.display });
-    if (this.display.painted) {
-      this.brushSourcesSent = true;
-      const { BRUSH_SOURCES } = await import('../render/assets/brushAssets');
-      render.postMessage({ type: 'brushes', sources: BRUSH_SOURCES });
-    }
-  }
   /** The engine in use changed (native ⇄ browser): Settings shows it; no notice is raised. */
   onRuntimeStatusChange?: () => void;
   runtimeCapabilities?: () => ServiceCapabilities;
@@ -314,14 +223,8 @@ export class StudioClient {
   ): Promise<World> {
     if (this.pending) return Promise.reject(new Error('Un calcul est déjà en cours.'));
     // The display's code and GPU preparation do not depend on the result: load them while the engine computes.
-    if (this.resolve(settings, world, true).path !== 'minimal') {
+    {
       void import('./mapRenderer').catch(() => undefined);
-      if (!prefersCpuSatelliteGround() || this.resolve(settings, world, true).ground.traits.satelliteVariant === 0) {
-        void import('../ui/terrainRenderer').then(
-          module => module.prewarmTerrainRenderer(),
-          () => undefined,
-        );
-      }
       if (['town', 'towns', 'all'].includes(action))
         void import('../render/cityBuildingsParallel').then(
           module => module.prewarmCityBuildingWorkers(),
@@ -419,9 +322,6 @@ export class StudioClient {
   }
   async clear(): Promise<void> {
     this.viewer.clear();
-    this.minimalActive = false;
-    this.minimal?.dispose();
-    this.minimal = undefined;
     this.resolutions = [];
     this.presentations = new WeakMap();
     this.resourceCache = undefined;
@@ -432,16 +332,7 @@ export class StudioClient {
     this.mapSetting = undefined;
     this.invalidateRetained();
     this.world = null;
-    this.syncRenderer?.dispose();
-    this.syncRenderer = null;
-    if (this.pendingDraw) {
-      clearTimeout(this.pendingDraw.timer);
-      this.pendingDraw.resolve();
-      this.pendingDraw = null;
-    }
-    this.render?.terminate();
-    this.render = null;
-    await this.init();
+    ++this.showRequest;
   }
   async show(world: World, keepView = false, requested?: RenderReadiness): Promise<void> {
     if (this.exporting) await this.exporting.catch(() => {});
@@ -463,174 +354,45 @@ export class StudioClient {
     this.world = world;
     // A language/unit change redraws the same retained world with different labels.
     this.mapMiniRevision = -1;
-    const minimalSettings = this.appearanceSettings;
-    const minimalAppearance = minimalSettings && this.resolve(minimalSettings, world, true);
-    if (minimalSettings && minimalAppearance?.path === 'minimal') {
-      const terrain = newWorld && nativeTerrainOf(world);
-      if (terrain) {
-        const preparedWorld = world;
-        void import('./mapRenderer').catch(() => {});
-        void import('./display/groundProducts')
-          .then(({ warmMaterialFields }) => {
-            if (this.world === preparedWorld) warmMaterialFields(preparedWorld, terrain);
-          })
-          .catch(() => {});
-      }
-      this.mapActive = false;
-      this.map?.dispose();
-      this.map = undefined;
-      this.mapSetting = undefined;
-      this.syncRenderer?.dispose();
-      this.syncRenderer = null;
-      this.render?.terminate();
-      this.render = null;
-      const { MinimalRenderer } = await import('./minimalRenderer');
-      if (superseded()) return;
-      this.minimal ??= new MinimalRenderer(() => this.viewer.invalidate());
-      await this.minimal.set(world, minimalSettings, minimalAppearance, {}, nextRequest);
-      if (superseded()) return;
-      this.minimalActive = true;
-      // The spinner and the scripts see the Minimal map at once, not after its first frames.
-      clearTimeout(this.minimalStatsTimer);
-      this.minimalFrameAt = 0;
-      this.writeMinimalStats();
-      this.viewer.setDirectSource({ element: this.minimal.element, draw: frame => this.drawMinimal(frame) });
-      this.viewer.contentChanged(world.mapSize, keepView && !mapChanged);
-      return;
-    }
-    this.minimalActive = false;
-    this.minimal?.dispose();
-    this.minimal = undefined;
     if (!renderGeometryReady()) {
       await loadRenderGeometry();
       if (superseded()) return;
     }
     world = this.presentWorld(world);
-    this.syncRenderer?.dispose();
-    this.syncRenderer = null;
-    const settings = this.appearanceSettings;
-    const resolved = settings && this.resolve(settings, world, true);
-    const useComposite = !!settings && resolved!.path === 'composite';
-    if (useComposite) {
-      const { MapRenderer } = await import('./mapRenderer');
-      if (superseded()) return;
-      this.map ??= new MapRenderer(() => {
-        if (this.mapActive && this.world && !this.map?.redrawOnly) {
-          this.mapMiniRevision = -1;
-        }
-        if (this.mapActive && this.world) this.viewer.contentChanged(this.world.mapSize, true);
-      });
-      this.viewer.setRelief(() => this.map?.relief());
-      this.viewer.setWalkCollisions(() => this.map?.walkCollisions());
-      this.map.resourceSource = w => this.resources(w);
-      // One renderer set() at a time: two interleaved sets (style switch + language redraw) share the renderer's passes and
-      // could leave the older look on screen. A newer show() waits for the one in flight; a superseded one gives up.
-      while (this.mapSetting || this.exporting) {
-        await (this.mapSetting ?? this.exporting)!.catch(() => {});
-        if (superseded()) return;
+    const settings = this.appearanceSettings ?? defaultSettings();
+    const resolved = this.resolve(settings, world, true);
+    const { MapRenderer } = await import('./mapRenderer');
+    if (superseded()) return;
+    this.map ??= new MapRenderer(() => {
+      if (this.mapActive && this.world && !this.map?.redrawOnly) {
+        this.mapMiniRevision = -1;
       }
-      this.mapPreparing++;
-      const setting = this.map.set(world, settings!, resolved!, {}, nextRequest);
-      this.mapSetting = setting;
-      try {
-        await setting;
-      } finally {
-        this.mapPreparing--;
-        if (this.mapSetting === setting) this.mapSetting = undefined;
-      }
-      // A newer show() already installed its look (e.g. parchment through the render worker): never put this older one back.
-      if (superseded()) return;
-      if (!this.mapActive) this.render?.postMessage({ type: 'release' });
-      this.mapActive = true;
-      this.viewer.setDirectSource({ element: this.map.element, draw: frame => this.drawMap(frame) });
-      this.viewer.contentChanged(world.mapSize, keepView && !mapChanged);
-      return;
-    }
-    this.mapActive = false;
-    if (!this.render) {
-      await this.init();
+      if (this.mapActive && this.world) this.viewer.contentChanged(this.world.mapSize, true);
+    });
+    this.viewer.setRelief(() => this.map?.relief());
+    this.viewer.setWalkCollisions(() => this.map?.walkCollisions());
+    this.map.resourceSource = w => this.resources(w);
+    // One renderer set() at a time: two interleaved sets (style switch + language redraw) share the renderer's passes and
+    // could leave the older look on screen. A newer show() waits for the one in flight; a superseded one gives up.
+    while (this.mapSetting || this.exporting) {
+      await (this.mapSetting ?? this.exporting)!.catch(() => {});
       if (superseded()) return;
     }
-    if (this.render) this.viewer.setSource({ request: frame => this.render!.postMessage({ type: 'view', ...frame }) });
-    if (this.render) {
-      const channel = new MessageChannel();
-      const gen = ++this.drawingId;
-      if (this.pendingDraw) {
-        clearTimeout(this.pendingDraw.timer);
-        this.pendingDraw.resolve();
-        this.pendingDraw = null;
-      }
-      const drawn = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.pendingDraw = null;
-          reject(new Error('Le rendu de la carte a dépassé 60 secondes.'));
-        }, 60000);
-        this.pendingDraw = { gen, resolve, reject, timer };
-      });
-      this.render.postMessage({ type: 'attach', gen, port: channel.port1, display: this.display }, [channel.port1]);
-      const projected = packWorldLanduse(renderProjection(world));
-      channel.port2.postMessage({ type: 'world', gen, world: projected.world, final: true, stage: 'done' }, projected.transfer);
-      channel.port2.close();
-      this.viewer.contentChanged(world.mapSize, keepView && !mapChanged);
-      return drawn;
-    } else {
-      const displayed = { ...world, options: { ...world.options, contours: this.display.contours ?? world.options.contours, landuse: this.display.landuse ?? world.options.landuse, labels: this.display.labels ?? world.options.labels } };
-      const images = this.display.painted ? await (await import('./display/paintedBrushes')).paintedBrushes() : undefined;
-      this.syncRenderer = createCanvasRenderer(this.canvas, displayWorld(displayed, this.display.layers, this.display.buildings), this.display.style, {
-        colors: this.display.colors,
-        brushes: images ?? undefined,
-        vegetation: this.display.vegetation,
-        get dpr() {
-          return liveDevicePixelRatio();
-        },
-      });
-      this.syncRenderer.setOverlays({ cartouche: this.display.cartouche ?? false, legend: this.display.legend ?? false, labels: this.display.labels ?? true });
-      this.viewer.setRenderer(this.syncRenderer, world.mapSize, keepView);
-      return Promise.resolve();
+    this.mapPreparing++;
+    const setting = this.map.set(world, settings, resolved, {}, nextRequest);
+    this.mapSetting = setting;
+    try {
+      await setting;
+    } finally {
+      this.mapPreparing--;
+      if (this.mapSetting === setting) this.mapSetting = undefined;
     }
+    // A newer show() already owns the map: never put this older one back.
+    if (superseded()) return;
+    this.mapActive = true;
+    this.viewer.setDirectSource({ element: this.map.element, draw: frame => this.drawMap(frame) });
+    this.viewer.contentChanged(world.mapSize, keepView && !mapChanged);
   }
-  private drawMinimal(frame: FrameRequest): { mini?: HTMLCanvasElement; ms: number; band: number; scale: number } {
-    const renderer = this.minimal;
-    if (!renderer || !this.minimalActive) return { ms: 0, band: 0, scale: frame.view.scale };
-    renderer.drawLive(frame.view, frame.w, frame.h, frame.dpr);
-    let mini: HTMLCanvasElement | undefined;
-    if (frame.mini && (this.mapMiniRevision !== this.appearanceRevision || this.mapMiniSize !== frame.mini)) {
-      mini = renderer.drawMini(frame.mini);
-      this.mapMiniRevision = this.appearanceRevision;
-      this.mapMiniSize = frame.mini;
-    }
-    this.minimalFrameAt = performance.now();
-    this.minimalStatsTimer ??= setTimeout(this.writeMinimalStats, MAP_STATS_MS);
-    return { mini, ms: renderer.stats.frameMs, band: 0, scale: frame.view.scale };
-  }
-  private minimalFrameAt = 0;
-  private minimalStatsTimer?: ReturnType<typeof setTimeout>;
-  /** Diagnostics of the Minimal map on the canvas (`data-*`, read by the loading spinner and the test scripts), written
-   * once its frames have stopped for MAP_STATS_MS and only where a value changed: no page DOM write in the frames of
-   * a gesture (Minimal is the slow-laptop path). */
-  private readonly writeMinimalStats = (): void => {
-    const wait = this.minimalFrameAt + MAP_STATS_MS - performance.now();
-    if (wait > 0) {
-      this.minimalStatsTimer = setTimeout(this.writeMinimalStats, wait);
-      return;
-    }
-    this.minimalStatsTimer = undefined;
-    const renderer = this.minimal;
-    if (!renderer || !this.minimalActive) return;
-    const data = this.canvas.dataset,
-      set = (key: string, value: string): void => {
-        if (data[key] !== value) data[key] = value;
-      };
-    set('renderer', 'minimal');
-    set('renderStyle', 'minimal');
-    set('renderFrameMs', String(renderer.stats.frameMs));
-    set('renderGeometryBuildMs', String(renderer.stats.geometryBuildMs));
-    set('renderFeatures', String(renderer.stats.features));
-    set('terrainBackend', 'cpu');
-    set('renderPending', '0');
-    set('renderPasses', '[]');
-    set('cityRender', '{}');
-  };
   private drawMap(frame: FrameRequest): { mini?: HTMLCanvasElement; ms: number; band: number; scale: number } {
     const started = performance.now();
     const renderer = this.map;
@@ -708,9 +470,9 @@ export class StudioClient {
     return this.mapActive ? this.map?.frameState() : undefined;
   }
   /** What draws the map (`__v2Test.display`, `?debug=display`). */
-  displayReport(): { path: 'composite' | 'minimal' | 'classic' | 'none' } & Partial<MapDisplayReport> {
+  displayReport(): { path: 'composite' | 'none' } & Partial<MapDisplayReport> {
     if (this.mapActive && this.map) return { path: 'composite', ...this.map.displayReport() };
-    return { path: this.minimalActive ? 'minimal' : this.render ? 'classic' : 'none' };
+    return { path: 'none' };
   }
   styleReportInput(): StyleReportInput {
     const requested = this.resolutions.find(entry => entry.settings === this.appearanceSettings)?.resolved;
@@ -718,8 +480,7 @@ export class StudioClient {
       const frame = this.map.styleReportInput();
       return { ...frame, requested: requested ?? frame.presentedLook, request: this.readiness?.id };
     }
-    const presentation = this.minimalActive && this.minimal ? this.minimal.stylePresentation() : this.world && (this.render || this.syncRenderer) ? { presenter: 'classic' as const, worker: !!this.render } : { presenter: 'none' as const };
-    return { requested, presentation, tier: getDisplayQuality(), view: this.viewer.getView(), request: this.readiness?.id };
+    return { requested, presentation: { presenter: 'none' }, tier: getDisplayQuality(), view: this.viewer.getView(), request: this.readiness?.id };
   }
   /** Resolves once no appearance change or map setup is queued or running: the requested look is applied (not yet
    * drawn). Rejects when the last appearance change failed. */
@@ -737,7 +498,6 @@ export class StudioClient {
   }
   /** Progressive display finished (captures and test scripts wait for it). `signal` ends the wait early. */
   displaySettled(signal?: AbortSignal): Promise<void> {
-    if (this.minimalActive) return this.minimal!.settled();
     return this.mapActive && this.map ? this.map.settled(signal) : Promise.resolve();
   }
   /** Display work still owed to the map (tiles, textures, programs). */
@@ -806,30 +566,13 @@ export class StudioClient {
     return work;
   }
   private async applyAppearance(settings: V2Settings): Promise<void> {
-    const previousSettings = this.appearanceSettings,
-      previousDisplay = this.display;
+    const previousSettings = this.appearanceSettings;
+    this.appearanceSettings = settings;
+    this.appearanceRevision++;
     try {
-      this.appearanceSettings = settings;
-      this.appearanceRevision++;
-      const display = this.resolve(settings, this.world ?? undefined, false);
-      this.display = { ...this.display, ...resolvedDisplayOptions(display), colors: display.palette.colors };
-      const needsMap = this.resolve(settings, this.world ?? undefined, true).path !== 'classic';
-      if (this.render && !needsMap && display.cartography.painted && !this.brushSourcesSent) {
-        const { BRUSH_SOURCES } = await import('../render/assets/brushAssets');
-        this.render.postMessage({ type: 'brushes', sources: BRUSH_SOURCES });
-        this.brushSourcesSent = true;
-      }
-      if (this.world && (!this.render || this.mapActive || this.minimalActive || needsMap)) await this.show(this.world, true, this.readiness);
-      else if (this.world) {
-        if (!sameDisplay(previousDisplay, this.display)) this.render?.postMessage({ type: 'display', display: this.display });
-        this.canvas.dataset.renderer = 'Classic Canvas';
-        this.canvas.dataset.renderStyle = this.display.style;
-        this.canvas.dataset.cityRender = '{}';
-      } else if (this.render && !needsMap && !sameDisplay(previousDisplay, this.display)) this.render.postMessage({ type: 'display', display: this.display });
+      if (this.world) await this.show(this.world, true, this.readiness);
     } catch (error) {
       this.appearanceSettings = previousSettings;
-      this.display = previousDisplay;
-      if (this.render && !this.mapActive) this.render.postMessage({ type: 'display', display: this.display });
       throw error;
     }
   }
@@ -859,30 +602,14 @@ export class StudioClient {
     );
     return work;
   }
-  setDisplay(patch: Partial<DisplayOpts>): void {
-    const next = { ...this.display, ...patch };
-    if (sameDisplay(this.display, next)) return;
-    this.display = next;
-    if (this.render) {
-      if (!this.mapActive) this.render.postMessage({ type: 'display', display: this.display });
-    } else if (this.world) this.show({ ...this.world, options: { ...this.world.options, contours: this.display.contours ?? true, landuse: this.display.landuse ?? true, labels: this.display.labels } }, true);
-  }
   /** Page unload: the job is dropped, not rejected, so its continuation cannot touch a UI that is being torn down. */
   destroy(): void {
     clearTimeout(this.mapStatsTimer);
     this.neuralDownload?.abort();
     this.pending = null;
     this.retained = undefined;
-    this.minimal?.dispose();
     this.map?.dispose();
-    if (this.pendingDraw) {
-      clearTimeout(this.pendingDraw.timer);
-      this.pendingDraw.resolve();
-      this.pendingDraw = null;
-    }
     this.engine.terminate();
-    this.render?.terminate();
-    this.syncRenderer?.dispose();
     this.viewer.destroy();
   }
 }

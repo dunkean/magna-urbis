@@ -1,6 +1,5 @@
-import { renderSvg } from '../render/svg';
+import { renderSvgDocument, type RenderOptions } from '../render/svgGeometry';
 import type { World } from '../gen/types';
-import type { RenderOptions } from '../render/svg';
 import type { BrushSources } from '../render/brushes';
 import { svgOptionsForDisplay, type V2ExportDisplay } from './appearance';
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
@@ -18,7 +17,7 @@ ctx.onmessage = async ({ data }: MessageEvent<{ id: number; world: World; option
     await loadRenderGeometry();
     const options = svgOptionsForDisplay(data.options, data.display, data.brushes);
     if (data.ground) options.groundImage = { ...data.ground.rect, href: pngDataUrl(new Uint8Array(await data.ground.png.arrayBuffer())) };
-    ctx.postMessage({ id: data.id, blob: new Blob([renderSvg(data.world, options)], { type: 'image/svg+xml' }) });
+    ctx.postMessage({ id: data.id, blob: new Blob([renderSvgDocument(data.world, options)], { type: 'image/svg+xml' }) });
   } catch (error) {
     ctx.postMessage({ id: data.id, error: error instanceof Error ? error.message : String(error) });
   }

@@ -1,36 +1,9 @@
-/**
- * Live compositor (contract.ts): one visible canvas, one WebGL2 context, the 2D view of the V2, moving and at rest.
- *
- * A frame draws the layers of LIVE_LAYER_ORDER from what is already on the GPU: a layer that is `ready` draws itself
- * (isolated layers through one shared multisampled group, resolved and composited with their opacity), a layer that
- * is not shows its stand-in, the last exact raster of that layer as a quad that follows the view. Nothing here
- * depends on the amount of map content: one reused frame object, no canvas copy, no upload in a frame except a
- * stand-in or water raster whose source changed (once per source). A frame at rest is the same frame: the page
- * (v2/display/composedView.ts) asks each layer whether what it draws is the picture at rest (`restExact`) and hides
- * only the layers it shows by an exact canvas instead.
- *
- * Preparation (`work` of the layers, stand-in uploads) runs after each frame and in idle time, in slices: about
- * WORK_MOVING_MS per frame while the view moves, WORK_REST_MS per slice at rest, ground first.
- *
- * The `water` layer is the compositor's own: the vector water raster of the page (a world-region image).
- *
- * The frame has one camera (render/world/camera.ts): the top view, or the same world tilted. A tilted frame is one
- * scene (contract.ts): the layers that take the camera (`LiveLayer.tilts`) draw it in their order into one target with
- * one depth buffer, the multisampled group when the quality allows, resolved once. The layers that lie flat on the
- * ground are in the terrain of the ground layer: the compositor owns the map drape (render/world/mapDrape.ts), gives
- * it their `DrapeSource` and bakes its tiles in the work slices, in turn with the ground's.
- *
- * This file is one unit: the frame, the layer table with its stand-ins, the work loop with its pacing and the context
- * loss all share the state of one compositor. What stands alone is beside it: rasterQuad.ts (textured quads and
- * raster uploads), isolatedGroup.ts (the multisampled group), gpuTimer.ts (GPU time of a frame), liveStats.ts
- * (`globalThis.__muLive`).
- */
+/** WebGL2 presentation of the retained ground, water, map, town and text layers. */
 import { reportMachineFrame } from '../../v2/machineTier';
 import { LIVE_CONTEXT_ATTRIBUTES, LIVE_LAYER_ORDER, resetLiveState, type LiveFrame, type LiveLayer, type LiveLayerName, type LiveLayerState, type LiveLayerStats } from './contract';
 import { createGpuTimer } from './gpuTimer';
 import { createIsolatedGroup } from './isolatedGroup';
 import { liveStats, noteLiveUnit, pushSample } from './liveStats';
-import { groundBudgetBehindPace, PACE_MIN_GAP_MS, paceHolds } from './policy';
 import { createRasterQuad, dropRaster, uploadRaster, type Raster, type RasterQuad } from './rasterQuad';
 import { SOFTWARE_GL } from '../softwareGl';
 import type { View } from '../view';
@@ -41,6 +14,16 @@ import { MapDrape } from '../world/mapDrape';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
 import { readFramePixels, type ExportTile } from './readback';
 import { parseColor } from '../gpu/colors';
+
+const PACE_MIN_GAP_MS = 4;
+const paceHolds = (gap: number, best: number): boolean => gap <= Math.max(best, PACE_MIN_GAP_MS) * 1.4 + 1;
+/**
+ * Work budget of the ground behind the display's pace: one tile (about 0.4 ms of CPU, and a 576 px square of the ground
+ * shader on the GPU) on full quality, so that the edge a pan uncovers reaches its wanted tier during the pan; the
+ * display without tiles drew the ground of the whole view every frame, at many times that cost. On light quality
+ * (slow hardware) the ground waits for the pace or for the rest.
+ */
+const groundBudgetBehindPace = (quality: 'full' | 'light'): number => (quality === 'full' ? 0.5 : 0);
 
 const WORK_MOVING_MS = 3,
   WORK_REST_MS = 8,
@@ -69,13 +52,6 @@ interface LiveCompositorOptions {
   /** The current appearance request still needs its first complete visible frame. */
   visiblePending(): boolean;
 }
-/** World square of a raster, in map metres. */
-interface LiveRasterRegion {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 export interface LiveCompositor {
   readonly canvas: HTMLCanvasElement;
   readonly gl: WebGL2RenderingContext;
@@ -86,21 +62,11 @@ export interface LiveCompositor {
   hasLayer(name: LiveLayerName): boolean;
   /** Preparation still owed by this layer for the current frame, excluding other layers' background work. */
   layerPending(name: LiveLayerName): boolean;
-  /** A layer that is not shown is neither drawn nor replaced by its stand-in (an exact canvas covers it); its `work` still runs. */
-  setLayerShown(name: LiveLayerName, shown: boolean, preferRaster?: boolean): void;
+  /** Change a layer’s visibility for the next presentation. */
+  setLayerShown(name: LiveLayerName, shown: boolean): void;
   invalidateLayer(name: LiveLayerName): void;
-  /** The exact raster of a layer, painted for `view` at `cssW` x `cssH`: uploaded once (in idle time, or in the first
-   * frame that needs it) and shown, moved with the view, whenever the layer is not ready. Undefined clears it. */
-  setStandIn(name: LiveLayerName, source: TexImageSource | undefined, view: View, cssW: number, cssH: number): void;
-  clearStandIns(): void;
-  /** The map style was switched: no picture of the previous look shows any more (stand-ins, the map drape's tiles,
-   * what each layer holds: LiveLayer.lookChanged); the new look shows from its coarsest tiles up. */
+  /** Invalidate the drape and layer resources on a whole-look change. */
   lookChanged(): void;
-  /** The vector water raster of the frame (the `water` layer); uploaded when the image object changes. */
-  setWater(image: TexImageSource | undefined, region?: LiveRasterRegion): void;
-  /** Tilted frames: a finer raster of a part of the map, which the map drape lays instead of the frame's on the tiles
-   * it covers, and the region (`due`) of the one being made: the tiles there are baked again with it. */
-  setWaterDetail(image: TexImageSource | undefined, region?: LiveRasterRegion, due?: LiveRasterRegion): void;
   /** Paper colour behind the layers (CSS colour). */
   setPaper(css: string): void;
   /** True inside a frame or a work slice: a frame request raised meanwhile comes from a live layer, not from new
@@ -108,12 +74,9 @@ export interface LiveCompositor {
   busy(): boolean;
   /** Whether the layer could draw a rest frame of this view now, from what it has on the GPU (nothing is drawn). */
   layerReady(name: LiveLayerName, view: View, cssW: number, cssH: number, dpr: number): boolean;
-  /** Whether what the layer would draw for a rest frame of this view is its picture at rest (LiveLayer.restExact). */
-  restExact(name: LiveLayerName, view: View, cssW: number, cssH: number, dpr: number): boolean;
   /** One slice of a layer's preparation for the last frame, outside the work loop (which goes on with the rest).
    * True while more is pending. */
   advanceLayer(name: LiveLayerName, budgetMs: number): boolean;
-  hasStandIn(name: LiveLayerName): boolean;
   /** Draws one frame. False: nothing was presented (context lost). */
   draw(view: View, cssW: number, cssH: number, dpr: number, moving: boolean): boolean;
   readPresented(view: View, cssW: number, cssH: number, dpr: number): ImageData | undefined;
@@ -156,11 +119,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     paper = '';
   const layers: Partial<Record<LiveLayerName, LiveLayer>> = {};
   const shown: Record<LiveLayerName, boolean> = { ground: true, water: true, overlay: true, stamps: true, city: true, buildings: true, trees: true, banks: true, cave: true, text: true };
-  const standIns: Partial<Record<LiveLayerName, Raster>> = {};
-  const preferRaster: Partial<Record<LiveLayerName, boolean>> = {};
   const states = {} as Record<LiveLayerName, LiveLayerState>;
   for (const name of LIVE_LAYER_ORDER) {
-    states[name] = stats.layers[name] = { drawCalls: 0, triangles: 0, ms: 0, ready: false, standIn: false };
+    states[name] = stats.layers[name] = { drawCalls: 0, triangles: 0, ms: 0, ready: false };
     stats.layerMs![name] ??= [];
     stats.pending[name] = false;
   }
@@ -250,99 +211,15 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     return true;
   };
   /** A raster whose first row is its north edge, placed on its world square. */
-  const drawRaster = (raster: Raster): void => {
-    const m = frame.worldToPixel,
-      kx = 2 / frame.width,
-      ky = 2 / frame.height;
-    quad!.draw(raster.texture!, (raster.minX * m[0] + m[2]) * kx - 1, 1 - (raster.minY * m[1] + m[3]) * ky, (raster.maxX * m[0] + m[2]) * kx - 1, 1 - (raster.maxY * m[1] + m[3]) * ky, 1);
-  };
   const upload = (raster: Raster): void => {
     if (lost) raster.pending = false;
     else uploadRaster(gl, raster, maxTexture);
   };
 
   /** Gives a raster its image and its region; uploaded at once when the image object changes (true then). */
-  const setRaster = (raster: Raster, image: TexImageSource | undefined, region?: LiveRasterRegion): boolean => {
-    if (region) {
-      raster.minX = region.x;
-      raster.minY = region.y;
-      raster.maxX = region.x + region.width;
-      raster.maxY = region.y + region.height;
-    }
-    if (image === raster.source && !raster.pending) return false;
-    raster.source = image;
-    if (!image) dropRaster(gl, raster);
-    else if (lost || !init()) raster.pending = true;
-    else upload(raster);
-    return true;
-  };
-
-  // --- the water layer: the page's vector water raster ---------------------------------------------------------------
-  const water: Raster = { pending: false, mipmaps: true, minX: 0, minY: 0, maxX: 0, maxY: 0 };
-  /** The raster and the square the tiles of the map drape were last baked with, and their revision. The top view
-   * changes its raster with the zoom; only the one a tilted frame has counts. */
-  let waterRevision = 0,
-    drapedWater: TexImageSource | undefined,
-    drapedSquare = '';
-  /** The finer raster of a tilted frame, how many came, and the region of the one being made. */
-  const waterDetail: Raster = { pending: false, mipmaps: true, minX: 0, minY: 0, maxX: 0, maxY: 0 };
-  let waterDetails = 0,
-    waterDue: LiveRasterRegion | undefined;
-  const waterStats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0 };
-  const waterLayer: LiveLayer = {
-    name: 'water',
-    // In a tilted frame the raster lies on the terrain: the part of it over each tile of the map drape.
-    drape: {
-      revision: () => {
-        const square = `${water.minX},${water.minY},${water.maxX},${water.maxY}`;
-        if (water.source !== drapedWater || square !== drapedSquare) {
-          drapedWater = water.source;
-          drapedSquare = square;
-          waterRevision++;
-        }
-        return waterRevision;
-      },
-      arrivals: () => waterDetails,
-      ready: () => !water.pending && !waterDetail.pending,
-      paint: tile => {
-        const t = tile.rect,
-          eps = 1e-6 * t.maxX,
-          covers = (minX: number, minY: number, maxX: number, maxY: number): boolean => minX <= t.minX + eps && minY <= t.minY + eps && maxX >= t.maxX - eps && maxY >= t.maxY - eps,
-          fine = !!waterDetail.texture && covers(waterDetail.minX, waterDetail.minY, waterDetail.maxX, waterDetail.maxY),
-          raster = fine ? waterDetail : water,
-          w = raster.maxX - raster.minX,
-          h = raster.maxY - raster.minY;
-        if (raster.texture && w > 0 && h > 0) tile.put(raster.texture, (t.minX - raster.minX) / w, (t.minY - raster.minY) / h, (t.maxX - raster.minX) / w, (t.maxY - raster.minY) / h, 1);
-        if (!fine && waterDue && covers(waterDue.x, waterDue.y, waterDue.x + waterDue.width, waterDue.y + waterDue.height)) tile.provisional();
-      },
-    },
-    // No water raster (the GPU ground draws natural water itself): ready, and nothing to draw.
-    ready: () => !water.source || !!water.texture,
-    draw: () => {
-      waterStats.drawCalls = waterStats.triangles = 0;
-      if (water.texture) {
-        drawRaster(water);
-        waterStats.drawCalls = 1;
-        waterStats.triangles = 2;
-      }
-    },
-    contextLost: () => {
-      water.texture = undefined;
-      water.pending = !!water.source;
-      waterDetail.texture = undefined;
-      waterDetail.pending = !!waterDetail.source;
-      waterRevision++;
-    },
-    stats: () => waterStats,
-    dispose: () => {
-      dropRaster(gl, water);
-      dropRaster(gl, waterDetail);
-      water.source = waterDetail.source = undefined;
-    },
-  };
-  layers.water = waterLayer;
-
   const fail = (name: LiveLayerName, error: unknown): void => {
+    // A synchronous upload can detect the loss before its event arrives. Keep the layer for restoration.
+    if (!lost && gl.isContextLost()) return;
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`Live compositor: the ${name} layer failed and is dropped (${message}).`);
     (stats.errors ??= {})[name] = message;
@@ -415,7 +292,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         const source = layers[name]?.drape;
         if (source && shown[name]) {
           drapeSources.push(source);
-          if (submittedDrapeLayers && (name !== 'water' || water.texture || waterDetail.texture)) submittedDrapeLayers.push(name);
+          submittedDrapeLayers?.push(name);
         }
       }
     try {
@@ -467,7 +344,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
   /** One slice of preparation, ground first. True while more is pending. */
   /** `refine` false (a moving view behind the display's pace): the ground, whose work only sharpens what is already
-   * shown, gets the budget of policy.ts (one tile, or none on light quality); the other layers' work is what keeps
+   * shown, gets a small budget; the other layers' work is what keeps
    * their frames cheap (a snapshot, a baked prefix) and goes on. */
   const workSlice = (budgetMs: number, refine: boolean): boolean => {
     if (lost || disposed || !init()) return false;
@@ -510,7 +387,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         noteLiveUnit(WORK_UNIT[name], unit);
         if (name === 'ground') noteGroundWork(layer);
         // A layer that was not ready for the last frame and now is: the frame is due (its `invalidate` may say so too).
-        if (last && shown[name] && !preferRaster[name] && !states[name].ready && (!last.camera.tilted || layer.tilts) && layer.ready(last)) {
+        if (last && shown[name] && !states[name].ready && (!last.camera.tilted || layer.tilts) && layer.ready(last)) {
           states[name].ready = true;
           options.invalidate();
         }
@@ -524,19 +401,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       pending ||= more;
     }
     if (!drapeFirst && drapeWork(budgetMs - (performance.now() - started), last, refine)) pending = true;
-    // Stand-ins go up between frames, one per slice, so the first frame of a gesture finds them on the GPU.
-    let uploaded = false;
-    for (const name of LIVE_LAYER_ORDER) {
-      const raster = standIns[name];
-      if (!raster?.pending) continue;
-      if (uploaded || performance.now() - started > budgetMs) {
-        pending = true;
-        continue;
-      }
-      upload(raster);
-      raster.source = undefined;
-      uploaded = true;
-    }
     resetLiveState(gl, null, frame.width, frame.height);
     return pending;
   };
@@ -578,10 +442,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       } catch (error) {
         fail(name, error);
       }
-      // Their sources are the page's exact canvases, repainted since: their next complete paint gives new ones.
-      delete standIns[name];
       states[name].ready = false;
-      states[name].standIn = false;
+      stats.pending[name] = false;
     }
     clearGroundPresentation();
     stats.active = false;
@@ -591,7 +453,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
   const onRestored = (): void => {
     lost = gl.isContextLost();
-    if (!lost && !disposed) options.invalidate();
+    if (lost || disposed) return;
+    for (const name of LIVE_LAYER_ORDER) stats.pending[name] = !!layers[name]?.work;
+    schedule();
+    options.invalidate();
   };
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
@@ -638,7 +503,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   return {
     canvas,
     gl,
-    active: () => !lost && !disposed,
+    active: () => !lost && !disposed && !gl.isContextLost(),
     setLayer(name, layer) {
       const previous = layers[name];
       if (previous === layer) return;
@@ -661,9 +526,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     },
     hasLayer: name => !!layers[name],
     layerPending: name => !!stats.pending[name],
-    setLayerShown(name, value, raster) {
+    setLayerShown(name, value) {
       shown[name] = value;
-      preferRaster[name] = raster;
     },
     invalidateLayer(name) {
       const layer = layers[name];
@@ -676,40 +540,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       stats.pending[name] = !!layer.work;
       schedule();
     },
-    setStandIn(name, source, view, cssW, cssH) {
-      let raster = standIns[name];
-      if (!source) {
-        if (raster) {
-          dropRaster(gl, raster);
-          delete standIns[name];
-        }
-        return;
-      }
-      raster ??= standIns[name] = { pending: false, mipmaps: false, minX: 0, minY: 0, maxX: 0, maxY: 0 };
-      const hw = cssW / (2 * view.scale),
-        hh = cssH / (2 * view.scale);
-      // Same square (a repaint of the same view): the previous texture shows until the new pixels are uploaded.
-      // Another square: the old pixels would be laid on the new square, so they go now.
-      if (raster.texture && (raster.minX !== view.cx - hw || raster.minY !== view.cy - hh || raster.maxX !== view.cx + hw || raster.maxY !== view.cy + hh)) dropRaster(gl, raster);
-      raster.minX = view.cx - hw;
-      raster.minY = view.cy - hh;
-      raster.maxX = view.cx + hw;
-      raster.maxY = view.cy + hh;
-      raster.source = source;
-      raster.pending = true;
-      schedule();
-    },
-    clearStandIns() {
-      for (const name of LIVE_LAYER_ORDER) {
-        const raster = standIns[name];
-        if (raster) {
-          dropRaster(gl, raster);
-          delete standIns[name];
-        }
-      }
-    },
     lookChanged() {
-      this.clearStandIns();
       drape.forget();
       for (const name of LIVE_LAYER_ORDER) {
         const layer = layers[name];
@@ -722,11 +553,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         stats.pending[name] = !!layer.work;
       }
       schedule();
-    },
-    setWater: (image, region) => void setRaster(water, image, region),
-    setWaterDetail(image, region, due) {
-      waterDue = due;
-      if (setRaster(waterDetail, image, region) && image) waterDetails++;
     },
     setPaper(css) {
       if (paper !== css) {
@@ -743,21 +569,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       try {
         resetLiveState(gl, null, frame.width, frame.height);
         return layer.ready(frame) && !(layer.isolated && group.failed);
-      } catch (error) {
-        fail(name, error);
-        return false;
-      } finally {
-        busy--;
-      }
-    },
-    restExact(name, view, cssW, cssH, dpr) {
-      const layer = layers[name];
-      if (!layer?.restExact || lost || disposed || !init()) return false;
-      fillFrame(view, cssW, cssH, dpr, false, performance.now());
-      busy++;
-      try {
-        resetLiveState(gl, null, frame.width, frame.height);
-        return layer.ready(frame) && !(layer.isolated && group.failed) && layer.restExact(frame);
       } catch (error) {
         fail(name, error);
         return false;
@@ -792,7 +603,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (more) schedule();
       return more;
     },
-    hasStandIn: name => !!standIns[name]?.texture || !!standIns[name]?.pending,
     draw(view, cssW, cssH, dpr, moving) {
       if (lost || disposed || !init()) return false;
       busy++;
@@ -853,9 +663,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
           /* Disposal goes on. */
         }
         layers[name] = undefined;
-        const raster = standIns[name];
-        if (raster && !lost) dropRaster(gl, raster);
-        delete standIns[name];
         stats.pending[name] = false;
       }
       if (!lost) {
@@ -887,13 +694,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!selected(name) || !layer?.work || layer.tiltOnly) continue;
       resetLiveState(gl, null, width, height);
       pending = layer.work(WORK_VISIBLE_MS, frame) || pending;
-      if (name === 'stamps' && !layer.ready(frame)) pending = true;
+      if ((name === 'water' || name === 'stamps') && !layer.ready(frame)) pending = true;
     }
     const material = selected('ground') ? layers.ground?.stats?.() : undefined;
     if (material?.materialFailed) throw new Error('The export ground tile could not be baked.');
     if (pending) return false;
     if (material?.pending) throw new Error('The compositor could not retain the export ground tiles.');
-    if (water.pending && selected('water')) upload(water);
     if (!captureGroup.ensure(width, height, 0)) throw new Error('Could not allocate the export framebuffer.');
     const { fbo, resolve } = captureGroup.target!;
     resetLiveState(gl, fbo, width, height);
@@ -954,18 +760,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
 
     timer.poll();
     timer.begin();
-    // A gesture begins: the exact canvases behind the pending stand-ins are repainted when it ends, so they go up now
-    // (idle time has normally done it already).
-    if (moving && !wasMoving)
-      for (const name of LIVE_LAYER_ORDER) {
-        const raster = standIns[name];
-        if (raster?.pending) {
-          upload(raster);
-          raster.source = undefined;
-        }
-      }
-    if (water.pending) upload(water);
-    if (waterDetail.pending) upload(waterDetail);
     resetLiveState(gl, null, width, height);
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
@@ -982,22 +776,19 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     for (let i = 0; i < LIVE_LAYER_ORDER.length; i++) {
       const name = LIVE_LAYER_ORDER[i],
         state = states[name];
-      if (!shown[name] || (!layers[name] && !standIns[name])) {
+      if (!shown[name] || !layers[name]) {
         state.ready = false;
-        state.standIn = false;
         state.ms = 0;
         state.drawCalls = 0;
         state.triangles = 0;
         continue;
       }
       const t = performance.now(),
-        // A tilted frame is drawn by the layers that take its camera; the others are in the map drape of the terrain
-        // or left out, as is every stand-in (a flat raster of the top view).
+        // Flat layers contribute through the terrain drape in tilt.
         layer = !tilted || layers[name]?.tilts ? layers[name] : undefined,
         target = scene ? scene.fbo : null;
-      let ready = false,
-        standIn = false;
-      if (layer && (tilted || !preferRaster[name] || !standIns[name])) {
+      let ready = false;
+      if (layer) {
         try {
           ready = submitLayer(layer, target, samples, !tilted, t);
         } catch (error) {
@@ -1005,22 +796,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
           ready = false;
         }
       }
-      if (!ready && !tilted) {
-        const raster = standIns[name];
-        if (raster) {
-          if (raster.pending) {
-            upload(raster);
-            raster.source = undefined;
-          }
-          if (raster.texture) {
-            resetLiveState(gl, null, width, height);
-            drawRaster(raster);
-            standIn = true;
-          }
-        }
-      }
-      state.drawCalls = standIn ? 1 : 0;
-      state.triangles = standIn ? 2 : 0;
+      state.drawCalls = state.triangles = 0;
       if (ready && layer?.stats) {
         try {
           const own = layer.stats();
@@ -1030,7 +806,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         }
       }
       state.ready = ready;
-      state.standIn = standIn;
       state.ms = performance.now() - t;
       pushSample(stats.layerMs![name]!, state.ms);
       noteLiveUnit(DRAW_UNIT[name], t);
@@ -1053,7 +828,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (moving && wasMoving) {
       const gap = started - lastFrameAt;
       // A gap longer than a gesture's pause is not a frame interval (the view rested in between), nor one shorter than
-      // any display's (policy.ts).
+      // any display's.
       if (gap < GESTURE_MS && gap >= PACE_MIN_GAP_MS) {
         reportMachineFrame(gap);
         paceGap = paceGap ? paceGap * 0.8 + gap * 0.2 : gap;

@@ -12,10 +12,10 @@ describe('V2 style report', () => {
   it('reports the live order, in-ground natural water and an actual tilted tree draw for Satellite light', () => {
     const stats = liveStats();
     const previous = { active: stats.active, layers: stats.layers, drape: stats.drape, drapeLayers: stats.drapeLayers };
-    const sample = { ready: true, standIn: false, drawCalls: 3, triangles: 90, ms: 1.25 };
+    const sample = { ready: true, drawCalls: 3, triangles: 90, ms: 1.25 };
     Object.assign(stats, { active: true, layers: { ground: sample, trees: sample }, drape: { tiles: 1 }, drapeLayers: ['overlay'] });
     try {
-      const report = styleReport({ requested: resolve('satellite-light'), view: { ...view, pitch: 0.5 }, tier: 'light', groundBackend: 'webgl2', presentation: { presenter: 'composed', layers: { exact: [], furniture: false, groundWoods: false } } });
+      const report = styleReport({ requested: resolve('satellite-light'), view: { ...view, pitch: 0.5 }, tier: 'light', presentation: { presenter: 'composed', layers: { furniture: false, groundWoods: false } } });
       expect(report.layers.filter(layer => layer.state === 'draped').map(layer => layer.id)).toEqual(['overlay']);
       expect(report.layers.map(layer => layer.id)).toEqual(['ground', 'overlay', ...LIVE_LAYER_ORDER.filter(id => id !== 'ground' && id !== 'overlay')]);
       expect(report.layers.find(layer => layer.id === 'ground')).toMatchObject({ program: 'world/terrainShader', inputs: { naturalWater: { look: 'natural' } } });
@@ -27,19 +27,12 @@ describe('V2 style report', () => {
     }
   });
 
-  it('reports Illustration stamp order from the exact paint', () => {
-    const report = styleReport({ requested: resolve('illustration'), groundBackend: 'cpu', tier: 'full', presentation: { presenter: 'fallback', exact: { order: ['ground', 'wash', 'water', 'stamps', 'overlay', 'text'], groundWoods: false } } });
-    expect(report.layers.map(layer => layer.id)).toEqual(['ground', 'illustration wash', 'water', 'illustration stamps', 'overlay', 'text']);
-    expect(report.layers.find(layer => layer.id === 'water')).toMatchObject({ program: 'SVG water raster on Canvas 2D' });
-  });
-
-  it('identifies the Minimal motion contour program and reports the measured overall paint', () => {
-    const requested = resolve('minimal');
-    const report = styleReport({ requested, tier: 'light', presentation: { presenter: 'minimal', view, contours: 'webgl2', cpuMs: 2.5 } });
-    expect(report).toMatchObject({ presentedVariant: 'minimal', frameCpuMs: 2.5 });
-    expect(report.layers.find(layer => layer.id === 'contours')).toMatchObject({ program: 'minimalContourPainter WebGL2 strip pass' });
+  it('reports the simplified Canvas view when WebGL2 is unavailable', () => {
+    const report = styleReport({ requested: resolve('minimal'), tier: 'light', view, presentation: { presenter: 'fallback' } });
+    expect(report.layers.map(layer => layer.id)).toEqual(['flat map']);
+    expect(report.layers[0]).toMatchObject({ program: 'Canvas 2D retained geometry' });
     report.requested!.recipe.ground.contours = false;
-    expect(requested.composition.recipe.ground.contours).toBe(true);
+    expect(resolve('minimal').composition.recipe.ground.contours).toBe(true);
   });
 
   it('shows a Parchment material override and reports requested and presented revisions separately', () => {
@@ -52,11 +45,10 @@ describe('V2 style report', () => {
       presentedRequest: 8,
       material: { producer: 'Rust/WASM', presentedRevision: 'm1-fixture', cacheStatus: 'disk', timings: { rootMs: 8 } },
       tier: 'light',
-      presentation: { presenter: 'fallback', exact: { order: ['ground', 'overlay'], groundWoods: false } },
+      presentation: { presenter: 'composed', layers: { furniture: false, groundWoods: true } },
     });
     expect(report).toMatchObject({
       requested: { variant: 'parchment', effectiveVariant: 'parchment', tier: 'full', material: { kind: 'paper', paper: { color: '#b89574' } } },
-      presentedVariant: 'parchment',
       displayTier: 'light',
       request: 9,
       presentedRequest: 8,
@@ -65,8 +57,7 @@ describe('V2 style report', () => {
       timings: { rootMs: 8 },
     });
     expect(report.requested?.material?.kind === 'paper' && report.requested.material.paper.ramp.at(-1)).toEqual([1, '#493b34']);
-    expect(report.layers[0]).toMatchObject({ owner: 'Rust/WASM', inputs: { cacheStatus: 'disk', presentedRevision: 'm1-fixture', timings: { rootMs: 8 } } });
-    expect(report.materialModules).toContain('paper');
+    expect(report.requested?.modules).toContain('paper');
   });
 
   it('leaves scene evidence pending while a previous frame is held', () => {

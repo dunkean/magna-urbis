@@ -14,7 +14,7 @@ const physical = project => ({ terrain: project.world.terrain.height, native: pr
 const project = JSON.parse(await readFile(fixture, 'utf8')),
   retained = digest(physical(project));
 const lighting = { enabled: false, azimuth: 315, elevation: 45, strength: 1, exaggeration: 2 };
-project.settings.appearance = { style: 'atlas', terrainStyle: 'atlas', renderer: 'composite', contours: false, landuse: false, labels: false, lighting };
+project.settings.appearance = { style: 'atlas', terrainStyle: 'atlas', contours: false, landuse: false, labels: false, lighting };
 const input = resolve(output, 'retained-input.json');
 await writeFile(input, JSON.stringify(project));
 const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1440, height: 1000 } });

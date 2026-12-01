@@ -1,28 +1,8 @@
-/**
- * The 2D map display of the V2: the object the page (v2/client.ts) talks to. It imports no generation entry point:
- * it shows retained products only.
- *
- * It builds the parts of the display and delegates to them (v2/display/, shared types in display/contract.ts):
- *
- *   mapState.ts            the map on display (world, settings, appearance) and the page's frame hook
- *   appearance.ts          set(): the appearance passes, which make the products below
- *   groundProducts.ts      terrain renderer or CPU raster, forest, programs, whole-map ground capture
- *   waterProducts.ts       GPU water textures, vector water raster
- *   contours.ts            contour lines inked on the overlay
- *   cartographyProducts.ts overlay renderer, semantic land use, export overlays
- *   townProducts.ts        native city map and the paint of the exact town renderer
- *   mapView.ts             the view on screen: motion, style-switch stand-in, capture frame
- *     composedView.ts        the live compositor, moving and at rest (the display path)
- *     fallback/              the view when the compositor cannot draw it
- *   exactFrame.ts          fallback view painting
- *   miniature.ts           the miniature of the page
- *   readiness.ts           pending work and readiness marks
- */
+/** Owns the retained V2 display products, compositor, and readback. */
 import { RenderReadiness } from '../render/renderReadiness';
 import { liveStats, noteLiveUnit } from '../render/live/liveStats';
 import { getDisplayQuality } from '../render/displayQuality';
 import type { StyleReportInput } from '../render/style/report';
-import type { MaterialRasterContext } from '../../../rust/bridge/terrainMaterialContext';
 import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
@@ -35,8 +15,6 @@ import type { ResourceSource } from './resourceLayer';
 import { AppearancePasses } from './display/appearance';
 import { CartographyProducts } from './display/cartographyProducts';
 import { ContourInk } from './display/contours';
-import type { SharedPassResources } from './display/contract';
-import { ExactFrame } from './display/exactFrame';
 import type { ExportFrame } from '../render/live/readback';
 import { GroundProducts } from './display/groundProducts';
 import { MapState } from './display/mapState';
@@ -46,18 +24,15 @@ import { Miniature } from './display/miniature';
 import { DisplayReadiness, frameProblems, nextFrame, type FrameState } from './display/readiness';
 import { TownProducts } from './display/townProducts';
 import { WaterProducts } from './display/waterProducts';
-import { terrainRendererBackend, terrainRendererCanvas } from '../ui/terrainRenderer';
-import type { NativeCityMapStats } from './nativeCityMap';
 
 /** What draws the map now: the 2D ground (GPU backend or CPU raster), the view in charge and the tilted view. */
 export interface MapDisplayReport {
-  ground: 'webgpu' | 'webgl2' | 'cpu' | 'none';
+  ground: 'webgl2' | 'cpu' | 'none';
   view: 'compositor-webgl2' | 'fallback-canvas' | 'none';
   /** The tilted camera is drawn by the compositor only; under the fallback view the camera stays the top view. */
   tilt: 'compositor-webgl2' | 'unavailable';
   /** `compositor`, `holding: <why>`, or why the fallback view drew the last frame. */
   live?: string;
-  groundFallback?: string;
   liveError?: string;
   style?: string;
   /** The look's ground programs are still compiling. */
@@ -75,23 +50,21 @@ export class MapRenderer {
   private readonly miniature: Miniature;
   private lastReadback?: StyleReportInput['readback'];
 
-  /** `invalidate`: asks the page for an animation frame. `rasterOnly`: never the GPU ground. `materialContext` and
-   * `shared`: the page renderer's, for an export renderer that reuses its products. */
-  constructor(invalidate: () => void, rasterOnly = false, materialContext?: MaterialRasterContext, shared?: SharedPassResources) {
+  constructor(invalidate: () => void) {
     // The products tell the view what it retains of them (the events below); the view is built last, from the
     // complete set, so they reach it through `this`.
-    const map = (this.map = new MapState(invalidate, shared ?? { cache: new ResourceCache() }, !shared, () => this.view.inCompositor()));
+    const map = (this.map = new MapState(invalidate, { cache: new ResourceCache() }, true, () => this.view.inCompositor()));
     const contours = new ContourInk(map, () => this.view.contoursChanged());
-    const ground = new GroundProducts(map, () => this.view.groundCaptureDropped(), rasterOnly, materialContext);
+    const ground = new GroundProducts(map);
     const water = new WaterProducts(map, { ground });
     // The town paints the urban semantics of the cartography, which draws the names of the towns: one of the two
     // reads the other lazily.
-    const town: TownProducts = new TownProducts(map, { water }, () => cartography.semantic);
+    const town: TownProducts = new TownProducts(map);
     const cartography = new CartographyProducts(map, { ground, water, contours, town });
     const parts = (this.products = { ground, water, contours, cartography, town });
     this.appearance = new AppearancePasses(map, { ground, water, cartography, town });
     this.readiness = new DisplayReadiness(map, parts, () => this.view);
-    this.view = new MapView(map, parts, new ExactFrame(map, parts), this.readiness);
+    this.view = new MapView(map, parts, this.readiness);
     this.miniature = new Miniature(map, parts, this.view, () => this.readiness.pendingWork());
   }
 
@@ -112,9 +85,6 @@ export class MapRenderer {
   /** Resource payload provider (StudioClient): fetched lazily, only when a resource diagnostic is shown. */
   set resourceSource(source: ResourceSource | undefined) {
     this.map.resourceSource = source;
-  }
-  useCanvasFastSatellite(): void {
-    this.map.canvasFastSatellite = true;
   }
   usePlanarTown(): void {
     this.map.planarTown = true;
@@ -175,11 +145,10 @@ export class MapRenderer {
       frame = this.view.drawnFrame(),
       error = ground.programError;
     return {
-      ground: !map.resolved ? 'none' : ground.ownsMaterialGround && frame?.presenter === 'composed' ? 'webgl2' : ground.gpuActive ? (map.stats.terrainBackend === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu',
+      ground: frame?.presenter === 'composed' ? 'webgl2' : frame?.presenter === 'fallback' ? 'cpu' : 'none',
       view: frame?.presenter === 'composed' ? 'compositor-webgl2' : frame?.presenter === 'fallback' ? 'fallback-canvas' : 'none',
       tilt: frame?.presenter === 'composed' ? 'compositor-webgl2' : 'unavailable',
       ...(typeof map.stats.live === 'string' ? { live: map.stats.live } : {}),
-      ...(map.stats.gpuFallback ? { groundFallback: String(map.stats.gpuFallback) } : {}),
       ...(map.stats.liveError ? { liveError: String(map.stats.liveError) } : {}),
       ...(map.stats.style ? { style: String(map.stats.style) } : {}),
       compiling: !!ground.programWork,
@@ -188,10 +157,7 @@ export class MapRenderer {
   }
   /** Existing frame evidence for the on-demand style diagnostics. */
   styleReportInput(): StyleReportInput {
-    const { ground, water, cartography } = this.products;
-    const gpu = ground.gpuActive ? ground.gpu : undefined;
-    const groundBackend = gpu ? (terrainRendererBackend(gpu) === 'webgpu' ? 'webgpu' : 'webgl2') : 'cpu';
-    const canvas = gpu && terrainRendererCanvas(gpu, ground.gpuCanvas);
+    const { ground, water } = this.products;
     const presentation = this.view.stylePresentation();
     const frame = this.view.drawnFrame();
     const tiles = presentation.presenter === 'composed' && frame?.presenter === 'composed' ? liveStats().layers.ground : undefined;
@@ -200,23 +166,7 @@ export class MapRenderer {
     const evidence = revision !== undefined ? ground.materialEvidence(revision) : undefined;
     const cacheStatus: NonNullable<StyleReportInput['material']>['cacheStatus'] = tiles?.materialProducerTiles ? 'producer' : tiles?.materialDiskTiles ? 'disk' : tiles?.materialMemoryTiles ? 'memory' : (evidence?.rootSource ?? (pending ? 'pending' : undefined));
     const material = ground.ownsMaterialGround || evidence ? { producer: evidence?.producer ?? ground.materialBackend, presentedRevision: revision, cacheStatus, timings: evidence?.timings } : undefined;
-    const groundProgram = canvas?.dataset.mapVariantReady === '1' ? canvas.dataset.mapVariant : undefined;
-    return {
-      presentedLook: this.map.resolved,
-      presentation,
-      tier: getDisplayQuality(),
-      view: frame?.view,
-      request: this.map.request?.id,
-      presentedRequest: frame?.request,
-      material,
-      groundBackend,
-      groundProgram,
-      groundDrawMs: presentation.presenter === 'fallback' ? gpu?.drawMs : undefined,
-      waterRegime: water.regime,
-      overlay: cartography.renderer?.lastStats(),
-      city: this.map.stats.city as NativeCityMapStats | undefined,
-      readback: this.lastReadback,
-    };
+    return { presentedLook: this.map.resolved, presentation, tier: getDisplayQuality(), view: frame?.view, request: this.map.request?.id, presentedRequest: frame?.request, material, waterRegime: water.regime, readback: this.lastReadback };
   }
 
   // --- readback ------------------------------------------------------------------------------------------------------

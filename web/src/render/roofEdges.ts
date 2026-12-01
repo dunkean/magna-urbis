@@ -12,13 +12,15 @@ function isRim({ normal, points }: BuildingTriangle): boolean {
 
 /** Bit i is the side opposite vertex i. Skip known diagonals and shared coplanar sides.
  * Key both endpoints in three dimensions so overlapping roofs at different heights stay distinct. */
-export function roofEdgeMasks(triangles: readonly BuildingTriangle[]): Uint8Array {
+export function roofEdgeMasks(triangles: readonly BuildingTriangle[], wallCap = false, pigmentedFittings = false): Uint8Array {
   const masks = new Uint8Array(triangles.length);
   const edges = new Map<string, { face: number; bit: number }>();
   for (let face = 0; face < triangles.length; face++) {
     const { surface, normal, points, material, materials, hiddenEdge } = triangles[face],
       id = material ?? materials.cladding;
-    if (surface !== 'roof' || normal[2] <= 0.001 || /^city3d:(tree|road|water)/.test(id) || (id.startsWith('city3d:wall') && !isRim(triangles[face]))) continue;
+    if (surface !== 'roof' || normal[2] <= 0.001 || /^city3d:(tree|road|water)|^city3d:detail:stone-wall-/.test(id) || (!wallCap && id.startsWith('city3d:wall') && !isRim(triangles[face]))) continue;
+    // At map scale a subpixel outer stroke can cover the entire chimney cap or glazing.
+    if (pigmentedFittings && /^city3d:detail:(chimney|flue|flashing|skylight)(?:-|@)/.test(id)) continue;
     const keys = points.map(p => p.map(v => Math.round(v * 1000)).join(','));
     const length = Math.hypot(...normal);
     masks[face] = 7;
@@ -38,7 +40,7 @@ export function roofEdgeMasks(triangles: readonly BuildingTriangle[]): Uint8Arra
         continue;
       }
       const n = triangles[first.face].normal;
-      if (normal === n || normal[0] * n[0] + normal[1] * n[1] + normal[2] * n[2] >= 0.99999 * length * Math.hypot(...n)) {
+      if (wallCap || normal === n || normal[0] * n[0] + normal[1] * n[1] + normal[2] * n[2] >= 0.99999 * length * Math.hypot(...n)) {
         masks[first.face] &= ~first.bit;
         masks[face] &= ~bit;
       }

@@ -11,7 +11,7 @@ afterEach(() => {
 it('does not complete first presentation between a finished paint job and its final 2D frame', () => {
   const frame: (() => void)[] = [];
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frame.push(cb));
-  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 0, yaw: 0, live: { active: () => true }, rest: 'painting', motion: { restOwed: false }, awaited: undefined, townPending: false, pendingOverlay: () => 0 });
+  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 0, yaw: 0, live: { active: () => true }, rest: 'due', motion: { restOwed: false }, awaited: undefined, townPending: false, drawnFrame: () => ({}) });
   const request = { mark: vi.fn(), has: () => false };
   const map = { preparing: false, request };
   const parts = { ground: {}, water: { vectorPending: false }, contours: { pending: () => 0 } };
@@ -19,7 +19,7 @@ it('does not complete first presentation between a finished paint job and its fi
   readiness.notePresented();
   expect(readiness.pendingWork()).toBeGreaterThan(0);
   expect(frame).toHaveLength(0);
-  view.rest = 'exact';
+  view.rest = 'live';
   readiness.notePresented();
   expect(readiness.pendingWork()).toBe(0);
   frame.forEach(cb => cb());
@@ -42,7 +42,6 @@ it('keeps visible forest preparation pending only in the active tilted view', ()
     rest: 'live',
     motion: { restOwed: false },
     awaited: undefined,
-    townPending: false,
     volumes: { pending: () => false },
     trees: { pendingPresentation: () => true },
   });
@@ -57,17 +56,7 @@ it('keeps visible forest preparation pending only in the active tilted view', ()
 it('waits for the stamps in the active projection', () => {
   const drape = { tiles: 0, pending: 1 };
   vi.spyOn(liveMeasurements, 'liveStats').mockReturnValue({ layers: { stamps: { ready: false } }, drape } as never);
-  const view = Object.assign(Object.create(ComposedView.prototype), {
-    pitch: 1,
-    yaw: 0,
-    onPage: true,
-    live: { active: () => true, layerPending: () => false },
-    rest: 'live',
-    motion: { restOwed: false },
-    townPending: false,
-    parts: { ground: { stampProduct: {} } },
-    volumes: { pending: () => false },
-  });
+  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 1, yaw: 0, onPage: true, live: { active: () => true, layerPending: () => false }, rest: 'live', motion: { restOwed: false }, parts: { ground: { stampProduct: {} } }, volumes: { pending: () => false } });
   expect(view.pendingViewOnly()).toBe(1);
   drape.tiles = 4;
   drape.pending = 0;
@@ -84,7 +73,6 @@ it('waits for the top-view buildings to be presented while deferring work outsid
     rest: 'live',
     motion: { restOwed: false },
     volumeBuildings: true,
-    townPending: false,
     volumes: { pending: () => false },
     buildings: { presented: () => false },
     map: { exportLayers: {} },

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { surfaceLivePlugin } from './scripts/surface_live_plugin';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { cp, mkdir, rename } from 'node:fs/promises';
+import { cp, mkdir, realpath, rename } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, sep } from 'node:path';
 
@@ -122,7 +122,7 @@ function v2Resources(): Plugin {
       // Copy only the optional neural runtime, never local model caches or Python environments.
       for (const source of sources)
         if (existsSync(source.directory))
-          await cp(source.directory, resolve(output, source.prefix.slice(1)), {
+          await cp(await realpath(source.directory), resolve(output, source.prefix.slice(1)), {
             recursive: true,
             filter: path => !path.endsWith('.gitignore') && !path.endsWith('.ts') && !path.endsWith('.mjs') && !(process.env.MAGNA_DESKTOP_BUILD === '1' && source.prefix === '/neural/' && path.split(sep).includes('models')),
           });
@@ -153,11 +153,14 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5174, strictPort: true, fs: { allow: [root] }, headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' } },
   preview: { headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' } },
   build: {
-    outDir: output, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 6000,
+    outDir: output,
+    emptyOutDir: true,
+    target: 'es2022',
+    chunkSizeWarningLimit: 6000,
     rollupOptions: {
       preserveEntrySignatures: 'exports-only',
       input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html'), 'city-embed-host': resolve(web, 'src/v2/cityEmbedOverlay.ts') },
-      output: { banner: vendorNotice, entryFileNames: chunk => chunk.name === 'city-embed-host' ? 'city-embed-host.js' : 'assets/[name]-[hash].js' },
+      output: { banner: vendorNotice, entryFileNames: chunk => (chunk.name === 'city-embed-host' ? 'city-embed-host.js' : 'assets/[name]-[hash].js') },
     },
   },
   worker: { format: 'es', plugins: () => [externalAssets()], rollupOptions: { output: { banner: vendorNotice } } },

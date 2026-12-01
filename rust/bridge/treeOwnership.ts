@@ -23,10 +23,3 @@ export function treeIdImage(total: number, visit: (insert: (id: number, block: n
   });
   return { width, height: length / width, data };
 }
-/** Root-space decision shared by the terrain crown search and both instance shaders.
- * A stable phase spreads the hand-off across the outer third of the range. */
-export const TREE_OWNER_GLSL = `
-bool treeInVolume(vec2 root,float phase,vec4 region){
-  return region.w>0.&&distance(root,region.xy)<mix(region.z,region.w,phase);
-}
-`;

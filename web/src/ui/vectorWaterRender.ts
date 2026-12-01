@@ -5,7 +5,7 @@ import { splineSample } from '../v2/shoreline';
 import { shoreOffset } from '../render/shoreDetail';
 import type { RenderColors } from '../render/customColors';
 import { encodePng, pngDataUrl } from '../render/raster';
-import type { TerrainStyle } from '../../../rust/bridge/terrainRender';
+import type { TerrainStyle } from '../render/terrainStyle';
 import { channelArea, channelWidth, type RiverLine } from './riverVectors';
 import type { VectorWater } from './vectorWater';
 import { marchingSquares } from '../gen/terrain/contour';

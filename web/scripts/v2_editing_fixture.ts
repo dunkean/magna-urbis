@@ -6,7 +6,7 @@ import type { World } from '../src/gen/types';
 const settings = defaultSettings();
 settings.extent = 1000;
 settings.runtime = { backend: 'rust', compute: 'cpu', source: 'procedural' };
-settings.appearance = { renderer: 'classic', style: 'parchment' };
+settings.appearance = { style: 'parchment' };
 const grid = (value: number) => ({ w: 20, h: 20, cell: 50, data: new Float32Array(400).fill(value) });
 const world: World = {
   seed: settings.options.seed,

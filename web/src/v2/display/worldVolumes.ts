@@ -19,6 +19,7 @@
  * (v2/page/view3d.ts).
  */
 import { ambienceLook } from '../../render/style/ambience';
+import { cityPaletteLook } from '../../render/style/cityPalette';
 import { STYLE_SPECS } from '../../render/style';
 import { city3dWorldHeight, SeatedMeshes } from '../../render/city3d/seatedMeshes';
 import type { World } from '../../gen/types';
@@ -34,7 +35,7 @@ import { cityRegionalStreets } from '../../render/cityContract';
 import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '../../render/city/buildingLook';
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
 import { roofSeasonKey } from '../../render/seasonPalette';
-import { city3dCanopySteps, cityCanopy, type City3dCanopy } from '../../render/cityGrove';
+import { city3dCanopySteps, cityCanopy, yardCanopySteps, type City3dCanopy } from '../../render/cityGrove';
 import { placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/underdarkOrnaments';
 import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
@@ -171,6 +172,7 @@ export class WorldVolumes {
     display: City3dDisplayScene | undefined;
     farms: Building3dVisual[];
     grove?: City3dCanopy;
+    yardGrove?: City3dCanopy;
     groveJob?: Generator<void, City3dCanopy>;
     scenes: Map<string, { display?: City3dDisplayScene }>;
   };
@@ -540,7 +542,7 @@ export class WorldVolumes {
     yield;
     const structures = buildingsOnly
       ? undefined
-      : city3dStructures(layouts, cityRegionalStreets(r, townRoadStreets(world)), { height: heightAt, quayHeight: heightAt, causewayWater: this.stillWater(world, heightAt) }, plan.waterColor, false, r.composition.networks.water.look === 'ink', this.wallReuse);
+      : city3dStructures(layouts, cityRegionalStreets(r, townRoadStreets(world)), { height: heightAt, quayHeight: heightAt, causewayWater: this.stillWater(world, heightAt) }, plan.waterColor, false, r.composition.networks.water.look === 'ink', this.wallReuse, look?.stoneWall);
     yield;
     // Stepped streets stand as flights of steps on the relief (city3dStairs.ts).
     const stairs = buildingsOnly ? [] : city3dStairs(layouts, heightAt, street => stairStreetColor(street, stairPaint));
@@ -553,7 +555,14 @@ export class WorldVolumes {
       meshes!.grove = yield* meshes!.groveJob;
       meshes!.groveJob = undefined;
     }
-    const grove = buildingsOnly ? undefined : meshes!.grove;
+    const yardTrees = !buildingsOnly && city && source && cityPaletteLook(plan.palette).yardTrees;
+    if (yardTrees && !meshes!.yardGrove) {
+      const canopy = cityCanopy(layouts, source.buildings);
+      const parcels = city.scenes().flatMap(scene => scene.parcels);
+      const trees = yield* yardCanopySteps(parcels, source.buildings);
+      meshes!.yardGrove = yield* city3dCanopySteps({ ...canopy, trees: [...canopy.trees, ...trees] }, heightAt);
+    }
+    const grove = buildingsOnly ? undefined : yardTrees ? meshes!.yardGrove : meshes!.grove;
     yield;
     const ornaments = buildingsOnly ? [] : city3dUnderdarkOrnaments(underdarkOrnaments(layouts, source?.buildings), heightAt, display?.buildings);
     yield;

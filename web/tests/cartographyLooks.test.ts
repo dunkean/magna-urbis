@@ -414,6 +414,13 @@ it('rebinds the sampled field motif on a clipped drape row and keeps its origina
   }
 });
 
+it('keeps terrain out of cartography without a bitmap provider', () => {
+  const createCanvas = vi.fn(() => null);
+  const context = new CartographyContext(createMapRecording(512, 256), regionWorld(), 'parchment', { createCanvas });
+  expect(context.getTerrain()).toBeNull();
+  expect(createCanvas).not.toHaveBeenCalled();
+});
+
 it('reuses y-sorted world-space pen instances across pan, zoom and pigment changes, including GPU uploads', () => {
   const world = regionWorld();
   world.landuse!.areas = [

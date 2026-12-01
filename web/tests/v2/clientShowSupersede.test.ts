@@ -10,12 +10,6 @@ vi.mock('../../src/v2/engine.worker?worker', () => ({
     terminate(): void {}
   },
 }));
-vi.mock('../../src/ui/renderWorker?worker', () => ({
-  default: class {
-    postMessage(): void {}
-    terminate(): void {}
-  },
-}));
 vi.mock('../../../rust/bridge/renderGeometry', () => ({ renderGeometryReady: () => true, loadRenderGeometry: async () => {} }));
 vi.mock('../../src/v2/mapRenderer', () => ({
   MapRenderer: class {
@@ -31,32 +25,22 @@ vi.mock('../../src/v2/mapRenderer', () => ({
 
 import { StudioClient } from '../../src/v2/client';
 
-type Look = { look: string };
-function makeClient(paths: Record<string, string>) {
+function makeClient() {
   bench.releases = [];
   bench.looks = [];
-  const viewer = {
-    setDirectSource: vi.fn(),
-    setSource: vi.fn(),
-    contentChanged: vi.fn(),
-    setRelief: vi.fn(),
-    setWalkCollisions: vi.fn(),
-  };
+  const viewer = { setDirectSource: vi.fn(), contentChanged: vi.fn(), setRelief: vi.fn(), setWalkCollisions: vi.fn() };
   const client = Object.assign(Object.create(StudioClient.prototype), {
     viewer,
-    render: { postMessage: vi.fn() },
     world: null,
     mapActive: false,
-    benchPreparing: 0,
-    minimalActive: false,
+    mapPreparing: 0,
     showRequest: 0,
     drawingId: 0,
-    pendingDraw: null,
     resolutions: [],
     presentations: new WeakMap(),
     display: {},
     appearanceSettings: { look: 'satellite' },
-    resolve: (settings: Look) => ({ path: paths[settings.look] }),
+    resolve: () => ({}),
     presentWorld: (world: unknown) => world,
   }) as StudioClient;
   const state = client as unknown as Record<string, unknown>;
@@ -65,22 +49,8 @@ function makeClient(paths: Record<string, string>) {
 const world = { mapSize: 6000, stats: {}, options: {} } as never;
 
 describe('StudioClient.show', () => {
-  it('keeps a newer render-worker look when an older bench show finishes last', async () => {
-    const { client, viewer, state } = makeClient({ satellite: 'composite', parchment: 'classic' });
-    const satellite = client.show(world, true);
-    await vi.waitFor(() => expect(bench.looks).toEqual(['satellite']));
-    state.appearanceSettings = { look: 'parchment' };
-    void client.show(world, true).catch(() => {});
-    expect(viewer.setSource).toHaveBeenCalledTimes(1);
-    bench.releases[0]();
-    await satellite;
-    expect(viewer.setDirectSource).not.toHaveBeenCalled();
-    expect(state.mapActive).toBe(false);
-    clearTimeout((state.pendingDraw as { timer: ReturnType<typeof setTimeout> } | null)?.timer);
-  });
-
   it('runs map sets one at a time and ends on the newest look', async () => {
-    const { client, viewer, state } = makeClient({ satellite: 'composite', parchment: 'composite' });
+    const { client, viewer, state } = makeClient();
     const satellite = client.show(world, true);
     await vi.waitFor(() => expect(bench.looks).toEqual(['satellite']));
     state.appearanceSettings = { look: 'parchment' };
@@ -89,6 +59,7 @@ describe('StudioClient.show', () => {
     expect(bench.looks).toEqual(['satellite']); // the newer set waits for the one in flight
     bench.releases[0]();
     await satellite;
+    expect(viewer.setDirectSource).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(bench.looks).toEqual(['satellite', 'parchment']));
     bench.releases[1]();
     await parchment;

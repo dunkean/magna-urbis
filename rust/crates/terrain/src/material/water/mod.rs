@@ -779,7 +779,16 @@ fn apply_surface(
 pub fn apply(
     material: &WaterMaterial<'_>,
     site: WaterSite,
+    base: MaterialSample,
+) -> MaterialSample {
+    apply_with_freshwater_pigment(material, site, base, None)
+}
+
+pub(super) fn apply_with_freshwater_pigment(
+    material: &WaterMaterial<'_>,
+    site: WaterSite,
     mut base: MaterialSample,
+    freshwater_pigment: Option<&dyn Fn(f32) -> [f32; 3]>,
 ) -> MaterialSample {
     let input = &material.input;
     if !input.visible {
@@ -936,6 +945,8 @@ pub fn apply(
         if material.cave() {
             let pigment = cave::pigment(site.world, site.footprint, fresh.depth, fresh.wet);
             inland_base.albedo = rgb(inland_base.albedo, pigment, fresh.wet);
+        } else if let Some(pigment) = freshwater_pigment {
+            inland_base.albedo = rgb(inland_base.albedo, pigment(fresh.bank), fresh.wet);
         } else if let Some(mut pigment) = water.authored_pigment(kind, fresh.bank, fresh.light) {
             if matches!(material.look, Some(WaterLook::Multiscale { .. })) {
                 let [r, g, b, weight] = input.palette.seasonal;

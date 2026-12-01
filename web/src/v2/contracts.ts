@@ -73,7 +73,6 @@ export interface V2Appearance {
   /** The original cartographic palette remains valid for all historical V2 projects. */
   style: MapStyle;
   terrainStyle?: TerrainStyle;
-  renderer?: 'classic' | 'composite';
   contours?: boolean;
   landuse?: boolean;
   labels?: boolean;

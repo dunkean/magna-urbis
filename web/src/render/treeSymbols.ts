@@ -22,7 +22,9 @@ import type { TreeMix } from './treeSpecies';
 import type { CanvasLike } from './canvas';
 import type { Palette } from './styles';
 
-import { TREE_SYMBOL_KINDS, TREE_SYMBOL_LAYERS, TREE_SYMBOL_SIZE } from './treeSymbolsGlsl';
+const TREE_SYMBOL_SIZE = 128,
+  TREE_SYMBOL_KINDS = 16,
+  TREE_SYMBOL_LAYERS = 4 * TREE_SYMBOL_KINDS;
 
 const makeCanvas = (width: number, height: number): CanvasLike | null => {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height) as unknown as CanvasLike;

@@ -1,6 +1,6 @@
 /** Map treatment of the shared final sRGB colours; no independent lot jitter. */
 import { cityPaletteLook } from './style/cityPalette';
-import { buildingTint, type PaletteRgb } from './buildingPalette';
+import { buildingPaintHash, buildingTint, type PaletteRgb } from './buildingPalette';
 import { mapGroundSnow } from './seasonPalette';
 import { snowRoofTint } from './roofSnow';
 import type { Rgb01 } from './roofContrast';
@@ -38,8 +38,10 @@ export function planBuildingColors(b: CityBuilding, palette: CityPalette, cover 
   const cached = cache.get(key);
   if (cached) return cached;
   const colors = buildingTint(b.material?.culture ?? b.building.culture?.culture ?? '', wall, cover, tone, role);
-  let roof = mapTint(colors.roof, palette);
-  if (cityPaletteLook(palette).naturalMaterials && turfCover(cover, wall)) {
+  const look = cityPaletteLook(palette);
+  const pigments = !b.landmark && look.roofPigments;
+  let roof = pigments ? pigments[buildingPaintHash(b.id) % pigments.length] : mapTint(colors.roof, palette);
+  if (look.naturalMaterials && turfCover(cover, wall)) {
     const rgb = [1, 3, 5].map(i => parseInt(roof.slice(i, i + 2), 16) / 255) as Rgb01;
     roof = hex(turfRoof(rgb));
   }
@@ -54,7 +56,7 @@ export function planShade(color: string, k: number): string {
 }
 const roofRelief = (palette: CityPalette, terrace = false): number => (terrace ? 1 : (cityPaletteLook(palette).roofRelief ?? 1));
 export function planRoofColor(b: CityBuilding, roofs: CityRoofs, k: number, palette: CityPalette, custom?: string, relief = 1, panLight = roofs.light[k], snowShare = roofs.snow?.[k] ?? 0): string {
-  const light = panLight * roofRelief(palette, roofs.flat?.[k] === 2) * relief;
+  const light = Math.max(cityPaletteLook(palette).roofShadeFloor ?? -Infinity, panLight * roofRelief(palette, roofs.flat?.[k] === 2) * relief);
   const color = planShade(custom ?? planBuildingColors(b, palette, roofs.cover[k], roofs.wall?.[k], roofs.tone[k]).roof, light);
   const snow = snowShare * mapGroundSnow(b.snowAltitude ?? b.building.ground_z_m);
   return snow > 0 ? hex(snowRoofTint([1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255) as PaletteRgb, snow, light)) : color;

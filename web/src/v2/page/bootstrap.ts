@@ -24,11 +24,7 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
 
   actions.syncControls();
 
-  try {
-    await state.client.init();
-  } finally {
-    document.getElementById('boot-splash')?.remove();
-  }
+  document.getElementById('boot-splash')?.remove();
 
   // The test hook (`window.__v2Test`) only with `?test=1`; never awaited here (see the restore below).
   const query = new URLSearchParams(location.search);
@@ -47,13 +43,6 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   mountPerformancePolicy();
   const desktop = '__TAURI_INTERNALS__' in globalThis;
   const machineProbe = inspectMachine(desktop && /Windows/i.test(navigator.userAgent) ? 'high-performance' : undefined);
-  if (desktop) {
-    void machineProbe
-      .then(() => import('../desktopGraphics'))
-      .then(({ prepareDesktopGraphics }) => prepareDesktopGraphics(() => state.busy || state.client.displayPending() > 0))
-      .catch(error => console.info('Graphics preparation paused:', error));
-  }
-
   await state.cityCodeSharing.restoreFromLocation();
 
   // Explicit links/tests win. Previous-map restoration is opt-in; ordinary openings propose a new landscape, except a

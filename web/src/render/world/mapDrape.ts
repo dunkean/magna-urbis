@@ -234,7 +234,11 @@ export class MapDrape {
   }
 
   /** Frees the tiles and what bakes them; the next tilted frame starts again from tier 0. */
+  private releaseTimer?: ReturnType<typeof setTimeout>;
+
   private release(): void {
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
     const gl = this.gl,
       s = this.state;
     if (s && !gl.isContextLost()) {
@@ -379,9 +383,15 @@ export class MapDrape {
       stats = this.stats;
     if (gl.isContextLost()) return false;
     if (!frame?.camera.tilted) {
-      if (this.state && now - this.tiltedAt > RELEASE_MS) this.release();
+      if (this.state) {
+        const remaining = RELEASE_MS - (now - this.tiltedAt);
+        if (!pyramid.size || remaining <= 0) this.release();
+        else this.releaseTimer ??= setTimeout(() => this.release(), remaining);
+      }
       return false;
     }
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
     this.tiltedAt = now;
     const size = this.options.mapSize();
     if (!(size > 0)) return false;
@@ -485,20 +495,15 @@ export class MapDrape {
     return pending;
   }
 
-  /** The ground is another terrain: no tile baked over the previous one may show on it, not even while its own are
-   * baked (a stale tile is a fair stand-in for another look of the same terrain only). The texture array stays. */
+  /** Retire the atlas when the ground or look invalidates the entire drape. */
   forget(): void {
-    this.baking = undefined;
-    this.pyramid.reset(this.state?.layers ?? 0);
-    this.stats.tiles = this.stats.pending = 0;
+    this.release();
   }
 
   /** Every GL handle is dead; the next tilted frame builds them again. */
   contextLost(): void {
-    this.state = undefined;
-    this.baking = undefined;
+    this.release();
     this.group.contextLost();
-    this.pyramid.reset(0);
     this.gridSize = 0;
     this.seen.length = this.seenRevision.length = this.seenArrivals.length = 0;
     this.blockedUntil = 0;

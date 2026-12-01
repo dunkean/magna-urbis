@@ -7,7 +7,7 @@ import type { Layout, Point, Shape } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
 import { pieceVolumes, readMassing } from './cityMassing';
-import type { Box, CityBuildings } from './city/model/contract';
+import type { Box, CityBuildings, CityParcel } from './city/model/contract';
 import { CITY_EDIT_CELL, cellsInRects, cellCandidates, cellBox, type CellRect } from './city/gl/pages';
 import type { TreeDwelling } from './cityTrees';
 import { roofPlaneLight } from './roofPlaneLight';
@@ -35,6 +35,7 @@ export interface CanopyTree {
   trunk: number;
   seed: number;
   lobes: CanopyLobe[];
+  painted?: true;
   /** Platform deck above the ground (m), radius (m); giants and tree dwellings. */ deck?: number;
   deckR?: number;
   dwelling?: boolean;
@@ -174,6 +175,54 @@ function dwellingTrees(b: PlacedBuilding): { tree: CanopyTree; culture: string }
 }
 
 const CACHE = new WeakMap<object, WeakMap<object, CityCanopy>>();
+
+/** Small yard crowns rooted in open space within the retained parcels. */
+export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[]): Generator<void, CanopyTree[]> {
+  const roofs = new Bins<Shape>(16);
+  const bounds = (ring: readonly Point[]) => {
+    const xs = ring.map(p => p.x),
+      ys = ring.map(p => p.y);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const;
+  };
+  for (let i = 0; i < buildings.length; i++) {
+    if (i > 0 && i % 128 === 0) yield;
+    const b = buildings[i];
+    for (const shape of b.roof_footprint.length ? b.roof_footprint : b.footprint) if (shape.outer.length > 2) roofs.add(shape, ...bounds(shape.outer));
+  }
+  const trees: CanopyTree[] = [];
+  for (let i = 0; i < parcels.length; i++) {
+    if (i > 0 && i % 64 === 0) yield;
+    const {
+      shape: { outer, holes },
+      id,
+      use,
+    } = parcels[i];
+    if (outer.length < 3 || (use !== 'plot' && use !== 'garden' && use !== 'court')) continue;
+    const [x0, y0, x1, y1] = bounds(outer);
+    const seed = id ? hashText(id) : Math.floor(hash2(x0, y0, 71) * 0xffffffff);
+    if (hash2(x0, y0, seed) > (use === 'plot' ? 0.78 : 0.95)) continue;
+    const radius = 1.36 + 0.79 * hash2(x1, y1, seed + 2);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const r = attempt < 6 ? radius : radius * 0.82;
+      const h = 1.05 + r * 0.73;
+      const x = x0 + (x1 - x0) * hash2(x0, y0, seed + 4 + 2 * attempt);
+      const y = y0 + (y1 - y0) * hash2(x0, y0, seed + 5 + 2 * attempt);
+      if (!inside(outer, x, y) || edgeDistance(outer, x, y) < r * 0.82 || holes.some(hole => inside(hole, x, y) || edgeDistance(hole, x, y) < r * 0.84)) continue;
+      const clear = r + 0.28;
+      if (
+        [...roofs.near(x - clear, y - clear, x + clear, y + clear)].some(shape => {
+          const hole = shape.holes.find(ring => inside(ring, x, y));
+          return hole ? edgeDistance(hole, x, y) < clear : inside(shape.outer, x, y) || edgeDistance(shape.outer, x, y) < clear;
+        })
+      )
+        continue;
+      trees.push({ x, y, r, h, trunk: 0.16, seed, lobes: [], painted: true });
+      break;
+    }
+  }
+  return trees;
+}
+
 /** Canopy of every layout whose culture has a town grove, and walkways between the tree platforms. */
 export function cityCanopy(layouts: readonly Layout[] | undefined, buildings: readonly PlacedBuilding[] | undefined): CityCanopy {
   if (!layouts?.length || !buildings?.length) return EMPTY;
@@ -1084,19 +1133,35 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     bounds[3] = Math.max(bounds[3], t.x + t.trunk * 2.16 + Math.abs(lean.x));
     bounds[4] = Math.max(bounds[4], t.y + t.trunk * 2.16 + Math.abs(lean.y));
     bounds[5] = Math.max(bounds[5], high);
-    t.lobes.forEach((l, j) => {
-      if (light && j > 0 && j < t.lobes.length - 1 && j % 2 === 0) return;
-      const x = l.x + lean.x,
-        y = l.y + lean.y,
-        z = g + l.z;
-      b.lobes.push(x - bx, y - by, z, low, l.r, l.r, 0, 0, 0, 0, CROWN[Math.min(CROWN.length - 1, Math.floor(l.tone * CROWN.length))], 0);
-      bounds[0] = Math.min(bounds[0], x - l.r);
-      bounds[1] = Math.min(bounds[1], y - l.r);
-      bounds[2] = Math.min(bounds[2], z - l.r * 0.25);
-      bounds[3] = Math.max(bounds[3], x + l.r);
-      bounds[4] = Math.max(bounds[4], y + l.r);
-      bounds[5] = Math.max(bounds[5], z + l.r * 0.85);
-    });
+    if (t.painted) {
+      const add = (x: number, y: number, z: number, radius: number, depth: number, pigment: number): void => {
+        b.lobes.push(x - bx, y - by, z, low, radius, depth, 0, 0, 0, 0, pigment, 2);
+        bounds[0] = Math.min(bounds[0], x - radius);
+        bounds[1] = Math.min(bounds[1], y - radius);
+        bounds[5] = Math.max(bounds[5], z + depth);
+        bounds[3] = Math.max(bounds[3], x + radius);
+        bounds[4] = Math.max(bounds[4], y + radius);
+      };
+      const { x, y, r, h } = t;
+      const green = (t.seed >>> 4) % 4;
+      add(x + 0.69, y + 0.89, g + 0.12, r * 1.02, 0.11, 0x666952);
+      add(x, y, g + h, r, r * 0.47, 0x304839);
+      add(x - 0.08, y - 0.07, g + h + 0.2, r * 0.81, r * 0.52, [0x66834e, 0x76985b, 0x527958, 0x82a363][green]);
+      add(x - r * 0.25, y - r * 0.23, g + h + r * 0.48, r * 0.43, r * 0.33, [0x92ad67, 0xa2ba76, 0x7d9d64, 0xa9bf7c][green]);
+    } else
+      t.lobes.forEach((l, j) => {
+        if (light && j > 0 && j < t.lobes.length - 1 && j % 2 === 0) return;
+        const x = l.x + lean.x,
+          y = l.y + lean.y,
+          z = g + l.z;
+        b.lobes.push(x - bx, y - by, z, low, l.r, l.r, 0, 0, 0, 0, CROWN[Math.min(CROWN.length - 1, Math.floor(l.tone * CROWN.length))], 0);
+        bounds[0] = Math.min(bounds[0], x - l.r);
+        bounds[1] = Math.min(bounds[1], y - l.r);
+        bounds[2] = Math.min(bounds[2], z - l.r * 0.25);
+        bounds[3] = Math.max(bounds[3], x + l.r);
+        bounds[4] = Math.max(bounds[4], y + l.r);
+        bounds[5] = Math.max(bounds[5], z + l.r * 0.85);
+      });
     c.footprint.push({
       outer: [
         { x: t.x - t.trunk, y: t.y - t.trunk },

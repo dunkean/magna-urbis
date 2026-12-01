@@ -31,6 +31,15 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
   const scissor: [number, number, number, number] = [0, 0, 0, 0];
   const parts: LivePart[] = [];
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, late: 0, bytes: 0, clips: 0, ops: 0, fanTriangles: 0, strokeTriangles: 0, spriteTriangles: 0 };
+  const release = (): void => {
+    raster?.dispose();
+    raster = null;
+    current = shownList = terrain = undefined;
+    parts.length = 0;
+    prepared = false;
+    upload = undefined;
+    stats.bytes = 0;
+  };
   return {
     ready: () => !pending,
     work(budgetMs, _frame) {
@@ -38,16 +47,12 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       pending = next === null;
       if (!next) {
         current = undefined;
+        if (!pending) release();
         return pending;
       }
-      if ((terrain && terrain !== next.terrain) || (shownList && shownList !== next.list)) {
-        raster!.dispose();
-        raster = createLiveRasterizer(gl);
-        if (!raster) throw new Error('Contour rasterizer unavailable');
-        prepared = false;
-        upload = undefined;
-        parts.length = 0;
-      }
+      if ((terrain && terrain !== next.terrain) || (shownList && shownList !== next.list)) release();
+      raster ??= createLiveRasterizer(gl);
+      if (!raster) throw new Error('Contour rasterizer unavailable');
       terrain = next.terrain;
       shownList = next.list;
       current = next;
@@ -95,18 +100,12 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
     },
     stats: () => stats,
     contextLost() {
-      raster!.dropContext();
+      raster?.dropContext();
       prepared = false;
       upload = undefined;
       pending = true;
       stats.bytes = 0;
     },
-    dispose() {
-      raster!.dispose();
-      current = shownList = terrain = undefined;
-      parts.length = 0;
-      prepared = false;
-      upload = undefined;
-    },
+    dispose: release,
   };
 }

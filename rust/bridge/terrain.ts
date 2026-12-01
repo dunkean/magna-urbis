@@ -18,7 +18,7 @@ import { generateGpuTerrain, erodeGpuCoast, planGpuErosion, releaseGpuTerrainChe
 import { applyPhasorCpu, COMPACT_RELIEFS, compactBudget, compactProfile, COMPACT_VERSION, type PhasorSettings } from './terrainPhasor';
 import { PreparedHydrology, applyHydrologySurface, lakesOff, riverAreaFor, type HydrologyData, type HydrologySettings } from './hydrology';
 import { applyHydrologyHeight } from './hydrologySurface';
-import type { TerrainScene, TerrainStyle } from './terrainRender';
+import type { TerrainStyle } from '../../web/src/render/terrainStyle';
 import { refineSketch, parseTerrainSketch, neuralSketchInput, heightmapSurface, type TerrainSketch } from './terrainSketch';
 import { parseTerrainZones, type TerrainZones } from './terrainZones';
 import { applyDelta, applyFractalDetail, fitNeuralSurface, type FractalDetail, neuralWindow, seedHash, upsampleDelta } from './terrainAdjust';
@@ -284,7 +284,7 @@ export interface TerrainRequest {
 }
 export type TerrainPipelineCommand = { kind: 'pipeline'; generation: number; command: 'next' | 'all' | 'cancel' };
 export type TerrainResponse = Pick<TerrainRequest, 'id' | 'generation' | 'kind'> &
-  ({ terrain: TerrainData; scene?: TerrainScene; scenePreparationMs?: number; /** Relief only; the full reply follows. */ partial?: boolean } | { error: string } | { progress: string } | { stage: import('./terrainGenerationRecipe').GenerationStageInfo; preview?: TerrainData });
+  ({ terrain: TerrainData; /** Relief only; the full reply follows. */ partial?: boolean } | { error: string } | { progress: string } | { stage: import('./terrainGenerationRecipe').GenerationStageInfo; preview?: TerrainData });
 
 let ready: Promise<unknown> | undefined;
 let engine: TerrainEngine | undefined,

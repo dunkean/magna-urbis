@@ -43,8 +43,6 @@ La canopée personnalisée est recalculée à partir des altitudes et de l’eau
 
 Les tests ciblés couvrent validation, conservation des données, indépendance des couches, export, restauration des palettes, caches et éclairage des toits. `scripts/render_settings_panel_check.mjs` vérifie les trois interfaces et les dimensions mobiles. `scripts/render_custom_colors_browser_check.mjs` importe une carte native conservée, vérifie les pixels personnalisés dans la carte et le PNG exporté, puis contrôle l’identité des altitudes et des villes après sauvegarde du projet. Ces scripts se lancent depuis `web`, avec `V2_CHECK_URL` et `BENCH_CHECK_URL` pour choisir les serveurs.
 
-`scripts/render_material_canvas_check.mjs` refuse volontairement WebGL2 sur `OffscreenCanvas`. Il compare les pixels des shaders d’origine et satellite avec leur composition sur un canvas classique, recharge une carte native dans V2 avec **Render · Neural Earth** et vérifie son export PNG sans appel de génération.
-
 `scripts/render_style_customization_check.mjs` vérifie les astérisques des trois interfaces : modification, retour aux valeurs d’origine, changement de style/langue et restauration des liens.
 
-`scripts/render_material_shared_check.mjs` vérifie les pixels RGBA et la restauration de l’état d’un contexte opaque partagé, puis les trois matériaux et un export PNG avec un seul contexte WebGL autorisé. Il vérifie aussi la conservation de la carte quand aucun contexte n’est disponible. `scripts/render_tile_seams_check.mjs` compare 180 images tuilées à leur rendu direct : cinq palettes, trois densités de pixels, fond opaque ou transparent, déplacements fractionnaires et réutilisation du cache.
+`scripts/render_tile_seams_check.mjs` compare 180 images tuilées à leur rendu direct : cinq palettes, trois densités de pixels, fond opaque ou transparent, déplacements fractionnaires et réutilisation du cache.

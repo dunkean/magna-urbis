@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- V2 map styles use Rust material tiles and a shared WebGL2 compositor. Browsers without usable WebGL2 show a simplified Canvas 2D map with a visible notice.
 - Towns generate faster on Windows, and steppe camps skip redundant street and parcel checks. Bridge approaches reuse terrain samples and small parcel cuts reuse geometry buffers.
 - Loading terrain for town generation avoids preparing regional settlement and road fields until a regional operation needs them.
 - Town generation skips impossible bridge approaches and reuses survey results when fitting crossings and checking streets near city walls.
@@ -8,9 +9,6 @@
 - Town generation spends less time finding routes on steep banks, clipping districts along shorelines, fitting buildings to lots and tracing elaborate walls.
 - Town generation reuses terrain, street contacts and crossing surveys when fitting a town to its site.
 - Open V2 with `?debug=style` to see the active style, submitted layers in drawing order, and available rendering timings.
-- Parchment keeps its forest fill when the ground uses a light shader. Exact-frame diagnostics list contours and rural land use separately and show the town only when it was drawn.
-- On Windows, graphics preparation yields to the map and resumes unfinished terrain programs after a restart.
-- The experimental `?ground=baked` option builds Satellite ground in smaller WebGL2 passes and releases its tile working memory when idle.
 - Town generation spends less time fitting parcels, measuring deep blocks and testing routes along the shore.
 - City generation, building previews and render inspection now use V2. The standalone bench pages have been removed.
 - The original V1 map has dedicated local run and build commands.

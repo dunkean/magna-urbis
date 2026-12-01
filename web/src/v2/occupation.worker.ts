@@ -1,7 +1,7 @@
 import { OccupationPreparation } from '../ui/occupationPreparation';
 import { OccupationQueue } from '../ui/occupationQueue';
 import { floatPyramid } from '../render/floatPyramid';
-import { shoreRingFor, reliefFieldFor, reliefHorizonChannel } from '../../../rust/bridge/terrainForestBeach';
+import { shoreRingFor } from '../../../rust/bridge/terrainForestBeach';
 import { lakeDistances, seaDistanceSurface, planningWaterDistances } from '../render/terrainWater';
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
 import { buildForestField } from '../../../rust/bridge/terrainForest';
@@ -31,7 +31,6 @@ ctx.onmessage = ({ data }: MessageEvent<DisplayPrepRequest>) => {
           result = {
             sea: data.input.sea ?? timed('sea', () => seaDistanceSurface({ height: layer.data, resolution: layer.n, width: layer.width, x: layer.x, y: layer.y })),
             shore: timed('shore', () => shoreRingFor(layer)),
-            relief: timed('relief', () => reliefFieldFor(layer)),
             lakes,
             planning: timed('planning-water', () => planningWaterDistances(data.input.planning.water, data.input.planning.n, data.input.planning.width)),
             heightMips: timed('height-mips', () => floatPyramid(layer.data, layer.n).slice(1)),
@@ -40,9 +39,6 @@ ctx.onmessage = ({ data }: MessageEvent<DisplayPrepRequest>) => {
           };
           break;
         }
-        case 'horizon':
-          result = reliefHorizonChannel(data.input.relief, data.input.azimuth, data.input.resolution);
-          break;
         case 'register':
           occupation.register(data.input.revision, data.input.packed);
           break;

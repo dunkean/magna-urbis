@@ -21,7 +21,6 @@ import type { World } from '../gen/types';
 import { type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
 import { resolveStyle } from '../render/style/resolve';
 import { displayQualityForAppearance } from '../render/displayQuality';
-import { materialWorldInputs, prepareWorldMaterial } from './display/materialInputs';
 import { worldCapabilities } from './nativeProducts';
 import { presetComposition, validateComposition, withoutHiddenStyle } from '../render/composition';
 import { GROUND_STYLES, MAP_STYLES } from '../render/style';
@@ -47,7 +46,6 @@ export function validateAppearance(value: unknown): asserts value is V2Appearanc
   if (value.composition !== undefined) validateComposition(value.composition);
   if (!isMapStyle(value.style as string)) throw new Error('appearance.style: unknown map palette.');
   if (value.terrainStyle !== undefined && (typeof value.terrainStyle !== 'string' || !isTerrainStyle(value.terrainStyle))) throw new Error('appearance.terrainStyle: unknown terrain style.');
-  enumeration(value.renderer, ['classic', 'composite'], 'appearance.renderer');
   enumeration(value.vegetation, ['classic', 'canopy'], 'appearance.vegetation');
   enumeration(
     value.diagnostic,
@@ -142,9 +140,7 @@ export function resolveSettingsAppearance(settings: V2Settings, world: World | u
     effectiveQuality,
     biome: displayBiomeName(settings, world),
   });
-  if (target === 'export' || !world || resolved.path === 'composite') return resolved;
-  const inputs = materialWorldInputs(displayTerrainSettings(settings, world.mapSize), resolved, world.seed, false);
-  return prepareWorldMaterial(resolved.stack.material, inputs.world) ? { ...resolved, path: 'composite' } : resolved;
+  return resolved;
 }
 /** Classic-renderer / export display options derived from the resolved cartography. */
 export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {

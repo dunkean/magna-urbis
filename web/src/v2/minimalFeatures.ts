@@ -2,7 +2,7 @@ import type { World, UrbanLayer } from '../gen/types';
 import { offsetRibbon } from '../gen/core/geom';
 import type { Shape, Street } from '../../../rust/bridge/urban';
 import type { RenderScene } from './renderScene';
-import { minimalWaterPolygons, type MinimalFeature } from '../render/minimalMap';
+import { minimalWaterPolygons, type MinimalFeature } from '../render/flatMapGeometry';
 
 const polygon = (layer: string, shape: Shape): MinimalFeature => ({ layer, points: shape.outer, holes: shape.holes, closed: true });
 

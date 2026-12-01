@@ -405,15 +405,14 @@ export async function runNavigationProbe({ label, ...options }) {
               p.frameHook = observePush(live?.frameMs, values => {
                 p.cpu.push(...values);
                 p.presented += values.length;
-                if (requiredLayers.every(name => live.layers[name]?.ready && !live.layers[name]?.standIn)) p.allLayersLive += values.length;
+                if (requiredLayers.every(name => live.layers[name]?.ready)) p.allLayersLive += values.length;
                 const key = `${live.active}:${live.reason ?? ''}`;
                 p.active[key] = (p.active[key] ?? 0) + values.length;
                 for (const [name, layer] of Object.entries(live.layers)) {
-                  const s = (p.layers[name] ??= { observations: 0, ready: 0, standIn: 0, live: 0, drawCalls: 0, triangles: 0, maxDrawCalls: 0, maxTriangles: 0 });
+                  const s = (p.layers[name] ??= { observations: 0, ready: 0, live: 0, drawCalls: 0, triangles: 0, maxDrawCalls: 0, maxTriangles: 0 });
                   s.observations++;
                   s.ready += Number(layer.ready);
-                  s.standIn += Number(layer.standIn);
-                  s.live += Number(layer.ready && !layer.standIn);
+                  s.live += Number(layer.ready);
                   s.drawCalls += layer.drawCalls;
                   s.triangles += layer.triangles;
                   s.maxDrawCalls = Math.max(s.maxDrawCalls, layer.drawCalls);

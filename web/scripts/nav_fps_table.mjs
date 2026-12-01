@@ -89,8 +89,8 @@ for (const style of styles) {
   for (const v of g) {
     for (const [key, count] of Object.entries(v.live?.activeObservations ?? {})) policy[key] = (policy[key] ?? 0) + count;
     for (const [name, s] of Object.entries(v.live?.observations ?? {})) {
-      const a = (layers[name] ??= { observations: 0, ready: 0, standIn: 0, drawCalls: 0, triangles: 0, maxDrawCalls: 0, maxTriangles: 0 });
-      for (const key of ['observations', 'ready', 'standIn', 'drawCalls', 'triangles']) a[key] += s[key];
+      const a = (layers[name] ??= { observations: 0, ready: 0, drawCalls: 0, triangles: 0, maxDrawCalls: 0, maxTriangles: 0 });
+      for (const key of ['observations', 'ready', 'drawCalls', 'triangles']) a[key] += s[key];
       a.maxDrawCalls = Math.max(a.maxDrawCalls, s.maxDrawCalls);
       a.maxTriangles = Math.max(a.maxTriangles, s.maxTriangles);
     }
@@ -98,7 +98,7 @@ for (const style of styles) {
   console.log(`${style}: active:reason observations ${JSON.stringify(policy)}`);
   if (!Object.keys(layers).length) console.log('  no live layer observations');
   for (const [name, s] of Object.entries(layers)) {
-    console.log(`  ${name.padEnd(8)} live-ready ${s.ready}/${s.observations}, stand-in ${s.standIn}/${s.observations}; calls mean/max ${round(s.drawCalls / s.observations)}/${s.maxDrawCalls}; triangles mean/max ${round(s.triangles / s.observations)}/${s.maxTriangles}`);
+    console.log(`  ${name.padEnd(8)} live-ready ${s.ready}/${s.observations}; calls mean/max ${round(s.drawCalls / s.observations)}/${s.maxDrawCalls}; triangles mean/max ${round(s.triangles / s.observations)}/${s.maxTriangles}`);
   }
 }
 

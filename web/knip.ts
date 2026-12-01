@@ -63,10 +63,4 @@ export default defineConfig({
     },
   },
   includeEntryExports: true,
-  ignoreIssues: {
-    // Produced by web/scripts/wgsl_shaders.ts.
-    'web/src/ui/terrainWgsl.generated.ts': ['files', 'exports', 'types', 'duplicates'],
-    // Synced by Neural Earth's tools/assets/sync_render_v2.cjs.
-    'rust/bridge/terrainRenderV2Environment.ts': ['files', 'exports', 'types', 'duplicates'],
-  },
 });
