@@ -1,4 +1,4 @@
-use super::geom::{area, region_area};
+use super::geom::{area, inside, p, piece, rect, region_area};
 use super::*;
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../../tests/fixtures/landuse-ts.json")).unwrap()
@@ -406,8 +406,8 @@ fn arid_cultivation_requires_dependable_freshwater() {
 fn draining_lake_supports_a_compact_oasis() {
     let mut study = rural_study();
     let outlet = p(700.0, 800.0);
-    let lake_cell = geom::idx(outlet, study.w, study.h, study.cell);
-    let shore_cell = geom::idx(p(520.0, 800.0), study.w, study.h, study.cell);
+    let lake_cell = raster::idx(outlet, study.w, study.h, study.cell);
+    let shore_cell = raster::idx(p(520.0, 800.0), study.w, study.h, study.cell);
     study.water[lake_cell] = 2;
     study.height[lake_cell] = 25.0;
     study.geometry["terrain"]["rivers"] = serde_json::json!([{

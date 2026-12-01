@@ -125,7 +125,7 @@ pub(super) fn fresh_supply(input: &Input) -> Vec<u8> {
             || width.iter().any(|w| num(w) > meadow_river_width("desert"));
         if established && river["source"].as_str() == Some("lake") {
             if let Some(&outlet) = path.first() {
-                let i = super::geom::idx(outlet, n, n, cell);
+                let i = super::raster::idx(outlet, n, n, cell);
                 // The retained hydrology identifies a draining inland lake. The outlet
                 // spot can rasterize as lake or river water at this resolution.
                 if matches!(input.water[i], 2 | 3) && input.height[i].is_finite() {
