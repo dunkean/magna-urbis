@@ -169,9 +169,18 @@ export class TileCache {
     void prepare()
       .then(commit => {
         if (!commit) return;
-        this.writes = this.writes.then(commit).catch(() => {
-          // The verified producer bytes remain available in RAM.
-        });
+        this.writes = this.writes
+          .then(
+            () =>
+              new Promise<void>(resolve => {
+                if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 250 });
+                else setTimeout(resolve, 0);
+              }),
+          )
+          .then(commit)
+          .catch(() => {
+            // The verified producer bytes remain available in RAM.
+          });
         return this.writes;
       })
       .catch(() => undefined)

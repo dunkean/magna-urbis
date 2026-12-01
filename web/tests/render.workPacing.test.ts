@@ -26,7 +26,8 @@ afterEach(() => {
 
 function fixture() {
   let now = 0,
-    behind = true;
+    behind = true,
+    visiblePending = false;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const constants = new Map<PropertyKey, number>();
   const calls = {
@@ -52,8 +53,8 @@ function fixture() {
   vi.stubGlobal('document', { createElement: () => canvas });
   vi.stubGlobal('requestIdleCallback', () => 1);
   vi.stubGlobal('cancelIdleCallback', () => {});
-  const compositor = createLiveCompositor({ invalidate() {}, quality: () => 'full', relief: () => undefined, mapSize: () => 1000, restPending: () => true })!;
-  const work = vi.fn(() => {
+  const compositor = createLiveCompositor({ invalidate() {}, quality: () => 'full', relief: () => undefined, mapSize: () => 1000, restPending: () => true, visiblePending: () => visiblePending })!;
+  const work = vi.fn((_budgetMs: number) => {
     now += 1;
     return false;
   });
@@ -62,6 +63,9 @@ function fixture() {
     compositor,
     work,
     calls,
+    startAppearance: () => {
+      visiblePending = true;
+    },
     complete: () => {
       behind = false;
     },
@@ -97,6 +101,21 @@ it('also holds frame preparation behind a rest-plan submission', () => {
     f.complete();
     f.compositor.draw({ cx: 500, cy: 500, scale: 1 }, 800, 600, 1, false);
     expect(f.work).toHaveBeenCalledTimes(2);
+  } finally {
+    f.compositor.dispose();
+  }
+});
+
+it('reserves the larger rest slice for a new appearance', () => {
+  const f = fixture();
+  const view = { cx: 500, cy: 500, scale: 1 };
+  try {
+    f.compositor.draw(view, 800, 600, 1, false);
+    expect(f.work.mock.calls[0][0]).toBe(8);
+    f.complete();
+    f.startAppearance();
+    f.compositor.draw(view, 800, 600, 1, false);
+    expect(f.work.mock.calls[1][0]).toBe(14);
   } finally {
     f.compositor.dispose();
   }

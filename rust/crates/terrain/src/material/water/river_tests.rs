@@ -118,7 +118,7 @@ fn mean_canopy_does_not_hide_the_water_beneath_it() {
     );
     let physical = rivers.coverage(world, fp);
     assert!((physical - (0.5 + 1.0 / fp)).abs() < 1e-5);
-    assert!((clear.liquid - physical - 0.26).abs() < 1e-5);
+    assert_eq!(clear.liquid, 1.0);
     assert!((crown.liquid - clear.liquid * 0.25).abs() < 1e-5);
     assert!(clear.albedo[0] < crown.albedo[0]);
     assert_eq!(clear.canopy, base.canopy);

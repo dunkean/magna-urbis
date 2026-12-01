@@ -64,6 +64,8 @@ interface LiveCompositorOptions {
   /** The page is still making the picture at rest of the view (an exact paint in steps, a layer it waits for): the
    * work of the layers that only prepare a tilt (LiveLayer.tiltOnly) waits for it in a top-view frame. */
   restPending(): boolean;
+  /** The current appearance request still needs its first complete visible frame. */
+  visiblePending(): boolean;
 }
 /** World square of a raster, in map metres. */
 interface LiveRasterRegion {
@@ -480,7 +482,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (drapeFirst && drapeWork(budgetMs, last, refine)) pending = true;
     for (let i = 1; i < LIVE_LAYER_ORDER.length; i++) othersPending ||= !!stats.pending[LIVE_LAYER_ORDER[i]];
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
-    let shownPending = !!last && !last.camera.tilted && options.restPending();
+    let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());
     if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= !layers[name]?.tiltOnly && !!stats.pending[name];
     for (let i = 0; i < LIVE_LAYER_ORDER.length; i++) {
       const name = LIVE_LAYER_ORDER[i],
@@ -539,6 +541,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     resetLiveState(gl, null, frame.width, frame.height);
     return pending;
   };
+  const restWorkBudget = (): number => (options.visiblePending() ? WORK_VISIBLE_MS : WORK_REST_MS);
   const onIdle = (): void => {
     idleId = undefined;
     timerId = undefined;
@@ -548,11 +551,11 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       timerId = setTimeout(onIdle, GESTURE_MS);
       return;
     }
-    if (runWork(options.restPending() ? WORK_VISIBLE_MS : WORK_REST_MS)) schedule();
+    if (runWork(restWorkBudget())) schedule();
   };
   const schedule = (): void => {
     if (idleId !== undefined || timerId !== undefined || lost || disposed || paused) return;
-    if (typeof requestIdleCallback === 'function') idleId = requestIdleCallback(onIdle, { timeout: options.restPending() ? 50 : 200 });
+    if (typeof requestIdleCallback === 'function') idleId = requestIdleCallback(onIdle, { timeout: options.visiblePending() ? 50 : 200 });
     else timerId = setTimeout(onIdle, 16);
   };
 
@@ -1038,7 +1041,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     // After the frame is submitted: the slice of preparation this frame can afford.
     if (paused) return !lost;
     // Behind the display's pace: the ground's refinement waits for the pace to come back or for the view to rest.
-    if (runWork(moving ? WORK_MOVING_MS : options.restPending() ? WORK_VISIBLE_MS : WORK_REST_MS, !moving || paceOk)) schedule();
+    if (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk)) schedule();
     return !lost;
   }
 }

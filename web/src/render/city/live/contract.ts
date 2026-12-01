@@ -49,12 +49,12 @@ export interface LiveCityLayer extends LiveLayer {
 
 /** Why the live layer cannot stand for the exact town of this appearance (null: it can). Per-frame conditions are
  * checked in `ready`. */
-export function liveCityBlock(appearance: ResolvedAppearance, visibility: Partial<ExportLayers> | undefined): string | null {
+export function liveCityBlock(appearance: ResolvedAppearance, visibility: Partial<ExportLayers> | undefined, illustratedVolumePlan = false): string | null {
   const c = appearance.composition;
   // Partial exports keep Canvas 2D, which honours each layer switch.
   if (visibility?.city === false || visibility?.roads === false || visibility?.streets === false) return 'export-layers';
   // An urban land use is drawn without its tint (restCoverage: the town at rest is the Canvas town's): blocked, a look
   // such as the cadastre would show no town while the view moves nor in a tilted view.
-  if (appearance.underdark || ambienceLook(c.ambience).moonlight) return 'night';
+  if (appearance.underdark || (ambienceLook(c.ambience).moonlight && !illustratedVolumePlan)) return 'night';
   return null;
 }

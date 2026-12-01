@@ -424,7 +424,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       live: o.live,
     };
     const colorKey = o.colors ? JSON.stringify(o.colors) : '',
-      liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}` : '';
+      liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}:${o.live.night ? 1 : 0}` : '';
     const key = JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, !!cityPaletteLook(palette).engravedPlan ? roofSeasonKey() : '']) + liveKey;
     const softStreets = !!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome),
       sKey = `${palette}|${softStreets}|${colorKey}|${liveKey}`;

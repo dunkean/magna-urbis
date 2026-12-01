@@ -176,12 +176,25 @@ describe('backend style stack', () => {
     expect(passById(pictured, 'water')).toMatchObject({ sea: true, freshwater: false });
   });
 
-  it('replays illustration stamps after roads and retains cave ambience on both cave biomes', () => {
-    const illustration = stackFor('illustration', c => (c.effects.ambience = 'night'));
-    const order = illustration.stack.passes.map(pass => pass.id);
+  it.each([
+    ['fantasy-color', '#eee6ce', '#232d40'],
+    ['fantasy-ink', '#faf9f4', '#25314c'],
+  ] as const)('tints only the %s paper and keeps stamps above roads', (variant, dayPaper, nightPaper) => {
+    const day = stackFor('illustration', c => (c.ground.variant = variant));
+    const night = stackFor('illustration', c => {
+      c.ground.variant = variant;
+      c.effects.ambience = 'night';
+    });
+    expect(day.stack.material).toMatchObject({ kind: 'illustration', paper: dayPaper });
+    expect(night.stack.material).toEqual({ ...day.stack.material, paper: nightPaper });
+    const order = night.stack.passes.map(pass => pass.id);
     expect(order.indexOf('stamps')).toBeGreaterThan(order.indexOf('overlay'));
     expect(order.indexOf('stamps')).toBeLessThan(order.indexOf('city'));
-    expect(passById(illustration, 'ground')).toMatchObject({ tint: '#26324f' });
+    expect(passById(night, 'stamps')).toEqual(passById(day, 'stamps'));
+    expect(passById(night, 'ground')).toMatchObject({ moonlight: false });
+  });
+
+  it('retains cave ambience on both cave biomes', () => {
     for (const biome of ['underdark', 'underdark-caverns']) {
       const day = stackFor('parchment', undefined, 'view3d', { biome });
       const night = stackFor('parchment', c => (c.effects.ambience = 'night'), 'view3d', { biome });

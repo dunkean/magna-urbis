@@ -8,7 +8,7 @@ use super::{
     symbols::{WoodCell, texture},
 };
 
-pub use super::symbols::WoodSymbols;
+pub use super::symbols::{WoodDrawing, WoodSymbols};
 
 pub(super) const VERSION: &str = "paper/1";
 
@@ -341,7 +341,22 @@ mod tests {
 
     #[test]
     fn paper_planes_match_across_workers_and_overlapping_gutters() {
-        let configured = configured(recipe());
+        check_gutters(recipe());
+    }
+
+    #[test]
+    fn scalloped_woods_match_across_workers_and_overlapping_gutters() {
+        let mut engraving = recipe();
+        if let MaterialRecipe::Paper { paper, .. } = &mut engraving {
+            let symbols = paper.symbols.as_mut().unwrap();
+            symbols.density = 1.0;
+            symbols.drawing = Some(WoodDrawing::Scalloped);
+        }
+        check_gutters(engraving);
+    }
+
+    fn check_gutters(recipe: MaterialRecipe) {
+        let configured = configured(recipe);
         let left = request(&configured, 24);
         let serial = configured.bake_tile(left, &[], false, || false).unwrap();
         let parallel = configured.bake_tile(left, &[], true, || false).unwrap();

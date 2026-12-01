@@ -64,7 +64,7 @@ export interface GroundSpec {
   variantLabel?: readonly [en: string, fr: string];
   climateWaterTint?: number;
   groundWoods?: true;
-  paperSymbols?: Readonly<{ density: number; fill?: string; ink?: string }>;
+  paperSymbols?: Readonly<{ density: number; fill?: string; ink?: string; drawing?: WoodDrawing }>;
   paperCanopy?: true;
   surveyContours?: true;
   shadedLandBackdrop?: true;
@@ -137,7 +137,8 @@ type MaterialWater = Readonly<{ sea: boolean; lakes: boolean; oxbows: boolean; w
 type MaterialSeason = Readonly<{ biome?: string; date: number; calendar: Readonly<SeasonCalendar> }>;
 type Paper = Readonly<{ color: string; ramp: ColorRamp; shade: number; grain: number; hatch: number }>;
 type PaperCavern = Readonly<{ color: string; minerals: 'natural' | 'blue' | 'none' }>;
-type PaperSymbols = Readonly<{ fill: string; ink: string; wash: string; washOpacity: number; density: number; seasonal: boolean; season: MaterialSeason }>;
+type WoodDrawing = 'scalloped';
+type PaperSymbols = Readonly<{ fill: string; ink: string; wash: string; washOpacity: number; density: number; seasonal: boolean; season: MaterialSeason; drawing?: WoodDrawing }>;
 type PhysicalDiagnostic = 'substrate' | 'moisture' | 'vegetation' | 'snow';
 
 /** Values the source adapter combines with immutable world products and numeric climate. */
@@ -202,7 +203,7 @@ type PaperPaint = Readonly<{
   elevation: boolean;
   heightRange?: readonly [number, number] | null;
   hatch?: Readonly<{ amount: number; ink: Rgb }> | null;
-  symbols?: Readonly<{ fill: Rgb; ink: Rgb; wash: Rgb; washOpacity: number; density: number; leaf: number; autumn: number; snow: number; spring: number; conifer: number; palm: number; larch: number }> | null;
+  symbols?: Readonly<{ fill: Rgb; ink: Rgb; wash: Rgb; washOpacity: number; density: number; leaf: number; autumn: number; snow: number; spring: number; conifer: number; palm: number; larch: number; drawing?: WoodDrawing | null }> | null;
   cavern?: Readonly<{ color: Rgb; minerals: PaperCavern['minerals'] }> | null;
 }>;
 
@@ -305,7 +306,12 @@ function paperPaint(value: unknown): boolean {
     ramp.length <= 8 &&
     ramp.every((stop, i) => Array.isArray(stop) && stop.length === 2 && unit(stop[0]) && units(stop[1], 3) && (i === 0 || Math.fround(stop[0]) > Math.fround(ramp[i - 1][0]))) &&
     (hatch == null || (record(hatch) && fields(hatch, ['amount', 'ink']) && unit(hatch.amount) && units(hatch.ink, 3))) &&
-    (symbols == null || (record(symbols) && fields(symbols, [...symbolColors, ...symbolAmounts]) && symbolColors.every(key => units(symbols[key], 3)) && symbolAmounts.every(key => unit(symbols[key])))) &&
+    (symbols == null ||
+      (record(symbols) &&
+        fields(symbols, [...symbolColors, ...symbolAmounts], ['drawing']) &&
+        symbolColors.every(key => units(symbols[key], 3)) &&
+        symbolAmounts.every(key => unit(symbols[key])) &&
+        (symbols.drawing == null || symbols.drawing === 'scalloped'))) &&
     (cavern == null || (record(cavern) && fields(cavern, ['color', 'minerals']) && units(cavern.color, 3) && (cavern.minerals === 'natural' || cavern.minerals === 'blue' || cavern.minerals === 'none')))
   );
 }
@@ -389,11 +395,11 @@ function paintedMapPaint(value: unknown): boolean {
 }
 
 type PassInputs = {
-  ground: { lighting: GroundComponent['lighting']; moonlight: boolean; tint?: string };
+  ground: { lighting: GroundComponent['lighting']; moonlight: boolean };
   water: { sea: boolean; freshwater: boolean; lakes: boolean; oxbows: boolean; look: ResolvedComposition['networks']['water']['look']; ramp: WaterStyle; river: string; ink?: RiverInkSpec; climateTint: number; moonlight: boolean };
   landuse: { visible: boolean; semantic: ResolvedComposition['landuse']; forestTone: ResolvedComposition['vegetation']['forestTone']; woods: boolean; forestOnly: boolean; simple: boolean; rural: CartographyComponent['rural'] };
   overlay: { roads: ResolvedComposition['networks']['roads']; simpleRoads: boolean; night: boolean; contours: { visible: boolean; detail: ContourDetail; sparse: boolean; opacity: number }; hideInstallations: boolean };
-  stamps: { atlas: 'color' | 'ink'; options: Readonly<Pick<VegetationComponent['fantasy'], 'density' | 'size' | 'spacing' | 'followLanduse' | 'forests' | 'forestsOnly' | 'lod'>>; tint?: string };
+  stamps: { atlas: 'color' | 'ink'; options: Readonly<Pick<VegetationComponent['fantasy'], 'density' | 'size' | 'spacing' | 'followLanduse' | 'forests' | 'forestsOnly' | 'lod'>> };
   city: { look: Readonly<CityComponent>; night: boolean; urbanLanduse: SemanticLook; townMaterial?: TerrainStyle; farSilhouette: boolean };
   buildings: ResolvedComposition['buildings'] & { style: CityComponent['buildingStyle']; colors?: RenderColors; lighting: GroundComponent['lighting']; season: number; night: boolean; lamps: boolean };
   trees: { enabled: boolean; distance: number; forest: VegetationComponent['forestSettings']; crownDetail: ResolvedComposition['vegetation']['crownDetail'] };

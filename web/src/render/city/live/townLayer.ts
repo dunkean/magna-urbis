@@ -44,6 +44,7 @@ import { townOpacity } from '../look';
 import { groundRoadLook } from '../../composition';
 import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
 import { cityPaletteLook } from '../../style/cityPalette';
+import { ambienceLook } from '../../style/ambience';
 import { mapSnowPossible } from '../../seasonPalette';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
@@ -254,14 +255,16 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       vis = visibility ?? {};
     const roads = appearance.composition.networks.roads,
       buildingsVisible = vis.city !== false && city.visible,
-      planOnlyLook = planOnly();
+      planOnlyLook = planOnly(),
+      illustratedVolumePlan = planOnlyLook && !!appearance.traits.fantasy,
+      night = illustratedVolumePlan && ambienceLook(appearance.composition.ambience).moonlight;
     // As drawCitySteps decides it (the look's farTownShown), for the towns of city volumes.
     const farTown = !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
     const next: Look = {
       appearance,
       visibility,
       key: '',
-      reason: liveCityBlock(appearance, visibility),
+      reason: liveCityBlock(appearance, visibility, illustratedVolumePlan),
       opacity: townOpacity(city.opacity),
       farTown,
       // As cityDrawOptions hands them to drawFarTown by day: the city palette, the building ink of the appearance.
@@ -281,11 +284,12 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         buildingsVisible: buildingsVisible && !planOnlyLook,
         diagnostic: buildingAppearance.diagnostic,
         refusedParcels: buildingAppearance.diagnostic === 'access' ? towns.refused() : undefined,
-        colors: appearance.palette.colors,
+        colors: night ? buildingAppearance.colors : appearance.palette.colors,
         groundBlend: city.groundBlend === 'blended',
         readableGardens: city.readableGardens,
         live: {
           roadLook: roads.look,
+          night,
           roofSun: sceneSun(),
           emphasis: roads.emphasis ?? 1,
           waterColor: townWaterColour(appearance),
@@ -506,16 +510,16 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     paint(tile: DrapeCanvas): void {
       const l = lookNow();
       if (disposed || broken || !renderer) return;
-      // The night plan is the Canvas town's; the drape takes its lamps.
+      if (!l.reason && l.opacity > 0) {
+        const target = tile.group();
+        if (!target) return;
+        const options = drapeOptions(l, tile, target);
+        // `ready` saw the tables kept; a state that changed since is completed here, once.
+        if (renderer.check(options)) renderer.prepare(options);
+        renderer.draw(options);
+        tile.putGroup(l.opacity);
+      }
       if (l.lamps) lamps.paint(tile);
-      if (l.reason || l.opacity <= 0) return;
-      const target = tile.group();
-      if (!target) return;
-      const options = drapeOptions(l, tile, target);
-      // `ready` saw the tables kept; a state that changed since is completed here, once.
-      if (renderer.check(options)) renderer.prepare(options);
-      renderer.draw(options);
-      tile.putGroup(l.opacity);
     },
   };
 
@@ -531,6 +535,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (!renderer.ready) return renderer.packing ? 'packing' : 'scene not uploaded';
     if (renderer.pendingUpload) return 'upload pending';
     if (l.reason) return l.reason;
+    if (l.lamps && !lamps.ready(requested, towns.houses())) return 'night lamps';
     // Natural roofs take the grain marks and the snow's mean tone: the tiles are uploaded and measured in work first.
     if (!grainReady(l)) return 'roof grain';
     const level = selectCityLod(1 / frame.view.scale, lod);
@@ -630,6 +635,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (renderer && c && l.opacity > 0) {
         lod = c.level;
         paint(frame, l, { ...c.options, target: { framebuffer: frame.target, width: frame.width, height: frame.height } }, 1 / frame.view.scale, false);
+        if (l.lamps) lamps.draw(viewportOf(frame), frame.view.scale);
       }
       checked = undefined;
       stats.ms = performance.now() - start;

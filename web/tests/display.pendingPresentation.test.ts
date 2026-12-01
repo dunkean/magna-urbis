@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ComposedView } from '../src/v2/display/composedView';
 import { DisplayReadiness } from '../src/v2/display/readiness';
+import * as liveMeasurements from '../src/render/live/liveStats';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it('does not complete first presentation between a finished paint job and its final 2D frame', () => {
   const frame: (() => void)[] = [];
@@ -48,6 +52,28 @@ it('keeps visible forest preparation pending only in the active tilted view', ()
   view.pitch = 0;
   view.live.active = () => true;
   expect(view.pendingViewOnly()).toBe(0);
+});
+
+it('waits for the stamps in the active projection', () => {
+  const drape = { tiles: 0, pending: 1 };
+  vi.spyOn(liveMeasurements, 'liveStats').mockReturnValue({ layers: { stamps: { ready: false } }, drape } as never);
+  const view = Object.assign(Object.create(ComposedView.prototype), {
+    pitch: 1,
+    yaw: 0,
+    onPage: true,
+    live: { active: () => true, layerPending: () => false },
+    rest: 'live',
+    motion: { restOwed: false },
+    townPending: false,
+    parts: { ground: { stampProduct: {} } },
+    volumes: { pending: () => false },
+  });
+  expect(view.pendingViewOnly()).toBe(1);
+  drape.tiles = 4;
+  drape.pending = 0;
+  expect(view.pendingViewOnly()).toBe(0);
+  view.pitch = 0;
+  expect(view.pendingViewOnly()).toBe(1);
 });
 
 it('waits for the top-view buildings to be presented while deferring work outside the view', () => {

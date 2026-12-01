@@ -1,5 +1,5 @@
-use super::super::{Color, MaterialSample, mix, mix_color, smooth, unit};
-use super::LandContext;
+use super::super::{Color, LandSite, MaterialSample, mix, mix_color, smooth, tint, unit};
+use super::{LandClassCover, LandContext};
 
 /// Neural Earth's macro pigment, with continuous canopy, sediment and snow shares.
 pub(super) fn macro_color(land: &LandContext, snow: f32) -> Color {
@@ -19,6 +19,25 @@ pub(super) fn apply(land: LandContext, material: &mut MaterialSample) {
     ]);
     material.roughness = 0.88;
     material.canopy = 0.0;
+}
+
+/// At map scale, scattered crowns and closed stands have different leaf and litter pigments.
+pub(super) fn finish_land(
+    site: LandSite,
+    land_class: LandClassCover,
+    material: &mut MaterialSample,
+) {
+    let cover = site.woodland_cover;
+    let leaf_cover = smooth(0.17, 0.64, cover);
+    let closure = smooth(0.65, 0.97, cover);
+    let leaves = mix_color([1.055, 1.050, 1.135], [0.995, 0.985, 1.135], closure);
+    let natural = mix_color([1.0; 3], leaves, leaf_cover);
+    let pigment = land_class.blend(natural, [0.971, 0.974, 0.998], [1.23, 1.16, 1.24]);
+    let filtered = smooth(0.9, 4.0, site.footprint)
+        * (1.0 - material.snow)
+        * (1.0 - site.water_coverage)
+        * (1.0 - site.beach);
+    material.albedo = mix_color(material.albedo, tint(material.albedo, pigment), filtered);
 }
 
 /// Neural Earth keeps its macro ground visible through the gaps between physical crowns.

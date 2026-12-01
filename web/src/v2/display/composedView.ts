@@ -299,7 +299,8 @@ export class ComposedView {
       refineAtRest: () => this.presentation.refineAtRest,
       relief: () => this.relief(),
       mapSize: () => map.world?.mapSize ?? 0,
-      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited || (!!map.request && !map.request.has('visible-complete')),
+      restPending: () => this.motion.restOwed || this.rest === 'due' || this.rest === 'painting' || !!this.awaited,
+      visiblePending: () => !!map.request && !map.request.has('visible-complete'),
     }));
     if (!live) {
       noteDisplayFallback('2D view: fallback view', 'no hardware WebGL2 context for the compositor');
@@ -338,6 +339,7 @@ export class ComposedView {
     if (!live.hasLayer('ground')) return 'no ground layer';
     // No baked tile covers the view yet and nothing stands in for the ground: a composed frame would show bare paper.
     // The miniature's capture stands in for the top view only; a tilted frame draws no stand-in.
+    if (this.groundLayer?.covers(isTilted(view))) return undefined;
     const ratio = this.liveRatio(dpr);
     if (!live.layerReady('ground', view, w, h, ratio)) {
       if (ground.ownsMaterialGround) {
@@ -909,7 +911,8 @@ export class ComposedView {
     const ground = this.onPage ? this.parts.ground : undefined;
     const revision = ground?.materialRevision;
     const rootPending = revision !== undefined && stats.layers.ground?.presentedRevision !== revision;
-    const stampsPending = !!ground?.stampProduct && stats.layers.stamps?.ready === false && !stats.errors?.stamps;
+    // Tilt composites stamps into the drape, so the flat layer's ready flag stays false.
+    const stampsPending = !!ground?.stampProduct && !stats.errors?.stamps && (this.tilted ? !stats.drape?.tiles || stats.drape.pending > 0 : stats.layers.stamps?.ready === false);
     return Number(rootPending) + Number(stampsPending) + Number(this.motion.restOwed) + Number(!!this.awaited) + Number(this.townPending) + Number(!!picture) + volumes + Number(forest);
   }
   /** Overlay rasters the exact overlay paint still waits for (none when the overlay at rest is the live layer). */

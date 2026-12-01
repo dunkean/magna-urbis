@@ -235,20 +235,21 @@ export class MaterialTiles implements MaterialGroundTiles {
     };
     // A flat sheet has no payload to persist. Its root's declared planes also serve every finer address.
     if (!persistent || revision.configuration.recipe.kind === 'flat') return { ...(await produce()), source: 'producer' };
+    // The producer hashes the retained region. Only the storage read and validation share the cache lookup deadline.
+    const keyStarted = performance.now();
+    const result = await this.call({ kind: 'key', tile }, signal).catch(() => undefined);
+    signal.throwIfAborted();
+    const producerKey = result?.kind === 'key' && result.key && /^t1-[0-9a-f]{32}$/.test(result.key) ? result.key : undefined;
+    performance.measure('material:cache-key', { start: keyStarted, detail: { level, x, y, revision: revision.id, key: producerKey } });
+    if (!producerKey) return { ...(await produce()), source: 'producer' };
     const header: MaterialTilePayload['header'] = { layoutVersion: MATERIAL_LAYOUT_VERSION, heightEncoding: revision.configuration.heightEncoding, constantPlanes: STORED_MATERIAL_PLANES };
-    const cached = await this.cache.load(
-      {
-        ...materialTileCoordinates(level, tile),
-        ...header,
-        producerKey: async keySignal => {
-          const result = await this.call({ kind: 'key', tile }, keySignal);
-          if (result.kind !== 'key' || (result.key !== undefined && !/^t1-[0-9a-f]{32}$/.test(result.key))) throw new Error('Material producer returned an invalid cache key');
-          return result.key;
-        },
-      },
-      async () => (await produce()).bytes,
-      signal,
-    );
+    const lookupStarted = performance.now();
+    let lookupEnded: number | undefined;
+    const cached = await this.cache.load({ ...materialTileCoordinates(level, tile), ...header, producerKey }, async () => {
+      lookupEnded = performance.now();
+      return (await produce()).bytes;
+    }, signal);
+    performance.measure('material:cache-load', { start: lookupStarted, end: lookupEnded, detail: { level, x, y, revision: revision.id, source: cached.source } });
     return { header, ...cached };
   }
 

@@ -10,6 +10,8 @@ import { isUnderdarkBiome } from '../../gen/biomes';
 import { GROUND_STYLES } from '../../render/style';
 import { styleStack } from '../../render/style/spec';
 import { terrainLandClip } from '../../../../rust/bridge/terrainRender';
+import { climateOf } from '../../../../rust/bridge/terrain';
+import { paintedSeaReplay } from '../../render/paintedSea';
 import { ambienceLook } from '../../render/style/ambience';
 import { rasterizeSvg as imageOf } from '../../render/svgRaster';
 import { cityWaterCutsLand } from '../../render/cityEnvironment';
@@ -123,8 +125,14 @@ export class WaterProducts implements Water {
     let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     const ownership = styleStack(r)?.passes.find(pass => pass.id === 'water')?.inputs;
     if (this.parts.ground.ownsMaterialGround && ownership?.sea && visible && t.globalMinHeight < 0 && !isUnderdarkBiome(this.map.world!.options.biome)) {
-      const sea = terrainStyle(ink ? r.palette.mapStyle : style, colors).palette.seaFill;
-      svg += `<path class="water-sea" d="M0,0H${t.width}V${t.width}H0Z${terrainLandClip(t)}" fill="${sea}" fill-rule="evenodd"/>`;
+      const outline = `M0,0H${t.width}V${t.width}H0Z${terrainLandClip(t)}`;
+      if (r.ground.traits.paperMap && !ink) {
+        const climate = climateOf(displayTerrainSettings(this.map.settings!, this.map.world!.mapSize));
+        svg += paintedSeaReplay(t, outline, ownership.ramp, climate);
+      } else {
+        const sea = terrainStyle(ink ? r.palette.mapStyle : style, colors).palette.seaFill;
+        svg += `<path class="water-sea" d="${outline}" fill="${sea}" fill-rule="evenodd"/>`;
+      }
     }
     if (t.water && visible) {
       if (ink || (!this.parts.ground.gpuActive && !materialWater) || isFantasyStyle(style)) svg += vectorWaterSvg(t.water, vectorDisplay, !ink);

@@ -38,7 +38,6 @@ uniform highp sampler2DArray uAtlas;
 uniform sampler2D uHoldings;
 uniform vec4 uWorld;
 uniform vec3 uHoldingFrame;
-uniform vec3 uTint;
 in vec2 vWorld;
 in vec3 vCell;
 flat in vec4 vTint;
@@ -49,7 +48,7 @@ void main() {
   vec2 field = (vWorld - uHoldingFrame.xy) * uHoldingFrame.z;
   if (vKind == 0 && uHoldingFrame.z > 0. && all(greaterThanEqual(field, vec2(0.))) && all(lessThan(field, vec2(1.))) && texture(uHoldings, field).r > 0.) discard;
   vec4 pigment = texture(uAtlas, vCell);
-  color = vec4(pigment.rgb * vTint.rgb * uTint, pigment.a) * vTint.a;
+  color = vec4(pigment.rgb * vTint.rgb, pigment.a) * vTint.a;
 }`;
 
 interface Cell {
@@ -317,7 +316,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
         gl.vertexAttribDivisor(i, 1);
       }
       gl.bindVertexArray(null);
-      const uniforms = Object.fromEntries(['uWorldToClip', 'uAtlas', 'uHoldings', 'uWorld', 'uHoldingFrame', 'uTint', 'uPixelsPerMetre'].map(name => [name, gl.getUniformLocation(program, name)]));
+      const uniforms = Object.fromEntries(['uWorldToClip', 'uAtlas', 'uHoldings', 'uWorld', 'uHoldingFrame', 'uPixelsPerMetre'].map(name => [name, gl.getUniformLocation(program, name)]));
       gpu = { program, vao, buffer, holdings, uniforms };
     }
     const { data, full, coarse } = instances(product, atlas!);
@@ -356,8 +355,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     if (end === first && !span.landforms) return;
     const start = performance.now();
     const { program, vao, holdings, uniforms: u } = gpu;
-    const { tint, plan } = content;
-    const [x, y, width] = plan;
+    const [x, y, width] = content.plan;
     const field = content.holdings;
     gl.useProgram(program);
     gl.bindVertexArray(vao);
@@ -371,7 +369,6 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     gl.uniformMatrix3fv(u.uWorldToClip, false, worldToClip);
     gl.uniform4f(u.uWorld, x, y, x + width, y + width);
     gl.uniform3f(u.uHoldingFrame, field?.x ?? 0, field?.y ?? 0, field ? 1 / field.width : 0);
-    gl.uniform3f(u.uTint, ...tint);
     gl.uniform1f(u.uPixelsPerMetre, ppm);
     const drawSpan = (first: number, count: number): void => {
       if (!count) return;

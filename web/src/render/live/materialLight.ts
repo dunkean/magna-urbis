@@ -11,13 +11,11 @@ export interface MaterialLight extends RoofSun {
   heightSpan: number;
   /** Physical land/water, directional paper relief, or authored display colour. */
   mode?: 'physical' | 'hillshade' | 'unlit';
-  /** Optional display-space multiply for illustrated sheets. */
-  tint?: readonly [number, number, number];
   /** World x, y and radius triples for the live top-view cavern lamps. */
   townGlow?: Float32Array;
 }
 
-export function materialLight(lighting: TerrainLighting, presentation: Pick<MaterialLight, 'mode' | 'night' | 'tint' | 'townGlow' | 'heightMin' | 'heightSpan'>): MaterialLight {
+export function materialLight(lighting: TerrainLighting, presentation: Pick<MaterialLight, 'mode' | 'night' | 'townGlow' | 'heightMin' | 'heightSpan'>): MaterialLight {
   return { ...roofSceneSun(lighting), ...presentation, exaggeration: lighting.exaggeration };
 }
 
@@ -30,10 +28,9 @@ uniform int uMaterialMode;
 uniform vec3 uMaterialRelief;
 uniform int uMaterialSteps;
 uniform bool uMaterialNight;
-uniform vec3 uMaterialTint;
 ${MOONLIGHT_GLSL}
 vec3 gradeMaterial(vec3 rgb) {
-  return (uMaterialNight ? moonlight(rgb) : rgb) * uMaterialTint;
+  return uMaterialNight ? moonlight(rgb) : rgb;
 }
 float materialHeight(vec4 p) {
   return uMaterialRelief.x + dot(p.ba, vec2(256., 1.) / 257.) * uMaterialRelief.y;
@@ -148,7 +145,6 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     relief = gl.getUniformLocation(program, 'uMaterialRelief'),
     steps = gl.getUniformLocation(program, 'uMaterialSteps'),
     night = gl.getUniformLocation(program, 'uMaterialNight'),
-    tint = gl.getUniformLocation(program, 'uMaterialTint'),
     lampCount = gl.getUniformLocation(program, 'uMaterialLampCount'),
     lamps = gl.getUniformLocation(program, 'uMaterialLamps[0]');
   return (light: MaterialLight, quality: 'full' | 'light'): void => {
@@ -158,7 +154,6 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     gl.uniform1i(mode, light.mode === 'unlit' ? 0 : light.mode === 'hillshade' ? 1 : 2);
     gl.uniform1i(steps, light.strength > 0 ? (quality === 'light' ? 4 : 8) : 0);
     gl.uniform1i(night, Number(light.night));
-    gl.uniform3f(tint, light.tint?.[0] ?? 1, light.tint?.[1] ?? 1, light.tint?.[2] ?? 1);
     if (lampCount) {
       gl.uniform1i(lampCount, (light.townGlow?.length ?? 0) / 3);
       if (light.townGlow?.length) gl.uniform3fv(lamps, light.townGlow);

@@ -7,7 +7,9 @@ use super::occupation;
 use super::raster::{ScalarGrid, ShoreRing};
 use super::relief::{HeightPyramid, Surface};
 use super::snow::{perennial_snow, snow_cover, snow_distribution};
-use super::variants::{Appearance, DiagnosticSample, ForestAppearance, LandContext, PaperContext};
+use super::variants::{
+    Appearance, DiagnosticSample, ForestAppearance, LandClassCover, LandContext, PaperContext,
+};
 use super::water::RiverTile;
 use super::{Color, MaterialSample, Point, Tile, dot, length, mix, mix_color, smooth, tint, unit};
 use crate::forest::forest_hash;
@@ -1117,7 +1119,9 @@ fn dunes(site: Site, amount: f32, seed: u32) -> (f32, Point) {
                 ));
         let skew = phase - 0.7 * phase.sin();
         let amplitude = rise * length * gain * skew.cos() * (1.0 - 0.7 * phase.cos());
-        slope = from_fn(|i| slope[i] + amplitude * rate[i]);
+        // The packed normal also feeds the compositor's macro hillshade. Keep the
+        // dune relief shallow there so fine crests do not read as larger landforms.
+        slope = from_fn(|i| slope[i] + 0.5 * amplitude * rate[i]);
         tone += pigment * gain * skew.sin();
     }
     (tone, slope)
@@ -1500,6 +1504,7 @@ pub(super) struct LandTile<'a> {
 struct Pixel {
     site: LandSite,
     material: MaterialSample,
+    land_class: LandClassCover,
     #[cfg(test)]
     reference: Option<ReferenceLight>,
 }
@@ -1558,9 +1563,9 @@ impl<'a> LandTile<'a> {
         &self,
         world: Point,
         cache: &mut CrownCache,
-    ) -> (LandSite, MaterialSample) {
+    ) -> (LandSite, MaterialSample, LandClassCover) {
         let pixel = self.pixel(world, cache);
-        (pixel.site, pixel.material)
+        (pixel.site, pixel.material, pixel.land_class)
     }
 
     fn pixel(&self, world: Point, cache: &mut CrownCache) -> Pixel {
@@ -1575,6 +1580,7 @@ impl<'a> LandTile<'a> {
                     ..LandSite::default()
                 },
                 material: MaterialSample::default(),
+                land_class: LandClassCover::default(),
                 #[cfg(test)]
                 reference: None,
             };
@@ -1644,9 +1650,21 @@ impl<'a> LandTile<'a> {
         let art = self.season.art();
         let has_landforms = art.landforms != [0.0; 4];
         let diagnostic = matches!(self.appearance, Some(Appearance::Diagnostic { .. }));
-        let brushes = self.appearance.is_some_and(Appearance::forest_brushes);
+        let woodland_appearance = self.forest_appearance.floor
+            && matches!(
+                self.appearance,
+                Some(Appearance::Neural | Appearance::Multiscale { brushes: true })
+            );
+        let satellite = self.appearance.is_none() && self.forest_appearance.floor;
+        let physical_canopy = satellite
+            || (self.forest_appearance.floor
+                && matches!(self.appearance, Some(Appearance::PaperWash { .. }))
+                && matches!(
+                    self.season.zone,
+                    Some(ClimateZone::Nordic | ClimateZone::Tropical)
+                ));
         let floor_only = self.forest_appearance.floor && !self.forest_appearance.crowns;
-        let [woody, leaf, needle] = if has_landforms || diagnostic || brushes {
+        let [woody, leaf, needle] = if has_landforms || diagnostic || woodland_appearance {
             self.forest.as_ref().map_or(
                 [
                     (substrate.woods * art.forest[0]).min(1.0),
@@ -1859,6 +1877,7 @@ impl<'a> LandTile<'a> {
                         bare: env.bare,
                         gradient: ground_gradient,
                         temperature: env.temperature,
+                        physical_canopy,
                     },
                     &mut material,
                     cache,
@@ -1877,11 +1896,22 @@ impl<'a> LandTile<'a> {
                 .albedo
                 .map(|v| v * ground_ambient * mix(ao, 1.0, 0.5));
         }
+        if self.season.zone == Some(ClimateZone::Steppe)
+            && satellite
+            && self.forest_appearance.crowns
+            && paint.is_none()
+        {
+            // Sparse dry sward lets some of the darker mineral floor show through
+            // at the footprint where the individual grass blades merge.
+            let dry_floor = smooth(1.5, 5.0, fp) * (1.0 - env.snow) * (1.0 - substrate.beach);
+            let exposure = dry_floor * (1.0 - 0.55 * env.grass);
+            material.albedo = material.albedo.map(|v| v * (1.0 - 0.023 * exposure));
+        }
         let paper_wash = if matches!(self.appearance, Some(Appearance::PaperWash { .. })) {
             self.forest
                 .as_ref()
                 .map_or_else(PaperContext::default, |forest| {
-                    forest.paper_context(world, woods)
+                    forest.paper_context(world, woods, paint.as_ref())
                 })
         } else {
             PaperContext::default()
@@ -1901,10 +1931,15 @@ impl<'a> LandTile<'a> {
                 beach: substrate.beach,
                 water_coverage: water,
                 resolved_crown: Some(resolved_crown),
-                woodland_cover: if brushes { woody } else { 0.0 },
+                woodland_cover: if woodland_appearance { woody } else { 0.0 },
                 paper_wash,
             },
             material,
+            land_class: if woodland_appearance {
+                LandClassCover::sample(occupation.unwrap_or_default(), fp)
+            } else {
+                LandClassCover::default()
+            },
             #[cfg(test)]
             reference: (land_height > 0.0).then(|| ReferenceLight {
                 macro_gradient: from_fn(|i| {

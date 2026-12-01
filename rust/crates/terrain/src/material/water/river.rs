@@ -9,6 +9,10 @@ mod tests;
 
 const BIN_PIXELS: usize = 8;
 
+pub(super) fn fit_response(footprint: f32) -> f32 {
+    smooth(4.0, 5.5, footprint) * (1.0 - smooth(8.0, 16.0, footprint))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Channel,
@@ -61,6 +65,11 @@ impl RiverTile {
         let mut entries = 0;
         let bins_per_side = tile.size.div_ceil(BIN_PIXELS);
         let cave = matches!(look, Some(super::WaterLook::Cave));
+        let fp = tile.metres_per_pixel;
+        let fit = fit_response(fp);
+        let recovery =
+            mix(0.26, 0.37, fit) * fp * smooth(1.0, 4.0, fp) * (1.0 - smooth(8.0, 16.0, fp));
+        let resolved_width = mix(1.5, 2.2, fit);
         let mut result = Self {
             first: tile.world(0, 0),
             footprint: tile.metres_per_pixel,
@@ -84,16 +93,14 @@ impl RiverTile {
                 capsule.running = 1.0;
             }
             if capsule.kind == Kind::Channel {
-                let fp = result.footprint;
                 capsule.display_radius = capsule.radius.map(|r| width.radius(r, fp));
                 if width == RiverWidth::Physical && !cave && capsule.running > 0.0 {
                     // Fixed-grid texels then pass through a bilinear display filter. Recover
-                    // some of the contrast lost on unresolved currents around the fit scale.
+                    // the lost wet coverage from channels up to two texels wide at fit.
                     // Resolved banks, root clearance, mouths and dry beds keep their geometry.
-                    let recovery = 0.26 * fp * smooth(1.0, 4.0, fp) * (1.0 - smooth(8.0, 16.0, fp));
                     capsule.coverage_bias = capsule
                         .radius
-                        .map(|r| recovery * (1.0 - smooth(0.5, 1.5, 2.0 * r / fp)));
+                        .map(|r| recovery * (1.0 - smooth(0.5, resolved_width, 2.0 * r / fp)));
                 }
             }
             let [a, b] = capsule.display_radius;

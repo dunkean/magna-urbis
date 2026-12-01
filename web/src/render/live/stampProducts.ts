@@ -1,7 +1,6 @@
 import type { ForestOccupation, LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { World } from '../../gen/types';
 import type { StylePass } from '../style/spec';
-import { hexToRgb } from '../styles';
 
 type Point = readonly [number, number];
 type Climate = Readonly<{ temperature: number; rainfall: number }>;
@@ -29,7 +28,6 @@ export interface StampProduct {
   atlas: StampInputs['atlas'];
   plan: Float32Array;
   size: number;
-  tint: readonly [number, number, number];
   holdings?: LandDetail;
 }
 
@@ -61,12 +59,6 @@ export function brushClearance(world: World, occupation?: ForestOccupation): Bru
 export function brushOptions(inputs: StampInputs, climate: Climate, detail: boolean): BrushOptions {
   const { density = 1, size = 1, spacing = 1, followLanduse = false, forests = true, forestsOnly = false } = inputs.options;
   return { climate, density, size, spacing, followLanduse, forests, forestsOnly, detail: detail && inputs.options.lod !== 'overview' };
-}
-
-export function brushTint(value?: string): StampProduct['tint'] {
-  if (!value) return [1, 1, 1];
-  const [r, g, b] = hexToRgb(value);
-  return [r / 255, g / 255, b / 255];
 }
 
 export const STAMP_HEADER = 3;

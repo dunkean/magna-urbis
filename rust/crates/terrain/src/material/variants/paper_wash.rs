@@ -1,5 +1,6 @@
 use super::super::{
-    Color, LandSite, MaterialSample, dot3, land::noise, mix, mix_color, smooth, tint,
+    Color, LandSite, MaterialSample, climate::ClimateZone, dot3, land::noise, mix, mix_color,
+    smooth, tint,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -14,6 +15,7 @@ pub struct PaperContext {
 pub(super) fn apply(
     site: LandSite,
     seed: u32,
+    zone: Option<ClimateZone>,
     autumn: f32,
     paper: Color,
     grain: f32,
@@ -48,11 +50,12 @@ pub(super) fn apply(
         forest,
         smooth(0.15, 0.9, share),
     );
-    let wash = mix_color(
-        mix_color(open, forest, wood),
-        [0.26, 0.235, 0.21],
-        occupation.bare_ink,
-    );
+    let mut pigment = mix_color(open, forest, wood);
+    if matches!(zone, None | Some(ClimateZone::Temperate)) {
+        // A little more ink settles where the temperate woodland washes overlap.
+        pigment = pigment.map(|v| v * (1.0 - 0.025 * shade * (1.0 - material.snow)));
+    }
+    let wash = mix_color(pigment, [0.26, 0.235, 0.21], occupation.bare_ink);
     let wavelength = (site.footprint * 2.3).max(0.4);
     let fibre = if grain > 0.0 {
         let [x, y] = site.world.map(|v| v / wavelength);
@@ -82,8 +85,8 @@ mod tests {
         };
         let mut warm = pigment;
         let mut cool = pigment;
-        apply(site, 32, 0.0, [0.93, 0.89, 0.76], 0.022, &mut warm);
-        apply(site, 32, 0.0, [0.76, 0.89, 0.97], 0.022, &mut cool);
+        apply(site, 32, None, 0.0, [0.93, 0.89, 0.76], 0.022, &mut warm);
+        apply(site, 32, None, 0.0, [0.76, 0.89, 0.97], 0.022, &mut cool);
         assert!(warm.albedo[0] > cool.albedo[0]);
         assert!(warm.albedo[2] < cool.albedo[2]);
         assert_eq!(warm.canopy, pigment.canopy);

@@ -14,7 +14,7 @@ const MEADOW: usize = 2;
 const PASTURE: usize = 3;
 const ORCHARD: usize = 4;
 const GARDEN: usize = 5;
-const HEATH: usize = 6;
+pub(super) const HEATH: usize = 6;
 const TOWN: usize = 7;
 const BUILDING: usize = 8;
 const LANE: usize = 9;
@@ -51,6 +51,7 @@ pub(super) struct Paint {
     field_slope: Point,
     marsh: f32,
     pub orchard: f32,
+    pub heath: f32,
 }
 
 impl Paint {
@@ -237,6 +238,7 @@ pub(super) fn paint(
         field_slope: field.map_or([0.0; 2], |sample| sample.slope),
         marsh: weights[MARSH],
         orchard: (2.0 * weights[ORCHARD] - 1.0).clamp(0.0, 1.0),
+        heath: weights[HEATH],
     })
 }
 

@@ -404,8 +404,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   const effective = target === 'export' ? 'full' : (flags.effectiveQuality ?? requested);
   const detail = effective === 'light' ? lightPresetSpec(preset.lightPreset)?.detail : undefined;
   const grade = ambienceLook(ambience),
-    moonlight = traits.family === 'material' && grade.moonlight && !underdark,
-    tint = traits.fantasy ? grade.illustrationTint : undefined;
+    moonlight = traits.family === 'material' && grade.moonlight && !underdark;
   const colors = applicable(a?.colors, traits);
   const authored = spec.definition;
   const groundPalette = applyRenderColors(authored.water === authored.palette.water ? authored.palette : { ...authored.palette, water: authored.water }, colors);
@@ -453,7 +452,18 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
       ...(underdark && biome ? { cavern: biome } : {}),
     });
   } else if (traits.fantasy) {
-    material = Object.freeze({ kind: 'illustration', paper: groundPalette.paper, ...(relief ? { wash: Object.freeze({ atlas: traits.fantasy, season }) } : {}) });
+    // The wash and foreground artwork retain their pigments over the tinted paper.
+    const tint = grade.illustrationTint && hexToRgb(grade.illustrationTint);
+    const paper = tint
+      ? `#${hexToRgb(groundPalette.paper)
+          .map((channel, i) =>
+            Math.round((channel * tint[i]) / 255)
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('')}`
+      : groundPalette.paper;
+    material = Object.freeze({ kind: 'illustration', paper, ...(relief ? { wash: Object.freeze({ atlas: traits.fantasy, season }) } : {}) });
   } else if (traits.elevation) {
     material = Object.freeze({ kind: 'elevation', ramp: elevationRamp });
   } else {
@@ -466,7 +476,16 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
       ...(paper.hatch ? { hatchInk: sheet.ink } : {}),
       ...(wash &&
         paperSymbols && {
-          symbols: Object.freeze({ fill: paperSymbols.fill ?? sheet.treeFill, ink: paperSymbols.ink ?? sheet.treeInk, wash: wash.color, washOpacity: wash.alpha, density: paperSymbols.density, seasonal: spec.mapDrawing?.plantInk !== 'monochrome', season }),
+          symbols: Object.freeze({
+            fill: paperSymbols.fill ?? sheet.treeFill,
+            ink: paperSymbols.ink ?? sheet.treeInk,
+            wash: wash.color,
+            washOpacity: wash.alpha,
+            density: paperSymbols.density,
+            seasonal: spec.mapDrawing?.plantInk !== 'monochrome',
+            season,
+            ...(paperSymbols.drawing && { drawing: paperSymbols.drawing }),
+          }),
         }),
       ...(cavern && { cavern }),
     });
@@ -496,7 +515,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   const town = preset.town === 'roads-only' ? { ...city, plan: false, layers: buildingsAndRoadsOnly(city.layers) } : city;
   const buildings = grade.buildingInk && !underdark ? { ...grade.buildingInk, ...r.palette.colors } : r.palette.colors;
   const passes: StylePass[] = [
-    { id: 'ground', inputs: { lighting: ground.lighting, moonlight, tint } },
+    { id: 'ground', inputs: { lighting: ground.lighting, moonlight } },
     ...(groundPalette.waterAboveLand || spec.shadedLandBackdrop ? [landusePass, waterPass] : [waterPass, landusePass]),
     {
       id: 'overlay',
@@ -511,7 +530,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   ];
   if (traits.fantasy) {
     const { density, size, spacing, followLanduse, forestsOnly, lod } = vegetation.fantasy;
-    passes.push({ id: 'stamps', inputs: { atlas: traits.fantasy, options: { density, size, spacing, followLanduse, forests: c.vegetation.groundForests && a?.fantasy?.forests !== false, forestsOnly: forestsOnly || !relief, lod }, tint } });
+    passes.push({ id: 'stamps', inputs: { atlas: traits.fantasy, options: { density, size, spacing, followLanduse, forests: c.vegetation.groundForests && a?.fantasy?.forests !== false, forestsOnly: forestsOnly || !relief, lod } } });
   }
   passes.push(
     { id: 'city', inputs: { look: town, night, urbanLanduse: c.landuse.urban, townMaterial: spec.townMaterial, farSilhouette: !!preset.farTownSilhouette } },
@@ -620,7 +639,7 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
   const paper = style.kind === 'paper' ? style.paper : { color: style.ramp[0]?.[1] ?? '#000000', ramp: style.ramp, shade: 0, grain: 0, hatch: 0 };
   const symbols = style.kind === 'paper' ? style.symbols : undefined;
   const cavern = style.kind === 'paper' ? style.cavern : undefined;
-  const prepareSymbols = ({ fill, ink, wash, washOpacity, density, seasonal, season }: NonNullable<typeof symbols>) => {
+  const prepareSymbols = ({ fill, ink, wash, washOpacity, density, seasonal, season, drawing }: NonNullable<typeof symbols>) => {
     const { biome, calendar, date } = season;
     const zone = world.climate.zone ?? climateZoneOf(biome) ?? (biome === 'forest' ? 'nordic' : biome === 'tundra' ? 'arctic' : 'temperate');
     const paint = seasonPaint(date, zone, calendar);
@@ -630,6 +649,7 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
       wash: rgb(wash),
       washOpacity,
       density,
+      ...(drawing && { drawing }),
       leaf: paint.leaf,
       autumn: seasonal ? paint.autumn * (1 - paint.evergreen) : 0,
       snow: seasonal ? Math.min(1, paint.snow * (calendar.crownSnow ?? 0.7) * 1.25) : 0,

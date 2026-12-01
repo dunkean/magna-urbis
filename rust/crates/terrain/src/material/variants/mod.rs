@@ -1,20 +1,25 @@
 //! Appearance stages over the shared physical land and water samples.
 
 mod diagnostic;
+mod light;
 mod multiscale;
 mod neural;
 mod paper_wash;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Color, LandSite, MaterialSample, land::Site};
+use super::{
+    Color, LandSite, MaterialSample, climate::ClimateZone, forest::Occupation, land::Site,
+    mix_color, smooth,
+};
 pub use diagnostic::Diagnostic;
 pub(super) use diagnostic::DiagnosticSample;
+pub(super) use light::finish_land as finish_light_land;
 pub(super) use multiscale::brush;
 pub(super) use neural::blend_forest as blend_neural_forest;
 pub use paper_wash::PaperContext;
 
-pub(super) const VERSION: &str = "physical-appearance/1";
+pub(super) const VERSION: &str = "physical-appearance/3";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -55,6 +60,38 @@ pub(super) struct LandContext {
     pub diagnostic: DiagnosticSample,
 }
 
+/// Retained open ground and clearing shares for Render's filtered pigments.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct LandClassCover {
+    open: f32,
+    clearing: f32,
+}
+
+impl LandClassCover {
+    pub(super) fn sample(occupation: Occupation, footprint: f32) -> Self {
+        let width = footprint.max(0.5 * occupation.cell);
+        let open = if matches!(occupation.class, 4 | 6 | 10) {
+            // Orchards, heath and marsh keep their own ground response.
+            0.0
+        } else {
+            (occupation.open / width + 0.5).clamp(0.0, 1.0)
+        };
+        let clearing = if occupation.clearing {
+            1.0
+        } else if occupation.class == 11 {
+            // The narrow farmstead and road clearings use the signed open edge.
+            smooth(-0.5 * width, 0.15 * width, occupation.open)
+        } else {
+            0.0
+        };
+        Self { open, clearing }
+    }
+
+    fn blend(self, natural: Color, open: Color, clearing: Color) -> Color {
+        mix_color(mix_color(natural, open, self.open), clearing, self.clearing)
+    }
+}
+
 impl Appearance {
     pub(super) fn valid(self) -> bool {
         match self {
@@ -92,15 +129,20 @@ impl Appearance {
     pub(super) fn finish_land(
         &self,
         site: LandSite,
+        land_class: LandClassCover,
         seed: u32,
+        zone: Option<ClimateZone>,
         autumn: f32,
         material: &mut MaterialSample,
     ) {
         match *self {
             Self::PaperWash { paper, grain } => {
-                paper_wash::apply(site, seed, autumn, paper, grain, material);
+                paper_wash::apply(site, seed, zone, autumn, paper, grain, material);
             }
-            Self::Multiscale { brushes: true } => multiscale::finish_brushes(site, material),
+            Self::Neural => neural::finish_land(site, land_class, material),
+            Self::Multiscale { brushes: true } => {
+                multiscale::finish_brushes(site, land_class, material)
+            }
             _ => {}
         }
     }
@@ -119,6 +161,45 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::material::{HeightEncoding, MaterialSourceBuilder, SourceIdentity, TileRequest};
+
+    use super::*;
+
+    #[test]
+    fn filtered_render_pigments_distinguish_mapped_clearings() {
+        let stand = LandSite {
+            woodland_cover: 0.9,
+            footprint: 6.0,
+            ..LandSite::default()
+        };
+        let open = Occupation {
+            open: 8.0,
+            cell: 4.0,
+            class: 3,
+            ..Occupation::default()
+        };
+        let clearing = Occupation { class: 11, ..open };
+        let sample = MaterialSample {
+            albedo: [0.26, 0.31, 0.18],
+            ..MaterialSample::default()
+        };
+        for finish in [neural::finish_land, multiscale::finish_brushes] {
+            let shade = |occupation, footprint| {
+                let mut sample = sample;
+                finish(
+                    LandSite { footprint, ..stand },
+                    LandClassCover::sample(occupation, footprint),
+                    &mut sample,
+                );
+                sample.albedo
+            };
+            let stand = shade(Occupation::default(), 6.0);
+            let pasture = shade(open, 6.0);
+            let glade = shade(clearing, 6.0);
+            assert_ne!(stand, pasture);
+            assert!(glade.into_iter().zip(pasture).all(|(a, b)| a > b));
+            assert_eq!(shade(open, 0.4), shade(clearing, 0.4));
+        }
+    }
 
     #[test]
     fn physical_looks_share_tile_addresses_and_distinct_cached_planes() {

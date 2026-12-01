@@ -667,6 +667,7 @@ pub(super) struct ForestMaterial<'a> {
     pub bare: f32,
     pub gradient: Point,
     pub temperature: f32,
+    pub physical_canopy: bool,
 }
 
 impl<'a> ForestTile<'a> {
@@ -706,7 +707,12 @@ impl<'a> ForestTile<'a> {
         [st.cover, st.foliage(self.season), st.needle]
     }
 
-    pub fn paper_context(&self, world: Point, macro_woods: f32) -> PaperContext {
+    pub fn paper_context(
+        &self,
+        world: Point,
+        macro_woods: f32,
+        paint: Option<&Paint>,
+    ) -> PaperContext {
         let [_, leaf, _] = self.environment(world);
         let bare_ink = macro_woods * crown_show(leaf) * (1.0 - leaf);
         let Some(grid) = self.field.occupation.as_ref().filter(|r| r.contains(world)) else {
@@ -719,7 +725,7 @@ impl<'a> ForestTile<'a> {
         PaperContext {
             woods_far: grid.sample(world, 5.0)[1],
             woods_near: grid.sample(world, 3.5)[1],
-            commons: weights[2] + weights[3] + weights[6],
+            commons: paint.map_or(weights[super::occupation::HEATH], |paint| paint.heath),
             tended: super::occupation::tended_share(weights),
             bare_ink,
         }
@@ -1131,9 +1137,22 @@ impl<'a> ForestTile<'a> {
             reveal,
         );
         let mut appearance = mix_color(mean_color, albedo, reveal);
-        let snow_mean = snowy_needles * (1.0 - opened) * available;
+        let natural_area = (1.0 - opened) * available;
+        let footprint_mean = smooth(1.5, 5.0, fp);
+        let nordic = base.physical_canopy && season.zone == Some(ClimateZone::Nordic);
+        let snow_mean = if nordic {
+            snow * smooth(0.35, 0.80, local.cover) * footprint_mean * natural_area
+        } else {
+            snowy_needles * (1.0 - opened) * available
+        };
         if snow_mean > 0.0 {
-            appearance = mix_color(appearance, to_linear(snowed_guide), snow_mean);
+            let guide = if nordic {
+                // Rime over needle shade is cooler than exposed surface snow.
+                tint(snowed_guide, [0.96, 0.93, 0.98])
+            } else {
+                snowed_guide
+            };
+            appearance = mix_color(appearance, to_linear(guide), snow_mean);
         }
         // Pack the diffuse share of the stand's self-occlusion into its colour. The
         // footprint averages crown shadows before the live sun models individual crowns.
@@ -1144,11 +1163,56 @@ impl<'a> ForestTile<'a> {
         } else {
             1.0
         };
+        if base.physical_canopy && base.paint.is_none() {
+            let area = natural_area * footprint_mean * (1.0 - snow);
+            match season.zone {
+                Some(ClimateZone::Nordic) => {
+                    // Humus shows through boreal glades. The stand response
+                    // transitions to the diffuse needle mean as the canopy closes.
+                    let glade = (1.0 - smooth(0.06, 0.48, local.cover))
+                        * smooth(2.0, 24.0, local.height)
+                        * (1.0 - smooth(0.05, 0.22, length(base.gradient)));
+                    let closed = smooth(0.45, 0.92, local.cover);
+                    let glade_pigment = mix_color([1.0; 3], [0.74, 0.79, 0.82], glade * area);
+                    let canopy_pigment = mix_color([1.0; 3], [1.12, 1.115, 1.06], closed * area);
+                    appearance = tint(appearance, tint(glade_pigment, canopy_pigment));
+                }
+                Some(ClimateZone::Tropical) => {
+                    // A tall, closed broadleaf stand loses skylight between the
+                    // overlapping crowns, most visibly in the green foliage.
+                    let closure = smooth(0.25, 0.9, local.cover);
+                    let pigment = mix_color([1.0; 3], [0.83, 0.76, 0.86], closure * area * leaf);
+                    appearance = tint(appearance, pigment);
+                }
+                Some(ClimateZone::Steppe) => {
+                    // In dry country the gallery casts shade on both its crowns
+                    // and the narrow strip of exposed ground beneath them.
+                    let pigment = mix_color([1.0; 3], [0.8, 0.8, 0.76], area * gallery_show);
+                    appearance = tint(appearance, pigment);
+                }
+                _ => {}
+            }
+        }
         material.albedo = to_display(appearance.map(|v| v * occlusion));
         let mean_normal = mix_color(original_normal, macro_normal, mean_cover);
-        material.normal = unit(mix_color(mean_normal, normal, reveal));
-        material.height += mix(mean.height * mean_cover, crown_height, reveal);
-        material.roughness = mix(material.roughness, 0.9, canopy * reveal);
+        // Average crown relief over the same snowy stand area as the pigment.
+        // Otherwise short sunward height taps can still see individual crowns.
+        let relief_reveal = if nordic {
+            reveal * (1.0 - snow_mean)
+        } else {
+            reveal
+        };
+        material.normal = unit(mix_color(mean_normal, normal, relief_reveal));
+        material.height += mix(mean.height * mean_cover, crown_height, relief_reveal);
+        material.roughness = mix(
+            material.roughness,
+            0.9,
+            if nordic {
+                mix(canopy * reveal, mean_cover, snow_mean)
+            } else {
+                canopy * reveal
+            },
+        );
         resolved_crown
     }
 

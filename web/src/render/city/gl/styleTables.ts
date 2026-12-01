@@ -52,6 +52,7 @@ export interface TownStyleState {
 export interface CityGlLiveLook {
   roofSun?: import('../../roofPlaneLight').RoofSun;
   roadLook: RoadLook;
+  night?: boolean;
   emphasis: number;
   /** Canal water (townWaterColour). */ waterColor?: string;
   /** Natural grounds without textured materials: the Canvas roof grain marks, uneven snow (mean tone) and wall rims. */ grain?: boolean;
@@ -139,7 +140,7 @@ export const planColors = (scene: CityScene, mesh: Pick<CityGlFillMesh, 'layers'
 export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh, 'layers' | 'featureCount'>, s: TownStyleState): Generator<void, CityGlPlanColors> {
   const { view, lod, layers, live } = s,
     footprint = s.buildingStyle === 'silhouette';
-  const plan = planFrame({ view, lod, palette: s.palette, layers, width: live?.lineWidth ?? 0.6, groundBlend: !!s.blended, roadLook: live?.roadLook, planPath: planPathOf(s) });
+  const plan = planFrame({ view, lod, palette: s.palette, layers, width: live?.lineWidth ?? 0.6, night: live?.night, groundBlend: !!s.blended, roadLook: live?.roadLook, planPath: planPathOf(s) });
   const paletteLook = cityPaletteLook(s.palette);
   const tables = { fill: new Uint8Array(mesh.featureCount * 4), line: new Uint8Array(mesh.featureCount * 4), hatch: plan.parchment && !plan.blend ? new Uint8Array(mesh.featureCount * 4) : undefined };
   const draws: CityGlDraws = {
@@ -226,7 +227,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
 }
 /** Colours of the readable garden strokes (feature 0: paths, 1: beds), the look's `gardenPaint`, and their key. */
 export function gardenColors(s: TownStyleState): { table: Uint8Array; key: string } {
-  const plan = planFrame({ view: s.view, lod: s.lod, palette: s.palette, layers: s.layers, width: s.live?.lineWidth ?? 0.6, groundBlend: !!s.blended, roadLook: s.live?.roadLook, planPath: planPathOf(s) }),
+  const plan = planFrame({ view: s.view, lod: s.lod, palette: s.palette, layers: s.layers, width: s.live?.lineWidth ?? 0.6, night: s.live?.night, groundBlend: !!s.blended, roadLook: s.live?.roadLook, planPath: planPathOf(s) }),
     paint = gardenPaint(plan),
     table = new Uint8Array(8);
   put(table, 0, paint.path);
@@ -342,7 +343,7 @@ export function* streetColorsSteps(scene: CityScene, palette: CityPalette, blend
   const n = Math.max(1, indices?.length ?? scene.streets.length),
     outer = new Uint8Array(n * 4),
     inner = new Uint8Array(n * 4);
-  const frame = streetFrame({ lod: 'near', palette, mpp: 1, layers: { roadSurface: false }, roadLook: live?.roadLook, roadEmphasis: live?.emphasis ?? 1, groundBlend: blended, colors: custom, paintColors: custom });
+  const frame = streetFrame({ lod: 'near', palette, mpp: 1, layers: { roadSurface: false }, night: live?.night, paintNight: live?.night, roadLook: live?.roadLook, roadEmphasis: live?.emphasis ?? 1, groundBlend: blended, colors: custom, paintColors: custom });
   for (let i = 0; i < (indices?.length ?? scene.streets.length); i++) {
     if ((i + 1) % COLOR_STEP === 0) yield;
     const s = scene.streets[indices?.[i] ?? i],

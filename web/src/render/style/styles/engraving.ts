@@ -83,6 +83,6 @@ const palette = derivePalette(parchment, 'engraving', 'Engraving', {
 export const ground = mapGround(palette, {
   variantLabel: ['Engraving', 'Gravure'] as const,
   climateWaterTint: 0,
-  paperSymbols: { density: 0.8, ink: '#60503d' },
+  paperSymbols: { density: 1, drawing: 'scalloped' },
   mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', cavernRock: { color: '#141414', minerals: 'none' }, singleInkFungi: true },
 });

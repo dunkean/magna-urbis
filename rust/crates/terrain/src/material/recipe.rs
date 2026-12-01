@@ -9,7 +9,7 @@ pub use super::water::WaterRecipe;
 pub const RECIPE_SCHEMA_VERSION: u16 = 1;
 
 // Bump the relevant domain whenever a sampler or a baked asset changes its bytes.
-pub(super) const PHYSICAL_VERSION: &str = "physical/2";
+pub(super) const PHYSICAL_VERSION: &str = "physical/3";
 pub(super) const FLAT_VERSION: &str = "flat/1";
 
 /// Effective inputs on the wire. The transport binds style values to world climate and seed.

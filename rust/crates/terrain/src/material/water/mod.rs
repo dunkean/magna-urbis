@@ -172,6 +172,7 @@ struct Fresh {
     inlet: f32,
     ice: FreshIceSite,
     bank: f32,
+    fit_river: f32,
 }
 
 impl Water<'_> {
@@ -574,6 +575,11 @@ impl Water<'_> {
         Fresh {
             wet,
             depth,
+            fit_river: if channel.liquid > 0.0 {
+                river::fit_response(fp)
+            } else {
+                0.0
+            },
             light: if input.natural_water {
                 (0.255 + 0.26 * (1.0 - channel.depth) - 92.0 / 255.0).clamp(-0.18, 0.35)
             } else {
@@ -984,6 +990,14 @@ impl Water<'_> {
         };
         if stream > 0.0 {
             color = self.stream(color, stream, fresh.light, fresh.foam);
+        }
+        if fresh.fit_river > 0.0 {
+            // Recover the dark running ribbon where the tile mixes clear water,
+            // wet banks and the land light response in the same display texel.
+            let absorption = [0.11, 0.08, 0.105];
+            color = std::array::from_fn(|i| {
+                color[i] * (1.0 - absorption[i] * fresh.fit_river * stream)
+            });
         }
         color
     }

@@ -92,6 +92,7 @@ export class AppearancePasses {
         .map(city => moatEnvelopeKey(city.layouts))
         .join('|');
       map.input = () => ({ r, revisions: scene.revisions, layers, mode: ground.mode(), material: ground.materialPassKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
+      if (r.target === 'view2d' && r.ground.style === 'minimal' && world !== previous.world) ground.warmMinimalMaterials();
       map.paper = terrainStyle(r.styleId, r.palette.colors).palette.paper;
       // What the ground shader itself lays under and around the map (setLook `background`): the live ground tiles' paper.
       map.groundPaper = terrainStyle(r.ground.style, r.palette.colors).palette.paper;

@@ -37,6 +37,15 @@ impl PhysicalTerrain {
     pub(super) fn version(self) -> &'static str {
         match self {
             Self::Cavern(_) => cavern::VERSION,
+            Self::Surface {
+                zone: Some(
+                    ClimateZone::Nordic
+                    | ClimateZone::Tropical
+                    | ClimateZone::Desert
+                    | ClimateZone::Steppe,
+                ),
+                ..
+            } => "physical-zoned/2",
             Self::Surface { .. } => "physical-zoned/1",
         }
     }

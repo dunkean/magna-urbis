@@ -19,7 +19,7 @@ import { fingerprintBytes } from '../terrainFingerprint';
 import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { activityScene } from '../activitySites';
 import { terrainStyle } from '../../render/terrainStyle';
-import { brushClearance, brushOptions, brushTint, type StampProduct } from '../../render/live/stampProducts';
+import { brushClearance, brushOptions, type StampProduct } from '../../render/live/stampProducts';
 import { renderTerrainPixels } from '../../render/raster';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { moonlightSvg } from '../../render/materialLook';
@@ -39,7 +39,7 @@ import { materialLight } from '../../render/live/materialLight';
 import { styleStack } from '../../render/style/spec';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
-import { nativeCitiesOf } from '../nativeProducts';
+import { nativeCitiesOf, nativeTerrainLayer } from '../nativeProducts';
 import { retainTerrainDisplayPreparation } from '../displayPrep';
 import { prefersCpuSatelliteGround } from '../machineTier';
 import { SOFTWARE_GL } from '../../render/softwareGl';
@@ -77,11 +77,16 @@ function prepareGroundOccupation(world: World, region?: Parameters<typeof withBu
 }
 
 /** Prepare retained material inputs while the Minimal view is on screen. */
-export function warmMaterialFields(world: World, terrain: TerrainData): void {
+export function warmMaterialFields(world: World, terrain: TerrainData, parts = () => prepareGroundOccupation(world)): void {
   if (isUnderdarkBiome(world.options.biome)) return;
-  void prepareGroundOccupation(world).full.catch(() => {});
   retainTerrainDisplayPreparation(world);
-  void materialSourceIdentity(materialTerrainSource(terrain, world.terrain), materialWorldId(world, terrain));
+  const source = materialTerrainSource(terrain, world.terrain);
+  const forest = nativeTerrainLayer(world)?.v2ForestField;
+  const worldId = materialWorldId(world, terrain);
+  void materialSourceIdentity(materialSource(source, forest), worldId);
+  if (world.landuse || nativeCitiesOf(world).length) {
+    void parts().full.then(land => materialSourceIdentity(materialSource(source, forest, land), worldId)).catch(() => {});
+  }
 }
 
 function materialWorldId(world: World, terrain: TerrainData): string {
@@ -168,8 +173,8 @@ export class GroundProducts implements Ground {
   }
 
   get ownsMaterialWater(): boolean {
-    const style = styleStack(this.map.resolved)?.material;
-    return !!this.material && !!this.map.layers().water && style?.kind === 'physical' && !!style.water;
+    const recipe = this.material?.recipe;
+    return recipe?.kind === 'physical' ? recipe.water.visible : recipe?.kind === 'paintedMap' && recipe.paintedMap.water.visible;
   }
 
   get ownsMaterialCaverns(): boolean {
@@ -543,7 +548,7 @@ export class GroundProducts implements Ground {
     const cavern = material.recipe.kind === 'physical' && material.recipe.terrain?.kind === 'cavern';
     const mode = style.kind === 'physical' && style.relief && !style.diagnostic && !cavern ? (style.land === 'neural' ? 'hillshade' : 'physical') : stack.modules.includes('hillshade') ? 'hillshade' : 'unlit';
     const townGlow = cavern ? underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements).townGlow : undefined;
-    const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, tint: ground?.tint ? brushTint(ground.tint) : undefined, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span });
+    const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span });
     this.fantasy = undefined;
     this.materialRivers = material.rivers;
     const terrainSource = materialTerrainSource(terrain, world.terrain);
@@ -624,7 +629,7 @@ export class GroundProducts implements Ground {
     const work = (this.stampWork = candidate.plan.then(
       plan => {
         if (this.stampWork !== work || this.map.world !== world || !this.ownsMaterialStamps || this.map.disposed) return;
-        this.stampProduct = { atlas: pass.inputs.atlas, plan, size: options.size, tint: brushTint(pass.inputs.tint), holdings: occupation?.detail };
+        this.stampProduct = { atlas: pass.inputs.atlas, plan, size: options.size, holdings: occupation?.detail };
         this.stampWork = undefined;
         this.map.invalidate();
       },
@@ -667,6 +672,11 @@ export class GroundProducts implements Ground {
     return { palette: applyRenderColors(biomePalette(r.palette.mapStyle, biome), r.palette.colors), ...treeMix(biome) };
   }
   private occupationCache?: { world: World; revision: string; products: ReturnType<typeof prepareGroundOccupation>; merged?: ForestOccupation };
+  /** Start the next shaded look's occupation work while the Minimal map is preparing. */
+  warmMinimalMaterials(): void {
+    const { world, native: terrain } = this.map;
+    if (world && terrain) warmMaterialFields(world, terrain, () => this.groundOccupationProducts());
+  }
   /** Accepted footprints exclude vegetation independently of building visibility. Both rasters run in the
    * occupation worker; concurrent passes share one job. */
   private groundOccupation(): Promise<ForestOccupation | undefined> {

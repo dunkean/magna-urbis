@@ -429,6 +429,7 @@ export class WorldVolumes {
       lightsOn: look?.lightsOn,
       colors: look?.colors,
       style: look?.style ?? 'cartographic',
+      stoneWall: look?.stoneWall,
       diagnostic: look?.diagnostic === 'uses' ? 'none' : (look?.diagnostic ?? 'none'),
       roofSnow: ground?.renderV2 === 1 ? { season: ground.v2Season ?? 0.5, climateZone: ground.climateZone, climate: ground.climate, calendar: ground.v2Calendar } : undefined,
     };

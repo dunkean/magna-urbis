@@ -6,9 +6,17 @@ use super::{
 };
 use crate::forest::forest_hash;
 
+mod scalloped;
+
 const SPACING: f32 = 6.0;
 const MAX_TREE_REACH: f32 = 9.6;
 pub(super) const WOOD_REACH: f32 = 22.0;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WoodDrawing {
+    Scalloped,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -25,6 +33,8 @@ pub struct WoodSymbols {
     pub conifer: f32,
     pub palm: f32,
     pub larch: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<WoodDrawing>,
 }
 
 impl WoodSymbols {
@@ -89,21 +99,38 @@ impl WoodSymbols {
         if cache.cell != Some(cell) {
             cache.cell = Some(cell);
             cache.marks.clear();
-            for dy in -2..=2 {
-                for dx in -2..=2 {
-                    if let Some(mark) = self.mark(
-                        forest,
-                        cell[0].wrapping_add(dx),
-                        cell[1].wrapping_add(dy),
-                        seed,
-                    ) {
+            let scalloped = self.drawing == Some(WoodDrawing::Scalloped);
+            let reach = if scalloped { 3 } else { 2 };
+            for dy in -reach..=reach {
+                for dx in -reach..=reach {
+                    let x = cell[0].wrapping_add(dx);
+                    let y = cell[1].wrapping_add(dy);
+                    let mark = if scalloped {
+                        cache
+                            .scalloped
+                            .get([x, y], || self.scalloped_mark(forest, x, y, seed))
+                    } else {
+                        self.mark(forest, x, y, seed)
+                    };
+                    if let Some(mark) = mark {
                         cache.marks.push(mark);
                     }
                 }
             }
+            if scalloped {
+                cache.marks.sort_unstable_by(|a, b| {
+                    a.center[1]
+                        .total_cmp(&b.center[1])
+                        .then(a.center[0].total_cmp(&b.center[0]))
+                });
+            }
         }
         for mark in &cache.marks {
-            color = mark.paint(color, self.ink, world, footprint, visible);
+            color = if self.drawing == Some(WoodDrawing::Scalloped) {
+                mark.paint_scalloped(color, self, world, footprint, visible)
+            } else {
+                mark.paint(color, self.ink, world, footprint, visible)
+            };
         }
         color
     }
@@ -181,8 +208,10 @@ impl WoodSymbols {
 pub(super) struct WoodCell {
     cell: Option<[i32; 2]>,
     marks: Vec<Mark>,
+    scalloped: scalloped::MarkCache,
 }
 
+#[derive(Clone, Copy)]
 enum Crown {
     Broadleaf,
     Needle,
@@ -190,6 +219,7 @@ enum Crown {
     Palm,
 }
 
+#[derive(Clone, Copy)]
 struct Mark {
     center: Point,
     radius: f32,

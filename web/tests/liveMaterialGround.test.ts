@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLiveGroundLayer } from '../src/render/live/groundLayer';
-import { MATERIAL_LAYOUT_VERSION, MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type LiveFrame, type MaterialTilePlanes } from '../src/render/live/contract';
+import { MATERIAL_LAYOUT_VERSION, MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS, type LiveFrame, type MaterialTilePlanes } from '../src/render/live/contract';
 import { createFrameCamera } from '../src/render/world/camera';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { roofPlaneLight, roofSceneSun } from '../src/render/roofPlaneLight';
@@ -19,7 +19,7 @@ const flatTile = (min: number): MaterialTilePlanes => ({
   bytes: new Uint8Array(),
 });
 
-function fixture() {
+function fixture(storedRefinements = false) {
   const calls = new Map<PropertyKey, ReturnType<typeof vi.fn>>();
   const get = (name: PropertyKey) => {
     let mock = calls.get(name);
@@ -58,15 +58,28 @@ function fixture() {
     materialTile: (tier: number, x: number, y: number, pixels: number, _gutter: number, signal?: AbortSignal) =>
       new Promise<MaterialTilePlanes>(resolve => {
         const { heightMin } = light();
-        jobs.push({ tier, x, y, pixels, signal, deliver: () => resolve(flatTile(heightMin)) });
+        jobs.push({
+          tier,
+          x,
+          y,
+          pixels,
+          signal,
+          deliver: () => {
+            const tile = flatTile(heightMin);
+            if (tier > 0 && storedRefinements) {
+              const side = MATERIAL_TILE_PIXELS + 2 * MATERIAL_TILE_GUTTER;
+              resolve({ header: { ...tile.header, constantPlanes: [null, null, null] }, bytes: new Uint8Array(side * side * 4 * 3) });
+            } else resolve(tile);
+          },
+        });
       }),
   };
   const layer = createLiveGroundLayer(gl, { material: true, renderer: () => producer, mapSize: () => 1024, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
-  const work = () => layer.work!(100, frame);
-  const deliver = async (index: number) => {
+  const work = (view = frame) => layer.work!(100, view);
+  const deliver = async (index: number, view = frame) => {
     jobs[index].deliver();
     await Promise.resolve();
-    work();
+    work(view);
   };
   return { get, frame, layer, jobs, work, deliver, change: () => revision++ };
 }
@@ -136,6 +149,27 @@ describe('live material ground', () => {
         .at(-1)
         ?.slice(1),
     ).toEqual([10, 300, 2]);
+  });
+
+  it('keeps the root during motion and budgets refinement across work slices of the same frame', async () => {
+    const { get, frame, layer, work, deliver } = fixture(true);
+    work();
+    await deliver(0);
+    const upload = get('texSubImage3D');
+    expect(upload).toHaveBeenCalledTimes(3);
+
+    const moving = { ...frame, moving: true, now: 10 };
+    await deliver(1, moving);
+    await deliver(2, moving);
+    expect(layer.ready(moving)).toBe(true);
+    expect(upload).toHaveBeenCalledTimes(3);
+
+    const resting = { ...frame, now: 20 };
+    work(resting);
+    work(resting);
+    expect(upload).toHaveBeenCalledTimes(6);
+    work({ ...resting, now: 30 });
+    expect(upload).toHaveBeenCalledTimes(9);
   });
 
   it('moves roof highlights and slope snow when the scene sun turns', () => {

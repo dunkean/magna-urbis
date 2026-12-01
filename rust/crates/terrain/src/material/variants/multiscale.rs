@@ -1,8 +1,8 @@
 use super::super::{
     LandSite, MaterialSample, Point, ground_detail, land::noise, length, mix, mix_color, smooth,
-    unit,
+    tint, unit,
 };
-use super::{LandContext, neural};
+use super::{LandClassCover, LandContext, neural};
 
 pub(super) fn apply(land: LandContext, material: &mut MaterialSample) {
     let surface = land.site.surface;
@@ -39,7 +39,7 @@ pub(super) fn apply(land: LandContext, material: &mut MaterialSample) {
     let macro_color = neural::macro_color(&LandContext { woods: 0.0, ..land }, material.snow);
     let rock_tone = mix_color(macro_color, material.albedo, 0.7);
     let soil_tone = mix_color(macro_color, material.albedo, 0.18);
-    let grass_tone = super::super::tint(macro_color, [0.96, 1.02, 0.93]);
+    let grass_tone = tint(macro_color, [0.94, 0.94, 0.91]);
     let snow_tone = mix_color(macro_color, [0.87, 0.91, 0.95], 0.35);
     let relief = (1.0 + form * weight([0.12, 0.055, 0.045, 0.012])) * (1.0 - cavity * 0.11);
     material.albedo = std::array::from_fn(|i| {
@@ -61,11 +61,23 @@ pub(super) fn apply(land: LandContext, material: &mut MaterialSample) {
 }
 
 /// The brush is a paint layer on the terrain, with a filtered pigment between its strokes.
-pub(super) fn finish_brushes(site: LandSite, material: &mut MaterialSample) {
-    let wash = mix(0.015, 0.085, smooth(0.7, 6.0, site.footprint))
-        * smooth(0.22, 0.62, site.woodland_cover)
-        * smooth(0.0, 0.32, material.canopy);
+pub(super) fn finish_brushes(
+    site: LandSite,
+    land_class: LandClassCover,
+    material: &mut MaterialSample,
+) {
+    let wood = smooth(0.22, 0.62, site.woodland_cover);
+    let filtered = smooth(0.7, 6.0, site.footprint) * (1.0 - material.snow);
+    let wash = mix(0.015, 0.045, filtered) * wood * smooth(0.0, 0.32, material.canopy);
     material.albedo = mix_color(material.albedo, [0.65, 0.71, 0.50], wash);
+    let natural = mix_color([0.950, 0.919, 0.981], [1.003, 1.025, 0.971], wood);
+    let pigment = land_class.blend(natural, [1.002, 0.963, 1.014], [1.16, 1.04, 1.23]);
+    let dry = (1.0 - site.beach) * (1.0 - site.water_coverage);
+    material.albedo = mix_color(
+        material.albedo,
+        tint(material.albedo, pigment),
+        filtered * dry,
+    );
     material.height = mix(
         material.height,
         site.height,

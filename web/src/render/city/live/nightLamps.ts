@@ -1,10 +1,9 @@
 /**
- * The night lights of the towns in the map drape of a tilted night view: the pools of the street lamps and camp fires
- * and those of the lit doors, windows and courtyards of the houses, on the ground under the volumes, added over the dark
- * map once per baked tile. Placed as the top view places them (cityNight.ts nightLamps, nightHouseLights).
+ * The pools of the street lamps, camp fires and lit doors, windows and courtyards. The Illustration plan and
+ * the tilted map drape share the placement used by the Canvas town (cityNight.ts).
  *
  * Owns its program and its buffer; built and driven by townLayer.ts (link and upload from `work`, one instanced draw
- * per tile, one buffer per plan and buildings). A frame pays nothing: the drape tile it samples holds the light.
+ * per plan or drape tile, one buffer per plan and buildings).
  */
 import { InstanceRanges } from './instanceRanges';
 import { cellsInRects, cellCandidates, CITY_EDIT_CELL, pageOf } from '../gl/pages';
@@ -117,19 +116,23 @@ export class NightLamps {
   }
   /** The light of the lamps over a drape tile. */
   paint(tile: DrapeCanvas): void {
+    if (!this.lamps?.count || !tile.group()) return;
+    this.draw(tile.rect, tile.scale);
+    tile.putGroup(1);
+  }
+  draw(rect: DrapeCanvas['rect'], scale: number): void {
     const gl = this.gl,
       d = this.program,
       lamps = this.lamps;
-    if (!d || !lamps?.count || !tile.group()) return;
+    if (!d || !lamps?.count) return;
     gl.useProgram(d.program);
-    gl.uniform4f(d.u.uRect, tile.rect.minX, tile.rect.minY, tile.rect.maxX, tile.rect.maxY);
-    gl.uniform1f(d.u.uFloor, 5 / tile.scale);
+    gl.uniform4f(d.u.uRect, rect.minX, rect.minY, rect.maxX, rect.maxY);
+    gl.uniform1f(d.u.uFloor, 5 / scale);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.bindVertexArray(lamps.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps.count);
     gl.bindVertexArray(null);
-    tile.putGroup(1);
   }
   private deleteLamps(): void {
     this.lamps?.dispose();

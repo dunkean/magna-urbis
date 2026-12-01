@@ -144,8 +144,9 @@ export function prepareWorldMaterial(style: NonNullable<ReturnType<typeof styleS
 export function materialConfiguration(t: TerrainData, effective: TerrainSettings, r: ResolvedAppearance, worldSeed: string, cities: ReturnType<typeof nativeCitiesOf>, waterVisible: boolean, moats: string): MaterialConfiguration | undefined {
   const stack = styleStack(r);
   if (!stack) return undefined;
-  const style = stack.material.kind === 'physical' && !waterVisible ? { ...stack.material, water: undefined } : stack.material;
-  const water = style.kind === 'physical' ? style.water : undefined;
+  const material = stack.material;
+  const style = (material.kind === 'physical' || material.kind === 'paintedMap') && !waterVisible ? { ...material, water: undefined } : material;
+  const water = style.kind === 'physical' || style.kind === 'paintedMap' ? style.water : undefined;
   const { world, season } = materialWorldInputs(effective, r, worldSeed, !!t.water, [t.globalMinHeight, t.globalMaxHeight]);
   const initiallyPrepared = prepareWorldMaterial(style, world);
   if (!initiallyPrepared) return undefined;

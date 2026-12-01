@@ -3,7 +3,7 @@ use super::{
     climate::Season,
     forest::CrownCache,
     planes::write_rows,
-    variants::{Appearance, ForestAppearance},
+    variants::{Appearance, ForestAppearance, finish_light_land},
     water::{self, WaterMaterial},
 };
 
@@ -24,6 +24,7 @@ pub(super) fn render(
         .with_appearance(appearance, forest)
         .with_rivers(water.rivers());
     let autumn = (-(std::f32::consts::TAU * season.date).sin()).max(0.0);
+    let floor_only = forest.floor && !forest.crowns;
     write_rows(
         planes,
         tile,
@@ -31,10 +32,19 @@ pub(super) fn render(
         parallel,
         cancelled,
         |world, cache: &mut CrownCache| {
-            let (site, mut sample) = sampler.sample(world, cache);
+            let (site, mut sample, land_class) = sampler.sample(world, cache);
             if site.inside {
                 if let Some(appearance) = appearance {
-                    appearance.finish_land(site, land.seed, autumn, &mut sample);
+                    appearance.finish_land(
+                        site,
+                        land_class,
+                        land.seed,
+                        season.zone,
+                        autumn,
+                        &mut sample,
+                    );
+                } else if floor_only {
+                    finish_light_land(site, season.zone, &mut sample);
                 }
                 let mut wet = water::apply(water, site, sample);
                 if let Some(appearance) = appearance {
