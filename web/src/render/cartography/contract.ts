@@ -2,7 +2,7 @@
  * Public types of the cartography renderer (render/canvas.ts `createCanvasRenderer`): its host dependencies, the
  * renderer interface the pages call, and the per-frame statistics. Re-exported by render/canvas.ts.
  */
-import type { CityScene } from '../cityCanvas';
+import type { CityScene } from '../city/model/contract';
 import type { TextSettings } from '../textLayer';
 import type { VegetationStyle } from '../canopy';
 import type { BrushImages } from '../brushes';

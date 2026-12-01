@@ -39,11 +39,14 @@ export interface SurfaceOptions {
    * continuation into a narrower way (a paved street running on as a country track) also narrows over a taper of 15
    * to 40 m instead of stepping at the node. */
   ends?: (street: number) => SurfaceEnd;
+  /** GPU strokes already cover the ribbon and bends. Collect only junctions and end finishes. */
+  junctionsOnly?: boolean;
 }
 /** One ring; `street` owns its style (a junction belongs to its major arm). */
 export interface SurfacePiece {
   street: number;
   ring: Point[];
+  end?: true;
 }
 
 /** Ways whose loose ends stop square (decks, quays, moles). */
@@ -177,7 +180,7 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
     });
     return { pts, ws };
   });
-  if (options.ends) taperContinuations(paths);
+  if (options.ends && !options.junctionsOnly) taperContinuations(paths);
   // Nodes: shared vertices, plus loose ends lying on another street's segment.
   const nodes = new Map<string, { at: Point; arms: Arm[]; ends: number }>();
   const node = (p: Point) => {
@@ -246,27 +249,29 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
     const e = extraOf(si),
       h = ws.map(w => w / 2 + e),
       s = streets[si];
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1],
-        b = pts[i],
-        n = left(unit(sub(b, a)));
-      out.push({ street: si, ring: ccw([add(a, n, h[i - 1]), add(a, n, -h[i - 1]), add(b, n, -h[i]), add(b, n, h[i])]) });
-    }
-    for (let i = 1; i < pts.length - 1; i++) {
-      const d0 = unit(sub(pts[i], pts[i - 1])),
-        d1 = unit(sub(pts[i + 1], pts[i])),
-        turn = cross(d0, d1);
-      if (Math.abs(turn) < 0.035 && d0.x * d1.x + d0.y * d1.y > 0) continue;
-      // Outer side of the bend: the wedge between the two segment normals.
-      const side = turn > 0 ? -1 : 1,
-        n0 = left(d0),
-        n1 = left(d1);
-      const a0 = Math.atan2(n0.y * side, n0.x * side);
-      let sweep = Math.atan2(n1.y * side, n1.x * side) - a0;
-      while (sweep > Math.PI) sweep -= 2 * Math.PI;
-      while (sweep < -Math.PI) sweep += 2 * Math.PI;
-      out.push({ street: si, ring: ccw([pts[i], ...arc(pts[i], h[i], a0, sweep, tolerance)]) });
-    }
+    if (!options.junctionsOnly)
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1],
+          b = pts[i],
+          n = left(unit(sub(b, a)));
+        out.push({ street: si, ring: ccw([add(a, n, h[i - 1]), add(a, n, -h[i - 1]), add(b, n, -h[i]), add(b, n, h[i])]) });
+      }
+    if (!options.junctionsOnly)
+      for (let i = 1; i < pts.length - 1; i++) {
+        const d0 = unit(sub(pts[i], pts[i - 1])),
+          d1 = unit(sub(pts[i + 1], pts[i])),
+          turn = cross(d0, d1);
+        if (Math.abs(turn) < 0.035 && d0.x * d1.x + d0.y * d1.y > 0) continue;
+        // Outer side of the bend: the wedge between the two segment normals.
+        const side = turn > 0 ? -1 : 1,
+          n0 = left(d0),
+          n1 = left(d1);
+        const a0 = Math.atan2(n0.y * side, n0.x * side);
+        let sweep = Math.atan2(n1.y * side, n1.x * side) - a0;
+        while (sweep > Math.PI) sweep -= 2 * Math.PI;
+        while (sweep < -Math.PI) sweep += 2 * Math.PI;
+        out.push({ street: si, ring: ccw([pts[i], ...arc(pts[i], h[i], a0, sweep, tolerance)]) });
+      }
     const end = options.ends?.(si) ?? 'butt';
     for (const [i, j] of [
       [0, 1],
@@ -278,10 +283,10 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
         p = pts[i],
         r = h[i];
       // A paved end stops square, its corners worn back a little; an earth way narrows to a point within a few metres.
-      if (end === 'square') out.push({ street: si, ring: ccw([add(p, n, r), add(p, n, -r), add(add(p, d, 0.3 * r), n, -0.8 * r), add(add(p, d, 0.3 * r), n, 0.8 * r)]) });
+      if (end === 'square') out.push({ street: si, ring: ccw([add(p, n, r), add(p, n, -r), add(add(p, d, 0.3 * r), n, -0.8 * r), add(add(p, d, 0.3 * r), n, 0.8 * r)]), end: true });
       else {
         const reach = Math.min(2.2 * r, 6);
-        out.push({ street: si, ring: ccw([add(p, n, r), add(p, n, -r), add(add(p, d, reach), n, -0.15 * r), add(add(p, d, reach), n, 0.15 * r)]) });
+        out.push({ street: si, ring: ccw([add(p, n, r), add(p, n, -r), add(add(p, d, reach), n, -0.15 * r), add(add(p, d, reach), n, 0.15 * r)]), end: true });
       }
     }
   });

@@ -22,7 +22,7 @@ export interface GroveBlock {
   origin: [number, number];
   bounds: [number, number, number, number, number, number];
   /** Three vec4 values per instance: local x/y, altitude, seat; radius, height, lean x/y;
-   * cosine/sine of the root phase, packed RGB, ordinary lobe / trunk / painted lobe. */
+   * cosine/sine of the root phase, packed RGB, ordinary lobe / trunk / painted lobe / painted leaf cluster. */
   trunks: Float32Array;
   lobes: Float32Array;
 }
@@ -112,5 +112,7 @@ vec3 groveNormal(){
 }
 vec3 groveColor(){
   int rgb=int(aRootColor.z);
-  return vec3(ivec3((rgb>>16)&255,(rgb>>8)&255,rgb&255))/255.;
+  vec3 color=vec3(ivec3((rgb>>16)&255,(rgb>>8)&255,rgb&255))/255.;
+  // The perimeter of each painted leaf cluster sits in shade below its lighter centre.
+  return aRootColor.w>2.5?color*mix(1.02,.58,smoothstep(.55,1.,aPoint.z)):color;
 }`;

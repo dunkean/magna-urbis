@@ -5652,9 +5652,9 @@
       "palette": {
         "name": "parchment",
         "label": "Painted map",
-        "paper": "#88917a",
-        "ink": "#474236",
-        "inkSoft": "#6f6a52",
+        "paper": "#808873",
+        "ink": "#433e33",
+        "inkSoft": "#68644d",
         "hypso": [
           [
             0,
@@ -5752,20 +5752,20 @@
         "grass": "#5f7a3c",
         "reed": "#4f7a72",
         "orchardDot": "#55703a",
-        "roadEdge": "#493f33",
-        "roadFill": "#f0e5c7",
-        "trackFill": "#c4b995",
+        "roadEdge": "#453b30",
+        "roadFill": "#e2d7bb",
+        "trackFill": "#b8ae8c",
         "rural": {
-          "ink": "#d3c8a4",
+          "ink": "#c6bc9a",
           "track": 0.8,
           "way": 0.7,
           "headland": 0.52
         },
-        "bridgeDeck": "#d8d1b6",
-        "bridgeInk": "#686354",
-        "farmRoof": "#aa683b",
-        "farmInk": "#514134",
-        "farmYard": "#d7c6a3",
+        "bridgeDeck": "#cbc4ab",
+        "bridgeInk": "#625d4f",
+        "farmRoof": "#a06237",
+        "farmInk": "#4c3d31",
+        "farmYard": "#caba99",
         "marker": "#8b2f1f",
         "urban": {
           "street": "#ebdeba",

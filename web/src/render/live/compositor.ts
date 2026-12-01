@@ -484,6 +484,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     resetLiveState(gl, target, width, height);
     const opacity = layer.opacity ? layer.opacity() : 1;
     quad!.draw(g.texture, -1, -1, 1, 1, opacity >= 1 ? 1 : opacity > 0 ? opacity : 0);
+    layer.drawOver?.(frame);
   };
 
   const submitLayer = (layer: LiveLayer, target: WebGLFramebuffer | null, samples: number, isolated: boolean, started?: number): boolean => {

@@ -1,81 +1,45 @@
-/**
- * The live town layer (the `city` layer of the live compositor, render/live/contract.ts), made by v2/nativeCityMap.ts:
- * the towns drawn from retained meshes by a GPU town renderer bound to the compositor's shared WebGL2 context, for
- * every look the layer covers (liveCityBlock), while the view moves and, where `restExact` allows, at rest.
- *
- * The meshes are the GPU town's (gl/renderer.ts, cityGlBuild: plan fills, canals, street, wall and tower instances,
- * building surfaces, roof pans and cast shadows in 512 m chunks), plus the lot enclosures (cityGlYards). All
- * preparation is sliced to a few milliseconds per `work` call: the scene merge, the polygon packing (renderer `step`),
- * the colour tables of each level of detail (renderer `prepareSteps`); triangulation runs on the workers; uploads go one
- * buffer set per call. Nothing heavy starts while the view moves, and a frame whose level of detail has no prepared
- * tables shows the stand-in instead of computing them. A frame sets uniforms and issues one draw per visible run of
- * chunks per layer. Nothing per building runs in `draw`.
- *
- * Buildings drawn by the native house renderer (house-plan towns, activity sites) are held as their city volumes. On
- * satellite grounds each town's far raster (cityFarRaster.ts) is a texture drawn over the buildings with the Canvas
- * fade (farRasters.ts); the town canopy is instanced discs above everything (canopyDiscs.ts), as finishCityFrame
- * draws it last.
- *
- * Every colour, width and threshold is the town's look (render/city/look.ts), the rules the Canvas town paints with.
- * `restExact` says whether a frame of this layer is the picture of the town at rest: only where the look's
- * townRestGaps finds nothing the Canvas town would paint differently (render/city/restCoverage.ts lists what is left).
- * Otherwise the exact Canvas 2D town (cityCanvas drawCitySteps) repaints the view at rest, as it does captures and exports.
- *
- * A tilted frame (render/world/contract.ts) shows the town plan on the terrain: the layer gives the map drape a
- * `DrapeSource` that draws the town of a tile's square with the same renderer, buildings included as the top view draws
- * them (roofs in the town's look), without the far rasters and the canopy: the far town reads as the map draped on the
- * relief, and near the camera the buildings stand on it as volumes (render/world/buildingsLayer.ts), each covering
- * its own roof on the drape; where the volumes' budget or size drops them, the drape's roofs remain. The drape's state
- * of the renderer has its colour tables computed in slices by `work` before a tile is drawn, like those of the top view. While the camera is tilted the layer prepares nothing that only the top view shows (building tiers
- * of a large town, the tables and the warm-up of its levels of detail, far rasters, canopy).
- */
+/** Retained town geometry shares the compositor context with the ground, its drape and the volume buildings. */
 import type { LiveCityEnv, LiveFrame, LiveLayer, LiveLayerStats } from '../../live/contract';
 import type { DrapeCanvas, DrapeSource } from '../../world/contract';
 import type { ResolvedAppearance } from '../../appearanceRecipe';
 import type { ExportLayers } from '../../exportLayers';
-import { buildingTowns, type BuildingSet } from '../gl/buildingSet';
-import type { Box, CityLayers, CityLod, CityPalette, CityScene } from '../model/contract';
+import type { Box, CityLod, CityScene } from '../model/contract';
+import type { BuildingSet } from '../gl/buildingSet';
 import { selectCityLod } from '../levels';
-import { planFrame, planLineWidthPx } from '../planLook';
-import { buildingsShown, roofPansShown, roofsGrained } from '../buildingLook';
+import { roofsGrained } from '../buildingLook';
+import { roofSeasonKey } from '../../seasonPalette';
 import { FAR_TOWN_FADE, farTownAlpha, usesSatelliteTown } from '../farTown';
-import { townRestGaps, type RestState, type TownContent } from '../restCoverage';
 import { townOpacity } from '../look';
-import { groundRoadLook } from '../../composition';
 import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
-import { cityPaletteLook } from '../../style/cityPalette';
+import { STYLE_SPECS } from '../../style';
 import { ambienceLook } from '../../style/ambience';
-import { mapSnowPossible } from '../../seasonPalette';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
 import { cityBuildingAppearance } from '../../cityDrawOptions';
 import { townWaterColour } from '../../townWater';
-import { grainMeansReady, grainMeansStep } from '../../cityGlGrain';
 import { CoverGrainTexture } from '../../world/buildingsGrain';
 import type { YardBoundary } from '../../cityLotEnclosures';
 import { CanopyDiscs } from './canopyDiscs';
 import { NightLamps } from './nightLamps';
 import { FarRasters } from './farRasters';
-import { liveCityBlock, type LiveCityLayer, type LiveCityTowns } from './contract';
+import type { LiveCityLayer, LiveCityTowns } from './contract';
 import { countWork } from '../../workCount';
 
 interface Look {
   appearance: ResolvedAppearance;
   visibility: Partial<ExportLayers> | undefined;
-  reason: string | null;
   opacity: number;
-  /** Satellite grounds: the Canvas town fades into its far raster from FAR_TOWN_FADE[0] m/px (cityFarRaster.ts). */
+  /** The flat satellite roofscape fades in as roofs become subpixel. */
   farTown: boolean;
-  /** drawFarTown's palette and building ink for this look. */
-  far: { palette: CityPalette; night: boolean; custom?: string };
-  /** finishCityFrame draws the canopy (buildings view, no diagnostic, town shown). */
   canopy: boolean;
-  /** A lit night town on the surface: its lamps light the ground of a tilted view. */
+  /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
   /** Options of every frame of this look but the view, the level of detail, the water and the target. */
   base: Omit<CityGlDrawOptions, 'viewport' | 'metresPerPixel'>;
   /** What the look reads of its appearance; another appearance with the same key keeps the prepared tables. Empty: never shared. */
   key: string;
+  canopyClearance: boolean;
+  surveyMotion: boolean;
 }
 const finite = (value: number | undefined, fallback: number, min: number, max: number): number => (value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback);
 
@@ -88,9 +52,7 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
     canopies = t.canopies(),
     farTowns = t.farTowns(),
     houses = t.houses(),
-    refused = t.refused(),
-    sites = t.sites(),
-    housePlans = t.housePlans();
+    refused = t.refused();
   return {
     // A parked layer merges nothing (work): never called.
     sceneSteps: () => {
@@ -102,8 +64,6 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
     farTowns: () => farTowns,
     houses: () => houses,
     refused: () => refused,
-    sites: () => sites,
-    housePlans: () => housePlans,
   };
 }
 
@@ -145,80 +105,26 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     far = new FarRasters(gl),
     canopy = new CanopyDiscs(gl),
     lamps = new NightLamps(gl);
-  /** Natural roofs: the Canvas grain tiles on the GPU (one family per `work` call) for the pans' grain marks, and the
-   * mean tone of the snow mantle (cityGlGrain.ts); a frame waits for both, as for its colour tables. */
-  const grainTiles = new CoverGrainTexture(gl);
+  /** Share the authored cover and snow tiles across every building page. */
+  const grainTiles = new CoverGrainTexture(gl, true);
   let grainTilesDone = false;
   const naturalGrain = (l: Look): boolean => roofsGrained(l.base.palette ?? 'parchment', l.base.live?.roadLook === 'rendered') && !!l.base.live?.grain;
-  const grainReady = (l: Look): boolean => !naturalGrain(l) || (grainMeansReady() && grainTilesDone);
-  /** The live look of a frame: the grain tiles handed over. */
-  const liveOf = (l: Look): CityGlDrawOptions['live'] => (grainTilesDone && naturalGrain(l) ? { ...l.base.live!, grainMarks: grainTiles.texture } : l.base.live);
+  const grainReady = (l: Look): boolean => !naturalGrain(l) || grainTilesDone;
+  /** The live look with the resident grain tiles: one object per look, not one per frame. */
+  let grained: { look: Look; texture: WebGLTexture | undefined; live: CityGlDrawOptions['live'] } | undefined;
+  const liveOf = (l: Look): CityGlDrawOptions['live'] => {
+    if (!grainTilesDone || !naturalGrain(l)) return l.base.live;
+    if (grained?.look !== l || grained.texture !== grainTiles.texture) grained = { look: l, texture: grainTiles.texture, live: { ...l.base.live!, grainMarks: grainTiles.texture } };
+    return grained.live;
+  };
   let meshBytes = 0;
   /** Lot enclosure lists handed to the renderer. */
   let yardsFor: readonly (readonly YardBoundary[] | undefined)[] | undefined;
-  /** What the towns hold that decides whether a frame is the picture at rest (counted once per scene and extras, in
-   * `work`), and the last answer of `restExact` with the state it was given for. */
-  let content: TownContent | 'plan' | undefined;
-  let rest: { look: Look; level: CityLod; dpr: number; farRaster: boolean; snow: number; content: TownContent; gaps: readonly string[] } | undefined;
   /** The options `ready` checked for a frame, reused by its `draw`. */
   let checked: { frame: LiveFrame; options: CityGlDrawOptions; level: CityLod } | undefined;
+  let overOptions: CityGlDrawOptions | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instances: 0, gpuBytes: 0, uploadMs: 0, buildMs: 0, packMs: 0, prepareMs: 0, warmMs: 0, farTextures: 0 };
 
-  /** One pass over the scene, at rest: what the look's townRestGaps needs to know of the towns. */
-  function townContent(plan: CityScene, buildings: BuildingSet | undefined): TownContent {
-    const streetRoles = new Set<string>();
-    for (const s of plan.streets) streetRoles.add(s.role);
-    return {
-      waterways: plan.layouts.some(layout => !!layout.structure?.waterways?.length),
-      streetRoles,
-      enclosures: towns.enclosures().some(list => !!list?.length),
-      canopy: towns.canopies().some(c => c.trees.length > 0 || c.dwellings.length > 0 || c.walkways.length > 0),
-      sites: towns.sites(),
-      housePlans: towns.housePlans(),
-      millMarks: !!buildings && buildingTowns(buildings).some(t => t.set.items.some(b => !!b.marks?.length)),
-      reserves: plan.blocks.some(b => b.kind.startsWith('reserve')) || plan.parcels.some(p => p.use === 'reserve'),
-    };
-  }
-  /** What the Canvas town would paint differently from this layer for a frame (the look's townRestGaps); kept while
-   * the look, the level of detail and the towns' content do not change. */
-  function restGaps(frame: LiveFrame, l: Look, level: CityLod, held: TownContent): readonly string[] {
-    const mpp = 1 / frame.view.scale,
-      farRaster = l.farTown && mpp > FAR_TOWN_FADE[0],
-      snow = mapSnowPossible();
-    if (rest && rest.look === l && rest.level === level && rest.dpr === frame.dpr && rest.farRaster === farRaster && rest.snow === snow && rest.content === held) return rest.gaps;
-    const o = l.base,
-      a = l.appearance,
-      layers = o.layers as CityLayers,
-      live = o.live!;
-    const footprint = o.buildingStyle === 'silhouette',
-      shown = { view: o.view, lod: level, mpp, footprint, diagnostic: o.diagnostic ?? 'none', buildingsVisible: !!o.buildingsVisible, farTown: l.farTown, overviewRoofs: cityPaletteLook(o.palette).planRoofsAtOverview };
-    const state: RestState = {
-      palette: o.palette ?? 'parchment',
-      view: o.view,
-      lod: level,
-      mpp,
-      dpr: frame.dpr,
-      // A street takes the tone of the ground wherever the map gives one, unless the roads are ink.
-      streets: groundRoadLook(live.roadLook) ? 'natural' : live.roadLook === 'ink' ? 'ink' : 'soft',
-      streetsShown: layers.streets,
-      blend: planFrame({ view: o.view, lod: level, palette: o.palette ?? 'parchment', layers, width: live.lineWidth ?? 0.6, groundBlend: o.groundBlend, roadLook: live.roadLook }).blend,
-      textured: !!a.city.textured,
-      emphasis: live.emphasis,
-      snow,
-      lineWidthPx: planLineWidthPx(live.lineWidth ?? 0.6),
-      buildings: buildingsShown(shown) && (footprint || roofPansShown(shown) || o.view === 'roles'),
-      farRaster,
-      canopyClearing: !!a.composition.vegetation.procedural,
-      urbanLanduse: a.composition.landuse.urban !== 'off',
-      diagnostics: !!(layers.fronts || layers.axes || layers.access || layers.reserve || layers.allocated || layers.quarters || layers.centers || o.refusedParcels?.size),
-      // The canals of the Canvas town are painted again at full strength over the composited town; this layer has no
-      // pass over its group (contract.ts).
-      overPass: false,
-      content: held,
-    };
-    rest = { look: l, level, dpr: frame.dpr, farRaster, snow, content: held, gaps: townRestGaps(state) };
-    return rest.gaps;
-  }
   /** The map drape's tiles hold the town of this revision: bumped whenever what a tile shows changes (the look, the plan
    * of a new scene, a building tier uploaded, the lot enclosures, the dug moats, the water). */
   let drapeRevision = 0,
@@ -256,57 +162,79 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     const roads = appearance.composition.networks.roads,
       buildingsVisible = vis.city !== false && city.visible,
       planOnlyLook = planOnly(),
-      illustratedVolumePlan = planOnlyLook && !!appearance.traits.fantasy,
-      night = (illustratedVolumePlan || appearance.target === 'export') && (appearance.underdark || ambienceLook(appearance.composition.ambience).moonlight);
-    // As drawCitySteps decides it (the look's farTownShown), for the towns of city volumes.
+      cave = !!appearance.underdark,
+      night = cave || ambienceLook(appearance.composition.ambience).moonlight,
+      landuse = appearance.composition.landuse,
+      urban = vis.city !== false && vis.landuse !== false && landuse.urban !== 'off' ? { look: landuse.urban, opacity: landuse.opacity } : undefined,
+      layers = towns.layers(appearance, vis),
+      survey = appearance.composition.recipe.ground.look === 'cadastre',
+      canopyClearance = !!appearance.composition.vegetation.procedural && city.palette !== 'painted-map';
+    // Flat satellite towns fade into a mipmapped roofscape as individual roofs become subpixel.
     const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
     const next: Look = {
       appearance,
       visibility,
       key: '',
-      reason: liveCityBlock(appearance, visibility, illustratedVolumePlan),
+      canopyClearance,
+      surveyMotion:
+        appearance.target === 'view2d' &&
+        survey &&
+        !night &&
+        !canopyClearance &&
+        buildingAppearance.diagnostic === 'none' &&
+        city.view === 'buildings' &&
+        !layers.fronts &&
+        !layers.axes &&
+        !layers.access &&
+        !layers.reserve &&
+        !layers.allocated &&
+        !layers.quarters &&
+        !layers.centers,
       opacity: townOpacity(city.opacity),
       farTown,
-      far: { palette: city.palette, night: false, custom: buildingAppearance.colors?.building },
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
-      lamps: !!buildingAppearance.lightsOn && !appearance.underdark && buildingAppearance.diagnostic === 'none' && vis.city !== false && !!towns.layers(appearance, vis).streets,
+      lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
       base: {
         view: city.view,
         palette: city.palette,
-        layers: towns.layers(appearance, vis),
+        layers,
         buildingStyle: buildingAppearance.style,
         smoothRoofs: buildingAppearance.smoothRoofs,
         roof: buildingAppearance.roof,
-        // The Canvas town ignores `painted` for city volumes, and the live look omits textures (flat colours).
-        paintedBuildings: false,
-        textured: false,
         buildingsVisible: buildingsVisible && !planOnlyLook,
         diagnostic: buildingAppearance.diagnostic,
+        centersVisible: vis.labels !== false && appearance.composition.text.visible && appearance.composition.text.groups.city,
         refusedParcels: buildingAppearance.diagnostic === 'access' ? towns.refused() : undefined,
-        colors: night ? buildingAppearance.colors : appearance.palette.colors,
+        colors: buildingAppearance.colors,
+        eraseCanopy: canopyClearance ? env.eraseCanopy : undefined,
         groundBlend: city.groundBlend === 'blended',
+        textured: city.textured && !night,
         readableGardens: city.readableGardens,
         live: {
           roadLook: roads.look,
           night,
+          cave,
+          urban,
+          survey,
+          activityGround: buildingsVisible && !STYLE_SPECS[appearance.composition.recipe.ground.look].hideInstallations,
           roofSun: sceneSun(),
           emphasis: roads.emphasis ?? 1,
           waterColor: townWaterColour(appearance),
-          // Natural grounds: the Canvas town lays its procedural grain unless textured materials replace it.
+          // Textured materials already provide roof detail.
           grain: !planOnlyLook && !city.textured,
           lineWidth: finite(city.width, 0.6, 0, 5),
           farTown,
         },
       },
     };
-    // The rest gaps also read the textures, the procedural canopy and the urban land use (restGaps).
-    if (!next.base.refusedParcels) next.key = JSON.stringify([next.reason, next.opacity, next.farTown, next.far, next.canopy, next.lamps, next.base, city.textured, appearance.composition.vegetation.procedural, appearance.composition.landuse.urban]);
+    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.lamps, next.canopyClearance, next.surveyMotion, next.base]);
     if (look?.key && look.key === next.key) {
       look.appearance = appearance;
       look.visibility = visibility;
       return look;
     }
     look = next;
+    far.clearPlan();
     unprepare();
     drapeRevision++;
     far.ready = false;
@@ -320,13 +248,50 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   };
   const optionsFor = (frame: LiveFrame, l: Look, frameLod: CityLod): CityGlDrawOptions => ({
     ...l.base,
+    lookIdentity: l,
     viewport: viewportOf(frame),
     metresPerPixel: 1 / frame.view.scale,
     lod: frameLod,
     live: liveOf(l),
     water: env.water?.(),
+    selectedId: l.base.buildingsVisible ? env.selectedBuilding?.() : undefined,
     target: { framebuffer: frame.target, width: frame.width, height: frame.height },
   });
+  /** The options of the camera frames: built once per look, level, live look, water and selection; a moving frame only
+   * rewrites the view and the target of the held object, so a gesture allocates no options. Read within the frame only
+   * (`checked`, `overOptions`); `work` and the warm-up build their own with optionsFor. */
+  let camera: { look: Look; level: CityLod; live: CityGlDrawOptions['live']; water: Float32Array | undefined; selected: string | undefined; options: CityGlDrawOptions & { viewport: Box; target: NonNullable<CityGlDrawOptions['target']> } } | undefined;
+  const cameraOptions = (frame: LiveFrame, l: Look, level: CityLod): CityGlDrawOptions => {
+    const live = liveOf(l),
+      water = env.water?.(),
+      selected = l.base.buildingsVisible ? env.selectedBuilding?.() : undefined;
+    if (!camera || camera.look !== l || camera.level !== level || camera.live !== live || camera.water !== water || camera.selected !== selected) {
+      const options = optionsFor(frame, l, level) as NonNullable<typeof camera>['options'];
+      camera = { look: l, level, live, water, selected, options };
+      return options;
+    }
+    const o = camera.options,
+      v = o.viewport,
+      t = o.target,
+      [sx, sy, tx, ty] = frame.worldToPixel;
+    v.minX = -tx / sx;
+    v.minY = -ty / sy;
+    v.maxX = (frame.width - tx) / sx;
+    v.maxY = (frame.height - ty) / sy;
+    o.metresPerPixel = 1 / frame.view.scale;
+    t.framebuffer = frame.target;
+    t.width = frame.width;
+    t.height = frame.height;
+    return o;
+  };
+  /** Points the checked options at the target bound when the layer draws. */
+  const retarget = (o: CityGlDrawOptions, frame: LiveFrame): CityGlDrawOptions => {
+    const t = o.target!;
+    t.framebuffer = frame.target;
+    t.width = frame.width;
+    t.height = frame.height;
+    return o;
+  };
   function dropExtras(deleteHandles: boolean): void {
     far.drop(deleteHandles);
     canopy.drop(deleteHandles);
@@ -355,8 +320,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     merging?.return(undefined as never);
     merging = undefined;
     checked = undefined;
-    content = undefined;
-    rest = undefined;
     renderer = undefined;
     requested = built = undefined;
     withBuildings = stale = coming = false;
@@ -399,18 +362,23 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   };
   /** Link only programs this look draws. On hosts without parallel compile link one per call. */
   function programsStep(l: Look): boolean {
-    const farLinked = !l.farTown || far.linked;
+    const usesRasters = l.farTown || l.surveyMotion;
+    const farLinked = !usesRasters || far.linked;
     if (!farLinked) far.link(parallelLink);
     if (l.canopy && (parallelLink || farLinked)) canopy.link(parallelLink);
-    return (l.farTown && !far.linked) || (l.canopy && !canopy.linked);
+    return (usesRasters && !far.linked) || (l.canopy && !canopy.linked);
   }
-  /** The whole layer into `frame.target`: the town, the far rasters, the canopy. Creates nothing (`check` and the
-   * warm-up saw to it). `warmup`: every draw kind of the level at least once, into the warm-up target. */
-  function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean): void {
-    const f = renderer!.draw(options);
-    stats.drawCalls = f.drawCalls;
-    stats.triangles = f.triangles;
-    stats.instances = f.instances;
+  /** The town and any canopy drawn above it, from retained data. Warm-up draws every eligible pass. */
+  function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean, cached = false): void {
+    if (!cached) {
+      const f = renderer!.draw(l.farTown && far.ready && !far.count && options.live ? { ...options, hideOverviewRoofs: false } : options);
+      stats.drawCalls = f.drawCalls;
+      stats.triangles = f.triangles;
+      stats.instances = f.instances;
+    }
+    const alpha = l.farTown && far.count ? (warmup ? 1 : farTownAlpha(mpp)) : 0;
+    const crowns = l.canopy && canopy.bytes > 0;
+    if (!(alpha > 0) && !crowns) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame.target);
     gl.viewport(0, 0, frame.width, frame.height);
     gl.disable(gl.DEPTH_TEST);
@@ -420,11 +388,11 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.FUNC_ADD);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    // Satellite: the far raster over the buildings, faded in from FAR_TOWN_FADE[0] (drawCitySteps `farTown`).
-    far.draw(frame, l.farTown ? (warmup ? 1 : farTownAlpha(mpp)) : 0, warmup, stats);
-    // The canopy over the roofs (finishCityFrame draws it after the town).
-    if (l.canopy) canopy.draw(frame, l.base.palette ?? 'parchment', mpp, stats);
+    far.draw(frame, alpha, warmup, stats);
+    // Crown silhouettes cover roofs where their overhang reaches a building.
+    if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
   }
+  const surveyKey = (level: CityLod): string => [drapeRevision, level, roofSeasonKey()].join('|');
   /** One level of detail drawn into a small offscreen target of the group's format (RGBA8 + depth24/stencil8,
    * multisampled), over the whole town so every chunk kind is drawn: the driver builds the shader variants now, in
    * work, instead of in the first real frame of that level. */
@@ -463,6 +431,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     const mpp = 1 / tile.scale;
     return {
       ...l.base,
+      lookIdentity: l,
+      hideOverviewRoofs: false,
       layers: drapeYardsAsMeshes ? { ...l.base.layers, lotEnclosureMeshes: true } : l.base.layers,
       live: liveOf(l),
       viewport: tile.rect,
@@ -471,7 +441,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       water: env.water?.(),
       // The tiles lie on the 3D ground: where it digs the moats, their scarps are relief, not hachures.
       dugMoats: drapeDugMoats,
-      target: target && { framebuffer: target, width: tile.pixels, height: tile.pixels },
+      target: { framebuffer: target ?? null, width: tile.pixels, height: tile.pixels },
     };
   };
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
@@ -489,10 +459,10 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       return drapeRevision;
     },
     ready(tile: DrapeCanvas): boolean {
-      // Nothing to paint (a failed layer, a look the layer does not cover, a hidden town) is ready.
+      // An unavailable or hidden town cannot hold up the drape.
       if (disposed || broken) return true;
       const l = lookNow();
-      if (l.reason || l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
+      if (l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
       // The plan is all the drape draws: a building tier being packed or uploaded does not hold it back.
       if (!renderer || !renderer.programsLinked || !requested || !renderer.ready) return false;
       if (!grainReady(l)) return false;
@@ -509,7 +479,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     paint(tile: DrapeCanvas): void {
       const l = lookNow();
       if (disposed || broken || !renderer) return;
-      if (!l.reason && l.opacity > 0) {
+      if (l.opacity > 0) {
         const target = tile.group();
         if (!target) return;
         const options = drapeOptions(l, tile, target);
@@ -517,6 +487,13 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         if (renderer.check(options)) renderer.prepare(options);
         renderer.draw(options);
         tile.putGroup(l.opacity);
+        if (l.opacity < 1 && renderer.hasWaterways) {
+          const waterTarget = tile.group();
+          if (waterTarget) {
+            renderer.draw({ ...options, waterwaysOnly: true, target: { framebuffer: waterTarget, width: tile.pixels, height: tile.pixels } });
+            tile.putGroup(1);
+          }
+        }
       }
       if (l.lamps) lamps.paint(tile);
     },
@@ -533,17 +510,17 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     // A later building tier packing or uploading keeps the uploaded one drawable; only the first scene waits.
     if (!renderer.ready) return renderer.packing ? 'packing' : 'scene not uploaded';
     if (renderer.pendingUpload) return 'upload pending';
-    if (l.reason) return l.reason;
     if (l.lamps && !lamps.ready(requested, towns.houses())) return 'night lamps';
-    // Natural roofs take the grain marks and the snow's mean tone: the tiles are uploaded and measured in work first.
+    // Wait until the retained grain tiles are resident.
     if (!grainReady(l)) return 'roof grain';
+    if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
     const level = selectCityLod(1 / frame.view.scale, lod);
     // The colour tables of the frame's level of detail are prepared in `work`; a draw never computes them.
     if (!preparedLods.has(level)) return 'tables not prepared';
     if (!warmedLods.has(level)) return 'warming up';
-    // Satellite: from the fade start the Canvas town shows its far raster.
+    // Keep the overview from dropping roofs while the roofscape tile is prepared.
     if (l.farTown && 1 / frame.view.scale > FAR_TOWN_FADE[0] && !far.ready) return 'far-town raster';
-    const options = optionsFor(frame, l, level),
+    const options = cameraOptions(frame, l, level),
       missing = renderer.check(options);
     // Something changed under a prepared level (ground tones, season, water): prepare and warm it again.
     if (missing) {
@@ -575,11 +552,13 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     // The plan or a building tier: the drape shows both.
     drapeRevision++;
     yardsFor = undefined;
-    content = undefined;
     return true;
   }
   return {
     name: 'city',
+    get disposed() {
+      return disposed;
+    },
     sceneSun,
     isolated: true,
     drape,
@@ -599,8 +578,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       withBuildings = false;
       built = undefined;
       yardsFor = undefined;
-      content = undefined;
-      rest = undefined;
       env.invalidate();
     },
     opacity: () => lookNow().opacity,
@@ -610,18 +587,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       (globalThis as { __muLiveCityWhy?: string }).__muLiveCityWhy = why;
       return !why;
     },
-    restExact(frame) {
-      // The volume scene uses this GPU street and parcel plan in both cameras. Its drawn plan is authoritative, but for
-      // the quarter outlines, which only the Canvas town draws.
-      if (planOnly()) return !!content && !notReady(frame) && !(lookNow().base.layers as CityLayers).quarters;
-      // Strict: any element the Canvas town would paint differently keeps its repaint at rest. Read by the probes:
-      // what is still missing for this frame.
-      const held = content === 'plan' ? undefined : content,
-        l = lookNow(),
-        gaps = held && !notReady(frame) ? restGaps(frame, l, selectCityLod(1 / frame.view.scale, lod), held) : undefined;
-      (globalThis as { __muLiveCityGaps?: readonly string[] }).__muLiveCityGaps = gaps;
-      return !!gaps && gaps.length === 0;
-    },
     draw(frame) {
       const start = performance.now(),
         l = lookNow();
@@ -629,15 +594,30 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // Only after `ready` answered true for this frame: its checked options, nothing to create.
       const c = checked?.frame === frame ? checked : undefined;
       stats.opacity = l.opacity;
+      overOptions = undefined;
       // The target is the frame's at draw time: `ready` runs before the compositor binds the isolated group, so the
       // options it checked still name the canvas (drawing there skipped the group and its opacity: an opaque town).
       if (renderer && c && l.opacity > 0) {
         lod = c.level;
-        paint(frame, l, { ...c.options, target: { framebuffer: frame.target, width: frame.width, height: frame.height } }, 1 / frame.view.scale, false);
+        const cached = frame.moving && l.surveyMotion && !c.options.selectedId && far.drawPlan(frame, surveyKey(lod), c.options.viewport, stats);
+        paint(frame, l, retarget(c.options, frame), 1 / frame.view.scale, false, cached);
         if (l.lamps) lamps.draw(viewportOf(frame), frame.view.scale);
+        if (l.opacity < 1 && renderer.hasWaterways) overOptions = c.options;
       }
       checked = undefined;
       stats.ms = performance.now() - start;
+    },
+    drawOver(frame) {
+      if (!renderer || !overOptions) return;
+      const start = performance.now();
+      const o = retarget(overOptions, frame);
+      o.waterwaysOnly = true;
+      const f = renderer.draw(o);
+      o.waterwaysOnly = undefined;
+      overOptions = undefined;
+      stats.drawCalls += f.drawCalls;
+      stats.triangles += f.triangles;
+      stats.ms += performance.now() - start;
     },
     work(budgetMs, frame) {
       // A lost context compiles nothing: wait for the restore (contextLost dropped the renderer).
@@ -713,9 +693,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         }
         return true;
       }
-      if (l.reason) return building > 0;
-      // The snow tile means (one kind per call, a few ms), shared by every town layer; then the grain tiles, one family per call.
-      if (naturalGrain(l) && grainMeansStep()) return true;
+      // Upload one texture family per slice so the first detail view stays responsive.
       if (naturalGrain(l) && !grainTilesDone) {
         grainTilesDone = grainTiles.step();
         if (grainTilesDone) env.invalidate();
@@ -745,7 +723,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             const changed = renderer.setYards(lists);
             yardsFor = lists;
             if (changed) {
-              content = undefined;
               meshBytes = renderer.stats().gpuBytes;
               stats.gpuBytes = bytes();
               unprepare();
@@ -755,11 +732,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           if (!tilted && l.canopy && canopy.set(towns.canopies())) {
             stats.gpuBytes = bytes();
             warmedLods.clear();
-            content = undefined;
           }
-          if (!tilted && l.farTown && mpp > FAR_TOWN_FADE[0] && far.work(towns.farTowns(), l.far, moving)) {
-            stats.farTextures = far.count;
-            stats.gpuBytes = bytes();
+          if (!tilted && l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) {
+            canopy.prepare(l.base.palette ?? 'parchment', !!l.base.live?.night);
             warmedLods.clear();
             return true;
           }
@@ -782,17 +757,32 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           stats.prepareMs = performance.now() - t;
           if (!done || performance.now() - start >= budgetMs) return true;
         }
+        if (!moving && l.farTown && mpp > FAR_TOWN_FADE[0]) {
+          const options = optionsFor(frame, l, own);
+          if (
+            far.work(towns.farTowns(), l.key, (viewport, target) => {
+              renderer!.draw({ ...options, viewport, target, overviewTile: true });
+            })
+          ) {
+            stats.farTextures = far.count;
+            stats.gpuBytes = bytes();
+            warmedLods.delete(own);
+            return true;
+          }
+        }
+        if (!moving && l.surveyMotion && far.linked && !renderer.hasWaterways && !env.selectedBuilding?.()) {
+          const options = optionsFor(frame, l, own);
+          if (far.preparePlan(frame, surveyKey(own), options.viewport, (viewport, target) => renderer!.draw({ ...options, viewport, target }))) {
+            countWork('town.bakeSurvey');
+            stats.gpuBytes = bytes();
+            return true;
+          }
+        }
         if (!warmedLods.has(own)) {
           const t = performance.now();
           warmLevel(frame, l, own);
           warmedLods.add(own);
           stats.warmMs = performance.now() - t;
-        }
-        // The volume plan is authoritative. Only the flat town needs a content
-        // survey to decide whether it differs from the Canvas picture at rest.
-        if (!moving && !building && (!content || (flatTier && content === 'plan'))) {
-          content = flatTier ? townContent(requested, built) : 'plan';
-          env.invalidate();
         }
       } catch (error) {
         broken = true;
@@ -803,7 +793,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     invalidate() {
       look = undefined;
-      rest = undefined;
       // A retargeted layer (a local edit) keeps the tables of the scene it still draws: the upload of the new scene
       // prepares those of its changed pages once (the kept pages keep theirs). Another look drops them (lookNow).
       if (!stale && !coming) unprepare();

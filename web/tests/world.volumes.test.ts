@@ -79,7 +79,9 @@ describe('world buildings', () => {
       e = [4, 4, 4] as const;
     const point = (p: readonly [number, number, number]): BuildingTriangle['points'][number] => [...p];
     const pan = [0, -1, 1] as const;
-    expect([...roofEdgeMasks([roof([point(a), point(b), point(c)], [...pan]), roof([point(a), point(c), point(d)], [...pan]), roof([point(d), point(c), point(e)], [0, 1, 1])])]).toEqual([0b101, 0b011, 0b111]);
+    const triangles = [roof([point(a), point(b), point(c)], [...pan]), roof([point(a), point(c), point(d)], [...pan]), roof([point(d), point(c), point(e)], [0, 1, 1])];
+    expect([...roofEdgeMasks(triangles)]).toEqual([0b101, 0b011, 0b111]);
+    expect([...roofEdgeMasks(triangles, false, true)]).toEqual([0b000101, 0b001011, 0b100111]);
   });
 
   it('keeps the eave and ridge of a warped roof pan while suppressing its diagonal in 2D and 3D', () => {

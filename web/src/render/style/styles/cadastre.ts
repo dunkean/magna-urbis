@@ -6,7 +6,6 @@ import { palette as parchment } from './parchment';
 export const preset = {
   label: ['Cadastre', 'Cadastre'],
   flatTown: true,
-  fixedTownRaster: true,
   volumesWithoutPlan: true,
   variants: ['cadastre', 'watabou', 'blueprint'],
   sparseContourOpacity: 0.55,

@@ -1,7 +1,7 @@
 /** Display-only moonlight and lamps. World coordinates and stable ids keep every tile and season in agreement. */
 import type { Surface } from '../../../rust/bridge/housesContract';
 import type { CompactBuildingVisual, BuildingViewport } from './urbanBuildingLod';
-import type { CityScene } from './cityCanvas';
+import type { CityScene } from './city/model/contract';
 
 /** Underdark roof: the culture's own colour under the cave light (no sky; lanterns light walls from the side), darker
  * than the walls and a little cooled. */

@@ -4,7 +4,7 @@
  * with the furniture or by the host (`drawText`), or only placed for the live text layer (`placeText`, `liveText`).
  * Reads: world, palette, overlays, the host's text sources. Writes: nothing outside its own state.
  */
-import type { CityScene } from '../cityCanvas';
+import type { CityScene } from '../city/model/contract';
 import { DEFAULT_TEXT, textPlacement, drawMapLabels, cityTextLabels, type TextSettings } from '../textLayer';
 import type { World } from '../../gen/types';
 import { View } from '../view';

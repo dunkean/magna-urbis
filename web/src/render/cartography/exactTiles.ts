@@ -5,8 +5,7 @@
  * Two ways to paint a view:
  *  - synchronous (`draw(view)`): captures, exports and sheets, at the view's scale; every missing tile is built before
  *    the call returns.
- *  - stepwise (`draw(view, { stepwise: true })`): the composed view for an overlay whose live layer is not its picture at
- *    rest (`restExact` false), and the fallback display. A call composes the tiles it has and starts a job that builds
+ *  - Stepwise painting composes resident tiles and starts a job that builds
  *    the missing ones in slices of at most 8 ms per animation frame (StepwisePaint), asking for a repaint as they come.
  *    Under the missing tiles it draws the last picture it painted, moved to the view: the fallback display shows its
  *    picture while it fills. Its tiles are smaller (each one is a step), drawn at the half-octave scale of the view

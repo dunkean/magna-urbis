@@ -5,7 +5,6 @@ import { cityGlOverlayLayers } from '../../src/render/city/gl/hostTools';
 import { city3dWorldHeight } from '../../src/render/city3d/seatedMeshes';
 import { GroundShape } from '../../src/render/world/groundShape';
 import { TerrainHeights } from '../../src/render/world/heights';
-import { setCityCanopy } from '../../src/render/cityCanopy';
 import { FramePreparation, PREPARATION_BUDGET_MS } from '../../src/ui/framePreparation';
 import { buildNearTrees, buildNearTreesSteps, type TreeInputs } from '../../src/render/terrain3dTrees';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,7 +24,7 @@ import { projectUrbanSite } from '../../src/ui/urbanSiteStore';
 import { applySettlementStyle } from '../../src/ui/urbanSettlementStyles';
 import { DEFAULT_CITY_ARCHITECTURE, cityRegionalStreets } from '../../src/render/cityContract';
 import { CITY_DEFAULT_PARCEL_FIT, CITY_RASTER_RESOLUTION, cityRasterSide, parcelFitOf, defaultCityLayoutConfig, CITY_LAYOUT_DEFAULTS } from '../../src/render/cityGeneration';
-import { cityBuildingAppearance, cityDrawOptions, city3dPlanOptions, volumeTownBuildings } from '../../src/render/cityDrawOptions';
+import { cityBuildingAppearance, city3dPlanOptions, volumeTownBuildings } from '../../src/render/cityDrawOptions';
 import { usesSatelliteTown } from '../../src/render/city/farTown';
 import { castShadowTint } from '../../src/render/city/buildingLook';
 import { ROOF_MODES } from '../../src/render/roofMode';
@@ -520,8 +519,6 @@ describe('V2 city generation and display', () => {
         expect(r.composition.networks.roads, `${style} ${target}`).toMatchObject({ look: roadLook, visible: false });
         expect(r.composition.networks.water, `${style} ${target}`).toMatchObject({ look: satellite || style === 'painted-map' ? 'natural' : 'ink', visible: true });
         expect(r.ground.layers.water).toBe(true);
-        const frame = { viewport: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, mpp: 1, dpr: 1 };
-        expect(cityDrawOptions({ appearance: r, city: r.city, frame, lod: 'near', layers: r.city.layers, labelsAllowed: true, buildingAppearance: cityBuildingAppearance(r), page: { buildingsVisible: true } }).roadLook).toBe(r.composition.networks.roads.look);
         expect(city3dPlanOptions(r).roadLook).toBe(r.composition.networks.roads.look);
       }
     }
@@ -544,18 +541,6 @@ describe('V2 city generation and display', () => {
     const r = resolveStyle({ style: 'parchment', composition: presetComposition('parchment') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
     expect(usesSatelliteTown(r)).toBe(false);
     expect(castShadowTint(r.city.palette, undefined)[3]).toBe(0.2);
-  });
-
-  it('builds drawCity options from the resolved appearance', () => {
-    for (const style of ['parchment', 'parchment-light', 'satellite', 'satellite-light'] as const) {
-      const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
-      const frame = { viewport: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, mpp: 1, dpr: 1 };
-      const v2 = cityDrawOptions({ appearance: r, city: r.city, frame, lod: 'near', layers: r.city.layers, labelsAllowed: true, buildingAppearance: cityBuildingAppearance(r), page: { buildingsVisible: true } });
-      expect(v2.beforeBuildings).toBeTypeOf('function');
-      expect(v2.colors).toBe(v2.appearance.colors);
-      expect(v2.groundBlend).toBe(r.city.groundBlend === 'blended');
-      expect(v2.roadEmphasis).toBe(r.composition.networks.roads.emphasis);
-    }
   });
 
   it('uses the same unoutlined roof appearance for volume recipes in plan, tilt and export', () => {
@@ -696,10 +681,7 @@ describe('V2 city generation and display', () => {
     for (const file of ['../../src/v2/rustUrban.ts', '../../src/v2/urbanControls.ts']) expect(read(file)).toContain('defaultCityLayoutConfig as defaultLayoutConfig');
   });
 
-  it('shares canopy/night finishing, native house LOD and the 3D ground-plan options', () => {
-    const v2 = read('../../src/v2/nativeCityMap.ts');
-    expect(v2).toContain('finishCityFrame(ctx,');
-    expect(v2).not.toContain('HOUSE_LOD');
+  it('shares night settings with the volume town plan', () => {
     expect(read('../../src/v2/display/worldVolumes.ts')).toContain('const plan = city3dPlanOptions(r)');
     const composition = presetComposition('parchment');
     composition.effects.ambience = 'night';
@@ -713,8 +695,7 @@ describe('V2 city generation and display', () => {
     expect(options.buildingsVisible).toBe(r.composition.buildings.visible && r.composition.buildings.meshes === 'none');
   });
 
-  it('draws the Underdark ornaments from one shared derivation in 2D and 3D', () => {
-    expect(read('../../src/render/cityDrawOptions.ts')).toContain('drawUnderdarkOrnaments(ctx, underdarkOrnaments(scene.layouts, buildings)');
+  it('draws the retained Underdark ornaments through the volume layer', () => {
     expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dUnderdarkOrnaments(underdarkOrnaments(layouts, source?.buildings)');
   });
 
@@ -1138,41 +1119,6 @@ describe('retained city environment parity', () => {
     expect(a?.paperMap).toBe(true);
     expect(a?.groundCover).toBe(r.composition.vegetation.procedural);
     expect(cityGroundSettings(r, 'map', source)).toBeUndefined();
-  });
-
-  it('clears canopy ground in the shared under-building hook before page painting', () => {
-    const r = resolveStyle({ style: 'parchment', composition: presetComposition('parchment') }, {} as never, { nativeCities: true }, 'view2d');
-    const image = {} as HTMLCanvasElement,
-      events: string[] = [];
-    setCityCanopy(() => image);
-    const ctx = {
-      save() {},
-      restore() {},
-      drawImage() {
-        events.push('clear');
-      },
-    } as unknown as CanvasRenderingContext2D;
-    try {
-      const options = cityDrawOptions({
-        appearance: r,
-        city: r.city,
-        frame: { viewport: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, mpp: 1, dpr: 1 },
-        lod: 'near',
-        layers: r.city.layers,
-        labelsAllowed: true,
-        buildingAppearance: cityBuildingAppearance(r),
-        page: {
-          buildingsVisible: true,
-          beforeBuildings() {
-            events.push('buildings');
-          },
-        },
-      });
-      options.beforeBuildings?.(ctx);
-      expect(events).toEqual(r.composition.vegetation.procedural ? ['clear', 'buildings'] : ['buildings']);
-    } finally {
-      setCityCanopy(undefined);
-    }
   });
 
   it('shares cultural naming input and shoots V2 with the decor seed without changing framing', () => {

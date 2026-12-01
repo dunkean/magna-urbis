@@ -61,6 +61,8 @@ export interface CityGlPlanPage {
   footprint: CityScene['footprint'];
   quays: NonNullable<CityScene['quays']>;
   waterways: Waterway[];
+  yards: NonNullable<CityScene['lotYards']>;
+  activityGround: NonNullable<CityScene['activityGround']>[number][];
 }
 export interface CityGlBuildingPage {
   key: number;
@@ -104,6 +106,8 @@ export function planDrawOrder(plan: CityScene): Map<number, number> {
   for (const p of plan.parcels) take(p.ground ?? [p.shape]);
   for (const q of plan.quays ?? []) take([q.shape]);
   for (const l of plan.layouts) for (const w of l.structure?.waterways ?? []) take([w.shape]);
+  for (const y of plan.lotYards ?? []) take([y.shape]);
+  for (const site of plan.activityGround ?? []) take([site.shape]);
   return order;
 }
 export function buildingDrawOrder(set: BuildingSet): Map<number, number> {
@@ -166,6 +170,8 @@ export function planEditCells(a: CityScene, b: CityScene, buildingCells?: Set<nu
   compare(a.parcels, b.parcels, areas, p => p.shape);
   compare(a.footprint, b.footprint, s => [s]);
   compare(a.quays ?? [], b.quays ?? [], q => [q.shape]);
+  compare(a.lotYards ?? [], b.lotYards ?? [], y => [y.shape]);
+  compare(a.activityGround ?? [], b.activityGround ?? [], site => [site.shape]);
   if (a.layouts !== b.layouts)
     compare(
       a.layouts.flatMap(l => l.structure?.waterways ?? []),
@@ -186,7 +192,7 @@ export function* splitPlanSteps(plan: CityScene, page = CITY_GL_PAGE, drawPages?
   const at = (key: number): CityGlPlanPage | undefined => {
     if (key < 0 || (onlyCells && !onlyCells.has(key)) || (drawPages && !drawPages.has(drawPageKey(key)))) return undefined;
     let p = pages.get(key);
-    if (!p) pages.set(key, (p = { key, order: [], plan: undefined!, blocks: [], parcels: [], footprint: [], quays: [], waterways: [] }));
+    if (!p) pages.set(key, (p = { key, order: [], plan: undefined!, blocks: [], parcels: [], footprint: [], quays: [], waterways: [], yards: [], activityGround: [] }));
     return p;
   };
   let n = 0;
@@ -238,9 +244,21 @@ export function* splitPlanSteps(plan: CityScene, page = CITY_GL_PAGE, drawPages?
       cell?.waterways.push(w);
     }
   for (const cell of pages.values()) for (const w of cell.waterways) for (let i = 0; i < w.crossings.length + (w.locks?.length ?? 0); i++) cell.order.push(bridgeOrder.get(w)! + i);
+  for (const [i, yard] of (plan.lotYards ?? []).entries()) {
+    const cell = at(pageOf([yard.shape], page));
+    cell?.yards.push(yard);
+    cell?.order.push(i);
+    if (tick()) yield;
+  }
+  for (const [i, site] of (plan.activityGround ?? []).entries()) {
+    const cell = at(pageOf([site.shape], page));
+    cell?.activityGround.push(site);
+    cell?.order.push(i);
+    if (tick()) yield;
+  }
   yield;
   for (const p of pages.values()) {
-    p.plan = { extent: plan.extent, enclosureProfiles: plan.enclosureProfiles, waterways: p.waterways, footprint: p.footprint, blocks: p.blocks, parcels: p.parcels, quays: p.quays };
+    p.plan = { extent: plan.extent, enclosureProfiles: plan.enclosureProfiles, waterways: p.waterways, footprint: p.footprint, blocks: p.blocks, parcels: p.parcels, quays: p.quays, lotYards: p.yards, activityGround: p.activityGround };
   }
   return pages;
 }
@@ -346,6 +364,8 @@ export const samePlanPage = (a: CityGlPlanPage, b: CityGlPlanPage): boolean =>
   sameList(a.parcels, b.parcels) &&
   sameValues(a.quays, b.quays) &&
   sameValues(a.waterways, b.waterways) &&
+  sameValues(a.yards, b.yards) &&
+  sameValues(a.activityGround, b.activityGround) &&
   a.blocks.every(v => !!a.plan.enclosureProfiles?.[v.layout]?.hideLotLines === !!b.plan.enclosureProfiles?.[v.layout]?.hideLotLines) &&
   a.parcels.every(v => !!a.plan.enclosureProfiles?.[v.layout]?.hideLotLines === !!b.plan.enclosureProfiles?.[v.layout]?.hideLotLines);
 export function sameBuildingPage(a: CityGlBuildingPage, b: CityGlBuildingPage): boolean {

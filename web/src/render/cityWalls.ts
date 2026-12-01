@@ -11,7 +11,7 @@ import { atLeast } from './city/levels';
 import { cityPaletteLook, type CityPaletteLook } from './style/cityPalette';
 import type { Enclosure, Point, Shape } from '../../../rust/bridge/urban';
 import { polygonArea } from '../gen/core/geom';
-import type { Box, CityLod, CityPalette, CityScene } from './cityCanvas';
+import type { Box, CityLod, CityPalette, CityScene } from './city/model/contract';
 import { orderedStrokes, META, STROKE_STRIDE, type CityGlStrokes } from './cityGlBuild';
 import { earcut } from './cityGlEarcut';
 import { moatPlan, type MoatLevel } from './moatLine';
@@ -744,7 +744,7 @@ const rgbOf = (hex: string): [number, number, number] => {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 };
 /** Outer / inner colour tables of cityWallStrokes, and the legacy tower colours. */
-export function cityWallColors(scene: CityScene, palette: CityPalette): { outer: Uint8Array; inner: Uint8Array; tower: [string, string] } {
+export function cityWallColors(scene: CityScene, palette: CityPalette, night = false): { outer: Uint8Array; inner: Uint8Array; tower: [string, string] } {
   const details = cityWallDetails(scene),
     n = scene.walls.length,
     size = Math.max(1, n * 5);
@@ -754,7 +754,7 @@ export function cityWallColors(scene: CityScene, palette: CityPalette): { outer:
     parchment = !!look.engravedPlan;
   const put = (t: Uint8Array, i: number, c: string | undefined): void => {
     if (!c) return;
-    const [r, g, b] = rgbOf(c);
+    const [r, g, b] = rgbOf(night ? nightRoof(c, parchment) : c);
     t.set([r, g, b, 255], i * 4);
   };
   scene.walls.forEach((w, i) => {
@@ -772,7 +772,8 @@ export function cityWallColors(scene: CityScene, palette: CityPalette): { outer:
     put(outer, f0 + 2, k.stakes);
     put(outer, f0 + 3, k.arcade);
   });
-  return { outer, inner, tower: [look.stoneWall?.tower ?? (parchment ? '#4e3b28' : '#5a5248'), look.stoneWall?.dark ?? (parchment ? '#3b2c1c' : '#2f2a24')] };
+  const tower: [string, string] = [look.stoneWall?.tower ?? (parchment ? '#4e3b28' : '#5a5248'), look.stoneWall?.dark ?? (parchment ? '#3b2c1c' : '#2f2a24')];
+  return { outer, inner, tower: night ? [nightRoof(tower[0], parchment), nightRoof(tower[1], parchment)] : tower };
 }
 
 const WALL_VS = `#version 300 es
@@ -906,6 +907,7 @@ interface CityGlWallDraw {
   lod: CityLod;
   palette: CityPalette;
   enabled: boolean;
+  night?: boolean;
   /** Moat water (townWaterColour). */
   water?: string;
   /** The moats are dug in a 3D ground under this plan: no near-view detail (CityWallDraw.dug). */
@@ -913,6 +915,8 @@ interface CityGlWallDraw {
 }
 export interface CityGlWalls {
   upload(scene: CityScene | undefined, origin: Point): void;
+  ready(lod: CityLod, dug: boolean | undefined, enabled: boolean): boolean;
+  prepare(lod: CityLod, dug: boolean | undefined, enabled: boolean): void;
   /** Ditches and glacis before streets, wall structures after the curtain strokes. */
   draw(pass: 'ground' | 'works', o: CityGlWallDraw): number;
   readonly bytes: number;
@@ -994,17 +998,17 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
       if (!shown(c.cat, o.lod, c.family === 'stone' && !!look.stoneWall)) return;
       const k = polyInk(c.cat, c.family, look, false, o.water);
       if (k.fill && k.fillAlpha > 0) {
-        const [r, gr, b] = rgbOf(k.fill);
+        const [r, gr, b] = rgbOf(o.night && k.fill !== o.water ? nightRoof(k.fill, !!look.engravedPlan) : k.fill);
         g.fills.set([r / 255, gr / 255, b / 255, k.fillAlpha], i * 4);
       }
       if (k.edge && k.edgeAlpha > 0) {
-        const [r, gr, b] = rgbOf(k.edge);
+        const [r, gr, b] = rgbOf(o.night ? nightRoof(k.edge, !!look.engravedPlan) : k.edge);
         g.edges.set([r / 255, gr / 255, b / 255, k.edgeAlpha], i * 4);
       }
     });
   };
   const colors = (o: CityGlWallDraw): void => {
-    const key = `${o.palette}|${o.lod}|${o.water}|${mapSeasonKey()}|${detail ? 1 : 0}`;
+    const key = `${o.palette}|${o.lod}|${o.water}|${Number(!!o.night)}|${mapSeasonKey()}|${detail ? 1 : 0}`;
     if (key === colorKey || !main) return;
     colorKey = key;
     const look = cityPaletteLook(o.palette);
@@ -1020,15 +1024,18 @@ export function createCityGlWalls(gl: WebGL2RenderingContext): CityGlWalls {
       main = send(mesh);
       uploaded = { scene: scene!, origin };
     },
+    ready(lod, dug, enabled) {
+      return !enabled || !main || !uploaded || !moatDetailDrawn(lod, dug);
+    },
+    prepare(lod, dug, enabled) {
+      if (!enabled || !main || !uploaded || !moatDetailDrawn(lod, dug)) return;
+      const mesh = cityWallDetailMesh(uploaded.scene, uploaded.origin);
+      if (mesh) detail = send(mesh);
+      uploaded = undefined;
+    },
     draw(pass, o) {
       if (!main || !o.enabled) return 0;
       const near = moatDetailDrawn(o.lod, o.dug);
-      if (pass === 'ground' && near && !detail && uploaded) {
-        const mesh = cityWallDetailMesh(uploaded.scene, uploaded.origin);
-        if (mesh) detail = send(mesh);
-        // Built once per upload, even when the scene has no moat detail.
-        uploaded = undefined;
-      }
       colors(o);
       gl.useProgram(program);
       gl.uniform4fv(u.uView, o.view);

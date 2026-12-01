@@ -353,20 +353,12 @@ function terrainRoadTone(c: Rgb, rank: RoadRank, emphasis: number, night: boolea
 
 type Surface = OffscreenCanvas | HTMLCanvasElement;
 const texturesOf = new Map<string, Surface>();
-/** One rank's texture (`bare`: the ground itself, for the grass between wheel ruts). */
-function texture(rank: RoadRank | 'bare', emphasis: number, paved = false, rendered = false, urban = false): Surface | undefined {
+function roadBedPixels(rank: RoadRank | 'bare', emphasis: number, paved: boolean, rendered: boolean, urban: boolean, snowInAlpha = false, forceNight = false): Uint8ClampedArray<ArrayBuffer> | undefined {
   if (!ground?.data.length) return undefined;
   const soil = rendered ? (ground.soil ?? BIOME_SOIL.temperate) : undefined;
-  const key = `${ground.key}|${rank}${paved ? '|paved' : ''}${soil ? '|r' : ''}${urban ? '|u' : ''}|${emphasis}|${mapLandSnowKey()}`;
-  let out = texturesOf.get(key);
-  if (out) return out;
-  const surface = makeSurface(GRID, GRID),
-    ctx = surface?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
-  if (!surface || !ctx) return undefined;
-  const image = ctx.createImageData(GRID, GRID),
+  const o = new Uint8ClampedArray(GRID * GRID * 4),
     d = ground.data,
-    o = image.data,
-    night = ground.night,
+    night = forceNight || ground.night,
     // The snow of the land under each texel: a way is never whiter than the ground it crosses.
     snowGrid = night || rank === 'bare' ? undefined : mapLandSnowGrid(GRID, ground.size, urban ? URBAN_SNOW : 0);
   const lut = new Map<number, Rgb>();
@@ -390,13 +382,35 @@ function texture(rank: RoadRank | 'bare', emphasis: number, paved = false, rende
       o[k] = c[0] * m;
       o[k + 1] = c[1] * m;
       o[k + 2] = c[2] * m;
-      o[k + 3] = 255;
+      o[k + 3] = snowInAlpha ? 255 * (snowGrid?.[j * GRID + i] ?? 0) : 255;
     }
-  ctx.putImageData(image, 0, 0);
+  return o;
+}
+
+/** One rank's immutable texture (`bare`: the ground itself between wheel ruts). */
+function texture(rank: RoadRank | 'bare', emphasis: number, paved = false, rendered = false, urban = false): Surface | undefined {
+  const key = `${roadGroundKey()}|${rank}|${paved}|${rendered}|${urban}|${emphasis}|${mapLandSnowKey()}`;
+  const held = texturesOf.get(key);
+  if (held) return held;
+  const data = roadBedPixels(rank, emphasis, paved, rendered, urban);
+  if (!data) return;
+  const surface = makeSurface(GRID, GRID),
+    ctx = surface?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+  if (!surface || !ctx) return;
+  ctx.putImageData(new ImageData(data, GRID, GRID), 0, 0);
+  const out = surface;
   if (texturesOf.size >= 32) texturesOf.delete(texturesOf.keys().next().value!);
   texturesOf.set(key, surface);
   return surface;
 }
+/** One GPU atlas layer per town road class. Alpha carries local snow for the slush pass. */
+export const TOWN_ROAD_BEDS = ['street', 'lane', 'track', 'asphalt'] as const;
+export const townRoadBedKey = (emphasis: number, rendered: boolean, cave: boolean): string => (ground?.data.length ? `${ground.key}|${emphasis}|${rendered}|${cave}|${mapLandSnowKey()}` : '');
+export const townRoadBedExtent = (): number => ground?.size ?? 0;
+export function townRoadBedPixels(layer: (typeof TOWN_ROAD_BEDS)[number], emphasis: number, rendered: boolean, cave: boolean): Uint8ClampedArray<ArrayBuffer> | undefined {
+  return roadBedPixels(layer === 'asphalt' ? 'street' : layer, emphasis, layer === 'asphalt', rendered, true, true, cave);
+}
+
 const patterns = new WeakMap<CanvasRenderingContext2D, WeakMap<Surface, CanvasPattern>>();
 /** Recorded patterns (GPU engine) are shared by every recording context but never mixed with the native ones. */
 const recordedPatterns = new WeakMap<Surface, CanvasPattern>();

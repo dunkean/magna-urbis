@@ -1,3 +1,6 @@
+import { roadSurface } from './roadSurface';
+import { pavedRank, streetRank } from './roadStyle';
+import { STRUCTURE_ROLES } from './groundBlend';
 /** City GPU renderer — geometry, built once per plan (no DOM, no WebGL: runs in a worker,
  * in Node tests or on the main thread).
  *  - Fills: polygons packed as flat float32 coordinates relative to a city origin
@@ -11,7 +14,7 @@
  * The triangulation can be split over workers by polygon ranges (cityGlWorker.ts). */
 import type { Point, Shape } from '../../../rust/bridge/urban';
 import { GARDEN_BED_WIDTH, GARDEN_PATH_WIDTH, townGardens } from './readableGardens';
-import type { CityBuildings, CityScene } from './cityCanvas';
+import type { CityBuildings, CityScene } from './city/model/contract';
 import type { CityRoofShape } from './city/model/contract';
 import { streetTraffic } from './city/streetTraffic';
 import { layoutStreetPavements } from './roadPavement';
@@ -311,7 +314,8 @@ export function cityOrigin(scene: Pick<CityScene, 'extent'>): Point {
   return Number.isFinite(e.minX) ? { x: Math.round((e.minX + e.maxX) / 2), y: Math.round((e.minY + e.maxY) / 2) } : { x: 0, y: 0 };
 }
 /** The retained fill inputs omit the town's unrelated buildings, streets and spatial bins. */
-export type CityFillPlan = Pick<CityScene, 'extent' | 'footprint' | 'blocks' | 'parcels' | 'quays' | 'enclosureProfiles'> & (Pick<CityScene, 'layouts'> | { waterways: NonNullable<NonNullable<CityScene['layouts'][number]['structure']>['waterways']> });
+export type CityFillPlan = Pick<CityScene, 'extent' | 'footprint' | 'blocks' | 'parcels' | 'quays' | 'enclosureProfiles' | 'lotYards' | 'activityGround'> &
+  (Pick<CityScene, 'layouts'> | { waterways: NonNullable<NonNullable<CityScene['layouts'][number]['structure']>['waterways']> });
 /** Plan polygons: footprint, blocks, parcels, quays (feature ids in that order). */
 export const packPlan = (scene: CityFillPlan, origin = cityOrigin(scene)): CityGlFillSource => runSteps(packPlanSteps(scene, origin));
 /** `packPlan` in resumable steps (live compositor: packed a few milliseconds at a time between frames). */
@@ -352,6 +356,18 @@ export function* packPlanSteps(scene: CityFillPlan, origin = cityOrigin(scene)):
   feature += ribbons.length;
   layers.waterwayBridges = yield* packLayerSteps(packer, crossings, feature);
   feature += crossings.length;
+  for (const [layer, shapes] of [
+    ['yards', scene.lotYards],
+    ['activityGround', scene.activityGround],
+  ] as const) {
+    if (!shapes?.length) continue;
+    layers[layer] = yield* packLayerSteps(
+      packer,
+      shapes.map(item => [item.shape]),
+      feature,
+    );
+    feature += shapes.length;
+  }
   return { polygons: packer.done(), layers, featureCount: feature, origin };
 }
 /** Building polygons: every shape of a building's surface shares its feature id (= item index). */
@@ -435,9 +451,9 @@ export function meshFeatureAt(mesh: CityGlFillMesh, layer: string, point: Point)
 
 // ---------------------------------------------------------------- stroke and point instances
 /** Stroke instance: ax, ay, bx, by, width (m), min width (CSS px), along (m from the
- * polyline start), feature id (u32), meta (u32). 36 bytes. */
-export const STROKE_STRIDE = 9;
-export const META = { rank: 0xf, crossing: 1 << 4, buttStart: 1 << 5, buttEnd: 1 << 6, solidEdge: 1 << 8 } as const;
+ * polyline start), feature id (u32), meta (u32), end width and overview width (m). */
+export const STROKE_STRIDE = 11;
+export const META = { rank: 0xf, crossing: 1 << 4, buttStart: 1 << 5, buttEnd: 1 << 6, solidEdge: 1 << 8, stairs: 1 << 11, paved: 1 << 12, ground: 1 << 13, track: 1 << 14, join: 1 << 15, loose: 1 << 16, dashed: 1 << 17, pixelSegment: 1 << 18 } as const;
 export interface CityGlStrokes {
   /** Independently retained records in draw order (lot boundaries). */
   parts?: readonly ArrayBuffer[];
@@ -447,13 +463,14 @@ export interface CityGlStrokes {
   chunks?: Array<{ box: CityGlBox4; first: number; count: number }>;
   /** firstWithRank[k]: first instance whose sort key ≤ k (instances are sorted minor → major, crossings last). */
   firstWithRank: number[];
+  changedStreetGeometry?: ReadonlySet<number>;
   /** Retained street geometry keyed by its feature index in the source scene. */
-  streets?: readonly { data: ArrayBuffer; rank: number; cell: number; box: CityGlBox4 }[];
+  streets?: readonly { data: ArrayBuffer; rank: number; cell: number; box: CityGlBox4; junctions?: readonly StreetJoin[] }[];
   /** Source feature to sorted instance record. Shared while ranks, cells and segment counts stay fixed. */
   streetSlots?: { part: number; offset: number; chunk: number }[];
   crossingStart?: number;
 }
-export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Array; buffer: ArrayBuffer; n: number; put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number): void } {
+export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Array; buffer: ArrayBuffer; n: number; put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number, endWidth?: number, overviewWidth?: number): void } {
   const buffer = new ArrayBuffer(Math.max(1, segments) * STROKE_STRIDE * 4),
     f = new Float32Array(buffer),
     u = new Uint32Array(buffer);
@@ -462,7 +479,7 @@ export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Arra
     u,
     buffer,
     n: 0,
-    put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number): void {
+    put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number, endWidth?: number, overviewWidth?: number): void {
       const i = w.n++ * STROKE_STRIDE;
       f[i] = a.x - o.x;
       f[i + 1] = a.y - o.y;
@@ -473,6 +490,8 @@ export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Arra
       f[i + 6] = along;
       u[i + 7] = feature;
       u[i + 8] = meta;
+      f[i + 9] = endWidth ?? width;
+      f[i + 10] = overviewWidth ?? width;
     },
   };
   return w;
@@ -480,7 +499,7 @@ export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Arra
 /** Polyline → segment instances; butt flags on the two ends only (joins stay round). */
 /** `width`: one width, or the per-vertex widths (each segment takes the mean of its two, so tapers show).
  * `butt`: both ends square, or [start, end]. */
-export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly Point[], o: Point, width: number | readonly number[], minPx: number, feature: number, meta: number, butt: boolean | readonly [boolean, boolean]): void {
+export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly Point[], o: Point, width: number | readonly number[], minPx: number, feature: number, meta: number, butt: boolean | readonly [boolean, boolean], overviewWidth?: number): void {
   let along = 0,
     first = -1,
     last = -1;
@@ -492,7 +511,7 @@ export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly P
     if (!(len > 1e-4)) continue;
     if (first < 0) first = w.n;
     last = w.n;
-    w.put(a, b, o, 0.5 * (at(k - 1) + at(k)), minPx, along, feature, meta);
+    w.put(a, b, o, at(k - 1), minPx, along, feature, meta, at(k), overviewWidth);
     along += len;
   }
   const [start, end] = typeof butt === 'boolean' ? [butt, butt] : butt;
@@ -501,12 +520,47 @@ export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly P
 }
 function writeStreet(w: ReturnType<typeof strokeWriter>, scene: CityScene, i: number, origin: Point, surface: boolean, planPath: boolean) {
   const s = scene.streets[i],
-    rank = Math.min(15, Math.max(0, s.rank));
-  const layout = scene.layouts[s.layout];
-  const traffic = streetTraffic(s, layoutStreetPavements(layout)?.[s.index], layout?.programme?.population);
-  const wear = traffic === 'cart' ? 1 : traffic === 'foot' ? 2 : traffic === 'stone' ? 3 : 0;
-  const meta = (wear << 9) | rank | (CROSSINGS.has(s.role) ? META.crossing : 0) | (s.role === 'bridge' || s.role === 'mole' ? META.solidEdge : 0);
-  putPolyline(w, s.joined.stroke, origin, !surface || isBoardwalk(s.role) || !s.joined.widths.length ? s.width : s.joined.widths.map(x => (Number.isFinite(x) && x > 0 ? x : s.width)), streetMinPx(s.role, s.rank, planPath), i, meta, true);
+    rank = Math.min(15, Math.max(0, s.rank)),
+    layout = scene.layouts[s.layout],
+    pavement = layoutStreetPavements(layout)?.[s.index],
+    traffic = streetTraffic(s, pavement, layout?.programme?.population),
+    wear = traffic === 'cart' ? 1 : traffic === 'foot' ? 2 : traffic === 'stone' ? 3 : 0;
+  let meta = (wear << 9) | rank;
+  if (CROSSINGS.has(s.role)) meta |= META.crossing;
+  if (s.role === 'bridge' || s.role === 'mole') meta |= META.solidEdge;
+  if (s.role === 'stairs' || s.role === 'port-stairs') meta |= META.stairs;
+  if (!STRUCTURE_ROLES.has(s.role)) meta |= META.ground;
+  if (pavedRank(streetRank(s.role, s.rank), pavement)) meta |= META.paved;
+  if (s.role === 'track') meta |= META.track;
+  const widths = !surface || isBoardwalk(s.role) || !s.joined.widths.length ? s.width : s.joined.widths.map(x => (Number.isFinite(x) && x > 0 ? x : s.width));
+  putPolyline(w, s.joined.stroke, origin, widths, streetMinPx(s.role, s.rank, planPath), i, meta, true, Math.round(s.width * 4) / 4);
+}
+
+type StreetJoin = { ring: readonly Point[]; loose: boolean };
+const junctionCache = new WeakMap<CityScene['streets'], ReadonlyMap<number, readonly StreetJoin[]>>();
+
+/** The street topology is shared with the Canvas ribbons. Only the pieces outside the instanced runs need triangles. */
+function streetJunctions(scene: CityScene): ReadonlyMap<number, readonly StreetJoin[]> {
+  const held = junctionCache.get(scene.streets);
+  if (held) return held;
+  const indices = scene.streets.flatMap((s, i) => (CROSSINGS.has(s.role) || ['mole', 'port-stairs', 'landing'].includes(s.role) ? [] : [i]));
+  const styles = indices.map(i => {
+    const s = scene.streets[i];
+    return { path: s.joined.path, widths: s.joined.pathWidths, rank: s.rank, role: s.role };
+  });
+  const ends = (i: number) => {
+    const s = scene.streets[indices[i]];
+    return pavedRank(streetRank(s.role, s.rank), layoutStreetPavements(scene.layouts[s.layout])?.[s.index]) ? 'square' : s.role === 'lane' ? 'butt' : 'taper';
+  };
+  const joined = new Map<number, StreetJoin[]>();
+  for (const piece of roadSurface(styles, { ends, tolerance: 0.24, junctionsOnly: true })) {
+    const i = indices[piece.street];
+    let row = joined.get(i);
+    if (!row) joined.set(i, (row = []));
+    row.push({ ring: piece.ring, loose: !!piece.end });
+  }
+  junctionCache.set(scene.streets, joined);
+  return joined;
 }
 /** Chunks are immutable, in painter order. A flat CPU buffer is needed only for the first GPU upload. */
 export function orderedStrokes(parts: ArrayBuffer[], bytes = parts.reduce((n, p) => n + p.byteLength, 0)): CityGlStrokes {
@@ -532,17 +586,48 @@ export function orderedStrokes(parts: ArrayBuffer[], bytes = parts.reduce((n, p)
 /** Street instances remain in rank, culling-cell, then scene order. Reordering only moves the
  * retained records on the GPU; joined geometry is packed only for the changed features. */
 export function buildStreetStrokes(scene: CityScene, origin: Point, surface = true, planPath = false, previous?: CityGlStrokes, changed?: ReadonlySet<number>): CityGlStrokes {
+  const junctions = surface && !planPath ? streetJunctions(scene) : undefined;
+  // A change to a minor arm can also change the pieces owned by its major arm.
+  if (junctions && changed && previous?.streets) {
+    const affected = new Set(changed);
+    for (let i = 0; i < scene.streets.length; i++) {
+      const before = previous.streets[i]?.junctions,
+        after = junctions.get(i);
+      if (before === after) continue;
+      if (
+        before?.length !== after?.length ||
+        before?.some((p, j) => {
+          const q = after![j];
+          return p.loose !== q.loose || p.ring.length !== q.ring.length || p.ring.some((at, k) => at.x !== q.ring[k].x || at.y !== q.ring[k].y);
+        })
+      )
+        affected.add(i);
+    }
+    changed = affected;
+  }
   const make = (i: number) => {
     const s = scene.streets[i],
       held = previous?.streets?.[i];
     const b = shapesBox([{ outer: s.street.path, holes: [] }]),
       box: CityGlBox4 = [b[0] - s.width, b[1] - s.width, b[2] + s.width, b[3] + s.width],
-      w = strokeWriter(s.joined.stroke.length);
+      joins = junctions?.get(i) ?? [],
+      w = strokeWriter(s.joined.stroke.length + joins.reduce((n, piece) => n + piece.ring.length - 2, 0));
     writeStreet(w, scene, i, origin, surface, planPath);
+    const streetMeta = w.u[8] & ~(META.buttStart | META.buttEnd);
+    for (const { ring, loose } of joins) {
+      // Curb pieces can be concave. Use the same triangulator as the fill mesh.
+      const indices = earcut(ring.flatMap(p => [p.x, p.y]));
+      const cx = ring.reduce((x, p) => x + p.x / ring.length, 0) - origin.x;
+      const cy = ring.reduce((y, p) => y + p.y / ring.length, 0) - origin.y;
+      for (let k = 0; k < indices.length; k += 3) {
+        const c = ring[indices[k + 2]];
+        w.put(ring[indices[k]], ring[indices[k + 1]], origin, c.x - origin.x, c.y - origin.y, 0, i, streetMeta | META.join | (loose ? META.loose : 0), cx, cy);
+      }
+    }
     const bytes = w.n * STROKE_STRIDE * 4,
       prior = held && new Uint8Array(held.data),
       data = new Uint8Array(w.buffer, 0, bytes);
-    return { data: prior?.length === bytes && data.every((v, k) => v === prior[k]) ? held!.data : w.buffer.slice(0, bytes), rank: CROSSINGS.has(s.role) ? -1 : Math.min(15, Math.max(0, s.rank)), box, cell: cellKey(box) };
+    return { data: prior?.length === bytes && data.every((v, k) => v === prior[k]) ? held!.data : w.buffer.slice(0, bytes), rank: CROSSINGS.has(s.role) ? -1 : Math.min(15, Math.max(0, s.rank)), box, cell: cellKey(box), junctions: junctions?.get(i) };
   };
   const records = previous?.streets && changed ? previous.streets.slice(0, scene.streets.length) : scene.streets.map((_, i) => make(i));
   if (previous?.streets && changed) for (const i of changed) records[i] = make(i);
@@ -573,6 +658,7 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
     }
     const strokes = orderedStrokes(parts, previous.count * STROKE_STRIDE * 4);
     strokes.streets = records;
+    strokes.changedStreetGeometry = changed;
     strokes.chunks = chunks;
     strokes.streetSlots = previous.streetSlots;
     strokes.firstWithRank = previous.firstWithRank;

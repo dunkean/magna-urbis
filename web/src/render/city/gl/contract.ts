@@ -24,6 +24,9 @@ export interface CityGlDrawOptions {
   /** Building id or parcel id to outline. */
   selectedId?: string;
   selectedParcel?: number;
+  centersVisible?: boolean;
+  /** Immutable live look shared by camera-only draws and drape tiles. */
+  lookIdentity?: object;
   /** Flat footprint rendering skips roof faces, textures and shadows at every zoom. */
   buildingStyle?: 'geometric' | 'cartographic' | 'silhouette';
   buildingsVisible?: boolean;
@@ -52,6 +55,13 @@ export interface CityGlDrawOptions {
   /** Shared context (live compositor): the framebuffer and its size in device pixels. The draw binds it, sets every
    * state it relies on and clears nothing; without it the draw clears and fills the renderer's own canvas. */
   target?: { framebuffer: WebGLFramebuffer | null; width: number; height: number };
+  /** Redraw the canal ribbons and their bridges after group opacity is applied. */
+  waterwaysOnly?: boolean;
+  /** Bake the flat roofscape of an overview tile from the current retained building pages. */
+  overviewTile?: boolean;
+  hideOverviewRoofs?: boolean;
+  /** Clear plan ink where the resident ground material draws crowns. */
+  eraseCanopy?(viewport: Box, town: Box, width: number, height: number): void;
   /** Readable gardens (render/readableGardens.ts): their paths and beds from near, where the gardens layer is on. */
   readableGardens?: boolean;
   /** Live look (render/city/live/townLayer.ts): the GL stand-in of the looks only Canvas 2D paints exactly (natural roads and
@@ -114,6 +124,7 @@ export interface CityGlRenderer {
  * events (the owner disposes it when the context is lost). Meshes are built by setScene / setBuildings and uploaded by
  * `upload`, which the owner calls between frames; colour tables are built by `prepare`, so a draw only binds them. */
 export interface CityGlSharedRenderer extends Omit<CityGlRenderer, 'canvas' | 'resize'> {
+  readonly hasWaterways: boolean;
   /** Uploads the meshes built since the last call (scene first, then buildings); true when it uploaded something. */
   upload(): boolean;
   /** Built meshes wait for `upload`. */

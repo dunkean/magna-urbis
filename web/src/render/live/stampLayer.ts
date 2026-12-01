@@ -424,7 +424,6 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     name: 'stamps',
     setContent,
     ready,
-    restExact: ready,
     draw(frame) {
       stats.drawCalls = stats.triangles = stats.ms = 0;
       draw(frame.worldToClip, frame.rect, frame.view.scale * frame.dpr, frame.quality === 'light');

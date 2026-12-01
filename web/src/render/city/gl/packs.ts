@@ -20,8 +20,8 @@ function uploadTable(gl: WebGL2RenderingContext, texture: WebGLTexture, rgba: Ui
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 }
 
-type FillExtra = 'hatch' | 'grain' | 'rim' | 'lay';
-const FILL_EXTRAS: readonly FillExtra[] = ['hatch', 'grain', 'rim', 'lay'];
+type FillExtra = 'hatch' | 'grain' | 'rim' | 'lay' | 'feather' | 'edgeStyle';
+const FILL_EXTRAS: readonly FillExtra[] = ['hatch', 'grain', 'rim', 'lay', 'feather', 'edgeStyle'];
 export interface CellColors {
   fill: Uint8Array;
   line: Uint8Array;
@@ -55,6 +55,9 @@ export class FillPack {
   edge: WebGLTexture | null = null;
   mats?: WebGLTexture;
   private geometryBytes: number;
+  outlines?: StrokePack;
+  feather: WebGLTexture | null = null;
+  edgeStyle: WebGLTexture | null = null;
   /** Extra per-feature tables of the current state (live look): parchment hatch strength (plan), roof grain data and
    * wall-rim colours and how the grain tile lies on each pan (buildings, styleTables CityGlRoofGrain); null when the
    * state has none. */
@@ -96,7 +99,34 @@ export class FillPack {
     this.geometryBytes = mesh.positions.byteLength + mesh.vertexFeatures.byteLength + mesh.triangles.byteLength + mesh.lines.byteLength;
   }
   get bytes(): number {
-    return this.geometryBytes + Math.max(1, this.tables.size) * Math.ceil(this.mesh.featureCount / TEX_W) * TEX_W * 8;
+    return (this.outlines?.bytes ?? 0) + this.geometryBytes + Math.max(1, this.tables.size) * Math.ceil(this.mesh.featureCount / TEX_W) * TEX_W * 8;
+  }
+  /** One instance per kept line, in the same index order so chunk culling is shared. */
+  *prepareOutlines(): Generator<void, void> {
+    if (this.outlines || !this.mesh.lines.length) return;
+    const { lines, positions, vertexFeatures } = this.mesh;
+    const count = lines.length / 2,
+      data = new ArrayBuffer(count * STROKE_STRIDE * 4);
+    const f = new Float32Array(data),
+      u = new Uint32Array(data);
+    let at = 0,
+      previous = -1,
+      along = 0;
+    for (let i = 0; i < lines.length; i += 2, at += STROKE_STRIDE) {
+      if ((i & 4095) === 0 && i) yield;
+      const a = lines[i],
+        b = lines[i + 1];
+      if (previous !== a) along = 0;
+      f[at] = positions[a * 2];
+      f[at + 1] = positions[a * 2 + 1];
+      f[at + 2] = positions[b * 2];
+      f[at + 3] = positions[b * 2 + 1];
+      f[at + 6] = along;
+      along += Math.hypot(f[at + 2] - f[at], f[at + 3] - f[at + 1]);
+      u[at + 7] = vertexFeatures[a];
+      previous = b;
+    }
+    this.outlines = new StrokePack(this.gl, { data, count, firstWithRank: [] });
   }
   /** COPY_WRITE_BUFFER does not disturb the element binding of any VAO in the shared context. */
   readonly uploadRange: MeshUpload = (stream, offset, data) => {
@@ -127,6 +157,8 @@ export class FillPack {
     this.geometryBytes = this.mesh.positions.byteLength + this.mesh.vertexFeatures.byteLength + this.mesh.triangles.byteLength + this.mesh.lines.byteLength;
   };
   removeCell(cell: number): void {
+    this.outlines?.dispose();
+    this.outlines = undefined;
     for (const t of this.tables.values()) {
       t.cellDraws.delete(cell);
       t.dirty.delete(cell);
@@ -143,6 +175,8 @@ export class FillPack {
     return result;
   }
   invalidateCell(cell: number): void {
+    this.outlines?.dispose();
+    this.outlines = undefined;
     for (const t of this.tables.values()) t.dirty.add(cell);
     this.matDirty.add(cell);
   }
@@ -194,6 +228,8 @@ export class FillPack {
     this.grain = t.extra.grain ?? null;
     this.rim = t.extra.rim ?? null;
     this.lay = t.extra.lay ?? null;
+    this.edgeStyle = t.extra.edgeStyle ?? null;
+    this.feather = t.extra.feather ?? null;
   }
   /** Makes the kept tables of state `key` current; undefined when they are not kept. */
   table(key: string): { draws?: CityGlDraws } | undefined {
@@ -214,6 +250,7 @@ export class FillPack {
   }
   dispose(): void {
     const gl = this.gl;
+    this.outlines?.dispose();
     if (this.mats) gl.deleteTexture(this.mats);
     this.vbo.forEach(b => gl.deleteBuffer(b));
     gl.deleteVertexArray(this.tri);
@@ -224,7 +261,7 @@ export class FillPack {
       for (const x of Object.values(t.extra)) if (x) gl.deleteTexture(x);
     }
     this.tables.clear();
-    this.fill = this.edge = this.hatch = this.grain = this.rim = this.lay = null;
+    this.fill = this.edge = this.hatch = this.grain = this.rim = this.lay = this.feather = this.edgeStyle = null;
   }
 }
 /** Preserve painter order by copying relocated records on the GPU. Only newly packed records cross the bus. */
@@ -278,7 +315,7 @@ export function replaceBufferParts(gl: WebGL2RenderingContext, vbo: WebGLBuffer,
   if (replace) gl.deleteBuffer(previous);
   return { vbo, bytes };
 }
-/** Segment instances on the GPU (36-byte stride), with outer/inner colour tables. */
+/** Segment instances on the GPU, with outer/inner colour tables. */
 export class StrokePack {
   vbo: WebGLBuffer;
   vao: WebGLVertexArrayObject;
@@ -306,7 +343,7 @@ export class StrokePack {
     if (streetIndices && next.streetSlots && next.streetSlots === this.strokes.streetSlots) {
       const gl = this.gl;
       gl.bindBuffer(gl.COPY_WRITE_BUFFER, this.vbo);
-      for (const i of streetIndices) {
+      for (const i of next.changedStreetGeometry ?? streetIndices) {
         const data = next.streets![i].data;
         if (data !== this.strokes.streets![i].data && data.byteLength) gl.bufferSubData(gl.COPY_WRITE_BUFFER, next.streetSlots[i].offset, new Uint8Array(data));
       }
@@ -337,6 +374,9 @@ export class StrokePack {
     gl.enableVertexAttribArray(2);
     gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_INT, stride, o + 28);
     gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, stride, o + 36);
+    gl.vertexAttribDivisor(3, 1);
   }
   colors(outer: Uint8Array, inner: Uint8Array): void {
     uploadTable(this.gl, this.outer, outer);

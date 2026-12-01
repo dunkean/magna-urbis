@@ -3,7 +3,7 @@
  * natural ground, plan symbols otherwise), gardens, pens, ponds, walls, trees, roofs; then the rural details.
  * Reads: world, scene, palette, the path cache, patterns.
  */
-import { CITY_LOD_LIMITS } from '../cityCanvas';
+import { CITY_LOD_LIMITS } from '../city/levels';
 import { drawFarmLots, drawFarmRoofs } from '../farmRoofs';
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, isFarmEnclosureKind } from '../farms';
 import { drawRuralDetails } from '../ruralDetails';

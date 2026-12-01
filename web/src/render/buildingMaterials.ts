@@ -248,9 +248,13 @@ export function roofGrain(cover: string | undefined, flat: boolean, culture = ''
 /** The tile's +y axis follows the slope. For a flat cover, tile rows follow the longest edge of its own volume. */
 export function roofCourseDirection([x, y]: readonly number[], ring: readonly { x: number; y: number }[]): number {
   if (Math.hypot(x, y) >= 0.02) return Math.atan2(y, x);
-  let direction = Math.PI / 2, longest = 0;
+  let direction = Math.PI / 2,
+    longest = 0;
   for (let i = 0; i < ring.length; i++) {
-    const a = ring[i], b = ring[(i + 1) % ring.length], dx = b.x - a.x, dy = b.y - a.y;
+    const a = ring[i],
+      b = ring[(i + 1) % ring.length],
+      dx = b.x - a.x,
+      dy = b.y - a.y;
     const length = dx * dx + dy * dy;
     if (length > longest) {
       longest = length;
@@ -498,7 +502,7 @@ function grainLevels(kind: RoofPattern): GrainCanvas[] | null {
 }
 /** The tile of a cover family and its halved copies (level 0 to 7, 256 to 2 pixels): the tilted view's roofs sample
  * them as the mip levels of one texture (render/world/buildingsLayer.ts). Null where the host has no canvas. */
-export const coverGrainTiles = (kind: CoverGrain): readonly (OffscreenCanvas | HTMLCanvasElement)[] | null => grainLevels(kind);
+export const coverGrainTiles = (kind: CoverGrain | SnowCover): readonly (OffscreenCanvas | HTMLCanvasElement)[] | null => grainLevels(kind);
 export const COVER_GRAIN_TILE = GRAIN_TILE,
   COVER_GRAIN_LEVELS = GRAIN_LEVELS,
   COVER_GRAIN_MAX_MPP = GRAIN_GONE,

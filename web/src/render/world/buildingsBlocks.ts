@@ -223,6 +223,7 @@ export const meshKey = (appearance: UrbanBuildingAppearance, season: string, loo
     appearance.diagnostic,
     showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0,
     ...(appearance.roof === 'v1' && appearance.stoneWall ? [true] : []),
+    ...(look?.roofInk?.innerWidthPx !== undefined || look?.roofInk?.outerWidthPx !== undefined ? ['roof-ink-widths'] : []),
     ...(look?.houseInset || look?.roofFittings || look?.houseShadows ? [[look.houseInset ?? 0, !!look.roofFittings, !!look.houseShadows]] : []),
   ]);
 

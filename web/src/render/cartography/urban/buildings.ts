@@ -4,7 +4,7 @@
  * buildings and patios.
  * Reads: world, palette, the path cache, patterns, the lit window cache. Writes: buildingsCandidate, buildingsDrawn of the frame stats; litCache.
  */
-import { CITY_LOD_LIMITS } from '../../cityCanvas';
+import { CITY_LOD_LIMITS } from '../../city/levels';
 import { drawPlaceholderRoofs } from '../../farmRoofs';
 import { lookRoadWidth, strokeNaturalRoad } from '../../roadStyle';
 import { litDots } from '../../extras';

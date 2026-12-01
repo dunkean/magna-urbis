@@ -1,7 +1,4 @@
-/**
- * The exact Canvas 2D town: public types of render/city/canvas (the options of a frame, its statistics, the hook of a
- * native house renderer).
- */
+/** V1 Canvas town frame options and statistics. */
 import { type TextSettings } from '../../textLayer';
 import { type Palette } from '../../styles';
 import { type UrbanBuildingAppearance } from '../../urbanBuildingStyle';

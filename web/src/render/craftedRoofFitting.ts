@@ -82,20 +82,22 @@ export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad
       }
   } else {
     const skylight = compact && (seed >>> 4) % 3 === 0;
+    // The painted map keeps one roof in two free of a chimney: a flue on nearly every house cluttered the drawing.
+    if (compact && !skylight && (seed >>> 12) & 1) return;
     const onPan = ([xx, yy]: BuildingVector, height: number): BuildingVector => [xx, yy, h(xx, yy) + height];
-    const [a, b, c, d0] = corners.map(point => onPan(point, compact ? 0.1 : 0.018));
-    quad(a, b, c, d0, compact && skylight ? 'city3d:detail:skylight-frame@d9c9ad' : metal);
-    if (skylight) {
-      const pane = (u: number, v: number): BuildingVector => onPan(p(u, v, 0), 0.18);
-      quad(pane(-0.52, -0.4), pane(0.52, -0.4), pane(0.52, 0.4), pane(-0.52, 0.4), 'city3d:detail:skylight@415360');
-      return;
-    }
+    const lid = (z: number, material: string): void => {
+      const [a, b, c, d0] = corners.map(point => onPan(point, z));
+      quad(a, b, c, d0, material);
+    };
+    // A compact fitting is one outlined shape seen from above (a skylight pane, a chimney cap): nested frames, flashing
+    // and flue openings would close up into a dark blot at map scale.
+    if (skylight) return lid(0.1, 'city3d:detail:skylight@415360');
+    if (!compact) lid(0.018, metal);
     const high = Math.max(...corners.map(([xx, yy]) => h(xx, yy) - base)) + 0.71 + (seed % 4) * 0.12;
     const body = seed & 1 ? 'city3d:detail:chimney@926a53' : 'city3d:detail:chimney@a78c72';
     box(p, w - 0.082, d - 0.075, Math.min(...corners.map(([xx, yy]) => h(xx, yy) - base)) - 0.02, high, body, quad);
     box(p, w - 0.036, d - 0.028, high, high + 0.13, compact ? 'city3d:detail:chimney-cap@dfc6a5' : 'city3d:detail:chimney-cap@967b64', quad);
-    const opening = high + (compact ? 0.21 : 0.135);
-    quad(p(-w * 0.51, -d * 0.44, opening), p(w * 0.51, -d * 0.44, opening), p(w * 0.51, d * 0.44, opening), p(-w * 0.51, d * 0.44, opening), soot);
+    if (!compact) quad(p(-w * 0.51, -d * 0.44, high + 0.135), p(w * 0.51, -d * 0.44, high + 0.135), p(w * 0.51, d * 0.44, high + 0.135), p(-w * 0.51, d * 0.44, high + 0.135), soot);
   }
 }
 

@@ -12,7 +12,8 @@ export interface CityPaletteLook {
   engravedPlan?: { ink: TownInk; snow: typeof parchmentTownSnow; wall: typeof parchmentWallTones };
   flatInk?: { wall: typeof parchmentWallTones; block: string; parcel: string };
   stoneWall?: typeof parchmentWallTones & { plainCap?: true; curtainWidth?: number; fineCrenels?: true };
-  street?: Readonly<{ fill: string; casing: string; casingAlpha: number; casingPx?: number; casingFeatherPx?: number }>;
+  /** `grain`: amplitude of a faint world-fixed mottle on the street bed. */
+  street?: Readonly<{ fill: string; casing: string; casingAlpha: number; casingPx?: number; casingFeatherPx?: number; grain?: number }>;
   planRoofsAtOverview?: true;
   moat: { water: string; edge: string; dam: string; earth?: string };
   glacis: { fill: string; fillAlpha: number; edge: string; edgeAlpha: number };
@@ -24,11 +25,14 @@ export interface CityPaletteLook {
   roofRelief?: number;
   roofShadeFloor?: number;
   roofPigments?: readonly [string, ...string[]];
-  roofInk?: Readonly<{ color: string; alpha: number; widthPx: number }>;
+  roofGrain?: number;
+  roofInk?: Readonly<{ color: string; alpha: number; widthPx: number; innerWidthPx?: number; outerWidthPx?: number }>;
+  buildingValue?: number;
   houseInset?: number;
-  houseShadows?: number;
-  roofFittings?: true;
-  yardTrees?: true;
+  houseShadows?: Readonly<{ opacity: number; lengthScale: number }>;
+  /** Roof fittings drawn as their roof's paint times these values, outlined by the roof ink. */
+  roofFittings?: Readonly<{ chimney: number; skylight: number }>;
+  yardTrees?: Readonly<{ radiusScale: number }>;
   snowBreakup?: number;
   streetPalette?: CityPalette;
   nightStreet: string;

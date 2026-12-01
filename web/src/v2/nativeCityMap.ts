@@ -1,19 +1,12 @@
-import { cityPaletteLook } from '../render/style/cityPalette';
 /** Retained towns for the V2 compositor. */
-import { STYLE_SPECS } from '../render/style';
 import type { World } from '../gen/types';
-import type { View } from '../render/view';
 import type { ExportLayers } from '../render/exportLayers';
-import { viewRect } from '../render/view';
-import { buildCityBuildings, buildCityScene, cityGroundSubjects, drawCitySteps, type Box, type CityBuilding, type CityBuildings, type CityFrameStats, type CityLayers, type CityLod, type CityScene } from '../render/cityCanvas';
+import { buildCityBuildings } from '../render/city/model/buildings';
+import { buildCityScene, cityGroundSubjects } from '../render/city/model/scene';
+import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '../render/city/model/contract';
 import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
 import { LiveCrownCells, type CityCanopy } from '../render/cityGrove';
 import { usesNativeHouseRenderer } from '../render/cityContract';
-import { UrbanBuildingLodRenderer, type BuildingRenderMetrics, type BuildingViewport } from '../render/urbanBuildingLod';
-import { coverLayer, layerPattern, materialImagesNow, roofCourseDirection, type MaterialImages } from '../render/buildingMaterials';
-import type { UrbanBuildingAppearance } from '../render/urbanBuildingStyle';
-import { cityBuildingAppearance, cityDrawOptions, finishCityFrame } from '../render/cityDrawOptions';
-import type { HouseMaterial, Surface } from '../../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { LotEnclosure } from '../../../rust/bridge/urban';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
@@ -24,47 +17,14 @@ import { nativeCitiesOf, nativeCityRecords } from './nativeProducts';
 import { cityGroundOf, type RustTownSnapshot } from './rustUrban';
 import { buildCityBuildingsParallel, clipCityGroundAhead, releaseCityBuildingWorkers } from '../render/cityBuildingsParallel';
 import { cityGroundFor } from '../render/cityGround';
-import { activityScene, activitySitesOf, drawInstallations } from './activitySites';
+import { activityGround, activityScene, activitySitesOf } from './activitySites';
 import type { LiveCityEnv, LiveLayer } from '../render/live/contract';
 import { createLiveCityLayer } from '../render/city/live/townLayer';
 import type { LiveCityLayer, LiveCityTowns } from '../render/city/live/contract';
 import { countWork } from '../render/workCount';
 import { updateYardEnclosures } from '../render/cityLotEnclosures';
-import { FixedTownRaster, fixedTownRasterLayer, type TownRasterTile } from '../render/city/canvas/fixedTownRaster';
-import { SpatialBins } from '../render/city/model/geometry';
+import { shapeBox, SpatialBins } from '../render/city/model/geometry';
 
-export interface NativeCityMapStats {
-  native: boolean;
-  cities: number;
-  layouts: number;
-  buildings: number;
-  visibleBuildings: number;
-  lod?: CityLod;
-  renderer: 'canvas2d' | 'webgl2';
-  /** Why Canvas 2D drew the plan (null: WebGL2 drew it). */
-  reason?: string | null;
-  drawCalls?: number;
-  /** This draw submitted a city layer to the destination. */
-  submitted: boolean;
-  pending: boolean;
-  ms: number;
-  /** Stepwise mode: Canvas work of the last complete repaint of the town layer (0 before the first one). */
-  paintMs?: number;
-  materialFaces: number;
-  frames: CityFrameStats[];
-  houses: BuildingRenderMetrics[];
-}
-/** Painted by each city plan between its streets and its buildings; `mpp` is world units per screen pixel. */
-export interface NativeCityHooks {
-  beforeBuildings?(ctx: CanvasRenderingContext2D, scene: CityScene, frame: { viewport: Box; mpp: number }): void;
-  /** The rivers the map draws under the towns (`riverSegments` layout): town ground and streets stay off them. */
-  water?(): Float32Array | undefined;
-  /** Canvas 2D town: puts the map's water back over the town ground and streets, before quays and bridges. */
-  waterAbove?(ctx: CanvasRenderingContext2D, box: Box, over?: () => void): void;
-}
-/** `content`: what the towns show changed (textures arrived, a mesh was uploaded); `progress`: the stepwise layer of the
- * current view is complete, the same frame can now be composed exactly. */
-export type NativeCityInvalidation = 'content' | 'progress';
 export interface NativeCityMap {
   /** The city plans (activity sites included), for the semantic district layer. */
   scenes(): readonly CityScene[];
@@ -80,9 +40,7 @@ export interface NativeCityMap {
 interface Entry {
   plan: CityScene;
   buildings: CityBuildings;
-  /** Native house plans (houses crate); city volumes have none and draw as plan silhouettes. */
-  houses?: () => UrbanBuildingLodRenderer;
-  materials: ReadonlyMap<string, HouseMaterial>;
+  housePlans: boolean;
   refused: ReadonlySet<string>;
   canopyBuildings?: readonly PlacedBuilding[];
   /** Very large towns: `buildings` is the view's tier, the items without roofs (`base`) or the cached detail of the visible tiles. */
@@ -113,6 +71,7 @@ function largeTownBuildings(entry: Entry, viewport: Box, mpp: number): CityBuild
           .map(i => large.base.items[i].building),
       },
       entry.plan,
+      { native: entry.housePlans },
     );
     // The snow line is the mean ground of the whole town, not of the visible subset.
     for (const item of detail.items) {
@@ -126,63 +85,7 @@ function largeTownBuildings(entry: Entry, viewport: Box, mpp: number): CityBuild
   }
   return detail;
 }
-interface MaterialFace {
-  path: Path2D;
-  layer: number;
-  angle: number;
-  z: number;
-}
-interface MaterialGeometry {
-  faces: MaterialFace[];
-  outline: Path2D;
-}
-type LayerCanvas = HTMLCanvasElement | OffscreenCanvas;
 const EMPTY_LAYERS = Object.fromEntries(Object.keys(DEFAULT_LAYERS).map(key => [key, false])) as unknown as CityLayers;
-
-function canvas(width: number, height: number): LayerCanvas | undefined {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
-  if (typeof document !== 'undefined') return Object.assign(document.createElement('canvas'), { width, height });
-  return undefined;
-}
-function surfacePath(surface: Surface): Path2D {
-  const path = new Path2D();
-  for (const polygon of surface)
-    for (const ring of [polygon.outer, ...polygon.holes]) {
-      if (ring.length < 3) continue;
-      path.moveTo(ring[0].x, ring[0].y);
-      for (let i = 1; i < ring.length; i++) path.lineTo(ring[i].x, ring[i].y);
-      path.closePath();
-    }
-  return path;
-}
-/** Exact ids are preferred. Native catalogue patterns supply only known atlas
- * families; an unknown material keeps the existing native material colour. */
-function materialLayer(id: string | undefined, materials: ReadonlyMap<string, HouseMaterial>): number {
-  const key = id?.replace(/^city3d:cover:/, '');
-  const exact = coverLayer(key);
-  return exact >= 0 ? exact : coverLayer(id && materials.get(id)?.pattern);
-}
-function materialFaces(building: PlacedBuilding, materials: ReadonlyMap<string, HouseMaterial>): MaterialFace[] {
-  const faces: MaterialFace[] = [];
-  for (const volume of building.volumes ?? []) {
-    const mesh = volume.roof_mesh;
-    for (const face of mesh?.faces ?? []) {
-      if (face.normal[2] <= 0.08 || face.vertices.length < 3) continue;
-      const points = face.vertices.map(index => mesh!.vertices[index]);
-      if (points.some(point => !point || !Number.isFinite(point.x) || !Number.isFinite(point.y))) continue;
-      const layer = materialLayer(face.material || volume.materials?.cladding, materials);
-      if (layer < 0) continue;
-      const angle = roofCourseDirection(face.normal, volume.footprint[0]?.outer ?? points) - Math.PI / 2;
-      faces.push({ path: surfacePath([{ outer: points, holes: [] }]), layer, angle, z: Math.max(...points.map(point => point.z)) });
-    }
-  }
-  if (!faces.length) {
-    const layer = materialLayer(building.volumes?.[0]?.materials.cladding, materials);
-    const surface = building.roof_footprint.length ? building.roof_footprint : building.footprint;
-    if (layer >= 0) faces.push({ path: surfacePath(surface), layer, angle: roofCourseDirection([0, 0], surface[0]?.outer ?? []) - Math.PI / 2, z: building.ground_z_m });
-  }
-  return faces.sort((a, b) => a.z - b.z);
-}
 
 /** Plans and city volumes of a world's native towns, built before the map (`createNativeCityMapAsync` spreads the
  * volumes over workers; `createNativeCityMap` builds whatever is missing on this thread). */
@@ -215,7 +118,7 @@ function cityPlans(world: World): CityScene[] {
  * some towns changed (a local edit keeps the others' snapshots, localEditIntern.ts) prepares those towns only. */
 const preparedTowns = new WeakMap<RustTownSnapshot, { raster: object | undefined; roofs: boolean; plan: CityScene; buildings: CityBuildings | undefined }>();
 /** `createNativeCityMap` with the city volumes of the unedited native towns built over workers (same result). */
-export async function createNativeCityMapAsync(world: World, onInvalidate: (kind: NativeCityInvalidation) => void, deferRoofs = false, streetFilter?: PreparedCities['streetFilter']): Promise<NativeCityMap> {
+export async function createNativeCityMapAsync(world: World, deferRoofs = false, streetFilter?: PreparedCities['streetFilter']): Promise<NativeCityMap> {
   const cities = nativeCitiesOf(world),
     raster = cities.length ? cityGroundOf(world) : undefined,
     roofs = (city: RustTownSnapshot): boolean => !deferRoofs && !largeTown(city);
@@ -248,7 +151,7 @@ export async function createNativeCityMapAsync(world: World, onInvalidate: (kind
   } finally {
     releaseCityBuildingWorkers();
   }
-  return createNativeCityMap(world, onInvalidate, { plans, buildings, deferRoofs, streetFilter });
+  return createNativeCityMap(world, { plans, buildings, deferRoofs, streetFilter });
 }
 /** The activity sites' plan and buildings, by their scene (kept while the sites are: a local edit of a town keeps them). */
 const preparedSites = new WeakMap<object, { roofs: boolean; plan: CityScene; base: CityBuildings }>();
@@ -260,14 +163,8 @@ interface LiveBinding {
   activities?: object;
   planMerge?: PlanMerge;
   crownCells?: { revision: number; towns: Map<string, LiveCrownCells> };
-  regular: LiveCityLayer;
-  layer: LiveLayer;
-  disposed: boolean;
-  /** The layer drawing for the current look: the town layer, or the holding map's cadastre raster layer. */
-  active(): LiveLayer | undefined;
-  fixed?: LiveLayer;
-  release?(): void;
-  park?(): void;
+  layer: LiveCityLayer;
+  owner: Set<LiveCityLayer>;
 }
 const liveBindings = new WeakMap<LiveLayer, LiveBinding>();
 const objectIds = new WeakMap<object, number>();
@@ -278,25 +175,11 @@ const idOf = (value: object | undefined): number => {
   if (!id) objectIds.set(value, (id = ++objectSeq));
   return id;
 };
-export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCityInvalidation) => void, prepared?: PreparedCities): NativeCityMap {
+export function createNativeCityMap(world: World, prepared?: PreparedCities): NativeCityMap {
   countWork('town.map');
-  let disposed = false,
-    queued = false;
+  let disposed = false;
   const cities = nativeCitiesOf(world),
     plans = prepared?.plans ?? cityPlans(world);
-  const houseRenderers = new Set<UrbanBuildingLodRenderer>();
-  function canvasHouses(source: (typeof cities)[number]['scene']): Entry['houses'] {
-    if (!source || !usesNativeHouseRenderer(source)) return undefined;
-    let renderer: UrbanBuildingLodRenderer | undefined;
-    return () => {
-      if (!renderer) {
-        countWork('town.canvasHouseRenderer');
-        renderer = new UrbanBuildingLodRenderer(source);
-        houseRenderers.add(renderer);
-      }
-      return renderer;
-    };
-  }
   const streetFilter = prepared?.streetFilter;
   const entries: Entry[] = cities.map((city, i) => {
     let plan = plans[i];
@@ -311,94 +194,32 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
       plan = { ...plan, streets, bins: { ...plan.bins, streets: streetBins } };
     }
     const ready = prepared?.buildings[i];
-    const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false }), detail: new Map<string, CityBuildings>() } : undefined;
+    const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false, native: usesNativeHouseRenderer(city.scene) }), detail: new Map<string, CityBuildings>() } : undefined;
     return {
       plan,
       canopyBuildings: city.scene?.buildings,
-      buildings: large?.base ?? ready ?? buildCityBuildings(city.scene, plan),
+      buildings: large?.base ?? ready ?? buildCityBuildings(city.scene, plan, { native: usesNativeHouseRenderer(city.scene) }),
       ...(large ? { large } : {}),
-      houses: canvasHouses(city.scene),
-      materials: new Map((city.scene?.materials ?? []).map(material => [material.id, material])),
+      housePlans: usesNativeHouseRenderer(city.scene),
       refused: new Set(city.scene?.refusals.map(refusal => refusal.parcel_id)),
     };
   });
   // Activity sites (mills, quarries…) outside the towns: their buildings only, no plan.
-  const activities = activityScene(world),
-    sites = activitySitesOf(world);
+  const activities = activityScene(world);
   if (activities) {
     const roofs = !prepared?.deferRoofs,
       hit = preparedSites.get(activities),
       { plan, base } = hit?.roofs === roofs ? hit : { plan: buildCityScene([], []), base: undefined };
-    const ready = base ?? buildCityBuildings(activities, plan, { roofs });
+    const ready = base ?? buildCityBuildings(activities, plan, { roofs, native: usesNativeHouseRenderer(activities) });
+    if (!plan.activityGround) {
+      plan.activityGround = activityGround(activitySitesOf(world));
+      const boxes = [...ready.bins.boxes, ...plan.activityGround.map(item => shapeBox(item.shape))];
+      if (boxes.length) plan.extent = boxes.reduce((all, b) => ({ minX: Math.min(all.minX, b.minX), minY: Math.min(all.minY, b.minY), maxX: Math.max(all.maxX, b.maxX), maxY: Math.max(all.maxY, b.maxY) }));
+    }
     preparedSites.set(activities, { roofs, plan, base: ready });
-    entries.push({
-      plan,
-      canopyBuildings: activities.buildings,
-      buildings: ready,
-      large: prepared?.deferRoofs ? { base: ready, detail: new Map() } : undefined,
-      houses: canvasHouses(activities),
-      materials: new Map((activities.materials ?? []).map(material => [material.id, material])),
-      refused: new Set(),
-    });
+    entries.push({ plan, canopyBuildings: activities.buildings, buildings: ready, large: prepared?.deferRoofs ? { base: ready, detail: new Map() } : undefined, housePlans: usesNativeHouseRenderer(activities), refused: new Set() });
   }
   const textScenes = entries.map(entry => entry.plan);
-  const layouts = entries.reduce((count, entry) => count + entry.plan.layouts.length, 0);
-  const buildings = entries.reduce((count, entry) => count + entry.buildings.items.length, 0);
-  // Bounded, display-only geometry. Retained native meshes and plan objects are
-  // read, never copied into generated geometry or mutated.
-  const textures = new Map<PlacedBuilding, MaterialGeometry>();
-  /** Bumped whenever the towns may paint differently for the same frame: a kept stepwise layer is then stale. */
-  let contentRevision = 0;
-  const invalidate = (): void => {
-    contentRevision++;
-    if (disposed || queued) return;
-    queued = true;
-    queueMicrotask(() => {
-      queued = false;
-      if (!disposed) onInvalidate('content');
-    });
-  };
-  function textureRoofs(ctx: CanvasRenderingContext2D, entry: Entry, viewport: BuildingViewport, mpp: number, appearance: UrbanBuildingAppearance, images: MaterialImages): number {
-    if (typeof Path2D === 'undefined' || appearance.style === 'silhouette' || appearance.diagnostic !== 'none' || mpp > 2.2) return 0;
-    let painted = 0,
-      candidates = 0;
-    ctx.save();
-    try {
-      ctx.beginPath();
-      ctx.rect(viewport.minX, viewport.minY, viewport.maxX - viewport.minX, viewport.maxY - viewport.minY);
-      ctx.clip();
-      // The shared 2D material atlas adds grain over the native facet lighting.
-      // Normal-mapped wall lighting remains the perspective renderer's job.
-      ctx.globalCompositeOperation = 'soft-light';
-      ctx.globalAlpha = 0.28;
-      for (const visible of entry.houses?.().query(viewport, mpp, appearance).visible ?? []) {
-        if (visible.lod === 'silhouette' || candidates++ >= 128) continue;
-        const building = visible.building;
-        let geometry = textures.get(building);
-        if (!geometry) {
-          geometry = { faces: materialFaces(building, entry.materials), outline: surfacePath(building.roof_footprint.length ? building.roof_footprint : building.footprint) };
-          textures.set(building, geometry);
-          if (textures.size > 512) textures.delete(textures.keys().next().value!);
-        }
-        // Roof overhangs/courts retain the exact native footprint holes.
-        ctx.save();
-        ctx.clip(geometry.outline, 'evenodd');
-        for (const face of geometry.faces) {
-          const pattern = layerPattern(ctx, images, face.layer, face.angle);
-          if (pattern) {
-            ctx.fillStyle = pattern;
-            ctx.fill(face.path, 'evenodd');
-            painted++;
-          }
-        }
-        ctx.restore();
-      }
-    } finally {
-      ctx.restore();
-    }
-    return painted;
-  }
-  type TownFrame = { view: View; w: number; h: number; dpr: number; appearance: ResolvedAppearance; visibility: Partial<ExportLayers>; hooks?: NativeCityHooks; lod: CityLod; rasterTown: number };
   const townLayers = (appearance: ResolvedAppearance, visibility: Partial<ExportLayers>): CityLayers => {
     // The map style's plan policy is already folded into city.layers.
     const requestedLayers = appearance.city.layers;
@@ -408,124 +229,8 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
       ...(visibility.water !== false && appearance.composition.networks.water.visible ? {} : { waterways: false }),
     };
   };
-  const newStats = (): NativeCityMapStats => ({ native: entries.length > 0, cities: entries.length, layouts, buildings, visibleBuildings: 0, renderer: 'canvas2d', submitted: false, pending: false, ms: 0, materialFaces: 0, frames: [], houses: [] });
-  /** Paints every town of a frame into `ctx` (the frame's device pixels), in resumable steps: the same Canvas calls in
-   * the same order whether they run at once (captures, exports, opaque towns: `drawCity`) or, `resumable`, over
-   * several tasks (the stepwise mode: `drawCitySteps`, the same function with pauses). */
-  function* paintSteps(ctx: CanvasRenderingContext2D, f: TownFrame, stats: NativeCityMapStats): Generator<void, void> {
-    countWork('town.canvasPlanPaint');
-    const { view, w, h, dpr, appearance, visibility, hooks, lod } = f,
-      city = appearance.city;
-    const viewport = viewRect(view, w, h),
-      mpp = 1 / view.scale;
-    const palette = city.palette,
-      buildingAppearance: UrbanBuildingAppearance = cityBuildingAppearance(appearance);
-    const layers = townLayers(appearance, visibility);
-    const painted = city.painted,
-      textured = city.textured;
-    const images = textured && !cityPaletteLook(palette).monochrome ? materialImagesNow(invalidate) : undefined;
-    const buildingsVisible = visibility.city !== false && city.visible;
-    ctx.save();
-    try {
-      ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, (w / 2 - view.cx * view.scale) * dpr, (h / 2 - view.cy * view.scale) * dpr);
-      // Activity / node installations: flat ground under every building.
-      if (buildingsVisible && !STYLE_SPECS[appearance.composition.recipe.ground.look].hideInstallations) drawInstallations(ctx, sites, viewport, mpp, !cityPaletteLook(palette).monochrome);
-      for (const entry of entries) {
-        if (entries[f.rasterTown] !== entry) continue;
-        const options = cityDrawOptions({
-          appearance,
-          city,
-          frame: { viewport, mpp, dpr },
-          lod,
-          layers,
-          labelsAllowed: visibility.labels !== false,
-          buildingAppearance,
-          page: {
-            buildings: entry.buildings,
-            farBuildings: entry.large?.base,
-            buildingsVisible: buildingsVisible,
-            onTexturesReady: invalidate,
-            refusedParcels: buildingAppearance.diagnostic === 'access' ? entry.refused : undefined,
-            beforeBuildings: visibility.city !== false && hooks?.beforeBuildings ? hookCtx => hooks.beforeBuildings!(hookCtx, entry.plan, { viewport, mpp }) : undefined,
-            waterAbove: hooks?.waterAbove ? (hookCtx, box, over) => hooks.waterAbove!(hookCtx, box, over) : undefined,
-            renderer: entry.houses
-              ? {
-                  draw(houseCtx, options) {
-                    const metrics = entry.houses!().draw(houseCtx, { ...options, painted });
-                    stats.houses.push(metrics);
-                    stats.visibleBuildings += metrics.visibleBuildings;
-                    if (images) stats.materialFaces += textureRoofs(houseCtx, entry, viewport, mpp, buildingAppearance, images);
-                    return metrics;
-                  },
-                }
-              : undefined,
-          },
-        });
-        const frame = yield* drawCitySteps(ctx, entry.plan, options);
-        finishCityFrame(ctx, entry.plan, entry.canopyBuildings, { viewport, mpp, view: city.view, palette, visible: buildingsVisible, diagnostic: buildingAppearance.diagnostic, night: !!buildingAppearance.lightsOn, streets: layers.streets });
-        stats.frames.push(frame);
-        stats.pending ||= frame.pending;
-        if (!entry.houses || city.view !== 'buildings' || buildingAppearance.style === 'silhouette') stats.visibleBuildings += frame.buildings;
-        // City volumes drawn by WebGL2: counted from the plan bins (drawCity painted none of them).
-        yield;
-      }
-    } finally {
-      ctx.restore();
-    }
-  }
-
-  const cadastreRaster = new FixedTownRaster(canvas);
-  const usesFixedTownRaster = (appearance: ResolvedAppearance): boolean => !!STYLE_SPECS[appearance.composition.recipe.ground.look].fixedTownRaster;
-  function ensureCadastre(appearance: ResolvedAppearance, visibility: Partial<ExportLayers>, water?: Float32Array): void {
-    cadastreRaster.ensure(
-      `${contentRevision}|${JSON.stringify(appearance.city)}|${JSON.stringify(appearance.palette.colors)}|${JSON.stringify(appearance.composition.networks)}|${JSON.stringify(visibility)}|${idOf(water)}`,
-      entries.map(e => e.plan.extent),
-    );
-  }
-  function paintCadastre(appearance: ResolvedAppearance, visibility: Partial<ExportLayers>, hooks?: NativeCityHooks, budget = Infinity): boolean {
-    ensureCadastre(appearance, visibility, hooks?.water?.());
-    return cadastreRaster.work(
-      (ctx, t: TownRasterTile) => paintSteps(ctx, { view: { cx: (t.rect.minX + t.rect.maxX) / 2, cy: (t.rect.minY + t.rect.maxY) / 2, scale: t.scale }, w: t.canvas.width, h: t.canvas.height, dpr: 1, appearance, visibility, hooks, lod: 'close', rasterTown: t.town }, newStats()),
-      budget,
-    );
-  }
-
-  // Live compositor layers (render/city/live/townLayer.ts). They share the merged plan of the GL path and keep their own
-  // tier of the very large towns: the merged buildings of the tiers last handed out, reused while no tier changes.
-  const liveLayers = new Set<LiveLayer>();
-  /** This map takes a live layer: its own cadastre raster layer, what `release` (another map adopts the layer, or
-   * the layer is disposed) and `park` (this map is disposed) undo. */
-  function holdLive(binding: LiveBinding, env: LiveCityEnv): void {
-    const fixed = fixedTownRasterLayer(
-      binding.gl,
-      cadastreRaster,
-      budget => paintCadastre(env.appearance(), env.visibility() ?? {}, { water: env.water }, budget),
-      () => env.appearance().city.opacity,
-    );
-    binding.fixed = fixed;
-    binding.active = () => {
-      const appearance = env.appearance();
-      if (!usesFixedTownRaster(appearance)) return binding.regular;
-      ensureCadastre(appearance, env.visibility() ?? {}, env.water?.());
-      return fixed;
-    };
-    binding.release = () => {
-      liveLayers.delete(binding.layer);
-      fixed.dispose();
-      binding.fixed = binding.release = binding.park = undefined;
-      // Until another map holds it: the town layer alone, no cadastre raster (that look waits for the next map).
-      binding.active = () => (usesFixedTownRaster(env.appearance()) ? undefined : binding.regular);
-    };
-    binding.park = () => {
-      binding.release?.();
-      binding.regular.retarget(undefined);
-    };
-    liveLayers.add(binding.layer);
-  }
+  const liveLayers = new Set<LiveCityLayer>();
   let liveTier: { parts: (CityBuildings | undefined)[]; merged: BuildingSet } | undefined, liveRefused: ReadonlySet<string> | undefined;
-  // The live scene also holds the towns and activity sites drawn by the native house renderer (entry.houses), as their
-  // city volumes (entry.buildings: massing silhouettes with roof pans and cast shadows, built with the entry): the
-  // plan path leaves them to the house renderer, which only Canvas 2D runs.
   const liveParts = (parts: readonly (CityBuildings | undefined)[]) => entries.map((entry, i) => ({ plan: entry.plan, buildings: parts[i] }));
   const sameParts = (parts: readonly (CityBuildings | undefined)[]): boolean => !!liveTier && liveTier.parts.length === parts.length && liveTier.parts.every((part, i) => part === parts[i]);
   function liveMerged(parts: (CityBuildings | undefined)[]): BuildingSet {
@@ -544,15 +249,13 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     }
     return (volumeLots ??= lots);
   }
-  /** The live scene in resumable steps (a few milliseconds each): the merged plan made once (the GL path's, or the plan
-   * of the city-volume looks), then every entry's buildings for the looks that draw them. The exact draw may build its
-   * plan meanwhile; the first one made is kept, and both building tiers share it. */
+  /** Both building tiers share the merged plan and its derived enclosures. */
   let volumePlan: CityScene | undefined;
   let liveBinding: LiveBinding | undefined;
   function* liveSceneSteps(planOnly = false): Generator<void, { plan: CityScene; buildings?: BuildingSet }> {
-    if (planOnly) yield* lotEnclosureSteps();
+    yield* lotEnclosureSteps();
     if (!volumePlan) {
-      const plans = entries.filter(e => e.plan.layouts.length || e.plan.footprint.length || e.plan.blocks.length || e.plan.parcels.length || e.plan.streets.length || e.plan.walls.length);
+      const plans = entries.filter(e => e.plan.layouts.length || e.plan.footprint.length || e.plan.blocks.length || e.plan.parcels.length || e.plan.streets.length || e.plan.walls.length || e.plan.activityGround?.length);
       const merged = yield* mergePlanGeometrySteps(
         plans.map(e => e.plan),
         liveBinding?.planMerge,
@@ -565,10 +268,9 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
     if (!sameParts(parts)) liveTier = { parts, merged: groupBuildings(liveParts(parts)) };
     return { plan: volumePlan, buildings: liveTier!.merged };
   }
-  /** Towns with a far raster on satellite grounds (drawCitySteps `farTown`: not the house-renderer ones), with the whole
-   * town's buildings as the exact draw hands them to drawFarTown. */
+  /** Satellite overview silhouettes use the whole town's buildings. */
   let liveFarTowns: { plan: CityScene; buildings: CityBuildings }[] | undefined;
-  const farTowns = () => (liveFarTowns ??= entries.filter(entry => !entry.houses).map(entry => ({ plan: entry.plan, buildings: entry.large?.base ?? entry.buildings })));
+  const farTowns = () => (liveFarTowns ??= entries.filter(entry => !entry.housePlans).map(entry => ({ plan: entry.plan, buildings: entry.large?.base ?? entry.buildings })));
   /** Every town's whole buildings, for the live layer's night lights. */
   let liveHouses: CityBuildings[] | undefined;
   const houses = () => (liveHouses ??= entries.map(entry => entry.large?.base ?? entry.buildings));
@@ -619,66 +321,38 @@ export function createNativeCityMap(world: World, onInvalidate: (kind: NativeCit
         farTowns,
         houses,
         refused: () => (liveRefused ??= new Set(entries.flatMap(entry => [...entry.refused]))),
-        sites: () => sites.length > 0,
-        housePlans: () => entries.some(entry => !!entry.houses),
       };
       // A map made again for the same terrain (a local edit): the previous map's layer takes these towns and keeps
       // its programs and GPU data (townLayer.ts retarget). Same object: the compositor keeps it installed.
       const held = previous && liveBindings.get(previous);
-      if (held && !held.disposed && held.gl === context && held.world.terrain === world.terrain) {
+      if (held && !held.layer.disposed && held.gl === context && held.world.terrain === world.terrain) {
         const rects = localEditRegions(held.world, world);
         if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: idOf(held.world), rects };
         held.world = world;
         held.activities = activities;
-        held.release?.();
-        held.regular.retarget(towns);
+        held.owner.delete(held.layer);
+        held.owner = liveLayers;
+        held.layer.retarget(towns);
         liveBinding = held;
-        holdLive(held, env);
-        return held.layer;
+      } else {
+        const layer = createLiveCityLayer(context, env, towns);
+        liveBinding = { gl: context, world, activities, layer, owner: liveLayers };
+        liveBindings.set(layer, liveBinding);
       }
-      const binding: LiveBinding = { gl: context, world, activities, regular: createLiveCityLayer(context, env, towns), disposed: false, active: () => undefined, layer: undefined! };
-      const active = (): LiveLayer | undefined => binding.active();
-      binding.layer = {
-        name: 'city',
-        isolated: true,
-        opacity: () => active()?.opacity?.() ?? 1,
-        ready: frame => active()?.ready(frame) ?? false,
-        restExact: frame => active()?.restExact?.(frame) ?? false,
-        draw: frame => active()?.draw(frame),
-        work: (budget, frame) => active()?.work?.(budget, frame) ?? false,
-        invalidate: () => binding.regular.invalidate?.(),
-        lookChanged: () => binding.regular.lookChanged?.(),
-        contextLost: () => {
-          binding.regular.contextLost?.();
-          binding.fixed?.contextLost?.();
-        },
-        drape: { revision: () => active()?.drape?.revision() ?? 0, ready: c => active()?.drape?.ready(c) ?? true, paint: c => active()?.drape?.paint(c) },
-        stats: () => active()?.stats?.() ?? { drawCalls: 0, triangles: 0, ms: 0 },
-        dispose: () => {
-          binding.disposed = true;
-          binding.release?.();
-          binding.regular.dispose();
-        },
-      };
-      liveBindings.set(binding.layer, binding);
-      liveBinding = binding;
-      holdLive(binding, env);
-      return binding.layer;
+      liveLayers.add(liveBinding.layer);
+      return liveBinding.layer;
     },
     dispose() {
       if (disposed) return;
       // The layers this map holds are parked, not disposed: still installed, they draw these towns until the next map
       // adopts them (createLiveLayer `previous`) or the compositor replaces them.
-      for (const live of [...liveLayers]) liveBindings.get(live)?.park?.();
+      for (const live of liveLayers) if (!live.disposed) live.retarget(undefined);
+      liveLayers.clear();
       liveTier = undefined;
       liveRefused = undefined;
       liveFarTowns = liveHouses = undefined;
       disposed = true;
-      cadastreRaster.clear();
-      for (const renderer of houseRenderers) renderer.replaceScene({ buildings: [] });
-      houseRenderers.clear();
       entries.length = 0;
-      textures.clear();
     },
   };
 }

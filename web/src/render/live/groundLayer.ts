@@ -52,6 +52,27 @@ out vec4 outColor;
 flat in float vPerMetre; in vec2 vWorld; ${MATERIAL_LIGHT_GLSL}${MATERIAL_CAVE_LAMPS_GLSL}
 void main() { outColor = vec4(lightCavernTowns(lightMaterial(vUv, vPerMetre, vec3(0., 0., 1.)), vWorld) * vAlpha, vAlpha); }`;
 
+const CANOPY_MASK_VS = `#version 300 es
+uniform vec4 uBox, uUv;
+out vec2 vUv;
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  gl_Position = vec4(mix(uBox.xy, uBox.zw, corner), 0.0, 1.0);
+  vUv = mix(uUv.xy, uUv.zw, corner);
+}`;
+const CANOPY_MASK_FS = `#version 300 es
+precision highp float;
+uniform highp sampler2DArray uTiles;
+uniform int uLayer, uConstant;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  float side = float(textureSize(uTiles, 0).x);
+  vec2 uv = (vUv * (side - ${MATERIAL_TILE_GUTTER * 2}.0) + ${MATERIAL_TILE_GUTTER}.0) / side;
+  float canopy = uConstant == 1 ? texelFetch(uTiles, ivec3(0, 0, uLayer), 0).a : texture(uTiles, vec3(uv, float(uLayer))).a;
+  outColor = vec4(0.0, 0.0, 0.0, canopy);
+}`;
+
 interface Tile {
   tier: number;
   ix: number;
@@ -60,6 +81,7 @@ interface Tile {
   generation: number;
   constantPlanes?: number;
   source?: MaterialTileSource;
+  hasCanopy: boolean;
   used: number;
 }
 // The top view groups instances by page before expanding this mask into the layer attribute.
@@ -98,6 +120,7 @@ interface GlState {
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
   pages: WebGLTexture[];
   free: number[];
+  canopyMask?: { program: WebGLProgram; box: WebGLUniformLocation | null; uv: WebGLUniformLocation | null; layer: WebGLUniformLocation | null; constant: WebGLUniformLocation | null };
 }
 
 /** CSS colour -> 0..1 RGB components as written (no colour-space conversion, as the 2D canvas paints them). Hex and rgb() directly; anything else is normalized by
@@ -140,7 +163,7 @@ function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
   return program;
 }
 
-export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { covers(tilted: boolean): boolean } {
+export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void } {
   const pageBytes = MATERIAL_UPLOAD_BYTES * LAYERS;
   let state: GlState | undefined;
   /** Baked tiles only (slot >= 0), by tileKey. */
@@ -256,6 +279,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     cancelMaterialJobs();
     if (state && !gl.isContextLost()) {
       gl.deleteProgram(state.program);
+      if (state.canopyMask) gl.deleteProgram(state.canopyMask.program);
       gl.deleteVertexArray(state.vao);
       gl.deleteBuffer(state.instances);
       for (const page of state.pages) gl.deleteTexture(page);
@@ -528,7 +552,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     materialJobs.delete(key);
-    storeTile(key, existing, tier, ix, iy, slot, constants, job.source);
+    storeTile(key, existing, tier, ix, iy, slot, constants, job.source, job.planes[0]);
     if (root) {
       if (generation === replacementGeneration) retireMaterialRefinements(s, tilted);
       rootLight = job.light;
@@ -538,14 +562,73 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     return 'ok';
   }
 
-  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number, constantPlanes?: number, source?: MaterialTileSource): void {
+  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number, constantPlanes: number, source: MaterialTileSource | undefined, plane: MaterialPlane): void {
+    let hasCanopy = false;
+    for (let i = 3; i < plane.length; i += 4) {
+      if (!plane[i]) continue;
+      hasCanopy = true;
+      break;
+    }
     if (existing) {
-      // Replaced in place: no fade over its stale self; a tile of another look was not drawn, it fades in over its ancestor.
       existing.generation = generation;
       existing.constantPlanes = constantPlanes;
       existing.source = source;
-    } else tiles.set(key, { tier, ix, iy, slot, generation, constantPlanes, source, used: stamp });
+      existing.hasCanopy = hasCanopy;
+    } else tiles.set(key, { tier, ix, iy, slot, generation, constantPlanes, source, hasCanopy, used: stamp });
     tileRevision++;
+  }
+
+  /** Destination-out with the same canopy coverage that the ground material renders.
+   * Each rectangle reads a resident tile or its ancestor, with no transfer or readback. */
+  function eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void {
+    const s = state,
+      mask = s?.canopyMask;
+    if (!s || !mask || !(gridSize > 0) || !(width > 0 && height > 0)) return;
+    const minX = Math.max(0, viewport.minX, town.minX),
+      minY = Math.max(0, viewport.minY, town.minY);
+    const maxX = Math.min(gridSize, viewport.maxX, town.maxX),
+      maxY = Math.min(gridSize, viewport.maxY, town.maxY);
+    if (!(maxX > minX && maxY > minY)) return;
+    const density = width / (viewport.maxX - viewport.minX);
+    const tier = Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2(density / density0()))));
+    const span = gridSize / 2 ** tier,
+      sx = 2 / (viewport.maxX - viewport.minX),
+      sy = -2 / (viewport.maxY - viewport.minY);
+    let drawing = false;
+    for (let y = Math.floor(minY / span); y < Math.ceil(maxY / span); y++)
+      for (let x = Math.floor(minX / span); x < Math.ceil(maxX / span); x++) {
+        let t = tier,
+          px = x,
+          py = y,
+          tile: Tile | undefined;
+        for (; t >= 0; t--, px >>= 1, py >>= 1) {
+          const candidate = tiles.get(tileKey(t, px, py));
+          if (candidate && drawable(candidate)) {
+            tile = candidate;
+            break;
+          }
+        }
+        if (!tile?.hasCanopy) continue;
+        if (!drawing) {
+          gl.useProgram(mask.program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindVertexArray(null);
+          gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+          drawing = true;
+        }
+        const srcSpan = gridSize / 2 ** t;
+        const x0 = Math.max(minX, x * span),
+          x1 = Math.min(maxX, (x + 1) * span);
+        const y0 = Math.max(minY, y * span),
+          y1 = Math.min(maxY, (y + 1) * span);
+        gl.uniform4f(mask.box, -1 + (x0 - viewport.minX) * sx, 1 + (y0 - viewport.minY) * sy, -1 + (x1 - viewport.minX) * sx, 1 + (y1 - viewport.minY) * sy);
+        gl.uniform4f(mask.uv, x0 / srcSpan - px, y0 / srcSpan - py, x1 / srcSpan - px, y1 / srcSpan - py);
+        gl.uniform1i(mask.layer, tile.slot % LAYERS);
+        gl.uniform1i(mask.constant, (tile.constantPlanes ?? 0) & 1);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, s.pages[Math.floor(tile.slot / LAYERS)]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    if (drawing) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
   function noteMaterialFrame(frame: LiveFrame, draws: number): void {
@@ -684,15 +767,13 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   return {
     name: 'ground',
     covers,
+    eraseTownCanopy,
     materialLight,
     tilts: true,
 
     ready(frame: LiveFrame): boolean {
       return frame.width > 0 && covers(frame.camera.tilted);
     },
-
-    /** The tiles are the ground: a finer tile that arrives refines this picture, no other renderer replaces it. */
-    restExact: () => true,
 
     draw(frame: LiveFrame): void {
       const s = state;
@@ -833,6 +914,10 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       const s = ensure();
       if (!s) return false;
       if (size !== gridSize) resetTiles(size);
+      if (!s.canopyMask && options.townCanopy?.()) {
+        const program = compile(gl, CANOPY_MASK_VS, CANOPY_MASK_FS);
+        s.canopyMask = { program, box: gl.getUniformLocation(program, 'uBox'), uv: gl.getUniformLocation(program, 'uUv'), layer: gl.getUniformLocation(program, 'uLayer'), constant: gl.getUniformLocation(program, 'uConstant') };
+      }
       // A tilted frame shows up to 134 tiles of several tiers (tests/world.drapeBudget.test.ts) whatever the quality:
       // the light budget (96 tiles) would evict, as the camera moves, tiles a few frames from being shown again.
       if (frame) maxPages = pagesFor(frame.camera.tilted ? 'full' : frame.quality);

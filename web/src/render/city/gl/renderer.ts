@@ -1,3 +1,9 @@
+import { diagnosticKey, TownDiagnostics } from './diagnostics';
+import { roofSunKey } from '../../roofPlaneLight';
+import { planLineWidthPx } from '../planLook';
+import { buildingMarkColors, buildingMarkSteps, type BuildingMarkStrokes } from './buildingMarks';
+import { StreetBeds } from './streetBeds';
+import { roadGroundKey } from '../../roadStyle';
 /**
  * The GPU town renderer: the retained state of one town scene on one WebGL2 context and its lifecycle.
  *
@@ -13,7 +19,7 @@
 import { cityPaletteLook } from '../../style/cityPalette';
 import type { Point } from '../../../../../rust/bridge/urban';
 import { firstBuilding, sameBuildingTier, buildingById, type BuildingSet } from './buildingSet';
-import type { CityLod, CityScene } from '../model/contract';
+import type { CityLayers, CityLod, CityScene } from '../model/contract';
 import { selectCityLod } from '../levels';
 import { buildGardenStrokes, buildStreetStrokes, buildTowers, cityOrigin, fillMesh, packBuildingsSteps, packPlanSteps, runSteps, STROKE_STRIDE, type CityGlFillMesh, type CityGlFillSource, type CityGlStrokes } from '../../cityGlBuild';
 import { buildingColorsSteps, DEFAULT_LAYERS, gardenColors, planColorsSteps, planMaterialTable, roofMaterialTable, streetColorsSteps, streetMaterialTable, type CityGlDraws, type TownStyleState } from './styleTables';
@@ -21,7 +27,7 @@ import { SELECTION, gardenBedsShown } from '../look';
 import { YardStrokeBuilder, yardColors } from '../../cityGlYards';
 import type { YardBoundary } from '../../cityLotEnclosures';
 import { isBlended } from '../../groundBlend';
-import { roofSeasonKey } from '../../seasonPalette';
+import { mapLandSnowKey, roofSeasonKey } from '../../seasonPalette';
 import { loadMaterialImages, uploadMaterialArrays } from '../../buildingMaterials';
 import { cityWallDetails, cityWallColors, cityWallStrokes, createCityGlWalls, type CityGlWalls } from '../../cityWalls'; // walls hook (cityWalls.ts)
 import { CityGlDrawOptions, CityGlFrame, CityGlBuildStats, CityGlRenderer, CityGlSharedRenderer, CityGlCreateOptions } from './contract';
@@ -72,11 +78,15 @@ export function createCityGlRendererOn(gl: WebGL2RenderingContext, create: Pick<
  * wait for `upload()` instead of being uploaded when their build completes. */
 function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | OffscreenCanvas | undefined, create: CityGlCreateOptions, deferUpload: boolean): CityGlSharedRenderer {
   let fillP: Program, strokeP: Program, discP: Program, pavedP: Program, tfillP: Program, texturedP: Program, waterP: Program;
+  const streetBeds = new StreetBeds(gl);
+  const diagnostics = new TownDiagnostics(gl);
+  const streetLook = (o: CityGlDrawOptions) => (o.layers?.streets !== false && o.palette !== 'painted-map' ? o.live : undefined);
   let water: { source: Float32Array; vbo: WebGLBuffer; vao: WebGLVertexArrayObject; count: number } | undefined,
     streetCrossings = 0;
   // Textured materials: the albedo array (loaded lazily on the first textured draw) and the key of each uploaded material table.
   let albedoTex: WebGLTexture | undefined,
     albedoLoading = false,
+    albedoFailed = false,
     planMatKey = '',
     streetMatKey = '',
     builtMatKey = '';
@@ -96,6 +106,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     builtKey = '',
     draws: CityGlDraws | undefined,
     towerColors: [string, string] = ['#5a5248', '#2f2a24'];
+  let buildingMarks: { pack: StrokePack; shadows: number; ridges: number } | undefined;
+  let markStrokes: BuildingMarkStrokes | undefined;
   let selectionKey = '',
     lastLod: CityLod | undefined,
     generation = 0,
@@ -266,7 +278,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       key,
       function* (c) {
         const pc = yield* planColorsSteps(c.part.plan, c.mesh, style);
-        return { ...pc, extra: { hatch: pc.hatch } };
+        return { ...pc, extra: { hatch: pc.hatch, feather: pc.feather, edgeStyle: pc.edgeStyle } };
       },
       () => plan === pl,
     );
@@ -335,11 +347,20 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     }
     uploadedWalls = wallData;
     styleKey = selectionKey = planMatKey = '';
+    selection?.dispose();
+    selection = undefined;
     return performance.now() - t;
   }
   function uploadBuildings(): number {
     const t = performance.now();
     built = builtMesh ? pagesOn(builtMesh, built) : (built?.dispose(), undefined);
+    buildingMarks?.pack.dispose();
+    buildingMarks = undefined;
+    if (markStrokes) {
+      const pack = new StrokePack(gl, markStrokes.strokes);
+      pack.colors(buildingMarkColors, buildingMarkColors);
+      buildingMarks = { pack, shadows: markStrokes.shadows, ridges: markStrokes.ridges };
+    }
     builtKey = builtMatKey = '';
     return performance.now() - t;
   }
@@ -403,7 +424,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
   }
 
   /** Keys and style state of a draw: the plan tables depend on the level of detail, streets and buildings do not. */
-  function stateOf(o: CityGlDrawOptions, lod: CityLod) {
+  function buildStyleState(o: CityGlDrawOptions, lod: CityLod, seasonKey: string, roadKey: string) {
     const palette = o.palette ?? 'growth',
       layers = { ...DEFAULT_LAYERS, ...o.layers };
     const footprint = o.buildingStyle === 'silhouette';
@@ -424,13 +445,28 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       live: o.live,
     };
     const colorKey = o.colors ? JSON.stringify(o.colors) : '',
-      liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}:${o.live.night ? 1 : 0}` : '';
-    const key = JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, !!cityPaletteLook(palette).engravedPlan ? roofSeasonKey() : '']) + liveKey;
+      liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}:${o.live.night ? 1 : 0}:${o.live.cave ? 1 : 0}` : '';
+    const key =
+      JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, !!cityPaletteLook(palette).engravedPlan ? seasonKey : '', o.live?.urban, o.live?.survey, o.live?.activityGround]) + liveKey;
     const softStreets = !!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome),
-      sKey = `${palette}|${softStreets}|${colorKey}|${liveKey}`;
+      sKey = `${palette}|${softStreets}|${colorKey}|${liveKey}|${roadKey}`;
     // Each page keeps the tables of its own buildings: no building generation in the key.
-    const bKey = `${o.view}|${palette}|${style.diagnostic}|${o.buildingStyle}|${o.roof ?? ''}|${painted}|${colorKey}|${roofSeasonKey()}|${liveKey}`;
-    return { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey };
+    const bKey = `${o.view}|${palette}|${style.diagnostic}|${o.buildingStyle}|${o.roof ?? ''}|${painted}|${colorKey}|${seasonKey}|${liveKey}|${roofSunKey(o.live?.roofSun)}`;
+    return { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey, wallPaintKey: `${palette}|${Number(!!o.live?.night)}` };
+  }
+  const styleStates = new WeakMap<object, Map<string, { season: string; roads: string; state: ReturnType<typeof buildStyleState> }>>();
+  function stateOf(o: CityGlDrawOptions, lod: CityLod) {
+    const season = roofSeasonKey();
+    const roads = o.live?.roadLook === 'rendered' || o.live?.roadLook === 'natural' ? roadGroundKey() + '|' + mapLandSnowKey() : '';
+    if (!o.lookIdentity) return buildStyleState(o, lod, season, roads);
+    let states = styleStates.get(o.lookIdentity);
+    if (!states) styleStates.set(o.lookIdentity, (states = new Map()));
+    const key = o.layers?.lotEnclosureMeshes ? lod + ':drape' : lod;
+    const held = states.get(key);
+    if (held?.season === season && held.roads === roads) return held.state;
+    const state = buildStyleState(o, lod, season, roads);
+    states.set(key, { season, roads, state });
+    return state;
   }
   function* prepareStreets(s: CityScene, st: ReturnType<typeof stateOf>, o: CityGlDrawOptions) {
     if (streetKey !== st.sKey || streetPaintDirty.size) {
@@ -448,12 +484,45 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       streetKey = st.sKey;
       streetPaintDirty.clear();
     }
-    if (wallKey !== st.palette) {
-      const wc = cityWallColors(s, st.palette);
+    if (wallKey !== st.wallPaintKey) {
+      const wc = cityWallColors(s, st.palette, o.live?.night);
       walls?.colors(wc.outer, wc.inner);
       towerColors = wc.tower;
-      wallKey = st.palette;
+      wallKey = st.wallPaintKey;
     }
+  }
+  const outlinesNeeded = (o: CityGlDrawOptions, lod: CityLod): boolean =>
+    !!o.live && !!o.target && o.palette !== 'painted-map' && ((o.metresPerPixel * o.target.width) / Math.max(1e-6, o.viewport.maxX - o.viewport.minX) > 1.001 || !!o.groundBlend || lod === 'close' || o.view === 'roles' || !!o.refusedParcels?.size || (o.live.lineWidth ?? 0) > 1);
+  function* prepareOutlines(o: CityGlDrawOptions, lod: CityLod): Generator<void, void> {
+    if (!outlinesNeeded(o, lod)) return;
+    for (const pages of [plan, built]) for (const page of pages?.pages ?? []) yield* page.pack.prepareOutlines();
+  }
+  const diagnosticsFor = (o: CityGlDrawOptions, lod: CityLod, layers: CityLayers): string => (o.live ? diagnosticKey(layers, lod === 'close' || lod === 'near', !!o.centersVisible, planLineWidthPx(o.live.lineWidth ?? 0.6)) : '');
+  const selectionOf = (o: CityGlDrawOptions): string => (o.selectedId === undefined && o.selectedParcel === undefined ? '' : `${o.buildingStyle ?? ''}|${o.selectedId ?? ''}|${o.selectedParcel ?? ''}|${generation}|${buildingGeneration}`);
+  function prepareSelection(o: CityGlDrawOptions): void {
+    const key = selectionOf(o);
+    if (key === selectionKey) return;
+    selection?.dispose();
+    selection = key ? selectionStrokes(o) : undefined;
+    selectionKey = key;
+  }
+  function requestAlbedo(): void {
+    if (albedoTex || albedoLoading || albedoFailed) return;
+    albedoLoading = true;
+    loadMaterialImages()
+      .then(images => {
+        if (disposed || lost || gl.isContextLost()) return;
+        albedoTex = uploadMaterialArrays(gl, images, false).albedo;
+        invalidate();
+      })
+      .catch(error => {
+        albedoFailed = true;
+        invalidate();
+        console.warn('Town materials unavailable', error);
+      })
+      .finally(() => {
+        albedoLoading = false;
+      });
   }
   /** What a draw state needs on the GPU besides the meshes: street strokes of the road-surface switch, colour and
    * material tables, the drawn water. Each is rebuilt only when its state key changes (plan tables are kept per key),
@@ -485,7 +554,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       draws = pl.table(key)!.draws;
       styleKey = key;
     }
-    if (sKey !== streetKey || streetPaintDirty.size || wallKey !== palette) runSteps(prepareStreets(s, state, o));
+    if (sKey !== streetKey || streetPaintDirty.size || wallKey !== state.wallPaintKey) runSteps(prepareStreets(s, state, o));
     if (built && bKey !== builtKey) {
       if (!built.has(bKey)) runSteps(prepareBuildings(built, bKey, style));
       built.table(bKey);
@@ -498,23 +567,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       yards.jambs.colors(c.jamb, c.jamb);
       yards.palette = palette;
     }
-    // Textured materials: albedo array loaded once (the plan is drawn flat until it arrives, then repainted).
+    if (!deferUpload && o.textured) requestAlbedo();
     const textured = !!o.textured && !!albedoTex;
-    if (o.textured && !albedoTex && !albedoLoading) {
-      albedoLoading = true;
-      loadMaterialImages()
-        .then(images => {
-          if (disposed || lost || gl.isContextLost()) return;
-          albedoTex = uploadMaterialArrays(gl, images, false).albedo;
-          invalidate();
-        })
-        .catch(e => {
-          console.warn('Matières texturées indisponibles', e);
-        })
-        .finally(() => {
-          albedoLoading = false;
-        });
-    }
     if (textured) {
       const pk = `${styleKey}|${o.textured}`;
       if (planMatKey !== pk) {
@@ -554,6 +608,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         water = { source: o.water, vbo, vao, count: Math.floor(o.water.length / 9) };
       }
     }
+    wallGl.prepare(lod, o.dugMoats, layers.enclosures);
     const g = gardensOf(o, state, lod, true);
     return { palette, layers, footprint, painted, softStreets, textured, d: draws!, gardens: g === 'missing' ? undefined : g };
   }
@@ -614,17 +669,26 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     },
     check(o) {
       if (!renderer.ready) return 'scene not uploaded';
-      if (o.textured) return 'textured materials'; // the albedo array loads on first use
+      if (o.textured && !albedoTex && !albedoFailed) return 'textured materials';
       const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod),
         st = stateOf(o, lod);
+      if (o.textured && albedoTex && (planMatKey !== `${st.key}|true` || (built && builtMatKey !== st.bKey) || (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
       if ((st.layers.roadSurface !== false) !== streetSurface) return 'street surface';
       if (st.key !== styleKey && !plan!.has(st.key)) return 'plan tables';
-      if (st.sKey !== streetKey || streetPaintDirty.size || wallKey !== st.palette) return 'street tables';
+      if (outlinesNeeded(o, lod) && [plan, built].some(pages => pages?.pages.some(p => p.pack.mesh.lines.length && !p.pack.outlines))) return 'outline strokes';
+      if (!diagnostics.ready(scene!, diagnosticsFor(o, lod, st.layers))) return 'diagnostic geometry';
+      if (selectionOf(o) !== selectionKey) return 'selection outline';
+      if (!streetBeds.ready(streetLook(o))) return 'road bed pigments';
+      if (st.sKey !== streetKey || streetPaintDirty.size || wallKey !== st.wallPaintKey) return 'street tables';
+      if (!wallGl.ready(lod, o.dugMoats, st.layers.enclosures)) return 'moat detail';
       if (built && st.bKey !== builtKey && !built.has(st.bKey)) return 'building tables';
       if (o.water !== water?.source) return 'water';
       if (yards && yards.palette !== st.palette) return 'enclosure colours';
       if (gardensOf(o, st, lod, false) === 'missing') return 'garden beds';
       return '';
+    },
+    get hasWaterways() {
+      return !!draws?.waterways;
     },
     get pendingUpload() {
       return !!commitPlan || !!commitBuildings;
@@ -645,7 +709,13 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     },
     prepare(o) {
       if (!renderer.ready) return;
-      styleFrame(o, o.lod ?? selectCityLod(o.metresPerPixel, lastLod));
+      runSteps(prepareOutlines(o, o.lod ?? selectCityLod(o.metresPerPixel, lastLod)));
+      if (o.textured) requestAlbedo();
+      runSteps(streetBeds.prepare(streetLook(o)));
+      const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod);
+      const style = styleFrame(o, lod);
+      runSteps(diagnostics.prepare(scene!, origin, diagnosticsFor(o, lod, style.layers)));
+      prepareSelection(o);
       gl.bindVertexArray(null);
     },
     *prepareSteps(o) {
@@ -661,6 +731,11 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         if (plan !== pl) return;
         if (styleKey) pl.table(styleKey);
       }
+      if (o.textured) requestAlbedo();
+      yield* prepareOutlines(o, lod);
+      yield* diagnostics.prepare(s, origin, diagnosticsFor(o, lod, st.layers));
+      prepareSelection(o);
+      yield* streetBeds.prepare(streetLook(o));
       yield* prepareStreets(s, st, o);
       if (scene !== s) return;
       const bb = built;
@@ -731,7 +806,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         workers = options.workers ?? defaultWorkers();
       const t = performance.now();
       let o = cityOrigin(next);
-      const out: { plan?: PageBuild<CityGlPlanPage>[]; streets?: CityGlStrokes; walls?: CityGlStrokes; towers?: ArrayBuffer[]; built?: PageBuild<CityGlBuildingPage>[] } = {};
+      const out: { plan?: PageBuild<CityGlPlanPage>[]; streets?: CityGlStrokes; walls?: CityGlStrokes; towers?: ArrayBuffer[]; built?: PageBuild<CityGlBuildingPage>[]; marks?: BuildingMarkStrokes } = {};
       let streetUpdate: { base: CityGlStrokes; indices: readonly number[] } | undefined;
       let packedSurface = streetSurface;
       const pack = function* (): Generator<void, void> {
@@ -751,7 +826,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
             () => planDrawOrder(next),
           );
           if (!out.plan.length) {
-            const part = { key: -1, order: [], plan: next, blocks: [], parcels: [], footprint: [], quays: [], waterways: [] };
+            const part = { key: -1, order: [], plan: next, blocks: [], parcels: [], footprint: [], quays: [], waterways: [], yards: [], activityGround: [] };
             out.plan = [{ key: -1, order: [], part, mesh: plan?.pages.find(p => p.key === -1)?.geometry.cells.get(-1)?.mesh }];
           }
         }
@@ -786,6 +861,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         yield; // walls hook
         if (out.built) {
           countWork('town.planHouseMesh');
+          out.marks = yield* buildingMarkSteps(nextBuildings, o);
           for (const b of out.built) if (!b.mesh) b.source = yield* packBuildingsSteps(b.part.buildings, o);
         }
       };
@@ -816,6 +892,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       };
       const commitBuilt = (): number => {
         buildings = nextBuildings;
+        markStrokes = out.marks;
         builtMesh = bb;
         snowAltitude = firstBuilding(buildings)?.snowAltitude;
         buildingRevision = options.revision;
@@ -838,7 +915,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         workers = options.workers ?? defaultWorkers(),
         o = origin;
       const t = performance.now();
-      const out: { built?: PageBuild<CityGlBuildingPage>[] } = {};
+      const out: { built?: PageBuild<CityGlBuildingPage>[]; marks?: BuildingMarkStrokes } = {};
       const pack = function* (): Generator<void, void> {
         if (!next) return;
         // Only the pages of the set that differ from the drawn ones (a tier swap of one large town, an edit).
@@ -852,6 +929,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
           () => buildingDrawOrder(next),
         );
         for (const b of out.built) if (!b.mesh) b.source = yield* packBuildingsSteps(b.part.buildings, o);
+        out.marks = yield* buildingMarkSteps(next, origin);
       };
       if (deferUpload) {
         abortPacking(false);
@@ -866,6 +944,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       const commit = (): number => {
         buildingRevision = options.revision;
         buildings = next;
+        markStrokes = out.marks;
         snowAltitude = firstBuilding(buildings)?.snowAltitude;
         builtMesh = source;
         return lost || gl.isContextLost() ? 0 : uploadBuildings();
@@ -880,21 +959,50 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     draw(o) {
       const start = performance.now(),
         lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod);
-      lastLod = lod;
+      if (!o.overviewTile) lastLod = lod;
       const frame: CityGlFrame = { lod, drawCalls: 0, instances: 0, triangles: 0, cpuMs: 0 };
       if (renderer.ready && scene && plan) {
         const style = styleFrame(o, lod);
-        // Selection: a 2 px outline built on demand (a few segments).
-        const selKey = `${o.buildingStyle ?? ''}|${o.selectedId ?? ''}|${o.selectedParcel ?? ''}|${generation}|${buildingGeneration}`;
-        if (selKey !== selectionKey) {
-          selection?.dispose();
-          selection = selectionStrokes(o);
-          selectionKey = selKey;
-        }
-        drawTownFrame({ gl, fillP, strokeP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, snowAltitude, streetCrossings, streetSurface, albedoTex, towerColors }, o, lod, style, frame);
+        if (!deferUpload) prepareSelection(o);
+        const diagnostic = diagnosticsFor(o, lod, style.layers) ? diagnostics : undefined;
+        drawTownFrame(
+          {
+            gl,
+            fillP,
+            strokeP,
+            discP,
+            pavedP,
+            tfillP,
+            texturedP,
+            waterP,
+            plan,
+            built,
+            streets,
+            walls,
+            selection,
+            yards,
+            towers,
+            water,
+            wallGl,
+            origin,
+            extent: scene.extent,
+            snowAltitude,
+            streetCrossings,
+            streetSurface,
+            albedoTex,
+            roadBeds: streetBeds.get(streetLook(o)),
+            buildingMarks,
+            diagnostic,
+            towerColors,
+          },
+          o,
+          lod,
+          style,
+          frame,
+        );
       }
       frame.cpuMs = performance.now() - start;
-      lastFrame = frame;
+      if (!o.waterwaysOnly && !o.overviewTile) lastFrame = frame;
       return frame;
     },
     pick(point, o) {
@@ -924,7 +1032,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         streets: streetData?.count ?? 0,
         walls: wallData?.count ?? 0,
         towers: towers?.count ?? 0,
-        gpuBytes: (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
+        gpuBytes: streetBeds.bytes + diagnostics.bytes + (buildingMarks?.pack.bytes ?? 0) + (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
         build: buildStats,
         buildingsBuild: buildingStats,
         frame: lastFrame,
@@ -962,6 +1070,10 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       canvas?.removeEventListener('webglcontextrestored', onRestored as EventListener);
       commitPlan = commitBuildings = undefined;
       abortPacking(true);
+      streetBeds.dispose();
+      diagnostics.dispose();
+      buildingMarks?.pack.dispose();
+      buildingMarks = markStrokes = undefined;
       if (yards) {
         yards.runs.dispose();
         yards.jambs.dispose();

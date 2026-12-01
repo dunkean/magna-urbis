@@ -136,7 +136,17 @@ export class ComposedView {
     private readonly readiness: DisplayReadiness,
   ) {
     const { water, town } = parts;
-    this.cityEnv = { appearance: () => map.resolved!, visibility: () => town.shownLayers(), water: () => water.cityWater, volumeBuildings: () => this.volumeBuildings, volumeYards: () => this.volumes.yardsShown(), dugMoats: () => this.volumes.moatsDug(), invalidate: map.compose };
+    this.cityEnv = {
+      appearance: () => map.resolved!,
+      visibility: () => town.shownLayers(),
+      water: () => water.cityWater,
+      volumeBuildings: () => this.volumeBuildings,
+      volumeYards: () => this.volumes.yardsShown(),
+      dugMoats: () => this.volumes.moatsDug(),
+      selectedBuilding: () => this.highlighted,
+      eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),
+      invalidate: map.compose,
+    };
     this.volumes = new WorldVolumes(
       map,
       parts,
@@ -299,7 +309,16 @@ export class ComposedView {
       owners.terrain = map.native;
       live.setLayer(
         'ground',
-        (this.groundLayer = createLiveGroundLayer(gl, { renderer: () => ground.groundTiles(), mapSize: () => map.world?.mapSize ?? 1, paper: () => map.groundPaper, terrain: () => this.relief(), cave: this.volumes.cave, night: this.volumes.trees.night, invalidate: map.compose })),
+        (this.groundLayer = createLiveGroundLayer(gl, {
+          renderer: () => ground.groundTiles(),
+          mapSize: () => map.world?.mapSize ?? 1,
+          paper: () => map.groundPaper,
+          terrain: () => this.relief(),
+          cave: this.volumes.cave,
+          night: this.volumes.trees.night,
+          townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
+          invalidate: map.compose,
+        })),
       );
     }
     if (ground.ownsMaterialStamps) {
@@ -609,6 +628,7 @@ export class ComposedView {
   highlightBuilding(id: string | undefined): void {
     this.highlighted = id;
     this.buildings?.highlight(id);
+    if (!this.volumeBuildings) this.live?.invalidateLayer('city');
   }
   /** Read the same GPU frame and composite the visible DOM layers above it. */
   readPresented(view: View, w: number, h: number, dpr: number, out: HTMLCanvasElement): boolean {

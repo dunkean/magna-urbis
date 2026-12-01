@@ -1,17 +1,45 @@
-/**
- * Roofs of the exact Canvas town: the pans of each building over its body (colour, uneven snow, cover grain or
- * textured grain, edges: all asked of the look, render/city/buildingLook.ts), the mill marks, and the buildings that
- * stand outside any town plan (`drawRoofedBuildings`, called by the cartography for farmsteads). Called by town.ts.
- */
-import type { Point, Shape } from '../../../../../rust/bridge/urban';
-import { buildingColors } from '../../urbanBuildingStyle';
-import { COVER_GRAINS, MATERIALS, coverGrainPattern, coverLayer, layerExtent, type MaterialImages } from '../../buildingMaterials';
+import { millMarkGeometry } from './city/model/millMarks';
+/** Roof ink for the V1 town and the shared cartography farmstead marks. */
+import type { Point, Shape } from '../../../rust/bridge/urban';
+import { buildingColors } from './urbanBuildingStyle';
+import { COVER_GRAINS, MATERIALS, coverGrainPattern, coverLayer, layerExtent, type MaterialImages } from './buildingMaterials';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
-import { GRAIN_SHIFT, SNOW_SHIFT, buildingBody, buildingEdgeInk, buildingEdgePx, buildingGroundSnow, castShadowFill, roofFrame, roofPanGrain, roofPanPaint, roofPanSnow, type BuildingFrame, MILL_MARKS } from '../look';
-import { CityBuilding, CityRoofs, CityBuildings } from '../model/contract';
-import { CityDrawOptions } from './contract';
-import { shapePath } from './batches';
+import { GRAIN_SHIFT, SNOW_SHIFT, buildingBody, buildingEdgeInk, buildingEdgePx, buildingGroundSnow, castShadowFill, roofFrame, roofPanGrain, roofPanPaint, roofPanSnow, type BuildingFrame, MILL_MARKS } from './city/look';
+import type { Box, CityBuilding, CityRoofs, CityBuildings, CityPalette } from './city/model/contract';
+import { polygonArea } from '../gen/core/geom';
+import type { UrbanBuildingAppearance } from './urbanBuildingStyle';
+import type { RoadLook } from './composition';
+import type { RenderColors } from './customColors';
+
+export interface RoofPlanInkOptions {
+  viewport: Box;
+  mpp: number;
+  dpr: number;
+  palette: CityPalette;
+  appearance: UrbanBuildingAppearance;
+  colors?: RenderColors;
+  night?: boolean;
+  roadLook?: RoadLook;
+}
+
+/** Outer rings counter-clockwise, holes clockwise: batches fill with the nonzero
+ * rule, so overlapping items of one style unite while courts stay open. */
+export function shapePath(shape: Shape, Path: new () => Path2D = Path2D): Path2D {
+  const path = new Path();
+  const ring = (points: readonly Point[], hole: boolean): void => {
+    if (points.length < 3) return;
+    const reverse = polygonArea(points) < 0 !== hole,
+      n = points.length,
+      at = (i: number): Point => points[reverse ? n - 1 - i : i];
+    path.moveTo(at(0).x, at(0).y);
+    for (let i = 1; i < n; i++) path.lineTo(at(i).x, at(i).y);
+    path.closePath();
+  };
+  ring(shape.outer, false);
+  for (const hole of shape.holes ?? []) ring(hole, true);
+  return path;
+}
 
 const roofIndex = new WeakMap<CityRoofs, { byOwner: number[][]; paths: (Path2D | undefined)[]; outlines: (Path2D | undefined)[] }>();
 export const roofShadowPaths = new WeakMap<CityRoofs, (Path2D | undefined)[]>();
@@ -61,7 +89,7 @@ const roofPaint = new WeakMap<CityRoofs, { key: string; colors: (string | undefi
  * along the slope (`images`, textured materials, replaces that grain); the rim of a flat roof on masonry walls is
  * the top of those walls, in their colour (the brick of a block shows from above); snow is the inset patch of each
  * face, an uneven mantle at the scales of the cover grain (the same on every roof), the flat snow tint further out. */
-function drawPlanRoofs(ctx: CanvasRenderingContext2D, b: CityBuildings, o: CityDrawOptions, images?: MaterialImages): void {
+function drawPlanRoofs(ctx: CanvasRenderingContext2D, b: CityBuildings, o: RoofPlanInkOptions, images?: MaterialImages): void {
   const steps = drawPlanRoofsSteps(ctx, b, o, images);
   while (!steps.next().done);
 }
@@ -70,7 +98,7 @@ const ROOF_STEP = 16;
 export const SHADOW_STEP = 128;
 /** `drawPlanRoofs` in resumable steps: the same calls in the same order, with a pause every `ROOF_STEP` buildings. The
  * context must not be drawn on by anyone else between two steps. */
-export function* drawPlanRoofsSteps(ctx: CanvasRenderingContext2D, b: CityBuildings, o: CityDrawOptions, images?: MaterialImages): Generator<void, void> {
+export function* drawPlanRoofsSteps(ctx: CanvasRenderingContext2D, b: CityBuildings, o: RoofPlanInkOptions, images?: MaterialImages): Generator<void, void> {
   if (o.appearance.roof === 'minimal') return;
   if (o.appearance.roof === 'flat') images = undefined;
   const roofs = b.roofs!;
@@ -173,46 +201,33 @@ const millPaths = new WeakMap<CityBuilding, { Path: unknown; shadow: Path2D; bar
  * from above they are a short pale bar across the cap, and what tells the windmill is their long cross-shaped shadow
  * on the ground, cast like the building's (sun from the north-west). A water wheel is a dark timber rectangle, as
  * long as its diameter and as wide as the wheel, beside the building, with its float boards across it. */
-function drawMillMarks(ctx: CanvasRenderingContext2D, b: CityBuildings, item: CityBuilding, o: CityDrawOptions): void {
+function drawMillMarks(ctx: CanvasRenderingContext2D, b: CityBuildings, item: CityBuilding, o: RoofPlanInkOptions): void {
   const Path = b.pathClass ?? Path2D;
   let held = millPaths.get(item);
   if (!held || held.Path !== Path) {
-    held = { Path, shadow: new Path(), bars: new Path(), wheels: new Path(), paddles: new Path(), cloth: 0.5 };
-    for (const m of item.marks ?? []) {
-      const ax = Math.cos(m.angle),
-        ay = Math.sin(m.angle),
-        tx = -ay,
-        ty = ax;
-      if (m.kind === 'sails') {
-        // Same cast as pieceShadow: a point h above the ground falls .55 h east and .44 h south.
-        const foot = (s: number, u: number): Point => ({ x: m.x + tx * s + (m.z + u) * 0.55, y: m.y + ty * s + (m.z + u) * 0.44 }),
-          hub = foot(0, 0);
-        for (let k = 0; k < 4; k++) {
-          const a = m.turn + (k * Math.PI) / 2,
-            tip = foot(Math.cos(a) * m.w, Math.sin(a) * m.w);
-          held.shadow.moveTo(hub.x, hub.y);
-          held.shadow.lineTo(tip.x, tip.y);
-        }
-        const reach = m.w * Math.max(Math.abs(Math.cos(m.turn)), Math.abs(Math.sin(m.turn)));
-        held.bars.moveTo(m.x - tx * reach + ax * 0.5, m.y - ty * reach + ay * 0.5);
-        held.bars.lineTo(m.x + tx * reach + ax * 0.5, m.y + ty * reach + ay * 0.5);
-        held.cloth = Math.max(held.cloth, m.d, m.w * 0.16);
-      } else {
-        const r = Math.max(0.6, m.w),
-          half = Math.max(0.3, m.d) / 2,
-          at = (s: number, off: number): Point => ({ x: m.x + tx * s + ax * off, y: m.y + ty * s + ay * off });
-        const corners = [at(-r, -half), at(r, -half), at(r, half), at(-r, half)];
-        held.wheels.moveTo(corners[0].x, corners[0].y);
-        for (const c of corners.slice(1)) held.wheels.lineTo(c.x, c.y);
-        held.wheels.closePath();
-        for (let k = 1; k < 6; k++) {
-          const s = -r + (k * r) / 3,
-            p = at(s, -half),
-            q = at(s, half);
-          held.paddles.moveTo(p.x, p.y);
-          held.paddles.lineTo(q.x, q.y);
-        }
+    const m = millMarkGeometry(item);
+    held = { Path, shadow: new Path(), bars: new Path(), wheels: new Path(), paddles: new Path(), cloth: m.cloth };
+    for (const [path, lines] of [
+      [held.shadow, m.shadow],
+      [held.bars, m.sails],
+      [held.paddles, m.paddles],
+    ] as const)
+      for (const [a, b] of lines) {
+        path.moveTo(a.x, a.y);
+        path.lineTo(b.x, b.y);
       }
+    for (const {
+      axis: [a, b],
+      width,
+    } of m.wheels) {
+      const length = Math.hypot(b.x - a.x, b.y - a.y),
+        x = (((b.y - a.y) / length) * width) / 2,
+        y = (((a.x - b.x) / length) * width) / 2;
+      held.wheels.moveTo(a.x - x, a.y - y);
+      held.wheels.lineTo(b.x - x, b.y - y);
+      held.wheels.lineTo(b.x + x, b.y + y);
+      held.wheels.lineTo(a.x + x, a.y + y);
+      held.wheels.closePath();
     }
     millPaths.set(item, held);
   }
@@ -239,7 +254,7 @@ function drawMillMarks(ctx: CanvasRenderingContext2D, b: CityBuildings, item: Ci
  * grain by cover and culture, weathering, snow). The context is in world coordinates; nothing is batched, so the
  * calls are those the vector recorder reads (give `buildings.pathClass` a path class it can read). Returns the
  * number of buildings drawn. */
-export function drawRoofedBuildings(ctx: CanvasRenderingContext2D, buildings: CityBuildings, o: Pick<CityDrawOptions, 'viewport' | 'mpp' | 'dpr' | 'palette' | 'appearance' | 'colors' | 'night'>): number {
+export function drawRoofedBuildings(ctx: CanvasRenderingContext2D, buildings: CityBuildings, o: RoofPlanInkOptions): number {
   const roofs = buildings.roofs,
     visible = buildings.bins.query(o.viewport),
     minimal = o.appearance.roof === 'minimal';
@@ -276,7 +291,7 @@ export function drawRoofedBuildings(ctx: CanvasRenderingContext2D, buildings: Ci
     ctx.fill(path, 'nonzero');
     if (!o.appearance.smoothRoofs) ctx.stroke(path);
   }
-  drawPlanRoofs(ctx, buildings, o as CityDrawOptions);
+  drawPlanRoofs(ctx, buildings, o);
   ctx.restore();
   return visible.length;
 }

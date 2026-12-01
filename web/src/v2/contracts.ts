@@ -6,7 +6,7 @@ import type { MapStyle } from '../render/styles';
 import type { TerrainStyle } from '../render/terrainStyle';
 import type { TerrainLayers } from '../render/terrainLighting';
 import type { FantasyOptions } from '../../../rust/bridge/fantasyPainting';
-import type { CityView, CityPalette, CityLayers } from '../render/cityCanvas';
+import type { CityView, CityPalette, CityLayers } from '../render/city/model/contract';
 import type { UrbanBuildingStyle, UrbanBuildingDiagnostic } from '../render/urbanBuildingStyle';
 import type { DiagnosticId } from '../render/displayDiagnostics';
 import type { V2TerrainSettings } from './terrainSettings';

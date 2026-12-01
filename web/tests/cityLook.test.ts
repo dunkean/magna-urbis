@@ -1,4 +1,6 @@
-import { defaultTownHatch } from '../src/render/style/cityPalette';
+import { cityPaletteLook, defaultTownHatch } from '../src/render/style/cityPalette';
+import { city3dCanopy, yardCanopySteps } from '../src/render/cityGrove';
+import { GROVE_STRIDE } from '../src/render/city3d/groveInstances';
 /** The town's look (src/render/city/look.ts) is the one description both town renderers draw from: for the same block,
  * parcel, street and building, at every level of detail, the Canvas town (drawCity) paints the look's operations and
  * the GPU town's tables (cityGlStyle, live town) hold their flat equivalent. */
@@ -33,10 +35,8 @@ import {
   streetLook,
   streetMinPx,
   streetShown,
-  townRestGaps,
   wallLook,
   RIM_DEVICE_MPP,
-  type RestState,
 } from '../src/render/city/look';
 import { mockCanvas } from '../scripts/fakeworld';
 import { city3dScene } from '../src/render/city3d/scene';
@@ -236,7 +236,7 @@ describe('town look: one description for both renderers', () => {
     expect(roles.fill[1 * 4 + 3]).toBe(0);
   });
 
-  it('keeps the levels of detail, the far fade and the rest coverage in one place', () => {
+  it('keeps the levels of detail and the far fade in one place', () => {
     expect(CITY_LOD_LIMITS).toEqual([0.55, 2.2, 9]);
     expect([0.4, 1.2, 4, 16].map(mpp => selectCityLod(mpp))).toEqual(['close', 'near', 'mid', 'far']);
     expect(selectCityLod(2.4, 'near')).toBe('near'); // hysteresis
@@ -247,37 +247,6 @@ describe('town look: one description for both renderers', () => {
     expect(buildingsShown({ ...shown, lod: 'near', mpp: 2.4 })).toBe(false);
     expect(buildingsShown({ ...shown, lod: 'mid', mpp: 2.0 })).toBe(true);
     expect(buildingsShown({ ...shown, lod: 'mid', mpp: 3, houseRenderer: true })).toBe(true);
-    const content = { waterways: false, streetRoles: new Set<string>(), enclosures: false, canopy: false, sites: false, housePlans: false, millMarks: false, reserves: false };
-    const rest: RestState = {
-      palette: 'parchment',
-      view: 'buildings',
-      lod: 'mid',
-      mpp: 4,
-      dpr: 1,
-      streets: 'ink',
-      streetsShown: true,
-      blend: false,
-      textured: false,
-      emphasis: 1,
-      snow: 0,
-      lineWidthPx: 0.6,
-      buildings: false,
-      farRaster: false,
-      canopyClearing: false,
-      urbanLanduse: false,
-      diagnostics: false,
-      overPass: false,
-      content,
-    };
-    expect(townRestGaps(rest)).toEqual([]);
-    // Strict: anything the Canvas town paints differently keeps its repaint.
-    expect(townRestGaps({ ...rest, content: { ...content, waterways: true } })).toContain('canals at full strength over the town');
-    expect(townRestGaps({ ...rest, dpr: 2 })).toContain('outlines wider than a device pixel');
-    expect(townRestGaps({ ...rest, urbanLanduse: true })).toContain('urban land-use tint');
-    // Natural ground: the roof grain marks are drawn; the road paint and the snow mantle's marks are not.
-    const natural = { ...rest, palette: 'terrain' as const, streets: 'natural' as const, lod: 'near' as const, mpp: 1.2, buildings: true };
-    expect(townRestGaps(natural)).toEqual(['ground-textured road paint, wear, grain, cobbles, kerbs and sidewalks', 'street surface junctions and ends']);
-    expect(townRestGaps({ ...natural, snow: 0.5 })).toContain('uneven snow marks');
   });
 });
 
@@ -313,10 +282,40 @@ describe('roofs in volume', () => {
     expect(shades.size).toBeGreaterThan(3);
     for (const sign of [-1, 1]) {
       const frame = roofFrame({ palette, mpp: 0.42, dpr: 1, diagnostic: 'none', roof: 'v1', sun: { direction: [sign * 0.8, 0, 0.6], fill: [-sign * 0.6, 0, 0.8], strength: 1 } });
-      const pan = (x: number) => volumeRoofPaint(frame, item, { normal: [x, 0, 0.8], cover: 'tile', wall: 'brick', tone: 0.37 }).color;
-      expect((rgb(pan(sign * 0.6)) >> 16) - (rgb(pan(-sign * 0.6)) >> 16)).toBeGreaterThan(20);
+      const pan = (x: number) => volumeRoofPaint(frame, item, { normal: [x, 0, 0.8], cover: 'tile', wall: 'brick', tone: 0.37 });
+      expect(pan(sign * 0.6)).toMatchObject({ gain: 1, family: 1 });
+      expect((rgb(pan(sign * 0.6).color) >> 16) - (rgb(pan(-sign * 0.6).color) >> 16)).toBeGreaterThan(20);
     }
   });
+});
+
+it('enlarges Painted map garden crowns and caps their size under tight roof clearance', () => {
+  const garden = scene.parcels.find(p => p.id === 'p-garden')!;
+  const grow = (scale: number, buildings: Parameters<typeof yardCanopySteps>[1] = []) => {
+    const steps = yardCanopySteps([garden], buildings, scale);
+    for (let step = steps.next(); ; step = steps.next()) if (step.done) return step.value;
+  };
+  const scale = cityPaletteLook('painted-map').yardTrees!.radiusScale;
+  const [original] = grow(1);
+  const [enlarged] = grow(scale);
+  expect(enlarged).toMatchObject({ x: original.x, y: original.y, h: original.h, painted: true });
+  expect(enlarged.r).toBeCloseTo(original.r * 1.35);
+
+  const half = original.r + 0.42;
+  const hole = ring(original.x - half, original.y - half, half * 2, half * 2);
+  const [courtyard] = grow(scale, [{ footprint: [], roof_footprint: [{ outer: ring(1040, 990, 70, 70), holes: [hole] }] }]);
+  expect(courtyard.r).toBeCloseTo(half - 0.28);
+  expect(courtyard.r).toBeGreaterThan(original.r);
+  expect(courtyard.r).toBeLessThan(enlarged.r);
+});
+
+it('draws Painted map yard crowns with a ring of leaf clusters around the centre', () => {
+  const tree = { x: 20, y: 20, r: 2, h: 3, trunk: 0.16, seed: 379, lobes: [], painted: true as const };
+  const grove = city3dCanopy({ trees: [tree], dwellings: [], walkways: [], stairs: [], altitude: 0 });
+  const { lobes } = grove.instances.blocks[0];
+  const flags = [...lobes.filter((_, i) => i % GROVE_STRIDE === GROVE_STRIDE - 1)];
+  expect(flags).toEqual([2, 2, 3, 3, 3, 3, 3, 3, 2, 2]);
+  for (let i = 2; i < 8; i++) expect(Math.hypot(lobes[i * GROVE_STRIDE] - tree.x, lobes[i * GROVE_STRIDE + 1] - tree.y)).toBeCloseTo(1.16);
 });
 
 describe('turf roofs', () => {

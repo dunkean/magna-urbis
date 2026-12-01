@@ -11,7 +11,7 @@ import type { StyleTraits, TerrainStyle } from './terrainStyle';
 import type { TerrainLighting, TerrainLayers } from './terrainLighting';
 import type { DiagnosticId } from './displayDiagnostics';
 import type { RenderColors } from './customColors';
-import type { CityView, CityPalette, CityLayers } from './cityCanvas';
+import type { CityView, CityPalette, CityLayers } from './city/model/contract';
 import type { UrbanBuildingStyle, UrbanBuildingDiagnostic } from './urbanBuildingStyle';
 import type { FantasyOptions } from '../../../rust/bridge/fantasyPainting';
 import type { ForestSettings } from '../../../rust/bridge/terrainForest';

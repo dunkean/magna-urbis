@@ -16,7 +16,7 @@
  * the night light of the wall, or uv + slot on a crafted face. Another style, season or ambience swaps the table.
  */
 import type { HouseMaterial, MaterialPattern } from '../../../../rust/bridge/housesContract';
-import { roofEdgeMasks } from '../roofEdges';
+import { isRoofFittingMaterial, roofEdgeMasks } from '../roofEdges';
 import { boundaryOf } from '../craftedBoundaries';
 import { craftedMageCity } from '../craftedMageCity';
 import { includeCraftedMassing } from '../craftedMassingBounds';
@@ -321,6 +321,9 @@ interface BuildingInk {
   house: boolean;
   /** A crafted house (showsCraftedHouses): its detail paint stays its own. */
   crafted: boolean;
+  buildingValue?: number;
+  /** Value factors of the painted roof fittings on their roof's colour (CityPaletteLook.roofFittings). */
+  fittings?: Readonly<{ chimney: number; skylight: number }>;
   /** Its town item, when its faces take the top view's look. */
   item?: CityBuilding;
   catalogue: { materials: HouseMaterial[] };
@@ -340,6 +343,8 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
     house = Number.isFinite(ground) && !building.id.startsWith('city3d-'),
     programme = (building as unknown as { programme?: { role?: string; landmark?: boolean } }).programme,
     textured = !!appearance.textured && appearance.roof !== 'crafted';
+  const look = cityPaletteLook(paint.look?.frame.palette);
+  const paintedHouse = house && appearance.diagnostic === 'none';
   return {
     building,
     culture: building.culture?.culture ?? '',
@@ -347,6 +352,8 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
     role: `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`,
     house,
     crafted: house && showsCraftedHouses(appearance),
+    buildingValue: paintedHouse ? look.buildingValue : undefined,
+    fittings: paintedHouse ? look.roofFittings : undefined,
     item: paint.look && !textured && appearance.diagnostic === 'none' ? paint.look.item(building.id) : undefined,
     catalogue: { materials: paint.materials as HouseMaterial[] },
     colors: new Map(),
@@ -364,6 +371,11 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
     id = tm ? raw.slice(0, tm.index) : raw,
     item = ink.item;
   const massing = item && face.surface !== 'yard' ? massingLookOf(face.materials) : undefined;
+  if (ink.fittings && massing && face.surface === 'roof' && isRoofFittingMaterial(id)) {
+    // A painted fitting is its roof's paint, a little lighter or darker, outlined by the roof ink like a pan.
+    const value = id.startsWith('city3d:detail:skylight') ? ink.fittings.skylight : ink.fittings.chimney;
+    return { color: rgb(volumeRoofPaint(paint.look!.frame, item!, { ...massing, normal: face.normal }).color).map(v => Math.min(1, v * value)) as Vec3, cls: 0 };
+  }
   // A face of the volume's cover takes its pan's paint; one of its walls (not an opening) the town's wall colour.
   let townRoof: { color: Vec3; gain: number; family: number } | undefined;
   const explicitDetailPaint = ink.crafted && !!tm && (id?.includes('@') || (raw !== face.materials.cladding && raw !== face.materials.coating));
@@ -411,6 +423,8 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
     const tree = /^city3d:tree:(crown|trunk)$/.exec(id ?? ''); // switch treeHouseGreens: forest greens, whatever the colour mode
     if (tree) c = rgb(tm?.[1].length === 6 ? `#${tm[1]}` : tree[1] === 'crown' ? '#5f8247' : '#4b5a36'); // a canopy layer may carry its own green
     if (id === 'city3d:water') c = rgb('#' + (tm?.[1] ?? '8aaeb8'));
+    const value = ink.buildingValue;
+    if (value !== undefined) c = c.map(v => v * value) as Vec3;
     ink.colors.set(key, c);
   }
   if (ink.crafted && culture === 'mongol-ordu' && !appearance.colors?.building) {
@@ -544,7 +558,8 @@ export function buildingBatches(
     crafted = appearance.roof === 'crafted',
     textured = !!appearance.textured && !crafted,
     slots = textured ? undefined : paint.slots;
-  const { houseInset: inset, roofFittings } = cityPaletteLook(paint.look?.frame.palette);
+  const { houseInset: inset, roofFittings, roofInk } = cityPaletteLook(paint.look?.frame.palette);
+  const splitWidths = !!slots && (roofInk?.innerWidthPx !== undefined || roofInk?.outerWidthPx !== undefined);
   const patterns = showsCraftedHouses(appearance) ? new Map(paint.materials.map(m => [m.id, m.pattern])) : undefined;
   const litWalls: LitWall[] = [],
     litOpenings: LitOpening[] = [];
@@ -613,6 +628,8 @@ export function buildingBatches(
       if (slots) {
         // The world view: the slot whose paint the look table holds; the snow share rides in it, whatever the season.
         red = slots.slot(building, face, raw, aperture, share, !!project, source);
+        // Roofs use the otherwise empty wall-light channel for their three seam bits.
+        green = edges >> 3;
         // A roof has no glow position. Its third channel can carry the flat cover's direction without enlarging the mesh.
         if (!project && face.surface === 'roof' && Math.hypot(face.normal[0], face.normal[1]) < 0.02) blue = flatDirection;
         code = Math.max(0, fixed);
@@ -693,7 +710,7 @@ export function buildingBatches(
         data[at++] = (lateral ? lateral[i].x : face.normal[0]) * unit;
         data[at++] = (lateral ? 0 : face.normal[2]) * unit;
         data[at++] = (lateral ? lateral[i].y : face.normal[1]) * unit;
-        const on = edges & ~(1 << i);
+        const on = edges & 7 & ~(1 << i);
         if (textured) {
           const [u, v] = faceUv(p, face.normal, layer, flatDirection);
           data[at++] = u;
@@ -723,15 +740,15 @@ export function buildingBatches(
     const paintTriangle = (face: BuildingTriangle, edges = 0): void => {
       // Tint each pan directly so the snow does not add seams or depth bias.
       const material = face.material ?? face.materials.cladding;
-      const covered = (snow || slots) && face.surface === 'roof' && !/^city3d:(wall|tree|road|water)/.test(material) && !building.id.startsWith('city3d-');
+      const covered = (snow || slots) && face.surface === 'roof' && !/^city3d:(wall|tree|road|water)/.test(material) && !building.id.startsWith('city3d-') && !(roofFittings && isRoofFittingMaterial(material));
       const share = covered ? Math.round(roofSnowShare(face.normal, -(face.normal[0] + face.normal[1]) * 0.4, heat, /^city3d:cover:([a-z]+)/.exec(material)?.[1]) * 8) : 0;
       paintFace(face, edges, (snow * share) / 8, share);
     };
     const detailed = !!craftedHouse || (!!patterns && !isBuildingProjection(building) && !!boundaryOf(building));
     if (canInk) {
       const triangles: BuildingTriangle[] = [];
-      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, roofFittings && house);
-      const masks = roofEdgeMasks(triangles, !house && !!appearance.stoneWall && building.id.startsWith('city3d-wall:'), roofFittings && house);
+      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!roofFittings && house);
+      const masks = roofEdgeMasks(triangles, !house && !!appearance.stoneWall && building.id.startsWith('city3d-wall:'), splitWidths && house);
       triangles.forEach((face, i) => paintTriangle(face, masks[i]));
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed);
     if (litWalls.length) lightWalls(litWalls, litOpenings, overview ? (h >>> 16) % 32 : undefined, !!craftedHouse, !!slots);

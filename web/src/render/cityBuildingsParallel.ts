@@ -8,7 +8,8 @@ import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanA
 import type { Surface } from '../../../rust/bridge/housesContract';
 import type { Shape } from '../../../rust/bridge/urban';
 import type { CityGround } from './cityGround';
-import { buildCityBuildings, cityBuildingBins, cityBuildingCulture, cityBuildingLink, citySnowAltitudes, type CityBuilding, type CityBuildings, type CityRoofs, type CityScene } from './cityCanvas';
+import { buildCityBuildings, cityBuildingBins, cityBuildingCulture, cityBuildingLink, citySnowAltitudes } from './city/model/buildings';
+import type { CityBuilding, CityBuildings, CityRoofs, CityScene } from './city/model/contract';
 import { decodeCitySiteVisuals, decodeCitySiteVisualsAt, siteVisualsPackOf } from './cityDisplayBuffers';
 import { siteVisualScene, siteVisualSceneSource } from '../ui/urbanSilhouettes';
 import type { UrbanSiteVisual } from '../ui/urbanSiteStore';

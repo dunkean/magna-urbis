@@ -4,7 +4,7 @@
  */
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern } from '../../../../rust/bridge/housesContract';
-import { roleFamily } from '../cityCanvas';
+import { roleFamily } from '../city/planLook';
 
 /** City programme carried by silhouettes (urbanSilhouettes.ts), read defensively. */
 export interface Programme {

@@ -1,8 +1,7 @@
 /**
  * Live overlay entry, called by render/cartography/liveHost.ts and driven by the compositor's LiveLayer contract.
  * Coordinates recording, retained regions and tilted drape adaptation; owns top-view projection and coverage decisions.
- * Drawable means an intersecting region at this pixel ratio. Rest-exact additionally requires full, current coverage
- * at this scale bucket. work also reports program/host warming, separately from those two presentation predicates.
+ * An intersecting region stays drawable while work records the current coverage at the requested scale.
  */
 import { resetLiveState, type LiveFrame, type LiveLayer } from './contract';
 import type { DisplayList } from '../gpu/contract';
@@ -42,25 +41,6 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     failed = error instanceof Error ? error.message : String(error);
     diagnostics.failed(true);
     console.warn(`Live overlay: the cartography falls back to its stand-in (${failed}).`);
-  };
-
-  /** Why the region shown is not the overlay at rest of `frame`; '' when it is. */
-  const restGap = (frame: LiveFrame): string => {
-    if (host.ink && !host.ink.ready()) return 'ink pending';
-    if (failed) return `failed: ${failed}`;
-    if (!host.active()) return 'inactive (vector engine or raster failed)';
-    if (raster.lost) return 'context lost';
-    // Recorded for this frame's half-octave scale bucket (its key holds it): the lists are replayed, never a snapshot.
-    const key = host.key(2 ** (Math.round(2 * Math.log2(frame.view.scale)) / 2), frame.dpr, frame.quality === 'light'),
-      r = retained.shown;
-    if (key === undefined || key === recording.failedKey) return 'not recordable';
-    if (!r) return 'no region';
-    if (r.stale || r.draft) return r.stale ? 'stale' : 'draft';
-    if (!retained.current(r)) return 'provisional';
-    if (!host.fixedRaster?.() && (r.dpr !== frame.dpr || !covers(r.rect, frame.rect))) return 'not covered';
-    if (r.key !== key) return 'other scale';
-    if (host.fixedRaster?.()) return r.parts.every(b => !!b.snapshot) ? '' : 'snapshot pending';
-    return beyond(frame.worldToPixel[0] / (r.scale * r.dpr), SNAPSHOT_RATIO) ? 'far' : '';
   };
 
   /** Parts of a frame that draws the kept region `u` where the region shown `r` does not reach, then `r` over it: each
@@ -121,11 +101,6 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       // A region keeps showing at any scale while its replacement is made, as long as it was recorded for this pixel
       // ratio; one that no longer meets the view has nothing to show.
       return !!r && !failed && (host.fixedRaster?.() || r.dpr === frame.dpr) && meets(r.rect, frame.rect) && host.active() && !raster.lost && (!host.ink || host.ink.ready()) && (!host.fixedRaster?.() || r.parts.every(b => !!b.snapshot));
-    },
-    restExact(frame: LiveFrame): boolean {
-      const why = restGap(frame);
-      diagnostics.restGap(why);
-      return !why;
     },
     draw(frame: LiveFrame): void {
       const r = retained.shown;

@@ -1,13 +1,4 @@
-/**
- * The exact Canvas 2D town: paints the visible plan of one town into a context set to world coordinates — ground,
- * streets, quays, lot enclosures, walls, canals, buildings and roofs, far raster, night lights, diagnostics, names.
- *
- * It is the reference picture of the town: captures, exports, sheets, the fallback display and every frame at rest
- * that the GPU town does not cover are made of it (v2/nativeCityMap.ts). What each
- * element is painted with is asked of the look (render/city/look.ts); this module turns the look's operations into
- * batched Canvas calls and owns their order. One generator on purpose: the draw order of a frame reads top to bottom,
- * and `drawCitySteps` pauses between its layers for the stepwise mode of the exact town.
- */
+/** V1 Canvas town painter. */
 import { ambienceLook } from '../../style/ambience';
 import { cityPaletteLook } from '../../style/cityPalette';
 import { DEFAULT_TEXT, cityTextLabels, drawMapLabels, textFamily, textPlacement, measureTextCached } from '../../textLayer';
@@ -65,8 +56,8 @@ import {
 import { CityStreet, CityScene } from '../model/contract';
 import { shapeBox, overlaps, centroid } from '../model/geometry';
 import { CityDrawOptions, CityFrameStats } from './contract';
-import { hatchPattern, shapePath, linePath, Style, Batches } from './batches';
-import { roofShadowPaths, SHADOW_STEP, drawPlanRoofsSteps } from './roofs';
+import { hatchPattern, linePath, Style, Batches } from './batches';
+import { roofShadowPaths, SHADOW_STEP, drawPlanRoofsSteps, shapePath } from '../../roofPlanInk';
 import { countWork } from '../../workCount';
 
 /** Street surface rings per scene, by streets, widths and edges drawn (a few camera steps). */

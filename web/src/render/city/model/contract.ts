@@ -124,6 +124,12 @@ export interface CityLandmark {
   parcel?: number;
   box: Box;
 }
+export interface ActivityGround {
+  shape: Shape;
+  fill?: string;
+  stroke?: string;
+}
+
 export interface CityScene {
   layouts: readonly Layout[];
   blocks: CityBlock[];
@@ -136,6 +142,7 @@ export interface CityScene {
   ground?: CityGround;
   extent: Box;
   quays?: Quay[];
+  activityGround?: readonly ActivityGround[];
   /** Walls, hedges and fences round the lots (enclosures hook). */
   lotEnclosures?: import('../../../../../rust/bridge/urban').LotEnclosure[];
   /** Surveyed boundaries of an imported town (`Partition.lotEnclosures`), always part of `lotEnclosures`. */
@@ -163,6 +170,8 @@ export interface CityBuilding {
     angle: number;
     turn: number;
   }[];
+  /** Native plan ridges remain usable when the saved plan has no roof mesh. */
+  roofRidges?: readonly { a: Point; b: Point; kind: string }[];
   id: string;
   surface: Surface;
   footprint?: Surface;

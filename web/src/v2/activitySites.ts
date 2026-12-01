@@ -6,6 +6,8 @@ import type { World } from '../gen/types';
 import type { ActivitySite } from '../../../rust/bridge/settlements';
 import type { PlacedBuilding, PlacementBatch, PlacementRequest } from '../../../rust/bridge/urbanArchitecture';
 import type { HouseMaterial, MaterialPattern, Point, Surface, Vertex3 } from '../../../rust/bridge/housesContract';
+import type { ActivityGround } from '../render/city/model/contract';
+import { roadSurface } from '../render/roadSurface';
 import { buildingRoof, readMassing } from '../render/cityMassing';
 import type { SiteBuilding } from '../render/siteArchitecture';
 import { cityArchitectureOf } from '../render/cityContract';
@@ -59,7 +61,7 @@ export function activitySitesOf(world: World | undefined): readonly ActivitySite
 }
 
 /** Muted ground palette per installation kind (fill, stroke, open-line width in m). */
-const GROUND: Record<string, { fill?: string; stroke: string; width: number; dash?: number[] }> = {
+const GROUND: Record<string, { fill?: string; stroke: string; width: number }> = {
   excavation: { fill: '#857565', stroke: '#5c5045', width: 2 },
   mound: { fill: '#9b9893', stroke: '#76726c', width: 2 },
   water_structure: { fill: '#93a7b3', stroke: '#647d8c', width: 2.5 },
@@ -69,242 +71,81 @@ const GROUND: Record<string, { fill?: string; stroke: string; width: number; das
   open_surface: { fill: '#cbbb8e', stroke: '#a8976a', width: 1 },
   engineered_path: { stroke: '#a69d8c', width: 3 },
   terrace: { fill: '#aaa673', stroke: '#86824f', width: 1 },
-  underground_work: { stroke: '#7b6f61', width: 1.5, dash: [4, 3] },
+  underground_work: { stroke: '#7b6f61', width: 1.5 },
   crossing: { stroke: '#7b5b3b', width: 1.5 },
 };
-type Pt = { x: number; y: number };
-type SiteLook = { band: string; casing?: string; tread: string; rope: string; plank: string; post: string; portal: string; wet: string };
-/** Ink looks (parchment / ink styles) keep an edge; natural looks are muted stone, timber and rope without outlines. */
-const SITE_LOOK: Record<'ink' | 'natural', SiteLook> = {
-  ink: { band: '#e6d5b2', casing: '#705d45', tread: '#705d45', rope: '#3d3226', plank: '#8a6a45', post: '#2b241c', portal: '#2a221a', wet: '#5c5045' },
-  natural: { band: '#b9ae97', tread: '#8a7f6a', rope: '#8c7a58', plank: '#7a6347', post: '#514332', portal: '#3b342d', wet: '#56605f' },
-};
-const hashOf = (text: string, x: number, y: number): number => {
-  let h = 2166136261 ^ Math.round(x * 7) ^ (Math.round(y * 13) * 31);
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return h >>> 0;
-};
-const tracePolyline = (ctx: CanvasRenderingContext2D, pts: readonly Pt[]): void => {
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-};
-/** Cross strokes of half-length `half` along a polyline at `step(i)` metres; `limit` caps the count. */
-function crossBars(ctx: CanvasRenderingContext2D, pts: readonly Pt[], half: number, step: (i: number) => number, limit: number): void {
-  let next = step(0) / 2,
-    count = 0;
-  for (let i = 1; i < pts.length && count < limit; i++) {
-    const a = pts[i - 1],
-      b = pts[i],
-      dx = b.x - a.x,
-      dy = b.y - a.y,
-      length = Math.hypot(dx, dy);
-    if (length < 0.001) continue;
-    for (; next < length && count < limit; next += step(++count)) {
-      const x = a.x + (dx * next) / length,
-        y = a.y + (dy * next) / length;
-      ctx.moveTo(x - (dy * half) / length, y + (dx * half) / length);
-      ctx.lineTo(x + (dy * half) / length, y - (dx * half) / length);
+const groundBySite = new WeakMap<readonly ActivitySite[], readonly ActivityGround[]>();
+/** Installation ground uses its surveyed rings and metric access widths at every camera. */
+export function activityGround(sites: readonly ActivitySite[]): readonly ActivityGround[] {
+  const held = groundBySite.get(sites);
+  if (held) return held;
+  const out: ActivityGround[] = [];
+  const strip = (points: readonly Point[], width: number, color: string): void => {
+    for (const { ring } of roadSurface([{ path: points, widths: [width], role: 'installation', rank: 0 }])) {
+      out.push({ shape: { outer: ring, holes: [] }, fill: color });
     }
-    next -= length;
-  }
-}
-const stroked = (ctx: CanvasRenderingContext2D, pts: readonly Pt[], color: string, width: number): void => {
-  ctx.beginPath();
-  tracePolyline(ctx, pts);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-};
-/** Remote accesses (cliff stair, rock steps, tidal causeway, rope bridge, rock tunnel) as their own marks; false when `archetype` has none. */
-function drawRemoteAccess(ctx: CanvasRenderingContext2D, archetype: string, pts: readonly Pt[], mpp: number, look: SiteLook, ink: boolean, seed: number): boolean {
-  const first = pts[0],
-    last = pts[pts.length - 1];
-  switch (archetype) {
-    case 'cliff_stair':
-    case 'rock_steps': {
-      const rough = archetype === 'rock_steps',
-        width = Math.max(rough ? 1.2 : 2, mpp * 1.6);
-      ctx.lineCap = 'butt';
-      ctx.lineJoin = 'round';
-      if (look.casing && !rough) stroked(ctx, pts, look.casing, width + Math.max(0.5, mpp * 1.2));
-      stroked(ctx, pts, look.band, width);
-      const spacing = rough ? 1.5 : 1.1;
-      if (spacing / mpp >= 3) {
-        // Rough steps: uneven spacing, a hash of the installation.
-        const step = (i: number): number => (rough ? spacing * (0.6 + ((Math.imul(seed ^ i, 2654435761) >>> 0) % 100) / 125) : spacing);
-        ctx.beginPath();
-        crossBars(ctx, pts, width * 0.46, step, 4000);
-        ctx.strokeStyle = look.tread;
-        ctx.lineWidth = Math.max(0.12, mpp * 0.7);
-        ctx.globalAlpha = ink ? 1 : 0.75;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      return true;
-    }
-    case 'tidal_causeway': {
-      const width = Math.max(4, mpp * 2.5);
-      ctx.lineCap = 'butt';
-      ctx.lineJoin = 'round';
-      ctx.globalAlpha = ink ? 1 : 0.8;
-      stroked(ctx, pts, look.wet, width + Math.max(1.2, mpp * 1.6));
-      ctx.globalAlpha = 1;
-      stroked(ctx, pts, look.band, width);
-      return true;
-    }
-    case 'rope_bridge': {
-      const dx = last.x - first.x,
-        dy = last.y - first.y,
+  };
+  const bars = (points: readonly Point[], step: number, width: number, thickness: number, color: string): void => {
+    let next = step / 2;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1],
+        b = points[i];
+      const dx = b.x - a.x,
+        dy = b.y - a.y,
         length = Math.hypot(dx, dy);
-      if (length < 0.5) return false;
+      if (length < 0.001) continue;
       const ux = dx / length,
         uy = dy / length,
-        half = 0.55,
-        end = [first, last],
-        rail = Math.max(0.1, mpp * 0.8);
-      const left = [
-        { x: first.x - uy * half, y: first.y + ux * half },
-        { x: last.x - uy * half, y: last.y + ux * half },
-      ];
-      const right = [
-        { x: first.x + uy * half, y: first.y - ux * half },
-        { x: last.x + uy * half, y: last.y - ux * half },
-      ];
-      ctx.lineCap = 'butt';
-      if (mpp > 0.5) {
-        stroked(ctx, end, look.plank, Math.max(1.1, mpp * 1.4));
-        return true;
+        nx = (-uy * width) / 2,
+        ny = (ux * width) / 2;
+      for (; next < length; next += step) {
+        const x = a.x + next * ux,
+          y = a.y + next * uy;
+        const at = (side: number, along: number): Point => ({ x: x + side * nx + (along * ux * thickness) / 2, y: y + side * ny + (along * uy * thickness) / 2 });
+        out.push({ shape: { outer: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], holes: [] }, fill: color });
       }
-      ctx.globalAlpha = 0.6;
-      stroked(ctx, end, look.plank, half * 2);
-      ctx.globalAlpha = 1;
-      if (0.6 / mpp >= 2.5 && length / 0.6 < 1500) {
-        ctx.beginPath();
-        crossBars(ctx, end, half, () => 0.6, 1500);
-        ctx.strokeStyle = look.plank;
-        ctx.lineWidth = Math.max(0.12, mpp * 0.8);
-        ctx.stroke();
-      }
-      stroked(ctx, left, look.rope, rail);
-      stroked(ctx, right, look.rope, rail);
-      ctx.fillStyle = look.post;
-      ctx.beginPath();
-      const r = Math.max(0.3, mpp * 1.2);
-      for (const p of [left[0], right[0], left[1], right[1]]) {
-        ctx.moveTo(p.x + r, p.y);
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      }
-      ctx.fill();
-      return true;
+      next -= length;
     }
-    case 'rock_tunnel': {
-      const style = GROUND.underground_work;
-      ctx.lineCap = 'round';
-      ctx.setLineDash(style.dash!.map(d => d * Math.max(1, mpp)));
-      stroked(ctx, pts, style.stroke, Math.max(style.width, mpp * 1.2));
-      ctx.setLineDash([]);
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      for (const [end, from] of [
-        [first, pts[1]],
-        [last, pts[pts.length - 2]],
-      ] as const) {
-        const dx = end.x - from.x,
-          dy = end.y - from.y,
-          length = Math.hypot(dx, dy) || 1,
-          h = Math.max(1.2, mpp * 1.5);
-        ctx.moveTo(end.x - (dy * h) / length, end.y + (dx * h) / length);
-        ctx.lineTo(end.x + (dy * h) / length, end.y - (dx * h) / length);
-      }
-      ctx.strokeStyle = look.portal;
-      ctx.lineWidth = Math.max(0.9, mpp * 2.5);
-      ctx.stroke();
-      return true;
-    }
-    default:
-      return false;
-  }
-}
-
-/** Worked benches of a pit (quarry, clay pit, shaft): two receding rings toward its floor, darker inward. */
-function drawPitSteps(ctx: CanvasRenderingContext2D, ring: readonly Pt[], stroke: string, mpp: number): void {
-  const cx = ring.reduce((s, p) => s + p.x, 0) / ring.length,
-    cy = ring.reduce((s, p) => s + p.y, 0) / ring.length;
-  for (const [k, shade] of [
-    [0.68, 0.18],
-    [0.38, 0.3],
-  ] as const) {
-    ctx.beginPath();
-    ring.forEach((p, i) => {
-      const x = cx + (p.x - cx) * k,
-        y = cy + (p.y - cy) * k;
-      if (i) ctx.lineTo(x, y);
-      else ctx.moveTo(x, y);
-    });
-    ctx.closePath();
-    ctx.globalAlpha = shade;
-    ctx.fillStyle = '#3b3128';
-    ctx.fill();
-    ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = Math.max(0.35, mpp * 0.6);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}
-
-/** Installations (weirs, quarry faces, heaps, piers, corrals…) as flat ground under the buildings; world-metre transform already set.
- * `natural` selects the muted no-outline look of satellite / natural grounds for the remote accesses; the default keeps the ink edge.
- * The same function paints the 2D map and the 3D ground tiles. */
-export function drawInstallations(ctx: CanvasRenderingContext2D, sites: readonly ActivitySite[], viewport: { minX: number; minY: number; maxX: number; maxY: number }, mpp: number, natural = false): number {
-  if (mpp > 8) return 0;
-  let drawn = 0;
-  const look = SITE_LOOK[natural ? 'natural' : 'ink'];
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  for (const site of sites) {
-    if (site.x < viewport.minX - 400 || site.x > viewport.maxX + 400 || site.y < viewport.minY - 400 || site.y > viewport.maxY + 400) continue;
+  };
+  for (const site of sites)
     for (const g of site.installations ?? []) {
-      if (typeof g !== 'object' || g.points.length < 2) continue;
-      if (!g.closed) {
-        ctx.save();
-        ctx.globalAlpha = 1;
-        const done = drawRemoteAccess(ctx, g.archetype, g.points, mpp, look, !natural, hashOf(g.archetype, g.points[0].x, g.points[0].y));
-        ctx.restore();
-        if (done) {
-          drawn++;
-          continue;
-        }
-      }
+      if (!g || typeof g !== 'object' || g.points.length < 2) continue;
       const style = GROUND[g.kind] ?? GROUND.industrial_ground;
-      ctx.beginPath();
-      ctx.moveTo(g.points[0].x, g.points[0].y);
-      for (let i = 1; i < g.points.length; i++) ctx.lineTo(g.points[i].x, g.points[i].y);
-      ctx.setLineDash(style.dash ? style.dash.map(d => d * Math.max(1, mpp)) : []);
       if (g.closed) {
-        ctx.closePath();
-        if (style.fill) {
-          ctx.globalAlpha = 0.85;
-          ctx.fillStyle = style.fill;
-          ctx.fill();
+        if (g.points.length < 3) continue;
+        const shape = { outer: g.points, holes: [] };
+        out.push({ shape, fill: style.fill, stroke: style.stroke });
+        if (g.kind === 'excavation') {
+          const x = g.points.reduce((n, p) => n + p.x / g.points.length, 0),
+            y = g.points.reduce((n, p) => n + p.y / g.points.length, 0);
+          for (const scale of [0.82, 0.66, 0.5]) {
+            const outer = g.points.map(p => ({ x: x + (p.x - x) * scale, y: y + (p.y - y) * scale }));
+            out.push({ shape: { outer, holes: [] }, stroke: style.stroke });
+          }
         }
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = style.stroke;
-        ctx.lineWidth = Math.max(style.fill ? 0.5 : style.width, mpp * 0.8);
-        ctx.stroke();
-        if (g.kind === 'excavation' && mpp < 1.5) drawPitSteps(ctx, g.points, style.stroke, mpp);
-      } else {
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = style.stroke;
-        ctx.lineWidth = Math.max(style.width, mpp * 1.2);
-        ctx.stroke();
+        continue;
       }
-      drawn++;
+      switch (g.archetype) {
+        case 'cliff_stair':
+        case 'rock_steps':
+          strip(g.points, 2.6, '#705d45');
+          strip(g.points, 2.2, '#c2b18e');
+          bars(g.points, 1.65, 2.2, 0.16, '#86775c');
+          break;
+        case 'rope_bridge':
+          strip(g.points, 1.65, '#4d3e2e');
+          bars(g.points, 0.75, 1.4, 0.58, '#a78c67');
+          break;
+        case 'rock_tunnel':
+          strip(g.points, 2.6, '#51483b');
+          bars(g.points, 5, 2.6, 3.2, '#97876e');
+          break;
+        default:
+          strip(g.points, style.width, style.stroke);
+      }
     }
-  }
-  ctx.restore();
-  return drawn;
+  groundBySite.set(sites, out);
+  return out;
 }
 
 /** Ground height (m) of an installation body (its massing piece carries `ground_m` and `object`), undefined for a yard building. */
@@ -323,8 +164,8 @@ interface ActivityPlans {
   scene: PlacementBatch;
 }
 function plansOf(world: World | undefined): ActivityPlans | undefined {
-  const plans=world?.debug?.v2ActivityPlans as ActivityPlans | undefined;
-  return plans?.version===ACTIVITY_PLAN_VERSION ? plans : undefined;
+  const plans = world?.debug?.v2ActivityPlans as ActivityPlans | undefined;
+  return plans?.version === ACTIVITY_PLAN_VERSION ? plans : undefined;
 }
 /** One scene for every activity building, or undefined when there is none.
  * Buildings follow the architecture in use: massing silhouettes, or native house plans when the planning step produced them. */

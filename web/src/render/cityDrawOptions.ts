@@ -1,24 +1,13 @@
 import { ambienceLook } from './style/ambience';
 import { cityPaletteLook } from './style/cityPalette';
-import { clearCityGroundUnderCanopy } from './cityCanopy';
 import { groundRoadLook } from './composition';
 import { STYLE_SPECS } from './style';
-/** Canvas options shared by the map and its exports. */
-import type { CityComponent, ResolvedAppearance } from './appearanceRecipe';
-import type { Box, CityDrawOptions, CityLayers, CityLod, CityView } from './cityCanvas';
+import type { ResolvedAppearance } from './appearanceRecipe';
 import { terrainStyle } from './terrainStyle';
 import { buildingColors, type UrbanBuildingAppearance } from './urbanBuildingStyle';
-import { cityCanopy, drawCityCanopy } from './cityGrove';
-import { drawUnderdarkOrnaments, underdarkOrnaments } from './underdarkOrnaments';
-import { drawNightTown } from './cityNight';
 import { settlementLightsOn } from './underdarkLighting';
-import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
-import type { CityScene } from './cityCanvas';
 import { roadInkOf } from './roadStyle';
 import { townWaterColour } from './townWater';
-import { usesSatelliteTown } from './city/farTown';
-
-const finite = (value: number | undefined, fallback: number, min: number, max: number): number => (typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback);
 
 /** Volume ownership is independent of roof ink: every roof mode keeps the same GPU house path. */
 export function volumeTownBuildings(a: ResolvedAppearance | undefined): boolean {
@@ -52,68 +41,6 @@ export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { s
     nightInk: over.nightInk ?? !!palette.engravedPlan,
     ...(palette.stoneWall && { stoneWall: palette.stoneWall }),
   };
-}
-
-export interface CityDrawInput {
-  appearance: ResolvedAppearance;
-  city: Pick<CityComponent, 'view' | 'palette' | 'width' | 'groundBlend' | 'textured'>;
-  frame: { viewport: Box; mpp: number; dpr: number };
-  lod: CityLod;
-  /** Layers requested for the frame. */
-  layers: CityLayers;
-  /** Page switch for names and glyphs (V2 export layer); the appearance still has to enable them. */
-  labelsAllowed: boolean;
-  buildingAppearance: UrbanBuildingAppearance;
-  page: Pick<CityDrawOptions, 'buildings' | 'farBuildings' | 'buildingsVisible' | 'renderer' | 'refusedParcels' | 'beforeBuildings' | 'waterAbove' | 'selectedBuilding' | 'selectedParcel' | 'readableGardens' | 'onTexturesReady' | 'deferNightTown'>;
-}
-
-export function cityDrawOptions(i: CityDrawInput): CityDrawOptions {
-  const a = i.appearance,
-    c = a.composition,
-    colors = a.palette.colors;
-  return {
-    colors: i.buildingAppearance.colors,
-    roadEmphasis: c.networks.roads.emphasis,
-    night: a.underdark || ambienceLook(c.ambience).moonlight,
-    waterColor: townWaterColour(a),
-    viewport: i.frame.viewport,
-    mpp: i.frame.mpp,
-    dpr: i.frame.dpr,
-    lod: i.lod,
-    view: i.city.view,
-    palette: i.city.palette,
-    layers: i.layers,
-    width: finite(i.city.width, 0.6, 0, 5),
-    labels: i.labelsAllowed && a.cartography.labels,
-    text: c.text,
-    textPalette: terrainStyle(c.variant, colors).palette,
-    appearance: i.buildingAppearance,
-    textured: i.city.textured,
-    roadLook: c.networks.roads.look,
-    groundBlend: i.city.groundBlend === 'blended',
-    deferNightTown: true,
-    farTown: usesSatelliteTown(a),
-    readableGardens: a.city.readableGardens,
-    ...i.page,
-    beforeBuildings: ctx => {
-      if (c.vegetation.procedural) clearCityGroundUnderCanopy(ctx, i.frame.viewport, i.frame.mpp);
-      i.page.beforeBuildings?.(ctx);
-    },
-  };
-}
-
-/** Crowns sit above roofs; town lighting sits above crowns in both 2D hosts. */
-export function finishCityFrame(
-  ctx: CanvasRenderingContext2D,
-  scene: CityScene,
-  buildings: readonly PlacedBuilding[] | undefined,
-  o: { viewport: Box; mpp: number; view: CityView; palette: CityDrawOptions['palette']; visible: boolean; diagnostic: UrbanBuildingAppearance['diagnostic']; night: boolean; streets: boolean },
-): void {
-  const showDetails = o.visible && o.view === 'buildings' && o.diagnostic === 'none';
-  if (showDetails) drawCityCanopy(ctx, cityCanopy(scene.layouts, buildings), o);
-  if (o.night && o.diagnostic === 'none') drawNightTown(ctx, scene, o.viewport, o.mpp, !!cityPaletteLook(o.palette).engravedPlan, o.streets);
-  // Underdark ornaments (webs, forges, spikes, guard towers) above the lights: the embers glow with the town's lamps.
-  if (showDetails) drawUnderdarkOrnaments(ctx, underdarkOrnaments(scene.layouts, buildings), { viewport: o.viewport, mpp: o.mpp, palette: o.palette, lit: o.night });
 }
 
 /** Ground-plan options consumed by the shared 3D host, including ink roads at night. */

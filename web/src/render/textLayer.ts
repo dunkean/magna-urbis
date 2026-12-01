@@ -4,7 +4,7 @@ import type { NameKind } from '../gen/names/types';
 import type { MapLabel, PlacedMapLabel } from './mapLabels';
 import { fontString, kindStyles, type KindStyle } from './labelStyles';
 import type { Palette } from './styles';
-import type { CityScene } from './cityCanvas';
+import type { CityScene } from './city/model/contract';
 import { authoredProper } from '../gen/names/roots';
 import { Rng } from '../gen/core/rng';
 import { resolveToponymProfile } from '../gen/names/profiles';

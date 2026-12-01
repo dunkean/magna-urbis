@@ -9,8 +9,10 @@ import { buildingHeat, roofSnowPatches, roofSnowRidgeMelt, roofSnowShare } from 
 import { COVER_GRAINS, roofCourseDirection, roofGrain as roofGrainFamily } from '../../buildingMaterials';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
-import { massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, planFaceLight, type ResolvedVolume } from '../../cityMassing';
+import { loftRidges, massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, planFaceLight, pieceShadow, type PlanRoofFace, type ResolvedVolume } from '../../cityMassing';
+import { newellNormal } from '../../faceNormal';
 import { differenceS, unionS } from '../../../gen/geo/bool';
+import { buildingRoofRidges } from '../../urbanBuildingLod';
 import { ruinFootprint } from '../../cityRuins';
 import { roleFamily } from '../look';
 import { CityAllocation, CityScene, CityBuilding, CityBuildings, CityRoofShape } from './contract';
@@ -26,6 +28,25 @@ function millMarks(volumes: readonly ResolvedVolume[] | undefined): CityBuilding
       else if (f.kind === 'wheel') marks.push({ kind: 'wheel', x: f.x, y: f.y, w: f.w, d: f.d, z: (v.base_m ?? 0) + f.h, angle: f.angle, turn: f.turn ?? 0 });
     }
   return marks.length ? marks : undefined;
+}
+function nativePlanRoof(building: PlacedBuilding, surface: CityBuilding['surface']): PlanRoofFace[] {
+  const mesh = (building.volumes ?? []).flatMap((volume, vol) => {
+    const roof = volume.roof_mesh;
+    return (roof?.faces ?? []).flatMap(face => {
+      if (face.normal[2] < 0.08 || face.vertices.length < 3) return [];
+      const points = face.vertices.map(index => roof.vertices[index]);
+      if (points.some(p => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))) return [];
+      return [{ points, normal: face.normal, flat: face.normal[2] > 0.999, piece: 0, vol, cover: face.material || volume.materials.cladding, wall: volume.materials.coating, tone: 0.5 }];
+    });
+  });
+  if (mesh.length) return mesh;
+  const ridges = building.cartographic?.ridges;
+  const height = building.cartographic?.height_m;
+  if (!ridges?.length || !height || surface.length !== 1 || surface[0].holes?.length) return [];
+  return (loftRidges(surface[0].outer, ridges, height * 0.72, height) ?? []).flatMap(face => {
+    const normal = newellNormal(face.points);
+    return normal ? [{ ...face, normal, piece: 0, vol: 0, cover: building.volumes?.[0]?.materials.cladding ?? '', wall: building.volumes?.[0]?.materials.coating ?? '', tone: 0.5 }] : [];
+  });
 }
 /** Stable 0..1 value of a building id (one independent stream per salt). */
 function idUnit(id: string, salt: number): number {
@@ -76,7 +97,7 @@ export const cityBuildingBins = (items: readonly CityBuilding[]): SpatialBins =>
   );
 /** `cultures`: the material culture of each building of the batch, given by the caller (a worker chunk has no plan);
  * `rawRoofs`: the roof arrays are returned even when they hold no pan (a chunk's shadows stay aligned with its items). */
-export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | undefined, plan?: CityScene, options: { roofs?: boolean; cultures?: readonly string[]; rawRoofs?: boolean } = {}): CityBuildings {
+export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | undefined, plan?: CityScene, options: { roofs?: boolean; cultures?: readonly string[]; rawRoofs?: boolean; native?: boolean } = {}): CityBuildings {
   const withRoofs = options.roofs !== false;
   const items: CityBuilding[] = [],
     byId = new Map<string, number>();
@@ -145,7 +166,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     });
     const terraces = massingTerraces(massing);
     if (terraces) items[items.length - 1].terraces = terraces;
-    if (!massing || !withRoofs) {
+    if (!withRoofs || (!massing && !options.native)) {
       shadows.push([]);
       continue;
     }
@@ -160,8 +181,9 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     // lower courses of a dome, a cone or a tent keep an even patch (no bare rings), the crown opens like a smoke hole.
     // The corners of each patch move a little (a hash of the building and the face, the same amplitude everywhere),
     // so the bare rim is not ruler-drawn; the patch never reaches the edge of its face.
-    const planned = planRoof(building.footprint, massing),
+    const planned = massing ? planRoof(building.footprint, massing) : nativePlanRoof(building, surface),
       tops = new Map<number, number>();
+    if (!massing && !planned.length) items[owner].roofRidges = buildingRoofRidges(building);
     for (const face of planned) {
       const key = face.piece * 4096 + face.vol;
       let top = tops.get(key) ?? -Infinity;
@@ -181,7 +203,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       terraced ||= !!face.terrace;
       // Grain family of the pan: by cover, flatness and culture; none on living crowns (tree dwellings) and on small
       // decorative volumes (chimneys, dormers: a few pixels).
-      const grain = face.minor || byPiece![face.piece]?.[face.vol]?.tree ? undefined : roofGrainFamily(face.cover, !!face.flat || face.normal[2] > 0.995, culture);
+      const grain = face.minor || byPiece?.[face.piece]?.[face.vol]?.tree ? undefined : roofGrainFamily(face.cover, !!face.flat || face.normal[2] > 0.995, culture);
       roofGrainOf.push(grain ? COVER_GRAINS.indexOf(grain) + 1 : 0);
       roofFlat.push(face.terrace ? 2 : face.flat ? 1 : 0);
       roofSnow.push(face.snow ?? 0);
@@ -197,7 +219,12 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       roofTone.push(face.tone);
       roofDir.push(roofCourseDirection(face.normal, byPiece?.[face.piece]?.[face.vol]?.shape.outer ?? building.footprint[face.piece]?.outer ?? face.points));
     }
-    const casts = building.footprint.flatMap((shape, i) => (massing[i] ? pieceShadows(shape, massing[i]) : []));
+    const casts = building.footprint.flatMap((shape, i) => {
+      if (massing?.[i]) return pieceShadows(shape, massing[i]);
+      const height = building.cartographic?.height_m ?? 0;
+      const shadow = pieceShadow(shape, height);
+      return shadow ? [shadow] : [];
+    });
     // Terrace receivers already have their own opaque shade. The ground pass must
     // contain only the exterior SE cast, with no overlapping hulls or courtyard wash.
     shadows.push(

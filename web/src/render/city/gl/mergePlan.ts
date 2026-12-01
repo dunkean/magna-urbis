@@ -96,7 +96,7 @@ export function* mergePlanGeometrySteps(input: readonly CityScene[], previous?: 
     });
   let extent = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (const p of parts)
-    if (p.layouts.length || p.footprint.length) {
+    if (p.layouts.length || p.footprint.length || p.activityGround?.length) {
       const e = p.extent;
       extent = { minX: Math.min(extent.minX, e.minX), minY: Math.min(extent.minY, e.minY), maxX: Math.max(extent.maxX, e.maxX), maxY: Math.max(extent.maxY, e.maxY) };
     }
@@ -121,6 +121,7 @@ export function* mergePlanGeometrySteps(input: readonly CityScene[], previous?: 
     ),
     footprint: column(p => p.footprint, prior?.footprint),
     quays: column(p => p.quays ?? EMPTY, prior?.quays),
+    activityGround: column(p => p.activityGround ?? EMPTY, prior?.activityGround),
     lotEnclosures: column(p => p.lotEnclosures ?? EMPTY, prior?.lotEnclosures),
     enclosureProfiles: parts.flatMap(p => p.layouts.map((_, i) => p.enclosureProfiles?.[i])),
     lotYards: column(

@@ -9,8 +9,7 @@ import type { CityFillPlan } from '../../cityGlBuild';
  * can hold: the fills of an element as one source-over colour, its outline, its hatch strength; a street as the bed
  * and casing of its paint, patterns as their flat tone; a pan as its colour, with the per-pan data the shader needs
  * for what depends on the frame's scale. Two users, one fold: the live town (`state.live`) and the plan path (the
- * renderer on its own canvas), whose standing differences are rules of the look (planPath.ts). What a table cannot
- * hold is listed by the look's townRestGaps (dashes, feathers, marks, surface ends).
+ * renderer on its own canvas), whose standing differences are rules of the look (planPath.ts).
  */
 import type { Point } from '../../../../../rust/bridge/urban';
 import type { CityBuildings, CityLayers, CityLod, CityPalette, CityScene, CityView } from '../model/contract';
@@ -19,7 +18,9 @@ import type { RenderColors } from '../../customColors';
 import { MATERIALS, coverLayer, placeLayer, streetLayer } from '../../buildingMaterials';
 import { mapGroundSnow } from '../../seasonPalette';
 import { roadToneAt, roadVergeTone } from '../../roadStyle';
-import type { RoadLook } from '../../composition';
+import type { RoadLook, SemanticLook } from '../../composition';
+import { urbanSemanticPaint } from '../../semanticLayer';
+import { caveRoof, nightRoof } from '../../cityNight';
 import { layoutStreetPavements } from '../../roadPavement';
 import { isBoardwalk } from '../../cityGround';
 import { atLeast } from '../levels';
@@ -53,9 +54,13 @@ export interface CityGlLiveLook {
   roofSun?: import('../../roofPlaneLight').RoofSun;
   roadLook: RoadLook;
   night?: boolean;
+  cave?: boolean;
+  urban?: { look: SemanticLook; opacity: number };
+  activityGround?: boolean;
+  /** Survey parcels remain visible at town overview. */ survey?: boolean;
   emphasis: number;
   /** Canal water (townWaterColour). */ waterColor?: string;
-  /** Natural grounds without textured materials: the Canvas roof grain marks, uneven snow (mean tone) and wall rims. */ grain?: boolean;
+  /** Natural grounds without textured materials: roof grain, uneven snow and wall rims. */ grain?: boolean;
   /** With `grain`: the grain tiles as one texture (render/world/buildingsGrain.ts, complete), so the pans show the
    * Canvas town's grain marks (absent: flat pans). Set per frame by the owner of the texture. */ grainMarks?: WebGLTexture;
   /** Plan line width setting, CSS px (the look's planLineWidthPx gives the stroke). */ lineWidth?: number;
@@ -84,6 +89,9 @@ export interface CityGlDraws {
   /** The parchment hatching pass (blocks, far footprint) and the canals (live town). */
   hatch?: boolean;
   waterways?: boolean;
+  yardGround?: boolean;
+  activityGround?: boolean;
+  detailedLines?: boolean;
 }
 
 // ---------------------------------------------------------------- colour helpers
@@ -106,6 +114,9 @@ export interface CityGlPlanColors {
   line: Uint8Array;
   draws: CityGlDraws;
   /** Parchment hatching: strength per feature (A byte), or none. */ hatch?: Uint8Array;
+  feather?: Uint8Array;
+  /** Width and dash lengths in 1/16 CSS px. */
+  edgeStyle?: Uint8Array;
 }
 /** Features coloured between two pauses of the resumable colour tables. */
 const COLOR_STEP = 512;
@@ -124,13 +135,25 @@ function putRgba(out: Uint8Array, i: number, c: { r: number; g: number; b: numbe
 }
 /** The paint operations of one element as its table entries: the fills as one source-over colour, the outline (the
  * feather of a wash is not one), the hatch strength. Returns what was written. */
-function putPaintOps(tables: { fill: Uint8Array; line: Uint8Array; hatch?: Uint8Array }, feature: number, ops: readonly PaintOp[]): { filled: boolean; lined: boolean; hatched: boolean; paved: boolean } {
+function putPaintOps(tables: Omit<CityGlPlanColors, 'draws'>, feature: number, ops: readonly PaintOp[], dash = false): { filled: boolean; lined: boolean; hatched: boolean; paved: boolean } {
   const flat = flatFill(ops),
     edge = outlineOf(ops),
     hatch = tables.hatch ? ops.find(op => op.hatch) : undefined;
   const paved = !!flat && ops.some(op => op.paved && op.fill);
   if (flat) putRgba(tables.fill, feature, paved ? { ...flat, alpha: PAVED_ALPHA } : flat);
-  if (edge) put(tables.line, feature, edge.stroke, edge.alpha ?? 1);
+  if (edge) {
+    put(tables.line, feature, edge.stroke, edge.alpha ?? 1);
+    if (tables.edgeStyle) {
+      const o = 4 * feature;
+      tables.edgeStyle[o] = Math.round(Math.min(15, edge.widthPx ?? 1) * 16);
+      if (dash) {
+        tables.edgeStyle[o + 1] = 4 * 16;
+        tables.edgeStyle[o + 2] = 3 * 16;
+      }
+    }
+  }
+  const feather = tables.feather && ops.find(op => op.feather);
+  if (feather) put(tables.feather!, feature, feather.stroke, feather.alpha ?? 1);
   if (hatch) put(tables.hatch!, feature, defaultTownHatch.color, hatch.alpha ?? 1);
   return { filled: !!flat, lined: !!edge, hatched: !!hatch, paved };
 }
@@ -142,7 +165,16 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     footprint = s.buildingStyle === 'silhouette';
   const plan = planFrame({ view, lod, palette: s.palette, layers, width: live?.lineWidth ?? 0.6, night: live?.night, groundBlend: !!s.blended, roadLook: live?.roadLook, planPath: planPathOf(s) });
   const paletteLook = cityPaletteLook(s.palette);
-  const tables = { fill: new Uint8Array(mesh.featureCount * 4), line: new Uint8Array(mesh.featureCount * 4), hatch: plan.parchment && !plan.blend ? new Uint8Array(mesh.featureCount * 4) : undefined };
+  const semantic = live?.urban && urbanSemanticPaint(live.urban.look, live.urban.opacity);
+  const bytes = mesh.featureCount * 4;
+  const detailed = !!live && s.palette !== 'painted-map';
+  const tables: Omit<CityGlPlanColors, 'draws'> = {
+    fill: new Uint8Array(bytes),
+    line: new Uint8Array(bytes),
+    hatch: plan.parchment && !plan.blend ? new Uint8Array(bytes) : undefined,
+    feather: detailed && plan.blend ? new Uint8Array(bytes) : undefined,
+    edgeStyle: detailed ? new Uint8Array(bytes) : undefined,
+  };
   const draws: CityGlDraws = {
     footprint: false,
     footprintLines: false,
@@ -161,7 +193,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     buildingLines: false,
   };
   draws.buildingLines = draws.buildings;
-  const done = (): CityGlPlanColors => ({ fill: tables.fill, line: tables.line, draws, hatch: tables.hatch });
+  const done = (): CityGlPlanColors => ({ ...tables, draws });
   if (layers.streets && mesh.layers.quays)
     (scene.quays ?? []).forEach((q, i) => {
       const f = mesh.layers.quays.features[0] + i,
@@ -181,6 +213,23 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
       }
     draws.waterways = w.features[1] > w.features[0] || (!!b && b.features[1] > b.features[0]);
   }
+  const yards = mesh.layers.yards;
+  if (yards && live && layers.lotEnclosures !== false && s.palette !== 'painted-map' && lod !== 'far') {
+    for (let i = yards.features[0]; i < yards.features[1]; i++) {
+      if ((i + 1) % COLOR_STEP === 0) yield;
+      put(tables.fill, i, paletteLook.monochrome ? '#d6c9a5' : '#b6ad84', 0.1);
+    }
+    draws.yardGround = true;
+  }
+  const sites = mesh.layers.activityGround;
+  if (sites && live?.activityGround && lod !== 'far' && s.diagnostic === 'none') {
+    for (const [i, site] of (scene.activityGround ?? []).entries()) {
+      if ((i + 1) % COLOR_STEP === 0) yield;
+      put(tables.fill, sites.features[0] + i, site.fill, site.stroke ? 0.85 : 1);
+      put(tables.line, sites.features[0] + i, site.stroke);
+    }
+    draws.activityGround = true;
+  }
   if (lod === 'far') {
     const f0 = mesh.layers.footprint.features[0];
     for (let i = 0; i < scene.footprint.length; i++) {
@@ -190,28 +239,36 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
       draws.footprintLines ||= r.lined;
       draws.hatch ||= r.hatched;
     }
-    return done();
+    if (!semantic) return done();
   }
   const b0 = mesh.layers.blocks.features[0];
   for (let i = 0; i < scene.blocks.length; i++) {
     if ((i + 1) % COLOR_STEP === 0) yield;
     const b = scene.blocks[i],
-      ops = blockOps(plan, b, scene.enclosureProfiles?.[b.layout]?.hideLotLines);
-    if (!ops) continue;
-    const r = putPaintOps(tables, b0 + i, ops);
+      ops = lod === 'far' ? undefined : blockOps(plan, b, scene.enclosureProfiles?.[b.layout]?.hideLotLines),
+      tint = semantic?.(b);
+    if (!ops && !tint) continue;
+    const paint = ops ?? [];
+    if (tint?.alpha) paint.push({ fill: tint.fill, alpha: tint.alpha });
+    if (tint && live!.urban!.look === 'outlines' && s.layers.planLines !== false) paint.push({ stroke: tint.line, alpha: tint.lineAlpha, widthPx: tint.widthPx });
+    const dashed = detailed && !plan.blend && lod === 'close' && b.kind.startsWith('reserve');
+    const r = putPaintOps(tables, b0 + i, paint, dashed);
+    draws.detailedLines ||= r.lined && (dashed || (outlineOf(paint)?.widthPx ?? 0) > 1);
     draws.blocks ||= r.filled;
     draws.blockLines ||= r.lined;
     draws.hatch ||= r.hatched;
     draws.paved ||= r.paved;
   }
   const p0 = mesh.layers.parcels.features[0];
-  if (parcelsShown(plan))
+  if (parcelsShown(plan) || (live?.survey && lod === 'mid' && parcelsShown({ ...plan, lod: 'near' })))
     for (let i = 0; i < scene.parcels.length; i++) {
       if ((i + 1) % COLOR_STEP === 0) yield;
       const p = scene.parcels[i],
-        ops = parcelOps(plan, p, scene.enclosureProfiles?.[p.layout]?.hideLotLines);
+        ops = parcelOps(live?.survey && lod === 'mid' ? { ...plan, lod: 'close' } : plan, p, scene.enclosureProfiles?.[p.layout]?.hideLotLines);
       if (!ops) continue;
-      const r = putPaintOps(tables, p0 + i, ops);
+      const dashed = detailed && !plan.blend && lod === 'close' && p.use === 'reserve';
+      const r = putPaintOps(tables, p0 + i, ops, dashed);
+      draws.detailedLines ||= r.lined && (dashed || (outlineOf(ops)?.widthPx ?? 0) > 1);
       draws.parcels ||= r.filled;
       draws.parcelLines ||= r.lined;
       draws.paved ||= r.paved;
@@ -219,8 +276,9 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   if (layers.parcelOverlay !== false && layers.planLines !== false && atLeast(lod, 'near') && s.refusedParcels?.size)
     scene.parcels.forEach((p, i) => {
       if (p.id && s.refusedParcels!.has(p.id)) {
-        put(tables.line, p0 + i, REFUSED_PARCEL.stroke);
+        putPaintOps(tables, p0 + i, [REFUSED_PARCEL]);
         draws.parcelLines = true;
+        draws.detailedLines ||= detailed;
       }
     });
   return done();
@@ -269,7 +327,9 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
   for (let i = 0; i < items.length; i++) {
     if ((i + 1) % COLOR_STEP === 0) yield;
     const paint = buildingBody(body, items[i], !!roofs && s.roof !== 'minimal');
-    put(fill, i, paint.fill);
+    const ownColor = s.diagnostic === 'none' && s.view !== 'roles' && !s.colors?.building;
+    const fillColor = ownColor && s.live?.cave ? caveRoof(paint.fill) : ownColor && s.live?.night ? nightRoof(paint.fill, !!cityPaletteLook(s.palette).engravedPlan) : paint.fill;
+    put(fill, i, fillColor);
     put(line, i, paint.stroke, paint.strokeAlpha);
     bodies.push(paint.fill);
   }
@@ -287,7 +347,7 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
     return { fill, line };
   }
   // The pan as a roof, and as the wall top where a rim shows (the frame's device scale decides, in the shader).
-  const state = { palette: s.palette, diagnostic: s.diagnostic, colors: s.colors, dpr: 1, rendered: s.live?.roadLook === 'rendered', sun: s.live?.roofSun },
+  const state = { palette: s.palette, diagnostic: s.diagnostic, colors: s.colors, dpr: 1, night: s.live?.night, cave: s.live?.cave, rendered: s.live?.roadLook === 'rendered', sun: s.live?.roofSun },
     f = roofFrame({ ...state, mpp: 2 * RIM_DEVICE_MPP }),
     rimmed = roofFrame({ ...state, mpp: RIM_DEVICE_MPP });
   const out = (f.natural || f.painted) && s.roof !== 'flat' && s.live?.grain ? { grain: new Uint8Array(count * 4), rim: new Uint8Array(count * 4), lay: new Uint8Array(count * 4) } : undefined;
@@ -309,13 +369,15 @@ export function* buildingColorsSteps(buildings: CityBuildings | undefined, s: To
     if (!snowed && roofPanBare(roofs, k, ground) && roofs.grain?.[k]) {
       out.grain[o] = roofs.grain[k];
       out.grain[o + 1] = Math.round(Math.max(0, Math.min(1, pan.gain)) * 255);
-      const turn = (roofs.dir[k] ?? 0) / (2 * Math.PI);
-      put16(out.lay, o, turn - Math.floor(turn));
-      put16(out.lay, o + 2, Math.max(0, Math.min(1, item.age ?? 0.5)));
     }
     if (snowed && roofs.patch?.[k]) {
       out.grain[o + 2] = Math.max(1, Math.round(snowMantle(lighting.snow, ground) * 255));
       if (lighting.light < SNOW_SHADE_LIGHT) out.grain[o + 3] |= 1;
+    }
+    if (out.grain[o] || out.grain[o + 2]) {
+      const turn = (roofs.dir[k] ?? 0) / (2 * Math.PI);
+      put16(out.lay, o, turn - Math.floor(turn));
+      put16(out.lay, o + 2, Math.max(0, Math.min(1, item.age ?? 0.5)));
     }
     const rim = rimmed.rims ? roofPanPaint(rimmed, item, roofs, k, ground, lighting) : undefined;
     if (rim?.wallRim) {

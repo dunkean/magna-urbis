@@ -222,12 +222,13 @@ describe('backend style stack', () => {
     expect(() => decodeMaterialRecipe(JSON.stringify({ ...recipe, paintedMap: { ...recipe.paintedMap, paint: { ...recipe.paintedMap.paint, crownSpacing: 40 } } }))).toThrow('Invalid material recipe');
     expect(prepareMaterialRecipe(stackFor('satellite-2').stack.material, world)?.kind).toBe('physical');
     const look = cityPaletteLook(top.city.palette);
-    expect(streetInk('road', 1, top.city.palette)).toEqual({ fill: '#f0e5c7', casing: '#493f33' });
+    expect(streetInk('road', 1, top.city.palette)).toEqual({ fill: '#e2d7bb', casing: '#453b30' });
     expect(streetEdgePx('ink', 'far', look.street)).toBe(2.65);
-    expect(wallLook('wall', top.city.palette, 'far', 6)).toMatchObject({ outer: '#49463a', inner: { color: '#e5dfcb' }, tower: { fill: '#966743', stroke: '#403d33' } });
-    expect(look).toMatchObject({ yardTrees: true, houseShadows: 0.48, roofFittings: true, roofShadeFloor: -0.22, stoneWall: { curtainWidth: 6.8, fineCrenels: true } });
+    expect(wallLook('wall', top.city.palette, 'far', 6)).toMatchObject({ outer: '#454237', inner: { color: '#d7d2bf' }, tower: { fill: '#8d613f', stroke: '#3c3930' } });
+    expect(look).toMatchObject({ yardTrees: { radiusScale: 1.35 }, buildingValue: 0.94, houseShadows: { opacity: 0.53, lengthScale: 1.12 }, roofFittings: { chimney: 1.1, skylight: 0.82 }, roofShadeFloor: -0.22, roofGrain: 1, stoneWall: { curtainWidth: 6.8, fineCrenels: true } });
     expect(top.palette.colors?.building).toBeUndefined();
     expect(roofFrame({ palette: top.city.palette, diagnostic: 'none', dpr: 1, mpp: 0.42, roof: 'v1' }).edge).toEqual(look.roofInk);
+    expect(look.roofInk).toMatchObject({ innerWidthPx: 0.66, outerWidthPx: 0.84 });
   });
 });
 

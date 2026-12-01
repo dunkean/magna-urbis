@@ -20,7 +20,6 @@ export interface PresetSpec {
   flatTown?: true;
   forestWashOnly?: true;
   hideInstallations?: true;
-  fixedTownRaster?: true;
   volumesWithoutPlan?: true;
   farTownSilhouette?: true;
   machineFallback?: true;

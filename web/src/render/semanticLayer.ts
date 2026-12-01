@@ -6,7 +6,10 @@
  */
 import type { LandUseLayer, LandKind } from '../gen/types';
 import type { SemanticLook } from './composition';
-import { DISTRICT_ROLES, districtRoleKey, SpatialBins, type CityScene, type CityBlock } from './cityCanvas';
+import { DISTRICT_ROLES } from './city/model/roles';
+import { districtRoleKey } from './city/planLook';
+import { SpatialBins } from './city/model/geometry';
+import type { CityBlock, CityScene } from './city/model/contract';
 import type { SemanticLegendEntry, SemanticPatternId } from './legend';
 import { newPath } from './gpu/path';
 
@@ -336,38 +339,17 @@ function urbanClassOf(block: CityBlock): string | undefined {
   if (role && URBAN_SEMANTIC[role]) return role;
   return block.kind === 'place' || block.kind === 'common' ? 'public' : 'other';
 }
-const BLOCK_PATHS = new WeakMap<CityBlock, Path2D>();
-const blockPath = (block: CityBlock): Path2D => {
-  let path = BLOCK_PATHS.get(block);
-  if (!path) BLOCK_PATHS.set(block, (path = ringsPath((block.ground ?? [block.shape]).flatMap(shape => [shape.outer, ...(shape.holes ?? [])]))));
-  return path;
-};
-
-export function drawUrbanSemantic(ctx: CanvasRenderingContext2D, scenes: readonly CityScene[], options: SemanticDrawOptions): boolean {
-  const style = lookStyle(options.look, options.opacity);
-  if (!style || !(options.mpp > 0)) return false;
-  const { viewport, mpp } = options;
-  let painted = false;
-  for (const scene of scenes) {
-    const paths = new Map<string, Path2D>();
-    for (const i of scene.bins.blocks.query(viewport)) {
-      const block = scene.blocks[i],
-        cls = urbanClassOf(block);
-      if (!cls) continue;
-      let path = paths.get(cls);
-      if (!path) paths.set(cls, (path = newPath()));
-      path.addPath(blockPath(block));
-    }
-    for (const cls of URBAN_ORDER) {
-      const path = paths.get(cls);
-      if (!path) continue;
-      // The unknown fallback stays discreet so it never reads as a district of its own.
-      const quiet = cls === 'other' ? { ...style, fill: style.fill * 0.6, stroke: style.stroke * 0.6 } : style;
-      paintBatch(ctx, path, viewport, URBAN_SEMANTIC[cls], quiet, options.look, mpp, false);
-      painted = true;
-    }
-  }
-  return painted;
+export function urbanSemanticPaint(look: SemanticLook, opacity: number): ((block: CityBlock) => { fill: string; alpha: number; line: string; lineAlpha: number; widthPx: number } | undefined) | undefined {
+  const style = lookStyle(look, opacity);
+  if (!style || !(opacity > 0)) return undefined;
+  const paints = new Map(
+    URBAN_ORDER.map(cls => {
+      const { color } = URBAN_SEMANTIC[cls];
+      const gain = cls === 'other' ? 0.6 : 1;
+      return [cls, { fill: color, alpha: style.fill * gain, line: style.strokeShade ? shade(color, style.strokeShade) : color, lineAlpha: style.stroke * gain, widthPx: style.strokeWidth }] as const;
+    }),
+  );
+  return block => paints.get(urbanClassOf(block) ?? '');
 }
 
 // ---------------------------------------------------------------- legend

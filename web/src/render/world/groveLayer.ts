@@ -18,6 +18,7 @@ out vec3 n,base,facadePosition,grainPosition,houseUv,roofEdge;
 out float vDistance;
 flat out float materialClass,townGain,houseLayer,planGrainFade,flatCoverDirection;
 flat out vec3 extra;
+flat out int roofSeams;
 void main(){
   vec3 p=groveLocal(aPoint)+aSeat.xyz;
   float h=p.z-aSeat.w;
@@ -29,6 +30,7 @@ void main(){
   materialClass=townGain=houseLayer=planGrainFade=flatCoverDirection=0.;
   if(aRootColor.w>1.5)townGain=.001;
   houseUv=extra=vec3(0.);roofEdge=vec3(1.);
+  roofSeams=-1;
   gl_Position=uProjection*vec4(world,1.);
   if(uTop)gl_Position.z=clamp(-height*.00001,-.95,.95);
 }`;

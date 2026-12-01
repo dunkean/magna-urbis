@@ -4,10 +4,10 @@
  * butt-ended unless closed; gate jambs as short ticks across the gap (rank 0: cart gates, 1: doors). Colours come from
  * yardStyle per palette (`yardColors`), so a palette change rewrites a few texels, never the instances. */
 import type { Point } from '../../../rust/bridge/urban';
-import type { CityPalette } from './cityCanvas';
+import type { CityPalette } from './city/model/contract';
 import type { YardBoundary } from './cityLotEnclosures';
 import { RetainedYardRuns, yardStyle, type YardGate, type YardRun } from './yardStyle';
-import { orderedStrokes, putPolyline, STROKE_STRIDE, strokeWriter, type CityGlStrokes } from './cityGlBuild';
+import { META, orderedStrokes, putPolyline, STROKE_STRIDE, strokeWriter, type CityGlStrokes } from './cityGlBuild';
 
 export interface CityGlYards {
   runs: CityGlStrokes;
@@ -37,7 +37,7 @@ export class YardStrokeBuilder {
     }
     const style = yardStyle(e.material, e.culture, 'terrain', e.fenceStyle);
     const w = strokeWriter('path' in part ? part.path.length : 2);
-    if ('path' in part) putPolyline(w, part.closed ? [...part.path, part.path[0]] : part.path, this.origin, style.width, style.minPx, look, 0, !part.closed);
+    if ('path' in part) putPolyline(w, part.closed ? [...part.path, part.path[0]] : part.path, this.origin, style.width, style.minPx, look, e.material === 'fence' ? META.dashed : 0, !part.closed);
     else {
       const { a, b } = part,
         len = Math.hypot(b.x - a.x, b.y - a.y);

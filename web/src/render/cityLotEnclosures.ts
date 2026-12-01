@@ -1,6 +1,7 @@
 import { cityPaletteLook } from './style/cityPalette';
-import type { CityLod, CityPalette, CityParcel, CityScene } from './cityCanvas';
-import { CITY_LOD_LIMITS, SpatialBins, shapeBox } from './cityCanvas';
+import type { CityLod, CityPalette, CityParcel, CityScene } from './city/model/contract';
+import { CITY_LOD_LIMITS } from './city/levels';
+import { SpatialBins, shapeBox } from './city/model/geometry';
 import type { LotEnclosure, Point, ResolvedEnclosure, Shape } from '../../../rust/bridge/urban';
 import { polygonArea, polygonContains } from '../gen/core/geom';
 import { cultureEnclosure, type CultureEnclosure } from './hedges';

@@ -10,7 +10,7 @@ import { TREE_DISTANCE_MAX, TREE_DISTANCE_MIN } from '../render/terrain3dTrees';
 import { setLanduseForestTone } from '../render/landuseForestTone';
 import { RURAL_DETAIL_OPTIONS } from '../render/ruralDetails';
 import { validateRenderColors } from '../render/customColors';
-import type { CityLayers } from '../render/cityCanvas';
+import type { CityLayers } from '../render/city/model/contract';
 import type { DisplayOpts } from '../ui/protocol';
 import type { VegetationStyle } from '../render/canopy';
 import type { RenderOptions } from '../render/svg';

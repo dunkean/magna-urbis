@@ -117,10 +117,8 @@ export interface LiveLayer {
   ready(frame: LiveFrame): boolean;
   /** Draws the layer. Only called when `ready(frame)` returned true for the same frame. */
   draw(frame: LiveFrame): void;
-  /** True when what `draw` shows for this frame is the picture of that layer at rest: nothing finer or more exact will
-   * replace it, so the page paints no exact canvas for it. Only asked when `ready(frame)` is true, for a frame at rest.
-   * A layer without this method is never the picture at rest. Must be cheap (no allocation). */
-  restExact?(frame: LiveFrame): boolean;
+  /** Features that keep full opacity after this layer's isolated group is composited. */
+  drawOver?(frame: LiveFrame): void;
   /** Preparation between frames: bake a tile, upload a mesh, record a list. Does at most about `budgetMs` of work for
    * the view of `frame` (the last frame; undefined before the first) and returns true while more is pending. Called
    * after each frame and from idle callbacks; never from `draw`. */
@@ -207,6 +205,7 @@ export interface LiveGroundOptions {
   budgetBytes?: number;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
+  townCanopy?(): boolean;
 }
 // export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer   (render/live/groundLayer.ts)
 
@@ -250,13 +249,15 @@ export interface LiveCityEnv {
   /** The relief of the tilted view digs the moats (ui/urbanGroundCuts.ts): the map drape paints their bed and banks without
    * hachures or near-view detail. */
   dugMoats?(): boolean;
-  /** The appearance an exact frame would be drawn with now. */
+  /** The resolved appearance of the current frame. */
   appearance(): import('../appearanceRecipe').ResolvedAppearance;
-  /** Layers switched off by the page (same object the exact town renderer receives). */
+  /** Layers switched off by the page. */
   visibility(): Partial<import('../exportLayers').ExportLayers> | undefined;
-  /** The rivers the map draws under the towns (`riverSegments` layout), as NativeCityHooks.water. */
+  /** The rivers the map draws under the towns (`riverSegments` layout). */
   water?(): Float32Array | undefined;
   invalidate(): void;
+  selectedBuilding?(): string | undefined;
+  eraseCanopy?(viewport: Rect4, town: Rect4, width: number, height: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

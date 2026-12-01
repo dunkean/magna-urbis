@@ -15,7 +15,6 @@
  *   turfLook.ts      turf roofs on a natural ground: mown tone, wider contrast, earth bank seen from afar
  *   farTown.ts       satellite far raster: fade band
  *   planPath.ts      where the GPU plan renderer on its own canvas reads these rules differently, and why
- *   restCoverage.ts  what of the town at rest the GPU town draws, per look and level (LiveLayer.restExact)
  *
  * What is not here, and is still stated by the module that draws it: the detailed fortifications (cityWalls.ts, with
  * its own Canvas and GL drawing), the lot enclosures' inks and widths (yardStyle.ts, read by both renderers; their
@@ -31,7 +30,6 @@ export * from './planLook';
 export * from './streetLook';
 export * from './buildingLook';
 export * from './farTown';
-export * from './restCoverage';
 export * from './planPath';
 export * from './canopyLook';
 export * from './turfLook';

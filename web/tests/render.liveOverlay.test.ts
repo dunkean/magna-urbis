@@ -156,13 +156,11 @@ describe('live overlay layer', () => {
     expect(f.raster.releaseBaked).not.toHaveBeenCalled();
     snow = true;
     paint++;
-    expect(f.layer.restExact!(frame)).toBe(false);
     f.layer.work!(10000, frame);
     expect(f.host.record).toHaveBeenCalledTimes(3);
     expect(vi.mocked(f.host.record).mock.lastCall![1].maxY).toBe(0);
     expect(f.layer.stats!()).toMatchObject({ recorded: 2 });
     expect(f.raster.releaseBaked).toHaveBeenCalledTimes(1);
-    expect(f.layer.restExact!(frame)).toBe(true);
     paint++;
     f.layer.work!(10000, frame);
     expect(f.host.record).toHaveBeenCalledTimes(3);
@@ -177,7 +175,6 @@ describe('live overlay layer', () => {
     expect(vi.mocked(f.raster.bake).mock.calls.map(call => call[2]?.samples)).toEqual([2, 2]);
     f.time(200);
     expect(f.layer.work!(10000, frame(false))).toBe(false);
-    expect(f.layer.restExact!(frame(false))).toBe(true);
     expect(f.raster.bake).toHaveBeenCalledTimes(2);
     expect(f.host.record).toHaveBeenCalledTimes(2);
     expect(f.host.warm).not.toHaveBeenCalled();
@@ -193,17 +190,14 @@ describe('live overlay layer', () => {
     expect(f.host.record).toHaveBeenCalledTimes(2);
     const away = { minX: 200, minY: 200, maxX: 240, maxY: 240 };
     content.bump([away]);
-    expect(f.layer.restExact!(frame)).toBe(true);
     expect(f.layer.work!(10000, frame)).toBe(false);
     expect(f.host.record).toHaveBeenCalledTimes(2);
     const north = { minX: -10, minY: -80, maxX: 10, maxY: -70 };
     content.bump([north]);
-    expect(f.layer.restExact!(frame)).toBe(false);
     expect(f.layer.work!(10000, frame)).toBe(false);
     expect(f.host.record).toHaveBeenCalledTimes(3);
     expect(vi.mocked(f.host.record).mock.calls.at(-1)![1].maxY).toBe(0);
     expect(f.raster.releaseBaked).toHaveBeenCalledTimes(1);
-    expect(f.layer.restExact!(frame)).toBe(true);
     expect(f.layer.drape!.revision()).toBe(before + 1);
     expect(f.layer.drape!.contentChanges?.(before)).toEqual([away, north]);
   });
@@ -259,7 +253,6 @@ describe('live overlay layer', () => {
     expect(f.host.record).toHaveBeenCalledTimes(recordings);
     expect(f.raster.bake).toHaveBeenCalledTimes(bakes);
     expect(f.raster.releasePreparedLists).toHaveBeenCalledTimes(1);
-    expect(f.layer.restExact!(zoomed)).toBe(true);
     expect(f.raster.replayLive).toHaveBeenCalledOnce();
     const [parts] = vi.mocked(f.raster.replayLive).mock.calls[0];
     expect(parts.length).toBeGreaterThan(0);
@@ -354,8 +347,6 @@ describe('live overlay layer', () => {
     expect(f.layer.ready(frame)).toBe(false);
     expect(f.layer.work!(10000, frame)).toBe(false);
     expect(f.layer.ready(frame)).toBe(true);
-    expect(f.layer.restExact!(frame)).toBe(true);
-    expect((globalThis as { __muLiveOverlayWhy?: string }).__muLiveOverlayWhy).toBe('');
     expect(f.host.record).toHaveBeenCalledTimes(2);
     expect(vi.mocked(f.raster.bake).mock.calls.map(call => [call[1], call[2]?.samples])).toEqual([
       [1, 4],
@@ -400,18 +391,14 @@ describe('live overlay layer', () => {
     expect(f.raster.prepare).toHaveBeenCalledTimes(2);
     expect(f.host.record).toHaveBeenCalledTimes(4);
     expect(f.layer.stats!()).toMatchObject({ cacheHits: 1, cached: 1, cacheBytes: 200, restoreMs: 0 });
-    expect(f.layer.restExact!(f.frame())).toBe(true);
   });
 
   it('shows a bounded draft during motion and replaces it at rest', () => {
     const f = fixture();
     f.layer.work!(10000, f.frame(0, 1, true));
     expect(vi.mocked(f.raster.bake).mock.calls.every(call => call[2]?.samples === 2)).toBe(true);
-    expect(f.layer.restExact!(f.frame())).toBe(false);
-    expect((globalThis as { __muLiveOverlayWhy?: string }).__muLiveOverlayWhy).toBe('draft');
     f.time(200);
     f.layer.work!(10000, f.frame());
-    expect(f.layer.restExact!(f.frame())).toBe(true);
     expect(f.layer.stats!()).toMatchObject({ regions: 2, recorded: 4, draft: 0, cached: 0 });
     expect(f.raster.releaseBaked).toHaveBeenCalledTimes(2);
   });
@@ -457,7 +444,6 @@ describe('live overlay layer', () => {
     expect(parts.every(part => part.list.ops.length === 0 && !!part.baked)).toBe(true);
     expect(f.raster.bake).not.toHaveBeenCalled();
     expect(f.raster.prepare).not.toHaveBeenCalled();
-    expect(f.layer.restExact!(f.frame())).toBe(true);
     f.layer.draw(f.frame());
     parts = vi.mocked(f.raster.replayLive).mock.calls.at(-1)![0];
     expect(parts.every(part => part.list.ops.length > 0)).toBe(true);
@@ -500,10 +486,7 @@ describe('live overlay layer', () => {
     const f = fixture();
     f.provisional();
     f.layer.work!(10000, f.frame());
-    expect(f.layer.restExact!(f.frame())).toBe(true);
     f.arrive();
-    expect(f.layer.restExact!(f.frame())).toBe(false);
-    expect((globalThis as { __muLiveOverlayWhy?: string }).__muLiveOverlayWhy).toBe('provisional');
     f.layer.work!(10000, f.frame());
     expect(f.layer.stats!().regions).toBe(2);
   });
@@ -565,9 +548,7 @@ describe('live overlay layer', () => {
     const f = fixture();
     f.layer.work!(10000, f.frame());
     Object.assign(f.layer.stats!(), { failed: 1, pending: 1, draft: 1, bands: 0, cached: 99 });
-    (globalThis as { __muLiveOverlayWhy?: string }).__muLiveOverlayWhy = 'external probe write';
     expect(f.layer.ready(f.frame())).toBe(true);
-    expect(f.layer.restExact!(f.frame())).toBe(true);
     expect(f.layer.work!(10000, f.frame())).toBe(false);
     expect(f.host.record).toHaveBeenCalledTimes(2);
 

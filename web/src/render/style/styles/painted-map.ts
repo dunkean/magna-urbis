@@ -1,6 +1,7 @@
 import { DEFAULT_RIVER_INK, V2_TRAITS, derivePalette } from '../defaults';
 import type { CityPaletteLook } from '../cityPalette';
 import type { GroundSpec, PaintedMapPaint, PresetSpec } from '../spec';
+import { mixHex } from '../../cartography/geometry';
 import { waterRamp } from '../../waterStyle';
 import { palette as parchment } from './parchment';
 
@@ -15,42 +16,48 @@ const water = {
     [1, '#335e78'],
   ],
 } as const;
-const street = { fill: '#f0e5c7', casing: '#493f33', casingAlpha: 0.86, casingPx: 2.65, casingFeatherPx: 1.4 } as const;
-const stoneWall = { edge: '#49463a', fill: '#e5dfcb', tower: '#966743', gate: '#d8ceb6', dark: '#403d33', plainCap: true, curtainWidth: 6.8, fineCrenels: true } as const;
+// Match the material sampler's display-space value adjustment.
+const value = 0.94;
+const shade = (color: string): string => mixHex('#000000', color, value);
+const street = { fill: shade('#f0e5c7'), casing: shade('#493f33'), casingAlpha: 0.86, casingPx: 2.65, casingFeatherPx: 1.4, grain: 0.07 } as const;
+const stoneWall = { edge: shade('#49463a'), fill: shade('#e5dfcb'), tower: shade('#966743'), gate: shade('#d8ceb6'), dark: shade('#403d33'), plainCap: true, curtainWidth: 6.8, fineCrenels: true } as const;
 
 export const city = {
   street,
   stoneWall,
   planRoofsAtOverview: true,
+  buildingValue: value,
   roofRelief: 1.9,
   roofShadeFloor: -0.22,
   roofPigments: ['#b86840', '#ca8857', '#aa6543', '#d39964', '#b77551', '#9c6246', '#c67c49', '#a96a49', '#ca8d64', '#975f45'],
-  roofInk: { color: '#211c18', alpha: 0.84, widthPx: 0.75 },
+  // The strongest authored grain: weaker, the cover's weathering vanishes at the owner's 2.4 px/m.
+  roofGrain: 1,
+  roofInk: { color: shade('#211c18'), alpha: 0.84, widthPx: 0.75, innerWidthPx: 0.66, outerWidthPx: 0.84 },
   houseInset: 0.34,
-  houseShadows: 0.48,
-  roofFittings: true,
-  yardTrees: true,
-  moat: { water: '#78a5a2', edge: '#546e60', dam: '#9b8e73' },
-  glacis: { fill: '#a0a289', fillAlpha: 0.35, edge: '#787c64', edgeAlpha: 0.35 },
-  nightStreet: '#677784',
+  houseShadows: { opacity: 0.53, lengthScale: 1.12 },
+  roofFittings: { chimney: 1.1, skylight: 0.82 },
+  yardTrees: { radiusScale: 1.35 },
+  moat: { water: shade('#78a5a2'), edge: shade('#546e60'), dam: shade('#9b8e73') },
+  glacis: { fill: shade('#a0a289'), fillAlpha: 0.35, edge: shade('#787c64'), edgeAlpha: 0.35 },
+  nightStreet: shade('#677784'),
 } as const satisfies CityPaletteLook;
 
 const palette = {
   ...derivePalette(parchment, parchment.name, label[0], {
-    paper: '#88917a',
-    ink: '#474236',
-    inkSoft: '#6f6a52',
+    paper: shade('#88917a'),
+    ink: shade('#474236'),
+    inkSoft: shade('#6f6a52'),
     water,
     waterEdge: '#527771',
     roadEdge: street.casing,
     roadFill: street.fill,
-    trackFill: '#c4b995',
-    rural: { ink: '#d3c8a4', track: 0.8, way: 0.7, headland: 0.52 },
-    bridgeDeck: '#d8d1b6',
-    bridgeInk: '#686354',
-    farmRoof: '#aa683b',
-    farmInk: '#514134',
-    farmYard: '#d7c6a3',
+    trackFill: shade('#c4b995'),
+    rural: { ink: shade('#d3c8a4'), track: 0.8, way: 0.7, headland: 0.52 },
+    bridgeDeck: shade('#d8d1b6'),
+    bridgeInk: shade('#686354'),
+    farmRoof: shade('#aa683b'),
+    farmInk: shade('#514134'),
+    farmYard: shade('#d7c6a3'),
   }),
   riverFill: '#65959c',
 };
@@ -87,7 +94,7 @@ export const ground = {
   variantLabel: label,
   paintedMap: paint,
   cityPalette: 'painted-map',
-  buildingInk: { buildingEdge: '#503b2c' },
+  buildingInk: { buildingEdge: shade('#503b2c') },
   roadInk: { road: palette.roadFill, roadEdge: palette.roadEdge, track: palette.trackFill },
   riverInk: { ...DEFAULT_RIVER_INK, bed: '#cbb68f' },
   suppressPhysicalLanduse: true,

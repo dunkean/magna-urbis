@@ -167,14 +167,15 @@ vec4 roofSnow(float extra,vec3 N,vec3 p,float fp){
 `;
 /** V1 roof edges, antialiased in pixels. The caller selects V1 with a uniform branch. */
 export const ROOF_INK_GLSL = `
-float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr, float widthPx, float alpha){
+float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr, vec3 widthPx, float alpha){
   vec3 ex=dFdx(edge),ey=dFdy(edge);
   vec3 edgePixel=sqrt(ex*ex+ey*ey);
-  float reach=widthPx*dpr;
+  vec3 reach=widthPx*dpr;
   if(all(greaterThanEqual(edge,edgePixel*(reach+.5))))return 0.;
   vec3 d=edge/max(edgePixel,vec3(1.e-6));
   float mpp=sqrt(max(dot(gx.xz,gx.xz),dot(gy.xz,gy.xz)))*dpr;
-  return (1.-smoothstep(max(0.,reach-.5),reach+.5,min(d.x,min(d.y,d.z))))*alpha*(1.-smoothstep(1.5,4.,mpp));
+  vec3 ink=1.-smoothstep(max(vec3(0.),reach-.5),reach+.5,d);
+  return max(ink.x,max(ink.y,ink.z))*alpha*(1.-smoothstep(1.5,4.,mpp));
 }
 `;
 export const WORLD_BUILDING_VS = `#version 300 es
@@ -214,6 +215,7 @@ flat out float flatCoverDirection;
 flat out float houseLayer; flat out vec3 extra;
 out vec3 houseUv;
 out vec3 roofEdge;
+flat out int roofSeams;
 void main(){
   n=normalize(normal);
   // Inspect the bits directly so zero channels can carry a negative zero.
@@ -239,6 +241,7 @@ void main(){
   float painted=floor(code/64.);
   materialClass=code-64.*painted;townGain=painted/15.;
   bool roof=materialClass>=35.;
+  roofSeams=roof?(int(a.y)&7):-1;
   if(roof)materialClass-=35.;
   if(roof&&uAuthoredRoofs)townGain=max(townGain,.001);
   if(uHouseShadow.z>0.){
@@ -280,12 +283,14 @@ void main(){
 
 export const WORLD_BUILDING_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec3 n; in vec3 base; in vec3 facadePosition; in vec3 grainPosition; flat in float materialClass; flat in float townGain; in float vDistance;
 flat in float flatCoverDirection;
 flat in float houseLayer; flat in vec3 extra;
 in vec3 houseUv;
 flat in float planGrainFade;
-in vec3 roofEdge; uniform float uRoofInkDpr; uniform vec4 uRoofInk; uniform float uRoofInkWidth;
+in vec3 roofEdge; flat in int roofSeams;
+uniform float uRoofInkDpr; uniform vec4 uRoofInk; uniform vec3 uRoofInkWidth;
 uniform vec3 uHouseShadow;
 // Haze distance (m) and share; haze colour.
 uniform vec2 uAir;
@@ -328,8 +333,10 @@ void main(){
     rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp));
   }
   if(uRoofInkDpr>0.){
-    if(uRoofInk.a>0.)rgb=mix(rgb,uRoofInk.rgb,roofInk(roofEdge,gx,gy,uRoofInkDpr,uRoofInkWidth,uRoofInk.a));
-    else rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr,.32,.38);
+    if(uRoofInk.a>0.){
+      vec3 widths=roofSeams<0?vec3(uRoofInkWidth.x):mix(vec3(uRoofInkWidth.y),vec3(uRoofInkWidth.z),notEqual(ivec3(roofSeams)&ivec3(1,2,4),ivec3(0)));
+      rgb=mix(rgb,uRoofInk.rgb,roofInk(roofEdge,gx,gy,uRoofInkDpr,widths,uRoofInk.a));
+    }else rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr,vec3(.32),.38);
   }
   // The far town dissolves into the cave's darkness as the ground does (uHaze is that darkness then), else into the haze.
   float haze=uCave.x>.5?smoothstep(uCave.z,uCave.w,vDistance)*uAir.y:min(.62,1.-exp(-pow(vDistance/uAir.x,2.)*.11))*uAir.y;

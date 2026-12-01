@@ -5,7 +5,7 @@ import { mapGroundSnow } from './seasonPalette';
 import { snowRoofTint } from './roofSnow';
 import type { Rgb01 } from './roofContrast';
 import { turfCover, turfRoof } from './city/turfLook';
-import type { CityBuilding, CityPalette, CityRoofs } from './cityCanvas';
+import type { CityBuilding, CityPalette, CityRoofs } from './city/model/contract';
 
 const hex = (c: PaletteRgb): string =>
   `#${c
@@ -45,7 +45,9 @@ export function planBuildingColors(b: CityBuilding, palette: CityPalette, cover 
     const rgb = [1, 3, 5].map(i => parseInt(roof.slice(i, i + 2), 16) / 255) as Rgb01;
     roof = hex(turfRoof(rgb));
   }
-  const mapped = { wall: mapTint(colors.wall, palette), roof };
+  const wallColor = mapTint(colors.wall, palette);
+  const value = look.buildingValue;
+  const mapped = value === undefined ? { wall: wallColor, roof } : { wall: planShade(wallColor, value - 1), roof: planShade(roof, value - 1) };
   cache.set(key, mapped);
   return mapped;
 }

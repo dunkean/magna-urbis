@@ -1,11 +1,6 @@
-/**
- * Canvas means of the exact town: paths of shapes and lines, the parchment hatching as a pattern, and style batches
- * (one fill or stroke call per style, in first-use order, so overlapping items of one style unite). Used by town.ts
- * and roofs.ts.
- */
+/** V1 Canvas town batches and hatching. */
 import { defaultTownHatch } from '../../style/cityPalette';
-import type { Point, Shape } from '../../../../../rust/bridge/urban';
-import { polygonArea } from '../../../gen/core/geom';
+import type { Point } from '../../../../../rust/bridge/urban';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
 
@@ -36,23 +31,6 @@ export function hatchPattern(ctx: CanvasRenderingContext2D, mpp: number): Canvas
   }
   pattern.setTransform(new DOMMatrix().scale(mpp));
   return pattern;
-}
-/** Outer rings counter-clockwise, holes clockwise: batches fill with the nonzero
- * rule, so overlapping items of one style unite while courts stay open. */
-export function shapePath(shape: Shape, Path: new () => Path2D = Path2D): Path2D {
-  const path = new Path();
-  const ring = (points: readonly Point[], hole: boolean): void => {
-    if (points.length < 3) return;
-    const reverse = polygonArea(points) < 0 !== hole,
-      n = points.length,
-      at = (i: number): Point => points[reverse ? n - 1 - i : i];
-    path.moveTo(at(0).x, at(0).y);
-    for (let i = 1; i < n; i++) path.lineTo(at(i).x, at(i).y);
-    path.closePath();
-  };
-  ring(shape.outer, false);
-  for (const hole of shape.holes ?? []) ring(hole, true);
-  return path;
 }
 export function linePath(points: readonly Point[]): Path2D {
   const path = new Path2D();

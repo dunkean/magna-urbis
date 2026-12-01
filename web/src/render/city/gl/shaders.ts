@@ -1,3 +1,5 @@
+import { COVER_GRAINS } from '../../buildingMaterials';
+
 /**
  * GLSL of the GPU town: fills and outlines of the plan and building meshes (per-feature colour tables, parchment
  * hatching, roof grain marks, ruins), paved squares, stroke instances (streets, walls, enclosures) in four variants,
@@ -12,26 +14,22 @@ layout(location = 1) in uint aFeature;
 uniform vec4 uView;
 uniform highp sampler2D uColors;
 uniform vec4 uTint;
-// Live roof pans: the Canvas grain marks, the mean tone of the uneven snow mantle (cityGlGrain.ts) and the wall rims of
-// each pan (uGrainTab: family, gain, snow strength, flags; uRimTab: rim colour), at the frame's grain strength.
-// Marks (uGrainMarks = 1, the tiles bound): the pan's grain tile laid as coverGrainPattern lays it, from uGrainLay
-// (downslope direction, building age): tile coordinates of the world point turned to the slope and shifted by
-// age · uGrainShift metres, in tiles of uGrainTile metres; the fragment stage samples the tile (vMark: those, strength).
+// A roof face carries its grain family, snow depth and slope. Texture coordinates remain fixed as the camera moves.
 uniform int uRoofGrain, uRims, uGrainMarks;
-uniform highp sampler2D uGrainTab, uRimTab;
+uniform highp sampler2D uGrainTab, uRimTab, uGrainLay;
 uniform float uGrainStrength;
-uniform vec4 uSnowMean[2];
-uniform highp sampler2D uGrainLay;
-uniform vec2 uOrigin, uGrainShift;
+uniform vec2 uOrigin, uGrainShift, uSnowShift;
 uniform float uGrainTile;
 out vec4 vColor;
 out vec2 vPos;
 out vec3 vMark;
 flat out float vFamily;
+flat out float vSnowUnder;
 void main() {
   vPos = aPos;
   vMark = vec3(0.0);
   vFamily = 0.0;
+  vSnowUnder = -1.0;
   int f = int(aFeature);
   ivec2 q = ivec2(f & 4095, f >> 12);
   vColor = texelFetch(uColors, q, 0);
@@ -40,22 +38,18 @@ void main() {
     vec4 g = floor(texelFetch(uGrainTab, q, 0) * 255.0 + 0.5);
     int flags = int(g.a);
     if (uRims == 1 && (flags & 2) != 0) vColor = vec4(texelFetch(uRimTab, q, 0).rgb, 1.0);
-    else if (g.b > 0.0) {
-      // Snow patch: the pan at 1 - u (none from .97), then the mantle tile at u x depth; one source-over equivalent.
-      float u = uGrainStrength;
-      if (u > 0.03) {
-        vec4 m = (flags & 1) != 0 ? uSnowMean[1] : uSnowMean[0];
-        float k = u * g.b / 255.0, a = k * m.a, fillA = u < 0.97 ? 1.0 - u : 0.0, outA = 1.0 - (1.0 - fillA) * (1.0 - a);
-        vColor = vec4((vColor.rgb * fillA * (1.0 - a) + k * m.rgb) / max(outA, 1e-4), outA);
-      }
-    } else if (g.r > 0.0 && uGrainMarks == 1) {
-      float s = uGrainStrength * g.g / 255.0;
-      if (s > 0.03) {
+    else if (uGrainMarks == 1 && (g.r > 0.0 || g.b > 0.0)) {
+      bool snow = g.b > 0.0;
+      float strength = uGrainStrength;
+      float opacity = strength * (snow ? g.b : g.g) / 255.0;
+      if (snow ? strength > 0.03 : opacity > 0.03) {
         vec4 l = floor(texelFetch(uGrainLay, q, 0) * 255.0 + 0.5);
         float dir = (l.r * 256.0 + l.g) / 65535.0 * 6.2831853, age = (l.b * 256.0 + l.a) / 65535.0;
-        vec2 d = aPos + uOrigin - age * uGrainShift, k = vec2(sin(dir), cos(dir));
-        vMark = vec3(vec2(k.x * d.x - k.y * d.y, k.y * d.x + k.x * d.y) / uGrainTile, s);
-        vFamily = g.r;
+        vec2 shift = snow ? uSnowShift : uGrainShift;
+        vec2 d = aPos + uOrigin - age * shift, k = vec2(sin(dir), cos(dir));
+        vMark = vec3(vec2(k.x * d.x - k.y * d.y, k.y * d.x + k.x * d.y) / uGrainTile, opacity);
+        vFamily = snow ? ${COVER_GRAINS.length + 1}.0 + float(flags & 1) : g.r;
+        if (snow) vSnowUnder = strength < 0.97 ? 1.0 - strength : 0.0;
       }
     }
   }
@@ -69,6 +63,7 @@ in vec4 vColor;
 in vec2 vPos;
 in vec3 vMark;
 flat in float vFamily;
+flat in float vSnowUnder;
 // The grain tiles (buildingMaterials coverGrainTiles: a layer per COVER_GRAINS family, its halved copies as mips,
 // premultiplied), sampled at the Canvas town's level: the marks over the pan colour as its pattern fill at the strength.
 uniform highp sampler2DArray uCoverGrain;
@@ -93,7 +88,12 @@ void main() {
   vec3 color = vColor.rgb;
   if (vFamily > 0.0) {
     vec4 t = textureLod(uCoverGrain, vec3(vMark.xy, vFamily - 1.0), uGrainLevel);
-    color = color * (1.0 - vMark.z * t.a) + vMark.z * t.rgb;
+    float opacity = vMark.z * t.a;
+    if (vSnowUnder >= 0.0) {
+      outColor = vec4(color, 1.0) * (vSnowUnder * (1.0 - opacity)) + vMark.z * t;
+      return;
+    }
+    color = color * (1.0 - opacity) + vMark.z * t.rgb;
   }
   if (uRuinSpacing > 0.0) {
     float stripe = abs(fract((vPos.x - vPos.y) / uRuinSpacing + 0.5) - 0.5);
@@ -143,23 +143,58 @@ export const STROKE_VS = `#version 300 es
 layout(location = 0) in vec4 aSeg;
 layout(location = 1) in vec3 aShape;
 layout(location = 2) in uvec2 aIds;
+layout(location = 3) in vec2 aWidths;
 uniform vec4 uView;
 uniform float uMpp, uDevPx, uEdgePx, uInnerScale, uMinPxScale;
-uniform int uPass, uMaxRank, uCrossings;
+uniform int uPass, uMaxRank, uCrossings, uTownStreet, uStreetDetail;
 uniform vec4 uOverride;
-uniform highp sampler2D uColors;
+uniform highp sampler2D uColors, uEdgeStyle;
+uniform float uOutlineWidth;
+uniform vec2 uFeatureDash;
+uniform int uOutlineStyle;
 #if VARIANT == 3
 uniform highp sampler2D uMats;
 flat out vec2 vMat;
 #endif
 out vec2 vRoadWorld;
 out vec4 vColor; out vec2 vLocal; out float vAlong;
-flat out float vLen; flat out float vHw; flat out uint vMeta;
+flat out float vLen; flat out vec2 vHalf; flat out uint vMeta;
+flat out vec2 vDash;
 void main() {
   uint meta = aIds.y;
   int f = int(aIds.x), rank = int(meta & 15u);
   vColor = uOverride.a > 0.0 ? uOverride : texelFetch(uColors, ivec2(f & 4095, f >> 12), 0);
-  float hw = 0.5 * max(aShape.x, aShape.y * uMinPxScale * uMpp);
+  vDash = (meta & 131072u) != 0u ? uFeatureDash * uMpp : vec2(0.0);
+  bool visible = vColor.a > 0.0 && (rank <= uMaxRank || ((meta & 16u) != 0u && uCrossings == 1));
+  if ((meta & 32768u) != 0u) {
+    // Pre-triangulated curb returns and end pieces fit in the same instanced pass as the segment strips.
+    vRoadWorld = gl_VertexID == 0 ? aSeg.xy : gl_VertexID == 1 ? aSeg.zw : aShape.xy;
+    if (uPass == 0) {
+      vec2 edge = vRoadWorld - aWidths;
+      vRoadWorld += edge * (uEdgePx * uMpp / max(length(edge), 1e-4));
+    }
+    vLocal = vec2(0.0); vLen = vAlong = 0.0; vHalf = vec2(0.0); vMeta = meta;
+#if VARIANT == 3
+    vMat = vec2(-1.0, 0.0);
+#endif
+    bool shown = visible && uStreetDetail == 1 && (uPass == 1 || (uEdgePx > 0.0 && (meta & 4096u) == 0u)) && ((meta & 65536u) == 0u || uTownStreet >= 3);
+    gl_Position = shown ? vec4(vRoadWorld * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float endWidth = aWidths.x > 0.0 ? aWidths.x : aShape.x;
+  vec2 width = vec2(aShape.x, endWidth);
+  if (uTownStreet == 0) width = vec2(0.5 * (width.x + width.y));
+  else if (uStreetDetail == 0 && aWidths.y > 0.0) width = vec2(aWidths.y);
+  bool natural = uTownStreet >= 3 && (meta & 8192u) != 0u;
+  float floorWidth = (natural ? 1.1 : aShape.y) * uMinPxScale * uMpp;
+  if (uOutlineWidth > 0.0) {
+    vec3 cfg = uOutlineStyle == 1 ? texelFetch(uEdgeStyle, ivec2(f & 4095, f >> 12), 0).rgb * (255.0 / 16.0) : vec3(0.0);
+    floorWidth = (cfg.r > 0.0 ? cfg.r : uOutlineWidth) * uMpp;
+    vDash = cfg.gb * uMpp;
+  }
+  if (natural) vColor.a *= clamp(0.5 * (width.x + width.y) / max(floorWidth, 0.01), 0.35, 1.0);
+  vec2 halfWidth = 0.5 * max(width, vec2(floorWidth));
+  float hw = max(halfWidth.x, halfWidth.y);
   // Painted streets of 7 m and more: flagstone footways behind a kerb, drawn by the casing
   // pass (under every carriageway) so that junctions and bends stay one clean union; the
   // carriageway pass is narrowed by the footway. Shown once a footway spans 1.5 px.
@@ -169,16 +204,23 @@ void main() {
 #else
   float foot = 0.0;
 #endif
-  if (uPass == 0) hw += (meta & 256u) != 0u && uEdgePx > 0.0 ? max(1.2, 1.4 * uMpp) : uEdgePx * uMpp;
-  else hw = (hw - foot) * uInnerScale;
-  bool visible = vColor.a > 0.0 && (rank <= uMaxRank || ((meta & 16u) != 0u && uCrossings == 1));
+  if (uPass == 0) {
+    float edge = (meta & 256u) != 0u && uEdgePx > 0.0 ? max(1.2, 1.4 * uMpp) : uEdgePx * uMpp;
+    halfWidth += natural && (meta & 4096u) == 0u && edge > 0.0 ? max(vec2(edge), 0.18 * halfWidth) : vec2(edge);
+  } else halfWidth = (halfWidth - foot) * uInnerScale;
+  hw = max(halfWidth.x, halfWidth.y);
+  visible = visible && !(natural && uPass == 0 && (meta & 4096u) != 0u);
   vec2 a = aSeg.xy, d = aSeg.zw - aSeg.xy;
+  if ((meta & 262144u) != 0u) {
+    a += 0.5 * (1.0 - uMpp) * d;
+    d *= uMpp;
+  }
   float len = length(d);
   vec2 dir = len > 1e-6 ? d / len : vec2(1.0, 0.0), n = vec2(-dir.y, dir.x);
   float pad = hw + uDevPx;
   float s0 = (meta & 32u) != 0u ? -uDevPx : -pad, s1 = (meta & 64u) != 0u ? len + uDevPx : len + pad;
   float s = mix(s0, s1, float(gl_VertexID & 1)), t = mix(-pad, pad, float(gl_VertexID >> 1));
-  vLocal = vec2(s, t); vLen = len; vHw = hw; vMeta = meta; vAlong = aShape.z + s;
+  vLocal = vec2(s, t); vLen = len; vHalf = halfWidth; vMeta = meta; vAlong = aShape.z + s;
   vRoadWorld = a + dir * s + n * t;
 #if VARIANT == 3
   vec4 m = texelFetch(uMats, ivec2(f & 4095, f >> 12), 0) * 255.0;
@@ -191,15 +233,21 @@ export const STROKE_FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec4 vColor; in vec2 vLocal; in float vAlong;
-flat in float vLen; flat in float vHw; flat in uint vMeta;
+flat in float vLen; flat in vec2 vHalf; flat in uint vMeta;
+flat in vec2 vDash;
 in vec2 vRoadWorld;
 #if VARIANT == 3
 flat in vec2 vMat;
 uniform highp sampler2DArray uAlbedo;
 uniform float uExt[32];
 #endif
-uniform float uMpp, uDevPx, uFade, uCasingFeather;
-uniform int uPass, uBridgeDeck, uSingle, uRoadFeather;
+uniform float uMpp, uDevPx, uFade, uCasingFeather, uStreetGrain;
+uniform int uPass, uBridgeDeck, uSingle, uRoadFeather, uTownStreet, uStreetDetail;
+uniform float uTreads;
+uniform vec3 uRailInk;
+uniform highp sampler2DArray uRoadBeds;
+uniform vec3 uRoadOriginInvSize;
+uniform int uRoadCustom;
 out vec4 outColor;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) {
@@ -209,6 +257,25 @@ float vnoise(vec2 p) {
 void main() {
   float s = vLocal.x, t = abs(vLocal.y), d;
   vec3 color = vColor.rgb;
+  float hw = mix(vHalf.x, vHalf.y, clamp(s / max(vLen, 1e-4), 0.0, 1.0));
+  bool joined = (vMeta & 32768u) != 0u;
+  bool natural = uTownStreet >= 3 && (vMeta & 8192u) != 0u;
+  bool paved = (vMeta & 4096u) != 0u;
+  uint rank = vMeta & 15u;
+  float snow = 0.0;
+  if (natural && uPass == 1 && uRoadOriginInvSize.z > 0.0) {
+    bool track = (vMeta & 16384u) != 0u;
+    float layer = paved ? 3.0 : track ? 2.0 : rank <= 2u ? 0.0 : 1.0;
+    vec4 bed = texture(uRoadBeds, vec3((vRoadWorld + uRoadOriginInvSize.xy) * uRoadOriginInvSize.z, layer));
+    if ((uRoadCustom & (track ? 2 : 1)) == 0) color = bed.rgb;
+    snow = bed.a;
+  }
+  // A palette's street grain: a faint world-fixed mottle (about 1.2 m and 0.5 m) on the bed, zero-mean, as on its roofs.
+  if (uPass == 1 && uStreetGrain > 0.0) color *= 1.0 + uStreetGrain * (vnoise(vRoadWorld * 0.8) + 0.6 * vnoise(vRoadWorld * 2.1) - 0.8);
+  if (joined) {
+    outColor = vec4(color, 1.0) * (vColor.a * uFade);
+    return;
+  }
   float cover = 1.0;
   // Textured streets: the road layer of the street's role sampled in world metres (planks follow the street),
   // darkened toward the edge so the casing stays readable. Sampled outside any branch (derivatives).
@@ -217,38 +284,71 @@ void main() {
     float ext = uExt[int(max(vMat.x, 0.0))];
     vec2 p = vMat.y > 0.5 ? vec2(vAlong, vLocal.y) : vRoadWorld;
     vec3 tex = texture(uAlbedo, vec3(p / ext, max(vMat.x, 0.0))).rgb;
-    if ((vMeta & 16u) == 0u && vMat.x >= 0.0) color = tex * (1.0 - 0.3 * smoothstep(0.8, 1.0, t / max(vHw, 1e-3)));
+    if ((vMeta & 16u) == 0u && vMat.x >= 0.0) color = tex * (1.0 - 0.3 * smoothstep(0.8, 1.0, t / max(hw, 1e-3)));
   }
 #endif
   // Stone bridge deck: light parapets, a dark kerb line inside them, a deck a
   // shade darker with transverse joints once they are at least 3 px apart.
   if (uBridgeDeck == 1 && uPass == 1 && (vMeta & 400u) == 272u) {
     float parapet = max(0.9, 1.3 * uMpp), kerb = max(0.3, 0.7 * uMpp), joint = max(1.6, 3.0 * uMpp);
-    float edge = vHw - t;
+    float edge = hw - t;
     color = edge < parapet ? mix(color, vec3(0.93, 0.89, 0.80), 0.35)
       : edge < parapet + kerb ? color * 0.42
       : color * (mod(vAlong, joint) < max(0.25, 0.8 * uMpp) ? 0.7 : 0.84);
   }
-  if (s < 0.0) d = (vMeta & 32u) != 0u ? max(t - vHw, -s) : length(vec2(s, t)) - vHw;
-  else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - vHw, s - vLen) : length(vec2(s - vLen, t)) - vHw;
-  else d = t - vHw;
+  if (uTownStreet > 0 && uPass == 1) {
+    if ((vMeta & 272u) == 272u && 2.0 * hw > 3.5 * uMpp) {
+      float offset = max(0.65, 1.15 * uMpp), line = max(0.30, 0.72 * uMpp);
+      float rail = abs(hw - t - offset) - 0.5 * line;
+      color = mix(color, uRailInk, clamp(0.5 - rail / uDevPx, 0.0, 1.0));
+    }
+    if ((vMeta & 2048u) != 0u && uTreads > 0.0) {
+      float mark = abs(mod(vAlong, 2.5) - 1.25);
+      float tread = clamp(0.5 + (0.45 * uMpp - mark) / uDevPx, 0.0, 1.0);
+      color = mix(color, vec3(0.439, 0.365, 0.271), uTreads * tread * (1.0 - smoothstep(0.90, 0.98, t / hw)));
+    }
+    if (natural && paved && uStreetDetail == 1) {
+      float walk = rank <= 2u && hw >= 4.5 ? clamp(0.32 * hw, 1.4, 3.0) : 0.0;
+      if (walk >= 1.5 * uMpp) {
+        float kerb = abs(hw - t - walk);
+        vec3 sidewalk = mix(color, vec3(0.68, 0.65, 0.58), 0.74);
+        float joints = 1.0 - smoothstep(0.02, 0.04 + uDevPx, abs(fract(vAlong / 1.2) - 0.5) * 1.2);
+        sidewalk *= 1.0 - 0.19 * joints;
+        color = mix(color, sidewalk, smoothstep(-uDevPx, uDevPx, t + walk - hw));
+        color *= 1.0 - 0.27 * (1.0 - smoothstep(0.03, 0.15 + uDevPx, kerb));
+      }
+      if (rank <= 1u && 2.0 * (hw - walk) >= 7.0 && snow < 0.6)
+        color = mix(color, vec3(0.85, 0.81, 0.68), 0.65 * (1.0 - smoothstep(0.05, 0.09 + uDevPx, t)) * step(3.0, mod(vAlong, 6.0)));
+    }
+    if (snow > 0.0 && hw > 2.0 * uMpp) {
+      float busy = rank <= 1u ? 1.0 : rank == 2u ? 0.62 : 0.24;
+      float slush = t / hw + 0.14 * (vnoise(vRoadWorld * 0.7) - 0.5);
+      float interior = smoothstep(0.10, 0.19 + 0.09 * busy, slush) * (1.0 - smoothstep(0.48 + 0.25 * busy, 0.58 + 0.26 * busy, slush));
+      vec3 mud = busy > 0.5 ? vec3(0.486, 0.459, 0.416) : vec3(0.510, 0.592, 0.667);
+      color = mix(color, mud, interior * snow * (0.30 + 0.32 * busy));
+    }
+  }
+  if (s < 0.0) d = (vMeta & 32u) != 0u ? max(t - hw, -s) : length(vec2(s, t)) - hw;
+  else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - hw, s - vLen) : length(vec2(s - vLen, t)) - hw;
+  else d = t - hw;
   float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
+  if (uPass == 0 && (uTownStreet == 2 || natural)) a *= 1.0 - smoothstep(-max(0.5 * uMpp, 0.25), 0.5 * uDevPx, d);
   if (uPass == 0 && uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
   // Single coverage (translucent streets under a stencil): a fragment claims its samples
   // whole, so overlapping segments of one class never blend twice; MSAA smooths the edge.
   if (uSingle == 1) a = a < 0.5 ? 0.0 : 1.0;
-  if (uRoadFeather == 1 && (vMeta & 272u) == 0u && vHw > uMpp) {
+  if (uRoadFeather == 1 && (vMeta & 272u) == 0u && hw > uMpp && !paved) {
     float loose = float((vMeta & 15u) >= 3u);
-    float fringe = min(mix(1.6, 1.2, loose), vHw * mix(0.26, 0.5, loose)) * smoothstep(1.0, 2.0, vHw / uMpp);
+    float fringe = min(mix(1.6, 1.2, loose), hw * mix(0.26, 0.5, loose)) * smoothstep(1.0, 2.0, hw / uMpp);
     float mottle = vnoise(vRoadWorld * 0.19);
     uint traffic = (vMeta >> 9u) & 3u;
     if (traffic != 0u) {
-      float bed = clamp(t / vHw, 0., 1.);
+      float bed = clamp(t / hw, 0., 1.);
       float margin = smoothstep(.68, .99, bed + .10 * (mottle - .5));
-      float detail = smoothstep(1.2, 3.5, vHw / uMpp);
+      float detail = smoothstep(1.2, 3.5, hw / uMpp);
       float gravel = vnoise(vRoadWorld * 1.7);
-      float turning = ((vMeta & 32u) != 0u ? smoothstep(.4,vHw+1.,s) : 1.) *
-                      ((vMeta & 64u) != 0u ? smoothstep(.4,vHw+1.,vLen-s) : 1.);
+      float turning = ((vMeta & 32u) != 0u ? smoothstep(.4,hw+1.,s) : 1.) *
+                      ((vMeta & 64u) != 0u ? smoothstep(.4,hw+1.,vLen-s) : 1.);
       color *= 1. + detail * ((.08 * (1. - margin) - .11 * margin) * turning + .19 * (mottle - .5) + .10 * (gravel - .5) * smoothstep(.0,.8,.85-uMpp));
       if (traffic == 1u) {
         float wander = .19 * sin(dot(vRoadWorld, vec2(.13,.17))) + .12 * sin(dot(vRoadWorld, vec2(.29,-.09)));
@@ -267,6 +367,10 @@ void main() {
     } else {
       cover *= 1.0 - (0.76 - 0.22 * mottle) * smoothstep(-max(0.001, fringe) * (0.65 + mottle), 0.0, d);
     }
+  }
+  if (vDash.y > 0.0) {
+    float run = mod(vAlong, vDash.x + vDash.y);
+    a *= 1.0 - smoothstep(vDash.x - 0.5 * uDevPx, vDash.x + 0.5 * uDevPx, run);
   }
   if (a <= 0.0) discard;
   outColor = vec4(color, 1.0) * (vColor.a * a * cover * uFade);

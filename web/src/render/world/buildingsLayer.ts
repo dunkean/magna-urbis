@@ -741,7 +741,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           const ink = paletteLook.roofInk;
           const pigment = ink ? parseInt(ink.color.slice(1), 16) : 0;
           gl.uniform4f(u.uRoofInk, (pigment >> 16) / 255, ((pigment >> 8) & 255) / 255, (pigment & 255) / 255, ink?.alpha ?? 0);
-          gl.uniform1f(u.uRoofInkWidth, ink?.widthPx ?? 0);
+          const inkWidth = ink?.widthPx ?? 0;
+          gl.uniform3f(u.uRoofInkWidth, inkWidth, ink?.outerWidthPx ?? inkWidth, ink?.innerWidthPx ?? inkWidth);
           yardRise(depthSetting, yardSizes);
           gl.uniform3f(u.uYard, focal, yardSizes[0], yardSizes[1]);
           gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
@@ -794,8 +795,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               stats.triangles += drawCount[i] / 3;
             }
           };
-          const shadow = paletteLook.houseShadows && !night && !cave && roofSun?.strength && paletteLook.houseShadows * Math.min(1, 0.62 + 0.38 * roofSun.strength) * Math.min(1, frame.view.scale / 0.9);
-          if (shadow && roofSun) {
+          const houseShadows = paletteLook.houseShadows;
+          if (houseShadows && !night && !cave && roofSun?.strength) {
+            const shadow = houseShadows.opacity * Math.min(1, 0.62 + 0.38 * roofSun.strength) * Math.min(1, frame.view.scale / 0.9);
             const [sx, sy] = roofSun.direction;
             const norm = Math.hypot(sx, sy) || 1;
             const offsets = frame.view.scale >= 0.9 ? [0.83, 1.19, 1.55] : [1.19];
@@ -812,7 +814,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
             gl.enable(gl.BLEND);
             for (const metres of offsets) {
               gl.clear(gl.STENCIL_BUFFER_BIT);
-              gl.uniform3f(u.uHouseShadow, (-sx * metres) / norm, (-sy * metres) / norm, ink);
+              const distance = metres * houseShadows.lengthScale;
+              gl.uniform3f(u.uHouseShadow, (-sx * distance) / norm, (-sy * distance) / norm, ink);
               drawBlocks();
             }
             gl.disable(gl.BLEND);

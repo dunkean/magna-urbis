@@ -559,7 +559,7 @@ export class WorldVolumes {
     if (yardTrees && !meshes!.yardGrove) {
       const canopy = cityCanopy(layouts, source.buildings);
       const parcels = city.scenes().flatMap(scene => scene.parcels);
-      const trees = yield* yardCanopySteps(parcels, source.buildings);
+      const trees = yield* yardCanopySteps(parcels, source.buildings, yardTrees.radiusScale);
       meshes!.yardGrove = yield* city3dCanopySteps({ ...canopy, trees: [...canopy.trees, ...trees] }, heightAt);
     }
     const grove = buildingsOnly ? undefined : yardTrees ? meshes!.yardGrove : meshes!.grove;

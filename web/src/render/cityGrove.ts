@@ -176,8 +176,8 @@ function dwellingTrees(b: PlacedBuilding): { tree: CanopyTree; culture: string }
 
 const CACHE = new WeakMap<object, WeakMap<object, CityCanopy>>();
 
-/** Small yard crowns rooted in open space within the retained parcels. */
-export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[]): Generator<void, CanopyTree[]> {
+/** Yard crowns rooted in open space within the retained parcels. */
+export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[], radiusScale: number): Generator<void, CanopyTree[]> {
   const roofs = new Bins<Shape>(16);
   const bounds = (ring: readonly Point[]) => {
     const xs = ring.map(p => p.x),
@@ -202,23 +202,29 @@ export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: read
     const seed = id ? hashText(id) : Math.floor(hash2(x0, y0, 71) * 0xffffffff);
     if (hash2(x0, y0, seed) > (use === 'plot' ? 0.78 : 0.95)) continue;
     const radius = 1.36 + 0.79 * hash2(x1, y1, seed + 2);
+    let tree: CanopyTree | undefined;
     for (let attempt = 0; attempt < 10; attempt++) {
-      const r = attempt < 6 ? radius : radius * 0.82;
-      const h = 1.05 + r * 0.73;
+      const base = attempt < 6 ? radius : radius * 0.82;
+      const wanted = base * radiusScale;
       const x = x0 + (x1 - x0) * hash2(x0, y0, seed + 4 + 2 * attempt);
       const y = y0 + (y1 - y0) * hash2(x0, y0, seed + 5 + 2 * attempt);
-      if (!inside(outer, x, y) || edgeDistance(outer, x, y) < r * 0.82 || holes.some(hole => inside(hole, x, y) || edgeDistance(hole, x, y) < r * 0.84)) continue;
+      if (!inside(outer, x, y) || holes.some(hole => inside(hole, x, y))) continue;
+      let r = Math.min(wanted, edgeDistance(outer, x, y) / 0.82);
+      for (const hole of holes) r = Math.min(r, edgeDistance(hole, x, y) / 0.84);
+      if (r < base) continue;
       const clear = r + 0.28;
-      if (
-        [...roofs.near(x - clear, y - clear, x + clear, y + clear)].some(shape => {
-          const hole = shape.holes.find(ring => inside(ring, x, y));
-          return hole ? edgeDistance(hole, x, y) < clear : inside(shape.outer, x, y) || edgeDistance(shape.outer, x, y) < clear;
-        })
-      )
-        continue;
-      trees.push({ x, y, r, h, trunk: 0.16, seed, lobes: [], painted: true });
-      break;
+      for (const shape of roofs.near(x - clear, y - clear, x + clear, y + clear)) {
+        const hole = shape.holes.find(ring => inside(ring, x, y));
+        const distance = hole ? edgeDistance(hole, x, y) : inside(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
+        r = Math.min(r, distance - 0.28);
+        if (r < base) break;
+      }
+      if (r < base) continue;
+      // Keep the largest safe crown where a roof or parcel edge limits the requested size.
+      if (!tree || r > tree.r) tree = { x, y, r, h: 1.05 + base * 0.73, trunk: 0.16, seed, lobes: [], painted: true };
+      if (r === wanted) break;
     }
+    if (tree) trees.push(tree);
   }
   return trees;
 }
@@ -397,7 +403,16 @@ export class LiveCrownCells {
       if (canopy.trees.length || canopy.dwellings.length) this.crops.set(key, canopy);
       else this.crops.delete(key);
     }
-    if (dirty.size) this.result = [...this.crops.values()];
+    if (dirty.size) {
+      this.result = [...this.crops.values()];
+      // The cells preserve local crown edits. Platform links require the whole
+      // reachable graph, so build it only for towns that have platforms.
+      const platforms = this.result.some(c => c.trees.some(t => !!t.deck) || c.dwellings.some(t => !!t.deck));
+      if (platforms) {
+        const { walkways, stairs, altitude } = cityCanopy(layouts, buildings);
+        this.result.push({ trees: [], dwellings: [], walkways, stairs, altitude });
+      }
+    }
     return this.result;
   }
 }
@@ -822,14 +837,21 @@ function buildCrownSprites(key: string, night: boolean, groundSnow: number): Cro
   return { key, lobes, mean, shadow };
 }
 
+export function townCrownSpriteKey(altitude: number, night: boolean): string {
+  return `${mapSeasonKey()}|${mapGroundSnow(altitude).toFixed(3)}|${night ? 1 : 0}`;
+}
+export function townCrownSprites(altitude: number, night: boolean): CrownSprites | undefined {
+  const key = townCrownSpriteKey(altitude, night);
+  if (crownSprites?.key !== key) crownSprites = buildCrownSprites(key, night, mapGroundSnow(altitude));
+  return crownSprites;
+}
+const crownGreen = (seed: number): number => (seed >>> 3) % CROWN_GREENS.length;
+export const townCrownSpriteIndex = (seed: number, lobe: number): number => crownGreen(seed) * VARIANTS + ((seed + lobe * 5) % VARIANTS);
+
 function drawNaturalCrowns(ctx: CanvasRenderingContext2D, canopy: CityCanopy, order: readonly CanopyTree[], o: CanopyDrawOptions): void {
   if (!order.length) return;
-  const groundSnow = mapGroundSnow(canopy.altitude),
-    key = `${mapSeasonKey()}|${groundSnow.toFixed(3)}|${o.night ? 1 : 0}`;
-  if (crownSprites?.key !== key) crownSprites = buildCrownSprites(key, !!o.night, groundSnow);
-  const sprites = crownSprites;
+  const sprites = townCrownSprites(canopy.altitude, !!o.night);
   if (!sprites) return;
-  const green = (t: CanopyTree): number => (t.seed >>> 3) % CROWN_GREENS.length;
   // Cast shadows: one soft disc per tree, offset along the building shadows.
   ctx.globalAlpha = o.night ? 0.18 : 0.34;
   for (const t of order) {
@@ -842,7 +864,7 @@ function drawNaturalCrowns(ctx: CanvasRenderingContext2D, canopy: CityCanopy, or
     // A few pixels per crown: the mean colour of its sprites, one batch per green.
     const paths = CROWN_GREENS.map(() => new Path2D());
     for (const t of order) {
-      const p = paths[green(t)],
+      const p = paths[crownGreen(t.seed)],
         r = t.r * 0.92;
       p.moveTo(t.x + r, t.y);
       p.arc(t.x, t.y, r, 0, Math.PI * 2);
@@ -855,7 +877,7 @@ function drawNaturalCrowns(ctx: CanvasRenderingContext2D, canopy: CityCanopy, or
   }
   ctx.imageSmoothingEnabled = true;
   for (const t of order) {
-    const row = sprites.lobes[green(t)];
+    const row = sprites.lobes[crownGreen(t.seed)];
     [...t.lobes]
       .sort((a, b) => a.z - b.z)
       .forEach((l, i) => {
@@ -1134,8 +1156,8 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     bounds[4] = Math.max(bounds[4], t.y + t.trunk * 2.16 + Math.abs(lean.y));
     bounds[5] = Math.max(bounds[5], high);
     if (t.painted) {
-      const add = (x: number, y: number, z: number, radius: number, depth: number, pigment: number): void => {
-        b.lobes.push(x - bx, y - by, z, low, radius, depth, 0, 0, 0, 0, pigment, 2);
+      const add = (x: number, y: number, z: number, radius: number, depth: number, pigment: number, leaf = false): void => {
+        b.lobes.push(x - bx, y - by, z, low, radius, depth, 0, 0, 0, 0, pigment, leaf ? 3 : 2);
         bounds[0] = Math.min(bounds[0], x - radius);
         bounds[1] = Math.min(bounds[1], y - radius);
         bounds[5] = Math.max(bounds[5], z + depth);
@@ -1144,10 +1166,17 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
       };
       const { x, y, r, h } = t;
       const green = (t.seed >>> 4) % 4;
+      const angle = ((t.seed & 255) * Math.PI) / 128;
+      const rim = [0x547345, 0x60804d, 0x49704e, 0x6a854e][green];
       add(x + 0.69, y + 0.89, g + 0.12, r * 1.02, 0.11, 0x666952);
-      add(x, y, g + h, r, r * 0.47, 0x304839);
-      add(x - 0.08, y - 0.07, g + h + 0.2, r * 0.81, r * 0.52, [0x66834e, 0x76985b, 0x527958, 0x82a363][green]);
-      add(x - r * 0.25, y - r * 0.23, g + h + r * 0.48, r * 0.43, r * 0.33, [0x92ad67, 0xa2ba76, 0x7d9d64, 0xa9bf7c][green]);
+      add(x, y, g + h, r * 0.89, r * 0.43, 0x2d4435);
+      for (let i = 0; i < 6; i++) {
+        const a = angle + (i * Math.PI) / 3;
+        const variation = ((t.seed >>> (i * 3)) & 7) / 7;
+        add(x + Math.cos(a) * r * 0.58, y + Math.sin(a) * r * 0.58, g + h + r * 0.027, r * (0.39 + 0.04 * variation), r * (0.35 + 0.07 * variation), rim, true);
+      }
+      add(x - r * 0.08, y - r * 0.1, g + h + r * 0.19, r * 0.64, r * 0.46, [0x658449, 0x739256, 0x507e56, 0x79975b][green]);
+      add(x - r * 0.21, y - r * 0.23, g + h + r * 0.34, r * 0.32, r * 0.36, [0x86a45e, 0x96ad6d, 0x79975f, 0x9cb371][green]);
     } else
       t.lobes.forEach((l, j) => {
         if (light && j > 0 && j < t.lobes.length - 1 && j % 2 === 0) return;

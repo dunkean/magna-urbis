@@ -5,7 +5,7 @@
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern, Point, Surface, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { type YardLine, type YardMesh, type YardStation } from '../urbanBuildingGeometry';
-import { type CityPalette } from '../cityCanvas';
+import { type CityPalette } from '../city/model/contract';
 import type { LotEnclosure } from '../../../../rust/bridge/urban';
 import type { YardBoundary } from '../cityLotEnclosures';
 import { TOP_LIGHT, yardMeshTint, yardRuns, yardStyle, type YardRun, type YardGate } from '../yardStyle';

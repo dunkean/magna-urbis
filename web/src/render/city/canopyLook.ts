@@ -2,10 +2,7 @@
  * Look of the town canopy (the grove, the crowns of tree dwellings) as discs: which discs a crown and its lobes are,
  * and the ordered passes that paint them for a palette and a scale.
  *
- * Part of the town's look (city/look.ts), for the GPU town (live/canopyDiscs.ts). It restates the disc layout of
- * `drawCityCanopy` (cityGrove.ts), which paints the Canvas town's canopy with its own code and the same ink table
- * (`INKS`, `SHADE`, read from there): the Canvas canopy does not call this module. On natural grounds the Canvas
- * canopy is sprites and walkways, which these discs only stand for (the look's townRestGaps says so).
+ * The disc inks share the crown geometry and palette with the recorded plan marks.
  */
 import { INKS, SHADE, type CityCanopy } from '../cityGrove';
 

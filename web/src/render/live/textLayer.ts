@@ -3,7 +3,7 @@
  *
  * `work` rasterizes the glyphs of the last placement (CanvasRenderer.liveText) into the atlas and uploads their
  * instances, in slices; `draw` only submits the batches. The instances keep their anchors in map metres, so the names
- * of a placement follow the map while the view moves. They are the picture at rest (`restExact`) once they come from
+ * of a placement follow the map while the view moves. They settle once they come from
  * a placement made for the frame's own view; while the instances of a new placement are prepared, those of the
  * previous one stay on screen.
  *
@@ -423,13 +423,6 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       if (hidden(frame)) return true;
       if (frame.camera.tilted && !tiltedFits(frame)) return false;
       return !options.placement() || (!disposed && complete && frame.dpr === density);
-    },
-    restExact(frame): boolean {
-      const source = options.placement();
-      if (!source) return true;
-      const at = source.view,
-        view = frame.view;
-      return !disposed && complete && source.revision === revision && frame.dpr === density && source.w === frame.cssW && source.h === frame.cssH && at.cx === view.cx && at.cy === view.cy && at.scale === view.scale;
     },
     work(budgetMs, frame): boolean {
       if (disposed) return false;

@@ -1,6 +1,6 @@
 import type { Point } from '../../../rust/bridge/urban';
 import { cultureIdentity, type PaletteRgb } from './buildingPalette';
-import type { CityPalette } from './cityCanvas';
+import type { CityPalette } from './city/model/contract';
 import type { YardBoundary } from './cityLotEnclosures';
 
 /** One look for yard boundaries, read by the plan stroke and by the 3D mesh. */

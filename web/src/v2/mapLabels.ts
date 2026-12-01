@@ -2,7 +2,7 @@ import type { World, Vec2 } from '../gen/types';
 import type { NameEntry } from '../gen/names/types';
 import { nativeCityRecords } from './nativeProducts';
 import { roleLabel } from '../render/cityRoles';
-import { districtRoleLabel } from '../render/cityCanvas';
+import { districtRoleLabel } from '../render/city/model/roles';
 import { renameParts } from '../gen/names/rename';
 import { presentName, setSettlementName } from '../gen/names';
 import type { NamingSettings } from '../gen/names/types';

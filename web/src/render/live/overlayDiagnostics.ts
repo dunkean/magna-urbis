@@ -78,9 +78,6 @@ export function createOverlayDiagnostics() {
   return {
     stats: (): LiveLayerStats => stats,
     refresh,
-    restGap(why: string): void {
-      (globalThis as { __muLiveOverlayWhy?: string }).__muLiveOverlayWhy = why;
-    },
     failed(value: boolean): void {
       stats.failed = value ? 1 : 0;
     },

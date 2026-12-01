@@ -13,11 +13,11 @@ import type { CityLod } from '../model/contract';
 import { visibleFillRanges, visibleRanges } from '../../cityGlBuild';
 import { rgba01, type CityGlDraws } from './styleTables';
 import { ENCLOSURE_MID_WIDTH, enclosureFade, enclosureJambRank } from '../planLook';
-import { castShadowTint } from '../buildingLook';
+import { MILL_MARKS, castShadowTint } from '../buildingLook';
 import { lineCoverage, paintedGroundShadow, type PlanPath } from '../planPath';
-import { GRAIN_SHIFT, PAN_EDGE, RIM_DEVICE_MPP, SELECTION, WALL_CORE, buildingEdgePx, canalBridgeEdgePx, farTownBuildingsShown, planLineWidthPx, streetEdgePx, streetMaxRank, wallLook, wallMinPx, type StreetMode } from '../look';
+import { GRAIN_SHIFT, PAN_EDGE, RIM_DEVICE_MPP, SELECTION, SNOW_SHIFT, WALL_CORE, buildingEdgePx, canalBridgeEdgePx, farTownBuildingsShown, planLineWidthPx, streetEdgePx, streetMaxRank, wallLook, wallMinPx, type StreetMode } from '../look';
 import { groundRoadLook } from '../../composition';
-import { snowMeans } from '../../cityGlGrain';
+import { streetInk } from '../streetLook';
 import { COVER_GRAIN_PX_M, COVER_GRAIN_TILE, coverGrainFrame } from '../../buildingMaterials';
 import { RUIN_INK, RUIN_PAPER } from '../../cityRuins';
 import { MATERIALS } from '../../buildingMaterials';
@@ -27,6 +27,7 @@ import { CityGlDrawOptions, CityGlFrame } from './contract';
 import { WATER_BIT } from './shaders';
 import { Program } from './programs';
 import { FillPack, FillPages, StrokePack } from './packs';
+import type { TownDiagnostics } from './diagnostics';
 import { TERRACE_PAVING, TERRACE_WALL } from '../../cityMassing';
 
 const materialExtents = new Float32Array(32).fill(2);
@@ -57,10 +58,14 @@ export interface GpuTown {
   water: { vao: WebGLVertexArrayObject; count: number } | undefined;
   wallGl: CityGlWalls;
   origin: Point;
+  extent: CityGlDrawOptions['viewport'];
   snowAltitude?: number;
   /** First street stroke that is a crossing. */ streetCrossings: number;
   /** The street strokes are the road surface (square covered ends), not round-capped strokes. */ streetSurface: boolean;
   albedoTex: WebGLTexture | undefined;
+  roadBeds?: { texture: WebGLTexture; inverseSize: number };
+  buildingMarks?: { pack: StrokePack; shadows: number; ridges: number };
+  diagnostic?: TownDiagnostics;
   towerColors: [string, string];
 }
 /** What the state of a frame draws (renderer.ts styleFrame). */
@@ -77,7 +82,7 @@ interface TownFrameStyle {
 }
 /** Draws the town of `o` at level `lod`; counts its draws in `frame`. */
 export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod, style: TownFrameStyle, frame: CityGlFrame): void {
-  const { gl, fillP, strokeP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, snowAltitude, streetCrossings, streetSurface, albedoTex, towerColors } = town,
+  const { gl, fillP, strokeP, discP, pavedP, tfillP, texturedP, waterP, plan, built, streets, walls, selection, yards, towers, water, wallGl, origin, extent, snowAltitude, streetCrossings, streetSurface, albedoTex, roadBeds, buildingMarks, diagnostic, towerColors } = town,
     mpp = o.metresPerPixel;
   // Without the live look the frame is the plan path of the look (render/city/planPath.ts).
   const planPath: PlanPath | undefined = o.live ? undefined : { painted: style.painted };
@@ -111,7 +116,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   gl.disable(gl.DEPTH_TEST);
   // The drawn rivers above the town ground and streets: their capsules mark the stencil (WATER_BIT); blocks,
   // parcels and non-crossing streets are drawn only off it, so the river shows through, bridges and fords over it.
-  const wet = !!water && water.count > 0;
+  const wet = !o.waterwaysOnly && !o.overviewTile && !!water && water.count > 0;
   if (wet) {
     gl.enable(gl.STENCIL_TEST);
     gl.stencilMask(0xff);
@@ -215,10 +220,60 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     }
     gl.uniform4f(fillP.u.uHatch, 0, 0, 0, 0);
   };
+  function outlineStrokes(pages: FillPages<unknown> | undefined, layer: string, width: number, feather = false): void {
+    if (!pages?.counts[layer]?.lines) return;
+    const u = strokeP.u;
+    gl.useProgram(strokeP.program);
+    gl.uniform4fv(u.uView, view);
+    gl.uniform1i(u.uColors, 0);
+    gl.uniform1i(u.uEdgeStyle, 1);
+    gl.uniform1i(u.uRoadBeds, 7);
+    gl.uniform1f(u.uMpp, mpp);
+    gl.uniform1f(u.uDevPx, devPx);
+    gl.uniform1f(u.uFade, 1);
+    gl.uniform1f(u.uOutlineWidth, Math.max(0.01, width));
+    gl.uniform1f(u.uMinPxScale, 1);
+    gl.uniform1f(u.uInnerScale, 1);
+    gl.uniform4f(u.uOverride, 0, 0, 0, 0);
+    gl.uniform1i(u.uPass, 1);
+    gl.uniform1i(u.uMaxRank, 15);
+    gl.uniform1i(u.uTownStreet, 0);
+    gl.uniform1i(u.uStreetDetail, 0);
+    gl.uniform2f(u.uFeatureDash, 0, 0);
+    gl.uniform1i(u.uSingle, 0);
+    gl.uniform1i(u.uRoadFeather, 0);
+    gl.uniform1i(u.uBridgeDeck, 0);
+    for (const page of pages.pages) {
+      const pack = page.pack,
+        l = pack.mesh.layers[layer],
+        table = feather ? pack.feather : pack.edge;
+      if (!pack.outlines || !table || !l?.lines.count || !inView(page.box)) continue;
+      const edgeStyle = feather ? null : pack.edgeStyle;
+      gl.uniform1i(u.uOutlineStyle, edgeStyle ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, edgeStyle);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, table);
+      const ranges = visibleFillRanges(l.chunks, v).lines;
+      for (let i = 0; i < ranges.length; i += 2) {
+        const count = ranges[i + 1] / 2;
+        pack.outlines.bind(ranges[i] / 2);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        frame.drawCalls++;
+        frame.instances += count;
+      }
+    }
+    gl.uniform1f(u.uOutlineWidth, 0);
+    gl.useProgram(fillP.program);
+  }
   /** A layer of every page in view; `bind`: the page's own extra tables (other units, unit 0 left active). */
   const fills = (pages: FillPages<unknown> | undefined, layer: string, lines: boolean, bind?: (pack: FillPack) => void): void => {
     const c = pages?.counts[layer];
     if (!pages || !c || !(lines ? c.lines : c.triangles)) return;
+    if (lines && o.live && palette !== 'painted-map' && (strokePx(layer) * dpr > 1.001 || (pages === plan && d.detailedLines && (layer === 'blocks' || layer === 'parcels'))) && pages.pages.some(p => p.pack.outlines)) {
+      outlineStrokes(pages, layer, strokePx(layer));
+      return;
+    }
     if (lines) gl.uniform1f(fillP.u.uLineAlpha, lineCoverage(strokePx(layer), dpr, planPath));
     for (const page of pages.pages) {
       const pack = page.pack,
@@ -238,6 +293,32 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     }
     if (lines) gl.uniform1f(fillP.u.uLineAlpha, 0);
   };
+  const drawWaterways = (): void => {
+    if (!d.waterways) return;
+    gl.useProgram(fillP.program);
+    fills(plan, 'waterways', false);
+    fills(plan, 'waterwayBridges', false);
+    fills(plan, 'waterwayBridges', true);
+  };
+  if (o.waterwaysOnly) {
+    drawWaterways();
+    gl.bindVertexArray(null);
+    return;
+  }
+  if (o.overviewTile) {
+    // At overview the eaves and cast shadows remain visible after mip filtering.
+    if (built) {
+      if (built.counts.shadows?.triangles) {
+        gl.uniform4fv(fillP.u.uTint, castShadowTint(palette, undefined, snowAltitude, true));
+        fills(built, 'shadows', false);
+        gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
+      }
+      fills(built, 'buildings', false);
+      if (o.roof !== 'minimal') fills(built, 'roofs', false);
+    }
+    gl.bindVertexArray(null);
+    return;
+  }
   /** Binds a page's material table (unit 1) for a textured pass. */
   const pageMats = (pack: FillPack): void => {
     gl.activeTexture(gl.TEXTURE1);
@@ -245,11 +326,18 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.activeTexture(gl.TEXTURE0);
   };
   dry(true);
+  if (d.activityGround && mpp <= 8) {
+    fills(plan, 'activityGround', false);
+    fills(plan, 'activityGround', true);
+  }
   if (lod === 'far') {
+    if (d.footprint && plan.pages.some(p => p.pack.feather)) outlineStrokes(plan, 'footprint', 2.2, true);
     if (d.footprint) fills(plan, 'footprint', false);
     if (d.footprintLines) fills(plan, 'footprint', true);
     hatch('footprint');
-  } else {
+  }
+  if (lod !== 'far' || o.live?.urban) {
+    if (d.blocks && plan.pages.some(p => p.pack.feather)) outlineStrokes(plan, 'blocks', 2.2, true);
     if (d.blocks) fills(plan, 'blocks', false);
     if (d.blockLines) fills(plan, 'blocks', true);
     hatch('blocks');
@@ -282,7 +370,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     fills(plan, 'quays', false);
     fills(plan, 'quays', true);
   }
-  const wallDraw = { view, lod, palette, enabled: layers.enclosures, water: o.live?.waterColor, dug: o.dugMoats }; // walls hook
+  const wallDraw = { view, lod, palette, enabled: layers.enclosures, night: o.live?.night, water: o.live?.waterColor, dug: o.dugMoats }; // walls hook
   frame.drawCalls += wallGl.draw('ground', wallDraw); // walls hook: ditches and glacis under the streets
   // Strokes: streets (casing then fill), walls (outer then inner line).
   let u = strokeP.u;
@@ -295,6 +383,14 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1f(u.uDevPx, devPx);
     gl.uniform4f(u.uOverride, 0, 0, 0, 0);
     gl.uniform1f(u.uFade, 1);
+    gl.uniform1i(u.uTownStreet, 0);
+    gl.uniform1i(u.uStreetDetail, 0);
+    gl.uniform2f(u.uFeatureDash, 0, 0);
+    gl.uniform1f(u.uOutlineWidth, 0);
+    gl.uniform1i(u.uOutlineStyle, 0);
+    gl.uniform1f(u.uTreads, 0);
+    gl.uniform1i(u.uRoadBeds, 7);
+    gl.uniform3f(u.uRoadOriginInvSize, 0, 0, 0);
   };
   const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }, single = false): void => {
     if (!pack || pack.strokes.count - first <= 0) return;
@@ -372,26 +468,53 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       crossings = true;
     const first = Math.min(streets.strokes.firstWithRank[maxRank], crossings ? streets.strokes.firstWithRank[0] : Infinity);
     // Casing, soft edge or shoulder width of the frame's street paint (the look's streetEdgePx; none far).
-    const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets ? 'soft' : 'ink';
+    const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets && !o.live.night && o.live.roadLook !== 'ink' ? 'soft' : 'ink';
+    const modern = !!o.live && palette !== 'painted-map';
+    const detail = modern && streetSurface && (lod === 'near' || lod === 'close');
+    const ink = o.live?.emphasis ?? 1;
+    const configureStreet = (): void => {
+      if (!modern) return;
+      gl.uniform1i(u.uTownStreet, mode === 'ink' ? 1 : mode === 'soft' ? 2 : o.live!.roadLook === 'rendered' ? 4 : 3);
+      gl.uniform1i(u.uStreetDetail, detail ? 1 : 0);
+      gl.uniform1f(u.uTreads, lod === 'close' ? Math.min(1, Math.max(0, (0.55 - mpp) / 0.16)) : 0);
+      const rail = o.colors?.roadEdge ?? (o.live?.night ? '#172538' : streetInk('bridge', 0, palette).casing);
+      gl.uniform3fv(u.uRailInk, rgba01(rail).slice(0, 3));
+      if (mode === 'natural' && roadBeds) {
+        gl.activeTexture(gl.TEXTURE7);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, roadBeds.texture);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform3f(u.uRoadOriginInvSize, origin.x, origin.y, roadBeds.inverseSize);
+        gl.uniform1i(u.uRoadCustom, Number(!!o.colors?.road) | (Number(!!o.colors?.track) << 1));
+      }
+    };
+    configureStreet();
     const street = paletteLook.street;
     const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street);
-    const s = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, o.live?.emphasis ?? 1) : 1), inner: 1, minPx: 1, maxRank, crossings };
+    const s = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings };
+    const unified = modern ? detail && (mode !== 'ink' || ink < 1) : softStreets && streetSurface;
     if (d.streetCasing) {
       if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, street.casingFeatherPx);
-      strokes(streets, first, 0, s, softStreets && streetSurface);
+      strokes(streets, first, 0, s, unified);
       if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, 0);
     }
     if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
       useStroke(texturedP);
       useTextured(texturedP, streets.mats, false);
       u = texturedP.u;
+      configureStreet();
     }
     // The exact-frame plan normally shades the stone bridge deck.
     gl.uniform1i(u.uBridgeDeck, (o.bridgeDeck ?? !o.live) ? 1 : 0);
-    gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' ? 1 : 0);
-    strokes(streets, first, 1, s, softStreets && streetSurface);
+    gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' && !o.live.night && (lod === 'near' || lod === 'close') ? 1 : 0);
+    if (street?.grain) gl.uniform1f(u.uStreetGrain, street.grain);
+    strokes(streets, first, 1, s, unified);
+    if (street?.grain) gl.uniform1f(u.uStreetGrain, 0);
     gl.uniform1i(u.uRoadFeather, 0);
     gl.uniform1i(u.uBridgeDeck, 0);
+  }
+  if (d.yardGround) {
+    gl.useProgram(fillP.program);
+    fills(plan, 'yards', false);
   }
   // Lot enclosures (live look; drawLotEnclosures): from the mid level, thinner and fading out across mid; gate jambs
   // near (cart gates) and close (doors). After the streets and quays, before the town walls.
@@ -399,8 +522,10 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     useStroke(strokeP);
     const jambs = enclosureJambRank(lod);
     gl.uniform1f(u.uFade, enclosureFade(lod, mpp));
+    if (o.live && paletteLook.monochrome && lod !== 'mid') gl.uniform2f(u.uFeatureDash, 2.8, 1.8);
     strokes(yards.runs, 0, 1, { edgePx: 0, inner: 1, minPx: lod === 'mid' ? ENCLOSURE_MID_WIDTH : 1, maxRank: 15, crossings: false });
     gl.uniform1f(u.uFade, 1);
+    gl.uniform2f(u.uFeatureDash, 0, 0);
     if (jambs >= 0) strokes(yards.jambs, 0, 1, { edgePx: 0, inner: 1, minPx: 1, maxRank: jambs, crossings: false });
   }
   useStroke(strokeP);
@@ -425,19 +550,30 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     frame.instances += towers.count;
   }
   frame.drawCalls += wallGl.draw('works', wallDraw); // walls hook: outworks, towers, gatehouses, lean-tos
-  // Canals (live look; drawCityWaterways): water ribbons, then bridges and lock gates with their edge, above the
-  // walls and below the buildings.
-  if (d.waterways) {
-    gl.useProgram(fillP.program);
-    gl.uniform4fv(fillP.u.uView, view);
-    gl.uniform1i(fillP.u.uColors, 0);
-    fills(plan, 'waterways', false);
-    fills(plan, 'waterwayBridges', false);
-    fills(plan, 'waterwayBridges', true);
-  }
+  drawWaterways();
+  if (target) o.eraseCanopy?.(v, extent, W, H);
+  const showMarks = d.buildings && !footprint && o.diagnostic === 'none' && lod !== 'far' && (!(o.hideOverviewRoofs ?? o.live?.farTown) || farTownBuildingsShown(mpp));
+  const drawBuildingMarks = (first: number, count: number, maxRank: number, tint?: string): void => {
+    if (!buildingMarks || count <= 0) return;
+    useStroke(strokeP);
+    gl.bindTexture(gl.TEXTURE_2D, buildingMarks.pack.inner);
+    if (tint) gl.uniform4fv(u.uOverride, rgba01(tint));
+    gl.uniform1i(u.uPass, 1);
+    gl.uniform1f(u.uEdgePx, 0);
+    gl.uniform1f(u.uInnerScale, 1);
+    gl.uniform1f(u.uMinPxScale, 1);
+    gl.uniform1i(u.uMaxRank, maxRank);
+    gl.uniform1i(u.uCrossings, 0);
+    gl.uniform1i(u.uSingle, 0);
+    buildingMarks.pack.bind(first);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    frame.drawCalls++;
+    frame.instances += count;
+  };
   // Buildings above the streets (as in drawCity). On satellite grounds the far raster stands for them above its
   // fade band, whatever the level of detail.
-  if (d.buildings && built && (!o.live?.farTown || farTownBuildingsShown(mpp))) {
+  if (d.buildings && built && (!(o.hideOverviewRoofs ?? o.live?.farTown) || farTownBuildingsShown(mpp))) {
+    if (showMarks && paletteLook.naturalMaterials && buildingMarks) drawBuildingMarks(0, buildingMarks.shadows, 0);
     gl.useProgram(fillP.program);
     const minimal = o.roof === 'minimal',
       grainAllowed = o.roof !== 'flat' && !minimal,
@@ -484,8 +620,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
         gl.uniform4fv(fillP.u.uView, view);
         gl.uniform1i(fillP.u.uColors, 0);
       } else {
-        // Live look on natural grounds: the Canvas grain marks, the uneven snow's mean tone (cityGlGrain.ts) and wall rims
-        // at this frame's grain level and strength (coverGrainFrame of the device metres per pixel, as drawPlanRoofsSteps).
+        // Grain and snow use the same anchored atlas at the frame's device scale.
         const grain = grainAllowed && !!o.live?.grain && built.pages.some(p => !!p.pack.grain && !!p.pack.rim);
         let pageGrain: ((pack: FillPack) => void) | undefined;
         if (grain) {
@@ -493,7 +628,6 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
           gl.uniform1i(fillP.u.uRoofGrain, 1);
           gl.uniform1i(fillP.u.uRims, !o.smoothRoofs && devPx <= RIM_DEVICE_MPP ? 1 : 0);
           gl.uniform1f(fillP.u.uGrainStrength, gf?.alpha[0] ?? 0);
-          gl.uniform4fv(fillP.u['uSnowMean[0]'], snowMeans(gf?.level ?? 0));
           gl.uniform1i(fillP.u.uGrainTab, 3);
           gl.uniform1i(fillP.u.uRimTab, 4);
           // The marks: the tile of the frame's level, as coverGrainPattern (no tiles bound: flat pans).
@@ -503,6 +637,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
             gl.uniform1f(fillP.u.uGrainLevel, gf.level);
             gl.uniform2f(fillP.u.uOrigin, origin.x, origin.y);
             gl.uniform2f(fillP.u.uGrainShift, GRAIN_SHIFT[0], GRAIN_SHIFT[1]);
+            gl.uniform2f(fillP.u.uSnowShift, SNOW_SHIFT[0], SNOW_SHIFT[1]);
             gl.uniform1f(fillP.u.uGrainTile, COVER_GRAIN_TILE * COVER_GRAIN_PX_M);
             gl.activeTexture(gl.TEXTURE6);
             gl.bindTexture(gl.TEXTURE_2D_ARRAY, o.live!.grainMarks!);
@@ -540,6 +675,26 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       fills(built, 'ruins', true);
       gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
     }
+  }
+  if (showMarks && buildingMarks) {
+    const ridgeStart = buildingMarks.pack.strokes.count - buildingMarks.ridges;
+    if (paletteLook.naturalMaterials) drawBuildingMarks(buildingMarks.shadows, ridgeStart - buildingMarks.shadows, mpp <= MILL_MARKS.paddles.maxMpp ? 1 : 0);
+    if (!o.smoothRoofs && lod !== 'mid' && o.roof !== 'minimal') drawBuildingMarks(ridgeStart, buildingMarks.ridges, 0, o.colors?.buildingEdge ?? (o.live?.night ? '#6a7987' : undefined));
+  }
+  if (diagnostic?.fills) {
+    const pack = diagnostic.fills;
+    gl.useProgram(fillP.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, pack.fill);
+    gl.bindVertexArray(pack.tri);
+    gl.drawElements(gl.TRIANGLES, pack.mesh.triangles.length, gl.UNSIGNED_INT, 0);
+    frame.drawCalls++;
+    frame.triangles += pack.mesh.triangles.length / 3;
+  }
+  if (diagnostic?.strokes) {
+    useStroke(strokeP);
+    gl.uniform2f(u.uFeatureDash, 4, 3);
+    strokes(diagnostic.strokes, 0, 1, { edgePx: 0, inner: 1, minPx: 1, maxRank: 15, crossings: true });
   }
   if (selection) {
     useStroke(strokeP);

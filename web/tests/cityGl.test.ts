@@ -147,7 +147,7 @@ describe('cityGl scene, picking and styles', () => {
   });
 
   it('sorts street segments minor first, crossings last, with butt ends on bridges', () => {
-    const s = buildStreetStrokes(scene, { x: 1000, y: 1000 }),
+    const s = buildStreetStrokes(scene, { x: 1000, y: 1000 }, true, true),
       u = new Uint32Array(s.data),
       f = new Float32Array(s.data);
     expect(s.count).toBe(4);
@@ -156,6 +156,47 @@ describe('cityGl scene, picking and styles', () => {
     expect(u[3 * STROKE_STRIDE + 8] & (META.crossing | META.buttStart | META.buttEnd)).toBe(META.crossing | META.buttStart | META.buttEnd);
     expect(s.count - s.firstWithRank[1]).toBe(3); // far: main (2 segments) + bridge
     expect(f[STROKE_STRIDE * 2 + 6]).toBeCloseTo(120, 5); // second main segment starts 120 m along
+  });
+
+  it('retains per-end widths and curb pieces on the composed street path', () => {
+    const layout = {
+      key: 't',
+      culture: 'european-organic',
+      center: { x: 0, y: 0 },
+      blocks: [],
+      quarters: [],
+      warnings: [],
+      streets: [
+        {
+          path: [
+            { x: 0, y: 0 },
+            { x: 50, y: 0 },
+          ],
+          widths: [4, 8],
+          rank: 1,
+          role: 'street',
+        },
+        {
+          path: [
+            { x: 0, y: 0 },
+            { x: 0, y: 15 },
+          ],
+          widths: [3, 3],
+          rank: 2,
+          role: 'stairs',
+        },
+      ],
+    };
+    const plan = buildCityScene([layout], []);
+    const packed = buildStreetStrokes(plan, { x: 0, y: 0 });
+    const main = new Float32Array(packed.streets![0].data);
+    expect(main[4]).toBe(4);
+    expect(main[9]).toBe(8);
+    expect(main[10]).toBe(6);
+    const bits = new Uint32Array(packed.data);
+    const meta = Array.from({ length: packed.count }, (_, i) => bits[i * STROKE_STRIDE + 8]);
+    expect(meta.some(flags => flags & META.stairs)).toBe(true);
+    expect(meta.some(flags => flags & META.join)).toBe(true);
   });
 
   it('keeps unchanged street geometry and recomputes rank, culling and colour entries for an edited lane', () => {

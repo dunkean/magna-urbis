@@ -27,7 +27,7 @@ const renderer = vi.hoisted(() => {
     prepareSteps: vi.fn(function* (_options: CityGlDrawOptions) {}),
     check: () => '',
     prepare: () => {},
-    draw: () => ({ drawCalls: 0, triangles: 0, instances: 0 }),
+    draw: vi.fn(() => ({ drawCalls: 0, triangles: 0, instances: 0 })),
     dispose: () => {},
   };
   return fake;
@@ -45,6 +45,10 @@ vi.mock('../../src/render/city/live/farRasters', () => ({
     work() {
       return false;
     }
+    clearPlan() {}
+    preparePlan() {
+      return false;
+    }
   },
 }));
 vi.mock('../../src/render/city/live/canopyDiscs', () => ({
@@ -54,6 +58,9 @@ vi.mock('../../src/render/city/live/canopyDiscs', () => ({
     link() {}
     drop() {}
     draw() {}
+    ready() {
+      return true;
+    }
     set() {
       return false;
     }
@@ -69,6 +76,7 @@ vi.mock('../../src/render/city/live/nightLamps', () => ({
     }
     drop() {}
     paint() {}
+    draw() {}
   },
 }));
 vi.mock('../../src/render/world/buildingsGrain', () => ({
@@ -81,7 +89,6 @@ vi.mock('../../src/render/world/buildingsGrain', () => ({
     lost() {}
   },
 }));
-vi.mock('../../src/render/cityGlGrain', () => ({ grainMeansReady: () => true, grainMeansStep: () => false }));
 
 /** A WebGL2 context that records nothing and answers every query. */
 const gl = new Proxy({} as WebGL2RenderingContext, {
@@ -100,7 +107,7 @@ describe('live town layer across styles', () => {
       yield;
       return planOnly ? { plan } : { plan, buildings };
     });
-    const towns: LiveCityTowns = { sceneSteps, layers: a => a.city.layers, farTowns: () => [], houses: () => [], enclosures: () => [], canopies: () => [], refused: () => new Set(), sites: () => false, housePlans: () => false };
+    const towns: LiveCityTowns = { sceneSteps, layers: a => a.city.layers, farTowns: () => [], houses: () => [], enclosures: () => [], canopies: () => [], refused: () => new Set() };
     // Satellite stands the buildings as volumes (the layer draws the plan only), the topographic map draws them flat.
     const looks = (['satellite', 'topographic'] as const).map(style => ({ volumes: style === 'satellite', appearance: resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') }));
     let shown = looks[0];
@@ -127,6 +134,44 @@ describe('live town layer across styles', () => {
     expect(renderer.setScene).toHaveBeenCalledTimes(1);
     expect(renderer.setBuildings).toHaveBeenCalledTimes(1);
     expect(renderer.setBuildings).toHaveBeenCalledWith(buildings);
+    layer.dispose();
+  });
+  it('prepares surface night, Underdark and Cadastre on the same retained city', async () => {
+    renderer.prepareSteps.mockClear();
+    const plan = { layouts: [], blocks: [], parcels: [], streets: [], extent: { minX: 0, minY: 0, maxX: 100, maxY: 100 } } as unknown as CityScene;
+    const buildings = { items: [] } as unknown as CityBuildings;
+    const towns: LiveCityTowns = {
+      *sceneSteps() {
+        return { plan, buildings };
+      },
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => [],
+      enclosures: () => [],
+      canopies: () => [],
+      refused: () => new Set(),
+    };
+    const planFor = (style: 'satellite' | 'cadastre', underdark: boolean, night: boolean) => {
+      const composition = presetComposition(style);
+      composition.effects.ambience = night ? 'night' : 'day';
+      composition.landuse.urban = 'categorical';
+      const appearance = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      return { ...appearance, underdark };
+    };
+    let appearance = planFor('satellite', false, true);
+    const layer = createLiveCityLayer(gl, { appearance: () => appearance, visibility: () => undefined, invalidate: () => {} }, towns);
+    const frame = { view: { cx: 50, cy: 50, scale: 2.4 }, width: 64, height: 64, dpr: 1, worldToPixel: [2.4, 2.4, 0, 0], camera: { tilted: false }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
+    for (const [style, cave, night] of [
+      ['satellite', false, true],
+      ['satellite', true, false],
+      ['cadastre', false, false],
+    ] as const) {
+      appearance = planFor(style, cave, night);
+      layer.invalidate!();
+      for (let i = 0; i < 32 && layer.work!(Infinity, frame); i++) await new Promise(resolve => setTimeout(resolve, 0));
+      expect(layer.ready(frame)).toBe(true);
+      expect(renderer.prepareSteps.mock.lastCall?.[0].live).toMatchObject({ night: night || cave, cave, urban: { look: 'categorical' }, survey: style === 'cadastre' });
+    }
     layer.dispose();
   });
 });
