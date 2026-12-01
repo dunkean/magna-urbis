@@ -164,9 +164,12 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
         pan_lines: vec![], pan_snow_sources: vec![], roof_input: None, gables: vec![], minor: true, openings: "none",
     };
     let mut r = Rng::new(seed).fork("home-details");
-    if r.chance(kit.chimney) && f.half_l > 2.0 * sc {
+    // Rotating the footprint changes projected lengths by floating-point
+    // roundoff. Keep exact thresholds from changing the detail RNG draws.
+    let eps = 1e-8 * sc.max(1.0);
+    if r.chance(kit.chimney) && f.half_l > 2.0 * sc + eps {
         let stack: &'static str = kit.stack.as_str();
-        let count = 1 + usize::from(f.half_l > 6.0 * sc && r.chance(0.35));
+        let count = 1 + usize::from(f.half_l > 6.0 * sc + eps && r.chance(0.35));
         let first = if r.chance(0.5) { 1.0 } else { -1.0 };
         for k in 0..count {
             let side = if k == 0 { first } else { -first };
@@ -185,9 +188,9 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
         }
     }
     let sloped = matches!(v.form_roof, "gable" | "halfhip" | "gablet" | "gambrel" | "mansard" | "hip");
-    if sloped && r.chance(kit.dormer) && f.half_w >= 2.6 * sc && f.half_l >= 2.4 * sc && v.roof.rise >= 1.8 * sc {
-        let street = to_street(f.c).map_or(1.0, |d| if d.x * nrm.x + d.y * nrm.y >= 0.0 { 1.0 } else { -1.0 });
-        let count = ((2.0 * f.half_l / (3.4 * sc)).floor() as usize).clamp(1, 3);
+    if sloped && r.chance(kit.dormer) && f.half_w + eps >= 2.6 * sc && f.half_l + eps >= 2.4 * sc && v.roof.rise + eps >= 1.8 * sc {
+        let street = to_street(f.c).map_or(1.0, |d| if d.x * nrm.x + d.y * nrm.y >= -eps { 1.0 } else { -1.0 });
+        let count = ((2.0 * (f.half_l + eps) / (3.4 * sc)).floor() as usize).clamp(1, 3);
         let wd = 1.3 * sc;
         let (front, depth) = (0.3 * f.half_w, (0.55 * f.half_w).min(2.6 * sc));
         let (ta, tb) = (street * (f.half_w - front), street * (f.half_w - front - depth));

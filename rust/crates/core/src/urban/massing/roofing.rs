@@ -45,7 +45,7 @@ pub(super) fn frontage(ring: &[Point], fronts: &[[Point; 2]], tolerance: f64) ->
                 continue;
             }
             let (t0, t1) = (dot(p, normal), dot(q, normal));
-            let gap = |s| (t0 + (s - s0) / (s1 - s0) * (t1 - t0)).abs();
+            let gap = |s: f64| (t0 + (s - s0) / (s1 - s0) * (t1 - t0)).abs();
             if gap(lo).max(gap(hi)) > tolerance {
                 continue;
             }

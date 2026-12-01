@@ -259,6 +259,7 @@ fn turning_a_home_preserves_its_roof_forms_and_heights() {
         ("L", vec![(rect(0.0, 0.0, 12.0, 6.0), "building"), (rect(1.0, 6.0, 5.5, 12.0), "wing")]),
     ];
     let mut fixtures = Vec::new();
+    let mut differences = Vec::new();
     for (name, original) in cases {
         for complex in [false, true] {
             let mut reference = None;
@@ -272,7 +273,9 @@ fn turning_a_home_preserves_its_roof_forms_and_heights() {
                     (v["roof"].clone(), v["eave_m"].clone(), v["rise_m"].clone(), v["minor"].clone())
                 }).collect();
                 if let Some(expected) = &reference {
-                    assert_eq!(&signature, expected, "{name}, complex={complex}, {degrees} degrees");
+                    if &signature != expected {
+                        differences.push(format!("{name}, complex={complex}, {degrees}°: {signature:?} (0°: {expected:?})"));
+                    }
                 } else {
                     reference = Some(signature);
                 }
@@ -284,6 +287,7 @@ fn turning_a_home_preserves_its_roof_forms_and_heights() {
     if let Ok(path) = std::env::var("ROOF_ROTATIONS_OUT") {
         std::fs::write(path, serde_json::to_vec(&fixtures).unwrap()).unwrap();
     }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 #[test]
