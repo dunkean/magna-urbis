@@ -14,6 +14,7 @@
     "build:v1": "vite build --config vite.v1.config.ts",
     "build:v2": "node scripts/v2.mjs build",
     "prepare:v2": "node scripts/v2.mjs prepare",
+    "prepare:v2:dev": "node scripts/v2.mjs prepare --wasm-dev --no-threads",
     "dev:v2:local": "node scripts/v2.mjs local",
     "app:v2:dev": "node scripts/v2.mjs desktop-dev",
     "app:v2:build": "node scripts/v2.mjs desktop-build",

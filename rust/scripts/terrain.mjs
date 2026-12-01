@@ -24,10 +24,8 @@ function run(command, args, cwd = rustDir) {
   });
 }
 
-const wasm = release => run(executable('wasm-pack'), [
-  'build', 'crates/wasm', '--target', 'web', '--out-dir', '../../pkg/wasm',
-  release ? '--release' : '--dev', '--no-opt',
-]);
+// Incremental `wasm-dev` package for the watch loop (single thread).
+const wasm = () => buildWasmVariant('single', { dev: true });
 const vite = (...args) => run(process.execPath, [join(webDir, 'node_modules/vite/bin/vite.js'), ...args], webDir);
 
 // Native neural relief service (pure Rust, Vulkan/DX12/Metal through wgpu).
@@ -42,7 +40,7 @@ async function neural() {
 }
 
 async function main() {
-  if (action === 'wasm') return wasm(false);
+  if (action === 'wasm') return wasm();
   // Optimised browser packages: pkg/wasm (single thread) and pkg/wasm-threads.
   if (action === 'wasm-release') return buildWasmVariants();
   if (action === 'wasm-threads') return buildWasmVariant('threads');
@@ -60,12 +58,12 @@ async function main() {
     return;
   }
   if (action !== 'dev') throw new Error('Usage: terrain.mjs dev|wasm|wasm-release|wasm-threads|build|check|neural|neural-build');
-  await wasm(false);
+  await wasm();
   let timer, building = false, pending = false;
   async function rebuild() {
     if (building) { pending = true; return; }
     building = true;
-    try { await wasm(false); }
+    try { await wasm(); }
     catch (error) { console.error(error.message); }
     finally {
       building = false;

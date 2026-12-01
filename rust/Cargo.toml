@@ -63,10 +63,8 @@ lto = false
 codegen-units = 256
 incremental = true
 
-# Browser WASM release: whole-program optimisation, single codegen unit.
-# (No panic = "abort": the urban stages rely on catch_unwind around geometry kernels.)
-[profile.wasm-release]
-inherits = "release"
-opt-level = 3
-lto = "fat"
-codegen-units = 1
+# Browser WASM for iterating (rust/scripts/wasmVariants.mjs `--dev`): the dev settings above
+# (urban at opt 1, incremental), without debug info in the module. Published packages use `release`.
+[profile.wasm-dev]
+inherits = "dev"
+debug = false

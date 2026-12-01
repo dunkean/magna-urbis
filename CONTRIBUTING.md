@@ -17,6 +17,8 @@ npm run prepare:v2
 npm run dev:v2
 ```
 
+After a Rust edit, `npm run prepare:v2:dev` rebuilds only the single-thread packages with the incremental `wasm-dev` profile: much faster to rebuild, slower in the browser. Use it to iterate, never to publish or measure performance. Every checkout and worktree shares the WASM build cache in the main checkout's `rust/target` (see `rust/scripts/wasmVariants.mjs`).
+
 The [V2 launch and packaging guide](rust/desktop-v2/README.md) covers the native engine, neural relief and optional Python modules. Engine details are in the [Rust README](rust/README.md).
 
 The [repository map](docs/REPOSITORY_LAYOUT.md) identifies the V2 product, shared code, optional modules and experiments. Start with the procedural web application above; optional neural sources, models and Python environments have their own setup and are not prerequisites for that path.
