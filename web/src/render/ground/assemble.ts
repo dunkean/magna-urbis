@@ -1,4 +1,7 @@
 /**
+ * Provenance: the GLSL modules port the Rust display kernel as it stood at commit f1f0bcaf
+ * (rust/crates/terrain/src/material/**), deleted since. Their comments cite its files and functions by those names.
+ *
  * Composes one fragment source per pass of a ground family from small GLSL modules: common API, only the input
  * sections the modules declare, accessors of the earlier outputs the pass reads, the modules in dependency order (each
  * once), then the pass main. Continuous parameters stay uniforms, so a style or season change re-binds and never
@@ -6,9 +9,8 @@
  *
  * A family is a pass graph:
  * - world passes draw once per bake context into world-space textures over the height rectangle (`metres` per texel,
- *   256..`maxSide` texels a side, linear filtering); later passes read output N through sampler `uN` with `uNRect` (and
- *   `u<Pass>Rect`) = (x, y, width, 0), or the generated `wN(world)` (bilinear on texel centres, like raster.rs
- *   Bilinear) and `wNTexel(ivec2)`;
+ *   256..`maxSide` texels a side, linear filtering, redrawn only when what they read changes); later passes read output N
+ *   through sampler `uN` with `uNRect` (and `u<Pass>Rect`) = (x, y, width, 0), e.g. with textureLod;
  * - tile passes draw per tile; an intermediate tile pass writes its outputs `oN` into pooled scratch targets of the
  *   tile's size, read by later tile passes at the same pixel through sampler `uN` or the generated `tN()`;
  * - the last pass is a tile pass without outputs of its own: it writes the three ground planes (`encodeMaterial`).
@@ -27,6 +29,11 @@ export interface GroundOutput {
   name: string;
   format: GroundTargetFormat;
 }
+
+/** Outputs `prefix0..count-1`. Output names are global across families (scratch targets are pooled by name): a family
+ * reusing a name such as water0..1 writes the same layout (modules/water.ts WATER_SITE_OUTPUTS). */
+export const words = (prefix: string, count: number, format: GroundTargetFormat = 'rgba32ui'): GroundOutput[] => Array.from({ length: count }, (_, i) => ({ name: `${prefix}${i}`, format }));
+export const outputNames = (outputs: readonly GroundOutput[]): string[] => outputs.map(output => output.name);
 
 export interface GroundPass {
   name: string;
@@ -47,8 +54,10 @@ export interface GroundPass {
 
 export interface GroundFamily {
   name: string;
-  /** The recipes this family bakes (ground/registry.ts picks the first match). */
+  /** The recipes this family bakes. ground/registry.ts takes the highest `priority` that matches (a fast path over its
+   * general family), so `matches` of equal priority must be disjoint. */
   matches(recipe: MaterialRecipe): boolean;
+  priority?: number;
   /** The context its modules, uniforms, textures and skip rules see, when it differs from the producer's (e.g. a recipe
    * mapped onto the shape shared modules read). Called once per context. */
   context?(context: AnyGroundBakeContext): AnyGroundBakeContext;
@@ -142,8 +151,6 @@ function readAccessor(output: GroundOutput, kind: GroundPass['kind'], code: stri
   let text = declares(code, sampler) ? '' : `uniform highp ${integer ? 'usampler2D' : 'sampler2D'} ${sampler};\n`;
   if (kind === 'tile') return text + (calls(code, `t${name}`) ? `${texel} t${name}() {\n  return texelFetch(${sampler}, bakePixel(), 0);\n}\n` : '');
   if (!declares(code, rect)) text += `uniform vec4 ${rect};\n`;
-  if (calls(code, `w${name}Texel`)) text += `${texel} w${name}Texel(ivec2 p) {\n  return texelFetch(${sampler}, p, 0);\n}\n`;
-  if (!integer && calls(code, `w${name}`)) text += `vec4 w${name}(vec2 world) {\n  ivec4 c;\n  vec2 f = bilinearAt(world, ${rect}, textureSize(${sampler}, 0).x, c);\n  return bilinearMix4(texelFetch(${sampler}, c.xy, 0), texelFetch(${sampler}, c.zy, 0), texelFetch(${sampler}, c.xw, 0), texelFetch(${sampler}, c.zw, 0), f);\n}\n`;
   return text;
 }
 

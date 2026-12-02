@@ -96,7 +96,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing) {
   float v = draw(id * 0x85ebca6bu, 24);
   vec2 hw = social(draw(id, 16), v, size, margin, closure, krumm, st.climate.kind.y, lone);
   float giantShare = 0.012 * (1.0 - krumm) * sm(4.0, 10.0, st.height);
-  bool giant = lone ? draw(id, 24) < giantShare * 10.0 : giantAt(centre, draw(id, 24), giantShare, landSeed());
+  bool giant = lone ? draw(id, 24) < giantShare * 10.0 : giantAt(centre, draw(id, 24), giantShare, seed);
   float widening = lone ? (occ.open < 5.0 ? 0.825 : 1.4) : 1.0 + 0.2 * margin;
   radius = min(rho(tau) * spacing * (0.8 + 0.4 * size) * (giant ? 1.7 : hw.y) * widening * (1.0 + 0.3 * krumm), 1.14 * spacing);
   float depth = radius * (needle ? mix(3.2, 1.1, krumm) : mix(0.55, 0.22, st.climate.kind.z));

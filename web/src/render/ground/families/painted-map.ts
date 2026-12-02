@@ -3,17 +3,17 @@
  * fresh-water passes with the painted wash as their pigment, and the sea wash. Modules see the Physical recipe that
  * PaintedMapRecipe::prepare builds (`context`), so the shared land and water modules bind as they do for Satellite.
  */
-import type { GroundFamily, GroundOutput, GroundPass } from '../assemble';
+import { words, type GroundFamily, type GroundPass } from '../assemble';
 import { GROUND_MODULES } from '../moduleRegistry';
 import { PAINTED_PASS_MAINS, paintedContext, type PaintedMapRecipe } from '../modules/painted/painted';
 import type { GroundBakeContext } from '../module';
-import { WATER_PASSES } from '../modules/water';
+import { waterPasses } from '../modules/water';
 
-const words = (prefix: string, count: number): GroundOutput[] => Array.from({ length: count }, (_, i) => ({ name: `${prefix}${i}`, format: 'rgba32ui' as const }));
-const water = (name: string): GroundPass => {
-  const pass = WATER_PASSES.find(p => p.name === name)!;
-  return { ...pass, modules: [...pass.modules], reads: [...pass.reads], outputs: 'outputs' in pass ? [...pass.outputs] : undefined };
-};
+// Painted fresh water keeps its WaterLook::Painted (PaintedMapRecipe::prepare): frozen fresh water takes the ink ice and ice line
+// (water/mod.rs `water.inks()`), so the painted family takes the look-reading water passes it needs. Its own compose replaces
+// water-surf and water-compose (no sea in the material).
+const WATER = waterPasses({ look: 'read' });
+const water = (name: string): GroundPass => WATER.find(p => p.name === name)!;
 
 export const PAINTED_MAP_FAMILY: GroundFamily = {
   name: 'painted-map',
@@ -27,7 +27,9 @@ export const PAINTED_MAP_FAMILY: GroundFamily = {
     { name: 'painted-trees', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.trees, outputs: words('water', 2), reads: ['pground0', 'pground1', 'pcover0'] },
     water('water-river'),
     water('water-fresh'),
+    water('water-look'),
     water('water-ice'),
-    { name: 'painted-compose', kind: 'tile', modules: ['paintedCompose'], main: PAINTED_PASS_MAINS.compose, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0'] },
+    // waterCompose.glsl (for waterSurface) calls the water-look hooks; painted-compose reads no look words, so it takes the none hooks.
+    { name: 'painted-compose', kind: 'tile', modules: ['waterLookNone', 'paintedCompose'], main: PAINTED_PASS_MAINS.compose, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0'] },
   ],
 };

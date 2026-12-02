@@ -2,20 +2,18 @@
  * The Cavern family (cavern.rs render): Physical recipes with `terrain: cavern` (Underdark maps). Per tile: walls, vault
  * height and wetness; the lit floor (mineral ground, damp, moss, pebbles); its fungus caps, packed with the floor as the
  * LandSite water reads; the rock; C's river, fresh-water and ice passes over the cave-prepared water; then the Cave look composition, paper ramp and rock mix.
- * physical.ts already excludes cavern terrain, and this file sorts first.
+ * physical.ts and physical-looks.ts exclude cavern terrain.
  */
-import type { GroundFamily, GroundOutput, GroundPass } from '../assemble';
+import { words, type GroundFamily, type GroundPass } from '../assemble';
 import { CAVERN_PASS_MAINS, cavernContext, isCavern } from '../modules/cavern/cavern';
 import type { GroundBakeContext } from '../module';
-import { WATER_PASSES, WATER_SITE_OUTPUTS } from '../modules/water';
+import { waterPasses, WATER_SITE_OUTPUTS } from '../modules/water';
 import { GROUND_MODULES } from '../moduleRegistry';
 
-const words = (prefix: string, count: number): GroundOutput[] => Array.from({ length: count }, (_, i) => ({ name: `${prefix}${i}`, format: 'rgba32ui' as const }));
 // C's water passes as they are (same modules, reads and outputs), found by name.
-const water = (name: string): GroundPass => {
-  const pass = WATER_PASSES.find(p => p.name === name)!;
-  return { ...pass, modules: [...pass.modules], reads: [...pass.reads], outputs: 'outputs' in pass ? [...pass.outputs] : undefined };
-};
+// The cave look composes its own water after them (no authored look words), so the passes without the look stage.
+const WATER = waterPasses({ look: 'none' });
+const water = (name: string): GroundPass => WATER.find(p => p.name === name)!;
 
 export const CAVERN_FAMILY: GroundFamily = {
   name: 'cavern',

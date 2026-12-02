@@ -52,7 +52,12 @@ function fixture(linked = true) {
   const bakeFailed = vi.fn();
   const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family: FLAT_FAMILY }), rootBaked, bakeFailed };
   const layer = createLiveGroundLayer(gl, { renderer: () => renderer, mapSize: () => 1024, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
-  const work = (view = frame) => layer.work!(100, view);
+  // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
+  // Flat family's single pass.
+  const work = (view = frame) => {
+    layer.work!(100, view);
+    return layer.work!(100, view);
+  };
   return { get, frame, layer, work, rootBaked, bakeFailed, change: () => revision++ };
 }
 

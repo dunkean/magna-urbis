@@ -1,6 +1,6 @@
 /**
- * World textures of the GPU bake: the MaterialSource grids, transformed as rust/crates/terrain/src/material/source.rs
- * ingests them, and module-owned textures. Uploaded once per world revision (a grid is uploaded again only when its
+ * World textures of the GPU bake: the MaterialSource grids, transformed as the Rust source.rs did at ingest (provenance:
+ * assemble.ts), and module-owned textures. Uploaded once per world revision (a grid is uploaded again only when its
  * raster object changes), never per tile. The mips Rust builds at ingest (HeightPyramid, ByteTexture) are built here
  * the same way and uploaded as explicit levels read with texelFetch.
  */
@@ -74,7 +74,7 @@ const MIPMAPPED = new Set<GroundInput>(['forest', 'bank', 'occupation', 'landDet
 const samplerOf = (input: GroundInput): string => `u${input[0].toUpperCase()}${input.slice(1)}`;
 const CHANNELS: Record<string, number> = { r8: 1, r8ui: 1, rg8: 2, rgba8: 4, rgba8ui: 4, r32f: 1, rg32f: 2, rgba32f: 4, r32ui: 1, rgba32ui: 4 };
 
-/** The texture levels of one grid as the Rust kernel holds it; an absent grid is one zero texel. */
+/** The texture levels of one grid as the shaders read it; an absent grid is one zero texel. */
 export function gridTexture(input: GroundInput, raster: MaterialRaster<Float32Array | Uint8Array> | undefined): GridTexture {
   const format = GRID_FORMAT[input];
   if (!raster) return { name: samplerOf(input), format, size: 1, levels: [format.endsWith('f') ? new Float32Array(CHANNELS[format]) : new Uint8Array(CHANNELS[format])] };
@@ -166,29 +166,38 @@ export class GroundInputs {
   private context?: AnyGroundBakeContext;
   private moduleSet?: readonly AnyGroundModule[];
   private values: Record<string, GroundUniformValue> = {};
-  /** Module textures still being fetched for this context, and those that arrived since the last update. */
+  /**
+   * Per module: its last `textures()` result. A module returns the same array or promise while its data is unchanged
+   * (rivers.ts keys its pack on the river arrays, the painted atlas keeps its promise), so a recipe-only revision
+   * re-uploads nothing. A promise's arrival or failure belongs to that request only: a later request (new data, or a
+   * retry after a failure) replaces both.
+   */
+  private readonly requests = new Map<string, unknown>();
   private readonly waiting = new Set<string>();
   private readonly arrived = new Map<string, readonly GroundTextureData[]>();
-  private failure?: unknown;
+  private readonly failures = new Map<string, unknown>();
   /** Bumped when textures or uniforms change: programs bound to an older value re-bind. */
   revision = 0;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
-  /** Brings the textures and uniforms to this context. Cheap when nothing changed (identity checks). False while module
-   * textures are still being fetched; throws when one failed. */
+  /** Brings the textures and uniforms to this context. Cheap when nothing changed (identity checks). False while this
+   * context's module textures are still being fetched; throws when one of them failed. */
   update(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[]): boolean {
-    if (this.failure) throw this.failure;
-    if (context === this.context && modules === this.moduleSet) {
-      if (!this.arrived.size) return !this.waiting.size;
+    if (context !== this.context || modules !== this.moduleSet) this.configure(context, modules);
+    if (this.arrived.size) {
       for (const [name, list] of this.arrived) {
         this.waiting.delete(name);
         this.placeModule(list);
       }
       this.arrived.clear();
       this.revision++;
-      return !this.waiting.size;
     }
+    for (const module of modules) if (this.failures.has(module.name)) throw this.failures.get(module.name);
+    return !modules.some(module => this.waiting.has(module.name));
+  }
+
+  private configure(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[]): void {
     const gl = this.gl;
     for (const input of ['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'forest', 'bank', 'occupation', 'landDetail', 'beach'] as const) {
       const raster = context.source[input];
@@ -201,22 +210,28 @@ export class GroundInputs {
     const values: Record<string, GroundUniformValue> = gridUniforms(context.source);
     for (const module of modules) {
       Object.assign(values, module.uniforms(context));
-      // Module textures depend on the world and its configuration only.
-      const fresh = context.source !== this.context?.source || context.configuration !== this.context?.configuration;
-      if (!module.textures || (!fresh && modules === this.moduleSet)) continue;
-      const textures = module.textures(context);
-      if (!(textures instanceof Promise)) {
-        this.placeModule(textures);
+      if (!module.textures) continue;
+      const request = module.textures(context);
+      if (request === this.requests.get(module.name)) continue;
+      this.requests.set(module.name, request);
+      this.failures.delete(module.name);
+      this.arrived.delete(module.name);
+      if (!(request instanceof Promise)) {
+        this.waiting.delete(module.name);
+        this.placeModule(request);
         continue;
       }
       this.waiting.add(module.name);
-      this.arrived.delete(module.name);
-      textures.then(
+      request.then(
         list => {
-          if (this.context === context) this.arrived.set(module.name, list);
+          if (this.requests.get(module.name) === request) this.arrived.set(module.name, list);
         },
         error => {
-          if (this.context === context) this.failure = error;
+          if (this.requests.get(module.name) !== request) return;
+          this.waiting.delete(module.name);
+          this.failures.set(module.name, error);
+          // The next context asks again (the module dropped its failed promise).
+          this.requests.delete(module.name);
         },
       );
     }
@@ -225,11 +240,14 @@ export class GroundInputs {
     this.context = context;
     this.moduleSet = modules;
     this.revision++;
-    return !this.waiting.size;
   }
 
+  /** A texture whose data buffer is already resident is not uploaded again. */
   private placeModule(textures: readonly GroundTextureData[]): void {
-    for (const data of textures) this.place(data.name, data, this.resident.get(data.name), texture => upload(this.gl, texture, data.format, data.width, data.height, [data.data]));
+    for (const data of textures) {
+      const held = this.resident.get(data.name);
+      if (held?.from !== data.data) this.place(data.name, data.data, held, texture => upload(this.gl, texture, data.format, data.width, data.height, [data.data]));
+    }
   }
 
   private place(name: string, from: unknown, held: Resident | undefined, fill: (texture: WebGLTexture) => void): void {
@@ -253,7 +271,9 @@ export class GroundInputs {
     this.resident.clear();
     this.context = undefined;
     this.moduleSet = undefined;
+    this.requests.clear();
     this.waiting.clear();
     this.arrived.clear();
+    this.failures.clear();
   }
 }

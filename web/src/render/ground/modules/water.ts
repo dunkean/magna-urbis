@@ -7,7 +7,9 @@
  * ramps, no Cave), physical river widths, natural water, no city water, no inlet raster. Map-wide constants Rust prepares once
  * (Winter::new, Coast::new, WaterRecipe::canonicalize) are folded into uniforms here.
  */
+import { words, type GroundPass } from '../assemble';
 import type { GroundBakeContext, GroundModule } from '../module';
+import { waterLookPass } from './physical/waterLook';
 import baseGlsl from './waterBase.glsl?raw';
 import composeGlsl from './waterCompose.glsl?raw';
 import composePass from './waterCompose.pass.glsl?raw';
@@ -111,11 +113,35 @@ export const WATER_SITE_OUTPUTS = [
   { name: 'water1', format: 'rgba32ui' },
 ] as const;
 
-/** The water tile passes, in order, after land-cover (which must write WATER_SITE_OUTPUTS). The last one writes the ground planes. */
-export const WATER_PASSES = [
-  { name: 'water-river', kind: 'tile', modules: ['riverChannel'], main: riverPass, reads: [], outputs: [0, 1].map(i => ({ name: `river${i}`, format: 'rgba32ui' as const })) },
-  { name: 'water-fresh', kind: 'tile', modules: ['waterFresh'], main: freshPass, reads: ['water0', 'water1', 'river0', 'river1'], outputs: [0, 1, 2].map(i => ({ name: `fresh${i}`, format: 'rgba32ui' as const })) },
-  { name: 'water-ice', kind: 'tile', modules: ['waterLookNone', 'waterWinter'], main: icePass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2'], outputs: [{ name: 'ice0', format: 'rgba32ui' as const }] },
-  { name: 'water-surf', kind: 'tile', modules: ['waterSurf'], main: surfPass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0'], outputs: [{ name: 'surf0', format: 'rgba32ui' as const }] },
-  { name: 'water-compose', kind: 'tile', modules: ['waterLookNone', 'waterCompose', 'physicalLookDiagnostic'], main: composePass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0', 'surf0'] },
-] as const;
+const SITE_FRESH = ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2'];
+
+/**
+ * The water tile passes, in order, after a pass that writes WATER_SITE_OUTPUTS. The last one writes the ground planes; a family
+ * that composes its own water (painted-map, cavern) keeps the passes it needs by name.
+ * - look 'none': no authored WaterLook. water-ice and water-compose take waterLookNone, so their programs carry no look code.
+ * - look 'read': an authored WaterLook (Multiscale, Painted). water-look follows water-fresh and writes look0..1 (authored sea,
+ *   estuary and fresh pigments, ink ice sheet); water-ice and water-compose read them through waterLookRead.
+ */
+export function waterPasses({ look }: { look: 'none' | 'read' }): GroundPass[] {
+  const lookModule = look === 'read' ? 'waterLookRead' : 'waterLookNone';
+  const lookReads = look === 'read' ? ['look0', 'look1'] : [];
+  const passes: GroundPass[] = [
+    { name: 'water-river', kind: 'tile', modules: ['riverChannel'], main: riverPass, reads: [], outputs: words('river', 2) },
+    { name: 'water-fresh', kind: 'tile', modules: ['waterFresh'], main: freshPass, reads: ['water0', 'water1', 'river0', 'river1'], outputs: words('fresh', 3) },
+    { name: 'water-ice', kind: 'tile', modules: [lookModule, 'waterWinter'], main: icePass, reads: [...SITE_FRESH, ...lookReads], outputs: words('ice', 1) },
+    { name: 'water-surf', kind: 'tile', modules: ['waterSurf'], main: surfPass, reads: [...SITE_FRESH, 'ice0'], outputs: words('surf', 1) },
+    { name: 'water-compose', kind: 'tile', modules: [lookModule, 'waterCompose', 'physicalLookDiagnostic'], main: composePass, reads: [...SITE_FRESH, 'ice0', 'surf0', ...lookReads] },
+  ];
+  if (look === 'none') return passes;
+  const waterLook: GroundPass = {
+    name: 'water-look',
+    kind: 'tile',
+    modules: ['waterLookStage'],
+    main: waterLookPass,
+    outputs: words('look', 2),
+    reads: SITE_FRESH,
+    // Without an authored look (invisible water drops it) water-ice and water-compose never read the look words.
+    skip: context => context.recipe.kind !== 'physical' || !context.recipe.water.visible || !(context.recipe.water.look?.kind === 'multiscale' || context.recipe.water.look?.kind === 'painted'),
+  };
+  return [...passes.slice(0, 2), waterLook, ...passes.slice(2)];
+}

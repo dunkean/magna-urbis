@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { packRivers, RIVER_CANDIDATES, RIVER_FP0, type RiverPack } from '../src/render/ground/modules/rivers';
 import RIVERS_GLSL from '../src/render/ground/modules/waterRivers.glsl?raw';
 
@@ -145,5 +145,22 @@ describe('GPU river capsule packing', () => {
   it('packs nothing when water is hidden', () => {
     const { rivers } = network(6000, 2, 1);
     expect(packRivers({ x: 0, y: 0, width: 6000, rivers, regime: true, visible: false }).levels).toBe(0);
+  });
+
+  it('reports truncated cells of a dense map at root scale once per pack', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const marks = performance.getEntriesByName('ground-rivers:truncated').length;
+    try {
+      // 160 rivers in 40 km: the overview levels (256 m/px and coarser) see more capsules per cell than the loop bound.
+      const { rivers, estuaries } = network(40000, 160, 9, false, 16);
+      const pack = packRivers({ x: 0, y: 0, width: 40000, rivers, estuaries, regime: true, visible: true });
+      expect(pack.stats.truncatedCells).toBeGreaterThan(0);
+      expect(pack.stats.maxCandidates).toBeLessThanOrEqual(RIVER_CANDIDATES);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain(`exceed ${RIVER_CANDIDATES} capsules`);
+      expect(performance.getEntriesByName('ground-rivers:truncated').length).toBe(marks + 1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

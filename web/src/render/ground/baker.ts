@@ -62,14 +62,30 @@ interface PassProgram {
 
 interface FamilyPrograms {
   family: GroundFamily;
+  assembled: readonly AssembledPass[];
+  /** The passes started so far (all at once with KHR_parallel_shader_compile, else one per work slice). */
   passes: PassProgram[];
   modules: readonly AnyGroundModule[];
   state: 'compiling' | 'ready' | 'failed';
-  /** World outputs by sampler name and their rectangle uniforms, baked for `worldRevision` (GroundInputs.revision). */
-  world: Map<string, WebGLTexture>;
-  worldUniforms: Record<string, GroundUniformValue>;
-  worldRevision: number;
+  /** Key of the world fields its world passes draw (their sources): families with the same world passes share them. */
+  world: string;
 }
+
+/**
+ * The world-space outputs of one set of world passes, shared by every family that declares the same passes. Drawn again
+ * only when what those passes read changes (`key`: their active uniforms and sampled textures, the side), so a season or
+ * palette change keeps them.
+ */
+interface WorldFields {
+  key: string;
+  textures: Map<string, { texture: WebGLTexture; format: GroundTargetFormat; side: number }>;
+  uniforms: Record<string, GroundUniformValue>;
+  revision: number;
+  used: number;
+}
+
+/** Families, world fields and scratch targets not used for this long give their GPU memory back. */
+const IDLE_RELEASE_MS = 30_000;
 
 /** Texel range of a world output side: large worlds get coarser texels, small ones keep a usable grid. */
 const WORLD_MIN_SIDE = 256;
@@ -97,8 +113,12 @@ export class GroundBaker {
   private readonly parallel: { COMPLETION_STATUS_KHR: number } | null;
   private readonly timer: TimerExtension | null;
   private framebuffer?: WebGLFramebuffer;
-  /** Tile intermediates by sampler name, `poolSide` texels a side. */
-  private readonly pool = new Map<string, { texture: WebGLTexture; format: GroundTargetFormat }>();
+  /** Tile intermediates by sampler name, `poolSide` texels a side, with their last use. */
+  private readonly pool = new Map<string, { texture: WebGLTexture; format: GroundTargetFormat; used: number }>();
+  private readonly worlds = new Map<string, WorldFields>();
+  /** Stable identities of textures for world field keys. */
+  private readonly textureIds = new WeakMap<WebGLTexture, number>();
+  private nextTextureId = 0;
   private poolSide = 0;
   /** Programs hold uniforms bound for one (inputs revision, world bake) pair, counted here. */
   private bindings = 0;
@@ -128,9 +148,19 @@ export class GroundBaker {
     const state = this.link(family),
       programs = this.families.get(family.name)!;
     if (state !== 'ready') return state;
+    // What this family uses stays; what no family used for a while is given back.
+    const now = performance.now(),
+      fields = this.worlds.get(programs.world);
+    if (fields) fields.used = now;
+    for (const pass of programs.assembled)
+      for (const output of pass.outputs) {
+        const held = this.pool.get(outputSampler(output.name));
+        if (held) held.used = now;
+      }
+    this.releaseIdle(now);
     // Module textures still being fetched: the family is not ready yet, its stand-ins show.
     if (!this.inputs.update(this.view(context, family), programs.modules)) return 'compiling';
-    if (programs.worldRevision !== this.inputs.revision) this.bakeWorld(this.view(context, family), programs);
+    this.bakeWorld(this.view(context, family), programs, now);
     return programs.state;
   }
 
@@ -143,13 +173,22 @@ export class GroundBaker {
     return view;
   }
 
-  /** Starts the family's programs (no context needed) and reports whether they have all linked. */
+  /**
+   * Starts the family's programs (no context needed) and reports whether they have all linked. With
+   * KHR_parallel_shader_compile all start at once and are polled; without it a link check blocks, so one program is
+   * checked and the next started per call (one per work slice).
+   */
   link(family: GroundFamily): BakeReadiness {
     const programs = this.programs(family);
-    if (programs.state === 'compiling') {
-      const states = programs.passes.map(p => this.settle(p));
-      programs.state = states.includes('failed') ? 'failed' : states.every(state => state === 'done') ? 'ready' : 'compiling';
+    if (programs.state !== 'compiling') return programs.state;
+    const { assembled, passes } = programs;
+    if (this.parallel) while (passes.length < assembled.length) passes.push(this.start(assembled[passes.length]));
+    else if (passes.length < assembled.length && (!passes.length || this.settle(passes[passes.length - 1]) === 'done')) {
+      passes.push(this.start(assembled[passes.length]));
+      return 'compiling';
     }
+    const states = passes.map(p => this.settle(p));
+    programs.state = states.includes('failed') ? 'failed' : passes.length === assembled.length && states.every(state => state === 'done') ? 'ready' : 'compiling';
     return programs.state;
   }
 
@@ -241,7 +280,7 @@ export class GroundBaker {
     const binding = this.bindingOf(programs);
     if (program.bound !== binding) {
       for (const [name, value] of Object.entries(this.inputs.uniforms())) this.uniform(program, name, value);
-      for (const [name, value] of Object.entries(programs.worldUniforms)) this.uniform(program, name, value);
+      for (const [name, value] of Object.entries(this.worlds.get(programs.world)?.uniforms ?? {})) this.uniform(program, name, value);
       program.pass.samplers.forEach((name, unit) => {
         const sampler = program.uniforms.get(name);
         if (sampler) gl.uniform1i(sampler.location, unit);
@@ -254,7 +293,7 @@ export class GroundBaker {
     program.pass.samplers.forEach((name, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       // A sampler the compiler dropped gets nothing: it may name a target this very draw writes.
-      gl.bindTexture(gl.TEXTURE_2D, program.uniforms.has(name) ? (programs.world.get(name) ?? this.pool.get(name)?.texture ?? this.inputs.texture(name) ?? null) : null);
+      gl.bindTexture(gl.TEXTURE_2D, program.uniforms.has(name) ? (this.worlds.get(programs.world)?.textures.get(name)?.texture ?? this.pool.get(name)?.texture ?? this.inputs.texture(name) ?? null) : null);
     });
     const query = this.timer ? gl.createQuery() : null;
     if (query) gl.beginQuery(this.timer!.TIME_ELAPSED_EXT, query);
@@ -269,40 +308,85 @@ export class GroundBaker {
   }
 
   private bindingOf(programs: FamilyPrograms): number {
-    if (this.bound?.inputs !== this.inputs.revision || this.bound.world !== programs.worldRevision) {
-      this.bound = { inputs: this.inputs.revision, world: programs.worldRevision };
+    const world = this.worlds.get(programs.world)?.revision ?? -1;
+    if (this.bound?.inputs !== this.inputs.revision || this.bound.world !== world) {
+      this.bound = { inputs: this.inputs.revision, world };
       this.bindings++;
     }
     return this.bindings;
   }
 
-  /** Draws the family's world passes over the height rectangle, once per bake context, in pass order. */
-  private bakeWorld(context: AnyGroundBakeContext, programs: FamilyPrograms): void {
-    const gl = this.gl,
-      { x, y, width, n } = context.source.height;
-    for (const texture of programs.world.values()) gl.deleteTexture(texture);
-    programs.world.clear();
-    programs.worldUniforms = {};
-    let written = 0;
+  /** What the family's world passes read: their active uniforms (bar the per-draw ones) and sampled textures. */
+  private worldKey(programs: FamilyPrograms, sides: readonly number[]): string {
+    const values = this.inputs.uniforms();
+    const parts: unknown[] = [sides];
     for (const program of programs.passes) {
       if (program.pass.kind !== 'world') continue;
+      for (const name of program.uniforms.keys()) {
+        if (name === 'uBakeMetres' || name === 'uBakePixel' || name.endsWith('Rect')) continue;
+        if (program.pass.samplers.includes(name)) {
+          const texture = this.inputs.texture(name);
+          if (texture && !this.textureIds.has(texture)) this.textureIds.set(texture, ++this.nextTextureId);
+          parts.push(name, texture ? this.textureIds.get(texture) : 0);
+        } else parts.push(name, values[name]);
+      }
+    }
+    return JSON.stringify(parts);
+  }
+
+  /** Draws the family's world passes over the height rectangle when what they read changed, into reused textures. */
+  private bakeWorld(context: AnyGroundBakeContext, programs: FamilyPrograms, now: number): void {
+    const gl = this.gl,
+      { x, y, width, n } = context.source.height;
+    const worldPasses = programs.passes.filter(program => program.pass.kind === 'world');
+    if (!worldPasses.length) return;
+    const sides = worldPasses.map(program => {
       const declared = programs.family.passes[program.pass.index];
-      const side = Math.max(WORLD_MIN_SIDE, Math.min(declared.maxSide ?? WORLD_MAX_SIDE, Math.ceil(width / (declared.metres ?? width / n))));
-      const rect = [Math.fround(x), Math.fround(y), Math.fround(width), 0];
-      programs.worldUniforms[`u${declared.name[0].toUpperCase()}${declared.name.slice(1)}Rect`] = rect;
+      return Math.max(WORLD_MIN_SIDE, Math.min(declared.maxSide ?? WORLD_MAX_SIDE, Math.ceil(width / (declared.metres ?? width / n))));
+    });
+    const rect = [Math.fround(x), Math.fround(y), Math.fround(width), 0];
+    const key = this.worldKey(programs, sides) + JSON.stringify(rect);
+    let fields = this.worlds.get(programs.world);
+    if (!fields) this.worlds.set(programs.world, (fields = { key: '', textures: new Map(), uniforms: {}, revision: 0, used: now }));
+    fields.used = now;
+    if (fields.key === key) return;
+    for (const [index, program] of worldPasses.entries()) {
+      const declared = programs.family.passes[program.pass.index],
+        side = sides[index];
+      fields.uniforms[`u${declared.name[0].toUpperCase()}${declared.name.slice(1)}Rect`] = rect;
       const targets = program.pass.outputs.map(output => {
-        const texture = this.target(output.format, side, output.format !== 'rgba32ui');
-        programs.world.set(outputSampler(output.name), texture);
-        programs.worldUniforms[`${outputSampler(output.name)}Rect`] = rect;
-        return { texture, layer: -1 };
+        const name = outputSampler(output.name);
+        let held = fields.textures.get(name);
+        if (!held || held.side !== side || held.format !== output.format) {
+          if (held) gl.deleteTexture(held.texture);
+          held = { texture: this.target(output.format, side, output.format !== 'rgba32ui'), format: output.format, side };
+          fields.textures.set(name, held);
+        }
+        fields.uniforms[`${name}Rect`] = rect;
+        return { texture: held.texture, layer: -1 };
       });
-      // A distinct value per world pass: a later world pass re-binds to see the rectangles written before it.
-      programs.worldRevision = -1 - written++;
+      // A new revision per world pass: a later world pass re-binds to see the rectangles written before it.
+      fields.revision++;
       this.draw(programs, program, targets, side, Math.fround(width / side), [0, 0]);
     }
-    programs.worldRevision = this.inputs.revision;
-    if (written) this.unbind();
-    if (written) performance.mark('ground-bake:world', { detail: { family: programs.family.name, outputs: programs.world.size } });
+    fields.key = key;
+    this.unbind();
+    performance.mark('ground-bake:world', { detail: { family: programs.family.name, outputs: fields.textures.size, sides } });
+  }
+
+  /** Gives back the world fields and scratch targets nothing used for IDLE_RELEASE_MS. Programs stay linked. */
+  private releaseIdle(now: number): void {
+    const gl = this.gl;
+    for (const [key, fields] of this.worlds) {
+      if (now - fields.used < IDLE_RELEASE_MS) continue;
+      for (const { texture } of fields.textures.values()) gl.deleteTexture(texture);
+      this.worlds.delete(key);
+    }
+    for (const [name, held] of this.pool) {
+      if (now - held.used < IDLE_RELEASE_MS) continue;
+      gl.deleteTexture(held.texture);
+      this.pool.delete(name);
+    }
   }
 
   /** The 1x1 targets of the warm-up draws, deleted with the baker. */
@@ -337,9 +421,10 @@ export class GroundBaker {
     let held = this.pool.get(name);
     if (!held || held.format !== output.format) {
       if (held) this.gl.deleteTexture(held.texture);
-      held = { texture: this.target(output.format, this.poolSide), format: output.format };
+      held = { texture: this.target(output.format, this.poolSide), format: output.format, used: 0 };
       this.pool.set(name, held);
     }
+    held.used = performance.now();
     return held.texture;
   }
 
@@ -350,10 +435,11 @@ export class GroundBaker {
       if (this.framebuffer) gl.deleteFramebuffer(this.framebuffer);
       for (const { texture } of this.pool.values()) gl.deleteTexture(texture);
       for (const texture of this.warmTargets) gl.deleteTexture(texture);
-      for (const programs of this.families.values()) for (const texture of programs.world.values()) gl.deleteTexture(texture);
+      for (const fields of this.worlds.values()) for (const { texture } of fields.textures.values()) gl.deleteTexture(texture);
       for (const { query } of this.queries) gl.deleteQuery(query);
     }
     this.families.clear();
+    this.worlds.clear();
     this.pool.clear();
     this.inputs.dispose();
     this.queries.length = 0;
@@ -362,10 +448,11 @@ export class GroundBaker {
   private programs(family: GroundFamily): FamilyPrograms {
     let programs = this.families.get(family.name);
     if (programs) return programs;
-    const passes = assembleFamily(family).map(pass => this.start(pass));
+    const assembled = assembleFamily(family);
     // Half-float targets need EXT_color_buffer_float; without it the family cannot bake and the map shows the error.
-    const renderable = !passes.some(p => p.pass.outputs.some(o => o.format === 'rgba16f')) || !!this.gl.getExtension('EXT_color_buffer_float');
-    programs = { family, passes, modules: [...new Set(passes.flatMap(p => p.pass.modules))], state: renderable ? 'compiling' : 'failed', world: new Map(), worldUniforms: {}, worldRevision: -1 };
+    const renderable = !assembled.some(pass => pass.outputs.some(o => o.format === 'rgba16f')) || !!this.gl.getExtension('EXT_color_buffer_float');
+    const world = assembled.filter(pass => pass.kind === 'world').map(pass => pass.source).join('\n');
+    programs = { family, assembled, passes: [], modules: [...new Set(assembled.flatMap(pass => pass.modules))], state: renderable ? 'compiling' : 'failed', world };
     this.families.set(family.name, programs);
     return programs;
   }

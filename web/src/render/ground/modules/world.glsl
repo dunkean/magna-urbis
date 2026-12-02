@@ -9,18 +9,19 @@ uniform highp sampler2D uWorld1;
 uniform highp sampler2D uWorld2;
 uniform vec4 uWorldRect; // origin x, origin y, width (m), unused
 
+// textureLod: these are called under data-dependent branches, where texture()'s implicit derivatives force FXC to flatten.
 vec2 worldUv(vec2 world) {
   return (world - uWorldRect.xy) / uWorldRect.z;
 }
 
 vec4 worldSubstrate(vec2 world) {
-  return texture(uWorld0, worldUv(world));
+  return textureLod(uWorld0, worldUv(world), 0.0);
 }
 
 vec4 worldLithology(vec2 world) {
-  return texture(uWorld1, worldUv(world));
+  return textureLod(uWorld1, worldUv(world), 0.0);
 }
 
 vec4 worldMosaic(vec2 world) {
-  return texture(uWorld2, worldUv(world));
+  return textureLod(uWorld2, worldUv(world), 0.0);
 }

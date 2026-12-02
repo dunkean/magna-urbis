@@ -49,7 +49,7 @@ describe('painted map on the GPU', () => {
     expect(mapped.kind).toBe('physical');
     expect(mapped.water.waves).toBe(0);
     expect(mapped.water.seaInMaterial).toBe(false);
-    expect(assembleFamily(PAINTED_MAP_FAMILY).map(p => p.pass)).toEqual(['painted-ground', 'painted-cover', 'painted-trees', 'water-river', 'water-fresh', 'water-ice', 'painted-compose']);
+    expect(assembleFamily(PAINTED_MAP_FAMILY).map(p => p.pass)).toEqual(['painted-ground', 'painted-cover', 'painted-trees', 'water-river', 'water-fresh', 'water-look', 'water-ice', 'painted-compose']);
   });
 
   it('bakes the Illustration wash in one pass and binds its recipe', () => {

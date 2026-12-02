@@ -254,29 +254,38 @@ export function packRivers(input: RiverPackInput): RiverPack {
   }
   index.set(lists, listStart);
   const levelCapsules = sets.map((set, k) => [bases[k], bases[k] + set.length / F] as const);
-  return { origin, levels: levelCount, levelCapsules, capsules, capsuleRows, index, indexRows, stats: { levels: levelCount, capsules: capsuleCount, maxCandidates, truncatedCells, truncatedByLevel } };
+  const stats = { levels: levelCount, capsules: capsuleCount, maxCandidates, truncatedCells, truncatedByLevel };
+  // A truncated cell drops its farthest capsules (a small look change at coarse footprints): say so once per pack.
+  if (truncatedCells) reportTruncation(stats);
+  return { origin, levels: levelCount, levelCapsules, capsules, capsuleRows, index, indexRows, stats };
 }
 
-// One pack per configuration (a world or water geometry revision); uniforms and textures read the same one.
-const packs = new WeakMap<object, RiverPack>();
+/** One performance mark and one console warning per pack with truncated cells (the stats say at which footprint levels). */
+export function reportTruncation(stats: RiverPackStats): void {
+  const levels = stats.truncatedByLevel.flatMap((n, k) => (n ? [`${RIVER_FP0 * 2 ** k} m/px: ${n}`] : []));
+  performance.mark('ground-rivers:truncated', { detail: stats });
+  console.warn(`Ground rivers: ${stats.truncatedCells} index cells exceed ${RIVER_CANDIDATES} capsules and keep their nearest (${levels.join(', ')})`);
+}
+
+// One pack per water geometry (its key and the height grid), not per configuration: a recipe-only revision (season, a
+// slider) reuses it, and the textures it returns keep their data buffers, so nothing is re-binned or re-uploaded.
+let held: { key: string; height: object; pack: RiverPack } | undefined;
 
 export function riverPack(ctx: GroundBakeContext): RiverPack {
-  const key = ctx.configuration;
-  let pack = packs.get(key);
-  if (!pack) {
-    const { x, y, width } = ctx.source.height;
-    const { rivers, estuaries, riverRegime } = ctx.configuration;
-    const water = ctx.recipe.water;
-    pack = packRivers({ x, y, width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth: water.visible && !!water.riverWidth && water.riverWidth !== 'physical' });
-    packs.set(key, pack);
-  }
-  return pack;
+  const { rivers, estuaries, riverRegime, waterGeometryKey } = ctx.configuration;
+  const water = ctx.recipe.water;
+  const screenWidth = water.visible && !!water.riverWidth && water.riverWidth !== 'physical';
+  const key = JSON.stringify([waterGeometryKey, riverRegime, water.visible, screenWidth, rivers?.length ?? 0, estuaries?.length ?? 0]);
+  const height = ctx.source.height;
+  if (held?.key !== key || held.height !== height) held = { key, height, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth }) };
+  return held.pack;
 }
 
 export const riversModule: GroundModule = {
   name: 'rivers',
   glsl,
-  requires: ['noise', 'waterLookWidth'],
+  // Coverage and root dryness use physical radii; only the channel (riverChannel) takes the RiverWidth display radius.
+  requires: ['noise'],
   inputs: [],
   uniforms: ctx => {
     const pack = riverPack(ctx);
@@ -293,6 +302,6 @@ export const riversModule: GroundModule = {
 
 /** RiverTile::channel (water-fresh). */
 // uRiverCave: the cave look (cavern::prepare_water sets it) drops the channel coverage bias, as RiverTile::try_new does.
-export const riverChannelModule: GroundModule = { name: 'riverChannel', glsl: channelGlsl, requires: ['rivers', 'riverState', 'waterLook'], inputs: [], uniforms: ctx => ({ uRiverCave: ctx.recipe.water.look?.kind === 'cave' ? 1 : 0 }) };
+export const riverChannelModule: GroundModule = { name: 'riverChannel', glsl: channelGlsl, requires: ['rivers', 'riverState', 'waterLook', 'waterLookWidth'], inputs: [], uniforms: ctx => ({ uRiverCave: ctx.recipe.water.look?.kind === 'cave' ? 1 : 0 }) };
 /** RiverTile::mouth (water-fresh lake inlets, water-compose estuary plumes). */
 export const riverMouthModule: GroundModule = { name: 'riverMouth', glsl: mouthGlsl, requires: ['rivers'], inputs: [], uniforms: () => ({}) };

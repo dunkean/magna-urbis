@@ -97,8 +97,8 @@ float waterRiverCoverage(vec2 world, float fp) {
   int count = min(int(s.y - s.x), RIVER_CANDIDATES);
   for (int i = 0; i < count; i++) {
     RiverCapsule c = riverCapsule(riverWord(s.x + uint(i)));
+    // running_cover uses Capsule::point, the physical radius: screen-width inks do not change the terrain that supports them.
     if (c.marker < 0.0 || c.running <= 0.0) continue;
-    c.radius = waterLookRadius(c.radius, fp); // RiverWidth display radius (B)
     vec4 p = riverPoint(c, world);
     cover = max(cover, riverAlpha(p.y, p.z, fp) * c.running);
   }

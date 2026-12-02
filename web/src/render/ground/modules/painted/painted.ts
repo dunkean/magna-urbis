@@ -4,7 +4,7 @@
  * shared land and water samplers, so the climate, land use, stand, relief and water modules bind their usual uniforms.
  */
 import type { MaterialRecipe } from '../../../style/spec';
-import type { GroundBakeContext, GroundModule, MaterialRecipeJson } from '../../module';
+import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipeJson } from '../../module';
 import { familyId, floraClimate, loadPaintedAtlas, paintedFloraTexture } from './paintedAtlas';
 import commonGlsl from './paintedCommon.glsl?raw';
 import composeGlsl from './paintedCompose.glsl?raw';
@@ -27,6 +27,7 @@ export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): Ground
 }
 
 const TAU = 2 * Math.PI;
+let paintedTextures: Promise<readonly GroundTextureData[]> | undefined;
 
 export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedCommon',
@@ -64,8 +65,16 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
     };
   },
-  // The atlas PNGs are fetched: the family stays not ready, its stand-ins showing, until they decode.
-  textures: async () => [await loadPaintedAtlas(), paintedFloraTexture()],
+  // The atlas PNGs are fetched: the family stays not ready, its stand-ins showing, until they decode. One promise for every
+  // context, so a recipe change after the first load costs no extra frame.
+  textures: () => {
+    if (!paintedTextures) {
+      paintedTextures = loadPaintedAtlas().then(atlas => [atlas, paintedFloraTexture()] as const);
+      // A failed load must not stick: the next context retries.
+      paintedTextures.catch(() => (paintedTextures = undefined));
+    }
+    return paintedTextures;
+  },
 };
 
 const none = () => ({});

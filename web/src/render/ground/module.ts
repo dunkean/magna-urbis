@@ -6,7 +6,7 @@ import type { MaterialRecipe } from '../style/spec';
 export type AnyGroundModule = GroundModule<any>;
 export type AnyGroundBakeContext = GroundBakeContext<MaterialRecipe>;
 
-/** The physical wire recipe, exactly as the Rust kernel receives it (serde camelCase of MaterialRecipe). */
+/** The Physical material recipe (style/spec.ts MaterialRecipe), the shape most ground modules read. */
 export type MaterialRecipeJson = Extract<MaterialRecipe, { kind: 'physical' }>;
 
 /** Shared source grids a module may sample through the `m<Grid>` accessors of inputs.glsl. */
@@ -23,9 +23,9 @@ export interface GroundTextureData {
 
 /** `R`: the recipe variant a family bakes (its `matches` guarantees it); Physical by default. */
 export interface GroundBakeContext<R extends MaterialRecipe = MaterialRecipeJson> {
-  recipe: R; // the exact JSON the Rust kernel receives today
-  source: MaterialSource; // grids as sent to the worker today
-  configuration: MaterialConfiguration; // includes rivers / capsules as today
+  recipe: R; // the revision's material recipe (materialInputs.ts)
+  source: MaterialSource; // the world grids (materialInputs.ts)
+  configuration: MaterialConfiguration; // recipe, height encoding, river and estuary segments
   heightEncoding: MaterialHeightEncoding;
 }
 
