@@ -6,7 +6,7 @@ import { waterRamp } from '../../waterStyle';
 import { palette as parchment } from './parchment';
 
 const label = ['Painted map', 'Carte peinte'] as const;
-export const preset = { label, variants: ['painted-map'], vegetation: 'procedural-canopy', town: 'physical', roof: 'v1', roads: 'ink', water: 'natural', text: { visible: false } } as const satisfies PresetSpec;
+export const preset = { label, variants: ['painted-map'], vegetation: 'procedural-canopy', town: 'physical', edges: true, roads: 'ink', water: 'natural', text: { visible: false } } as const satisfies PresetSpec;
 
 const water = {
   ...waterRamp('#a3c8ad', '#335e78'),

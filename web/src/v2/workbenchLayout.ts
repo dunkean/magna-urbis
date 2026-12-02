@@ -11,6 +11,9 @@ import { automaticCulture, cultureEnvironment, plausibleCultures, randomCulture 
 import { contributorCultureBase } from '../gen/contributorCultures';
 import { bindTree, registerMessages, setText, translate, onLanguageChange } from './i18n';
 import { currentComposition, writeAppearanceControl } from './renderControls';
+import { mountQualityControl } from './page/qualityControl';
+import { mountStyleStudio } from './page/styleStudio';
+import { icon } from './page/dom';
 import './workbenchLayout.css';
 
 registerMessages({
@@ -29,6 +32,8 @@ registerMessages({
   Coloured: { en: 'Coloured', fr: 'Coloré' },
   Textured: { en: 'Textured', fr: 'Texturé' },
   'Town layers': { en: 'Town layers', fr: 'Couches de la ville' },
+  'Advanced style options': { en: 'Advanced style options', fr: 'Options avancées du style' },
+  'View options of this style': { en: 'View options of this style', fr: 'Options d’affichage de ce style' },
 });
 
 onLanguageChange(() => document.querySelectorAll<HTMLOptGroupElement>('optgroup[data-culture-group]').forEach(group => (group.label = translate(group.dataset.cultureGroup!))));
@@ -55,7 +60,7 @@ export function groupCultureSelector(select: HTMLSelectElement): void {
   select.value = selected;
 }
 
-export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(): World | undefined; changed(): void; appearance(): void; syncForms(): void }) {
+export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(): World | undefined; changed(): void; appearance(): void; syncForms(): void; toast(message: string, error?: boolean): void }) {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const settlements = $('#family-settlements'),
     cities = $('#family-cities'),
@@ -193,33 +198,53 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   cityInspector.append($('#inspector'));
 
   editor.querySelector('.family-run')?.remove();
-  const mapAdvanced = advancedPanel($('.view-strip'), 'Advanced');
+  // The style's advanced options, behind the gear beside the style menu: always on screen, in 2D and tilted (it once sat
+  // at the far end of the scrolling toolbar and was hidden while tilted, so it went missing).
+  const mapAdvanced = advancedPanel($('.view-strip'), 'Advanced style options');
   mapAdvanced.button.id = 'map-advanced-open';
+  mapAdvanced.button.classList.add('style-advanced-open');
+  mapAdvanced.button.innerHTML = icon('settings-gear', 16);
+  mapAdvanced.button.title = 'Advanced style options';
+  mapAdvanced.button.setAttribute('aria-label', 'Advanced style options');
+  $('#map-style').after(mapAdvanced.button);
+  // View options of the style, saved with it (renderControls.ts choosePreset keeps each preset's changes): contours,
+  // text and the town plan layers moved here from the toolbar.
+  const viewCard = document.createElement('section');
+  viewCard.className = 'advanced-card style-view-options';
+  const viewTitle = document.createElement('h3');
+  setText(viewTitle, 'View options of this style');
+  viewCard.append(viewTitle);
   for (const row of Array.from(editor.querySelectorAll<HTMLElement>('.stage-row'))) {
     const quick = row.querySelector<HTMLElement>('.stage-quick');
     if (quick) {
       for (const field of Array.from(quick.querySelectorAll<HTMLElement>('.parameter-field'))) {
         const path = field.querySelector<HTMLElement>('[data-setting-path]')?.dataset.settingPath;
-        if (!['appearance.composition.ground.contours', 'appearance.composition.text.visible'].includes(path ?? '')) row.querySelector('.stage-body')!.prepend(field);
+        if (['appearance.composition.ground.contours', 'appearance.composition.text.visible'].includes(path ?? '')) viewCard.append(field);
+        else row.querySelector('.stage-body')!.prepend(field);
       }
-      const views = quick.querySelector<HTMLElement>('.icon-segments');
-      if (views) views.remove();
-      if (quick.children.length) $('.view-strip').insertBefore(quick, mapAdvanced.button);
+      quick.remove();
     }
     mapAdvanced.grid.append(row);
   }
-  // Town layers, each its own switch (visibility only): roads, quarters, blocks, parcels, houses; then the roofs.
+  // Town layers: roads and houses stay in the toolbar; quarters, blocks and parcels are view options of the style.
   const fieldAt = (path: string) => $<HTMLElement>(`[data-setting-path="appearance.composition.${path}"]`).closest<HTMLElement>('.parameter-field')!;
   const townLayers = document.createElement('div');
   townLayers.className = 'town-layers';
   townLayers.setAttribute('role', 'group');
   townLayers.dataset.i18nAriaLabel = 'Town layers';
   townLayers.setAttribute('aria-label', translate('Town layers'));
-  townLayers.append(...['networks.roads.visible', 'buildings.districts', 'buildings.blocks', 'buildings.parcels', 'buildings.visible'].map(fieldAt));
+  townLayers.append(...['networks.roads.visible', 'buildings.visible'].map(fieldAt));
+  viewCard.append(...['buildings.districts', 'buildings.blocks', 'buildings.parcels'].map(fieldAt));
+  // Quality replaces the building detail box: one control for the Light display and the 3D objects' detail.
+  const quality = mountQualityControl(api.appearance);
   const sharedBuildings = document.createElement('div');
   sharedBuildings.className = 'stage-quick';
-  sharedBuildings.append(townLayers, $<HTMLSelectElement>('#roof-display').closest<HTMLElement>('.parameter-field')!);
-  $('.view-strip').insertBefore(sharedBuildings, mapAdvanced.button);
+  sharedBuildings.append(townLayers, quality.element);
+  $('.view-strip').append(sharedBuildings);
+  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast });
+  // The diagnostic overlays join the Satellite data channels in one Dataviz card.
+  const diagnostics = mapAdvanced.grid.querySelector<HTMLElement>('.stage-render-section[data-render-section="diagnostics"]');
+  if (diagnostics) studio.dataviz.append(diagnostics);
   const texture = $<HTMLElement>('[data-setting-path="appearance.textured"]').closest<HTMLElement>('.parameter-field')!;
   mapAdvanced.grid.prepend(texture);
   const display = document.createElement('div');
@@ -260,6 +285,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   setText(cityRenderingTitle, 'City rendering');
   cityRendering.append(cityRenderingTitle, display);
   mapAdvanced.grid.prepend(cityRendering);
+  mapAdvanced.grid.prepend(...studio.cards, viewCard, studio.dataviz);
   const editorTab = $('#family-tab-map .chain-family-label');
   setText(editorTab, 'Editor');
   setText($('#family-map h3'), 'Editor');
@@ -306,6 +332,8 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
       dice.setAttribute(attr, translate(diceLabel));
     }
     passes.sync();
+    studio.sync();
+    quality.sync();
     auto.checked = autoCulture;
     demographics.sync();
     display

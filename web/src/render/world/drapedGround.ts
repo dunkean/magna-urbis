@@ -302,7 +302,8 @@ export class DrapedGround {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     mesh.bind();
-    if (lighting) mesh.lightUniforms?.(lighting, frame.quality);
+    // The perspective mesh already exposes the relief. Cast terrain shadows in metres, as the natural horizon does.
+    if (lighting) mesh.lightUniforms?.({ ...lighting, exaggeration: 1 }, frame.quality);
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
     gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
     gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);

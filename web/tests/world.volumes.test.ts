@@ -197,8 +197,8 @@ describe('world buildings', () => {
       block = grouped(scene, heights)[0],
       seat = worldSeat(heights, heights.exaggeration),
       appearance = { style: 'cartographic', diagnostic: 'none', colors: { building: '#002040' } } as const;
-    const data = (roof: RoofMode) => blockPart(block, blockLevel(block, 30, roof === 'minimal'), worldPaint(scene, { ...appearance, roof }, new TownAltitudes()), seat, 0, 1);
-    const v1 = data('v1'),
+    const data = (roof: RoofMode, edges = false) => blockPart(block, blockLevel(block, 30, roof === 'minimal'), worldPaint(scene, { ...appearance, roof, edges }, new TownAltitudes()), seat, 0, 1);
+    const v1 = data('v2', true),
       v2 = data('v2'),
       crafted = data('crafted'),
       flat = data('flat'),
@@ -249,8 +249,8 @@ describe('world buildings', () => {
     expect(sloped(minimal)).toEqual([]);
     expect(minimal.length).toBeLessThan(v2.length);
     expect(blockLevel(block, 30, 'overview')).toBe(1);
-    const textured = (roof: RoofMode) => buildingBatches(scene.buildings, block.origin, { appearance: { ...appearance, roof, textured: true }, roofInk: roof === 'v1', materials: [], snowAltitudes: new TownAltitudes() }, false);
-    const pbr = textured('v1'),
+    const textured = (roof: RoofMode, edges = false) => buildingBatches(scene.buildings, block.origin, { appearance: { ...appearance, roof, edges, textured: true }, roofInk: edges, materials: [], snowAltitudes: new TownAltitudes() }, false);
+    const pbr = textured('v2', true),
       plain = textured('v2');
     expect(textured('crafted').every(batch => batch.vcolor)).toBe(true);
     expect(pbr.some(batch => batch.data.some((v, i) => i % BUILDING_STRIDE === 8 && !Number.isInteger(v)))).toBe(true);

@@ -6,7 +6,7 @@ import { styleReport } from '../src/render/style/report';
 import { resolveStyle } from '../src/render/style/resolve';
 
 const view = { cx: 1000, cy: 1000, scale: 1 };
-const resolve = (id: PresetId) => resolveStyle({ style: 'parchment', composition: presetComposition(id) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+const resolve = (id: PresetId, effectiveQuality: 'full' | 'light' = 'full') => resolveStyle({ style: 'parchment', composition: presetComposition(id) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d', { effectiveQuality });
 
 describe('V2 style report', () => {
   it('reports the live order, in-ground natural water and an actual tilted tree draw for Satellite light', () => {
@@ -15,7 +15,7 @@ describe('V2 style report', () => {
     const sample = { ready: true, drawCalls: 3, triangles: 90, ms: 1.25 };
     Object.assign(stats, { active: true, layers: { ground: sample, trees: sample }, drape: { tiles: 1 }, drapeLayers: ['overlay'] });
     try {
-      const report = styleReport({ requested: resolve('satellite-light'), view: { ...view, pitch: 0.5 }, tier: 'light', presentation: { presenter: 'composed', layers: { furniture: false, groundWoods: false } } });
+      const report = styleReport({ requested: resolve('satellite', 'light'), view: { ...view, pitch: 0.5 }, tier: 'light', presentation: { presenter: 'composed', layers: { furniture: false, groundWoods: false } } });
       expect(report.layers.filter(layer => layer.state === 'draped').map(layer => layer.id)).toEqual(['overlay']);
       expect(report.layers.map(layer => layer.id)).toEqual(['ground', 'overlay', ...LIVE_LAYER_ORDER.filter(id => id !== 'ground' && id !== 'overlay')]);
       expect(report.layers.find(layer => layer.id === 'ground')).toMatchObject({ program: 'world/terrainShader', inputs: { naturalWater: { look: 'natural' } } });

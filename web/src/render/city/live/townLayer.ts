@@ -25,6 +25,8 @@ import { cityPaletteLook } from '../../style/cityPalette';
 import type { CityCanopy } from '../../cityGrove';
 import { NightLamps } from './nightLamps';
 import { FarRasters } from './farRasters';
+import { LiveHouseShadows } from './houseShadows';
+import { houseShadowLight, type HouseShadowLight } from '../houseShadows';
 import type { LiveCityLayer, LiveCityTowns } from './contract';
 import { countWork } from '../../workCount';
 import { GpuStageError, type GpuStage } from '../../gpu/submission';
@@ -43,6 +45,8 @@ interface Look {
   trees: ReturnType<typeof cityPaletteLook>['townTrees'];
   /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
+  /** The sun's house shadows of a Satellite look by day (city/houseShadows.ts); undefined: none. */
+  shadows: HouseShadowLight | undefined;
   /** Options of every frame of this look but the view, the level of detail, the water and the target. */
   base: Omit<CityGlDrawOptions, 'viewport' | 'metresPerPixel'>;
   /** What the look reads of its appearance; another appearance with the same key keeps the prepared tables. Empty: never shared. */
@@ -120,7 +124,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     far = new FarRasters(gl),
     canopy = new CanopyDiscs(gl),
     stamps = new TreeStamps(gl, () => env.invalidate()),
-    lamps = new NightLamps(gl);
+    lamps = new NightLamps(gl),
+    houseShadows = new LiveHouseShadows(gl);
   /** The yard trees of the towns for a scale, and their steps while they are derived (in work, at rest). */
   let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
   const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
@@ -219,6 +224,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
       trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
+      shadows: buildingsVisible ? houseShadowLight(appearance) : undefined,
       base: {
         view: city.view,
         palette: city.palette,
@@ -252,7 +258,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         },
       },
     };
-    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.canopyClearance, next.surveyMotion, next.base]);
+    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.shadows, next.canopyClearance, next.surveyMotion, next.base]);
     if (look?.key && look.key === next.key) {
       look.appearance = appearance;
       look.visibility = visibility;
@@ -271,17 +277,34 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     const [sx, sy, tx, ty] = frame.worldToPixel;
     return { minX: -tx / sx, minY: -ty / sy, maxX: (frame.width - tx) / sx, maxY: (frame.height - ty) / sy };
   };
-  const optionsFor = (frame: LiveFrame, l: Look, frameLod: CityLod): CityGlDrawOptions => ({
-    ...l.base,
-    lookIdentity: l,
-    viewport: viewportOf(frame),
-    metresPerPixel: 1 / frame.view.scale,
-    lod: frameLod,
-    live: liveOf(l),
-    water: env.water?.(),
-    selectedId: l.base.buildingsVisible ? env.selectedBuilding?.() : undefined,
-    target: { framebuffer: frame.target, width: frame.width, height: frame.height },
-  });
+  /** Draw calls of the shadow pass inside the town draw, added to the frame's count by `paint`. */
+  let shadowCalls = 0;
+  /** Gives the options the sun's shadow pass of their own viewport (read when the frame draws: camera options move it). */
+  const withShadows = <T extends CityGlDrawOptions>(o: T, l: Look): T => {
+    const light = l.shadows;
+    if (light)
+      o.houseShadows = () => {
+        const cast = houseShadows.draw(o.viewport!, light);
+        shadowCalls += cast.drawCalls;
+        stats.houseShadows = cast.instances;
+      };
+    return o;
+  };
+  const optionsFor = (frame: LiveFrame, l: Look, frameLod: CityLod): CityGlDrawOptions =>
+    withShadows(
+      {
+        ...l.base,
+        lookIdentity: l,
+        viewport: viewportOf(frame),
+        metresPerPixel: 1 / frame.view.scale,
+        lod: frameLod,
+        live: liveOf(l),
+        water: env.water?.(),
+        selectedId: l.base.buildingsVisible ? env.selectedBuilding?.() : undefined,
+        target: { framebuffer: frame.target, width: frame.width, height: frame.height },
+      },
+      l,
+    );
   /** The options of the camera frames: built once per look, level, live look, water and selection; a moving frame only
    * rewrites the view and the target of the held object, so a gesture allocates no options. Read within the frame only
    * (`checked`, `overOptions`); `work` and the warm-up build their own with optionsFor. */
@@ -322,6 +345,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     canopy.drop(deleteHandles);
     stamps.drop(deleteHandles);
     lamps.drop(deleteHandles);
+    houseShadows.drop(deleteHandles);
     if (deleteHandles) grainTiles.dispose();
     else grainTiles.lost();
     grainTilesDone = false;
@@ -383,7 +407,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     failed = error instanceof GpuStageError ? error : new GpuStageError(stage, 'town', message, contextGeneration(gl), towns.uploadOptions?.revision, undefined, { cause: error });
     env.invalidate();
   }
-  const bytes = (): number => meshBytes + far.bytes + canopy.bytes + stamps.bytes;
+  const bytes = (): number => meshBytes + far.bytes + canopy.bytes + stamps.bytes + houseShadows.bytes;
   /** Advances a generator for about `budget` ms from `start`; true once it is done. */
   const advance = <T>(steps: Generator<void, T>, start: number, budget: number, done: (value: T) => void): boolean => {
     do {
@@ -409,7 +433,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (!cached) {
       // A town in view without its roofscape raster (still owed, evicted, refused) keeps its vector roofs.
       const f = renderer!.draw(l.farTown && options.live && far.missingIn(frame.rect) ? { ...options, hideOverviewRoofs: false } : options);
-      stats.drawCalls = f.drawCalls;
+      stats.drawCalls = f.drawCalls + shadowCalls;
+      shadowCalls = 0;
       stats.triangles = f.triangles;
       stats.instances = f.instances;
     }
@@ -480,20 +505,23 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** How the drape draws the town of a tile: the look's options for the tile's square. */
   const drapeOptions = (l: Look, tile: DrapeCanvas, target?: WebGLFramebuffer): CityGlDrawOptions => {
     const mpp = 1 / tile.scale;
-    return {
-      ...l.base,
-      lookIdentity: l,
-      hideOverviewRoofs: false,
-      layers: drapeYardsAsMeshes ? { ...l.base.layers, lotEnclosureMeshes: true } : l.base.layers,
-      live: liveOf(l),
-      viewport: tile.rect,
-      metresPerPixel: mpp,
-      lod: selectCityLod(mpp),
-      water: env.water?.(),
-      // The tiles lie on the 3D ground: where it digs the moats, their scarps are relief, not hachures.
-      dugMoats: drapeDugMoats,
-      target: { framebuffer: target ?? null, width: tile.pixels, height: tile.pixels },
-    };
+    return withShadows(
+      {
+        ...l.base,
+        lookIdentity: l,
+        hideOverviewRoofs: false,
+        layers: drapeYardsAsMeshes ? { ...l.base.layers, lotEnclosureMeshes: true } : l.base.layers,
+        live: liveOf(l),
+        viewport: tile.rect,
+        metresPerPixel: mpp,
+        lod: selectCityLod(mpp),
+        water: env.water?.(),
+        // The tiles lie on the 3D ground: where it digs the moats, their scarps are relief, not hachures.
+        dugMoats: drapeDugMoats,
+        target: { framebuffer: target ?? null, width: tile.pixels, height: tile.pixels },
+      },
+      l,
+    );
   };
   const tileClip = new Float32Array(9);
   /** World to clip of a drape tile, north at the top. */
@@ -525,6 +553,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // The plan is all the drape draws: a building tier being packed or uploaded does not hold it back.
       if (!renderer || !renderer.programsLinked || !requested || !renderer.ready) return false;
       if (!grainReady(l) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
+      if (l.shadows && !houseShadows.ready(towns.houses())) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
       // Its tables at this level are not kept: `work` computes them in slices, one state of the renderer at a time.
@@ -572,6 +601,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (!renderer.ready) return renderer.packing ? 'packing' : 'scene not uploaded';
     if (renderer.pendingUpload) return 'upload pending';
     if (l.lamps && !lamps.ready(requested, towns.houses())) return 'night lamps';
+    if (l.shadows && !houseShadows.ready(towns.houses())) return 'house shadows';
     // Wait until the retained grain tiles are resident.
     if (!grainReady(l)) return 'roof grain';
     if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
@@ -770,6 +800,22 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       }
       if (!frame || !requested) return building > 0;
       const water = env.water?.();
+      // The walls of the sun's shadows: uploaded once per content, in slices; a new sun only changes a uniform.
+      if (l.shadows && !houseShadows.ready(towns.houses())) {
+        if (moving) return true;
+        submitted = true;
+        try {
+          if (houseShadows.step(towns.houses(), towns.uploadOptions, parallelLink, Math.max(1, budgetMs - (performance.now() - start)))) {
+            drapeRevision++;
+            stats.gpuBytes = bytes();
+            env.invalidate();
+          }
+        } catch (error) {
+          fail('link', error);
+          return false;
+        }
+        return true;
+      }
       if (l.lamps && !lamps.ready(requested, towns.houses())) {
         submitted = true;
         if (lamps.step(requested, towns.houses(), parallelLink, towns.uploadOptions)) {

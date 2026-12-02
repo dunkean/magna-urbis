@@ -420,7 +420,7 @@ function start(): void {
     style = nextStyle;
     void requestTier(mode).catch(fail);
   };
-  detailedButton.onclick = () => chooseView(tier, 'satellite-light');
+  detailedButton.onclick = () => chooseView(tier, 'satellite');
   paintedButton.onclick = () => chooseView(tier, 'satellite-2');
   housesButton.onclick = () => chooseView('houses', style);
   planButton.onclick = () => {

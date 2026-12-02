@@ -8,7 +8,6 @@
  * context only set the level of the next visit. On a phone a level that is too heavy does not show as slow frames but
  * as a lost GPU context, so it is not found by trying.
  */
-import { basePresetSpec } from '../render/style';
 import type { PresetId } from '../render/composition';
 import { SOFTWARE_GL } from '../render/softwareGl';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
@@ -99,9 +98,10 @@ export function decideMachineTier(s: MachineSignals, force?: MachineTier): TierD
   const lowGpu = integrated.test(`${s.renderer ?? ''} ${gpu?.name ?? ''}`) || !!(gpu?.maxTextureDimension2D && gpu.maxTextureDimension2D <= LOW_TEXTURE_LIMIT && gpu.maxStorageBufferBindingSize && gpu.maxStorageBufferBindingSize <= LOW_STORAGE_LIMIT);
   return (lowCpu && lowMemory) || (lowGpu && (lowCpu || lowMemory)) ? { tier: 'slow', reason: 'resources' } : s.frameMs && s.frameMs >= SLOW_FRAME_MS ? { tier: 'slow', reason: 'frames' } : { tier: 'capable', reason: 'normal' };
 }
-/** The preset an untouched recipe shows at a level: Minimal needs the CPU renderer, Economy the fast Satellite/Parchment. */
+/** The preset an untouched recipe shows at a level: Minimal needs the CPU renderer. Economy keeps the style and sets
+ * Light quality instead (machineView.ts performanceKnobs). */
 export function machineDefaultPreset(level: PerformanceLevel, full: PresetId): PresetId {
-  return level === 'minimal' ? 'minimal' : level === 'economy' ? (basePresetSpec(full)?.lightPreset ?? full) : full;
+  return level === 'minimal' ? 'minimal' : full;
 }
 /** Handheld GPU families that compile and hold the full styles: Apple, and the flagship Adreno (650, 660, 730 and up),
  * Mali (G77, G78, G710 and up), Immortalis and Xclipse lines. A mid-range chip (an Adreno 619) loses its GPU context

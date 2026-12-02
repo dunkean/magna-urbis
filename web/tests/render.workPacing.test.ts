@@ -3,6 +3,7 @@ import { captureContext } from './render.compositorFixture';
 import { gpuContext } from '../src/render/gpu/context';
 import { createLiveCompositor } from '../src/render/live/compositor';
 import type { LiveLayer } from '../src/render/live/contract';
+import type { LiveOverlayLayer } from '../src/render/live/overlayLayer';
 import { liveStats } from '../src/render/live/liveStats';
 
 const { quadDraw, drapeWork } = vi.hoisted(() => ({ quadDraw: vi.fn(), drapeWork: vi.fn(() => false) }));
@@ -49,7 +50,7 @@ function fixture() {
     now += submitted ? 0.1 : 2;
     return false;
   });
-  const overlay = { name: 'overlay', ready: () => true, work, submittedWork: () => submitted, draw() {}, dispose() {} } satisfies LiveLayer;
+  const overlay = { name: 'overlay', ready: () => true, work, needsPanCoverage: vi.fn(() => false), submittedWork: () => submitted, draw() {}, dispose() {} } satisfies LiveOverlayLayer;
   compositor.setLayer('overlay', overlay);
   return {
     ...mock,
@@ -88,6 +89,24 @@ it('leaves slow CPU-only polls unfenced', () => {
   expect(f.work).toHaveBeenCalledTimes(3);
   expect(f.calls.fenceSync).not.toHaveBeenCalled();
   expect(f.calls.clientWaitSync).not.toHaveBeenCalled();
+});
+
+it('gives an approaching overlay edge a slice before ready ground refines', () => {
+  const f = fixture();
+  f.cpuOnly();
+  const order: string[] = [];
+  const ground = { name: 'ground', ready: vi.fn(() => false), work: () => (order.push('ground'), true), submittedWork: () => false, draw() {}, dispose() {} } satisfies LiveLayer;
+  f.compositor.setLayer('ground', ground);
+  f.overlay.needsPanCoverage.mockReturnValue(true);
+  f.work.mockImplementation(() => (order.push('overlay'), false));
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(order.splice(0)).toEqual(['ground', 'overlay']);
+  ground.ready.mockReturnValue(true);
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(order.splice(0)).toEqual(['overlay', 'ground']);
+  f.overlay.needsPanCoverage.mockReturnValue(false);
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(order).toEqual(['ground', 'overlay']);
 });
 
 it('requires a presentation before a second in-flight slice and gates capture on the same limit', () => {

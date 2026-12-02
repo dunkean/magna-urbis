@@ -4,37 +4,57 @@
  * flat fills and essential network/contour/field lines instead of washes, hatches, furrows or individual plants.
  * Roof-coloured town footprints (tilted boxes), no texture/grain or modelled trees; text keeps its full settings.
  * Half-density ground tiers, no finer-tier prefetch and no MSAA keep fill rate and retained work bounded.
- * Recipes retain their full choices so switching quality and exporting never destroys style customizations.
- * Light is only ever chosen: by the user, a light preset, or the page's performance level. Nothing measures the page
- * and demotes it on its own (a cold shader compile once read as "slow" and silently degraded capable machines).
+ * Quality is a choice of this browser, not of the map: recipes never carry it, so switching quality and exporting never
+ * touch a style. It also owns the building detail level (low … extra): Light draws low, Full draws the chosen level.
+ * Light is only ever chosen: by the user or the page's performance level. Nothing measures the page and demotes it on
+ * its own (a cold shader compile once read as "slow" and silently degraded capable machines).
  */
+import { DEFAULT_ROOF_MODE, ROOF_MODES, type RoofMode } from './roofMode';
 export const DISPLAY_QUALITIES = ['auto', 'full', 'light'] as const;
 export type DisplayQuality = (typeof DISPLAY_QUALITIES)[number];
 export type ResolvedDisplayQuality = Exclude<DisplayQuality, 'auto'>;
 export const DISPLAY_QUALITY_STORAGE_KEY = 'magna-urbis-display-quality';
+export const BUILDING_DETAIL_STORAGE_KEY = 'magna-urbis-building-detail';
 /** 'auto': the page's performance level changed the policy. */
-type Change = { quality: ResolvedDisplayQuality; reason: 'auto' | 'preference' | 'appearance' };
+type Change = { quality: ResolvedDisplayQuality; reason: 'auto' | 'preference' };
 const listeners = new Set<(change: Change) => void>();
 const valid = (value: unknown): value is DisplayQuality => DISPLAY_QUALITIES.includes(value as DisplayQuality);
-let stored: string | null = null;
-try {
-  stored = globalThis.localStorage?.getItem(DISPLAY_QUALITY_STORAGE_KEY) ?? null;
-} catch {
-  /* Storage is optional. */
-}
+const read = (key: string): string | null => {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? null;
+  } catch {
+    return null; // Storage is optional.
+  }
+};
+const write = (key: string, value: string): void => {
+  try {
+    globalThis.localStorage?.setItem(key, value);
+  } catch {
+    /* Private mode remains usable. */
+  }
+};
+const stored = read(DISPLAY_QUALITY_STORAGE_KEY),
+  storedDetail = read(BUILDING_DETAIL_STORAGE_KEY);
 let override = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('quality');
 if (override !== 'full' && override !== 'light') override = null;
 let preference: DisplayQuality = valid(stored) ? stored : 'auto';
-let appearanceQuality: ResolvedDisplayQuality = 'full';
+let detail: RoofMode = ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
 let policy: ResolvedDisplayQuality | undefined,
   pixelRatioCap = Infinity;
 export const getDisplayQualityPreference = (): DisplayQuality => (override as DisplayQuality | null) ?? preference;
-export const getDisplayQuality = (): ResolvedDisplayQuality => displayQualityForAppearance(appearanceQuality);
-export function displayQualityForAppearance(quality: ResolvedDisplayQuality): ResolvedDisplayQuality {
-  if (override) return override as ResolvedDisplayQuality;
-  if (quality === 'light') return 'light';
+export function getDisplayQuality(): ResolvedDisplayQuality {
   const choice = getDisplayQualityPreference();
   return choice !== 'auto' ? choice : (policy ?? 'full');
+}
+/** The building detail chosen for Full quality (Light always draws low). */
+export const getBuildingDetailPreference = (): RoofMode => detail;
+/** The detail a draw uses: low in Light, the chosen level otherwise. */
+export const buildingDetailFor = (quality: ResolvedDisplayQuality): RoofMode => (quality === 'light' ? 'minimal' : detail);
+export function setBuildingDetailPreference(next: RoofMode): void {
+  if (detail === next) return;
+  detail = next;
+  write(BUILDING_DETAIL_STORAGE_KEY, next);
+  emit('preference');
 }
 /** Quality chosen by the page's performance level; undefined restores Full for Auto. */
 export function setDisplayQualityPolicy(quality: ResolvedDisplayQuality | undefined): void {
@@ -51,12 +71,6 @@ export function setDisplayPixelRatioCap(cap: number): boolean {
   pixelRatioCap = cap;
   return true;
 }
-/** Set only from the live view owner, never while resolving controls or exports. */
-export function setDisplayAppearanceQuality(quality: ResolvedDisplayQuality): void {
-  if (appearanceQuality === quality) return;
-  appearanceQuality = quality;
-  emit('appearance');
-}
 /** Every non-live draw, including sheet screenshots, is exact and full quality. */
 export const displayQualityFor = (live: boolean): ResolvedDisplayQuality => (live ? getDisplayQuality() : 'full');
 /** Shared shader ABI, including offscreen/capture draws and sheet screenshots. */
@@ -72,11 +86,7 @@ function emit(reason: Change['reason']): void {
 export function setDisplayQualityPreference(choice: DisplayQuality): void {
   override = null;
   preference = choice;
-  try {
-    globalThis.localStorage?.setItem(DISPLAY_QUALITY_STORAGE_KEY, choice);
-  } catch {
-    /* Private mode remains usable. */
-  }
+  write(DISPLAY_QUALITY_STORAGE_KEY, choice);
   // An explicit choice supersedes the URL for this browser and future reloads.
   if (typeof history !== 'undefined' && typeof location !== 'undefined') {
     const url = new URL(location.href);

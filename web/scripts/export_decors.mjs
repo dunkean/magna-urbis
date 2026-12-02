@@ -11,14 +11,13 @@
 //        one city at the map centre, neural relief from the Python/CUDA service on :8793)
 //   node scripts/export_decors.mjs --set biome  ( 11 climate zones × coast/river × 2 sizes,
 //        ids city-<zone>-<coast|river>-<s|l>; --only takes a comma list of id prefixes)
-//   node scripts/export_decors.mjs --set biome --rows rows.json  (v7 regeneration: one decor per row,
-//        [{decorId, zone, site: coast|river, size: s|l, source: neural|procedural, seed, culture, relief?}], fresh relief per row)
+//   node scripts/export_decors.mjs --set biome --rows rows.json  (debug grid context objects from regen.mjs)
 //
 // Decors land in web/decors/ (ignored by git) with a catalogue index.
 // The variation list is deterministic: the same --count gives the same decors.
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { capturePage, launchV2Chrome, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'fflate';
@@ -37,14 +36,14 @@ const set = option('set', 'urban'),
   city = set === 'city' || biome;
 const ROWS = option('rows', '') ? JSON.parse(readFileSync(option('rows', ''), 'utf8')) : null;
 if (ROWS && !biome) throw new Error('--rows needs --set biome');
-// AFFINITY (hex mask): pin this process before the browser starts, so Chrome inherits the budget (v7 regeneration).
+// AFFINITY (hex mask): pin this process before the browser starts, so Chrome inherits the budget.
 if (process.env.AFFINITY && process.platform === 'win32') (await import('node:child_process')).execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = ${process.env.AFFINITY}`]);
 const neural = option('neural', city ? 'http://127.0.0.1:8793' : 'http://127.0.0.1:8792').replace(/\/$/, '');
 const count = ROWS ? ROWS.length : Number(option('count', biome ? 44 : city ? 30 : 100)),
   from = Number(option('from', 0)),
   only = option('only', '');
 const neuralSource = city ? 'neural-python' : 'neural';
-// v7 rows: the decor's planning grid, as the city decors had before physical sources (4 km: 3.9 m, 16 km: 15.6 m cells).
+// The debug grid plans each retained decor on a 1024 cell grid.
 const ROW_PLANNING = 1024;
 mkdirSync(out, { recursive: true });
 
@@ -249,22 +248,80 @@ const CITY_SIZES = [
   { id: 's', size: 'small', label: 'petite carte', width: 4000, population: 5000, exits: { highway: 0, main: 2, local: 1, track: 0 } },
   { id: 'l', size: 'large', label: 'grande carte', width: 16000, population: 100000, exits: { highway: 0, main: 2, local: 2, track: 0 } },
 ];
+
+const DIRECTIONS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+/** A coast front or a connected peninsula plus distinct offshore islands. */
+function mixedCoast(forms, draw) {
+  const n = 96;
+  const mask = Buffer.alloc((n * n) / 8);
+  const angle = (Math.floor(draw() * 4) * Math.PI) / 2;
+  const phase = draw() * 2 * Math.PI;
+  const peninsular = forms.includes('peninsula');
+  const islands = [
+    { x: 0.26, y: 0.76, radius: 0.09 },
+    { x: 0.55, y: 0.84, radius: 0.055 },
+    { x: 0.77, y: 0.72, radius: 0.068 },
+  ]
+    .slice(0, forms.includes('archipelago') ? 3 : 1)
+    .map(island => ({ ...island, x: island.x + (draw() - 0.5) * 0.06, radius: island.radius * (0.85 + draw() * 0.3) }));
+  for (let i = 0; i < n * n; i++) {
+    const u = ((i % n) + 0.5) / n - 0.5;
+    const v = (Math.floor(i / n) + 0.5) / n - 0.5;
+    const x = 0.5 + u * Math.cos(angle) - v * Math.sin(angle);
+    const y = 0.5 + u * Math.sin(angle) + v * Math.cos(angle);
+    const mainland = peninsular ? y < 0.08 || (y < 0.39 && Math.abs(x - 0.5) < 0.075) || Math.hypot((x - 0.51) * 0.9, y - 0.37) < 0.25 + 0.02 * Math.sin(14 * x + phase) : y < 0.47 + 0.07 * Math.sin(8 * x + phase);
+    if (!mainland && !islands.some(island => Math.hypot(x - island.x, y - island.y) < island.radius)) mask[i >> 3] |= 1 << (i & 7);
+  }
+  return `traced:${n}:${mask.toString('hex')}`;
+}
+
+function gridCoast(forms, draw) {
+  if (!forms.length) return { id: 'inland', coasts: [] };
+  if (forms.length > 1) return { id: forms.join('+'), coasts: 'all', islands: mixedCoast(forms, draw) };
+  const [form] = forms;
+  if (form !== 'coast') return { id: form, coasts: 'all', islands: form };
+  const direction = Math.floor(draw() * DIRECTIONS.length);
+  const span = 1 + Math.floor(draw() * 3);
+  return { id: form, coasts: Array.from({ length: span }, (_, i) => DIRECTIONS[(direction + i) % DIRECTIONS.length]) };
+}
+
+/** Seeded cross-section conditioning for a winding valley between two ridges. */
+function mountainValleySketch(draw) {
+  const resolution = 32;
+  const angle = draw() * Math.PI * 2;
+  const phase = draw() * Math.PI * 2;
+  const bend = 0.05 + draw() * 0.1;
+  const heights = Array.from({ length: resolution ** 2 }, (_, i) => {
+    const x = ((i % resolution) + 0.5) / resolution - 0.5;
+    const y = (Math.floor(i / resolution) + 0.5) / resolution - 0.5;
+    const along = x * Math.cos(angle) + y * Math.sin(angle);
+    const across = y * Math.cos(angle) - x * Math.sin(angle);
+    const distance = Math.abs(across - bend * Math.sin(5 * along + phase));
+    const sides = 1 - Math.exp(-((distance / 0.2) ** 2));
+    return Math.round(120 + 100 * along + sides * (620 + 125 * Math.sin(7 * along + phase)));
+  });
+  return { version: 1, resolution, heights };
+}
+
 /** `central`: the exact centre is too steep or wet; placement picks the best site of the central area instead. */
 function cityVariation(i, attempt = 0, central = false) {
   const ENVS = biome ? BIOMES : ENVIRONMENTS,
     row = ROWS?.[i];
-  const env = row ? BIOMES.find(b => b.id === `${row.zone}-${row.site}`) : ENVS[i % ENVS.length],
-    size = row ? CITY_SIZES.find(s => s.id === row.size) : CITY_SIZES[Math.floor(i / ENVS.length) % CITY_SIZES.length];
-  if (!env || !size) throw new Error(`Row ${i}: no biome ${row?.zone}-${row?.site} or size ${row?.size}`);
-  const coast = COASTS.find(c => c.id === env.coast);
+  const coastal = Boolean(row?.coastForms.length);
+  const env = row ? BIOMES.find(b => b.id === `${row.biome}-${coastal ? 'coast' : 'river'}`) : ENVS[i % ENVS.length];
+  const sizes = CITY_SIZES[Math.floor(i / ENVS.length) % CITY_SIZES.length];
+  const size = row ? { width: row.mapSizeM, population: row.population, label: `${row.mapSizeM / 1000} km`, size: row.context, exits: sizes.exits } : sizes;
+  if (!env) throw new Error(`Unknown biome for ${row?.key}: ${row?.biome}`);
   // Retries change the neural seed; the last one lets placement choose the best site of the central area.
   const seedBase = row ? row.seed : `city-${env.id}-${size.id}`;
   const seed = attempt ? `${seedBase}-${attempt}` : seedBase,
     width = size.width,
-    centred = attempt < 3 && !central;
+    centred = !coastal && attempt < 3 && !central;
+  const draw = prng([...seed].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 0));
+  const coast = row ? gridCoast(row.coastForms, draw) : COASTS.find(c => c.id === env.coast);
   const source = row?.source === 'procedural' ? 'procedural' : neuralSource,
     culture = row?.culture ?? env.culture;
-  // A v7/v8 row may override the zone's default relief (the sheet rotates reliefs per zone for diversity).
   const relief = row?.relief ?? env.relief;
   const params = new URLSearchParams({
     // Biome set on the fastest engines: neural relief on the CUDA service, hydrology and settlements on the native Rust engine.
@@ -280,7 +337,7 @@ function cityVariation(i, attempt = 0, central = false) {
     erosion: '1',
     auto: '1',
     style: 'atlas',
-    hydro_main: env.river,
+    hydro_main: row?.river ?? env.river,
     hydro_meanders: 'natural',
     hydro_lakes: env.lakes,
     compute: flag('cpu') ? 'wasm' : 'gpu-f32',
@@ -291,33 +348,51 @@ function cityVariation(i, attempt = 0, central = false) {
     fit: 'scale',
     slopes: '1',
   });
+  if (row?.terrain === 'mountains+valley') params.set('sketch', JSON.stringify(mountainValleySketch(draw)));
   if (relief === 'mixed') params.set('mix', '0.5');
-  // v7 rows: a procedural source is generated on the 1024 grid of the decor (neural sources stay at their native 30 m).
+  // Procedural maps sample at the planning spacing. Neural sources retain their native 30 m spacing.
   if (row && source === 'procedural') params.set('sampleSpacing', String(width / ROW_PLANNING));
   if (env.zone) {
     const [temperature, temperatureStd, precipitation, precipitationCv, base] = ZONE_CLIMATE[env.zone];
+    if (row) params.set('climateZone', env.zone);
     for (const [k, v] of Object.entries({ temperature, temperatureStd, precipitation, precipitationCv, climateBase: base })) params.set(k, String(v));
   }
   if (coast.coasts === 'all') {
-    params.set('coasts', 'N,NE,E,SE,S,SW,W,NW');
+    params.set('coasts', DIRECTIONS.join(','));
     params.set('islands', coast.islands);
   } else if (coast.coasts.length) {
     params.set('coasts', coast.coasts.join(','));
     params.set('islands', 'island');
   }
-  const place = { key: 'city', name: env.label, population: size.population, culture, kind: 'settlement', siteType: 'auto', sitePrefs: {}, ...(centred ? { position: { x: width / 2, y: width / 2 } } : {}) };
+  const place = { key: 'city', name: row ? '' : env.label, population: size.population, culture, kind: 'settlement', siteType: row?.site ?? 'auto', sitePrefs: {}, ...(centred ? { position: { x: width / 2, y: width / 2 } } : {}) };
   // Without a position the site stays in the central 60 % of the map (edge margin 0.2, plus the city's own extent);
   // the last retry accepts the best site of the whole map.
   params.set(
     'settlements',
-    JSON.stringify({ config: { mode: 'list', list: [place], edgeMargin: centred || attempt >= 3 ? 0.03 : 0.2, counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 }, main: { population: size.population, culture } }, enabled: true, showPoints: true }),
+    JSON.stringify({ config: { mode: 'list', list: [place], edgeMargin: coastal || centred || attempt >= 3 ? 0.03 : 0.2, counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 }, main: { population: size.population, culture } }, enabled: true, showPoints: true }),
   );
   params.set('roads', JSON.stringify({ config: { level: env.level, culture: 'auto', density: 0.6, exits: size.exits }, enabled: true, show: true }));
   params.set('urban', JSON.stringify({ enabled: false, parcelEnabled: false }));
   const n = String((i % ENVS.length) + 1).padStart(2, '0');
   const id = row ? row.decorId : biome ? `city-${env.id}-${size.id}` : `city-${n}-${env.id}-${size.id}`;
   const label = row ? `${env.zone} · ${env.label} · ${size.label} · ${row.decorId}` : biome ? `${env.zone} · ${env.label} · ${size.label}` : `${n} · ${env.label} · ${size.label}`;
-  const tags = { kit: 'city', environment: env.id, size: size.size, climate: env.climate, relief, coast: coast.id, river: env.river, lakes: env.lakes, culture, roads: env.level, placement: centred ? 'centre' : 'central-best', source, hydrology: 'rust', seed };
+  const tags = {
+    kit: 'city',
+    environment: env.id,
+    size: size.size,
+    climate: env.climate,
+    relief,
+    coast: coast.id,
+    river: row?.river ?? env.river,
+    lakes: env.lakes,
+    culture,
+    roads: env.level,
+    placement: centred ? 'centre' : 'central-best',
+    source,
+    hydrology: 'rust',
+    seed,
+    ...(row ? { debugGrid: row.key, terrain: row.terrain } : {}),
+  };
   return { id, label, tags, query: params.toString() };
 }
 
@@ -375,7 +450,7 @@ try {
     if (only && !only.split(',').some(o => first.id.startsWith(o))) continue;
     if (!flag('force') && existsSync(join(out, file))) {
       const previous = readHeader(join(out, file));
-      if (ROWS && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust') {
+      if (ROWS && previous.tags?.debugGrid === first.tags.debugGrid && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust') {
         console.log(`${first.id}: exists (${first.tags.source} + Rust)`);
         continue;
       }
@@ -387,18 +462,24 @@ try {
     }
     // Another terrain seed when placement fails (steep or drowned maps) or generation stalls.
     // A central-area site must still hold a town: Rust placement falls back to the best-ranked dry land
-    // when nothing passes its slope and buildable limits (v7 regen: kremlin at 0 % / 32°, gord at 28 % / 31°, both empty).
+    // when nothing passes its slope and buildable limits.
     // Such a site moves on to the next seed; after the last one the best site seen is kept.
     const MIN_BUILDABLE = 0.3,
       MAX_SLOPE = 0.3;
     let central = false,
       best;
-    const keepBest = v => {
-      writeFileSync(join(out, file), best.bytes);
+    const save = bytes => {
+      const target = join(out, file);
+      const temporary = `${target}.${process.pid}.tmp`;
+      writeFileSync(temporary, bytes);
+      renameSync(temporary, target);
       done++;
+    };
+    const keepBest = v => {
+      save(best.bytes);
       console.log(`${v.id}: no seed gives a buildable site; keeping the best one (${(best.bf * 100).toFixed(0)} % buildable, slope ${best.slope.toFixed(2)}, seed ${best.seed})`);
     };
-    // City maps: seeds 3 and later place on the whole map (a neural window can be all sea for several seeds: v7 hausa-kano).
+    // City maps: seeds 3 and later place on the whole map.
     const LAST = city ? 5 : 3;
     for (let attempt = 0; attempt <= LAST; attempt++) {
       const v = make(i, attempt, central),
@@ -413,7 +494,11 @@ try {
         const bytes = readFileSync(await download.path());
         await download.delete();
         if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
-        const wanted = city ? 1 : 2;
+        const row = ROWS?.[i];
+        const wanted = row?.settlementCount ?? (city ? 1 : 2);
+        if (row && (entry.width !== row.mapSizeM || entry.settlements > wanted)) throw new Error('Decor does not match the planned map size and settlement count');
+        const header = city && headerOf(bytes);
+        if (row?.coastForms.length && (header.stats.minHeight >= 0 || entry.riverKm <= 0)) throw new Error('No sea or river in the generated coastal map');
         if (entry.settlements < wanted && attempt < LAST) {
           console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
           central = false;
@@ -425,23 +510,21 @@ try {
         }
         if (entry.settlements < wanted) throw new Error(`Fewer than ${wanted} settlement(s) after all retries`);
         // A city map must start on buildable land: same terrain, best site of the central area.
-        const header = city && headerOf(bytes),
-          site = header && header.settlements[0];
+        const site = header && header.settlements[0];
         if (site) {
           const bf = site.scores.buildableFraction,
             slope = site.scores.slope ?? 0;
-          // v7 rows: the whole town and its 2D frame (about 1.2 radius) must stay on the map. The Rust fallback
-          // (best-ranked dry land when no site passes) ignores the edge margin: v7 village barbarian sat 105 m from the edge.
+          // Keep the town's frame inside the map even when Rust relaxes the placement edge margin.
           const c = site.center,
             edge = Math.min(c.x, c.y, header.width - c.x, header.width - c.y),
             inside = !ROWS || edge >= 1.25 * site.radius + 60;
-          const good = inside && (central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
+          const good = inside && (row?.coastForms.length || central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
           if (!good) {
             if (!inside) console.log(`${v.id}: site ${Math.round(edge)} m from the map edge (radius ${Math.round(site.radius)} m)`);
             // A site with no buildable land gives an empty town: rank it below a site close to the edge.
             const rank = bf - slope - (inside ? 0 : 1) - (bf < 0.05 ? 20 : 0);
             if (!best || rank > best.rank) best = { bytes, bf, slope, rank, seed: v.tags.seed };
-            if (!central && attempt < 3) {
+            if (!row?.coastForms.length && !central && attempt < 3) {
               console.log(`${v.id}: centre ${(bf * 100).toFixed(0)} % buildable, placing in the central area`);
               central = true;
               attempt--;
@@ -456,8 +539,7 @@ try {
             break;
           }
         }
-        writeFileSync(join(out, file), bytes);
-        done++;
+        save(bytes);
         console.log(`${v.id}: ${entry.settlements} places · ${entry.roadKm.toFixed(1)} km roads · ${entry.riverKm.toFixed(1)} km rivers · ${(bytes.length / 1e6).toFixed(2)} MB · ${((Date.now() - start) / 1000).toFixed(0)} s · seed ${v.tags.seed}`);
         break;
       } catch (error) {

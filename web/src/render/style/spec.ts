@@ -35,7 +35,8 @@ export interface PresetSpec {
   depth?: SemanticDepth;
   fieldsOnly?: true;
   building?: BuildingLook;
-  roof?: RoofMode;
+  /** Roof edge ink by default (the painted outline look). */
+  edges?: true;
   text?: Partial<TextSettings>;
   textGroups?: readonly TextGroup[];
   roads?: RoadLook;
@@ -45,15 +46,19 @@ export interface PresetSpec {
   parcels?: boolean;
   dayOnly?: true;
   hidden?: true;
-  lightPreset?: string;
+  /** What this style drops at Light quality, over LIGHT_DETAIL (resolve.ts). */
+  light?: LightDetail;
 }
 
-export interface LightPresetSpec {
-  look: string;
-  label: readonly [en: string, fr: string];
-  quality: ResolvedDisplayQuality;
-  detail: { crowns?: false; groundSymbols?: false; simpleRoads?: true; boxes?: true; flatLanduse?: true };
-  embed?: EmbedStyleSpec;
+/** The simplifications of the Light display quality: no baked crowns or engraved ground symbols, simple roads, box
+ * buildings, flat land-use fills, no modelled 3D trees. */
+export interface LightDetail {
+  crowns?: false;
+  groundSymbols?: false;
+  simpleRoads?: boolean;
+  boxes?: boolean;
+  flatLanduse?: boolean;
+  trees?: false;
 }
 
 /** Choices made by the concrete ground variant, independently of its recipe's base look. */
@@ -109,6 +114,8 @@ export interface EmbedStyleSpec {
   studio?: true;
   sharedTown?: { preset?: 'satellite-2' };
   ground?: TerrainStyle;
+  /** The embed shows this style at Light quality (a cold iframe cannot afford the full ground compile). */
+  quality?: ResolvedDisplayQuality;
 }
 
 export interface MapDrawingSpec {
@@ -131,8 +138,10 @@ export interface RiverInkSpec {
 }
 
 export interface ResolveStyleFlags extends ResolveFlags {
-  /** The live machine or URL policy's effective tier. Full-map exports always resolve at full quality. */
+  /** The browser's Quality choice (displayQuality.ts). Full-map exports always resolve at full quality. */
   effectiveQuality?: ResolvedDisplayQuality;
+  /** The building detail chosen for Full quality; Light always draws low. */
+  buildingDetail?: RoofMode;
 }
 
 type ColorRamp = WaterStyle['stops'];
@@ -249,7 +258,7 @@ export type StylePass = { [Id in keyof PassInputs]: Readonly<{ id: Id; inputs: R
 
 export interface ResolvedStyleStack {
   readonly look: ResolvedComposition['recipe']['ground']['look'];
-  readonly preset: PresetId | 'custom';
+  readonly preset: PresetId;
   readonly requestedVariant: TerrainStyle;
   readonly effectiveVariant: TerrainStyle;
   readonly requestedAmbience: Ambience;

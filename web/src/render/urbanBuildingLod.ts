@@ -921,7 +921,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
       }
       // Footprint plans retain a hairline around each individual house,
       // including shared party walls, after every fill and roof detail.
-      if (options.appearance.style === 'silhouette' && !painted && (options.appearance.roof === 'v1' || options.appearance.colors?.buildingEdge)) {
+      if (options.appearance.style === 'silhouette' && !painted && (options.appearance.edges || options.appearance.colors?.buildingEdge)) {
         const all: GeometryPath[] = [];
         for (const paths of fills.values()) all.push(...paths);
         ctx.strokeStyle = options.appearance.colors?.buildingEdge ?? '#2e261d';

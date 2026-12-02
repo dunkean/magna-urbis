@@ -3,8 +3,8 @@ from pathlib import Path
 import sys
 
 LINKS = '''<div class="gallery-doc-links" role="navigation" aria-label="Documentation" style="display:flex;flex-wrap:wrap;gap:12px;margin:0 0 20px;font:14px system-ui,sans-serif">
-<a href="../../scientific/fr.html">Atlas des méthodes</a>
-<a href="../../scientific/catalogue-architecture.html">Styles architecturaux · 115 cultures</a>
+<a href="../../scientific/index.html">Atlas of methods</a>
+<a href="../../scientific/catalogue-architecture.html">Architectural styles · 115 cultures</a>
 </div>'''
 
 

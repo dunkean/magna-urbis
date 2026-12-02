@@ -1,24 +1,24 @@
 /**
  * Render composition: a preset fills the editable recipe, and the ground look determines how it draws roads,
  * water and the abstract town plan. Other passes can be adjusted independently.
- * Preset choices live in style/styles. The light display keeps the recipe's choices for full-quality exports.
+ * Preset choices live in style/styles. Display quality and building detail are choices of the browser
+ * (displayQuality.ts), never of the recipe: a saved or shared style looks the same everywhere.
  * Pure module: no DOM, no engine, no I/O.
  */
 import { SEASON_CALENDAR_FIELDS, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import { TEXT_GROUPS, TEXT_AMOUNTS, NAME_LEVELS, defaultText, type TextGroup, type TextSettings } from './textLayer';
 import type { LandKind } from '../gen/types';
 import { isTerrainStyle, type TerrainStyle } from './terrainStyle';
-import { GROUND_STYLES, LIGHT_PRESETS, STYLE_SPECS } from './style';
+import { GROUND_STYLES, STYLE_SPECS } from './style';
 import { PRESET_DEFAULTS } from './style/defaults';
 import { DEFAULT_TERRAIN_LIGHTING, type TerrainLighting } from './terrainLighting';
 import type { LanduseForestTone } from './landuseForestTone';
-import type { ResolvedDisplayQuality } from './displayQuality';
 import { UNDERDARK_CAVERN_LIMITS, type UnderdarkCavern3d } from './underdarkCavern';
 import type { ContourDetail } from './cityContours';
 import { CROWN_DETAILS, DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
-import { DEFAULT_ROOF_MODE, ROOF_MODES, type RoofMode } from './roofMode';
+import type { RoofMode } from './roofMode';
+import type { GroundParamOverrides } from './ground/params';
 
-/** Base looks of the ground; light presets reuse these renderers. */
 import type { StyleId, PresetId } from './style';
 export type { StyleId, PresetId } from './style';
 export type VegetationLook = 'none' | 'symbols' | 'painted' | 'procedural-canopy';
@@ -33,10 +33,7 @@ export type BuildingLook = 'footprints' | 'cartographic-roofs' | 'simple-volumes
 export type Ambience = 'day' | 'night';
 
 export const STYLE_IDS: readonly StyleId[] = Object.keys(STYLE_SPECS) as StyleId[];
-export const PRESET_IDS: readonly PresetId[] = STYLE_IDS.flatMap(id => {
-  const light = STYLE_SPECS[id].lightPreset;
-  return light ? [id, light] : [id];
-});
+export const PRESET_IDS: readonly PresetId[] = STYLE_IDS;
 const VEGETATION_LOOKS: readonly VegetationLook[] = ['none', 'symbols', 'painted', 'procedural-canopy'];
 /** Close-zoom detail of the procedural crowns: the leaf-clump relief of the elven town crowns (render/crownClumpAtlas.ts). */
 export { DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
@@ -74,15 +71,19 @@ interface RenderEffects {
 
 /** The persisted recipe. Every field is explicit: a preset writes all of them. */
 export interface CompositionRecipe {
-  /** Last preset applied; 'custom' once a pass was changed by hand. */
-  preset: PresetId | 'custom';
-  /** Live display tier; captures always use full quality. Absent means full. */
-  quality?: ResolvedDisplayQuality;
+  /** The preset this recipe starts from: the style named in the menu (a change by hand adds a star, never renames it). */
+  preset: PresetId;
+  /** The user's saved style this recipe was applied from (style/savedStyles in the V2), shown instead of the preset name. */
+  named?: string;
+  /** Named ground parameters over the ground's own (render/ground/paramRegistry.ts), by group then member. */
+  groundParams?: GroundParamOverrides;
   ground: { look: StyleId; /** Concrete style, one of the ground variants of the look. */ variant: TerrainStyle; contours: boolean; /** `fixed` (absent): the V1 set, traced once, thin and dense from the start; `zoom`: re-selected per zoom band. */ contourDetail?: ContourDetail };
   vegetation: { look: VegetationLook; /** Forest class of the land-use plan: dark marked green or the ground colour. */ forestTone: LanduseForestTone; /** Close-zoom detail of the procedural crowns; absent means DEFAULT_CROWN_DETAIL. */ crownDetail?: CrownDetail };
   landuse: { rural: SemanticLook; urban: SemanticLook; /** 0–1, on the semantic layer only. */ opacity: number; depth: SemanticDepth; /** Rural classes shown by the semantic layer; absent = shown. */ classes?: Partial<Record<LandKind, boolean>> };
   networks: { roads: { visible: boolean; /** 0.5–1.5: contrast of the roads against their ground. */ emphasis: number }; water: { /** Swell crests and surf along exposed sea coasts on the satellite grounds; absent = COAST_WAVES_DEFAULT. */ waves?: boolean } };
-  buildings: { visible: boolean; look: BuildingLook; roof?: RoofMode } & Partial<TownPlan>;
+  /** `edges`: ink along roof edges and pans (the painted outline look), at any detail level; the detail level itself is
+   * the browser's Quality choice. */
+  buildings: { visible: boolean; look: BuildingLook; edges?: boolean } & Partial<TownPlan>;
   text: TextSettings;
   annotations: { legend: boolean; cartouche: boolean };
   effects: RenderEffects;
@@ -105,8 +106,7 @@ export function townPlanOf(c: CompositionRecipe): TownPlan {
   const shown = (layer: keyof TownPlan, fallback: boolean): boolean => allowed.includes(layer) && (c.buildings[layer] ?? fallback);
   return { districts: shown('districts', false), blocks: shown('blocks', view.blocks ?? PRESET_DEFAULTS.blocks), parcels: shown('parcels', view.parcels ?? PRESET_DEFAULTS.parcels) };
 }
-const isLightPreset = (id: PresetId | 'custom'): id is keyof typeof LIGHT_PRESETS => Object.hasOwn(LIGHT_PRESETS, id);
-export const isHiddenPreset = (id: PresetId | 'custom'): boolean => id !== 'custom' && !!STYLE_SPECS[isLightPreset(id) ? LIGHT_PRESETS[id].look : id]?.hidden;
+export const isHiddenPreset = (id: PresetId): boolean => !!STYLE_SPECS[id]?.hidden;
 /** A saved recipe that asks for a hidden style falls back to the default preset. */
 export function withoutHiddenStyle(recipe: CompositionRecipe | undefined): CompositionRecipe | undefined {
   return recipe && (STYLE_SPECS[recipe.ground.look].hidden || isHiddenPreset(recipe.preset)) ? presetComposition('parchment') : recipe;
@@ -114,30 +114,37 @@ export function withoutHiddenStyle(recipe: CompositionRecipe | undefined): Compo
 
 /** A fresh recipe filled by a preset. */
 export function presetComposition(id: PresetId): CompositionRecipe {
-  const look = isLightPreset(id) ? LIGHT_PRESETS[id].look : id;
+  const look = id;
   const p = STYLE_SPECS[look],
     defaults = PRESET_DEFAULTS,
     groups = p.textGroups;
   const text = defaultText(groups ? { ...p.text, groups: Object.fromEntries(TEXT_GROUPS.map(g => [g, groups.includes(g)])) as Record<TextGroup, boolean> } : p.text);
   return {
     preset: id,
-    quality: isLightPreset(id) ? LIGHT_PRESETS[id].quality : 'full',
     ground: { look, variant: p.variants[0], contours: p.contours ?? defaults.contours },
     vegetation: { look: p.vegetation ?? defaults.vegetation, forestTone: 'marked' },
     landuse: { rural: p.rural ?? defaults.rural, urban: p.urban ?? defaults.urban, opacity: 0.4, depth: p.depth ?? defaults.depth, ...(p.fieldsOnly ? { classes: Object.fromEntries(LAND_KINDS.map(kind => [kind, kind === 'field'])) } : {}) },
     networks: { roads: { visible: true, emphasis: 1 }, water: {} },
-    buildings: { visible: true, look: p.building ?? defaults.building, roof: p.roof ?? DEFAULT_ROOF_MODE },
+    buildings: { visible: true, look: p.building ?? defaults.building, ...(p.edges ? { edges: true } : {}) },
     text: structuredClone(text),
     annotations: { legend: false, cartouche: false },
     effects: { ambience: 'day', season: defaults.season, relief: p.relief ?? true, lighting: { ...DEFAULT_TERRAIN_LIGHTING } },
   };
 }
 
-/** Change only the display tier, preserving every pass and any advanced customization. */
-export function withCompositionQuality(c: CompositionRecipe, quality: ResolvedDisplayQuality): CompositionRecipe {
-  const base = isLightPreset(c.preset) ? LIGHT_PRESETS[c.preset].look : c.preset;
-  const preset = quality === 'light' && base !== 'custom' ? (STYLE_SPECS[base].lightPreset ?? base) : base;
-  return { ...c, preset, quality };
+/** What a recipe changes by hand from `base`: every pass, colours of the ground and its parameters, never the scene
+ * (season, ambience, lighting, calendar) nor which preset or saved style it names. */
+export function styleChanged(c: CompositionRecipe, base: CompositionRecipe): boolean {
+  const style = ({ preset: _p, named: _n, effects: _e, ...rest }: CompositionRecipe) => rest;
+  return !sameValue(style(c), style(base));
+}
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!record(a) || !record(b)) return Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => sameValue(v, b[i])) : false;
+  // An absent member equals an undefined one.
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) if (!sameValue(a[key], b[key])) return false;
+  return true;
 }
 
 /** One choice the current backend cannot honour. The recipe keeps the choice; the UI shows the reason. */
@@ -166,7 +173,9 @@ export interface ResolvedComposition {
   readonly buildings: {
     readonly visible: boolean;
     readonly look: BuildingLook;
+    /** Detail level of this draw: the browser's Quality choice (low in Light). */
     readonly roof: RoofMode;
+    readonly edges: boolean;
     /** What the 3D view raises from the ground. */
     readonly meshes: 'none' | 'simple' | 'detailed';
     readonly parcels: boolean;
@@ -178,10 +187,12 @@ export interface ResolvedComposition {
   readonly limitations: readonly Limitation[];
 }
 
-/** One manual change: the variant follows the look, the preset becomes 'custom', the other passes stay. */
+/** One manual change: the variant follows the look, the preset names the new look, the other passes stay. */
 export function withGroundVariant(c: CompositionRecipe, variant: TerrainStyle, look = groundVariants(c.ground.look).includes(variant) ? c.ground.look : lookOfVariant(variant)): CompositionRecipe {
   const night = GROUND_STYLES[variant]?.selectAsNight;
-  return { ...c, preset: 'custom', ground: { ...c.ground, look: night ?? look, variant: night ? groundVariants(night)[0] : variant }, effects: { ...c.effects, ambience: night ? 'night' : c.effects.ambience } };
+  // Ground parameters belong to the ground they were set on.
+  const { groundParams: _params, ...rest } = c;
+  return { ...rest, preset: night ?? look, ground: { ...c.ground, look: night ?? look, variant: night ? groundVariants(night)[0] : variant }, effects: { ...c.effects, ambience: night ? 'night' : c.effects.ambience } };
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -229,8 +240,12 @@ function validateEffects(value: unknown): void {
 }
 export function validateComposition(value: unknown): asserts value is CompositionRecipe {
   if (!record(value)) throw new Error('appearance.composition: expected an object.');
-  oneOf(value.preset, [...PRESET_IDS, 'custom'], 'preset');
-  if (value.quality !== undefined) oneOf(value.quality, ['full', 'light'], 'quality');
+  oneOf(value.preset, PRESET_IDS, 'preset');
+  if (value.named !== undefined && (typeof value.named !== 'string' || !value.named.trim() || value.named.length > 80)) throw new Error('appearance.composition.named: expected a style name.');
+  if (value.groundParams !== undefined) {
+    // Members are checked against the ground's parameter groups when the style resolves (validateGroundParams).
+    if (!record(value.groundParams) || !Object.values(value.groundParams).every(record)) throw new Error('appearance.composition.groundParams: expected groups of members.');
+  }
   const { effects, ground, vegetation, landuse, networks, buildings, annotations, text } = value as Record<string, Record<string, unknown>>;
   validateEffects(effects);
   flags(ground, ['contours'], 'ground');
@@ -256,7 +271,7 @@ export function validateComposition(value: unknown): asserts value is Compositio
   flags(buildings, ['visible'], 'buildings');
   for (const layer of TOWN_PLAN_LAYERS) if (buildings[layer] !== undefined && typeof buildings[layer] !== 'boolean') throw new Error(`appearance.composition.buildings.${layer}: expected a boolean.`);
   oneOf(buildings.look, BUILDING_LOOKS, 'buildings.look');
-  if (buildings.roof !== undefined) oneOf(buildings.roof, ROOF_MODES, 'buildings.roof');
+  if (buildings.edges !== undefined && typeof buildings.edges !== 'boolean') throw new Error('appearance.composition.buildings.edges: expected a boolean.');
   flags(annotations, ['legend', 'cartouche'], 'annotations');
   flags(text, ['visible'], 'text');
   flags(text.groups, TEXT_GROUPS, 'text.groups');

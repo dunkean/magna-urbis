@@ -1,6 +1,7 @@
 /** Loaded on the first Detailed click. Both looks render the same retained V2 world and camera. */
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
 import { embedStyle } from '../render/style';
+import { setDisplayQualityPolicy } from '../render/displayQuality';
 import { presetComposition } from '../render/composition';
 import { resolveSettingsAppearance } from './appearance';
 import { MapRenderer } from './mapRenderer';
@@ -41,6 +42,8 @@ export function detailedCityMap(data: DetailedCityResult, invalidate: () => void
     // also rasterize the full world's SVG overlay before the first town-sized frame.
     const composition = presetComposition(style);
     const look = embedStyle(style)!;
+    // The fast satellite is Satellite at Light quality: the embed is its own page, so it sets the page's policy.
+    setDisplayQualityPolicy(look.quality);
     const townPreset = look.sharedTown?.preset;
     if (townPreset) composition.buildings = presetComposition(townPreset).buildings;
     // The natural satellite ground uses the light 2D shader. Render v2 needs a second

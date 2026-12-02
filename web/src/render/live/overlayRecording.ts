@@ -31,6 +31,8 @@ const SNAPSHOT_AHEAD = 1.25;
 const MOTION_SNAPSHOT_OPS = 16;
 /** A region under way survives the scale steps of a zoom while it stays this close (octaves) to the view's scale. */
 const KEEP_OCTAVES = 1.25;
+/** Use part of the recorded margin to prepare the next region before a pan exposes its edge. */
+const PAN_LEAD = 0.25;
 const EMPTY_LIST: DisplayList = { width: 0, height: 0, ops: [], stats: { calls: 0, ops: 0, paths: 0, sprites: 0, recordMs: 0 } };
 
 enum BandStage {
@@ -49,10 +51,23 @@ export function createOverlayRecording(raster: LiveRasterizer, host: OverlayHost
   let lastCx = NaN,
     lastCy = NaN,
     lastScale = NaN,
+    panX = 0,
+    panY = 0,
     movedAt = -Infinity,
     needSince = -1;
   let moving = false;
   let refineAtRest = true;
+  const needsPanCoverage = (r: Region, frame: LiveFrame): boolean => {
+    const { view, rect } = frame;
+    if (!frame.moving || frame.camera.tilted || view.scale !== lastScale || host.fixedRaster?.()) return false;
+    const dx = view.cx - lastCx,
+      dy = view.cy - lastCy,
+      x = dx || dy ? dx : panX,
+      y = dx || dy ? dy : panY,
+      leadX = (rect.maxX - rect.minX) * PAN_LEAD,
+      leadY = (rect.maxY - rect.minY) * PAN_LEAD;
+    return (x > 0 && r.rect.maxX - rect.maxX < leadX) || (x < 0 && rect.minX - r.rect.minX < leadX) || (y > 0 && r.rect.maxY - rect.maxY < leadY) || (y < 0 && rect.minY - r.rect.minY < leadY);
+  };
   /** The band of `pending` being recorded, one drawVector step per `advance`, and its longest step (the main-thread
    * block it cost): a slice budget bounds the recording, the next slice resumes it, a drop of the region cancels it. */
   let job: { steps: Generator<void, OverlayBand | undefined>; longest: number } | undefined;
@@ -241,7 +256,8 @@ export function createOverlayRecording(raster: LiveRasterizer, host: OverlayHost
     const cur = retained.shown;
     // A draft serves while the view moves; at rest it is made again at full quality.
     const fitsView = (r: Region): boolean => !r.stale && (!r.draft || moving) && r.key === key && (!!host.fixedRaster?.() || (r.dpr === frame.dpr && covers(r.rect, frame.rect)));
-    const fits = (r: Region): boolean => fitsView(r) && retained.current(r);
+    const fitsCoverage = (r: Region): boolean => fitsView(r) && !needsPanCoverage(r, frame);
+    const fits = (r: Region): boolean => fitsCoverage(r) && retained.current(r);
     if (cur && fits(cur)) {
       dropPending();
       needSince = -1;
@@ -271,10 +287,11 @@ export function createOverlayRecording(raster: LiveRasterizer, host: OverlayHost
     )
       dropPending();
     if (!pending) {
-      // Nothing starts while the view moves, unless nothing can be shown or the gesture lasts: a region costs many slices.
+      // Replenishing the leading margin is time-sensitive. Scale and content changes can wait for rest while
+      // the region on screen still draws them.
       const nothing = !cur || cur.dpr !== frame.dpr;
-      if (!nothing && start - movedAt < host.settleMs && start - needSince < host.maxWaitMs) return true;
-      const boxes = cur && !cur.draft && fitsView(cur) && retained.arrivalsCurrent(cur) ? retained.changes(cur) : undefined;
+      if (!nothing && !needsPanCoverage(cur, frame) && start - movedAt < host.settleMs && start - needSince < host.maxWaitMs) return true;
+      const boxes = cur && !cur.draft && fitsCoverage(cur) && retained.arrivalsCurrent(cur) ? retained.changes(cur) : undefined;
       const repaint = boxes && cur ? retained.repaint(cur) : undefined;
       const source = boxes && (boxes.length || repaint?.size) ? cur : undefined;
       const plan = source ? { key, rect: source.rect, scale: source.scale, dpr: source.dpr, bands: source.bands } : host.plan(view, frame.cssW, frame.cssH, frame.dpr, key);
@@ -350,12 +367,15 @@ export function createOverlayRecording(raster: LiveRasterizer, host: OverlayHost
     get moving(): boolean {
       return moving;
     },
+    needsPanCoverage: (frame: LiveFrame): boolean => !!retained.shown && needsPanCoverage(retained.shown, frame),
     track(frame: LiveFrame, start: number): void {
       refineAtRest = frame.refineAtRest !== false;
       const view = frame.view;
       if (view.cx !== lastCx || view.cy !== lastCy || view.scale !== lastScale) {
         // The first view seen is not a movement (the first region would be made as a draft, then again).
         if (!Number.isNaN(lastScale)) movedAt = start;
+        panX = view.scale === lastScale ? view.cx - lastCx : 0;
+        panY = view.scale === lastScale ? view.cy - lastCy : 0;
         lastCx = view.cx;
         lastCy = view.cy;
         lastScale = view.scale;

@@ -47,7 +47,7 @@ export function mountStyleOverlay(input: () => StyleReportInput): void {
     const report = styleReport(input()),
       look = report.requested;
     const header = look
-      ? `${look.preset === 'custom' ? look.id + ' (custom)' : look.preset} · ${look.variant}${look.variant === look.effectiveVariant ? '' : ` → ${look.effectiveVariant}`} · ${look.effectiveAmbience} · season ${look.season.toFixed(3)} · ${report.displayTier}`
+      ? `${look.preset} · ${look.variant}${look.variant === look.effectiveVariant ? '' : ` → ${look.effectiveVariant}`} · ${look.effectiveAmbience} · season ${look.season.toFixed(3)} · ${report.displayTier}`
       : 'No style resolved yet';
     const lines = [
       header,

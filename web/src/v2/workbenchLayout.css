@@ -798,9 +798,9 @@
 #app .toolbar-row > .city3d-bar[hidden] {
   display: none;
 }
-/* The bar of the tilted map takes the room of "Advanced", "Reset" and the measure tool (a 2D tool, disabled while
-   tilted). */
-#app .toolbar-row:has(> #world-bar:not([hidden])) :is(#map-advanced-open, #settings-reset, #measure-tool) {
+/* The bar of the tilted map takes the room of "Reset" and the measure tool (a 2D tool, disabled while tilted). The
+   style's Advanced gear stays beside the style menu. */
+#app .toolbar-row:has(> #world-bar:not([hidden])) :is(#settings-reset, #measure-tool) {
   display: none;
 }
 /* Keep both distance ranges and PNG in the 1600 px tilted row. The select retains its accessible navigation label. */
@@ -883,8 +883,91 @@
   }
 }
 
-#map-advanced-open {
+#settings-reset {
   margin-inline-start: auto;
+}
+/* The gear of the style's advanced options, beside the style menu. */
+#app .style-control > .style-advanced-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  min-width: 28px;
+}
+#app .style-advanced-open[aria-expanded='true'] {
+  border-color: var(--gold);
+  background: #dcb86f22;
+}
+/* Quality and building detail, in place of the former building detail box. */
+.quality-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quality-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+.quality-field select {
+  font-size: 11px;
+  padding: 5px;
+}
+.style-studio-card h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 4px;
+  font-size: 11px;
+  color: var(--gold);
+}
+.style-studio-current {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+.style-studio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.style-studio-row input[type='text'] {
+  flex: 1;
+  min-width: 120px;
+}
+.style-studio-saved {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.style-studio-saved li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.style-studio-saved li > span {
+  flex: 1;
+}
+.style-studio-saved li.style-studio-active > span {
+  color: var(--gold);
+}
+.style-studio-param {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  margin: 3px 0;
+}
+.style-studio-param input[type='number'] {
+  width: 90px;
+}
+.style-studio-param input.style-studio-changed {
+  outline: 1px solid var(--gold);
 }
 .workbench-advanced > header > #capture3d {
   margin-inline-start: auto;

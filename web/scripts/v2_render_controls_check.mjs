@@ -70,13 +70,14 @@ try {
   };
   const original = await exportProject();
   assert.equal(!!original.settings.appearance.textured, false);
-  const roof = page.locator('.toolbar-row #roof-display');
-  assert.equal(await page.locator('#roof-display').count(), 1);
-  assert(await roof.isVisible());
-  assert.equal(await roof.inputValue(), 'v2');
-  assert.deepEqual(await roof.locator('option').evaluateAll(options => options.map(option => option.value)), ['minimal', 'flat', 'v2', 'v1', 'crafted']);
-  assert.equal(await roof.locator('option[value=crafted]').textContent(), 'extra');
-  assert.equal(await roof.locator('option[value=v1]').textContent(), 'high*');
+  // Quality (Auto/Full/Light) and the building detail it owns replace the former building detail box.
+  const quality = page.locator('.toolbar-row #display-quality'),
+    detail = page.locator('.toolbar-row #building-detail');
+  assert(await quality.isVisible());
+  assert.deepEqual(await quality.locator('option').evaluateAll(options => options.map(option => option.value)), ['auto', 'full', 'light']);
+  assert.equal(await detail.inputValue(), 'v2');
+  assert.deepEqual(await detail.locator('option').evaluateAll(options => options.map(option => option.value)), ['minimal', 'flat', 'v2', 'crafted']);
+  assert(await page.locator('.style-control > #map-advanced-open').isVisible(), 'the style gear sits beside the style menu');
   assert(
     await page.evaluate(() => {
       const style = document.querySelector('#map-style'),
@@ -91,7 +92,7 @@ try {
     'the spinner reserves space in the toolbar',
   );
   const advanced = page.locator('.view-strip > .workbench-advanced');
-  const flags = ['appearance.composition.ground.contours', 'appearance.composition.networks.roads.visible', 'appearance.composition.text.visible', 'appearance.composition.buildings.visible'];
+  const flags = ['appearance.composition.networks.roads.visible', 'appearance.composition.buildings.visible'];
   for (const path of ['appearance.composition.networks.water.visible', 'appearance.composition.networks.water.look', 'appearance.composition.networks.roads.look', 'appearance.city.plan']) {
     assert.equal(await page.locator(`[data-setting-path="${path}"]`).count(), 0);
   }
@@ -112,14 +113,21 @@ try {
   assert.deepEqual((await exportProject()).settings, original.settings, 'opening Advanced is read-only');
   for (const path of flags) assert(await page.locator(`.toolbar-row [data-setting-path="${path}"]`).isVisible());
   assert(await page.evaluate(paths => paths.every((path, i) => window.sharedFlags[i] === document.querySelector(`[data-setting-path="${path}"]`)), flags));
-  await roof.selectOption('crafted');
-  assert.equal((await exportProject()).settings.appearance.composition.buildings.roof, 'crafted');
-  await roof.selectOption('v1');
+  // The detail level is this browser's choice, never the project's; roof edges are a style option.
+  await detail.selectOption('crafted');
+  assert.equal((await exportProject()).settings.appearance.composition.buildings.roof, undefined);
+  await quality.selectOption('light');
+  assert(await detail.isDisabled());
+  await quality.selectOption('auto');
+  const preset = await page.locator('#map-style').inputValue();
+  await page.locator('#map-advanced-open').click();
+  await advanced.locator('[data-setting-path="appearance.composition.buildings.edges"]').check();
+  await page.keyboard.press('Escape');
   const edged = await exportProject();
-  assert.equal(edged.settings.appearance.composition.preset, 'custom');
-  assert.equal(edged.settings.appearance.composition.buildings.roof, 'v1');
+  assert.equal(edged.settings.appearance.composition.preset, preset, 'a change keeps the style name');
+  assert.equal(edged.settings.appearance.composition.buildings.edges, true);
+  assert.match(await page.locator('#map-style option:checked').evaluate(option => option.label), / \*$/);
   await page.locator('#map-style').selectOption('satellite');
-  await page.waitForFunction(() => document.querySelector('#roof-display').value === 'v2');
   assert.equal(await page.locator('#road-display').count(), 0);
   await page.locator('#map-advanced-open').click();
   assert(await advanced.locator('[data-render-pass=ground] > .render-pass-options').isVisible());

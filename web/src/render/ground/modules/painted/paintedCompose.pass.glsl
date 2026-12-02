@@ -7,6 +7,7 @@ void main() {
   waterSiteUnpack(tWater0(), tWater1(), s, m);
   WaterFresh w = waterFreshUnpack(tFresh0(), tFresh1(), tFresh2());
   uvec4 i = tIce0();
-  m = paintedCompose(at, fp, s, m, w, vec4(unpackHalf2x16(i.x), unpackHalf2x16(i.y)));
+  uvec4 c = tPcrown0();
+  m = paintedCompose(at, fp, s, m, w, vec4(unpackHalf2x16(i.x), unpackHalf2x16(i.y)), vec4(unpackHalf2x16(c.x), unpackHalf2x16(c.y)), uintBitsToFloat(c.z));
   encodeMaterial(m);
 }

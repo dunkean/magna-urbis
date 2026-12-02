@@ -20,7 +20,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
   '.woff2': 'font/woff2', '.txt': 'text/plain' };
 const traceCategories = ['blink.user_timing', 'devtools.timeline', 'v8', 'disabled-by-default-v8.cpu_profiler',
   'disabled-by-default-devtools.timeline', 'gpu', 'viz'];
-// Use the same full-viewport framing as the V7 sheet, with app controls hidden.
+// Use the full-viewport framing shared by capture scripts, with app controls hidden.
 const sheetFrame = `
   html, body, #app { width: 100% !important; height: 100% !important; overflow: hidden !important }
   .app-header, .workbench-bar, #sidebar, .mobile-toggle, .map-topbar, .map-bottom, .map-compass,

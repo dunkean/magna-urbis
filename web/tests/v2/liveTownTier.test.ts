@@ -83,6 +83,21 @@ vi.mock('../../src/render/city/live/nightLamps', () => ({
     draw() {}
   },
 }));
+vi.mock('../../src/render/city/live/houseShadows', () => ({
+  LiveHouseShadows: class {
+    bytes = 0;
+    ready() {
+      return true;
+    }
+    step() {
+      return true;
+    }
+    draw() {
+      return { drawCalls: 0, instances: 0 };
+    }
+    drop() {}
+  },
+}));
 vi.mock('../../src/render/world/buildingsGrain', () => ({
   CoverGrainTexture: class {
     texture = undefined;

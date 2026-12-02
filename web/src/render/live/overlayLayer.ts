@@ -16,6 +16,11 @@ import { beyond, covers, meets, type Band, type MutablePart, type OverlayHost, t
 
 export type { OverlayBand, OverlayPlan } from './overlayTypes';
 
+export interface LiveOverlayLayer extends LiveLayer {
+  /** The next edge needs preparation before spending this slice on ground refinement. */
+  needsPanCoverage?(frame: LiveFrame): boolean;
+}
+
 /** View scale over recorded scale (or its inverse) from which a region is shown by its snapshots. Inside it the
  * lists are replayed at rest. During motion, an already prepared snapshot also bounds near-scale replay cost. */
 const SNAPSHOT_RATIO = 1.5;
@@ -23,7 +28,7 @@ const SNAPSHOT_RATIO = 1.5;
 const WARM_SLICE_MS = 8;
 const NOTHING: DisplayList = { width: 0, height: 0, ops: [], stats: { calls: 0, ops: 0, paths: 0, sprites: 0, recordMs: 0 } };
 
-export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost): LiveLayer | undefined {
+export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost): LiveOverlayLayer | undefined {
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
   /** Latched until context loss: a replay, program or bake failure leaves the layer on its stand-in. */
@@ -104,6 +109,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     isolated: true,
     drape: drape.source,
     failure: () => failed,
+    needsPanCoverage: frame => !failed && recording.needsPanCoverage(frame),
     submittedWork: () => inkSubmitted || vectorSubmission(gl) !== beforeWork,
     ready(frame: LiveFrame): boolean {
       const r = retained.shown;

@@ -283,7 +283,7 @@ describe('roofs in volume', () => {
     const shades = new Set(Array.from({ length: 12 }, (_, i) => planBuildingColors({ ...item, id: `house-${i}` }, palette).roof));
     expect(shades.size).toBeGreaterThan(3);
     for (const sign of [-1, 1]) {
-      const frame = roofFrame({ palette, mpp: 0.42, dpr: 1, diagnostic: 'none', roof: 'v1', sun: { direction: [sign * 0.8, 0, 0.6], fill: [-sign * 0.6, 0, 0.8], strength: 1 } });
+      const frame = roofFrame({ palette, mpp: 0.42, dpr: 1, diagnostic: 'none', roof: 'v2', sun: { direction: [sign * 0.8, 0, 0.6], fill: [-sign * 0.6, 0, 0.8], strength: 1 } });
       const pan = (x: number) => volumeRoofPaint(frame, item, { normal: [x, 0, 0.8], cover: 'tile', wall: 'brick', tone: 0.37 });
       expect(pan(sign * 0.6)).toMatchObject({ gain: 1, family: 1 });
       expect((rgb(pan(sign * 0.6).color) >> 16) - (rgb(pan(-sign * 0.6).color) >> 16)).toBeGreaterThan(20);

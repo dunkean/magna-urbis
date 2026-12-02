@@ -396,7 +396,7 @@ try {
   await capture(page, 'large-town-houses');
   const countBeforeBackground = await port.frame.evaluate(() => window.__cityGenerations);
   await port.frame.locator('#detailed').click();
-  await port.frame.locator('html[data-tier="houses"][data-detail-style="satellite-light"][data-detail="ready"]').waitFor({ timeout: 120000 });
+  await port.frame.locator('html[data-tier="houses"][data-detail-style="satellite"][data-detail="ready"]').waitFor({ timeout: 120000 });
   assert.equal(await port.frame.evaluate(() => window.__cityGenerations), countBeforeBackground);
 
   // Verify the iframe can open the actual studio, preserving its source data and locale.

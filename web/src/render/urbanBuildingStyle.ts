@@ -15,6 +15,8 @@ export interface UrbanBuildingAppearance {
   /** Volume looks have continuous roof and wall paint without cartographic outlines. */
   smoothRoofs?: boolean;
   roof?: RoofMode;
+  /** Ink along the roof edges and pans (the painted outline look), at any detail level. */
+  edges?: boolean;
   ambience?: 'day' | 'night';
   /** Underdark: the culture colours under the cave light (caveRoof), no night ink. */ cave?: boolean;
   /** Lamp visibility is independent of the cave's permanent darkness. */ lightsOn?: boolean;

@@ -8,6 +8,7 @@ import { LIVE_CONTEXT_ATTRIBUTES, LIVE_LAYER_ORDER, resetLiveState, type LiveFra
 import { createGpuTimer } from './gpuTimer';
 import { createIsolatedGroup, type GroupTarget } from './isolatedGroup';
 import { liveStats, noteLiveUnit, pushSample } from './liveStats';
+import type { LiveOverlayLayer } from './overlayLayer';
 import { createRasterQuad, uploadFurniture, type RasterQuad } from './rasterQuad';
 import { SOFTWARE_GL } from '../softwareGl';
 import type { View } from '../view';
@@ -34,6 +35,7 @@ const WORK_MOVING_MS = 3,
   WORK_VISIBLE_MS = 14;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
+const PAN_WORK_ORDER: readonly LiveLayerName[] = ['overlay', ...LIVE_LAYER_ORDER.filter(name => name !== 'overlay')];
 /** A moving frame newer than this means the per-frame slices own the work: idle callbacks stay out of the gesture. */
 const GESTURE_MS = 120;
 
@@ -133,7 +135,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     lost = gl.isContextLost(),
     paused = false,
     paper = '';
-  const layers: Partial<Record<LiveLayerName, LiveLayer>> = {};
+  const layers: Partial<Record<LiveLayerName, LiveLayer>> & { overlay?: LiveOverlayLayer } = {};
   const layerFailures: Partial<Record<LiveLayerName, GpuStageError>> = {};
   const shown: Record<LiveLayerName, boolean> = { ground: true, water: true, overlay: true, stamps: true, city: true, buildings: true, trees: true, banks: true, cave: true, text: true };
   const states = {} as Record<LiveLayerName, LiveLayerState>;
@@ -427,7 +429,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     return pending && !workFailure;
   };
-  /** One slice of preparation, ground first. True while more is pending. */
+  /** One slice of preparation. Ground coverage goes first, then an imminent overlay edge before ground refinement. */
   /** `refine` false (a moving view behind the display's pace): the ground, whose work only sharpens what is already
    * shown, gets a small budget; the other layers' work is what keeps
    * their frames cheap (a snapshot, a baked prefix) and goes on. */
@@ -444,9 +446,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());
     if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= !layers[name]?.tiltOnly && !!stats.pending[name];
-    for (let i = 0; i < LIVE_LAYER_ORDER.length; i++) {
-      const name = LIVE_LAYER_ORDER[i],
-        layer = layers[name];
+    const workOrder = last?.moving && !last.camera.tilted && states.ground.ready && layers.overlay?.needsPanCoverage?.(last) ? PAN_WORK_ORDER : LIVE_LAYER_ORDER;
+    for (const name of workOrder) {
+      const layer = layers[name];
       if (!layer?.work || (last?.refineAtRest === false && !last.moving && !last.camera.tilted && layer.tiltOnly)) {
         stats.pending[name] = false;
         continue;
@@ -456,7 +458,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         pending ||= !!stats.pending[name];
         continue;
       }
-      const left = (behind > 0 ? behind : i === 0 && (othersPending || drapePending) ? budgetMs * GROUND_SHARE : budgetMs) - (performance.now() - started);
+      const left = (behind > 0 ? behind : name === 'ground' && (othersPending || drapePending) ? budgetMs * GROUND_SHARE : budgetMs) - (performance.now() - started);
       // Out of time: its answer is unknown, so the loop comes back for it.
       if (left <= 0.2) {
         stats.pending[name] = true;

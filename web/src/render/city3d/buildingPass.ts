@@ -369,7 +369,7 @@ export class UrbanBuildingPass {
   }
   private prepare(sector: Sector, overview: boolean, featureLod?: BuildingFeatureLod, yardLevel?: number): void {
     this.release(sector);
-    const paint = { appearance: this.appearance, roofInk: this.appearance.roof === 'v1', materials: this.source?.materials ?? [], snowAltitudes: this.snowAltitudes };
+    const paint = { appearance: this.appearance, roofInk: !!this.appearance.edges, materials: this.source?.materials ?? [], snowAltitudes: this.snowAltitudes };
     const batches: Batch[] = [];
     for (const built of buildingBatches(
       sector.entries.map(e => this.drawBuilding(e.building)),
@@ -494,7 +494,7 @@ export class UrbanBuildingPass {
   }
   /** Draws the batches of the shown sectors (flat or textured program). */
   protected roofInkDpr(frame: BuildingFrame): number {
-    return this.appearance.roof === 'v1' ? (frame.dpr ?? 1) : 0;
+    return this.appearance.edges ? (frame.dpr ?? 1) : 0;
   }
   private drawBuilding(building: Building3dVisual): Building3dVisual {
     return this.appearance.roof === 'minimal' ? buildingBox(building, true) : building;

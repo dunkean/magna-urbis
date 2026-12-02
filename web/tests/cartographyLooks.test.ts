@@ -18,7 +18,7 @@ import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { buildScene, type Scene } from '../src/render/scene';
 import type { RoadLook } from '../src/render/composition';
-import { setDisplayAppearanceQuality } from '../src/render/displayQuality';
+import { setDisplayQualityPreference } from '../src/render/displayQuality';
 import { forestLandPaint } from '../src/render/landuseForestTone';
 
 vi.mock('../src/render/live/overlayLayer', () => ({ createOverlayLayer: vi.fn(() => ({ dispose() {} })) }));
@@ -54,7 +54,7 @@ it('fills the light overlay forest and reuses each ownership-specific backdrop',
   const { canvas, log, reset } = mockCanvas(512, 512);
   const terrain = vi.fn((_world, _palette, _groundWoods: boolean) => null);
   let groundWoods = false;
-  setDisplayAppearanceQuality('light');
+  setDisplayQualityPreference('light');
   const overlay = createCanvasRenderer(canvas as CanvasLike, world, 'parchment', { raster: false, transparentBackground: true, Path2D: MockPath2D as unknown as new () => Path2D, terrain, groundTrees: () => groundWoods });
   try {
     const view = { cx: 256, cy: 256, scale: 1 };
@@ -72,7 +72,7 @@ it('fills the light overlay forest and reuses each ownership-specific backdrop',
     expect(terrain.mock.calls.map(([, , owned]) => owned)).toEqual([false, true]);
   } finally {
     overlay.dispose();
-    setDisplayAppearanceQuality('full');
+    setDisplayQualityPreference('auto');
   }
 });
 it('keeps the V2 overlay renderer and scene through a change of road colours', async () => {

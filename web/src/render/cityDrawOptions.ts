@@ -18,9 +18,9 @@ export function volumeTownBuildings(a: ResolvedAppearance | undefined): boolean 
   return !STYLE_SPECS[a.composition.recipe.ground.look].flatTown;
 }
 
-/** Survey plans retain their ink; V1 alone outlines the pans of a volume roof. */
+/** Survey plans retain their ink; roof edges alone outline the pans of a volume roof. */
 export function smoothTownBuildings(a: ResolvedAppearance | undefined): boolean {
-  return volumeTownBuildings(a) && a!.composition.buildings.roof !== 'v1';
+  return volumeTownBuildings(a) && !a!.composition.buildings.edges;
 }
 
 /** Building appearance of a frame: V2 colours (night tables included), style and diagnostic of the city component. */
@@ -37,6 +37,7 @@ export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { s
     style: over.style ?? city.buildingStyle,
     smoothRoofs: smoothTownBuildings(appearance),
     roof: appearance.composition.buildings.roof,
+    edges: appearance.composition.buildings.edges,
     diagnostic: city.diagnostic,
     nightInk: over.nightInk ?? !!palette.engravedPlan,
     ...(palette.stoneWall && { stoneWall: palette.stoneWall }),

@@ -431,13 +431,23 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       // asked again later, as other owners give memory back.
       if (refused !== 'budget') pageCeiling = pages.refinementPages;
     }
+    // The slot of an evictable tile. Kept: the root, what the last frame drew or the current plan holds, and the
+    // coarse tiers every view falls back on (a zoom out shows them while its own tier bakes; evicted, it would show the
+    // root's blur). Among the others: tiles of an older generation first, then tiles too fine for the view (left by a
+    // zoom in), then the least recently drawn, the finer first.
+    const coarseKept = pages.refinementPages >= 4 ? 2 : 1;
     let victim: Tile | undefined,
-      victimKey = 0;
+      victimKey = 0,
+      victimRank = Infinity;
     for (const [key, tile] of tiles) {
       if (tile.tier === 0 || tile.used >= stamp) continue;
-      if (!victim || tile.used < victim.used) {
+      const stale = tile.generation !== generation;
+      if (!stale && tile.tier <= coarseKept) continue;
+      const rank = stale ? 0 : heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
+      if (rank < victimRank || (rank === victimRank && (tile.used < victim!.used || (tile.used === victim!.used && tile.tier > victim!.tier)))) {
         victim = tile;
         victimKey = key;
+        victimRank = rank;
       }
     }
     if (!victim) return -1;

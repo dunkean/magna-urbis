@@ -52,7 +52,7 @@ export function captureDecorData(
 ): Decor {
   if (t.hydrologyError) throw new Error(`Cannot export decor: ${t.hydrologyError}`);
   // `planning`: planning grid of the file, finer than the physical source if asked (interpolated heights,
-  // water and river masks drawn from the vector network at that cell; v7 sheets use 1024 as the city decors did).
+  // water and river masks drawn from the vector network at that cell; the debug grid uses 1024).
   const raster = { ...settlementRaster(t, extra.planning ?? 1024, extra.planning !== undefined), geometry: terrainGeography(t) },
     h = settings.hydrology ?? DEFAULT_HYDROLOGY;
   const rawWaterSvg = t.water

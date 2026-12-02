@@ -417,6 +417,39 @@ describe('live material ground', () => {
     expect(rootBaked.mock.calls.map(call => call[0])).toEqual([1]);
   });
 
+  it('keeps the coarse tiers a zoom out falls back on when a deep zoom in fills the slots', () => {
+    (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics = true;
+    try {
+      const { gl, frame, layer } = fixture();
+      const at = (scale: number, cx = 512, cy = 512): LiveFrame => ({ ...frame, view: { cx, cy, scale }, worldToPixel: [scale, scale, 300 - cx * scale, 300 - cy * scale] });
+      const settle = (view: LiveFrame, rounds = 6) => {
+        for (let i = 0; i < rounds; i++) {
+          layer.work!(100, view);
+          layer.draw(view);
+        }
+      };
+      // One refinement page: 16 slots.
+      gpuContext(gl).ledger.limit = 1;
+      const overview = at(0.6);
+      settle(overview);
+      expect(layer.stats!().otherTier).toBe(0);
+      // Deep zooms at several places evict whatever is least recently drawn.
+      for (const [cx, cy] of [
+        [200, 200],
+        [800, 300],
+        [300, 800],
+        [850, 850],
+      ])
+        settle(at(8, cx, cy), 8);
+      // Back to the overview without any bake: its tiles are all still there.
+      layer.draw(overview);
+      expect(layer.stats!().tier).toBe(1);
+      expect(layer.stats!().otherTier).toBe(0);
+    } finally {
+      delete (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics;
+    }
+  });
+
   it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {
     const { frame, layer, work } = fixture();
     const at = (scale: number): LiveFrame => ({ ...frame, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });

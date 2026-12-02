@@ -1,9 +1,8 @@
-import { GROUND_STYLES, lightPresetSpec, basePresetSpec, STYLE_SPECS } from '../render/style';
+import { GROUND_STYLES, STYLE_SPECS } from '../render/style';
 import { SEASON_CALENDAR_FIELDS } from '../../../rust/bridge/terrainRenderV2Zones';
 import { DIAGNOSTICS } from '../render/displayDiagnostics';
 import { POTENTIAL_IDS } from '../../../rust/bridge/resources';
 import { COAST_WAVES_DEFAULT, DEFAULT_CROWN_DETAIL, PRESET_IDS, STYLE_IDS, groundVariants, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
-import { DEFAULT_ROOF_MODE, type RoofMode } from '../render/roofMode';
 import { UNDERDARK_CAVERN_DEFAULTS } from '../render/underdarkCavern';
 import { TEXT_GROUPS, NAME_LEVELS, nameLevelValue, DEFAULT_TEXT, type TextGroup, type NameLevel } from '../render/textLayer';
 import { type TerrainStyle } from '../render/terrainStyle';
@@ -72,7 +71,7 @@ export const limitationText: Record<string, string> = {
 };
 // Level 1 and 2: every row writes appearance.composition (render/composition.ts) and nothing else.
 export const STYLE_ENTRIES = STYLE_IDS.map(id => [id, ...STYLE_SPECS[id].label] as const);
-const PRESET_ENTRIES = [...PRESET_IDS.filter(id => !isHiddenPreset(id)).map(id => [id, ...(lightPresetSpec(id) ?? basePresetSpec(id))!.label] as const), ['custom', 'Custom', 'Personnalisé']] as const;
+const PRESET_ENTRIES = PRESET_IDS.filter(id => !isHiddenPreset(id)).map(id => [id, ...STYLE_SPECS[id].label] as const);
 /** Options of the preset selects (English labels, translated by the shared messages). */
 export const PRESET_OPTIONS: readonly { value: string; label: string }[] = PRESET_ENTRIES.map(([value, en]) => ({ value, label: en }));
 const semanticEntries = [
@@ -81,7 +80,6 @@ const semanticEntries = [
   ['categorical', 'Category colours', 'Couleurs par catégorie'],
   ['outlines', 'Outline only', 'Contours seuls'],
 ] as const;
-const BUILDING_DETAIL_LABELS: Record<RoofMode, string> = { minimal: 'low', flat: 'medium', v2: 'high', v1: 'high*', crafted: 'extra' };
 export const variantLabel = (id: TerrainStyle): readonly [string, string] => {
   const spec = GROUND_STYLES[id];
   const label = spec?.definition.label ?? id;
@@ -187,18 +185,8 @@ export const compositionFields: Record<string, ParameterField> = Object.fromEntr
     flag('composition.buildings.parcels', 'Parcels', 'Parcelles'),
     flag('composition.buildings.visible', 'Houses', 'Maisons'),
     {
-      ...choice(
-        'composition.buildings.roof',
-        'Buildings',
-        'Bâtiments',
-        Object.entries(BUILDING_DETAIL_LABELS).map(([mode, label]) => [mode, label, label] as const),
-      ),
-      id: 'roof-display',
-      defaultValue: DEFAULT_ROOF_MODE,
-      help: copy(
-        'low uses flat-topped blocks. medium keeps roof slopes and shading on plain surfaces. high uses 3D shading. high* traces roof edges. extra adds regional entrances, roof details and materials, visible up close in 3D.',
-        'low affiche des volumes à toit plat. medium conserve les pentes et l’ombrage sur des surfaces unies. high utilise l’ombrage 3D. high* trace les arêtes des toits. extra ajoute des entrées, des détails de toiture et des matériaux propres à chaque culture, visibles de près en 3D.',
-      ),
+      ...flag('composition.buildings.edges', 'Roof edges', 'Arêtes des toits'),
+      help: copy('Inks the roof edges and pans, the painted outline look, at any building detail (the detail level is in Quality).', 'Encre les arêtes et les pans des toits, l’aspect contour peint, quel que soit le détail des bâtiments (le niveau de détail est dans Qualité).'),
       helpDisplay: 'tooltip' as const,
     },
     choice('composition.buildings.look', 'Building look', 'Aspect des bâtiments', [
@@ -262,7 +250,7 @@ export const RENDER_COMPOSITION_ROWS: Record<RenderSection, readonly string[]> =
   ],
   roads: ['composition.networks.roads.visible', 'composition.networks.roads.emphasis'],
   water: ['composition.networks.water.waves'],
-  buildings: ['composition.buildings.visible', 'composition.buildings.districts', 'composition.buildings.blocks', 'composition.buildings.parcels', 'composition.buildings.roof', 'composition.buildings.look'],
+  buildings: ['composition.buildings.visible', 'composition.buildings.districts', 'composition.buildings.blocks', 'composition.buildings.parcels', 'composition.buildings.edges', 'composition.buildings.look'],
   text: [
     'composition.text.visible',
     'composition.text.amount',
@@ -282,16 +270,15 @@ export const LANDUSE_CLASS_ROWS = LAND_KINDS.map(kind => `composition.landuse.cl
 
 /** Pure recipe edit, shared by every appearance panel. */
 export function writeCompositionField(recipe: CompositionRecipe, key: string, value: unknown): CompositionRecipe {
-  if (key === 'preset') return value === 'custom' ? recipe : presetComposition(value as PresetId);
+  if (key === 'preset') return presetComposition(value as PresetId);
   if (key === 'ground.look') {
     const look = value as StyleId;
     return withGroundVariant(recipe, groundVariants(look)[0], look);
   }
   if (key === 'ground.variant') return withGroundVariant(recipe, value as TerrainStyle);
+  // Any other change keeps the preset's name: the menu adds a star (styleChanged), the scene never counts.
   const next = structuredClone(recipe);
   writeSettingPath(next, key, value);
-  // The effects (season, ambience, lighting) are the scene, kept across a preset switch: changing them leaves the preset.
-  if (!key.startsWith('effects.')) next.preset = 'custom';
   return next;
 }
 export const LIMITATION_ROW: Record<Limitation['pass'], string> = {

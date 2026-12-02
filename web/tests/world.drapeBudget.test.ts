@@ -89,12 +89,15 @@ function drapeGl() {
     FRAMEBUFFER_COMPLETE: 0x8cd5,
     FRAMEBUFFER: 0x8d40,
     READ_FRAMEBUFFER: 0x8ca8,
+    COLOR_BUFFER_BIT: 0x4000,
+    DEPTH_BUFFER_BIT: 0x0100,
     DEPTH_TEST: 0x0b71,
     STENCIL_TEST: 0x0b90,
     BLEND: 0x0be2,
     POLYGON_OFFSET_FILL: 0x8037,
     LESS: 0x0201,
     LEQUAL: 0x0203,
+    TEXTURE0: 0x84c0,
     TEXTURE_2D_ARRAY: 0x8c1a,
     canvas: { addEventListener: (_type: string, listener: () => void) => loss.push(listener) },
     getError: vi.fn(() => 0),
@@ -102,7 +105,7 @@ function drapeGl() {
     isContextLost: () => false,
     getExtension: () => null,
     getProgramParameter: () => true,
-    getUniformLocation: () => ({}),
+    getUniformLocation: (_: unknown, name: string) => name,
     createTexture: () => ({}),
     createFramebuffer: () => ({}),
     createRenderbuffer: () => ({}),
@@ -113,6 +116,8 @@ function drapeGl() {
     checkFramebufferStatus: vi.fn(() => 0x8cd5),
     texStorage3D: vi.fn(),
     texSubImage2D: vi.fn(),
+    uniform3f: vi.fn(),
+    uniform4f: vi.fn(),
     deleteTexture: vi.fn(),
     copyTexSubImage3D: vi.fn(),
     bindVertexArray: vi.fn(),
@@ -291,6 +296,31 @@ it('keeps charged terrain height storage until its replacement uploads, then rel
   draped.dispose();
   draped.dispose();
   expect(ledger.used()).toBe(0);
+});
+
+it('draws the configured mesh relief and casts shadows at the natural terrain scale', () => {
+  const { gl, state } = drapeGl();
+  const tiles: DrapeTiles = {
+    tilePixels: TILE,
+    mapSize: () => MAP,
+    finestTier: () => 0,
+    revision: () => 0,
+    begin() {},
+    resolve: (_tier, _ix, _iy, _wanted, _priority, tile) => {
+      Object.assign(tile, { page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
+      return true;
+    },
+    pageCount: () => 1,
+    page: () => ({}),
+  };
+  const draped = new DrapedGround(gl, tiles);
+  const heights = new TerrainHeights(new Float32Array(4).fill(20), 2, MAP, 0, 3);
+  const { frame } = requests(center, 1600, 1000, 1, 'full');
+  expect(draped.prepare(heights)).toBe(true);
+  draped.draw(frame, heights, [1, 1, 1], undefined, false, { direction: [0, 0, 1], fill: [0, 0, 1], strength: 1, night: false, heightMin: -20, heightSpan: 100, exaggeration: 2 });
+  expect(state.uniform4f).toHaveBeenCalledWith('uGrid', 2 / MAP, 2, 0, 3 * frame.camera.rise);
+  expect(state.uniform3f).toHaveBeenCalledWith('uMaterialRelief', -20, 100, 1);
+  draped.dispose();
 });
 
 it.each(['buildings', 'trees', 'banks'] as const)('reports a %s draw failure after restoring the shared state', name => {

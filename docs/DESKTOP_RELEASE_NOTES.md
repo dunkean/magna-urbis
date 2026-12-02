@@ -3,9 +3,17 @@
 - On Windows desktop, Vulkan speeds up map shader compilation where supported. The app switches to the default graphics backend if Vulkan is unavailable.
 - V2 map styles bake their ground on the GPU with small modular shaders and draw it through a shared WebGL2 compositor. Zooming and panning refine the ground as fast as the former GPU renderer, and Satellite now shows full detail about 2 s after the first display, including on Windows browsers that use Direct3D 11. Browsers without usable WebGL2 show a simplified Canvas 2D map with a visible notice.
 - Tilted views keep shaped ground, roads and buildings aligned on GPUs with smaller texture arrays.
+- Tilted views use natural height differences for terrain shadows, softening overly deep relief shading.
+- 3D forests fill outward from the centre of the tilted view and keep their visible detail steady as nearby stands arrive.
 - Parchment and the other hatched paper styles draw their hill hatching across the whole map instead of only part of it.
+- In Satellite and Painted Satellite, houses cast shadows on the ground that follow the sun, in overhead and tilted views.
 - Parchment and Topographic contour lines stay crisp when you zoom in on the top-down map, including on high-density displays.
 - The Appearance menu includes Painted map in English and Carte peinte in French.
+- A Quality control in the toolbar (Auto, Full, Light) replaces the Buildings box and the Fast styles. Light gives every style its flat display, with box buildings and no modelled trees. Auto follows the device's performance level. Its Detail choice sets the building detail from Low to Extra.
+- Roof edges are a separate style option and can be combined with any building detail.
+- The style menu keeps the style's name and adds a star (Satellite *) after you change it; season, time of day and lighting do not count as changes. Each style remembers your changes, and choosing the style in use again resets it.
+- The gear beside the style menu opens the advanced style options again, in 2D and 3D. You can save the current look as your own style, which appears in the style menu, or export and import it as a file. The options also include paper and Painted map ground colours and textures, biome variations, and a Dataviz section for Satellite data channels and diagnostic overlays.
+- Roads and other map markings stay visible at the edges as you pan the Painted map.
 - Underdark rivers follow their channels and bends without painting water bands across cavern floors.
 - Pitched roofs follow the actual walls on diagonal streets and irregular lots. Adjoining wings share roof valleys, and chimneys no longer draw seams across an unbroken slope.
 - Where a lot has room, detached town houses can face the street with their long or short side, with the mix guided by local building traditions.

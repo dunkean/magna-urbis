@@ -1,8 +1,8 @@
-/** The page side of the performance level. Every start follows it with its display quality and pixel ratio; the
- * untouched default recipe also swaps preset (machineDefaultPreset: Minimal, or the fast Satellite/Parchment at
- * Economy). That swap is never saved (the autosave keeps the user's composition) and is undone once the level recovers.
+/** The page side of the performance level. Every start follows it with its display quality (Economy: Light) and pixel
+ * ratio; at Minimal the untouched default recipe also swaps to the Minimal preset (machineDefaultPreset). That swap is
+ * never saved (the autosave keeps the user's composition) and is undone once the level recovers.
  */
-import { basePresetSpec, lightPresetSpec } from '../../render/style';
+import { basePresetSpec } from '../../render/style';
 import type { PageState, PageActions } from './contract';
 import type { V2Settings } from '../contracts';
 import { machineStyleProtected, protectMachineStyle, onMachineDecision, reportMachineGpuLoss, claimPerformancePreference, machineDefaultPreset, type MachineDecision } from '../machineTier';
@@ -11,8 +11,8 @@ import { choosePerformance, performanceKnobs } from '../machineView';
 import { showMachineNotice } from '../machineNotice';
 import { currentComposition } from '../renderControls';
 import { defaultSettings } from '../settings';
-import { presetComposition, type CompositionRecipe, type PresetId } from '../../render/composition';
-import { setDisplayAppearanceQuality, setDisplayPixelRatioCap, setDisplayQualityPolicy } from '../../render/displayQuality';
+import { presetComposition, styleChanged, type CompositionRecipe, type PresetId } from '../../render/composition';
+import { setDisplayPixelRatioCap, setDisplayQualityPolicy } from '../../render/displayQuality';
 
 /** Mounted before the machine inspection publishes, on every start including links and tests. */
 export function mountPerformancePolicy(): void {
@@ -50,13 +50,13 @@ export function persistedSettings(settings: V2Settings): V2Settings {
   return full && settings.appearance ? { ...settings, appearance: { ...settings.appearance, composition: full } } : settings;
 }
 
-/** One-shot, on the first fresh start with performance levels: older saves persisted a machine-chosen Minimal or fast
- * preset; give it back its full style. */
+/** One-shot, on the first fresh start with performance levels: older saves persisted a machine-chosen Minimal preset;
+ * give it back its full style. */
 export function repairMachinePreset(settings: V2Settings): void {
   if (!claimPerformancePreference()) return;
   const composition = settings.appearance?.composition,
     preset = composition?.preset;
-  const fullPreset = lightPresetSpec(preset)?.look ?? (basePresetSpec(preset)?.machineFallback ? ((defaultSettings().appearance?.composition?.preset ?? 'satellite') as PresetId) : undefined);
+  const fullPreset = basePresetSpec(preset)?.machineFallback ? ((defaultSettings().appearance?.composition?.preset ?? 'satellite') as PresetId) : undefined;
   if (!composition || !fullPreset) return;
   const full = presetComposition(fullPreset);
   keepSceneClock(full, composition);
@@ -69,7 +69,6 @@ export function mountMachineDefault(state: PageState, actions: PageActions, choi
   const show = (composition: CompositionRecipe): void => {
     settings.appearance ??= { style: settings.options.style };
     settings.appearance.composition = composition;
-    setDisplayAppearanceQuality(composition.quality ?? 'full');
     actions.syncDisplayWidgets();
     state.renderControls.sync();
     void actions.refreshAppearance();
@@ -103,12 +102,13 @@ export function mountMachineDefault(state: PageState, actions: PageActions, choi
     // A picked style, a loaded project or a restored autosave protects the recipe: its composition is the user's.
     if (machineStyleProtected() || state.settings !== settings) return;
     const full = standing(settings) ?? structuredClone(currentComposition(settings)),
-      preset = full.preset === 'custom' ? 'custom' : machineDefaultPreset(next.level, full.preset);
+      // A style changed by hand or a saved style of the user's is theirs: it never stands in for a machine preset.
+      preset = full.named || styleChanged(full, presetComposition(full.preset)) ? full.preset : machineDefaultPreset(next.level, full.preset);
     if (preset === full.preset) return restore();
     if (currentComposition(settings).preset === preset) return;
-    const shown = presetComposition(preset as PresetId);
+    const shown = presetComposition(preset);
     keepSceneClock(shown, full);
-    swap = { settings, full, shown: preset as PresetId };
+    swap = { settings, full, shown: preset };
     show(shown);
   };
   onMachineDecision(apply);

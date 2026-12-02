@@ -37,11 +37,11 @@ import { CITY3D_PLINTH_M } from '../../src/render/city3d/terrainSeat';
 import { city3dScene } from '../../src/render/city3d/scene';
 import { pieceShadow, pieceShadows, pieceVolumes, planRoof, volumeRoof, type MassingPiece } from '../../src/render/cityMassing';
 import { buildingRayDistance, eachBuildingTriangle, type BuildingTriangle } from '../../src/render/urbanBuildingGeometry';
-import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, withCompositionQuality, townPlanSwitches, DEFAULT_CROWN_DETAIL } from '../../src/render/composition';
+import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, styleChanged, townPlanSwitches, DEFAULT_CROWN_DETAIL } from '../../src/render/composition';
 import { crownClumpMode } from '../../src/render/crownClumpAtlas';
 import { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, RENDER_SECTION_FIELDS, compositionMessages, renderControlFields } from '../../src/ui/compositionControls';
 import { passKeys } from '../../src/v2/passes/pass';
-import { DISPLAY_QUALITIES, displayQualityFor, displayQualityUniform, onDisplayQualityChange, setDisplayQualityPreference, setDisplayAppearanceQuality } from '../../src/render/displayQuality';
+import { DISPLAY_QUALITIES, displayQualityFor, displayQualityUniform, onDisplayQualityChange, setDisplayQualityPreference } from '../../src/render/displayQuality';
 import { StepwisePaint } from '../../src/render/stepwisePaint';
 import { STRUCTURE_ROLES } from '../../src/render/groundBlend';
 import { streetColors } from '../../src/render/city/gl/styleTables';
@@ -281,38 +281,33 @@ describe('V2 city generation and display', () => {
       setDisplayQualityPreference('auto');
     }
   });
-  it('lists light presets beside their full versions and changes only their quality', () => {
-    expect(PRESET_OPTIONS.map(o => o.value)).toEqual([...PRESET_IDS.filter(id => !isHiddenPreset(id)), 'custom']);
+  it('lists one entry per style, no Custom, and leaves quality out of the recipe', () => {
+    expect(PRESET_OPTIONS.map(o => o.value)).toEqual(PRESET_IDS.filter(id => !isHiddenPreset(id)));
     expect(compositionMessages[PRESET_OPTIONS.find(o => o.value === 'painted-map')!.label]).toEqual({ en: 'Painted map', fr: 'Carte peinte' });
     for (const base of ['satellite', 'parchment'] as const) {
-      const full = presetComposition(base),
-        light = presetComposition(`${base}-light`);
-      expect(() => validateComposition(light)).not.toThrow();
-      expect(light).toEqual({ ...full, preset: `${base}-light`, quality: 'light' });
-      expect(compositionMessages[PRESET_OPTIONS.find(o => o.value === `${base}-light`)!.label].fr).toContain('Rapide');
-      const customized = { ...full, effects: { ...full.effects, season: 0.8 } };
-      expect(withCompositionQuality(withCompositionQuality(customized, 'light'), 'full')).toEqual(customized);
-      const appearance = { style: 'parchment' as const, composition: light };
-      const live = resolveStyle(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
-      expect(live.quality).toBe('light');
-      expect(resolveStyle(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'export').quality).toBe('full');
-      try {
-        setDisplayQualityPreference('full');
-        setDisplayAppearanceQuality(live.quality);
-        expect([displayQualityUniform(true), displayQualityUniform(false)]).toEqual([1, 0]);
-      } finally {
-        setDisplayAppearanceQuality('full');
-        setDisplayQualityPreference('auto');
-      }
+      const full = presetComposition(base);
+      expect(full).not.toHaveProperty('quality');
+      // The scene never counts as a change of style; a pass does.
+      expect(styleChanged({ ...full, effects: { ...full.effects, season: 0.8, ambience: 'night' } }, full)).toBe(false);
+      expect(styleChanged({ ...full, ground: { ...full.ground, contours: !full.ground.contours } }, full)).toBe(true);
+      const appearance = { style: 'parchment' as const, composition: full };
+      expect(resolveStyle(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d', { effectiveQuality: 'light' }).quality).toBe('light');
+      expect(resolveStyle(appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'export', { effectiveQuality: 'light' }).quality).toBe('full');
+    }
+    try {
+      setDisplayQualityPreference('light');
+      expect([displayQualityUniform(true), displayQualityUniform(false)]).toEqual([1, 0]);
+    } finally {
+      setDisplayQualityPreference('auto');
     }
   });
-  it('keeps the URL quality override above the selected preset and captures above both', async () => {
+  it('keeps the URL quality override above the policy and captures above both', async () => {
     for (const override of ['full', 'light'] as const) {
       vi.resetModules();
       vi.stubGlobal('location', { search: `?quality=${override}` });
       const quality = await import('../../src/render/displayQuality');
       try {
-        quality.setDisplayAppearanceQuality(override === 'full' ? 'light' : 'full');
+        quality.setDisplayQualityPolicy(override === 'full' ? 'light' : 'full');
         expect([quality.displayQualityFor(true), quality.displayQualityFor(false)]).toEqual([override, 'full']);
       } finally {
         vi.unstubAllGlobals();
@@ -473,7 +468,7 @@ describe('V2 city generation and display', () => {
       const c = presetComposition(style),
         satellite = style.startsWith('satellite'),
         roadLook = satellite ? 'rendered' : style.startsWith('parchment') ? 'wash' : 'ink',
-        retained = { ...c, preset: 'custom' as const, networks: { roads: { ...c.networks.roads, visible: false, look: 'natural', surface: 'plan' }, water: { ...c.networks.water, visible: false, look: 'wash' } } };
+        retained = { ...c, networks: { roads: { ...c.networks.roads, visible: false, look: 'natural', surface: 'plan' }, water: { ...c.networks.water, visible: false, look: 'wash' } } };
       expect(() => validateComposition(retained)).not.toThrow();
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: retained }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
@@ -492,7 +487,7 @@ describe('V2 city generation and display', () => {
   });
 
   it('uses the same softer shadows for both satellite ground styles', () => {
-    const fast = presetComposition('satellite-light');
+    const fast = presetComposition('satellite');
     fast.ground.variant = 'render3d';
     for (const composition of [fast, presetComposition('satellite-2')]) {
       const r = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
@@ -505,7 +500,7 @@ describe('V2 city generation and display', () => {
   });
 
   it('uses the same unoutlined roof appearance for volume recipes in plan, tilt and export', () => {
-    for (const style of ['satellite', 'satellite-light', 'satellite-2', 'parchment', 'atlas', 'cadastre', 'topographic', 'white', 'minimal'] as const) {
+    for (const style of ['satellite', 'satellite-2', 'parchment', 'atlas', 'cadastre', 'topographic', 'white', 'minimal'] as const) {
       const smooth = !['cadastre', 'topographic', 'white', 'minimal'].includes(style);
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
@@ -514,35 +509,31 @@ describe('V2 city generation and display', () => {
     }
   });
 
-  it('shares the roof choice across map and 3D hosts and invalidates the city appearance', () => {
+  it('shares the detail level and roof edges across map and 3D hosts and invalidates the city appearance', () => {
     expect(ROOF_MODES).toContain('crafted');
     for (const target of ['view2d', 'view3d', 'export'] as const) {
       const keys = new Set<string>();
-      for (const roof of ROOF_MODES) {
-        const composition = presetComposition('satellite');
-        composition.buildings.roof = roof;
-        const r = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
-        expect(cityBuildingAppearance(r).roof).toBe(roof);
-        expect(volumeTownBuildings(r), `${roof} keeps GPU volume ownership`).toBe(true);
-        expect(cityBuildingAppearance(r).smoothRoofs).toBe(roof !== 'v1');
-        expect(city3dPlanOptions(r).appearance.roof).toBe(roof);
-        keys.add(r.keys.city);
-      }
-      expect(keys.size).toBe(ROOF_MODES.length);
+      for (const roof of ROOF_MODES)
+        for (const edges of [false, true]) {
+          const composition = presetComposition('satellite');
+          composition.buildings.edges = edges;
+          const r = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, target, { buildingDetail: roof });
+          expect(cityBuildingAppearance(r)).toMatchObject({ roof, edges, smoothRoofs: !edges });
+          expect(volumeTownBuildings(r), `${roof} keeps GPU volume ownership`).toBe(true);
+          expect(city3dPlanOptions(r).appearance.roof).toBe(roof);
+          keys.add(r.keys.city);
+        }
+      expect(keys.size).toBe(ROOF_MODES.length * 2);
     }
   });
 
   it('keeps fallback farm and placeholder roofs synchronized with the live roof choice', () => {
-    const appearance = (roof: (typeof ROOF_MODES)[number]) => {
-      const composition = presetComposition('satellite');
-      composition.buildings.roof = roof;
-      return resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
-    };
+    const appearance = (roof: (typeof ROOF_MODES)[number]) => resolveStyle({ style: 'parchment', composition: presetComposition('satellite') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d', { buildingDetail: roof });
     let current = appearance('v2');
     const countryside = cityCountrysideCanvasOptions(current, 4000, () => current);
     for (const roof of ROOF_MODES) {
       current = appearance(roof);
-      expect(countryside.buildingRoofs()).toEqual({ roof, smoothRoofs: roof !== 'v1' });
+      expect(countryside.buildingRoofs()).toEqual({ roof, smoothRoofs: true });
     }
   });
 
@@ -563,7 +554,7 @@ describe('V2 city generation and display', () => {
   });
 
   it('keeps Satellite towns free of abstract plan graphics even with retained plan overrides', () => {
-    for (const style of ['satellite', 'satellite-light', 'satellite-2'] as const)
+    for (const style of ['satellite', 'satellite-2'] as const)
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const base = presetComposition(style);
         const composition = { ...base, buildings: { ...base.buildings, parcels: true, blocks: true, districts: true } };
@@ -609,7 +600,7 @@ describe('V2 city generation and display', () => {
   it('resolves the crown detail to off by default, keeps it across presets, and keeps the three values', () => {
     expect(DEFAULT_CROWN_DETAIL).toBe('plain');
     const caps = { nativeCities: true, parcels: true, ruralLanduse: true, urbanLanduse: true, buildings: true };
-    for (const preset of ['satellite', 'parchment', 'satellite-light'] as const) {
+    for (const preset of ['satellite', 'parchment'] as const) {
       const recipe = presetComposition(preset);
       expect(recipe.vegetation.crownDetail).toBeUndefined();
       expect(resolveStyle({ style: 'parchment', composition: recipe }, { mapStyle: 'parchment' }, caps, 'view2d').composition.vegetation.crownDetail).toBe('plain');

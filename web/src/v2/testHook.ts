@@ -3,11 +3,11 @@ import { machineViewDefaults } from './machineView';
 import { cityForestSettings } from '../render/cityEnvironment';
 import { defaultCityLayoutConfig } from '../render/cityGeneration';
 import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDetails';
-// Test hook of the V2 page: the v7 review sheet (web/scripts/sheets/run.mjs, v2drive.mjs) drives v2.html through it.
+// Test hook of the V2 page: the debug grid (web/scripts/sheets/regen.mjs) drives v2.html through it.
 // Active only with `?test=1`; it installs `window.__v2Test` and changes nothing else.
 //
 //   v2.html?test=1&lang=en&profile=local&localServer=http://127.0.0.1:8791
-//   await __v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 500, seed: 'v7-european-organic',
+//   await __v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 500, seed: 'debug-grid-european-organic',
 //                            autoPosition: true, site: 'plain', options: ['townMainRoad'], params: { density: '1.2' } })
 //   await __v2Test.run()                       // the decor as the whole world -> placement and roads -> the town
 //   await __v2Test.view('2d' | '2d-core' | '2d-b')   // frame the town in the current viewport
@@ -38,6 +38,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
 //   __v2Test.display()                                // backends, GL renderers, WebGPU adapter, fallbacks, losses, programs
 //   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
+//   await __v2Test.setShotAppearance(preset, season, custom?) // update only the display before framing a capture
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
 //   await __v2Test.groundBench({ repeats?, compileRuns?, worldRuns?, tiles?, dump? })
@@ -64,6 +65,7 @@ import type { CapturedRequest } from './requestCapture';
 import { displayRecord } from '../render/displayReport';
 import { styleReport, type StyleReportInput } from '../render/style/report';
 import { TERRAIN_RELIEFS } from './terrainSettings';
+import type { CompositionRecipe, PresetId } from '../render/composition';
 
 export interface V2TestBindings {
   getSettings(): V2Settings;
@@ -95,6 +97,7 @@ export interface V2TestBindings {
   appearanceSettled(signal?: AbortSignal): Promise<void>;
   /** Resolves once the map client has no look or map set-up queued or running; rejects when the last look failed. */
   appearanceIdle(): Promise<void>;
+  refreshAppearance(): Promise<void>;
   /** The render request of the last look or map asked of the display: the frame to wait for carries it. */
   renderRequest(): number | undefined;
   setCapture(on: boolean): void;
@@ -318,6 +321,24 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     settings: () => structuredClone(bindings.getSettings()),
     loadSettings: (settings: V2Settings) => bindings.load({ settings, mods: [] }),
     groundVariant: () => bindings.getSettings().appearance?.composition?.ground.variant,
+    async setShotAppearance(preset: PresetId, season: number, custom?: { ground: Pick<CompositionRecipe['ground'], 'look' | 'variant'> }) {
+      const { writeAppearanceControl } = await import('./renderControls');
+      const settings = bindings.getSettings();
+      writeAppearanceControl(settings, 'appearance.composition.preset', custom ? 'parchment' : preset);
+      writeAppearanceControl(settings, 'appearance.composition.effects.season', season);
+      writeAppearanceControl(settings, 'appearance.composition.effects.ambience', 'day');
+      const recipe = settings.appearance!.composition!;
+      recipe.text.visible = false;
+      if (custom) {
+        recipe.preset = custom.ground.look;
+        Object.assign(recipe.ground, custom.ground);
+        recipe.vegetation.look = 'painted';
+        recipe.landuse.rural = 'off';
+        recipe.landuse.urban = 'off';
+      }
+      await bindings.refreshAppearance();
+      return recipe.ground.variant;
+    },
     /** Generates a catalogue terrain using the shared Rust bridge and exports it without rendering. */
     async exportDecor(query: string, file: string, extra?: import('./testTerrainExport').CatalogDecorOptions) {
       return (await import('./testTerrainExport')).exportCatalogDecor(query, file, extra);

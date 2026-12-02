@@ -16,7 +16,9 @@ import { shoreOffset } from '../shoreDetail';
 const wx = new Float64Array(4),
   wy = new Float64Array(4),
   dx = new Float64Array(4),
-  dy = new Float64Array(4);
+  dy = new Float64Array(4),
+  columns = new Float64Array(4),
+  rows = new Float64Array(4);
 /** Derivatives of the spline weights (per cell). */
 function splineSlopes(t: number, out: Float64Array): void {
   out[0] = -0.5 * (1 - t) ** 2;
@@ -88,11 +90,14 @@ export class TerrainHeights implements WorldRelief {
       by = Math.floor(gy);
     splineWeights(gx - bx, wx);
     splineWeights(gy - by, wy);
+    for (let i = 0; i < 4; i++) {
+      columns[i] = Math.max(0, Math.min(n - 1, bx + i - 1));
+      rows[i] = Math.max(0, Math.min(n - 1, by + i - 1)) * n;
+    }
     let height = 0;
     for (let j = 0; j < 4; j++) {
-      const row = Math.max(0, Math.min(n - 1, by + j - 1)) * n;
       let sum = 0;
-      for (let i = 0; i < 4; i++) sum += data[row + Math.max(0, Math.min(n - 1, bx + i - 1))] * wx[i];
+      for (let i = 0; i < 4; i++) sum += data[rows[j] + columns[i]] * wx[i];
       height += sum * wy[j];
     }
     if (this.shore) {
@@ -102,9 +107,8 @@ export class TerrainHeights implements WorldRelief {
       let sx = 0,
         sy = 0;
       for (let j = 0; j < 4; j++) {
-        const row = Math.max(0, Math.min(n - 1, by + j - 1)) * n;
         for (let i = 0; i < 4; i++) {
-          const h = data[row + Math.max(0, Math.min(n - 1, bx + i - 1))];
+          const h = data[rows[j] + columns[i]];
           sx += h * dx[i] * wy[j];
           sy += h * wx[i] * dy[j];
         }

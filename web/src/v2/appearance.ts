@@ -20,7 +20,7 @@ import type { V2Appearance, V2Settings } from './contracts';
 import type { World } from '../gen/types';
 import { type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
 import { resolveStyle } from '../render/style/resolve';
-import { displayQualityForAppearance } from '../render/displayQuality';
+import { getBuildingDetailPreference, getDisplayQuality } from '../render/displayQuality';
 import { worldCapabilities } from './nativeProducts';
 import { presetComposition, validateComposition, withoutHiddenStyle } from '../render/composition';
 import { GROUND_STYLES, MAP_STYLES } from '../render/style';
@@ -134,10 +134,11 @@ export function resolveSettingsAppearance(settings: V2Settings, world: World | u
   }
   // The land-use painters (2D canvas, SVG export, legend) read the shared value; the recipe is its source of truth.
   setLanduseForestTone(appearance.composition.vegetation.forestTone);
-  const effectiveQuality = target === 'export' ? 'full' : displayQualityForAppearance(appearance.composition.quality ?? 'full');
+  const effectiveQuality = target === 'export' ? 'full' : getDisplayQuality();
   const resolved = resolveStyle(appearance, { mapStyle: o.style, contours: o.contours, landuse: o.landuse, labels: o.labels, legend: o.legend, forest: settings.terrain?.forest }, worldCapabilities(world), target, {
     ...flags,
     effectiveQuality,
+    buildingDetail: getBuildingDetailPreference(),
     biome: displayBiomeName(settings, world),
   });
   return resolved;

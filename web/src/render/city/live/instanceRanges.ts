@@ -20,9 +20,13 @@ export class InstanceRanges {
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, this.stride, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(0, 1);
+    // Attributes of up to four floats each, in order (a stride of 5 is a vec4 and a float).
+    for (let i = 0; i < this.stride; i += 4) {
+      const attribute = i / 4;
+      gl.enableVertexAttribArray(attribute);
+      gl.vertexAttribPointer(attribute, Math.min(4, this.stride - i), gl.FLOAT, false, this.stride * 4, i * 4);
+      gl.vertexAttribDivisor(attribute, 1);
+    }
     gl.bindVertexArray(null);
   }
   get count(): number {

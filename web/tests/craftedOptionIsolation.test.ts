@@ -73,8 +73,8 @@ afterEach(() => vi.restoreAllMocks());
 describe('opt-in detailed house architecture', () => {
   it('uses standard roof geometry in the shared V2 and bench defaults', () => {
     expect(DEFAULT_ROOF_MODE).toBe('v2');
-    expect(presetComposition('parchment').buildings.roof).toBe('v2');
-    expect(presetComposition('satellite').buildings.roof).toBe('v2');
+    expect(presetComposition('parchment').buildings.edges).toBeUndefined();
+    expect(presetComposition('satellite').buildings.edges).toBeUndefined();
   });
 
   it('only prepares facades, UVs and textures when the rendered style can show them, including clicks after a style switch', () => {
@@ -92,7 +92,7 @@ describe('opt-in detailed house architecture', () => {
       { ...normal, roof: 'crafted' },
       { ...normal, roof: 'crafted', diagnostic: 'uses' },
       { ...normal, roof: 'crafted', style: 'silhouette' },
-      { ...normal, roof: 'v1' },
+      { ...normal, roof: 'v2', edges: true },
       { ...normal, roof: 'flat' },
       { ...normal, roof: 'minimal' },
     ];

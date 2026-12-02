@@ -206,23 +206,24 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
     appearance: { ...appearance, textured: false, ambience: undefined, lightsOn: undefined },
     materials: scene.materials ?? [],
     collectPalette: false,
-    planRoofs: !!look && (appearance.roof !== 'v1' || !!cityPaletteLook(look.frame.palette).houseShadows),
-    roofInk: appearance.roof === 'v1',
+    planRoofs: !!look && (!appearance.edges || !!cityPaletteLook(look.frame.palette).houseShadows),
+    roofInk: !!appearance.edges,
     yardStrips: true,
     snowAltitudes: altitudes,
     look,
     slots,
   };
 }
-/** What the meshes of the world view read of an appearance (with colour slots): the roof mode, the diagnostic, and the
+/** What the meshes of the world view read of an appearance (with colour slots): the detail level and roof edges, the diagnostic, and the
  * season of crafted houses, whose snowed faces leave the surface atlas. Every other choice (style, colours, season of
  * other roofs, ambience, the town look) is the look table's: looks with one key share their meshes. */
 export const meshKey = (appearance: UrbanBuildingAppearance, season: string, look?: CityPaletteLook): string =>
   JSON.stringify([
     appearance.roof ?? '',
+    !!appearance.edges,
     appearance.diagnostic,
     showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0,
-    ...(appearance.roof === 'v1' && appearance.stoneWall ? [true] : []),
+    ...(appearance.edges && appearance.stoneWall ? [true] : []),
     ...(look?.roofInk?.innerWidthPx !== undefined || look?.roofInk?.outerWidthPx !== undefined ? ['roof-ink-widths'] : []),
     ...(look?.houseInset || look?.roofFittings || look?.houseShadows ? [[look.houseInset ?? 0, !!look.roofFittings, !!look.houseShadows]] : []),
   ]);
@@ -323,6 +324,6 @@ export function blockLevel(block: BuildingBlock, pixels: number, boxed: boolean 
   return keepFar || depth >= VIEW_DEPTH_MAX ? BOX_LEVEL : hidden;
 }
 /** blockLevel's `boxed` for a roof mode and a look: minimal roofs are always boxes; a fast look (`light`) draws boxes, or
- * overviews for the roofs a box would flatten (flat, V1, crafted). It changes how buildings are drawn, never which:
+ * overviews for the roofs a box would flatten (flat, crafted). It changes how buildings are drawn, never which:
  * blockLevel hides a block at the same size in every look, and open volumes keep their mesh at the box level (blockPart). */
-export const lookBoxing = (roof: RoofMode | undefined, light: boolean): boolean | 'overview' => roof === 'minimal' || (light ? (roof === 'flat' || roof === 'v1' || roof === 'crafted' ? 'overview' : true) : false);
+export const lookBoxing = (roof: RoofMode | undefined, light: boolean): boolean | 'overview' => roof === 'minimal' || (light ? (roof === 'flat' || roof === 'crafted' ? 'overview' : true) : false);

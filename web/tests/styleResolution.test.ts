@@ -5,7 +5,7 @@ import { resolvedValues, type AppearanceInput, type RenderTarget } from '../src/
 import { DEFAULT_CITY_LAYERS } from '../src/render/style/defaults';
 import { prepareMaterialRecipe, resolveStyle } from '../src/render/style/resolve';
 import { type ResolvedStyle, type StylePass } from '../src/render/style/spec';
-import { AMBIENCES, groundVariants, PRESET_IDS, lookOfVariant, presetComposition, withCompositionQuality, type PresetId } from '../src/render/composition';
+import { AMBIENCES, groundVariants, PRESET_IDS, lookOfVariant, presetComposition, type PresetId } from '../src/render/composition';
 import { PALETTES, STYLE_LIST } from '../src/render/styles';
 import { TERRAIN_STYLE_LIST, terrainStyle, type TerrainStyle } from '../src/render/terrainStyle';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from '../src/v2/appearance';
@@ -79,23 +79,25 @@ describe('backend style stack', () => {
     }
   });
 
-  it('resolves physical light as a detail change and keeps full-quality exports', () => {
-    const trees = resolveStyle({ style: 'parchment', composition: presetComposition('satellite-light'), city: { trees3d: true } }, base, { nativeCities: true }, 'view3d');
+  it('resolves Light quality as a detail change of the same style and keeps full-quality exports', () => {
+    const tilted = resolveStyle({ style: 'parchment', composition: presetComposition('satellite'), city: { trees3d: true } }, base, { nativeCities: true }, 'view3d', { effectiveQuality: 'light' });
     const full = stackFor('satellite');
-    const exportStyle = stackFor('satellite-light', undefined, 'export', { effectiveQuality: 'light' });
-    const demoted = stackFor('satellite', undefined, 'view2d', { effectiveQuality: 'light' });
-    expect(trees.stack).toMatchObject({ look: 'satellite', effectiveVariant: 'render-v2', quality: { requested: 'light', effective: 'light' }, material: { kind: 'physical', forest: { floor: true, crowns: false, brushes: false } } });
-    expect(passById(trees, 'trees')).toMatchObject({ enabled: true });
-    expect(passById(trees, 'overlay')).toMatchObject({ simpleRoads: true });
+    const exportStyle = stackFor('satellite', undefined, 'export', { effectiveQuality: 'light' });
+    const flat = stackFor('satellite', undefined, 'view2d', { effectiveQuality: 'light' });
+    expect(tilted.quality).toBe('light');
+    expect(tilted.stack).toMatchObject({ look: 'satellite', effectiveVariant: 'render-v2', quality: { requested: 'light', effective: 'light' }, material: { kind: 'physical', forest: { floor: true, crowns: false, brushes: false } } });
+    expect(passById(tilted, 'trees')).toMatchObject({ enabled: false });
+    expect(passById(tilted, 'buildings')).toMatchObject({ meshes: 'simple', roof: 'minimal' });
+    expect(passById(tilted, 'overlay')).toMatchObject({ simpleRoads: true });
+    expect(exportStyle.quality).toBe('full');
     expect(exportStyle.stack.quality).toEqual({ requested: 'light', effective: 'full' });
     expect(exportStyle.stack.material).toEqual(full.stack.material);
-    expect(demoted.stack.quality).toEqual({ requested: 'full', effective: 'light' });
-    expect(demoted.stack.material).toEqual(trees.stack.material);
+    expect(flat.stack.material).toEqual(tilted.stack.material);
   });
 
   it('keeps light and night as parameters of paper looks', () => {
     const day = stackFor('parchment');
-    const light = stackFor('parchment-light');
+    const light = stackFor('parchment', undefined, 'view2d', { effectiveQuality: 'light' });
     const night = stackFor('parchment', c => (c.effects.ambience = 'night'));
     const direct = resolveStyle({ style: 'night' }, base, { nativeCities: true }, 'view2d');
     expect(day.stack.modules).toContain('symbols');
@@ -160,7 +162,7 @@ describe('backend style stack', () => {
     expect(physical).toMatchObject({ schemaVersion: 1, kind: 'physical', climate: { temperature: 12, rainfall: 850, date: 0.5 }, water: { visible: true, lakes: true, waves: 1 } });
     expect(physical).not.toHaveProperty('appearance');
     expect(physical).not.toHaveProperty('forest');
-    const light = prepareMaterialRecipe(stackFor('satellite-light').stack.material, world);
+    const light = prepareMaterialRecipe(stackFor('satellite', undefined, 'view2d', { effectiveQuality: 'light' }).stack.material, world);
     expect(light).toMatchObject({ kind: 'physical', forest: { floor: true, crowns: false } });
     const painted = prepareMaterialRecipe(stackFor('satellite-2').stack.material, world);
     expect(painted).toMatchObject({ kind: 'physical', appearance: { kind: 'paperWash', paper: [238 / 255, 226 / 255, 195 / 255], grain: 0.022 }, water: { seaInMaterial: false, riverWidth: 'cartographic', look: { kind: 'painted' } } });
@@ -197,8 +199,8 @@ describe('backend style stack', () => {
     const withVolumeTrees = resolveStyle({ style: base.mapStyle, composition: tilt.composition.recipe, city: { trees3d: true } }, base, { nativeCities: true }, 'view3d');
     expect(passById(withVolumeTrees, 'trees')).toMatchObject({ enabled: false });
     expect(passById(top, 'water')).toMatchObject({ sea: false, freshwater: false });
-    expect(passById(top, 'buildings')).toMatchObject({ roof: 'v1', lighting: { azimuth: 315 } });
-    expect(passById(tilt, 'buildings')).toMatchObject({ roof: 'v1', lighting: { azimuth: 80 } });
+    expect(passById(top, 'buildings')).toMatchObject({ edges: true, lighting: { azimuth: 315 } });
+    expect(passById(tilt, 'buildings')).toMatchObject({ edges: true, lighting: { azimuth: 80 } });
     const recipe = prepareMaterialRecipe(top.stack.material, world);
     if (recipe?.kind !== 'paintedMap') throw new Error('Expected the Painted map wire recipe');
     expect(prepareMaterialRecipe(tilt.stack.material, world)).toEqual(recipe);
@@ -209,7 +211,7 @@ describe('backend style stack', () => {
     expect(wallLook('wall', top.city.palette, 'far', 6)).toMatchObject({ outer: '#454237', inner: { color: '#d7d2bf' }, tower: { fill: '#8d613f', stroke: '#3c3930' } });
     expect(look).toMatchObject({ townTrees: { yardScale: 1.7 }, buildingValue: 0.94, houseShadows: { opacity: 0.53, lengthScale: 1.12 }, roofFittings: { chimney: 1.1, skylight: 0.82 }, roofShadeFloor: -0.22, roofGrain: 1, stoneWall: { curtainWidth: 6.8, fineCrenels: true } });
     expect(top.palette.colors?.building).toBeUndefined();
-    expect(roofFrame({ palette: top.city.palette, diagnostic: 'none', dpr: 1, mpp: 0.42, roof: 'v1' }).edge).toEqual(look.roofInk);
+    expect(roofFrame({ palette: top.city.palette, diagnostic: 'none', dpr: 1, mpp: 0.42, roof: 'v2' }).edge).toEqual(look.roofInk);
     expect(look.roofInk).toMatchObject({ innerWidthPx: 0.66, outerWidthPx: 0.84 });
   });
 });
@@ -295,8 +297,8 @@ function* styleConsumerCases(): Generator<[string, unknown]> {
 }
 
 it('preserves the drawing choices consumed by town, cartography and water renderers', () => {
-  const expected = JSON.parse(readFileSync(new URL('./fixtures/style-drawing.json', import.meta.url), 'utf8')) as Record<string, string>;
   const actual = Object.fromEntries(Array.from(styleConsumerCases(), ([name, value]) => [name, digest(value)]));
+  const expected = JSON.parse(readFileSync(new URL('./fixtures/style-drawing.json', import.meta.url), 'utf8')) as Record<string, string>;
   expect(Object.keys(actual)).toEqual(Object.keys(expected));
   for (const [name, hash] of Object.entries(actual)) expect(hash, name).toBe(expected[name]);
 });

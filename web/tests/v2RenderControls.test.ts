@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { renderControlFields, renderControlMessages, renderControlValues, writeAppearanceControl } from '../src/v2/renderControls';
+import { describe, expect, it, vi } from 'vitest';
+import { appearanceCustomized, renderControlFields, renderControlMessages, renderControlValues, writeAppearanceControl } from '../src/v2/renderControls';
 import { defaultSettings } from '../src/v2/settings';
 import { validateSettings, parseProject, serializeProject } from '../src/v2/project';
 import { readSettingPath } from '../src/v2/parameterForm';
@@ -15,24 +15,31 @@ describe('V2 retained-map render controls', () => {
     expect(renderControlFields.find(field => field.path === 'appearance.diagnostic')?.options?.map(choice => choice.value)).toEqual(DIAGNOSTICS.map(diagnostic => diagnostic.id));
     expect(renderControlFields.find(field => field.path === 'appearance.city.view')?.options).toHaveLength(5);
     expect(renderControlFields.find(field => field.path === 'appearance.city.palette')?.options).toHaveLength(5);
-    const roof = renderControlFields.find(field => field.path === 'appearance.composition.buildings.roof');
-    expect(roof?.options?.map(choice => [choice.value, choice.label])).toEqual([
-      ['minimal', 'low'],
-      ['flat', 'medium'],
-      ['v2', 'high'],
-      ['v1', 'high*'],
-      ['crafted', 'extra'],
-    ]);
-    expect(roof?.defaultValue).toBe('v2');
+    // The detail level is the toolbar's Quality control; roof edges are an independent style switch.
+    expect(renderControlFields.find(field => field.path === 'appearance.composition.buildings.roof')).toBeUndefined();
+    expect(renderControlFields.find(field => field.path === 'appearance.composition.buildings.edges')?.type).toBe('boolean');
   });
-  it('marks roof edits as custom, preserves them across ground edits, and applies the next preset default', () => {
+  it('keeps the preset name on edits, preserves them across ground edits, and remembers them per preset', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
     const settings = defaultSettings();
-    writeAppearanceControl(settings, 'appearance.composition.buildings.roof', 'flat');
-    expect(settings.appearance?.composition).toMatchObject({ preset: 'custom', buildings: { roof: 'flat' } });
+    const start = settings.appearance!.composition!.preset;
+    writeAppearanceControl(settings, 'appearance.composition.buildings.edges', true);
+    expect(settings.appearance?.composition).toMatchObject({ preset: start, buildings: { edges: true } });
+    expect(appearanceCustomized(settings)).toBe(true);
+    writeAppearanceControl(settings, 'appearance.composition.effects.season', 0.8);
     writeAppearanceControl(settings, 'appearance.composition.ground.variant', 'parchment');
-    expect(settings.appearance?.composition?.buildings.roof).toBe('flat');
+    expect(settings.appearance?.composition).toMatchObject({ preset: 'parchment', buildings: { edges: true } });
     writeAppearanceControl(settings, 'appearance.composition.preset', 'satellite');
-    expect(settings.appearance?.composition).toMatchObject({ preset: 'satellite', buildings: { roof: 'v2' } });
+    expect(settings.appearance?.composition?.buildings.edges).toBeUndefined();
+    expect(settings.appearance?.composition?.effects.season).toBe(0.8);
+    // Parchment's changes come back with it; choosing the preset in use again resets it.
+    writeAppearanceControl(settings, 'appearance.composition.preset', 'parchment');
+    expect(settings.appearance?.composition?.buildings.edges).toBe(true);
+    writeAppearanceControl(settings, 'appearance.composition.preset', 'parchment');
+    expect(settings.appearance?.composition?.buildings.edges).toBeUndefined();
+    expect(appearanceCustomized(settings)).toBe(false);
+    vi.unstubAllGlobals();
   });
   it('accepts every displayed numeric bound and choice without changing generation inputs', () => {
     for (const field of renderControlFields) {

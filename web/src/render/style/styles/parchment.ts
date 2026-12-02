@@ -6,7 +6,7 @@ import type { PresetSpec } from '../spec';
 // The pencil contours use a fixed elevation interval. The ground can draw engraved
 // woods, with canopy ink in the overlay when the ground does not own the symbols.
 // Edit the recipe defaults here, or the paper and inks below. Night uses parchment-night.ts.
-export const preset = { label: ['Parchment', 'Parchemin'], variants: ['parchment', 'engraving', 'illuminated'], contours: true, fixedContours: true, vegetation: 'symbols', roads: 'wash', blocks: true, lightPreset: 'parchment-light' } as const satisfies PresetSpec;
+export const preset = { label: ['Parchment', 'Parchemin'], variants: ['parchment', 'engraving', 'illuminated'], contours: true, fixedContours: true, vegetation: 'symbols', roads: 'wash', blocks: true, light: { groundSymbols: false, flatLanduse: true } } as const satisfies PresetSpec;
 
 // Paper, terrain tints, water, vegetation, town ink and lettering.
 export const palette: Palette = {

@@ -13,7 +13,6 @@ import { TREES_BLOCK, TREE_SIZE_M, treeBlockSteps, treeCloseShare, treeDrawShare
 import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/bridge/bareTree';
 import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
 import { TREE_MAX_BLOCKS, treeMemoryBudget, treeTriangleBudget } from './treesRange';
-import { TreeSelection } from './treeSelection';
 import { TreeCoverage } from './treesVisibility';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 
@@ -41,13 +40,10 @@ export interface WorldTreesOptions {
   invalidate(): void;
 }
 export interface WorldTreesLayer extends VolumeLayer {
-  selection(frame: LiveFrame): TreeSelection | undefined;
   /** This view still owes a streamed block or the end of its on-screen fade. */
   pendingPresentation(): boolean;
 }
 
-/** Brought forward before every other wanted block (m): the blocks whose trees stand on a town built since. */
-const RETIRED_FIRST = 1e6;
 const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uRepaintLow', 'uRepaintHigh', 'uRepaint', 'eye', 'treeLight', 'fogDistance', 'uNight'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer };
 const BRANCH_LEVEL = TREE_MESHES.length;
@@ -73,12 +69,12 @@ interface Slot {
   samples: TreeSamples;
   drawn?: number;
   data: Float32Array;
-  cells?: Uint32Array;
   roots: Uint32Array;
   eligible: number;
   viewRevision: number;
+  inView: boolean;
+  range?: { view: number; all: number; solid: number; close: number; demand: number; base: number; detail: number };
   wasVisible: Uint8Array;
-  ids?: Uint32Array;
   barePrefix?: Uint32Array;
   vao?: WebGLVertexArrayObject;
   buffer?: WebGLBuffer;
@@ -101,6 +97,19 @@ interface Building {
   key: number;
   content: string;
   steps: Generator<void, TreeBlock>;
+  block?: TreeBlock;
+}
+interface Candidate {
+  key: number;
+  distance2: number;
+  depth: number;
+  solidShare: number;
+  closeShare: number;
+}
+
+function triangleCost(slot: Slot, count: number, lod: number): number {
+  const bare = slot.barePrefix?.[count] ?? 0;
+  return (count - bare) * TRIANGLES[lod] + bare * TRIANGLES[BRANCH_LEVEL + lod];
 }
 
 export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: WorldTreesOptions): WorldTreesLayer {
@@ -109,30 +118,29 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const diagnostics = layerDiagnosticsEnabled() ? new TreeDiagnostics(stats) : undefined;
   const volume = new ViewVolume();
   const coverage = new TreeCoverage();
-  const selected = new TreeSelection();
-  /** The frame time, eye and target the selection was prepared for (prepare); NaN time: prepare again. */
-  const preparedFor = new Float64Array(7).fill(NaN);
   const slots = new Map<number, Slot>();
   // On a biome change only the currently drawn stands can bridge the rebuild.
   const replacingBiome = new Set<number>();
   let biome = '',
     lastDraw = -1;
-  const wantKey = new Float64Array(TREE_MAX_BLOCKS),
-    wantPriority = new Float64Array(TREE_MAX_BLOCKS);
+  const candidates: Candidate[] = [],
+    byDepth: Candidate[] = [];
+  let cursor = 0;
   // Counts are nested prefixes of one stable order: close trees, all solid trees, then all visible trees.
   const visible: Slot[] = [],
     visibleKey = new Float64Array(TREE_MAX_BLOCKS),
     visibleAll = new Int32Array(TREE_MAX_BLOCKS),
     visibleSolid = new Int32Array(TREE_MAX_BLOCKS),
-    visibleClose = new Int32Array(TREE_MAX_BLOCKS),
-    depths = new Float64Array(TREE_MAX_BLOCKS);
-  const nearest: number[] = [];
+    visibleClose = new Int32Array(TREE_MAX_BLOCKS);
   let viewRevision = 0;
-  const lastPose = new Float64Array(27).fill(NaN);
+  let lastPose: readonly number[] = [],
+    plannedRelief = -1,
+    opacity = 0,
+    prepared = false,
+    wasStanding = false;
   let packed = new Float32Array(0);
   let visibleCount = 0;
-  let wanted = 0,
-    tick = 0,
+  let tick = 0,
     bytes = 0,
     presentationPending = false;
   let program: Program | undefined;
@@ -166,10 +174,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     slots.clear();
     replacingBiome.clear();
     building = undefined;
-    wanted = visibleCount = 0;
+    cursor = visibleCount = 0;
     visible.length = 0;
     presentationPending = false;
-    preparedFor[0] = NaN;
+    prepared = false;
   };
 
   /** A new publication checks local content in work slices. Installed blocks remain visible until replaced, except those
@@ -202,7 +210,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       biome = nextBiome;
     }
     building = undefined;
-    preparedFor[0] = NaN;
+    content = undefined;
+    cursor = 0;
+    prepared = false;
     revision++;
     if (reliefChanged) reliefRevision++;
     source = next;
@@ -218,21 +228,79 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     }
     // Instance heights are stored in metres. Capture the shaped ground published for this build.
     inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0) };
-    content = new TreeContent(inputs, buildings);
   };
 
-  const upload = (key: number, block: TreeBlock, signature: string): void => {
+  function compactRoots(slot: Slot, minX: number, minY: number, frame: LiveFrame, initial = false): Float32Array | undefined {
+    if (slot.viewRevision === viewRevision) return undefined;
+    slot.viewRevision = viewRevision;
+    const camera = frame.camera,
+      [tx, ty, tz] = camera.target,
+      [gx, gy] = camera.eye,
+      rise = camera.rise,
+      drawnPerMetre = heights!.exaggeration * rise,
+      low = slot.low * drawnPerMetre,
+      high = slot.high * drawnPerMetre + slot.top * rise,
+      centre = (low + high) / 2 - tz,
+      radius = Math.hypot(TREES_BLOCK * 0.71 + slot.radius * 1.25, (high - low) / 2);
+    slot.inView = volume.sees(minX + TREES_BLOCK / 2 - tx, minY + TREES_BLOCK / 2 - ty, centre, radius);
+    if (!slot.inView) return undefined;
+    const closest = Math.max(camera.near, 0.5),
+      reliefPixels = (camera.focal / frame.dpr) * rise * Math.abs(Math.sin(camera.pitch)) * opacity,
+      far = limits.far,
+      data = slot.data;
+    let kept = 0,
+      changed = false;
+    for (let root = 0; root < slot.count; root++) {
+      const j = root * TREE_STRIDE,
+        rx = minX - tx + data[j],
+        ry = minY - ty + data[j + 1],
+        rz = data[j + 2] * drawnPerMetre - tz,
+        h = data[j + 4] * rise,
+        r = data[j + 3],
+        range = far * (0.88 + (0.12 * data[j + 7]) / (2 * Math.PI)),
+        dx = rx + tx - gx,
+        dy = ry + ty - gy;
+      const pixelHeight = (data[j + 4] * reliefPixels) / Math.max(closest, volume.depth(rx, ry, rz + 0.5 * h));
+      const show = pixelHeight >= (slot.wasVisible[root] ? 2 : 4) && Math.min(rx * rx + ry * ry, dx * dx + dy * dy) <= range * range && volume.sees(rx, ry, rz + 0.5 * h, r + 0.5 * h);
+      slot.wasVisible[root] = Number(show);
+      if (!show) continue;
+      if (slot.roots[kept] !== root) changed = true;
+      slot.roots[kept++] = root;
+    }
+    if (!changed && kept === slot.eligible) return undefined;
+    slot.eligible = kept;
+    if (!kept) return undefined;
+    const prefix = slot.barePrefix;
+    if (!prefix && kept === slot.count) return data;
+    if (prefix) for (let j = 0; j < kept; j++) prefix[j + 1] = prefix[j] + Number(data[slot.roots[j] * TREE_STRIDE + 11] > 0.5);
+    const floats = kept * TREE_STRIDE,
+      length = initial ? data.length : floats;
+    if (packed.length < length) packed = new Float32Array(length);
+    let leafy = 0,
+      bare = kept - (prefix?.[kept] ?? 0);
+    for (let j = 0; j < kept; j++) {
+      const start = slot.roots[j] * TREE_STRIDE;
+      const to = data[start + 11] > 0.5 ? bare++ : leafy++;
+      packed.set(data.subarray(start, start + TREE_STRIDE), to * TREE_STRIDE);
+    }
+    // The first allocation leaves room for roots revealed by a later view.
+    if (initial) packed.fill(0, floats, length);
+    return packed.subarray(0, length);
+  }
+
+  const upload = (key: number, block: TreeBlock, signature: string, frame: LiveFrame): boolean => {
     const previous = slots.get(key);
     const relief = heights!;
-    const data = block.data,
+    const bx = key % 65536,
+      by = Math.floor(key / 65536),
+      data = block.data,
       count = block.count,
-      centreHeight = relief.heightAt(((key % 65536) + 0.5) * TREES_BLOCK, (Math.floor(key / 65536) + 0.5) * TREES_BLOCK),
+      centreHeight = relief.heightAt((bx + 0.5) * TREES_BLOCK, (by + 0.5) * TREES_BLOCK),
       slot: Slot = {
         content: signature,
         checked: revision,
-        town: buildings?.blockKey(key % 65536, Math.floor(key / 65536)) ?? 0,
+        town: buildings?.blockKey(bx, by) ?? 0,
         samples: block.samples,
-        ids: block.ids,
         count,
         bytes: data.byteLength,
         used: tick,
@@ -243,10 +311,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         centreRevision: reliefRevision,
         radius: 0,
         data,
-        cells: block.ids,
-        roots: Uint32Array.from({ length: count }, (_, i) => i),
-        eligible: count,
+        roots: new Uint32Array(count),
+        eligible: 0,
         viewRevision: -1,
+        inView: false,
         wasVisible: new Uint8Array(count),
         first: 0,
       };
@@ -265,27 +333,17 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       gl.enableVertexAttribArray(3);
       gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
-      // A stable partition keeps each original LOD range selectable with two instance ranges.
-      let ordered = data;
-      let bareCount = 0;
-      for (let i = 11; i < data.length; i += TREE_STRIDE) if (data[i] > 0.5) bareCount++;
-      if (bareCount) {
-        const prefix = new Uint32Array(count + 1);
-        ordered = new Float32Array(data.length);
-        let leafy = 0,
-          bare = count - bareCount;
-        for (let i = 0; i < count; i++) {
-          const start = i * TREE_STRIDE,
-            leafless = data[start + 11] > 0.5;
-          prefix[i + 1] = prefix[i] + Number(leafless);
-          const to = leafless ? bare++ : leafy++;
-          ordered.set(data.subarray(start, start + TREE_STRIDE), to * TREE_STRIDE);
+      // Separate leafy and bare roots so each mesh still draws a contiguous prefix.
+      for (let i = 11; i < data.length; i += TREE_STRIDE)
+        if (data[i] > 0.5) {
+          slot.barePrefix = new Uint32Array(count + 1);
+          slot.bytes += slot.barePrefix.byteLength;
+          break;
         }
-        slot.barePrefix = prefix;
-        slot.bytes += prefix.byteLength;
-      }
+      const ordered = compactRoots(slot, bx * TREES_BLOCK, by * TREES_BLOCK, frame, true);
       submitted = true;
-      gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.DYNAMIC_DRAW);
+      if (ordered) gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.DYNAMIC_DRAW);
+      else gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
       for (let i = 0; i < 3; i++) {
         gl.enableVertexAttribArray(i);
         gl.vertexAttribPointer(i, 4, gl.FLOAT, false, TREE_STRIDE * 4, i * 16);
@@ -298,7 +356,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     if (previous) drop(previous);
     slots.set(key, slot);
     replacingBiome.delete(key);
-    preparedFor[0] = NaN;
+    const changed = slot.eligible > 0 || !!previous?.range?.all;
+    if (changed) prepared = false;
+    return changed || count > 0;
   };
 
   /** Over budget: the blocks drawn least recently go, never one of the last frame. */
@@ -335,163 +395,114 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS), indices, vertices };
     linking = undefined;
-    preparedFor[0] = NaN;
+    prepared = false;
     options.invalidate();
     return true;
   };
-  const slice = (started: number, pending: boolean): boolean => {
+  const slice = (started: number, pending: boolean, redraw: boolean): boolean => {
+    if (redraw) options.invalidate();
     diagnostics?.slice(started);
     return pending;
   };
 
-  /** Shared by the ground layer and the tree draw of one frame: the same time and camera reuse it. A work slice that
-   * links the program, uploads a block or takes a new publication forgets it, so the next call prepares again. */
-  function prepare(frame: LiveFrame): TreeSelection | undefined {
+  /** The stream plan depends on the view and terrain. Installing a block only advances its cursor. */
+  function plan(frame: LiveFrame, relief: TerrainHeights): void {
     const camera = frame.camera,
-      eye = camera.eye,
-      target = camera.target;
-    if (frame.now === preparedFor[0] && eye[0] === preparedFor[1] && eye[1] === preparedFor[2] && eye[2] === preparedFor[3] && target[0] === preparedFor[4] && target[1] === preparedFor[5] && target[2] === preparedFor[6]) return visibleCount ? selected : undefined;
-    selected.begin();
-    visibleCount = 0;
+      [tx, ty, tz] = camera.target,
+      [gx, gy, gz] = camera.eye,
+      rise = camera.rise,
+      focal = camera.focal / frame.dpr,
+      closest = Math.max(camera.near, 0.5),
+      nextDistance = options.distance();
+    const pose = [...camera.targetViewProjection, tx, ty, tz, gx, gy, gz, rise, focal, closest, camera.pitch, camera.distance, frame.cssW, frame.cssH, Number(Number.isFinite(frame.view.eye)), relief.exaggeration];
+    if (plannedRelief === reliefRevision && distance === nextDistance && pose.every((v, i) => v === lastPose[i])) return;
+    lastPose = pose;
+    plannedRelief = reliefRevision;
+    viewRevision++;
+    prepared = false;
+    cursor = 0;
+    candidates.length = byDepth.length = 0;
+    if (nextDistance !== distance) {
+      distance = nextDistance;
+      limits = treeLimits(distance);
+    }
+    opacity = coverage.opacity(frame, relief, distance);
+    if (!opacity) return;
+    volume.set(camera);
+    const far = limits.far,
+      streamRadius = Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * rise),
+      last = Math.ceil(relief.width / TREES_BLOCK) - 1,
+      bx0 = Math.max(0, Math.floor((Math.min(tx, gx) - far) / TREES_BLOCK)),
+      bx1 = Math.min(last, Math.floor((Math.max(tx, gx) + far) / TREES_BLOCK)),
+      by0 = Math.max(0, Math.floor((Math.min(ty, gy) - far) / TREES_BLOCK)),
+      by1 = Math.min(last, Math.floor((Math.max(ty, gy) + far) / TREES_BLOCK));
+    for (let by = by0; by <= by1; by++)
+      for (let bx = bx0; bx <= bx1; bx++) {
+        const minX = bx * TREES_BLOCK,
+          minY = by * TREES_BLOCK;
+        // The eye also contributes a disc so a low camera keeps trees around the viewer.
+        if (Math.min(gapTo(minX, minY, tx, ty), gapTo(minX, minY, gx, gy)) > far) continue;
+        const key = by * 65536 + bx,
+          slot = slots.get(key),
+          centreX = minX + TREES_BLOCK / 2,
+          centreY = minY + TREES_BLOCK / 2,
+          x = centreX - tx,
+          y = centreY - ty,
+          z = (slot?.centreRevision === reliefRevision ? slot.centreHeight : relief.heightAt(centreX, centreY)) * rise - tz;
+        if (!volume.sees(x, y, z, streamRadius)) continue;
+        const depth = volume.depth(x, y, z),
+          pixels = (TREE_SIZE_M * focal) / Math.max(depth, closest);
+        if (!treeDrawShare(pixels)) continue;
+        candidates.push({ key, distance2: x * x + y * y, depth, solidShare: treeSolidShare(pixels), closeShare: treeCloseShare(pixels) });
+      }
+    candidates.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
+    if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
+    byDepth.push(...candidates);
+    byDepth.sort((a, b) => a.depth - b.depth || a.key - b.key);
+    if (building && candidates.find(({ key }) => slots.get(key)?.checked !== revision)?.key !== building.key) building = undefined;
+  }
+
+  /** Reuse the draw ranges until the view or its installed blocks change. */
+  function prepare(frame: LiveFrame): void {
+    const camera = frame.camera;
     const standing = volumesDrawn(camera) && options.shown();
-    tick++;
     if (standing) sync();
     const relief = heights;
-    const opacity = standing && relief ? coverage.opacity(frame, relief, options.distance()) : 0;
-    stats.opacity = opacity;
-    presentationPending = opacity > 0 && !!inputs && !program;
-    if (opacity > 0 && relief && inputs && program) {
-      if (options.distance() !== distance) {
-        distance = options.distance();
-        limits = treeLimits(distance);
-      }
-      const tx = camera.target[0],
-        ty = camera.target[1],
-        tz = camera.target[2],
-        // The eye's ground point: the trees in front of it are the ones the user stands among when the camera is low.
-        gx = camera.eye[0],
-        gy = camera.eye[1],
-        rise = camera.rise,
-        drawnPerMetre = relief.exaggeration * rise,
-        far = limits.far,
-        // CSS pixels per metre at a depth of one metre, and the closest depth a block is measured at.
-        focal = camera.focal / frame.dpr,
-        closest = Math.max(camera.near, 0.5),
-        streamRadius = Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * rise);
-      wanted = 0;
-      visibleCount = 0;
-      volume.set(camera);
-      const pose = [...camera.targetViewProjection, tx, ty, tz, gx, gy, drawnPerMetre, rise, focal, opacity, far, camera.pitch];
-      if (pose.some((v, i) => v !== lastPose[i])) {
-        lastPose.set(pose);
-        viewRevision++;
-      }
-      const reliefPixels = focal * rise * Math.abs(Math.sin(camera.pitch)) * opacity;
-
-      const last = Math.ceil(relief.width / TREES_BLOCK) - 1,
-        bx0 = Math.max(0, Math.floor((Math.min(tx, gx) - far) / TREES_BLOCK)),
-        bx1 = Math.min(last, Math.floor((Math.max(tx, gx) + far) / TREES_BLOCK)),
-        by0 = Math.max(0, Math.floor((Math.min(ty, gy) - far) / TREES_BLOCK)),
-        by1 = Math.min(last, Math.floor((Math.max(ty, gy) + far) / TREES_BLOCK));
-      for (let by = by0; by <= by1; by++)
-        for (let bx = bx0; bx <= bx1; bx++) {
-          const minX = bx * TREES_BLOCK,
-            minY = by * TREES_BLOCK;
-          // Within the tree distance of the target or of the eye's ground point, horizontally.
-          if (Math.min(gapTo(minX, minY, tx, ty), gapTo(minX, minY, gx, gy)) > far) continue;
-          const key = by * 65536 + bx,
-            slot = slots.get(key),
-            centreX = minX + TREES_BLOCK / 2,
-            centreY = minY + TREES_BLOCK / 2,
-            x = centreX - tx,
-            y = centreY - ty,
-            z = (slot?.centreRevision === reliefRevision ? slot.centreHeight : relief.heightAt(centreX, centreY)) * rise - tz;
-          if (!volume.sees(x, y, z, streamRadius)) continue;
-          const depth = volume.depth(x, y, z),
-            pixels = (TREE_SIZE_M * focal) / Math.max(depth, closest),
-            density = treeDrawShare(pixels),
-            solidShare = treeSolidShare(pixels),
-            closeShare = treeCloseShare(pixels);
-          if (!density) continue;
-          let retired = false;
-          if (!slot || slot.checked !== revision) {
-            retired = !!slot && !!buildings && slot.town !== buildings.blockKey(bx, by);
-            if (wanted < TREE_MAX_BLOCKS) {
-              wantKey[wanted] = key;
-              wantPriority[wanted++] = retired ? depth - RETIRED_FIRST : depth;
-            }
-            if (!slot) continue;
-          }
-          // Keep the same candidates in memory even if their finely bounded
-          // geometry is just off screen, so work cannot evict and rebuild it.
-          slot.used = tick;
-          if (retired) continue;
-          if (!slot.count || visibleCount >= TREE_MAX_BLOCKS) continue;
-          const low = slot.low * drawnPerMetre,
-            high = slot.high * drawnPerMetre + slot.top * rise,
-            centre = (low + high) / 2 - tz,
-            radius = Math.hypot(TREES_BLOCK * 0.71 + slot.radius * 1.25, (high - low) / 2);
-          if (!volume.sees(x, y, centre, radius)) continue;
-          // Cull individual roots at the curved range boundary and the frustum sides. Only upload
-          // when the membership changes; static camera frames reuse the same GPU ranges and owner IDs.
-          if (slot.viewRevision !== viewRevision) {
-            slot.viewRevision = viewRevision;
-            let kept = 0,
-              changed = false;
-            for (let root = 0; root < slot.count; root++) {
-              const j = root * TREE_STRIDE,
-                data = slot.data;
-              const rx = minX - tx + data[j],
-                ry = minY - ty + data[j + 1];
-              const rz = data[j + 2] * drawnPerMetre - tz,
-                h = data[j + 4] * rise,
-                r = data[j + 3];
-              const range = far * (0.88 + (0.12 * data[j + 7]) / (2 * Math.PI));
-              const dx = rx + tx - gx,
-                dy = ry + ty - gy;
-              const pixelHeight = (data[j + 4] * reliefPixels) / Math.max(closest, volume.depth(rx, ry, rz + 0.5 * h));
-              const show = pixelHeight >= (slot.wasVisible[root] ? 2 : 4) && Math.min(rx * rx + ry * ry, dx * dx + dy * dy) <= range * range && volume.sees(rx, ry, rz + 0.5 * h, r + 0.5 * h);
-              slot.wasVisible[root] = Number(show);
-              if (!show) continue;
-              if (slot.roots[kept] !== root) changed = true;
-              slot.roots[kept++] = root;
-            }
-            if (changed || kept !== slot.eligible) {
-              slot.eligible = kept;
-              if (slot.cells) slot.ids = Uint32Array.from(slot.roots.subarray(0, kept), root => slot.cells![root]);
-              const prefix = slot.barePrefix;
-              if (prefix) for (let j = 0; j < kept; j++) prefix[j + 1] = prefix[j] + Number(slot.data[slot.roots[j] * TREE_STRIDE + 11] > 0.5);
-              const floats = kept * TREE_STRIDE;
-              if (packed.length < floats) packed = new Float32Array(floats);
-              let leafy = 0,
-                bare = kept - (prefix?.[kept] ?? 0);
-              for (let j = 0; j < kept; j++) {
-                const start = slot.roots[j] * TREE_STRIDE;
-                const to = slot.data[start + 11] > 0.5 ? bare++ : leafy++;
-                packed.set(slot.data.subarray(start, start + TREE_STRIDE), to * TREE_STRIDE);
-              }
-              if (kept) {
-                gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
-                gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed.subarray(0, floats));
-              }
-            }
-          }
-          const all = slot.eligible;
-          if (!all) continue;
-          visible[visibleCount] = slot;
-          visibleKey[visibleCount] = key;
-          visibleAll[visibleCount] = all;
-          visibleSolid[visibleCount] = Math.round(all * solidShare);
-          visibleClose[visibleCount] = Math.round(all * closeShare);
-          depths[visibleCount] = depth;
-          nearest[visibleCount] = visibleCount;
-          visibleCount++;
+    if (standing && relief) plan(frame, relief);
+    if (prepared && standing === wasStanding) return;
+    prepared = true;
+    wasStanding = standing;
+    tick++;
+    visibleCount = 0;
+    stats.opacity = standing && relief && inputs ? opacity : 0;
+    presentationPending = stats.opacity > 0 && !program;
+    if (stats.opacity > 0 && relief && program) {
+      for (const { key, solidShare, closeShare } of byDepth) {
+        const slot = slots.get(key);
+        if (!slot) continue;
+        // Keep candidates in memory even when their finer geometry is off screen.
+        slot.used = tick;
+        if (!slot.count) continue;
+        const bx = key % 65536,
+          by = Math.floor(key / 65536);
+        if (slot.checked !== revision && buildings && slot.town !== buildings.blockKey(bx, by)) continue;
+        const ordered = compactRoots(slot, bx * TREES_BLOCK, by * TREES_BLOCK, frame);
+        if (!slot.inView) continue;
+        if (ordered) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, ordered);
         }
+        const all = slot.eligible;
+        if (!all) continue;
+        visible[visibleCount] = slot;
+        visibleKey[visibleCount] = key;
+        visibleAll[visibleCount] = all;
+        visibleSolid[visibleCount] = Math.round(all * solidShare);
+        visibleClose[visibleCount] = Math.round(all * closeShare);
+        visibleCount++;
+      }
       visible.length = visibleCount;
-      presentationPending = wanted > 0;
-      nearest.length = visibleCount;
-      nearest.sort((a, b) => depths[a] - depths[b] || visibleKey[a] - visibleKey[b]);
-      const budget = treeTriangleBudget(far);
+      const budget = treeTriangleBudget(limits.far);
       // Buy a silhouette throughout the visible range before spending triangles on close detail.
       // In an exceptionally dense stand reserve some distant coverage as well as a full foreground.
       const baseBudget = Math.floor(budget * 0.75);
@@ -503,51 +514,64 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         return Math.floor(nearBudget + (tail * extra) / (tail + extra));
       };
       let passed = 0,
+        baseLeft = baseBudget,
         detailLeft = budget - baseBudget;
-      for (const i of nearest) {
-        const slot = visible[i];
-        let all = visibleAll[i];
-        const cost = (n: number, lod: number) => {
-          const bare = slot.barePrefix?.[n] ?? 0;
-          return (n - bare) * TRIANGLES[lod] + bare * TRIANGLES[BRANCH_LEVEL + lod];
-        };
-        const cheap = cost(all, 2);
-        const quota = cumulative(passed + cheap) - cumulative(passed);
-        passed += cheap;
-        if (quota < cheap) {
-          let low = 0,
-            high = all;
-          while (low < high) {
-            const mid = (low + high + 1) >>> 1;
-            if (cost(mid, 2) <= quota) low = mid;
-            else high = mid - 1;
-          }
-          visibleAll[i] = all = low;
-        }
-        if (!all) continue;
-        slot.drawn = tick;
-        const solid = Math.min(all, visibleSolid[i]),
-          close = Math.min(solid, visibleClose[i]);
-        const extra = cost(solid, 1) - cost(solid, 2) + cost(close, 0) - cost(close, 1);
-        const allowance = Math.min(detailLeft, budget * 0.065);
-        let lo = 0,
-          hi = solid;
-        if (extra > allowance)
-          while (lo < hi) {
-            const n = Math.ceil((lo + hi) / 2),
-              c = Math.floor((n * close) / Math.max(1, solid));
-            const upgraded = cost(n, 1) - cost(n, 2) + cost(c, 0) - cost(c, 1);
-            if (upgraded <= allowance) lo = n;
-            else hi = n - 1;
-          }
-        const n = extra <= allowance ? solid : lo,
-          c = Math.floor((n * close) / Math.max(1, solid));
-        visibleSolid[i] = n;
-        visibleClose[i] = c;
-        detailLeft -= cost(n, 1) - cost(n, 2) + cost(c, 0) - cost(c, 1);
-        if (slot.ids) selected.select(visibleKey[i], slot.ids, all);
+      // Neighbours can start earlier in a different order than they draw. Charge the ranges
+      // already presented at this pose first, so a new block never displaces them.
+      for (const slot of visible) {
+        const range = slot.range;
+        if (range?.view !== viewRevision) continue;
+        passed += range.demand;
+        baseLeft -= range.base;
+        detailLeft -= range.detail;
       }
-    } else wanted = 0;
+      for (let i = 0; i < visibleCount; i++) {
+        const slot = visible[i];
+        let range = slot.range;
+        if (range?.view !== viewRevision) {
+          let all = visibleAll[i];
+          const cheap = triangleCost(slot, all, 2);
+          const quota = Math.min(baseLeft, cumulative(passed + cheap) - cumulative(passed));
+          passed += cheap;
+          if (quota < cheap) {
+            let low = 0,
+              high = all;
+            while (low < high) {
+              const mid = (low + high + 1) >>> 1;
+              if (triangleCost(slot, mid, 2) <= quota) low = mid;
+              else high = mid - 1;
+            }
+            all = low;
+          }
+          const solid = Math.min(all, visibleSolid[i]),
+            close = Math.min(solid, visibleClose[i]);
+          const extra = triangleCost(slot, solid, 1) - triangleCost(slot, solid, 2) + triangleCost(slot, close, 0) - triangleCost(slot, close, 1);
+          const allowance = Math.min(detailLeft, budget * 0.065);
+          let lo = 0,
+            hi = solid;
+          if (extra > allowance)
+            while (lo < hi) {
+              const n = Math.ceil((lo + hi) / 2),
+                c = Math.floor((n * close) / Math.max(1, solid));
+              const upgraded = triangleCost(slot, n, 1) - triangleCost(slot, n, 2) + triangleCost(slot, c, 0) - triangleCost(slot, c, 1);
+              if (upgraded <= allowance) lo = n;
+              else hi = n - 1;
+            }
+          const n = extra <= allowance ? solid : lo,
+            c = Math.floor((n * close) / Math.max(1, solid)),
+            base = triangleCost(slot, all, 2),
+            detail = triangleCost(slot, n, 1) - triangleCost(slot, n, 2) + triangleCost(slot, c, 0) - triangleCost(slot, c, 1);
+          baseLeft -= base;
+          detailLeft -= detail;
+          slot.range = range = { view: viewRevision, all, solid: n, close: c, demand: cheap, base, detail };
+        }
+        visibleAll[i] = range.all;
+        visibleSolid[i] = range.solid;
+        visibleClose[i] = range.close;
+        if (!range.all) continue;
+        slot.drawn = tick;
+      }
+    } else visible.length = 0;
     for (const key of replacingBiome) {
       const slot = slots.get(key);
       if (slot && slot.checked !== revision && slot.drawn === tick) continue;
@@ -558,23 +582,15 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       replacingBiome.delete(key);
     }
     lastDraw = tick;
-    selected.end();
-    preparedFor[0] = frame.now;
-    for (let i = 0; i < 3; i++) {
-      preparedFor[1 + i] = eye[i];
-      preparedFor[4 + i] = target[i];
-    }
-    return visibleCount ? selected : undefined;
   }
 
   return {
     name: 'trees',
     tilts: true,
     tiltOnly: true,
-    selection: prepare,
     ready: () => !drawFailure,
     failure: () => drawFailure,
-    pendingPresentation: () => presentationPending && options.shown(),
+    pendingPresentation: () => !drawFailure && (presentationPending || (wasStanding && !!stats.opacity && (cursor < candidates.length || !!building))) && options.shown(),
     submittedWork: () => submitted,
     work(budgetMs, frame) {
       submitted = false;
@@ -583,28 +599,23 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       const terrain = options.terrain();
       // Keep both the installed blocks and any partially built block while hidden. Even a stale wanted list must
       // not build after the camera zooms out or the switch turns off, before the next draw clears that list.
-      if (!options.shown() || !frame || !volumesDrawn(frame.camera) || !terrain || coverage.opacity(frame, terrain, options.distance()) === 0) return false;
+      if (!options.shown() || !frame || !volumesDrawn(frame.camera) || !terrain) return false;
       sync();
+      plan(frame, terrain);
+      if (!opacity) return false;
       const linked = link();
       if (!inputs) return !linked;
-      if (!linked) return slice(started, true);
+      let redraw = false;
       for (;;) {
-        if (performance.now() - started > budgetMs) return slice(started, true);
+        if (performance.now() - started > budgetMs) return slice(started, true, redraw);
         if (!building) {
-          // The nearest block the last frame wanted that is not built yet.
-          let best = -1;
-          for (let i = 0; i < wanted; i++) if (slots.get(wantKey[i])?.checked !== revision && (best < 0 || wantPriority[i] < wantPriority[best] || (wantPriority[i] === wantPriority[best] && wantKey[i] < wantKey[best]))) best = i;
-          if (best < 0) {
-            wanted = 0;
-            break;
-          }
-          const key = wantKey[best];
-          wantKey[best] = wantKey[wanted - 1];
-          wantPriority[best] = wantPriority[wanted - 1];
-          wanted--;
+          while (cursor < candidates.length && slots.get(candidates[cursor].key)?.checked === revision) cursor++;
+          if (cursor === candidates.length) break;
+          const key = candidates[cursor++].key;
+          content ??= new TreeContent(inputs, buildings);
           const bx = key % 65536,
             by = Math.floor(key / 65536),
-            signature = content!.key(bx, by),
+            signature = content.key(bx, by),
             slot = slots.get(key);
           if (slot && slot.content === signature && treeSamplesMatch(slot.samples, inputs)) {
             slot.checked = revision;
@@ -618,16 +629,19 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           building = { key, content: signature, steps: treeBlockSteps(inputs, bx, by, buildings) };
           diagnostics?.startBlock();
         }
-        if (performance.now() - started > budgetMs) return slice(started, true);
-        const step = diagnostics ? diagnostics.step(building.steps) : building.steps.next();
-        if (step.done) {
-          upload(building.key, step.value, building.content);
-          diagnostics?.built();
-          building = undefined;
-          if (frame?.camera.tilted) options.invalidate();
+        if (performance.now() - started > budgetMs) return slice(started, true, redraw);
+        if (!building.block) {
+          const step = diagnostics ? diagnostics.step(building.steps) : building.steps.next();
+          if (!step.done) continue;
+          building.block = step.value;
         }
+        // Generate the first stand while the driver links, retaining at most one block before upload.
+        if (!linked && building.block.count) return slice(started, true, redraw);
+        redraw = upload(building.key, building.block, building.content, frame) || redraw;
+        diagnostics?.built();
+        building = undefined;
       }
-      return slice(started, evict(started + budgetMs));
+      return slice(started, !linked || evict(started + budgetMs), redraw);
     },
     draw(frame: LiveFrame) {
       if (drawFailure) return;
@@ -722,7 +736,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               volumeDepthEnd(gl);
             }
           }
-        } else wanted = 0;
+        }
         stats.bytes = bytes;
         stats.ms = performance.now() - started;
       } catch (error) {
@@ -743,7 +757,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       visibleCount = 0;
       visible.length = 0;
       presentationPending = false;
-      preparedFor[0] = NaN;
+      wasStanding = false;
+      plannedRelief = -1;
+      prepared = false;
     },
     stats: () => stats,
     dispose() {

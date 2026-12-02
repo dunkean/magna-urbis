@@ -87,7 +87,6 @@ export function modelPreviewFixture(id: string) {
     raster: { width: MAP_SIZE, n, height, water: new Uint8Array(n * n), waterLevel: height, riverWidth: new Float32Array(n * n), riverIds: new Int32Array(n * n).fill(-1) },
   };
   const composition = presetComposition('atlas');
-  composition.quality = 'full';
   const appearance = { style: 'atlas' as const, composition, city: { exaggeration: 1, trees3d: false, refinement: 'source' as const } };
   const resolved = resolveStyle(appearance, { mapStyle: 'atlas' }, { nativeCities: true, nativeTerrain: true, buildings: true }, 'view3d');
   const scene = siteVisualScene(sites);

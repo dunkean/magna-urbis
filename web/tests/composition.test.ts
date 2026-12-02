@@ -62,26 +62,24 @@ describe('render composition', () => {
       const c = presetComposition(id);
       expect(() => validateComposition(c), id).not.toThrow();
       expect(groundVariants(c.ground.look)).toContain(c.ground.variant);
-      expect(c.buildings.roof, id).toBe(id === 'painted-map' ? 'v1' : 'v2');
+      expect(!!c.buildings.edges, id).toBe(id === 'painted-map');
     }
   });
-  it.each(ROOF_MODES)('validates and resolves the %s roof mode in both views', roof => {
+  it.each(ROOF_MODES)('resolves the %s building detail from the browser in both views, low at Light quality', roof => {
+    const c = presetComposition('parchment'),
+      at = (target: 'view2d' | 'view3d', effectiveQuality: 'full' | 'light' = 'full') => resolveStyle({ style: 'parchment', composition: c }, { mapStyle: 'parchment' }, { nativeCities: true }, target, { buildingDetail: roof, effectiveQuality });
+    expect(at('view2d').composition.buildings.roof).toBe(roof);
+    expect(at('view3d').composition.buildings.roof).toBe(roof);
+    expect(at('view2d', 'light').composition.buildings.roof).toBe('minimal');
+  });
+  it('keeps roof edges apart from the detail level and rejects a non-boolean', () => {
     const c = edit('parchment', recipe => {
-      recipe.buildings.roof = roof;
+      recipe.buildings.edges = true;
     });
     expect(() => validateComposition(c)).not.toThrow();
-    expect(resolve(c).composition.buildings.roof).toBe(roof);
-    expect(resolve(c, 'view3d').composition.buildings.roof).toBe(roof);
-    expect(moved(presetComposition('parchment'), c)).toEqual(roof === 'v2' ? [] : ['city']);
-  });
-  it('uses the V2 roof on recipes saved without a roof mode and rejects unknown modes', () => {
-    const c = presetComposition('parchment');
-    delete c.buildings.roof;
-    expect(() => validateComposition(c)).not.toThrow();
-    expect(resolve(c).composition.buildings.roof).toBe('v2');
-    expect(moved(presetComposition('parchment'), c)).toEqual([]);
-    c.buildings.roof = 'unknown' as never;
-    expect(() => validateComposition(c)).toThrow('buildings.roof');
+    expect(resolve(c).composition.buildings).toMatchObject({ roof: 'v2', edges: true });
+    c.buildings.edges = 'yes' as never;
+    expect(() => validateComposition(c)).toThrow('buildings.edges');
   });
   it('draws the mixed recipe on the same ground with its canonical detailed 2D buildings', () => {
     const r = resolve(
@@ -132,7 +130,7 @@ describe('render composition', () => {
       moved(
         base,
         edit('parchment', c => {
-          c.buildings.roof = 'v1';
+          c.buildings.edges = true;
         }),
       ),
     ).toEqual(['city']);
@@ -189,7 +187,7 @@ describe('render composition', () => {
   });
   it('changes the ground variant without touching the other passes', () => {
     const next = withGroundVariant(presetComposition('cadastre'), 'render-v2');
-    expect(next).toMatchObject({ preset: 'custom', ground: { look: 'satellite', variant: 'render-v2' }, landuse: { rural: 'categorical' }, buildings: { look: 'footprints' } });
+    expect(next).toMatchObject({ preset: 'satellite', ground: { look: 'satellite', variant: 'render-v2' }, landuse: { rural: 'categorical' }, buildings: { look: 'footprints' } });
   });
 });
 

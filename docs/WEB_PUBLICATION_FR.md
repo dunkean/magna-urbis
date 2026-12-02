@@ -140,7 +140,7 @@ inclus dans la publication. La publication à la racine conserve la galerie,
 la documentation et les dossiers `next/` et `test/` déjà publiés.
 Les publications ne réécrivent pas l'historique de la branche `gh-pages`.
 
-Le script `deploy_gallery.sh` continue de publier la galerie sur
+Le script `deploy_gallery.sh` publie la grille de débogage (« Debug grid ») sur
 https://magna-urbis.org/gallery/v2/.
 
 ## Contrôle réel après publication

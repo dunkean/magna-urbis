@@ -31,7 +31,8 @@ export { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, renderControlFields, RENDER_SE
 import { worldCapabilities } from './nativeProducts';
 import { markStyleCustomized } from '../ui/renderStyleCustomization';
 import { applySceneClock } from './sceneClock';
-import { setDisplayQualityPreference } from '../render/displayQuality';
+import { forgetStyle, rememberStyle, recalledStyle, savedStyle, styleModified } from './page/savedStyles';
+import type { PresetId } from '../render/composition';
 
 export interface RenderControlBindings {
   getSettings(): V2Settings;
@@ -75,32 +76,48 @@ export function renderControlValues(settings: V2Settings, world?: World): V2Appe
 export function currentComposition(settings: V2Settings, world?: World): CompositionRecipe {
   return resolveSettingsAppearance(settings, world, 'view2d').composition.recipe;
 }
-/** A selected preset alone is unchanged. Compare the advanced display values with those the same recipe inherits. */
+/** The style menu's star: the recipe or its colours differ from the preset or saved style it names, or an advanced
+ * display value differs from the one the recipe inherits. The scene (season, time of day, lighting) never counts. */
 export function appearanceCustomized(settings: V2Settings, world?: World): boolean {
   const a = settings.appearance;
   if (!a) return false;
+  const composition = currentComposition(settings, world);
+  // Colours equal to the palette's own are no change.
+  const colors = paletteColors(terrainStyle(renderControlValues(settings, world).terrainStyle ?? a.style).palette);
+  const own = Object.fromEntries(Object.entries(a.colors ?? {}).filter(([key, value]) => value.toLowerCase() !== colors[key as RenderColorKey].toLowerCase()));
+  if (styleModified(composition, Object.keys(own).length ? own : undefined)) return true;
   const current = { appearance: renderControlValues(settings, world) };
-  const defaults = { appearance: renderControlValues({ ...settings, appearance: { style: a.style, composition: a.composition } }, world) };
-  for (const field of advancedFields) if (readSettingPath(current, field.path) !== readSettingPath(defaults, field.path)) return true;
-  const colors = paletteColors(terrainStyle(current.appearance.terrainStyle ?? a.style).palette);
-  return Object.entries(a.colors ?? {}).some(([key, value]) => value.toLowerCase() !== colors[key as RenderColorKey].toLowerCase());
+  const defaults = { appearance: renderControlValues({ ...settings, appearance: { style: a.style, composition: a.composition, colors: a.colors } }, world) };
+  return advancedFields.some(field => readSettingPath(current, field.path) !== readSettingPath(defaults, field.path));
 }
 /** A manual change of the ground drops the per-city ground override, as the old style selector did. */
 function resetCityGround(settings: V2Settings): void {
   delete settings.appearance?.city?.ground;
 }
+/** A preset choice gives back what was changed on that preset before (per-style memory, savedStyles.ts); a saved
+ * style (`saved:<name>`) applies its composition and colours. Either way the scene stays. */
+function choosePreset(settings: V2Settings, value: string): void {
+  const appearance = settings.appearance!,
+    previous = appearance.composition ?? currentComposition(settings);
+  // The preset in use chosen again is its reset: its memory goes, it comes back as the preset gives it.
+  const again = value === previous.preset && !previous.named;
+  if (again) forgetStyle(previous.preset);
+  else rememberStyle(previous, appearance.colors);
+  const saved = value.startsWith('saved:') ? savedStyle(value.slice(6)) : undefined;
+  const chosen = saved ? structuredClone(saved) : (!again && recalledStyle(value as PresetId)) || { composition: writeCompositionField(previous, 'preset', value) };
+  appearance.composition = chosen.composition;
+  if (chosen.colors) appearance.colors = { ...chosen.colors };
+  else delete appearance.colors;
+  // Scene controls describe the environment independently of the chosen map style.
+  const { season, ambience, lighting, calendar } = previous.effects;
+  appearance.composition.effects = { ...appearance.composition.effects, season, ambience, lighting: { ...lighting }, ...(calendar ? { calendar: { ...calendar } } : {}) };
+  if (!calendar) delete appearance.composition.effects.calendar;
+}
 function writeComposition(settings: V2Settings, key: string, value: unknown): void {
   const appearance = settings.appearance!;
-  const previous = appearance.composition;
-  appearance.composition = writeCompositionField(appearance.composition ?? currentComposition(settings), key, value);
-  // Scene controls describe the environment independently of the chosen map style.
-  if (key === 'preset' && value !== 'custom' && previous) {
-    const { season, ambience, lighting, calendar } = previous.effects;
-    Object.assign(appearance.composition.effects, { season, ambience, lighting: { ...lighting }, ...(calendar ? { calendar: { ...calendar } } : {}) });
-  }
-  // Choosing the full entry again overrides an automatic fallback and remembers that explicit choice.
-  if (key === 'preset' && value !== 'custom' && previous?.quality === 'light' && appearance.composition.quality === 'full') setDisplayQualityPreference('full');
-  if ((key === 'preset' && value !== 'custom') || key === 'ground.look' || key === 'ground.variant') resetCityGround(settings);
+  if (key === 'preset') choosePreset(settings, String(value));
+  else appearance.composition = writeCompositionField(appearance.composition ?? currentComposition(settings), key, value);
+  if (key === 'preset' || key === 'ground.look' || key === 'ground.variant') resetCityGround(settings);
   if (key === 'preset' && settings.scene) applySceneClock(settings, settings.scene);
 }
 /** Materialize only the nested structure being edited, keeping unrelated inherited values absent. */
@@ -242,7 +259,6 @@ export function mountRenderControls(host: HTMLElement, bindings: RenderControlBi
   const presetSelect = root.querySelector<HTMLSelectElement>('[data-setting-path="appearance.composition.preset"]')!;
   const variantSelect = root.querySelector<HTMLSelectElement>('[data-setting-path="appearance.composition.ground.variant"]')!;
   const variantField = variantSelect.closest<HTMLElement>('.parameter-field')!;
-  presetSelect.querySelector<HTMLOptionElement>('option[value="custom"]')!.disabled = true;
   const diagnostic = root.querySelector<HTMLSelectElement>('[data-setting-path="appearance.diagnostic"]')!;
   const potentialField = root.querySelector<HTMLElement>('[data-setting-path="appearance.resourcePotential"]')!.closest<HTMLElement>('.parameter-field')!;
   bindTree(root);

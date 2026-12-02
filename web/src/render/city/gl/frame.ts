@@ -570,6 +570,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     frame.drawCalls++;
     frame.instances += count;
   };
+  // The sun's house shadows lie on the ground, under the buildings drawn here or by the volume layer above.
+  o.houseShadows?.();
   // Buildings above the streets (as in drawCity). On satellite grounds the far raster stands for them above its
   // fade band, whatever the level of detail.
   if (d.buildings && built && (!(o.hideOverviewRoofs ?? o.live?.farTown) || farTownBuildingsShown(mpp))) {
@@ -587,7 +589,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       fills(built, 'terraces', true);
       gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
     }
-    if (pans) {
+    if (pans && !o.houseShadows) {
       // Massing shadows: each piece's outline swept by its own height (cityMassing.ts).
       gl.uniform4fv(fillP.u.uTint, castShadowTint(palette, planPath, snowAltitude, o.live?.farTown));
       // Live look: each sample shaded once, as the Canvas fills one path per building (its pieces' shadows overlap).
@@ -602,7 +604,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       fills(built, 'shadows', false);
       if (o.live) gl.disable(gl.STENCIL_TEST);
       gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
-    } else if (painted && !paletteLook.engravedPlan) {
+    } else if (painted && !paletteLook.engravedPlan && !o.houseShadows) {
       // Ground shadow: the same triangles, shifted south-east (metres, with a 1 px floor).
       const { dx, dy } = paintedGroundShadow(mpp);
       gl.uniform4fv(fillP.u.uView, [view[0], view[1], view[2] + dx * view[0], view[3] + dy * view[1]]);

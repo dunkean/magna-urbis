@@ -77,6 +77,7 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
       state.projectRevision++;
       void actions.refreshAppearance();
     },
+    toast: (message, error) => actions.toast(message, error),
     syncForms: () => {
       state.regionControls.sync();
       state.urbanControls.sync();
@@ -85,7 +86,7 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
   });
 
   {
-    // Reset, next to Advanced in the top bar: a fresh page's recipe (runtime choice kept); the map stays until the next generation.
+    // Reset, at the end of the top bar: a fresh page's recipe (runtime choice kept); the map stays until the next generation.
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.id = 'settings-reset';
@@ -93,7 +94,8 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
     setText(reset, RESET_LABEL);
     reset.setAttribute('data-i18n-title', RESET_TITLE);
     reset.title = translate(RESET_TITLE);
-    $('#map-advanced-open').after(reset);
+    // Reset ends the toolbar row; the style's Advanced options sit beside the style menu.
+    $('.toolbar-row').append(reset);
     let confirming = false;
     reset.onclick = async () => {
       if (state.busy || confirming) return;

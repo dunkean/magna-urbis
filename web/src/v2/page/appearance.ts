@@ -4,13 +4,39 @@
  * Mounted by main.ts after the map client; generation, naming and the inspectors call its refreshes.
  */
 import type { PageActions, PageState } from './contract';
-import { insertHTML, setText } from '../i18n';
+import { insertHTML, registerMessages, setText, translate } from '../i18n';
 import { mountSceneControls } from '../sceneControls';
-import { mountRenderControls, currentComposition, writeAppearanceControl } from '../renderControls';
+import { mountRenderControls, currentComposition, writeAppearanceControl, appearanceCustomized } from '../renderControls';
+import { markStyleCustomized } from '../../ui/renderStyleCustomization';
+import type { CompositionRecipe } from '../../render/composition';
+import { savedStyles } from './savedStyles';
 import { MAP_GPU_LIGHTER_EVENT, MAP_GPU_LIGHTER_MESSAGE } from '../../ui/glContextRecovery';
 import { mountViewLoadingIndicator, watchDisplayPending } from '../viewLoadingIndicator';
 import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
+
+registerMessages({ 'My styles': { en: 'My styles', fr: 'Mes styles' } });
+/** The style menu names the style in use: a preset, or one of the user's saved styles (also the project's own named
+ * style when this browser has not saved it). A star marks a style changed by hand. */
+function syncStyleMenu(select: HTMLSelectElement, recipe: CompositionRecipe, customized: boolean): void {
+  select.querySelector('optgroup[data-saved-styles]')?.remove();
+  const names = savedStyles().map(style => style.name);
+  if (recipe.named && !names.includes(recipe.named)) names.push(recipe.named);
+  if (names.length) {
+    const group = document.createElement('optgroup');
+    group.dataset.savedStyles = '';
+    group.dataset.i18nLabel = 'My styles';
+    group.label = translate('My styles');
+    for (const name of names) {
+      const option = new Option(name, `saved:${name}`);
+      option.dataset.l10nKeep = '';
+      group.append(option);
+    }
+    select.append(group);
+  }
+  select.value = recipe.named ? `saved:${recipe.named}` : recipe.preset;
+  markStyleCustomized(select, customized);
+}
 
 export function createAppearanceActions(state: PageState, actions: PageActions) {
   // The looks the page owes the map, counted from the moment a change is scheduled: `wanted` grows with every
@@ -85,8 +111,8 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   /** The preset and export availability follow the current composition. */
   function syncDisplayWidgets(): void {
     state.sceneControls.sync();
-    const recipe = currentComposition(state.settings, state.world ?? undefined);
-    $<HTMLSelectElement>('#map-style').value = recipe.preset;
+    const world = state.world ?? undefined;
+    syncStyleMenu($<HTMLSelectElement>('#map-style'), currentComposition(state.settings, world), appearanceCustomized(state.settings, world));
     actions.syncExportOptions();
   }
 

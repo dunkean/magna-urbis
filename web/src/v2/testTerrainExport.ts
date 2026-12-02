@@ -3,6 +3,8 @@ import { defaultRoadConfig, defaultSettlementConfig, settlementRaster, type Road
 import { DEFAULT_HYDROLOGY, type HydrologySettings } from '../../../rust/bridge/hydrology';
 import { CLIMATE_VALUES, COAST_DIRECTIONS, DEFAULT_NEURAL_TUNING, NEURAL_RELIEFS, climateOf, isNeuralSource, sampleRustTerrain, type TerrainSettings } from '../../../rust/bridge/terrain';
 import { defaultSourceSpacing } from '../../../rust/bridge/terrainDefinition';
+import { parseTerrainSketch } from '../../../rust/bridge/terrainSketch';
+import { climateZoneOf } from '../../../rust/bridge/terrainClimate';
 import models from '../../../rust/models/neural-earth/catalog.json';
 import { cityPlacementRequest } from '../ui/cityPlacementRule';
 import { captureDecorData, downloadBytes } from '../ui/decorCapture';
@@ -22,6 +24,7 @@ export async function exportCatalogDecor(query: string, file: string, extra?: Ca
   const value = <T extends string>(key: string, fallback: T) => (params.get(key) as T | null) ?? fallback;
   const number = (key: string, fallback: number) => (params.has(key) ? Number(params.get(key)) : fallback);
   const source = value<NonNullable<TerrainSettings['source']>>('source', 'procedural');
+  const sketch = params.get('sketch');
   const climate: NonNullable<TerrainSettings['climate']> = params.get('climate') === 'custom' ? value('climateBase', 'temperate') : value('climate', 'temperate');
   const climateValues = { ...CLIMATE_VALUES[climate] };
   for (const key of Object.keys(climateValues) as (keyof typeof climateValues)[]) climateValues[key] = number(key, climateValues[key]);
@@ -36,6 +39,7 @@ export async function exportCatalogDecor(query: string, file: string, extra?: Ca
     relief,
     environment: 'mixed',
     climate,
+    climateZone: climateZoneOf(params.get('climateZone')),
     climateValues,
     erosion: number('erosion', 1),
     mountainMix: number('mix', 0.5),
@@ -45,6 +49,7 @@ export async function exportCatalogDecor(query: string, file: string, extra?: Ca
     generationCompute: value<NonNullable<TerrainSettings['generationCompute']>>('generation', 'cpu'),
     ...(isNeuralSource(source)
       ? {
+          ...(sketch ? { sketch: parseTerrainSketch(JSON.parse(sketch)) } : {}),
           neuralAssets: resolveModelAssets(undefined),
           neuralServer: loopbackServer(value('neural', 'http://127.0.0.1:8793')),
           neuralFit: 'scale',

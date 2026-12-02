@@ -29,7 +29,6 @@ import { renderScene } from '../renderScene';
 import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { nativeCitiesOf } from '../nativeProducts';
-import { setDisplayAppearanceQuality } from '../../render/displayQuality';
 import type { CartographyProducts } from './cartographyProducts';
 import type { AppearanceListener } from './contract';
 import type { GroundProducts } from './groundProducts';
@@ -52,7 +51,6 @@ export class AppearancePasses {
     map.request = request;
     ground.beginAppearance();
     map.townContent++;
-    if (r.target !== 'export') setDisplayAppearanceQuality(r.quality);
     view.beginAppearanceChange();
     const previous = { world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native };
     try {

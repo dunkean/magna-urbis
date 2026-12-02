@@ -1,5 +1,5 @@
 {
-  "style lists": "8224a4ae7060d8de05d64b53b69f6e6892ba8fe867d9f227aeb7feca1d7af701",
+  "style lists": "a334f71e88e5b41548be31a111a66bc47b7f023e5f332ea3f13ede892bf0915c",
   "definition/parchment": "4fb92a5824392f437a95d04320a4ed806b5e54c05ca5d5ca9545f3c22a71aafb",
   "definition/atlas": "07fbd66794200a50ef19e489bc0383f1d53d8499e5194ce198491167a68972ae",
   "definition/watabou": "87c4497a22695d366dae743f5a703013256b62ff0e52e1eadf24340cff5ca97d",
@@ -22,15 +22,13 @@
   "definition/fantasy-ink": "a7da9f05e3d52fe0ae55ccef9ca60aa4ad398f2a0f556e785f26ddcc9d4b372c",
   "definition/fantasy-color": "58083c558f03d0e5e6096389767c45fb5bf34f6780a40bd53929561616444677",
   "definition/copernicus": "2f6fdfbd98159b360e1307c3ee52d561840e9ea83c43d0c9e3c28c3e854a072a",
-  "preset/minimal": "6964419c9dd7c4c99e0e72b5d10b836343a2c825cafa8db2832895c9af9867b9",
-  "preset/atlas": "ff15b714828c818f7e535a80dd22acefdcb8d63f005ebcaa9e86f7d8e70f040f",
-  "preset/cadastre": "d0660a8f42ce1858018d30321af184379b717592750d3367a50a6a7a1ff7a3c6",
-  "preset/topographic": "48ee6631025b70164427fa82359b2614341d2f0d0859a87e50d66d88507e56ce",
-  "preset/white": "4fddd524bd979027adabc136a37a8109d75d5cb9e5473f630e139df5b36fc985",
-  "preset/satellite": "ef133381387c3b70ce1d416fb4f37728f389aca6f29bc44a73a1a9c9777044f0",
-  "preset/satellite-light": "b40896e5ef7f6e0503b8c3e433d8fcdfcf026c3738b83cfa5b37476fc0bb0cb4",
-  "preset/satellite-2": "8a7314090b341da71cc22a8a45744a44659af61df9f235c3eaa1cf3b04022a2a",
-  "preset/parchment": "2a84ced6330c35f241154a27d559ccdc73a238964196c3a1d1fb5d37ad76ec7a",
-  "preset/parchment-light": "1e0f8e6e22cd7144a23c655d3372095a8e958f15da03aebf0fb1fdb179052a5f",
-  "preset/illustration": "5b352233b699c01df408e1fb181e07283fea8444497c35202996e293ca5347d1"
+  "preset/minimal": "25980c3bf3d931b14b31687f5c542d6a9a28db8c8eb988d718ba6459fa43fae2",
+  "preset/atlas": "c250a9100535d29fd5930bde698c6bdb6207c00c51e704b6fa4b90862c0a732c",
+  "preset/cadastre": "2299246f3bcb0aaf8fb0e3c795935e23a55a104cd37d3756efd387ac0af45af4",
+  "preset/topographic": "8e6f9261a4123141e97fb22726f1792b04059ad114e0a9e490103929d556a9fb",
+  "preset/white": "92e57b8f0587246c97860d56190b552cae8f19eee6a343c43ccc258e6e00ddc4",
+  "preset/satellite": "75390c8a3712c30ffe0bbaff8983d94ad340e0829246d1e8ca6035b7379edc58",
+  "preset/satellite-2": "5167fb1f9ccdbc49940233b8b24022c584ba94b4aca931a3ad823e99601ddcc1",
+  "preset/parchment": "7d41c7765bc6b61bc1dd50a5bc4dfec8f70748b97331052d79618fe294602444",
+  "preset/illustration": "83e8db1c34ca5fce5c2dac4e6736a2666d0954dc633ab0efa304197175c6fc6c"
 }

@@ -170,7 +170,7 @@ export function mountRenderPassControls(panel: HTMLElement, api: { getSettings()
       source = document.createElement('select');
       const initial = new Option(translate('Current settings'), '');
       source.append(initial);
-      for (const preset of PRESET_OPTIONS.filter(p => p.value !== 'custom')) source.append(new Option(translate(preset.label), preset.value));
+      for (const preset of PRESET_OPTIONS) source.append(new Option(translate(preset.label), preset.value));
       label.append(caption, source);
       card.append(label);
       source.onchange = () => {

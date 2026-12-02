@@ -46,14 +46,17 @@ import { hexToRgb, isMapStyle } from '../styles';
 import { DEFAULT_TERRAIN_LIGHTING, DEFAULT_TERRAIN_LAYERS } from '../terrainLighting';
 import { styleTraits, type StyleTraits, type TerrainStyle } from '../terrainStyle';
 import { treeMix } from '../treeSpecies';
-import { DEFAULT_ROOF_MODE } from '../roofMode';
-import { GROUND_STYLES, lightPresetSpec, MAP_STYLES, STYLE_SPECS } from './index';
+import { DEFAULT_ROOF_MODE, type RoofMode } from '../roofMode';
+import type { LightDetail } from './spec';
+import type { ResolvedDisplayQuality } from '../displayQuality';
+import { GROUND_STYLES, MAP_STYLES, STYLE_SPECS } from './index';
 import { BUILDING_PRESENTATION, DEFAULT_CITY, DEFAULT_CITY_LAYERS, DEFAULT_RIVER_INK, PRESET_DEFAULTS } from './defaults';
 import { ambienceLook } from './ambience';
 import { elevationRamp } from './styles/copernicus';
 import { prepareSatelliteTerrain } from './styles/satellite';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { validateGroundParams } from '../ground/paramRegistry';
+import type { GroundParamOverrides, GroundParamValue } from '../ground/params';
 import { MATERIAL_RECIPE_VERSION, type ResolveStyleFlags, type ResolvedStyle, type ResolvedStyleStack, type StyleMaterialRecipe, type MaterialModule, type MaterialRecipe, type MaterialWorldInputs, type StylePass } from './spec';
 import type { LandKind } from '../../gen/types';
 
@@ -121,7 +124,7 @@ function limitationsOf(c: CompositionRecipe, capabilities: RenderCapabilities): 
 }
 
 /** The composition of one target. Callers without a recipe retain the neutral pass configuration. */
-function resolveComposition(recipe: CompositionRecipe | undefined, traits: StyleTraits, target: RenderTarget, capabilities: RenderCapabilities, underdark: boolean): ResolvedComposition {
+function resolveComposition(recipe: CompositionRecipe | undefined, traits: StyleTraits, target: RenderTarget, capabilities: RenderCapabilities, underdark: boolean, roof: RoofMode): ResolvedComposition {
   const c = recipe ?? presetComposition('parchment'),
     classes = Object.fromEntries(LAND_KINDS.map(kind => [kind, c.landuse.classes?.[kind] !== false])) as Record<LandKind, boolean>;
   const look = c.vegetation.look;
@@ -146,7 +149,7 @@ function resolveComposition(recipe: CompositionRecipe | undefined, traits: Style
       : { look, forestTone: c.vegetation.forestTone, procedural: traits.ground3d, cartographic: traits.cartographicVegetation, painted: false, groundForests: true, crownDetail: crownDetailOf(c) },
     landuse: { rural: recipe ? c.landuse.rural : 'off', urban: recipe && view.town !== 'roads-only' ? c.landuse.urban : 'off', opacity: c.landuse.opacity, depth: c.landuse.depth, classes },
     networks: { roads: { visible: c.networks.roads.visible, look: view.roads ?? PRESET_DEFAULTS.roads, emphasis: c.networks.roads.emphasis }, water: { visible: true, look: view.water ?? PRESET_DEFAULTS.water, waves: c.networks.water.waves ?? COAST_WAVES_DEFAULT } },
-    buildings: { visible: c.buildings.visible, look: buildingLook, roof: c.buildings.roof ?? view.roof ?? DEFAULT_ROOF_MODE, meshes: recipe ? BUILDING_PRESENTATION[buildingLook].meshes : 'detailed', ...townPlanOf(c) },
+    buildings: { visible: c.buildings.visible, look: buildingLook, roof, edges: c.buildings.edges ?? false, meshes: recipe ? BUILDING_PRESENTATION[buildingLook].meshes : 'detailed', ...townPlanOf(c) },
     text: c.text,
     ambience: !underdark && STYLE_SPECS[c.ground.look].dayOnly ? 'day' : c.effects.ambience,
     limitations: Object.freeze(recipe ? limitationsOf(c, capabilities) : []),
@@ -208,7 +211,9 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
   const unified = a?.unifiedDefaults === true;
   const symbols = a?.vegetation ?? (!unified && target === 'view2d' && !appearance?.composition && a?.terrainStyle === undefined && traits.family === 'map' && !capabilities.nativeCities ? 'classic' : 'canopy');
   const forest = { ...a?.forest };
-  const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark);
+  const quality = qualityOf(target, flags),
+    roof = quality === 'light' ? 'minimal' : (flags.buildingDetail ?? DEFAULT_ROOF_MODE);
+  const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark, roof);
   const vegetation: VegetationComponent = {
     representation: composition.vegetation.procedural ? 'material' : symbols,
     symbols,
@@ -323,12 +328,12 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     overlays: key(composition.text, cartography.labels, cartography.legend, cartography.cartouche),
     roads: key(composition.networks.roads.emphasis),
     semantic: key(composition.landuse),
-    city: key(underdark, city, houseColors, composition.ambience, composition.buildings.roof),
+    city: key(underdark, city, houseColors, composition.ambience, composition.buildings.roof, composition.buildings.edges),
   };
   const result: ResolvedAppearance = {
     target,
     underdark,
-    quality: target === 'export' ? 'full' : (appearance?.composition?.quality ?? 'full'),
+    quality,
     styleId,
     traits,
     ground: Object.freeze(ground),
@@ -378,6 +383,11 @@ function materialModules(recipe: StyleMaterialRecipe): MaterialModule[] {
   }
 }
 
+/** Light drops these everywhere; a style adds its own (PresetSpec.light). */
+const LIGHT_DETAIL: LightDetail = { simpleRoads: true, boxes: true, trees: false };
+/** The quality a target draws at: exports and captures always full. */
+const qualityOf = (target: RenderTarget, flags: ResolveStyleFlags): ResolvedDisplayQuality => (target === 'export' ? 'full' : (flags.effectiveQuality ?? 'full'));
+
 function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, capabilities: RenderCapabilities, flags: ResolveStyleFlags): ResolvedStyleStack {
   const { target, ground, vegetation, cartography, city } = r;
   const biome = flags.biome ?? capabilities.biome;
@@ -395,10 +405,10 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   const spec = GROUND_STYLES[effectiveVariant];
   const { traits } = spec.definition;
   const changedLook = !configured || look !== configured.ground.look;
-  const c = changedLook ? resolveComposition({ ...fallback, ground: { ...fallback.ground, look, variant } }, traits, target, capabilities, underdark) : r.composition;
-  const requested = configured?.quality ?? lightPresetSpec(configured?.preset)?.quality ?? 'full';
-  const effective = target === 'export' ? 'full' : (flags.effectiveQuality ?? requested);
-  const detail = effective === 'light' ? lightPresetSpec(preset.lightPreset)?.detail : undefined;
+  const c = changedLook ? resolveComposition({ ...fallback, ground: { ...fallback.ground, look, variant } }, traits, target, capabilities, underdark, r.composition.buildings.roof) : r.composition;
+  const requested = flags.effectiveQuality ?? 'full',
+    effective = r.quality;
+  const detail = effective === 'light' ? { ...LIGHT_DETAIL, ...preset.light } : undefined;
   const grade = ambienceLook(ambience),
     moonlight = traits.family === 'material' && grade.moonlight && !underdark;
   const colors = applicable(a?.colors, traits);
@@ -435,9 +445,10 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
       })
     : undefined;
 
+  const groundParams = mergedGroundParams(spec.groundParams, configured?.groundParams);
   let material: StyleMaterialRecipe;
   if (spec.paintedMap) {
-    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(spec.groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', spec.groundParams) }) });
+    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', groundParams) }) });
   } else if (traits.family === 'material') {
     material = Object.freeze({
       kind: 'physical',
@@ -487,7 +498,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
           }),
         }),
       ...(cavern && { cavern }),
-      ...(spec.groundParams && { params: validateGroundParams(spec.definition.id, 'paper', spec.groundParams) }),
+      ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paper', groundParams) }),
     });
   }
 
@@ -508,7 +519,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     },
   };
   const tilted = target === 'view3d',
-    trees = tilted && city.trees3d && vegetation.forestSettings.enabled,
+    trees = tilted && city.trees3d && vegetation.forestSettings.enabled && detail?.trees !== false,
     night = ambience === 'night' || underdark,
     lamps = underdark ? grade.caveLamps : grade.moonlight,
     boxes = !!detail?.boxes && c.buildings.meshes !== 'none';
@@ -687,4 +698,12 @@ export function prepareMaterialWater(style: Extract<StyleMaterialRecipe, { kind:
   const ink = { dry: rgb(dry), bed: rgb(bed), ice: rgb(ice), iceLine: rgb(iceLine) };
   if (style.kind === 'paintedMap' || style.paper) return { ...base, ...ownership, look: { kind: 'painted', ramp, river: rgb(water.river ?? water.ramp.stops[0][1]), ink } };
   return { ...base, ...ownership, look: { kind: 'multiscale', ramp, ink, ...(water.lakes && lakeIce !== undefined ? { lakeIce } : {}) } };
+}
+
+/** The recipe's ground parameters over the ground style's own, member by member. */
+function mergedGroundParams(own: GroundParamOverrides | undefined, recipe: GroundParamOverrides | undefined): GroundParamOverrides | undefined {
+  if (!recipe || !Object.keys(recipe).length) return own;
+  const merged: Record<string, Record<string, GroundParamValue>> = {};
+  for (const source of [own, recipe]) for (const [group, members] of Object.entries(source ?? {})) merged[group] = { ...merged[group], ...members };
+  return merged;
 }

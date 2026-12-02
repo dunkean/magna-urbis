@@ -111,11 +111,11 @@ describe('machine defaults', () => {
     expect(handheldWindowStep(at('balanced'), 15, false, 4)).toEqual(at('balanced'));
     expect(handheldWindowStep(at('balanced'), 15, false, 8)).toEqual(at('high'));
   });
-  it('swaps an untouched recipe to Minimal, or to the fast Satellite/Parchment at Economy', () => {
+  it('swaps an untouched recipe to Minimal only; Economy keeps the style at Light quality', () => {
     expect(machineDefaultPreset('high', 'satellite')).toBe('satellite');
     expect(machineDefaultPreset('balanced', 'parchment')).toBe('parchment');
-    expect(machineDefaultPreset('economy', 'satellite')).toBe('satellite-light');
-    expect(machineDefaultPreset('economy', 'parchment')).toBe('parchment-light');
+    expect(machineDefaultPreset('economy', 'satellite')).toBe('satellite');
+    expect(machineDefaultPreset('economy', 'parchment')).toBe('parchment');
     expect(machineDefaultPreset('economy', 'topographic')).toBe('topographic');
     expect(machineDefaultPreset('minimal', 'satellite')).toBe('minimal');
   });

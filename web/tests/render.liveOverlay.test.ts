@@ -403,6 +403,21 @@ describe('live overlay layer', () => {
     expect(f.raster.releaseBaked).toHaveBeenCalledTimes(2);
   });
 
+  it('starts preparing the leading margin while a pan is still inside the shown region', () => {
+    const f = fixture();
+    f.layer.work!(10000, f.frame());
+    f.time(10);
+    const pan = f.frame(30, 1, true);
+    expect(f.layer.needsPanCoverage!(pan)).toBe(true);
+    expect(f.layer.needsPanCoverage!(f.frame(30, 2, true))).toBe(false);
+    expect(f.layer.work!(0, pan)).toBe(true);
+    expect(f.host.record).toHaveBeenCalledTimes(3);
+    f.time(25);
+    f.layer.work!(10000, f.frame(40, 1, true));
+    f.layer.draw(f.frame(60, 1, true));
+    expect(f.raster.replayLive).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ scissor: [-80, -50, 120, 50] })]), null, 100, 100);
+  });
+
   it('keeps a pending recording across a nearby scale bucket and respects work slices', () => {
     const f = fixture();
     expect(f.layer.work!(0, f.frame())).toBe(true);

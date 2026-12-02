@@ -220,7 +220,6 @@ it('routes every tracked selection to its asserted recipe and GPU family', () =>
       const composition = presetComposition((id === 'illustration' ? 'parchment' : id.split('/')[0]) as PresetId);
       composition.ground.variant = selection.variant as TerrainStyle;
       if (id === 'illustration') {
-        composition.preset = 'custom';
         composition.vegetation.look = 'painted';
         composition.effects.relief = true;
       }

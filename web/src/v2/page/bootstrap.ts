@@ -149,6 +149,7 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
     styleReportInput: () => state.client.styleReportInput(),
     appearanceSettled: signal => actions.appearanceSettled(signal),
     appearanceIdle: () => state.client.appearanceIdle(),
+    refreshAppearance: () => actions.refreshAppearance(),
     renderRequest: () => state.client.renderRequest(),
     setCapture: on => {
       state.client.captureRequests = on;

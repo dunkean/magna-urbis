@@ -17,7 +17,7 @@ import type { MapDisplayReport, MapRenderer } from './mapRenderer';
 import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
 import { resolveSettingsAppearance } from './appearance';
-import { displayQualityForAppearance, getDisplayQuality } from '../render/displayQuality';
+import { buildingDetailFor, getDisplayQuality } from '../render/displayQuality';
 import { styleStack } from '../render/style/spec';
 import type { StyleReportInput } from '../render/style/report';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
@@ -562,7 +562,7 @@ export class StudioClient {
   /** Resolve the appearance for the current products. `previewAware`: a stage-preview world is inspected through its elevation. */
   private resolve(settings: V2Settings, world: World | undefined, previewAware: boolean): ResolvedAppearance {
     const preview = previewAware && !!world && !!world.stats['v2.previewStage'];
-    const hit = this.resolutions.find(entry => entry.settings === settings && entry.world === world && entry.preview === preview && styleStack(entry.resolved)?.quality.effective === displayQualityForAppearance(entry.resolved.quality));
+    const hit = this.resolutions.find(entry => entry.settings === settings && entry.world === world && entry.preview === preview && entry.resolved.quality === getDisplayQuality() && entry.resolved.composition.buildings.roof === buildingDetailFor(entry.resolved.quality));
     if (hit) return hit.resolved;
     const resolved = resolveSettingsAppearance(settings, world, 'view2d', { preview });
     this.resolutions = [{ settings, world, preview, resolved }, ...this.resolutions.slice(0, 3)];

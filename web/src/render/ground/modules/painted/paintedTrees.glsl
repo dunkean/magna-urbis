@@ -68,7 +68,17 @@ vec3 paintCover(vec2 at, float fp, out uint bits, out bool clearing) {
 }
 
 // Painter::trees over a material (albedo, canopy, height) from painted-cover's words; edge: the holding edge (1e9 none).
-void paintTrees(inout Material m, vec2 at, float fp, float mottle, float edge, vec3 pixel, bool clearing, uint bits) {
+// The crown shadow and crowns over whatever lies below, as one affine colour layer: below * k + c. Each laid mix(x, y, t) maps
+// (k, c) to (k (1 - t), c (1 - t) + y t). painted-compose applies the layer after the water, so crowns rooted on dry ground spill
+// over rivers and lakes with their south-east shadow, as in the reference illustration.
+void paintLayerMix(inout vec4 layer, vec3 y, float t) {
+  layer = vec4(layer.rgb * (1.0 - t) + y * t, layer.w * (1.0 - t));
+}
+
+// Painter::trees: the stand tint and canopy go into the material; the shadow and crowns into `layer` (rgb c, w k) and `bump`.
+void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float fp, float mottle, float edge, vec3 pixel, bool clearing, uint bits) {
+  layer = vec4(0.0, 0.0, 0.0, 1.0);
+  bump = 0.0;
   bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
   float gap = uPaintShape.w;
   bool hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
@@ -121,18 +131,20 @@ void paintTrees(inout Material m, vec2 at, float fp, float mottle, float edge, v
     bumps[slot] = radius * (0.9 + t.w) * t.w;
   }
   float detail = 1.0 - coarse;
-  m.albedo = prmix(m.albedo, uPaintCrownInk, shadow * detail);
-  float bump = 0.0;
+  paintLayerMix(layer, uPaintCrownInk, shadow * detail);
   // Lay north to south: pick the northernmost remaining layer each time.
   for (int i = 0; i < 6 + uLoopZero; i++) {
     if (i >= count) break;
     int next = 0;
     for (int j = 1; j < 6 + uLoopZero; j++)
       if (j < count && north[j] < north[next]) next = j;
-    m.albedo = paintLay(m.albedo, leaf[next] + mottle * 0.026, texel[next], detail);
+    // Painter::crown: the tinted shade by coverage, then the ink (paintLay as a layer).
+    vec4 t = texel[next];
+    paintLayerMix(layer, (leaf[next] + mottle * 0.026) * t.x, t.w * detail);
+    paintLayerMix(layer, uPaintCrownInk * 0.5, min(1.3 * t.y, t.w) * detail);
     m.canopy = max(m.canopy, texel[next].w * detail);
     bump = max(bump, bumps[next]);
     north[next] = 1e30;
   }
-  m.height += bump * detail;
+  bump *= detail;
 }

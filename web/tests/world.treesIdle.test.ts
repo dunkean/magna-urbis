@@ -2,10 +2,12 @@ import { expect, it, vi } from 'vitest';
 import type { LiveFrame } from '../src/render/live/contract';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
-import type { TreeBlock } from '../src/render/world/treesBlocks';
+import { TREES_BLOCK, type TreeBlock } from '../src/render/world/treesBlocks';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { treeTriangleBudget } from '../src/render/world/treesRange';
 import { TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+
+const attempts = vi.hoisted(() => [] as [number, number][]);
 
 // Use dense blocks to exercise the triangle ceiling while the real layer streams one block per slice.
 vi.mock('../src/render/world/treesBlocks', async importOriginal => {
@@ -20,6 +22,7 @@ vi.mock('../src/render/world/treesBlocks', async importOriginal => {
   return {
     ...original,
     treeBlockSteps: function* (_inputs: TreeInputs, bx: number, by: number) {
+      attempts.push([bx, by]);
       yield;
       return (bx + by) % 3 ? block : sparse;
     },
@@ -30,9 +33,11 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
   type Vao = { id: number; first: number };
   let clock = 0,
     id = 0,
+    repacks = 0,
     vao: Vao | null = null,
     level = 0,
-    opacity = 0;
+    opacity = 0,
+    linked = false;
   const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
   // Each VAO identifies one real streamed instance buffer. Record the first and last instance at each mesh level.
   const ranges = new Map<number, number[]>();
@@ -42,7 +47,8 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
       bindVertexArray: (next: Vao | null) => {
         vao = next;
       },
-      getProgramParameter: () => true,
+      getExtension: (name: string) => (name === 'KHR_parallel_shader_compile' ? {} : null),
+      getProgramParameter: () => linked,
       getUniformLocation: (_: unknown, name: string) => name,
       uniform1i: (name: string, value: number) => {
         if (name === 'uSegments') level = value;
@@ -52,6 +58,9 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
       },
       bufferData: () => {
         if (vao) clock += 2;
+      },
+      bufferSubData: () => {
+        repacks++;
       },
       vertexAttribPointer: (a: number, _n: number, _t: number, _s: boolean, _stride: number, offset: number) => {
         if (vao && a === 0) vao.first = offset / (TREE_STRIDE * 4);
@@ -77,6 +86,11 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
   frameCamera(camera, view, 1600, 900, 1600, 900, 1, heights);
   const frame = { gl, view, cssW: 1600, cssH: 900, width: 1600, height: 900, dpr: 1, camera } as unknown as LiveFrame;
   try {
+    layer.draw(frame);
+    expect(layer.work!(1, frame)).toBe(true);
+    expect(attempts).toHaveLength(1);
+    expect(id).toBe(0);
+    linked = true;
     let previous = new Map<number, number[]>(),
       grew = 0,
       pending = false,
@@ -102,6 +116,10 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
     expect(pending).toBe(true);
     expect(layer.pendingPresentation()).toBe(false);
     expect(hadSolidCrowns).toBe(true); // Triangle pressure cannot force every close tree to a card.
+    expect(repacks).toBe(0);
+    const radii = attempts.map(([bx, by]) => ((bx + 0.5) * TREES_BLOCK - view.cx) ** 2 + ((by + 0.5) * TREES_BLOCK - view.cy) ** 2);
+    expect(radii.length).toBeGreaterThan(4);
+    expect(radii).toEqual([...radii].sort((a, b) => a - b));
     const stable = JSON.stringify([...ranges]);
     for (let i = 0; i < 1200; i++) {
       ranges.clear();

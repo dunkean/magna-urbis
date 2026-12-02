@@ -1,4 +1,4 @@
-// Shot helpers shared by run.mjs, megapoles.mjs and v2drive.mjs. Both functions run in the page (page.evaluate).
+// Shot helper for the debug grid. Both functions run in the page (page.evaluate).
 
 /** Hides every UI overlay over the map before a shot: the scale pill, the 3D control bar and info box, toolbars, markers,
  * and fixed elements outside the map that cover it (toasts, floating panels). Render layers stay: every canvas, and
@@ -10,8 +10,8 @@ export function hideOverlays(root = '.map-area') {
     hidden = [];
   const name = e => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${typeof e.className === 'string' && e.className.trim() ? `.${e.className.trim().split(/\s+/).join('.')}` : ''}`;
   const hide = e => {
-    if (e.dataset.v7Hidden) return;
-    e.dataset.v7Hidden = '1';
+    if (e.dataset.debugGridHidden) return;
+    e.dataset.debugGridHidden = '1';
     e.style.setProperty('visibility', 'hidden', 'important');
     hidden.push(name(e));
   };
@@ -30,7 +30,7 @@ export function hideOverlays(root = '.map-area') {
   };
   walk(vp);
   for (const e of document.body.querySelectorAll('*')) {
-    if (vp.contains(e) || e.contains(vp) || e.dataset?.v7Hidden) continue;
+    if (vp.contains(e) || e.contains(vp) || e.dataset?.debugGridHidden) continue;
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || s.visibility === 'hidden') continue;
     const b = e.getBoundingClientRect();

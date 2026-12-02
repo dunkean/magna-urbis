@@ -39,7 +39,7 @@ describe('exports of the current style', () => {
     expect(supportsSvgExport(resolved)).toBe(true);
     expect(settings).toEqual(before);
   });
-  it.each(['satellite', 'satellite-light', 'satellite-2', 'illustration'] as const)('disables vector export for %s', style => {
+  it.each(['satellite', 'satellite-2', 'illustration'] as const)('disables vector export for %s', style => {
     const settings = defaultSettings();
     settings.appearance = { style: 'parchment', composition: presetComposition(style) };
     // Hidden Illustrated recipes normally normalize to parchment in V2; test the actual brush traits separately.

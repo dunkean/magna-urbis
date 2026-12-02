@@ -3,7 +3,8 @@
 
 const float PAINT_MAP_VALUE = 0.94;
 
-Material paintedCompose(vec2 at, float fp, LandSite s, Material m, WaterFresh w, vec4 sheet) {
+// crowns: painted-trees' crown layer (rgb c, w k) and height bump, laid after the water so bank crowns overhang it.
+Material paintedCompose(vec2 at, float fp, LandSite s, Material m, WaterFresh w, vec4 sheet, vec4 crowns, float bump) {
   if (!mHeightContains(at)) {
     m = materialDefault();
     m.albedo = uPaintGrass * PAINT_MAP_VALUE;
@@ -45,6 +46,10 @@ Material paintedCompose(vec2 at, float fp, LandSite s, Material m, WaterFresh w,
     m.canopy *= 1.0 - cover;
     m.ice *= 1.0 - cover;
   }
+  // Crowns rooted on dry ground spill over the fresh water and the shore, shadow included (the owner's reference look; Rust
+  // painted_map.rs keeps crown ink off the water). Open-sea pixels have no crowns (k 1, c 0).
+  m.albedo = m.albedo * crowns.w + crowns.rgb;
+  m.height += bump;
   m.albedo *= PAINT_MAP_VALUE;
   return m;
 }

@@ -9,7 +9,7 @@ I want an explicit path, and an optimisation for the local (desktop) app only wh
 
 Audit how the app displays maps and towns in 2D and 3D, for every render style (parchment, parchment-night, satellite,
 satellite-2 and their night variants, atlas, topographic, cadastre, illustration, V1 map...) and every context:
-- V2 page (`v2.html`, the reference), City Bench (`citybench.html`, debug bench that must match V2), render board / v7 sheets
+- V2 page (`v2.html`, the reference), City Bench (`citybench.html`, debug bench that must match V2), render board and archived review sheets
   (headless Chrome captures), web build on GitHub Pages, desktop app (Tauri / WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS),
   phones, Firefox (including over Remote Desktop, where it has neither WebGL2 nor WebGPU in hardware).
 Then say how to make it coherent, clear, debuggable and, above all, much faster.

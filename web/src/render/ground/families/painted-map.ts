@@ -24,12 +24,12 @@ export const PAINTED_MAP_FAMILY: GroundFamily = {
   passes: [
     { name: 'painted-ground', kind: 'tile', modules: ['paintedGround'], main: PAINTED_PASS_MAINS.ground, outputs: words('pground', 2) },
     { name: 'painted-cover', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.cover, outputs: words('pcover', 1), reads: ['pground0', 'pground1'] },
-    { name: 'painted-trees', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.trees, outputs: words('water', 2), reads: ['pground0', 'pground1', 'pcover0'] },
+    { name: 'painted-trees', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.trees, outputs: [...words('water', 2), ...words('pcrown', 1)], reads: ['pground0', 'pground1', 'pcover0'] },
     water('water-river'),
     water('water-fresh'),
     water('water-look'),
     water('water-ice'),
     // waterCompose.glsl (for waterSurface) calls the water-look hooks; painted-compose reads no look words, so it takes the none hooks.
-    { name: 'painted-compose', kind: 'tile', modules: ['waterLookNone', 'paintedCompose'], main: PAINTED_PASS_MAINS.compose, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0'] },
+    { name: 'painted-compose', kind: 'tile', modules: ['waterLookNone', 'paintedCompose'], main: PAINTED_PASS_MAINS.compose, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0', 'pcrown0'] },
   ],
 };

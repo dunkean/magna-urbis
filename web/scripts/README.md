@@ -16,7 +16,7 @@ to create it, `capture_roads.mjs` to collect native replay inputs, and
 `generate_surface_source.mjs` to run the fresh neural surface proof. Catalogue and
 display tools take `V2_BASE` or their documented URL option for a different server.
 
-The v7 review sheet drivers and their input tables live in [`scripts/sheets/`](sheets/REGEN-README.md). From `web/`, run `node scripts/sheets/run.mjs village medina` for a town or `node scripts/sheets/megapoles.mjs european-organic` for a megacity. From the repository root, `node web/scripts/sheets/regen.mjs --plan-only` writes the full regeneration plan under `web/out/v7regen/` without launching a browser. Direct captures go to `web/out/planches-styles-v7/` by default.
+The [debug grid driver](sheets/REGEN-README.md) plans and captures five V2 views for each of the 115 cultures. From the repository root, `node web/scripts/sheets/regen.mjs --plan-only` writes the plan and quota summary under `web/out/debug-grid/`. The static gallery builder is `web/scripts/gallery.py`.
 
 The render board identifies each shot by style ID and zoom. Use `--compare-to <label>` to link matching shots from a previous board.
 

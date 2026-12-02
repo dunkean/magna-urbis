@@ -7,7 +7,8 @@ export function decorBiome(meta: Pick<DecorMeta, 'query' | 'tags'>): BiomeName {
   const query = new URLSearchParams(meta.query);
   // Underground environments cannot be reconstructed from their surface climate.
   if ((query.get('biome') ?? meta.tags.biome) === 'underdark') return 'underdark';
-  return climateZoneBiome[query.get('climate') ?? meta.tags.climate ?? 'temperate'] ?? 'temperate';
+  const zone = query.get('climateZone') ?? query.get('climate') ?? meta.tags.climate;
+  return zone === 'snow' ? 'tundra' : (climateZoneBiome[zone ?? 'temperate'] ?? 'temperate');
 }
 
 /** The retained recipe owns the climate, including custom numerical values. */
@@ -26,7 +27,8 @@ export function decorClimate(meta: Pick<DecorMeta, 'query' | 'tags'>): ClimateVa
 
 /** The climate zone of a retained map, which sets its year. Maps saved with custom values take the nearest zone. */
 export function decorClimateZone(meta: Pick<DecorMeta, 'query' | 'tags'>): ClimateZone {
-  const named = climateZoneOf(new URLSearchParams(meta.query).get('climate') ?? meta.tags.climate);
+  const query = new URLSearchParams(meta.query);
+  const named = climateZoneOf(query.get('climateZone') ?? query.get('climate') ?? meta.tags.climate);
   if (named) return named;
   const climate = decorClimate(meta),
     gap = (zone: ClimateZone): number => {
