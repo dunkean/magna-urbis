@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fixture from '../scripts/ground-compare/fixtures/bench.json';
 import { presetComposition, withoutHiddenStyle, type PresetId } from '../src/render/composition';
 import { gpuFamilyFor } from '../src/render/ground/registry';
-import { prepareMaterialRecipe, resolveStyle } from '../src/render/style/resolve';
+import { resolveStyle } from '../src/render/style/resolve';
 import type { MaterialWorldInputs } from '../src/render/style/spec';
 import type { TerrainStyle } from '../src/render/terrainStyle';
+import { prepareWorldMaterial } from '../src/v2/display/materialInputs';
 // @ts-expect-error The Node tools are native ESM with no TypeScript declarations.
 import { benchVerdict, summarise } from '../scripts/ground-compare/bench-results.mjs';
 // @ts-expect-error The Node tools are native ESM with no TypeScript declarations.
@@ -17,6 +18,8 @@ import { compareVerdict } from '../scripts/ground-compare/compare-results.mjs';
 import { collectedPrograms, compileVerdict, driverResults } from '../scripts/ground-compare/compile-results.mjs';
 // @ts-expect-error The Node tools are native ESM with no TypeScript declarations.
 import { comparePlanes, encodePng, planeManifest } from '../scripts/ground-compare/planes.mjs';
+// @ts-expect-error The Node tools are native ESM with no TypeScript declarations.
+import { coldSource } from '../scripts/ground-compare/shader-compile.mjs';
 
 const renderer = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11)';
 const style = fixture.scenarios.surface.styles.illustration;
@@ -131,21 +134,22 @@ describe('shader compile qualification', () => {
     { file: 'paper-finish.glsl', family: 'paper', pass: 'finish', source: '#version 300 es\nvoid main() {}\n' },
   ];
   const inventory = programs.map(({ source, ...program }) => ({ ...program, sha256: createHash('sha256').update(source).digest('hex') }));
-  const output = `d3d11: OK 100 ms cold, 50 bytes stripped, 0 active uniforms, ${renderer}`;
+  const linked = inventory.map(({ file }) => ({ file, ok: true, coldMs: 100, uniforms: 0 }));
 
   it('reports budget failure while recognizing a complete, successful driver run', () => {
     const { errors } = collectedPrograms(inventory, new Map(programs.map(program => [program.file, program.source])));
-    const checked = driverResults({ status: 0, stdout: output }, ['d3d11']);
-    expect(compileVerdict({ status: 1 }, errors, [checked])).toMatchObject({ qualified: false, budget: { qualified: false, error: 'exit status 1' }, driver: { qualified: true } });
+    const checked = driverResults(inventory, ['d3d11'], { d3d11: { renderer, rows: linked } });
+    expect(compileVerdict({ status: 1 }, errors, checked.rows, checked.errors)).toMatchObject({ qualified: false, budget: { qualified: false, error: 'exit status 1' }, driver: { qualified: true } });
   });
 
   it('reports a terminated collector, truncated GLSL, missing family and missing backend', () => {
     const { programs: available, errors } = collectedPrograms(inventory, new Map([['physical-world.glsl', '#version 300 es']]));
     expect(available).toHaveLength(0);
     expect(errors).toEqual([expect.stringContaining('Incomplete'), expect.stringContaining('Missing GLSL dump paper-finish.glsl')]);
-    const checked = driverResults({ signal: 'SIGTERM', stdout: output }, ['d3d11', 'vulkan']);
-    expect(checked.errors).toEqual(['driver process: terminated by SIGTERM', 'missing driver result for vulkan']);
-    expect(compileVerdict({ signal: 'SIGINT' }, errors, [checked])).toMatchObject({ qualified: false, budget: { error: 'terminated by SIGINT' }, driver: { qualified: false } });
+    const checked = driverResults(inventory, ['d3d11', 'vulkan'], { d3d11: { renderer, rows: [linked[0], linked[0]] }, vulkan: { error: 'page closed' } });
+    expect(checked.errors).toEqual(['d3d11: duplicate driver result for physical-world.glsl', 'vulkan batch: page closed']);
+    expect(checked.rows[1].errors).toEqual(['missing driver result for d3d11', 'missing driver result for vulkan']);
+    expect(compileVerdict({ signal: 'SIGINT' }, errors, checked.rows, checked.errors)).toMatchObject({ qualified: false, budget: { error: 'terminated by SIGINT' }, driver: { qualified: false } });
     expect(collectedPrograms(inventory, new Map(), 'cavern').errors).toContain('No assembled program matches --only cavern');
   });
 
@@ -159,6 +163,16 @@ describe('shader compile qualification', () => {
     expect(collectedPrograms([live], dumps).errors).toEqual([`Incomplete or mismatched GLSL dump ${live.vertexFile}`]);
     dumps.set(live.vertexFile, vertex);
     expect(collectedPrograms([live], dumps)).toEqual({ programs: [live], errors: [] });
+  });
+
+  it('puts a distinct driver-visible literal in both stages of each cold pair', () => {
+    const source = '#version 300 es\nprecision highp float;\nvoid main(void) {}';
+    const vertex = coldSource(source, 'vertex', 901),
+      fragment = coldSource(source, 'fragment', 901);
+    expect(vertex).toMatch(/uAuditCold == 901.*gl_Position/);
+    expect(fragment).toMatch(/uAuditCold == 901.*discard/);
+    expect(coldSource(source, 'fragment', 902)).not.toBe(fragment);
+    expect(fragment).toMatch(/^#version 300 es/);
   });
 });
 
@@ -211,7 +225,7 @@ it('routes every tracked selection to its asserted recipe and GPU family', () =>
         composition.effects.relief = true;
       }
       const style = resolveStyle({ style: 'parchment', composition: withoutHiddenStyle(composition) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d', scenario === 'underdark' ? { biome: 'underdark' } : undefined);
-      const material = prepareMaterialRecipe(style.stack.material, world);
+      const material = prepareWorldMaterial(style.stack.material, world);
       expect(material, `${scenario}/${id}`).toMatchObject(selection.recipe);
       expect(material && gpuFamilyFor(material)?.name, `${scenario}/${id}`).toBe(selection.family);
     }

@@ -16,7 +16,7 @@
         "painted-map": { "variant": "painted-map", "family": "painted-map", "recipe": { "kind": "paintedMap" } },
         "parchment": { "variant": "parchment", "family": "paper", "recipe": { "kind": "paper" } },
         "atlas": { "variant": "atlas", "family": "paper", "recipe": { "kind": "paper" } },
-        "topographic": { "variant": "topographic", "family": "paper", "recipe": { "kind": "paper" } },
+        "topographic": { "variant": "topographic", "family": "flat", "recipe": { "kind": "flat" } },
         "illustration": { "variant": "fantasy-color", "family": "illustration", "recipe": { "kind": "illustration", "wash": { "atlas": "color" } } }
       }
     },

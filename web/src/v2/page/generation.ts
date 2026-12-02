@@ -4,6 +4,7 @@
  * the recipe tracking; its gesture listeners capture every pointer, wheel and key event of the window.
  */
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
+import { noteGenerationRun } from '../../render/generationActivity';
 import type { PageActions, PageState } from './contract';
 import { setText } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
@@ -81,6 +82,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       setText($('#progress-time'), `${Math.round((performance.now() - started) / 1000)} s`);
     }, 500);
     actions.log(`Started: ${action} · seed ${state.settings.options.seed}`);
+    // Optional GPU work (the ground prewarm's warm-up draws) waits until the run, display included, has ended.
+    const ended = noteGenerationRun();
     try {
       const retainedSelection = state.selectedBuilding ? { ...state.selectedBuilding } : undefined,
         retainedSubdivision = state.selectedSubdivision;
@@ -153,6 +156,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         } else void actions.reportGenerationFailure(message);
       }
     } finally {
+      ended();
       state.chain.endRun(completed);
       actions.setBusy(false);
       if (state.projectRevision !== revision) setText($('#footer-status'), 'New settings ready to generate');

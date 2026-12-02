@@ -1,7 +1,6 @@
 import EngineWorker from './engine.worker?worker';
 import { runtimeWorkerOptions } from './platform';
 import { RenderReadiness } from '../render/renderReadiness';
-import { noteGenerationRun } from '../render/generationActivity';
 import { getLanguage } from './i18n';
 import { defaultSettings } from './settings';
 import { getDistanceUnit } from './units';
@@ -235,9 +234,7 @@ export class StudioClient {
         );
     }
     const id = ++this.id;
-    // Optional GPU work (the ground prewarm's shader warm-ups) waits while a run computes (generationActivity.ts).
-    const ended = noteGenerationRun();
-    const run = new Promise<World>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       this.pending = { id, resolve, reject, progress, ...(localEdit && world && key ? { local: { base: world, key } } : {}) };
       this.runtimePreference = { ...settings, runtime: settings.runtime && { ...settings.runtime }, urban: settings.urban && { ...settings.urban } };
       const dispatch = async () => {
@@ -273,8 +270,6 @@ export class StudioClient {
         }
       });
     });
-    run.then(ended, ended);
-    return run;
   }
   cancel(): void {
     this.neuralDownload?.abort();

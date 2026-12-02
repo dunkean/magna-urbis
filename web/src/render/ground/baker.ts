@@ -281,7 +281,7 @@ export class GroundBaker {
     let complete = false;
     try {
       this.drawState(side);
-      for (const { program, targets, reads } of plan.draws) this.timedDraw(program, targets ?? pageTargets, metres, pixel, reads, world);
+      for (const { program, targets, reads } of plan.draws) this.draw(program, targets ?? pageTargets, metres, pixel, reads, world);
       complete = true;
     } finally {
       this.timer.endTile(sample, complete);
@@ -342,18 +342,6 @@ export class GroundBaker {
     gl.bindVertexArray(null);
   }
 
-  private timedDraw(entry: PassProgram, targets: readonly Attachment[], metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world: WorldFields | undefined): void {
-    if (!this.timer.detailed) return this.draw(entry, targets, metres, pixel, reads, world);
-    const sample = this.timer.beginPass(entry.pass.family, entry.pass.pass);
-    let complete = false;
-    try {
-      this.draw(entry, targets, metres, pixel, reads, world);
-      complete = true;
-    } finally {
-      this.timer.end(sample, complete);
-    }
-  }
-
   private draw(entry: PassProgram, targets: readonly Attachment[], metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world?: WorldFields, warm = false): void {
     const gl = this.gl;
     const { pass, linked } = entry;
@@ -381,7 +369,15 @@ export class GroundBaker {
         const texture = linked.uniforms.has(name) ? (reads.get(name) ?? world?.storage.get(name)?.handle ?? (warm ? undefined : this.inputs.texture(name))) : undefined;
         gl.bindTexture(gl.TEXTURE_2D, texture ?? null);
       }
-      gl.drawArrays(gl.TRIANGLE_STRIP, warm ? 4 : 0, warm ? 3 : 4);
+      // Start after binding the draw so elapsed pass samples exclude framebuffer and sampler setup.
+      const sample = warm ? undefined : this.timer.beginPass(pass.family, pass.pass);
+      let drawn = false;
+      try {
+        gl.drawArrays(gl.TRIANGLE_STRIP, warm ? 4 : 0, warm ? 3 : 4);
+        drawn = true;
+      } finally {
+        this.timer.end(sample, drawn);
+      }
       this.submitted++;
     } finally {
       this.targets.detach(targets.length);
@@ -442,7 +438,7 @@ export class GroundBaker {
         for (const [index, program] of programs.world.entries()) {
           const side = sides[index];
           this.drawState(side);
-          this.timedDraw(program, fields.attachments[index], Math.fround(width / side), ORIGIN, NO_TEXTURES, fields);
+          this.draw(program, fields.attachments[index], Math.fround(width / side), ORIGIN, NO_TEXTURES, fields);
         }
       });
       checkBatch(this.gl, 'bake:world', 'bake', code);

@@ -1,12 +1,13 @@
 // V2 ground bake timings and exact RGBA8 planes. See docs/GROUND_STYLE_AUTHORING.md.
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { benchVerdict, summarise } from './ground-compare/bench-results.mjs';
+import { groundFixture, selectFixtureStyle } from './ground-compare/fixtures.mjs';
 import { chromePids, gpuWindow, pinChromeHost } from './ground-compare/gpu-window.mjs';
-import { inputHash, loadInputs, LOADED_GENERATION_MS, qualificationRenderer, registerPath, selectedBackends, web } from './ground-compare/inputs.mjs';
+import { inputHash, LOADED_GENERATION_MS, qualificationRenderer, registerPath, selectedBackends, web } from './ground-compare/inputs.mjs';
 import { comparePlanes, encodePng, planeManifest, planeName, printComparison, styleDirectory } from './ground-compare/planes.mjs';
 
 const { values } = parseArgs({
@@ -42,28 +43,14 @@ const number = (name, min, max = Number.MAX_SAFE_INTEGER) => {
   if (!/^\d+$/.test(values[name]) || !Number.isSafeInteger(value) || value < min || value > max) throw Error(`--${name}: expected an integer from ${min} to ${max}`);
   return value;
 };
-const fixture = JSON.parse(await readFile(new URL('./ground-compare/fixtures/bench.json', import.meta.url), 'utf8'));
-const scene = Object.hasOwn(fixture.scenarios, values.fixture) && fixture.scenarios[values.fixture];
-if (!scene) throw Error(`Unknown fixture '${values.fixture}': choose ${Object.keys(fixture.scenarios).join(', ')}`);
-const styles = values.styles?.split(',') ?? Object.keys(scene.styles);
-if (new Set(styles).size !== styles.length || styles.some(style => !Object.hasOwn(scene.styles, style))) throw Error(`--styles for ${values.fixture}: choose unique styles from ${Object.keys(scene.styles).join(', ')}`);
+const fixture = await groundFixture(values.fixture, values.recipe, values.cameras);
+const { recipe, cameras, camera, tiles } = fixture;
+const styles = values.styles?.split(',') ?? Object.keys(fixture.styles);
+if (new Set(styles).size !== styles.length || styles.some(style => !Object.hasOwn(fixture.styles, style))) throw Error(`--styles for ${values.fixture}: choose unique styles from ${Object.keys(fixture.styles).join(', ')}`);
 const backends = selectedBackends(values.backend);
 const port = number('port', 1024, 65535);
 if ([8791, 8792, 8793].includes(port)) throw Error('Choose a port outside the engine range 8791–8793');
-const tiles = scene.tiles ?? fixture.tiles;
 const options = { tiles, repeats: number('repeats', 2), warmup: number('warmup', 0), compileRuns: number('compile-runs', 1), worldRuns: number('world-runs', 1), dump: number('dump', 1, tiles.length) };
-const { recipe, cameras } = await loadInputs(values.recipe, values.cameras);
-if (scene.board) {
-  const { extent, options, terrain, town } = scene.board;
-  delete recipe.scene;
-  recipe.extent = extent;
-  Object.assign(recipe.options, options);
-  Object.assign(recipe.terrain, terrain);
-  for (const entry of recipe.region?.placement?.list ?? []) Object.assign(entry, town);
-}
-const cameraName = scene.camera ?? 'top-overview';
-const camera = cameras[cameraName];
-if (!camera || !['cx', 'cy', 'scale'].every(key => Number.isFinite(camera[key])) || camera.scale <= 0) throw Error(`Invalid or missing camera ${cameraName}`);
 const fixtureHash = inputHash(recipe, cameras);
 const out = resolve(values.out);
 await mkdir(out);
@@ -114,50 +101,12 @@ async function runBackend(chromium, luid, backend, record) {
     });
     if (!qualificationRenderer(record.renderer, backend)) throw Error(`Wrong renderer: ${record.renderer}`);
     record.chrome = await page.evaluate(() => navigator.userAgent);
-    const choose = (selector, value) =>
-      page.evaluate(
-        ([selector, value]) => {
-          const element = document.querySelector(selector);
-          if (!element) throw Error(`Missing selector ${selector}`);
-          const option = [...element.options].find(option => option.value === value);
-          if (!option || option.disabled) throw Error(`Unavailable option ${value} in ${selector}`);
-          if (element.value !== value) {
-            element.value = value;
-            element.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-        },
-        [selector, value],
-      );
-    const select = async style => {
-      const [preset, variant] = style.split('/');
-      if (preset === 'illustration') {
-        // The shipping Illustration preset is hidden. The expert editor accepts the watercolour ground in a custom look.
-        await choose('#map-style', 'parchment');
-        await page.evaluate(async variant => {
-          await window.__v2Test.settled({ timeout: 180000 });
-          document.querySelector('#expert-open').click();
-          const field = document.querySelector('#expert-json');
-          const settings = JSON.parse(field.value);
-          const composition = settings.appearance.composition;
-          composition.preset = 'custom';
-          composition.ground.variant = variant;
-          composition.vegetation.look = 'painted';
-          composition.effects.relief = true;
-          field.value = JSON.stringify(settings);
-          document.querySelector('#expert-apply').click();
-          if (document.querySelector('#expert-dialog').open) throw Error(`Illustration recipe rejected: ${document.querySelector('#expert-error').textContent}`);
-        }, scene.styles[style].variant);
-        return;
-      }
-      await choose('#map-style', preset);
-      if (variant) await choose('[data-setting-path="appearance.composition.ground.variant"]', variant);
-    };
 
     // The first Minimal generation primes the dev server. The second is the CPU-load gauge.
     for (const phase of ['prime', 'gauge']) {
       const time = Date.now();
       await page.evaluate(settings => window.__v2Test.loadSettings(settings), recipe);
-      await select('minimal');
+      await selectFixtureStyle(page, 'minimal');
       record.generation ??= {};
       const stageTimes = (record.generation[phase] = {});
       for (const stage of ['region', 'settlements', 'cities']) {
@@ -175,13 +124,13 @@ async function runBackend(chromium, luid, backend, record) {
     await page.evaluate(() => window.__v2Test.settled({ timeout: 120000 }));
     for (const style of styles) {
       checkInterrupted();
-      const expected = { backend, style, side: fixture.side, ...scene.styles[style] };
+      const expected = { backend, style, side: fixture.side, ...fixture.styles[style] };
       const name = styleDirectory(style);
       const styleRun = { status: 'failed' };
       record.styles[style] = styleRun;
       let raw;
       try {
-        await select(style);
+        await selectFixtureStyle(page, style, expected.variant);
         const variant = await page.evaluate(async () => {
           await window.__v2Test.settled({ timeout: 180000 });
           return window.__v2Test.groundVariant();
@@ -239,7 +188,7 @@ try {
       record.status = 'failed';
       record.error = describeError(error);
     }
-    await writeFile(join(planes, 'manifest.json'), JSON.stringify(planeManifest(backend, values.fixture, fixtureHash, styles, { side: fixture.side, styles: scene.styles }, options, record), null, 2));
+    await writeFile(join(planes, 'manifest.json'), JSON.stringify(planeManifest(backend, values.fixture, fixtureHash, styles, fixture, options, record), null, 2));
     if (reference) {
       console.log(`\n## ${backend} planes against ${reference}`);
       record.comparison = await comparePlanes(join(reference, backend, 'planes'), planes);

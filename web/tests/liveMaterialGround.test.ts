@@ -41,6 +41,8 @@ interface Script {
   maxLayers?: number;
   /** The first getError after the next draw returns this (a bake that raised an error). */
   drawError?: number;
+  /** The context is lost by the next read of the miniature's pixel-pack buffer. */
+  loseOnRead?: boolean;
   /** clientWaitSync answer. */
   fence?: number;
 }
@@ -65,6 +67,10 @@ function fixture(script: Script = {}) {
           script.drawError = undefined;
           drawn = false;
           return code;
+        };
+      case 'getBufferSubData':
+        return () => {
+          if (script.loseOnRead) lost = true;
         };
       case 'drawArrays':
         return () => {
@@ -281,7 +287,7 @@ describe('live material ground', () => {
     expect(rootBaked).toHaveBeenCalledTimes(2);
   });
 
-  it('charges refinement pages to the context: the first is required, further ones yield to the limit and are shed', () => {
+  it('charges refinement pages to the context: the first is required, further ones yield to the limit', () => {
     const { frame, gl, layer, work } = fixture();
     // A large view at tier 3: more tiles than one page holds.
     const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 4 }, worldToPixel: [4, 4, -548, -548], cssW: 3000, cssH: 3000, width: 3000, height: 3000 };
@@ -291,18 +297,17 @@ describe('live material ground', () => {
     for (let i = 0; i < 4; i++) work(near);
     // Root and the first refinement page despite the limit, no second page, no exception.
     expect(pages()).toBe(1);
-    expect(layer.stats!().pagesRefused).toBeGreaterThan(0);
+    // Over the limit from the start: the ground does not even ask for a second page.
+    expect(layer.stats!().pressurePages).toBe(1);
     expect(layer.ready(near)).toBe(true);
     ledger.limit = 2 ** 40;
     for (let i = 0; i < 4; i++) work(near);
     expect(pages()).toBeGreaterThan(1);
-    // Over the limit again: tiles the last frame drew keep their page; once the view moved on, optional pages are shed
-    // down to the required one and their charges returned.
+    // Over the limit again: optional pages are shed one per slice, even those the view still draws from, down to the
+    // required one, and their charges returned.
     ledger.limit = 1;
-    work(near);
-    expect(pages()).toBeGreaterThan(1);
-    layer.draw(frame);
-    for (let i = 0; i < 12; i++) layer.work!(100, frame);
+    layer.draw(near);
+    for (let i = 0; i < 12; i++) layer.work!(100, near);
     expect(pages()).toBe(1);
     const owners = ledger.stats().owners;
     expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:page'].bytes);
@@ -334,30 +339,80 @@ describe('live material ground', () => {
     spy.mockRestore();
   });
 
-  it('links the default family early but holds its warm-up draws while a generation runs', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const { gl, frame, layer, work } = fixture();
-      const ended = noteGenerationRun();
-      work();
-      const baker = groundBaker(gl);
-      const link = vi.spyOn(baker, 'link'),
-        warm = vi.spyOn(baker, 'warm');
-      const prewarmed = () => warm.mock.calls.filter(([family]) => family === PREWARM_FAMILY).length;
-      for (let i = 0; i < 300; i++) layer.work!(100, frame);
-      expect(link.mock.calls.some(([family]) => family === PREWARM_FAMILY)).toBe(true);
-      expect(baker.link(PREWARM_FAMILY!)).toBe('ready');
-      expect(prewarmed()).toBe(0);
-      ended();
-      // The quiet period after the last run still counts as running.
-      layer.work!(100, frame);
-      expect(prewarmed()).toBe(0);
-      vi.advanceTimersByTime(2000);
-      layer.work!(100, frame);
-      expect(prewarmed()).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
+  it('links the default family early, holds its warm-up draws until the generation chain ends, then warms them at once', () => {
+    const { gl, frame, layer, work } = fixture();
+    const chain = noteGenerationRun(),
+      run = noteGenerationRun();
+    work();
+    const baker = groundBaker(gl);
+    const link = vi.spyOn(baker, 'link'),
+      warm = vi.spyOn(baker, 'warm');
+    const prewarmed = () => warm.mock.calls.filter(([family]) => family === PREWARM_FAMILY).length;
+    for (let i = 0; i < 300; i++) layer.work!(100, frame);
+    expect(link.mock.calls.some(([family]) => family === PREWARM_FAMILY)).toBe(true);
+    expect(baker.link(PREWARM_FAMILY!)).toBe('ready');
+    expect(prewarmed()).toBe(0);
+    // A run of the chain ended, the chain goes on: still held.
+    run();
+    layer.work!(100, frame);
+    expect(prewarmed()).toBe(0);
+    // The chain ended: the next slice at rest warms every pass it has time for, here all of them.
+    chain();
+    layer.work!(100, frame);
+    expect(prewarmed()).toBeGreaterThan(1);
+    expect(baker.warm(PREWARM_FAMILY!)).toBe(true);
+  });
+
+  it('converges under the context limit on a light demotion: pages shed even in view, tiers coarsen, no regrowth', () => {
+    const { gl, frame, layer } = fixture();
+    const ledger = gpuContext(gl).ledger,
+      MIB = 1048576;
+    // A large view at tier 4: several pages of tiles.
+    const big: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 8 }, worldToPixel: [8, 8, -1536, -2656], cssW: 5120, cssH: 2880, width: 5120, height: 2880 };
+    const pages = () => ledger.stats().owners['ground:page']?.count ?? 0;
+    const settle = (view: LiveFrame, rounds: number) => {
+      for (let i = 0; i < rounds; i++) {
+        layer.work!(100, view);
+        layer.draw(view);
+      }
+    };
+    settle(big, 30);
+    const full = pages(),
+      fullTier = layer.stats!().tier;
+    expect(full).toBeGreaterThanOrEqual(4);
+    // Another owner holds what the light profile leaves; the ground must give its optional pages back.
+    ledger.charge({ owner: 'compositor:isolated', priority: 'required', bytes: 200 * MIB });
+    ledger.limit = 288 * MIB;
+    const light: LiveFrame = { ...big, quality: 'light' };
+    settle(light, 30);
+    expect(ledger.used()).toBeLessThanOrEqual(ledger.limit);
+    expect(pages()).toBe(1);
+    expect(layer.stats!().tier).toBeLessThan(fullTier);
+    expect(layer.ready(light)).toBe(true);
+    // Stable: no page comes back while a whole one does not fit, nothing is baked again and again.
+    const baked = layer.stats!().baked;
+    settle(light, 20);
+    expect(pages()).toBe(1);
+    expect(layer.stats!().baked - baked).toBeLessThanOrEqual(8);
+    // Room again: pages come back one at a time.
+    ledger.limit = 2 ** 40;
+    settle(big, 30);
+    expect(pages()).toBeGreaterThan(1);
+  });
+
+  it('recovers silently from a context lost by the miniature readback', () => {
+    const { frame, layer, work, rootBaked, bakeFailed, script, lose } = fixture();
+    script.loseOnRead = true;
+    work();
+    expect(bakeFailed).not.toHaveBeenCalled();
+    expect(rootBaked).not.toHaveBeenCalled();
+    expect(layer.failure!()).toBeUndefined();
+    script.loseOnRead = false;
+    lose();
+    work();
+    expect(bakeFailed).not.toHaveBeenCalled();
+    expect(layer.ready(frame)).toBe(true);
+    expect(rootBaked.mock.calls.map(call => call[0])).toEqual([1]);
   });
 
   it('moves roof highlights and slope snow when the scene sun turns', () => {

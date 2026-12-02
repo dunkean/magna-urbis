@@ -57,13 +57,26 @@ Use the repository's [280-column Prettier configuration](../.prettierrc.json). C
 
 ## Qualification runbook
 
+### Default iteration gate
+
+Use the [quick gate](../web/scripts/quick_check.mjs) for everyday renderer and style changes. Run it from the repository root with a fresh production V2 bundle for the revision you are checking. Use the full paired qualification below before a release.
+
+```powershell
+$env:MAGNA_BUILD_REGISTER = 'D:/workspace/self/magna-urbis/BUILD_COORDINATION.md'
+node web/scripts/quick_check.mjs --dist web/dist-v2
+```
+
+Pass `--tree <tree>` when the production bundle needs another checkout's Vite configuration and installed dependencies. The gate starts its own production preview in the registered GPU window. It uses ANGLE D3D11 on the RTX 4090, one page at a time. It generates one surface world in Minimal, checks all seven families for current visible completion and GL or link errors, and reports Satellite zoom, pan and zoom-out settle times. Topographic covers Flat. Cavern uses a separate, smaller Underdark region.
+
+The last step opens a fresh Chrome profile with the shader disk cache disabled, sets Satellite before generation and reports the time for Region, Settlements and Cities. It records when the first ground warm-up draw starts relative to the Cities stage returning. An active look can warm while the stages are still running, so the offset describes overlap. Each step prints one result line, and any failure returns a nonzero exit. The target for the entire gate, including preview startup, is under ten minutes.
+
 ### Prepare the shared inputs
 
-These are Windows PowerShell examples. All three tools are invoked **from the repository root**. Use the [tracked board recipe](../web/scripts/ground-compare/fixtures/recipe.json), [camera file](../web/scripts/ground-compare/fixtures/cameras.json) and [bench expectations](../web/scripts/ground-compare/fixtures/bench.json) on both sides. The surface board is a 6 km estuary with one 20,000-resident town. The Underdark board uses a 3.2 km world with a 1,200-resident Drow town and tiles near the cavern floor. Illustration uses the real V2 JSON recipe editor to choose `fantasy-color` under a custom Parchment look. The bench requires an `illustration` recipe with a colour wash and a `cavern` family with a Physical cavern recipe, respectively.
+These are Windows PowerShell examples. Invoke the tools **from the repository root**. Use the [tracked board recipe](../web/scripts/ground-compare/fixtures/recipe.json), [camera file](../web/scripts/ground-compare/fixtures/cameras.json) and [bench expectations](../web/scripts/ground-compare/fixtures/bench.json) on both sides. The surface board is a 6 km estuary with one 20,000-resident town. The Underdark board uses a 3.2 km world with a 1,200-resident Drow town and tiles near the cavern floor. Illustration uses the real V2 JSON recipe editor to choose `fantasy-color` under a custom Parchment look. The bench requires an `illustration` recipe with a colour wash and a `cavern` family with a Physical cavern recipe, respectively.
 
 Install the lockfile dependencies with `npm ci` in `web/` and have desktop Chrome available for Playwright's `chrome` channel. Reuse prepared WASM packages for the exact Rust sources, profiles and features, with their JS loaders in `rust/pkg/`. The source-budget tests use the shared Vitest setup. For an end-to-end comparison, obtain the exact production V2 `dist` for each revision, including `v2.html`, assets and the build manifest. Check the build register's available artifacts first. If artifacts are absent, enter the request in its build queue. The supervisor prepares them in one batch using `npm run prepare:v2` and, for the production bundle, `npm run build:v2` from `web/`. See the [V2 preparation guide](../rust/desktop-v2/README.md).
 
-Use the shared `BUILD_COORDINATION.md` in the main checkout. These tools default to the register at the harness checkout's root. Set the path explicitly for worktrees. Reserve an RTX 4090 (device `0x2684`) window after builds finish. The tools use `%TEMP%\magna-glsl-check.lock` and verify the ANGLE renderer. The bake and compare tools also hold the shared Cargo mutex and pin Node and Chrome to cores 9–23. Keep the GPU window free of builds and other captures and let each runner close its own browser and release its lock. Keep artifacts under `web/out`.
+Use the shared `BUILD_COORDINATION.md` in the main checkout. These tools default to the register at the harness checkout's root. Set the path explicitly for worktrees. Reserve an RTX 4090 (device `0x2684`) window after builds finish. The tools use `%TEMP%\magna-glsl-check.lock` and the shared Cargo mutex, verify the ANGLE renderer and pin Node and Chrome to cores 9–23 for the GPU window. Keep the GPU window free of builds and other captures and let each runner close its own browser and release its lock. Keep artifacts under `web/out`.
 
 Run this setup from each checkout that will run a qualification command. Choose a fresh child directory per bake run, including the second base run.
 
@@ -79,7 +92,9 @@ New-Item -ItemType Directory -Force ./web/out/gpu-bake/qual | Out-Null
 node web/scripts/ground_compile_all.mjs --backend both --out web/out/gpu-bake/qual/compile.json
 ```
 
-[ground_compile_all.mjs](../web/scripts/ground_compile_all.mjs) collects source budgets and fresh GLSL dumps in `web/out/gpu-bake/assembled/`. It checks the bake passes and links the live world programs with their exact vertex and fragment shaders. The JSON report includes the collection exit status, source-budget verdict and a driver verdict with stripped bytes, declared samplers, renderer and cold compile/link per program and backend. Any missing, partial or failed result leaves the gate unqualified. An assertion can fail after valid GLSL is collected, so read both verdicts. For a targeted check, use `--only live-world-terrain`, `--only cavern-` or another case-sensitive filename substring. Qualify the full graph with the command above. Chrome runs on cores 9–23, and the runner releases the shared GPU lock between programs. Link time ends when link status is available. The bake tool measures the driver's lazy work at first draw separately.
+[ground_compile_all.mjs](../web/scripts/ground_compile_all.mjs) collects source budgets and fresh GLSL dumps in `web/out/gpu-bake/assembled/`. It links all 56 bake pairs and nine live pairs in one headless page per backend. With `KHR_parallel_shader_compile` it submits the batch, then polls for completion. ANGLE Vulkan can omit the extension, in which case each pair finishes on the same page before the next submission. An observable branch with a different random literal in each pair makes both shader stages cold. The JSON report includes the collection exit status, both verdicts, batch wall time, stripped bytes, declared samplers, the renderer and cold link latency from submission to observed completion. In parallel mode that latency includes contention with other programs. The bake tool measures first draw separately.
+
+Any missing, partial or failed result leaves the gate unqualified. An assertion can fail after valid GLSL is collected, so read both verdicts. For a focused shader investigation use `--only live-world-terrain`, `--only cavern-` or another case-sensitive filename substring and `--backend d3d11` or `--backend vulkan`. Check the 500 ms D3D11 guidance with an isolated pass, for example `--only physical-land-cover --backend d3d11`. The two-backend batch target is under two minutes.
 
 ### Bake timing and plane parity
 

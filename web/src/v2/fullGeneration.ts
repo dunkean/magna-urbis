@@ -1,4 +1,5 @@
 import type { World } from '../gen/types';
+import { noteGenerationRun } from '../render/generationActivity';
 import type { V2Progress, V2Settings, V2TownStage } from './contracts';
 import { generationValidityKeys, savedGenerationKey } from './stageValidity';
 import { stageById, stagesOf, type StageDef, type StageFamily } from './stageRegistry';
@@ -51,35 +52,41 @@ export async function runRemainingGeneration(
     progress?(progress: V2Progress): void;
   },
 ): Promise<boolean> {
-  // A rebuilt or restarted engine is another binary: read its identity before deciding what is still valid.
-  await refreshEngineIdentity(api.settings());
-  let first = firstPendingGeneration(api.settings(), api.world(), api.targets());
-  if (!first) {
-    if (api.world()) api.progress?.({ stage: 'reused', label: REUSED.all, completed: 1, total: 1 });
+  // One chain for the ground prewarm's gate (generationActivity.ts): no warm-up slips into the gaps between its runs.
+  const ended = noteGenerationRun();
+  try {
+    // A rebuilt or restarted engine is another binary: read its identity before deciding what is still valid.
+    await refreshEngineIdentity(api.settings());
+    let first = firstPendingGeneration(api.settings(), api.world(), api.targets());
+    if (!first) {
+      if (api.world()) api.progress?.({ stage: 'reused', label: REUSED.all, completed: 1, total: 1 });
+      return true;
+    }
+    const reused = (label: string) => api.progress?.({ stage: 'reused', label, completed: 0, total: 0 });
+    if (first.family !== 'region') reused(REUSED.terrain);
+    if (first.family === 'cities') reused(REUSED.placement);
+    if (first.family === 'region') {
+      if (!(await api.generate('terrain'))) return false;
+      first = firstPendingGeneration(api.settings(), api.world(), api.targets());
+    }
+    if (first?.family === 'settlements') {
+      const settings = api.settings();
+      const roadsOnly = first.id === 'settle-roads' && settings.runtime?.backend && settings.runtime.backend !== 'typescript';
+      if (!(await api.generate(roadsOnly ? 'roads' : 'region'))) return false;
+      first = firstPendingGeneration(api.settings(), api.world(), api.targets());
+    }
+    if (first?.family === 'cities') {
+      const world = api.world()!;
+      const keys = cityProducts(api.settings(), world, api.targets())
+        .filter(([town, current]) => stagesOf('cities').some(stage => savedGenerationKey(world, stage.id, town) !== current.get(stage.id)))
+        .map(([town]) => town);
+      if (!keys.length) return false;
+      // Explicitly complete the chain even if a previous preview stopped at layout.
+      if (!(await api.generate('towns', keys, 'buildings'))) return false;
+    }
+    await api.redraw();
     return true;
+  } finally {
+    ended();
   }
-  const reused = (label: string) => api.progress?.({ stage: 'reused', label, completed: 0, total: 0 });
-  if (first.family !== 'region') reused(REUSED.terrain);
-  if (first.family === 'cities') reused(REUSED.placement);
-  if (first.family === 'region') {
-    if (!(await api.generate('terrain'))) return false;
-    first = firstPendingGeneration(api.settings(), api.world(), api.targets());
-  }
-  if (first?.family === 'settlements') {
-    const settings = api.settings();
-    const roadsOnly = first.id === 'settle-roads' && settings.runtime?.backend && settings.runtime.backend !== 'typescript';
-    if (!(await api.generate(roadsOnly ? 'roads' : 'region'))) return false;
-    first = firstPendingGeneration(api.settings(), api.world(), api.targets());
-  }
-  if (first?.family === 'cities') {
-    const world = api.world()!;
-    const keys = cityProducts(api.settings(), world, api.targets())
-      .filter(([town, current]) => stagesOf('cities').some(stage => savedGenerationKey(world, stage.id, town) !== current.get(stage.id)))
-      .map(([town]) => town);
-    if (!keys.length) return false;
-    // Explicitly complete the chain even if a previous preview stopped at layout.
-    if (!(await api.generate('towns', keys, 'buildings'))) return false;
-  }
-  await api.redraw();
-  return true;
 }

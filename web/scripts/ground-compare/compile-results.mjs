@@ -11,16 +11,20 @@ export function childFailure(child) {
 export function collectedPrograms(expected, dumps, only) {
   const errors = [],
     programs = [];
-  const required = new Map();
+  const fragments = new Set(),
+    vertices = new Map();
   for (const program of expected) {
-    for (const file of [program.file, program.vertexFile].filter(Boolean)) {
-      if (required.has(file)) errors.push(`Duplicate assembled program ${file}`);
-      required.set(file, program);
+    if (fragments.has(program.file)) errors.push(`Duplicate assembled program ${program.file}`);
+    fragments.add(program.file);
+    if (program.vertexFile) {
+      if (vertices.has(program.vertexFile) && vertices.get(program.vertexFile) !== program.vertexSha256) errors.push(`Conflicting vertex sources for ${program.vertexFile}`);
+      vertices.set(program.vertexFile, program.vertexSha256);
     }
   }
+  for (const file of vertices.keys()) if (fragments.has(file)) errors.push(`File appears as both a vertex and fragment source: ${file}`);
   const selected = expected.filter(program => !only || program.file.includes(only));
   if (!selected.length) errors.push(only ? `No assembled program matches --only ${only}` : 'The assembler returned no ground programs');
-  for (const file of dumps.keys()) if (!required.has(file)) errors.push(`Unexpected GLSL dump ${file}`);
+  for (const file of dumps.keys()) if (!fragments.has(file) && !vertices.has(file)) errors.push(`Unexpected GLSL dump ${file}`);
   for (const program of selected) {
     const sources = [[program.file, program.sha256]];
     if (program.vertexFile) sources.push([program.vertexFile, program.vertexSha256]);
@@ -34,31 +38,31 @@ export function collectedPrograms(expected, dumps, only) {
   return { programs, errors };
 }
 
-export function driverResults(child, backends) {
-  const errors = [],
-    results = {};
-  const failure = childFailure(child);
-  if (failure) errors.push(`driver process: ${failure}`);
-  for (const line of (child.stdout ?? '').split(/\r?\n/)) {
-    const hit = /^(d3d11|vulkan): (OK|FAILED) (\S+) ms cold, (\d+) bytes stripped, (\d+) active uniforms, (.+)$/.exec(line);
-    if (!hit) continue;
-    const [, backend, verdict, ms, bytes, uniforms, renderer] = hit;
-    if (!backends.includes(backend)) errors.push(`unexpected driver result for ${backend}`);
-    if (results[backend]) errors.push(`duplicate driver result for ${backend}`);
-    const coldMs = ms === '-' ? null : Number(ms);
-    const ok = verdict === 'OK';
-    results[backend] = { ok, coldMs, bytes: Number(bytes), uniforms: Number(uniforms), renderer };
-    if (!ok) errors.push(`${backend}: compile/link failed`);
-    if (!Number.isFinite(coldMs) || coldMs < 0 || !Number.isSafeInteger(Number(bytes)) || Number(bytes) <= 0) errors.push(`${backend}: invalid cold link or source-size result`);
-    if (!qualificationRenderer(renderer, backend)) errors.push(`${backend}: unexpected renderer ${renderer}`);
+export function driverResults(programs, backends, batches) {
+  const rows = new Map(programs.map(program => [program.file, { ...program, results: {}, errors: [] }]));
+  const errors = [];
+  for (const backend of backends) {
+    const batch = batches[backend];
+    if (batch?.error) errors.push(`${backend} batch: ${batch.error}`);
+    else if (!qualificationRenderer(batch?.renderer, backend)) errors.push(`${backend}: unexpected renderer ${batch?.renderer ?? 'unavailable'}`);
+    for (const { file, ...result } of batch?.rows ?? []) {
+      const row = rows.get(file);
+      if (!row) errors.push(`${backend}: unexpected driver result for ${file}`);
+      else if (row.results[backend]) errors.push(`${backend}: duplicate driver result for ${file}`);
+      else {
+        row.results[backend] = { ...result, renderer: batch.renderer, bytes: row.strippedBytes };
+        if (result.ok !== true) row.errors.push(`${backend}: compile/link failed`);
+        if (!Number.isFinite(result.coldMs) || result.coldMs < 0 || !Number.isSafeInteger(result.uniforms) || result.uniforms < 0) row.errors.push(`${backend}: invalid cold link or uniform count`);
+      }
+    }
+    for (const row of rows.values()) if (!row.results[backend]) row.errors.push(`missing driver result for ${backend}`);
   }
-  for (const backend of backends) if (!results[backend]) errors.push(`missing driver result for ${backend}`);
-  return { results, errors };
+  return { rows: [...rows.values()], errors };
 }
 
-export function compileVerdict(collection, collectionErrors, rows) {
+export function compileVerdict(collection, collectionErrors, rows, batchErrors = []) {
   const budgetFailure = childFailure(collection);
   const budget = { qualified: !budgetFailure, error: budgetFailure };
-  const driver = { qualified: !collectionErrors.length && rows.length > 0 && rows.every(row => !row.errors.length), collectionErrors };
+  const driver = { qualified: !collectionErrors.length && !batchErrors.length && rows.length > 0 && rows.every(row => !row.errors.length), collectionErrors, batchErrors };
   return { qualified: budget.qualified && driver.qualified, budget, driver };
 }

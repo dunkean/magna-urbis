@@ -32,7 +32,7 @@ interface Pending {
 
 /** Live scheduling samples whole tiles. Only a diagnostic consumer pays for one query per pass. */
 export class GroundTimer {
-  readonly detailed: boolean;
+  private readonly detailed: boolean;
   private readonly clock: TimerEpoch;
   private readonly pending: Pending[] = [];
   private readonly free: WebGLQuery[] = [];

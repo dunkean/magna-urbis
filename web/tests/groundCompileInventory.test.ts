@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { assembleFamily, glslBytes, glslSamplers } from '../src/render/ground/assemble';
+import { BAKE_VERTEX } from '../src/render/ground/programs';
 import { GROUND_FAMILIES } from '../src/render/ground/registry';
 import { GROUND_FS, GROUND_VS } from '../src/render/live/groundLayer';
 import { FUNGUS_3D_GLSL } from '../src/render/terrain3dFungi';
@@ -38,13 +39,15 @@ const live = [
   vertex,
   fragment,
 }));
-const bake = GROUND_FAMILIES.flatMap(assembleFamily).map(({ family, pass, source, strippedBytes, samplers }) => ({ file: `${family}-${pass}.glsl`, family, pass, sha256: hash(source), strippedBytes, samplers: samplers.length }));
+const bakeVertex = { vertexFile: 'bake.vert.glsl', vertexSha256: hash(BAKE_VERTEX) };
+const bake = GROUND_FAMILIES.flatMap(assembleFamily).map(({ family, pass, source, strippedBytes, samplers }) => ({ file: `${family}-${pass}.glsl`, family, pass, sha256: hash(source), strippedBytes, samplers: samplers.length, ...bakeVertex }));
 
 // Collected in the same Vitest invocation as the budget dumps. Keeping the expected graph
 // independent of the directory makes an interrupted or truncated dump visible.
 if (process.env.GROUND_INVENTORY) {
   const dir = dirname(process.env.GROUND_INVENTORY);
   mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, bakeVertex.vertexFile), BAKE_VERTEX);
   const linkedPairs = live.map(({ vertex, fragment, ...program }) => {
     writeFileSync(join(dir, program.vertexFile), vertex);
     writeFileSync(join(dir, program.file), fragment);
@@ -55,6 +58,6 @@ if (process.env.GROUND_INVENTORY) {
 
 it('gives every bake pass and both stages of every live program unique driver-check filenames', () => {
   expect(bake.length).toBeGreaterThan(0);
-  const files = [...bake.map(program => program.file), ...live.flatMap(program => [program.file, program.vertexFile])];
+  const files = [bakeVertex.vertexFile, ...bake.map(program => program.file), ...live.flatMap(program => [program.file, program.vertexFile])];
   expect(new Set(files).size).toBe(files.length);
 });

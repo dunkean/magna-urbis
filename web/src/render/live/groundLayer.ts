@@ -15,6 +15,7 @@ import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import { groundBaker, type GroundBaker } from '../ground/baker';
 import { PREWARM_FAMILY } from '../ground/registry';
+import type { GroundFamily } from '../ground/assemble';
 import { noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, materialLightUniforms, type MaterialLight } from './materialLight';
 import { canvasColor } from '../gpu/colors';
 import { contextGeneration, gpuContext } from '../gpu/context';
@@ -146,6 +147,10 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     miniature = new GroundMiniature(gl);
   /** Refinement pages the device refused to create (storage, limits) in this context: no more are asked for. */
   let pageCeiling = Infinity;
+  /** Refinement pages the context's limit leaves the ground (Infinity while it has room): lowered by one page per slice
+   * while the ledger is over its limit, raised by one only when a whole page fits under it again, so shedding and
+   * growth never alternate. Views are demoted to coarser tiers until what they show fits (`viewTier`, `drapeDemotion`). */
+  let pressureCap = Infinity;
   /** Baked tiles only (slot >= 0), by tileKey. */
   const tiles = new Map<number, Tile>();
   /** Map side the pyramid was built for; tiles are dropped when it changes. */
@@ -222,8 +227,11 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     tileRevision++;
   }
 
-  /** The current generation cannot be shown: reported once, nothing more is baked for it, the previous root stays. */
+  /** The current generation cannot be shown: reported once, nothing more is baked for it, the previous root stays. A
+   * context lost meanwhile is no failure of the revision (every step fails once the context is gone: a link reads
+   * 'failed', a read returns nothing): `contextLost` and the restored context bake it again. */
   function fail(renderer: MaterialGroundTiles, error: GpuStageError): void {
+    if (gl.isContextLost()) return;
     if (bakeFailure === generation) return;
     bakeFailure = generation;
     failure = error;
@@ -239,13 +247,31 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
   const density0 = (): number => TILE / gridSize;
   const finestTier = (dpr: number): number => Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2((MAX_SCALE * dpr) / density0()) - 1e-9)));
-  /** Coarsest tier whose density is at least the frame's (device pixels per metre). */
+  /** Coarsest tier whose density is at least the frame's (device pixels per metre). When the context's limit or the
+   * device leaves the ground fewer pages than its cap, made coarser while the view's tiles at that tier would take more
+   * than half the slots it holds (the rest keeps the coarse cover and the ring a pan reaches first): under memory
+   * pressure the map shows coarser tiles rather than holding pages over the limit. */
   const viewTier = (frame: LiveFrame): number => {
     const max = frame.exportBackground === undefined ? finestTier(frame.dpr) : MAX_TIER;
     const density = frame.view.scale * frame.dpr * (frame.quality === 'light' ? 0.5 : 1);
     if (max > 0 && density > MATERIAL_ROOT_PIXELS / gridSize && density <= density0()) return 1;
-    return Math.max(0, Math.min(max, Math.ceil(Math.log2(density / density0()) - 1e-9)));
+    let tier = Math.max(0, Math.min(max, Math.ceil(Math.log2(density / density0()) - 1e-9)));
+    const pagesLeft = Math.min(pageCeiling, pressureCap);
+    if (pagesLeft < maxPages) while (tier > 1 && visibleTiles(frame, tier) > (pagesLeft * LAYERS) / 2) tier--;
+    return tier;
   };
+  /** Tiles of `tier` the top view of `frame` meets. */
+  function visibleTiles(frame: LiveFrame, tier: number): number {
+    const [sx, sy, tx, ty] = frame.worldToPixel,
+      n = 2 ** tier,
+      ts = gridSize / n;
+    const columns = Math.min(n, Math.ceil((frame.width - tx) / sx / ts)) - Math.max(0, Math.floor(-tx / sx / ts)),
+      rows = Math.min(n, Math.ceil((frame.height - ty) / sy / ts)) - Math.max(0, Math.floor(-ty / sy / ts));
+    return Math.max(0, columns) * Math.max(0, rows);
+  }
+  /** Tiers a tilted frame's tiles are demoted by under memory pressure: one per factor 4 between the full cap and the
+   * pages the context leaves (a tier holds four times the tiles of the next coarser one). */
+  const drapeDemotion = (): number => (pressureCap < PAGE_CAP.full ? Math.ceil(Math.log2(PAGE_CAP.full / pressureCap) / 2) : 0);
 
   function ensure(): GlState | undefined {
     if (state) return state;
@@ -321,15 +347,26 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     pages.freeAll();
   }
 
-  /** Deletes trailing refinement pages down to `count`, with their tiles, as long as the last frame drew none of them
-   * (else a later slice does it: removing a page in view would make it rebake at once). */
-  function shedPages(count: number): void {
+  /** Deletes trailing refinement pages down to `count`, with their tiles. Outside memory pressure (`force` false: a lower
+   * quality cap) a page the last frame drew from waits for a later slice, since removing it in view would make it
+   * rebake at once; under pressure it goes, and the demoted view tiers (viewTier) keep it from being asked for again. */
+  function shedPages(count: number, force: boolean): void {
     while (pages.refinementPages > count) {
       const first = pages.refinementPages * LAYERS;
-      for (const tile of tiles.values()) if (tile.tier > 0 && tile.slot >= first && tile.used >= stamp) return;
+      if (!force) for (const tile of tiles.values()) if (tile.tier > 0 && tile.slot >= first && tile.used >= stamp) return;
       for (const [key, tile] of tiles) if (tile.tier > 0 && tile.slot >= first) tiles.delete(key);
       pages.keep(pages.refinementPages);
       tileRevision++;
+    }
+  }
+
+  /** Warm-up draws of `family` (the first draw of a pass compiles it under ANGLE D3D11): one per slice while the view
+   * moves, as many as the slice's time allows at rest, since slices are a frame apart and a look has a dozen passes or
+   * more. True once all are done. */
+  function warmFamily(family: GroundFamily, frame: LiveFrame | undefined, started: number, budgetMs: number): boolean {
+    for (;;) {
+      if (baker!.warm(family)) return true;
+      if (frame?.moving || gl.isContextLost() || baker!.lost || performance.now() - started >= budgetMs) return false;
     }
   }
 
@@ -359,7 +396,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   function allocate(): number {
     const free = pages.free.pop();
     if (free !== undefined) return free;
-    if (pages.refinementPages < Math.min(maxPages, pageCeiling)) {
+    if (pages.refinementPages < Math.min(maxPages, pageCeiling, pressureCap)) {
       const refused = pages.addPage();
       if (!refused) return pages.free.pop()!;
       stats.pagesRefused++;
@@ -777,7 +814,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       wantedCount = 0;
     },
     resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
-      if (light) tier = Math.max(0, tier - 1);
+      tier = Math.max(0, tier - (light ? 1 : 0) - drapeDemotion());
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
@@ -1001,11 +1038,21 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       // the light cap would evict, as the camera moves, tiles a few frames from being shown again.
       if (frame) maxPages = PAGE_CAP[frame.camera.tilted ? 'full' : frame.quality];
       light = frame?.quality === 'light';
-      // Past the context's limit the ground's optional pages yield, one per slice, down to its required first page.
-      const ledger = gpuContext(gl).ledger;
-      shedPages(ledger.used() > ledger.limit ? Math.max(1, Math.min(maxPages, pages.refinementPages - 1)) : maxPages);
+      // Past the context's limit the ground's optional pages yield, one per slice, down to its required first page;
+      // they come back one at a time once a whole page fits under the limit again.
+      const ledger = gpuContext(gl).ledger,
+        over = ledger.used() > ledger.limit;
+      if (over) pressureCap = Math.max(1, Math.min(pressureCap, pages.refinementPages - 1));
+      else if (!over && pressureCap !== Infinity && ledger.fits(pages.pageBytes * (pressureCap + 1 - pages.refinementPages))) pressureCap = pressureCap + 1 >= PAGE_CAP.full ? Infinity : pressureCap + 1;
+      shedPages(Math.min(maxPages, pressureCap), over);
+      stats.pressurePages = pressureCap === Infinity ? -1 : pressureCap;
       if (!renderer) return false;
       const copy = miniature.poll();
+      // The context may be lost by the read itself: nothing else runs in this slice.
+      if (gl.isContextLost()) {
+        performance.mark('material:context-lost', { detail: { stage: 'readback' } });
+        return false;
+      }
       if (copy && copy.revision === rootRevision) renderer.rootBaked(copy.revision, copy.albedo, copy.side);
       stats.materialPending = Number(rootRevision !== seenRevision || tiles.get(0)?.generation !== generation);
       stats.materialFailed = Number(bakeFailure === generation);
@@ -1020,14 +1067,16 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         // tier, root first; until then the previous look's tiles stand in. A family that cannot link is an error.
         const gpu = renderer.groundBake();
         const linked = gpu && (baker ??= groundBaker(gl)).link(gpu.family);
-        const warm = linked === 'ready' && baker!.warm(gpu!.family);
+        // The look the page shows warms at once, whatever runs: the user waits for it.
+        const warm = linked === 'ready' && warmFamily(gpu!.family, frame, started, budgetMs);
         // Under another look, once its own family is warm, the default family is made ready at rest. Its link starts at
         // once (the driver compiles in parallel, which does not slow generation); its warm-up draws, which compile on
-        // the first draw under ANGLE D3D11 and doubled a cold generation, wait until no generation stage runs
-        // (generationActivity.ts). Not reported as pending: this look's readiness must not wait for another look.
+        // the first draw under ANGLE D3D11 and doubled a cold generation, wait until the generation chain has ended
+        // (generationActivity.ts, whose idle signal brings the next slice). Not reported as pending: this look's
+        // readiness must not wait for another look.
         if (PREWARM_FAMILY && gpu?.family !== PREWARM_FAMILY && (!gpu || warm) && !frame?.moving) {
           const prewarm = (baker ??= groundBaker(gl)).link(PREWARM_FAMILY);
-          if (prewarm === 'compiling' || (prewarm === 'ready' && !generationRunning() && !baker.warm(PREWARM_FAMILY))) options.invalidate();
+          if (prewarm === 'compiling' || (prewarm === 'ready' && !generationRunning() && !warmFamily(PREWARM_FAMILY, frame, started, budgetMs))) options.invalidate();
         }
         if (gpu && linked === 'failed') fail(renderer, new GpuStageError('link', 'ground', `The ${gpu.family.name} ground programs failed to link`, contextGeneration(gl), seenRevision));
         else if (gpu && warm) {
@@ -1085,7 +1134,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       state = undefined;
       pages.forget();
       miniature.forget();
-      pageCeiling = Infinity;
+      pageCeiling = pressureCap = Infinity;
       contextFailure = failure = undefined;
       bakeFailure = familyReadyRevision = rootPresentedRevision = -1;
       canopyFailed = false;

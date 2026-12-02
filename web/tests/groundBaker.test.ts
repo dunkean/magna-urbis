@@ -330,6 +330,31 @@ describe('staged ground inputs', () => {
 });
 
 describe('ground timer', () => {
+  it('starts each diagnostic query after pass setup and ends it before detaching the outputs', () => {
+    const { gl, mock } = mockGl({ timer: true, uniforms: { uValue: 'FLOAT' } });
+    const samples: GroundTiming[] = [];
+    const baker = new GroundBaker(gl, { timing: sample => samples.push(sample) });
+    try {
+      const input = context();
+      const look = family('timed', 11);
+      prepare(baker, input, look);
+      baker.bake(input, look, externalPage, root);
+      baker.end();
+      expect(baker.pendingTimings()).toBe(0);
+
+      const [begin] = mock.beginQuery.mock.invocationCallOrder;
+      const draw = mock.drawArrays.mock.invocationCallOrder.at(-1)!;
+      const [end] = mock.endQuery.mock.invocationCallOrder;
+      expect(mock.uniform1fv.mock.invocationCallOrder.at(-1)).toBeLessThan(begin);
+      expect(begin).toBeLessThan(draw);
+      expect(draw).toBeLessThan(end);
+      expect(end).toBeLessThan(mock.framebufferTexture2D.mock.invocationCallOrder.at(-1)!);
+      expect(samples.map(sample => sample.kind)).toEqual(['pass', 'tile']);
+    } finally {
+      baker.dispose();
+    }
+  });
+
   it('bounds unready live queries and drops every spanning query after another owner sees a disjoint', () => {
     const { gl, mock, disjoint, readyQueries } = mockGl({ timer: true });
     const timer = new GroundTimer(gl);

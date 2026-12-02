@@ -67,6 +67,8 @@ export class GroundMiniature {
     const albedo = new Uint8Array(copy.side * copy.side * 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.buffer.handle);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, albedo);
+    // Lost by the read itself: what it returned is not the root.
+    if (gl.isContextLost()) return undefined;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     return { revision: copy.revision, albedo, side: copy.side };
   }

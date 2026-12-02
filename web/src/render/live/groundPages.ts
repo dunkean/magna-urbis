@@ -12,7 +12,7 @@
  * page is deleted only from the end, together with its free slots and its charge, so no slot ever points into a
  * missing page.
  */
-import type { Allocation } from '../gpu/allocation';
+import { shapeBytes, type Allocation } from '../gpu/allocation';
 import { createTexture, type TargetFailure } from '../gpu/targets';
 import { GROUND_PAGE_LAYERS as LAYERS } from '../world/contract';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
@@ -29,6 +29,9 @@ export class GroundPages {
   readonly free: number[] = [];
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
+
+  /** Charged bytes of one refinement page. */
+  readonly pageBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: 3 * LAYERS });
 
   get refinementPages(): number {
     return Math.max(0, this.textures.length - 1);
