@@ -398,6 +398,14 @@ Lots 1 and 2 are independent and can run in either order. Lot 4 is a rename and 
 4. Which Satellite tunings should become parameters (zone shades, snow tints, crown shading) and which stay literals?
 5. Should a fixed season per style (§3.4) be a style knob, or must every style follow the map's season?
 
+**Owner decisions (2026-12-02):**
+
+1. A recombined look becomes visible to a user who saves it as their own style; saved styles can be exported and shared like any project recipe.
+2. Parity tolerance is 1 % (pixel-level differences up to about 1/100 of the range). Exact parity is welcome but not required; an optimisation that costs up to 1 % is preferred over bit-identity.
+3. Devices without `EXT_color_buffer_float` (some older mobile GPUs) lose the half-float world fields, the only `rgba16f` targets. Make the world fields `rgba32ui` with `packHalf2x16` (core WebGL2) and manual bilinear as the single path if lot 0 shows no measurable cost; no dual path.
+4. Satellite is a locked view type, not a style: keep it fast and minimally parameterised (only the obvious knobs). Parameters and recombination target the stylised families.
+5. Seasons stay configurable per style where the data allows it; otherwise the map season, whichever is simplest.
+
 ## 7. Decisions after review
 
 Both reviews were checked against the code. Every factual point below was confirmed, or is marked as not reproduced.
