@@ -68,7 +68,7 @@ const TILES_PER_SLICE = 4;
 /** Maximum sampled layers (1 MiB each), after setting aside the coarse atlas used during demotion. */
 export const drapeLayers = (quality: 'full' | 'light'): number => (quality === 'light' ? 144 : 192) - COARSE_LAYERS;
 
-const PUT_VS = `#version 300 es
+export const DRAPE_PUT_VS = `#version 300 es
 uniform vec4 uRect;
 uniform vec4 uUv;
 out vec2 vUv;
@@ -77,7 +77,7 @@ void main() {
   vUv = mix(uUv.xy, uUv.zw, c);
   gl_Position = vec4(mix(uRect.xy, uRect.zw, c), 0.0, 1.0);
 }`;
-const PUT_FS = `#version 300 es
+export const DRAPE_PUT_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
 uniform float uOpacity;
@@ -200,7 +200,7 @@ export class MapDrape {
   private ensure(): GlState {
     if (this.state) return this.state;
     const gl = this.gl;
-    const program = startVolumeProgram(gl, PUT_VS, PUT_FS);
+    const program = startVolumeProgram(gl, DRAPE_PUT_VS, DRAPE_PUT_FS);
     const layer = gl.createFramebuffer();
     const vao = gl.createVertexArray();
     try {

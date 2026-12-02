@@ -6,7 +6,7 @@ import { GroveBuffers } from './groveBuffers';
 import { NIGHT_HAZE, VOLUME_HAZE, ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeProgramLinked } from './volumes';
 import { VIEW_DEPTH_MAX, getViewDepth } from './viewDepth';
 
-const VS = `#version 300 es
+export const WORLD_GROVE_VS = `#version 300 es
 precision highp float;
 precision highp int;
 ${GROVE_INSTANCE_GLSL}
@@ -62,7 +62,7 @@ export class WorldGroveLayer {
   work(src: GroveInstances, deadline: number, noteSubmission?: () => void): boolean {
     this.buffers.set(src);
     const gl = this.gl,
-      program = (this.program ??= startVolumeProgram(gl, VS, WORLD_BUILDING_FS, noteSubmission));
+      program = (this.program ??= startVolumeProgram(gl, WORLD_GROVE_VS, WORLD_BUILDING_FS, noteSubmission));
     this.buffers.step(deadline, noteSubmission);
     if (!this.u && volumeProgramLinked(gl, program, 'Town grove')) this.u = uniformsOf(gl, program, UNIFORMS);
     return this.buffers.pending || !this.u;

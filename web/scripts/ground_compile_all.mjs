@@ -1,6 +1,6 @@
-// Compile the real ground pass graph on the RTX 4090, and retain the separate source-budget and driver verdicts.
+// Check the bake passes and exact live shader pairs on the RTX 4090.
 import { spawnSync } from 'node:child_process';
-import { appendFile, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { childFailure, collectedPrograms, compileVerdict, driverResults } from './ground-compare/compile-results.mjs';
@@ -40,32 +40,20 @@ try {
   programs = collected.programs;
   collectionErrors.push(...collected.errors);
 } catch (error) {
-  collectionErrors.push(`Could not enumerate the assembler pass graph: ${error.message}`);
+  collectionErrors.push(`Could not enumerate ground and live programs: ${error.message}`);
 }
 for (const error of collectionErrors) console.error(error);
 
-const session = `ground compile PID ${process.pid}`;
-const logWindow = (state, note) => {
-  const now = new Date();
-  const stamp = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
-  return appendFile(register, `${stamp} — ${state} GPU ${session}, RTX 4090 0x2684, ${note}.\r\n`);
-};
-if (programs.length) {
-  await logWindow('IN PROGRESS', 'hold builds and GPU runs until RELEASED');
-  try {
-    for (const program of programs) {
-      // glsl_check owns the existing machine-wide GPU lock and the Chrome affinity.
-      const child = spawnSync(process.execPath, [join(web, 'scripts/glsl_check.mjs'), '--gpu', '4090', '--backend', values.backend, join(dump, program.file)], { cwd: web, encoding: 'utf8' });
-      const { results, errors } = driverResults(child, backends);
-      rows.push({ ...program, results, errors, ...(errors.length && { stdout: child.stdout, stderr: child.stderr }) });
-      for (const error of errors) console.error(`${program.file}: ${error}`);
-      if (errors.length) console.error([child.stdout, child.stderr].filter(Boolean).join('\n').trim());
-      const cell = backend => (results[backend] ? `${results[backend].ok ? '' : 'FAILED '}${results[backend].coldMs ?? 'unavailable'} ms` : 'missing');
-      console.log(`${program.file}: ${backends.map(backend => `${backend} ${cell(backend)}`).join(', ')}`);
-    }
-  } finally {
-    await logWindow('RELEASED', 'driver checks ended');
-  }
+for (const program of programs) {
+  const stages = program.vertexFile ? ['--vertex', join(dump, program.vertexFile)] : [];
+  // Each pair gets its own window so the qualification harness can take the GPU between programs.
+  const child = spawnSync(process.execPath, [join(web, 'scripts/glsl_check.mjs'), '--register', register, '--backend', values.backend, ...stages, join(dump, program.file)], { cwd: web, encoding: 'utf8' });
+  const { results, errors } = driverResults(child, backends);
+  rows.push({ ...program, results, errors, ...(errors.length && { stdout: child.stdout, stderr: child.stderr }) });
+  for (const error of errors) console.error(`${program.file}: ${error}`);
+  if (errors.length) console.error([child.stdout, child.stderr].filter(Boolean).join('\n').trim());
+  const cell = backend => (results[backend] ? `${results[backend].ok ? '' : 'FAILED '}${results[backend].coldMs ?? 'unavailable'} ms` : 'missing');
+  console.log(`${program.file}: ${backends.map(backend => `${backend} ${cell(backend)}`).join(', ')}`);
 }
 
 console.log(`\n| Program | Stripped bytes | Samplers | ${backends.join(' | ')} |`);

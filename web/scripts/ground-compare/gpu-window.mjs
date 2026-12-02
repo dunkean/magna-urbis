@@ -24,7 +24,7 @@ function stamp() {
   return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
 }
 export function gpuWindow({ register, port, purpose, interrupted, checkInterrupted, onLeaseLost }) {
-  const logWindow = (state, run, note) => appendFile(register, `${stamp()} — ${state} GPU ${purpose} ${run}, :${port}, RTX 4090 0x2684, cores 9–23, ${note}.\r\n`);
+  const logWindow = (state, run, note) => appendFile(register, `${stamp()} — ${state} GPU ${purpose} ${run}${port ? `, :${port}` : ''}, RTX 4090 0x2684, cores 9–23, ${note}.\r\n`);
 
   async function acquireGpu() {
     let nextPeerCheck = 0;

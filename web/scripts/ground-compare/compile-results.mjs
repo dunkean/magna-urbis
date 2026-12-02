@@ -13,16 +13,23 @@ export function collectedPrograms(expected, dumps, only) {
     programs = [];
   const required = new Map();
   for (const program of expected) {
-    if (required.has(program.file)) errors.push(`Duplicate assembled program ${program.file}`);
-    required.set(program.file, program);
+    for (const file of [program.file, program.vertexFile].filter(Boolean)) {
+      if (required.has(file)) errors.push(`Duplicate assembled program ${file}`);
+      required.set(file, program);
+    }
   }
   const selected = expected.filter(program => !only || program.file.includes(only));
   if (!selected.length) errors.push(only ? `No assembled program matches --only ${only}` : 'The assembler returned no ground programs');
   for (const file of dumps.keys()) if (!required.has(file)) errors.push(`Unexpected GLSL dump ${file}`);
   for (const program of selected) {
-    if (!dumps.has(program.file)) errors.push(`Missing GLSL dump ${program.file} (${program.family}/${program.pass})`);
-    else if (createHash('sha256').update(dumps.get(program.file)).digest('hex') !== program.sha256) errors.push(`Incomplete or mismatched GLSL dump ${program.file}`);
-    else programs.push(program);
+    const sources = [[program.file, program.sha256]];
+    if (program.vertexFile) sources.push([program.vertexFile, program.vertexSha256]);
+    const before = errors.length;
+    for (const [file, hash] of sources) {
+      if (!dumps.has(file)) errors.push(`Missing GLSL dump ${file} (${program.family}/${program.pass})`);
+      else if (createHash('sha256').update(dumps.get(file)).digest('hex') !== hash) errors.push(`Incomplete or mismatched GLSL dump ${file}`);
+    }
+    if (errors.length === before) programs.push(program);
   }
   return { programs, errors };
 }

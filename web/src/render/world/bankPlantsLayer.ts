@@ -47,7 +47,7 @@ const INDICES = Uint16Array.from([...MESHES[0].indices, ...MESHES[1].indices.map
 const INDEX_OFFSETS = [0, MESHES[0].indices.length * Uint16Array.BYTES_PER_ELEMENT];
 const TRIANGLES = MESHES.map(mesh => mesh.indices.length / 3);
 
-const VS = `#version 300 es
+export const WORLD_BANK_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 plant;  // block-local x, y, ground, height
 layout(location=1) in vec4 shape;  // radius, 0 blades 1 tuft, phase, lean
@@ -89,7 +89,7 @@ void main(){
   vec3 d=(pos-uEye)/uFog;
   colour=mix(colour,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),min(.62,1.-exp(-dot(d,d)*.11)));
 }`;
-const FS = `#version 300 es
+export const WORLD_BANK_FS = `#version 300 es
 precision mediump float;
 in vec3 colour;
 out vec4 color;
@@ -164,7 +164,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   };
   const link = (): boolean => {
     if (program) return true;
-    linking ??= startVolumeProgram(gl, VS, FS, noteSubmission);
+    linking ??= startVolumeProgram(gl, WORLD_BANK_VS, WORLD_BANK_FS, noteSubmission);
     if (!volumeProgramLinked(gl, linking, 'World bank plants')) return false;
     const vertices = gl.createBuffer()!,
       indices = gl.createBuffer()!;

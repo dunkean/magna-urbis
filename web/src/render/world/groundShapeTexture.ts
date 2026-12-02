@@ -12,6 +12,7 @@ const SLOT_MASK = (1 << SLOT_BITS) - 1;
  * Each block includes its edge nodes, which keeps linear filtering inside it. */
 const SHAPE_ADDRESS_GLSL = `
 uniform highp usampler2D uShapeIndex;
+ivec2 shapeBlock(vec2 p) { return ivec2(floor(p / ${SHAPE_BLOCK}.0)); }
 vec3 shapeAddress(vec2 node, int slot, float side) {
   vec2 offset = vec2(float(slot & 1), float((slot >> 1) & 1)) * side;
   return vec3((offset + node + 0.5) / (side * 2.0), float(slot >> 2));
@@ -21,13 +22,19 @@ export const GROUND_SHAPE_GLSL = `
 uniform highp sampler2DArray uShape;
 uniform int uShapeSide;
 ${SHAPE_ADDRESS_GLSL}
-float shapeMove(vec2 p) {
-  ivec2 block = ivec2(floor(p / ${SHAPE_BLOCK}.0));
-  if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, ivec2(uShapeSide)))) return 0.0;
-  int slot = int(texelFetch(uShapeIndex, block, 0).r & ${SLOT_MASK}u) - 1;
-  if (slot < 0) return 0.0;
+int shapeSlot(ivec2 block) {
+  if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, ivec2(uShapeSide)))) return -1;
+  return int(texelFetch(uShapeIndex, block, 0).r & ${SLOT_MASK}u) - 1;
+}
+float shapeMove(vec2 p, ivec2 block, int slot) {
   vec2 node = (p - vec2(block) * ${SHAPE_BLOCK}.0) / ${SHAPE_STEP}.0;
   return textureLod(uShape, shapeAddress(node, slot, ${SHAPE_SIDE}.0), 0.0).r;
+}
+float shapeMove(vec2 p) {
+  ivec2 block = shapeBlock(p);
+  int slot = shapeSlot(block);
+  if (slot < 0) return 0.0;
+  return shapeMove(p, block, slot);
 }`;
 
 export const ROAD_SQUEEZE_FIELD_GLSL = `
@@ -36,7 +43,7 @@ uniform int uSqueezeSide;
 ${SHAPE_ADDRESS_GLSL}
 ${ROAD_SQUEEZE_GLSL}
 vec2 roadSqueeze(vec2 p, float rise) {
-  ivec2 block = ivec2(floor(p / ${SHAPE_BLOCK}.0));
+  ivec2 block = shapeBlock(p);
   if (any(lessThan(block, ivec2(0))) || any(greaterThanEqual(block, ivec2(uSqueezeSide)))) return vec2(0.0);
   int slot = int(texelFetch(uShapeIndex, block, 0).r >> ${SLOT_BITS}u) - 1;
   if (slot < 0) return vec2(0.0);

@@ -79,8 +79,10 @@ void main() {
   if (height < uGrid.z) { height = uGrid.z; slope = vec2(0.0); }
   if (uShapeSide > 0) {
     vec2 at = uTarget.xy + place;
-    if (shapeLayer(at) >= 0) {
-      height += shapeMove(at);
+    ivec2 block = shapeBlock(at);
+    int slot = shapeSlot(block);
+    if (slot >= 0) {
+      height += shapeMove(at, block, slot);
       slope += 0.5 * vec2(shapeMove(at + vec2(1.0, 0.0)) - shapeMove(at - vec2(1.0, 0.0)), shapeMove(at + vec2(0.0, 1.0)) - shapeMove(at - vec2(0.0, 1.0)));
     }
   }

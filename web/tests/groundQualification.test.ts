@@ -148,6 +148,18 @@ describe('shader compile qualification', () => {
     expect(compileVerdict({ signal: 'SIGINT' }, errors, [checked])).toMatchObject({ qualified: false, budget: { error: 'terminated by SIGINT' }, driver: { qualified: false } });
     expect(collectedPrograms(inventory, new Map(), 'cavern').errors).toContain('No assembled program matches --only cavern');
   });
+
+  it('requires both exact shader stages before checking a live program', () => {
+    const vertex = '#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n';
+    const source = programs[0].source;
+    const live = { family: 'live-world', pass: 'terrain', file: 'live-world-terrain.frag.glsl', vertexFile: 'live-world-terrain.vert.glsl', sha256: createHash('sha256').update(source).digest('hex'), vertexSha256: createHash('sha256').update(vertex).digest('hex') };
+    const dumps = new Map([[live.file, source]]);
+    expect(collectedPrograms([live], dumps).errors).toEqual([expect.stringContaining(`Missing GLSL dump ${live.vertexFile}`)]);
+    dumps.set(live.vertexFile, source);
+    expect(collectedPrograms([live], dumps).errors).toEqual([`Incomplete or mismatched GLSL dump ${live.vertexFile}`]);
+    dumps.set(live.vertexFile, vertex);
+    expect(collectedPrograms([live], dumps)).toEqual({ programs: [live], errors: [] });
+  });
 });
 
 it('marks missing or loaded production comparison slots unqualified', () => {
