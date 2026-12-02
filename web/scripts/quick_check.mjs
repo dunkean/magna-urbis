@@ -167,7 +167,8 @@ async function main() {
           'Underdark',
           async () => {
             const result = await generation(page, underdark, 'minimal', ['region']);
-            await selectFixtureStyle(page, 'satellite');
+            // Styles remember their edits: the earlier satellite/render3d step would otherwise come back with Satellite.
+            await selectFixtureStyle(page, 'satellite/render-v2');
             return `${await expectGround(page, underdark.styles.satellite, checkErrors)} | region ${ms(result.timings.region)}`;
           },
           100_000,

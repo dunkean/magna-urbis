@@ -43,7 +43,6 @@ export async function selectFixtureStyle(page, selection, variant) {
       const field = document.querySelector('#expert-json');
       const settings = JSON.parse(field.value);
       const composition = settings.appearance.composition;
-      composition.preset = 'custom';
       composition.ground.variant = variant;
       composition.vegetation.look = 'painted';
       composition.effects.relief = true;
