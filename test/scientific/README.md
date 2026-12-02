@@ -20,8 +20,9 @@ The catalogue compares myconid and Māori entrances and illustrates several proc
 - `src/diagrams.mjs`: the inline SVG diagrams, with bilingual labels; colours follow the page theme.
 - `src/catalogue-data.mjs` reads the Rust culture catalogue (`rust/crates/core/src/urban/catalogue.json`,
   `culture.rs`, `forms/styles*.json`); `src/catalogue.mjs` renders it; `src/catalogue.{en,fr}.json` hold names
-  and descriptions. `src/catalogue-images.py` converts the per-culture captures of
-  `web/out/planches-styles-v7/` into `assets/cultures/`.
+  and descriptions. `src/catalogue-images.py` converts the archived 14 November captures in
+  `web/out/planches-styles-v7/` into `assets/cultures/`. The current [debug grid](../../web/scripts/sheets/REGEN-README.md)
+  has its own gallery.
 - `src/shell.mjs`, `styles.css`, `reader.js`: page shell, theme (light and dark) and progressive enhancement.
 - `src/FACTS-2026-11-14.md`: the facts gathered from the code for the 14 November 2026 refresh.
 
