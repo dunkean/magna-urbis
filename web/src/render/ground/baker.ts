@@ -17,9 +17,13 @@ import type { AnyGroundBakeContext, AnyGroundModule, GroundUniformValue } from '
 
 const VERTEX = '#version 300 es\nvoid main() {\n  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n  gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n';
 
-/** GPU milliseconds a work slice may spend on bakes, moving and at rest, and the tile caps. */
+/**
+ * GPU milliseconds a work slice may spend on bakes, moving and at rest, and the tile caps. At rest nothing else competes
+ * for the frame, and the ~20 tiles a zoom step uncovers should land in a few frames (compositor: two slices in flight,
+ * one per presented frame); moving, a slice stays small enough for the gesture's pace.
+ */
 const MOVING_MS = 4;
-const REST_MS = 10;
+const REST_MS = 20;
 const MOVING_CAP = 6;
 const REST_CAP = 16;
 /** Tiles per slice before any timing arrives, or without the timer extension. */
