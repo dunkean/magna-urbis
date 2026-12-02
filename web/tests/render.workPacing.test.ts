@@ -92,15 +92,18 @@ it('keeps a rest layer pending until the preceding preparation has reached the G
   }
 });
 
-it('also holds frame preparation behind a rest-plan submission', () => {
+it('lets a presented frame add a second slice in flight, never a third', () => {
   const f = fixture();
+  const view = { cx: 500, cy: 500, scale: 1 };
   try {
     f.compositor.advanceLayer('overlay', 2);
-    f.compositor.draw({ cx: 500, cy: 500, scale: 1 }, 800, 600, 1, false);
-    expect(f.work).toHaveBeenCalledOnce();
-    f.complete();
-    f.compositor.draw({ cx: 500, cy: 500, scale: 1 }, 800, 600, 1, false);
+    f.compositor.draw(view, 800, 600, 1, false);
     expect(f.work).toHaveBeenCalledTimes(2);
+    f.compositor.draw(view, 800, 600, 1, false);
+    expect(f.work).toHaveBeenCalledTimes(2);
+    f.complete();
+    f.compositor.draw(view, 800, 600, 1, false);
+    expect(f.work).toHaveBeenCalledTimes(3);
   } finally {
     f.compositor.dispose();
   }

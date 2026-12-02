@@ -25,17 +25,6 @@ vec3 standColor(vec3 open, vec3 litter, vec3 crown, float canopy, float stand) {
   return open * (1.0 - bare - canopy) + litter * bare + crown * canopy;
 }
 
-vec3 forestFloor(vec3 ground, Stand st, float snow) {
-  Climate k = st.climate;
-  vec3 litter = mix(vec3(0.26, 0.21, 0.15), vec3(0.24, 0.21, 0.15), st.needle);
-  litter = mix(litter, vec3(0.15, 0.24, 0.10), k.kind.y);
-  litter = mix(litter, vec3(0.6, 0.54, 0.42), k.kind.x + k.kind.z);
-  litter = mix(litter, mix(vec3(0.27, 0.32, 0.18), vec3(0.58, 0.58, 0.48), 0.7 * k.dry), k.cold * st.needle);
-  ground *= mix(1.0, 0.42, snow * st.needle);
-  litter = mix(litter, ground, snow * (1.0 - 0.6 * st.needle));
-  return mix(ground, litter, 0.65 * (1.0 - 0.6 * k.dry));
-}
-
 vec3 forestGrade(Stand st, float needle) {
   vec3 k = st.climate.kind;
   float date = uClimateSeason.x * 6.2831855;
@@ -84,13 +73,15 @@ struct ForestMaterial {
   bool physicalCanopy;
 };
 
-vec3 lfloor(vec3 c, float f) {
-  return toLinear(c * f);
+// A ForestStand that leaves the material unchanged (-1) or carries an orchard (-2).
+ForestStand standState(float state) {
+  return ForestStand(vec3(0.0), 0.0, vec3(0.0), 0.0, state, 0.0, 0.0, 0.0, 0.0, 0.0, vec2(0.0));
 }
 
-// ForestTile::apply: returns the resolved crown cover that may overhang water.
-float forestApply(vec2 world, ForestMaterial base, inout Material material) {
-  if (!mHasForest() || !rectContains(uForestRect, world)) return 0.0;
+// ForestTile::apply up to the resolved crowns (land-stand): the stand mean, the stand mosaic and the weights of the zone finish.
+// land-cover's forestBlend applies the crowns and the finish from these words.
+ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
+  if (!mHasForest() || !rectContains(uForestRect, world)) return standState(-1.0);
   float fp = max(bakeFootprint(), 0.02);
   float lod = max(log2(fp / standCell()), 0.0);
   float tileReveal = 1.0 - sm(1.0, 5.0, log2(fp));
@@ -98,12 +89,13 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
   int z = zone();
   float snow = material.snow;
   float crownSnow = snow * (uClimateWorld.x / 0.7);
-  // The stand at the softened stand lod and at the plain lod, from one standAt call site.
-  Stand st, mean;
-  for (int i = 0; i < 2 + uLoopZero; i++) {
-    Stand s = standAt(world, lod + (i == 0 ? 2.0 * (1.0 - tileReveal) * sm(4.0, 16.0, fp) : 0.0));
+  // The stand at the softened stand lod, at the plain lod and at level 0 (standAt at lod 0 is standAt0), from one standAt call site.
+  Stand st, mean, local;
+  for (int i = 0; i < 3 + uLoopZero; i++) {
+    Stand s = standAt(world, i == 2 ? 0.0 : lod + (i == 0 ? 2.0 * (1.0 - tileReveal) * sm(4.0, 16.0, fp) : 0.0));
     if (i == 0) st = s;
-    else mean = s;
+    else if (i == 1) mean = s;
+    else local = s;
   }
   Occupation occ = base.occupation;
   float beachAvailable = 1.0 - base.beach;
@@ -129,7 +121,7 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
   float openTreeCover = occAllow(occ, st.height) * 0.7 + min(hedge / max(opened, 0.001), 1.0) * occHedge(occ, st.height, st.climate.dry) * 0.6;
   float openTrees = opened * openTreeCover;
   float galleryArea = bankCover(world, fp) * (1.0 - mix(0.5, 1.0, field) * opened);
-  if (st.cover < 0.002 && st.height < 2.0 && galleryArea <= 0.0 && forced <= 0.0 && openTrees <= 0.0) return 0.0;
+  if (st.cover < 0.002 && st.height < 2.0 && galleryArea <= 0.0 && forced <= 0.0 && openTrees <= 0.0) return standState(-1.0);
   float radius = standRadius(st);
   float crownVis = sm(0.9, 2.0, radius / fp);
   float patchDetail = sm(0.2, 0.7, radius / fp);
@@ -137,7 +129,6 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
   float krumm = krummholz(st);
   float snowyMosaic = snow * (1.0 - sm(8.0, 20.0, fp)) * (1.0 - krumm);
   float reveal = max(tileReveal, snowyMosaic) * mix(0.06, 1.0, max(max(crownVis * crownVis, patchDetail * (1.0 - krumm)), snowyMosaic));
-  Stand local = standAt0(world);
   float snowyNeedles = z >= 0 ? snow * local.needle * sm(0.48, 0.82, local.cover) * sm(2.0, 6.0, fp) : 0.0;
   float leaf = foliage(local);
   float show = crownShow(leaf);
@@ -150,11 +141,10 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
     vec3 palette = mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
     vec3 crown = snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0));
     vec3 current = mix(toLinear(material.albedo), lfloor(base.occupiedOpen, base.floor), share);
-    material.albedo = toDisplay(mix(current, toLinear(crown), cover));
-    material.canopy = cover;
-    material.height += 7.0 * cover;
-    material.roughness = mix(material.roughness, 0.9, cover);
-    return 0.0;
+    ForestStand orchard = standState(-2.0);
+    orchard.albedo = toDisplay(mix(current, toLinear(crown), cover));
+    orchard.canopy = cover;
+    return orchard;
   }
   // crown_base_color for (stand, needle share) and (stand, broadleaf), then the same for the plain-lod stand: one call site.
   vec3 baseNeedle, baseBroad, meanNeedle, meanBroad;
@@ -236,61 +226,36 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
   float canopy = min(max(standMask * density * (1.0 - opened) + openTrees, lone * leaf), 1.0) * show * available;
   float standShare = standMask * sm(0.12, 0.45, st.cover) * (1.0 - opened) * beachAvailable;
   vec3 albedo = mix(lfloor(mix(base.occupiedOpen, litter, standShare), base.floor), close * (1.0 + mix(0.5, 0.9, st.needle) * grain) * (1.0 - 0.2 * margin), canopy);
-  if (snow > 0.0) albedo *= 1.0 + snow * st.needle * standShare * (0.45 * pattern(world, 38.0, fp, seed + 761u) + 0.3 * pattern(world, 110.0, fp, seed + 762u));
+  if (snow > 0.0) {
+    // The two snow patterns from one pattern call site.
+    float p38 = 0.0, p110 = 0.0;
+    for (int i = 0; i < 2 + uLoopZero; i++) {
+      float v = pattern(world, i == 0 ? 38.0 : 110.0, fp, seed + (i == 0 ? 761u : 762u));
+      if (i == 0) p38 = v;
+      else p110 = v;
+    }
+    albedo *= 1.0 + snow * st.needle * standShare * (0.45 * p38 + 0.3 * p110);
+  }
   albedo = mix(albedo, toLinear(galleryColor), galleryShow * (1.0 - canopy));
   canopy += galleryShow * (1.0 - canopy);
 
-  vec3 macroNormal = normalize(vec3(-base.gradient, 1.0));
-  vec3 originalNormal = material.normal;
-  // The packed normal represents both the canopy and its exposed floor: the crown mean follows the landform.
-  vec3 standNormal = mix(originalNormal, macroNormal, canopy);
-  vec3 normal = standNormal;
-  float crownHeight = st.height * (1.0 - base.water) * (1.0 - base.beach) * canopy;
-  float resolvedCrown = 0.0;
-  if (crownVis > 0.0) {
-    // The resolved crown of this pixel, shaded by the land-crown-shade pass.
-    CrownShade cs = crownShadeAt();
-    float shown = cs.shown;
-    if (cs.has) {
-      resolvedCrown = shown * crownVis * reveal;
-      vec3 crownNormal = normalize(vec3(-base.gradient - cs.slope, 1.0));
-      albedo = mix(albedo, mix(lfloor(mix(base.occupiedOpen, litter, cs.nearFade * cs.crownLeaf), base.floor), toLinear(cs.color), shown), crownVis);
-      normal = mix(standNormal, mix(originalNormal, crownNormal, shown), crownVis);
-      crownHeight = mix(crownHeight, cs.top, crownVis);
-    } else {
-      albedo = mix(albedo, lfloor(mix(base.occupiedOpen, litter, cs.nearFade * leaf), base.floor), crownVis);
-      normal = mix(standNormal, originalNormal, crownVis);
-      crownHeight *= 1.0 - crownVis;
-    }
-    canopy = mix(canopy, shown, crownVis);
-  }
-  material.canopy = mix(meanCover + galleryShow * (1.0 - meanCover), canopy, reveal);
-  vec3 appearance = mix(meanColor, albedo, reveal);
+  // The zone finish of ForestTile::apply, reduced to the weights land-cover applies after the crowns.
   float naturalArea = (1.0 - opened) * available;
   float footprintMean = sm(1.5, 5.0, fp);
   bool nordic = base.physicalCanopy && z == 3;
   float snowMean = nordic ? snow * sm(0.35, 0.80, local.cover) * footprintMean * naturalArea : snowyNeedles * (1.0 - opened) * available;
-  if (snowMean > 0.0) appearance = mix(appearance, toLinear(nordic ? snowedGuide * vec3(0.96, 0.93, 0.98) : snowedGuide), snowMean);
-  // The diffuse share of the stand's self-occlusion, averaged by the footprint before the live sun models crowns.
-  float occlusion = 1.0;
-  if (z == 0) occlusion = mix(1.0, mix(1.0, 0.72, sm(0.25, 0.65, local.cover) * (1.0 - opened) * available * leaf), 0.5 * sm(1.5, 5.0, fp));
+  vec2 post = vec2(0.0);
+  if (z == 0) post.x = mix(1.0, mix(1.0, 0.72, sm(0.25, 0.65, local.cover) * (1.0 - opened) * available * leaf), 0.5 * sm(1.5, 5.0, fp));
   if (base.physicalCanopy && !base.paint.on) {
     float area = naturalArea * footprintMean * (1.0 - snow);
     if (z == 3) {
       float glade = (1.0 - sm(0.06, 0.48, local.cover)) * sm(2.0, 24.0, local.height) * (1.0 - sm(0.05, 0.22, length(base.gradient)));
-      appearance *= mix(vec3(1.0), vec3(0.74, 0.79, 0.82), glade * area) * mix(vec3(1.0), vec3(1.12, 1.115, 1.06), sm(0.45, 0.92, local.cover) * area);
+      post = vec2(glade * area, sm(0.45, 0.92, local.cover) * area);
     } else if (z == 9) {
-      appearance *= mix(vec3(1.0), vec3(0.83, 0.76, 0.86), sm(0.25, 0.9, local.cover) * area * leaf);
+      post.x = sm(0.25, 0.9, local.cover) * area * leaf;
     } else if (z == 6) {
-      appearance *= mix(vec3(1.0), vec3(0.8, 0.8, 0.76), area * galleryShow);
+      post.x = area * galleryShow;
     }
   }
-  material.albedo = toDisplay(appearance * occlusion);
-  vec3 meanNormal = mix(originalNormal, macroNormal, meanCover);
-  float reliefReveal = nordic ? reveal * (1.0 - snowMean) : reveal;
-  material.normal = normalize(mix(meanNormal, normal, reliefReveal));
-  material.height += mix(mean.height * meanCover, crownHeight, reliefReveal);
-  material.roughness = mix(material.roughness, 0.9, nordic ? mix(canopy * reveal, meanCover, snowMean) : canopy * reveal);
-  return resolvedCrown;
+  return ForestStand(albedo, canopy, meanColor, meanCover, st.height, st.needle, local.needle, meanCover + galleryShow * (1.0 - meanCover), mean.height * meanCover, snowMean, post);
 }
-

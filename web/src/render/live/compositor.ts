@@ -247,20 +247,21 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
    * shader, mesh and texture uploads, overlay bakes) in a few milliseconds of main-thread time, but that work takes
    * the graphics process far longer: slices following each other at rest piled up hundreds of milliseconds of it, and
    * the first frame of the next gesture waited behind the pile (measured 100 to 580 ms on a large town). A fence
-   * closes each slice; the next one starts only once the graphics process has reached it. The poll never waits. */
-  let fence: WebGLSync | null = null;
+   * closes each slice. Two slices may be in flight, the second only after a frame was presented since the first: the
+   * fence reports a frame or more late (several on a loaded CPU, where the graphics process is starved), and one slice
+   * per round trip left the tiles of a pan a frame or more apart. Each slice keeps its own budget, so a frame still
+   * gets at most one slice of work and the pile is two slices at most. The poll never waits. */
+  const fences: { sync: WebGLSync; frame: number }[] = [];
+  /** Frames presented, for the in-flight rule above. */
+  let presented = 0;
   const gpuBehind = (): boolean => {
-    if (!fence) return false;
-    const status = gl.clientWaitSync(fence, 0, 0);
-    if (status === gl.TIMEOUT_EXPIRED) return true;
-    gl.deleteSync(fence);
-    fence = null;
-    return false;
+    while (fences.length && gl.clientWaitSync(fences[0].sync, 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(fences.shift()!.sync);
+    return fences.length >= 2 || (fences.length === 1 && fences[0].frame === presented);
   };
   /** Both the work loop and the rest planner submit preparation to the same GPU queue. */
   const fenceWork = (started: number): void => {
     if (performance.now() - started > 0.3 && !lost) {
-      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      fences.push({ sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, frame: presented });
       gl.flush();
     }
   };
@@ -425,7 +426,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     lost = true;
     frameValid = false;
     cancelIdle();
-    fence = null;
+    fences.length = 0;
     quad = undefined;
     group.contextLost();
     captureGroup.contextLost();
@@ -822,6 +823,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     delete stats.reason;
     stats.frames++;
+    presented++;
     pushSample(stats.frameMs, performance.now() - started);
     if (moving && wasMoving) {
       const gap = started - lastFrameAt;

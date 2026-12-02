@@ -10,6 +10,82 @@ void finishLightLand(LandSite site, inout Material m) {
   m.albedo = mix(m.albedo, m.albedo * pigment, sm(0.9, 4.0, site.footprint) * (1.0 - m.snow) * (1.0 - site.sand) * (1.0 - site.beach));
 }
 
+// ForestTile::apply after the stand stage (land-stand's ForestStand words): the resolved crowns of land-crown-shade, the
+// mean / resolved blend and the zone finish. Returns the resolved crown cover that may overhang water.
+float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, inout Material material) {
+  if (s.height < -1.5) {
+    material.albedo = s.albedo;
+    material.canopy = s.canopy;
+    material.height += 7.0 * s.canopy;
+    material.roughness = mix(material.roughness, 0.9, s.canopy);
+    return 0.0;
+  }
+  if (s.height < 0.0) return 0.0;
+  float fp = max(bakeFootprint(), 0.02);
+  float tileReveal = 1.0 - sm(1.0, 5.0, log2(fp));
+  int z = zone();
+  float snow = material.snow;
+  float crownSnow = snow * (uClimateWorld.x / 0.7);
+  Stand st = Stand(0.0, s.height, s.needle, 0.0, forestClimate());
+  float radius = standRadius(st);
+  float crownVis = sm(0.9, 2.0, radius / fp);
+  float patchDetail = sm(0.2, 0.7, radius / fp);
+  float krumm = krummholz(st);
+  float snowyMosaic = snow * (1.0 - sm(8.0, 20.0, fp)) * (1.0 - krumm);
+  float reveal = max(tileReveal, snowyMosaic) * mix(0.06, 1.0, max(max(crownVis * crownVis, patchDetail * (1.0 - krumm)), snowyMosaic));
+  float leaf = foliage(Stand(0.0, 0.0, s.localNeedle, 0.0, st.climate));
+  bool physicalCanopy = lookPhysicalCanopy();
+  vec3 albedo = s.albedo;
+  float canopy = s.canopy;
+  vec3 macroNormal = normalize(vec3(-g.groundGradient, 1.0));
+  vec3 originalNormal = material.normal;
+  // The packed normal represents both the canopy and its exposed floor: the crown mean follows the landform.
+  vec3 standNormal = mix(originalNormal, macroNormal, canopy);
+  vec3 normal = standNormal;
+  float crownHeight = st.height * (1.0 - g.water) * (1.0 - g.beach) * canopy;
+  float resolvedCrown = 0.0;
+  if (crownVis > 0.0) {
+    // The resolved crown of this pixel, shaded by the land-crown-shade pass.
+    vec3 litter = forestFloor(occupiedOpen, st, snow);
+    CrownShade cs = crownShadeAt();
+    float shown = cs.shown;
+    if (cs.has) {
+      resolvedCrown = shown * crownVis * reveal;
+      vec3 crownNormal = normalize(vec3(-g.groundGradient - cs.slope, 1.0));
+      albedo = mix(albedo, mix(lfloor(mix(occupiedOpen, litter, cs.nearFade * cs.crownLeaf), g.flr), toLinear(cs.color), shown), crownVis);
+      normal = mix(standNormal, mix(originalNormal, crownNormal, shown), crownVis);
+      crownHeight = mix(crownHeight, cs.top, crownVis);
+    } else {
+      albedo = mix(albedo, lfloor(mix(occupiedOpen, litter, cs.nearFade * leaf), g.flr), crownVis);
+      normal = mix(standNormal, originalNormal, crownVis);
+      crownHeight *= 1.0 - crownVis;
+    }
+    canopy = mix(canopy, shown, crownVis);
+  }
+  material.canopy = mix(s.meanCanopy, canopy, reveal);
+  vec3 appearance = mix(s.meanColor, albedo, reveal);
+  bool nordic = physicalCanopy && z == 3;
+  float snowMean = s.snowMean;
+  if (snowMean > 0.0) {
+    vec3 snowedGuide = mix(woodMean(seasonalGuide(g.closed, s.localNeedle, leaf, g.temperature), leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(s.localNeedle));
+    appearance = mix(appearance, toLinear(nordic ? snowedGuide * vec3(0.96, 0.93, 0.98) : snowedGuide), snowMean);
+  }
+  // The diffuse share of the stand's self-occlusion, averaged by the footprint before the live sun models crowns.
+  float occlusion = z == 0 ? s.post.x : 1.0;
+  if (physicalCanopy && !paintOn) {
+    if (z == 3) appearance *= mix(vec3(1.0), vec3(0.74, 0.79, 0.82), s.post.x) * mix(vec3(1.0), vec3(1.12, 1.115, 1.06), s.post.y);
+    else if (z == 9) appearance *= mix(vec3(1.0), vec3(0.83, 0.76, 0.86), s.post.x);
+    else if (z == 6) appearance *= mix(vec3(1.0), vec3(0.8, 0.8, 0.76), s.post.x);
+  }
+  material.albedo = toDisplay(appearance * occlusion);
+  vec3 meanNormal = mix(originalNormal, macroNormal, s.meanCover);
+  float reliefReveal = nordic ? reveal * (1.0 - snowMean) : reveal;
+  material.normal = normalize(mix(meanNormal, normal, reliefReveal));
+  material.height += mix(s.meanHeight, crownHeight, reliefReveal);
+  material.roughness = mix(material.roughness, 0.9, nordic ? mix(canopy * reveal, s.meanCover, snowMean) : canopy * reveal);
+  return resolvedCrown;
+}
+
 // Stage 2 of LandTile::pixel: occupation paint, regional forest, stands and crowns, zone finish. Rivers come from C's waterRiverCoverage in stage 1.
 // Stage 2b of LandTile::pixel: stands and crowns over the painted ground, zone finish, and the LandSite for water.
 LandResult landForest(vec2 world, LandGround g, LandPaint p) {
@@ -24,9 +100,9 @@ LandResult landForest(vec2 world, LandGround g, LandPaint p) {
   Material m = p.material;
   Paint paint = p.paint;
   int look = uPhysicalLookKind;
-  Occupation occ = occAt(world);
   float resolvedCrown = 0.0;
-  if (look != 1 && mHasForestField() && crownsOn) resolvedCrown = forestApply(world, ForestMaterial(g.open, paint.on ? paintGuide(paint, g.open) : g.open, paint, occ, g.closed, g.woods, g.flats, g.sediment, g.flr, g.beach, g.water, g.bare, g.groundGradient, g.temperature, lookPhysicalCanopy()), m);
+  // land-stand writes the stand words under the same condition (landStand), and a no-op stand where mHasForestField() is false.
+  if (look != 1 && crownsOn) resolvedCrown = forestBlend(standUnpack(bakePixel()), g, paint.on ? paintGuide(paint, g.open) : g.open, paint.on, m);
   if (look == 0 && z == 0 && !paint.on) m.albedo *= mix(1.0, 0.978, sm(1.5, 5.0, fp) * (1.0 - g.snow)) * mix(g.ao, 1.0, 0.5);
   if (look == 0 && z == 6 && floorOn && crownsOn && !paint.on) m.albedo *= 1.0 - 0.023 * sm(1.5, 5.0, fp) * (1.0 - g.snow) * (1.0 - g.beach) * (1.0 - 0.55 * g.grass);
   r.site = LandSite(world, true, fp, g.landHeight, g.surfaceGradient, g.temperature, g.sand, g.moisture, g.mineral, g.sediment, g.beach, g.water, resolvedCrown, 0.0);

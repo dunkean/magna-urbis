@@ -21,14 +21,6 @@ float standDensity(Stand st) {
   return c + kappa * (1.0 - 0.5 * sm(0.55, 0.9, c)) * (0.985 - c);
 }
 
-float standRadius(Stand st) {
-  return mix((0.24 * st.height + 1.0) * (1.0 + 0.45 * st.climate.dry) * 0.95, (0.07 * st.height + 0.55) * 1.15, st.needle);
-}
-
-float krummholz(Stand st) {
-  return (1.0 - sm(3.0, 7.0, st.height)) * sm(0.35, 0.7, st.needle);
-}
-
 float gallery(vec2 mw) {
   if (mw.x < 0.0 || mw.y <= 0.0) return 0.0;
   return (0.55 + 0.35 * sm(8.0, 36.0, mw.y)) * (1.0 - 0.6 * sm(0.35, 1.0, 1.0 - mw.x / max(mw.y, 1.0)));
@@ -136,14 +128,3 @@ vec3 forestPalette(Stand st, float needle) {
 float autumnFall() {
   return max(-sin(uClimateSeason.x * 6.2831855), 0.0);
 }
-
-// The shaded resolved crown of a pixel: land-crown-shade writes it, land-cover blends it.
-struct CrownShade {
-  bool has;
-  float shown;
-  float nearFade; // 1 - smooth(1, 1.8, near): litter under and around the crowns
-  float crownLeaf;
-  vec3 color;
-  vec2 slope;
-  float top; // crown top times shown
-};

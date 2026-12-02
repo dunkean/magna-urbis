@@ -2,10 +2,10 @@ import type { GroundModule } from '../module';
 import glsl from './crowns.glsl?raw';
 import pass from './landCrowns.pass.glsl?raw';
 
-/** Main of the "land-crowns" pass: writes oCrown0..1, skipped at footprints >= crownLimit(). */
+/** Main of the "land-crowns" pass: reads uCrownSite0..1, writes oCrown0..1, skipped at footprints >= crownLimit(). */
 export const crownsPass = pass;
 
-// forest.rs crown search; uForestLevels is a uniform so the level loop stays rolled.
+// forest.rs crown placement (forestCrown), shared by land-crown-sites and land-crowns; uForestLevels is a uniform so the level loop stays rolled.
 export const crowns: GroundModule = { name: 'crowns', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'forestCommon', 'rivers'], inputs: ['height', 'coast', 'lakeCoverage', 'forest', 'bank', 'occupation', 'beach'], uniforms: () => ({ uForestLevels: 7 }) };
 
 /**

@@ -23,7 +23,7 @@ describe('display ground program budget', () => {
 // Bytes only guard against regressions: the ceiling is the largest pass measured on 2026-12-02 (land-cover, 43.5 kB
 // stripped) plus 10 %. A program that grows past it, or a family that gains passes, gets measured again.
 const STRIPPED_CEILING = 47_800;
-const PHYSICAL_PASSES = 14;
+const PHYSICAL_PASSES = 16;
 
 describe('GPU ground bake programs', () => {
   const passes = GROUND_FAMILIES.flatMap(assembleFamily);
