@@ -282,6 +282,12 @@
     left: auto;
     right: max(8px, env(safe-area-inset-right));
   }
+  /* Below the places chip (top left) and the zoom tools (top right), left of the compass. */
+  #app .map-area .fallback-notice {
+    top: 132px;
+    left: max(12px, env(safe-area-inset-left));
+    right: calc(60px + env(safe-area-inset-right));
+  }
   #app .map-area .map-compass {
     top: 168px;
     right: calc(14px + env(safe-area-inset-right));

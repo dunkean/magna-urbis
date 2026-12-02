@@ -15,7 +15,7 @@ import { lakeShores, riverSegments } from '../../ui/vectorWaterRender';
 import { MoatEnvelopes } from '../../render/moatEnvelope';
 import { underdarkCavernOf } from '../../render/underdarkCavern';
 import type { nativeCitiesOf } from '../nativeProducts';
-import type { MaterialConfiguration, MaterialRaster, MaterialSource } from './materialTileProtocol';
+import type { MaterialConfiguration, MaterialRaster, MaterialSource } from '../../render/ground/source';
 
 function lakeCoverage(t: TerrainData, packed: Float32Array | undefined): MaterialSource['lakeCoverage'] {
   if (!packed || !t.water) return undefined;

@@ -3,9 +3,9 @@
  * water::apply runs as five tile passes after the land (C-passes.md): water-river (RiverTile::channel), water-fresh (lakes,
  * inland water, channel material), water-ice (fresh-ice sheet, iced sea colour), water-surf (estuary share, coast surf) and
  * water-compose (sea / fresh composition and the ground planes). Each stays small enough for FXC (C-fxc.md).
- * Only the look Satellite uses is ported: a zoned Physical recipe has no authored WaterLook (no Painted / Multiscale inks or
- * ramps, no Cave), physical river widths, natural water, no city water, no inlet raster. Map-wide constants Rust prepares once
- * (Winter::new, Coast::new, WaterRecipe::canonicalize) are folded into uniforms here.
+ * Families choose which water passes they use. Plain Physical omits the authored look stage. Physical Looks and Painted can
+ * read authored look words, while Cavern composes its own water from the channel, fresh and ice passes. Map-wide Rust
+ * preparation remains the parity reference for these uniforms.
  */
 import { words, type GroundPass } from '../assemble';
 import type { GroundBakeContext, GroundModule } from '../module';

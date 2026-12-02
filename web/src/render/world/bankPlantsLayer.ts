@@ -13,7 +13,7 @@ import type { TerrainHeights } from './heights';
 import { treeBuildings } from './treesBuildings';
 import type { WorldTreesOptions } from './treesLayer';
 import { SATELLITE_TREES } from './treesShader';
-import { ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';
+import { ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';
 
 /** What the trees read of the map and its look: the plants follow the same. */
 export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'night' | 'palette' | 'invalidate'>;
@@ -111,6 +111,7 @@ interface Slot {
 }
 
 export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: WorldBankPlantsOptions): VolumeLayer {
+  let drawFailure: ReturnType<typeof volumeFailure> | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instances: 0, bytes: 0 };
   const volume = new ViewVolume(),
     slots = new Map<number, Slot>();
@@ -127,6 +128,10 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   let program: Program | undefined, linking: WebGLProgram | undefined;
   let source: Omit<TreeInputs, 'height'> | undefined, heights: TerrainHeights | undefined, shape: GroundShape | undefined, scene: Building3dScene | undefined, inputs: TreeInputs | undefined;
   let building: { key: number; steps: Generator<void, BankBlock> } | undefined;
+  let submitted = false;
+  const noteSubmission = (): void => {
+    submitted = true;
+  };
 
   const drop = (slot: Slot): void => {
     if (slot.buffer) gl.deleteBuffer(slot.buffer);
@@ -159,12 +164,13 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   };
   const link = (): boolean => {
     if (program) return true;
-    linking ??= startVolumeProgram(gl, VS, FS);
+    linking ??= startVolumeProgram(gl, VS, FS, noteSubmission);
     if (!volumeProgramLinked(gl, linking, 'World bank plants')) return false;
     const vertices = gl.createBuffer()!,
       indices = gl.createBuffer()!;
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+    submitted = true;
     gl.bufferData(gl.ARRAY_BUFFER, VERTICES, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
@@ -192,6 +198,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       gl.enableVertexAttribArray(3);
       gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
+      submitted = true;
       gl.bufferData(gl.ARRAY_BUFFER, block.data, gl.STATIC_DRAW);
       for (let a = 0; a < 3; a++) {
         gl.enableVertexAttribArray(a);
@@ -241,8 +248,12 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     name: 'banks',
     tilts: true,
     tiltOnly: true,
-    ready: () => true,
+    ready: () => !drawFailure,
+    failure: () => drawFailure,
+    submittedWork: () => submitted,
     work(budgetMs, frame) {
+      submitted = false;
+      if (drawFailure) return false;
       if (!frame || !standing(frame)) return false;
       const started = performance.now();
       sync();
@@ -270,107 +281,117 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       }
     },
     draw(frame) {
-      const started = performance.now(),
-        camera = frame.camera;
-      tick++;
-      stats.drawCalls = stats.triangles = stats.instances = 0;
-      wanted = 0;
-      if (standing(frame)) {
-        sync();
-        const relief = heights,
-          range = Math.min(RANGE, treeLimits(options.distance()).far);
-        if (inputs && relief) {
-          const tx = camera.target[0],
-            ty = camera.target[1],
-            tz = camera.target[2],
-            ex = camera.eye[0],
-            ey = camera.eye[1],
-            drawn = relief.exaggeration * camera.rise,
-            focal = camera.focal / frame.dpr,
-            closest = Math.max(camera.near, 0.5),
-            last = Math.ceil(relief.width / BANK_BLOCK) - 1,
-            first = (v: number): number => Math.max(0, Math.floor((v - range) / BANK_BLOCK)),
-            end = (v: number): number => Math.min(last, Math.floor((v + range) / BANK_BLOCK)),
-            gap = (minX: number, minY: number, x: number, y: number): number => Math.hypot(Math.max(minX - x, 0, x - minX - BANK_BLOCK), Math.max(minY - y, 0, y - minY - BANK_BLOCK));
-          volume.set(camera);
-          let count = 0,
-            triangles = 0;
-          // Two discs, around the target and around the eye's ground point: a block in both is met once.
-          for (let disc = 0; disc < 2; disc++) {
-            const cx = disc ? ex : tx,
-              cy = disc ? ey : ty;
-            for (let by = first(cy); by <= end(cy); by++)
-              for (let bx = first(cx); bx <= end(cx); bx++) {
-                const minX = bx * BANK_BLOCK,
-                  minY = by * BANK_BLOCK;
-                if (gap(minX, minY, cx, cy) > range || (disc && gap(minX, minY, tx, ty) <= range)) continue;
-                const key = by * 65536 + bx,
-                  slot = slots.get(key),
-                  x = minX + BANK_BLOCK / 2 - tx,
-                  y = minY + BANK_BLOCK / 2 - ty,
-                  z = (slot?.count ? ((slot.low + slot.high) / 2) * drawn : relief.heightAt(minX + BANK_BLOCK / 2, minY + BANK_BLOCK / 2) * camera.rise) - tz,
-                  radius = BANK_BLOCK * 0.75 + (slot?.count ? ((slot.high - slot.low) / 2) * drawn : 20 * camera.rise);
-                if (!volume.sees(x, y, z, radius)) continue;
-                const depth = Math.max(closest, volume.depth(x, y, z) - BANK_BLOCK * 0.35),
-                  pixels = (BANK_SIZE_M * focal) / depth,
-                  share = bankDrawShare(pixels);
-                if (!share) continue;
-                if (slot?.revision !== revision && wanted < MAX_BLOCKS) {
-                  wantKey[wanted] = key;
-                  wantDepth[wanted++] = depth;
+      if (drawFailure) return;
+      try {
+        const started = performance.now(),
+          camera = frame.camera;
+        tick++;
+        stats.drawCalls = stats.triangles = stats.instances = 0;
+        wanted = 0;
+        if (standing(frame)) {
+          sync();
+          const relief = heights,
+            range = Math.min(RANGE, treeLimits(options.distance()).far);
+          if (inputs && relief) {
+            const tx = camera.target[0],
+              ty = camera.target[1],
+              tz = camera.target[2],
+              ex = camera.eye[0],
+              ey = camera.eye[1],
+              drawn = relief.exaggeration * camera.rise,
+              focal = camera.focal / frame.dpr,
+              closest = Math.max(camera.near, 0.5),
+              last = Math.ceil(relief.width / BANK_BLOCK) - 1,
+              first = (v: number): number => Math.max(0, Math.floor((v - range) / BANK_BLOCK)),
+              end = (v: number): number => Math.min(last, Math.floor((v + range) / BANK_BLOCK)),
+              gap = (minX: number, minY: number, x: number, y: number): number => Math.hypot(Math.max(minX - x, 0, x - minX - BANK_BLOCK), Math.max(minY - y, 0, y - minY - BANK_BLOCK));
+            volume.set(camera);
+            let count = 0,
+              triangles = 0;
+            // Two discs, around the target and around the eye's ground point: a block in both is met once.
+            for (let disc = 0; disc < 2; disc++) {
+              const cx = disc ? ex : tx,
+                cy = disc ? ey : ty;
+              for (let by = first(cy); by <= end(cy); by++)
+                for (let bx = first(cx); bx <= end(cx); bx++) {
+                  const minX = bx * BANK_BLOCK,
+                    minY = by * BANK_BLOCK;
+                  if (gap(minX, minY, cx, cy) > range || (disc && gap(minX, minY, tx, ty) <= range)) continue;
+                  const key = by * 65536 + bx,
+                    slot = slots.get(key),
+                    x = minX + BANK_BLOCK / 2 - tx,
+                    y = minY + BANK_BLOCK / 2 - ty,
+                    z = (slot?.count ? ((slot.low + slot.high) / 2) * drawn : relief.heightAt(minX + BANK_BLOCK / 2, minY + BANK_BLOCK / 2) * camera.rise) - tz,
+                    radius = BANK_BLOCK * 0.75 + (slot?.count ? ((slot.high - slot.low) / 2) * drawn : 20 * camera.rise);
+                  if (!volume.sees(x, y, z, radius)) continue;
+                  const depth = Math.max(closest, volume.depth(x, y, z) - BANK_BLOCK * 0.35),
+                    pixels = (BANK_SIZE_M * focal) / depth,
+                    share = bankDrawShare(pixels);
+                  if (!share) continue;
+                  if (slot?.revision !== revision && wanted < MAX_BLOCKS) {
+                    wantKey[wanted] = key;
+                    wantDepth[wanted++] = depth;
+                  }
+                  if (!slot) continue;
+                  slot.used = tick;
+                  const all = Math.round(slot.count * share),
+                    full = Math.round(all * bankFullShare(pixels));
+                  if (!all || count >= MAX_BLOCKS) continue;
+                  visible[count] = slot;
+                  visibleKey[count] = key;
+                  visibleAll[count] = all;
+                  visibleFull[count++] = full;
+                  triangles += full * TRIANGLES[0] + (all - full) * TRIANGLES[1];
                 }
-                if (!slot) continue;
-                slot.used = tick;
-                const all = Math.round(slot.count * share),
-                  full = Math.round(all * bankFullShare(pixels));
-                if (!all || count >= MAX_BLOCKS) continue;
-                visible[count] = slot;
-                visibleKey[count] = key;
-                visibleAll[count] = all;
-                visibleFull[count++] = full;
-                triangles += full * TRIANGLES[0] + (all - full) * TRIANGLES[1];
-              }
-          }
-          visible.length = count;
-          if (count && program) {
-            const kept = Math.min(1, TRIANGLE_BUDGET / triangles);
-            bindFrame(frame, program, relief, range);
-            volumeDepth(gl);
-            for (let i = 0; i < count; i++) {
-              const slot = visible[i],
-                key = visibleKey[i],
-                all = Math.floor(visibleAll[i] * kept),
-                full = Math.floor(visibleFull[i] * kept);
-              gl.uniform3f(program.u.uBlock, (key % 65536) * BANK_BLOCK - tx, Math.floor(key / 65536) * BANK_BLOCK - ty, -tz);
-              gl.bindVertexArray(slot.vao!);
-              for (let mesh = 0; mesh < 2; mesh++) {
-                const from = mesh ? full : 0,
-                  instances = (mesh ? all : full) - from;
-                if (instances <= 0) continue;
-                if (slot.first !== from) {
-                  gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
-                  for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, BANK_STRIDE * 4, from * BANK_STRIDE * 4 + a * 16);
-                  slot.first = from;
+            }
+            visible.length = count;
+            if (count && program) {
+              const kept = Math.min(1, TRIANGLE_BUDGET / triangles);
+              try {
+                bindFrame(frame, program, relief, range);
+                volumeDepth(gl);
+                for (let i = 0; i < count; i++) {
+                  const slot = visible[i],
+                    key = visibleKey[i],
+                    all = Math.floor(visibleAll[i] * kept),
+                    full = Math.floor(visibleFull[i] * kept);
+                  gl.uniform3f(program.u.uBlock, (key % 65536) * BANK_BLOCK - tx, Math.floor(key / 65536) * BANK_BLOCK - ty, -tz);
+                  gl.bindVertexArray(slot.vao!);
+                  for (let mesh = 0; mesh < 2; mesh++) {
+                    const from = mesh ? full : 0,
+                      instances = (mesh ? all : full) - from;
+                    if (instances <= 0) continue;
+                    if (slot.first !== from) {
+                      gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
+                      for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, BANK_STRIDE * 4, from * BANK_STRIDE * 4 + a * 16);
+                      slot.first = from;
+                    }
+                    gl.drawElementsInstanced(gl.TRIANGLES, MESHES[mesh].indices.length, gl.UNSIGNED_SHORT, INDEX_OFFSETS[mesh], instances);
+                    stats.drawCalls++;
+                    stats.instances += instances;
+                    stats.triangles += instances * TRIANGLES[mesh];
+                  }
                 }
-                gl.drawElementsInstanced(gl.TRIANGLES, MESHES[mesh].indices.length, gl.UNSIGNED_SHORT, INDEX_OFFSETS[mesh], instances);
-                stats.drawCalls++;
-                stats.instances += instances;
-                stats.triangles += instances * TRIANGLES[mesh];
+              } finally {
+                gl.bindVertexArray(null);
+                gl.bindBuffer(gl.ARRAY_BUFFER, null);
+                volumeDepthEnd(gl);
               }
             }
-            gl.bindVertexArray(null);
-            gl.bindBuffer(gl.ARRAY_BUFFER, null);
-            volumeDepthEnd(gl);
           }
         }
+        stats.bytes = bytes;
+        stats.ms = performance.now() - started;
+      } catch (error) {
+        drawFailure = volumeFailure(gl, 'banks', error);
       }
-      stats.bytes = bytes;
-      stats.ms = performance.now() - started;
     },
     invalidate() {
+      drawFailure = undefined;
       source = undefined;
     },
     contextLost() {
+      drawFailure = undefined;
       // Every handle is dead: forget them without deleting.
       slots.clear();
       bytes = 0;
@@ -379,6 +400,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     },
     stats: () => stats,
     dispose() {
+      drawFailure = undefined;
       for (const slot of slots.values()) drop(slot);
       slots.clear();
       if (program) {

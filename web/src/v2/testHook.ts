@@ -76,7 +76,8 @@ export interface V2TestBindings {
   /** Resolves when the background build of small places has nothing left to do. */
   smallPlacesSettled?(): Promise<void>;
   getViewer(): { getView(): View; setView(view: View): void; setNavigation(mode: 'orbit' | 'walk' | 'fly'): void; navigation(): 'orbit' | 'walk' | 'fly' };
-  prepareCapture?(): void;
+  /** A promise when the hold needs later frames: await it before the screenshot. */
+  prepareCapture?(): void | Promise<void>;
   /** Rerolls one town's composition seed and rebuilds that town alone (the "Build town" path). */
   rerollTown?(key: string): void;
   /** Resolves when the progressive display (woods after a town build) has caught up; `signal` ends the wait. */

@@ -105,7 +105,7 @@ function packAtlas(library: BrushLibrary) {
   return { cells, sheets, pages: page + 1, library };
 }
 
-function programFor(gl: WebGL2RenderingContext): WebGLProgram {
+function programFor(gl: WebGL2RenderingContext, noteSubmission: () => void): WebGLProgram {
   const program = gl.createProgram();
   if (!program) throw new Error('Could not allocate stamp program');
   for (const [type, source] of [
@@ -118,6 +118,7 @@ function programFor(gl: WebGL2RenderingContext): WebGLProgram {
       throw new Error('Could not allocate stamp shader');
     }
     gl.shaderSource(shader, source);
+    noteSubmission();
     gl.compileShader(shader);
     gl.attachShader(program, shader);
     gl.deleteShader(shader);
@@ -217,6 +218,10 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     revision = 0;
   let spans: Pick<ReturnType<typeof instances>, 'full' | 'coarse'> | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0 };
+  let submitted = false;
+  const noteSubmission = (): void => {
+    submitted = true;
+  };
 
   const cancelAtlas = (): void => {
     if (!preparing) return;
@@ -270,6 +275,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       const texture = gl.createTexture();
       if (!texture) throw new Error('Could not allocate stamp atlas');
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+      submitted = true;
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, LAST_MIP + 1, gl.RGBA8, PAGE, PAGE, job.packed.pages);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, LAST_MIP);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -283,6 +289,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     while (job.bitmaps.length) {
       const { cell, image } = job.bitmaps.pop()!;
       try {
+        submitted = true;
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, cell.x, cell.y, cell.page, cell.w, cell.h, 1, gl.RGBA, gl.UNSIGNED_BYTE, image);
       } finally {
         image.close();
@@ -290,7 +297,10 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       if (performance.now() - start > budgetMs) break;
     }
     const pending = job.bitmaps.length > 0;
-    if (!pending) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    if (!pending) {
+      submitted = true;
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     if (pending) return true;
     preparing = undefined;
@@ -299,7 +309,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
 
   const upload = (product: StampProduct): void => {
     if (!gpu) {
-      const program = programFor(gl);
+      const program = programFor(gl, noteSubmission);
       const vao = gl.createVertexArray();
       const buffer = gl.createBuffer();
       const holdings = gl.createTexture();
@@ -321,6 +331,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     }
     const { data, full, coarse } = instances(product, atlas!);
     gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
+    submitted = true;
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const holdings = full.landforms ? product.holdings : undefined;
@@ -424,11 +435,13 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     name: 'stamps',
     setContent,
     ready,
+    submittedWork: () => submitted,
     draw(frame) {
       stats.drawCalls = stats.triangles = stats.ms = 0;
       draw(frame.worldToClip, frame.rect, frame.view.scale * frame.dpr, frame.quality === 'light');
     },
     work(budgetMs) {
+      submitted = false;
       if (atlasError !== undefined) {
         const error = atlasError;
         atlasError = undefined;

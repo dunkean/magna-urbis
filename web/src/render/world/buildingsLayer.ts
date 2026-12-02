@@ -17,7 +17,7 @@ import { BLOCK_CELL, BLOCK_CELLS, BlockGrouping, YARD_HOUSE, blockHidden, blockL
 import { BuildingLookTable, LOOK_TABLE_WIDTH } from './buildingsLookTable';
 import { WORLD_BUILDING_FS, WORLD_BUILDING_VS } from './buildingsShader';
 import type { TerrainHeights } from './heights';
-import { NIGHT_HAZE, VOLUME_HAZE, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumesDrawn, type VolumeLayer } from './volumes';
+import { NIGHT_HAZE, VOLUME_HAZE, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 import { CAVE_DUSK, caveFogRange, type WorldCave } from './cave';
 import { pickBuilding, type BuildingPick } from './buildingsPick';
 import type { Building3dVisual } from '../urbanBuildingGeometry';
@@ -123,14 +123,19 @@ interface MeshSet {
 }
 
 export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: WorldBuildingsOptions): WorldBuildingsLayer {
+  let drawFailure: ReturnType<typeof volumeFailure> | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, bytes: 0 };
   let presentedScene: Building3dScene | undefined,
     missingDraw = false,
     presented = false;
   const diagnostics = layerDiagnosticsEnabled() ? new BuildingDiagnostics(stats) : undefined;
   const volume = new ViewVolume();
+  let submitted = false;
+  const noteSubmission = (): void => {
+    submitted = true;
+  };
   let grove: WorldGroveLayer | undefined;
-  const newCache = (terrain?: TerrainHeights): BuildingBlockCache => new BuildingBlockCache(gl, () => options.budgetBytes, getViewDepth, terrain);
+  const newCache = (terrain?: TerrainHeights): BuildingBlockCache => new BuildingBlockCache(gl, () => options.budgetBytes, getViewDepth, terrain, noteSubmission);
   let cache = newCache();
   /** Every look of a mesh set shares its meshes: a look draws them through its table (buildingsLookTable.ts). The
    * colour slots of the meshes, the look tables by appearance key (most recent last), the table of the look on screen
@@ -191,10 +196,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       }
     if (shown && shown !== table && (reused || shown.filled < slots.length)) {
       shown.fill(slots, Infinity);
-      shown.upload(gl);
+      shown.upload(gl, noteSubmission);
     }
     if (!table.fill(slots, shown === table ? Infinity : deadline)) return true;
-    table.upload(gl);
+    table.upload(gl, noteSubmission);
     if (shown !== table) {
       shown = table;
       countWork('volumes.lookTable');
@@ -376,14 +381,14 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
 
   /** The program once the driver has linked it: started in the first work slice, whatever the view (the map shows,
    * nothing tilts yet), polled in the next ones; false while it links. */
-  const prepareProgram = (): void => {
+  const prepareProgram = (submittedByWork?: () => void): void => {
     if (program || linking) return;
     linkStarted = performance.now();
-    linking = startVolumeProgram(gl, WORLD_BUILDING_VS, WORLD_BUILDING_FS);
+    linking = startVolumeProgram(gl, WORLD_BUILDING_VS, WORLD_BUILDING_FS, submittedByWork);
   };
   const link = (): boolean => {
     if (program) return true;
-    prepareProgram();
+    prepareProgram(noteSubmission);
     const handle = linking!;
     if (!volumeProgramLinked(gl, handle, 'World buildings')) return false;
     program = { program: handle, u: uniformsOf(gl, handle, UNIFORMS) };
@@ -525,50 +530,56 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   /** Draws the program once into a 1 x 1 target, with nothing on it (three equal vertices). */
   const warm = (): void => {
     const started = performance.now();
-    warmed = true;
     const target = gl.createFramebuffer(),
       color = gl.createRenderbuffer(),
       depth = gl.createRenderbuffer(),
       vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
-    if (!target || !color || !depth || !vao || !buffer || !program) return;
-    gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, 1, 1);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
-    gl.viewport(0, 0, 1, 1);
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(3 * BUILDING_STRIDE), gl.STATIC_DRAW);
-    const stride = BUILDING_STRIDE * 4;
-    for (const [location, size, offset] of [
-      [0, 3, 0],
-      [1, 3, 12],
-      [2, 3, 24],
-      [4, 1, 36],
-    ]) {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+    try {
+      if (!target || !color || !depth || !vao || !buffer || !program) throw new Error('Could not allocate the building warm-up target.');
+      gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+      submitted = true;
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, 1, 1);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
+      gl.viewport(0, 0, 1, 1);
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(3 * BUILDING_STRIDE), gl.STATIC_DRAW);
+      const stride = BUILDING_STRIDE * 4;
+      for (const [location, size, offset] of [
+        [0, 3, 0],
+        [1, 3, 12],
+        [2, 3, 24],
+        [4, 1, 36],
+      ]) {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+      }
+      gl.useProgram(program.program);
+      volumeDepth(gl);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } finally {
+      if (!gl.isContextLost()) {
+        volumeDepthEnd(gl);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(target);
+        gl.deleteRenderbuffer(color);
+        gl.deleteRenderbuffer(depth);
+        gl.deleteVertexArray(vao);
+        gl.deleteBuffer(buffer);
+      }
     }
-    gl.useProgram(program.program);
-    volumeDepth(gl);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    volumeDepthEnd(gl);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(target);
-    gl.deleteRenderbuffer(color);
-    gl.deleteRenderbuffer(depth);
-    gl.deleteVertexArray(vao);
-    gl.deleteBuffer(buffer);
+    warmed = true;
     if (traceStyle) performance.measure('v2work:building-program-warm', { start: started });
   };
 
@@ -625,8 +636,12 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     },
     prepareProgram,
     presented: () => presented && presentedScene === options.scene() && (!!presentedScene || !options.composing?.()),
-    ready: () => true,
+    ready: () => !drawFailure,
+    failure: () => drawFailure,
+    submittedWork: () => submitted,
     work(budgetMs, frame) {
+      submitted = false;
+      if (drawFailure) return false;
       // Each step below is bounded: the grouping and the meshes go a chunk at a time, the link is polled.
       const started = performance.now(),
         deadline = started + budgetMs,
@@ -636,19 +651,25 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       if (scene?.grove) {
         grove ??= new WorldGroveLayer(gl);
         if (!grove.ready(scene.grove)) {
-          grovePending = grove.work(scene.grove, deadline);
+          grovePending = grove.work(scene.grove, deadline, noteSubmission);
           if (!grovePending) options.invalidate();
         }
       }
       // The link runs in the driver's threads while the town is grouped and meshed; polled once per slice.
       const linked = link();
       if (linked && !warmed && (topView || cache.slots.length)) {
-        warm();
+        try {
+          warm();
+        } catch (error) {
+          presented = false;
+          drawFailure = volumeFailure(gl, 'buildings', error, 'warm');
+          return slice(started, false);
+        }
         return slice(started, true);
       }
       // The top view's grain tiles, one family per slice, while the town takes its look.
       if (frame && needsGrain(frame) && !grainFilled) {
-        grainFilled = grain.step();
+        grainFilled = grain.step(noteSubmission);
         if (grainFilled && (frame?.camera.tilted || options.topView?.())) options.invalidate();
       }
       if (grouping) {
@@ -693,162 +714,175 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       if (showsCraftedHouses(appearance) && (houseSurfaces?.ready ?? 0) < houseSurfaceCount()) {
         houseSurfaces ??= new HouseSurfaceTexture(gl);
         const before = houseSurfaces.ready;
-        const caughtUp = houseSurfaces.step();
+        const caughtUp = houseSurfaces.step(noteSubmission);
         if (houseSurfaces.ready > before) options.invalidate();
         return slice(started, !linked || grovePending || more || filling || !caughtUp);
       }
       return slice(started, !linked || grovePending || more || filling || (!!frame && needsGrain(frame) && !grainFilled));
     },
     draw(frame: LiveFrame) {
-      const started = performance.now(),
-        camera = frame.camera,
-        keepFar = !!options.topView?.(),
-        flat = !camera.tilted,
-        drawn = keepFar || volumesDrawn(camera);
-      if (keepFar && (dirty || scene !== options.scene() || heights !== options.terrain() || look !== options.look?.())) sync(frame.sceneSun);
-      missingDraw = false;
-      tick++;
-      stats.drawCalls = stats.triangles = 0;
-      diagnostics?.frame();
-      visibleCount = 0;
-      if (drawn) {
-        selectFrame(frame, keepFar);
-        // Nothing is drawn unpainted: the first table of a mesh set fills in the next work slices.
-        if (drawTotal && !shown?.texture) missingDraw = true;
-        else if (drawTotal && program) {
-          const u = program.u,
-            [tx, ty, tz] = camera.target,
-            rise = camera.rise,
-            focal = flat ? frame.view.scale : camera.focal / frame.dpr,
-            roof = appearance?.roof,
-            detailed = showsCraftedHouses(appearance),
-            depthSetting = getViewDepth();
-          gl.useProgram(program.program);
-          volumeDepth(gl);
-          gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
-          gl.uniform1f(u.uRise, rise);
-          // The same camera ramp raises the relief over the first 14 degrees. Keep close-up material detail.
-          const palette = look?.frame.palette;
-          const paletteLook = cityPaletteLook(palette),
-            strength = paletteLook.snowBreakup ?? 0;
-          gl.uniform1i(u.uAuthoredRoofs, paletteLook.roofShadeFloor === undefined ? 0 : 1);
-          const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' || roof === 'v1' ? 0 : strength * (1 - rise);
-          const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
-          const groundKey = roadGroundKey();
-          gl.uniform2f(u.uPlanRoof, planRoof, streetScale);
-          gl.uniform1i(u.uTop, flat ? 1 : 0);
-          gl.uniform1f(u.uRoofInkDpr, roof === 'v1' ? frame.dpr : 0);
-          const ink = paletteLook.roofInk;
-          const pigment = ink ? parseInt(ink.color.slice(1), 16) : 0;
-          gl.uniform4f(u.uRoofInk, (pigment >> 16) / 255, ((pigment >> 8) & 255) / 255, (pigment & 255) / 255, ink?.alpha ?? 0);
-          const inkWidth = ink?.widthPx ?? 0;
-          gl.uniform3f(u.uRoofInkWidth, inkWidth, ink?.outerWidthPx ?? inkWidth, ink?.innerWidthPx ?? inkWidth);
-          yardRise(depthSetting, yardSizes);
-          gl.uniform3f(u.uYard, focal, yardSizes[0], yardSizes[1]);
-          gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
-          gl.uniform2f(u.uAir, hazeDistance(camera), rise);
-          const cave = flat ? undefined : options.cave?.();
-          if (cave) {
-            const fog = caveFogRange(cave, camera, heights?.exaggeration ?? 1, caveFog);
-            gl.uniform3f(u.uHaze, CAVE_DUSK[0], CAVE_DUSK[1], CAVE_DUSK[2]);
-            gl.uniform4f(u.uCave, cave.lightsOn ? 1 : 2, cave.lightsOn ? 1.25 - 0.35 * cave.settings.darkness : 0.08, fog[0], fog[1]);
-          } else {
-            const haze = night ? NIGHT_HAZE : VOLUME_HAZE;
-            gl.uniform3f(u.uHaze, haze[0], haze[1], haze[2]);
-            gl.uniform4f(u.uCave, 0, 1, 1e9, 2e9);
-          }
-          gl.uniform1i(u.uNight, night);
-          if (roofSun) {
-            const [sx, sy, sz] = roofSun.direction,
-              [fx, fy, fz] = roofSun.fill;
-            gl.uniform4f(u.uRoofSun, sx, sz, sy, roofSun.strength + 1);
-            gl.uniform3f(u.uRoofFill, fx, fz, fy);
-          } else gl.uniform4f(u.uRoofSun, 0, 0, 0, 0);
-          if (detailed) {
-            gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, houseSurfaces?.texture ?? null);
-          }
-          gl.uniform1f(u.uHouseSurfaceReady, detailed ? (houseSurfaces?.ready ?? 0) : 0);
-          gl.activeTexture(gl.TEXTURE2);
-          gl.bindTexture(gl.TEXTURE_2D, shown!.texture!);
-          const marked = syncMask();
-          gl.activeTexture(gl.TEXTURE3);
-          gl.bindTexture(gl.TEXTURE_2D, marked ? mask! : shown!.texture!);
-          gl.uniform1i(u.uSelected, marked ? 1 : 0);
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
-          const drawBlocks = (): void => {
-            let block: Slot | undefined;
-            for (let i = 0; i < drawTotal; i++) {
-              const slot = drawSlot[i];
-              if (slot !== block) {
-                block = slot;
-                const b = slot.block;
-                if (planRoof > 0 && !b.yard && slot.planGround?.key !== groundKey) slot.planGround = { key: groundKey, lightness: mapGroundLightness((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2) };
-                gl.uniform4f(u.uBlock, b.origin[0] - tx, b.origin[1] - ty, -tz, slot.planGround?.lightness ?? -1);
+      if (drawFailure) return;
+      try {
+        const started = performance.now(),
+          camera = frame.camera,
+          keepFar = !!options.topView?.(),
+          flat = !camera.tilted,
+          drawn = keepFar || volumesDrawn(camera);
+        if (keepFar && (dirty || scene !== options.scene() || heights !== options.terrain() || look !== options.look?.())) sync(frame.sceneSun);
+        missingDraw = false;
+        tick++;
+        stats.drawCalls = stats.triangles = 0;
+        diagnostics?.frame();
+        visibleCount = 0;
+        if (drawn) {
+          selectFrame(frame, keepFar);
+          // Nothing is drawn unpainted: the first table of a mesh set fills in the next work slices.
+          if (drawTotal && !shown?.texture) missingDraw = true;
+          else if (drawTotal && program) {
+            const u = program.u,
+              [tx, ty, tz] = camera.target,
+              rise = camera.rise,
+              focal = flat ? frame.view.scale : camera.focal / frame.dpr,
+              roof = appearance?.roof,
+              detailed = showsCraftedHouses(appearance),
+              depthSetting = getViewDepth();
+            try {
+              gl.useProgram(program.program);
+              volumeDepth(gl);
+              gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
+              gl.uniform1f(u.uRise, rise);
+              // The same camera ramp raises the relief over the first 14 degrees. Keep close-up material detail.
+              const palette = look?.frame.palette;
+              const paletteLook = cityPaletteLook(palette),
+                strength = paletteLook.snowBreakup ?? 0;
+              gl.uniform1i(u.uAuthoredRoofs, paletteLook.roofShadeFloor === undefined ? 0 : 1);
+              const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' || roof === 'v1' ? 0 : strength * (1 - rise);
+              const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
+              const groundKey = roadGroundKey();
+              gl.uniform2f(u.uPlanRoof, planRoof, streetScale);
+              gl.uniform1i(u.uTop, flat ? 1 : 0);
+              gl.uniform1f(u.uRoofInkDpr, roof === 'v1' ? frame.dpr : 0);
+              const ink = paletteLook.roofInk;
+              const pigment = ink ? parseInt(ink.color.slice(1), 16) : 0;
+              gl.uniform4f(u.uRoofInk, (pigment >> 16) / 255, ((pigment >> 8) & 255) / 255, (pigment & 255) / 255, ink?.alpha ?? 0);
+              const inkWidth = ink?.widthPx ?? 0;
+              gl.uniform3f(u.uRoofInkWidth, inkWidth, ink?.outerWidthPx ?? inkWidth, ink?.innerWidthPx ?? inkWidth);
+              yardRise(depthSetting, yardSizes);
+              gl.uniform3f(u.uYard, focal, yardSizes[0], yardSizes[1]);
+              gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
+              gl.uniform2f(u.uAir, hazeDistance(camera), rise);
+              const cave = flat ? undefined : options.cave?.();
+              if (cave) {
+                const fog = caveFogRange(cave, camera, heights?.exaggeration ?? 1, caveFog);
+                gl.uniform3f(u.uHaze, CAVE_DUSK[0], CAVE_DUSK[1], CAVE_DUSK[2]);
+                gl.uniform4f(u.uCave, cave.lightsOn ? 1 : 2, cave.lightsOn ? 1.25 - 0.35 * cave.settings.darkness : 0.08, fog[0], fog[1]);
+              } else {
+                const haze = night ? NIGHT_HAZE : VOLUME_HAZE;
+                gl.uniform3f(u.uHaze, haze[0], haze[1], haze[2]);
+                gl.uniform4f(u.uCave, 0, 1, 1e9, 2e9);
               }
-              const level = drawLevel[i];
-              gl.bindVertexArray(level.vao);
-              if (level.indexBytes) gl.drawElements(gl.TRIANGLES, drawCount[i], level.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, drawFirst[i] * level.indexBytes);
-              else gl.drawArrays(gl.TRIANGLES, drawFirst[i], drawCount[i]);
-              stats.drawCalls++;
-              stats.triangles += drawCount[i] / 3;
-            }
-          };
-          const houseShadows = paletteLook.houseShadows;
-          if (houseShadows && !night && !cave && roofSun?.strength) {
-            const shadow = houseShadows.opacity * Math.min(1, 0.62 + 0.38 * roofSun.strength) * Math.min(1, frame.view.scale / 0.9);
-            const [sx, sy] = roofSun.direction;
-            const norm = Math.hypot(sx, sy) || 1;
-            const offsets = frame.view.scale >= 0.9 ? [0.83, 1.19, 1.55] : [1.19];
-            const ink = 1 - (1 - shadow) ** (1 / offsets.length);
-            // Each offset claims a sample once. The stepped coverage softens the penumbra without
-            // darkening overlaps between roof pans or touching the other stencil bits.
-            const bit = 0x80;
-            gl.stencilMask(bit);
-            gl.clearStencil(0);
-            gl.enable(gl.STENCIL_TEST);
-            gl.stencilFunc(gl.EQUAL, 0, bit);
-            gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
-            gl.depthMask(false);
-            gl.enable(gl.BLEND);
-            for (const metres of offsets) {
-              gl.clear(gl.STENCIL_BUFFER_BIT);
-              const distance = metres * houseShadows.lengthScale;
-              gl.uniform3f(u.uHouseShadow, (-sx * distance) / norm, (-sy * distance) / norm, ink);
+              gl.uniform1i(u.uNight, night);
+              if (roofSun) {
+                const [sx, sy, sz] = roofSun.direction,
+                  [fx, fy, fz] = roofSun.fill;
+                gl.uniform4f(u.uRoofSun, sx, sz, sy, roofSun.strength + 1);
+                gl.uniform3f(u.uRoofFill, fx, fz, fy);
+              } else gl.uniform4f(u.uRoofSun, 0, 0, 0, 0);
+              if (detailed) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D_ARRAY, houseSurfaces?.texture ?? null);
+              }
+              gl.uniform1f(u.uHouseSurfaceReady, detailed ? (houseSurfaces?.ready ?? 0) : 0);
+              gl.activeTexture(gl.TEXTURE2);
+              gl.bindTexture(gl.TEXTURE_2D, shown!.texture!);
+              const marked = syncMask();
+              gl.activeTexture(gl.TEXTURE3);
+              gl.bindTexture(gl.TEXTURE_2D, marked ? mask! : shown!.texture!);
+              gl.uniform1i(u.uSelected, marked ? 1 : 0);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
+              const drawBlocks = (): void => {
+                let block: Slot | undefined;
+                for (let i = 0; i < drawTotal; i++) {
+                  const slot = drawSlot[i];
+                  if (slot !== block) {
+                    block = slot;
+                    const b = slot.block;
+                    if (planRoof > 0 && !b.yard && slot.planGround?.key !== groundKey) slot.planGround = { key: groundKey, lightness: mapGroundLightness((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2) };
+                    gl.uniform4f(u.uBlock, b.origin[0] - tx, b.origin[1] - ty, -tz, slot.planGround?.lightness ?? -1);
+                  }
+                  const level = drawLevel[i];
+                  gl.bindVertexArray(level.vao);
+                  if (level.indexBytes) gl.drawElements(gl.TRIANGLES, drawCount[i], level.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, drawFirst[i] * level.indexBytes);
+                  else gl.drawArrays(gl.TRIANGLES, drawFirst[i], drawCount[i]);
+                  stats.drawCalls++;
+                  stats.triangles += drawCount[i] / 3;
+                }
+              };
+              const houseShadows = paletteLook.houseShadows;
+              if (houseShadows && !night && !cave && roofSun?.strength) {
+                const shadow = houseShadows.opacity * Math.min(1, 0.62 + 0.38 * roofSun.strength) * Math.min(1, frame.view.scale / 0.9);
+                const [sx, sy] = roofSun.direction;
+                const norm = Math.hypot(sx, sy) || 1;
+                const offsets = frame.view.scale >= 0.9 ? [0.83, 1.19, 1.55] : [1.19];
+                const ink = 1 - (1 - shadow) ** (1 / offsets.length);
+                // Each offset claims a sample once. The stepped coverage softens the penumbra without
+                // darkening overlaps between roof pans or touching the other stencil bits.
+                const bit = 0x80;
+                gl.stencilMask(bit);
+                try {
+                  gl.clearStencil(0);
+                  gl.enable(gl.STENCIL_TEST);
+                  gl.stencilFunc(gl.EQUAL, 0, bit);
+                  gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+                  gl.depthMask(false);
+                  gl.enable(gl.BLEND);
+                  for (const metres of offsets) {
+                    gl.clear(gl.STENCIL_BUFFER_BIT);
+                    const distance = metres * houseShadows.lengthScale;
+                    gl.uniform3f(u.uHouseShadow, (-sx * distance) / norm, (-sy * distance) / norm, ink);
+                    drawBlocks();
+                  }
+                } finally {
+                  gl.disable(gl.BLEND);
+                  gl.depthMask(true);
+                  gl.disable(gl.STENCIL_TEST);
+                  gl.clear(gl.STENCIL_BUFFER_BIT);
+                  gl.stencilMask(0xff);
+                  gl.uniform3f(u.uHouseShadow, 0, 0, 0);
+                }
+              }
               drawBlocks();
+            } finally {
+              gl.bindVertexArray(null);
+              if (detailed) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+              }
+              gl.activeTexture(gl.TEXTURE2);
+              gl.bindTexture(gl.TEXTURE_2D, null);
+              gl.activeTexture(gl.TEXTURE3);
+              gl.bindTexture(gl.TEXTURE_2D, null);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+              volumeDepthEnd(gl);
             }
-            gl.disable(gl.BLEND);
-            gl.depthMask(true);
-            gl.disable(gl.STENCIL_TEST);
-            gl.clear(gl.STENCIL_BUFFER_BIT);
-            gl.stencilMask(0xff);
-            gl.uniform3f(u.uHouseShadow, 0, 0, 0);
           }
-          drawBlocks();
-          gl.bindVertexArray(null);
-          if (detailed) {
-            gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-          }
-          gl.activeTexture(gl.TEXTURE2);
-          gl.bindTexture(gl.TEXTURE_2D, null);
-          gl.activeTexture(gl.TEXTURE3);
-          gl.bindTexture(gl.TEXTURE_2D, null);
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-          volumeDepthEnd(gl);
         }
+        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.())) missingDraw = true;
+        const previousPresentation = presented;
+        presented = drawn && !grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (shown === table && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount())));
+        if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
+        presentedScene = scene;
+        stats.bytes = cache.bytes + (grove?.bytes ?? 0);
+        stats.ms = performance.now() - started;
+      } catch (error) {
+        presented = false;
+        drawFailure = volumeFailure(gl, 'buildings', error);
       }
-      if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.())) missingDraw = true;
-      const previousPresentation = presented;
-      presented = drawn && !grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (shown === table && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount())));
-      if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
-      presentedScene = scene;
-      stats.bytes = cache.bytes + (grove?.bytes ?? 0);
-      stats.ms = performance.now() - started;
     },
     invalidate() {
+      drawFailure = undefined;
       dirty = true;
     },
     pick(origin, direction, rise, limit, accept) {
@@ -861,6 +895,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       options.invalidate();
     },
     contextLost() {
+      drawFailure = undefined;
       // Every handle is dead: forget them without deleting.
       cache.contextLost();
       grove?.clear(true);
@@ -882,6 +917,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     },
     stats: () => stats,
     dispose() {
+      drawFailure = undefined;
       adopting?.cache.clear();
       adopting = undefined;
       cache.clear();

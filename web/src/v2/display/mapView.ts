@@ -233,14 +233,16 @@ export class MapView implements AppearanceListener, ViewStatus {
     return this.composed.exportMap(frame, groundOnly);
   }
 
-  /** Hold a copy of the settled presentation during a browser screenshot. */
-  prepareCapture(): void {
+  /** Hold a copy of the settled presentation during a browser screenshot. False when the compositor cannot read it
+   * back in this frame (its preparation still holds GPU work in flight): ask again on a later frame. */
+  prepareCapture(): boolean {
     const frame = this.motion.frame,
       canvas = this.captureCanvas;
-    if (!frame || !this.captureView(canvas)) return;
+    if (!frame || !this.captureView(canvas)) return false;
     canvas.style.cssText = `position:absolute;left:0;top:0;z-index:1;width:${frame.w}px;height:${frame.h}px`;
     this.element.append(canvas);
     this.captured = { view: { ...frame.view }, w: frame.w, h: frame.h, dpr: frame.dpr };
+    return true;
   }
   /** The settled presentation at its displayed pixel ratio. */
   captureView(canvas = document.createElement('canvas')): HTMLCanvasElement | undefined {

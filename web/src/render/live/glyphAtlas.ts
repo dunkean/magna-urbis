@@ -76,7 +76,10 @@ export class GlyphAtlas {
   private scratch: { canvas: RasterCanvas; ctx: RasterContext } | undefined;
   uploads = 0;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {}
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly noteSubmission: () => void,
+  ) {}
 
   get pages(): number {
     return this.textures.length;
@@ -221,6 +224,7 @@ export class GlyphAtlas {
       if (!texture) throw new Error('Cannot allocate a live glyph atlas page');
       this.textures[rect.page] = texture;
       gl.bindTexture(gl.TEXTURE_2D, texture);
+      this.noteSubmission();
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, GLYPH_ATLAS_SIZE, GLYPH_ATLAS_SIZE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -236,6 +240,7 @@ export class GlyphAtlas {
     gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    this.noteSubmission();
     gl.texSubImage2D(gl.TEXTURE_2D, 0, rect.x, rect.y, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
     this.uploads++;
   }

@@ -12,6 +12,8 @@
  * of detail); a frame walks the blocks (a sphere test each), sets a few uniforms and issues draws for visible blocks or contiguous cells at one level.
  * No upload or geometry building in a frame.
  */
+import { contextGeneration } from '../gpu/context';
+import { GpuStageError } from '../gpu/submission';
 import type { LiveLayer } from '../live/contract';
 import type { FrameCamera } from './contract';
 import { getViewDepth } from './viewDepth';
@@ -50,6 +52,17 @@ export function volumeDepthEnd(gl: WebGL2RenderingContext): void {
   gl.depthMask(true);
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
+}
+
+/** Because the layer reports its failure itself, the compositor's exception reset will not run. */
+export function volumeFailure(gl: WebGL2RenderingContext, owner: VolumeLayerName, error: unknown, stage: 'present' | 'warm' = 'present'): GpuStageError {
+  if (!gl.isContextLost()) {
+    gl.disable(gl.STENCIL_TEST);
+    gl.stencilMask(0xff);
+    volumeDepthEnd(gl);
+    gl.polygonOffset(0, 0);
+  }
+  return new GpuStageError(stage, owner, error instanceof Error ? error.message : String(error), contextGeneration(gl), undefined, undefined, { cause: error });
 }
 
 /** Light of the draped ground's slopes (drapedGround.ts): from the north-west, x east, y south, z up. */
@@ -108,7 +121,7 @@ const COMPLETION_STATUS = 0x91b1;
 /** Starts the compile and link of a volume program and returns at once: with KHR_parallel_shader_compile the driver
  * links it in its own threads while the layer polls `volumeProgramLinked` in its work slices (reading LINK_STATUS
  * before completion would wait for the whole link on the main thread: 250 ms measured for the buildings). */
-export function startVolumeProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
+export function startVolumeProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string, noteSubmission?: () => void): WebGLProgram {
   gl.getExtension('KHR_parallel_shader_compile');
   const program = gl.createProgram();
   if (!program) throw new Error('Could not create volume program');
@@ -121,6 +134,7 @@ export function startVolumeProgram(gl: WebGL2RenderingContext, vertex: string, f
       if (!shader) throw new Error('Could not create volume shader');
       try {
         gl.shaderSource(shader, source);
+        noteSubmission?.();
         gl.compileShader(shader);
         gl.attachShader(program, shader);
       } finally {

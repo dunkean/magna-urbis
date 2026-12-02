@@ -17,6 +17,11 @@ describe('frame drawn signal', () => {
   it('accepts a complete composed frame of the wanted camera', () => {
     expect(frameProblems(complete(), { view, request: 3 })).toEqual([]);
   });
+  it('settles at the coarser tiers when the ledger refused finer bake scratch, and says so', () => {
+    const coarse = complete();
+    coarse.compositor.ground = { ready: true, pending: 0, fading: false, coarse: true };
+    expect(frameProblems(coarse, { view, request: 3 })).toEqual([]);
+  });
   it('refuses a frame of an older render request and tiles still fading in', () => {
     expect(frameProblems(complete(), { view, request: 4 })).toEqual(['the last frame belongs to render request 3, not 4']);
     const fading = complete();

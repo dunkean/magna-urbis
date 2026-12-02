@@ -28,7 +28,9 @@ import { FarRasters } from './farRasters';
 import type { LiveCityLayer, LiveCityTowns } from './contract';
 import { countWork } from '../../workCount';
 import { GpuStageError, type GpuStage } from '../../gpu/submission';
-import { contextGeneration } from '../../gpu/context';
+import { contextGeneration, gpuContext } from '../../gpu/context';
+import { createRenderbuffer, framebufferComplete } from '../../gpu/targets';
+import type { Allocation } from '../../gpu/allocation';
 
 interface Look {
   appearance: ResolvedAppearance;
@@ -112,7 +114,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** Levels of detail drawn once into the warm-up target with the current look and resources: the driver has built
    * every shader variant their frames use (ANGLE builds them on a program's first draw, not at link). */
   const warmedLods = new Set<CityLod>();
-  let warm: { framebuffer: WebGLFramebuffer; color: WebGLRenderbuffer; depth: WebGLRenderbuffer } | undefined;
+  let warm: { framebuffer: WebGLFramebuffer; color: WebGLRenderbuffer; depth: WebGLRenderbuffer; charges: Allocation[] } | undefined;
   /** The far rasters and the canopy own their program and GPU data; their links are polled like the renderer's. */
   const parallelLink = !!gl.getExtension('KHR_parallel_shader_compile'),
     far = new FarRasters(gl),
@@ -137,6 +139,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     return grained.live;
   };
   let meshBytes = 0;
+  /** The last `work` call queued GPU commands (a link, an upload, a table patch, a bake or a warm-up draw), as opposed
+   * to CPU merging, packing or waiting: the compositor fences only such slices (LiveLayer.submittedWork). */
+  let submitted = false;
   /** Lot enclosure lists handed to the renderer. */
   let yardsFor: readonly (readonly YardBoundary[] | undefined)[] | undefined;
   /** The options `ready` checked for a frame, reused by its `draw`. */
@@ -324,6 +329,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       gl.deleteFramebuffer(warm.framebuffer);
       gl.deleteRenderbuffer(warm.color);
       gl.deleteRenderbuffer(warm.depth);
+      for (const charge of warm.charges) charge.release();
     }
     warm = undefined;
   }
@@ -431,22 +437,33 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
    * multisampled), over the whole town so every chunk kind is drawn: the driver builds the shader variants now, in
    * work, instead of in the first real frame of that level. */
   function warmLevel(frame: LiveFrame, l: Look, level: CityLod): void {
-    if (!warm) {
-      const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number),
-        framebuffer = gl.createFramebuffer()!,
-        color = gl.createRenderbuffer()!,
-        depth = gl.createRenderbuffer()!;
-      gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, 4, 4);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH24_STENCIL8, 4, 4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-      warm = { framebuffer, color, depth };
-    }
     const target = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    if (!warm) {
+      // Checked creation (render/gpu/targets.ts): an incomplete warm-up target fails the town (`fail`) rather than
+      // drawing into nothing.
+      const samples = Math.max(1, Math.min(4, gpuContext(gl).limits().maxSamples || 1)),
+        color = createRenderbuffer(gl, { owner: 'town:bake', priority: 'required', format: 'RGBA8', width: 4, height: 4, samples }),
+        depth = color.ok ? createRenderbuffer(gl, { owner: 'town:bake', priority: 'required', format: 'DEPTH24_STENCIL8', width: 4, height: 4, samples }) : color,
+        framebuffer = gl.createFramebuffer();
+      const made = color.ok && depth.ok && framebuffer;
+      if (made) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color.handle);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth.handle);
+      }
+      if (!made || !framebufferComplete(gl, framebuffer)) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+        gl.deleteFramebuffer(framebuffer);
+        for (const part of [color, depth])
+          if (part.ok) {
+            gl.deleteRenderbuffer(part.handle);
+            part.allocation.release();
+          }
+        const reason = !color.ok ? color.reason : !depth.ok ? depth.reason : 'incomplete';
+        throw new GpuStageError('allocate', 'town', `The town warm-up target could not be made (${reason}).`, contextGeneration(gl));
+      }
+      warm = { framebuffer, color: color.handle, depth: depth.handle, charges: [color.allocation, depth.allocation] };
+    }
     const e = requested?.extent,
       whole = e && Number.isFinite(e.minX) && e.maxX > e.minX ? e : viewportOf(frame);
     const shadow: LiveFrame = { ...frame, target: warm.framebuffer, width: 4, height: 4 };
@@ -588,6 +605,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (!r.pendingUpload) return building > 0;
     if (moving) return true;
     const t = performance.now();
+    submitted = true;
     r.upload();
     stats.uploadMs = performance.now() - t;
     meshBytes = r.stats().gpuBytes;
@@ -681,7 +699,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       stats.triangles += f.triangles;
       stats.ms += performance.now() - start;
     },
+    submittedWork: () => submitted,
     work(budgetMs, frame) {
+      submitted = false;
       // A lost context compiles nothing: wait for the restore (contextLost dropped the renderer).
       if (disposed || failed || gl.isContextLost()) return false;
       const start = performance.now(),
@@ -689,11 +709,14 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         l = lookNow();
       let linking: boolean;
       try {
+        submitted = !renderer;
         if (!renderer) renderer = createCityGlRendererOn(gl, { onInvalidate: () => env.invalidate() });
-        // Programs: issued at once and polled (parallel compile), never linked by a draw.
+        // Programs: issued at once and polled (parallel compile), never linked by a draw. A slice still linking may
+        // have issued a compile or a link: counted as submitted.
         const linkingRenderer = renderer.programsStep(),
           linkingOwn = programsStep(l);
         linking = linkingRenderer || linkingOwn;
+        submitted ||= linking;
       } catch (error) {
         fail('link', error);
         return false;
@@ -748,6 +771,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (!frame || !requested) return building > 0;
       const water = env.water?.();
       if (l.lamps && !lamps.ready(requested, towns.houses())) {
+        submitted = true;
         if (lamps.step(requested, towns.houses(), parallelLink, towns.uploadOptions)) {
           drapeRevision++;
           env.invalidate();
@@ -756,6 +780,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       }
       // Upload one texture family per slice so the first detail view stays responsive.
       if (naturalGrain(l) && !grainTilesDone) {
+        submitted = true;
         grainTilesDone = grainTiles.step();
         if (grainTilesDone) env.invalidate();
         return true;
@@ -769,6 +794,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (drapePreparing && !preparing) {
         const job = drapePreparing,
           t = performance.now();
+        // The prepared tables are patched into their textures.
+        submitted = true;
         advance(job.steps, start, budgetMs, () => {
           if (drapePreparing === job) drapePreparing = undefined;
         });
@@ -781,6 +808,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         if (!moving) {
           const lists = towns.enclosures();
           if (!yardsFor || yardsFor.length !== lists.length || yardsFor.some((x, i) => x !== lists[i])) {
+            submitted = true;
             const changed = renderer.setYards(lists);
             yardsFor = lists;
             if (changed) {
@@ -791,10 +819,12 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             }
           }
           if (!tilted && l.canopy && canopy.set(towns.canopies())) {
+            submitted = true;
             stats.gpuBytes = bytes();
             warmedLods.clear();
           }
           if (!tilted && l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) {
+            submitted = true;
             canopy.prepare(l.base.palette ?? 'parchment', !!l.base.live?.night);
             warmedLods.clear();
             return true;
@@ -813,6 +843,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
               return true;
             }
             if (stamps.set(groves, towns.canopies(), towns.biome(), treeValue(l))) {
+              submitted = true;
               stats.gpuBytes = bytes();
               warmedLods.clear();
               drapeRevision++;
@@ -831,6 +862,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         }
         if (!preparedLods.has(own)) {
           preparing ??= { level: own, steps: renderer.prepareSteps(optionsFor(frame, l, own)) };
+          submitted = true;
           const t = performance.now();
           const done = advance(preparing.steps, start, budgetMs, () => {
             preparedLods.add(own);
@@ -846,6 +878,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           });
           stats.farExamined = far.examined;
           if (baked) {
+            submitted = true;
             stats.farTextures = far.count;
             stats.gpuBytes = bytes();
             warmedLods.delete(own);
@@ -856,12 +889,14 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           const options = optionsFor(frame, l, own);
           if (far.preparePlan(frame, surveyKey(own), options.viewport, (viewport, target) => renderer!.draw({ ...options, viewport, target }))) {
             countWork('town.bakeSurvey');
+            submitted = true;
             stats.gpuBytes = bytes();
             return true;
           }
         }
         if (!warmedLods.has(own)) {
           const t = performance.now();
+          submitted = true;
           warmLevel(frame, l, own);
           warmedLods.add(own);
           stats.warmMs = performance.now() - t;

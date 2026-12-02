@@ -1,4 +1,4 @@
-import { createLiveRasterizer } from '../gpu/liveRasterizer';
+import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
 import { RecordingCanvas } from '../gpu/recorder';
 import type { DisplayList, LivePart } from '../gpu/contract';
 import type { LiveLayer } from './contract';
@@ -12,7 +12,8 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
   if (!raster) return undefined;
   let previous: WaterInk | undefined;
   let revision = 0,
-    warmed = false;
+    warmed = false,
+    beforeWork = 0;
   let shown: DisplayList | undefined,
     shownScale = 0;
   let preparing: { key: number; list: DisplayList; steps: Generator<void> } | undefined;
@@ -57,7 +58,10 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
     name: 'water',
     isolated: true,
     ready: frame => !read() || (!!shown && (shownScale === inkScale(frame.view.scale) || frame.moving)),
+    contributes: () => !!shown?.ops.length,
+    submittedWork: () => vectorSubmission(gl) !== beforeWork,
     work(budget, frame) {
+      beforeWork = vectorSubmission(gl);
       const current = read();
       if (!current || !frame) return false;
       if (!warmed && !(warmed = raster.warm())) return true;

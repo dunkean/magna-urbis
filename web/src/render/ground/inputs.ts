@@ -4,7 +4,7 @@
  * raster object changes), never per tile. The mips Rust builds at ingest (HeightPyramid, ByteTexture) are built here
  * the same way and uploaded as explicit levels read with texelFetch.
  */
-import type { MaterialRaster, MaterialSource } from '../../v2/display/materialTileProtocol';
+import type { MaterialRaster, MaterialSource } from './source';
 import { FORMAT_BYTES, type GpuFormat } from '../gpu/allocation';
 import { allocateBakeTexture, beginCheckedBatch, checkBatch, releaseBakeTexture, type BakeTexture } from './storage';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';

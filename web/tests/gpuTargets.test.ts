@@ -105,6 +105,17 @@ describe('checked GPU storage', () => {
     expect(createTexture(tight.gl, { ...page, priority: 'required' }).ok).toBe(true);
   });
 
+  it('returns the handle, the charge and the binding when the storage call throws', () => {
+    const { gl, mock } = mockGl();
+    mock.texStorage3D.mockImplementationOnce(() => {
+      throw new TypeError('bad format');
+    });
+    expect(() => createTexture(gl, page)).toThrow('bad format');
+    expect(mock.deleteTexture).toHaveBeenCalledTimes(1);
+    expect(mock.bindTexture.mock.calls.at(-1)).toEqual([mock.TEXTURE_2D_ARRAY, null]);
+    expect(gpuContext(gl).ledger.used()).toBe(0);
+  });
+
   it('hands an error queued before the allocation to the context, not to the owner', () => {
     const { gl } = mockGl({ errors: [0x502, 0, 0] });
     expect(createTexture(gl, page).ok).toBe(true);

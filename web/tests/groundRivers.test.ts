@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { packRivers, RIVER_CANDIDATES, RIVER_FP0, type RiverPack } from '../src/render/ground/modules/rivers';
+import { packRivers, riverRecords, RIVER_CANDIDATES, RIVER_FP0, type RiverPack } from '../src/render/ground/modules/rivers';
 import RIVERS_GLSL from '../src/render/ground/modules/waterRivers.glsl?raw';
+import { RIVER_INSTANCE_FLOATS } from '../src/ui/terrain/riverProfiles';
 
 // Seeded LCG so the synthetic network is the same on every run.
 function random(seed: number) {
   let s = seed >>> 0;
-  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
 }
 
 /** Meandering channels sampled every `step` metres, one in five up to 180 m wide, plus estuary plumes; `delta` makes half of them converge on one mouth. */
@@ -54,6 +55,17 @@ function candidates(pack: RiverPack, x: number, y: number, fp: number): number[]
 describe('GPU river capsule packing', () => {
   it('shares its loop bound with the shader', () => {
     expect(RIVERS_GLSL).toContain(`const int RIVER_CANDIDATES = ${RIVER_CANDIDATES};`);
+  });
+
+  it('fills only cave channels and preserves the finished capsule profiles', () => {
+    const rivers = new Float32Array([10, 10, 20, 10, 6, 6, 0, 0, 0.2, 20, 10, 30, 10, 6, 6, 0.7, 0, 0.2, 30, 10, 40, 18, 6, 6, 0.7, 0, 0.2]);
+    const estuaries = new Float32Array([40, 18, 50, 20, 6, 6, 0.3, 0, -0.5, 50, 20, 60, 22, 6, 6, 0.4, 0, -2]);
+    const input = { x: 100, y: 200, width: 128, rivers, estuaries, regime: true, visible: true };
+    const ordinary = riverRecords(input);
+    const expected = ordinary.slice();
+    for (let channel = 0; channel < 3; channel++) expected[channel * RIVER_INSTANCE_FLOATS + 6] = 1;
+    expect(riverRecords({ ...input, cave: true })).toEqual(expected);
+    expect(riverRecords(input)).toEqual(ordinary);
   });
 
   for (const width of [6000, 40000]) {

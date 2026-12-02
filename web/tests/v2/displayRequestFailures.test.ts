@@ -1,20 +1,20 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { GpuStageError } from '../../src/render/gpu/submission';
-import { noteDisplayRenderer } from '../../src/render/displayReport';
 import { ComposedView } from '../../src/v2/display/composedView';
 import { DisplayReadiness, frameProblems } from '../../src/v2/display/readiness';
 import { GroundProducts } from '../../src/v2/display/groundProducts';
 import { MaterialTiles } from '../../src/v2/display/materialTiles';
 
 // The compositor and the ground layer as fakes: the display's answers to their results are what is tested.
-const compositor = vi.hoisted(() => ({ create: vi.fn((): unknown => undefined) }));
-vi.mock('../../src/render/live/compositor', () => ({ createLiveCompositor: () => compositor.create() }));
+const compositor = vi.hoisted(() => ({ cause: 'refused' as 'unsupported' | 'refused' | 'software', create: vi.fn((options: { unavailable?(cause: string): void }): unknown => void options.unavailable?.(compositor.cause)) }));
+vi.mock('../../src/render/live/compositor', () => ({ createLiveCompositor: (options: { unavailable?(cause: string): void }) => compositor.create(options) }));
 vi.mock('../../src/render/live/groundLayer', () => ({ createLiveGroundLayer: () => ({ name: 'ground' }) }));
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  compositor.create.mockReset();
+  compositor.create.mockClear();
+  compositor.cause = 'refused';
 });
 
 const request = (id = 1) => {
@@ -116,7 +116,7 @@ it('tries a refused compositor once more before the fallback, and takes a softwa
 
   const software = { webglUnavailable: false, compose: () => {} };
   const other = Object.assign(Object.create(ComposedView.prototype), { map: software, refusedUntil: 0, refusals: 0 }) as ComposedView;
-  noteDisplayRenderer('compositor', 'Google SwiftShader');
+  compositor.cause = 'software';
   expect(other.prepare()).toBeUndefined();
   expect(software.webglUnavailable).toBe(true);
 });

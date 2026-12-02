@@ -34,7 +34,9 @@ export interface FrameState {
     reason?: string;
     rest?: LiveStats['rest'];
     /** Material tile readiness and transitions for the last frame. */
-    ground?: { ready: boolean; pending: number; fading: boolean; tier?: number };
+    /** `coarse`: the ledger refused the bake scratch of finer tiers (live/groundLayer.ts scratchRefused), so the view
+     * settles, complete, at the coarser tiers already baked; reported rather than waited on. */
+    ground?: { ready: boolean; pending: number; fading: boolean; tier?: number; coarse?: true };
     /** Layers with background work still pending (tiles to bake, meshes to upload). */
     pending: string[];
     errors: Record<string, string>;
@@ -149,7 +151,7 @@ export class DisplayReadiness {
         active: stats.active,
         ...(stats.reason ? { reason: stats.reason } : {}),
         ...(stats.rest ? { rest: { ...stats.rest } } : {}),
-        ...(ground ? { ground: { ready: ground.ready, pending: Number(ground.pending ?? 0), fading: !!ground.fading, ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}) } } : {}),
+        ...(ground ? { ground: { ready: ground.ready, pending: Number(ground.pending ?? 0), fading: !!ground.fading, ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}), ...(ground.scratchRefused === 1 ? { coarse: true as const } : {}) } } : {}),
         pending: Object.entries(stats.pending)
           .filter(([, pending]) => pending)
           .map(([name]) => name),

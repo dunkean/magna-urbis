@@ -695,6 +695,18 @@ input[type='checkbox'] {
     sans-serif;
   letter-spacing: 0.1em;
 }
+/* The WebGL2 fallback notice (display/minimalFallback.ts): centred in the band between the zoom tools and the places
+   panel's column (300 px at 14 px from the right), wrapping rather than running under either. */
+.fallback-notice {
+  position: absolute;
+  top: 20px;
+  left: 76px;
+  right: 326px;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 0.4rem 0.8rem;
+  text-align: center;
+}
 .map-tools {
   position: absolute;
   left: 22px;

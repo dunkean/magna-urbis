@@ -54,35 +54,45 @@ function handOverPendingErrors(gl: WebGL2RenderingContext): void {
   }
 }
 
-/** Charges, creates and checks an object; `make` gives the storage and returns false when the request cannot be met. */
-function created<T>(gl: WebGL2RenderingContext, request: AllocationRequest, create: () => T | null, make: (handle: T) => TargetFailure | undefined, remove: (handle: T) => void): Created<T> {
+/** Charges, creates and checks an object. `make` binds the handle, gives it storage and returns a failure when the request
+ * cannot be met; `unbind` runs after it whatever happened. Any failure, an exception included, deletes the handle and
+ * returns the charge before the result (or the exception) leaves. */
+function created<T>(gl: WebGL2RenderingContext, request: AllocationRequest, object: { create(): T | null; make(handle: T): TargetFailure | undefined; unbind(): void; remove(handle: T): void }): Created<T> {
   if (gl.isContextLost()) return { ok: false, reason: 'lost' };
   const allocation = gpuContext(gl).ledger.charge(request);
   if (!allocation) return { ok: false, reason: 'budget' };
-  const fail = (reason: TargetFailure, handle: T | null, code?: number): Created<T> => {
-    if (handle && !gl.isContextLost()) remove(handle);
-    allocation.release();
-    return { ok: false, reason: gl.isContextLost() ? 'lost' : reason, ...(code !== undefined && { code }) };
-  };
-  handOverPendingErrors(gl);
-  const handle = create();
-  if (!handle) return fail('create', null);
-  const refused = make(handle);
-  if (refused) return fail(refused, handle);
-  const code = gl.getError();
-  if (code !== gl.NO_ERROR) return fail('storage', handle, code);
-  return { ok: true, handle, allocation };
+  let handle: T | null = null,
+    kept = false;
+  try {
+    handOverPendingErrors(gl);
+    handle = object.create();
+    if (!handle) return { ok: false, reason: gl.isContextLost() ? 'lost' : 'create' };
+    let refused: TargetFailure | undefined;
+    try {
+      refused = object.make(handle);
+    } finally {
+      object.unbind();
+    }
+    if (refused) return { ok: false, reason: gl.isContextLost() ? 'lost' : refused };
+    const code = gl.getError();
+    if (code !== gl.NO_ERROR) return { ok: false, reason: gl.isContextLost() ? 'lost' : 'storage', code };
+    kept = true;
+    return { ok: true, handle, allocation };
+  } finally {
+    if (!kept) {
+      if (handle && !gl.isContextLost()) object.remove(handle);
+      allocation.release();
+    }
+  }
 }
 
 export function createTexture(gl: WebGL2RenderingContext, request: TextureRequest): Created<WebGLTexture> {
   const array = request.array ?? request.layers !== undefined,
     target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D,
     levels = request.levels ?? 1;
-  return created(
-    gl,
-    request,
-    () => gl.createTexture(),
-    texture => {
+  return created(gl, request, {
+    create: () => gl.createTexture(),
+    make(texture) {
       const limits = gpuContext(gl).limits();
       if (request.width > limits.maxTextureSize || request.height > limits.maxTextureSize || (array && (request.layers ?? 1) > limits.maxArrayLayers)) return 'limits';
       const filter = request.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
@@ -94,45 +104,41 @@ export function createTexture(gl: WebGL2RenderingContext, request: TextureReques
       gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.bindTexture(target, null);
       return undefined;
     },
-    texture => gl.deleteTexture(texture),
-  );
+    unbind: () => gl.bindTexture(target, null),
+    remove: texture => gl.deleteTexture(texture),
+  });
 }
 
 export function createRenderbuffer(gl: WebGL2RenderingContext, request: RenderbufferRequest): Created<WebGLRenderbuffer> {
   const samples = request.samples ?? 1;
-  return created(
-    gl,
-    request,
-    () => gl.createRenderbuffer(),
-    renderbuffer => {
+  return created(gl, request, {
+    create: () => gl.createRenderbuffer(),
+    make(renderbuffer) {
       const limits = gpuContext(gl).limits();
       if (request.width > limits.maxRenderbufferSize || request.height > limits.maxRenderbufferSize || samples > limits.maxSamples) return 'limits';
       gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
       if (samples > 1) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl[request.format], request.width, request.height);
       else gl.renderbufferStorage(gl.RENDERBUFFER, gl[request.format], request.width, request.height);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
       return undefined;
     },
-    renderbuffer => gl.deleteRenderbuffer(renderbuffer),
-  );
+    unbind: () => gl.bindRenderbuffer(gl.RENDERBUFFER, null),
+    remove: renderbuffer => gl.deleteRenderbuffer(renderbuffer),
+  });
 }
 
 export function createBuffer(gl: WebGL2RenderingContext, request: BufferRequest): Created<WebGLBuffer> {
-  return created(
-    gl,
-    request,
-    () => gl.createBuffer(),
-    buffer => {
+  return created(gl, request, {
+    create: () => gl.createBuffer(),
+    make(buffer) {
       gl.bindBuffer(request.target, buffer);
       gl.bufferData(request.target, request.bytes, request.usage);
-      gl.bindBuffer(request.target, null);
       return undefined;
     },
-    buffer => gl.deleteBuffer(buffer),
-  );
+    unbind: () => gl.bindBuffer(request.target, null),
+    remove: buffer => gl.deleteBuffer(buffer),
+  });
 }
 
 /** Whether `framebuffer`, with its attachments set, is complete. A synchronous query: ask it when attachments change

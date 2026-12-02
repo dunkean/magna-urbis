@@ -74,6 +74,7 @@ export class BuildingBlockCache {
     private readonly budgetBytes: () => number | undefined,
     private readonly depth: () => number = () => 1,
     private readonly terrain?: TerrainHeights,
+    private readonly noteSubmission?: () => void,
   ) {}
   /** A seated face read the mutable shaped terrain at an emitted vertex, possibly outside its owner's block. */
   readonly sampledGround = (x: number, y: number): void => {
@@ -194,10 +195,12 @@ export class BuildingBlockCache {
         job.indexBytes = width;
         job.indexBuffer = gl.createBuffer()!;
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, job.indexBuffer);
+        this.noteSubmission?.();
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, job.vertices * width, gl.STATIC_DRAW);
       }
       job.buffer = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, job.buffer);
+      this.noteSubmission?.();
       gl.bufferData(gl.ARRAY_BUFFER, Math.max(4, (job.indexBytes ? job.unique : job.vertices) * stride), gl.STATIC_DRAW);
     } else {
       gl.bindBuffer(gl.ARRAY_BUFFER, job.buffer);
@@ -211,12 +214,15 @@ export class BuildingBlockCache {
           // Dense levels can cross the 16-bit boundary in a later slice.
           let indices = part.indices;
           if (indices.BYTES_PER_ELEMENT !== job.indexBytes) indices = job.indexBytes === 2 ? new Uint16Array(indices) : new Uint32Array(indices);
+          this.noteSubmission?.();
           gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, job.indexOffset, indices);
           gl.bufferSubData(gl.ARRAY_BUFFER, job.vertexOffset, part.data, 0, part.unique * BUILDING_STRIDE);
           job.indexOffset += indices.byteLength;
           job.vertexOffset += part.unique * stride;
         } else {
-          gl.bufferSubData(gl.ARRAY_BUFFER, job.vertexOffset, expandBuildingPart(part));
+          const vertices = expandBuildingPart(part);
+          this.noteSubmission?.();
+          gl.bufferSubData(gl.ARRAY_BUFFER, job.vertexOffset, vertices);
           job.vertexOffset += part.data.byteLength;
         }
       }

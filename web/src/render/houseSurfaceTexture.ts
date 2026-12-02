@@ -88,7 +88,7 @@ export class HouseSurfaceTexture {
   ready = 0;
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
-  step(): boolean {
+  step(noteSubmission?: () => void): boolean {
     if (this.ready >= tiles.length) return true;
     const mips = houseSurfaceMips(this.ready + 1, this);
     if (!mips.length) return !materialSheet || materialSheet.complete;
@@ -97,6 +97,7 @@ export class HouseSurfaceTexture {
       this.texture = gl.createTexture() ?? undefined;
       if (!this.texture) return true;
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+      noteSubmission?.();
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, HOUSE_TILE_SIZE, HOUSE_TILE_SIZE, HOUSE_TILE_LAYERS);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -105,6 +106,7 @@ export class HouseSurfaceTexture {
       const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
       if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    noteSubmission?.();
     for (const [level, mip] of mips.entries()) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, this.ready, mip.width, mip.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, mip);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     this.ready++;

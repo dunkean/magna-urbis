@@ -22,7 +22,7 @@ import { isUnderdarkBiome } from '../../gen/biomes';
 import { noteDisplayRenderer } from '../../render/displayReport';
 import { MaterialTiles } from './materialTiles';
 import { materialCaveRaster, materialConfiguration, materialSource, materialTerrainSource } from './materialInputs';
-import type { MaterialConfiguration, MaterialSource } from './materialTileProtocol';
+import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
 import type { RenderMilestone } from '../../render/live/contract';
 import { GpuStageError } from '../../render/gpu/submission';
 
@@ -133,8 +133,8 @@ export class GroundProducts implements Ground {
     return this.ownsMaterialGround ? this.tiles?.contentRevision() : undefined;
   }
 
-  noteMaterialPresented(revision: number): void {
-    if (revision < 0) return;
+  /** The ground layer presented the root of `revision` (its `root-presented` milestone). */
+  private noteMaterialPresented(revision: number): void {
     this.materialPresentedRevision = revision;
     const pending = this.rootPresentation;
     if (!pending || pending.revision !== revision) return;
@@ -169,6 +169,7 @@ export class GroundProducts implements Ground {
 
   /** The ground layer's milestones (MaterialGroundTiles.milestone), for the revisions of this map's tiles. */
   private milestone(event: RenderMilestone): void {
+    if (event.kind === 'root-presented') this.noteMaterialPresented(event.revision);
     if (event.kind !== 'family-ready') return;
     this.familyReady = Math.max(this.familyReady, event.revision);
     // A failure on an earlier context is over once this one linked the family.
@@ -213,7 +214,7 @@ export class GroundProducts implements Ground {
       },
       failed: error => {
         // A revision the map no longer shows fails for nobody.
-        if (map.disposed || !this.ownsMaterialGround || (error.revision !== undefined && error.revision < tiles.contentRevision())) return;
+        if (map.disposed || !this.ownsMaterialGround || (error.revision !== undefined && error.revision !== tiles.contentRevision())) return;
         this.programError = error;
         this.family = undefined;
         this.cancelMaterialPatch();
@@ -254,7 +255,9 @@ export class GroundProducts implements Ground {
       r.target === 'export' || this.map.webglUnavailable
         ? Promise.resolve()
         : new Promise<void>((resolve, reject) => {
-            this.rootPresentation = { revision, resolve };
+            // A revision already presented (the same look again) is not presented a second time.
+            if (this.materialPresentedRevision === revision) resolve();
+            else this.rootPresentation = { revision, resolve };
             cancel.signal.addEventListener('abort', () => reject(cancel.signal.reason), { once: true });
           });
     const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);

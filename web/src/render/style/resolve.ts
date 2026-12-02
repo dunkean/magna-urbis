@@ -578,7 +578,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   });
 }
 
-/** Bind only the recipes implemented by the current kernel. Family ports add their own payloads here. */
+/** Bind the resolved material to retained world inputs. The ground registry selects the family from the returned recipe. */
 export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: MaterialWorldInputs): MaterialRecipe | undefined {
   if (style.kind === 'paintedMap' && world.kind === 'physical') {
     const { temperature, rainfall } = world.climate;

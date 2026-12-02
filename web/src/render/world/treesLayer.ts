@@ -15,7 +15,7 @@ import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePa
 import { TREE_MAX_BLOCKS, treeMemoryBudget, treeTriangleBudget } from './treesRange';
 import { TreeSelection } from './treeSelection';
 import { TreeCoverage } from './treesVisibility';
-import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumesDrawn, type VolumeLayer } from './volumes';
+import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 
 export interface WorldTreesOptions {
   /** The inputs of the near trees of the satellite looks (render/terrain3dTrees.ts TreeInputs, made by v2/display/worldVolumes.ts),
@@ -104,6 +104,7 @@ interface Building {
 }
 
 export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: WorldTreesOptions): WorldTreesLayer {
+  let drawFailure: ReturnType<typeof volumeFailure> | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instances: 0, bytes: 0 };
   const diagnostics = layerDiagnosticsEnabled() ? new TreeDiagnostics(stats) : undefined;
   const volume = new ViewVolume();
@@ -150,6 +151,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   let terrainSource: object | undefined;
   let distance = NaN,
     limits: TreeLimits = treeLimits(600);
+  let submitted = false;
+  const noteSubmission = (): void => {
+    submitted = true;
+  };
 
   const drop = (slot: Slot): void => {
     if (slot.buffer) gl.deleteBuffer(slot.buffer);
@@ -279,6 +284,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         slot.barePrefix = prefix;
         slot.bytes += prefix.byteLength;
       }
+      submitted = true;
       gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.DYNAMIC_DRAW);
       for (let i = 0; i < 3; i++) {
         gl.enableVertexAttribArray(i);
@@ -315,12 +321,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
    * false while it links. Hidden trees do not compile a program or build blocks. */
   const link = (): boolean => {
     if (program) return true;
-    linking ??= startVolumeProgram(gl, WORLD_TREE_VS, WORLD_TREE_FS);
+    linking ??= startVolumeProgram(gl, WORLD_TREE_VS, WORLD_TREE_FS, noteSubmission);
     if (!volumeProgramLinked(gl, linking, 'World trees')) return false;
     const indices = gl.createBuffer()!,
       vertices = gl.createBuffer()!;
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+    submitted = true;
     gl.bufferData(gl.ARRAY_BUFFER, MESH_VERTICES, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
@@ -565,9 +572,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     tilts: true,
     tiltOnly: true,
     selection: prepare,
-    ready: () => true,
+    ready: () => !drawFailure,
+    failure: () => drawFailure,
     pendingPresentation: () => presentationPending && options.shown(),
+    submittedWork: () => submitted,
     work(budgetMs, frame) {
+      submitted = false;
+      if (drawFailure) return false;
       const started = performance.now();
       const terrain = options.terrain();
       // Keep both the installed blocks and any partially built block while hidden. Even a stale wanted list must
@@ -619,101 +630,112 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       return slice(started, evict(started + budgetMs));
     },
     draw(frame: LiveFrame) {
-      const started = performance.now();
-      prepare(frame);
-      stats.drawCalls = stats.triangles = stats.instances = 0;
-      diagnostics?.selection();
-      const camera = frame.camera,
-        relief = heights;
-      if (relief && program) {
-        const tx = camera.target[0],
-          ty = camera.target[1],
-          tz = camera.target[2],
-          rise = camera.rise,
-          drawnPerMetre = relief.exaggeration * rise,
-          far = limits.far;
-        if (visibleCount) {
-          const u = program.u;
-          gl.useProgram(program.program);
-          volumeDepth(gl);
-          gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
-          gl.uniform2f(u.uRelief, drawnPerMetre, rise);
-          gl.uniform3f(u.eye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
-          gl.uniform3f(u.treeLight, VOLUME_LIGHT[0], VOLUME_LIGHT[1], VOLUME_LIGHT[2]);
-          gl.uniform1f(u.fogDistance, hazeDistance(camera));
-          gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
-          const palette = options.palette?.() ?? SATELLITE_TREES,
-            repaint = palette.repaint;
-          gl.uniform3f(u.uTrunk, palette.trunk[0], palette.trunk[1], palette.trunk[2]);
-          gl.uniform1i(u.uRepaint, repaint ? 1 : 0);
-          if (repaint) {
-            gl.uniform4f(u.uRepaintLow, repaint.low[0], repaint.low[1], repaint.low[2], repaint.from);
-            gl.uniform4f(u.uRepaintHigh, repaint.high[0], repaint.high[1], repaint.high[2], repaint.to);
+      if (drawFailure) return;
+      try {
+        const started = performance.now();
+        prepare(frame);
+        stats.drawCalls = stats.triangles = stats.instances = 0;
+        diagnostics?.selection();
+        const camera = frame.camera,
+          relief = heights;
+        if (relief && program) {
+          const tx = camera.target[0],
+            ty = camera.target[1],
+            tz = camera.target[2],
+            rise = camera.rise,
+            drawnPerMetre = relief.exaggeration * rise,
+            far = limits.far;
+          if (visibleCount) {
+            const u = program.u;
+            try {
+              gl.useProgram(program.program);
+              volumeDepth(gl);
+              gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
+              gl.uniform2f(u.uRelief, drawnPerMetre, rise);
+              gl.uniform3f(u.eye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
+              gl.uniform3f(u.treeLight, VOLUME_LIGHT[0], VOLUME_LIGHT[1], VOLUME_LIGHT[2]);
+              gl.uniform1f(u.fogDistance, hazeDistance(camera));
+              gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
+              const palette = options.palette?.() ?? SATELLITE_TREES,
+                repaint = palette.repaint;
+              gl.uniform3f(u.uTrunk, palette.trunk[0], palette.trunk[1], palette.trunk[2]);
+              gl.uniform1i(u.uRepaint, repaint ? 1 : 0);
+              if (repaint) {
+                gl.uniform4f(u.uRepaintLow, repaint.low[0], repaint.low[1], repaint.low[2], repaint.from);
+                gl.uniform4f(u.uRepaintHigh, repaint.high[0], repaint.high[1], repaint.high[2], repaint.to);
+              }
+              gl.uniform3f(u.uTreeUp, camera.up[0], camera.up[1], camera.up[2]);
+              gl.uniform3f(u.uFacing, camera.right[0], camera.right[1], -camera.forward[2]);
+              let previousLevel = -1,
+                leastDensity = 1;
+              const draw = (slot: Slot, level: number, first: number, count: number) => {
+                if (!count) return;
+                const mesh = meshes[level];
+                if (level !== previousLevel) {
+                  gl.uniform1i(u.uSegments, mesh.segments);
+                  previousLevel = level;
+                }
+                if (slot.first !== first) {
+                  gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
+                  for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, first * TREE_STRIDE * 4 + a * 16);
+                  slot.first = first;
+                }
+                gl.drawElementsInstanced(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_SHORT, INDEX_OFFSETS[level], count);
+                stats.drawCalls++;
+                stats.instances += count;
+                stats.triangles += count * TRIANGLES[level];
+              };
+              for (let i = 0; i < visibleCount; i++) {
+                const slot = visible[i],
+                  key = visibleKey[i],
+                  minX = (key % 65536) * TREES_BLOCK,
+                  minY = Math.floor(key / 65536) * TREES_BLOCK;
+                const all = visibleAll[i],
+                  solid = visibleSolid[i],
+                  close = visibleClose[i];
+                if (diagnostics) leastDensity = Math.min(leastDensity, all / Math.max(slot.count, 1));
+                if (!all) continue;
+                gl.uniform4f(u.uBlock, minX - tx, minY - ty, -tz, 1);
+                gl.bindVertexArray(slot.vao!);
+                let first = 0;
+                for (let level = 0; level < TREE_MESHES.length; level++) {
+                  const end = level === 0 ? close : level === 1 ? solid : all;
+                  const prefix = slot.barePrefix;
+                  if (prefix) {
+                    const lo = prefix[first],
+                      hi = prefix[end];
+                    draw(slot, level, first - lo, end - first - (hi - lo));
+                    draw(slot, BRANCH_LEVEL + level, slot.eligible - prefix[slot.eligible] + lo, hi - lo);
+                  } else draw(slot, level, first, end - first);
+                  first = end;
+                }
+                if (diagnostics) {
+                  visibleAll[i] = all;
+                  diagnostics.block(visibleAll, i, i + 1, minX, minY, TREES_BLOCK, tx, ty, camera.eye[0], camera.eye[1], far);
+                }
+              }
+              diagnostics?.levels(1, 1 / Math.max(0.01, leastDensity));
+            } finally {
+              gl.bindVertexArray(null);
+              gl.bindBuffer(gl.ARRAY_BUFFER, null);
+              gl.activeTexture(gl.TEXTURE0);
+              volumeDepthEnd(gl);
+            }
           }
-          gl.uniform3f(u.uTreeUp, camera.up[0], camera.up[1], camera.up[2]);
-          gl.uniform3f(u.uFacing, camera.right[0], camera.right[1], -camera.forward[2]);
-          let previousLevel = -1,
-            leastDensity = 1;
-          const draw = (slot: Slot, level: number, first: number, count: number) => {
-            if (!count) return;
-            const mesh = meshes[level];
-            if (level !== previousLevel) {
-              gl.uniform1i(u.uSegments, mesh.segments);
-              previousLevel = level;
-            }
-            if (slot.first !== first) {
-              gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
-              for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, first * TREE_STRIDE * 4 + a * 16);
-              slot.first = first;
-            }
-            gl.drawElementsInstanced(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_SHORT, INDEX_OFFSETS[level], count);
-            stats.drawCalls++;
-            stats.instances += count;
-            stats.triangles += count * TRIANGLES[level];
-          };
-          for (let i = 0; i < visibleCount; i++) {
-            const slot = visible[i],
-              key = visibleKey[i],
-              minX = (key % 65536) * TREES_BLOCK,
-              minY = Math.floor(key / 65536) * TREES_BLOCK;
-            const all = visibleAll[i],
-              solid = visibleSolid[i],
-              close = visibleClose[i];
-            if (diagnostics) leastDensity = Math.min(leastDensity, all / Math.max(slot.count, 1));
-            if (!all) continue;
-            gl.uniform4f(u.uBlock, minX - tx, minY - ty, -tz, 1);
-            gl.bindVertexArray(slot.vao!);
-            let first = 0;
-            for (let level = 0; level < TREE_MESHES.length; level++) {
-              const end = level === 0 ? close : level === 1 ? solid : all;
-              const prefix = slot.barePrefix;
-              if (prefix) {
-                const lo = prefix[first],
-                  hi = prefix[end];
-                draw(slot, level, first - lo, end - first - (hi - lo));
-                draw(slot, BRANCH_LEVEL + level, slot.eligible - prefix[slot.eligible] + lo, hi - lo);
-              } else draw(slot, level, first, end - first);
-              first = end;
-            }
-            if (diagnostics) {
-              visibleAll[i] = all;
-              diagnostics.block(visibleAll, i, i + 1, minX, minY, TREES_BLOCK, tx, ty, camera.eye[0], camera.eye[1], far);
-            }
-          }
-          diagnostics?.levels(1, 1 / Math.max(0.01, leastDensity));
-          gl.bindVertexArray(null);
-          gl.bindBuffer(gl.ARRAY_BUFFER, null);
-          gl.activeTexture(gl.TEXTURE0);
-          volumeDepthEnd(gl);
-        }
-      } else wanted = 0;
-      stats.bytes = bytes;
-      stats.ms = performance.now() - started;
+        } else wanted = 0;
+        stats.bytes = bytes;
+        stats.ms = performance.now() - started;
+      } catch (error) {
+        presentationPending = false;
+        drawFailure = volumeFailure(gl, 'trees', error);
+      }
     },
     invalidate() {
+      drawFailure = undefined;
       sourceKey = '\0';
     },
     contextLost() {
+      drawFailure = undefined;
       // Every handle is dead: forget them without deleting (the block being built goes on).
       slots.clear();
       bytes = 0;
@@ -725,6 +747,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     },
     stats: () => stats,
     dispose() {
+      drawFailure = undefined;
       dropAll();
       if (program) {
         gl.deleteBuffer(program.indices);

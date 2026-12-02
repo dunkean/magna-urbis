@@ -94,8 +94,9 @@ vi.mock('../../src/render/world/buildingsGrain', () => ({
   },
 }));
 
-/** A WebGL2 context that records nothing and answers every query. */
-const gl = new Proxy({} as WebGL2RenderingContext, {
+/** A WebGL2 context that records nothing and answers every query; checked creation (gpu/targets.ts) sees no error and
+ * complete framebuffers. */
+const gl = new Proxy({ NO_ERROR: 0, getError: () => 0, FRAMEBUFFER_COMPLETE: 0x8cd5, checkFramebufferStatus: () => 0x8cd5 } as unknown as WebGL2RenderingContext, {
   get: (target, name) => {
     const t = target as unknown as Record<string | symbol, unknown>;
     if (!(name in t)) t[name] = name === 'isContextLost' ? () => false : String(name).startsWith('create') ? () => ({}) : () => undefined;

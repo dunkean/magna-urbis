@@ -38,7 +38,7 @@ export class GroveBuffers {
   }
 
   /** Upload a block at a time from a work slice. VAOs share the immutable vertex templates. */
-  step(deadline: number): void {
+  step(deadline: number, noteSubmission?: () => void): void {
     const src = this.source;
     if (!src || !this.pending) return;
     const gl = this.gl,
@@ -48,6 +48,7 @@ export class GroveBuffers {
     const buffer = (data: Float32Array | Uint16Array, target: GLenum = gl.ARRAY_BUFFER): WebGLBuffer => {
       const handle = gl.createBuffer()!;
       gl.bindBuffer(target, handle);
+      noteSubmission?.();
       gl.bufferData(target, data, gl.STATIC_DRAW);
       this.bytes += data.byteLength;
       return handle;

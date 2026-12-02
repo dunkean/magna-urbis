@@ -9,6 +9,10 @@ import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { roofPlaneLight, roofSceneSun } from '../src/render/roofPlaneLight';
 import { roofSnowShare } from '../src/render/roofSnow';
 import { gpuContext } from '../src/render/gpu/context';
+import { groundBaker } from '../src/render/ground/baker';
+import { GroundStorageError } from '../src/render/ground/storage';
+import { PREWARM_FAMILY } from '../src/render/ground/registry';
+import { noteGenerationRun } from '../src/render/generationActivity';
 
 const NO_ERROR = 0,
   OUT_OF_MEMORY = 0x505,
@@ -302,6 +306,58 @@ describe('live material ground', () => {
     expect(pages()).toBe(1);
     const owners = ledger.stats().owners;
     expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:page'].bytes);
+  });
+
+  it('treats a refused refinement scratch as an optional refusal: the root stays, the slice stops, a view change retries', () => {
+    const { gl, frame, layer, work, bakeFailed } = fixture();
+    work();
+    const baker = groundBaker(gl),
+      bake = baker.bake.bind(baker);
+    const spy = vi.spyOn(baker, 'bake').mockImplementation((context, family, target, address) => {
+      if (address.level > 0) throw new GroundStorageError(gl, 'bake:scratch', 'budget');
+      bake(context, family, target, address);
+    });
+    const refined = () => spy.mock.calls.filter(call => call[3].level > 0).length;
+    const near: LiveFrame = { ...frame, view: { ...frame.view, scale: 1.2 }, worldToPixel: [1.2, 1.2, -621.6, -621.6] };
+    expect(layer.work!(100, near)).toBe(false);
+    const asked = refined();
+    expect(asked).toBe(1);
+    expect(bakeFailed).not.toHaveBeenCalled();
+    expect(layer.ready(near)).toBe(true);
+    expect(layer.stats!()).toMatchObject({ scratchRefused: 1, pending: 0, materialFailed: 0 });
+    // Same view, same room: no new attempt.
+    layer.work!(100, near);
+    expect(refined()).toBe(asked);
+    // The view changed: asked again.
+    layer.work!(100, { ...near, view: { ...near.view, cx: 700 } });
+    expect(refined()).toBe(asked + 1);
+    spy.mockRestore();
+  });
+
+  it('links the default family early but holds its warm-up draws while a generation runs', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { gl, frame, layer, work } = fixture();
+      const ended = noteGenerationRun();
+      work();
+      const baker = groundBaker(gl);
+      const link = vi.spyOn(baker, 'link'),
+        warm = vi.spyOn(baker, 'warm');
+      const prewarmed = () => warm.mock.calls.filter(([family]) => family === PREWARM_FAMILY).length;
+      for (let i = 0; i < 300; i++) layer.work!(100, frame);
+      expect(link.mock.calls.some(([family]) => family === PREWARM_FAMILY)).toBe(true);
+      expect(baker.link(PREWARM_FAMILY!)).toBe('ready');
+      expect(prewarmed()).toBe(0);
+      ended();
+      // The quiet period after the last run still counts as running.
+      layer.work!(100, frame);
+      expect(prewarmed()).toBe(0);
+      vi.advanceTimersByTime(2000);
+      layer.work!(100, frame);
+      expect(prewarmed()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('moves roof highlights and slope snow when the scene sun turns', () => {

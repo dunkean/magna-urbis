@@ -59,11 +59,11 @@ export class WorldGroveLayer {
     return !!this.u && this.buffers.matches(src) && !this.buffers.pending;
   }
 
-  work(src: GroveInstances, deadline: number): boolean {
+  work(src: GroveInstances, deadline: number, noteSubmission?: () => void): boolean {
     this.buffers.set(src);
     const gl = this.gl,
-      program = (this.program ??= startVolumeProgram(gl, VS, WORLD_BUILDING_FS));
-    this.buffers.step(deadline);
+      program = (this.program ??= startVolumeProgram(gl, VS, WORLD_BUILDING_FS, noteSubmission));
+    this.buffers.step(deadline, noteSubmission);
     if (!this.u && volumeProgramLinked(gl, program, 'Town grove')) this.u = uniformsOf(gl, program, UNIFORMS);
     return this.buffers.pending || !this.u;
   }

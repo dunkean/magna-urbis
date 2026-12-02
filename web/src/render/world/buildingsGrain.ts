@@ -15,12 +15,13 @@ export class CoverGrainTexture {
     this.families = snow ? [...COVER_GRAINS, 'snow', 'snowShade'] : COVER_GRAINS;
   }
   /** Fills the next family; true once every family is in. */
-  step(): boolean {
+  step(noteSubmission?: () => void): boolean {
     const gl = this.gl;
     if (this.filled >= this.families.length) return true;
     if (!this.texture) {
       this.texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+      noteSubmission?.();
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, COVER_GRAIN_LEVELS, gl.RGBA8, COVER_GRAIN_TILE, COVER_GRAIN_TILE, this.families.length);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -28,8 +29,9 @@ export class CoverGrainTexture {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
     } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
     const tiles = coverGrainTiles(this.families[this.filled]);
-    if (tiles) {
+    if (tiles?.length) {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      noteSubmission?.();
       for (let level = 0; level < Math.min(tiles.length, COVER_GRAIN_LEVELS); level++) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, this.filled, tiles[level].width, tiles[level].height, 1, gl.RGBA, gl.UNSIGNED_BYTE, tiles[level]);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     }

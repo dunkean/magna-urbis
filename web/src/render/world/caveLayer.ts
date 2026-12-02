@@ -56,10 +56,14 @@ export function createWorldCaveLayer(gl: WebGL2RenderingContext, options: WorldC
     lamps = new Float32Array(64),
     fog: [number, number] = [0, 1],
     reveal: [number, number, number, number] = [0, 0, 0, 1];
+  let submitted = false;
+  const noteSubmission = (): void => {
+    submitted = true;
+  };
 
   const link = (): boolean => {
-    roofLinking ??= startVolumeProgram(gl, CAVERN_ROOF_GLSL.vertex, CAVERN_ROOF_GLSL.fragment);
-    fungusLinking ??= startVolumeProgram(gl, FUNGUS_3D_GLSL.vertex, FUNGUS_3D_GLSL.fragment);
+    roofLinking ??= startVolumeProgram(gl, CAVERN_ROOF_GLSL.vertex, CAVERN_ROOF_GLSL.fragment, noteSubmission);
+    fungusLinking ??= startVolumeProgram(gl, FUNGUS_3D_GLSL.vertex, FUNGUS_3D_GLSL.fragment, noteSubmission);
     if (!roof && volumeProgramLinked(gl, roofLinking, 'cave roof')) roof = { program: roofLinking, u: uniformsOf(gl, roofLinking, ROOF_UNIFORMS) };
     if (!fungus && volumeProgramLinked(gl, fungusLinking, 'cave mushrooms')) fungus = { program: fungusLinking, u: uniformsOf(gl, fungusLinking, FUNGUS_UNIFORMS) };
     return !!roof && !!fungus;
@@ -72,6 +76,7 @@ export function createWorldCaveLayer(gl: WebGL2RenderingContext, options: WorldC
     roofIndices ??= gl.createBuffer()!;
     gl.bindVertexArray(roofVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, roofVertices);
+    submitted = true;
     gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, ROOF_STRIDE, 0);
@@ -94,6 +99,7 @@ export function createWorldCaveLayer(gl: WebGL2RenderingContext, options: WorldC
     fungusBuffer ??= gl.createBuffer()!;
     gl.bindVertexArray(fungusVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, fungusBuffer);
+    submitted = true;
     gl.bufferData(gl.ARRAY_BUFFER, stream.values, gl.DYNAMIC_DRAW);
     for (let i = 0; i < 3; i++) {
       gl.enableVertexAttribArray(i);
@@ -168,7 +174,9 @@ export function createWorldCaveLayer(gl: WebGL2RenderingContext, options: WorldC
     tilts: true,
     tiltOnly: true,
     ready: () => true,
+    submittedWork: () => submitted,
     work(budgetMs, frame) {
+      submitted = false;
       const started = performance.now(),
         cave = options.cave(),
         heights = options.terrain();

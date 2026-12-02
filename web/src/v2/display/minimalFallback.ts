@@ -14,8 +14,8 @@ function createFallbackSurface(host: HTMLElement) {
   const notice = document.createElement('div');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
   canvas.setAttribute('aria-hidden', 'true');
-  notice.className = 'glass';
-  notice.style.cssText = 'position:absolute;top:.75rem;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:.4rem .8rem;text-align:center';
+  // Placed by the page's layout (ui.css, phoneLayout.css .fallback-notice) clear of its map controls and panels.
+  notice.className = 'glass fallback-notice';
   notice.setAttribute('role', 'status');
   return {
     draw(w: number, h: number, dpr: number, paint: (ctx: CanvasRenderingContext2D) => void): void {

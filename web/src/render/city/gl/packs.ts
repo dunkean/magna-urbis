@@ -31,14 +31,18 @@ export const tableRows = (layout: TableLayout, features: number): number => {
 };
 /** The texel of feature `f`, as TABLE_TEXEL computes it on the GPU. */
 export const tableTexel = (layout: TableLayout, f: number): [number, number] => [f & (layout.width - 1), f >> layout.shift];
-function uploadTable(gl: WebGL2RenderingContext, layout: TableLayout, texture: WebGLTexture, rgba: Uint8Array): void {
+/** Specifies `texture` anew with `rgba`; returns its ledger charge, `held` returned once the new one is made. */
+function uploadTable(gl: WebGL2RenderingContext, layout: TableLayout, texture: WebGLTexture, rgba: Uint8Array, held: Allocation | undefined): Allocation {
   const rows = tableRows(layout, rgba.length / 4),
     data = rgba.length === rows * layout.width * 4 ? rgba : new Uint8Array(rows * layout.width * 4);
   if (data !== rgba) data.set(rgba);
+  const charge = gpuContext(gl).ledger.charge({ owner: 'town:tables', priority: 'required', format: 'RGBA8', width: layout.width, height: rows })!;
+  held?.release();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, layout.width, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  return charge;
 }
 
 type FillExtra = 'hatch' | 'grain' | 'rim' | 'lay' | 'feather' | 'edgeStyle';
@@ -357,8 +361,11 @@ export class StrokePack {
   outer: WebGLTexture;
   inner: WebGLTexture;
   mats?: WebGLTexture;
+  /** Capacity of the instance buffer (replaceBufferParts); the colour tables are charged to the ledger apart. */
   bytes: number;
   readonly layout: TableLayout;
+  /** The ledger's charge of the outer, inner and material tables, once uploaded. */
+  private readonly charges: { outer?: Allocation; inner?: Allocation; mats?: Allocation } = {};
   constructor(
     private gl: WebGL2RenderingContext,
     public strokes: CityGlStrokes,
@@ -416,8 +423,8 @@ export class StrokePack {
     gl.vertexAttribDivisor(3, 1);
   }
   colors(outer: Uint8Array, inner: Uint8Array): void {
-    uploadTable(this.gl, this.layout, this.outer, outer);
-    uploadTable(this.gl, this.layout, this.inner, inner);
+    this.charges.outer = uploadTable(this.gl, this.layout, this.outer, outer, this.charges.outer);
+    this.charges.inner = uploadTable(this.gl, this.layout, this.inner, inner, this.charges.inner);
   }
   patchColors(first: number, outer: Uint8Array, inner: Uint8Array): void {
     patchTable(this.gl, this.layout, this.outer, first, outer);
@@ -427,7 +434,7 @@ export class StrokePack {
     if (this.mats) patchTable(this.gl, this.layout, this.mats, first, data);
   }
   materials(table: Uint8Array): void {
-    uploadTable(this.gl, this.layout, (this.mats ??= this.gl.createTexture()!), table);
+    this.charges.mats = uploadTable(this.gl, this.layout, (this.mats ??= this.gl.createTexture()!), table, this.charges.mats);
   }
   dispose(): void {
     const gl = this.gl;
@@ -436,6 +443,7 @@ export class StrokePack {
     gl.deleteVertexArray(this.vao);
     gl.deleteTexture(this.outer);
     gl.deleteTexture(this.inner);
+    for (const charge of Object.values(this.charges)) charge?.release();
   }
 }
 /** First street stroke that is a crossing (bridge, ford, pier, boardwalk): crossings are sorted last. */

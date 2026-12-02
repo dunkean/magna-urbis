@@ -4,7 +4,7 @@
  * bilinearly (cavernWall.glsl). Values are stored as f32 at every step, like the Rust Vec<f32>. About 0.7 s for a
  * 2048² grid in V8, so the page builds it in a worker (vaultTexture); the family shows stand-ins until it arrives.
  */
-import type { MaterialRaster } from '../../../../v2/display/materialTileProtocol';
+import type { MaterialRaster } from '../../source';
 
 const f = Math.fround;
 const SQRT_2 = f(Math.SQRT2);

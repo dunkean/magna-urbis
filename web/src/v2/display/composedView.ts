@@ -11,7 +11,6 @@ import { createStampLayer, type StampLayer } from '../../render/live/stampLayer'
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
 import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveLayer, type LiveLayerName } from '../../render/live/contract';
 import type { GpuStageError } from '../../render/gpu/submission';
-import { SOFTWARE_GL } from '../../render/softwareGl';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { viewRect, type View } from '../../render/view';
@@ -40,7 +39,7 @@ import { SETTLE_MS, type ViewMotion } from './viewMotion';
 import { type CaveSection, WorldVolumes } from './worldVolumes';
 import { machineDecision, reportMachineCompositor } from '../machineTier';
 import { volumeTownBuildings } from '../../render/cityDrawOptions';
-import { displayRecord, noteDisplayFallback } from '../../render/displayReport';
+import { noteDisplayFallback } from '../../render/displayReport';
 
 /** Gallery products may have a different resolution from the compositor's relief grid. */
 function sectionMask({ n, data }: { n: number; data: Uint8Array }, side: number): Uint8Array {
@@ -220,6 +219,7 @@ export class ComposedView {
     const map = this.map;
     if (map.webglUnavailable) return undefined;
     if (performance.now() < this.refusedUntil) return this.live;
+    let refusal: 'unsupported' | 'refused' | 'software' | undefined;
     const live = (this.live ??= createLiveCompositor({
       invalidate: map.compose,
       quality: getDisplayQuality,
@@ -228,18 +228,19 @@ export class ComposedView {
       mapSize: () => map.world?.mapSize ?? 0,
       restPending: () => this.motion.restOwed || this.rest === 'due' || !!this.awaited,
       visiblePending: () => !!map.request && !map.request.has('visible-complete'),
+      unavailable: cause => {
+        refusal = cause;
+      },
     }));
     if (!live) {
-      // A software renderer is a lasting answer (the compositor noted its name before refusing it). No context at all
-      // is often a moment of GPU trouble (a restarting GPU process refuses new contexts): it is tried once more, after
-      // the first wait of a refused compositor, before the fallback view takes over for good.
-      // Seam: read from the display report until createLiveCompositor tells why it refused (requested of lot E).
-      const software = SOFTWARE_GL.test(displayRecord().renderers.compositor ?? '');
-      if (!software && this.refusals === 0) {
+      // No WebGL2 and a software renderer are lasting answers. A refused context is often a moment of GPU trouble (a
+      // restarting GPU process refuses new contexts): it is tried once more, after the first wait of a refused
+      // compositor, before the fallback view takes over for good.
+      if (refusal === 'refused' && this.refusals === 0) {
         this.refuse();
         return undefined;
       }
-      noteDisplayFallback('2D view: fallback view', software ? 'software WebGL renderer' : 'no hardware WebGL2 context for the compositor');
+      noteDisplayFallback('2D view: fallback view', refusal === 'software' ? 'software WebGL renderer' : refusal === 'refused' ? 'WebGL2 context refused twice' : 'no WebGL2 support');
       map.webglUnavailable = true;
       reportMachineCompositor(false);
       return undefined;
@@ -564,8 +565,6 @@ export class ComposedView {
     const drawn = live.draw(view, w, h, ratio, moving);
     // A presented frame ends a series of refusals: a later loss gets every retry again.
     if (drawn) this.refusals = 0;
-    const baked = liveStats().layers.ground;
-    if (drawn && typeof baked?.presentedRevision === 'number' && !baked.materialPending) ground.noteMaterialPresented(baked.presentedRevision);
     if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
     // The rivers are in this frame: the vector water raster, or the GPU ground's own once the tiles of the view are baked
     // A coarse tier or a tile of the previous map may omit them.

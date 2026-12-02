@@ -1,7 +1,7 @@
 /** Plans the illustration brush stamps once per world and look in Rust (material/brushes placement), off the page. */
 import { loadCoreWasm } from '../../../../rust/bridge/wasmRuntime';
 import { checkStampPlan } from '../../render/live/stampProducts';
-import { STAMP_GRIDS, type StampRasters, type StampReply, type StampRequest } from './materialTileProtocol';
+import { STAMP_GRIDS, type StampRasters, type StampReply, type StampRequest } from './stampProtocol';
 
 interface StampSourceBinding {
   set_float_raster(kind: string, x: number, y: number, width: number, n: number, data: Float32Array): void;

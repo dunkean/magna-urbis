@@ -11,7 +11,8 @@ import { wasmWorkerOptions } from '../../../../rust/bridge/wasmThreads';
 import { gpuFamilyFor } from '../../render/ground/registry';
 import type { AnyGroundBakeContext } from '../../render/ground/module';
 import type { GroundFamily } from '../../render/ground/assemble';
-import { STAMP_GRIDS, type MaterialConfiguration, type MaterialSource, type StampJob, type StampReply } from './materialTileProtocol';
+import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
+import { STAMP_GRIDS, type StampJob, type StampReply } from './stampProtocol';
 
 let nextRevision = 0;
 /** The ground bake of the last revision configured on any MaterialTiles (the test hook's ground bench bakes it again). */

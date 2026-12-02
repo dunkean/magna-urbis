@@ -193,14 +193,16 @@ export class MapRenderer {
       }
     }
   }
-  /** The settled frame of the view on screen, held in place for a screenshot. */
-  prepareCapture(): void {
+  /** The settled frame of the view on screen, held in place for a screenshot. False: not readable in this frame (GPU
+   * work still in flight), ask again on a later one. */
+  prepareCapture(): boolean {
     if (this.readiness.pendingWork()) throw new Error('HD loading… Wait for the renderer before capturing.');
     if (this.products.ground.programError) throw this.products.ground.programError;
+    if (!this.view.prepareCapture()) return false;
     const capture = new RenderReadiness('capture');
     capture.mark('programs-ready');
-    this.view.prepareCapture();
     capture.mark('capture-complete');
+    return true;
   }
   /** The settled view on screen as a picture. */
   captureView(): HTMLCanvasElement | undefined {

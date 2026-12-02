@@ -22,6 +22,8 @@ import { checkedRun } from '../gpu/targets';
 import { GpuStageError, type GpuStage } from '../gpu/submission';
 import { GroundPages, ROOT_SIDE, ROOT_SLOTS } from './groundPages';
 import { GroundMiniature } from './groundMiniature';
+import { GroundStorageError } from '../ground/storage';
+import { generationRunning, onGenerationIdle } from '../generationActivity';
 
 /** Device pixels of a baked tile. */
 const TILE = MATERIAL_TILE_PIXELS;
@@ -138,6 +140,8 @@ function compile(gl: WebGL2RenderingContext, name: string, vs: string, fs: strin
 
 export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void } {
   let state: GlState | undefined;
+  // Prewarm warm-ups held back by a running generation resume when it ends.
+  const stopIdleWatch = onGenerationIdle(() => options.invalidate());
   const pages = new GroundPages(gl),
     miniature = new GroundMiniature(gl);
   /** Refinement pages the device refused to create (storage, limits) in this context: no more are asked for. */
@@ -146,12 +150,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   const tiles = new Map<number, Tile>();
   /** Map side the pyramid was built for; tiles are dropped when it changes. */
   let gridSize = 0;
-  /** Content generation: a tile whose generation differs is stale (shown until re-baked). */
+  /** Content generation, one per revision: a tile whose generation differs is stale (shown until re-baked). Once tier 0
+   * holds the current generation, no older tile is drawn: a missing tile shows its nearest current ancestor instead. */
   let generation = 0;
-  /** First generation of the current look (`lookChanged`), and when it began. Once tier 0 holds the current look, no
-   * tile of an older look is drawn: a missing or older tile shows its nearest ancestor of this look instead. */
-  let lookGeneration = 0;
-  let replacementGeneration = -1;
   /** Tiles below this generation are not drawn (set per frame: the current look's once its tier 0 is baked). */
   let shownFrom = 0;
   let rootLight: MaterialLight | undefined;
@@ -171,6 +172,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   let submitted = false;
   /** The canopy mask program does not link on this context: town canopies are not cut out of the ground. */
   let canopyFailed = false;
+  /** The baker refused a refinement's scratch targets (the context is full): refinement waits until the ledger has more
+   * room or the view changes, and the view counts as complete at the coarser tiers it shows meanwhile. */
+  let scratchRefusal: { used: number; limit: number; cx: number; cy: number; scale: number; tilted: boolean } | undefined;
   let presentedMaterial = -1;
   let refinedMaterial = -1;
   let firstTopDraw = true;
@@ -208,26 +212,14 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     foundX = 0,
     foundY = 0;
 
-  /** A new content revision or producer: a local edit (contentChanges) makes only the tiles over its boxes stale, the
-   * others stay current; anything else starts a new generation the root of which replaces the old one. */
+  /** A new content revision or producer starts a new generation, whose root replaces the old one. */
   function noteRevision(renderer: MaterialGroundTiles): void {
     const revision = renderer.contentRevision();
     if (renderer === seenRenderer && revision === seenRevision) return;
-    const currentLight = renderer.lighting();
-    const sameEncoding = !rootLight || (currentLight?.heightMin === rootLight.heightMin && currentLight.heightSpan === rootLight.heightSpan && currentLight.mode === rootLight.mode);
-    const changes = sameEncoding && renderer === seenRenderer && revision > seenRevision ? renderer.contentChanges?.(seenRevision) : undefined;
     seenRenderer = renderer;
     seenRevision = revision;
-    if (changes) {
-      staleIn(changes);
-      if (tiles.get(0)?.generation === generation) rootRevision = revision;
-      lookGeneration = generation;
-    } else {
-      generation++;
-      lookGeneration = generation;
-      replacementGeneration = generation;
-      tileRevision++;
-    }
+    generation++;
+    tileRevision++;
   }
 
   /** The current generation cannot be shown: reported once, nothing more is baked for it, the previous root stays. */
@@ -341,6 +333,27 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     }
   }
 
+  /** Gives back a slot that received nothing; an optional last page left empty by it is deleted with its charge. */
+  function returnSlot(slot: number): void {
+    pages.free.push(slot);
+    const first = pages.refinementPages * LAYERS;
+    if (pages.refinementPages <= 1 || pages.free.filter(free => free >= first).length < LAYERS) return;
+    pages.keep(pages.refinementPages);
+  }
+
+  /** A scratch refusal still holds: the ledger has no more room than then and the view has not changed. */
+  function scratchRefused(frame: LiveFrame | undefined): boolean {
+    const refusal = scratchRefusal;
+    if (!refusal) return false;
+    const ledger = gpuContext(gl).ledger;
+    if (ledger.used() < refusal.used || ledger.limit > refusal.limit || !frame || frame.view.cx !== refusal.cx || frame.view.cy !== refusal.cy || frame.view.scale !== refusal.scale || frame.camera.tilted !== refusal.tilted) {
+      scratchRefusal = undefined;
+      stats.scratchRefused = 0;
+      return false;
+    }
+    return true;
+  }
+
   /** A free refinement layer: a free slot, a new page within the caps and the context's ledger, or the least recently
    * drawn evictable tile; -1 when none. */
   function allocate(): number {
@@ -375,29 +388,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     return !tile || tile.generation !== generation;
   };
 
-  /** Marks stale only the current tiles whose baked square (with its gutter, and the reach of a few of its pixels:
-   * filtering, symbols) meets one of the world boxes; the others are carried into the new generation. */
-  function staleIn(boxes: readonly Rect4[]): void {
-    if (!boxes.length) return;
-    const current = generation;
-    generation++;
-    tileRevision++;
-    for (const tile of tiles.values()) {
-      if (tile.generation !== current) continue;
-      const ts = gridSize / 2 ** tile.tier,
-        pad = (MATERIAL_TILE_GUTTER * ts) / (tile.tier ? TILE : MATERIAL_ROOT_PIXELS),
-        x0 = tile.ix * ts - pad,
-        y0 = tile.iy * ts - pad,
-        x1 = (tile.ix + 1) * ts + pad,
-        y1 = (tile.iy + 1) * ts + pad;
-      if (!boxes.some(b => b.minX <= x1 && x0 <= b.maxX && b.minY <= y1 && y0 <= b.maxY)) tile.generation = generation;
-    }
-  }
-  /** Tier 0 holds the current look: the whole map can be shown in it. */
-  const lookBaked = (): boolean => (tiles.get(0)?.generation ?? -1) >= lookGeneration;
-  /** The generation from which tiles may be drawn by this frame. */
+  /** The generation from which tiles may be drawn by this frame: the current one once tier 0 holds it. */
   function drawFloor(): void {
-    if (lookBaked()) shownFrom = lookGeneration;
+    if ((tiles.get(0)?.generation ?? -1) >= generation) shownFrom = generation;
   }
   const drawable = (tile: Tile): boolean => tile.generation >= shownFrom;
 
@@ -566,7 +559,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     if (code !== gl.NO_ERROR) throw new GpuStageError('bake', 'ground', `The ${gpu.family.name} root bake raised GL error 0x${code.toString(16)}`, contextGeneration(gl), seenRevision, code);
     tiles.set(0, { tier: 0, ix: 0, iy: 0, slot, generation, used: stamp });
     tileRevision++;
-    if (generation === replacementGeneration) retireMaterialRefinements(tilted);
+    retireMaterialRefinements(tilted);
     rootLight = { ...renderer.lighting() };
     rootRevision = seenRevision;
     miniature.start(pages.textures[0], slot, ROOT_SIDE, seenRevision);
@@ -584,11 +577,11 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     try {
       const root = tiles.get(0);
       if (!root || root.generation !== generation) {
-        submitted = true;
         if (!bakeRootOnGpu(renderer, gpu, !!frame?.camera.tilted)) return { arrived, more: false };
         baked++;
         arrived = true;
       }
+      if (scratchRefused(frame)) return { arrived, more: false };
       for (;;) {
         if (baked >= allowed || performance.now() - started >= budgetMs) return { arrived, more: true };
         if (!nextRequest(frame)) return { arrived, more: false };
@@ -598,8 +591,17 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         // No layer can be freed before the next frame marks what it still shows.
         if (slot < 0) return { arrived, more: false };
         const t = performance.now();
-        submitted = true;
-        baker!.bake(gpu.context, gpu.family, { page: pages.textures[Math.floor(slot / LAYERS)], layer: slot % LAYERS, stride: LAYERS }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER });
+        try {
+          baker!.bake(gpu.context, gpu.family, { page: pages.textures[Math.floor(slot / LAYERS)], layer: slot % LAYERS, stride: LAYERS }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER });
+        } catch (error) {
+          if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && error.reason === 'budget')) throw error;
+          // Refused before any draw: the slot holds nothing new, the root and the tiles on screen stay.
+          if (!existing) returnSlot(slot);
+          const ledger = gpuContext(gl).ledger;
+          scratchRefusal = { used: ledger.used(), limit: ledger.limit, cx: frame?.view.cx ?? NaN, cy: frame?.view.cy ?? NaN, scale: frame?.view.scale ?? NaN, tilted: !!frame?.camera.tilted };
+          stats.scratchRefused = 1;
+          return { arrived, more: false };
+        }
         storeTile(key, existing, foundTier, foundX, foundY, slot);
         baked++;
         stats.baked++;
@@ -1011,21 +1013,25 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       const started = performance.now();
       let arrived = false,
         pending = false;
+      // What the baker submitted (links, warm-up draws, uploads, bakes), counted by itself.
+      const bakerSubmissions = baker?.submissionCount ?? 0;
       try {
         // The revision's family links at once, warms one pass per slice (the D3D11 first-draw compile), then bakes every
         // tier, root first; until then the previous look's tiles stand in. A family that cannot link is an error.
         const gpu = renderer.groundBake();
         const linked = gpu && (baker ??= groundBaker(gl)).link(gpu.family);
         const warm = linked === 'ready' && baker!.warm(gpu!.family);
-        // Under another look, once its own family is warm: the default family links and warms at rest. Not reported as
-        // pending, since this look's readiness must not wait for another look's programs; a redraw brings the next slice.
-        if (PREWARM_FAMILY && gpu?.family !== PREWARM_FAMILY && (!gpu || warm) && !frame?.moving && (baker ??= groundBaker(gl)).link(PREWARM_FAMILY) !== 'failed' && !baker.warm(PREWARM_FAMILY)) {
-          submitted = true;
-          options.invalidate();
+        // Under another look, once its own family is warm, the default family is made ready at rest. Its link starts at
+        // once (the driver compiles in parallel, which does not slow generation); its warm-up draws, which compile on
+        // the first draw under ANGLE D3D11 and doubled a cold generation, wait until no generation stage runs
+        // (generationActivity.ts). Not reported as pending: this look's readiness must not wait for another look.
+        if (PREWARM_FAMILY && gpu?.family !== PREWARM_FAMILY && (!gpu || warm) && !frame?.moving) {
+          const prewarm = (baker ??= groundBaker(gl)).link(PREWARM_FAMILY);
+          if (prewarm === 'compiling' || (prewarm === 'ready' && !generationRunning() && !baker.warm(PREWARM_FAMILY))) options.invalidate();
         }
         if (gpu && linked === 'failed') fail(renderer, new GpuStageError('link', 'ground', `The ${gpu.family.name} ground programs failed to link`, contextGeneration(gl), seenRevision));
         else if (gpu && warm) {
-          const readiness = baker!.prepare(gpu.context, gpu.family);
+          const readiness = baker!.prepare(gpu.context, gpu.family, started + budgetMs);
           if (readiness === 'ready') {
             if (familyReadyRevision !== seenRevision) {
               familyReadyRevision = seenRevision;
@@ -1034,25 +1040,19 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
             const result = bakeOnGpu(renderer, gpu, frame, started, budgetMs);
             arrived = result.arrived;
             pending = result.more;
-          } else {
-            // Inputs uploading or a pass still compiling.
-            submitted = true;
-            pending = true;
-          }
-        } else {
-          // Warming draws a pass per slice.
-          submitted ||= linked === 'ready';
-          pending = !!gpu;
-        }
+          } else pending = true;
+        } else pending = !!gpu;
       } catch (error) {
         // Module textures that failed to load (GroundInputs.update), storage that could not be made, or a bake that threw.
         fail(renderer, stageError(error, 'bake'));
       } finally {
+        if (baker && baker.submissionCount !== bakerSubmissions) submitted = true;
         gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.target ?? null);
       }
       stats.tiles = tiles.size;
       stats.bytes = pages.bytes();
-      stats.pending = countPending(frame);
+      // Under a scratch refusal the view is complete at the coarser tiers it shows (the coverage policy F reports).
+      stats.pending = scratchRefusal ? Number(tiles.get(0)?.generation !== generation) : countPending(frame);
       // Start tilt on a work slice once the root has landed. A compact linking check can poll in later slices.
       if (frame?.camera.tilted || (!frame?.moving && tiles.has(0))) {
         parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
@@ -1089,6 +1089,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       contextFailure = failure = undefined;
       bakeFailure = familyReadyRevision = rootPresentedRevision = -1;
       canopyFailed = false;
+      scratchRefusal = undefined;
       sentCount = -1;
       firstTopDraw = true;
       parallelTiltLink = undefined;
@@ -1110,6 +1111,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     },
 
     dispose(): void {
+      stopIdleWatch();
       if (!gl.isContextLost()) draped?.dispose();
       draped = undefined;
       release();

@@ -1,6 +1,7 @@
 import EngineWorker from './engine.worker?worker';
 import { runtimeWorkerOptions } from './platform';
 import { RenderReadiness } from '../render/renderReadiness';
+import { noteGenerationRun } from '../render/generationActivity';
 import { getLanguage } from './i18n';
 import { defaultSettings } from './settings';
 import { getDistanceUnit } from './units';
@@ -39,6 +40,8 @@ import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
 const MINI_DELAY_MS = 350;
 /** Interval of the renderer diagnostics written on the canvas while frames follow each other (noteMapStats). */
 const MAP_STATS_MS = 250;
+/** Frames a capture waits for the compositor to admit a readback (its GPU work in flight drains within a few). */
+const CAPTURE_FRAMES = 30;
 
 export type Action = 'terrain' | 'region' | 'roads' | 'towns' | 'town' | 'settlements' | 'all';
 
@@ -232,7 +235,9 @@ export class StudioClient {
         );
     }
     const id = ++this.id;
-    return new Promise((resolve, reject) => {
+    // Optional GPU work (the ground prewarm's shader warm-ups) waits while a run computes (generationActivity.ts).
+    const ended = noteGenerationRun();
+    const run = new Promise<World>((resolve, reject) => {
       this.pending = { id, resolve, reject, progress, ...(localEdit && world && key ? { local: { base: world, key } } : {}) };
       this.runtimePreference = { ...settings, runtime: settings.runtime && { ...settings.runtime }, urban: settings.urban && { ...settings.urban } };
       const dispatch = async () => {
@@ -268,6 +273,8 @@ export class StudioClient {
         }
       });
     });
+    run.then(ended, ended);
+    return run;
   }
   cancel(): void {
     this.neuralDownload?.abort();
@@ -511,7 +518,13 @@ export class StudioClient {
     if (!map) return undefined;
     await this.viewer.waitForFrame();
     await map.settleReadback(() => this.viewer.getView());
-    return map === this.map ? map.captureView() : undefined;
+    // The compositor reads the frame back only once its in-flight GPU work allows it: a few frames at most.
+    for (let frame = 0; frame < CAPTURE_FRAMES && map === this.map; frame++) {
+      const image = map.captureView();
+      if (image) return image;
+      await this.viewer.waitForFrame();
+    }
+    return undefined;
   }
   /** The ground point under the CSS pixel (sx, sy) of the map, in the top view or tilted; undefined in the sky. */
   groundAt(sx: number, sy: number, w: number, h: number): { x: number; y: number } | undefined {
@@ -538,8 +551,18 @@ export class StudioClient {
   highlightBuilding(id: string | undefined): void {
     this.map?.highlightBuilding(id);
   }
-  prepareViewportCapture(): void {
-    if (this.mapActive) this.map?.prepareCapture();
+  /** Holds the settled map for a screenshot; when the compositor cannot read it back in this frame, resolves once a
+   * later frame could (the caller awaits it before the screenshot). */
+  prepareViewportCapture(): Promise<void> | void {
+    const map = this.mapActive ? this.map : undefined;
+    if (!map || map.prepareCapture()) return;
+    return (async () => {
+      for (let frame = 0; frame < CAPTURE_FRAMES; frame++) {
+        await this.viewer.waitForFrame();
+        if (map !== this.map || map.prepareCapture()) return;
+      }
+      throw new Error('The compositor could not read the settled map back for the capture.');
+    })();
   }
   /** Resolve the appearance for the current products. `previewAware`: a stage-preview world is inspected through its elevation. */
   private resolve(settings: V2Settings, world: World | undefined, previewAware: boolean): ResolvedAppearance {

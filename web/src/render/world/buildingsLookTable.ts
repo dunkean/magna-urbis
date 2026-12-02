@@ -59,7 +59,7 @@ export class BuildingLookTable {
   }
 
   /** Uploads the rows filled since: the whole table when it grew. */
-  upload(gl: WebGL2RenderingContext): void {
+  upload(gl: WebGL2RenderingContext, noteSubmission?: () => void): void {
     const rows = this.data.length / 4 / LOOK_TABLE_WIDTH;
     if (!rows || (this.texture && this.rows === rows && this.uploaded === this.filled && !this.dirtyRows.size)) return;
     gl.activeTexture(gl.TEXTURE2);
@@ -72,12 +72,14 @@ export class BuildingLookTable {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       } else gl.bindTexture(gl.TEXTURE_2D, this.texture);
+      noteSubmission?.();
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, LOOK_TABLE_WIDTH, rows, 0, gl.RGBA, gl.FLOAT, this.data);
       this.rows = rows;
     } else {
       const first = Math.floor(this.uploaded / LOOK_TABLE_WIDTH),
         last = Math.ceil(this.filled / LOOK_TABLE_WIDTH);
       gl.bindTexture(gl.TEXTURE_2D, this.texture);
+      noteSubmission?.();
       if (this.uploaded < this.filled) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, first, LOOK_TABLE_WIDTH, last - first, gl.RGBA, gl.FLOAT, this.data, first * LOOK_TABLE_WIDTH * 4);
       for (const row of this.dirtyRows) if (this.uploaded === this.filled || row < first || row >= last) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, LOOK_TABLE_WIDTH, 1, gl.RGBA, gl.FLOAT, this.data, row * LOOK_TABLE_WIDTH * 4);
     }

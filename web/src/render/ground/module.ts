@@ -1,4 +1,4 @@
-import type { MaterialConfiguration, MaterialHeightEncoding, MaterialSource } from '../../v2/display/materialTileProtocol';
+import type { MaterialConfiguration, MaterialHeightEncoding, MaterialSource } from './source';
 import type { MaterialRecipe } from '../style/spec';
 
 /** Any module or context, whatever recipe variant its family bakes (registries and the baker hold these). */

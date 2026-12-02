@@ -5,7 +5,7 @@
  * and never recompiles.
  */
 import type { MaterialRecipe } from '../../../style/spec';
-import type { MaterialRaster } from '../../../../v2/display/materialTileProtocol';
+import type { MaterialRaster } from '../../source';
 import type { GroundBakeContext, GroundModule, GroundTextureData, GroundUniformValue } from '../../module';
 import common from './paperCommon.glsl?raw';
 import finish from './paperFinish.glsl?raw';

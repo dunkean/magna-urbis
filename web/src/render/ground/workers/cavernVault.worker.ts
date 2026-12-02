@@ -1,5 +1,5 @@
 /** Builds one cavern vault section off the main thread (about 0.7 s for a 2048² cave grid). It lives outside modules/ because the module registry eagerly imports every module file there. */
-import type { MaterialRaster } from '../../../v2/display/materialTileProtocol';
+import type { MaterialRaster } from '../source';
 import { vaultSection } from '../modules/cavern/vault';
 
 self.onmessage = (event: MessageEvent<{ cave: MaterialRaster<Uint8Array>; height: MaterialRaster<Float32Array>; roof: number }>) => {

@@ -1,14 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
+import { roofFrame } from '../src/render/city/buildingLook';
+import { city3dBuildings } from '../src/render/city3d/display';
 import type { GroveInstances } from '../src/render/city3d/groveInstances';
 import { gpuContext } from '../src/render/gpu/context';
 import type { LiveFrame, LiveLayerStats } from '../src/render/live/contract';
+import type { TreeInputs } from '../src/render/terrain3dTrees';
+import { createWorldBankPlantsLayer } from '../src/render/world/bankPlantsLayer';
+import { createWorldBuildingsLayer } from '../src/render/world/buildingsLayer';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
-import type { DrapeSource, DrapeTile } from '../src/render/world/contract';
+import type { DrapeSource, DrapeTile, DrapeTiles } from '../src/render/world/contract';
+import { DrapedGround } from '../src/render/world/drapedGround';
 import { drapeFootprintDepth, drapeLevels, drapeTier } from '../src/render/world/footprint';
 import { WorldGroveLayer } from '../src/render/world/groveLayer';
+import { TerrainHeights } from '../src/render/world/heights';
 import { DRAPE_COARSE_TIERS, MapDrape, drapeLayers } from '../src/render/world/mapDrape';
 import { PatchList, lodEyeHeight, patchLevels, patchRatio, selectPatches, type PatchQuery } from '../src/render/world/patches';
+import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { MAX_SCALE, type View } from '../src/render/view';
+import { batch, sources } from './helpers/worldBuildings';
 
 const MAP = 40000,
   TILE = 512;
@@ -81,13 +90,14 @@ function drapeGl() {
     FRAMEBUFFER: 0x8d40,
     READ_FRAMEBUFFER: 0x8ca8,
     DEPTH_TEST: 0x0b71,
+    STENCIL_TEST: 0x0b90,
     BLEND: 0x0be2,
     POLYGON_OFFSET_FILL: 0x8037,
     LESS: 0x0201,
     LEQUAL: 0x0203,
     TEXTURE_2D_ARRAY: 0x8c1a,
     canvas: { addEventListener: (_type: string, listener: () => void) => loss.push(listener) },
-    getError: () => 0,
+    getError: vi.fn(() => 0),
     getParameter: (key: number) => (key === 0x88ff ? 256 : key === 0x8d57 ? 4 : 2048),
     isContextLost: () => false,
     getExtension: () => null,
@@ -95,17 +105,23 @@ function drapeGl() {
     getUniformLocation: () => ({}),
     createTexture: () => ({}),
     createFramebuffer: () => ({}),
+    createRenderbuffer: () => ({}),
     createProgram: () => ({}),
     createShader: () => ({}),
     createVertexArray: () => ({}),
     createBuffer: () => ({}),
     checkFramebufferStatus: vi.fn(() => 0x8cd5),
     texStorage3D: vi.fn(),
+    texSubImage2D: vi.fn(),
     deleteTexture: vi.fn(),
     copyTexSubImage3D: vi.fn(),
     bindVertexArray: vi.fn(),
     depthFunc: vi.fn(),
     depthMask: vi.fn(),
+    stencilMask: vi.fn(),
+    polygonOffset: vi.fn(),
+    drawArrays: vi.fn(),
+    drawElements: vi.fn(),
     drawElementsInstanced: vi.fn(),
     enable: (cap: number) => enabled.add(cap),
     disable: (cap: number) => enabled.delete(cap),
@@ -229,4 +245,109 @@ describe('resident map drape', () => {
     expect(layer.draw(grove, frame, 1, 0, stats)).toBe(true);
     layer.clear();
   });
+});
+
+it('keeps charged terrain height storage until its replacement uploads, then releases it on loss and disposal', () => {
+  const { gl, state, lose } = drapeGl();
+  const tiles: DrapeTiles = {
+    tilePixels: TILE,
+    mapSize: () => MAP,
+    finestTier: () => 0,
+    revision: () => 0,
+    begin() {},
+    resolve: () => false,
+    pageCount: () => 0,
+    page: () => {
+      throw new Error('No tile pages');
+    },
+  };
+  const draped = new DrapedGround(gl, tiles);
+  const previous = new TerrainHeights(new Float32Array(4), 2, MAP, 0, 1);
+  const next = new TerrainHeights(new Float32Array(9), 3, MAP, 0, 1);
+  const ledger = gpuContext(gl).ledger;
+  expect(draped.prepare(previous)).toBe(true);
+  expect(ledger.stats().owners['world:fields']).toMatchObject({ bytes: 20, count: 2 });
+  state.texSubImage2D.mockImplementationOnce(() => {
+    expect(ledger.stats().owners['world:fields']).toMatchObject({ bytes: 56, count: 3 });
+    state.getError.mockReturnValueOnce(0x505);
+  });
+  expect(() => draped.prepare(next)).toThrow('Could not upload the terrain height grid');
+  expect(draped.prepared(previous)).toBe(true);
+  expect(draped.prepared(next)).toBe(false);
+  expect(ledger.stats().owners['world:fields']).toMatchObject({ bytes: 20, peak: 56, count: 2 });
+  expect(state.deleteTexture).toHaveBeenCalledTimes(1);
+
+  expect(draped.prepare(next)).toBe(true);
+  expect(draped.prepared(next)).toBe(true);
+  expect(ledger.stats().owners['world:fields']).toMatchObject({ bytes: 40, count: 2 });
+  expect(state.deleteTexture).toHaveBeenCalledTimes(2);
+  lose();
+  draped.contextLost();
+  expect(ledger.used()).toBe(0);
+  expect(draped.prepared(next)).toBe(false);
+  expect(state.deleteTexture).toHaveBeenCalledTimes(2);
+  expect(draped.prepare(undefined)).toBe(true);
+  expect(ledger.stats().owners['world:fields']).toMatchObject({ bytes: 4, count: 1 });
+  draped.dispose();
+  draped.dispose();
+  expect(ledger.used()).toBe(0);
+});
+
+it.each(['buildings', 'trees', 'banks'] as const)('reports a %s draw failure after restoring the shared state', name => {
+  const { gl, state, enabled, lose } = drapeGl();
+  const heights = new TerrainHeights(new Float32Array(16).fill(20), 4, 2400, 0, 1);
+  const view = { cx: 300, cy: 300, scale: 8, pitch: 0.6, yaw: 0 };
+  const { frame: initial } = requests(view, 1000, 800, 1, 'full');
+  const camera = createFrameCamera();
+  frameCamera(camera, view, 1000, 800, 1000, 800, 1, heights);
+  const frame: LiveFrame = { ...initial, camera, sceneSun: { direction: [0.5, 0, 0.87], fill: [0, 0, 1], strength: 1 } };
+  const inputs: TreeInputs = {
+    field: { x: 0, y: 0, width: 2400, n: 1, rgba: new Uint8Array([235, 110, 80, 255]), key: 'forest' },
+    seed: 5,
+    climate: { temperature: 10, precipitation: 900 },
+    climateZone: 'temperate',
+    renderV2: 1,
+    zone: 1,
+    season: 0.5,
+    water: x => (name === 'banks' && Math.abs(x - 300) < 6 ? 1 : 0),
+    height: () => 20,
+  };
+  const options = { terrain: () => heights, inputs: () => inputs, distance: () => 600, shown: () => true, invalidate() {} };
+  const look = { frame: roofFrame({ palette: 'painted-map', mpp: 1 / view.scale, dpr: 1, diagnostic: 'none' }), item: () => undefined };
+  const buildings = name === 'buildings' ? city3dBuildings(batch(sources(1)), { heightAt: () => 20 }) : undefined;
+  const layer =
+    name === 'buildings' ? createWorldBuildingsLayer(gl, { ...options, scene: () => buildings, look: () => look, appearance: () => ({ style: 'cartographic', diagnostic: 'none' }) }) : name === 'trees' ? createWorldTreesLayer(gl, options) : createWorldBankPlantsLayer(gl, options);
+  for (let i = 0; i < 10 && !layer.stats!().drawCalls; i++) {
+    layer.draw({ ...frame, now: i });
+    layer.work!(Infinity, frame);
+  }
+  expect(layer.stats!().drawCalls).toBeGreaterThan(0);
+  const failure = new Error('injected volume draw failure');
+  const throwDraw = () => {
+    expect(enabled.has(state.POLYGON_OFFSET_FILL)).toBe(true);
+    if (name === 'buildings') {
+      expect(state.stencilMask).toHaveBeenLastCalledWith(0x80);
+      expect(state.depthMask).toHaveBeenLastCalledWith(false);
+    }
+    throw failure;
+  };
+  if (name === 'buildings') {
+    state.drawArrays.mockImplementationOnce(throwDraw);
+    state.drawElements.mockImplementationOnce(throwDraw);
+  } else state.drawElementsInstanced.mockImplementationOnce(throwDraw);
+  layer.draw({ ...frame, now: 10 });
+  expect(layer.failure?.()).toMatchObject({ stage: 'present', owner: name, generation: 0, cause: failure });
+  expect(layer.ready(frame)).toBe(false);
+  expect(layer.work!(Infinity, frame)).toBe(false);
+  expect(layer.submittedWork?.()).toBe(false);
+  expect([...enabled]).toEqual([state.BLEND]);
+  expect(state.depthFunc).toHaveBeenLastCalledWith(state.LESS);
+  expect(state.depthMask).toHaveBeenLastCalledWith(true);
+  expect(state.stencilMask).toHaveBeenLastCalledWith(0xff);
+  expect(state.polygonOffset).toHaveBeenLastCalledWith(0, 0);
+  expect(state.bindVertexArray).toHaveBeenLastCalledWith(null);
+  lose();
+  layer.contextLost?.();
+  expect(layer.failure?.()).toBeUndefined();
+  layer.dispose();
 });

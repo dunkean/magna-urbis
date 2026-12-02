@@ -183,7 +183,7 @@ interface TextWork {
   symbols: number;
 }
 
-function linkProgram(gl: WebGL2RenderingContext, vertex: string): WebGLProgram {
+function linkProgram(gl: WebGL2RenderingContext, vertex: string, noteSubmission: () => void): WebGLProgram {
   const shaders: WebGLShader[] = [];
   let program: WebGLProgram | null = null;
   try {
@@ -195,6 +195,7 @@ function linkProgram(gl: WebGL2RenderingContext, vertex: string): WebGLProgram {
       if (!shader) throw new Error('Cannot allocate a live text shader');
       shaders.push(shader);
       gl.shaderSource(shader, source);
+      noteSubmission();
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`Live text shader: ${gl.getShaderInfoLog(shader)}`);
     }
@@ -212,12 +213,12 @@ function linkProgram(gl: WebGL2RenderingContext, vertex: string): WebGLProgram {
   }
 }
 
-function createProgram(gl: WebGL2RenderingContext): TextProgram {
-  const program = linkProgram(gl, VERTEX);
+function createProgram(gl: WebGL2RenderingContext, noteSubmission: () => void): TextProgram {
+  const program = linkProgram(gl, VERTEX, noteSubmission);
   return { handle: program, world: gl.getUniformLocation(program, 'uWorldToPixel'), viewport: gl.getUniformLocation(program, 'uViewport'), dpr: gl.getUniformLocation(program, 'uDpr'), atlas: gl.getUniformLocation(program, 'uAtlas') };
 }
-function createTiltedProgram(gl: WebGL2RenderingContext): TiltedProgram {
-  const program = linkProgram(gl, TILTED_VERTEX);
+function createTiltedProgram(gl: WebGL2RenderingContext, noteSubmission: () => void): TiltedProgram {
+  const program = linkProgram(gl, TILTED_VERTEX, noteSubmission);
   return {
     handle: program,
     projection: gl.getUniformLocation(program, 'uProjection'),
@@ -229,7 +230,7 @@ function createTiltedProgram(gl: WebGL2RenderingContext): TiltedProgram {
   };
 }
 
-function uploadBatch(gl: WebGL2RenderingContext, cpu: CpuBatch): GpuBatch {
+function uploadBatch(gl: WebGL2RenderingContext, cpu: CpuBatch, noteSubmission: () => void): GpuBatch {
   const vao = gl.createVertexArray(),
     buffer = gl.createBuffer();
   if (!vao || !buffer) {
@@ -240,7 +241,9 @@ function uploadBatch(gl: WebGL2RenderingContext, cpu: CpuBatch): GpuBatch {
   try {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cpu.values), gl.STATIC_DRAW);
+    const data = new Float32Array(cpu.values);
+    noteSubmission();
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     let offset = 0;
     for (let attribute = 0; attribute < ATTRIBUTE_SIZES.length; attribute++) {
       gl.enableVertexAttribArray(attribute);
@@ -286,7 +289,11 @@ function appendInstance(pass: Map<number, number[]>, sprite: AtlasSprite, anchor
 }
 
 export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTextOptions): LiveLayer {
-  const atlas = new GlyphAtlas(gl);
+  let submitted = false;
+  const noteSubmission = (): void => {
+    submitted = true;
+  };
+  const atlas = new GlyphAtlas(gl, noteSubmission);
   const counters: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, glyphs: 0, symbols: 0, instances: 0, atlasPages: 0, atlasSprites: 0, atlasBytes: 0, atlasUploads: 0, instanceUploads: 0, pendingLabels: 0, workMs: 0, errors: 0 };
   let program: TextProgram | undefined,
     batches: GpuBatch[] = [],
@@ -419,12 +426,14 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
     name: 'text',
     isolated: false,
     tilts: true,
+    submittedWork: () => submitted,
     ready(frame): boolean {
       if (hidden(frame)) return true;
       if (frame.camera.tilted && !tiltedFits(frame)) return false;
       return !options.placement() || (!disposed && complete && frame.dpr === density);
     },
     work(budgetMs, frame): boolean {
+      submitted = false;
       if (disposed) return false;
       const source = options.placement();
       if (!source) {
@@ -438,7 +447,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       if (hidden(frame)) return false;
       if (frame.camera.tilted && !tilted && !tiltedFailed) {
         try {
-          tilted = createTiltedProgram(gl);
+          tilted = createTiltedProgram(gl, noteSubmission);
         } catch (error) {
           tiltedFailed = true;
           console.warn('Live names: no program for the tilted view, the names are hidden while the map is tilted.', error);
@@ -466,7 +475,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
         }
         while (pending && performance.now() < deadline) {
           if (!program) {
-            program = createProgram(gl);
+            program = createProgram(gl, noteSubmission);
             continue;
           }
           const state = pending;
@@ -480,7 +489,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
             for (const pass of state.passes) for (const [page, values] of pass) state.queue.push({ page, values });
             state.passes.length = 0;
           } else if (state.upload < state.queue.length) {
-            state.batches.push(uploadBatch(gl, state.queue[state.upload++]));
+            state.batches.push(uploadBatch(gl, state.queue[state.upload++], noteSubmission));
             counters.instanceUploads++;
           } else {
             dropBatches(batches, true);

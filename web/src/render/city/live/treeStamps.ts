@@ -9,6 +9,8 @@ import { TREE_ATLAS, townTreeBrush, treeSeason } from '../../paintedTrees';
 import type { CityPaletteLook } from '../../style/cityPalette';
 import type { LiveLayerStats } from '../../live/contract';
 import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
+import type { Allocation } from '../../gpu/allocation';
+import { createTexture } from '../../gpu/targets';
 
 type TownTrees = NonNullable<CityPaletteLook['townTrees']>;
 /** Floats per stamp: centre, half side, shadow height; display colour, snow; brush, turn cosine and sine, mirror. */
@@ -89,6 +91,7 @@ export class TreeStamps {
   private program?: Program;
   private pending?: PendingProgram;
   private atlas?: WebGLTexture;
+  private atlasCharge?: Allocation;
   private image?: ImageBitmap;
   private loading = false;
   private failed = false;
@@ -106,7 +109,7 @@ export class TreeStamps {
     return !!this.program;
   }
   get bytes(): number {
-    return this.count * STRIDE * 4 + (this.atlas ? TREE_ATLAS.columns * TREE_ATLAS.rows * TREE_ATLAS.cell ** 2 * 5.33 : 0);
+    return this.count * STRIDE * 4 + (this.atlasCharge?.bytes ?? 0);
   }
   /** Issues the program's link, or finishes it once linked (`parallel`: polled; else at once). */
   link(parallel: boolean): void {
@@ -186,21 +189,26 @@ export class TreeStamps {
       }
       return false;
     }
-    const gl = this.gl,
-      texture = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const gl = this.gl;
+    // The town look's trees: charged as required, like the style tables. Storage the device refuses keeps the trees
+    // out, as a failed load does; a lost context waits for the restore.
+    const made = createTexture(gl, { owner: 'town:trees', priority: 'required', format: 'RGBA8', width: this.image.width, height: this.image.height, levels: LAST_MIP + 1, filter: 'mipmap' });
+    if (!made.ok) {
+      if (made.reason !== 'lost') {
+        this.failed = true;
+        console.warn(`Painted tree atlas storage refused (${made.reason})`);
+      }
+      return false;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, made.handle);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.image);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.image);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, LAST_MIP);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    this.atlas = texture;
+    this.atlas = made.handle;
+    this.atlasCharge = made.allocation;
     return true;
   }
   /** The shadows, then the crowns, into the bound target with `worldToClip`; `drapedOnly`: the crowns without a 3D tree. */
@@ -243,12 +251,13 @@ export class TreeStamps {
     const gl = this.gl;
     if (deleteHandles) {
       if (this.atlas) gl.deleteTexture(this.atlas);
+      this.atlasCharge?.release();
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.buffer) gl.deleteBuffer(this.buffer);
       if (this.program) gl.deleteProgram(this.program.program);
       if (this.pending) deletePending(gl, this.pending);
     }
-    this.atlas = this.vao = this.buffer = this.program = this.pending = this.built = undefined;
+    this.atlas = this.atlasCharge = this.vao = this.buffer = this.program = this.pending = this.built = undefined;
     this.count = this.draped = 0;
   }
 }

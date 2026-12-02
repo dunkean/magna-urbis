@@ -38,6 +38,8 @@ export interface RiverPackInput {
   visible: boolean;
   /** RiverWidth cartographic / thinned: channels draw at least 3.2 px wide (RiverWidth::radius), so the index pads that width. */
   screenWidth?: boolean;
+  /** WaterLook::Cave: every channel capsule runs full (river.rs RiverTile::try_new). */
+  cave?: boolean;
 }
 
 export interface RiverPackStats {
@@ -64,7 +66,7 @@ export interface RiverPack {
 const bankReach = (fp: number) => Math.min(6 * fp, Math.max(1.5 * fp, 7));
 
 /** The world records the Rust kernel receives (MaterialRivers constructor), minus those Capsule::new rejects. */
-export function riverRecords({ x, y, rivers, estuaries, regime }: RiverPackInput): Float32Array {
+export function riverRecords({ x, y, rivers, estuaries, regime, cave }: RiverPackInput): Float32Array {
   const segments = new Float32Array((rivers?.length ?? 0) + (estuaries?.length ?? 0));
   if (rivers) segments.set(rivers);
   // Old hydrology supplies literal RGB. Its retained widths describe an open reach.
@@ -75,6 +77,8 @@ export function riverRecords({ x, y, rivers, estuaries, regime }: RiverPackInput
   for (let at = 0; at < records.length; at += RIVER_INSTANCE_FLOATS) {
     const record = records.subarray(at, at + RIVER_INSTANCE_FLOATS);
     if (!record.every(Number.isFinite) || Math.max(record[4], record[5]) <= 0) continue;
+    // Capsule kinds by marker: < -1.5 inlet, < 0 plume, else channel.
+    if (cave && record[8] >= 0) record[6] = 1;
     record[0] += x;
     record[1] += y;
     record[2] += x;
@@ -275,9 +279,10 @@ export function riverPack(ctx: GroundBakeContext): RiverPack {
   const { rivers, estuaries, riverRegime, waterGeometryKey } = ctx.configuration;
   const water = ctx.recipe.water;
   const screenWidth = water.visible && !!water.riverWidth && water.riverWidth !== 'physical';
-  const key = JSON.stringify([waterGeometryKey, riverRegime, water.visible, screenWidth, rivers?.length ?? 0, estuaries?.length ?? 0]);
+  const cave = water.look?.kind === 'cave';
+  const key = JSON.stringify([waterGeometryKey, riverRegime, water.visible, screenWidth, cave, rivers?.length ?? 0, estuaries?.length ?? 0]);
   const height = ctx.source.height;
-  if (held?.key !== key || held.height !== height) held = { key, height, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth }) };
+  if (held?.key !== key || held.height !== height) held = { key, height, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth, cave }) };
   return held.pack;
 }
 

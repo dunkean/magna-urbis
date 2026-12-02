@@ -213,7 +213,6 @@ export interface RenderMilestone {
 /** The material revision the ground layer bakes on the GPU (render/ground/baker.ts), every tier including the root. */
 export interface MaterialGroundTiles {
   contentRevision(): number;
-  contentChanges?(since: number): readonly Rect4[] | undefined;
   lighting(): MaterialLight;
   /** The current revision's bake context and family; undefined while none is configured. */
   groundBake(): { context: AnyGroundBakeContext; family: GroundFamily } | undefined;

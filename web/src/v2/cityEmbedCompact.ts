@@ -1,6 +1,6 @@
 /** The compact embed supplies a flat retained layer to the same compositor as the studio. */
 import { createLiveCompositor } from '../render/live/compositor';
-import { createLiveRasterizer } from '../render/gpu/liveRasterizer';
+import { createLiveRasterizer, vectorSubmission } from '../render/gpu/liveRasterizer';
 import { RecordingCanvas } from '../render/gpu/recorder';
 import type { DisplayList, LivePart } from '../render/gpu/contract';
 import type { CompositionRecipe, TownPlan } from '../render/composition';
@@ -72,7 +72,8 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     live.dispose();
     throw new Error('Unable to prepare the city preview layer.');
   }
-  let ready = false;
+  let ready = false,
+    beforeWork = 0;
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0],
     scissor = [0, 0, 0, 0] as [number, number, number, number];
   const parts: LivePart[] = [{ list, post, scissor }];
@@ -81,7 +82,9 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     name: 'overlay',
     isolated: true,
     ready: () => ready,
+    submittedWork: () => vectorSubmission(live.gl) !== beforeWork,
     work() {
+      beforeWork = vectorSubmission(live.gl);
       if (ready) return false;
       if (!raster.warm()) return true;
       raster.prepare(list);
