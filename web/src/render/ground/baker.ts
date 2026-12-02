@@ -15,7 +15,8 @@ import { assembleFamily, outputSampler, type AssembledPass, type GroundFamily, t
 import { GroundInputs } from './inputs';
 import type { AnyGroundBakeContext, AnyGroundModule, GroundUniformValue } from './module';
 
-const VERTEX = '#version 300 es\nvoid main() {\n  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n  gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n';
+/** The full-target strip every pass draws with (no attributes). */
+export const BAKE_VERTEX = '#version 300 es\nvoid main() {\n  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n  gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n';
 
 /**
  * GPU milliseconds a work slice may spend on bakes, moving and at rest, and the tile caps. At rest nothing else competes
@@ -140,7 +141,11 @@ export class GroundBaker {
   }
   private readonly generation: number;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {
+  /** `label` tags this baker's `ground-bake:pass` and `ground-bake:tile` marks (the ground bench uses its own baker). */
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly label?: string,
+  ) {
     this.generation = contextGeneration(gl);
     this.inputs = new GroundInputs(gl);
     this.parallel = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
@@ -221,6 +226,17 @@ export class GroundBaker {
     this.poll();
     if (this.tileMs === undefined) return moving ? MOVING_TILES : REST_TILES;
     return Math.max(1, Math.min(moving ? MOVING_CAP : REST_CAP, Math.floor((moving ? MOVING_MS : REST_MS) / this.tileMs)));
+  }
+
+  /** Timed draws whose results have not arrived yet (the ground bench waits for 0). */
+  pendingTimings(): number {
+    this.poll();
+    return this.queries.length;
+  }
+
+  /** The next `prepare` draws the world passes again even though nothing they read changed (the ground bench times them). */
+  forgetWorld(): void {
+    for (const fields of this.worlds.values()) fields.key = '';
   }
 
   /** Starts a batch of bakes in a work slice; `end` leaves the GL state clean for the compositor. */
@@ -363,7 +379,7 @@ export class GroundBaker {
         let held = fields.textures.get(name);
         if (!held || held.side !== side || held.format !== output.format) {
           if (held) gl.deleteTexture(held.texture);
-          held = { texture: this.target(output.format, side, output.format !== 'rgba32ui'), format: output.format, side };
+          held = { texture: this.target(output.format, side), format: output.format, side };
           fields.textures.set(name, held);
         }
         fields.uniforms[`${name}Rect`] = rect;
@@ -401,14 +417,14 @@ export class GroundBaker {
     return texture;
   }
 
-  /** `linear`: world fields modules sample with texture() (half floats filter in core WebGL2). */
-  private target(format: GroundTargetFormat, side: number, linear = false): WebGLTexture {
+  /** Every target is read with texelFetch (world fields with a manual bilinear, modules/world.glsl). */
+  private target(format: GroundTargetFormat, side: number): WebGLTexture {
     const gl = this.gl,
       texture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format === 'rgba8' ? gl.RGBA8 : format === 'rgba16f' ? gl.RGBA16F : gl.RGBA32UI, side, side);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, linear ? gl.LINEAR : gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format === 'rgba8' ? gl.RGBA8 : format === 'rg32ui' ? gl.RG32UI : gl.RGBA32UI, side, side);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
     gl.bindTexture(gl.TEXTURE_2D, null);
     return texture;
@@ -453,10 +469,8 @@ export class GroundBaker {
     let programs = this.families.get(family.name);
     if (programs) return programs;
     const assembled = assembleFamily(family);
-    // Half-float targets need EXT_color_buffer_float; without it the family cannot bake and the map shows the error.
-    const renderable = !assembled.some(pass => pass.outputs.some(o => o.format === 'rgba16f')) || !!this.gl.getExtension('EXT_color_buffer_float');
     const world = assembled.filter(pass => pass.kind === 'world').map(pass => pass.source).join('\n');
-    programs = { family, assembled, passes: [], modules: [...new Set(assembled.flatMap(pass => pass.modules))], state: renderable ? 'compiling' : 'failed', world };
+    programs = { family, assembled, passes: [], modules: [...new Set(assembled.flatMap(pass => pass.modules))], state: 'compiling', world };
     this.families.set(family.name, programs);
     return programs;
   }
@@ -467,7 +481,7 @@ export class GroundBaker {
     const vertex = gl.createShader(gl.VERTEX_SHADER)!,
       fragment = gl.createShader(gl.FRAGMENT_SHADER)!,
       handle = gl.createProgram()!;
-    gl.shaderSource(vertex, VERTEX);
+    gl.shaderSource(vertex, BAKE_VERTEX);
     gl.compileShader(vertex);
     gl.shaderSource(fragment, pass.source);
     gl.compileShader(fragment);
@@ -558,11 +572,11 @@ export class GroundBaker {
         if (tile) tile.pending = -1;
         continue;
       }
-      performance.mark('ground-bake:pass', { detail: { family, pass, ms, ...(tile && { level: tile.level, x: tile.x, y: tile.y }) } });
+      performance.mark('ground-bake:pass', { detail: { family, pass, ms, ...(tile && { level: tile.level, x: tile.x, y: tile.y }), ...(this.label && { baker: this.label }) } });
       if (!tile || tile.pending < 0) continue;
       tile.ms += ms;
       if (--tile.pending) continue;
-      performance.mark('ground-bake:tile', { detail: { family, level: tile.level, x: tile.x, y: tile.y, ms: tile.ms } });
+      performance.mark('ground-bake:tile', { detail: { family, level: tile.level, x: tile.x, y: tile.y, ms: tile.ms, ...(this.label && { baker: this.label }) } });
       this.tileMs = this.tileMs === undefined ? tile.ms : this.tileMs * 0.7 + tile.ms * 0.3;
     }
   }

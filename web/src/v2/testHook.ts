@@ -40,6 +40,11 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
+//   await __v2Test.groundBench({ repeats?, compileRuns?, worldRuns?, tiles?, dump? })
+//                                                     // lot 0 ground bench (render/ground/bench.ts; driver web/scripts/ground_bench.mjs):
+//                                                     // the ground bake of the look last shown, again on a WebGL2 context of its own:
+//                                                     // cold link and first draw per program, world pass and per-pass/tile GPU ms,
+//                                                     // the three planes of the first `dump` tiles (base64 RGBA8)
 // `?debug=display` and `?debug=style` (any page load) show these reports in a corner overlay.
 //
 // The world is the saved decor (web/decors/<id>.decor): relief, sea, lakes and rivers with their widths
@@ -602,6 +607,12 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     },
     style() {
       return styleReport(bindings.styleReportInput());
+    },
+    async groundBench(options?: import('../render/ground/bench').GroundBenchOptions) {
+      const [{ groundBench }, { latestGroundBake }] = await Promise.all([import('../render/ground/bench'), import('./display/materialTiles')]);
+      const bake = latestGroundBake();
+      if (!bake) throw new Error('groundBench(): no ground bake configured; show a material style first');
+      return groundBench(bake, options);
     },
     /** Resolves once the compositor (or the fallback view, in its own cases) has drawn a frame of the last look asked of
      * the map and of the camera `view` (default: the viewer's) with every layer complete: no generation running, no look

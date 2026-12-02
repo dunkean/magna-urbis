@@ -38,7 +38,8 @@ Substrate substrate(Site site, float temperature, float rainfall, uint seed) {
   vec2 xy = site.world;
   float fp = site.footprint, tpi = site.tpi;
   // Macro tones from the world pass; grove, crag and fine depend on the footprint and stay here, from one fbm call site.
-  vec4 macro = worldSubstrate(xy);
+  vec4 macro, lithology;
+  worldSite(xy, macro, lithology);
   float m1 = macro.x, m2 = macro.y, pv = macro.z;
   vec2 f3[3];
   for (int i = 0; i < 3 + uLoopZero; i++) f3[i] = fbm(vec3(xy, 0.0), i == 0 ? 4800.0 : i == 1 ? 700.0 : 240.0, 4, fp, seed + uint(3 + i));
@@ -66,7 +67,6 @@ Substrate substrate(Site site, float temperature, float rainfall, uint seed) {
   float boreal = 1.0 - sm(-14.0, -3.0, cold);
 
   // lithology
-  vec4 lithology = worldLithology(xy);
   float band0 = lithology.x * (1.0 - sm(1080.0, 2700.0, fp));
   float band1 = lithology.y * (1.0 - sm(730.0, 1830.0, fp));
   float band2 = lithology.z * (1.0 - sm(230.0, 570.0, fp));

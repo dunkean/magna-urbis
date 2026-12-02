@@ -13,6 +13,9 @@ import type { GroundFamily } from '../../render/ground/assemble';
 import { STAMP_GRIDS, type MaterialConfiguration, type MaterialSource, type StampJob, type StampReply } from './materialTileProtocol';
 
 let nextRevision = 0;
+/** The ground bake of the last revision configured on any MaterialTiles (the test hook's ground bench bakes it again). */
+let latest: MaterialRevision['gpu'] | undefined;
+export const latestGroundBake = (): MaterialRevision['gpu'] | undefined => latest;
 
 interface MaterialRevision {
   id: number;
@@ -53,7 +56,8 @@ export class MaterialTiles implements MaterialGroundTiles {
     if (!family) throw new Error(`No ground family bakes the '${configuration.recipe.kind}' material recipe`);
     const id = ++nextRevision;
     this.current = { id, source, configuration, key, gpu: { family, context: { recipe: configuration.recipe, source, configuration, heightEncoding: configuration.heightEncoding } } };
-    performance.mark('material:revision', { detail: { revision: id, recipe: configuration.recipe.kind, family: family.name } });
+    latest = this.current.gpu;
+    performance.mark('material:revision',{ detail: { revision: id, recipe: configuration.recipe.kind, family: family.name } });
     this.invalidate();
   }
 

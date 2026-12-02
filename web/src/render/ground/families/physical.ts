@@ -17,9 +17,13 @@ import { landCoverWordsPass, landFinishPass } from '../modules/physical/landFini
 import { waterPasses, WATER_SITE_OUTPUTS } from '../modules/water';
 import { WORLD_MAX_SIDE, WORLD_TEXEL_METRES, worldPass } from '../modules/world';
 import { GROUND_MODULES } from '../moduleRegistry';
-import { outputNames as names, words, type GroundFamily, type GroundPass } from '../assemble';
+import { outputNames as names, words, type GroundFamily, type GroundOutput, type GroundPass } from '../assemble';
 
-const WORLD = words('world', 3, 'rgba16f');
+// Substrate and lithology in one word, environment province and mosaic in the other (modules/world.glsl).
+const WORLD: GroundOutput[] = [
+  { name: 'world0', format: 'rgba32ui' },
+  { name: 'world1', format: 'rg32ui' },
+];
 const SITE = words('site', 4);
 const LAND = words('land', 4);
 const ENV = words('env', 2);

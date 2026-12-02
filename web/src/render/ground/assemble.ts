@@ -9,8 +9,9 @@
  *
  * A family is a pass graph:
  * - world passes draw once per bake context into world-space textures over the height rectangle (`metres` per texel,
- *   256..`maxSide` texels a side, linear filtering, redrawn only when what they read changes); later passes read output N
- *   through sampler `uN` with `uNRect` (and `u<Pass>Rect`) = (x, y, width, 0), e.g. with textureLod;
+ *   256..`maxSide` texels a side, nearest filtering, redrawn only when what they read changes); later passes read output N
+ *   through sampler `uN` with `uNRect` (and `u<Pass>Rect`) = (x, y, width, 0), e.g. with texelFetch and a manual
+ *   bilinear (modules/world.glsl);
  * - tile passes draw per tile; an intermediate tile pass writes its outputs `oN` into pooled scratch targets of the
  *   tile's size, read by later tile passes at the same pixel through sampler `uN` or the generated `tN()`;
  * - the last pass is a tile pass without outputs of its own: it writes the three ground planes (`encodeMaterial`).
@@ -23,7 +24,8 @@ import PLANES from './glsl/planes.glsl?raw';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule } from './module';
 import type { MaterialRecipe } from '../style/spec';
 
-export type GroundTargetFormat = 'rgba8' | 'rgba16f' | 'rgba32ui';
+/** Colour-renderable in core WebGL2 (no EXT_color_buffer_float): float fields are packed with packHalf2x16. */
+export type GroundTargetFormat = 'rgba8' | 'rg32ui' | 'rgba32ui';
 
 export interface GroundOutput {
   name: string;
@@ -140,13 +142,13 @@ export function orderModules(roots: readonly string[], registry: ReadonlyMap<str
 const declares = (code: string, name: string): boolean => new RegExp(`\\b(?:uniform|out)\\b[^;{}]*\\b${name}\\s*;`).test(code);
 const calls = (code: string, name: string): boolean => new RegExp(`\\b${name}\\s*\\(`).test(code);
 
-/** Declarations and the called accessors of an earlier output: world outputs by world position (bilinear for float
- * formats), tile outputs at this pixel. `code` is the pass's stripped modules and main. */
+/** Declarations and the called accessors of an earlier output: world outputs by world position (the reading module
+ * filters), tile outputs at this pixel. `code` is the pass's stripped modules and main. */
 function readAccessor(output: GroundOutput, kind: GroundPass['kind'], code: string): string {
   const name = capital(output.name),
     sampler = outputSampler(output.name),
     rect = `${sampler}Rect`,
-    integer = output.format === 'rgba32ui',
+    integer = output.format !== 'rgba8',
     texel = integer ? 'uvec4' : 'vec4';
   let text = declares(code, sampler) ? '' : `uniform highp ${integer ? 'usampler2D' : 'sampler2D'} ${sampler};\n`;
   if (kind === 'tile') return text + (calls(code, `t${name}`) ? `${texel} t${name}() {\n  return texelFetch(${sampler}, bakePixel(), 0);\n}\n` : '');
@@ -183,7 +185,7 @@ export function assemblePass(family: GroundFamily, index: number): AssembledPass
   const chosen = [...sections].filter(([name]) => wanted.has(name)).map(([, text]) => text);
   const code = stripGlsl([...modules.map(module => module.glsl), pass.main].join('\n'));
   const needsPreamble = inputs.size > 0 || reads.some(read => read.kind === 'world');
-  const declared = final ? PLANES : outputs.map((output, i) => (declares(code, `o${capital(output.name)}`) ? '' : `layout(location = ${i}) out ${output.format === 'rgba32ui' ? 'uvec4' : 'vec4'} o${capital(output.name)};\n`)).join('');
+  const declared = final ? PLANES : outputs.map((output, i) => (declares(code, `o${capital(output.name)}`) ? '' : `layout(location = ${i}) out ${output.format === 'rgba8' ? 'vec4' : 'uvec4'} o${capital(output.name)};\n`)).join('');
   const source = [HEADER, COMMON, declared, needsPreamble ? preamble : '', ...chosen, ...reads.map(read => readAccessor(read.output, read.kind, code)), ...modules.map(module => `// module ${module.name}\n${module.glsl}`), pass.main].join('\n');
   return { family: family.name, pass: pass.name, index, kind: pass.kind, final, outputs, source, modules, inputs, samplers: glslSamplers(source), strippedBytes: glslBytes(source) };
 }

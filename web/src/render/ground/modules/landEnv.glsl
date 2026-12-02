@@ -40,8 +40,9 @@ Environment environment(Site site, float temperature, float rainfall, uint seed,
   vec4 art0 = uClimateArt[0], soilArt = uClimateArt[1], forms = uClimateArt[6];
   float date = uClimateSeason.x, thaw = uClimateSeason.z, rainShift = uClimateSeason.w;
   // World-pass noises with this footprint's pattern fades.
-  float province = worldLithology(world).w;
-  vec3 raw = worldMosaic(world).xyz;
+  vec4 fields = worldEnvironment(world);
+  float province = fields.x;
+  vec3 raw = fields.yzw;
   vec3 scale = vec3(2400.0, 670.0, 900.0);
   vec3 keep = 1.0 - vec3(sm(scale.x * 0.12, scale.x * 0.3, fp), sm(scale.y * 0.12, scale.y * 0.3, fp), sm(scale.z * 0.12, scale.z * 0.3, fp));
   float mosaic = 0.72 * raw.x * keep.x + 0.28 * raw.y * keep.y;

@@ -33,22 +33,22 @@ describe('ground assembler', () => {
       matches: () => false,
       registry,
       passes: [
-        { name: 'fields', kind: 'world', modules: ['climate'], main: 'void main() {}', outputs: [{ name: 'climateField', format: 'rgba16f' }], metres: 64 },
-        { name: 'site', kind: 'tile', modules: ['noise'], main: 'void main() { oLandSite = uvec4(1u); oTone = textureLod(uClimateField, (bakeWorld() - uClimateFieldRect.xy) / uClimateFieldRect.z, 0.0); }', outputs: [{ name: 'landSite', format: 'rgba32ui' }, { name: 'tone', format: 'rgba8' }], reads: ['climateField'] },
+        { name: 'fields', kind: 'world', modules: ['climate'], main: 'void main() {}', outputs: [{ name: 'climateField', format: 'rg32ui' }], metres: 64 },
+        { name: 'site', kind: 'tile', modules: ['noise'], main: 'void main() { oLandSite = uvec4(1u); oTone = vec4(texelFetch(uClimateField, ivec2((bakeWorld() - uClimateFieldRect.xy) / uClimateFieldRect.z), 0)); }', outputs: [{ name: 'landSite', format: 'rgba32ui' }, { name: 'tone', format: 'rgba8' }], reads: ['climateField'] },
         { name: 'surface', kind: 'tile', modules: ['noise'], main: 'void main() { Material m = materialDefault(); m.albedo = vec3(tLandSite().xyz); encodeMaterial(m); }', reads: ['landSite', 'climateField'] },
       ],
     };
     const [world, site, surface] = assembleFamily(family);
-    expect(world.source).toContain('layout(location = 0) out vec4 oClimateField;');
+    expect(world.source).toContain('layout(location = 0) out uvec4 oClimateField;');
     expect(world.source).not.toContain('oPlane0');
     expect(site.source).toContain('layout(location = 0) out uvec4 oLandSite;');
     expect(site.source).toContain('layout(location = 1) out vec4 oTone;');
-    expect(site.source).toContain('uniform highp sampler2D uClimateField;');
+    expect(site.source).toContain('uniform highp usampler2D uClimateField;');
     expect(site.source).toContain('uniform vec4 uClimateFieldRect;');
     expect(surface.samplers).toEqual(['uLandSite', 'uClimateField']);
     expect(surface.source).toContain('uvec4 tLandSite()');
     // A name the code declares itself is not declared again.
-    expect(assemblePass({ ...family, passes: [{ ...family.passes[0], main: 'out vec4 oClimateField; void main() {}' }, family.passes[2]] }, 0).source.match(/oClimateField;/g)).toHaveLength(1);
+    expect(assemblePass({ ...family, passes: [{ ...family.passes[0], main: 'out uvec4 oClimateField; void main() {}' }, family.passes[2]] }, 0).source.match(/oClimateField;/g)).toHaveLength(1);
     expect(surface.source).toContain('void encodeMaterial(Material m)');
   });
 
