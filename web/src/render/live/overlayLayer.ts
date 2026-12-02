@@ -29,6 +29,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   /** Latched until context loss: a replay, program or bake failure leaves the layer on its stand-in. */
   let failed: GpuStageError | undefined;
   let beforeWork = 0;
+  let inkSubmitted = false;
   const diagnostics = createOverlayDiagnostics();
   const retained = createOverlayRegions(raster, host, diagnostics);
   const recording = createOverlayRecording(raster, host, retained, diagnostics);
@@ -103,7 +104,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     isolated: true,
     drape: drape.source,
     failure: () => failed,
-    submittedWork: () => vectorSubmission(gl) !== beforeWork,
+    submittedWork: () => inkSubmitted || vectorSubmission(gl) !== beforeWork,
     ready(frame: LiveFrame): boolean {
       const r = retained.shown;
       // A region keeps showing at any scale while its replacement is made, as long as it was recorded for this pixel
@@ -127,6 +128,8 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       const kx = sx / (r.scale * r.dpr),
         ky = sy / (r.scale * r.dpr),
         far = beyond(kx, SNAPSHOT_RATIO);
+      const fixed = !!host.fixedRaster?.();
+      const directInk = !fixed && !frame.moving && host.ink?.detailReady?.(frame);
       diagnostics.beginDraw();
       for (let i = 0; i < r.parts.length; i++) {
         const b = r.parts[i],
@@ -142,7 +145,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         scissor[2] = b.rect.maxX * sx + tx;
         scissor[3] = b.rect.maxY * sy + ty;
         // Reuse prepared snapshots during motion too; missing or failed bakes still replay the exact suffix.
-        const snapshot = host.fixedRaster?.() || far || frame.moving ? b.snapshot : undefined;
+        const snapshot = fixed || (!directInk && (far || frame.moving)) ? b.snapshot : undefined;
         part.prefix = b.baked;
         part.symbols = b.symbols;
         part.suffix = b.suffix;
@@ -160,7 +163,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       const under = underRegion(r, frame);
       try {
         const parts = under ? beneath(under, r, frame) : r.live;
-        const snapshots = !!host.ink && parts.every(part => part.list === NOTHING && !!part.baked);
+        const snapshots = !directInk && !!host.ink && parts.every(part => part.list === NOTHING && !!part.baked);
         extra.drawCalls = extra.triangles = extra.ms = extra.late = 0;
         extra.clips = extra.ops = extra.fanTriangles = extra.strokeTriangles = extra.spriteTriangles = 0;
         if (host.ink && !snapshots) {
@@ -215,6 +218,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     },
     work(budgetMs: number, frame: LiveFrame | undefined): boolean {
       beforeWork = vectorSubmission(gl);
+      inkSubmitted = false;
       if (!frame || failed || raster.lost || !host.active()) return false;
       const start = host.now();
       recording.track(frame, start);
@@ -241,6 +245,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         fail(error, 'upload');
         more = false;
       } finally {
+        inkSubmitted = host.ink?.submittedWork?.() ?? false;
         resetLiveState(gl, frame.target, frame.width, frame.height);
       }
       refresh();

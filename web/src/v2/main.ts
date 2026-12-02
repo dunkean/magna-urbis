@@ -63,6 +63,7 @@ import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
 import { startJournal } from './deviceJournal';
 import { onDisplayQualityChange } from '../render/displayQuality';
+import { registerMessages } from './i18n';
 
 const state = createPageState();
 const actions = createPageActions(state);

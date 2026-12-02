@@ -1,12 +1,12 @@
 /**
- * Contour lines of the map, retained as a transparent raster plate on the overlay (above the land-use tints and the parchment backdrop that
+ * Contour lines of the map, retained as transparent coverage on the overlay (above the land-use tints and the parchment backdrop that
  * would hide a ground-shader line).
  *
  * The paths come from render/cityContours.ts, computed in a worker; this object holds the look decision, the Canvas
  * strokes and the wait for paths still in the worker. Called by the cartography's semantic hook and by the captures,
  * which await the paths of their scale first.
  */
-import { GROUND_STYLES } from '../../render/style';
+import { GROUND_STYLES, mapDrawing } from '../../render/style';
 import { RecOnlyPath2D } from '../../render/gpu/path';
 import { RecordingCanvas, RecordingContext } from '../../render/gpu/recorder';
 import type { ContourTint, DisplayList } from '../../render/gpu/contract';
@@ -17,10 +17,10 @@ import { effectiveTerrainSettings } from '../terrainSettings';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { contourDrawOf } from '../../render/composition';
 import type { Rect } from '../../render/tileindex';
-import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourPathsReady } from '../../render/cityContours';
+import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourPathsReady, paintFixedContours } from '../../render/cityContours';
 import { CANVAS_MAP_STROKES, mapStrokeWidth } from '../../render/strokes';
 import { countWork } from '../../render/workCount';
-import { contourRaster, contourTint, paintContourRaster, type ContourRaster } from '../../render/contourRaster';
+import { contourRaster, contourRasterSide, contourTint, paintContourRaster, type ContourRaster } from '../../render/contourRaster';
 import type { Contours } from './contract';
 import type { MapState } from './mapState';
 
@@ -187,20 +187,25 @@ export class ContourInk implements Contours {
     const r = this.map.resolved!,
       terrain = this.map.native!,
       mode = contourDrawOf(r.composition.recipe);
-    const paths = cityContourPaths(terrain, look.landform, 0, !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours, undefined, 'fixed', mode.sparse);
-    if (cityContourPathsPending(terrain, look.landform, 0, !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours, 'fixed', mode.sparse)) {
+    const topographic = !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours;
+    const paths = cityContourPaths(terrain, look.landform, 0, topographic, undefined, 'fixed', mode.sparse);
+    if (cityContourPathsPending(terrain, look.landform, 0, topographic, 'fixed', mode.sparse)) {
       this.afterContours(this.contoursReady);
       return null;
     }
     const pal = terrainStyle(r.ground.style, r.palette.colors).palette,
-      plate = contourRaster(terrain, paths, pal, !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours);
-    this.liveTint.rgba = this.tint(pal, mode.opacity).rgba;
+      plate = contourRaster(terrain, paths, pal, topographic),
+      tint = this.tint(pal, mode.opacity).rgba;
+    this.liveTint.rgba = tint;
     if (this.livePlate?.plate !== plate) {
       const canvas = new RecordingCanvas(plate.worldSize, plate.worldSize);
       paintContourRaster(canvas.getContext('2d')!, plate, this.liveTint, 0, 0, plate.worldSize, plate.worldSize);
       this.livePlate = { plate, list: canvas.finish() };
     }
     const source: ContourInkSource = { terrain, list: this.livePlate.list };
+    if ((paths.thin || paths.index) && !mapDrawing({ name: r.palette.mapStyle }).fixedOverlayRaster) {
+      source.detail = { size: plate.worldSize, density: 1 / plate.metresPerTexel, paint: (rect, scale) => paintFixedContours(terrain, look.landform, topographic, mode.sparse, { ...rect, tint, ...contourWidths(pal, scale, topographic) }) };
+    }
     this.liveAppearance = { ...appearance, source };
     return source;
   }
@@ -294,28 +299,34 @@ export class ContourInk implements Contours {
       sc = 1 / mpp;
     const farLight = light && sc < 1;
     const topographic = !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours,
-      mode = contourDrawOf(this.map.resolved!.composition.recipe);
-    if (mode.detail === 'fixed' || topographic) {
+      mode = contourDrawOf(this.map.resolved!.composition.recipe),
+      recording = ctx instanceof RecordingContext,
+      size = this.map.native!.width;
+    const fixed = mode.detail === 'fixed' || topographic;
+    let sets: ContourSet[] | undefined;
+    if (fixed) {
       const paths = cityContourPaths(this.map.native!, look.landform, 0, topographic, undefined, 'fixed', mode.sparse);
       if (cityContourPathsPending(this.map.native!, look.landform, 0, topographic, 'fixed', mode.sparse)) {
         this.afterContours(this.contoursReady);
         return false;
       }
       if (!paths.step) return false;
-      const plate = contourRaster(this.map.native!, paths, pal, topographic),
-        x = Math.max(0, viewport.minX),
-        y = Math.max(0, viewport.minY),
-        w = Math.min(plate.worldSize, viewport.maxX) - x,
-        h = Math.min(plate.worldSize, viewport.maxY) - y;
-      if (!(w > 0 && h > 0)) return false;
-      paintContourRaster(ctx, plate, this.tint(pal, mode.opacity), x, y, w, h);
-      return true;
+      if (recording || ctx.getTransform().a <= contourRasterSide(size) / size) {
+        const plate = contourRaster(this.map.native!, paths, pal, topographic),
+          x = Math.max(0, viewport.minX),
+          y = Math.max(0, viewport.minY),
+          w = Math.min(plate.worldSize, viewport.maxX) - x,
+          h = Math.min(plate.worldSize, viewport.maxY) - y;
+        if (!(w > 0 && h > 0)) return false;
+        paintContourRaster(ctx, plate, this.tint(pal, mode.opacity), x, y, w, h);
+        return true;
+      }
+      sets = [paths];
     }
-    // Legacy zoom-detail looks retain their vector painter; fixed looks only sample their one plate above.
-    const fine = farLight ? undefined : cityFineContours(this.map.native!, look.landform, sc, viewport);
-    let sets = fine?.blocks;
+    // At magnification, fixed looks stroke the same paths at the canvas resolution.
     if (!sets) {
-      sets = [cityContourPaths(this.map.native!, look.landform, sc, topographic, undefined, mode.detail, mode.sparse)].filter(paths => paths.step);
+      const fine = farLight ? undefined : cityFineContours(this.map.native!, look.landform, sc, viewport);
+      sets = fine?.blocks ?? [cityContourPaths(this.map.native!, look.landform, sc, topographic, undefined, mode.detail, mode.sparse)].filter(paths => paths.step);
     }
     if (cityContoursPending(this.map.native)) this.afterContours(this.contoursReady);
     if (!sets.length) return false;
@@ -324,11 +335,9 @@ export class ContourInk implements Contours {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.globalAlpha = pal.contourOpacity * 0.7 * mode.opacity;
-    ctx.lineWidth = mapStrokeWidth(CANVAS_MAP_STROKES.contour, sc, pal.contourThinW ?? 1);
-    const recording = ctx instanceof RecordingContext,
-      size = this.map.native!.width,
-      indexWidth = mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, sc, pal.contourIndexW / 1.6),
-      reach = Math.max(ctx.lineWidth, indexWidth);
+    const { thin, index } = contourWidths(pal, sc, topographic);
+    ctx.lineWidth = thin;
+    const reach = Math.max(thin, index);
     countWork(recording ? 'contour.record' : 'contour.canvas');
     let strokes = 0;
     const stroke = (kind: 'thin' | 'index'): void => {
@@ -340,12 +349,17 @@ export class ContourInk implements Contours {
               strokes++;
             }
     };
-    if (!farLight) stroke('thin');
+    if (fixed || !farLight) stroke('thin');
     ctx.globalAlpha = pal.contourOpacity * mode.opacity;
-    ctx.lineWidth = indexWidth;
+    ctx.lineWidth = index;
     stroke('index');
     countWork('contour.chunksStroked', strokes);
     ctx.restore();
     return true;
   }
+}
+
+function contourWidths(palette: Pick<Parameters<typeof contourRaster>[2], 'contourThinW' | 'contourIndexW'>, scale: number, topographic: boolean): { thin: number; index: number } {
+  const weight = topographic ? 1 / 1.4 : 1;
+  return { thin: mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, (palette.contourThinW ?? 1) * weight), index: mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, (palette.contourIndexW / 1.6) * weight) };
 }

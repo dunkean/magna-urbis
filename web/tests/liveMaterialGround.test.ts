@@ -339,7 +339,7 @@ describe('live material ground', () => {
     spy.mockRestore();
   });
 
-  it('links the default family early, holds its warm-up draws until the generation chain ends, then warms them at once', () => {
+  it('links the default family early, holds its warm-up draws until the generation chain ends, then warms one per slice', () => {
     const { gl, frame, layer, work } = fixture();
     const chain = noteGenerationRun(),
       run = noteGenerationRun();
@@ -356,10 +356,12 @@ describe('live material ground', () => {
     run();
     layer.work!(100, frame);
     expect(prewarmed()).toBe(0);
-    // The chain ended: the next slice at rest warms every pass it has time for, here all of them.
+    // The chain ended: the next slices at rest warm it, one pass each (nobody waits for that look, and a cold compile
+    // can block the page for a second).
     chain();
     layer.work!(100, frame);
-    expect(prewarmed()).toBeGreaterThan(1);
+    expect(prewarmed()).toBe(1);
+    for (let i = 0; i < 100; i++) layer.work!(100, frame);
     expect(baker.warm(PREWARM_FAMILY!)).toBe(true);
   });
 
@@ -413,6 +415,24 @@ describe('live material ground', () => {
     expect(bakeFailed).not.toHaveBeenCalled();
     expect(layer.ready(frame)).toBe(true);
     expect(rootBaked.mock.calls.map(call => call[0])).toEqual([1]);
+  });
+
+  it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {
+    const { frame, layer, work } = fixture();
+    const at = (scale: number): LiveFrame => ({ ...frame, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });
+    const tierAt = (scale: number) => {
+      layer.draw(at(scale));
+      return layer.stats!().tier;
+    };
+    work(at(2.2));
+    // log2(2.2 / 0.5) = 2.14: tier 3.
+    expect(tierAt(2.2)).toBe(3);
+    // 1.93: just under the boundary, tier 3 stays; 1.58: past the hold, tier 2.
+    expect(tierAt(1.9)).toBe(3);
+    expect(tierAt(1.5)).toBe(2);
+    // Zooming in switches at the boundary itself.
+    expect(tierAt(1.9)).toBe(2);
+    expect(tierAt(2.1)).toBe(3);
   });
 
   it('moves roof highlights and slope snow when the scene sun turns', () => {

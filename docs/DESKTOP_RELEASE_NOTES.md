@@ -4,6 +4,8 @@
 - V2 map styles bake their ground on the GPU with small modular shaders and draw it through a shared WebGL2 compositor. Zooming and panning refine the ground as fast as the former GPU renderer, and Satellite now shows full detail about 2 s after the first display, including on Windows browsers that use Direct3D 11. Browsers without usable WebGL2 show a simplified Canvas 2D map with a visible notice.
 - Tilted views keep shaped ground, roads and buildings aligned on GPUs with smaller texture arrays.
 - Parchment and the other hatched paper styles draw their hill hatching across the whole map instead of only part of it.
+- Parchment and Topographic contour lines stay crisp when you zoom in on the top-down map, including on high-density displays.
+- The Appearance menu includes Painted map in English and Carte peinte in French.
 - Underdark rivers follow their channels and bends without painting water bands across cavern floors.
 - Pitched roofs follow the actual walls on diagonal streets and irregular lots. Adjoining wings share roof valleys, and chimneys no longer draw seams across an unbroken slope.
 - Where a lot has room, detached town houses can face the street with their long or short side, with the mix guided by local building traditions.
@@ -20,6 +22,7 @@
 - Open V2 with `?debug=style` to see the active style, submitted layers in drawing order, and available rendering timings.
 - Town generation spends less time fitting parcels, measuring deep blocks and testing routes along the shore.
 - City generation, building previews and render inspection now use V2. The standalone bench pages have been removed.
+- The debug grid gallery groups five views per culture, with filters for map style, season, biome and culture.
 - The original V1 map has dedicated local run and build commands.
 
 - Town planning avoids repeated fits and redraws when a steep or coastal site needs another capacity check.

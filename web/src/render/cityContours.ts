@@ -6,6 +6,7 @@ import { contourSet, CONTOUR_INTERVAL } from './contours';
 import { contourLevels } from '../../../rust/bridge/renderGeometry';
 import { chaikin, simplify, polylineLength } from '../gen/core/geom';
 import { countWork } from './workCount';
+import type { ContourDetailPaint } from './contourDetail';
 
 export interface CityContourPaths {
   step: number;
@@ -181,8 +182,8 @@ interface TypedContourPaths {
   thin: Uint8Array;
   index: Uint8Array;
 }
-export type ContourWorkerRequest = { id: number; landform: string; scale: number; topographic?: boolean; detail?: ContourDetail; sparse?: boolean; fine?: ContourView; terrain?: Pick<TerrainData, 'height' | 'resolution' | 'width' | 'caveMask'> };
-export type ContourWorkerResponse = { id: number; paths?: TypedContourPaths; blocks?: { key: string; thin: Uint8Array; index: Uint8Array }[]; error?: string };
+export type ContourWorkerRequest = { id: number; landform: string; scale: number; topographic?: boolean; detail?: ContourDetail; sparse?: boolean; fine?: ContourView; paint?: ContourDetailPaint; terrain?: Pick<TerrainData, 'height' | 'resolution' | 'width' | 'caveMask'> };
+export type ContourWorkerResponse = { id: number; paths?: TypedContourPaths; blocks?: { key: string; thin: Uint8Array; index: Uint8Array }[]; image?: ImageBitmap; error?: string };
 let warmer: Worker | undefined,
   workerEntry: WeakRef<Entry> | undefined,
   warmId = 0,
@@ -198,6 +199,7 @@ interface ContourJob {
   detail: ContourDetail;
 }
 const warming = new Map<number, ContourJob>();
+const painting = new Map<number, (image: ImageBitmap | undefined) => void>();
 const canQueue = (): boolean => typeof document !== 'undefined' && typeof Worker !== 'undefined' && !workerFailed;
 const decode = new TextDecoder();
 function queueContours(entry: Entry, scale: number, key: string, topographic: boolean, ready?: () => void, fine?: ContourView, background = false, detail: ContourDetail = 'zoom', sparse = false): void {
@@ -232,8 +234,17 @@ function ensureWarmer(): void {
   if (warmer) return;
   warmer = new Worker(new URL('./cityContourWorker.ts', import.meta.url), { type: 'module' });
   warmer.onmessage = ({ data }: MessageEvent<ContourWorkerResponse>) => {
+    const paint = painting.get(data.id);
+    if (paint) {
+      painting.delete(data.id);
+      paint(data.image);
+      return;
+    }
     const job = warming.get(data.id);
-    if (!job) return;
+    if (!job) {
+      data.image?.close();
+      return;
+    }
     warming.delete(data.id);
     job.entry.pending.delete(job.key);
     if (data.paths) {
@@ -293,10 +304,34 @@ function stopWarmer(): void {
   workerEntry = undefined;
   const jobs = [...warming.values()];
   warming.clear();
+  for (const paint of painting.values()) paint(undefined);
+  painting.clear();
   for (const job of jobs) {
     job.entry.pending.delete(job.key);
     for (const ready of job.ready) ready();
   }
+}
+
+/** Use the worker's canonical paths so a zoom never transfers or reparses the map's contour strings on the main thread. */
+export async function paintFixedContours(terrain: TerrainData, landform: string, topographic: boolean, sparse: boolean, paint: ContourDetailPaint): Promise<ImageBitmap | undefined> {
+  if (!canQueue() || typeof OffscreenCanvas === 'undefined') return undefined;
+  const entry = entryOf(terrain, reliefOf(landform));
+  const id = ++warmId;
+  return new Promise(resolve => {
+    try {
+      ensureWarmer();
+      const request: ContourWorkerRequest = { id, landform, scale: 0, topographic, detail: 'fixed', sparse, paint };
+      if (workerEntry?.deref() !== entry) {
+        request.terrain = { height: terrain.height, resolution: terrain.resolution, width: terrain.width, caveMask: terrain.caveMask };
+        workerEntry = new WeakRef(entry);
+      }
+      painting.set(id, resolve);
+      warmer!.postMessage(request);
+    } catch {
+      painting.delete(id);
+      resolve(undefined);
+    }
+  });
 }
 
 /** Contour samples and index levels are retained. Smoothing follows the zoom. */

@@ -306,45 +306,6 @@ describe('V2 city generation and display', () => {
       }
     }
   });
-  it('maps runtime demotion to the light preset and remembers an explicit full-quality return', async () => {
-    vi.resetModules();
-    const stored = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key), setItem: (key: string, value: string) => stored.set(key, value) });
-    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn() });
-    vi.stubGlobal('navigator', { hardwareConcurrency: 16, deviceMemory: 16 });
-    vi.stubGlobal('document', { hidden: false });
-    vi.stubGlobal('requestAnimationFrame', undefined);
-    const quality = await import('../../src/render/displayQuality');
-    let recipe = presetComposition('satellite');
-    recipe.effects.season = 0.8;
-    const original = structuredClone(recipe);
-    const unlisten = quality.onDisplayQualityChange(change => {
-      if (change.reason === 'auto') {
-        recipe = withCompositionQuality(recipe, 'light');
-        quality.setDisplayAppearanceQuality(recipe.quality!);
-      }
-    });
-    try {
-      quality.initializeDisplayQuality();
-      for (let time = 1000; time <= 2100; time += 50) {
-        quality.noteDisplayNavigation(time);
-        quality.noteDisplayFrame(time);
-      }
-      expect(recipe).toEqual({ ...original, preset: 'satellite-light', quality: 'light' });
-      expect([quality.displayQualityFor(true), quality.displayQualityFor(false)]).toEqual(['light', 'full']);
-      recipe = withCompositionQuality(recipe, 'full');
-      quality.setDisplayAppearanceQuality('full');
-      quality.setDisplayQualityPreference('full');
-      expect(recipe).toEqual(original);
-      expect(stored.get(quality.DISPLAY_QUALITY_STORAGE_KEY)).toBe('full');
-      quality.noteDisplayFrame(2200);
-      expect(quality.getDisplayQuality()).toBe('full');
-    } finally {
-      unlisten();
-      quality.setDisplayQualityPreference('full');
-      vi.unstubAllGlobals();
-    }
-  });
   it('keeps the URL quality override above the selected preset and captures above both', async () => {
     for (const override of ['full', 'light'] as const) {
       vi.resetModules();

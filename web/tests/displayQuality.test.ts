@@ -22,18 +22,10 @@ describe('display quality policy', () => {
     expect(q.getDisplayQuality()).toBe('full');
   });
 
-  it('ignores GPU names and slow frames under a policy', async () => {
-    vi.stubGlobal('document', { hidden: false });
+  it('never demotes Auto on its own: Light is only ever chosen', async () => {
     const q = await quality();
-    q.setDisplayQualityPolicy('full');
-    q.initializeDisplayQuality();
-    q.reportDisplayRenderer('Mali-G78');
     expect(q.getDisplayQuality()).toBe('full');
-    for (let i = 0, t = 1000; i <= 20; i++, t += 50) {
-      q.noteDisplayNavigation(t);
-      q.noteDisplayFrame(t);
-    }
-    expect(q.getDisplayQuality()).toBe('full');
+    expect('noteDisplayNavigation' in q || 'initializeDisplayQuality' in q).toBe(false);
   });
 
   it('caps the live pixel ratio', async () => {

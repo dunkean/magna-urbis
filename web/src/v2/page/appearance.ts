@@ -4,12 +4,12 @@
  * Mounted by main.ts after the map client; generation, naming and the inspectors call its refreshes.
  */
 import type { PageActions, PageState } from './contract';
-import { setHTML, insertHTML, setText } from '../i18n';
+import { insertHTML, setText } from '../i18n';
 import { mountSceneControls } from '../sceneControls';
-import { mountRenderControls, currentComposition, writeAppearanceControl, PRESET_OPTIONS } from '../renderControls';
+import { mountRenderControls, currentComposition, writeAppearanceControl } from '../renderControls';
 import { MAP_GPU_LIGHTER_EVENT, MAP_GPU_LIGHTER_MESSAGE } from '../../ui/glContextRecovery';
 import { mountViewLoadingIndicator, watchDisplayPending } from '../viewLoadingIndicator';
-import { $, esc } from './dom';
+import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 
 export function createAppearanceActions(state: PageState, actions: PageActions) {
@@ -134,7 +134,4 @@ export function mountAppearanceControls(state: PageState, actions: PageActions):
 
   // A map GPU loss recovered in place, in the light profile (glContextRecovery.ts): say so once.
   window.addEventListener(MAP_GPU_LIGHTER_EVENT, () => actions.toast(MAP_GPU_LIGHTER_MESSAGE, true));
-
-  // The top-bar selector is the preset select of the render panel; 'custom' is shown but cannot be picked.
-  setHTML($('#map-style'), PRESET_OPTIONS.map(o => `<option value="${o.value}"${o.value === 'custom' ? ' disabled' : ''}>${esc(o.label)}</option>`).join(''));
 }

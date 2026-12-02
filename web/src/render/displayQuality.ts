@@ -1,17 +1,18 @@
 /**
- * Live recipe quality, browser fallback and URL override. Captures always stay full.
+ * Live recipe quality and URL override. Captures always stay full.
  * Light is a flat cartographic display, at every zoom: palette + hillshade instead of procedural ground/crowns,
  * flat fills and essential network/contour/field lines instead of washes, hatches, furrows or individual plants.
  * Roof-coloured town footprints (tilted boxes), no texture/grain or modelled trees; text keeps its full settings.
  * Half-density ground tiers, no finer-tier prefetch and no MSAA keep fill rate and retained work bounded.
  * Recipes retain their full choices so switching quality and exporting never destroys style customizations.
- * The page's performance level may set a policy: Auto then resolves to it, and neither the static hints nor the
- * runtime probe demote.
+ * Light is only ever chosen: by the user, a light preset, or the page's performance level. Nothing measures the page
+ * and demotes it on its own (a cold shader compile once read as "slow" and silently degraded capable machines).
  */
 export const DISPLAY_QUALITIES = ['auto', 'full', 'light'] as const;
 export type DisplayQuality = (typeof DISPLAY_QUALITIES)[number];
 export type ResolvedDisplayQuality = Exclude<DisplayQuality, 'auto'>;
 export const DISPLAY_QUALITY_STORAGE_KEY = 'magna-urbis-display-quality';
+/** 'auto': the page's performance level changed the policy. */
 type Change = { quality: ResolvedDisplayQuality; reason: 'auto' | 'preference' | 'appearance' };
 const listeners = new Set<(change: Change) => void>();
 const valid = (value: unknown): value is DisplayQuality => DISPLAY_QUALITIES.includes(value as DisplayQuality);
@@ -27,35 +28,15 @@ let preference: DisplayQuality = valid(stored) ? stored : 'auto';
 let appearanceQuality: ResolvedDisplayQuality = 'full';
 let policy: ResolvedDisplayQuality | undefined,
   pixelRatioCap = Infinity;
-let demoted = false,
-  initialized = false,
-  started = false,
-  rendererName = '',
-  probeUntil = 0,
-  longTasks = 0;
-try {
-  demoted = globalThis.sessionStorage?.getItem(`${DISPLAY_QUALITY_STORAGE_KEY}-demoted`) === '1';
-} catch {
-  /* Session storage is optional. */
-}
-let observer: PerformanceObserver | undefined, probeTimer: ReturnType<typeof setTimeout> | undefined;
-let probeFrame: number | undefined;
-let previousFrame = 0,
-  previousNavigation = 0,
-  slowFrames = 0,
-  frameCount = 0;
-
 export const getDisplayQualityPreference = (): DisplayQuality => (override as DisplayQuality | null) ?? preference;
 export const getDisplayQuality = (): ResolvedDisplayQuality => displayQualityForAppearance(appearanceQuality);
 export function displayQualityForAppearance(quality: ResolvedDisplayQuality): ResolvedDisplayQuality {
   if (override) return override as ResolvedDisplayQuality;
   if (quality === 'light') return 'light';
   const choice = getDisplayQualityPreference();
-  return choice !== 'auto' ? choice : (policy ?? (demoted ? 'light' : 'full'));
+  return choice !== 'auto' ? choice : (policy ?? 'full');
 }
-/** The probe measures while the hints decide Auto: a policy decides in their place. */
-const probing = (): boolean => getDisplayQualityPreference() === 'auto' && policy === undefined && !demoted;
-/** Quality chosen by the page's performance level; undefined restores the hint/probe automatic quality. */
+/** Quality chosen by the page's performance level; undefined restores Full for Auto. */
 export function setDisplayQualityPolicy(quality: ResolvedDisplayQuality | undefined): void {
   if (policy === quality) return;
   const before = getDisplayQuality();
@@ -88,46 +69,6 @@ function emit(reason: Change['reason']): void {
   const change = { quality: getDisplayQuality(), reason };
   for (const listener of listeners) listener(change);
 }
-function stopProbe(): void {
-  observer?.disconnect();
-  observer = undefined;
-  clearTimeout(probeTimer);
-  probeTimer = undefined;
-  if (probeFrame !== undefined) cancelAnimationFrame(probeFrame);
-  probeFrame = undefined;
-}
-function stepDown(): void {
-  if (policy !== undefined || demoted || appearanceQuality === 'light' || getDisplayQualityPreference() !== 'auto') return;
-  demoted = true;
-  try {
-    globalThis.sessionStorage?.setItem(`${DISPLAY_QUALITY_STORAGE_KEY}-demoted`, '1');
-  } catch {
-    /* Keep the in-memory latch. */
-  }
-  stopProbe();
-  emit('auto');
-}
-function staticHints(): void {
-  if (typeof navigator === 'undefined' || policy !== undefined) return;
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  const smallCpu = navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 8 && memory !== undefined && memory <= 8;
-  const integrated = /intel.*(?:uhd|iris)|(?:amd\s+)?radeon(?:\(tm\))?\s+(?:graphics|7\d0m)|apple\s+m[12](?!\d|\s+(?:pro|max|ultra))|mali|adreno|swiftshader|llvmpipe|software/i.test(rendererName);
-  const discrete = /nvidia|geforce|quadro|radeon.*(?:\brx\b|\bpro\b)|intel.*arc/i.test(rendererName);
-  const pixels = typeof window === 'undefined' ? 0 : window.innerWidth * window.innerHeight * (window.devicePixelRatio || 1) ** 2;
-  if (integrated || smallCpu || (pixels >= 4_000_000 && !discrete)) stepDown();
-}
-/** Feed the existing map context's debug name; no extra WebGL context or shader compilation. */
-export function reportDisplayRenderer(name: string): void {
-  rendererName = name;
-  if (initialized) staticHints();
-}
-/** Static hints apply on the first live display, before the navigation-only runtime probe starts. */
-export function initializeDisplayQuality(): void {
-  if (initialized) return;
-  initialized = true;
-  if (demoted && getDisplayQualityPreference() === 'auto') emit('auto');
-  else staticHints();
-}
 export function setDisplayQualityPreference(choice: DisplayQuality): void {
   override = null;
   preference = choice;
@@ -146,61 +87,5 @@ export function setDisplayQualityPreference(choice: DisplayQuality): void {
       /* Sandboxed hosts may disallow history changes. */
     }
   }
-  if (choice !== 'auto') stopProbe();
-  else if (initialized) staticHints();
   emit('preference');
-}
-/** A long task starting this long after the last view change is no longer the navigation's (the settle repaint runs at ~160 ms). */
-const NAVIGATION_TASK_MS = 600;
-/** Called only when the live camera changes, so loading/generation before navigation is excluded. */
-export function noteDisplayNavigation(time = performance.now()): void {
-  previousNavigation = time;
-  if (started) return;
-  started = true;
-  probeUntil = time + 30_000;
-  staticHints();
-  if (!probing()) return;
-  if (typeof PerformanceObserver !== 'undefined') {
-    try {
-      observer = new PerformanceObserver(list => {
-        if (performance.now() > probeUntil) {
-          stopProbe();
-          return;
-        }
-        // Only tasks caused by navigation (the move itself or its settle repaint) count: a style switch, a generation
-        // or opening 3D during the probe window says nothing about whether the map can be navigated.
-        for (const entry of list.getEntries()) {
-          const sinceMove = entry.startTime - previousNavigation;
-          if (entry.startTime < time || sinceMove < -50 || sinceMove > NAVIGATION_TASK_MS) continue;
-          if (entry.duration > 1000 || (entry.duration > 250 && ++longTasks >= 3)) {
-            stepDown();
-            break;
-          }
-        }
-      });
-      observer.observe({ type: 'longtask', buffered: false });
-    } catch {
-      observer = undefined;
-    }
-  }
-  probeTimer = setTimeout(stopProbe, 30_000);
-  if (typeof requestAnimationFrame === 'function') {
-    const sample = (stamp: number): void => {
-      probeFrame = undefined;
-      noteDisplayFrame(stamp);
-      if (stamp < probeUntil && probing()) probeFrame = requestAnimationFrame(sample);
-    };
-    probeFrame = requestAnimationFrame(sample);
-  }
-}
-/** Cheap fallback: sample only consecutive navigation frames, never idle or background gaps. */
-export function noteDisplayFrame(time = performance.now()): void {
-  if (!started || time > probeUntil || !probing()) return;
-  const gap = time - previousFrame;
-  if (typeof document !== 'undefined' && !document.hidden && time - previousNavigation < 200 && gap > 0 && gap < 250) {
-    frameCount++;
-    if (gap > 40) slowFrames++;
-    if (frameCount >= 20 && slowFrames >= 12) stepDown();
-  }
-  previousFrame = time;
 }

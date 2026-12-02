@@ -1,5 +1,5 @@
 /** Optional layer probes used by groundLayer, buildingsLayer and treesLayer. Owns observational counters and coarse-tile history; rendering and work decisions never read them. */
-import type { LiveLayerStats } from './contract';
+import type { LiveFrame, LiveLayerStats } from './contract';
 
 /** Committed browser probes use ?test=1. Console callers can opt in before creating a layer with __muLayerDiagnostics. */
 export function layerDiagnosticsEnabled(): boolean {
@@ -28,6 +28,44 @@ export class GroundDiagnostics {
     this.stats.otherTier = otherTier;
     this.stats.drapeOtherTier = drapeOtherTier;
   }
+  /** A refinement tile was baked for `frame`: logged in `globalThis.__muGroundBakes` (the last 256, oldest first) with
+   * where its centre lies on that frame's screen (x, y in -1..1; `behind` when it is behind the eye of a tilted frame),
+   * to check that the view's tiles come first. The centre is taken at the height of the camera target. */
+  baked(tier: number, ix: number, iy: number, mapSize: number, frame: LiveFrame | undefined): void {
+    const log = ((globalThis as { __muGroundBakes?: GroundBake[] }).__muGroundBakes ??= []);
+    const span = mapSize / 2 ** tier,
+      x = (ix + 0.5) * span,
+      y = (iy + 0.5) * span;
+    let sx = NaN,
+      sy = NaN,
+      behind = false;
+    if (frame?.camera.tilted) {
+      const m = frame.camera.targetViewProjection,
+        t = frame.camera.target,
+        rx = x - t[0],
+        ry = y - t[1];
+      const w = m[3] * rx + m[7] * ry + m[15];
+      sx = (m[0] * rx + m[4] * ry + m[12]) / w;
+      sy = (m[1] * rx + m[5] * ry + m[13]) / w;
+      behind = w <= 0;
+    } else if (frame) {
+      const m = frame.worldToClip;
+      sx = m[0] * x + m[3] * y + m[6];
+      sy = m[1] * x + m[4] * y + m[7];
+    }
+    log.push({ tier, ix, iy, sx: Math.round(sx * 100) / 100, sy: Math.round(sy * 100) / 100, behind, at: Math.round(performance.now()) });
+    if (log.length > 256) log.splice(0, log.length - 256);
+  }
+}
+
+export interface GroundBake {
+  tier: number;
+  ix: number;
+  iy: number;
+  sx: number;
+  sy: number;
+  behind: boolean;
+  at: number;
 }
 
 export class BuildingDiagnostics {

@@ -2,17 +2,17 @@
  * The V2 page shell: header, workbench bar, sidebar, map area and dialogs, written into #app once by main.ts before any
  * control mounts. The ids and data attributes here are the page's contract with its modules, tests and shot scripts.
  */
-import { setHTML, LANGUAGES } from '../i18n';
+import { registerMessages, setHTML, LANGUAGES } from '../i18n';
 import logo from '../../ui/assets/logo-magna-urbis.png';
 import { CULTURE_LABELS } from '../../gen/options';
-import { STYLE_LIST } from '../../render/styles';
 import { EXPORT_LAYER_NAMES } from '../../render/exportLayers';
 import { groundVariants, isHiddenPreset } from '../../render/composition';
-import { STYLE_ENTRIES, variantLabel } from '../../ui/compositionControls';
+import { compositionMessages, PRESET_OPTIONS, STYLE_ENTRIES, variantLabel } from '../../ui/compositionControls';
 import { desktopReleasesUrl } from '../desktopUpdates';
-import { $, icon, field, tri, wallStyles, layerNames } from './dom';
+import { $, esc, icon, field, tri, wallStyles, layerNames } from './dom';
 
 export function mountPageShell(localEdition: boolean): void {
+  registerMessages(compositionMessages);
   setHTML(
     $('#app'),
     `
@@ -24,7 +24,7 @@ export function mountPageShell(localEdition: boolean): void {
   <div class="header-tools"><span class="edition">${localEdition ? 'Desktop / local edition' : 'Web edition'}</span><label class="language-control header-language"><select id="language-select" aria-label="Interface language">${LANGUAGES.map(item => `<option value="${item.code}" data-l10n-keep>${item.name}</option>`).join('')}</select></label><button id="hardware-open" title="Settings, engines and activity">${icon('settings-gear', 20)} <span class="status-dot" id="hardware-led"></span> <span id="hardware-caption">Settings</span></button></div>
 </header>
 <section class="workbench-bar" aria-label="Scene and editing tools">
-  <div class="view-strip"><div class="style-control"><label class="strip-label" for="map-style">Appearance</label><select id="map-style" aria-label="Map style">${STYLE_LIST.map(s => `<option value="${s.id}">${s.label}</option>`).join('')}</select></div><div id="scene-controls" class="scene-controls"></div></div>
+  <div class="view-strip"><div class="style-control"><label class="strip-label" for="map-style">Appearance</label><select id="map-style" aria-label="Map style">${PRESET_OPTIONS.map(o => `<option value="${esc(o.value)}"${o.value === 'custom' ? ' disabled' : ''}>${esc(o.label)}</option>`).join('')}</select></div><div id="scene-controls" class="scene-controls"></div></div>
   <nav class="header-menu" id="header-menu" aria-label="Map tools"><span class="strip-label">Edit map</span><button id="edit-navigate" type="button" aria-pressed="true">Navigate</button><label class="inspector-mode"><input id="inspect-mode" type="checkbox"><span>Select on map</span></label><div id="network-tool-slot"></div><button id="rivers-open" type="button" aria-pressed="false">Rivers</button><button id="labels-open" type="button" aria-pressed="false">Names & labels</button><span class="tool-spacer"></span><output id="active-tool" aria-live="polite">Navigate</output><button id="edit-done" type="button" hidden>Finish editing</button></nav>
 </section>
 <button class="mobile-toggle" id="mobile-toggle" aria-expanded="false" aria-controls="sidebar">☰ Workshop</button>

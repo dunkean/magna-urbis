@@ -1,6 +1,6 @@
 /** Map presentation, camera motion, and compositor readback. */
 import { noteFallbackFrame } from '../../render/live/liveStats';
-import { initializeDisplayQuality, noteDisplayNavigation, onDisplayQualityChange } from '../../render/displayQuality';
+import { onDisplayQualityChange } from '../../render/displayQuality';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
@@ -67,7 +67,6 @@ export class MapView implements AppearanceListener, ViewStatus {
     if (handheldDevice() && document.hidden) return;
     const map = this.map;
     // A failed program is reported by settled()/exactReady() (the appearance status); the view keeps its picture.
-    initializeDisplayQuality();
     if (map.preparing) return;
     if (this.captured) {
       if (sameFrame(this.captured, view, w, h, dpr)) return;
@@ -75,9 +74,6 @@ export class MapView implements AppearanceListener, ViewStatus {
     }
     const now = performance.now(),
       moved = this.motion.note(view, w, h, dpr, now);
-    if (moved) {
-      noteDisplayNavigation();
-    }
     const blocked = this.composed.blocked(view, w, h, dpr);
     map.stats.live = blocked ?? 'compositor';
     if (!blocked) {

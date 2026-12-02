@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as i18n from '../src/v2/i18n';
 import { resolveLanguage, translate } from '../src/v2/i18n';
 import { interfaceEnglish, interfaceFrench } from '../src/v2/interfaceMessages';
 import { CULTURE_LABELS } from '../src/gen/options';
+import { mountPageShell } from '../src/v2/page/elements';
 
 describe('V2 language preference and UI copy', () => {
   it('uses English by default and accepts only the supported explicit preferences', () => {
@@ -17,6 +19,22 @@ describe('V2 language preference and UI copy', () => {
     expect(translate('  Relief et hydrologie réutilisés  ', 'en')).toBe('  Terrain and hydrology reused  ');
     expect(translate('nativeRequestId', 'fr')).toBe('nativeRequestId');
     expect(translate('european-organic', 'fr')).toBe('european-organic');
+  });
+  it('lists Painted map in the first style menu and registers both labels', () => {
+    const markup = vi.spyOn(i18n, 'setHTML').mockImplementation(() => {});
+    vi.stubGlobal('document', { querySelector: () => ({}) });
+    try {
+      mountPageShell(false);
+      const menu = markup.mock.calls[0][1].match(/<select id="map-style"[^>]*>(.*?)<\/select>/s)?.[1];
+      expect(menu).toContain('<option value="painted-map">Painted map</option>');
+      expect(menu).toContain('<option value="custom" disabled>');
+      expect(menu).not.toContain('value="illustration"');
+      expect(translate('Painted map', 'en')).toBe('Painted map');
+      expect(translate('Painted map', 'fr')).toBe('Carte peinte');
+    } finally {
+      markup.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
   it('covers every existing English culture label in the French UI while preserving original IDs', () => {
     for (const [id, label] of CULTURE_LABELS) {
