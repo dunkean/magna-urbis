@@ -23,6 +23,25 @@ if (!isAbsolute(binary) || !existsSync(binary)) throw new Error(`Desktop binary 
 const timeout = Number(args.timeout ?? 30000);
 if (!Number.isSafeInteger(timeout) || timeout < 1000) throw new Error('Timeout must be an integer of at least 1000 ms');
 const sleep = ms => new Promise(resolveSleep => setTimeout(resolveSleep, ms));
+function waitForWindow(pid) {
+  // The hidden Vulkan check can close its browser process before the app shows a window.
+  const command = `
+    $app = [Diagnostics.Process]::GetProcessById(${pid})
+    $until = [DateTime]::UtcNow.AddMilliseconds(${timeout})
+    do {
+      $app.Refresh()
+      if ($app.HasExited) { exit 1 }
+      if ($app.MainWindowTitle -eq 'Magna Urbis V2') { exit 0 }
+      Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $until)
+    exit 1
+  `;
+  const watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, stdio: 'ignore' });
+  return new Promise((resolve, reject) => {
+    watcher.once('error', reject);
+    watcher.once('exit', code => code === 0 ? resolve() : reject(new Error('Desktop window did not appear')));
+  });
+}
 async function freePort() {
   const server = createServer();
   await new Promise((resolveListen, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolveListen));
@@ -57,6 +76,7 @@ const checks = {};
 try {
   child = spawn(binary, [], { cwd: dirname(binary), env, windowsHide: true, stdio: 'ignore' });
   const spawnError = new Promise((_, reject) => child.once('error', reject));
+  await Promise.race([spawnError, waitForWindow(child.pid)]);
   await Promise.race([
     spawnError,
     waitFor('WebView2 debugging endpoint', async () => {

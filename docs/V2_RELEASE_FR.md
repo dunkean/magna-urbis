@@ -21,6 +21,16 @@ installation système mais conserve données, réglages et caches dans le profil
 Windows (`%LOCALAPPDATA%\MagnaUrbis`), comme la version installée. Python, CUDA,
 les modèles IA et les dépendances d'illustration restent facultatifs et séparés.
 
+Sous Windows, l’application demande à WebView2 d’utiliser ANGLE Vulkan pour
+accélérer la compilation des shaders du sol. Elle vérifie le moteur WebGL2 au
+démarrage. Si Vulkan matériel est indisponible, elle rouvre WebView2 avec son
+moteur par défaut (généralement Direct3D 11), dans le même profil. Le fichier
+`webview2-default-backend` mémorise ce choix dans le dossier utilisateur WebView2
+(`%LOCALAPPDATA%\community.magna-urbis.v2.desktop`). Pour réessayer Vulkan après
+une mise à jour des pilotes ou de WebView2, fermer l’application et supprimer
+ce fichier. Le diagnostic `?debug=display` affiche le moteur actif. La version
+web, WebKitGTK sous Linux et WKWebView sous macOS gardent leurs réglages par défaut.
+
 Le panneau **Modules facultatifs pour ordinateur** permet de configurer un Python
 existant ou de demander une installation assistée séparée pour le terrain et
 l'illustration, puis de vérifier et démarrer les services. `uv` 0.13.6 est intégré ;

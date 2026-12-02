@@ -7,13 +7,15 @@ Les sources des deux versions restent dans `dunkean/magna-urbis`.
 | V2 | https://magna-urbis.org/ | `dunkean/magna-urbis` | `gh-pages` |
 | V1 | https://v1.magna-urbis.org/ | `dunkean/magna-urbis-v1` | `gh-pages` |
 | Expérimentale | https://magna-urbis.org/next/ | `dunkean/magna-urbis` | `gh-pages`, dossier `next/` |
+| Test | https://magna-urbis.org/test/ | `dunkean/magna-urbis` | `gh-pages`, dossier `test/` |
 
-La version expérimentale est l’application V2 construite depuis le `HEAD`
-committé du checkout où l’on lance la commande, quelle que soit sa branche :
-`node scripts/deploy_site.mjs next`. Elle ne remplace que le dossier `next/`,
-et une publication V2 le conserve. Elle partage le worktree `publish-v2`, donc
-sa cible Rust et ses paquets WASM. Même origine que la V2 : le cache des modèles
-neuronaux et le stockage local du navigateur sont partagés entre les deux.
+Les cibles `next` et `test` construisent chacune l’application V2 à partir du
+`HEAD` committé du checkout courant, quelle que soit sa branche. Les commandes
+`node scripts/deploy_site.mjs next` et `node scripts/deploy_site.mjs test`
+remplacent chacune leur propre dossier. Une publication V2 à la racine conserve
+`next/` et `test/`. Les trois cibles partagent le worktree `publish-v2`, sa cible
+Rust et ses paquets WASM. Elles ont aussi la même origine dans le navigateur,
+où elles partagent le cache des modèles neuronaux et le stockage local.
 
 `www.magna-urbis.org` redirige vers le domaine principal. Les domaines sont
 configurés dans Settings → Pages de chaque dépôt, avec HTTPS imposé.
@@ -134,8 +136,8 @@ puis le choix par défaut du navigateur ; elle ne contourne pas les blocages du 
 
 Les identifiants Git doivent permettre de pousser vers le dépôt concerné.
 Le fichier `CNAME`, `.nojekyll`, les licences et la révision de source sont
-inclus dans la publication. La galerie et la documentation déjà publiées
-sont conservées ; les fichiers générés de l'application sont remplacés.
+inclus dans la publication. La publication à la racine conserve la galerie,
+la documentation et les dossiers `next/` et `test/` déjà publiés.
 Les publications ne réécrivent pas l'historique de la branche `gh-pages`.
 
 Le script `deploy_gallery.sh` continue de publier la galerie sur

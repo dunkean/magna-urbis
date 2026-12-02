@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- On Windows desktop, Vulkan speeds up map shader compilation where supported. The app switches to the default graphics backend if Vulkan is unavailable.
 - V2 map styles bake their ground on the GPU with small modular shaders and draw it through a shared WebGL2 compositor. Zooming and panning refine the ground as fast as the former GPU renderer, and Satellite now shows full detail about 2 s after the first display, including on Windows browsers that use Direct3D 11. Browsers without usable WebGL2 show a simplified Canvas 2D map with a visible notice.
 - Parchment and the other hatched paper styles draw their hill hatching across the whole map instead of only part of it.
 - Pitched roofs follow the actual walls on diagonal streets and irregular lots. Adjoining wings share roof valleys, and chimneys no longer draw seams across an unbroken slope.

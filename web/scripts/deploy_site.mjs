@@ -1,4 +1,4 @@
-/** Publish a committed source snapshot: V1 or V2 on their custom domains, or the experimental `next` build at magna-urbis.org/next/. */
+/** Publish a committed source snapshot to V1, V2, or a V2 preview folder. */
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,18 +6,19 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageNeuralPublication } from './neural_publication.mjs';
 
-const version = process.argv[2] ?? 'v2';
-if (!['v1', 'v2', 'next'].includes(version)) throw new Error('Usage: node scripts/deploy_site.mjs v1|v2|next');
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-// `next` is the V2 app built from any committed HEAD (a work branch), published in the `next/`
-// folder of the V2 site: it replaces only that folder, and a V2 publication keeps it.
+// Preview targets publish V2 from any committed HEAD and replace only their own folder.
 const targets = {
   v1: { repository: 'https://github.com/dunkean/magna-urbis-v1.git', domain: 'v1.magna-urbis.org', output: 'dist', folder: '' },
   v2: { repository: 'https://github.com/dunkean/magna-urbis.git', domain: 'magna-urbis.org', output: 'dist-v2', folder: '' },
   next: { repository: 'https://github.com/dunkean/magna-urbis.git', domain: 'magna-urbis.org', output: 'dist-v2', folder: 'next' },
+  test: { repository: 'https://github.com/dunkean/magna-urbis.git', domain: 'magna-urbis.org', output: 'dist-v2', folder: 'test' },
 };
+const version = process.argv[2] ?? 'v2';
+if (!Object.hasOwn(targets, version)) throw new Error(`Usage: node scripts/deploy_site.mjs ${Object.keys(targets).join('|')}`);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
+const preserved = new Set(['.git', 'gallery', 'scientific', ...Object.values(targets).map(({ folder }) => folder).filter(Boolean)]);
 /** Days a hashed asset of an earlier build stays published, for pages opened before a publication. */
 const ASSET_RETENTION_DAYS = 3;
 function run(command, args, cwd = root, capture = false) {
@@ -42,7 +43,7 @@ const temporary = mkdtempSync(join(temporaryRoot, 'magna-urbis-publish-'));
 // One persistent worktree per site, beside the checkout: it is reset to the published commit
 // each time, but keeps node_modules, the Rust target and the built WASM packages between runs,
 // so a publication rebuilds only what the commit changed. `--fresh` rebuilds everything.
-// `next` shares the V2 worktree: it builds the same app, so its Rust target and packages are reused.
+// The previews share the V2 worktree and reuse its Rust target and packages.
 const source = resolve(root, '..', '_worktrees', `publish-${app}`),
   clone = join(temporary, 'site'),
   site = join(clone, target.folder);
@@ -114,9 +115,9 @@ try {
     retained[name] = since;
     renameSync(join(site, 'assets', name), join(retainedDir, name));
   }
-  // Preserve the separately published gallery, documentation and experimental build.
+  // Preserve the separately published gallery, documentation and preview folders.
   for (const entry of readdirSync(site)) {
-    if (['.git', 'gallery', 'scientific', 'next'].includes(entry)) continue;
+    if (preserved.has(entry)) continue;
     const path = resolve(site, entry);
     if (dirname(path) !== resolve(site)) throw new Error('Unexpected publication path');
     rmSync(path, { recursive: true, force: true });

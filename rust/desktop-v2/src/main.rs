@@ -10,6 +10,10 @@ mod modules;
 mod updates;
 mod neural;
 mod graphics;
+#[cfg(windows)]
+mod windows_webview;
+
+const APP_TITLE: &str = "Magna Urbis V2";
 
 /// Own only processes started by this window. Reused services outlive it.
 struct Services(Mutex<Vec<Child>>);
@@ -102,6 +106,8 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment]);
     builder
     .on_window_event(|window, event| {
+        #[cfg(windows)]
+        if windows_webview::is_reopening(window.app_handle()) { return; }
         if matches!(event, tauri::WindowEvent::Destroyed) {
             if let Some(services) = window.try_state::<Services>() { services.stop(); }
         }
@@ -121,20 +127,32 @@ fn main() {
         let url = format!("v2.html?profile=local&localServer=http%3A%2F%2F127.0.0.1%3A{port}");
         #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
         let url = if smoke_mode() { format!("{url}&test=1&renderer=webgl&quality=full&lang=en") } else { url };
-        let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()));
-        // Use the existing identifier-based profile for both maintained Windows distributions.
         #[cfg(windows)]
-        let window = window.data_directory(app.path().app_local_data_dir()?);
-        #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
-        let window = if smoke_mode() { window.incognito(true).initialization_script(include_str!("smoke_macos.js")) } else { window };
-        window
-            .title("Magna Urbis V2").inner_size(1440.0, 960.0).min_inner_size(800.0, 600.0).build()?;
+        windows_webview::open(app.handle(), url)?;
+        #[cfg(not(windows))]
+        {
+            let window = main_window(app.handle(), &url);
+            #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
+            let window = if smoke_mode() { window.incognito(true).initialization_script(include_str!("smoke_macos.js")) } else { window };
+            window.build()?;
+        }
         Ok(())
     }).build(tauri::generate_context!()).expect("Magna Urbis V2 n’a pas pu démarrer")
     .run(|app, event| {
+        #[cfg(windows)]
+        if let tauri::RunEvent::ExitRequested { code: None, ref api, .. } = event
+            && windows_webview::is_reopening(app) {
+            api.prevent_exit();
+            return;
+        }
         // Tauri can exit without dropping managed state or delivering Destroyed.
         if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
             if let Some(services) = app.try_state::<Services>() { services.stop(); }
         }
     });
+}
+
+fn main_window<'a>(app: &'a tauri::AppHandle, url: &str) -> WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+        .title(APP_TITLE).inner_size(1440.0, 960.0).min_inner_size(800.0, 600.0)
 }

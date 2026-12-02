@@ -63,4 +63,13 @@ The Windows installer embeds the offline WebView2 installer. The portable ZIP re
 
 Both Windows packages use the same WebView2 user data folder at `%LOCALAPPDATA%\community.magna-urbis.v2.desktop`. Keep this identifier and path stable across releases to retain the ANGLE and Dawn caches. V2 shows **Preparing graphics** while it links missing default terrain programs in idle time. It records each completed program in the WebView2 profile by backend and display quality. The app, WebView2, installed driver versions and active adapter identify the cache.
 
+On Windows, the app requests ANGLE Vulkan in WebView2 to compile the map's
+ground shaders faster. Startup checks the active WebGL2 renderer. If hardware
+Vulkan is unavailable, the app reopens WebView2 with its default backend
+(usually Direct3D 11), using the same profile. The file
+`webview2-default-backend` in the WebView2 user data folder remembers this
+choice. Close the app and remove the file to retry Vulkan after updating the
+driver or WebView2. Check the active renderer with `?debug=display`. The web
+app, WebKitGTK on Linux and WKWebView on macOS use their platform defaults.
+
 When qualifying Windows, check that preparation starts with a fresh WebView2 profile, waits during foreground renders, resumes unfinished programs after an interruption and skips a completed sweep on reopen. Repeat after an upgrade and after switching display quality and backend. Software graphics and WebGL2 without parallel shader compile support skip preparation.
