@@ -13,8 +13,8 @@ void main() {
   m.height = height;
   m.normal = normalize(vec3(-gradient * 0.47, 1.0));
   if (inside) {
-    float mottle = paintPigment(at, vec2(205.0), 41u, fp), bloom = paintPigment(at, vec2(58.0), 85u, fp);
-    float grain = uPaintShape.x * paintPigment(at, vec2(5.0), 106u, fp);
+    float mottle = paintMottle(at, fp), bloom = paintBloom(at, fp);
+    float grain = uPaintShape.x * paintGrain(at, fp);
     if (beach < 0.98 && uPaintRows.z > 0.0 && mHasForestField() && beach < 0.66) {
       uvec4 c = tPcover0();
       paintTrees(m, at, fp, mottle, edge, vec3(uintBitsToFloat(c.x), uintBitsToFloat(c.y), uintBitsToFloat(c.z)), (c.w >> 18 & 1u) != 0u, c.w & 0x3ffffu);

@@ -130,7 +130,7 @@ vec3 paperScallopPaint(PaperMark m, vec3 color, vec2 world, float fp, float visi
   color = paperMix(color, m.fill, visible * 0.96 * body);
   color = paperMix(color, dark, visible * 0.57 * body * paperLobe(q, radius, edge, 0.82, vec2(0.14, 0.16)));
   color = paperMix(color, light, visible * (needle ? 0.5 : 0.82) * body * paperLobe(q, radius, edge, 0.60, vec2(-0.19, -0.19)));
-  if (uPaperSeason.z > 0.0) color = paperMix(color, vec3(0.96, 0.965, 0.95), visible * 0.8 * uPaperSeason.z * body * paperLobe(q, radius, edge, 0.7, vec2(-0.15, -0.17)));
+  if (uPaperSeason.z > 0.0) color = paperMix(color, uPaperScallops_snow, visible * 0.8 * uPaperSeason.z * body * paperLobe(q, radius, edge, 0.7, vec2(-0.15, -0.17)));
   if (needle) {
     color = paperMix(color, dark, visible * 0.6 * paperLobe(q, radius, edge, 0.30, vec2(0.03, 0.04)));
   } else {

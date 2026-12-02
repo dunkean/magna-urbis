@@ -14,15 +14,15 @@ struct PaintedGround {
 float paintGrassStrokes(vec2 at, float bloom, float fp) {
   float pigment = 0.0;
   for (int i = 0; i < 6 + uLoopZero; i++) {
-    float size = i == 0 ? 2.8 : i == 1 ? 11.0 : i == 2 ? 43.0 : i == 3 ? 168.0 : i == 4 ? 650.0 : 2500.0;
+    float size = uPaintedStrokes_wavelengths[i];
     vec2 axis = i == 0 ? vec2(0.93, 0.37) : i == 1 ? vec2(0.78, -0.63) : i == 2 ? vec2(0.56, 0.83) : i == 3 ? vec2(0.86, -0.51) : i == 4 ? vec2(0.74, 0.67) : vec2(0.98, 0.2);
     float ratio = fp / size;
     float weight = (i == 0 ? 1.0 : sm(0.065, 0.16, ratio)) * (1.0 - sm(0.28, 0.54, ratio));
     if (weight <= 0.0) continue;
-    float dry = paintWash(vec2(dot(at, axis) / (size * 3.2), dot(at, vec2(-axis.y, axis.x)) / size + 0.32 * bloom), paintSeed() + 260u + uint(7 * i));
+    float dry = paintWash(vec2(dot(at, axis) / (size * 3.2), dot(at, vec2(-axis.y, axis.x)) / size + 0.32 * bloom), paintSeed() + uPaintedStrokes_salt + uint(7 * i));
     pigment += weight * (0.053 * sm(0.12, 0.78, dry) - 0.037 * sm(0.22, 0.78, -dry));
   }
-  return pigment + 0.025 * paintPigment(vec2(at.x + at.y * 0.4, at.y - at.x * 0.4), vec2(4.5, 1.6), 106u, fp);
+  return pigment + 0.025 * paintPigment(vec2(at.x + at.y * 0.4, at.y - at.x * 0.4), uPaintedStrokes_fineWavelength, uPaintedStrokes_fineSalt, fp);
 }
 
 // Painter::holdings: town and meadow tints, crop fills with plough lines, plant rows or orchard brushes, the inked parcel edge.
@@ -58,7 +58,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
     fill = prmix(fill, uPaintFieldInk, plough * fade * (1.0 - sm(0.045, 0.15, abs(row))));
     if (plants > 0.0) {
       float along = dot(at, vec2(c, s)) / (0.78 * spacing) + 0.5 * pround(across);
-      uint seed = fhash(ivec3(int(pround(across)), int(pround(along)), 0), paintSeed() + 496u);
+      uint seed = fhash(ivec3(int(pround(across)), int(pround(along)), 0), paintSeed() + uPaintedStrokes_plantSalt);
       vec4 v = vec4(uvec4(seed, seed >> 8, seed >> 16, seed >> 24) & 255u) / 255.0;
       float x = row + (v.x - 0.5) * 0.16, y = along - pround(along) + (v.y - 0.5) * 0.28;
       float radius = 1.08 * (rmix(0.18, 0.24, v.z) + 0.03 * orchard);
@@ -104,8 +104,8 @@ PaintedGround paintedGround(vec2 at, float fp) {
   }
   vec3 surface = mHeightFiltered(at, mHeightLodOf(fp));
   float grade = length(surface.yz);
-  float mottle = paintPigment(at, vec2(205.0), 41u, fp), bloom = paintPigment(at, vec2(58.0), 85u, fp);
-  float grain = uPaintShape.x * paintPigment(at, vec2(5.0), 106u, fp);
+  float mottle = paintMottle(at, fp), bloom = paintBloom(at, fp);
+  float grain = uPaintShape.x * paintGrain(at, fp);
   vec3 green = prmix(uPaintDryGrass, uPaintGrass, 0.48 + 0.44 * uPaintRows.w);
   vec3 grass = prmix(green, uPaintMoss, sm(-0.15, 0.65, -mottle + 0.31 * bloom) * 0.76);
   g.albedo = prmix(grass, uPaintStone, sm(0.2, 0.65, grade + 0.1 * mottle) * 0.72) + (0.018 * bloom + grain + paintGrassStrokes(at, bloom, fp));

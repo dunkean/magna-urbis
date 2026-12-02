@@ -17,12 +17,12 @@ ivec2 paintCell(vec2 at, int k) {
 bool paintRoot(ivec2 cell, bool hedge, out vec2 root, out uint h) {
   uint seed = paintSeed();
   float gap = hedge ? 5.2 : uPaintShape.w * 0.6;
-  h = fhash(ivec3(cell, 0), seed + (hedge ? 614u : 911u));
+  h = fhash(ivec3(cell, 0), seed + (hedge ? uPaintedStamps_hedgeSalt : uPaintedStamps_woodsSalt));
   vec2 f = vec2(uvec2(h, h >> 8) & 255u) / 255.0;
   vec2 site = (vec2(cell) + (hedge ? 0.2 : 0.16) + (hedge ? 0.6 : 0.68) * f) * gap;
   root = site;
   if (!hedge) return true;
-  if (paintWash(site / 55.0, seed + 615u) < 0.06) return false;
+  if (paintWash(site / uPaintedStamps_hedgeBreakWavelength, seed + uPaintedStamps_hedgeBreakSalt) < 0.06) return false;
   // The holding edge at the site, then at +-0.7 m on each axis for its gradient.
   float e[5];
   for (int k = 0; k < 5 + uLoopZero; k++) {
@@ -99,7 +99,7 @@ void paintTrees(inout Material m, vec2 at, float fp, float mottle, float edge, v
     float radius = hedge ? rmix(1.02, 1.55, f16) : gap * 0.6 * rmix(0.46, 0.72, f16);
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8) continue;
-    Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + 912u));
+    Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + uPaintedStamps_brushSalt));
     int level = paintLevel(brush, radius, fp);
     // The southeast shadow (one level coarser, offset away from the sun), then the crown texel: one atlas call site.
     vec4 t = vec4(0.0);

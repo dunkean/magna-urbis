@@ -53,6 +53,7 @@ import { ambienceLook } from './ambience';
 import { elevationRamp } from './styles/copernicus';
 import { prepareSatelliteTerrain } from './styles/satellite';
 import { isUnderdarkBiome } from '../../gen/biomes';
+import { validateGroundParams } from '../ground/paramRegistry';
 import { MATERIAL_RECIPE_VERSION, type ResolveStyleFlags, type ResolvedStyle, type ResolvedStyleStack, type StyleMaterialRecipe, type MaterialModule, type MaterialRecipe, type MaterialWorldInputs, type StylePass } from './spec';
 import type { LandKind } from '../../gen/types';
 
@@ -406,6 +407,9 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   const palette = traits.family === 'map' || traits.paperMap || spec.paintedMap ? groundPalette : applyRenderColors(MAP_STYLES[ambience === 'night' && !underdark ? 'night' : r.palette.mapStyle].definition.palette, r.palette.colors);
   const relief = configured ? ground.layers.relief : (a?.terrainLayers?.relief ?? preset.relief ?? ground.layers.relief);
   const season = Object.freeze({ ...(biome ? { biome } : {}), date: ground.season, calendar: Object.freeze({ ...ground.calendar }) });
+  // A paper or Painted map style may fix its own season (GroundSpec.fixedSeason); every other ground follows the map's.
+  if (spec.fixedSeason !== undefined && !(spec.fixedSeason >= 0 && spec.fixedSeason <= 1)) throw new Error(`styles/${spec.definition.id}.ts: fixedSeason must be a year fraction in 0..1`);
+  const styleSeason = spec.fixedSeason === undefined ? season : Object.freeze({ ...season, date: spec.fixedSeason });
   const paper = Object.freeze({ color: groundPalette.paper, ramp: (relief || traits.paperMap) && ground.layers.hypsometry ? groundPalette.hypso : [], shade: relief ? groundPalette.shade : 0, grain: groundPalette.grain, hatch: relief ? groundPalette.hatch : 0 });
 
   const physical = spec.physical;
@@ -433,7 +437,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
 
   let material: StyleMaterialRecipe;
   if (spec.paintedMap) {
-    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season, water: materialWater });
+    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(spec.groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', spec.groundParams) }) });
   } else if (traits.family === 'material') {
     material = Object.freeze({
       kind: 'physical',
@@ -478,11 +482,12 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
             washOpacity: wash.alpha,
             density: paperSymbols.density,
             seasonal: spec.mapDrawing?.plantInk !== 'monochrome',
-            season,
+            season: styleSeason,
             ...(paperSymbols.drawing && { drawing: paperSymbols.drawing }),
           }),
         }),
       ...(cavern && { cavern }),
+      ...(spec.groundParams && { params: validateGroundParams(spec.definition.id, 'paper', spec.groundParams) }),
     });
   }
 
@@ -577,7 +582,12 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
 export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: MaterialWorldInputs): MaterialRecipe | undefined {
   if (style.kind === 'paintedMap' && world.kind === 'physical') {
     const { temperature, rainfall } = world.climate;
-    return { schemaVersion: MATERIAL_RECIPE_VERSION, kind: 'paintedMap', paintedMap: { seed: world.seed >>> 0, climate: { temperature, rainfall, date: style.season.date }, water: prepareMaterialWater(style, world.water), forest: style.forest, paint: style.paint } };
+    return {
+      schemaVersion: MATERIAL_RECIPE_VERSION,
+      kind: 'paintedMap',
+      paintedMap: { seed: world.seed >>> 0, climate: { temperature, rainfall, date: style.season.date }, water: prepareMaterialWater(style, world.water), forest: style.forest, paint: style.paint },
+      ...(style.params && { params: style.params }),
+    };
   }
   if (style.kind === 'illustration' && world.kind === 'physical') {
     const [r, g, b] = hexToRgb(style.paper);
@@ -646,6 +656,7 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
       ...(symbols && { symbols: prepareSymbols(symbols) }),
       ...(cavern && { cavern: { color: rgb(cavern.color), minerals: cavern.minerals } }),
     },
+    ...(style.kind === 'paper' && style.params && { params: style.params }),
   };
 }
 

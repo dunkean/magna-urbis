@@ -32,8 +32,9 @@ float paperForestNoise(vec2 point, ivec2 offset, uint seed) {
 
 // forest.rs stand_mosaic: (glade, threshold).
 vec2 paperMosaic(vec2 world, uint seed) {
-  float fine = paperForestNoise(world / 56.0, ivec2(0), seed);
-  float n = paperForestNoise(vec2((world.x * 0.83 + world.y * -0.21) / 210.0 + 43.1, (world.x * 0.39 + world.y * 1.27) / 210.0 - 17.7), ivec2(7919, -4421), seed);
+  float fine = paperForestNoise(world / uPaperMarks_mosaicFineWavelength, ivec2(0), seed);
+  float broad = uPaperMarks_mosaicBroadWavelength;
+  float n = paperForestNoise(vec2((world.x * 0.83 + world.y * -0.21) / broad + 43.1, (world.x * 0.39 + world.y * 1.27) / broad - 17.7), ivec2(7919, -4421), seed);
   float glade = 0.5 * fine + 0.866 * n;
   float index = clamp(glade * 0.6 + 0.5, 0.0, 1.0) * 16.0;
   int i = min(int(index), 15);
@@ -44,7 +45,7 @@ vec2 paperMosaic(vec2 world, uint seed) {
 // symbols.rs WoodSymbols::mark. `reach` (metres from `world`) rejects the cell before the occupation lookups when
 // Mark::paint would leave this pixel untouched anyway.
 PaperMark paperMark(ivec2 cell, vec2 world, float reach) {
-  uint salt = uPaperSeed ^ 0x51ed270bu;
+  uint salt = uPaperSeed ^ uPaperMarks_salt;
   uint placement = fhash(ivec3(cell, 1201), salt);
   uint species = fhash(ivec3(cell, 1202), salt);
   if (paperByte(species, 0u) >= uPaperDensity) return paperNoMark();
@@ -66,9 +67,9 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach) {
   float tone = paperByte(fhash(ivec3(cell, 1203), salt), 0u);
   vec3 fill = paperMix(uPaperFill, uPaperInk, 0.06 + 0.32 * tone);
   if (deciduous && !bare) {
-    vec3 fall = larch || pick < 0.34 ? vec3(0.83, 0.64, 0.24) : pick < 0.68 ? vec3(0.80, 0.48, 0.18) : vec3(0.66, 0.30, 0.17);
+    vec3 fall = larch || pick < 0.34 ? uPaperMarks_autumnGold : pick < 0.68 ? uPaperMarks_autumnRust : uPaperMarks_autumnRed;
     fill = paperMix(fill, fall, 0.6 * uPaperSeason.y);
-    fill = paperMix(fill, vec3(0.65, 0.74, 0.45), 0.32 * uPaperSeason.w);
+    fill = paperMix(fill, uPaperMarks_spring, 0.32 * uPaperSeason.w);
   }
   return PaperMark(true, centre, radius, kind, fill, paperByte(species, 16u));
 }
@@ -101,7 +102,7 @@ vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible
   float shade = sm(-0.75, 0.8, x + y);
   float snow = uPaperSeason.z * (1.0 - shade) * 0.65;
   float core = m.kind == PAPER_NEEDLE ? 0.35 * (1.0 - sm(0.14, 0.24, radial)) : 0.0;
-  vec3 fill = paperMix(paperMix(m.fill, uPaperInk, 0.4 * shade + core), vec3(0.965, 0.969, 0.953), snow);
+  vec3 fill = paperMix(paperMix(m.fill, uPaperInk, 0.4 * shade + core), uPaperMarks_snow, snow);
   vec3 symbol = m.kind == PAPER_BARE ? uPaperInk : paperMix(fill, uPaperInk, 0.68 * line);
   return paperMix(color, symbol, 0.9 * visible * coverage);
 }

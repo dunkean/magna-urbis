@@ -14,15 +14,16 @@ import groundGlsl from './paintedGround.glsl?raw';
 import groundPass from './paintedGround.pass.glsl?raw';
 import treesGlsl from './paintedTrees.glsl?raw';
 import treesPass from './paintedTrees.pass.glsl?raw';
+import { PAINTED_PIGMENT, PAINTED_STAMPS, PAINTED_STROKES, PAINTED_WASH } from './painted.params';
 
 export type PaintedMapRecipe = Extract<MaterialRecipe, { kind: 'paintedMap' }>;
-/** The Physical recipe of PaintedMapRecipe::prepare, with the painted recipe it came from. */
-export type PaintedPhysicalRecipe = MaterialRecipeJson & { painted: PaintedMapRecipe['paintedMap'] };
+/** The Physical recipe of PaintedMapRecipe::prepare, with the painted recipe and the style's named parameters it came from. */
+export type PaintedPhysicalRecipe = MaterialRecipeJson & { painted: PaintedMapRecipe['paintedMap']; params?: PaintedMapRecipe['params'] };
 
 /** PaintedMapRecipe::prepare: no surf or sea in the material (the painted sea wash replaces it), no terrain, appearance or forest variant. */
 export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): GroundBakeContext<PaintedPhysicalRecipe> {
   const painted = ctx.recipe.paintedMap;
-  const recipe = { schemaVersion: ctx.recipe.schemaVersion, kind: 'physical', seed: painted.seed, climate: painted.climate, water: { ...painted.water, waves: 0, seaInMaterial: false }, painted } as PaintedPhysicalRecipe;
+  const recipe = { schemaVersion: ctx.recipe.schemaVersion, kind: 'physical', seed: painted.seed, climate: painted.climate, water: { ...painted.water, waves: 0, seaInMaterial: false }, painted, params: ctx.recipe.params } as PaintedPhysicalRecipe;
   return { ...ctx, recipe };
 }
 
@@ -31,7 +32,7 @@ let paintedTextures: Promise<readonly GroundTextureData[]> | undefined;
 
 export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedCommon',
-  glsl: commonGlsl,
+  glsl: PAINTED_PIGMENT.declarations + PAINTED_WASH.declarations + commonGlsl,
   requires: ['noise', 'climate'],
   inputs: ['occupation', 'landDetail'],
   uniforms: ({ recipe }) => {
@@ -63,6 +64,8 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintBiomesA: flora.biomes.slice(0, 4),
       uPaintBiomesB: flora.biomes.slice(4, 7),
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
+      ...PAINTED_PIGMENT.uniforms(recipe.params),
+      ...PAINTED_WASH.uniforms(recipe.params),
     };
   },
   // The atlas PNGs are fetched: the family stays not ready, its stand-ins showing, until they decode. One promise for every
@@ -78,8 +81,20 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
 };
 
 const none = () => ({});
-export const paintedGround: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedGround', glsl: groundGlsl, requires: ['paintedCommon', 'landUse', 'forestCommon'], inputs: ['height', 'coast'], uniforms: none };
-export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedTrees', glsl: treesGlsl, requires: ['paintedCommon', 'landUse', 'stand', 'relief', 'rivers', 'waterSite'], inputs: ['forest'], uniforms: none };
+export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
+  name: 'paintedGround',
+  glsl: PAINTED_STROKES.declarations + groundGlsl,
+  requires: ['paintedCommon', 'landUse', 'forestCommon'],
+  inputs: ['height', 'coast'],
+  uniforms: ({ recipe }) => PAINTED_STROKES.uniforms(recipe.params),
+};
+export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
+  name: 'paintedTrees',
+  glsl: PAINTED_STAMPS.declarations + treesGlsl,
+  requires: ['paintedCommon', 'landUse', 'stand', 'relief', 'rivers', 'waterSite'],
+  inputs: ['forest'],
+  uniforms: ({ recipe }) => PAINTED_STAMPS.uniforms(recipe.params),
+};
 export const paintedCompose: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedCompose', glsl: composeGlsl, requires: ['paintedCommon', 'waterCompose'], inputs: ['height', 'coast'], uniforms: none };
 
 export const PAINTED_PASS_MAINS = { ground: groundPass, cover: coverPass, trees: treesPass, compose: composePass } as const;

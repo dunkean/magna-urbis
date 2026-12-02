@@ -11,12 +11,12 @@ float paperRockNoise(vec2 world, float fp, float scale, uint salt) {
 
 // paper.rs CavernInk::rock
 vec3 paperRock(vec2 world, float fp) {
-  float coarse = paperRockNoise(world, fp, 240.0, 413u);
-  float fracture = 1.0 - abs(paperRockNoise(world, fp, 48.0, 419u));
-  float seam = paperRockNoise(world, fp, 13.0, 421u);
+  float coarse = paperRockNoise(world, fp, uPaperRock_coarseWavelength, uPaperRock_coarseSalt);
+  float fracture = 1.0 - abs(paperRockNoise(world, fp, uPaperRock_fractureWavelength, uPaperRock_fractureSalt));
+  float seam = paperRockNoise(world, fp, uPaperRock_seamWavelength, uPaperRock_seamSalt);
   float brightness = (coarse * 5.0 + fracture * 12.0 + seam * 9.0) / 255.0;
-  float bed = paperRockNoise(world, fp, 310.0, 431u);
-  float flecks = paperRockNoise(world, fp, 120.0, 433u);
+  float bed = paperRockNoise(world, fp, uPaperRock_bedWavelength, uPaperRock_bedSalt);
+  float flecks = paperRockNoise(world, fp, uPaperRock_flecksWavelength, uPaperRock_flecksSalt);
   vec3 minerals = uPaperMinerals == 0 ? vec3(bed * 5.0 - flecks, flecks * 2.0, -bed * 4.0 + flecks * 2.0) : uPaperMinerals == 1 ? vec3(-bed, bed, 3.0 * bed) : vec3(0.0);
   return clamp(uPaperCavern.rgb + brightness + minerals / 255.0, 7.0 / 255.0, 48.0 / 255.0);
 }

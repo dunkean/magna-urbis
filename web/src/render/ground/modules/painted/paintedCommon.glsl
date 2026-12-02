@@ -46,6 +46,19 @@ float paintPigment(vec2 at, vec2 size, uint salt, float fp) {
   return fade == 0.0 ? 0.0 : paintWash(at / size, paintSeed() + salt) * fade;
 }
 
+// The three ground pigment noises of a pixel (Painter::pigment at the mottle, bloom and grain scales; painted.params.ts).
+float paintMottle(vec2 at, float fp) {
+  return paintPigment(at, vec2(uPaintedPigment_mottleWavelength), uPaintedPigment_mottleSalt, fp);
+}
+
+float paintBloom(vec2 at, float fp) {
+  return paintPigment(at, vec2(uPaintedPigment_bloomWavelength), uPaintedPigment_bloomSalt, fp);
+}
+
+float paintGrain(vec2 at, float fp) {
+  return paintPigment(at, vec2(uPaintedPigment_grainWavelength), uPaintedPigment_grainSalt, fp);
+}
+
 float paintLine(float distance, float width, float aa) {
   return (1.0 - sm(max(width - aa, 0.0), width + aa, abs(distance))) * min(width / aa, 1.0);
 }
@@ -54,7 +67,8 @@ float paintLine(float distance, float width, float aa) {
 vec3 paintWaterWash(vec2 at, float distance, float shelf, float fp) {
   uint seed = paintSeed();
   float scale = min(shelf / uPaintShape.z, 1.0);
-  float broad = pattern(at, 380.0 * scale, fp, seed + 312u), bloom = pattern(at, 110.0 * scale, fp, seed + 381u), pigment = pattern(at, 43.0 * scale, fp, seed + 357u);
+  float broad = pattern(at, uPaintedWash_broadWavelength * scale, fp, seed + uPaintedWash_broadSalt), bloom = pattern(at, uPaintedWash_bloomWavelength * scale, fp, seed + uPaintedWash_bloomSalt);
+  float pigment = pattern(at, uPaintedWash_pigmentWavelength * scale, fp, seed + uPaintedWash_pigmentSalt);
   float shallow = sm(0.0, shelf * 0.96, distance + 22.0 * scale * bloom);
   float deep = sm(shelf * 0.52, shelf * 4.1, distance + scale * (84.0 * broad + 23.0 * bloom));
   vec3 wash = prmix(prmix(uPaintSeaShallow, uPaintSeaMiddle, shallow), uPaintSeaDeep, deep) + (0.039 * broad + 0.025 * bloom + (0.005 + 0.45 * uPaintShape.x) * pigment);

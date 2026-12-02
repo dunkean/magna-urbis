@@ -17,6 +17,7 @@ import marksPass from './paperMarks.pass.glsl?raw';
 import scallops from './paperScallops.glsl?raw';
 import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
+import { PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
 
 export type PaperRecipeJson = Extract<MaterialRecipe, { kind: 'paper' }>;
 type Context = GroundBakeContext<PaperRecipeJson>;
@@ -109,7 +110,7 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
 // forest.rs PATCH_CDF
 const PATCH_CDF = [0.0, 0.0, 0.0001, 0.001, 0.0085, 0.0401, 0.1202, 0.2729, 0.5009, 0.7274, 0.8801, 0.9598, 0.9914, 0.999, 0.9999, 1.0, 1.0];
 
-export const paperMarks: GroundModule<PaperRecipeJson> = { name: 'paperMarks', glsl: marks, requires: ['paperWoods'], inputs: [], uniforms: () => ({ uPaperPatchCdf: PATCH_CDF }) };
+export const paperMarks: GroundModule<PaperRecipeJson> = { name: 'paperMarks', glsl: PAPER_MARKS.declarations + marks, requires: ['paperWoods'], inputs: [], uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, ...PAPER_MARKS.uniforms(recipe.params) }) };
 
 // scalloped.rs field_hash (f64 value h / 2^32).
 function fieldHash(x: number, y: number, salt: number): number {
@@ -196,20 +197,20 @@ function speciesLattice(raster: MaterialRaster<Uint8Array> | undefined): Species
 
 export const paperScallops: GroundModule<PaperRecipeJson> = {
   name: 'paperScallops',
-  glsl: scallops,
+  glsl: PAPER_SCALLOPS.declarations + scallops,
   requires: ['paperWoods'],
   inputs: [],
-  uniforms: ({ recipe, source }) => ({ uPaperScallopSalt: scallopSalt(recipe.paper.seed), uPaperSpeciesOrigin: speciesLattice(source.occupation).origin }),
+  uniforms: ({ recipe, source }) => ({ uPaperScallopSalt: scallopSalt(recipe.paper.seed), uPaperSpeciesOrigin: speciesLattice(source.occupation).origin, ...PAPER_SCALLOPS.uniforms(recipe.params) }),
   textures: ({ source }) => [silhouettes(), ...speciesLattice(source.occupation).textures],
 };
 
 export const paperFinish: GroundModule<PaperRecipeJson> = {
   name: 'paperFinish',
-  glsl: finish,
+  glsl: PAPER_ROCK.declarations + finish,
   requires: ['paperCommon'],
   inputs: ['cave'],
   uniforms: ({ recipe, source }) => {
     const cavern = recipe.paper.cavern;
-    return { uPaperCavern: cavern && source.cave ? [...cavern.color, 1] : [0, 0, 0, 0], uPaperMinerals: cavern ? ['natural', 'blue', 'none'].indexOf(cavern.minerals) : 0 };
+    return { uPaperCavern: cavern && source.cave ? [...cavern.color, 1] : [0, 0, 0, 0], uPaperMinerals: cavern ? ['natural', 'blue', 'none'].indexOf(cavern.minerals) : 0, ...PAPER_ROCK.uniforms(recipe.params) };
   },
 };

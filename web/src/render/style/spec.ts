@@ -12,6 +12,7 @@ import type { TerrainStyle, TerrainStyleDefinition } from '../terrainStyle';
 import type { TextGroup, TextSettings } from '../textLayer';
 import type { WaterStyle } from '../waterStyle';
 import type { UnderdarkCavern3d } from '../underdarkCavern';
+import type { GroundParamOverrides } from '../ground/params';
 
 /** Defaults selected by a preset. The recipe can override these choices independently. */
 export interface PresetSpec {
@@ -78,6 +79,12 @@ export interface GroundSpec {
   roadInk?: Pick<RenderColors, 'road' | 'roadEdge' | 'track'>;
   cityPalette?: CityPalette;
   paintedMap?: PaintedMapPaint;
+  /** Named ground parameters of the paper and Painted map modules (render/ground/paramRegistry.ts), by group then member;
+   * validated when the style resolves. Omitted members keep their defaults (today's look). */
+  groundParams?: GroundParamOverrides;
+  /** A fixed season date (0..1, the map calendar's year fraction) for a paper or Painted map ground: its wood marks, flora
+   * and grass follow it instead of the map's season. Water ice still follows the map season. */
+  fixedSeason?: number;
   vegetation?: 'canopy';
   suppressPhysicalLanduse?: true;
   suppressTownFills?: true;
@@ -150,9 +157,9 @@ export type StyleMaterialRecipe =
       water?: MaterialWater;
       cavern?: string;
     }>
-  | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; cavern?: PaperCavern }>
+  | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; cavern?: PaperCavern; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'illustration'; paper: string; wash?: Readonly<{ atlas: 'color' | 'ink'; season: MaterialSeason }> }>
-  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater }>
+  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'elevation'; ramp: ColorRamp }>;
 
 export type MaterialModule = 'relief' | 'hillshade' | 'hypsometry' | 'paper' | 'land' | 'climate' | 'occupation' | 'forest' | 'snow' | 'water' | 'symbols' | 'brushes' | 'cavern' | 'diagnostic' | 'neural' | 'multiscale' | 'painted-map';
@@ -208,8 +215,8 @@ export type MaterialRecipe =
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'physical'; seed: number; climate: ClimateRecipe; water: WaterRecipe; terrain?: PhysicalTerrain | null; appearance?: PhysicalAppearance | null; forest?: ForestAppearance | null }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'flat'; albedo: Rgb; height: number }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'illustration'; seed: number; paper: Rgb; wash?: Readonly<{ atlas: 'color' | 'ink'; climate: Omit<ClimateRecipe, 'date'> }> | null }>
-  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: Readonly<{ seed: number; climate: ClimateRecipe; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }> }>
-  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paper'; paper: PaperPaint }>;
+  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: Readonly<{ seed: number; climate: ClimateRecipe; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }>; params?: GroundParamOverrides | null }>
+  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paper'; paper: PaperPaint; params?: GroundParamOverrides | null }>;
 
 export type MaterialWorldInputs =
   | Readonly<{
