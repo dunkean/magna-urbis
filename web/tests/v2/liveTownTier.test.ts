@@ -260,4 +260,44 @@ describe('live town layer across styles', () => {
     expect(layer.contributes!({ ...frame, worldToPixel: [1, 1, -500, 0] } as LiveFrame)).toBe(false);
     layer.dispose();
   });
+  it('gives each look its own house shadows: the sun pass in Satellite, none when it has no sun, the fixed ones elsewhere', async () => {
+    const plan = { layouts: [], blocks: [], parcels: [], streets: [], extent: { minX: 0, minY: 0, maxX: 100, maxY: 100 } } as unknown as CityScene,
+      buildings = { items: [] } as unknown as CityBuildings;
+    const towns: LiveCityTowns = {
+      *sceneSteps() {
+        return { plan, buildings };
+      },
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => [],
+      enclosures: () => [],
+      canopies: () => [],
+      *yardTreeSteps() {
+        return [];
+      },
+      biome: () => undefined,
+      refused: () => new Set(),
+    };
+    const resolved = (style: 'satellite' | 'parchment') => resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    let appearance = resolved('satellite');
+    const layer = createLiveCityLayer(gl, { appearance: () => appearance, visibility: () => undefined, invalidate: () => {} }, towns);
+    const frame = { view: { cx: 50, cy: 50, scale: 1 }, rect: { minX: 0, minY: 0, maxX: 64, maxY: 64 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: false }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
+    const shadowsOfDraw = async () => {
+      layer.invalidate!();
+      for (let i = 0; i < 32 && layer.work!(Infinity, frame); i++) await new Promise(resolve => setTimeout(resolve, 0));
+      // The town draws at once: the sun's walls are optional and never hold it.
+      expect(layer.ready(frame)).toBe(true);
+      layer.draw(frame);
+      return (renderer.draw.mock.lastCall as unknown as [CityGlDrawOptions] | undefined)?.[0].houseShadows;
+    };
+    expect(typeof (await shadowsOfDraw())).toBe('function');
+    appearance = { ...appearance, ground: { ...appearance.ground, lighting: { ...appearance.ground.lighting, azimuth: appearance.ground.lighting.azimuth + 120 } } };
+    expect(typeof (await shadowsOfDraw())).toBe('function');
+    // Switched off, the Satellite shadows do not fall back to the fixed ones.
+    appearance = { ...appearance, city: { ...appearance.city, painted: false } };
+    expect(await shadowsOfDraw()).toBe('none');
+    appearance = resolved('parchment');
+    expect(await shadowsOfDraw()).toBeUndefined();
+    layer.dispose();
+  });
 });

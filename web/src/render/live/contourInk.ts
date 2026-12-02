@@ -9,6 +9,9 @@ import { resetLiveState, type LiveFrame, type LiveLayerStats } from './contract'
 import { createRasterQuad, type RasterQuad } from './rasterQuad';
 import { countWork } from '../workCount';
 
+/** Largest close-contour patch, in bytes (RGBA8): a 2560 x 1440 view at pixel ratio 2 with its margins fits (~92 MiB), the 8192-texel square (256 MiB) does not. */
+const DETAIL_BYTES = 128 * 1048576;
+
 export interface ContourInkSource {
   terrain: object;
   /** One coverage sprite. Its tint can change while the sprite and texture stay ready. */
@@ -114,7 +117,11 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
     }
     if (request) return true;
     const gpu = gpuContext(gl);
-    const rect = contourDetailRect(frame.rect, source.size, ppm, Math.min(8192, gpu.limits().maxTextureSize));
+    let rect = contourDetailRect(frame.rect, source.size, ppm, Math.min(8192, gpu.limits().maxTextureSize));
+    // Bounded in bytes as well as in texels: an 8K view with its margin would ask for 256 MiB, taken from the ground's
+    // refinement pages. Past the bound the patch shrinks; one that can no longer reach the view's density is not made,
+    // and the overlay's own contour ink shows.
+    if (rect && rect.width * rect.height * 4 > DETAIL_BYTES) rect = contourDetailRect(frame.rect, source.size, ppm, Math.floor(Math.max(rect.width, rect.height) * Math.sqrt(DETAIL_BYTES / (rect.width * rect.height * 4))));
     if (!rect || ppm > rect.density * 1.001) return false;
     if (gpu.ledger.used() - (detail?.allocation.bytes ?? 0) + shapeBytes({ format: 'RGBA8', width: rect.width, height: rect.height }) > gpu.ledger.limit) return false;
     const job: DetailRequest = { rect, dpr: frame.dpr };

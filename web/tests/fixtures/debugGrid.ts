@@ -1,0 +1,151 @@
+import { EventEmitter } from 'node:events';
+import type { PathLike } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, sep } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { vi } from 'vitest';
+
+const stubs = vi.hoisted(() => ({ out: '', files: new Map<string, string | Buffer>(), decors: new Map<string, Buffer>(), launch: vi.fn(), spawn: vi.fn() }));
+
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  const isFixture = (path: PathLike): path is string => typeof path === 'string' && !!stubs.out && (path === stubs.out || path.startsWith(stubs.out + sep));
+  const isLock = (path: PathLike) => typeof path === 'string' && stubs.out && basename(path) === '.capture.lock';
+  const lockFd = -42;
+  return {
+    ...fs,
+    existsSync: (path: PathLike) => (isFixture(path) ? stubs.files.has(path) : fs.existsSync(path)),
+    readFileSync: (path: PathLike, encoding?: BufferEncoding) => {
+      if (typeof path === 'string' && stubs.decors.has(basename(path))) return stubs.decors.get(basename(path));
+      if (isFixture(path)) return stubs.files.get(path);
+      return fs.readFileSync(path, encoding);
+    },
+    mkdirSync: (path: PathLike, options?: { recursive?: boolean }) => {
+      if (stubs.out && typeof path === 'string' && path.endsWith(join('out', 'debug-grid'))) return;
+      if (!isFixture(path)) return fs.mkdirSync(path, options);
+    },
+    openSync: (path: PathLike, flags: string) => (isLock(path) ? lockFd : fs.openSync(path, flags)),
+    closeSync: (fd: number) => {
+      if (fd !== lockFd) fs.closeSync(fd);
+    },
+    unlinkSync: (path: PathLike) => {
+      if (isFixture(path)) stubs.files.delete(path);
+      else if (!isLock(path)) fs.unlinkSync(path);
+    },
+    writeFileSync: (path: PathLike | number, data: string | Buffer) => {
+      if (path === lockFd) return;
+      if (typeof path === 'string' && isFixture(path)) stubs.files.set(path, data);
+      else fs.writeFileSync(path, data);
+    },
+    renameSync: (from: PathLike, to: PathLike) => {
+      if (!isFixture(from) || !isFixture(to)) return fs.renameSync(from, to);
+      const data = stubs.files.get(from);
+      if (data === undefined) throw new Error(`Missing fixture file ${from}`);
+      stubs.files.set(to, data);
+      stubs.files.delete(from);
+    },
+  };
+});
+
+vi.mock('node:child_process', async importOriginal => ({ ...(await importOriginal<typeof import('node:child_process')>()), execFileSync: () => '', spawn: stubs.spawn }));
+
+vi.mock('../../scripts/v2_browser_driver.mjs', () => ({
+  launchV2Chrome: stubs.launch,
+  capturePage: async (context: { page: unknown }) => context.page,
+  openV2: async () => {},
+  require4090: async () => 'RTX 4090',
+  settleV2: async () => ({ compositor: { active: true } }),
+  assertV2GroundVariant: async () => {},
+}));
+
+export function debugGridRow(id: string) {
+  return {
+    key: id,
+    decorId: `debug-grid-fixture-${id}`,
+    seed: `seed-${id}`,
+    culture: 'elven',
+    population: 15000,
+    mapSizeM: 6000,
+    biome: 'temperate',
+    terrain: 'flat',
+    source: 'procedural',
+    river: 'auto',
+    coastForms: [] as string[],
+    settlementCount: 1,
+    shots: ['inland-far-2d', 'inland-close-2d'].map(view => ({ view, style: 'satellite', seasonValue: 0.5, image: `shots/${id}/${view}.png` })),
+  };
+}
+
+type Row = ReturnType<typeof debugGridRow>;
+const views = { 'inland-far-2d': { camera: '2d' }, 'inland-close-2d': { camera: '2d-core' } };
+const drivers = import.meta.glob<{ captureGrid(plan: { contexts: Row[]; rules: { views: typeof views } }, out: string, values: object): Promise<void> }>('../../scripts/sheets/v2drive.mjs');
+
+export async function debugGridFixture() {
+  const { captureGrid } = await drivers['../../scripts/sheets/v2drive.mjs']();
+  const out = join(tmpdir(), 'magna-debug-grid-fixture');
+  stubs.out = out;
+  stubs.spawn.mockReset().mockImplementation(() => {
+    const child = new EventEmitter();
+    queueMicrotask(() => child.emit('close', 1));
+    return child;
+  });
+
+  function decor(row: Row, seed = row.seed, requestedSeed?: string) {
+    const meta = {
+      id: row.decorId,
+      width: row.mapSizeM,
+      seed,
+      tags: { debugGrid: row.key, climate: row.biome, terrain: row.terrain, source: row.source, hydrology: 'rust', river: row.river, coast: 'inland', requestedSeed },
+      settlements: [{ population: row.population, culture: row.culture }],
+    };
+    const header = Buffer.from(JSON.stringify({ meta, n: 1 }));
+    const prefix = Buffer.alloc(12);
+    prefix.writeUInt32LE(0x4344554d, 0);
+    prefix.writeUInt32LE(1, 4);
+    prefix.writeUInt32LE(header.length, 8);
+    const raster = Buffer.alloc(17);
+    raster.writeFloatLE(stubs.decors.size, 0);
+    stubs.decors.set(`${row.decorId}.decor`, gzipSync(Buffer.concat([prefix, header, raster])));
+  }
+
+  function browser(row: Row) {
+    const hook = {
+      prepare: vi.fn((_request: unknown) => {}),
+      run: async () => {},
+      summary: () => ({ town: { x: 1, y: 2, buildings: 10 }, decor: row.decorId, mapSize: row.mapSizeM }),
+      world: () => ({ settlements: [{}] }),
+      setShotAppearance: () => 'render-v2',
+      view: vi.fn((_camera: string): unknown => ({ cx: 1, cy: 2, scale: 0.5 })),
+      camera3d: () => ({ pitch: 0 }),
+    };
+    const querySelector = vi.fn((_selector: string) => null);
+    const screenshot = vi.fn(async () => Buffer.from('mock PNG'));
+    const page = { on: () => {}, addStyleTag: vi.fn(async () => {}), evaluate: async (callback: (arg?: unknown) => unknown, arg?: unknown) => callback(arg), locator: vi.fn((_selector: string) => ({ screenshot })) };
+    const close = vi.fn(async () => {});
+    stubs.launch.mockImplementationOnce(async () => {
+      vi.stubGlobal('window', { __v2Test: hook });
+      vi.stubGlobal('document', { querySelector });
+      return { page, close };
+    });
+    return { hook, page, querySelector, screenshot, close };
+  }
+
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  return {
+    decor,
+    browser,
+    launch: stubs.launch,
+    spawn: stubs.spawn,
+    capture: (contexts: Row[]) => captureGrid({ contexts, rules: { views } }, out, {}),
+    report: (row: Row) => JSON.parse(stubs.files.get(join(out, 'state', `${row.key}.json`))!.toString()),
+    hasImage: (path: string) => stubs.files.has(join(out, path)),
+    dispose: () => {
+      errors.mockRestore();
+      stubs.out = '';
+      stubs.files.clear();
+      stubs.decors.clear();
+      stubs.launch.mockReset();
+      vi.unstubAllGlobals();
+    },
+  };
+}

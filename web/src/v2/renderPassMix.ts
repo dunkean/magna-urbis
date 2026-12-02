@@ -12,8 +12,11 @@ export function mixRenderStyle(settings: V2Settings, component: RenderMixCompone
     set('ground.look', source.ground.look);
     set('ground.variant', source.ground.variant);
   } else if (component === 'vegetation') set('vegetation.look', source.vegetation.look);
-  else if (component === 'buildings') set('buildings.look', source.buildings.look);
-  else if (component === 'text') {
+  else if (component === 'buildings') {
+    // The style-owned building fields: the look and the roof edges (the detail level is the browser's Quality).
+    set('buildings.look', source.buildings.look);
+    set('buildings.edges', source.buildings.edges);
+  } else if (component === 'text') {
     set('text.look', source.text.look);
     set('text.halo', source.text.halo);
   } else {

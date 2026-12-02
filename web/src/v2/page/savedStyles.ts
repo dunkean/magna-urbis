@@ -1,102 +1,137 @@
 /**
- * The user's styles, kept in this browser: saved styles (a name over a composition and its colours, listed in the style
- * menu, exported and imported as a file) and the per-style memory (the changes made to each preset, given back when the
- * preset is chosen again). The scene (season, ambience, lighting) is never part of a style. A project carries its own
- * composition, so a shared map keeps the look it was saved with even where the style is not saved.
+ * The user's styles. A style is one snapshot of the appearance it owns: the composition (scene removed), colours,
+ * ground parameters, the advanced display values and the display biome. The same snapshot is compared for the menu's
+ * star, reset, remembered per style, saved, exported and applied. Applying one keeps the receiver's scene (season,
+ * time of day, lighting) and device choices (modelled trees and their distance).
+ * - Saved styles: a name over a snapshot, listed in the style menu, kept in this browser (or for this session when
+ *   storage refuses), exported and imported as a file. The project embeds the published snapshot it was applied from
+ *   (`appearance.base`), so a shared map keeps its look and its star whatever the receiver's library holds.
+ * - Memory: the working copy of each preset or saved style, written on every edit and given back when it is chosen
+ *   again. Choosing the style in use again resets it to its published snapshot.
  */
-import { presetComposition, styleChanged, validateComposition, type CompositionRecipe, type PresetId } from '../../render/composition';
-import { validateRenderColors, type RenderColors } from '../../render/customColors';
+import { presetComposition, SCENE_EFFECTS, type PresetId } from '../../render/composition';
+import type { V2Appearance, V2Settings } from '../contracts';
+import { validateAppearance } from '../appearance';
 
+export type StyleAppearance = Omit<V2Appearance, 'base'>;
 export interface SavedStyle {
   name: string;
-  composition: CompositionRecipe;
-  colors?: RenderColors;
+  appearance: StyleAppearance;
 }
 const SAVED_KEY = 'magna-urbis-saved-styles',
   MEMORY_KEY = 'magna-urbis-style-memory';
 /** The file format of an exported style. */
 export const STYLE_FILE_KIND = 'magna-urbis-style';
 
-function read<T>(key: string, fallback: T): T {
+function read(key: string): unknown {
   try {
-    return (JSON.parse(globalThis.localStorage?.getItem(key) ?? 'null') as T | null) ?? fallback;
+    return JSON.parse(globalThis.localStorage?.getItem(key) ?? 'null');
   } catch {
-    return fallback;
+    return null;
   }
 }
-function write(key: string, value: unknown): void {
+/** False when storage refused the write (quota, private mode). */
+function write(key: string, value: unknown): boolean {
   try {
-    globalThis.localStorage?.setItem(key, JSON.stringify(value));
+    if (!globalThis.localStorage) return false;
+    globalThis.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* Storage is optional: the style then lasts for this session. */
+    return false;
   }
 }
-/** A style read from storage or a file; throws with the reason when it is not one. */
+
+/** The style-owned part of an appearance: no base, no device choices, the scene at its neutral defaults. */
+export function styleSnapshot(appearance: V2Appearance): StyleAppearance {
+  const { base: _base, ...own } = structuredClone(appearance);
+  if (own.composition) {
+    const neutral = presetComposition(own.composition.preset).effects;
+    for (const key of SCENE_EFFECTS) delete own.composition.effects[key];
+    own.composition.effects = { ...own.composition.effects, season: neutral.season, ambience: neutral.ambience, lighting: neutral.lighting };
+  }
+  if (own.city) {
+    delete own.city.trees3d;
+    delete own.city.treeDistance;
+    if (!Object.keys(own.city).length) delete own.city;
+  }
+  return own;
+}
+/** The published snapshot of a preset: its composition alone, on the project's map palette. */
+export const presetSnapshot = (preset: PresetId, style: V2Appearance['style']): StyleAppearance => styleSnapshot({ style, composition: presetComposition(preset) });
+
+/** Puts a style's snapshot in place, with the receiver's scene and device choices. `base`: the saved style it is. */
+export function applySnapshot(settings: V2Settings, snapshot: StyleAppearance, base?: SavedStyle): void {
+  const previous = settings.appearance,
+    effects = previous?.composition?.effects;
+  const next: V2Appearance = structuredClone(snapshot);
+  if (next.composition && effects) {
+    const { season, ambience, lighting, calendar } = effects;
+    next.composition.effects = { ...next.composition.effects, season, ambience, lighting: { ...lighting } };
+    if (calendar) next.composition.effects.calendar = { ...calendar };
+  }
+  for (const key of ['trees3d', 'treeDistance'] as const) if (previous?.city?.[key] !== undefined) next.city = { ...next.city, [key]: previous.city[key] };
+  if (base) next.base = { name: base.name, appearance: structuredClone(base.appearance) };
+  settings.appearance = next;
+}
+
+/** A style read from storage or a file; throws with the reason when it is not one. Resolution is checked by the caller. */
 export function checkedStyle(value: unknown): SavedStyle {
   const style = value as Partial<SavedStyle> | null;
-  if (!style || typeof style.name !== 'string' || !style.name.trim()) throw new Error('Style: expected a name.');
-  validateComposition(style.composition);
-  if (style.colors !== undefined) validateRenderColors(style.colors);
-  return { name: style.name.trim().slice(0, 80), composition: { ...style.composition, named: style.name.trim().slice(0, 80) }, ...(style.colors ? { colors: style.colors } : {}) };
+  const name = typeof style?.name === 'string' ? style.name.trim().slice(0, 80) : '';
+  if (!name) throw new Error('expected a style name');
+  validateAppearance(style!.appearance, true);
+  return { name, appearance: styleSnapshot(style!.appearance) };
 }
-const valid = (value: unknown): SavedStyle | undefined => {
+const valid = (value: unknown): SavedStyle[] => {
   try {
-    return checkedStyle(value);
+    return [checkedStyle(value)];
   } catch {
-    return undefined; // A style an older build saved is dropped, not repaired.
+    return []; // A style an older build saved is dropped, not repaired.
   }
 };
 
-export const savedStyles = (): SavedStyle[] => read<unknown[]>(SAVED_KEY, []).flatMap(entry => valid(entry) ?? []);
+/** Styles saved while storage refused writes: kept for this session. */
+let session: SavedStyle[] | undefined;
+export function savedStyles(): SavedStyle[] {
+  if (session) return session;
+  const stored = read(SAVED_KEY);
+  return Array.isArray(stored) ? stored.flatMap(valid) : [];
+}
 export const savedStyle = (name: string | undefined): SavedStyle | undefined => (name ? savedStyles().find(style => style.name === name) : undefined);
-/** Saves (or replaces) a style under its name. */
-export function saveStyle(style: SavedStyle): SavedStyle {
-  const checked = checkedStyle(style);
-  write(SAVED_KEY, [...savedStyles().filter(entry => entry.name !== checked.name), checked]);
-  return checked;
+/** Saves (or replaces) a checked style under its name. `durable` is false when it lasts only for this session. */
+export function saveStyle(style: SavedStyle): { style: SavedStyle; durable: boolean } {
+  const list = [...savedStyles().filter(entry => entry.name !== style.name), style];
+  const durable = write(SAVED_KEY, list);
+  session = durable ? undefined : list;
+  return { style, durable };
 }
-export function deleteStyle(name: string): void {
-  write(
-    SAVED_KEY,
-    savedStyles().filter(style => style.name !== name),
-  );
+export function deleteStyle(name: string): boolean {
+  const list = savedStyles().filter(style => style.name !== name);
+  const durable = write(SAVED_KEY, list);
+  session = durable ? undefined : list;
+  return durable;
 }
 
-/** The style a recipe is compared with for its star: its saved style when this browser has it, else its preset. */
-export function styleBase(c: CompositionRecipe): { composition: CompositionRecipe; colors?: RenderColors } {
-  return savedStyle(c.named) ?? { composition: presetComposition(c.preset) };
-}
-const sameColors = (a: RenderColors | undefined, b: RenderColors | undefined): boolean => {
-  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]) as Set<keyof RenderColors>;
-  return [...keys].every(key => a?.[key]?.toLowerCase() === b?.[key]?.toLowerCase());
+/** The memory key of the style a look is based on. */
+export const styleKey = (appearance: V2Appearance | undefined, preset: PresetId): string => (appearance?.base ? `saved:${appearance.base.name}` : preset);
+type Memory = Record<string, StyleAppearance>;
+const memory = (): Memory => {
+  const value = read(MEMORY_KEY);
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Memory) : {};
 };
-/** Whether a recipe and its colours differ from the style they name (the scene never counts). */
-export function styleModified(c: CompositionRecipe, colors: RenderColors | undefined): boolean {
-  const base = styleBase(c);
-  return styleChanged(c, base.composition) || !sameColors(colors, base.colors);
+/** The working copy of a style, written on every edit; an unchanged style is forgotten. */
+export function rememberStyle(key: string, snapshot: StyleAppearance | undefined): void {
+  const all = memory();
+  if (snapshot) all[key] = snapshot;
+  else delete all[key];
+  write(MEMORY_KEY, all);
 }
-
-type Memory = Partial<Record<PresetId, { composition: CompositionRecipe; colors?: RenderColors }>>;
-/** Keeps what was changed on a preset so that choosing it again gives it back; an unchanged preset is forgotten. */
-export function rememberStyle(c: CompositionRecipe, colors: RenderColors | undefined): void {
-  if (c.named) return;
-  const memory = read<Memory>(MEMORY_KEY, {});
-  if (styleModified(c, colors)) memory[c.preset] = { composition: c, ...(colors ? { colors } : {}) };
-  else delete memory[c.preset];
-  write(MEMORY_KEY, memory);
-}
-export function recalledStyle(preset: PresetId): { composition: CompositionRecipe; colors?: RenderColors } | undefined {
-  const entry = read<Memory>(MEMORY_KEY, {})[preset];
-  if (!entry) return undefined;
+export function recalledStyle(key: string): StyleAppearance | undefined {
+  const entry = memory()[key];
   try {
-    validateComposition(entry.composition);
-    return entry.composition.preset === preset ? structuredClone(entry) : undefined;
+    validateAppearance(entry, true);
+    return entry;
   } catch {
     return undefined;
   }
-}
-export function forgetStyle(preset: PresetId): void {
-  const memory = read<Memory>(MEMORY_KEY, {});
-  delete memory[preset];
-  write(MEMORY_KEY, memory);
 }

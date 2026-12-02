@@ -24,7 +24,7 @@ import type { WorldRelief } from './contract';
 import type { VolumeTownLook } from '../city/buildingLook';
 import { VIEW_DEPTH_MAX } from './viewDepth';
 import type { RoofMode } from '../roofMode';
-import { cityPaletteLook, type CityPaletteLook } from '../style/cityPalette';
+import type { CityPaletteLook } from '../style/cityPalette';
 
 export const BUILDING_BLOCK = 256;
 /** Cells of a block per side (64 m): the parts of a near block that take their own level. */
@@ -206,7 +206,8 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
     appearance: { ...appearance, textured: false, ambience: undefined, lightsOn: undefined },
     materials: scene.materials ?? [],
     collectPalette: false,
-    planRoofs: !!look && (!appearance.edges || !!cityPaletteLook(look.frame.palette).houseShadows),
+    // Edge ink is drawn over the pans (roofInk); it does not change how the overhead plan roofs are coded.
+    planRoofs: !!look,
     roofInk: !!appearance.edges,
     yardStrips: true,
     snowAltitudes: altitudes,

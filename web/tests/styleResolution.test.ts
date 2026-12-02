@@ -196,8 +196,9 @@ describe('backend style stack', () => {
     expect(top.stack).toMatchObject({ look: 'painted-map', effectiveVariant: 'painted-map', material: { kind: 'paintedMap', forest: true } });
     expect(top.city).toMatchObject({ palette: 'painted-map', layers: { enclosures: true, lotEnclosures: false } });
     expect(tilt.city.palette).toBe(top.city.palette);
+    // In Full, the Painted map's woods stand in the tilted view as atlas sprites (render/world/paintedTrees3d.ts).
     const withVolumeTrees = resolveStyle({ style: base.mapStyle, composition: tilt.composition.recipe, city: { trees3d: true } }, base, { nativeCities: true }, 'view3d');
-    expect(passById(withVolumeTrees, 'trees')).toMatchObject({ enabled: false });
+    expect(passById(withVolumeTrees, 'trees')).toMatchObject({ enabled: true });
     expect(passById(top, 'water')).toMatchObject({ sea: false, freshwater: false });
     expect(passById(top, 'buildings')).toMatchObject({ edges: true, lighting: { azimuth: 315 } });
     expect(passById(tilt, 'buildings')).toMatchObject({ edges: true, lighting: { azimuth: 80 } });

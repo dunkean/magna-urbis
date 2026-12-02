@@ -303,15 +303,14 @@ export function reportMachineFrame(ms: number): void {
     queueMicrotask(refresh);
   }
 }
-/** The map lost its GPU context for lack of resources (glContextRecovery.ts): the level is too heavy for this handheld.
- * The next visit starts at Economy in Auto, whatever level was chosen. Nothing changes in this session: the renderer has
+/** The map lost its GPU context for lack of resources: the level is too heavy for this handheld. An Auto handheld
+ * starts its next visit at Economy (reason `graphics`); an explicit level stays the user's. Nothing changes in this session: the renderer has
  * already switched to its light profile, and another style and canvas density now would add shader compilation and
  * bakes to a GPU that is recovering. */
 export function reportMachineGpuLoss(): void {
   if (!signals || force || !handheld) return;
   gpuLost = true;
   store(PERFORMANCE_AUTO_KEY, JSON.stringify({ level: 'economy', ceiling: 'economy', graphics: true } satisfies LearnedPerformance));
-  if (preference !== 'auto') store(PERFORMANCE_STORAGE_KEY, 'auto');
 }
 /** Deferred by the boot module until after client initialization. A tiny temporary GL context is released immediately.
  * Optional WebGPU adapter hints have a bounded wait; absence of WebGPU never implies slow WebGL.

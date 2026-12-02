@@ -1,8 +1,8 @@
 /**
  * The "3D trees" switch and the tree distance, in the bar of the tilted map (worldNavigation.ts, mounted before this),
  * shown while the map is tilted (the modelled trees stand only in a tilted
- * view) and only for the looks that model their near trees (worldTreesAvailable: not the fast satellite, whose switch
- * is hidden with its setting kept). They write the appearance's `city.trees3d` and `city.treeDistance`; the trees
+ * view) and only for the looks that model their near trees (worldTreesAvailable; a look without them hides the
+ * switch and keeps its setting). They write the appearance's `city.trees3d` and `city.treeDistance`; the trees
  * layer reads them (v2/display/worldVolumes.ts). Mounted by view3d.ts.
  */
 import { applyAppearancePatch, type AppearancePatch } from '../../render/appearanceRecipe';
@@ -67,7 +67,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     tilted = !tilted;
     sync();
   });
-  // A look without modelled trees (the fast satellite) hides the switch at once. The select's own handler, which writes
+  // A look without modelled trees hides the switch at once. The select's own handler, which writes
   // the look, is set later (toolbar.ts) and so runs after this listener: the sync waits for it.
   $('#map-style').addEventListener('change', () => setTimeout(sync));
   on.onchange = () => {

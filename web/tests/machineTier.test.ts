@@ -191,19 +191,20 @@ describe('machine defaults', () => {
     await Promise.resolve();
     expect(policy.machineDecision()).toMatchObject({ level: 'balanced', reason: 'normal' });
   });
-  it('steps a handheld down for good when the map loses its GPU context', async () => {
+  it('steps an Auto handheld down for good when the map loses its GPU context, and keeps an explicit level', async () => {
     const storage = memoryStorage();
     const policy = await page('?device=handheld', storage);
     policy.setPerformancePreference('high');
     policy.reportMachineGpuLoss();
     await Promise.resolve();
-    // Nothing moves while the GPU recovers; the next visit starts at Economy in Auto, whatever was chosen.
+    // Nothing moves while the GPU recovers; the explicit level stays the user's, Auto learns to start at Economy.
     expect(policy.machineDecision().level).toBe('high');
-    expect(storage.values.get('magna-urbis-performance-level')).toBe('auto');
+    expect(storage.values.get('magna-urbis-performance-level')).toBe('high');
     expect(JSON.parse(storage.values.get('magna-urbis-performance-learned')!)).toEqual({ level: 'economy', ceiling: 'economy', graphics: true });
     for (let i = 0; i < 40; i++) policy.reportMachineFrame(10);
     expect(JSON.parse(storage.values.get('magna-urbis-performance-learned')!).graphics).toBe(true);
-    const next = await page('?device=handheld', storage);
-    expect(next.machineDecision()).toMatchObject({ level: 'economy', reason: 'graphics' });
+    expect((await page('?device=handheld', storage)).machineDecision()).toMatchObject({ level: 'high', reason: 'preference' });
+    storage.values.set('magna-urbis-performance-level', 'auto');
+    expect((await page('?device=handheld', storage)).machineDecision()).toMatchObject({ level: 'economy', reason: 'graphics' });
   });
 });

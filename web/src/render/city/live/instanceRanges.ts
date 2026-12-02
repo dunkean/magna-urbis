@@ -1,8 +1,12 @@
+import type { Allocation, AllocationPriority } from '../../gpu/allocation';
+import { createBuffer } from '../../gpu/targets';
 /** Packed instances with stable ownership. These passes are order-independent (additive light or a stencil
  * union of one ink). Removing an instance moves the last one into its slot, so a draw still has one dense range. */
 export class InstanceRanges {
   readonly vao: WebGLVertexArrayObject;
   private buffer: WebGLBuffer;
+  /** The ledger's charge of the buffer's storage (render/gpu/allocation.ts); none until the first flush. */
+  private charge?: Allocation;
   private data = new Float32Array(0);
   private groups = new Map<object | string, number[]>();
   private owners: { slots: number[]; index: number }[] = [];
@@ -11,6 +15,8 @@ export class InstanceRanges {
   constructor(
     private gl: WebGL2RenderingContext,
     private stride: number,
+    private readonly owner = 'town:instances',
+    private readonly priority: AllocationPriority = 'required',
   ) {
     this.vao = gl.createVertexArray()!;
     this.buffer = gl.createBuffer()!;
@@ -83,22 +89,31 @@ export class InstanceRanges {
       if (changed) this.dirty.add(at);
     }
   }
-  flush(): void {
-    if (!this.dirty.size) return;
+  /** Uploads the changed instances. False when larger storage was refused (the ledger, the driver): the previous
+   * buffer and its instances stay as they were, and the changes stay pending. */
+  flush(): boolean {
+    if (!this.dirty.size) return true;
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     if (this.allocated < this.data.byteLength) {
+      // Checked growth (render/gpu/targets.ts): a refused allocation never advances `allocated`.
+      const made = createBuffer(gl, { owner: this.owner, priority: this.priority, bytes: this.data.byteLength, target: gl.ARRAY_BUFFER, usage: gl.DYNAMIC_DRAW });
+      if (!made.ok) return false;
+      const previous = this.buffer;
       if (this.allocated) {
-        const previous = this.buffer;
-        this.buffer = gl.createBuffer()!;
-        this.bind();
-        gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
         gl.bindBuffer(gl.COPY_READ_BUFFER, previous);
-        gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.ARRAY_BUFFER, 0, 0, this.allocated);
-        gl.deleteBuffer(previous);
-      } else gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, made.handle);
+        gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, this.allocated);
+        gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+      }
+      gl.deleteBuffer(previous);
+      this.charge?.release();
+      this.buffer = made.handle;
+      this.charge = made.allocation;
       this.allocated = this.data.byteLength;
+      this.bind();
     }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     {
       const dirty = [...this.dirty].filter(i => i < this.count).sort((a, b) => a - b);
       for (let i = 0; i < dirty.length;) {
@@ -111,9 +126,11 @@ export class InstanceRanges {
       }
     }
     this.dirty.clear();
+    return true;
   }
   dispose(): void {
     this.gl.deleteVertexArray(this.vao);
     this.gl.deleteBuffer(this.buffer);
+    this.charge?.release();
   }
 }

@@ -94,8 +94,9 @@ mountProjectFiles(state, actions);
 mountExports(state, actions);
 // Its beforeunload listener disposes the controls mounted above.
 mountPageDisposal(state, actions);
-const unlistenQuality = onDisplayQualityChange(({ reason }) => {
-  if (reason === 'auto' && state.world) queueMicrotask(() => void actions.refreshAppearance());
+// Quality and Detail are browser choices: one redraw when the effective value changes, and the project stays clean.
+const unlistenQuality = onDisplayQualityChange(({ changed }) => {
+  if (changed && state.world) queueMicrotask(() => void actions.refreshAppearance());
 });
 window.addEventListener('beforeunload', unlistenQuality, { once: true });
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.

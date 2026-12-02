@@ -13,7 +13,8 @@ import { GROUND_STYLES, STYLE_SPECS } from './style';
 import { PRESET_DEFAULTS } from './style/defaults';
 import { DEFAULT_TERRAIN_LIGHTING, type TerrainLighting } from './terrainLighting';
 import type { LanduseForestTone } from './landuseForestTone';
-import { UNDERDARK_CAVERN_LIMITS, type UnderdarkCavern3d } from './underdarkCavern';
+import { UNDERDARK_CAVERN_DEFAULTS, UNDERDARK_CAVERN_LIMITS, type UnderdarkCavern3d } from './underdarkCavern';
+import { GROUND_PARAMS, groundParamErrors } from './ground/paramRegistry';
 import type { ContourDetail } from './cityContours';
 import { CROWN_DETAILS, DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
 import type { RoofMode } from './roofMode';
@@ -71,10 +72,9 @@ interface RenderEffects {
 
 /** The persisted recipe. Every field is explicit: a preset writes all of them. */
 export interface CompositionRecipe {
-  /** The preset this recipe starts from: the style named in the menu (a change by hand adds a star, never renames it). */
+  /** The preset this recipe starts from: the style named in the menu. A change by hand, the ground included, adds a
+   * star and never renames it. (A saved style of the user's is `appearance.base` in the V2.) */
   preset: PresetId;
-  /** The user's saved style this recipe was applied from (style/savedStyles in the V2), shown instead of the preset name. */
-  named?: string;
   /** Named ground parameters over the ground's own (render/ground/paramRegistry.ts), by group then member. */
   groundParams?: GroundParamOverrides;
   ground: { look: StyleId; /** Concrete style, one of the ground variants of the look. */ variant: TerrainStyle; contours: boolean; /** `fixed` (absent): the V1 set, traced once, thin and dense from the start; `zoom`: re-selected per zoom band. */ contourDetail?: ContourDetail };
@@ -132,13 +132,42 @@ export function presetComposition(id: PresetId): CompositionRecipe {
   };
 }
 
-/** What a recipe changes by hand from `base`: every pass, colours of the ground and its parameters, never the scene
- * (season, ambience, lighting, calendar) nor which preset or saved style it names. */
-export function styleChanged(c: CompositionRecipe, base: CompositionRecipe): boolean {
-  const style = ({ preset: _p, named: _n, effects: _e, ...rest }: CompositionRecipe) => rest;
-  return !sameValue(style(c), style(base));
+/** The scene: season, time of day, lighting and the season's calendar. It is never part of a style. */
+export const SCENE_EFFECTS = ['season', 'ambience', 'lighting', 'calendar'] as const;
+/** The recipe as it draws, without its scene or its name: every optional member at its effective value, so an edit
+ * returned to its default compares equal to a recipe that never set it. */
+export function styleOf(c: CompositionRecipe): unknown {
+  const text = defaultText();
+  const params = Object.fromEntries(
+    Object.entries(c.groundParams ?? {})
+      .map(([group, members]) => [group, Object.fromEntries(Object.entries(members).filter(([member, value]) => !sameValue(value, GROUND_PARAMS.get(group)?.members[member]?.value)))] as const)
+      .filter(([, members]) => Object.keys(members).length),
+  );
+  const { season: _s, ambience: _a, lighting: _l, calendar: _c, underdark, ...effects } = c.effects;
+  return {
+    ground: { ...c.ground, contourDetail: c.ground.contourDetail ?? 'fixed' },
+    vegetation: { ...c.vegetation, crownDetail: crownDetailOf(c) },
+    landuse: { ...c.landuse, classes: Object.fromEntries(LAND_KINDS.map(kind => [kind, c.landuse.classes?.[kind] !== false])) },
+    networks: { ...c.networks, water: { ...c.networks.water, waves: c.networks.water.waves ?? COAST_WAVES_DEFAULT } },
+    buildings: { visible: c.buildings.visible, look: c.buildings.look, edges: !!c.buildings.edges, ...townPlanOf(c) },
+    text: { ...text, ...c.text, amount: c.text.amount ?? 'normal', groups: { ...text.groups, ...c.text.groups }, levels: { ...text.levels, ...c.text.levels } },
+    annotations: c.annotations,
+    effects: { ...effects, underdark: { ...UNDERDARK_CAVERN_DEFAULTS, ...Object.fromEntries(Object.entries(underdark ?? {}).filter(([, v]) => v !== undefined && v !== null)) } },
+    groundParams: params,
+  };
 }
-function sameValue(a: unknown, b: unknown): boolean {
+/** Whether two recipes draw different styles (the scene never counts). */
+export const styleChanged = (c: CompositionRecipe, base: CompositionRecipe): boolean => !sameValue(styleOf(c), styleOf(base));
+/** The ground parameter kind a ground variant bakes (paramRegistry.ts), as style resolution picks its material. */
+export function groundParamKind(variant: TerrainStyle): 'paper' | 'paintedMap' | undefined {
+  const spec = GROUND_STYLES[variant];
+  if (!spec) return undefined;
+  if (spec.paintedMap) return 'paintedMap';
+  const { traits } = spec.definition;
+  return traits.family === 'material' || traits.fantasy || traits.elevation ? undefined : 'paper';
+}
+/** Deep equality where an absent member equals an undefined one. */
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!record(a) || !record(b)) return Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => sameValue(v, b[i])) : false;
   // An absent member equals an undefined one.
@@ -187,12 +216,13 @@ export interface ResolvedComposition {
   readonly limitations: readonly Limitation[];
 }
 
-/** One manual change: the variant follows the look, the preset names the new look, the other passes stay. */
+/** One manual change: the variant follows the look, the other passes and the preset stay. */
 export function withGroundVariant(c: CompositionRecipe, variant: TerrainStyle, look = groundVariants(c.ground.look).includes(variant) ? c.ground.look : lookOfVariant(variant)): CompositionRecipe {
   const night = GROUND_STYLES[variant]?.selectAsNight;
-  // Ground parameters belong to the ground they were set on.
-  const { groundParams: _params, ...rest } = c;
-  return { ...rest, preset: night ?? look, ground: { ...c.ground, look: night ?? look, variant: night ? groundVariants(night)[0] : variant }, effects: { ...c.effects, ambience: night ? 'night' : c.effects.ambience } };
+  // Ground parameters stay when the new ground bakes the same kind; the preset keeps naming the style being edited.
+  const { groundParams, ...rest } = c;
+  const keep = groundParams && groundParamKind(c.ground.variant) === groundParamKind(night ? groundVariants(night)[0] : variant);
+  return { ...rest, ...(keep ? { groundParams } : {}), ground: { ...c.ground, look: night ?? look, variant: night ? groundVariants(night)[0] : variant }, effects: { ...c.effects, ambience: night ? 'night' : c.effects.ambience } };
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -241,10 +271,12 @@ function validateEffects(value: unknown): void {
 export function validateComposition(value: unknown): asserts value is CompositionRecipe {
   if (!record(value)) throw new Error('appearance.composition: expected an object.');
   oneOf(value.preset, PRESET_IDS, 'preset');
-  if (value.named !== undefined && (typeof value.named !== 'string' || !value.named.trim() || value.named.length > 80)) throw new Error('appearance.composition.named: expected a style name.');
   if (value.groundParams !== undefined) {
-    // Members are checked against the ground's parameter groups when the style resolves (validateGroundParams).
     if (!record(value.groundParams) || !Object.values(value.groundParams).every(record)) throw new Error('appearance.composition.groundParams: expected groups of members.');
+    // Members and ranges too, before the recipe is accepted: style resolution would otherwise throw mid-redraw.
+    const variant = (value.ground as Record<string, unknown> | undefined)?.variant;
+    const errors = groundParamErrors('composition', String(isTerrainStyle(String(variant)) ? groundParamKind(variant as TerrainStyle) : undefined), value.groundParams as GroundParamOverrides);
+    if (errors.length) throw new Error(`appearance.composition.groundParams: ${errors.join('; ')}`);
   }
   const { effects, ground, vegetation, landuse, networks, buildings, annotations, text } = value as Record<string, Record<string, unknown>>;
   validateEffects(effects);

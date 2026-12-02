@@ -16,10 +16,11 @@ import type { GroundParam, GroundParamValue } from '../../render/ground/params';
 import { styleStack } from '../../render/style/spec';
 import { STYLE_SPECS } from '../../render/style';
 import { CLIMATE_ZONES } from '../../../../rust/bridge/terrainClimate';
-import { appearanceCustomized, currentComposition, writeAppearanceControl } from '../renderControls';
+import { appearanceCustomized, applySavedStyle, currentComposition, writeAppearanceControl } from '../renderControls';
 import { resolveSettingsAppearance } from '../appearance';
-import { bindTree, registerMessages, setText, translate } from '../i18n';
-import { checkedStyle, deleteStyle, saveStyle, savedStyle, savedStyles, STYLE_FILE_KIND, type SavedStyle } from './savedStyles';
+import type { CompositionRecipe } from '../../render/composition';
+import { bindTree, getLanguage, registerMessages, translate } from '../i18n';
+import { checkedStyle, deleteStyle, saveStyle, savedStyle, savedStyles, STYLE_FILE_KIND, styleSnapshot, type SavedStyle } from './savedStyles';
 
 const messages: Record<string, { en: string; fr: string }> = {};
 const copy = (en: string, fr: string): string => {
@@ -44,6 +45,8 @@ const T = {
   delete: copy('Delete', 'Supprimer'),
   savedToast: copy('Style saved.', 'Style enregistré.'),
   badFile: copy('This file is not a Magna Urbis style.', 'Ce fichier n’est pas un style Magna Urbis.'),
+  badStyle: copy('This style cannot be drawn', 'Ce style ne peut pas être dessiné'),
+  sessionOnly: copy('Style kept for this session only: the browser refused to store it.', 'Style conservé pour cette session seulement : le navigateur a refusé de l’enregistrer.'),
   ground: copy('Ground colours and textures', 'Couleurs et textures du fond'),
   groundReset: copy('Reset', 'Réinitialiser'),
   satelliteLocked: copy('Satellite is a locked view type: adjust it with the sections below (vegetation, water, roads, buildings).', 'Satellite est un type de vue verrouillé : réglez-le avec les sections ci-dessous (végétation, eau, routes, bâtiments).'),
@@ -120,6 +123,9 @@ function memberLabel(member: string): string {
   const french = LEADS[last] ? `${LEADS[last]}${last === 'wavelength' ? ' (m)' : ''}${rest ? ` · ${rest}` : ''}` : rest;
   return copy(english[0].toUpperCase() + english.slice(1), french[0].toUpperCase() + french.slice(1));
 }
+// Every member label joins the module's messages at load, before a mount copies them to the language table.
+const MEMBER_LABELS = new Map([...GROUND_PARAMS.values()].flatMap(params => Object.keys(params.members).map(member => [member, memberLabel(member)] as const)));
+const SALT_MAX = 0xffffffff;
 const hex = (rgb: readonly number[]): string =>
   `#${rgb
     .map(c =>
@@ -138,6 +144,8 @@ export interface StyleStudioBindings {
   /** Redraw after a change; the studio already wrote the recipe. */
   appearance(): void;
   toast(message: string, error?: boolean): void;
+  /** Whether the Advanced panel is open: a closed panel is synced when it opens. */
+  isOpen(): boolean;
 }
 
 export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLElement[]; dataviz: HTMLElement; sync(): void } {
@@ -163,12 +171,21 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     bindings.appearance();
     sync();
   };
-  const composition = () => currentComposition(bindings.getSettings(), bindings.getWorld());
+  const composition = (): CompositionRecipe => currentComposition(bindings.getSettings(), bindings.getWorld());
+  const failure = (lead: string, error: unknown): string => `${translate(lead)}${error instanceof Error ? ` (${error.message})` : ''}`;
 
   // My style.
   const mine = card(T.style, 'style-studio-mine');
   const current = document.createElement('p');
   current.className = 'style-studio-current';
+  const currentLabel = document.createElement('span'),
+    currentName = document.createElement('strong'),
+    currentState = document.createElement('span');
+  currentLabel.textContent = T.basedOn;
+  // The style's name is the user's text: never translated.
+  currentName.dataset.l10nKeep = '';
+  currentState.dataset.l10nKeep = '';
+  current.append(currentLabel, document.createTextNode(' : '), currentName, document.createTextNode(' '), currentState);
   const reset = button(T.reset, T.resetHelp);
   const name = document.createElement('input');
   name.type = 'text';
@@ -194,34 +211,41 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
   };
   mine.append(current, row(reset), row(name, save), row(exportButton, importButton, file), savedTitle, list);
 
-  /** The current look as a style: the composition without its scene, and the colours. */
-  const currentStyle = (styleName: string): SavedStyle => {
-    const settings = bindings.getSettings();
-    return { name: styleName, composition: structuredClone(composition()), ...(settings.appearance?.colors ? { colors: { ...settings.appearance.colors } } : {}) };
-  };
-  const apply = (style: SavedStyle): void => write('appearance.composition.preset', `saved:${style.name}`);
-  // Choosing the style in use again restores it (renderControls.ts choosePreset).
-  reset.onclick = () => {
-    const c = composition();
-    write('appearance.composition.preset', c.named && savedStyle(c.named) ? `saved:${c.named}` : c.preset);
-  };
-  save.onclick = () => {
-    const styleName = name.value.trim() || composition().named || '';
-    if (!styleName) {
-      name.focus();
+  /** Checks a candidate in isolation (validation, then a full resolution on a copy of the project), then publishes it
+   * and applies the checked object itself. Nothing active changes when it fails. */
+  const publish = (candidate: unknown, settings: V2Settings): void => {
+    let style: SavedStyle;
+    try {
+      style = checkedStyle(candidate);
+      const trial = structuredClone(settings);
+      applySavedStyle(trial, style, false);
+      resolveSettingsAppearance(trial, bindings.getWorld(), 'view2d');
+    } catch (error) {
+      bindings.toast(failure(T.badStyle, error), true);
       return;
     }
-    try {
-      apply(saveStyle(currentStyle(styleName)));
-      name.value = '';
-      bindings.toast(translate(T.savedToast));
-    } catch (error) {
-      bindings.toast(error instanceof Error ? error.message : String(error), true);
-    }
+    const { durable } = saveStyle(style);
+    applySavedStyle(settings, style);
+    bindings.appearance();
+    sync();
+    bindings.toast(translate(durable ? T.savedToast : T.sessionOnly), !durable);
+  };
+  // Choosing the style in use again resets it (renderControls.ts choosePreset).
+  reset.onclick = () => {
+    const settings = bindings.getSettings();
+    write('appearance.composition.preset', settings.appearance?.base ? `saved:${settings.appearance.base.name}` : composition().preset);
+  };
+  save.onclick = () => {
+    const settings = bindings.getSettings(),
+      styleName = name.value.trim() || settings.appearance?.base?.name || '';
+    if (!styleName || !settings.appearance) return name.focus();
+    publish({ name: styleName, appearance: styleSnapshot(settings.appearance) }, settings);
+    name.value = '';
   };
   exportButton.onclick = () => {
-    const c = composition(),
-      style = currentStyle(c.named ?? translate(STYLE_SPECS[c.preset].label[0]));
+    const settings = bindings.getSettings();
+    if (!settings.appearance) return;
+    const style = { name: settings.appearance.base?.name ?? translate(STYLE_SPECS[composition().preset].label[0]), appearance: styleSnapshot(settings.appearance) };
     const blob = new Blob([JSON.stringify({ kind: STYLE_FILE_KIND, ...style }, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -230,18 +254,23 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
   importButton.onclick = () => file.click();
+  // Only the latest import, into the project it was started from, may land.
+  let importTicket = 0;
   file.onchange = async () => {
-    const chosen = file.files?.[0];
+    const chosen = file.files?.[0],
+      ticket = ++importTicket,
+      settings = bindings.getSettings();
     file.value = '';
     if (!chosen) return;
+    let data: { kind?: unknown; name?: unknown; appearance?: unknown } | null;
     try {
-      const data = JSON.parse(await chosen.text()) as { kind?: unknown };
-      if (data?.kind !== STYLE_FILE_KIND) throw new Error(translate(T.badFile));
-      apply(saveStyle(checkedStyle(data)));
-      bindings.toast(translate(T.savedToast));
+      data = JSON.parse(await chosen.text());
     } catch (error) {
-      bindings.toast(error instanceof Error ? error.message : translate(T.badFile), true);
+      return bindings.toast(failure(T.badFile, error), true);
     }
+    if (ticket !== importTicket || settings !== bindings.getSettings()) return;
+    if (data?.kind !== STYLE_FILE_KIND) return bindings.toast(translate(T.badFile), true);
+    publish({ name: data.name, appearance: data.appearance }, settings);
   };
 
   // Ground parameters.
@@ -292,25 +321,22 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
         const label = document.createElement('label');
         label.className = 'style-studio-param';
         const caption = document.createElement('span');
-        caption.textContent = memberLabel(member);
+        caption.textContent = MEMBER_LABELS.get(member) ?? member;
         const input = document.createElement('input');
         input.dataset.member = member;
         if (param.kind === 'rgb') input.type = 'color';
         else {
           input.type = 'number';
-          if (param.kind === 'salt') {
-            input.min = '0';
-            input.step = '1';
-          } else {
-            input.min = String(param.range[0]);
-            input.max = String(param.range[1]);
-            input.step = 'any';
-          }
+          const [min, max] = param.kind === 'salt' ? [0, SALT_MAX] : param.range;
+          input.min = String(min);
+          input.max = String(max);
+          input.step = param.kind === 'salt' ? '1' : 'any';
         }
         input.oninput = () => {
           if (param.kind === 'rgb') return writeParam(params.group, member, rgbOf(input.value));
           const value = input.valueAsNumber;
-          if (!Number.isFinite(value) || (param.kind !== 'salt' && (value < param.range[0] || value > param.range[1])) || (param.kind === 'salt' && (!Number.isInteger(value) || value < 0))) return;
+          // The bounds of paramError (render/ground/params.ts): an out-of-range value is never written.
+          if (!Number.isFinite(value) || value < Number(input.min) || value > Number(input.max) || (param.kind === 'salt' && !Number.isInteger(value))) return;
           writeParam(params.group, member, value);
         };
         label.append(caption, input);
@@ -320,8 +346,8 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     }
     bindTree(groundBody);
   }
-  function syncGround(): void {
-    const own = composition().groundParams;
+  function syncGround(c: CompositionRecipe): void {
+    const own = c.groundParams;
     for (const block of Array.from(groundBody.querySelectorAll<HTMLElement>('.style-studio-group'))) {
       const params = GROUND_PARAMS.get(block.dataset.group!)!;
       for (const input of Array.from(block.querySelectorAll<HTMLInputElement>('input[data-member]'))) {
@@ -345,14 +371,8 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
   biomeCaption.textContent = T.biome;
   biomeLabel.append(biomeCaption, biome);
   variations.append(biomeLabel);
-  biome.onchange = () => {
-    const settings = bindings.getSettings();
-    settings.appearance ??= { style: settings.options.style };
-    if (biome.value) settings.appearance.biome = biome.value as (typeof CLIMATE_ZONES)[number];
-    else delete settings.appearance.biome;
-    bindings.appearance();
-    sync();
-  };
+  // The display biome is part of the style: written like every style edit (remembered, starred, saved).
+  biome.onchange = () => write('appearance.biome', biome.value || undefined);
 
   // Dataviz.
   const dataviz = card(T.dataviz, 'style-studio-dataviz');
@@ -365,48 +385,66 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
   channelCaption.textContent = T.channel;
   channelLabel.append(channelCaption, channel);
   dataviz.append(channelLabel);
-  channel.onchange = () => write('appearance.composition.ground.variant', channel.value || 'render-v2');
+  const isChannel = (variant: string) => CHANNELS.some(([value]) => value === variant);
+  // The Satellite variant in use before a channel, given back when the channel is cleared.
+  let trueColours = 'render-v2';
+  channel.onchange = () => {
+    const variant = composition().ground.variant;
+    if (!isChannel(variant)) trueColours = variant;
+    write('appearance.composition.ground.variant', channel.value || trueColours);
+  };
 
   for (const node of [mine, ground, variations, dataviz]) bindTree(node);
 
+  let savedKey = '';
   function sync(): void {
+    if (!bindings.isOpen()) return;
     const settings = bindings.getSettings(),
-      c = composition(),
-      base = c.named ?? STYLE_SPECS[c.preset].label[0];
-    const resolved = resolveSettingsAppearance(settings, bindings.getWorld(), 'view2d');
-    const changed = appearanceCustomized(settings, bindings.getWorld());
-    setText(current, T.basedOn);
-    current.append(document.createTextNode(` : ${translate(base)}${changed ? ` · ${translate(T.changed)}` : ''}`));
-    const styles = savedStyles();
-    list.replaceChildren(
-      ...(styles.length
-        ? styles.map(style => {
-            const item = document.createElement('li'),
-              title = document.createElement('span'),
-              use = button(T.apply),
-              remove = button(T.delete);
-            title.textContent = style.name;
-            title.dataset.l10nKeep = '';
-            if (style.name === c.named) item.classList.add('style-studio-active');
-            use.onclick = () => apply(style);
-            remove.onclick = () => {
-              deleteStyle(style.name);
-              sync();
-              bindings.appearance();
-            };
-            item.append(title, use, remove);
-            bindTree(item);
-            return item;
-          })
-        : [Object.assign(document.createElement('li'), { className: 'hint', textContent: translate(T.none) })]),
-    );
+      world = bindings.getWorld();
+    const resolved = resolveSettingsAppearance(settings, world, 'view2d'),
+      c = resolved.composition.recipe,
+      base = settings.appearance?.base?.name;
+    currentName.textContent = base ?? translate(STYLE_SPECS[c.preset].label[0]);
+    currentState.textContent = appearanceCustomized(settings, world) ? translate(T.changed) : '';
+    const styles = savedStyles(),
+      key = JSON.stringify([styles.map(style => style.name), base, getLanguage()]);
+    if (key !== savedKey) {
+      savedKey = key;
+      list.replaceChildren(
+        ...(styles.length
+          ? styles.map(style => {
+              const item = document.createElement('li'),
+                title = document.createElement('span'),
+                use = button(T.apply),
+                remove = button(T.delete);
+              title.textContent = style.name;
+              title.dataset.l10nKeep = '';
+              if (style.name === base) item.classList.add('style-studio-active');
+              use.onclick = () => {
+                applySavedStyle(bindings.getSettings(), savedStyle(style.name) ?? style);
+                bindings.appearance();
+                sync();
+              };
+              // The library entry goes; a project using it keeps its embedded copy and its look.
+              remove.onclick = () => {
+                if (!deleteStyle(style.name)) bindings.toast(translate(T.sessionOnly), true);
+                bindings.appearance();
+                sync();
+              };
+              item.append(title, use, remove);
+              bindTree(item);
+              return item;
+            })
+          : [Object.assign(document.createElement('li'), { className: 'hint', textContent: translate(T.none) })]),
+      );
+    }
     const material = styleStack(resolved)?.material.kind;
     renderGround(material === 'paper' || material === 'paintedMap' ? material : undefined, c.ground.look === 'satellite');
-    syncGround();
+    syncGround(c);
     biome.value = settings.appearance?.biome ?? '';
-    const satellite = c.ground.look === 'satellite';
-    channelLabel.hidden = !satellite;
-    channel.value = CHANNELS.some(([value]) => value === c.ground.variant) ? c.ground.variant : '';
+    channelLabel.hidden = c.ground.look !== 'satellite';
+    if (!isChannel(c.ground.variant) && c.ground.look === 'satellite') trueColours = c.ground.variant;
+    channel.value = isChannel(c.ground.variant) ? c.ground.variant : '';
   }
   return { cards: [mine, ground, variations], dataviz, sync };
 }

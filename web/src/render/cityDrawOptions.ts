@@ -18,9 +18,11 @@ export function volumeTownBuildings(a: ResolvedAppearance | undefined): boolean 
   return !STYLE_SPECS[a.composition.recipe.ground.look].flatTown;
 }
 
-/** Survey plans retain their ink; roof edges alone outline the pans of a volume roof. */
+/** Roof pans without edge ink: the roof-edges toggle alone outlines them, whatever the detail level and whether
+ * volumes or the flat town draw the houses. The survey styles (flatTown), whose towns are footprints in plan and
+ * tilt, keep their outlines. */
 export function smoothTownBuildings(a: ResolvedAppearance | undefined): boolean {
-  return volumeTownBuildings(a) && !a!.composition.buildings.edges;
+  return !!a && !STYLE_SPECS[a.composition.recipe.ground.look].flatTown && !a.composition.buildings.edges;
 }
 
 /** Building appearance of a frame: V2 colours (night tables included), style and diagnostic of the city component. */

@@ -2,9 +2,10 @@
  * The toolbar's Quality control: one place for how much the map draws, in 2D and 3D. Quality (Auto, Full, Light) picks
  * the flat Light display or the style's full one, the box buildings and the modelled trees; Detail is the building
  * detail level (low … extra) that Full draws, Light always drawing low. Both are choices of this browser
- * (render/displayQuality.ts), never of the map's style. Auto is Full unless the page's performance level chooses Light.
+ * (render/displayQuality.ts), never of the map's style: a change redraws the map (main.ts) without touching the project.
+ * Auto follows the device's performance level (Settings › Performance); an explicit Full or Light stays across levels.
  */
-import { DISPLAY_QUALITIES, getBuildingDetailPreference, getDisplayQuality, getDisplayQualityPreference, onDisplayQualityChange, setBuildingDetailPreference, setDisplayQualityPreference, type DisplayQuality } from '../../render/displayQuality';
+import { DISPLAY_QUALITIES, getBuildingDetailPreference, getDisplayQuality, getDisplayQualityPolicy, getDisplayQualityPreference, onDisplayQualityChange, setBuildingDetailPreference, setDisplayQualityPreference, type DisplayQuality } from '../../render/displayQuality';
 import { ROOF_MODES, type RoofMode } from '../../render/roofMode';
 import { bindTree, registerMessages, translate } from '../i18n';
 
@@ -18,11 +19,11 @@ const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible')
 const T = {
   quality: copy('Quality', 'Qualité'),
   detail: copy('Detail', 'Détail'),
-  autoFull: copy('Auto (full)', 'Auto (complète)'),
-  autoLight: copy('Auto (light)', 'Auto (légère)'),
+  autoFull: copy('Auto (full on this device)', 'Auto (complète sur cet appareil)'),
+  autoLight: copy('Auto (light on this device)', 'Auto (légère sur cet appareil)'),
   qualityHelp: copy(
-    'Full draws the style in full. Light is a flat display: plain ground and fills, simple roads, box buildings and no modelled trees. Auto is Full unless this device’s performance level chooses Light. Exports always use Full.',
-    'Complète dessine le style en entier. Légère est un affichage simplifié : fond et aplats unis, routes simples, bâtiments en blocs et sans arbres modélisés. Auto vaut Complète sauf si le niveau de performance de l’appareil choisit Légère. Les exports sont toujours en qualité complète.',
+    'Full draws the style in full. Light is a lighter display: each style drops its costliest detail (Satellite its baked tree crowns, Parchment its engraved woods), with simple roads, box buildings and no modelled trees. Auto follows this device’s performance level, set in Settings › Performance; it can change as the device measures its speed. Exports always use Full.',
+    'Complète dessine le style en entier. Légère est un affichage allégé : chaque style abandonne son détail le plus coûteux (Satellite les houppiers précalculés, Parchemin les bois gravés), avec des routes simples, des bâtiments en blocs et sans arbres modélisés. Auto suit le niveau de performance de l’appareil, réglé dans Réglages › Performance ; il peut changer quand l’appareil mesure sa vitesse. Les exports sont toujours en qualité complète.',
   ),
   detailHelp: copy(
     'Building detail at Full quality. Low: flat-topped blocks. Medium: roof slopes and shading on plain surfaces. High: 3D shading. Extra: regional entrances, roof details and materials, visible up close in 3D. Light quality always draws low.',
@@ -31,7 +32,7 @@ const T = {
   detailLight: copy('Light quality draws low detail.', 'La qualité légère dessine un détail faible.'),
 };
 
-export function mountQualityControl(onChange: () => void): { element: HTMLElement; sync(): void } {
+export function mountQualityControl(): { element: HTMLElement; sync(): void } {
   registerMessages(messages);
   const element = document.createElement('div');
   element.className = 'quality-control';
@@ -70,7 +71,8 @@ export function mountQualityControl(onChange: () => void): { element: HTMLElemen
   bindTree(element);
   function sync(): void {
     const light = getDisplayQuality() === 'light',
-      autoLabel = light ? T.autoLight : T.autoFull;
+      // What choosing Auto gives, whatever is chosen now.
+      autoLabel = getDisplayQualityPolicy() === 'light' ? T.autoLight : T.autoFull;
     quality.value = getDisplayQualityPreference();
     auto.dataset.i18n = autoLabel;
     auto.text = translate(autoLabel);
@@ -85,14 +87,10 @@ export function mountQualityControl(onChange: () => void): { element: HTMLElemen
     }
   }
   quality.onchange = () => {
+    // Both notify displayQuality listeners: this control's sync, and one map redraw when the effective value changes.
     setDisplayQualityPreference(quality.value as DisplayQuality);
-    sync();
-    onChange();
   };
-  detail.onchange = () => {
-    setBuildingDetailPreference(detail.value as RoofMode);
-    onChange();
-  };
+  detail.onchange = () => setBuildingDetailPreference(detail.value as RoofMode);
   // The performance level (Settings › Performance, or a phone's own level) moves Auto.
   onDisplayQualityChange(sync);
   sync();

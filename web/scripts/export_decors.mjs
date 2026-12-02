@@ -391,7 +391,7 @@ function cityVariation(i, attempt = 0, central = false) {
     source,
     hydrology: 'rust',
     seed,
-    ...(row ? { debugGrid: row.key, terrain: row.terrain } : {}),
+    ...(row ? { debugGrid: row.key, terrain: row.terrain, requestedSeed: seedBase } : {}),
   };
   return { id, label, tags, query: params.toString() };
 }
@@ -450,7 +450,7 @@ try {
     if (only && !only.split(',').some(o => first.id.startsWith(o))) continue;
     if (!flag('force') && existsSync(join(out, file))) {
       const previous = readHeader(join(out, file));
-      if (ROWS && previous.tags?.debugGrid === first.tags.debugGrid && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust') {
+      if (ROWS && previous.tags?.debugGrid === first.tags.debugGrid && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust' && (previous.tags.requestedSeed ?? previous.seed) === first.tags.requestedSeed) {
         console.log(`${first.id}: exists (${first.tags.source} + Rust)`);
         continue;
       }

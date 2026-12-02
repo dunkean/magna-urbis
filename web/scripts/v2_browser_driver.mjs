@@ -20,8 +20,10 @@ export async function launchV2Chrome({
   freshProfile = process.argv.includes('--fresh-profile'),
   args = [],
   env = process.env,
+  signal,
   ...options
 } = {}) {
+  signal?.throwIfAborted();
   backend = gpu ? (switchValue(process.argv, 'angle') ?? backend ?? switchValue(args, 'use-angle') ?? 'vulkan') : 'swiftshader';
   if (backend === 'default') backend = process.platform === 'win32' ? 'd3d11' : 'vulkan';
   if (!['d3d11', 'vulkan', 'swiftshader'].includes(backend) || (backend === 'd3d11' && process.platform !== 'win32')) throw new Error(`Unsupported capture ANGLE backend: ${backend}`);
@@ -55,7 +57,12 @@ export async function launchV2Chrome({
   const release = freshProfile ? undefined : await lockCaptureProfile(profile);
   let context;
   let finishOrigins;
+  const abortLaunch = () => {
+    void context?.close().catch(() => {});
+  };
+  signal?.addEventListener('abort', abortLaunch, { once: true });
   try {
+    signal?.throwIfAborted();
     context = await chromium.launchPersistentContext(profile, { headless: true, timeout: 30_000, ...options, channel: 'chrome', env, args: [`--use-angle=${backend}`, ...new Set([...gpuArgs, ...extraArgs])] });
     const close = context.close.bind(context);
     let closing;
@@ -65,6 +72,7 @@ export async function launchV2Chrome({
         await finishOrigins?.();
         await release?.();
       })());
+    signal?.throwIfAborted();
     const page = context.pages()[0];
     const renderer = await readRenderer(page);
     if (hardware) check4090(renderer, backend);
@@ -73,6 +81,7 @@ export async function launchV2Chrome({
     const dawnAdapter = webgpu ? await probeWebGpuAdapter(page) : undefined;
     renderers.set(context, { backend, renderer, ...(dawnAdapter && { dawnAdapter }), profile, freshProfile, chromeVersion: context.browser().version() });
     if (!freshProfile) finishOrigins = await resetCaptureStorage(context, page, profile);
+    signal?.throwIfAborted();
   } catch (error) {
     try {
       if (context) await context.close();
@@ -81,6 +90,8 @@ export async function launchV2Chrome({
       throw new AggregateError([error, cleanupError], 'Capture launch and cleanup both failed');
     }
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', abortLaunch);
   }
   return context;
 }

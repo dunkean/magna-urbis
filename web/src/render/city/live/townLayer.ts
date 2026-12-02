@@ -26,7 +26,7 @@ import type { CityCanopy } from '../../cityGrove';
 import { NightLamps } from './nightLamps';
 import { FarRasters } from './farRasters';
 import { LiveHouseShadows } from './houseShadows';
-import { houseShadowLight, type HouseShadowLight } from '../houseShadows';
+import { HOUSE_SHADOW_MAX_MPP, houseShadowMode, type HouseShadowMode } from '../houseShadows';
 import type { LiveCityLayer, LiveCityTowns } from './contract';
 import { countWork } from '../../workCount';
 import { GpuStageError, type GpuStage } from '../../gpu/submission';
@@ -45,8 +45,9 @@ interface Look {
   trees: ReturnType<typeof cityPaletteLook>['townTrees'];
   /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
-  /** The sun's house shadows of a Satellite look by day (city/houseShadows.ts); undefined: none. */
-  shadows: HouseShadowLight | undefined;
+  /** How the houses shade the ground (city/houseShadows.ts). The sun of a solar mode is not part of the look key: a
+   * new sun keeps the look, its tables and its far rasters' meshes, and only repaints. */
+  shadows: HouseShadowMode;
   /** Options of every frame of this look but the view, the level of detail, the water and the target. */
   base: Omit<CityGlDrawOptions, 'viewport' | 'metresPerPixel'>;
   /** What the look reads of its appearance; another appearance with the same key keeps the prepared tables. Empty: never shared. */
@@ -83,6 +84,9 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
     refused: () => refused,
   };
 }
+
+/** What of the shadow mode a painted picture depends on: its kind and, for the sun's pass, the light. */
+const shadowKey = (mode: HouseShadowMode): string => (mode.kind === 'solar' ? JSON.stringify(mode.light) : mode.kind);
 
 export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, initial: LiveCityTowns): LiveCityLayer {
   countWork('town.liveLayer');
@@ -224,7 +228,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
       trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
-      shadows: buildingsVisible ? houseShadowLight(appearance) : undefined,
+      shadows: houseShadowMode(appearance),
       base: {
         view: city.view,
         palette: city.palette,
@@ -258,10 +262,15 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         },
       },
     };
-    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.shadows, next.canopyClearance, next.surveyMotion, next.base]);
+    if (!next.base.refusedParcels) next.key = JSON.stringify([next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.shadows.kind, next.canopyClearance, next.surveyMotion, next.base]);
     if (look?.key && look.key === next.key) {
       look.appearance = appearance;
       look.visibility = visibility;
+      // Another sun: the same look, its drape tiles and far rasters painted again with the new shadows.
+      if (shadowKey(next.shadows) !== shadowKey(look.shadows)) {
+        look.shadows = next.shadows;
+        drapeRevision++;
+      }
       return look;
     }
     look = next;
@@ -279,16 +288,45 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   };
   /** Draw calls of the shadow pass inside the town draw, added to the frame's count by `paint`. */
   let shadowCalls = 0;
-  /** Gives the options the sun's shadow pass of their own viewport (read when the frame draws: camera options move it). */
+  /** The solar pass is optional: the town draws without it until its walls are uploaded, and a failure (link,
+   * storage) only switches it off for these houses, never the town. Cleared by new houses or a new context. */
+  let shadowFailure: { houses: unknown } | undefined;
+  const shadowsUsable = (): boolean => houseShadows.ready(towns.houses()) && shadowFailure?.houses !== towns.houses();
+  /** Gives the options the look's house shadows: none, the fixed ones of the meshes (absent), or the sun's pass, which
+   * reads the look's current sun and the viewport of the draw that calls it. */
   const withShadows = <T extends CityGlDrawOptions>(o: T, l: Look): T => {
-    const light = l.shadows;
-    if (light)
-      o.houseShadows = () => {
-        const cast = houseShadows.draw(o.viewport!, light);
+    if (l.shadows.kind === 'none') o.houseShadows = 'none';
+    else if (l.shadows.kind === 'solar')
+      o.houseShadows = (viewport: Box) => {
+        const mode = l.shadows;
+        if (mode.kind !== 'solar' || !shadowsUsable() || (o.metresPerPixel ?? 0) > HOUSE_SHADOW_MAX_MPP) return;
+        const cast = houseShadows.draw(viewport, mode.light);
         shadowCalls += cast.drawCalls;
         stats.houseShadows = cast.instances;
       };
     return o;
+  };
+  /** One slice of the solar walls' upload, at rest and after everything the town itself needs: true while more is
+   * owed. Their arrival repaints the view and the drape. */
+  const shadowStep = (l: Look, moving: boolean, start: number, budgetMs: number): boolean => {
+    if (l.shadows.kind !== 'solar' || shadowsUsable() || shadowFailure?.houses === towns.houses()) return false;
+    if (moving) return true;
+    submitted = true;
+    try {
+      if (houseShadows.step(towns.houses(), towns.uploadOptions, parallelLink, Math.max(1, budgetMs - (performance.now() - start)))) {
+        drapeRevision++;
+        stats.gpuBytes = bytes();
+        env.invalidate();
+        return false;
+      }
+    } catch (error) {
+      console.warn('Live town house shadows unavailable', error);
+      shadowFailure = { houses: towns.houses() };
+      houseShadows.drop(true);
+      env.invalidate();
+      return false;
+    }
+    return true;
   };
   const optionsFor = (frame: LiveFrame, l: Look, frameLod: CityLod): CityGlDrawOptions =>
     withShadows(
@@ -553,7 +591,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // The plan is all the drape draws: a building tier being packed or uploaded does not hold it back.
       if (!renderer || !renderer.programsLinked || !requested || !renderer.ready) return false;
       if (!grainReady(l) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
-      if (l.shadows && !houseShadows.ready(towns.houses())) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
       // Its tables at this level are not kept: `work` computes them in slices, one state of the renderer at a time.
@@ -601,7 +638,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (!renderer.ready) return renderer.packing ? 'packing' : 'scene not uploaded';
     if (renderer.pendingUpload) return 'upload pending';
     if (l.lamps && !lamps.ready(requested, towns.houses())) return 'night lamps';
-    if (l.shadows && !houseShadows.ready(towns.houses())) return 'house shadows';
     // Wait until the retained grain tiles are resident.
     if (!grainReady(l)) return 'roof grain';
     if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
@@ -800,22 +836,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       }
       if (!frame || !requested) return building > 0;
       const water = env.water?.();
-      // The walls of the sun's shadows: uploaded once per content, in slices; a new sun only changes a uniform.
-      if (l.shadows && !houseShadows.ready(towns.houses())) {
-        if (moving) return true;
-        submitted = true;
-        try {
-          if (houseShadows.step(towns.houses(), towns.uploadOptions, parallelLink, Math.max(1, budgetMs - (performance.now() - start)))) {
-            drapeRevision++;
-            stats.gpuBytes = bytes();
-            env.invalidate();
-          }
-        } catch (error) {
-          fail('link', error);
-          return false;
-        }
-        return true;
-      }
       if (l.lamps && !lamps.ready(requested, towns.houses())) {
         submitted = true;
         if (lamps.step(requested, towns.houses(), parallelLink, towns.uploadOptions)) {
@@ -898,7 +918,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             // Otherwise the atlas is loading: its arrival invalidates the layer.
           }
         }
-        if (tilted) return building > 0;
+        // The sun's shadows come last, once the town shows: the walls of the drape's town too.
+        if (tilted) return shadowStep(l, moving, start, budgetMs) || building > 0;
         const own = selectCityLod(mpp, lod);
         // Prepare the level that this camera draws. A later zoom can reuse a
         // previous level or prepare the new one on demand.
@@ -919,7 +940,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         }
         if (!moving && l.farTown && mpp > FAR_TOWN_FADE[0]) {
           const options = optionsFor(frame, l, own);
-          const baked = far.work(towns.farTowns(), l.key, viewportOf(frame), (viewport, target) => {
+          const baked = far.work(towns.farTowns(), l.key + shadowKey(l.shadows) + (l.shadows.kind === 'solar' && !shadowsUsable() ? '|walls owed' : ''), viewportOf(frame), (viewport, target) => {
             renderer!.draw({ ...options, viewport, target, overviewTile: true });
           });
           stats.farExamined = far.examined;
@@ -951,7 +972,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         fail('bake', error);
         return false;
       }
-      return building > 0;
+      return shadowStep(l, moving, start, budgetMs) || building > 0;
     },
     invalidate() {
       look = undefined;
@@ -963,6 +984,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     contextLost() {
       drop(false);
+      shadowFailure = undefined;
       // The new context is a new try.
       failed = undefined;
     },

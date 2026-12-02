@@ -236,12 +236,14 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   townLayers.append(...['networks.roads.visible', 'buildings.visible'].map(fieldAt));
   viewCard.append(...['buildings.districts', 'buildings.blocks', 'buildings.parcels'].map(fieldAt));
   // Quality replaces the building detail box: one control for the Light display and the 3D objects' detail.
-  const quality = mountQualityControl(api.appearance);
+  const quality = mountQualityControl();
   const sharedBuildings = document.createElement('div');
   sharedBuildings.className = 'stage-quick';
   sharedBuildings.append(townLayers, quality.element);
   $('.view-strip').append(sharedBuildings);
-  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast });
+  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast, isOpen: () => mapAdvanced.panel.matches(':popover-open') });
+  // A closed panel skips its syncs (they resolve the appearance): it catches up when it opens.
+  mapAdvanced.panel.addEventListener('toggle', () => studio.sync());
   // The diagnostic overlays join the Satellite data channels in one Dataviz card.
   const diagnostics = mapAdvanced.grid.querySelector<HTMLElement>('.stage-render-section[data-render-section="diagnostics"]');
   if (diagnostics) studio.dataviz.append(diagnostics);

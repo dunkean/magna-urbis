@@ -41,8 +41,14 @@ function boolean(value: unknown, name: string, required = false): void {
 function number(value: unknown, name: string, min: number, max: number, required = false): void {
   if ((required || value !== undefined) && (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)) throw new Error(`${name}: expected a number in ${min}–${max}.`);
 }
-export function validateAppearance(value: unknown): asserts value is V2Appearance {
+export function validateAppearance(value: unknown, nested = false): asserts value is V2Appearance {
   object(value, 'appearance');
+  if (value.base !== undefined) {
+    if (nested) throw new Error('appearance.base.appearance.base: a saved style has no base of its own.');
+    object(value.base, 'appearance.base');
+    if (typeof value.base.name !== 'string' || !value.base.name.trim() || value.base.name.length > 80) throw new Error('appearance.base.name: expected a style name.');
+    validateAppearance(value.base.appearance, true);
+  }
   if (value.composition !== undefined) validateComposition(value.composition);
   if (!isMapStyle(value.style as string)) throw new Error('appearance.style: unknown map palette.');
   if (value.terrainStyle !== undefined && (typeof value.terrainStyle !== 'string' || !isTerrainStyle(value.terrainStyle))) throw new Error('appearance.terrainStyle: unknown terrain style.');

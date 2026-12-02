@@ -756,7 +756,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               const paletteLook = cityPaletteLook(palette),
                 strength = paletteLook.snowBreakup ?? 0;
               gl.uniform1i(u.uAuthoredRoofs, paletteLook.roofShadeFloor === undefined ? 0 : 1);
-              const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' || appearance?.edges ? 0 : strength * (1 - rise);
+              const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' ? 0 : strength * (1 - rise);
               const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
               const groundKey = roadGroundKey();
               gl.uniform2f(u.uPlanRoof, planRoof, streetScale);

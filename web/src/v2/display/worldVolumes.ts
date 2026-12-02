@@ -70,6 +70,8 @@ import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
+import { PaintedTreePlacement } from '../../render/world/paintedTrees3d';
+import { styleStack } from '../../render/style/spec';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
  * GROUND_SHAPE.maxArea (4000 m²), so its buildings stand within this of any of its points. */
@@ -106,9 +108,13 @@ const WATER_SEA = 1,
   WATER_LAKE = 2,
   WATER_RIVER = 3;
 type Ground = ReturnType<typeof v2Terrain3dGround>;
-/** Satellite looks share their forest, including the fast preset, whose simplification concerns the buildings. No tree
- * grows in the Underdark. */
-const treesInLook = (ground: Ground, resolved: ResolvedAppearance): ground is NonNullable<Ground> => !!ground && !ground.underdark && (ground.renderV2 ?? 0) > 0 && !ground.forestBrushes && !resolved.traits.fantasy;
+/** Satellite looks share their forest, including the fast preset, whose simplification concerns the buildings. The Painted
+ * map stands its painted woods as atlas sprites (render/world/paintedTrees3d.ts). No tree grows in the Underdark. */
+const paintedMaterial = (resolved: ResolvedAppearance) => {
+  const material = styleStack(resolved)?.material;
+  return material?.kind === 'paintedMap' ? material : undefined;
+};
+const treesInLook = (ground: Ground, resolved: ResolvedAppearance): ground is NonNullable<Ground> => !!ground && !ground.underdark && ((ground.renderV2 ?? 0) > 0 || !!paintedMaterial(resolved)) && !ground.forestBrushes && !resolved.traits.fantasy;
 /** Whether the look of the map has modelled trees: the page offers the "3D trees" switch only then. */
 export function worldTreesAvailable(world: World | undefined, settings: V2Settings | undefined): boolean {
   if (!world || !settings) return false;
@@ -323,7 +329,8 @@ export class WorldVolumes {
     // Keep seating their meshes through subsequent edits on the same terrain.
     this.yardMeshes = tiltRequested && !!city && shown && !buildingsOnly && r.city.layers.lotEnclosures !== false;
     this.moatCuts = shown && !r.underdark && heights.exaggeration > 0;
-    this.treesOn = r.city.trees3d;
+    // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
+    this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.night = ambienceLook(r.composition.ambience).moonlight;
     this.palette = ground?.paperMap ? PAINTED_TREES : SATELLITE_TREES;
     const section = ground?.underdark && !ground.paperMap ? this.section() : undefined;
@@ -428,6 +435,8 @@ export class WorldVolumes {
     // Published with the scene it paints, so the buildings layer does not start again for the old one.
     const appearance: UrbanBuildingAppearance = {
       roof: look?.roof,
+      // The roof-edges toggle (Painted map's default outlines included) reaches the volumes as the flat town has it.
+      edges: look?.edges,
       ambience: look?.ambience,
       lightsOn: look?.lightsOn,
       colors: look?.colors,
@@ -581,13 +590,15 @@ export class WorldVolumes {
   }
 
   private refreshTrees(world: World, r: ResolvedAppearance, resolved: ResolvedAppearance, ground: ReturnType<typeof v2Terrain3dGround>): void {
-    this.treesOn = r.city.trees3d;
+    // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
+    this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.distance = clampTreeDistance(r.city.treeDistance);
     const field = treesInLook(ground, resolved) ? v2DisplayForest(world, this.map.settings!, resolved, this.forestReady) : undefined;
     if (!ground || !field || !(Number.isInteger(field.n) && field.n > 0 && Number.isFinite(field.width) && field.width > 0 && field.rgba instanceof Uint8Array && field.rgba.length === field.n ** 2 * 4)) {
       this.treeSource = undefined;
       return;
     }
+    const painted = paintedMaterial(resolved);
     const next: TreeSource = {
       field,
       occupation: v2ForestOccupation(world, resolved.ground.style === 'render-v2' ? this.forestReady : undefined),
@@ -600,6 +611,7 @@ export class WorldVolumes {
       climateZone: ground.climateZone,
       calendar: ground.v2Calendar,
       water: this.waterAt(world),
+      painted: painted && new PaintedTreePlacement({ paint: painted.paint, seed: ground.seed >>> 0, climate: { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation, date: painted.season.date }, forest: painted.forest }),
     };
     // Another style with the same trees keeps the inputs object: the trees layer keeps its blocks without checking them.
     const held = this.treeSource;

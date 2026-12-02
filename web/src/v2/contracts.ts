@@ -93,6 +93,9 @@ export interface V2Appearance {
   city?: V2CityAppearance;
   /** Use the shared city and vegetation defaults for every render target. */
   unifiedDefaults?: boolean;
+  /** The user's saved style this look was applied from, as published (v2/page/savedStyles.ts): the menu names it and
+   * the star and Reset compare with it, whatever this browser's library holds. Absent: the composition's preset. */
+  base?: { name: string; appearance: Omit<V2Appearance, 'base'> };
 }
 
 /** V2 owns orchestration, while geometry is still produced by the existing engines. */

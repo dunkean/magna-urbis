@@ -15,9 +15,10 @@ export type DisplayQuality = (typeof DISPLAY_QUALITIES)[number];
 export type ResolvedDisplayQuality = Exclude<DisplayQuality, 'auto'>;
 export const DISPLAY_QUALITY_STORAGE_KEY = 'magna-urbis-display-quality';
 export const BUILDING_DETAIL_STORAGE_KEY = 'magna-urbis-building-detail';
-/** 'auto': the page's performance level changed the policy. */
-type Change = { quality: ResolvedDisplayQuality; reason: 'auto' | 'preference' };
-const listeners = new Set<(change: Change) => void>();
+/** `changed`: the effective quality or building detail differs from the last notice (a redraw is due). A policy notice
+ * also comes when an explicit choice masks it, so the Auto label can follow the performance level. */
+export type DisplayQualityChange = { quality: ResolvedDisplayQuality; detail: RoofMode; reason: 'policy' | 'preference' | 'detail'; changed: boolean };
+const listeners = new Set<(change: DisplayQualityChange) => void>();
 const valid = (value: unknown): value is DisplayQuality => DISPLAY_QUALITIES.includes(value as DisplayQuality);
 const read = (key: string): string | null => {
   try {
@@ -42,6 +43,8 @@ let detail: RoofMode = ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDe
 let policy: ResolvedDisplayQuality | undefined,
   pixelRatioCap = Infinity;
 export const getDisplayQualityPreference = (): DisplayQuality => (override as DisplayQuality | null) ?? preference;
+/** What Auto means on this device now: the performance level's choice. */
+export const getDisplayQualityPolicy = (): ResolvedDisplayQuality => policy ?? 'full';
 export function getDisplayQuality(): ResolvedDisplayQuality {
   const choice = getDisplayQualityPreference();
   return choice !== 'auto' ? choice : (policy ?? 'full');
@@ -54,14 +57,19 @@ export function setBuildingDetailPreference(next: RoofMode): void {
   if (detail === next) return;
   detail = next;
   write(BUILDING_DETAIL_STORAGE_KEY, next);
-  emit('preference');
+  emit('detail');
 }
 /** Quality chosen by the page's performance level; undefined restores Full for Auto. */
 export function setDisplayQualityPolicy(quality: ResolvedDisplayQuality | undefined): void {
   if (policy === quality) return;
-  const before = getDisplayQuality();
   policy = quality;
-  if (getDisplayQuality() !== before) emit('auto');
+  emit('policy');
+}
+/** A page that fixes its own quality (the city embed's fast satellite), above any stored preference, never saved. */
+export function setDisplayQualityOverride(quality: ResolvedDisplayQuality | undefined): void {
+  if (override === (quality ?? null)) return;
+  override = quality ?? null;
+  emit('preference');
 }
 /** Device pixel ratio of the live display canvases, capped by the performance level. Captures and exports pass their own ratio. */
 export const liveDevicePixelRatio = (): number => Math.min(((typeof window === 'undefined' ? globalThis : window) as { devicePixelRatio?: number }).devicePixelRatio || 1, pixelRatioCap);
@@ -75,12 +83,16 @@ export function setDisplayPixelRatioCap(cap: number): boolean {
 export const displayQualityFor = (live: boolean): ResolvedDisplayQuality => (live ? getDisplayQuality() : 'full');
 /** Shared shader ABI, including offscreen/capture draws and sheet screenshots. */
 export const displayQualityUniform = (live: boolean): 0 | 1 => (displayQualityFor(live) === 'light' ? 1 : 0);
-export function onDisplayQualityChange(listener: (change: Change) => void): () => void {
+export function onDisplayQualityChange(listener: (change: DisplayQualityChange) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-function emit(reason: Change['reason']): void {
-  const change = { quality: getDisplayQuality(), reason };
+let notified = { quality: getDisplayQuality(), detail: buildingDetailFor(getDisplayQuality()) };
+function emit(reason: DisplayQualityChange['reason']): void {
+  const quality = getDisplayQuality(),
+    effective = { quality, detail: buildingDetailFor(quality) };
+  const change = { ...effective, reason, changed: effective.quality !== notified.quality || effective.detail !== notified.detail };
+  notified = effective;
   for (const listener of listeners) listener(change);
 }
 export function setDisplayQualityPreference(choice: DisplayQuality): void {

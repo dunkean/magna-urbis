@@ -23,6 +23,9 @@ export function mountPerformancePolicy(): void {
     if (setDisplayPixelRatioCap(knobs.pixelRatioCap)) window.dispatchEvent(new Event('resize'));
   });
   for (const type of [MAP_GPU_LIGHTER_EVENT, MAP_GPU_FAILED_EVENT]) window.addEventListener(type, reportMachineGpuLoss);
+  // The live compositor's own context loss teaches the level too (captured: the event does not bubble). A loss while
+  // the tab is hidden is the browser reclaiming a background tab, not a level too heavy for the GPU.
+  window.addEventListener('webglcontextlost', () => document.hidden || reportMachineGpuLoss(), true);
 }
 
 /** A copy of the scene clock: the environment is chosen independently of the map style. */
@@ -37,7 +40,8 @@ let swap: { settings: V2Settings; full: CompositionRecipe; shown: PresetId } | u
 function standing(settings: V2Settings): CompositionRecipe | undefined {
   if (!swap || swap.settings !== settings) return undefined;
   const shown = currentComposition(settings);
-  if (machineStyleProtected() || shown.preset !== swap.shown) {
+  // Any style edit on the stand-in (a pass, not only another preset) makes it the user's: autosave keeps it.
+  if (machineStyleProtected() || shown.preset !== swap.shown || styleChanged(shown, presetComposition(swap.shown))) {
     swap = undefined;
     return undefined;
   }
@@ -103,7 +107,7 @@ export function mountMachineDefault(state: PageState, actions: PageActions, choi
     if (machineStyleProtected() || state.settings !== settings) return;
     const full = standing(settings) ?? structuredClone(currentComposition(settings)),
       // A style changed by hand or a saved style of the user's is theirs: it never stands in for a machine preset.
-      preset = full.named || styleChanged(full, presetComposition(full.preset)) ? full.preset : machineDefaultPreset(next.level, full.preset);
+      preset = settings.appearance?.base || styleChanged(full, presetComposition(full.preset)) ? full.preset : machineDefaultPreset(next.level, full.preset);
     if (preset === full.preset) return restore();
     if (currentComposition(settings).preset === preset) return;
     const shown = presetComposition(preset);

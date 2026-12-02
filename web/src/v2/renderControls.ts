@@ -31,8 +31,8 @@ export { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, renderControlFields, RENDER_SE
 import { worldCapabilities } from './nativeProducts';
 import { markStyleCustomized } from '../ui/renderStyleCustomization';
 import { applySceneClock } from './sceneClock';
-import { forgetStyle, rememberStyle, recalledStyle, savedStyle, styleModified } from './page/savedStyles';
-import type { PresetId } from '../render/composition';
+import { applySnapshot, presetSnapshot, recalledStyle, rememberStyle, savedStyle, styleKey, styleSnapshot, type StyleAppearance } from './page/savedStyles';
+import { sameValue, styleOf, type PresetId } from '../render/composition';
 
 export interface RenderControlBindings {
   getSettings(): V2Settings;
@@ -76,47 +76,72 @@ export function renderControlValues(settings: V2Settings, world?: World): V2Appe
 export function currentComposition(settings: V2Settings, world?: World): CompositionRecipe {
   return resolveSettingsAppearance(settings, world, 'view2d').composition.recipe;
 }
-/** The style menu's star: the recipe or its colours differ from the preset or saved style it names, or an advanced
- * display value differs from the one the recipe inherits. The scene (season, time of day, lighting) never counts. */
+/** What a style snapshot draws with: its recipe without the scene, the colours that differ from the palette, every
+ * advanced display value as resolved, and the display biome. Both sides of a comparison go through the same defaults. */
+function drawnStyle(settings: V2Settings, world: World | undefined, snapshot: StyleAppearance) {
+  const probe = { ...settings, appearance: snapshot },
+    values = { appearance: renderControlValues(probe, world) };
+  const palette = paletteColors(terrainStyle(values.appearance.terrainStyle ?? snapshot.style).palette);
+  const colors = Object.fromEntries(Object.entries(snapshot.colors ?? {}).filter(([key, value]) => !!value && value.toLowerCase() !== palette[key as RenderColorKey]?.toLowerCase()));
+  return { composition: styleOf(currentComposition(probe, world)), colors, advanced: advancedFields.map(field => readSettingPath(values, field.path)), biome: snapshot.biome };
+}
+/** The published style a look is compared with and reset to: its saved style as embedded in the project, else its preset. */
+export function baseSnapshot(settings: V2Settings): StyleAppearance {
+  const a = settings.appearance;
+  return a?.base?.appearance ?? presetSnapshot(currentComposition(settings).preset, a?.style ?? settings.options.style);
+}
+/** The style menu's star: the look differs from its published style. The scene (season, time of day, lighting) and
+ * device choices never count. */
 export function appearanceCustomized(settings: V2Settings, world?: World): boolean {
   const a = settings.appearance;
-  if (!a) return false;
-  const composition = currentComposition(settings, world);
-  // Colours equal to the palette's own are no change.
-  const colors = paletteColors(terrainStyle(renderControlValues(settings, world).terrainStyle ?? a.style).palette);
-  const own = Object.fromEntries(Object.entries(a.colors ?? {}).filter(([key, value]) => value.toLowerCase() !== colors[key as RenderColorKey].toLowerCase()));
-  if (styleModified(composition, Object.keys(own).length ? own : undefined)) return true;
-  const current = { appearance: renderControlValues(settings, world) };
-  const defaults = { appearance: renderControlValues({ ...settings, appearance: { style: a.style, composition: a.composition, colors: a.colors } }, world) };
-  return advancedFields.some(field => readSettingPath(current, field.path) !== readSettingPath(defaults, field.path));
+  return !!a && !sameValue(drawnStyle(settings, world, styleSnapshot(a)), drawnStyle(settings, world, baseSnapshot(settings)));
+}
+/** Keeps the working copy of the style in use (per-style memory): written on every style edit, so closing the page or
+ * opening another project loses nothing. */
+function rememberWorking(settings: V2Settings): void {
+  const a = settings.appearance;
+  if (!a) return;
+  // Structural, not drawn: an inactive value (a plan layer the composition overrides) is kept with its style too.
+  const snapshot = styleSnapshot(a);
+  rememberStyle(styleKey(a, currentComposition(settings).preset), sameValue(snapshot, baseSnapshot(settings)) ? undefined : snapshot);
 }
 /** A manual change of the ground drops the per-city ground override, as the old style selector did. */
 function resetCityGround(settings: V2Settings): void {
   delete settings.appearance?.city?.ground;
 }
-/** A preset choice gives back what was changed on that preset before (per-style memory, savedStyles.ts); a saved
- * style (`saved:<name>`) applies its composition and colours. Either way the scene stays. */
+/** A menu choice: a preset, or a saved style (`saved:<name>`). It gives back that style's working copy (per-style
+ * memory); the style in use chosen again is its reset to the published snapshot. The scene always stays. */
 function choosePreset(settings: V2Settings, value: string): void {
-  const appearance = settings.appearance!,
-    previous = appearance.composition ?? currentComposition(settings);
-  // The preset in use chosen again is its reset: its memory goes, it comes back as the preset gives it.
-  const again = value === previous.preset && !previous.named;
-  if (again) forgetStyle(previous.preset);
-  else rememberStyle(previous, appearance.colors);
-  const saved = value.startsWith('saved:') ? savedStyle(value.slice(6)) : undefined;
-  const chosen = saved ? structuredClone(saved) : (!again && recalledStyle(value as PresetId)) || { composition: writeCompositionField(previous, 'preset', value) };
-  appearance.composition = chosen.composition;
-  if (chosen.colors) appearance.colors = { ...chosen.colors };
-  else delete appearance.colors;
-  // Scene controls describe the environment independently of the chosen map style.
-  const { season, ambience, lighting, calendar } = previous.effects;
-  appearance.composition.effects = { ...appearance.composition.effects, season, ambience, lighting: { ...lighting }, ...(calendar ? { calendar: { ...calendar } } : {}) };
-  if (!calendar) delete appearance.composition.effects.calendar;
+  const a = settings.appearance!,
+    preset = currentComposition(settings).preset,
+    key = styleKey(a, preset);
+  if (value === key) {
+    rememberStyle(key, undefined);
+    return applySnapshot(settings, baseSnapshot(settings), a.base);
+  }
+  // The outgoing style's working copy, also when it was changed outside the controls (a loaded project, a script).
+  rememberWorking(settings);
+  if (value.startsWith('saved:')) {
+    // A saved style missing from this library (deleted, or a shared project's own): nothing to apply.
+    const style = savedStyle(value.slice(6));
+    if (style) applySnapshot(settings, recalledStyle(value) ?? style.appearance, style);
+    return;
+  }
+  applySnapshot(settings, recalledStyle(value) ?? presetSnapshot(value as PresetId, a.style));
+}
+/** Applies a saved style as published (the Studio's Apply, Save and Import): its working copy is dropped. A trial
+ * (`commit` false) only changes the settings it is given. */
+export function applySavedStyle(settings: V2Settings, style: { name: string; appearance: StyleAppearance }, commit = true): void {
+  applySnapshot(settings, style.appearance, style);
+  if (!commit) return;
+  protectMachineStyle();
+  rememberStyle(`saved:${style.name}`, undefined);
 }
 function writeComposition(settings: V2Settings, key: string, value: unknown): void {
   const appearance = settings.appearance!;
   if (key === 'preset') choosePreset(settings, String(value));
   else appearance.composition = writeCompositionField(appearance.composition ?? currentComposition(settings), key, value);
+  if (key !== 'preset' && !SCENE_PATH.test(key)) rememberWorking(settings);
   if (key === 'preset' || key === 'ground.look' || key === 'ground.variant') resetCityGround(settings);
   if (key === 'preset' && settings.scene) applySceneClock(settings, settings.scene);
 }
@@ -129,7 +154,10 @@ export function writeAppearanceControl(settings: V2Settings, path: string, value
   const defaults = renderControlValues(settings);
   for (const key of ['terrainLayers', 'fantasy'] as const) if (path.startsWith(`appearance.${key}.`) && !settings.appearance[key]) Object.assign(settings.appearance, { [key]: defaults[key] });
   writeSettingPath(settings, path, value);
+  if (!/^appearance\.city\.(trees3d|treeDistance)$/.test(path)) rememberWorking(settings);
 }
+/** Composition keys of the scene, never a style edit. */
+const SCENE_PATH = /^effects\.(season|ambience|lighting|calendar)(\.|$)/;
 
 function addNote(target: HTMLElement | null, className: string, message: string): void {
   if (!target) return;

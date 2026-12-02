@@ -43,6 +43,8 @@ The driver waits for Cargo, exports a decor with a context-specific terrain seed
 
 Use `--rows european-organic--village,european-organic--inland,european-organic--coast` for a subset. Run the same command again to resume, or pass `--redo` to reshoot selected contexts. A different `--gen <tag>` generates fresh decors and puts the new PNGs in their own directory. The default generation tag is `01`. Completion and camera reports live in `state/` beside the plan. Stop services by PID and mark the window released in the shared register.
 
+The capture driver allows up to 25 minutes per browser context and 8 minutes per view. A timeout closes Chrome, records any skipped views in the row report and moves on to the next context. A resumed run retries failed contexts.
+
 ## Gallery
 
 Build the gallery from the completed capture directory with Python and Pillow.

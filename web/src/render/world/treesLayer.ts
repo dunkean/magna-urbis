@@ -14,6 +14,9 @@ import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/
 import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
 import { TREE_MAX_BLOCKS, treeMemoryBudget, treeTriangleBudget } from './treesRange';
 import { TreeCoverage } from './treesVisibility';
+import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
+import { loadPaintedAtlas } from '../ground/modules/painted/paintedAtlas';
+import type { GroundTextureData } from '../ground/module';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 
 export interface WorldTreesOptions {
@@ -46,6 +49,11 @@ export interface WorldTreesLayer extends VolumeLayer {
 
 const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uRepaintLow', 'uRepaintHigh', 'uRepaint', 'eye', 'treeLight', 'fogDistance', 'uNight'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer };
+// The Painted map's woods are atlas sprites (paintedTreesShader.ts) on the same blocks, ranges and budgets as the modelled trees.
+const SPRITE_UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFacing', 'eye', 'fogDistance', 'uAtlas', 'uInk', 'uNight'] as const;
+type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlas: WebGLTexture };
+/** Stale empty blocks remembered at most (their metadata only), beyond what a view can want. */
+const EMPTY_SLOTS_KEPT = 2 * TREE_MAX_BLOCKS;
 const BRANCH_LEVEL = TREE_MESHES.length;
 const meshes = [...TREE_MESHES, bareTreeMesh, bareMiddleMesh, bareDistantMesh];
 const MESH_VERTICES = Float32Array.from(meshes.flatMap(mesh => mesh.vertices));
@@ -146,6 +154,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   let program: Program | undefined;
   /** The program the driver is linking (startVolumeProgram), from the first work slice on. */
   let linking: WebGLProgram | undefined;
+  let sprites: Sprites | undefined, spriteLinking: WebGLProgram | undefined, atlas: GroundTextureData | undefined, atlasLoad: Promise<void> | undefined;
+  /** The program of the current source: sprites for the Painted map, the modelled meshes otherwise. */
+  const drawable = (): boolean => (source?.painted ? !!sprites : !!program);
   let source: Omit<TreeInputs, 'height'> | undefined,
     sourceKey = '',
     heights: TerrainHeights | undefined,
@@ -188,7 +199,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       nextShape = nextHeights?.shape,
       nextScene = options.buildings?.(),
       nextSource = options.terrainSource?.();
-    if (nextSource !== terrainSource) {
+    // Sprite and mesh blocks bind different attributes: a change of kind starts the forest again.
+    if (nextSource !== terrainSource || !!next?.painted !== !!source?.painted) {
       dropAll();
       terrainSource = nextSource;
     }
@@ -325,14 +337,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       slot.radius = Math.max(slot.radius, data[i + 3]);
     }
     if (count) {
-      slot.vao = gl.createVertexArray()!;
-      slot.buffer = gl.createBuffer()!;
-      gl.bindVertexArray(slot.vao);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, program!.indices);
-      gl.bindBuffer(gl.ARRAY_BUFFER, program!.vertices);
-      gl.enableVertexAttribArray(3);
-      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
+      // The CPU side first (bare-root prefix, compaction): an exception there creates no GL object.
       // Separate leafy and bare roots so each mesh still draws a contiguous prefix.
       for (let i = 11; i < data.length; i += TREE_STRIDE)
         if (data[i] > 0.5) {
@@ -341,16 +346,40 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           break;
         }
       const ordered = compactRoots(slot, bx * TREES_BLOCK, by * TREES_BLOCK, frame, true);
-      submitted = true;
-      if (ordered) gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.DYNAMIC_DRAW);
-      else gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-      for (let i = 0; i < 3; i++) {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, 4, gl.FLOAT, false, TREE_STRIDE * 4, i * 16);
-        gl.vertexAttribDivisor(i, 1);
+      // Provisional handles belong to the slot only once it is published; any failure before deletes them.
+      const vao = gl.createVertexArray(),
+        buffer = gl.createBuffer();
+      let published = false;
+      try {
+        if (!vao || !buffer) throw new Error('World trees: no vertex array or buffer for a block');
+        gl.bindVertexArray(vao);
+        // Sprites make their quad from gl_VertexID: only the meshes bind indices and vertices.
+        if (program && !source?.painted) {
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, program.indices);
+          gl.bindBuffer(gl.ARRAY_BUFFER, program.vertices);
+          gl.enableVertexAttribArray(3);
+          gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        submitted = true;
+        if (ordered) gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.DYNAMIC_DRAW);
+        else gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+        for (let i = 0; i < 3; i++) {
+          gl.enableVertexAttribArray(i);
+          gl.vertexAttribPointer(i, 4, gl.FLOAT, false, TREE_STRIDE * 4, i * 16);
+          gl.vertexAttribDivisor(i, 1);
+        }
+        slot.vao = vao;
+        slot.buffer = buffer;
+        published = true;
+      } finally {
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        if (!published) {
+          if (vao) gl.deleteVertexArray(vao);
+          if (buffer) gl.deleteBuffer(buffer);
+        }
       }
-      gl.bindVertexArray(null);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
       bytes += slot.bytes;
     } else slot.bytes = 0;
     if (previous) drop(previous);
@@ -363,6 +392,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
 
   /** Over budget: the blocks drawn least recently go, never one of the last frame. */
   const evict = (deadline: number): boolean => {
+    // Empty blocks hold no GPU storage, only their metadata: beyond a bound the stale ones are forgotten too.
+    if (slots.size > EMPTY_SLOTS_KEPT)
+      for (const [key, slot] of slots)
+        if (!slot.bytes && slot.used < tick) {
+          slots.delete(key);
+          if (slots.size <= EMPTY_SLOTS_KEPT) break;
+        }
     const budget = options.budgetBytes ?? treeMemoryBudget(distance);
     if (bytes <= budget) return false;
     // Large ranges can retain thousands of blocks. Order once instead of scanning the whole cache for every
@@ -380,6 +416,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   /** The program once the driver has linked it: started in the first visible work slice and polled in later ones;
    * false while it links. Hidden trees do not compile a program or build blocks. */
   const link = (): boolean => {
+    if (source?.painted) return linkSprites();
     if (program) return true;
     linking ??= startVolumeProgram(gl, WORLD_TREE_VS, WORLD_TREE_FS, noteSubmission);
     if (!volumeProgramLinked(gl, linking, 'World trees')) return false;
@@ -395,6 +432,35 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS), indices, vertices };
     linking = undefined;
+    prepared = false;
+    options.invalidate();
+    return true;
+  };
+  /** The sprite program and its atlas texture: the atlas PNGs are fetched once (loadPaintedAtlas), then linked like the meshes. */
+  const linkSprites = (): boolean => {
+    if (sprites) return true;
+    if (!atlas) {
+      atlasLoad ??= loadPaintedAtlas().then(
+        data => {
+          atlas = data;
+          options.invalidate();
+        },
+        () => (atlasLoad = undefined),
+      );
+      return false;
+    }
+    spriteLinking ??= startVolumeProgram(gl, PAINTED_TREE_VS, PAINTED_TREE_FS, noteSubmission);
+    if (!volumeProgramLinked(gl, spriteLinking, 'Painted trees')) return false;
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, atlas.width, atlas.height);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, atlas.width, atlas.height, gl.RGBA, gl.UNSIGNED_BYTE, atlas.data as Uint8Array);
+    for (const parameter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, parameter, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    submitted = true;
+    sprites = { program: spriteLinking, u: uniformsOf(gl, spriteLinking, SPRITE_UNIFORMS), atlas: texture };
+    spriteLinking = undefined;
     prepared = false;
     options.invalidate();
     return true;
@@ -453,13 +519,18 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         const depth = volume.depth(x, y, z),
           pixels = (TREE_SIZE_M * focal) / Math.max(depth, closest);
         if (!treeDrawShare(pixels)) continue;
-        candidates.push({ key, distance2: x * x + y * y, depth, solidShare: treeSolidShare(pixels), closeShare: treeCloseShare(pixels) });
+        // Rings around the view centre, and around the eye's ground point too: a foreground stand of a low or free
+        // camera is not left until the rings of a distant target reach it.
+        const ex = centreX - gx,
+          ey = centreY - gy;
+        candidates.push({ key, distance2: Math.min(x * x + y * y, ex * ex + ey * ey), depth, solidShare: treeSolidShare(pixels), closeShare: treeCloseShare(pixels) });
       }
     candidates.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
     if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
     byDepth.push(...candidates);
     byDepth.sort((a, b) => a.depth - b.depth || a.key - b.key);
-    if (building && candidates.find(({ key }) => slots.get(key)?.checked !== revision)?.key !== building.key) building = undefined;
+    // The block being built is kept while the new view still wants it: a pose change does not throw its work away.
+    if (building && !candidates.some(({ key }) => key === building!.key)) building = undefined;
   }
 
   /** Reuse the draw ranges until the view or its installed blocks change. */
@@ -475,8 +546,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     tick++;
     visibleCount = 0;
     stats.opacity = standing && relief && inputs ? opacity : 0;
-    presentationPending = stats.opacity > 0 && !program;
-    if (stats.opacity > 0 && relief && program) {
+    presentationPending = stats.opacity > 0 && !drawable();
+    if (stats.opacity > 0 && relief && drawable()) {
       for (const { key, solidShare, closeShare } of byDepth) {
         const slot = slots.get(key);
         if (!slot) continue;
@@ -584,6 +655,49 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     lastDraw = tick;
   }
 
+  /** The Painted map's sprites: one instanced quad strip per visible block, over the same prefix ranges as the meshes. */
+  function drawSprites(frame: LiveFrame, relief: TerrainHeights, s: Sprites, ink: readonly number[]): void {
+    const camera = frame.camera,
+      [tx, ty, tz] = camera.target,
+      u = s.u;
+    try {
+      gl.useProgram(s.program);
+      volumeDepth(gl);
+      gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
+      gl.uniform2f(u.uRelief, relief.exaggeration * camera.rise, camera.rise);
+      gl.uniform3f(u.eye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
+      gl.uniform1f(u.fogDistance, hazeDistance(camera));
+      gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
+      gl.uniform3f(u.uFacing, camera.right[0], camera.right[1], -camera.forward[2]);
+      gl.uniform3f(u.uInk, ink[0], ink[1], ink[2]);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, s.atlas);
+      gl.uniform1i(u.uAtlas, 0);
+      for (let i = 0; i < visibleCount; i++) {
+        const slot = visible[i],
+          key = visibleKey[i],
+          all = visibleAll[i];
+        if (!all) continue;
+        gl.uniform4f(u.uBlock, (key % 65536) * TREES_BLOCK - tx, Math.floor(key / 65536) * TREES_BLOCK - ty, -tz, 1);
+        gl.bindVertexArray(slot.vao!);
+        if (slot.first !== 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
+          for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, a * 16);
+          slot.first = 0;
+        }
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, all);
+        stats.drawCalls++;
+        stats.instances += all;
+        stats.triangles += 2 * all;
+      }
+    } finally {
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      volumeDepthEnd(gl);
+    }
+  }
+
   return {
     name: 'trees',
     tilts: true,
@@ -640,6 +754,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         redraw = upload(building.key, building.block, building.content, frame) || redraw;
         diagnostics?.built();
         building = undefined;
+        // Reclaim as blocks arrive, not only once the queue is empty: a camera that keeps moving resets the queue.
+        if (evict(started + budgetMs)) return slice(started, true, redraw);
       }
       return slice(started, !linked || evict(started + budgetMs), redraw);
     },
@@ -652,7 +768,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         diagnostics?.selection();
         const camera = frame.camera,
           relief = heights;
-        if (relief && program) {
+        if (relief && source?.painted && sprites && visibleCount) drawSprites(frame, relief, sprites, source.painted.ink);
+        else if (relief && program) {
           const tx = camera.target[0],
             ty = camera.target[1],
             tz = camera.target[2],
@@ -754,6 +871,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       slots.clear();
       bytes = 0;
       program = linking = undefined;
+      sprites = spriteLinking = undefined;
       visibleCount = 0;
       visible.length = 0;
       presentationPending = false;
@@ -771,7 +889,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         gl.deleteProgram(program.program);
       }
       if (linking) gl.deleteProgram(linking);
+      if (sprites) {
+        gl.deleteTexture(sprites.atlas);
+        gl.deleteProgram(sprites.program);
+      }
+      if (spriteLinking) gl.deleteProgram(spriteLinking);
       program = linking = undefined;
+      sprites = spriteLinking = undefined;
       source = heights = inputs = undefined;
       shape = undefined;
     },

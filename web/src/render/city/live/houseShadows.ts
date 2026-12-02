@@ -10,6 +10,8 @@ import type { CityGlSetOptions } from '../gl/contract';
 import { CITY_EDIT_CELL, cellCandidates, cellsInRects, drawPageKey, pageOf } from '../gl/pages';
 import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 import { InstanceRanges } from './instanceRanges';
+import { GpuStageError } from '../../gpu/submission';
+import { contextGeneration } from '../../gpu/context';
 
 const VS = `#version 300 es
 layout(location = 0) in vec4 aEdge;
@@ -111,13 +113,15 @@ export class LiveHouseShadows {
         cell = cells.get(key);
       let page = this.pages.get(pageKey);
       if (!page && !cell) continue;
-      if (!page) this.pages.set(pageKey, (page = { instances: new InstanceRanges(this.gl, 5), cells: new Map(), bounds: { ...EMPTY } }));
+      if (!page) this.pages.set(pageKey, (page = { instances: new InstanceRanges(this.gl, 5, 'town:shadows', 'optional'), cells: new Map(), bounds: { ...EMPTY } }));
       page.instances.replace(String(key), cell?.edges ?? []);
       if (cell) page.cells.set(key, cell.bounds);
       else page.cells.delete(key);
       changed.add(pageKey);
     }
     for (const key of changed) {
+      // One page uploaded per slice: a big town never holds the main thread for all of its walls at once.
+      yield;
       const page = this.pages.get(key)!;
       if (page.cells.size) {
         page.bounds = { ...EMPTY };
@@ -127,7 +131,8 @@ export class LiveHouseShadows {
           page.bounds.maxX = Math.max(page.bounds.maxX, b.maxX);
           page.bounds.maxY = Math.max(page.bounds.maxY, b.maxY);
         }
-        page.instances.flush();
+        // Storage the ledger or the driver refuses ends the pass for these houses (the town draws without it).
+        if (!page.instances.flush()) throw new GpuStageError('allocate', 'town:shadows', 'House shadow storage was refused', contextGeneration(this.gl));
       } else {
         page.instances.dispose();
         this.pages.delete(key);
@@ -151,6 +156,7 @@ export class LiveHouseShadows {
     gl.uniform4f(program.u.uTint, light.tint[0], light.tint[1], light.tint[2], light.tint[3]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // Every later stencil user of the town and the drape clears before its own use: one clear here.
     gl.enable(gl.STENCIL_TEST);
     gl.stencilMask(0xff);
     gl.clearStencil(0);
@@ -167,7 +173,6 @@ export class LiveHouseShadows {
       }
     } finally {
       gl.bindVertexArray(null);
-      gl.clear(gl.STENCIL_BUFFER_BIT);
       gl.disable(gl.STENCIL_TEST);
     }
     return stats;

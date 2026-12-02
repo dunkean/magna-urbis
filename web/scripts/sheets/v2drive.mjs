@@ -13,14 +13,26 @@ const WEB = fileURLToPath(new URL('../..', import.meta.url));
 const BASE = process.env.V2_BASE ?? 'http://127.0.0.1:5191';
 const LOCAL = 'http://127.0.0.1:8791';
 const AFFINITY = '0xFFFE00';
+const CAPTURE_MS = 25 * 60_000;
+const VIEW_MS = 8 * 60_000;
+const MAP_AREA = '.map-area';
 const MAP_ONLY_CSS = `html,body,#app{width:100%!important;height:100%!important;overflow:hidden!important}.app-header,.workbench-bar,#sidebar,.mobile-toggle,.map-topbar,.map-bottom,.map-compass,.map-tools,.map-hint,.inspector-mode,.places-panel,.inspector,.toast,.hint,.legend-strip,.progress-card{visibility:hidden!important;pointer-events:none!important}.workspace{display:block!important;position:fixed!important;inset:0!important;height:100vh!important}.map-area{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}`;
 
-function bounded(work, ms, description) {
+async function bounded(work, ms, description, signal) {
+  signal.throwIfAborted();
   let timer;
+  let onAbort;
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${description} exceeded ${ms / 1000} s`)), ms);
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
   });
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+  try {
+    return await Promise.race([work(), deadline]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+  }
 }
 
 async function waitForCargo() {
@@ -49,8 +61,14 @@ function readDecor(row) {
   const { meta, n } = header;
   if (!Number.isSafeInteger(n) || n < 1 || raw.length !== offset + n * n * 17 || !meta?.tags || !meta?.settlements) return undefined;
   const source = row.source === 'neural' ? 'neural-python' : row.source;
+  // An exporter retry appends -1, -2, etc. Its requested seed identifies the plan
+  // even when an actual retry seed happens to match a different plan's seed.
+  const seedBase = meta.tags.requestedSeed ?? meta.seed;
+  const retryPrefix = `${seedBase}-`;
+  const seedMatches = row.seed == null || (seedBase === row.seed && typeof meta.seed === 'string' && (meta.seed === row.seed || (meta.seed.startsWith(retryPrefix) && /^[1-9]\d*$/.test(meta.seed.slice(retryPrefix.length)))));
   if (
     meta.id !== row.decorId ||
+    !seedMatches ||
     meta.width !== row.mapSizeM ||
     meta.tags.climate !== row.biome ||
     meta.tags.debugGrid !== row.key ||
@@ -67,7 +85,9 @@ function readDecor(row) {
     return undefined;
   }
   // The format stores the height field first. Ignore the unique seed and other metadata.
-  const heightHash = createHash('sha256').update(raw.subarray(offset, offset + n * n * 4)).digest('hex');
+  const heightHash = createHash('sha256')
+    .update(raw.subarray(offset, offset + n * n * 4))
+    .digest('hex');
   return { meta, heightHash };
 }
 
@@ -100,73 +120,96 @@ async function coastCamera(page, far, town, mapSizeM) {
   );
 }
 
-async function captureContext(row, views, out, decor, options) {
-  const browser = await launchV2Chrome({ ...options, viewport: { width: 1400, height: 1000 }, locale: 'en-US' });
-  try {
-    const page = await capturePage(browser);
-    await openV2(page, BASE, { quality: 'full', source: 'procedural', profile: 'local', localServer: LOCAL });
-    const renderer = await require4090(page);
-    let navigated = false;
-    let lost = false;
-    page.on('framenavigated', frame => {
-      if (frame === page.mainFrame()) navigated = true;
-    });
-    page.on('console', message => {
-      if (/context lost|CONTEXT_LOST/i.test(message.text())) lost = true;
-    });
-    await page.addStyleTag({ content: MAP_ONLY_CSS });
-    const request = { decor: row.decorId, culture: row.culture, population: row.population, seed: decor.seed };
-    await bounded(
-      page.evaluate(request => window.__v2Test.prepare(request), request),
-      120000,
-      'V2 prepare',
-    );
-    await bounded(
-      page.evaluate(() => window.__v2Test.run()),
-      600000,
-      'V2 town generation',
-    );
+async function captureViews(browser, row, views, out, decor, result, signal) {
+  const page = await capturePage(browser);
+  await openV2(page, BASE, { quality: 'full', source: 'procedural', profile: 'local', localServer: LOCAL });
+  result.renderer = await require4090(page);
+  let navigated = false;
+  let lost = false;
+  page.on('framenavigated', frame => {
+    if (frame === page.mainFrame()) navigated = true;
+  });
+  page.on('console', message => {
+    if (/context lost|CONTEXT_LOST/i.test(message.text())) lost = true;
+  });
+  await page.addStyleTag({ content: MAP_ONLY_CSS });
+  const request = { decor: row.decorId, culture: row.culture, population: row.population, seed: decor.seed };
+  await bounded(() => page.evaluate(request => window.__v2Test.prepare(request), request), 120000, 'V2 prepare', signal);
+  await bounded(() => page.evaluate(() => window.__v2Test.run()), 600000, 'V2 town generation', signal);
 
-    const summary = await page.evaluate(() => ({ ...window.__v2Test.summary(), settlements: window.__v2Test.world()?.settlements?.length }));
-    const town = summary.town;
-    if (!town?.buildings || summary.decor !== row.decorId || summary.mapSize !== row.mapSizeM || summary.settlements !== row.settlementCount) {
-      throw new Error(`Expected one built settlement in ${row.decorId}`);
-    }
-
-    const result = { renderer, terrainSeed: decor.seed, settlement: town, shots: [] };
-    const far = await page.evaluate(() => window.__v2Test.view('2d'));
-    for (const shot of row.shots) {
-      const { camera } = views[shot.view];
-      const variant = await bounded(
-        page.evaluate(({ style, seasonValue, composition }) => window.__v2Test.setShotAppearance(style, seasonValue, composition), shot),
-        180000,
-        `${shot.style} appearance`,
-      );
-      if (camera === '3d') {
-        const view = await coastCamera(page, far, town, row.mapSizeM);
-        await page.evaluate(view => window.__v2Test.setCamera3d(view), view);
-      } else {
-        await page.evaluate(camera => window.__v2Test.view(camera), camera);
-      }
-      await page.evaluate(hideOverlays, '.map-area');
-      const frame = await settleV2(page);
-      const state = await page.evaluate(() => ({ camera: window.__v2Test.camera3d(), town: window.__v2Test.summary().town }));
-      if (navigated || lost || !frame?.compositor.active || !state.town || state.town.x !== town.x || state.town.y !== town.y || (camera === '3d' ? state.camera.pitch <= 0.3 : state.camera.pitch !== 0)) {
-        throw new Error(`The settled ${shot.view} frame lost its camera, renderer or settlement`);
-      }
-      await assertV2GroundVariant(page, variant);
-      const file = join(out, shot.image);
-      mkdirSync(dirname(file), { recursive: true });
-      const temporary = `${file}.tmp`;
-      await page.locator('.map-area').screenshot({ path: temporary, type: 'png', timeout: 60000 });
-      if (navigated || lost) throw new Error(`Lost display during ${shot.view}`);
-      renameSync(temporary, file);
-      result.shots.push({ ...shot, variant, camera: state.camera });
-    }
-    return result;
-  } finally {
-    await browser.close();
+  const summary = await page.evaluate(() => ({ ...window.__v2Test.summary(), settlements: window.__v2Test.world()?.settlements?.length }));
+  const town = summary.town;
+  if (!town?.buildings || summary.decor !== row.decorId || summary.mapSize !== row.mapSizeM || summary.settlements !== row.settlementCount) {
+    throw new Error(`Expected one built settlement in ${row.decorId}`);
   }
+
+  result.settlement = town;
+  const far = await bounded(() => page.evaluate(() => window.__v2Test.view('2d')), VIEW_MS, 'Initial 2D framing', signal);
+  for (const shot of row.shots) {
+    const { png, variant, camera } = await bounded(
+      async () => {
+        const { camera } = views[shot.view];
+        const variant = await bounded(() => page.evaluate(({ style, seasonValue, composition }) => window.__v2Test.setShotAppearance(style, seasonValue, composition), shot), 180000, `${shot.style} appearance`, signal);
+        if (camera === '3d') {
+          const view = await coastCamera(page, far, town, row.mapSizeM);
+          await page.evaluate(view => window.__v2Test.setCamera3d(view), view);
+        } else {
+          await page.evaluate(camera => window.__v2Test.view(camera), camera);
+        }
+        await page.evaluate(hideOverlays, MAP_AREA);
+        const frame = await settleV2(page);
+        const state = await page.evaluate(() => ({ camera: window.__v2Test.camera3d(), town: window.__v2Test.summary().town }));
+        if (navigated || lost || !frame?.compositor.active || !state.town || state.town.x !== town.x || state.town.y !== town.y || (camera === '3d' ? state.camera.pitch <= 0.3 : state.camera.pitch !== 0)) {
+          throw new Error(`The settled ${shot.view} frame lost its camera, renderer or settlement`);
+        }
+        await assertV2GroundVariant(page, variant);
+        const png = await page.locator(MAP_AREA).screenshot({ type: 'png', timeout: 60000 });
+        if (navigated || lost) throw new Error(`Lost display during ${shot.view}`);
+        return { png, variant, camera: state.camera };
+      },
+      VIEW_MS,
+      `${shot.view} capture`,
+      signal,
+    );
+
+    // Only a view that beat the deadline can publish its image.
+    signal.throwIfAborted();
+    const file = join(out, shot.image);
+    mkdirSync(dirname(file), { recursive: true });
+    const temporary = `${file}.tmp`;
+    writeFileSync(temporary, png);
+    renameSync(temporary, file);
+    result.shots.push({ ...shot, variant, camera });
+  }
+}
+
+async function captureContext(row, views, out, decor, options) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const result = { terrainSeed: decor.seed, shots: [] };
+  let launch;
+  try {
+    await bounded(
+      async () => {
+        launch = launchV2Chrome({ ...options, viewport: { width: 1400, height: 1000 }, locale: 'en-US', signal });
+        const browser = await launch;
+        signal.throwIfAborted();
+        await captureViews(browser, row, views, out, decor, result, signal);
+      },
+      CAPTURE_MS,
+      'V2 context capture',
+      signal,
+    );
+  } catch (error) {
+    result.error = String(error.message ?? error);
+    result.skippedViews = row.shots.slice(result.shots.length).map(shot => shot.view);
+  } finally {
+    controller.abort();
+    // Await launch cleanup too. The next row must never overlap a closing browser.
+    const browser = await launch?.catch(() => undefined);
+    await browser?.close();
+  }
+  return result;
 }
 
 export async function captureGrid(plan, out, values) {
@@ -193,7 +236,7 @@ export async function captureGrid(plan, out, values) {
       const fingerprint = createHash('sha256').update(JSON.stringify({ row, backend })).digest('hex');
       try {
         const previous = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined;
-        const done = !values.redo && previous?.fingerprint === fingerprint && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));
+        const done = !values.redo && previous?.fingerprint === fingerprint && !previous.error && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));
         if (!done) {
           if (previous) unlinkSync(marker);
           console.log(`[${i + 1}/${rows.length}] ${row.key}`);
@@ -208,6 +251,7 @@ export async function captureGrid(plan, out, values) {
         const report = await captureContext(row, plan.rules.views, out, terrain.meta, options);
         writeFileSync(`${marker}.tmp`, JSON.stringify({ fingerprint, heightHash: terrain.heightHash, ...report }, null, 2));
         renameSync(`${marker}.tmp`, marker);
+        if (report.error) throw new Error(report.error);
       } catch (error) {
         failed++;
         console.error(`${row.key}: ${error.message}`);

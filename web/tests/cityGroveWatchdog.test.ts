@@ -1,55 +1,42 @@
-import { gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
+import { debugGridFixture, debugGridRow } from './fixtures/debugGrid';
 
-const { readDecor } = vi.hoisted(() => ({ readDecor: vi.fn() }));
-vi.mock('node:fs', async importOriginal => ({ ...(await importOriginal<typeof import('node:fs')>()), readFileSync: readDecor }));
+const hang = () => new Promise<never>(() => {});
 
-const drivers = import.meta.glob<{ shootV2(ctx: unknown): Promise<void> }>('../scripts/sheets/v2drive.mjs');
+it.each([
+  { at: 'initial framing', error: 'Initial 2D framing exceeded', completed: 0 },
+  { at: 'close view', error: 'inland-close-2d capture exceeded', completed: 1 },
+  { at: 'context setup', error: 'V2 context capture exceeded', completed: 0 },
+])('closes a browser stuck in $at, records skipped views and continues the grid', async ({ at, error, completed }) => {
+  const fixture = await debugGridFixture();
+  vi.useFakeTimers();
+  try {
+    const row = debugGridRow('stuck');
+    const next = debugGridRow('next');
+    fixture.decor(row);
+    fixture.decor(next);
+    const first = fixture.browser(row);
+    const second = fixture.browser(next);
+    if (at === 'initial framing') first.hook.view.mockImplementationOnce(hang);
+    if (at === 'close view') first.hook.view.mockImplementation(camera => (camera === '2d-core' ? hang() : { cx: 1, cy: 2, scale: 0.5 }));
+    if (at === 'context setup') first.page.addStyleTag.mockImplementationOnce(hang);
 
-it('times out a stuck flat capture and skips further views', async () => {
-  const meta = Buffer.from(JSON.stringify({ meta: { seed: 'grove' } })),
-    header = Buffer.alloc(12);
-  header.writeUInt32LE(meta.length, 8);
-  readDecor.mockReturnValue(gzipSync(Buffer.concat([header, meta])));
-  const { shootV2 } = await drivers['../scripts/sheets/v2drive.mjs']();
-  const noOp = async () => {};
-  const summary = { town: { x: 1, y: 2, buildings: 10 } };
-  const hangingView = vi.fn(() => new Promise(() => {}));
-  const page = {
-    goto: noOp,
-    context: () => ({}),
-    waitForFunction: noOp,
-    waitForLoadState: noOp,
-    addStyleTag: noOp,
-    on: noOp,
-    evaluate: async (callback: () => unknown, arg?: unknown) => {
-      if (arg === '2d') return hangingView();
-      const source = callback.toString();
-      if (source.includes('UNMASKED_RENDERER_WEBGL')) return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684))';
-      if (source.includes('.prepare(')) return { options: [] };
-      if (source.includes('.summary(')) return summary;
-      if (source.includes('.view(')) return { cx: 1, cy: 2, scale: 0.5 };
-    },
-  };
-  const watchView = vi.fn(async (_p: unknown, _id: string, view: string, report: { stuck?: string }, work: () => Promise<void>) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        work().then(() => true),
-        new Promise<boolean>(resolve => {
-          timer = setTimeout(() => {
-            report.stuck = view;
-            resolve(false);
-          }, 25);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-  const report = { map: 'mock', scale: 10000, renders: { '2d': 'satellite' }, timings: {} };
-  await shootV2({ p: page, id: 'elven', r: report, culture: 'elven', OUT: '', T: 1000, VIEWS_2D: ['2d', '2d-core'], VIEWS_3D: [], placement: {}, OPTS: [], sleep: noOp, mark: noOp, watchView, t0: Date.now() });
-  expect(hangingView).toHaveBeenCalledOnce();
-  expect(watchView.mock.calls.map(call => call[2])).toEqual(['2d-frame', '2d']);
-  expect(report).toMatchObject({ stuck: '2d', skipped2d: ['2d-core'] });
+    const finished = expect(fixture.capture([row, next])).rejects.toThrow('1 debug grid contexts failed');
+    await vi.runAllTimersAsync();
+    await finished;
+
+    const report = fixture.report(row);
+    expect(report.error).toContain(error);
+    expect(report.shots.map((shot: { view: string }) => shot.view)).toEqual(row.shots.slice(0, completed).map(shot => shot.view));
+    expect(report.skippedViews).toEqual(row.shots.slice(completed).map(shot => shot.view));
+    expect(row.shots.map(shot => fixture.hasImage(shot.image))).toEqual(row.shots.map((_, i) => i < completed));
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(second.close).toHaveBeenCalledOnce();
+    expect(first.close.mock.invocationCallOrder[0]).toBeLessThan(second.hook.prepare.mock.invocationCallOrder[0]);
+    expect(fixture.report(next).shots).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    fixture.dispose();
+  }
 });

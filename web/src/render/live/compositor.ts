@@ -447,6 +447,11 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());
     if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= !layers[name]?.tiltOnly && !!stats.pending[name];
     const workOrder = last?.moving && !last.camera.tilted && states.ground.ready && layers.overlay?.needsPanCoverage?.(last) ? PAN_WORK_ORDER : LIVE_LAYER_ORDER;
+    // When a pan's overlay edge goes first, the ground's allowance of the slice is set aside before it: the road edge
+    // and the ground's refinement both progress every frame, instead of the overlay taking the slice every frame and
+    // the ground never getting past its ancestors.
+    const panFirst = workOrder === PAN_WORK_ORDER;
+    const groundAllowance = refine ? budgetMs * (panFirst || othersPending || drapePending ? GROUND_SHARE : 1) : groundBudgetBehindPace(last?.quality ?? 'light');
     for (const name of workOrder) {
       const layer = layers[name];
       if (!layer?.work || (last?.refineAtRest === false && !last.moving && !last.camera.tilted && layer.tiltOnly)) {
@@ -458,7 +463,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         pending ||= !!stats.pending[name];
         continue;
       }
-      const left = (behind > 0 ? behind : name === 'ground' && (othersPending || drapePending) ? budgetMs * GROUND_SHARE : budgetMs) - (performance.now() - started);
+      const spent = performance.now() - started;
+      const left = panFirst && name === 'ground' ? groundAllowance : panFirst && name === 'overlay' ? budgetMs - groundAllowance - spent : (behind > 0 ? behind : name === 'ground' && (othersPending || drapePending) ? budgetMs * GROUND_SHARE : budgetMs) - spent;
       // Out of time: its answer is unknown, so the loop comes back for it.
       if (left <= 0.2) {
         stats.pending[name] = true;

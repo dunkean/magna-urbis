@@ -109,6 +109,25 @@ it('gives an approaching overlay edge a slice before ready ground refines', () =
   expect(order).toEqual(['ground', 'overlay']);
 });
 
+it('keeps the ground its share of every pan slice while an expensive overlay edge goes first', () => {
+  const f = fixture();
+  f.cpuOnly();
+  let clock = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  const groundBudgets: number[] = [];
+  const ground = { name: 'ground', ready: () => true, work: (budget: number) => (groundBudgets.push(budget), true), submittedWork: () => false, draw() {}, dispose() {} } satisfies LiveLayer;
+  f.compositor.setLayer('ground', ground);
+  f.overlay.needsPanCoverage.mockReturnValue(true);
+  // Every overlay step takes all the time it is given, and more.
+  f.work.mockImplementation((budget: number) => ((clock += budget + 1), true));
+  for (let i = 0; i < 4; i++) {
+    clock += 16;
+    f.compositor.draw({ ...view, cx: view.cx + i }, 8, 8, 1, true);
+  }
+  expect(groundBudgets.length).toBe(4);
+  for (const budget of groundBudgets) expect(budget).toBeGreaterThan(0.2);
+});
+
 it('requires a presentation before a second in-flight slice and gates capture on the same limit', () => {
   const f = fixture();
   const output = { background: false, groundOnly: false };

@@ -16,16 +16,17 @@ import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 
 registerMessages({ 'My styles': { en: 'My styles', fr: 'Mes styles' } });
-/** The style menu names the style in use: a preset, or one of the user's saved styles (also the project's own named
- * style when this browser has not saved it). A star marks a style changed by hand. */
-function syncStyleMenu(select: HTMLSelectElement, recipe: CompositionRecipe, customized: boolean): void {
+/** The style menu names the style in use: a preset, or a saved style (the project's own embedded one too, when this
+ * browser's library lacks it). A star marks a style changed by hand. */
+function syncStyleMenu(select: HTMLSelectElement, recipe: CompositionRecipe, base: string | undefined, customized: boolean): void {
   select.querySelector('optgroup[data-saved-styles]')?.remove();
   const names = savedStyles().map(style => style.name);
-  if (recipe.named && !names.includes(recipe.named)) names.push(recipe.named);
+  if (base && !names.includes(base)) names.push(base);
   if (names.length) {
     const group = document.createElement('optgroup');
     group.dataset.savedStyles = '';
-    group.dataset.i18nLabel = 'My styles';
+    // The language updater (preferences.ts) relabels optgroups by this attribute.
+    group.dataset.renderLabel = 'My styles';
     group.label = translate('My styles');
     for (const name of names) {
       const option = new Option(name, `saved:${name}`);
@@ -34,7 +35,7 @@ function syncStyleMenu(select: HTMLSelectElement, recipe: CompositionRecipe, cus
     }
     select.append(group);
   }
-  select.value = recipe.named ? `saved:${recipe.named}` : recipe.preset;
+  select.value = base ? `saved:${base}` : recipe.preset;
   markStyleCustomized(select, customized);
 }
 
@@ -112,7 +113,7 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   function syncDisplayWidgets(): void {
     state.sceneControls.sync();
     const world = state.world ?? undefined;
-    syncStyleMenu($<HTMLSelectElement>('#map-style'), currentComposition(state.settings, world), appearanceCustomized(state.settings, world));
+    syncStyleMenu($<HTMLSelectElement>('#map-style'), currentComposition(state.settings, world), state.settings.appearance?.base?.name, appearanceCustomized(state.settings, world));
     actions.syncExportOptions();
   }
 

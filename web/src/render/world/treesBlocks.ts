@@ -38,7 +38,9 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
       return value;
     },
   };
-  const trees = yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREES_BLOCK, maxY: minY + TREES_BLOCK } });
+  // The Painted map stands its woods as atlas sprites on the painted ground's stamps.
+  const painted = inputs.painted;
+  const trees = painted ? painted.block(observed, minX, minY, TREES_BLOCK) : yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREES_BLOCK, maxY: minY + TREES_BLOCK } });
   let count = 0;
   for (let i = 0; i < trees.length; i += TREE_STRIDE) {
     if (buildings && !buildings.keeps(trees[i], trees[i + 1], trees[i + 3])) continue;
@@ -82,6 +84,7 @@ export function treeInputsKey(inputs: Omit<TreeInputs, 'height'>): string {
     inputs.crownSnow,
     inputs.climateZone,
     JSON.stringify(inputs.calendar ?? {}),
+    inputs.painted?.key ?? '',
     inputs.climate.temperature,
     inputs.climate.precipitation,
   ].join('|');

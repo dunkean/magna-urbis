@@ -22,11 +22,17 @@ export interface HouseShadowLight {
   tint: readonly [number, number, number, number];
 }
 
-/** The shadow light of a look, or undefined when the look casts none (another look, night, no sun, relief and cast
- * shadows switched off, not the buildings view). */
-export function houseShadowLight(r: ResolvedAppearance): HouseShadowLight | undefined {
+/** How a look shades the ground beside its houses. `fixed`: the plan styles' massing shadows, swept from a fixed
+ * north-west sun into the town meshes (cityMassing.ts). `solar`: the Satellite looks by day, every wall swept along the
+ * scene sun on the GPU (live/houseShadows.ts). `none`: a Satellite look without a sun to cast them (night, lighting or
+ * cast shadows switched off, a sun overhead) or without drawn houses; the fixed shadows must not come back there. */
+export type HouseShadowMode = { kind: 'fixed' } | { kind: 'solar'; light: HouseShadowLight } | { kind: 'none' };
+const FIXED: HouseShadowMode = { kind: 'fixed' },
+  NONE: HouseShadowMode = { kind: 'none' };
+
+export function houseShadowMode(r: ResolvedAppearance): HouseShadowMode {
   const look = r.composition.recipe.ground.look;
-  if (look !== 'satellite' && look !== 'satellite-2') return undefined;
+  if (look !== 'satellite' && look !== 'satellite-2') return FIXED;
   const lighting = r.ground.lighting;
   if (
     !lighting.enabled ||
@@ -41,13 +47,17 @@ export function houseShadowLight(r: ResolvedAppearance): HouseShadowLight | unde
     !r.city.painted ||
     (r.target !== 'view3d' && r.city.view !== 'buildings')
   )
-    return undefined;
+    return NONE;
   const [x, y, z] = terrainLights(lighting).primary;
   const horizontal = Math.hypot(x, y);
-  if (horizontal < 1e-6 || z <= 0) return undefined;
+  if (horizontal < 1e-6 || z <= 0) return NONE;
   const [red, green, blue, alpha] = castShadowTint(r.city.palette, undefined, undefined, true);
-  return { direction: [-x / horizontal, -y / horizontal], lengthPerMetre: horizontal / z, tint: [red, green, blue, Math.min(0.6, alpha * lighting.strength)] };
+  return { kind: 'solar', light: { direction: [-x / horizontal, -y / horizontal], lengthPerMetre: horizontal / z, tint: [red, green, blue, Math.min(0.6, alpha * lighting.strength)] } };
 }
+
+/** Beyond this many metres per pixel a house shadow is subpixel: the solar pass is skipped (the far roofscape raster
+ * has it baked in when it stands for the houses). */
+export const HOUSE_SHADOW_MAX_MPP = 8;
 
 /** The walls of a house as (x0, y0, x1, y1, height) records: the ground sweep of a house is the union of its walls
  * translated from their foot to their projected top, courtyards included. */

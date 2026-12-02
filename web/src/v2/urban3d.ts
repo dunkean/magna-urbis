@@ -11,6 +11,8 @@ import type { Terrain3dGroundSettings } from '../render/terrain3dGround';
 import { renderScene } from './renderScene';
 import { nativeCitiesOf } from './nativeProducts';
 import { resolveSettingsAppearance } from './appearance';
+import { buildingDetailFor, getDisplayQuality } from '../render/displayQuality';
+import { machineDecision } from './machineTier';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { displayTerrainSettings } from './displayBiome';
 import type { V2Settings } from './contracts';
@@ -21,11 +23,13 @@ export function v2NativeCities(world: World | undefined): readonly RustTownSnaps
   return nativeCitiesOf(world);
 }
 let resolution: { key: string; resolved: ResolvedAppearance } | undefined;
-/** The resolved appearance of the volumes (target 'view3d'). Memoized on the inputs it reads: callable from draw callbacks. */
+/** The resolved appearance of the volumes (target 'view3d'). Memoized on the inputs it reads, the browser's Quality,
+ * building Detail and machine tier included (the resolver reads them besides the project): callable from draw callbacks. */
 export function v2Resolved3d(settings: V2Settings, world?: World): ResolvedAppearance {
   const o = settings.options,
     cities = world ? renderScene(world, settings).capabilities.nativeCities : false;
-  const key = JSON.stringify([settings.appearance, o.style, o.biome, o.contours, o.landuse, o.labels, o.legend, settings.terrain?.forest, cities]);
+  const quality = getDisplayQuality();
+  const key = JSON.stringify([settings.appearance, o.style, o.biome, o.contours, o.landuse, o.labels, o.legend, settings.terrain?.forest, cities, quality, buildingDetailFor(quality), machineDecision().tier]);
   if (resolution?.key !== key) resolution = { key, resolved: resolveSettingsAppearance(settings, world, 'view3d') };
   return resolution.resolved;
 }

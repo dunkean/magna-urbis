@@ -47,6 +47,7 @@ import { STRUCTURE_ROLES } from '../../src/render/groundBlend';
 import { streetColors } from '../../src/render/city/gl/styleTables';
 import { CROSSINGS } from '../../src/render/city/look';
 import { cityCultureCatalogue } from '../../src/render/cityCultureCatalogue';
+import { debugGridFixture, debugGridRow } from '../fixtures/debugGrid';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const settings = (seed: string): V2Settings => ({ options: { seed }, local: {}, urban: { backend: 'rust' } }) as unknown as V2Settings;
@@ -1073,16 +1074,50 @@ describe('retained city environment parity', () => {
     expect(cityGroundSettings(r, 'map', source)).toBeUndefined();
   });
 
-  it('shares cultural naming input and shoots V2 with the decor seed without changing framing', () => {
+  it('shares cultural naming input', () => {
     expect(read('../../src/v2/testHook.ts')).toContain("name: original?.name ?? ''");
     const site = { key: 'main', name: '', culture: 'european-organic' };
     expect(cityNamedSite(site, 'decor')).toEqual(cityNamedSite({ ...site }, 'decor'));
     expect(cityNamedSite(site, 'decor').name.length).toBeGreaterThan(0);
     expect(cityNamedSite({ ...site, name: 'Town' }, 'decor').name).toBe('Town');
     expect(read('../../src/v2/rustUrban.ts')).toContain('cityNamedSite(');
-    const driver = read('../../scripts/sheets/v2drive.mjs');
-    expect(driver).toContain('const seed = process.env.SEED ?? meta.seed;');
-    expect(driver).toContain("p.evaluate(hideOverlays, '.map-area')");
+  });
+
+  it('uses the retained decor seed and map area when capturing V2', async () => {
+    const fixture = await debugGridFixture();
+    try {
+      const row = debugGridRow('seed');
+      const retrySeed = `${row.seed}-2`;
+      fixture.decor(row, retrySeed, row.seed);
+      const browser = fixture.browser(row);
+
+      await fixture.capture([row]);
+
+      expect(browser.hook.prepare.mock.calls).toEqual([[{ decor: row.decorId, culture: row.culture, population: row.population, seed: retrySeed }]]);
+      expect(browser.querySelector.mock.calls).toEqual([['.map-area'], ['.map-area']]);
+      expect(browser.page.locator.mock.calls).toEqual([['.map-area'], ['.map-area']]);
+      expect(fixture.report(row).terrainSeed).toBe(retrySeed);
+      expect(fixture.spawn).not.toHaveBeenCalled();
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it('rejects a cached decor from a different requested seed under the same row key', async () => {
+    const fixture = await debugGridFixture();
+    try {
+      const row = debugGridRow('seed-change');
+      const decorSeed = `${row.seed}-2`;
+      fixture.decor(row, decorSeed, row.seed);
+
+      // The old retry seed matches the new requested seed by coincidence.
+      await expect(fixture.capture([{ ...row, seed: decorSeed }])).rejects.toThrow('1 debug grid contexts failed');
+
+      expect(fixture.spawn).toHaveBeenCalledOnce();
+      expect(fixture.launch).not.toHaveBeenCalled();
+    } finally {
+      fixture.dispose();
+    }
   });
   it('shares grove seating and instance templates across the display passes', () => {
     expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(canopy, heightAt, crown)');

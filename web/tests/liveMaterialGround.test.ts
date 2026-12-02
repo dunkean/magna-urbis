@@ -417,7 +417,7 @@ describe('live material ground', () => {
     expect(rootBaked.mock.calls.map(call => call[0])).toEqual([1]);
   });
 
-  it('keeps the coarse tiers a zoom out falls back on when a deep zoom in fills the slots', () => {
+  it('keeps the coarse tiers a zoom out falls back on while other tiles can make room', () => {
     (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics = true;
     try {
       const { gl, frame, layer } = fixture();
@@ -428,8 +428,8 @@ describe('live material ground', () => {
           layer.draw(view);
         }
       };
-      // One refinement page: 16 slots.
-      gpuContext(gl).ledger.limit = 1;
+      // Four refinement pages (64 slots): tiers 1 and 2 are kept while other tiles can go.
+      gpuContext(gl).ledger.limit = ROOT_SIDE * ROOT_SIDE * 6 * 4 + 4 * 536 * 536 * 48 * 4 + 4 * 1048576;
       const overview = at(0.6);
       settle(overview);
       expect(layer.stats!().otherTier).toBe(0);
@@ -448,6 +448,19 @@ describe('live material ground', () => {
     } finally {
       delete (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics;
     }
+  });
+
+  it('never leaves part of an oversized top view blank: past the instance limit it draws coarser', () => {
+    const { frame, layer, work } = fixture();
+    work();
+    // 16000 px square at 20 px/m: tier 6 (16 m tiles), about 50 x 50 of them, more than one instance list holds.
+    const huge: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 20 }, worldToPixel: [20, 20, 8000 - 512 * 20, 8000 - 512 * 20], cssW: 16000, cssH: 16000, width: 16000, height: 16000 };
+    layer.draw(huge);
+    const { tier, triangles } = layer.stats!();
+    expect(tier).toBeLessThan(6);
+    // Every view tile of the tier drawn has an item: (16000 / 20 / 32)^2 = 25^2 tiles at tier 5.
+    expect(triangles / 2).toBeGreaterThanOrEqual(25 * 25);
+    expect(triangles / 2).toBeLessThanOrEqual(2048);
   });
 
   it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {

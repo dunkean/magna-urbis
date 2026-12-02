@@ -138,6 +138,6 @@ describe('V2 retained scenes of the tilted map', () => {
     settings.appearance!.city = { ground: 'map', refinement: 'noise' };
     expect(v2Terrain3dGround(world, settings, 'map')).toBeUndefined();
     writeAppearanceControl(settings, 'appearance.composition.preset', 'satellite');
-    expect(settings.appearance!.city!.ground).toBeUndefined();
+    expect(settings.appearance!.city?.ground).toBeUndefined();
   });
 });

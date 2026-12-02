@@ -4,6 +4,7 @@ import { resolveLanguage, translate } from '../src/v2/i18n';
 import { interfaceEnglish, interfaceFrench } from '../src/v2/interfaceMessages';
 import { CULTURE_LABELS } from '../src/gen/options';
 import { mountPageShell } from '../src/v2/page/elements';
+import { markStyleCustomized } from '../src/ui/renderStyleCustomization';
 
 describe('V2 language preference and UI copy', () => {
   it('uses English by default and accepts only the supported explicit preferences', () => {
@@ -27,10 +28,14 @@ describe('V2 language preference and UI copy', () => {
       mountPageShell(false);
       const menu = markup.mock.calls[0][1].match(/<select id="map-style"[^>]*>(.*?)<\/select>/s)?.[1];
       expect(menu).toContain('<option value="painted-map">Painted map</option>');
-      expect(menu).toContain('<option value="custom" disabled>');
+      // One entry per style: no Custom entry; a changed style keeps its own translated name with a star.
+      expect(menu).not.toContain('value="custom"');
       expect(menu).not.toContain('value="illustration"');
       expect(translate('Painted map', 'en')).toBe('Painted map');
       expect(translate('Painted map', 'fr')).toBe('Carte peinte');
+      const selected = { text: translate('Painted map', 'fr'), value: 'painted-map', selected: true, label: '' };
+      markStyleCustomized({ options: [selected], dataset: {} } as unknown as HTMLSelectElement, true);
+      expect(selected).toMatchObject({ label: 'Carte peinte *', text: 'Carte peinte', value: 'painted-map' });
     } finally {
       markup.mockRestore();
       vi.unstubAllGlobals();

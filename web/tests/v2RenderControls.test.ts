@@ -19,25 +19,33 @@ describe('V2 retained-map render controls', () => {
     expect(renderControlFields.find(field => field.path === 'appearance.composition.buildings.roof')).toBeUndefined();
     expect(renderControlFields.find(field => field.path === 'appearance.composition.buildings.edges')?.type).toBe('boolean');
   });
-  it('keeps the preset name on edits, preserves them across ground edits, and remembers them per preset', () => {
+  it('keeps the base style across pass and ground edits, remembers each style and resets on a second choice', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
     const settings = defaultSettings();
-    const start = settings.appearance!.composition!.preset;
+    const start = settings.appearance!.composition!.preset,
+      other = start === 'atlas' ? 'parchment' : 'atlas',
+      ground = start === 'parchment' ? 'render-v2' : 'parchment';
     writeAppearanceControl(settings, 'appearance.composition.buildings.edges', true);
     expect(settings.appearance?.composition).toMatchObject({ preset: start, buildings: { edges: true } });
     expect(appearanceCustomized(settings)).toBe(true);
+    // An edit returned to its default is no change.
+    writeAppearanceControl(settings, 'appearance.composition.buildings.edges', false);
+    expect(appearanceCustomized(settings)).toBe(false);
+    writeAppearanceControl(settings, 'appearance.composition.buildings.edges', true);
     writeAppearanceControl(settings, 'appearance.composition.effects.season', 0.8);
-    writeAppearanceControl(settings, 'appearance.composition.ground.variant', 'parchment');
-    expect(settings.appearance?.composition).toMatchObject({ preset: 'parchment', buildings: { edges: true } });
-    writeAppearanceControl(settings, 'appearance.composition.preset', 'satellite');
+    writeAppearanceControl(settings, 'appearance.composition.ground.variant', ground);
+    expect(settings.appearance?.composition).toMatchObject({ preset: start, ground: { variant: ground }, buildings: { edges: true } });
+    writeAppearanceControl(settings, 'appearance.composition.preset', other);
     expect(settings.appearance?.composition?.buildings.edges).toBeUndefined();
     expect(settings.appearance?.composition?.effects.season).toBe(0.8);
-    // Parchment's changes come back with it; choosing the preset in use again resets it.
-    writeAppearanceControl(settings, 'appearance.composition.preset', 'parchment');
-    expect(settings.appearance?.composition?.buildings.edges).toBe(true);
-    writeAppearanceControl(settings, 'appearance.composition.preset', 'parchment');
+    expect(appearanceCustomized(settings)).toBe(false);
+    // The first style comes back as it was left, stored under its own name; choosing it again resets it.
+    writeAppearanceControl(settings, 'appearance.composition.preset', start);
+    expect(settings.appearance?.composition).toMatchObject({ preset: start, ground: { variant: ground }, buildings: { edges: true } });
+    writeAppearanceControl(settings, 'appearance.composition.preset', start);
     expect(settings.appearance?.composition?.buildings.edges).toBeUndefined();
+    expect(settings.appearance?.composition?.effects.season).toBe(0.8);
     expect(appearanceCustomized(settings)).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -70,10 +78,18 @@ describe('V2 retained-map render controls', () => {
     expect(settings.appearance).not.toHaveProperty('fantasy');
     settings.appearance!.city = { layers: { fronts: true } };
     expect(renderControlValues(settings).city?.layers?.fronts).toBe(false);
-    writeAppearanceControl(settings, 'appearance.composition.preset', 'satellite');
-    expect(renderControlValues(settings).city?.painted).toBe(true);
+    // Another style starts from its own values and keeps the scene; the first style's values come back with it.
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
+    const first = settings.appearance!.composition!.preset,
+      other = first === 'satellite' ? 'parchment' : 'satellite';
+    writeAppearanceControl(settings, 'appearance.composition.preset', other);
     expect(settings.appearance?.composition?.effects.lighting.strength).toBe(2.2);
+    expect(settings.appearance?.city?.layers?.fronts).toBeUndefined();
+    writeAppearanceControl(settings, 'appearance.composition.preset', first);
+    expect(renderControlValues(settings).city?.painted).toBe(true);
     expect(settings.appearance?.city?.layers?.fronts).toBe(true);
+    vi.unstubAllGlobals();
   });
   it('has intentional English and French copy for every field and choice', () => {
     for (const field of renderControlFields)

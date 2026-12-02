@@ -117,7 +117,9 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
     expect(layer.pendingPresentation()).toBe(false);
     expect(hadSolidCrowns).toBe(true); // Triangle pressure cannot force every close tree to a card.
     expect(repacks).toBe(0);
-    const radii = attempts.map(([bx, by]) => ((bx + 0.5) * TREES_BLOCK - view.cx) ** 2 + ((by + 0.5) * TREES_BLOCK - view.cy) ** 2);
+    // Rings around the view centre and around the eye's ground point, nearest first (treesLayer.ts plan).
+    const ring = (bx: number, by: number, x: number, y: number) => ((bx + 0.5) * TREES_BLOCK - x) ** 2 + ((by + 0.5) * TREES_BLOCK - y) ** 2;
+    const radii = attempts.map(([bx, by]) => Math.min(ring(bx, by, view.cx, view.cy), ring(bx, by, camera.eye[0], camera.eye[1])));
     expect(radii.length).toBeGreaterThan(4);
     expect(radii).toEqual([...radii].sort((a, b) => a - b));
     const stable = JSON.stringify([...ranges]);

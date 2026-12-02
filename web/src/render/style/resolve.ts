@@ -255,7 +255,8 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     colors: c?.colors ?? (c?.diagnostic === 'uses' ? 'uses' : DEFAULT_CITY.colors),
     exaggeration: c?.exaggeration ?? DEFAULT_CITY.exaggeration,
     refinement: c?.refinement ?? DEFAULT_CITY.refinement,
-    trees3d: spec.paintedMap ? false : (c?.trees3d ?? DEFAULT_CITY.trees3d),
+    // The Painted map's woods stand as atlas sprites in the tilted view (render/world/paintedTrees3d.ts), like the modelled trees.
+    trees3d: c?.trees3d ?? DEFAULT_CITY.trees3d,
     treeDistance: c?.treeDistance ?? DEFAULT_CITY.treeDistance,
     groundShaping: c?.groundShaping ?? DEFAULT_CITY.groundShaping,
     terraces: c?.terraces ?? DEFAULT_CITY.terraces,

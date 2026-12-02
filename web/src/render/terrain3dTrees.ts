@@ -1,3 +1,4 @@
+import type { PaintedTreePlacement } from './world/paintedTrees3d';
 import { TREE_CELL_BLOCK } from '../../../rust/bridge/treeOwnership';
 /** Satellite 3D near trees: low-poly instanced trees standing on the crowns the ground shader paints
  * (rust/bridge/terrainForest.ts, forestCrown). The placement below is a CPU port of forestCrown on the same
@@ -82,6 +83,8 @@ export interface TreeInputs {
   /** Displayed water cover 0..1 at a point (tile water masks); undefined: dry. */
   water(x: number, y: number): number;
   height(x: number, y: number): number | undefined;
+  /** Painted map: the woods as atlas sprites on the painted ground's own stamps (world/paintedTrees3d.ts), not modelled trees. */
+  painted?: PaintedTreePlacement;
 }
 /** Global forest appearance; a local edit or a camera turn can reuse the other stands. */
 export function treeBiomeKey(inputs: Pick<TreeInputs, 'zone' | 'climateZone' | 'climate'>): string {

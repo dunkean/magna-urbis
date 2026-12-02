@@ -60,9 +60,10 @@ export interface CityGlDrawOptions {
   /** Bake the flat roofscape of an overview tile from the current retained building pages. */
   overviewTile?: boolean;
   hideOverviewRoofs?: boolean;
-  /** Solar house shadows (live/houseShadows.ts), drawn on the ground after the plan and before the buildings; they
-   * replace the fixed-direction massing and painted ground shadows. */
-  houseShadows?: () => void;
+  /** The house shadows of this draw (city/houseShadows.ts HouseShadowMode). Absent: the fixed-direction massing
+   * shadows of the meshes. 'none': no shadow at all. A function: the sun's shadow pass, called with the draw's
+   * viewport on the ground after the plan and before the buildings (the overview tile bakes it too). */
+  houseShadows?: 'none' | ((viewport: Box) => void);
   /** Clear plan ink where the resident ground material draws crowns. */
   eraseCanopy?(viewport: Box, town: Box, width: number, height: number): void;
   /** Readable gardens (render/readableGardens.ts): their paths and beds from near, where the gardens layer is on. */

@@ -46,7 +46,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
     this.composed = new ComposedView(map, parts, this.element, this.motion, readiness);
     // The display quality and the vector engine are part of what every retained picture shows.
-    const offQuality = onDisplayQualityChange(() => this.styleChanged(this.parts.ground.ownsPaperWoods()));
+    const offQuality = onDisplayQualityChange(({ changed }) => changed && this.styleChanged(this.parts.ground.ownsPaperWoods()));
     if (handheldDevice()) document.addEventListener('visibilitychange', this.visibilityChanged);
     this.unlisten = () => {
       offQuality();
