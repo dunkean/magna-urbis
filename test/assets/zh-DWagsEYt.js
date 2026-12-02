@@ -1,0 +1,14 @@
+/*! polygon-clipping 0.15.7
+The MIT License (MIT)
+
+Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
+
+Copyright (c) 2016 Alexander Milevski <info@w8r.name> - covers all portions originally part of github:w8r/martinez, from which this project was forked on Febuary 2, 2018.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+*/const t="缩放",e="人口",i="应用",n="海岸线",o="河流",a="放大视图",l="内陆",s="城墙",r={"City preview":"城镇预览","City map: drag to pan, scroll to zoom":"拖动平移，滚动缩放","Map views":"样式",Navigation:"缩放","Zoom in":"放大","Zoom out":"缩小","Recenter city":"重置预览缩放","Save view":"保存地图到浏览器存储","View saved":"自动保存：地图已保存","Saving…":"自动保存：正在保存地图…","Storage unavailable":"保存错误","Generating city…":"加载中","Drawing the map…":"正在绘制地图…","Preparing terrain…":"高程图","Laying out roads…":"路线","Dividing plots…":"绘图","The city map could not be drawn.":"生成错误","The city generator stopped.":"生成错误","Detailed map unavailable. Try again.":"生成错误","City payload is too large.":"加载错误","Expected an fmg-burg-v1 city payload.":"文件格式无效","No city data supplied.":"加载错误","Invalid city payload.":"文件格式无效","Randomize culture, population, geography and buildings":"重新生成预览",Population:"人口",Apply:"应用",Coast:"海岸线",River:"河流","Magna Urbis · City preview":"Magna Urbis · 城镇预览","City plan":"城市平面图","Satellite · Fast":"快速卫星视图","Painted satellite":"手绘卫星视图","Architectural houses":"精细房屋","Generate architectural houses":"生成精细房屋","Generating architectural houses…":"生成精细房屋…","Placing buildings…":"精细房屋…","City blocks":"街区","Laying out city blocks…":"街区…",Enlarge:a,"Actual size":"恢复大小","Rendering fast satellite…":"快速卫星视图…","Rendering painted satellite…":"手绘卫星视图…","Generating the detailed map":"城市平面图…","Open in Magna Urbis ↗":"Magna Urbis ↗",Inland:"内陆",Walls:"城墙","{{- population}} people":"{{- population}}人"};export{i as Apply,n as Coast,a as Enlarge,l as Inland,t as Navigation,e as Population,o as River,s as Walls,r as default};
