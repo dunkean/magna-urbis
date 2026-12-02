@@ -35,8 +35,18 @@ export function startProgram(gl: WebGL2RenderingContext, vs: string, fs: string)
 }
 const COMPLETION_STATUS_KHR = 0x91b1;
 export const programLinked = (gl: WebGL2RenderingContext, p: PendingProgram, parallel: boolean): boolean => !parallel || !!gl.getProgramParameter(p.program, COMPLETION_STATUS_KHR);
+/** Deletes a program whose link has not been finished, with its shaders: an abandoned or failed start leaks nothing. */
+export function deletePending(gl: WebGL2RenderingContext, p: PendingProgram): void {
+  for (const s of p.shaders) gl.deleteShader(s);
+  gl.deleteProgram(p.program);
+}
+/** Reads the link status and the uniform locations. A failed link releases the program and its shaders before throwing. */
 export function finishProgram(gl: WebGL2RenderingContext, p: PendingProgram): Program {
-  if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) throw new Error(`cityGl link: ${gl.getProgramInfoLog(p.program)} ${p.shaders.map(s => gl.getShaderInfoLog(s) ?? '').join(' ')}`);
+  if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) {
+    const log = `cityGl link: ${gl.getProgramInfoLog(p.program)} ${p.shaders.map(s => gl.getShaderInfoLog(s) ?? '').join(' ')}`;
+    deletePending(gl, p);
+    throw new Error(log);
+  }
   for (const s of p.shaders) {
     gl.detachShader(p.program, s);
     gl.deleteShader(s);
@@ -49,26 +59,5 @@ export function finishProgram(gl: WebGL2RenderingContext, p: PendingProgram): Pr
   }
   return { program: p.program, u };
 }
-export function compile(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
-  const program = gl.createProgram()!;
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vs],
-    [gl.FRAGMENT_SHADER, fs],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`cityGl shader: ${gl.getShaderInfoLog(shader)}`);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`cityGl link: ${gl.getProgramInfoLog(program)}`);
-  const u: Uniforms = {},
-    n = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
-  for (let i = 0; i < n; i++) {
-    const info = gl.getActiveUniform(program, i)!;
-    u[info.name] = gl.getUniformLocation(program, info.name);
-  }
-  return { program, u };
-}
+/** Blocking creation (the renderer's own canvas): the same start and finish, read back at once. */
+export const compile = (gl: WebGL2RenderingContext, vs: string, fs: string): Program => finishProgram(gl, startProgram(gl, vs, fs));

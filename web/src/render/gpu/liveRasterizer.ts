@@ -5,15 +5,17 @@
  *
  * The per-frame rule of the live layers holds here: `warm` and `prepare`, called from the layer's `work`, make every
  * program, buffer and texture a replay needs; `replayLive` creates nothing (what it still had to make is counted in
- * `liveTally().late`) and never reads the context (errors: IdleErrorRead). `bake` rasterizes the area prefix of a band
+ * `liveTally().late`) and never reads error flags. `bake` rasterizes the area prefix of a band
  * once into a mipmapped texture, drawn by later frames as one quad.
  */
 import { GpuRasterError, IDENTITY, type BakedPrefix, type ClipNode, type DisplayList, type LiveBakeOptions, type LivePart, type LiveRasterizer, type Mat } from './contract';
-import { IdleErrorRead } from './glErrors';
+import { fullMipLevels, type Allocation } from './allocation';
+import { gpuContext } from './context';
 import { Program } from './program';
 import { ListReplayer } from './replay';
-import { RECORDED_TOLERANCE } from './resources';
+import { RECORDED_TOLERANCE, type VectorCommands } from './resources';
 import { SHADERS, type ProgramKind } from './shaders';
+import { createRenderbuffer, createTexture, framebufferComplete, type Created } from './targets';
 import { compose } from './transforms';
 
 /** Texels of margin around a baked band, so linear filtering at the band seams reads real content. */
@@ -21,27 +23,39 @@ const BAKE_GUTTER = 2;
 /** Largest side of a baked band texture, whatever the card allows. */
 const BAKE_MAX_SIDE = 8192;
 
+// Overlay ink and bands may use different vector rasterizers, but share the same preparation slice.
+const contextCommands = new WeakMap<WebGL2RenderingContext, VectorCommands>();
+const commandsFor = (gl: WebGL2RenderingContext): VectorCommands => {
+  let commands = contextCommands.get(gl);
+  if (!commands) contextCommands.set(gl, (commands = { submitted: 0 }));
+  return commands;
+};
+export const vectorSubmission = (gl: WebGL2RenderingContext): number => contextCommands.get(gl)?.submitted ?? 0;
+
+type Storage<T> = Extract<Created<T>, { ok: true }>;
+interface BakeScratch {
+  fbo: WebGLFramebuffer;
+  color: Storage<WebGLRenderbuffer>;
+  stencil: Storage<WebGLRenderbuffer>;
+  width: number;
+  height: number;
+  wantedSamples: number;
+}
+
 class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
   /** Every program is linked and checked (`warm`). */
   private warmed = false;
   private parallel: { readonly COMPLETION_STATUS_KHR: number } | null | undefined;
-  private errors = new IdleErrorRead();
-  /** The multisampled scratch target of the bakes, the framebuffer that resolves it, the bytes baked. */
-  private bakeFbo: WebGLFramebuffer | null = null;
-  private bakeColor: WebGLRenderbuffer | null = null;
-  private bakeStencil: WebGLRenderbuffer | null = null;
+  private readonly commands: VectorCommands;
+  private scratch?: BakeScratch;
   private resolveFbo: WebGLFramebuffer | null = null;
-  private bakeW = 0;
-  private bakeH = 0;
-  private bakeSamples = 0;
+  private baked = new Map<WebGLTexture, Allocation>();
   private bakedBytes = 0;
-  private bakeLimit = 0;
-  private bakeMaxSamples = 0;
-  /** Sample counts whose target was found complete (see bakeTarget). */
-  private bakeChecked = new Set<number>();
 
   constructor(gl: WebGL2RenderingContext) {
-    super(gl, RECORDED_TOLERANCE);
+    const commands = commandsFor(gl);
+    super(gl, RECORDED_TOLERANCE, commands);
+    this.commands = commands;
   }
   /** A shared context: state the private one never leaves its default, and that the winding stencil depends on. */
   protected resetForeignState(): void {
@@ -56,8 +70,13 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
   }
   override dispose(): void {
     if (this.disposed) return;
-    this.errors.cancel();
     this.releaseBakeScratch();
+    for (const [texture, allocation] of this.baked) {
+      this.gl.deleteTexture(texture);
+      allocation.release();
+    }
+    this.baked.clear();
+    this.bakedBytes = 0;
     this.gl.deleteFramebuffer(this.resolveFbo);
     this.resolveFbo = null;
     super.dispose();
@@ -79,7 +98,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       if (kind === 'contour' || kind === 'pen' || kind === 'land') continue; // Prepared only for lists that use them.
       let p = this.programs.get(kind);
       if (!p) {
-        p = Program.start(gl, kind);
+        p = Program.start(gl, kind, this.commands);
         this.programs.set(kind, p);
         // Without the extension the check waits for the link: one program per call.
         if (!this.parallel) {
@@ -114,7 +133,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       if (op.type === 'sprites') {
         const mask = op.landTint ? 'land' : op.tint ? 'pen' : op.contourTint ? 'contour' : undefined;
         if (mask && !this.programs.has(mask)) {
-          const program = Program.start(this.gl, mask);
+          const program = Program.start(this.gl, mask, this.commands);
           program.settle(null);
           this.programs.set(mask, program);
           yield;
@@ -143,61 +162,73 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
     }
   }
   get maxBakeSize(): number {
-    if (!this.bakeLimit) this.bakeLimit = Math.max(1, Math.min(BAKE_MAX_SIDE, Number(this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE)) || 0, Number(this.gl.getParameter(this.gl.MAX_RENDERBUFFER_SIZE)) || 0));
-    return this.bakeLimit;
+    const { maxTextureSize, maxRenderbufferSize } = gpuContext(this.gl).limits();
+    return Math.min(BAKE_MAX_SIDE, maxTextureSize, maxRenderbufferSize);
   }
   releaseBakeScratch(): void {
-    const gl = this.gl;
-    gl.deleteFramebuffer(this.bakeFbo);
-    gl.deleteRenderbuffer(this.bakeColor);
-    gl.deleteRenderbuffer(this.bakeStencil);
-    this.bakeFbo = null;
-    this.bakeColor = this.bakeStencil = null;
-    this.bakeW = this.bakeH = 0;
+    const scratch = this.scratch;
+    if (!scratch) return;
+    this.scratch = undefined;
+    if (!this.gl.isContextLost()) {
+      this.gl.deleteFramebuffer(scratch.fbo);
+      this.gl.deleteRenderbuffer(scratch.color.handle);
+      this.gl.deleteRenderbuffer(scratch.stencil.handle);
+    }
+    scratch.color.allocation.release();
+    scratch.stencil.allocation.release();
   }
-  /** The multisampled scratch target, at least `w` x `h`, with `wanted` samples (as many as the context allows).
-   * False when the context cannot make it. */
-  private bakeTarget(w: number, h: number, wanted: number): boolean {
+  private bakeTarget(width: number, height: number, wanted: number): BakeScratch | undefined {
     const gl = this.gl;
-    this.bakeMaxSamples ||= Number(gl.getParameter(gl.MAX_SAMPLES)) || 1;
-    const samples = Math.max(1, Math.min(wanted, this.bakeMaxSamples));
-    if (this.bakeFbo && this.bakeW >= w && this.bakeH >= h && this.bakeSamples === samples) return true;
-    this.releaseBakeScratch();
-    this.bakeSamples = samples;
-    const fbo = gl.createFramebuffer(),
-      color = gl.createRenderbuffer(),
-      stencil = gl.createRenderbuffer();
-    this.resolveFbo ??= gl.createFramebuffer();
-    let complete = false;
-    if (fbo && color && stencil && this.resolveFbo) {
-      gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, stencil);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH24_STENCIL8, w, h);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil);
-      // A synchronous query: the page waits until the graphics process has run everything queued before it (ground
-      // tile bakes included), measured at 50 to 500 ms. Completeness depends on the formats and the sample count,
-      // not on the size: asked once per sample count, never again when the target grows or alternates between the
-      // moving and the rest sample counts.
-      complete = this.bakeChecked.has(samples) || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-      if (complete) this.bakeChecked.add(samples);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const gpu = gpuContext(gl);
+    const requested = Math.max(1, Math.min(wanted, gpu.limits().maxSamples));
+    if (this.scratch && this.scratch.width >= width && this.scratch.height >= height && this.scratch.wantedSamples === requested) return this.scratch;
+    const make = (samples: number): BakeScratch | undefined => {
+      if (!gpu.ledger.fits(width * height * 8 * samples)) return;
+      const request = { owner: 'overlay:scratch', width, height, samples };
+      let color: Storage<WebGLRenderbuffer> | undefined, stencil: Storage<WebGLRenderbuffer> | undefined;
+      let fbo: WebGLFramebuffer | null = null,
+        resolve: WebGLFramebuffer | null = null;
+      let complete = false;
+      try {
+        const rgba = createRenderbuffer(gl, { ...request, format: 'RGBA8' });
+        if (!rgba.ok) return;
+        color = rgba;
+        this.commands.submitted++;
+        const ds = createRenderbuffer(gl, { ...request, format: 'DEPTH24_STENCIL8' });
+        if (!ds.ok) return;
+        stencil = ds;
+        fbo = gl.createFramebuffer();
+        resolve = this.resolveFbo ?? gl.createFramebuffer();
+        if (!fbo || !resolve) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color.handle);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil.handle);
+        if (!framebufferComplete(gl, fbo) || gl.isContextLost()) return;
+        complete = true;
+        this.resolveFbo = resolve;
+        return { fbo, color, stencil, width, height, wantedSamples: requested };
+      } finally {
+        if (!gl.isContextLost()) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          if (!complete) {
+            if (fbo) gl.deleteFramebuffer(fbo);
+            if (resolve && resolve !== this.resolveFbo) gl.deleteFramebuffer(resolve);
+            if (color) gl.deleteRenderbuffer(color.handle);
+            if (stencil) gl.deleteRenderbuffer(stencil.handle);
+          }
+        }
+        if (!complete) {
+          color?.allocation.release();
+          stencil?.allocation.release();
+        }
+      }
+    };
+    const candidate = make(requested) ?? (requested > 1 ? make(1) : undefined);
+    if (candidate) {
+      this.releaseBakeScratch();
+      this.scratch = candidate;
     }
-    if (!complete) {
-      gl.deleteFramebuffer(fbo);
-      gl.deleteRenderbuffer(color);
-      gl.deleteRenderbuffer(stencil);
-      return false;
-    }
-    this.bakeFbo = fbo;
-    this.bakeColor = color;
-    this.bakeStencil = stencil;
-    this.bakeW = w;
-    this.bakeH = h;
-    return true;
+    return candidate;
   }
   bake(list: DisplayList, density: number, options?: LiveBakeOptions): BakedPrefix | null {
     const steps = this.bakeSteps(list, density, options, false);
@@ -213,26 +244,31 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       under = options?.under;
     const w = Math.ceil(list.width * density) + 2 * g,
       h = Math.ceil(list.height * density) + 2 * g;
-    if (w > this.maxBakeSize || h > this.maxBakeSize || !this.bakeTarget(w, h, options?.samples ?? 4)) return null;
+    const max = this.maxBakeSize;
+    if (w > max || h > max) return null;
+    const scratch = this.bakeTarget(w, h, options?.samples ?? 4);
+    if (!scratch) return null;
     this.stats = { drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, synced: false };
-    let texture: WebGLTexture | null = null;
+    let image: Storage<WebGLTexture> | undefined;
+    let published = false;
     try {
       this.width = w;
       this.height = h;
       this.resources.epoch++;
-      this.setup(this.bakeFbo);
+      this.setup(scratch.fbo);
       // The scratch target may be larger than this band: the scissor bounds every clear of the replay.
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 0, w, h);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      this.commands.submitted++;
       const post: Mat = [density, 0, 0, density, g, g];
       // An earlier bake of the same band under the ops (texel on texel when the densities are equal).
       if (under) this.drawBaked(under, post);
       if (options?.symbols) this.replayList(options.symbols, post);
       if (options?.between) {
-        options.between(this.bakeFbo!, w, h, post);
+        options.between(scratch.fbo, w, h, post);
         // The ink uses its own retained rasterizer in this context. Restore ours without clearing the colour.
-        this.setup(this.bakeFbo);
+        this.setup(scratch.fbo);
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(0, 0, w, h);
       }
@@ -244,40 +280,53 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
         for (const op of list.ops) {
           this.width = w;
           this.height = h;
-          this.setup(this.bakeFbo);
+          this.setup(scratch.fbo);
           gl.enable(gl.SCISSOR_TEST);
           gl.scissor(0, 0, w, h);
-          this.replayList({ ...list, ops: [op] }, post, continuing);
+          const before = this.stats.drawCalls + this.stats.clips;
+          try {
+            this.replayList({ ...list, ops: [op] }, post, continuing);
+          } finally {
+            if (this.stats.drawCalls + this.stats.clips !== before) this.commands.submitted++;
+          }
           continuing = true;
           yield;
         }
       }
-      texture = gl.createTexture();
-      if (!texture) throw new GpuRasterError('Cannot allocate the baked vector texture');
+      const storage = createTexture(gl, { owner: 'overlay:band', width: w, height: h, levels: fullMipLevels(w, h), format: 'RGBA8', filter: 'mipmap' });
+      if (!storage.ok) return null;
+      image = storage;
+      const texture = image.handle;
+      this.commands.submitted++;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.resolveFbo);
       gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.bakeFbo);
+      if (!framebufferComplete(gl, this.resolveFbo!)) return null;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scratch.fbo);
       // The resolve obeys the scissor test and the colour mask.
       gl.disable(gl.SCISSOR_TEST);
       gl.colorMask(true, true, true, true);
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
       gl.generateMipmap(gl.TEXTURE_2D);
-      const bytes = Math.ceil((w * h * 4 * 4) / 3);
+      if (gl.isContextLost()) return null;
+      const { bytes } = image.allocation;
+      this.baked.set(texture, image.allocation);
       this.bakedBytes += bytes;
+      published = true;
       return { texture, width: w, height: h, box: [-g / density, -g / density, (w - g) / density, (h - g) / density], bytes };
     } catch (error) {
-      if (texture) gl.deleteTexture(texture);
       if (error instanceof GpuRasterError) throw error;
       throw new GpuRasterError(`Vector bake: ${String(error)}`, this.lost);
     } finally {
+      if (image) {
+        if (!gl.isContextLost()) {
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.resolveFbo);
+          gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+          if (!published) gl.deleteTexture(image.handle);
+        }
+        if (!published) image.allocation.release();
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.disable(gl.SCISSOR_TEST);
@@ -288,7 +337,11 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
     }
   }
   releaseBaked(baked: BakedPrefix): void {
-    this.bakedBytes = Math.max(0, this.bakedBytes - baked.bytes);
+    const allocation = this.baked.get(baked.texture);
+    if (!allocation) return;
+    this.baked.delete(baked.texture);
+    this.bakedBytes -= allocation.bytes;
+    allocation.release();
     if (!this.lost) this.gl.deleteTexture(baked.texture);
   }
   /** A baked texture as one quad: uBox is its rectangle in recorded pixels, `post` the replay matrix of its band. */
@@ -322,7 +375,6 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
     resources.late = 0;
     resources.counting = true;
     try {
-      this.errors.throwFound(this.lost);
       if (!(width > 0 && height > 0)) throw new GpuRasterError('Vector target must have positive dimensions');
       this.width = width;
       this.height = height;
@@ -341,8 +393,6 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
         if (part.baked) this.drawBaked(part.baked, part.post);
         this.replayList(part.list, part.post);
       }
-      // Never read in a frame: the flags of the shared context wait for the idle timer.
-      this.errors.schedule(gl, () => this.lost);
     } catch (error) {
       if (error instanceof GpuRasterError) throw error;
       throw new GpuRasterError(`Vector replay: ${String(error)}`, this.lost);
@@ -352,22 +402,22 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       gl.stencilMask(0xff);
       gl.bindVertexArray(null);
       resources.counting = false;
+      if (stats.drawCalls || stats.clips) this.commands.submitted++;
       tally.late = resources.late;
       stats.ms = performance.now() - start;
     }
   }
   dropContext(): void {
-    this.errors.cancel();
     this.warmed = false;
-    this.bakeChecked.clear();
+    this.parallel = undefined;
     // Every handle died with the context: forget them without a GL call.
     this.resources.drop();
     this.programs.clear();
     this.bound = null;
     this.vao = null;
-    this.bakeFbo = this.resolveFbo = null;
-    this.bakeColor = this.bakeStencil = null;
-    this.bakeW = this.bakeH = 0;
+    this.scratch = undefined;
+    this.resolveFbo = null;
+    this.baked.clear();
     this.bakedBytes = 0;
   }
 }

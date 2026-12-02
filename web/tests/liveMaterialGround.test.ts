@@ -8,21 +8,85 @@ import { createFrameCamera } from '../src/render/world/camera';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { roofPlaneLight, roofSceneSun } from '../src/render/roofPlaneLight';
 import { roofSnowShare } from '../src/render/roofSnow';
+import { gpuContext } from '../src/render/gpu/context';
 
-/** A WebGL2 mock that records calls; `linked` false makes every program after the layer's own fail to link. */
-function fixture(linked = true) {
-  let links = 0;
+const NO_ERROR = 0,
+  OUT_OF_MEMORY = 0x505,
+  INVALID_FRAMEBUFFER_OPERATION = 0x506;
+/** The WebGL2 constants the layer compares results with; every other constant is a distinct function object. */
+const CONSTANTS: Record<string, number> = {
+  NO_ERROR,
+  FRAMEBUFFER_COMPLETE: 0x8cd5,
+  ALREADY_SIGNALED: 0x911a,
+  TIMEOUT_EXPIRED: 0x911b,
+  CONDITION_SATISFIED: 0x911c,
+  WAIT_FAILED: 0x911d,
+  MAX_TEXTURE_SIZE: 0xd33,
+  MAX_ARRAY_TEXTURE_LAYERS: 0x88ff,
+  MAX_RENDERBUFFER_SIZE: 0x84e8,
+  MAX_SAMPLES: 0x8d57,
+};
+const ROOT_SIDE = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
+
+interface Script {
+  /** Program links: false makes every program fail, 'bake' only those after the layer's own (the family's). */
+  links?: boolean | 'bake';
+  /** Results of getError, in order; NO_ERROR once exhausted. */
+  errors?: number[];
+  /** GL_MAX_ARRAY_TEXTURE_LAYERS (2048 by default). */
+  maxLayers?: number;
+  /** The first getError after the next draw returns this (a bake that raised an error). */
+  drawError?: number;
+  /** clientWaitSync answer. */
+  fence?: number;
+}
+
+/** A WebGL2 mock that records calls, with scripted errors, handles and fences, and a canvas whose loss can be fired. */
+function fixture(script: Script = {}) {
+  let programs = 0,
+    drawn = false,
+    lost = false;
+  const listeners: (() => void)[] = [];
   const calls = new Map<PropertyKey, ReturnType<typeof vi.fn>>();
-  const canvas = { addEventListener: vi.fn() };
+  const answer = (name: PropertyKey) => {
+    switch (name) {
+      case 'getUniformLocation':
+        return (_: unknown, uniform: string) => uniform;
+      case 'getProgramParameter':
+        return () => script.links === undefined || script.links === true || (script.links === 'bake' && programs++ === 0);
+      case 'getError':
+        return () => {
+          if (!drawn || script.drawError === undefined) return script.errors?.shift() ?? NO_ERROR;
+          const code = script.drawError;
+          script.drawError = undefined;
+          drawn = false;
+          return code;
+        };
+      case 'drawArrays':
+        return () => {
+          drawn = script.drawError !== undefined;
+        };
+      case 'clientWaitSync':
+        return () => script.fence ?? CONSTANTS.ALREADY_SIGNALED;
+      case 'checkFramebufferStatus':
+        return () => CONSTANTS.FRAMEBUFFER_COMPLETE;
+      case 'getParameter':
+        return (p: number) => (p === CONSTANTS.MAX_ARRAY_TEXTURE_LAYERS ? (script.maxLayers ?? 2048) : p === CONSTANTS.MAX_SAMPLES ? 4 : 16384);
+      case 'isContextLost':
+        return () => lost;
+      case 'getExtension':
+        return () => null;
+      default:
+        return () => ({});
+    }
+  };
   const get = (name: PropertyKey) => {
     let mock = calls.get(name);
-    if (!mock) {
-      mock = vi.fn(name === 'getUniformLocation' ? (_: unknown, uniform: string) => uniform : name === 'getProgramParameter' ? () => linked || links++ === 0 : () => (name === 'isContextLost' || name === 'getExtension' ? false : {}));
-      calls.set(name, mock);
-    }
+    if (!mock) calls.set(name, (mock = vi.fn(answer(name))));
     return mock;
   };
-  const gl = new Proxy({}, { get: (_, name) => (name === 'canvas' ? canvas : get(name)) }) as WebGL2RenderingContext;
+  const canvas = { addEventListener: (type: string, listener: () => void) => type === 'webglcontextlost' && listeners.push(listener) };
+  const gl = new Proxy({}, { get: (_, name) => (name === 'canvas' ? canvas : typeof name === 'string' && name in CONSTANTS ? CONSTANTS[name] : get(name)) }) as WebGL2RenderingContext;
   const frame: LiveFrame = {
     gl,
     view: { cx: 768, cy: 768, scale: 0.6 },
@@ -41,7 +105,8 @@ function fixture(linked = true) {
     height: 600,
     rect: { minX: 268, minY: 268, maxX: 1268, maxY: 1268 },
   };
-  let revision = 1;
+  let revision = 1,
+    mapSize = 1024;
   const sun = roofSceneSun(DEFAULT_TERRAIN_LIGHTING);
   const light = () => ({ ...sun, night: false, exaggeration: 2, heightMin: revision * 5, heightSpan: 300, mode: 'unlit' as const });
   const recipe: MaterialRecipe = { schemaVersion: 1, kind: 'flat', albedo: [0.4, 0.5, 0.6], height: 0 };
@@ -50,47 +115,67 @@ function fixture(linked = true) {
   const context = () => contexts.get(revision) ?? contexts.set(revision, { recipe, source, configuration: { recipe, heightEncoding: { min: revision * 5, span: 300 }, waterGeometryKey: '', riverRegime: false }, heightEncoding: { min: revision * 5, span: 300 } }).get(revision)!;
   const rootBaked = vi.fn();
   const bakeFailed = vi.fn();
-  const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family: FLAT_FAMILY }), rootBaked, bakeFailed };
-  const layer = createLiveGroundLayer(gl, { renderer: () => renderer, mapSize: () => 1024, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
+  const milestone = vi.fn();
+  const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family: FLAT_FAMILY }), rootBaked, bakeFailed, milestone };
+  const layer = createLiveGroundLayer(gl, { renderer: () => renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
-  // Flat family's single pass.
+  // Flat family's single pass and bake; a third polls the miniature copy.
   const work = (view = frame) => {
+    layer.work!(100, view);
     layer.work!(100, view);
     return layer.work!(100, view);
   };
-  return { get, frame, layer, work, rootBaked, bakeFailed, change: () => revision++ };
+  /** Layers of the page the bakes drew into, in order (the baker attaches plane p of a tile at layer + p * stride). */
+  const bakedLayers = () => get('framebufferTextureLayer').mock.calls.map(call => call[4]);
+  const lose = () => {
+    lost = true;
+    listeners.forEach(listener => listener());
+    layer.contextLost!();
+    lost = false;
+  };
+  return { gl, get, frame, layer, work, rootBaked, bakeFailed, milestone, script, bakedLayers, lose, change: () => revision++, resize: (size: number) => (mapSize = size) };
 }
 
 describe('live material ground', () => {
-  it('bakes the root on the GPU, reads its albedo once for the miniature, and rebuilds after context loss', () => {
-    const { get, frame, layer, work, rootBaked } = fixture();
+  it('bakes the root on the GPU, copies its albedo for the miniature without a synchronous read, and rebuilds after context loss', () => {
+    const { get, gl, frame, layer, work, rootBaked, lose } = fixture();
     expect(layer.ready(frame)).toBe(false);
     work();
     expect(layer.ready(frame)).toBe(true);
-    const side = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
-    expect(get('texStorage3D').mock.calls[0].slice(3)).toEqual([side, side, 3]);
+    // The root page holds the shown root and the candidate of the next revision.
+    expect(get('texStorage3D').mock.calls[0].slice(3)).toEqual([ROOT_SIDE, ROOT_SIDE, 6]);
+    expect(gpuContext(gl).ledger.stats().owners['ground:root'].bytes).toBe(ROOT_SIDE * ROOT_SIDE * 6 * 4);
+    // Read into a pixel-pack buffer (offset 0), never into client memory in the slice that bakes.
+    expect(get('readPixels').mock.calls[0][6]).toBe(0);
+    expect(get('getBufferSubData')).toHaveBeenCalledTimes(1);
+    expect(get('clientWaitSync').mock.calls[0].slice(1)).toEqual([0, 0]);
     expect(rootBaked).toHaveBeenCalledTimes(1);
     expect(rootBaked.mock.calls[0][0]).toBe(1);
-    expect(rootBaked.mock.calls[0][2]).toBe(side);
-    expect(get('readPixels')).toHaveBeenCalledTimes(1);
+    expect(rootBaked.mock.calls[0][2]).toBe(ROOT_SIDE);
     expect(get('texSubImage3D')).not.toHaveBeenCalled();
     layer.draw(frame);
     expect(layer.stats!().presentedRevision).toBe(1);
 
-    layer.contextLost!();
+    lose();
+    expect(gpuContext(gl).ledger.used()).toBe(0);
     expect(layer.ready(frame)).toBe(false);
     work();
     expect(layer.ready(frame)).toBe(true);
     expect(rootBaked).toHaveBeenCalledTimes(2);
   });
 
-  it('replaces the root and its height encoding with the new revision', () => {
-    const { get, frame, layer, work, change } = fixture();
+  it('replaces the root and its height encoding with the new revision, through the spare root slot', () => {
+    const { get, frame, layer, work, change, bakedLayers, milestone } = fixture();
     work();
     layer.draw(frame);
     expect(layer.stats!()).toMatchObject({ presentedRevision: 1, materialPending: 0 });
+    // Slot 0 of the root page: planes at layers 0, 2, 4.
+    expect(bakedLayers().slice(0, 3)).toEqual([0, 2, 4]);
+    const before = bakedLayers().length;
     change();
     work();
+    // Slot 1: the root on screen was not drawn over.
+    expect(bakedLayers().slice(before, before + 3)).toEqual([1, 3, 5]);
     layer.draw(frame);
     expect(layer.stats!()).toMatchObject({ presentedRevision: 2, materialPending: 0 });
     expect(
@@ -99,14 +184,124 @@ describe('live material ground', () => {
         .at(-1)
         ?.slice(1),
     ).toEqual([10, 300, 2]);
+    expect(milestone.mock.calls.map(([event]) => [event.kind, event.revision])).toEqual([
+      ['family-ready', 1],
+      ['root-presented', 1],
+      ['family-ready', 2],
+      ['root-presented', 2],
+    ]);
   });
 
   it('reports a family that cannot link instead of baking', () => {
-    const { frame, layer, work, bakeFailed } = fixture(false);
+    const { frame, layer, work, bakeFailed } = fixture({ links: 'bake' });
     work();
     expect(bakeFailed).toHaveBeenCalledTimes(1);
+    expect(bakeFailed.mock.calls[0][0]).toMatchObject({ stage: 'link', owner: 'ground', revision: 1 });
     expect(layer.ready(frame)).toBe(false);
     expect(layer.stats!().materialFailed).toBe(1);
+    expect(layer.failure!()).toBe(bakeFailed.mock.calls[0][0]);
+  });
+
+  it('routes a display program that does not link to the request instead of throwing', () => {
+    const { frame, layer, work, bakeFailed, change } = fixture({ links: false });
+    expect(() => work()).not.toThrow();
+    expect(bakeFailed).toHaveBeenCalledTimes(1);
+    expect(bakeFailed.mock.calls[0][0]).toMatchObject({ stage: 'program', revision: 1 });
+    expect(layer.ready(frame)).toBe(false);
+    change();
+    work();
+    expect(bakeFailed).toHaveBeenCalledTimes(2);
+    expect(bakeFailed.mock.calls[1][0]).toMatchObject({ stage: 'program', revision: 2 });
+  });
+
+  it('reaches the request with the first-ever failure: a root page the device refuses', () => {
+    const { frame, gl, get, layer, work, bakeFailed } = fixture({ maxLayers: 4 });
+    work();
+    expect(bakeFailed).toHaveBeenCalledTimes(1);
+    expect(bakeFailed.mock.calls[0][0]).toMatchObject({ stage: 'allocate', owner: 'ground', revision: 1 });
+    expect(layer.ready(frame)).toBe(false);
+    expect(get('texStorage3D')).not.toHaveBeenCalled();
+    expect(gpuContext(gl).ledger.stats().owners['ground:root'].bytes).toBe(0);
+  });
+
+  it('keeps the last good root when a replacement raises out-of-memory or an incomplete framebuffer, without throwing', () => {
+    for (const code of [OUT_OF_MEMORY, INVALID_FRAMEBUFFER_OPERATION]) {
+      const { frame, layer, work, change, bakeFailed, rootBaked, script, get } = fixture();
+      work();
+      layer.draw(frame);
+      change();
+      script.drawError = code;
+      expect(() => work()).not.toThrow();
+      expect(bakeFailed).toHaveBeenCalledTimes(1);
+      expect(bakeFailed.mock.calls[0][0]).toMatchObject({ stage: 'bake', revision: 2, code });
+      // Nothing of revision 2 became resident: the root of revision 1 is still drawn, with its own encoding.
+      expect(layer.ready(frame)).toBe(true);
+      layer.draw(frame);
+      expect(layer.stats!()).toMatchObject({ presentedRevision: 1, materialPending: 1, materialFailed: 1 });
+      expect(
+        get('uniform3f')
+          .mock.calls.filter(call => call[0] === 'uMaterialRelief')
+          .at(-1)
+          ?.slice(1, 3),
+      ).toEqual([5, 300]);
+      expect(rootBaked.mock.calls.map(call => call[0])).toEqual([1]);
+    }
+  });
+
+  it('drops a late miniature copy of a replaced root and keeps polling without blocking the frame', () => {
+    const { frame, layer, work, change, rootBaked, script } = fixture({ fence: CONSTANTS.TIMEOUT_EXPIRED });
+    work();
+    expect(layer.ready(frame)).toBe(true);
+    expect(rootBaked).not.toHaveBeenCalled();
+    // Pending copy work is not reported as pending tiles.
+    layer.draw(frame);
+    change();
+    work();
+    script.fence = CONSTANTS.ALREADY_SIGNALED;
+    layer.work!(100, frame);
+    expect(rootBaked.mock.calls.map(call => call[0])).toEqual([2]);
+  });
+
+  it('drops a copy in flight on context loss, and copies the new root after a map size change', () => {
+    const { get, frame, layer, work, rootBaked, script, lose, resize } = fixture({ fence: CONSTANTS.TIMEOUT_EXPIRED });
+    work();
+    lose();
+    script.fence = CONSTANTS.ALREADY_SIGNALED;
+    work();
+    // Only the copy of the restored context's root arrives; the lost one is never read.
+    expect(get('getBufferSubData')).toHaveBeenCalledTimes(1);
+    expect(rootBaked.mock.calls.map(call => call[0])).toEqual([1]);
+    resize(2048);
+    work();
+    expect(layer.ready({ ...frame })).toBe(true);
+    expect(rootBaked).toHaveBeenCalledTimes(2);
+  });
+
+  it('charges refinement pages to the context: the first is required, further ones yield to the limit and are shed', () => {
+    const { frame, gl, layer, work } = fixture();
+    // A large view at tier 3: more tiles than one page holds.
+    const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 4 }, worldToPixel: [4, 4, -548, -548], cssW: 3000, cssH: 3000, width: 3000, height: 3000 };
+    const ledger = gpuContext(gl).ledger,
+      pages = () => ledger.stats().owners['ground:page']?.count ?? 0;
+    ledger.limit = 1;
+    for (let i = 0; i < 4; i++) work(near);
+    // Root and the first refinement page despite the limit, no second page, no exception.
+    expect(pages()).toBe(1);
+    expect(layer.stats!().pagesRefused).toBeGreaterThan(0);
+    expect(layer.ready(near)).toBe(true);
+    ledger.limit = 2 ** 40;
+    for (let i = 0; i < 4; i++) work(near);
+    expect(pages()).toBeGreaterThan(1);
+    // Over the limit again: tiles the last frame drew keep their page; once the view moved on, optional pages are shed
+    // down to the required one and their charges returned.
+    ledger.limit = 1;
+    work(near);
+    expect(pages()).toBeGreaterThan(1);
+    layer.draw(frame);
+    for (let i = 0; i < 12; i++) layer.work!(100, frame);
+    expect(pages()).toBe(1);
+    const owners = ledger.stats().owners;
+    expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:page'].bytes);
   });
 
   it('moves roof highlights and slope snow when the scene sun turns', () => {

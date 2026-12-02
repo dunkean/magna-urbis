@@ -12,6 +12,7 @@ function glProbe() {
     isContextLost: () => false,
     getExtension: () => ({ COMPLETION_STATUS_KHR: 0x91b1 }),
     getParameter: () => 8192,
+    getError: () => gl.NO_ERROR,
     checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
     getProgramParameter: () => 1,
     getShaderParameter: () => true,

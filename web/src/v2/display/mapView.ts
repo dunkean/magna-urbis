@@ -6,6 +6,7 @@ import { screenToWorld, type View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
 import type { ExportFrame } from '../../render/live/readback';
 import type { WorldRelief } from '../../render/world/contract';
+import type { GpuStageError } from '../../render/gpu/submission';
 import type { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
@@ -127,6 +128,9 @@ export class MapView implements AppearanceListener, ViewStatus {
   }
   drawnFrame(): DrawnFrame | undefined {
     return this.presented && { ...this.presented, view: { ...this.presented.view } };
+  }
+  failure(): GpuStageError | undefined {
+    return this.map.webglUnavailable ? undefined : this.composed.failure();
   }
   stylePresentation() {
     if (this.frozen || (this.presented && this.presented.request !== this.map.request?.id)) return { presenter: 'previous-frame' } as const;

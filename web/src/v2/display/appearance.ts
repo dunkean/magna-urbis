@@ -139,9 +139,8 @@ export class AppearancePasses {
         ran.push(...mapPasses.value, ...city.value);
       } else ran = await map.passes.run(keys, runners);
       request.mark('fields-ready');
-      const programs = ground.prepareMaterial();
-      // Exports wait for a ready material source before beginning readback.
-      if (r.target !== 'view2d') await programs;
+      // The GPU milestone comes from the live ground layer; an export bakes through its own readback loop.
+      ground.prepareMaterial();
       startVectors();
       await vectors;
       map.stats.passes = ran;

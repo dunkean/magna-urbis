@@ -5,7 +5,9 @@
  */
 import { resetLiveState, type LiveFrame, type LiveLayer } from './contract';
 import type { DisplayList } from '../gpu/contract';
-import { createLiveRasterizer } from '../gpu/liveRasterizer';
+import { contextGeneration } from '../gpu/context';
+import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
+import { GpuStageError } from '../gpu/submission';
 import { createOverlayDiagnostics } from './overlayDiagnostics';
 import { createOverlayDrape } from './overlayDrape';
 import { createOverlayRecording } from './overlayRecording';
@@ -25,22 +27,24 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
   /** Latched until context loss: a replay, program or bake failure leaves the layer on its stand-in. */
-  let failed = '';
+  let failed: GpuStageError | undefined;
+  let beforeWork = 0;
   const diagnostics = createOverlayDiagnostics();
   const retained = createOverlayRegions(raster, host, diagnostics);
   const recording = createOverlayRecording(raster, host, retained, diagnostics);
   const drape = createOverlayDrape(raster, host, retained, () => !!failed);
   const refresh = (): void => diagnostics.refresh(retained.shown, recording.pending, raster, retained.size, retained.bytes, host.ink?.stats().bytes ?? 0);
-  const fail = (error: unknown): void => {
+  const fail = (error: unknown, stage: 'upload' | 'present'): void => {
     const lost = raster.lost;
     retained.releaseShown();
     recording.dropPending();
     retained.clear(true);
     // A lost context is the compositor's to report (`contextLost`), not a fault of this layer.
     if (lost) return;
-    failed = error instanceof Error ? error.message : String(error);
+    const message = error instanceof Error ? error.message : String(error);
+    failed = new GpuStageError(stage, 'overlay', message, contextGeneration(gl), undefined, undefined, { cause: error });
     diagnostics.failed(true);
-    console.warn(`Live overlay: the cartography falls back to its stand-in (${failed}).`);
+    console.warn(`Live overlay: the cartography falls back to its stand-in (${message}).`);
   };
 
   /** Parts of a frame that draws the kept region `u` where the region shown `r` does not reach, then `r` over it: each
@@ -91,16 +95,26 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   const prefixPool: MutablePart[] = [],
     prefixLive: MutablePart[] = [];
   const extra = { drawCalls: 0, triangles: 0, ms: 0, late: 0, clips: 0, ops: 0, fanTriangles: 0, strokeTriangles: 0, spriteTriangles: 0 };
+  const underRegion = (r: Region, frame: LiveFrame): Region | undefined => (covers(r.rect, frame.rect) ? undefined : retained.find(c => !c.stale && c.dpr === frame.dpr && retained.current(c) && meets(c.rect, frame.rect)));
+  const bandHasPicture = (band: Band): boolean => !!(band.snapshot || band.baked || band.symbols?.ops.length || band.suffix.ops.length);
 
   return {
     name: 'overlay',
     isolated: true,
     drape: drape.source,
+    failure: () => failed,
+    submittedWork: () => vectorSubmission(gl) !== beforeWork,
     ready(frame: LiveFrame): boolean {
       const r = retained.shown;
       // A region keeps showing at any scale while its replacement is made, as long as it was recorded for this pixel
       // ratio; one that no longer meets the view has nothing to show.
       return !!r && !failed && (host.fixedRaster?.() || r.dpr === frame.dpr) && meets(r.rect, frame.rect) && host.active() && !raster.lost && (!host.ink || host.ink.ready()) && (!host.fixedRaster?.() || r.parts.every(b => !!b.snapshot));
+    },
+    contributes(frame): boolean {
+      const r = retained.shown;
+      if (!r) return false;
+      if (r.parts.some(bandHasPicture) || (host.ink?.stats().bytes ?? 0) > 0) return true;
+      return underRegion(r, frame)?.parts.some(bandHasPicture) ?? false;
     },
     draw(frame: LiveFrame): void {
       const r = retained.shown;
@@ -143,7 +157,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       }
       // A region that only meets the view (a pan past its margin, a zoom out past its side): a kept region fills the
       // rest of the view under it, rather than the bare ground, until the region of this view is made.
-      const under = covers(r.rect, frame.rect) ? undefined : retained.find(c => !c.stale && c.dpr === frame.dpr && retained.current(c) && meets(c.rect, frame.rect));
+      const under = underRegion(r, frame);
       try {
         const parts = under ? beneath(under, r, frame) : r.live;
         const snapshots = !!host.ink && parts.every(part => part.list === NOTHING && !!part.baked);
@@ -194,12 +208,13 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         raster.replayLive(parts, frame.target, frame.width, frame.height);
         diagnostics.drawn(raster, kx, extra);
       } catch (error) {
-        fail(error);
+        fail(error, 'present');
       } finally {
         resetLiveState(gl, frame.target, frame.width, frame.height);
       }
     },
     work(budgetMs: number, frame: LiveFrame | undefined): boolean {
+      beforeWork = vectorSubmission(gl);
       if (!frame || failed || raster.lost || !host.active()) return false;
       const start = host.now();
       recording.track(frame, start);
@@ -223,7 +238,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         if (!more && !recording.moving && frame.refineAtRest !== false) more = !host.warm(Math.min(start + budgetMs, host.now() + WARM_SLICE_MS));
         if (recording.snapshots(frame, start + budgetMs)) more = true;
       } catch (error) {
-        fail(error);
+        fail(error, 'upload');
         more = false;
       } finally {
         resetLiveState(gl, frame.target, frame.width, frame.height);
@@ -258,7 +273,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       retained.forgetShown();
       recording.forgetPending();
       retained.clear(false);
-      failed = '';
+      failed = undefined;
       diagnostics.failed(false);
       recording.resetNeed();
       refresh();

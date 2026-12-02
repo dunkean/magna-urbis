@@ -18,6 +18,7 @@ import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { SemanticLook } from '../../render/composition';
 import type { ExportLayers } from '../../render/exportLayers';
+import type { GpuStageError } from '../../render/gpu/submission';
 import type { WaterInk } from '../../render/live/waterInk';
 import type { StampProduct } from '../../render/live/stampProducts';
 import type { MaterialGroundTiles } from '../../render/live/contract';
@@ -145,6 +146,8 @@ export interface ViewStatus {
   pendingViewOnly(): number;
   /** The last frame presented, and by which view (read by DisplayReadiness.frameState; no work of its own). */
   drawnFrame(): DrawnFrame | undefined;
+  /** Why a contributor the view shows cannot show the current content: readiness rejects on it instead of waiting. */
+  failure(): GpuStageError | undefined;
 }
 /** The last frame presented on screen, as it was when presented: its camera, the view that presented it (`composed`:
  * the live compositor, `fallback`: the fallback view), whether the camera still moved, and its render request (one per

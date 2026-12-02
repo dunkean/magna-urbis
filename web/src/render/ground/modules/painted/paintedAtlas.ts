@@ -16,11 +16,22 @@ import png32Url from '../../../assets/painted-trees/runtime/trees-32.png?url';
 import png64Url from '../../../assets/painted-trees/runtime/trees-64.png?url';
 import type { GroundTextureData } from '../../module';
 
-export const ATLAS_COLUMNS = atlasJson.columns;
-const ROWS = Math.ceil(atlasJson.brushes / atlasJson.columns);
+// The shader folds this geometry into its address arithmetic in paintedCommon.glsl.
+const ATLAS_COLUMNS = 16;
+const ROWS = 10;
 /** Smallest level cell (tree_brushes.rs SMALLEST_CELL) and the level count (4..64 px). */
-export const ATLAS_SMALLEST = 4;
-export const ATLAS_LEVELS = 5;
+const ATLAS_SMALLEST = 4;
+const ATLAS_LEVELS = 5;
+
+function assertAtlasLayout(): void {
+  const { columns, brushes, cells, families } = atlasJson;
+  if (columns !== ATLAS_COLUMNS || !Number.isInteger(brushes) || Math.ceil(brushes / columns) !== ROWS || cells.length !== 2 || cells[0] !== 32 || cells[1] !== 64) {
+    throw new Error('Painted tree atlas requires 16 columns, 10 rows and 32/64 px source cells');
+  }
+  for (const [name, { first, count }] of Object.entries(families)) {
+    if (!Number.isInteger(first) || first < 0 || !Number.isInteger(count) || count < 1 || first + count > brushes) throw new Error(`Painted tree atlas has an invalid brush range for ${name}`);
+  }
+}
 
 /** Decodes a non-interlaced 8-bit RGBA PNG (the runtime atlas format) synchronously. */
 export function decodePng(bytes: Uint8Array): { width: number; height: number; data: Uint8Array } {
@@ -49,6 +60,7 @@ export function decodePng(bytes: Uint8Array): { width: number; height: number; d
   }
   const raw = unzlibSync(packed);
   const stride = width * 4;
+  if (raw.length !== height * (stride + 1)) throw new Error('Tree atlas PNG scanline data does not match its dimensions');
   const data = new Uint8Array(height * stride);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
@@ -95,12 +107,16 @@ export function halve(data: Uint8Array, width: number, height: number): Uint8Arr
 
 /** The stacked atlas from the 32 and 64 px PNG bytes (pure; tests read the files). */
 export function paintedAtlasTexture(pngs: { png32: Uint8Array; png64: Uint8Array }): GroundTextureData {
+  assertAtlasLayout();
   const levels: Uint8Array[] = [];
-  const level32 = decodePng(pngs.png32);
-  const level64 = decodePng(pngs.png64);
-  if (level32.width !== ATLAS_COLUMNS * 32 || level64.width !== ATLAS_COLUMNS * 64 || level32.height !== ROWS * 32) throw new Error('Tree atlas size');
-  levels[3] = level32.data;
-  levels[4] = level64.data;
+  for (const [level, cell, png] of [
+    [3, 32, pngs.png32],
+    [4, 64, pngs.png64],
+  ] as const) {
+    const { width, height, data } = decodePng(png);
+    if (width !== ATLAS_COLUMNS * cell || height !== ROWS * cell) throw new Error(`Painted tree atlas ${cell} px cells require a ${ATLAS_COLUMNS * cell}×${ROWS * cell} PNG, got ${width}×${height}`);
+    levels[level] = data;
+  }
   for (let l = 2; l >= 0; l--) levels[l] = halve(levels[l + 1], ATLAS_COLUMNS * (ATLAS_SMALLEST << (l + 1)), ROWS * (ATLAS_SMALLEST << (l + 1)));
   const width = ATLAS_COLUMNS * (ATLAS_SMALLEST << (ATLAS_LEVELS - 1));
   const height = ROWS * ATLAS_SMALLEST * (2 ** ATLAS_LEVELS - 1);
@@ -109,7 +125,7 @@ export function paintedAtlasTexture(pngs: { png32: Uint8Array; png64: Uint8Array
     const cell = ATLAS_SMALLEST << l;
     const levelWidth = ATLAS_COLUMNS * cell;
     const top = ROWS * ATLAS_SMALLEST * (2 ** l - 1);
-    for (let y = 0; y < ROWS * cell; y++) data.set(levels[l].subarray(y * levelWidth * 4, (y + 1) * levelWidth * 4), ((top + y) * width) * 4);
+    for (let y = 0; y < ROWS * cell; y++) data.set(levels[l].subarray(y * levelWidth * 4, (y + 1) * levelWidth * 4), (top + y) * width * 4);
   }
   return { name: 'uPaintedAtlas', width, height, format: 'rgba8', data, filter: 'nearest' };
 }
@@ -208,6 +224,7 @@ let floraTexture: GroundTextureData | undefined;
 
 export function paintedFloraTexture(): GroundTextureData {
   if (floraTexture) return floraTexture;
+  assertAtlasLayout();
   const rows = FAMILY_ROW + FAMILY_NAMES.length;
   const data = new Float32Array(rows * 5 * 4);
   BIOMES.forEach((biome, b) =>

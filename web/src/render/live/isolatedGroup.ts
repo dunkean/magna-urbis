@@ -1,123 +1,129 @@
-/**
- * The isolated group of the compositor: one multisampled target (RGBA8 + depth24/stencil8) at the size of the frame,
- * shared by the `isolated` layers (contract.ts). A layer draws into it, cleared and transparent; the compositor
- * resolves it into a texture and composites that over the frame with the layer's opacity.
- *
- * Whether the group is complete is a synchronous query (the page waits for the graphics process to drain its queue):
- * it is asked once per sample count, since completeness depends on the formats and the samples, not on the size.
- */
-interface GroupTarget {
-  /** Multisampled framebuffer the layer draws into. */
+import { gpuContext } from '../gpu/context';
+import { createRenderbuffer, createTexture, framebufferComplete, type Created, type TargetFailure } from '../gpu/targets';
+
+export interface GroupTarget {
   readonly fbo: WebGLFramebuffer;
-  /** Framebuffer of `texture`, the resolved colour. */
   readonly resolve: WebGLFramebuffer;
   readonly texture: WebGLTexture;
+  readonly width: number;
+  readonly height: number;
+  readonly samples: number;
 }
+
+type Storage<T> = Extract<Created<T>, { ok: true }>;
 interface Group extends GroupTarget {
-  color: WebGLRenderbuffer;
-  depth: WebGLRenderbuffer;
-  width: number;
-  height: number;
-  samples: number;
+  color: Storage<WebGLRenderbuffer> | undefined;
+  depth: Storage<WebGLRenderbuffer>;
+  image: Storage<WebGLTexture>;
 }
 
-interface IsolatedGroup {
-  /** The group at this size and sample count, allocated again when they changed. False: it cannot be made (isolated
-   * layers then show their stand-in: drawn straight on the canvas their blending would be wrong). */
-  ensure(width: number, height: number, samples: number): boolean;
-  /** The target of the last successful `ensure`. */
-  readonly target: GroupTarget | undefined;
-  /** The group was found incomplete in this context. */
-  readonly failed: boolean;
-  /** Asks the completeness of these sample counts on a small group, once each, then frees it: at set-up, while the
-   * graphics queue is still short, so that a frame never asks. */
-  probe(sampleCounts: readonly number[]): void;
-  drop(): void;
-  /** Every handle is dead; the next context is asked again. */
-  contextLost(): void;
-}
+/** One reusable real-size target. Single-sample draws go straight into the texture that will be sampled or read back. */
+export function createIsolatedGroup(gl: WebGL2RenderingContext, owner: string) {
+  let group: Group | undefined;
+  let rejectedWidth = 0,
+    rejectedHeight = 0;
+  const rejected = new Map<number, TargetFailure>();
+  const ledger = gpuContext(gl).ledger;
 
-export function createIsolatedGroup(gl: WebGL2RenderingContext): IsolatedGroup {
-  let group: Group | undefined,
-    failed = false;
-  /** Sample counts whose group was found complete. */
-  const checked = new Set<number>();
-  const drop = (): void => {
-    if (!group) return;
-    gl.deleteFramebuffer(group.fbo);
-    gl.deleteFramebuffer(group.resolve);
-    gl.deleteRenderbuffer(group.color);
-    gl.deleteRenderbuffer(group.depth);
-    gl.deleteTexture(group.texture);
-    group = undefined;
-  };
-  const ensure = (width: number, height: number, samples: number): boolean => {
-    if (gl.isContextLost()) return false;
-    if (group && group.width === width && group.height === height && group.samples === samples) return true;
-    if (failed) return false;
-    drop();
-    const fbo = gl.createFramebuffer(),
-      resolve = gl.createFramebuffer(),
-      color = gl.createRenderbuffer(),
-      depth = gl.createRenderbuffer(),
-      texture = gl.createTexture();
-    if (!fbo || !resolve || !color || !depth || !texture) {
-      gl.deleteFramebuffer(fbo);
-      gl.deleteFramebuffer(resolve);
-      gl.deleteRenderbuffer(color);
-      gl.deleteRenderbuffer(depth);
-      gl.deleteTexture(texture);
-      return false;
+  const release = (target: Group, lost: boolean): void => {
+    if (!lost) {
+      gl.deleteFramebuffer(target.fbo);
+      if (target.samples > 1) gl.deleteFramebuffer(target.resolve);
+      if (target.color) gl.deleteRenderbuffer(target.color.handle);
+      gl.deleteRenderbuffer(target.depth.handle);
+      gl.deleteTexture(target.texture);
     }
-    gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH24_STENCIL8, width, height);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
-    const known = checked.has(samples);
-    let complete = known || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, resolve);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    complete &&= known || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    if (complete) checked.add(samples);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    group = { fbo, color, depth, resolve, texture, width, height, samples };
-    if (!complete && !gl.isContextLost()) {
-      console.warn('Live compositor: the isolated group is incomplete; isolated layers fall back to their stand-in.');
-      drop();
-      failed = true;
-      return false;
-    }
-    return true;
+    target.color?.allocation.release();
+    target.depth.allocation.release();
+    target.image.allocation.release();
   };
+
+  function allocate(width: number, height: number, samples: number): Group | TargetFailure {
+    const multisampled = samples > 1;
+    const priority = 'required';
+    let depth: Storage<WebGLRenderbuffer> | undefined, color: Storage<WebGLRenderbuffer> | undefined, image: Storage<WebGLTexture> | undefined;
+    let fbo: WebGLFramebuffer | null = null,
+      resolve: WebGLFramebuffer | null = null;
+    let complete = false;
+    try {
+      const storage = createRenderbuffer(gl, { owner, priority, width, height, samples, format: 'DEPTH24_STENCIL8' });
+      if (!storage.ok) return storage.reason;
+      depth = storage;
+      if (multisampled) {
+        const storage = createRenderbuffer(gl, { owner, priority, width, height, samples, format: 'RGBA8' });
+        if (!storage.ok) return storage.reason;
+        color = storage;
+      }
+      const texture = createTexture(gl, { owner: multisampled ? `${owner}:resolve` : owner, priority, width, height, format: 'RGBA8', filter: 'nearest' });
+      if (!texture.ok) return texture.reason;
+      image = texture;
+      fbo = gl.createFramebuffer();
+      resolve = multisampled ? gl.createFramebuffer() : fbo;
+      if (!fbo || !resolve) return 'create';
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      if (color) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color.handle);
+      else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image.handle, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth.handle);
+      if (!framebufferComplete(gl, fbo)) return 'incomplete';
+      if (multisampled) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, resolve);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image.handle, 0);
+        if (!framebufferComplete(gl, resolve)) return 'incomplete';
+      }
+      if (gl.isContextLost()) return 'lost';
+      complete = true;
+      return { fbo, resolve, texture: image.handle, color, depth, image, width, height, samples };
+    } finally {
+      if (!gl.isContextLost()) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (!complete) {
+          if (fbo) gl.deleteFramebuffer(fbo);
+          if (resolve && resolve !== fbo) gl.deleteFramebuffer(resolve);
+          if (color) gl.deleteRenderbuffer(color.handle);
+          if (depth) gl.deleteRenderbuffer(depth.handle);
+          if (image) gl.deleteTexture(image.handle);
+        }
+      }
+      if (!complete) {
+        color?.allocation.release();
+        depth?.allocation.release();
+        image?.allocation.release();
+      }
+    }
+  }
+
   return {
-    ensure,
-    get target() {
-      return group;
+    ensure(width: number, height: number, samples = 1): GroupTarget | undefined {
+      if (group?.width === width && group.height === height && group.samples === samples) return group;
+      if (width !== rejectedWidth || height !== rejectedHeight) {
+        rejected.clear();
+        rejectedWidth = width;
+        rejectedHeight = height;
+      }
+      if (rejected.has(samples)) return;
+      if (samples > 1 && !ledger.fits(width * height * (8 * samples + 4))) return;
+      const next = allocate(width, height, samples);
+      if (typeof next === 'string') {
+        if (next !== 'lost' && next !== 'budget') rejected.set(samples, next);
+        return;
+      }
+      if (group) release(group, false);
+      group = next;
+      return next;
     },
-    get failed() {
-      return failed;
+    rejected(width: number, height: number, samples = 1): boolean {
+      return width === rejectedWidth && height === rejectedHeight && rejected.has(samples);
     },
-    probe(sampleCounts) {
-      for (const samples of sampleCounts) if (!failed && !checked.has(samples)) ensure(4, 4, samples);
-      drop();
-    },
-    drop,
-    contextLost() {
+    drop(): void {
+      if (group) release(group, gl.isContextLost());
       group = undefined;
-      failed = false;
-      checked.clear();
+      rejected.clear();
+    },
+    contextLost(): void {
+      if (group) release(group, true);
+      group = undefined;
+      rejected.clear();
     },
   };
 }

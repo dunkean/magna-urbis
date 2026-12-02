@@ -15,7 +15,7 @@ const renderer = vi.hoisted(() => {
     ready: false,
     packing: false,
     pendingUpload: false,
-    programsStep: () => false,
+    programsStep: vi.fn(() => false),
     step: () => false,
     upload: () => {},
     stats: () => ({ gpuBytes: 0 }),
@@ -39,6 +39,10 @@ vi.mock('../../src/render/city/live/farRasters', () => ({
     ready = false;
     bytes = 0;
     count = 0;
+    examined = 0;
+    missingIn() {
+      return false;
+    }
     link() {}
     drop() {}
     draw() {}
@@ -188,6 +192,56 @@ describe('live town layer across styles', () => {
       expect(layer.ready(frame)).toBe(true);
       expect(renderer.prepareSteps.mock.lastCall?.[0].live).toMatchObject({ night: night || cave, cave, urban: { look: 'categorical' }, survey: style === 'cadastre' });
     }
+    layer.dispose();
+  });
+  it('reports a failed town instead of completing without it, and tries again on new towns and on a new context', async () => {
+    const plan = { layouts: [], blocks: [], parcels: [], streets: [], extent: { minX: 0, minY: 0, maxX: 100, maxY: 100 } } as unknown as CityScene,
+      buildings = { items: [] } as unknown as CityBuildings;
+    const towns: LiveCityTowns = {
+      *sceneSteps() {
+        return { plan, buildings };
+      },
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => [],
+      enclosures: () => [],
+      canopies: () => [],
+      *yardTreeSteps() {
+        return [];
+      },
+      biome: () => undefined,
+      refused: () => new Set(),
+    };
+    const appearance = resolveStyle({ style: 'parchment', composition: presetComposition('topographic') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const invalidate = vi.fn();
+    const layer = createLiveCityLayer(gl, { appearance: () => appearance, visibility: () => undefined, invalidate }, towns);
+    const frame = { view: { cx: 50, cy: 50, scale: 1 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: false }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
+    renderer.programsStep.mockImplementationOnce(() => {
+      throw new Error('simulated link failure');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(layer.work!(Infinity, frame)).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(layer.failure!()).toMatchObject({ stage: 'link', owner: 'town', message: 'simulated link failure' });
+    expect(invalidate).toHaveBeenCalled();
+    // The failure is reported, not waited on: neither the frame nor the drape keep asking for work.
+    expect(layer.ready(frame)).toBe(false);
+    expect(layer.work!(Infinity, frame)).toBe(false);
+    expect(layer.drape!.ready({ rect: plan.extent, scale: 1, pixels: 64 } as never)).toBe(true);
+    const revision = layer.drape!.revision();
+    // A new context starts again from a new renderer, and the drape is made again.
+    layer.contextLost!();
+    expect(layer.failure!()).toBeUndefined();
+    expect(layer.drape!.revision()).toBeGreaterThan(revision);
+    for (let i = 0; i < 32 && layer.work!(Infinity, frame); i++) await new Promise(resolve => setTimeout(resolve, 0));
+    expect(layer.failure!()).toBeUndefined();
+    expect(layer.ready(frame)).toBe(true);
+    expect(layer.contributes!(frame)).toBe(true);
+    // A town wholly outside the frame paints nothing: no isolated group is owed for it.
+    expect(layer.contributes!({ ...frame, worldToPixel: [1, 1, -500, 0] } as LiveFrame)).toBe(false);
     layer.dispose();
   });
 });

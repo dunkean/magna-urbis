@@ -27,25 +27,31 @@ export const isCavern = (recipe: { kind: string; terrain?: { kind: string } | nu
 
 const cavernOf = (recipe: MaterialRecipeJson): CavernTerrain => recipe.terrain as CavernTerrain;
 
-// river.rs RiverTile::try_new: under a cave every channel capsule runs full (marker >= 0 is a channel, record[6] its running).
-const SEGMENT = 12;
-function caveCapsules(records: Float32Array | undefined): Float32Array | undefined {
-  if (!records) return records;
-  const out = records.slice();
-  for (let at = 0; at + SEGMENT <= out.length; at += SEGMENT) if (out[at + 8] >= 0) out[at + 6] = 1;
+// river.rs RiverTile::try_new: under a cave every channel runs full. configuration.rivers holds the 9-float display segments
+// (x0, y0, x1, y1, width0, width1, running, open, marker) that riverPack turns into capsules; marker >= 0 is a channel.
+// (A 12-float stride here once shifted every record after the first: capsules from x = 1 flooded the floor in bands.)
+const SEGMENT_FLOATS = 9;
+function caveSegments(segments: Float32Array | undefined): Float32Array | undefined {
+  if (!segments) return segments;
+  const out = segments.slice();
+  for (let at = 0; at + SEGMENT_FLOATS <= out.length; at += SEGMENT_FLOATS) if (out[at + 8] >= 0) out[at + 6] = 1;
   return out;
 }
 
 const configurations = new WeakMap<MaterialConfiguration, MaterialConfiguration>();
 
-/** cavern::prepare_water (look Cave, no cold offset, thaw, drawdown, sea ice, waves or seasonal tint) and the Cave
- * capsules, so the shared water modules bind as WaterMaterial does under a cave. One configuration view per configuration
- * keeps the river pack and module textures cached. */
+/** cavern::prepare_water (look Cave, no cold offset, thaw, drawdown, sea ice, waves or seasonal tint) and full-running
+ * channels, so the shared water modules bind as WaterMaterial does under a cave. One configuration view per configuration;
+ * its own water geometry key keeps riverPack from reusing a pack built from the unmodified segments. */
 export function cavernContext(ctx: Context): Context {
   const water = ctx.recipe.water;
   const recipe: MaterialRecipeJson = { ...ctx.recipe, water: { ...water, ...(water.visible ? { look: { kind: 'cave' as const } } : {}), coldOffset: 0, thaw: 0, lakeDrawdown: 0, seaIce: null, waves: 0, fresh: [0, 0, 0, 0] } };
   let configuration = configurations.get(ctx.configuration);
-  if (!configuration) configurations.set(ctx.configuration, (configuration = { ...ctx.configuration, rivers: caveCapsules(ctx.configuration.rivers), estuaries: caveCapsules(ctx.configuration.estuaries) }));
+  if (!configuration) {
+    const { rivers, estuaries, waterGeometryKey } = ctx.configuration;
+    configuration = { ...ctx.configuration, rivers: caveSegments(rivers), estuaries: caveSegments(estuaries), waterGeometryKey: `${waterGeometryKey}|cave` };
+    configurations.set(ctx.configuration, configuration);
+  }
   return { ...ctx, recipe, configuration };
 }
 

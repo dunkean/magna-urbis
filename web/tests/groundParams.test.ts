@@ -44,6 +44,13 @@ describe('named ground parameters', () => {
     for (const [style, spec] of Object.entries(GROUND_STYLES)) if (spec.groundParams) expect(groundParamErrors(style, spec.paintedMap ? 'paintedMap' : 'paper', spec.groundParams)).toEqual([]);
   });
 
+  it('checks a shared override separately for each recipe kind', () => {
+    const overrides = { paintedWash: { freshShelf: 20 } };
+    expect(validateGroundParams('painted-map', 'paintedMap', overrides)).toBe(overrides);
+    expect(() => validateGroundParams('parchment', 'paper', overrides)).toThrow(/paintedWash.*belongs to paintedMap grounds, this style bakes paper/);
+    expect(validateGroundParams('another-painted-look', 'paintedMap', overrides)).toBe(overrides);
+  });
+
   it('carries a style file override and a fixed season from the spec to the module uniforms', () => {
     const spec = GROUND_STYLES['painted-map'] as { groundParams?: unknown; fixedSeason?: number };
     Object.assign(spec, { groundParams: { paintedPigment: { mottleWavelength: 300 } }, fixedSeason: 0.8 });

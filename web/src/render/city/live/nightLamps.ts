@@ -12,7 +12,7 @@ import { nightHouseLights, streetLamps, blockLamps, parcelLamps } from '../../ci
 import { hearthLit } from '../../cityNight';
 import type { CityBuildings, CityScene } from '../model/contract';
 import type { DrapeCanvas } from '../../world/contract';
-import { finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
+import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 
 // One instance (x, y, reach m, strength) per lamp. A reach under uFloor is widened to it, the light of the lamp spread
 // over the wider disc, so the far tiers keep a faint warm town instead of sparkling or burning out.
@@ -60,8 +60,9 @@ export class NightLamps {
     if (!this.program) {
       this.pending ??= startProgram(gl, LAMP_VS, LAMP_FS);
       if (!programLinked(gl, this.pending, parallel)) return false;
-      this.program = finishProgram(gl, this.pending);
+      const pending = this.pending;
       this.pending = undefined;
+      this.program = finishProgram(gl, pending);
     }
     const lamps = (this.lamps ??= new InstanceRanges(gl, 4));
     const camp = (p: CityScene, i: number) => hearthLit(p.layouts[i]?.culture);
@@ -142,7 +143,8 @@ export class NightLamps {
   drop(deleteHandles: boolean): void {
     if (deleteHandles) {
       this.deleteLamps();
-      for (const p of [this.program, this.pending]) if (p) this.gl.deleteProgram(p.program);
+      if (this.program) this.gl.deleteProgram(this.program.program);
+      if (this.pending) deletePending(this.gl, this.pending);
     }
     for (const map of Object.values(this.records)) map.clear();
     this.houseCells.clear();

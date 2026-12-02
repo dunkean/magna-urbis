@@ -28,8 +28,8 @@ export const SHAPE_SIDE = CELLS + 1;
 export const SQUEEZE_STEP = 4;
 const SQUEEZE_CELLS = SHAPE_BLOCK / SQUEEZE_STEP;
 export const SQUEEZE_SIDE = SQUEEZE_CELLS + 1;
-/** Blocks a map may shape (33 kB of texture each); the towns met first keep theirs. */
-const MAX_BLOCKS = 1024;
+/** CPU admission is shared by the GPU, seats and picking. The texture must address this many blocks. */
+export const MAX_SHAPE_BLOCKS = 1024;
 /** A node that moves less is left on the natural ground (m). */
 const LEAST = 0.01;
 /** Lots and buildings shaped, streets profiled, and moat nodes dug, between two steps. */
@@ -57,6 +57,7 @@ export class GroundShape {
   readonly touched = new Set<number>();
   /** Layers shared with `base`, copied before a write. */
   private readonly shared = new Set<number>();
+  private readonly sharedSqueeze = new Set<number>();
 
   constructor(width: number) {
     this.side = Math.max(1, Math.ceil(width / SHAPE_BLOCK));
@@ -72,7 +73,10 @@ export class GroundShape {
     shape.squeezed = previous.squeezed;
     shape.low = previous.low;
     shape.high = previous.high;
-    for (let layer = 0; layer < previous.ground.length; layer++) shape.shared.add(layer);
+    for (let layer = 0; layer < previous.ground.length; layer++) {
+      shape.shared.add(layer);
+      if (previous.squeeze[layer]) shape.sharedSqueeze.add(layer);
+    }
     // One step back only: an older shape is not kept alive through a chain of edits.
     previous.base = undefined;
     shape.base = previous;
@@ -126,7 +130,10 @@ export class GroundShape {
       for (let x = i === bx * SQUEEZE_CELLS ? bx - 1 : bx; x <= bx; x++) {
         const layer = this.layer(x, y);
         if (layer < 0) continue;
-        (this.squeeze[layer] ??= new Float32Array(SQUEEZE_SIDE * SQUEEZE_SIDE * 4)).set(field, ((j - y * SQUEEZE_CELLS) * SQUEEZE_SIDE + i - x * SQUEEZE_CELLS) * 4);
+        let nodes = this.squeeze[layer];
+        if (!nodes) this.squeeze[layer] = nodes = new Float32Array(SQUEEZE_SIDE * SQUEEZE_SIDE * 4);
+        else if (this.sharedSqueeze.delete(layer)) this.squeeze[layer] = nodes = nodes.slice();
+        nodes.set(field, ((j - y * SQUEEZE_CELLS) * SQUEEZE_SIDE + i - x * SQUEEZE_CELLS) * 4);
         this.squeezed = true;
       }
   }
@@ -167,7 +174,7 @@ export class GroundShape {
     if (bx < 0 || by < 0 || bx >= this.side || by >= this.side) return -1;
     const key = by * this.side + bx;
     if (this.index[key] >= 0) return this.index[key];
-    if (this.ground.length >= MAX_BLOCKS) return -1;
+    if (this.ground.length >= MAX_SHAPE_BLOCKS) return -1;
     this.ground.push(new Float32Array(SHAPE_SIDE * SHAPE_SIDE));
     this.drawn.push(new Float32Array(SHAPE_SIDE * SHAPE_SIDE));
     this.squeeze.push(undefined);

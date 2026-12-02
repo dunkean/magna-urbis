@@ -12,9 +12,9 @@
  * memory is that of one pyramid. The price: a change of one source bakes the tiles again with all of them.
  *
  * The tiling is the ground's (512 pixel tiles, tier k = 2^k x 2^k tiles), so the terrain picks one tier per square for
- * both. All the tiles live in one texture array, allocated whole when a frame first tilts and freed after RELEASE_MS
- * back in the top view: the terrain keeps drawing once per page of ground tiles. Its size is the budget
- * (`drapeLayers`): a square of the terrain asks for a tile of its own, and a tilted view of 1600 x 1000 CSS pixels
+ * both. One sampled array keeps the terrain to one draw per page of ground tiles. It starts with coarse coverage,
+ * grows as visible tiles need room, and is freed after RELEASE_MS back in the top view.
+ * A tilted view of 1600 x 1000 CSS pixels
  * over a 40 km map draws up to 59 distinct tiles at one device pixel per CSS pixel and 102 at two (41 and 75 at 55 degrees;
  * tests/world.drapeBudget.test.ts), in either quality, plus the 5 coarse tiles and the layer a bake goes into. A
  * view of 2560 x 1440 at 55 or 70 degrees asks for up to 95 at one device pixel and 177 at two. If the budget fills,
@@ -38,31 +38,35 @@
  * pixels from the foreground to the horizon, as it does across the zooms of the top view, and the generalisation of
  * the cartography (which roads, which fields) follows the distance.
  */
+import { gpuContext } from '../gpu/context';
 import { resetLiveState, type LiveFrame } from '../live/contract';
-import { createIsolatedGroup } from '../live/isolatedGroup';
+import { createIsolatedGroup, type GroupTarget } from '../live/isolatedGroup';
 import { MAX_SCALE, type Rect4 } from '../view';
 import type { DrapeCanvas, DrapeSource, DrapeTile, DrapeTiles } from './contract';
+import { DrapeAtlas } from './drapeAtlas';
 import { TilePyramid } from './tilePyramid';
+import { startVolumeProgram } from './volumes';
 
 /** Device pixels of a tile: the ground's (groundLayer.ts), so both pyramids share their tiers. */
 const TILE = 512;
+const TILE_BYTES = TILE * TILE * 4;
 /** How much wider than in a top view of the tile's own density the sources draw what is sized in screen pixels. */
 const DRAPE_LINE_SCALE = 4 / 3;
-const TILE_BYTES = TILE * TILE * 4;
 /** Tiers 0 and 1 (5 tiles) are baked whatever the view and never evicted. */
 export const DRAPE_COARSE_TIERS = 2;
+const COARSE_LAYERS = (4 ** DRAPE_COARSE_TIERS - 1) / 3 + 1;
 const MAX_TIER = 20;
 /** A source that is not ready is asked again after this delay. */
 const RETRY_MS = 50;
+/** Storage pressure can change as the other context owners release their candidates. */
+const ALLOCATION_RETRY_MS = 500;
 /** The tiles are freed once the view has been the top view this long. */
 const RELEASE_MS = 30000;
 /** Tiles baked to their end in one slice, when the slice has the time. */
 const TILES_PER_SLICE = 4;
 
-/** Layers of the drape's texture array (1 MiB each): one is kept for the bake under way, the others hold tiles. The
- * light quality draws as many squares at these sizes; it holds the 1600 x 1000 view and no more. WebGL2 guarantees
- * arrays of 256 layers. */
-export const drapeLayers = (quality: 'full' | 'light'): number => (quality === 'light' ? 144 : 192);
+/** Maximum sampled layers (1 MiB each), after setting aside the coarse atlas used during demotion. */
+export const drapeLayers = (quality: 'full' | 'light'): number => (quality === 'light' ? 144 : 192) - COARSE_LAYERS;
 
 const PUT_VS = `#version 300 es
 uniform vec4 uRect;
@@ -82,8 +86,6 @@ out vec4 outColor;
 void main() { outColor = texture(uTex, vUv) * uOpacity; }`;
 
 interface GlState {
-  layers: number;
-  array: WebGLTexture;
   /** Framebuffer of the layer being baked. */
   layer: WebGLFramebuffer;
   program: WebGLProgram;
@@ -97,7 +99,7 @@ export interface MapDrapeStats {
   /** Tiles baked (stale ones included) and tiles the drape can hold. */
   tiles: number;
   capacity: number;
-  /** GPU bytes of the texture array: allocated whole, whatever the number of tiles baked. */
+  /** GPU bytes of the sampled atlas and its coarse reserve. */
   bytes: number;
   /** Tiles the last tilted frame wanted (and coarse tiles) still to bake. */
   pending: number;
@@ -130,30 +132,15 @@ interface Baking {
   provisional: boolean;
 }
 
-function link(gl: WebGL2RenderingContext): WebGLProgram {
-  const program = gl.createProgram()!;
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, PUT_VS],
-    [gl.FRAGMENT_SHADER, PUT_FS],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`Map drape program: ${gl.getProgramInfoLog(program)}`);
-  return program;
-}
-
 export class MapDrape {
   readonly stats: MapDrapeStats = { tiles: 0, capacity: 0, bytes: 0, pending: 0, full: 0, baked: 0, bakeMs: 0, stepMs: 0 };
   /** The tiles as the terrain of a tilted frame reads them. */
   readonly tiles: DrapeTiles;
   private state?: GlState;
+  private readonly atlas: DrapeAtlas;
   private readonly pyramid = new TilePyramid(DRAPE_COARSE_TIERS);
   private readonly group: ReturnType<typeof createIsolatedGroup>;
+  private openedGroup?: GroupTarget;
   /** Map side the tiles were baked for; they are dropped when it changes. */
   private gridSize = 0;
   /** The sources of the last slice and their revisions. */
@@ -162,6 +149,8 @@ export class MapDrape {
   /** Their `arrivals` in the last slice: another count makes the tiles painted provisionally stale, and only those. */
   private readonly seenArrivals: number[] = [];
   private blockedUntil = 0;
+  private retryLayersAt = 0;
+  private painted = false;
   private tiltedAt = 0;
   /** A source whose `paint` threw is reported once. */
   private warned = false;
@@ -174,7 +163,8 @@ export class MapDrape {
     private readonly gl: WebGL2RenderingContext,
     private readonly options: MapDrapeOptions,
   ) {
-    this.group = createIsolatedGroup(gl);
+    this.group = createIsolatedGroup(gl, 'drape:group');
+    this.atlas = new DrapeAtlas(gl, TILE, COARSE_LAYERS);
     const pyramid = this.pyramid;
     this.tiles = {
       tilePixels: TILE,
@@ -183,8 +173,8 @@ export class MapDrape {
       revision: () => pyramid.revision,
       begin: () => pyramid.begin(),
       resolve: (squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile) => pyramid.resolve(squareTier, sx, sy, tier, priority, out),
-      pageCount: () => (this.state ? 1 : 0),
-      page: () => this.state!.array,
+      pageCount: () => (this.atlas.current ? 1 : 0),
+      page: () => this.atlas.current!.handle,
     };
     this.canvas = {
       rect: this.rect,
@@ -207,49 +197,48 @@ export class MapDrape {
     return this.gridSize > 0 ? Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2((MAX_SCALE * dpr) / (TILE / this.gridSize)) - 1e-9))) : 0;
   }
 
-  /** The texture array of `layers` tiles and what a bake needs; made again when the number of tiles changes. */
-  private ensure(layers: number): GlState | undefined {
+  private ensure(): GlState {
+    if (this.state) return this.state;
     const gl = this.gl;
-    if (this.state?.layers === layers) return this.state;
-    if (gl.isContextLost()) return undefined;
-    this.release();
-    const array = gl.createTexture()!;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, array);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, TILE, TILE, layers);
-    // As the ground tiles: a tile shown at its own tier is minified by less than 2 across the view, where bilinear
-    // taps cover the footprint; the terrain adds its own taps along the squeezed axis.
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-    const program = link(gl);
-    this.state = { layers, array, layer: gl.createFramebuffer()!, program, uRect: gl.getUniformLocation(program, 'uRect'), uUv: gl.getUniformLocation(program, 'uUv'), uOpacity: gl.getUniformLocation(program, 'uOpacity'), vao: gl.createVertexArray()! };
-    gl.useProgram(program);
-    gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0);
-    gl.useProgram(null);
-    this.pyramid.reset(layers);
-    return this.state;
+    const program = startVolumeProgram(gl, PUT_VS, PUT_FS);
+    const layer = gl.createFramebuffer();
+    const vao = gl.createVertexArray();
+    try {
+      if (!layer || !vao) throw new Error('Could not create map drape draw objects');
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Map drape program: ${gl.getProgramInfoLog(program)}`);
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0);
+      return (this.state = { layer, vao, program, uRect: gl.getUniformLocation(program, 'uRect'), uUv: gl.getUniformLocation(program, 'uUv'), uOpacity: gl.getUniformLocation(program, 'uOpacity') });
+    } catch (error) {
+      gl.deleteFramebuffer(layer);
+      gl.deleteVertexArray(vao);
+      gl.deleteProgram(program);
+      throw error;
+    } finally {
+      gl.useProgram(null);
+    }
   }
 
   /** Frees the tiles and what bakes them; the next tilted frame starts again from tier 0. */
   private releaseTimer?: ReturnType<typeof setTimeout>;
 
-  private release(): void {
+  private release(lost = this.gl.isContextLost()): void {
     clearTimeout(this.releaseTimer);
     this.releaseTimer = undefined;
     const gl = this.gl,
       s = this.state;
-    if (s && !gl.isContextLost()) {
-      gl.deleteTexture(s.array);
+    if (s && !lost) {
       gl.deleteFramebuffer(s.layer);
       gl.deleteProgram(s.program);
       gl.deleteVertexArray(s.vao);
-      this.group.drop();
     }
+    this.atlas.release(lost);
+    if (lost) this.group.contextLost();
+    else this.group.drop();
     this.state = undefined;
     this.baking = undefined;
+    this.openedGroup = undefined;
+    this.retryLayersAt = 0;
     this.pyramid.reset(0);
     this.stats.tiles = this.stats.capacity = this.stats.bytes = this.stats.pending = this.stats.full = 0;
   }
@@ -284,8 +273,10 @@ export class MapDrape {
   }
   private openGroup(): WebGLFramebuffer | undefined {
     const gl = this.gl;
-    if (!this.group.ensure(TILE, TILE, Math.min(4, Number(gl.getParameter(gl.MAX_SAMPLES)) || 0))) return undefined;
-    const fbo = this.group.target!.fbo;
+    const samples = Math.max(1, Math.min(4, gpuContext(gl).limits().maxSamples));
+    const group = (this.openedGroup = this.group.ensure(TILE, TILE, samples) ?? this.group.ensure(TILE, TILE, 1));
+    if (!group) return undefined;
+    const fbo = group.fbo;
     resetLiveState(gl, fbo, TILE, TILE);
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
@@ -295,14 +286,17 @@ export class MapDrape {
   }
   private putGroup(opacity: number): void {
     const gl = this.gl,
-      target = this.group.target;
+      target = this.openedGroup;
+    this.openedGroup = undefined;
     if (!target || !(opacity > 0)) return;
-    // The blit obeys the scissor and the colour mask the source may have left.
-    gl.disable(gl.SCISSOR_TEST);
-    gl.colorMask(true, true, true, true);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.fbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.resolve);
-    gl.blitFramebuffer(0, 0, TILE, TILE, 0, 0, TILE, TILE, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    if (target.samples > 1) {
+      // The blit obeys the scissor and the colour mask the source may have left.
+      gl.disable(gl.SCISSOR_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.resolve);
+      gl.blitFramebuffer(0, 0, TILE, TILE, 0, 0, TILE, TILE, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
     // Drawn with y up: its north is at v = 1.
     this.put(target.texture, 0, 1, 1, 0, Math.min(1, opacity));
   }
@@ -321,10 +315,11 @@ export class MapDrape {
   private step(s: GlState, frame: LiveFrame, sources: readonly DrapeSource[], finest: number): 'baked' | 'more' | 'none' | 'wait' | 'full' {
     const gl = this.gl,
       pyramid = this.pyramid,
-      canvas = this.canvas;
+      canvas = this.canvas,
+      atlas = this.atlas.current!;
     let baking = this.baking;
     if (!baking) {
-      if (!pyramid.next(finest)) return 'none';
+      if (!(atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) && !pyramid.next(finest)) return 'none';
       const { tier, ix, iy } = pyramid,
         rect = this.rect,
         side = this.gridSize / 2 ** tier;
@@ -341,9 +336,10 @@ export class MapDrape {
       const slot = pyramid.spare(tier, ix, iy);
       if (slot < 0) return 'full';
       gl.bindFramebuffer(gl.FRAMEBUFFER, s.layer);
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, s.array, 0, slot);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, atlas.handle, 0, slot);
       resetLiveState(gl, s.layer, TILE, TILE);
       gl.clearColor(0, 0, 0, 0);
+      this.painted = true;
       gl.clear(gl.COLOR_BUFFER_BIT);
       baking = this.baking = { tier, ix, iy, slot, source: 0, step: 0, ms: 0, provisional: false };
     }
@@ -355,11 +351,16 @@ export class MapDrape {
       resetLiveState(gl, s.layer, TILE, TILE);
       let more = false;
       try {
+        this.painted = true;
         more = sources[baking.source].paint(canvas) === true;
       } catch (error) {
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.depthFunc(gl.LESS);
         // The tile is kept without (the rest of) that source rather than baked again at every slice.
         if (!this.warned) console.warn('Map drape: a layer could not be painted into a tile.', error);
         this.warned = true;
+      } finally {
+        this.openedGroup = undefined;
       }
       if (more) baking.step++;
       else {
@@ -381,6 +382,7 @@ export class MapDrape {
       now = performance.now(),
       pyramid = this.pyramid,
       stats = this.stats;
+    this.painted = this.atlas.submitted = false;
     if (gl.isContextLost()) return false;
     if (!frame?.camera.tilted) {
       if (this.state) {
@@ -394,16 +396,42 @@ export class MapDrape {
     this.releaseTimer = undefined;
     this.tiltedAt = now;
     const size = this.options.mapSize();
-    if (!(size > 0)) return false;
-    // Never smaller than the array in use: a switch to the light quality (the automatic demotion) would otherwise
-    // reallocate it and blank every tile of the drape until baked again. The light size applies from the next tilt
-    // after the array is released.
-    const s = this.ensure(Math.max(this.state?.layers ?? 0, drapeLayers(frame.quality)));
-    if (!s) return false;
+    if (!(size > 0) || !sources.length) {
+      if (this.state) {
+        this.release();
+        this.options.invalidate();
+      }
+      return false;
+    }
+    const s = this.ensure();
+    const atlas = this.atlas;
     if (size !== this.gridSize) {
       this.gridSize = size;
-      this.baking = undefined;
-      pyramid.reset(s.layers);
+      this.abandon();
+      pyramid.reset(atlas.current?.layers ?? 0);
+      stats.full = 0;
+      this.retryLayersAt = 0;
+      if (atlas.current && atlas.current.layers > COARSE_LAYERS) atlas.resize(COARSE_LAYERS, s.layer, pyramid);
+    }
+    if (!atlas.current && !atlas.resize(COARSE_LAYERS, s.layer, pyramid)) return false;
+    const finest = this.finestTier(frame.dpr);
+    const limit = drapeLayers(frame.quality);
+    const layers = atlas.current!.layers;
+    const ledger = gpuContext(gl).ledger;
+    const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
+    const target = Math.max(COARSE_LAYERS, Math.min(limit, layers - excess));
+    if (layers > target) {
+      this.abandon();
+      // The reserve preserves coverage even when there is no headroom for a light-sized candidate.
+      if (!atlas.resize(target, s.layer, pyramid)) {
+        atlas.resize(COARSE_LAYERS, s.layer, pyramid);
+        this.retryLayersAt = now + ALLOCATION_RETRY_MS;
+      }
+      this.options.invalidate();
+    } else if (stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking) {
+      const desired = Math.min(limit, Math.floor(ledger.available() / TILE_BYTES), Math.max(layers * 2, pyramid.requestedCapacity(finest)));
+      const smaller = Math.floor((desired + layers) / 2);
+      if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     }
     const seen = this.seen,
       seenRevision = this.seenRevision,
@@ -447,9 +475,8 @@ export class MapDrape {
     // A bake under way was started for other sources, or for another pixel ratio or quality, or painted without a
     // product that has just arrived: it starts again.
     if (this.baking && (bakingChanged || (arrived && this.baking.provisional) || this.canvas.dpr !== frame.dpr || this.canvas.light !== (frame.quality === 'light'))) this.abandon();
-    const finest = this.finestTier(frame.dpr);
-    stats.capacity = s.layers - 1;
-    stats.bytes = s.layers * TILE_BYTES;
+    stats.capacity = atlas.current!.layers - 1;
+    stats.bytes = atlas.bytes;
     let pending = false,
       baked = 0;
     if (frame.moving || now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
@@ -474,6 +501,7 @@ export class MapDrape {
           // No layer can be freed before the next frame marks what it still shows.
           if (result === 'full') {
             stats.full = 1;
+            pending = stats.capacity + 1 < limit && now >= this.retryLayersAt;
             break;
           }
           const ms = performance.now() - t;
@@ -490,9 +518,13 @@ export class MapDrape {
       }
     }
     stats.tiles = pyramid.size;
-    stats.pending = pyramid.pending(finest);
+    stats.pending = stats.full && !pending && !pyramid.needs(0, 0, 0) ? 0 : pyramid.pending(finest);
     if (baked) this.options.invalidate();
     return pending;
+  }
+
+  submittedWork(): boolean {
+    return this.painted || this.atlas.submitted;
   }
 
   /** Retire the atlas when the ground or look invalidates the entire drape. */
@@ -502,8 +534,7 @@ export class MapDrape {
 
   /** Every GL handle is dead; the next tilted frame builds them again. */
   contextLost(): void {
-    this.release();
-    this.group.contextLost();
+    this.release(true);
     this.gridSize = 0;
     this.seen.length = this.seenRevision.length = this.seenArrivals.length = 0;
     this.blockedUntil = 0;

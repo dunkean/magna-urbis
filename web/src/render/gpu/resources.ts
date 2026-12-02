@@ -25,6 +25,10 @@ interface Page {
   free: Block[];
   used: number;
 }
+export interface VectorCommands {
+  submitted: number;
+}
+
 export interface Slice {
   page: Page;
   offset: number;
@@ -37,7 +41,10 @@ class Arena {
   readonly pages: Page[] = [];
   capacity = 0;
   private nextSize = 64 * 1024;
-  constructor(private gl: WebGL2RenderingContext) {}
+  constructor(
+    private gl: WebGL2RenderingContext,
+    private commands?: VectorCommands,
+  ) {}
   upload(data: Float32Array, evict: () => boolean): Slice | null {
     if (!data.length) return null;
     const size = Math.ceil(data.byteLength / 24) * 24; // Both vec2 vertices and six-float instances align.
@@ -54,6 +61,7 @@ class Arena {
         page.used += size;
         this.gl.bindBuffer(this.gl.ARRAY_BUFFER, page.buffer);
         this.gl.bufferSubData(this.gl.ARRAY_BUFFER, offset, data);
+        if (this.commands) this.commands.submitted++;
         return { page, offset, bytes: size, floats: data.length };
       }
       const capacity = Math.ceil(Math.max(this.nextSize, size) / 24) * 24;
@@ -65,6 +73,7 @@ class Arena {
       if (!buffer) throw new GpuRasterError('Cannot allocate vector geometry buffer');
       this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer);
       this.gl.bufferData(this.gl.ARRAY_BUFFER, capacity, this.gl.STATIC_DRAW);
+      if (this.commands) this.commands.submitted++;
       this.pages.push({ buffer, capacity, free: [{ offset: 0, size: capacity }], used: 0 });
       this.capacity += capacity;
       this.nextSize = Math.min(4 * 1024 * 1024, this.nextSize * 2);
@@ -189,8 +198,9 @@ export class GpuResources {
   constructor(
     private gl: WebGL2RenderingContext,
     private rule: ToleranceRule,
+    private commands?: VectorCommands,
   ) {
-    this.arena = new Arena(gl);
+    this.arena = new Arena(gl, commands);
   }
 
   /** Something a frame had to create or upload itself (counted while `counting`). */
@@ -290,6 +300,7 @@ export class GpuResources {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         try {
+          if (this.commands) this.commands.submitted++;
           if (coverage && width * height * 2 > CONTOUR_UPLOAD_BYTES) uploadContour(gl, source as HTMLCanvasElement, width, height, Math.floor(Math.log2(Math.max(width, height))) + 1);
           else gl.texImage2D(gl.TEXTURE_2D, 0, coverage ? gl.RG8 : gl.RGBA, coverage ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
           gl.generateMipmap(gl.TEXTURE_2D);
@@ -351,6 +362,7 @@ export class GpuResources {
     if (!buffer) throw new GpuRasterError('Cannot allocate sprite buffer');
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, op.instances.subarray(0, op.count * SPRITE_STRIDE), gl.STATIC_DRAW);
+    if (this.commands) this.commands.submitted++;
     const held = { buffer, bytes: op.count * SPRITE_STRIDE * 4, used: this.epoch };
     this.spriteBuffers.set(op.instances, held);
     this.spriteCapacity += held.bytes;
@@ -409,7 +421,7 @@ export class GpuResources {
   }
   /** The context was lost: every handle died with it; forget them without a GL call. */
   drop(): void {
-    this.arena = new Arena(this.gl);
+    this.arena = new Arena(this.gl, this.commands);
     this.cache.clear();
     this.pinned.clear();
     for (const [source, t] of this.textures) this.dropTexture(source, t, false);

@@ -44,7 +44,7 @@ describe('triangulation reuse across packings', () => {
     const a = pack([square(0, 0, 10), square(30, 0, 5)]),
       b = pack([square(500, 0, 12)]);
     const triangulator = new Triangulator();
-    const build = (regions: { key: number; polygons: typeof a }[]) => triangulator.run(regions, 0, 'buildings', [1, 2]);
+    const build = async (regions: { key: number; polygons: typeof a }[]) => (await triangulator.run(regions, 0, 'buildings', [1, 2], () => true))!;
     expect(
       (
         await build([

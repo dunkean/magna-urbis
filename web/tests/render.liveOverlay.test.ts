@@ -19,7 +19,7 @@ import { applySeason, seasonPaint } from '../src/render/seasonPalette';
 import { PALETTES } from '../src/render/styles';
 import { fakeWorld } from '../scripts/fakeworld';
 
-vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn() }));
+vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn(), vectorSubmission: () => 0 }));
 
 function fixture() {
   let now = 0,

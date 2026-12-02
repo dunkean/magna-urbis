@@ -5,24 +5,34 @@
  * the same way and uploaded as explicit levels read with texelFetch.
  */
 import type { MaterialRaster, MaterialSource } from '../../v2/display/materialTileProtocol';
+import { FORMAT_BYTES, type GpuFormat } from '../gpu/allocation';
+import { allocateBakeTexture, beginCheckedBatch, checkBatch, releaseBakeTexture, type BakeTexture } from './storage';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';
 
 const f = Math.fround;
+const MIP_TEXELS = 32_768;
+const UPLOAD_BYTES = 1_048_576;
+const INPUT_IDLE_MS = 30_000;
 
 /** relief.rs HeightPyramid::new mips: f64 sums of four f32 controls, times 0.25, back to f32, while the side is even. */
 export function heightLevels(controls: Float32Array, size: number): Float32Array[] {
-  const levels = [controls];
+  return collectLevels(heightMipLevels(controls, size));
+}
+
+function* heightMipLevels(controls: Float32Array, size: number): Generator<Float32Array | undefined> {
+  let prev = controls;
+  yield prev;
   for (let n = size; n > 1 && n % 2 === 0; n /= 2) {
-    const prev = levels[levels.length - 1],
-      half = n / 2,
-      level = new Float32Array(half * half);
-    for (let i = 0; i < half * half; i++) {
+    const half = n / 2;
+    const level = new Float32Array(half * half);
+    for (let i = 0; i < level.length; i++) {
       const j = 2 * (Math.floor(i / half) * n + (i % half));
       level[i] = (prev[j] + prev[j + 1] + prev[j + n] + prev[j + n + 1]) * 0.25;
+      if ((i + 1) % MIP_TEXELS === 0) yield;
     }
-    levels.push(level);
+    prev = level;
+    yield prev;
   }
-  return levels;
 }
 
 export function heightMipCount(size: number): number {
@@ -33,65 +43,74 @@ export function heightMipCount(size: number): number {
 
 /** forest.rs ByteTexture::new mips: each texel is raster.rs Bilinear::at of its centre on the finer level, in f32, rounded. */
 export function byteLevels(rgba: Uint8Array, size: number): Uint8Array[] {
-  const levels = [rgba];
+  return collectLevels(byteMipLevels(rgba, size));
+}
+
+function collectLevels<T extends ArrayBufferView>(levels: Iterable<T | undefined>): T[] {
+  return [...levels].filter(level => level !== undefined);
+}
+
+function* byteMipLevels(rgba: Uint8Array, size: number): Generator<Uint8Array | undefined> {
+  let prev = rgba;
+  yield prev;
   for (let side = size; side >= 2; side = Math.floor(side / 2)) {
-    const prev = levels[levels.length - 1],
-      next = Math.floor(side / 2),
-      level = new Uint8Array(next * next * 4);
+    const next = Math.floor(side / 2);
+    const level = new Uint8Array(next * next * 4);
     const coord = (i: number): [number, number, number] => {
       const p = Math.min(Math.max(f(f(f(f(i + 0.5) / next) * side) - 0.5), 0), side - 1);
       const lo = Math.trunc(p);
       return [lo, Math.min(lo + 1, side - 1), f(p - lo)];
     };
     const mix = (a: number, b: number, t: number): number => f(a + f(f(b - a) * t));
+    const columns = Array.from({ length: next }, (_, x) => coord(x));
+    const rows = Math.max(1, Math.floor(MIP_TEXELS / next));
     for (let y = 0; y < next; y++) {
       const [iy, jy, v] = coord(y);
       for (let x = 0; x < next; x++) {
-        const [ix, jx, u] = coord(x);
+        const [ix, jx, u] = columns[x];
         for (let c = 0; c < 4; c++) {
-          const at = (px: number, py: number): number => prev[(py * side + px) * 4 + c];
-          level[(y * next + x) * 4 + c] = Math.round(mix(mix(at(ix, iy), at(jx, iy), u), mix(at(ix, jy), at(jx, jy), u), v));
+          const a = prev[(iy * side + ix) * 4 + c],
+            b = prev[(iy * side + jx) * 4 + c],
+            d = prev[(jy * side + ix) * 4 + c],
+            e = prev[(jy * side + jx) * 4 + c];
+          level[(y * next + x) * 4 + c] = Math.round(mix(mix(a, b, u), mix(d, e, u), v));
         }
       }
+      if ((y + 1) % rows === 0) yield;
     }
-    levels.push(level);
+    prev = level;
+    yield prev;
   }
-  return levels;
 }
 
 /** Module formats plus the exact-byte integer formats of the Rust byte grids. */
 type Format = GroundTextureData['format'] | 'r8ui' | 'rgba8ui';
-export interface GridTexture {
-  /** Sampler uniform name. */
-  name: string;
-  format: Format;
-  size: number;
-  levels: readonly ArrayBufferView[];
-}
 
-const GRID_FORMAT: Record<GroundInput, Format> = { height: 'r32f', cave: 'r8ui', shore: 'rg32f', coast: 'r32f', lake: 'rg32f', lakeCoverage: 'r8ui', forest: 'rgba8ui', bank: 'rgba8ui', occupation: 'rgba8ui', landDetail: 'rgba8ui', beach: 'r8ui' };
+const GRID_FORMAT = { height: 'r32f', cave: 'r8ui', shore: 'rg32f', coast: 'r32f', lake: 'rg32f', lakeCoverage: 'r8ui', forest: 'rgba8ui', bank: 'rgba8ui', occupation: 'rgba8ui', landDetail: 'rgba8ui', beach: 'r8ui' } satisfies Record<GroundInput, Format>;
+const ALL_INPUTS = Object.keys(GRID_FORMAT) as GroundInput[];
 const MIPMAPPED = new Set<GroundInput>(['forest', 'bank', 'occupation', 'landDetail']);
 const samplerOf = (input: GroundInput): string => `u${input[0].toUpperCase()}${input.slice(1)}`;
-const CHANNELS: Record<string, number> = { r8: 1, r8ui: 1, rg8: 2, rgba8: 4, rgba8ui: 4, r32f: 1, rg32f: 2, rgba32f: 4, r32ui: 1, rgba32ui: 4 };
 
-/** The texture levels of one grid as the shaders read it; an absent grid is one zero texel. */
-export function gridTexture(input: GroundInput, raster: MaterialRaster<Float32Array | Uint8Array> | undefined): GridTexture {
-  const format = GRID_FORMAT[input];
-  if (!raster) return { name: samplerOf(input), format, size: 1, levels: [format.endsWith('f') ? new Float32Array(CHANNELS[format]) : new Uint8Array(CHANNELS[format])] };
-  const { n, data } = raster;
-  const levels = input === 'height' ? heightLevels(data as Float32Array, n) : MIPMAPPED.has(input) ? byteLevels(data as Uint8Array, n) : [data];
-  return { name: samplerOf(input), format, size: n, levels };
+function topLevel(input: GroundInput, raster: MaterialRaster<Float32Array | Uint8Array> | undefined): number {
+  return raster ? (input === 'height' ? heightMipCount(raster.n) : MIPMAPPED.has(input) ? Math.floor(Math.log2(raster.n)) : 0) : 0;
 }
 
-/** Rectangles (origin, width, highest level) and presence flags of every grid, as inputs.glsl reads them. */
-export function gridUniforms(source: MaterialSource): Record<string, GroundUniformValue> {
+/** Unwritten immutable storage is zero-initialized by WebGL, including absent grids. */
+function gridLevels(input: GroundInput, raster: MaterialRaster<Float32Array | Uint8Array> | undefined): Iterable<ArrayBufferView | undefined> {
+  if (!raster) return [];
+  if (input === 'height') return heightMipLevels(raster.data as Float32Array, raster.n);
+  if (MIPMAPPED.has(input)) return byteMipLevels(raster.data as Uint8Array, raster.n);
+  return [raster.data];
+}
+
+/** Rectangles and presence flags as inputs.glsl reads them. */
+export function gridUniforms(source: MaterialSource, required: Iterable<GroundInput> = ALL_INPUTS): Record<string, GroundUniformValue> {
   const uniforms: Record<string, GroundUniformValue> = {};
   const { height } = source;
-  for (const input of ['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'forest', 'bank', 'occupation', 'landDetail', 'beach'] as const) {
+  for (const input of required) {
     // A ForestField without stands keeps a 1x1 stand over the source rectangle (ForestField::land_only); the bank shares the stand's extent.
     const raster = source[input] ?? (input === 'forest' || input === 'bank' ? (source.forest ?? height) : height);
-    const top = input === 'height' ? heightMipCount(raster.n) : MIPMAPPED.has(input) && source[input] ? Math.floor(Math.log2(raster.n)) : 0;
-    uniforms[`${samplerOf(input)}Rect`] = [f(raster.x), f(raster.y), f(raster.width), top];
+    uniforms[`${samplerOf(input)}Rect`] = [f(raster.x), f(raster.y), f(raster.width), topLevel(input, source[input])];
     if (input !== 'height') uniforms[`uHas${input[0].toUpperCase()}${input.slice(1)}`] = source[input] ? 1 : 0;
   }
   uniforms.uHasForestField = source.forest || source.occupation || source.landDetail || source.beach ? 1 : 0;
@@ -100,180 +119,284 @@ export function gridUniforms(source: MaterialSource): Record<string, GroundUnifo
 }
 
 interface GlFormat {
-  internal: number;
   format: number;
   type: number;
+  channels: number;
 }
 
 function glFormat(gl: WebGL2RenderingContext, format: Format): GlFormat {
   switch (format) {
     case 'r8':
-      return { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE };
+      return { format: gl.RED, type: gl.UNSIGNED_BYTE, channels: 1 };
     case 'rg8':
-      return { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE };
+      return { format: gl.RG, type: gl.UNSIGNED_BYTE, channels: 2 };
     case 'rgba8':
-      return { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE };
+      return { format: gl.RGBA, type: gl.UNSIGNED_BYTE, channels: 4 };
     case 'r8ui':
-      return { internal: gl.R8UI, format: gl.RED_INTEGER, type: gl.UNSIGNED_BYTE };
+      return { format: gl.RED_INTEGER, type: gl.UNSIGNED_BYTE, channels: 1 };
     case 'rgba8ui':
-      return { internal: gl.RGBA8UI, format: gl.RGBA_INTEGER, type: gl.UNSIGNED_BYTE };
+      return { format: gl.RGBA_INTEGER, type: gl.UNSIGNED_BYTE, channels: 4 };
     case 'r32f':
-      return { internal: gl.R32F, format: gl.RED, type: gl.FLOAT };
+      return { format: gl.RED, type: gl.FLOAT, channels: 1 };
     case 'rg32f':
-      return { internal: gl.RG32F, format: gl.RG, type: gl.FLOAT };
+      return { format: gl.RG, type: gl.FLOAT, channels: 2 };
     case 'rgba32f':
-      return { internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT };
+      return { format: gl.RGBA, type: gl.FLOAT, channels: 4 };
     case 'r32ui':
-      return { internal: gl.R32UI, format: gl.RED_INTEGER, type: gl.UNSIGNED_INT };
+      return { format: gl.RED_INTEGER, type: gl.UNSIGNED_INT, channels: 1 };
     case 'rgba32ui':
-      return { internal: gl.RGBA32UI, format: gl.RGBA_INTEGER, type: gl.UNSIGNED_INT };
+      return { format: gl.RGBA_INTEGER, type: gl.UNSIGNED_INT, channels: 4 };
   }
 }
 
-/** Uploads levels with nearest filtering only: every read is a texelFetch at an explicit level. */
-function upload(gl: WebGL2RenderingContext, texture: WebGLTexture, format: Format, width: number, height: number, levels: readonly (ArrayBufferView | ImageBitmap)[]): void {
-  const { internal, format: layout, type } = glFormat(gl, format);
+function upload(gl: WebGL2RenderingContext, texture: WebGLTexture, submit: () => void): void {
+  gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, levels.length, internal, width, height);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
   // Decoded images go in as stored: no premultiply, no colour conversion, rows top-first like the grids.
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-  for (const [level, data] of levels.entries()) {
-    if (ArrayBuffer.isView(data)) gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, Math.max(1, width >> level), Math.max(1, height >> level), layout, type, data);
-    else gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, layout, type, data);
+  try {
+    submit();
+  } finally {
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
-  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels.length > 1 ? gl.NEAREST_MIPMAP_NEAREST : gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels.length - 1);
-  for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
-  gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
 interface Resident {
-  texture: WebGLTexture;
-  /** The raster object or module texture data it holds. */
-  from: unknown;
+  texture: BakeTexture;
+  from: MaterialRaster<Float32Array | Uint8Array> | GroundInput | ArrayBufferView | ImageBitmap;
+  layout: string;
+  input?: GroundInput;
+  used: number;
 }
 
-/** Textures by sampler name and the world/recipe uniforms of one bake context. */
+type ModuleTextureState = { state: 'waiting' } | { state: 'ready'; data: readonly GroundTextureData[] } | { state: 'failed'; error: unknown };
+interface InputRevision {
+  context: AnyGroundBakeContext;
+  modules: readonly AnyGroundModule[];
+  required: ReadonlySet<GroundInput>;
+  values: Record<string, GroundUniformValue>;
+  textures: Map<string, Resident>;
+  requests: Map<AnyGroundModule, ModuleTextureState>;
+  candidates: BakeTexture[];
+}
+
+/** Stage a replacement independently of the uniforms and textures the last successful revision uses. */
 export class GroundInputs {
-  private readonly resident = new Map<string, Resident>();
-  private context?: AnyGroundBakeContext;
-  private moduleSet?: readonly AnyGroundModule[];
-  private values: Record<string, GroundUniformValue> = {};
-  /**
-   * Per module: its last `textures()` result. A module returns the same array or promise while its data is unchanged
-   * (rivers.ts keys its pack on the river arrays, the painted atlas keeps its promise), so a recipe-only revision
-   * re-uploads nothing. A promise's arrival or failure belongs to that request only: a later request (new data, or a
-   * retry after a failure) replaces both.
-   */
-  private readonly requests = new Map<string, unknown>();
-  private readonly waiting = new Set<string>();
-  private readonly arrived = new Map<string, readonly GroundTextureData[]>();
-  private readonly failures = new Map<string, unknown>();
-  /** Bumped when textures or uniforms change: programs bound to an older value re-bind. */
-  revision = 0;
+  private readonly cache = new Map<string, Resident>();
+  private current?: InputRevision;
+  private pending?: InputRevision;
+  private stages?: Generator<boolean>;
+  private uploaded = false;
+  submissionCount = 0;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
-  /** Brings the textures and uniforms to this context. Cheap when nothing changed (identity checks). False while this
-   * context's module textures are still being fetched; throws when one of them failed. */
-  update(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[]): boolean {
-    if (context !== this.context || modules !== this.moduleSet) this.configure(context, modules);
-    if (this.arrived.size) {
-      for (const [name, list] of this.arrived) {
-        this.waiting.delete(name);
-        this.placeModule(list);
-      }
-      this.arrived.clear();
-      this.revision++;
-    }
-    for (const module of modules) if (this.failures.has(module.name)) throw this.failures.get(module.name);
-    return !modules.some(module => this.waiting.has(module.name));
+  matches(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[], required: ReadonlySet<GroundInput>): boolean {
+    return this.current?.context === context && this.current.modules === modules && this.current.required === required;
   }
 
-  private configure(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[]): void {
-    const gl = this.gl;
-    for (const input of ['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'forest', 'bank', 'occupation', 'landDetail', 'beach'] as const) {
-      const raster = context.source[input];
-      const name = samplerOf(input);
-      const held = this.resident.get(name);
-      if (held && held.from === (raster ?? input)) continue;
-      const grid = gridTexture(input, raster);
-      this.place(name, raster ?? input, held, texture => upload(gl, texture, grid.format, grid.size, grid.size, grid.levels));
+  /** Progress at least one bounded operation, even when linking or warming exhausted this slice. */
+  update(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[], required: ReadonlySet<GroundInput>, deadline: number): boolean {
+    if (this.matches(context, modules, required)) {
+      if (this.pending) this.cancel();
+      return true;
     }
-    const values: Record<string, GroundUniformValue> = gridUniforms(context.source);
+    try {
+      if (this.pending?.context !== context || this.pending.modules !== modules || this.pending.required !== required) this.configure(context, modules, required);
+      const pending = this.pending!;
+      for (const request of pending.requests.values()) if (request.state === 'failed') throw request.error;
+      do {
+        const step = this.stages!.next();
+        if (step.done) {
+          this.flushUploads();
+          this.commit(pending);
+          return true;
+        }
+        if (step.value === false) break;
+      } while (performance.now() < deadline);
+      this.flushUploads();
+      return false;
+    } catch (error) {
+      // Check the batch before dropping it so its errors do not leak to the next owner.
+      try {
+        this.flushUploads();
+      } finally {
+        this.cancel();
+      }
+      throw error;
+    }
+  }
+
+  private configure(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[], required: ReadonlySet<GroundInput>): void {
+    this.cancel();
+    const values = gridUniforms(context.source, required);
+    values.uBakeHeight = [f(context.heightEncoding.min), f(context.heightEncoding.span)];
+    const requests = new Map<AnyGroundModule, ModuleTextureState>();
+    const pending: InputRevision = { context, modules, required, values, textures: new Map(), requests, candidates: [] };
+    this.pending = pending;
     for (const module of modules) {
       Object.assign(values, module.uniforms(context));
       if (!module.textures) continue;
       const request = module.textures(context);
-      if (request === this.requests.get(module.name)) continue;
-      this.requests.set(module.name, request);
-      this.failures.delete(module.name);
-      this.arrived.delete(module.name);
-      if (!(request instanceof Promise)) {
-        this.waiting.delete(module.name);
-        this.placeModule(request);
+      if (!('then' in request)) {
+        requests.set(module, { state: 'ready', data: request });
         continue;
       }
-      this.waiting.add(module.name);
+      requests.set(module, { state: 'waiting' });
       request.then(
-        list => {
-          if (this.requests.get(module.name) === request) this.arrived.set(module.name, list);
+        data => {
+          if (this.pending?.requests === requests) requests.set(module, { state: 'ready', data });
         },
         error => {
-          if (this.requests.get(module.name) !== request) return;
-          this.waiting.delete(module.name);
-          this.failures.set(module.name, error);
-          // The next context asks again (the module dropped its failed promise).
-          this.requests.delete(module.name);
+          if (this.pending?.requests === requests) requests.set(module, { state: 'failed', error });
         },
       );
     }
-    values.uBakeHeight = [f(context.heightEncoding.min), f(context.heightEncoding.span)];
-    this.values = values;
-    this.context = context;
-    this.moduleSet = modules;
-    this.revision++;
+    this.stages = this.stage(pending);
   }
 
-  /** A texture whose data buffer is already resident is not uploaded again. */
-  private placeModule(textures: readonly GroundTextureData[]): void {
-    for (const data of textures) {
-      const held = this.resident.get(data.name);
-      if (held?.from !== data.data) this.place(data.name, data.data, held, texture => upload(this.gl, texture, data.format, data.width, data.height, [data.data]));
+  private *stage(pending: InputRevision): Generator<boolean> {
+    for (const input of pending.required) {
+      const raster = pending.context.source[input];
+      const side = raster?.n ?? 1;
+      yield* this.stageTexture(pending, samplerOf(input), raster ?? input, GRID_FORMAT[input], side, side, topLevel(input, raster) + 1, gridLevels(input, raster), input);
+    }
+    for (const module of pending.requests.keys()) {
+      let request = pending.requests.get(module)!;
+      while (request.state === 'waiting') {
+        yield false;
+        request = pending.requests.get(module)!;
+      }
+      if (request.state === 'failed') throw request.error;
+      for (const { name, data, format, width, height } of request.data) yield* this.stageTexture(pending, name, data, format, width, height, 1, [data]);
     }
   }
 
-  private place(name: string, from: unknown, held: Resident | undefined, fill: (texture: WebGLTexture) => void): void {
-    // texStorage is immutable: a changed grid gets a new texture.
-    if (held) this.gl.deleteTexture(held.texture);
-    const texture = this.gl.createTexture()!;
-    fill(texture);
-    this.resident.set(name, { texture, from });
+  private *stageTexture(pending: InputRevision, name: string, from: Resident['from'], format: Format, width: number, height: number, levels: number, data: Iterable<ArrayBufferView | ImageBitmap | undefined>, input?: GroundInput): Generator<boolean> {
+    const key = `${format}:${width}:${height}:${levels}`;
+    const held = this.cache.get(name);
+    if (held?.from === from && held.layout === key) {
+      pending.textures.set(name, held);
+      return;
+    }
+    this.flushUploads();
+    const gl = this.gl;
+    const internal = format.toUpperCase() as GpuFormat;
+    const texture = allocateBakeTexture(gl, { owner: 'bake:inputs', priority: 'required', format: internal, width, height, levels });
+    this.submissionCount++;
+    pending.candidates.push(texture);
+    if (levels > 1) {
+      // Explicit LOD reads must address the uploaded levels; integer textures cannot use linear filtering.
+      this.submitUpload(texture.handle, () => {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
+      });
+    }
+    yield true;
+    const { format: layout, type, channels } = glFormat(gl, format);
+    let level = 0;
+    for (const pixels of data) {
+      if (pixels === undefined) {
+        yield true;
+        continue;
+      }
+      if (ArrayBuffer.isView(pixels)) {
+        const w = Math.max(1, width >> level);
+        const h = Math.max(1, height >> level);
+        const rows = Math.max(1, Math.floor(UPLOAD_BYTES / (w * FORMAT_BYTES[internal])));
+        for (let y = 0; y < h; y += rows) {
+          const count = Math.min(rows, h - y);
+          this.submitUpload(texture.handle, () => gl.texSubImage2D(gl.TEXTURE_2D, level, 0, y, w, count, layout, type, pixels, y * w * channels));
+          yield true;
+        }
+      } else {
+        this.submitUpload(texture.handle, () => gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, layout, type, pixels));
+        yield true;
+      }
+      level++;
+    }
+    pending.textures.set(name, { texture, from, layout: key, input, used: 0 });
+  }
+
+  private submitUpload(texture: WebGLTexture, submit: () => void): void {
+    if (!this.uploaded) {
+      beginCheckedBatch(this.gl);
+      this.uploaded = true;
+    }
+    upload(this.gl, texture, submit);
+    this.submissionCount++;
+  }
+
+  private flushUploads(): void {
+    if (!this.uploaded) return;
+    this.uploaded = false;
+    checkBatch(this.gl, 'bake:inputs', 'upload');
+  }
+
+  private commit(pending: InputRevision): void {
+    const now = performance.now();
+    for (const held of this.current?.textures.values() ?? []) held.used = now;
+    for (const [name, held] of this.cache) {
+      const replacement = pending.textures.get(name);
+      const staleGrid = held.input && held.from !== (pending.context.source[held.input] ?? held.input);
+      if (replacement ? held !== replacement : staleGrid) {
+        releaseBakeTexture(this.gl, held.texture);
+        this.cache.delete(name);
+      }
+    }
+    for (const [name, held] of pending.textures) {
+      held.used = now;
+      this.cache.set(name, held);
+    }
+    pending.candidates.length = 0;
+    pending.requests.clear();
+    this.current = pending;
+    this.pending = undefined;
+    this.stages = undefined;
+  }
+
+  private cancel(): void {
+    if (this.pending) {
+      for (const texture of this.pending.candidates) releaseBakeTexture(this.gl, texture);
+      this.pending.candidates.length = 0;
+      this.pending.textures.clear();
+      this.pending.requests.clear();
+    }
+    this.pending = undefined;
+    this.stages = undefined;
+  }
+
+  reclaim(now: number, pressure: boolean): void {
+    for (const [name, held] of this.cache) {
+      if (this.current?.textures.has(name) || this.pending?.textures.has(name) || (!pressure && now - held.used < INPUT_IDLE_MS)) continue;
+      releaseBakeTexture(this.gl, held.texture);
+      this.cache.delete(name);
+    }
   }
 
   texture(name: string): WebGLTexture | undefined {
-    return this.resident.get(name)?.texture;
+    return this.current?.textures.get(name)?.texture.handle;
   }
 
   uniforms(): Readonly<Record<string, GroundUniformValue>> {
-    return this.values;
+    return this.current?.values ?? EMPTY_UNIFORMS;
   }
 
   dispose(): void {
-    if (!this.gl.isContextLost()) for (const { texture } of this.resident.values()) this.gl.deleteTexture(texture);
-    this.resident.clear();
-    this.context = undefined;
-    this.moduleSet = undefined;
-    this.requests.clear();
-    this.waiting.clear();
-    this.arrived.clear();
-    this.failures.clear();
+    this.cancel();
+    for (const { texture } of this.cache.values()) releaseBakeTexture(this.gl, texture);
+    this.cache.clear();
+    this.current = undefined;
   }
 }
+
+const EMPTY_UNIFORMS: Record<string, GroundUniformValue> = {};

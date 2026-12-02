@@ -9,7 +9,7 @@ import type { LiveFrame, LiveLayerStats } from '../../live/contract';
 import { INKS, townCrownSpriteIndex, townCrownSpriteKey, townCrownSprites, type CityCanopy } from '../../cityGrove';
 import { cityPaletteLook } from '../../style/cityPalette';
 import { canopyDiscs, canopyPasses, type CanopyDiscSet } from '../canopyLook';
-import { finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
+import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 
 // One instance (x, y, r) per crown or lobe, grown by uGrow metres (stroke rims), antialiased over uPad metres (a
 // device pixel), premultiplied colour.
@@ -112,15 +112,17 @@ export class CanopyDiscs {
     if (!this.program) {
       this.pending ??= startProgram(this.gl, DISC_VS, DISC_FS);
       if (programLinked(this.gl, this.pending, parallel)) {
-        this.program = finishProgram(this.gl, this.pending);
+        const pending = this.pending;
         this.pending = undefined;
+        this.program = finishProgram(this.gl, pending);
       }
     }
     if (this.walks?.count && !this.walkProgram) {
       this.walkPending ??= startProgram(this.gl, WALK_VS, WALK_FS);
       if (programLinked(this.gl, this.walkPending, parallel)) {
-        this.walkProgram = finishProgram(this.gl, this.walkPending);
+        const pending = this.walkPending;
         this.walkPending = undefined;
+        this.walkProgram = finishProgram(this.gl, pending);
       }
     }
   }
@@ -280,7 +282,8 @@ export class CanopyDiscs {
       this.walks?.dispose();
       this.sprites?.dispose();
       if (this.atlas?.texture) this.gl.deleteTexture(this.atlas.texture);
-      for (const p of [this.program, this.pending, this.walkProgram, this.walkPending]) if (p) this.gl.deleteProgram(p.program);
+      for (const p of [this.program, this.walkProgram]) if (p) this.gl.deleteProgram(p.program);
+      for (const p of [this.pending, this.walkPending]) if (p) deletePending(this.gl, p);
     }
     this.sets = this.source = this.program = this.pending = undefined;
     this.walks = this.sprites = this.walkProgram = this.walkPending = this.atlas = undefined;

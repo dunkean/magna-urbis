@@ -11,7 +11,7 @@ afterEach(() => {
 it('does not complete first presentation between a finished paint job and its final 2D frame', () => {
   const frame: (() => void)[] = [];
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frame.push(cb));
-  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 0, yaw: 0, live: { active: () => true }, rest: 'due', motion: { restOwed: false }, awaited: undefined, townPending: false, drawnFrame: () => ({}) });
+  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 0, yaw: 0, live: { active: () => true }, rest: 'due', motion: { restOwed: false }, awaited: undefined, townPending: false, drawnFrame: () => ({}), failure: () => undefined });
   const request = { mark: vi.fn(), has: () => false };
   const map = { preparing: false, request };
   const parts = { ground: {}, water: { vectorPending: false }, contours: { pending: () => 0 } };

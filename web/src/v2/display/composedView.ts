@@ -9,7 +9,9 @@ import { createWaterLayer } from '../../render/live/waterLayer';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
 import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
-import type { LiveCityEnv, LiveLayer } from '../../render/live/contract';
+import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveLayer, type LiveLayerName } from '../../render/live/contract';
+import type { GpuStageError } from '../../render/gpu/submission';
+import { SOFTWARE_GL } from '../../render/softwareGl';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { viewRect, type View } from '../../render/view';
@@ -38,7 +40,7 @@ import { SETTLE_MS, type ViewMotion } from './viewMotion';
 import { type CaveSection, WorldVolumes } from './worldVolumes';
 import { machineDecision, reportMachineCompositor } from '../machineTier';
 import { volumeTownBuildings } from '../../render/cityDrawOptions';
-import { noteDisplayFallback } from '../../render/displayReport';
+import { displayRecord, noteDisplayFallback } from '../../render/displayReport';
 
 /** Gallery products may have a different resolution from the compositor's relief grid. */
 function sectionMask({ n, data }: { n: number; data: Uint8Array }, side: number): Uint8Array {
@@ -125,6 +127,9 @@ export class ComposedView {
   private highlighted?: string;
   private trees?: WorldTreesLayer;
   private groundLayer?: ReturnType<typeof createLiveGroundLayer>;
+  /** The request a missing ground layer was last installed again for: once per request, so that a layer failing for
+   * good is reported (`failure`) rather than made again every frame. */
+  private groundReinstalled?: MapState['request'];
   private displayedClimate?: string;
   private volumeBuildings = false;
 
@@ -225,7 +230,16 @@ export class ComposedView {
       visiblePending: () => !!map.request && !map.request.has('visible-complete'),
     }));
     if (!live) {
-      noteDisplayFallback('2D view: fallback view', 'no hardware WebGL2 context for the compositor');
+      // A software renderer is a lasting answer (the compositor noted its name before refusing it). No context at all
+      // is often a moment of GPU trouble (a restarting GPU process refuses new contexts): it is tried once more, after
+      // the first wait of a refused compositor, before the fallback view takes over for good.
+      // Seam: read from the display report until createLiveCompositor tells why it refused (requested of lot E).
+      const software = SOFTWARE_GL.test(displayRecord().renderers.compositor ?? '');
+      if (!software && this.refusals === 0) {
+        this.refuse();
+        return undefined;
+      }
+      noteDisplayFallback('2D view: fallback view', software ? 'software WebGL renderer' : 'no hardware WebGL2 context for the compositor');
       map.webglUnavailable = true;
       reportMachineCompositor(false);
       return undefined;
@@ -305,7 +319,11 @@ export class ComposedView {
       { ground, cartography, town } = this.parts;
     // One ground layer per terrain and renderer: the baked tiles of another terrain must never show under this one (a
     // stale tile is only a fair stand-in for the same terrain in another look).
-    if (owners.terrain !== map.native) {
+    // A ground layer the compositor dropped (it threw) is a required layer: installed again for the same terrain, once
+    // per request (a new look, a new map) so that a lasting failure is reported instead of retried every frame.
+    const groundMissing = !live.hasLayer('ground') && this.groundReinstalled !== map.request;
+    if (owners.terrain !== map.native || groundMissing) {
+      if (owners.terrain === map.native) this.groundReinstalled = map.request;
       owners.terrain = map.native;
       live.setLayer(
         'ground',
@@ -544,6 +562,8 @@ export class ComposedView {
     live.setLayerShown('city', map.exportLayers.city !== false || map.exportLayers.streets !== false);
     live.setLayerShown('buildings', map.exportLayers.city !== false);
     const drawn = live.draw(view, w, h, ratio, moving);
+    // A presented frame ends a series of refusals: a later loss gets every retry again.
+    if (drawn) this.refusals = 0;
     const baked = liveStats().layers.ground;
     if (drawn && typeof baked?.presentedRevision === 'number' && !baked.materialPending) ground.noteMaterialPresented(baked.presentedRevision);
     if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
@@ -694,7 +714,35 @@ export class ComposedView {
     }
   }
 
-  // --- pending work, style switch, disposal --------------------------------------------------------------------------
+  // --- pending work, failures, style switch, disposal ----------------------------------------------------------------
+
+  /** Why a layer the view shows, or the compositor itself, cannot show the current content (undefined: nothing failed).
+   * A layer the page hides, or one that only prepares a tilt in the top view, does not count. */
+  failure(): GpuStageError | undefined {
+    const live = this.live;
+    if (!live) return undefined;
+    for (const name of LIVE_LAYER_ORDER) {
+      if (!this.shows(name)) continue;
+      const failure = live.failure(name);
+      if (failure) return failure;
+    }
+    return live.failure();
+  }
+  private shows(name: LiveLayerName): boolean {
+    const layers = this.map.exportLayers;
+    switch (name) {
+      case 'city':
+        return layers.city !== false || layers.streets !== false;
+      case 'buildings':
+        return layers.city !== false && (this.tilted || this.volumeBuildings);
+      case 'trees':
+      case 'banks':
+      case 'cave':
+        return this.tilted;
+      default:
+        return true;
+    }
+  }
 
   /** A tilted view still moves, or came to rest less than SETTLE_MS ago (its names and volumes are not placed yet). */
   tiltMoving(now = performance.now()): boolean {

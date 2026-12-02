@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { groundShapeSteps, SHAPE_BLOCK, SQUEEZE_SIDE, SQUEEZE_STEP, type GroundShape } from '../src/render/world/groundShape';
+import { describe, expect, it, vi } from 'vitest';
+import { gpuContext } from '../src/render/gpu/context';
+import { GroundShape, groundShapeSteps, SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP, SQUEEZE_SIDE, SQUEEZE_STEP } from '../src/render/world/groundShape';
+import { GroundShapeTexture } from '../src/render/world/groundShapeTexture';
 import { TerrainHeights } from '../src/render/world/heights';
 import { patchLevels, shapedPatchLevels } from '../src/render/world/patches';
 import { UrbanGroundCuts } from '../src/ui/urbanGroundCuts';
@@ -131,5 +133,132 @@ describe('shaped ground of the tilted map', () => {
     // Cells of a few metres near the eye, whatever the height grid.
     const levels = shapedPatchLevels(patchLevels(2048), 40000);
     expect(40000 / 2 ** levels / 32).toBeLessThanOrEqual(3.5);
+  });
+});
+
+function shapeGl() {
+  const loss: (() => void)[] = [];
+  const mock = {
+    NO_ERROR: 0,
+    MAX_TEXTURE_SIZE: 0x0d33,
+    MAX_ARRAY_TEXTURE_LAYERS: 0x88ff,
+    TEXTURE_2D_ARRAY: 0x8c1a,
+    TEXTURE_2D: 0x0de1,
+    R16F: 0x822d,
+    RGBA16F: 0x881a,
+    R32UI: 0x8236,
+    RED: 0x1903,
+    RGBA: 0x1908,
+    FLOAT: 0x1406,
+    canvas: { addEventListener: (_type: string, listener: () => void) => loss.push(listener) },
+    getParameter: (key: number) => (key === 0x88ff ? 256 : 2048),
+    getError: vi.fn(() => 0),
+    isContextLost: () => false,
+    createTexture: vi.fn(() => ({}) as WebGLTexture),
+    deleteTexture: vi.fn(),
+    texStorage2D: vi.fn(),
+    texStorage3D: vi.fn(),
+    texSubImage2D: vi.fn(),
+    texSubImage3D: vi.fn(),
+    texParameteri: vi.fn(),
+    activeTexture: vi.fn(),
+    bindBuffer: vi.fn(),
+    bindTexture: vi.fn(),
+    pixelStorei: vi.fn(),
+  };
+  return { gl: mock as unknown as WebGL2RenderingContext, mock, lose: () => loss.forEach(listener => listener()) };
+}
+
+describe('shaped ground texture', () => {
+  it.each([257, 1024])('retains the drawn height and squeeze of block %i on a 256-layer context', count => {
+    const width = 32 * SHAPE_BLOCK;
+    const shape = new GroundShape(width);
+    for (let block = 0; block < count; block++) {
+      const x = (block % 32) * SHAPE_BLOCK + 8;
+      const y = Math.floor(block / 32) * SHAPE_BLOCK + 8;
+      shape.level(x / SHAPE_STEP, y / SHAPE_STEP, 6);
+    }
+    const x = ((count - 1) % 32) * SHAPE_BLOCK + 8;
+    const y = Math.floor((count - 1) / 32) * SHAPE_BLOCK + 8;
+    shape.dig(x / SHAPE_STEP, y / SHAPE_STEP, 2);
+    const squeeze = new Float32Array([1, 0, 0.75, 4]);
+    shape.squeezeNode(x / SQUEEZE_STEP, y / SQUEEZE_STEP, squeeze);
+
+    const { gl, mock, lose } = shapeGl();
+    const texture = new GroundShapeTexture(gl);
+    const heights = new TerrainHeights(new Float32Array([10]), 1, width, 0, 2);
+    const verify = (current: GroundShape): void => {
+      const index = mock.texSubImage2D.mock.lastCall![8] as Uint32Array;
+      const packed = index[Math.floor(y / SHAPE_BLOCK) * 32 + Math.floor(x / SHAPE_BLOCK)];
+      const drawnSlot = (packed & 2047) - 1;
+      const squeezeSlot = (packed >>> 11) - 1;
+      expect(drawnSlot).toBe(count - 1);
+      expect(squeezeSlot).toBe(0);
+      const blockUpload = (slot: number, size: number, format: number): Float32Array =>
+        [...mock.texSubImage3D.mock.calls].reverse().find(args => args[2] === (slot % 2) * size && args[3] === (Math.floor(slot / 2) % 2) * size && args[4] === Math.floor(slot / 4) && args[8] === format)![10];
+      const drawn = blockUpload(drawnSlot, SHAPE_SIDE, mock.RED);
+      const drawnNode = (8 / SHAPE_STEP) * (SHAPE_SIDE + 1);
+      const road = blockUpload(squeezeSlot, SQUEEZE_SIDE, mock.RGBA);
+      const roadNode = (8 / SQUEEZE_STEP) * (SQUEEZE_SIDE + 1) * 4;
+      expect([...road.subarray(roadNode, roadNode + 4)]).toEqual([...squeeze]);
+      heights.shape = current;
+      expect(heights.heightAt(x + 1, y + 1)).toBeCloseTo(20 + (drawn[drawnNode] / 4) * 2);
+      expect(texture.current).toBe(current);
+    };
+
+    texture.prepare(shape);
+    for (const [, , , , , layers] of mock.texStorage3D.mock.calls) expect(layers).toBeLessThanOrEqual(256);
+    expect(mock.texSubImage3D).toHaveBeenCalledTimes(count + 1);
+    verify(shape);
+    expect(heights.groundAt(x, y)).toBeCloseTo(32);
+    const edited = GroundShape.from(shape);
+    edited.level(x / SHAPE_STEP, y / SHAPE_STEP, 12);
+    texture.prepare(edited);
+    expect(mock.texSubImage3D).toHaveBeenCalledTimes(count + 2);
+    expect(mock.texSubImage2D).toHaveBeenCalledTimes(1);
+    verify(edited);
+    expect(heights.groundAt(x, y)).toBeCloseTo(44);
+
+    const ledger = gpuContext(gl).ledger;
+    expect(ledger.stats().owners['world:shape'].count).toBe(3);
+    lose();
+    texture.contextLost();
+    expect(ledger.used()).toBe(0);
+    expect(mock.deleteTexture).not.toHaveBeenCalled();
+    texture.prepare(edited);
+    verify(edited);
+    texture.dispose();
+    texture.dispose();
+    expect(ledger.used()).toBe(0);
+    expect(mock.deleteTexture).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the previous shape when a replacement returns an OOM flag', () => {
+    const { gl, mock } = shapeGl();
+    const texture = new GroundShapeTexture(gl);
+    const original = new GroundShape(SHAPE_BLOCK);
+    original.level(1, 1, 5);
+    texture.prepare(original);
+    const ledger = gpuContext(gl).ledger;
+    const bytes = ledger.used();
+    mock.texStorage2D.mockImplementationOnce(() => {
+      mock.getError.mockReturnValueOnce(0x505);
+    });
+    expect(() => texture.prepare(new GroundShape(SHAPE_BLOCK))).toThrow('allocation: storage');
+    expect(texture.current).toBe(original);
+    expect(ledger.used()).toBe(bytes);
+    expect(mock.deleteTexture).toHaveBeenCalledTimes(2);
+    texture.dispose();
+  });
+
+  it('keeps the parent road field when a derived edit changes its squeeze', () => {
+    const shape = new GroundShape(SHAPE_BLOCK);
+    shape.squeezeNode(2, 2, new Float32Array([1, 0, 0.75, 4]));
+    const edited = GroundShape.from(shape);
+    GroundShape.from(edited);
+    edited.squeezeNode(2, 2, new Float32Array([2, 0, 0.75, 4]));
+    const offset = (2 * SQUEEZE_SIDE + 2) * 4;
+    expect(shape.squeeze[0]![offset]).toBe(1);
+    expect(edited.squeeze[0]![offset]).toBe(2);
   });
 });

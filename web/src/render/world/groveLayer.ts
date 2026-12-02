@@ -81,41 +81,44 @@ export class WorldGroveLayer {
       focal = flat ? frame.view.scale : camera.focal / frame.dpr;
     const haze = cave ? CAVE_DUSK : night ? NIGHT_HAZE : VOLUME_HAZE;
     this.volume.set(camera);
-    gl.useProgram(this.program!);
-    volumeDepth(gl);
-    gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
-    gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
-    gl.uniform1f(u.uRise, rise);
-    gl.uniform1f(u.uExaggeration, exaggeration);
-    gl.uniform1i(u.uTop, flat ? 1 : 0);
-    gl.uniform2f(u.uAir, hazeDistance(camera), rise);
-    gl.uniform3f(u.uHaze, haze[0], haze[1], haze[2]);
-    gl.uniform1i(u.uNight, night);
-    if (cave) {
-      const fog = caveFogRange(cave, camera, exaggeration, this.fog);
-      gl.uniform4f(u.uCave, cave.lightsOn ? 1 : 2, cave.lightsOn ? 1.25 - 0.35 * cave.settings.darkness : 0.08, fog[0], fog[1]);
-    } else gl.uniform4f(u.uCave, 0, 1, 1e9, 2e9);
-    for (const entry of this.buffers.blocks) {
-      const {
-        bounds: [x0, y0, z0, x1, y1, z1],
-        origin,
-      } = entry.block;
-      // The lowest seat in each 48 m group is exaggerated, and the geometry above it keeps its real height.
-      const lo = Math.min(z0, z0 * exaggeration) * rise,
-        hi = Math.max(z1, z1 * exaggeration) * rise;
-      const x = (x0 + x1) / 2 - tx,
-        y = (y0 + y1) / 2 - ty,
-        z = (lo + hi) / 2 - tz;
-      const radius = Math.hypot(x1 - x0, y1 - y0, hi - lo) / 2;
-      if (!this.volume.sees(x, y, z, radius)) continue;
-      const depth = this.volume.depth(x, y, z);
-      if (!flat && depthSetting < VIEW_DEPTH_MAX && focal * depthSetting < Math.max(1, depth - radius) * 0.12) continue;
-      gl.uniform3f(u.uBlock, origin[0] - tx, origin[1] - ty, -tz);
-      stats.triangles += this.buffers.draw(entry);
-      stats.drawCalls += entry.lobes ? 2 : 1;
+    try {
+      gl.useProgram(this.program!);
+      volumeDepth(gl);
+      gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
+      gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
+      gl.uniform1f(u.uRise, rise);
+      gl.uniform1f(u.uExaggeration, exaggeration);
+      gl.uniform1i(u.uTop, flat ? 1 : 0);
+      gl.uniform2f(u.uAir, hazeDistance(camera), rise);
+      gl.uniform3f(u.uHaze, haze[0], haze[1], haze[2]);
+      gl.uniform1i(u.uNight, night);
+      if (cave) {
+        const fog = caveFogRange(cave, camera, exaggeration, this.fog);
+        gl.uniform4f(u.uCave, cave.lightsOn ? 1 : 2, cave.lightsOn ? 1.25 - 0.35 * cave.settings.darkness : 0.08, fog[0], fog[1]);
+      } else gl.uniform4f(u.uCave, 0, 1, 1e9, 2e9);
+      for (const entry of this.buffers.blocks) {
+        const {
+          bounds: [x0, y0, z0, x1, y1, z1],
+          origin,
+        } = entry.block;
+        // The lowest seat in each 48 m group is exaggerated, and the geometry above it keeps its real height.
+        const lo = Math.min(z0, z0 * exaggeration) * rise,
+          hi = Math.max(z1, z1 * exaggeration) * rise;
+        const x = (x0 + x1) / 2 - tx,
+          y = (y0 + y1) / 2 - ty,
+          z = (lo + hi) / 2 - tz;
+        const radius = Math.hypot(x1 - x0, y1 - y0, hi - lo) / 2;
+        if (!this.volume.sees(x, y, z, radius)) continue;
+        const depth = this.volume.depth(x, y, z);
+        if (!flat && depthSetting < VIEW_DEPTH_MAX && focal * depthSetting < Math.max(1, depth - radius) * 0.12) continue;
+        gl.uniform3f(u.uBlock, origin[0] - tx, origin[1] - ty, -tz);
+        stats.triangles += this.buffers.draw(entry);
+        stats.drawCalls += entry.lobes ? 2 : 1;
+      }
+    } finally {
+      gl.bindVertexArray(null);
+      volumeDepthEnd(gl);
     }
-    gl.bindVertexArray(null);
-    volumeDepthEnd(gl);
     return !this.buffers.pending;
   }
 

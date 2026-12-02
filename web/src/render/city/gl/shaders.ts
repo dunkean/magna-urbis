@@ -6,7 +6,14 @@ import { COVER_GRAINS } from '../../buildingMaterials';
  * textured fills, tower discs, and the drawn water into the stencil. One cohesive unit: the sources and nothing else.
  * Compiled by renderer.ts.
  */
-// walls hook (cityWalls.ts)
+
+/** The texel of feature `f` in a feature table (packs.ts tableLayout, tableTexel): rows of 4,096 texels, or 2,048 where
+ * the context's MAX_TEXTURE_SIZE is smaller. The width is read from the table itself, so the shader always addresses
+ * the rows the upload wrote. */
+const TABLE_TEXEL = `ivec2 tableTexel(highp sampler2D table, int f) {
+  int shift = textureSize(table, 0).x == 4096 ? 12 : 11;
+  return ivec2(f & ((1 << shift) - 1), f >> shift);
+}`;
 
 export const FILL_VS = `#version 300 es
 layout(location = 0) in vec2 aPos;
@@ -25,13 +32,14 @@ out vec2 vPos;
 out vec3 vMark;
 flat out float vFamily;
 flat out float vSnowUnder;
+${TABLE_TEXEL}
 void main() {
   vPos = aPos;
   vMark = vec3(0.0);
   vFamily = 0.0;
   vSnowUnder = -1.0;
   int f = int(aFeature);
-  ivec2 q = ivec2(f & 4095, f >> 12);
+  ivec2 q = tableTexel(uColors, f);
   vColor = texelFetch(uColors, q, 0);
   bool shown = vColor.a > 0.0;
   if (uRoofGrain == 1 && shown) {
@@ -113,9 +121,10 @@ layout(location = 1) in uint aFeature;
 uniform vec4 uView;
 uniform highp sampler2D uColors;
 out vec3 vColor; out vec2 vPos;
+${TABLE_TEXEL}
 void main() {
   int f = int(aFeature);
-  vec4 c = texelFetch(uColors, ivec2(f & 4095, f >> 12), 0);
+  vec4 c = texelFetch(uColors, tableTexel(uColors, f), 0);
   vColor = c.rgb; vPos = aPos;
   gl_Position = abs(c.a * 255.0 - 253.0) < 0.5 ? vec4(aPos * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -160,10 +169,11 @@ out vec2 vRoadWorld;
 out vec4 vColor; out vec2 vLocal; out float vAlong;
 flat out float vLen; flat out vec2 vHalf; flat out uint vMeta;
 flat out vec2 vDash;
+${TABLE_TEXEL}
 void main() {
   uint meta = aIds.y;
   int f = int(aIds.x), rank = int(meta & 15u);
-  vColor = uOverride.a > 0.0 ? uOverride : texelFetch(uColors, ivec2(f & 4095, f >> 12), 0);
+  vColor = uOverride.a > 0.0 ? uOverride : texelFetch(uColors, tableTexel(uColors, f), 0);
   vDash = (meta & 131072u) != 0u ? uFeatureDash * uMpp : vec2(0.0);
   bool visible = vColor.a > 0.0 && (rank <= uMaxRank || ((meta & 16u) != 0u && uCrossings == 1));
   if ((meta & 32768u) != 0u) {
@@ -188,7 +198,7 @@ void main() {
   bool natural = uTownStreet >= 3 && (meta & 8192u) != 0u;
   float floorWidth = (natural ? 1.1 : aShape.y) * uMinPxScale * uMpp;
   if (uOutlineWidth > 0.0) {
-    vec3 cfg = uOutlineStyle == 1 ? texelFetch(uEdgeStyle, ivec2(f & 4095, f >> 12), 0).rgb * (255.0 / 16.0) : vec3(0.0);
+    vec3 cfg = uOutlineStyle == 1 ? texelFetch(uEdgeStyle, tableTexel(uEdgeStyle, f), 0).rgb * (255.0 / 16.0) : vec3(0.0);
     floorWidth = (cfg.r > 0.0 ? cfg.r : uOutlineWidth) * uMpp;
     vDash = cfg.gb * uMpp;
   }
@@ -223,7 +233,7 @@ void main() {
   vLocal = vec2(s, t); vLen = len; vHalf = halfWidth; vMeta = meta; vAlong = aShape.z + s;
   vRoadWorld = a + dir * s + n * t;
 #if VARIANT == 3
-  vec4 m = texelFetch(uMats, ivec2(f & 4095, f >> 12), 0) * 255.0;
+  vec4 m = texelFetch(uMats, tableTexel(uMats, f), 0) * 255.0;
   vMat = vec2(m.r - 1.0, m.g);
 #endif
   gl_Position = visible ? vec4((a + dir * s + n * t) * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
@@ -386,9 +396,10 @@ uniform highp sampler2D uColors, uMats;
 uniform float uExt[32], uMean[32];
 uniform int uOnly;
 out vec4 vColor; out vec2 vUv; flat out float vLayer; flat out float vBright; flat out float vMean; flat out float vRoof;
+${TABLE_TEXEL}
 void main() {
   int f = int(aFeature);
-  ivec2 q = ivec2(f & 4095, f >> 12);
+  ivec2 q = tableTexel(uColors, f);
   vColor = texelFetch(uColors, q, 0);
   vec4 m = texelFetch(uMats, q, 0) * 255.0;
   float layer = m.r - 1.0, ang = m.g / 255.0 * 6.2831853;

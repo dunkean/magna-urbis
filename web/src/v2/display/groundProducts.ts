@@ -23,6 +23,8 @@ import { noteDisplayRenderer } from '../../render/displayReport';
 import { MaterialTiles } from './materialTiles';
 import { materialCaveRaster, materialConfiguration, materialSource, materialTerrainSource } from './materialInputs';
 import type { MaterialConfiguration, MaterialSource } from './materialTileProtocol';
+import type { RenderMilestone } from '../../render/live/contract';
+import { GpuStageError } from '../../render/gpu/submission';
 
 function prepareGroundOccupation(world: World, region?: Parameters<typeof withBuildingOccupationAsync>[2]) {
   const parts = v2ForestOccupationParts(world);
@@ -59,7 +61,12 @@ export class GroundProducts implements Ground {
   stampProduct?: StampProduct;
   private stampWork?: Promise<void>;
   private stampPlan?: { world: World; source: MaterialSource; key: string; plan: Promise<Float32Array>; abort: AbortController };
-  programWork?: Promise<void>;
+  /** The ground family of the request's revision is not linked and warmed on the compositor's context yet: settled by
+   * the ground layer's `family-ready` milestone, which is what `programs-ready` marks (the CPU fields are `fields-ready`). */
+  private family?: { revision: number; promise: Promise<void>; resolve: () => void };
+  /** The highest revision whose family was ready on some context. */
+  private familyReady = 0;
+  /** Why the current revision cannot be shown: terminal for this request (readiness rejects, nothing stays pending). */
   programError?: unknown;
 
   constructor(private readonly map: MapState) {}
@@ -141,39 +148,48 @@ export class GroundProducts implements Ground {
     this.materialPatchAbort = this.materialPatch = this.rootPresentation = undefined;
   }
 
-  prepareMaterial(): Promise<void> {
-    const request = this.map.request;
-    // The GPU family links and bakes in the live layer; a link failure reaches programError through bakeFailed.
-    const pending = (this.programWork = Promise.resolve().then(
-      () => {
-        if (this.programWork !== pending || this.map.request !== request) return;
-        this.programWork = undefined;
-        if (!this.forestJob) request?.mark('programs-ready');
-        if (!this.map.disposed) this.map.invalidate();
-      },
-      error => {
-        if (this.programWork === pending) {
-          this.programWork = undefined;
-          this.programError = error;
-          this.map.invalidate();
-        }
-        throw error;
-      },
-    ));
-    void pending.catch(() => {});
-    return pending;
+  /** The GPU family of the current revision while it links and warms on the compositor's context. */
+  get programWork(): Promise<void> | undefined {
+    return this.family?.promise;
   }
 
+  /** After the passes of a request: its GPU milestone is now owed by the live ground layer (`family-ready`), unless
+   * that revision's family is already ready. A failure reaches `programError` through `bakeFailed`. */
+  prepareMaterial(): void {
+    const revision = this.materialRevision;
+    if (revision === undefined || this.map.webglUnavailable || this.programError) return;
+    if (this.familyReady >= revision) {
+      this.map.request?.mark('programs-ready');
+      return;
+    }
+    let resolve!: () => void;
+    const promise = new Promise<void>(done => (resolve = done));
+    this.family = { revision, promise, resolve };
+  }
+
+  /** The ground layer's milestones (MaterialGroundTiles.milestone), for the revisions of this map's tiles. */
+  private milestone(event: RenderMilestone): void {
+    if (event.kind !== 'family-ready') return;
+    this.familyReady = Math.max(this.familyReady, event.revision);
+    // A failure on an earlier context is over once this one linked the family.
+    if (this.programError instanceof GpuStageError && this.programError.generation < event.generation) this.programError = undefined;
+    const pending = this.family;
+    // A provisional and an enriched revision of a request share their family: the first one ready answers both.
+    if (!pending || event.revision < pending.revision) return;
+    this.family = undefined;
+    pending.resolve();
+    this.map.request?.mark('programs-ready');
+  }
+
+  /** The CPU products of the look are done (an export then bakes through its own readback), or why they failed. */
   async materialReady(): Promise<void> {
     while (this.forestJob) await this.forestJob;
-    await this.programWork;
     if (this.programError) throw this.programError;
-    this.map.request?.mark('programs-ready');
   }
 
   beginAppearance(): void {
     this.programError = undefined;
-    this.programWork = undefined;
+    this.family = undefined;
   }
 
   terrainLookPass(): void {
@@ -190,18 +206,23 @@ export class GroundProducts implements Ground {
       settings = map.settings!,
       stack = styleStack(r)!;
     this.cancelMaterialPatch();
-    const tiles = (this.tiles ??= new MaterialTiles(
-      () => {
+    const tiles = (this.tiles ??= new MaterialTiles({
+      invalidate: () => {
         if (map.disposed || !this.ownsMaterialGround) return;
         map.invalidate();
       },
-      error => {
-        if (map.disposed || !this.ownsMaterialGround) return;
+      failed: error => {
+        // A revision the map no longer shows fails for nobody.
+        if (map.disposed || !this.ownsMaterialGround || (error.revision !== undefined && error.revision < tiles.contentRevision())) return;
         this.programError = error;
+        this.family = undefined;
         this.cancelMaterialPatch();
         map.invalidate();
       },
-    ));
+      milestone: event => {
+        if (!map.disposed) this.milestone(event);
+      },
+    }));
     const ground = stack.passes.find(pass => pass.id === 'ground')?.inputs;
     const style = stack.material;
     const cavern = material.recipe.kind === 'physical' && material.recipe.terrain?.kind === 'cavern';

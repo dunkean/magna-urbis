@@ -2,13 +2,17 @@
  * Readiness of the display: what is still owed to the map on screen, and the marks of the render request.
  *
  * The page's spinner, the sheets and the render board wait on `pendingWork() === 0` and on `settled()` before they
- * capture; the marks (`first-useful-frame`, `programs-ready`, `visible-complete`) go to the RenderReadiness of the
- * last `set()`.
+ * capture; the marks (`first-useful-frame`, `visible-complete`) go to the RenderReadiness of the last `set()`
+ * (`fields-ready` and `programs-ready` come from the passes and the ground layer, groundProducts.ts).
+ *
+ * A failure (a ground program, a layer the view shows, the compositor) is terminal for the request: it is not pending
+ * work, `visible-complete` is never marked over it, and `settled()` rejects with it.
  */
 import { liveStats } from '../../render/live/liveStats';
 import type { LiveStats } from '../../render/live/contract';
 import type { View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
+import { GpuStageError } from '../../render/gpu/submission';
 import type { DisplayParts, DrawnFrame, ViewStatus } from './contract';
 import type { MapState } from './mapState';
 
@@ -20,6 +24,7 @@ export interface FrameState {
   /** The appearance passes of a new look run: the frozen picture of the previous look is on screen. */
   preparing: boolean;
   pendingWork: number;
+  /** Why the request cannot complete: its ground program, or a contributor the view shows, failed. */
   programError?: string;
   frame?: DrawnFrame;
   /** `compositor`, `holding: <why>` (the compositor keeps its last picture), or why the fallback view drew the frame. */
@@ -107,18 +112,22 @@ export class DisplayReadiness {
     const { ground, contours } = this.parts,
       view = this.view();
     if (this.map.webglUnavailable) return Number(this.map.preparing);
-    return Number(!view.drawnFrame()) + Number(this.map.preparing) + Number(!!ground.forestJob) + Number(!!ground.programWork) + Number(!!ground.programError) + view.pendingViewOnly() + contours.pending();
+    return Number(!view.drawnFrame()) + Number(this.map.preparing) + Number(!!ground.forestJob) + Number(!!ground.programWork) + view.pendingViewOnly() + contours.pending();
+  }
+  /** Why the request on display cannot complete (undefined: nothing failed). Without WebGL2 the fallback view owes no
+   * GPU work. */
+  failure(): unknown {
+    if (this.map.webglUnavailable) return undefined;
+    return this.parts.ground.programError ?? this.view().failure();
   }
   /** A picture of the view at rest was presented. */
   notePresented(): void {
     if (this.map.preparing) return;
-    const request = this.map.request,
-      ground = this.parts.ground;
+    const request = this.map.request;
     request?.mark('first-useful-frame');
-    if (!ground.programWork && !ground.forestJob && !ground.programError) request?.mark('programs-ready');
-    if (this.pendingWork() === 0 && !request?.has('visible-complete')) {
+    if (this.pendingWork() === 0 && !this.failure() && !request?.has('visible-complete')) {
       requestAnimationFrame(() => {
-        if (this.map.request === request && this.pendingWork() === 0) request?.mark('visible-complete');
+        if (this.map.request === request && this.pendingWork() === 0 && !this.failure()) request?.mark('visible-complete');
       });
     }
   }
@@ -126,13 +135,14 @@ export class DisplayReadiness {
   frameState(): FrameState {
     const stats = liveStats(),
       ground = stats.layers.ground,
-      error = this.map.webglUnavailable ? undefined : this.parts.ground.programError;
+      error = this.failure();
     return {
       request: this.map.request?.id,
       visibleComplete: !!this.map.request?.has('visible-complete'),
       preparing: this.map.preparing,
       pendingWork: this.pendingWork(),
-      ...(error ? { programError: error instanceof Error ? error.message : String(error) } : {}),
+      // The failed stage and owner, for the page's error and the probes.
+      ...(error ? { programError: error instanceof GpuStageError ? `${error.owner} ${error.stage}: ${error.message}` : error instanceof Error ? error.message : String(error) } : {}),
       frame: this.view().drawnFrame(),
       live: typeof this.map.stats.live === 'string' ? this.map.stats.live : undefined,
       compositor: {
@@ -151,11 +161,11 @@ export class DisplayReadiness {
   /** Resolves once the progressive updates (woods after a town build) are on screen. `signal` ends the wait (and its
    * repaints) early, rejecting with its reason. */
   async settled(signal?: AbortSignal): Promise<void> {
-    const ground = this.parts.ground;
     this.map.compose();
     while (!this.map.disposed && (this.pendingWork() || !this.map.request?.has('visible-complete'))) {
       signal?.throwIfAborted();
-      if (!this.map.webglUnavailable && ground.programError) throw ground.programError;
+      const failure = this.failure();
+      if (failure) throw failure;
       await nextFrame(signal);
     }
   }

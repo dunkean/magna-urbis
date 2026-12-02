@@ -7,30 +7,47 @@ import { mergeTriangulations, slicePolygons, splitPolygons, triangulatePolygons,
 import { countWork } from '../../workCount';
 import { assembleTriangulation, polygonHashes, reusePlan, type HeldTriangulation } from './triangulationCache';
 import { concatPolygons, splitTriangulation } from './pages';
-// walls hook (cityWalls.ts)
 
 type Polygons = CityGlFillSource['polygons'];
 const EMPTY: CityGlTriangulation = { triangles: new Uint32Array(), lines: new Uint32Array(), polyTriangles: new Uint32Array(), polyLines: new Uint32Array() };
+/** A worker that has not answered by then is taken as failed: its run falls back to this thread. */
+const WORKER_TIMEOUT_MS = 60000;
+
+/** One slice posted to a worker. It settles exactly once: by the worker's answer, the worker's error, the timeout or
+ * the disposal; each of them removes it and clears its timer. */
+interface Job {
+  worker: Worker;
+  timer: ReturnType<typeof setTimeout>;
+  resolve(result: CityGlTriangulation): void;
+  reject(error: Error): void;
+}
 
 export class Triangulator {
   private workers: Worker[] = [];
   private next = 1;
-  private pending = new Map<number, (r: CityGlTriangulation) => void>();
+  private readonly jobs = new Map<number, Job>();
   private broken = false;
+  private disposed = false;
   private readonly held = new Map<string, Map<number, HeldTriangulation>>();
   private readonly revisions = new Map<string, number>();
+  /** Removes job `id` and stops its timer; undefined once it has settled. */
+  private settle(id: number): Job | undefined {
+    const job = this.jobs.get(id);
+    if (!job) return undefined;
+    this.jobs.delete(id);
+    clearTimeout(job.timer);
+    return job;
+  }
   private pool(n: number): Worker[] {
-    if (this.broken || typeof Worker === 'undefined' || n <= 0) return [];
+    if (this.broken || this.disposed || typeof Worker === 'undefined' || n <= 0) return [];
     try {
       while (this.workers.length < n) {
         const w = new Worker(new URL('../../cityGlWorker.ts', import.meta.url), { type: 'module' });
-        w.onmessage = (e: MessageEvent<CityGlTriangulation & { id: number }>) => {
-          const done = this.pending.get(e.data.id);
-          this.pending.delete(e.data.id);
-          done?.(e.data);
-        };
+        w.onmessage = (e: MessageEvent<CityGlTriangulation & { id: number }>) => this.settle(e.data.id)?.resolve(e.data);
+        // A failed worker answers nothing more: its slices fail now rather than at the timeout.
         w.onerror = () => {
           this.broken = true;
+          for (const [id, job] of [...this.jobs]) if (job.worker === w) this.settle(id)!.reject(new Error('cityGl worker failed'));
         };
         this.workers.push(w);
       }
@@ -40,8 +57,10 @@ export class Triangulator {
     }
     return this.workers.slice(0, n);
   }
-  /** Match within each repacked region, then triangulate the unmatched polygons together across the worker pool. */
-  async run(regions: readonly { key: number; polygons: Polygons }[], workers: number, kind: string, liveKeys: readonly number[]): Promise<{ results: CityGlTriangulation[]; workers: number; triangulated: number }> {
+  /** Match within each repacked region, then triangulate the unmatched polygons together across the worker pool.
+   * `current`: the caller still wants this run. A run whose workers fail once it is no longer wanted ends with
+   * undefined instead of triangulating everything again on this thread. */
+  async run(regions: readonly { key: number; polygons: Polygons }[], workers: number, kind: string, liveKeys: readonly number[], current: () => boolean): Promise<{ results: CityGlTriangulation[]; workers: number; triangulated: number } | undefined> {
     const revision = (this.revisions.get(kind) ?? 0) + 1;
     this.revisions.set(kind, revision);
     const held = this.held.get(kind) ?? new Map<number, HeldTriangulation>();
@@ -52,63 +71,67 @@ export class Triangulator {
       return { previous, hashes, reuse, missing: reuse?.missing ?? polygons, count: reuse?.missingCount ?? polygons.polys.length - 1 };
     });
     const missing = plans.filter(plan => plan.count).map(plan => plan.missing);
-    const all = missing.length ? await this.triangulate(missing.length === 1 ? missing[0] : concatPolygons(missing), workers) : { result: EMPTY, workers: 0 };
+    const all = missing.length ? await this.triangulate(missing.length === 1 ? missing[0] : concatPolygons(missing), workers, current) : { result: EMPTY, workers: 0 };
+    if (!all) return undefined;
     const parts = missing.length === 1 ? [all.result] : splitTriangulation(all.result, missing);
     let part = 0;
-    const current = this.revisions.get(kind) === revision;
+    const latest = this.revisions.get(kind) === revision;
     const results = regions.map(({ key, polygons }, i) => {
       const { previous, hashes, reuse, count } = plans[i];
       const fresh = count ? parts[part++] : EMPTY;
       const result = reuse && count < reuse.from.length ? assembleTriangulation(previous, polygons, reuse.from, reuse.missing, fresh) : fresh;
-      if (current) held.set(key, { polygons, result, hashes });
+      if (latest) held.set(key, { polygons, result, hashes });
       return result;
     });
-    if (current) {
+    if (latest) {
       const live = new Set(liveKeys);
       for (const key of held.keys()) if (!live.has(key)) held.delete(key);
       this.held.set(kind, held);
     }
     return { results, workers: all.workers, triangulated: plans.reduce((sum, plan) => sum + plan.count, 0) };
   }
-  /** Parallel when the packing is large and workers are available; otherwise on this thread. */
-  private async triangulate(p: CityGlFillSource['polygons'], workers: number): Promise<{ result: CityGlTriangulation; workers: number }> {
+  /** Parallel when the packing is large and workers are available; otherwise on this thread. Undefined when the
+   * workers failed after the caller stopped wanting the result, or the triangulator was disposed. */
+  private async triangulate(p: Polygons, workers: number, current: () => boolean): Promise<{ result: CityGlTriangulation; workers: number } | undefined> {
     countWork('town.triangulate');
     const polys = p.polys.length - 1;
     const pool = polys > 3000 ? this.pool(workers) : [];
     if (!pool.length) return { result: triangulatePolygons(p), workers: 0 };
-    const ranges = splitPolygons(p, pool.length);
+    const ranges = splitPolygons(p, pool.length),
+      ids: number[] = [];
     try {
       const parts = await Promise.all(
         ranges.map(([from, to], k) => {
           const slice = slicePolygons(p, from, to),
-            id = this.next++;
+            id = this.next++,
+            worker = pool[k];
+          ids.push(id);
           return new Promise<{ result: CityGlTriangulation; vertexOffset: number }>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              this.pending.delete(id);
-              reject(new Error('cityGl worker timeout'));
-            }, 60000);
-            this.pending.set(id, r => {
-              clearTimeout(timer);
-              resolve({ result: r, vertexOffset: slice.vertexOffset });
-            });
+            const timer = setTimeout(() => this.settle(id)?.reject(new Error('cityGl worker timeout')), WORKER_TIMEOUT_MS);
+            this.jobs.set(id, { worker, timer, resolve: result => resolve({ result, vertexOffset: slice.vertexOffset }), reject });
             const { coords, rings, polys, hiddenEdges, omitOutline } = slice;
             const transfer: Transferable[] = [coords.buffer, rings.buffer, polys.buffer];
             if (hiddenEdges) transfer.push(hiddenEdges.buffer);
             if (omitOutline) transfer.push(omitOutline.buffer);
-            pool[k].postMessage({ id, coords, rings, polys, hiddenEdges, omitOutline }, transfer);
+            worker.postMessage({ id, coords, rings, polys, hiddenEdges, omitOutline }, transfer);
           });
         }),
       );
       return { result: mergeTriangulations(parts), workers: pool.length };
     } catch {
+      // The other slices of this run are not waited for: their answers and timers are dropped.
+      for (const id of ids) this.settle(id);
+      if (this.disposed || !current()) return undefined;
       this.broken = true;
       return { result: triangulatePolygons(p), workers: 0 };
     }
   }
+  /** Ends every outstanding slice now: no timer outlives the triangulator and no run falls back to this thread. */
   dispose(): void {
+    this.disposed = true;
+    for (const id of [...this.jobs.keys()]) this.settle(id)!.reject(new Error('cityGl triangulator disposed'));
     this.workers.forEach(w => w.terminate());
     this.workers = [];
-    this.pending.clear();
     this.held.clear();
     this.revisions.clear();
   }

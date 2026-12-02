@@ -2,6 +2,16 @@
 
 Status: design proposal, revision 2, 2026-12-02, branch `work/one-backend-rebase`. Code is not changed by this document.
 
+The [ground style authoring guide and qualification runbook](GROUND_STYLE_AUTHORING.md) follows the current implementation. Start with the area that owns the change.
+
+- [Style specifications](../web/src/render/style/README.md)
+- [Ground bake](../web/src/render/ground/README.md)
+- [Live compositor](../web/src/render/live/README.md)
+- [WebGL2 resources and replay](../web/src/render/gpu/README.md)
+- [Town rendering](../web/src/render/city/README.md)
+- [Tilted world](../web/src/render/world/README.md)
+- [V2 display](../web/src/v2/display/README.md)
+
 Sources:
 
 - `web/out/gpu-bake/{CONTRACT,A-report,B-report,B-passes,C-passes,C-report,B-fxc,C-fxc,E-report}.md`;

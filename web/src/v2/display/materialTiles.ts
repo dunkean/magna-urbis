@@ -3,7 +3,8 @@
  * ground family that matches the recipe. Also plans the illustration brush stamps in Rust (stampPlan.worker.ts), once
  * per world and look, and keeps the miniature from the GPU root of each revision.
  */
-import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type MaterialGroundTiles } from '../../render/live/contract';
+import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type MaterialGroundTiles, type RenderMilestone } from '../../render/live/contract';
+import type { GpuStageError } from '../../render/gpu/submission';
 import type { MaterialLight } from '../../render/live/materialLight';
 import type { BrushOptions, BrushClearance } from '../../render/live/stampProducts';
 import { wasmWorkerOptions } from '../../../../rust/bridge/wasmThreads';
@@ -38,8 +39,13 @@ export class MaterialTiles implements MaterialGroundTiles {
   private disposed = false;
 
   constructor(
-    private readonly invalidate: () => void,
-    private readonly onError: (error: unknown) => void,
+    private readonly events: {
+      /** A new revision to bake. */
+      invalidate(): void;
+      /** The ground layer cannot show a revision on its context (MaterialGroundTiles.bakeFailed). */
+      failed(error: GpuStageError): void;
+      milestone(event: RenderMilestone): void;
+    },
   ) {}
 
   get backend(): string {
@@ -57,8 +63,8 @@ export class MaterialTiles implements MaterialGroundTiles {
     const id = ++nextRevision;
     this.current = { id, source, configuration, key, gpu: { family, context: { recipe: configuration.recipe, source, configuration, heightEncoding: configuration.heightEncoding } } };
     latest = this.current.gpu;
-    performance.mark('material:revision',{ detail: { revision: id, recipe: configuration.recipe.kind, family: family.name } });
-    this.invalidate();
+    performance.mark('material:revision', { detail: { revision: id, recipe: configuration.recipe.kind, family: family.name } });
+    this.events.invalidate();
   }
 
   contentRevision(): number {
@@ -73,12 +79,18 @@ export class MaterialTiles implements MaterialGroundTiles {
     return this.disposed ? undefined : this.current?.gpu;
   }
 
+  /** A copy that arrives after a later revision's changes nothing: the miniature never goes back to an older ground. */
   rootBaked(revision: number, albedo: Uint8Array, side: number): void {
+    if (this.disposed || (this.root && revision < this.root.revision)) return;
     this.root = { revision, albedo, side };
   }
 
-  bakeFailed(error: unknown): void {
-    if (!this.disposed) this.onError(error);
+  bakeFailed(error: GpuStageError): void {
+    if (!this.disposed) this.events.failed(error);
+  }
+
+  milestone(event: RenderMilestone): void {
+    if (!this.disposed) this.events.milestone(event);
   }
 
   /** The albedo of the last baked root without its gutter, for the miniature. */
@@ -160,6 +172,9 @@ export class MaterialTiles implements MaterialGroundTiles {
 
   dispose(): void {
     this.disposed = true;
+    // The test hook's ground bench must not keep this map's source grids alive.
+    if (latest === this.current?.gpu) latest = undefined;
+    this.current = this.root = undefined;
     this.stop(new DOMException('Material revision disposed', 'AbortError'));
   }
 }

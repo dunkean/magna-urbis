@@ -47,6 +47,7 @@ export function volumeDepth(gl: WebGL2RenderingContext): void {
 export function volumeDepthEnd(gl: WebGL2RenderingContext): void {
   gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.depthFunc(gl.LESS);
+  gl.depthMask(true);
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
 }
@@ -109,19 +110,29 @@ const COMPLETION_STATUS = 0x91b1;
  * before completion would wait for the whole link on the main thread: 250 ms measured for the buildings). */
 export function startVolumeProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
   gl.getExtension('KHR_parallel_shader_compile');
-  const program = gl.createProgram()!;
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vertex],
-    [gl.FRAGMENT_SHADER, fragment],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
+  const program = gl.createProgram();
+  if (!program) throw new Error('Could not create volume program');
+  try {
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error('Could not create volume shader');
+      try {
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+      } finally {
+        gl.deleteShader(shader);
+      }
+    }
+    gl.linkProgram(program);
+    return program;
+  } catch (error) {
+    gl.deleteProgram(program);
+    throw error;
   }
-  gl.linkProgram(program);
-  return program;
 }
 /** The program started by `startVolumeProgram` is linked (false while the driver still links it: ask again in a later
  * slice). Without the extension the status read waits for the link, once. Throws when the link failed. */

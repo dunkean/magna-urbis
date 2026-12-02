@@ -32,8 +32,7 @@ export interface GroundOutput {
   format: GroundTargetFormat;
 }
 
-/** Outputs `prefix0..count-1`. Output names are global across families (scratch targets are pooled by name): a family
- * reusing a name such as water0..1 writes the same layout (modules/water.ts WATER_SITE_OUTPUTS). */
+/** Outputs `prefix0..count-1`, for subsequent passes to read by name. */
 export const words = (prefix: string, count: number, format: GroundTargetFormat = 'rgba32ui'): GroundOutput[] => Array.from({ length: count }, (_, i) => ({ name: `${prefix}${i}`, format }));
 export const outputNames = (outputs: readonly GroundOutput[]): string[] => outputs.map(output => output.name);
 
@@ -50,7 +49,7 @@ export interface GroundPass {
   /** World passes: texel size in metres and the texel budget of a side (large worlds get coarser texels). */
   metres?: number;
   maxSide?: number;
-  /** Tile passes: true skips the draw for this tile (its outputs keep whatever they hold; readers must not depend on them). */
+  /** Tile passes: true skips the draw for this tile; readers must guard reads of its outputs. */
   skip?(context: AnyGroundBakeContext, metresPerPixel: number): boolean;
 }
 
@@ -70,6 +69,11 @@ export interface GroundFamily {
   passes: readonly GroundPass[];
 }
 
+interface PassRead {
+  output: GroundOutput;
+  kind: GroundPass['kind'];
+}
+
 export interface AssembledPass {
   family: string;
   pass: string;
@@ -77,6 +81,7 @@ export interface AssembledPass {
   kind: GroundPass['kind'];
   final: boolean;
   outputs: readonly GroundOutput[];
+  reads: readonly PassRead[];
   source: string;
   modules: readonly AnyGroundModule[];
   inputs: ReadonlySet<GroundInput>;
@@ -108,7 +113,11 @@ export function glslBytes(source: string): number {
 
 /** Sampler uniforms the source declares, in order. */
 export function glslSamplers(source: string): string[] {
-  return [...stripGlsl(source).matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?[iu]?sampler\w+\s+(\w+)/g)].map(match => match[1]);
+  return samplersIn(stripGlsl(source));
+}
+
+function samplersIn(code: string): string[] {
+  return [...code.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?[iu]?sampler\w+\s+(\w+)/g)].map(match => match[1]);
 }
 
 /** inputs.glsl split at its `// @input name` markers; the text before the first marker is the preamble. */
@@ -118,6 +127,16 @@ export function inputSections(text = INPUTS): { preamble: string; sections: Map<
   for (let i = 1; i < parts.length; i += 2) sections.set(parts[i], parts[i + 1]);
   return { preamble: parts[0], sections };
 }
+
+const { preamble, sections } = inputSections();
+const inputBySymbol = new Map<string, GroundInput>();
+for (const [name, text] of sections) {
+  if (name === 'bytes') continue;
+  for (const match of stripGlsl(text).matchAll(/\buniform [^;]+? (\w+);|\b\w+ (\w+)\([^;{}]*\) \{/g)) {
+    inputBySymbol.set(match[1] ?? match[2], name as GroundInput);
+  }
+}
+const inputSymbol = new RegExp(`\\b(?:${[...inputBySymbol.keys()].join('|')})\\b`, 'g');
 
 /** Dependencies before dependants, each module once; throws on an unknown name or a cycle. */
 export function orderModules(roots: readonly string[], registry: ReadonlyMap<string, AnyGroundModule>, substitute: Readonly<Record<string, string>> = {}): AnyGroundModule[] {
@@ -157,8 +176,8 @@ function readAccessor(output: GroundOutput, kind: GroundPass['kind'], code: stri
 }
 
 /** Outputs written by the passes before `index`, by name. */
-function outputsBefore(family: GroundFamily, index: number): Map<string, { output: GroundOutput; kind: GroundPass['kind'] }> {
-  const known = new Map<string, { output: GroundOutput; kind: GroundPass['kind'] }>();
+function outputsBefore(family: GroundFamily, index: number): Map<string, PassRead> {
+  const known = new Map<string, PassRead>();
   for (const pass of family.passes.slice(0, index)) for (const output of pass.outputs ?? []) known.set(output.name, { output, kind: pass.kind });
   return known;
 }
@@ -168,8 +187,14 @@ export function assemblePass(family: GroundFamily, index: number): AssembledPass
   const final = index === family.passes.length - 1;
   const outputs = pass.outputs ?? [];
   if (final !== !outputs.length || (final && pass.kind !== 'tile')) throw new Error(`Ground pass ${family.name}/${pass.name}: only the last pass, a tile pass, writes the ground planes`);
+  if (final && pass.skip) throw new Error(`Ground pass ${family.name}/${pass.name}: the ground planes must be written for every tile`);
   if (outputs.length > MAX_PASS_OUTPUTS) throw new Error(`Ground pass ${family.name}/${pass.name}: at most ${MAX_PASS_OUTPUTS} outputs`);
   const known = outputsBefore(family, index);
+  const outputSet = new Set(known.keys());
+  for (const output of outputs) {
+    if (outputSet.has(output.name)) throw new Error(`Ground pass ${family.name}/${pass.name} writes '${output.name}' more than once`);
+    outputSet.add(output.name);
+  }
   const reads = (pass.reads ?? []).map(name => {
     const found = known.get(name);
     if (!found) throw new Error(`Ground pass ${family.name}/${pass.name} reads '${name}', which no earlier pass writes`);
@@ -179,17 +204,23 @@ export function assemblePass(family: GroundFamily, index: number): AssembledPass
   });
   const modules = orderModules(pass.modules, family.registry, family.substitute);
   const inputs = new Set<GroundInput>(modules.flatMap(module => module.inputs));
+  const code = stripGlsl([...modules.map(module => module.glsl), pass.main].join('\n'));
+  // Pass mains and transitive module code can use a grid accessor or its raw sampler directly.
+  for (const match of code.matchAll(inputSymbol)) inputs.add(inputBySymbol.get(match[0])!);
   const wanted = new Set<string>([...inputs].flatMap(input => [input, ...(IMPLIED[input] ?? [])]));
-  const { preamble, sections } = inputSections();
   for (const name of wanted) if (!sections.has(name)) throw new Error(`No input section '${name}' in inputs.glsl`);
   const chosen = [...sections].filter(([name]) => wanted.has(name)).map(([, text]) => text);
-  const code = stripGlsl([...modules.map(module => module.glsl), pass.main].join('\n'));
   const needsPreamble = inputs.size > 0 || reads.some(read => read.kind === 'world');
   const declared = final ? PLANES : outputs.map((output, i) => (declares(code, `o${capital(output.name)}`) ? '' : `layout(location = ${i}) out ${output.format === 'rgba8' ? 'vec4' : 'uvec4'} o${capital(output.name)};\n`)).join('');
   const source = [HEADER, COMMON, declared, needsPreamble ? preamble : '', ...chosen, ...reads.map(read => readAccessor(read.output, read.kind, code)), ...modules.map(module => `// module ${module.name}\n${module.glsl}`), pass.main].join('\n');
-  return { family: family.name, pass: pass.name, index, kind: pass.kind, final, outputs, source, modules, inputs, samplers: glslSamplers(source), strippedBytes: glslBytes(source) };
+  const stripped = stripGlsl(source);
+  return { family: family.name, pass: pass.name, index, kind: pass.kind, final, outputs, reads, source, modules, inputs, samplers: samplersIn(stripped), strippedBytes: new TextEncoder().encode(stripped).byteLength };
 }
 
 export function assembleFamily(family: GroundFamily): AssembledPass[] {
   return family.passes.map((_, index) => assemblePass(family, index));
+}
+
+export function requiredGroundInputs(passes: readonly AssembledPass[]): ReadonlySet<GroundInput> {
+  return new Set(passes.flatMap(pass => [...pass.inputs]));
 }

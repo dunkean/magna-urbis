@@ -15,6 +15,15 @@
  * The compositor owns the context, canvas, scene framebuffer and isolated group target. Live layers supply the
  * contents for moving, settled and captured frames. The compositor calls `work` to advance preparation of a layer.
  *
+ * GPU memory, failures and milestones (render/gpu/allocation.ts, context.ts, targets.ts, submission.ts):
+ *  - Storage is made with the checked constructors of render/gpu/targets.ts, charged to the context's ledger under
+ *    the layer's owner name; a layer releases each charge when it deletes the object. Presentation targets and the
+ *    coarse coverage of the map are `required`, everything that can be rebuilt or evicted is `optional`.
+ *  - A failure is a `GpuStageError` (stage, owner, context generation, revision). A layer that cannot show what it
+ *    must reports it through `failure()`; the ground also through `MaterialGroundTiles.bakeFailed`.
+ *  - Milestones of a request, in order: source-ready, family-ready, root-presented, visible-complete
+ *    (`RenderMilestone`).
+ *
  * GL rules for every layer:
  *  - The context is shared. On entry of `draw` and `work` the state is the one `resetLiveState` sets; a layer sets
  *    everything else it relies on and must not assume state left by an earlier call of its own.
@@ -46,6 +55,7 @@ import type { RoofSun } from '../roofPlaneLight';
 import type { MaterialLight } from './materialLight';
 import type { AnyGroundBakeContext } from '../ground/module';
 import type { GroundFamily } from '../ground/assemble';
+import type { GpuStageError } from '../gpu/submission';
 
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
 export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
@@ -125,6 +135,15 @@ export interface LiveLayer {
    * the view of `frame` (the last frame; undefined before the first) and returns true while more is pending. Called
    * after each frame and from idle callbacks; never from `draw`. */
   work?(budgetMs: number, frame: LiveFrame | undefined): boolean;
+  /** The last `work` call queued GPU commands (draws, uploads, copies), as opposed to CPU-only progress or polling:
+   * the compositor fences such slices only. A layer without this method is taken to submit whenever its work ran. */
+  submittedWork?(): boolean;
+  /** False when `draw` (and `drawOver`) would paint nothing in this frame, lamps and outlines included: an isolated
+   * layer then costs no group clear, resolve or composite. Allocation-free, like `ready`. Absent: the layer paints. */
+  contributes?(frame: LiveFrame): boolean;
+  /** Why the layer cannot show what it must for its current content (undefined while it can, or is still preparing).
+   * Readiness and capture reject on it instead of waiting; it clears when new content or a new context succeeds. */
+  failure?(): GpuStageError | undefined;
   /** What the layer shows changed (new world, appearance, revision): retained GPU data is stale. */
   invalidate?(): void;
   /** Another look (the map style was switched): what the layer shows is a picture of the previous look and must not
@@ -169,6 +188,28 @@ export const MATERIAL_ROOT_PIXELS = 128;
 export const MATERIAL_TILE_PIXELS = 512;
 export const MATERIAL_TILE_GUTTER = 12;
 
+/**
+ * Milestones of a displayed revision, each fired once per revision and context generation, in this order:
+ *  - `source-ready`: the CPU fields of the revision are assembled and published (display/groundProducts.ts). Says
+ *    nothing about the GPU.
+ *  - `family-ready`: the revision's family is linked and warmed on this context and its inputs are uploaded: the next
+ *    work slice can bake (live/groundLayer.ts). Never fired for a family that failed: `bakeFailed` is.
+ *  - `root-presented`: a frame drew this revision's root, the whole map in the new content (live/groundLayer.ts).
+ *  - `visible-complete`: every visible required contributor of the view shows the current content at its wanted
+ *    detail: ground tiles, overlays, towns (display/readiness.ts). Layers hidden by the page do not count.
+ * `generation` is the context generation (render/gpu/context.ts; -1 for `source-ready`, which no context made).
+ */
+export type RenderMilestoneKind = 'source-ready' | 'family-ready' | 'root-presented' | 'visible-complete';
+export interface RenderMilestone {
+  kind: RenderMilestoneKind;
+  revision: number;
+  generation: number;
+  /** The ground family, for `family-ready`. */
+  family?: string;
+  /** `performance.now()` when it happened. */
+  at: number;
+}
+
 /** The material revision the ground layer bakes on the GPU (render/ground/baker.ts), every tier including the root. */
 export interface MaterialGroundTiles {
   contentRevision(): number;
@@ -176,10 +217,15 @@ export interface MaterialGroundTiles {
   lighting(): MaterialLight;
   /** The current revision's bake context and family; undefined while none is configured. */
   groundBake(): { context: AnyGroundBakeContext; family: GroundFamily } | undefined;
-  /** The root of `revision` is baked: its albedo plane (RGBA8 rows of `side`, gutter included) for the miniature. */
+  /** The albedo plane of the root of `revision` (RGBA8 rows of `side`, gutter included), for the miniature. Arrives
+   * after the root is presented, read back without stalling the frame; a copy for a revision already replaced is
+   * dropped, so the last valid miniature stays until the next one lands. */
   rootBaked(revision: number, albedo: Uint8Array, side: number): void;
-  /** The revision's family cannot be baked (a program failed to link): the map shows an error. */
-  bakeFailed(error: unknown): void;
+  /** The revision cannot be shown on this context: a program failed to compile or link, inputs failed, storage could
+   * not be allocated, a bake failed. Fired once per revision and generation; the previous picture stays shown. */
+  bakeFailed(error: GpuStageError): void;
+  /** `family-ready` and `root-presented` of the revisions this layer bakes (RenderMilestone). */
+  milestone?(event: RenderMilestone): void;
 }
 
 export interface LiveGroundOptions {
@@ -194,8 +240,6 @@ export interface LiveGroundOptions {
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */
   night?(): boolean;
-  /** GPU memory the tile cache may use, in bytes. */
-  budgetBytes?: number;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
   townCanopy?(): boolean;

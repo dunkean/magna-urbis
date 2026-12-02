@@ -1,63 +1,87 @@
-// Compiles every GPU ground bake program on the RTX 4090 (ANGLE D3D11 and Vulkan) and fails on any compile or link error.
-// node web/scripts/ground_compile_all.mjs [--backend both|d3d11|vulkan] [--only <substring>]
-//
-// The programs come from the real assembler: GROUND_DUMP=1 makes tests/groundProgramBudget.test.ts write every pass of every
-// family in GROUND_FAMILIES (out/gpu-bake/assembled/<family>-<pass>.glsl). A program depends only on its family and pass:
-// recipes pick a family through `matches` and differ by uniforms, never by source, so one compile per (family, pass) covers
-// every recipe the style specs produce (painted, paper presets, cavern, physical, physical-looks and each look).
-//
-// Each program goes through glsl_check.mjs (which takes the shared GPU lock, pins Chrome to cores 9-23 and closes Chrome in
-// finally). Never wrap this script in a shell timeout. Run node itself on cores 0-8, e.g. `cmd /c start /b /wait /affinity 1FF node ...`.
+// Compile the real ground pass graph on the RTX 4090, and retain the separate source-budget and driver verdicts.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { appendFile, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { childFailure, collectedPrograms, compileVerdict, driverResults } from './ground-compare/compile-results.mjs';
+import { registerPath, selectedBackends, web } from './ground-compare/inputs.mjs';
 
-const web = fileURLToPath(new URL('..', import.meta.url));
-const dump = join(web, 'out', 'gpu-bake', 'assembled');
-const args = process.argv.slice(2);
-const option = name => {
-  const at = args.indexOf(name);
-  return at >= 0 ? args[at + 1] : undefined;
-};
-const backend = option('--backend') ?? 'both';
-const only = option('--only');
-
-// 1. The real assembler's dump, fresh.
-rmSync(dump, { recursive: true, force: true });
-// The dump is written while the suite is collected, before its assertions: a budget failure there does not stop this script.
-spawnSync('npx vitest run --project fast tests/groundProgramBudget.test.ts', { cwd: web, env: { ...process.env, GROUND_DUMP: '1' }, stdio: 'ignore', shell: true });
-if (!existsSync(dump)) throw new Error('GROUND_DUMP wrote nothing: tests/groundProgramBudget.test.ts did not assemble the families');
-const files = readdirSync(dump)
-  .filter(file => file.endsWith('.glsl') && (!only || file.includes(only)))
-  .sort();
-if (!files.length) throw new Error(`No assembled pass in ${dump}`);
-
-// 2. One glsl_check per program; it prints one line per backend ("d3d11: OK 123 ms cold, ...").
+const { values } = parseArgs({ options: { backend: { type: 'string', default: 'both' }, only: { type: 'string' }, out: { type: 'string' }, register: { type: 'string' } } });
+const backends = selectedBackends(values.backend);
+if (values.only === '') throw Error('--only needs a nonempty family or pass substring');
+const register = await registerPath(values.register);
+const dump = join(web, 'out/gpu-bake/assembled');
+const inventory = join(dump, 'inventory.json');
+const output = resolve(values.out ?? join(web, 'out/gpu-bake', `compile-${new Date().toISOString().replaceAll(/[:.]/g, '-')}.json`));
+const collectionErrors = [];
 const rows = [];
-let failed = 0;
-for (const file of files) {
-  const run = spawnSync(process.execPath, [join(web, 'scripts', 'glsl_check.mjs'), '--gpu', '4090', '--backend', backend, join(dump, file)], { cwd: web, encoding: 'utf8' });
-  const out = `${run.stdout}\n${run.stderr}`;
-  const result = {};
-  for (const line of out.split('\n')) {
-    const hit = /^(d3d11|vulkan): (OK|FAILED) (\S+) ms cold, (\d+) bytes stripped/.exec(line);
-    if (hit) result[hit[1]] = { ok: hit[2] === 'OK', ms: hit[3], bytes: Number(hit[4]) };
+
+await mkdir(dump, { recursive: true });
+const dumpFiles = async () => (await readdir(dump)).filter(file => file.endsWith('.glsl')).sort();
+for (const file of await readdir(dump)) if (file === 'inventory.json' || file.endsWith('.glsl')) await unlink(join(dump, file));
+
+// Assertions run after collection writes the GLSL. Keep the budget process status and inspect the fresh GLSL even if an assertion fails.
+const collection = spawnSync(process.execPath, [join(web, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'fast', 'tests/groundProgramBudget.test.ts', 'tests/groundCompileInventory.test.ts'], {
+  cwd: web,
+  env: { ...process.env, GROUND_DUMP: '1', GROUND_INVENTORY: inventory },
+  stdio: 'inherit',
+});
+const dumps = new Map();
+for (const file of await dumpFiles()) {
+  try {
+    dumps.set(file, await readFile(join(dump, file), 'utf8'));
+  } catch (error) {
+    collectionErrors.push(`Could not read ${file}: ${error.message}`);
   }
-  const backends = backend === 'both' ? ['d3d11', 'vulkan'] : [backend];
-  const ok = run.status === 0 && backends.every(b => result[b]?.ok);
-  if (!ok) {
-    failed++;
-    console.error(`FAILED ${file}\n${out.trim()}\n`);
+}
+let programs = [];
+try {
+  const collected = collectedPrograms(JSON.parse(await readFile(inventory, 'utf8')), dumps, values.only);
+  programs = collected.programs;
+  collectionErrors.push(...collected.errors);
+} catch (error) {
+  collectionErrors.push(`Could not enumerate the assembler pass graph: ${error.message}`);
+}
+for (const error of collectionErrors) console.error(error);
+
+const session = `ground compile PID ${process.pid}`;
+const logWindow = (state, note) => {
+  const now = new Date();
+  const stamp = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
+  return appendFile(register, `${stamp} — ${state} GPU ${session}, RTX 4090 0x2684, ${note}.\r\n`);
+};
+if (programs.length) {
+  await logWindow('IN PROGRESS', 'hold builds and GPU runs until RELEASED');
+  try {
+    for (const program of programs) {
+      // glsl_check owns the existing machine-wide GPU lock and the Chrome affinity.
+      const child = spawnSync(process.execPath, [join(web, 'scripts/glsl_check.mjs'), '--gpu', '4090', '--backend', values.backend, join(dump, program.file)], { cwd: web, encoding: 'utf8' });
+      const { results, errors } = driverResults(child, backends);
+      rows.push({ ...program, results, errors, ...(errors.length && { stdout: child.stdout, stderr: child.stderr }) });
+      for (const error of errors) console.error(`${program.file}: ${error}`);
+      if (errors.length) console.error([child.stdout, child.stderr].filter(Boolean).join('\n').trim());
+      const cell = backend => (results[backend] ? `${results[backend].ok ? '' : 'FAILED '}${results[backend].coldMs ?? 'unavailable'} ms` : 'missing');
+      console.log(`${program.file}: ${backends.map(backend => `${backend} ${cell(backend)}`).join(', ')}`);
+    }
+  } finally {
+    await logWindow('RELEASED', 'driver checks ended');
   }
-  const cell = b => (result[b] ? `${result[b].ok ? '' : 'FAILED '}${result[b].ms} ms` : 'no result');
-  rows.push([file.replace(/\.glsl$/, ''), result[backends[0]]?.bytes ?? '-', ...backends.map(cell)]);
-  console.log(`${file}: ${backends.map(b => `${b} ${cell(b)}`).join(', ')}`);
 }
 
-// 3. The table, then the verdict.
-console.log(`\n| Program | Stripped | ${(backend === 'both' ? ['D3D11', 'Vulkan'] : [backend]).join(' | ')} |`);
-console.log(`|---|---|${backend === 'both' ? '---|---|' : '---|'}`);
-for (const row of rows) console.log(`| ${row.join(' | ')} |`);
-console.log(`\n${files.length} programs, ${failed} failed.`);
-process.exitCode = failed ? 1 : 0;
+console.log(`\n| Program | Stripped bytes | Samplers | ${backends.join(' | ')} |`);
+console.log(`|---|---|---|${backends.map(() => '---|').join('')}`);
+for (const row of rows) {
+  const cells = backends.map(backend => {
+    const result = row.results[backend];
+    return result ? `${result.ok ? '' : 'FAILED '}${result.coldMs ?? 'unavailable'} ms` : 'missing';
+  });
+  console.log(`| ${row.family}/${row.pass} | ${row.strippedBytes} | ${row.samplers} | ${cells.join(' | ')} |`);
+}
+
+const verdict = compileVerdict(collection, collectionErrors, rows);
+await mkdir(dirname(output), { recursive: true });
+await writeFile(output, JSON.stringify({ ...verdict, requestedBackends: backends, only: values.only, collection: { status: collection.status, signal: collection.signal, error: childFailure(collection) }, rows }, null, 2));
+console.log(
+  `\nSource budget: ${verdict.budget.qualified ? 'passed' : `FAILED (${verdict.budget.error})`}. Driver qualification: ${verdict.driver.qualified ? 'passed' : 'FAILED'} (${rows.filter(row => !row.errors.length).length}/${rows.length} checked programs).\nDetails: ${output}`,
+);
+process.exitCode = verdict.qualified ? 0 : 1;

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { assembleFamily, assemblePass, inputSections, orderModules, type GroundFamily } from '../src/render/ground/assemble';
+import { assembleFamily, assemblePass, inputSections, orderModules, outputSampler, requiredGroundInputs, type GroundFamily } from '../src/render/ground/assemble';
 import { byteLevels, gridUniforms, heightLevels, heightMipCount } from '../src/render/ground/inputs';
 import type { GroundModule } from '../src/render/ground/module';
+import { GROUND_FAMILIES } from '../src/render/ground/registry';
+import { scratchSlots } from '../src/render/ground/scratch';
 
 const module = (name: string, requires: string[] = [], inputs: GroundModule['inputs'] = []): GroundModule => ({ name, glsl: `float ${name}Fn() { return 0.0; }`, requires, inputs, uniforms: () => ({}) });
 
@@ -27,6 +29,28 @@ describe('ground assembler', () => {
     expect(pass.source).not.toContain('uLakeCoverage');
   });
 
+  it('derives implied grids from a pass main and transitive module code', () => {
+    const bank = { ...module('bank'), glsl: 'float bankWidth() { return uBankRect.z; }' };
+    const family: GroundFamily = {
+      name: 'implied',
+      matches: () => false,
+      registry: new Map([bank, module('land', ['bank'])].map(m => [m.name, m])),
+      passes: [{ name: 'finish', kind: 'tile', modules: ['land'], main: 'void main() { vec4 lake = mLakePaint(bakeWorld()); } // mHeight(bakeWorld())' }],
+    };
+    const passes = assembleFamily(family);
+    expect(requiredGroundInputs(passes)).toEqual(new Set(['bank', 'lakeCoverage']));
+    expect(passes[0].samplers).toEqual(['uLakeCoverage', 'uBank']);
+    expect(passes[0].source).toContain('vec4 byteLevel(');
+  });
+
+  it.each(GROUND_FAMILIES.map(family => [family.name, family] as const))('matches the assembled grid samplers for %s', (name, family) => {
+    const passes = assembleFamily(family);
+    const grids = [...inputSections().sections.keys()].filter(name => name !== 'bytes').map(outputSampler);
+    const required = [...requiredGroundInputs(passes)].map(outputSampler).sort();
+    expect(required).toEqual([...new Set(passes.flatMap(pass => pass.samplers.filter(sampler => grids.includes(sampler))))].sort());
+    if (name === 'flat') expect(required).toEqual([]);
+  });
+
   it('wires world outputs and tile intermediates by name', () => {
     const family: GroundFamily = {
       name: 't',
@@ -34,7 +58,17 @@ describe('ground assembler', () => {
       registry,
       passes: [
         { name: 'fields', kind: 'world', modules: ['climate'], main: 'void main() {}', outputs: [{ name: 'climateField', format: 'rg32ui' }], metres: 64 },
-        { name: 'site', kind: 'tile', modules: ['noise'], main: 'void main() { oLandSite = uvec4(1u); oTone = vec4(texelFetch(uClimateField, ivec2((bakeWorld() - uClimateFieldRect.xy) / uClimateFieldRect.z), 0)); }', outputs: [{ name: 'landSite', format: 'rgba32ui' }, { name: 'tone', format: 'rgba8' }], reads: ['climateField'] },
+        {
+          name: 'site',
+          kind: 'tile',
+          modules: ['noise'],
+          main: 'void main() { oLandSite = uvec4(1u); oTone = vec4(texelFetch(uClimateField, ivec2((bakeWorld() - uClimateFieldRect.xy) / uClimateFieldRect.z), 0)); }',
+          outputs: [
+            { name: 'landSite', format: 'rgba32ui' },
+            { name: 'tone', format: 'rgba8' },
+          ],
+          reads: ['climateField'],
+        },
         { name: 'surface', kind: 'tile', modules: ['noise'], main: 'void main() { Material m = materialDefault(); m.albedo = vec3(tLandSite().xyz); encodeMaterial(m); }', reads: ['landSite', 'climateField'] },
       ],
     };
@@ -58,6 +92,66 @@ describe('ground assembler', () => {
     expect(() => assemblePass(graph(tile('a', { reads: ['ghost'] })), 0)).toThrow(/no earlier pass/);
     expect(() => assemblePass(graph(tile('a', { outputs: [{ name: 'x', format: 'rgba8' }] })), 0)).toThrow(/only the last pass/);
     expect(() => assemblePass(graph(tile('a', { outputs: [{ name: 'x', format: 'rgba8' }] }), { name: 'w', kind: 'world', modules: [], main: '', outputs: [{ name: 'y', format: 'rgba8' }], reads: ['x'] }, tile('b')), 1)).toThrow(/cannot read tile output/);
+    expect(() =>
+      assemblePass(
+        graph(
+          tile('a', {
+            outputs: [
+              { name: 'x', format: 'rgba8' },
+              { name: 'x', format: 'rgba8' },
+            ],
+          }),
+          tile('b'),
+        ),
+        0,
+      ),
+    ).toThrow(/more than once/);
+  });
+
+  it('reuses same-format storage only beyond the last read, even for skipped passes', () => {
+    const family: GroundFamily = {
+      name: 'intervals',
+      registry,
+      matches: () => false,
+      passes: [
+        {
+          name: 'first',
+          kind: 'tile',
+          modules: [],
+          main: '',
+          outputs: [
+            { name: 'a', format: 'rgba8' },
+            { name: 'b', format: 'rgba8' },
+          ],
+        },
+        { name: 'second', kind: 'tile', modules: [], main: '', outputs: [{ name: 'c', format: 'rgba8' }], reads: ['a'], skip: () => true },
+        {
+          name: 'third',
+          kind: 'tile',
+          modules: [],
+          main: '',
+          outputs: [
+            { name: 'd', format: 'rg32ui' },
+            { name: 'e', format: 'rgba8' },
+          ],
+          reads: ['b', 'c'],
+        },
+        { name: 'finish', kind: 'tile', modules: [], main: '', reads: ['d', 'e'] },
+      ],
+    };
+    const slots = scratchSlots(assembleFamily(family));
+    expect(slots.get('uA')).not.toEqual(slots.get('uB'));
+    expect(slots.get('uA')).not.toEqual(slots.get('uC'));
+    expect(slots.get('uC')).not.toEqual(slots.get('uE'));
+    expect(slots.get('uA')).toEqual(slots.get('uE'));
+    expect(slots.get('uD')?.format).toBe('rg32ui');
+  });
+
+  it('reduces plain Physical from 32 named targets to 14 storage slots', () => {
+    const family = GROUND_FAMILIES.find(family => family.name === 'physical')!;
+    const slots = [...scratchSlots(assembleFamily(family)).values()];
+    expect(slots).toHaveLength(32);
+    expect(new Set(slots.map(({ format, index }) => `${format}:${index}`)).size).toBe(14);
   });
 
   it('splits inputs.glsl into named sections', () => {
@@ -67,7 +161,10 @@ describe('ground assembler', () => {
 
 describe('ground input packing', () => {
   it('builds the HeightPyramid mips while the side is even', () => {
-    const levels = heightLevels(Float32Array.from({ length: 16 }, (_, i) => i), 4);
+    const levels = heightLevels(
+      Float32Array.from({ length: 16 }, (_, i) => i),
+      4,
+    );
     expect(levels.map(l => l.length)).toEqual([16, 4, 1]);
     expect([...levels[1]]).toEqual([2.5, 4.5, 10.5, 12.5]);
     expect(levels[2][0]).toBe(7.5);

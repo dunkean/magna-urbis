@@ -14,7 +14,7 @@
 import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite, type DisplayList, type FillRule, type Mat, type Paint, type RecordedPath, type SpriteOp, type Stripe, type StrokeOp, type ReplayStats } from './contract';
 import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE } from './tessellate';
 import { compose, intersect, inverse, overlaps, scale, transformedBox, union, type Box } from './transforms';
-import { GpuResources, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule } from './resources';
+import { GpuResources, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule, type VectorCommands } from './resources';
 import { Program } from './program';
 import type { ProgramKind } from './shaders';
 
@@ -59,8 +59,9 @@ export abstract class ListReplayer {
   constructor(
     protected gl: WebGL2RenderingContext,
     tolerance: ToleranceRule,
+    commands?: VectorCommands,
   ) {
-    this.resources = new GpuResources(gl, tolerance);
+    this.resources = new GpuResources(gl, tolerance, commands);
   }
 
   get lost(): boolean {
@@ -77,7 +78,7 @@ export abstract class ListReplayer {
     this.disposed = true;
     this.bound = null;
     this.resources.dispose();
-    for (const p of this.programs.values()) this.gl.deleteProgram(p.handle);
+    for (const p of this.programs.values()) p.dispose();
     this.programs.clear();
     this.gl.deleteVertexArray(this.vao);
     this.vao = null;

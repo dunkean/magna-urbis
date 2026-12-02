@@ -6,16 +6,37 @@
 import { META, STROKE_STRIDE, type CityGlFillMesh, type CityGlStrokes } from '../../cityGlBuild';
 import type { CellPageMesh, MeshReindex, MeshUpload } from './cellMesh';
 import { type CityGlDraws } from './styleTables';
-// walls hook (cityWalls.ts)
+import { gpuContext } from '../../gpu/context';
+import type { Allocation } from '../../gpu/allocation';
 
-const TEX_W = 4096;
-export const tableRows = (features: number) => Math.max(1, Math.ceil(features / TEX_W));
-function uploadTable(gl: WebGL2RenderingContext, texture: WebGLTexture, rgba: Uint8Array): void {
-  const rows = tableRows(rgba.length / 4),
-    data = rgba.length === rows * TEX_W * 4 ? rgba : new Uint8Array(rows * TEX_W * 4);
+/** Feature colour tables are RGBA8 rows of `width` texels: feature `f` sits at (f & (width - 1), f >> shift). The width
+ * is 4,096 where the context allows it and 2,048 (the WebGL2 minimum of MAX_TEXTURE_SIZE) otherwise; the shaders
+ * (shaders.ts, TABLE_TEXEL) read it back with textureSize, so upload, patch and fetch always agree. */
+export interface TableLayout {
+  width: 2048 | 4096;
+  shift: 11 | 12;
+  /** MAX_TEXTURE_SIZE, the most rows a table may have. */
+  maxRows: number;
+}
+export function tableLayout(gl: WebGL2RenderingContext): TableLayout {
+  const max = gpuContext(gl).limits().maxTextureSize;
+  if (max > 0 && max < 4096) return { width: 2048, shift: 11, maxRows: max };
+  // A lost context reports no limit (0): plan for the common width; the restore rebuilds every table.
+  return { width: 4096, shift: 12, maxRows: max > 0 ? max : Infinity };
+}
+export const tableRows = (layout: TableLayout, features: number): number => {
+  const rows = Math.max(1, Math.ceil(features / layout.width));
+  if (rows > layout.maxRows) throw new Error(`cityGl table of ${features} features exceeds ${layout.maxRows} rows of ${layout.width}`);
+  return rows;
+};
+/** The texel of feature `f`, as TABLE_TEXEL computes it on the GPU. */
+export const tableTexel = (layout: TableLayout, f: number): [number, number] => [f & (layout.width - 1), f >> layout.shift];
+function uploadTable(gl: WebGL2RenderingContext, layout: TableLayout, texture: WebGLTexture, rgba: Uint8Array): void {
+  const rows = tableRows(layout, rgba.length / 4),
+    data = rgba.length === rows * layout.width * 4 ? rgba : new Uint8Array(rows * layout.width * 4);
   if (data !== rgba) data.set(rgba);
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TEX_W, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, layout.width, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 }
@@ -33,12 +54,12 @@ export interface CellPaint {
   first: number;
   colors: CellColors;
 }
-function patchTable(gl: WebGL2RenderingContext, t: WebGLTexture, first: number, rgba: Uint8Array) {
+function patchTable(gl: WebGL2RenderingContext, layout: TableLayout, t: WebGLTexture, first: number, rgba: Uint8Array): void {
   gl.bindTexture(gl.TEXTURE_2D, t);
   for (let offset = 0; offset < rgba.length;) {
-    const x = first % TEX_W,
-      width = Math.min(TEX_W - x, (rgba.length - offset) / 4);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, Math.floor(first / TEX_W), width, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba.subarray(offset, offset + width * 4));
+    const [x, y] = tableTexel(layout, first),
+      width = Math.min(layout.width - x, (rgba.length - offset) / 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba.subarray(offset, offset + width * 4));
     first += width;
     offset += width * 4;
   }
@@ -68,10 +89,14 @@ export class FillPack {
   private tables = new Map<string, { fill: WebGLTexture; edge: WebGLTexture; extra: Partial<Record<FillExtra, WebGLTexture>>; draws?: CityGlDraws; dirty: Set<number>; cellDraws: Map<number, CityGlDraws> }>();
   private matKey?: string;
   private matDirty = new Set<number>();
+  private readonly layout: TableLayout;
+  /** The ledger's charge of every table texture (render/gpu/allocation.ts): the town cannot draw without them. */
+  private readonly charges = new Map<WebGLTexture, Allocation>();
   constructor(
     private gl: WebGL2RenderingContext,
     readonly mesh: CityGlFillMesh,
   ) {
+    this.layout = tableLayout(gl);
     const buffer = (target: number, data: ArrayBufferView): WebGLBuffer => {
       const b = gl.createBuffer()!;
       gl.bindBuffer(target, b);
@@ -99,7 +124,10 @@ export class FillPack {
     this.geometryBytes = mesh.positions.byteLength + mesh.vertexFeatures.byteLength + mesh.triangles.byteLength + mesh.lines.byteLength;
   }
   get bytes(): number {
-    return (this.outlines?.bytes ?? 0) + this.geometryBytes + Math.max(1, this.tables.size) * Math.ceil(this.mesh.featureCount / TEX_W) * TEX_W * 8;
+    // Every table texture of every kept state, the optional per-state ones and the materials included.
+    let tables = 0;
+    for (const charge of this.charges.values()) tables += charge.bytes;
+    return (this.outlines?.bytes ?? 0) + this.geometryBytes + tables;
   }
   /** One instance per kept line, in the same index order so chunk culling is shared. */
   *prepareOutlines(): Generator<void, void> {
@@ -186,9 +214,11 @@ export class FillPack {
   }
   private texture(): WebGLTexture {
     const gl = this.gl,
-      t = gl.createTexture()!;
+      t = gl.createTexture()!,
+      rows = tableRows(this.layout, this.mesh.featureCount);
+    this.charges.set(t, gpuContext(gl).ledger.charge({ owner: 'town:tables', priority: 'required', format: 'RGBA8', width: this.layout.width, height: rows })!);
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, TEX_W, tableRows(this.mesh.featureCount), 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.layout.width, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     return t;
@@ -200,20 +230,20 @@ export class FillPack {
       if (this.tables.size >= TABLES_KEPT) {
         const [oldest, old] = this.tables.entries().next().value!;
         this.tables.delete(oldest);
-        gl.deleteTexture(old.fill);
-        gl.deleteTexture(old.edge);
-        for (const x of Object.values(old.extra)) gl.deleteTexture(x);
+        this.deleteTable(old.fill);
+        this.deleteTable(old.edge);
+        for (const x of Object.values(old.extra)) this.deleteTable(x);
       }
       t = { fill: this.texture(), edge: this.texture(), extra: {}, dirty: new Set(), cellDraws: new Map() };
       this.tables.set(key, t);
     }
     for (const { cell, first, colors } of patches) {
-      patchTable(gl, t.fill, first, colors.fill);
-      patchTable(gl, t.edge, first, colors.line);
+      patchTable(gl, this.layout, t.fill, first, colors.fill);
+      patchTable(gl, this.layout, t.edge, first, colors.line);
       for (const name of FILL_EXTRAS) {
         const data = colors.extra?.[name];
-        if (data) patchTable(gl, (t.extra[name] ??= this.texture()), first, data);
-        else if (t.extra[name]) patchTable(gl, t.extra[name]!, first, new Uint8Array(colors.fill.length));
+        if (data) patchTable(gl, this.layout, (t.extra[name] ??= this.texture()), first, data);
+        else if (t.extra[name]) patchTable(gl, this.layout, t.extra[name]!, first, new Uint8Array(colors.fill.length));
       }
       if (colors.draws) t.cellDraws.set(cell, colors.draws);
       t.dirty.delete(cell);
@@ -244,21 +274,26 @@ export class FillPack {
   materials<T>(key: string, page: CellPageMesh<T>, make: (part: T, mesh: CityGlFillMesh) => Uint8Array): void {
     if (this.matKey === key && !this.matDirty.size) return;
     const t = (this.mats ??= this.texture());
-    for (const c of page.cells.values()) if (this.matKey !== key || this.matDirty.has(c.key)) patchTable(this.gl, t, page.slots.get(c.key)!.feature.start, make(c.part, c.mesh));
+    for (const c of page.cells.values()) if (this.matKey !== key || this.matDirty.has(c.key)) patchTable(this.gl, this.layout, t, page.slots.get(c.key)!.feature.start, make(c.part, c.mesh));
     this.matKey = key;
     this.matDirty.clear();
+  }
+  private deleteTable(t: WebGLTexture): void {
+    this.gl.deleteTexture(t);
+    this.charges.get(t)?.release();
+    this.charges.delete(t);
   }
   dispose(): void {
     const gl = this.gl;
     this.outlines?.dispose();
-    if (this.mats) gl.deleteTexture(this.mats);
+    if (this.mats) this.deleteTable(this.mats);
     this.vbo.forEach(b => gl.deleteBuffer(b));
     gl.deleteVertexArray(this.tri);
     gl.deleteVertexArray(this.line);
     for (const t of this.tables.values()) {
-      gl.deleteTexture(t.fill);
-      gl.deleteTexture(t.edge);
-      for (const x of Object.values(t.extra)) if (x) gl.deleteTexture(x);
+      this.deleteTable(t.fill);
+      this.deleteTable(t.edge);
+      for (const x of Object.values(t.extra)) if (x) this.deleteTable(x);
     }
     this.tables.clear();
     this.fill = this.edge = this.hatch = this.grain = this.rim = this.lay = this.feather = this.edgeStyle = null;
@@ -323,11 +358,13 @@ export class StrokePack {
   inner: WebGLTexture;
   mats?: WebGLTexture;
   bytes: number;
+  readonly layout: TableLayout;
   constructor(
     private gl: WebGL2RenderingContext,
     public strokes: CityGlStrokes,
     dynamic = false,
   ) {
+    this.layout = tableLayout(gl);
     this.vbo = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, strokes.data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
@@ -379,18 +416,18 @@ export class StrokePack {
     gl.vertexAttribDivisor(3, 1);
   }
   colors(outer: Uint8Array, inner: Uint8Array): void {
-    uploadTable(this.gl, this.outer, outer);
-    uploadTable(this.gl, this.inner, inner);
+    uploadTable(this.gl, this.layout, this.outer, outer);
+    uploadTable(this.gl, this.layout, this.inner, inner);
   }
   patchColors(first: number, outer: Uint8Array, inner: Uint8Array): void {
-    patchTable(this.gl, this.outer, first, outer);
-    patchTable(this.gl, this.inner, first, inner);
+    patchTable(this.gl, this.layout, this.outer, first, outer);
+    patchTable(this.gl, this.layout, this.inner, first, inner);
   }
   patchMaterials(first: number, data: Uint8Array): void {
-    if (this.mats) patchTable(this.gl, this.mats, first, data);
+    if (this.mats) patchTable(this.gl, this.layout, this.mats, first, data);
   }
   materials(table: Uint8Array): void {
-    uploadTable(this.gl, (this.mats ??= this.gl.createTexture()!), table);
+    uploadTable(this.gl, this.layout, (this.mats ??= this.gl.createTexture()!), table);
   }
   dispose(): void {
     const gl = this.gl;

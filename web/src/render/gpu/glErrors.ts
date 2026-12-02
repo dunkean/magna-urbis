@@ -4,17 +4,16 @@
  * sticky, so an error still reaches the caller when they are read later. Two policies:
  * - `SampledErrorRead` (tile rasterizer, tileRasterizer.ts): the first replays of a context read at once (a broken
  *   program or state shows at once), then at most once per interval: an error is thrown one interval late at most.
- * - `IdleErrorRead` (live rasterizer, liveRasterizer.ts): never in a frame. A live replay runs in every frame of a
- *   moving view and in the frames a view rests on, when the graphics process is busiest (the town plan, the ground):
- *   a read there waited for all of that, up to a second. A timer reads once the replays have stopped; an error it
- *   finds is thrown by the next replay.
+ * - `IdleErrorRead` (live compositor): reads the shared context after drawing and preparation stop. Sticky errors
+ *   can come from any layer, so only checked operations with bounded ownership can name a layer.
  */
 import { GpuRasterError } from './contract';
+import { gpuContext } from './context';
 
 /** Replays of a context that read the GL error flags at once, and the longest time between two reads afterwards (ms). */
 const ERROR_READ_FIRST = 2,
   ERROR_READ_MS = 2000;
-/** Live replays read the flags only once no replay has run for this long (the view rests, nothing repaints). */
+/** A read waits for queued GPU work, so let an active view finish before reading. */
 const ERROR_IDLE_MS = 1500;
 
 export class SampledErrorRead {
@@ -33,28 +32,37 @@ export class SampledErrorRead {
 
 export class IdleErrorRead {
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private found: string | undefined;
-  /** Before a replay: throws the error the last idle read found. */
-  throwFound(lost: boolean): void {
-    if (!this.found) return;
-    const message = this.found;
-    this.found = undefined;
-    throw new GpuRasterError(message, lost);
+  private readAfter = 0;
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly report: (codes: readonly number[]) => void,
+  ) {}
+
+  schedule(): void {
+    this.readAfter = performance.now() + ERROR_IDLE_MS;
+    this.timer ??= setTimeout(this.read, ERROR_IDLE_MS);
   }
-  /** After a replay: reads the flags once no replay has run for a while. */
-  schedule(gl: WebGL2RenderingContext, lost: () => boolean): void {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      if (lost()) return;
-      const error = gl.getError();
-      if (error !== gl.NO_ERROR) this.found = `Vector WebGL2 error 0x${error.toString(16)}`;
-    }, ERROR_IDLE_MS);
-  }
-  /** Stops the pending read and forgets a found error (disposal, lost context). */
+
+  private read = (): void => {
+    this.timer = undefined;
+    if (this.gl.isContextLost()) return;
+    const remaining = this.readAfter - performance.now();
+    if (remaining > 0) {
+      this.timer = setTimeout(this.read, remaining);
+      return;
+    }
+    const context = gpuContext(this.gl);
+    for (let i = 0; i < 8; i++) {
+      const code = this.gl.getError();
+      if (code === this.gl.NO_ERROR || code === this.gl.CONTEXT_LOST_WEBGL) break;
+      context.noteUnattributed(code);
+    }
+    const codes = context.takeUnattributed();
+    if (codes.length) this.report(codes);
+  };
+
   cancel(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.found = undefined;
   }
 }

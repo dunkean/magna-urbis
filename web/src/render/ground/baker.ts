@@ -1,44 +1,45 @@
 /**
- * Bakes ground tiles on the GPU straight into the live ground pages (groundLayer.ts), with the same addresses, gutters
- * and planes as the material layout (glsl/planes.glsl). A family is a pass graph (assemble.ts): its world passes draw
- * once per bake context into world textures; per tile, each intermediate pass draws its named outputs into pooled
- * scratch targets of the tile's size and the final pass draws the three planes into the page layers
- * (framebufferTextureLayer, MRT). Every program of a family compiles and links asynchronously
- * (KHR_parallel_shader_compile); the family bakes only once all of them are ready, the layer drawing its stand-ins
- * meanwhile. A tile pass may be skipped by its rule (GroundPass.skip). Every pass draw is timed on the GPU
- * (EXT_disjoint_timer_query_webgl2; work slices run outside the compositor's frame query): results arrive frames later
- * as `ground-bake:pass` and `ground-bake:tile` marks and drive the per-slice tile count; without the extension the
- * count is conservative.
- * Nothing is read back here (the ground layer reads one root plane per revision for the miniature).
+ * Bakes world fields and ground tiles directly into WebGL2 textures. The assembled graph lets intermediate tile
+ * outputs share same-format storage once their last reader has run. The final pass writes the live page's three planes.
  */
-import { assembleFamily, outputSampler, type AssembledPass, type GroundFamily, type GroundOutput, type GroundTargetFormat } from './assemble';
+import { contextGeneration, gpuContext } from '../gpu/context';
+import { GpuStageError } from '../gpu/submission';
+import { checkedRun } from '../gpu/targets';
+import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER } from '../live/contract';
+import { assembleFamily, outputSampler, requiredGroundInputs, type AssembledPass, type GroundFamily, type GroundPass, type GroundTargetFormat } from './assemble';
 import { GroundInputs } from './inputs';
-import type { AnyGroundBakeContext, AnyGroundModule, GroundUniformValue } from './module';
+import type { AnyGroundBakeContext, AnyGroundModule, GroundInput, GroundUniformValue } from './module';
+import { acquireGroundPrograms, setGroundUniform, type GroundProgram, type GroundPrograms } from './programs';
+import { scratchSlots, type ScratchSlot } from './scratch';
+import { checkBatch, GroundStorageError, releaseBakeTexture, type BakeTexture } from './storage';
+import { BakeTargets, colorAttachment, type Attachment, type ScratchTarget } from './targets';
+import { GroundTimer, type GroundBakeDiagnostics } from './timing';
 
-/** The full-target strip every pass draws with (no attributes). */
-export const BAKE_VERTEX = '#version 300 es\nvoid main() {\n  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n  gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n';
+export { BAKE_VERTEX } from './programs';
+export type { GroundBakeDiagnostics, GroundTiming } from './timing';
 
-/**
- * GPU milliseconds a work slice may spend on bakes, moving and at rest, and the tile caps. At rest nothing else competes
- * for the frame, and the ~20 tiles a zoom step uncovers should land in a few frames (compositor: two slices in flight,
- * one per presented frame); moving, a slice stays small enough for the gesture's pace.
- */
+/** Work-slice GPU budgets and conservative counts until timing results are available. */
 const MOVING_MS = 4;
 const REST_MS = 20;
 const MOVING_CAP = 6;
 const REST_CAP = 16;
-/** Tiles per slice before any timing arrives, or without the timer extension. */
 const MOVING_TILES = 2;
 const REST_TILES = 4;
+const INPUT_SLICE_MS = 2;
 
-/** Where a tile lands: three layers of a ground page, plane p at `layer + p * stride`. */
+const ROOT_SIDE = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
+const PLANE_FORMATS = ['rgba8', 'rgba8', 'rgba8'] as const;
+const ORIGIN = [0, 0] as const;
+const WORLD_MIN_SIDE = 256;
+const WORLD_MAX_SIDE = 2048;
+const IDLE_RELEASE_MS = 30_000;
+
 export interface BakeTarget {
   page: WebGLTexture;
   layer: number;
   stride: number;
 }
 
-/** A tile on its tier's pixel grid: origin pixel (x * pixels - gutter, y * pixels - gutter) at level `level`. */
 export interface BakeAddress {
   level: number;
   x: number;
@@ -47,558 +48,488 @@ export interface BakeAddress {
   gutter: number;
 }
 
-interface ActiveUniform {
-  location: WebGLUniformLocation;
-  type: number;
-  size: number;
-}
+export type BakeReadiness = 'ready' | 'compiling' | 'failed';
 
 interface PassProgram {
   pass: AssembledPass;
-  handle: WebGLProgram;
-  unchecked?: { vertex: WebGLShader; fragment: WebGLShader };
-  failed?: boolean;
-  uniforms: Map<string, ActiveUniform>;
-  /** GroundInputs.revision whose values this program holds. */
-  bound: number;
-  /** Drawn once against its real target formats (`warm`). */
-  warmed?: boolean;
+  linked: GroundProgram;
+  skip?: GroundPass['skip'];
+  formats: readonly GroundTargetFormat[];
+  signature: string;
+}
+
+interface TileDraw {
+  program: PassProgram;
+  targets?: readonly Attachment[];
+  reads: ReadonlyMap<string, WebGLTexture>;
+}
+
+interface TilePlan {
+  epoch: number;
+  draws: readonly TileDraw[];
+  scratch: ReadonlySet<ScratchTarget>;
 }
 
 interface FamilyPrograms {
   family: GroundFamily;
   assembled: readonly AssembledPass[];
-  /** The passes started so far (all at once with KHR_parallel_shader_compile, else one per work slice). */
-  passes: PassProgram[];
+  started: PassProgram[];
+  tiles: PassProgram[];
+  world: PassProgram[];
   modules: readonly AnyGroundModule[];
-  state: 'compiling' | 'ready' | 'failed';
-  /** Key of the world fields its world passes draw (their sources): families with the same world passes share them. */
-  world: string;
+  required: ReadonlySet<GroundInput>;
+  scratch: ReadonlyMap<string, ScratchSlot>;
+  plans: Map<number, Map<string, TilePlan>>;
+  views: WeakMap<AnyGroundBakeContext, AnyGroundBakeContext>;
+  state: BakeReadiness;
+  worldLayout: string;
 }
 
-/**
- * The world-space outputs of one set of world passes, shared by every family that declares the same passes. Drawn again
- * only when what those passes read changes (`key`: their active uniforms and sampled textures, the side), so a season or
- * palette change keeps them.
- */
 interface WorldFields {
-  key: string;
-  textures: Map<string, { texture: WebGLTexture; format: GroundTargetFormat; side: number }>;
+  content: string;
+  sides: readonly number[];
+  storage: Map<string, BakeTexture>;
+  attachments: readonly (readonly Attachment[])[];
   uniforms: Record<string, GroundUniformValue>;
-  revision: number;
   used: number;
 }
 
-/** Families, world fields and scratch targets not used for this long give their GPU memory back. */
-const IDLE_RELEASE_MS = 30_000;
-
-/** Texel range of a world output side: large worlds get coarser texels, small ones keep a usable grid. */
-const WORLD_MIN_SIDE = 256;
-const WORLD_MAX_SIDE = 2048;
-
-interface TimerExtension {
-  TIME_ELAPSED_EXT: number;
-  GPU_DISJOINT_EXT: number;
-}
-
-export type BakeReadiness = 'ready' | 'compiling' | 'failed';
-
-/** GPU time of one tile's pass draws as their results arrive; pending -1: dropped (disjoint). */
-interface TimedTile {
-  level: number;
-  x: number;
-  y: number;
-  ms: number;
-  pending: number;
-}
+const NO_TEXTURES: ReadonlyMap<string, WebGLTexture> = new Map();
 
 export class GroundBaker {
   private readonly inputs: GroundInputs;
-  private readonly families = new Map<string, FamilyPrograms>();
-  private readonly parallel: { COMPLETION_STATUS_KHR: number } | null;
-  private readonly timer: TimerExtension | null;
-  private framebuffer?: WebGLFramebuffer;
-  /** Tile intermediates by sampler name, `poolSide` texels a side, with their last use. */
-  private readonly pool = new Map<string, { texture: WebGLTexture; format: GroundTargetFormat; used: number }>();
+  private readonly programCache: GroundPrograms;
+  private readonly targets: BakeTargets;
+  private readonly timer: GroundTimer;
+  private readonly families = new Map<GroundFamily, FamilyPrograms>();
   private readonly worlds = new Map<string, WorldFields>();
-  /** Stable identities of textures for world field keys. */
-  private readonly textureIds = new WeakMap<WebGLTexture, number>();
-  private nextTextureId = 0;
-  private poolSide = 0;
-  /** Programs hold uniforms bound for one (inputs revision, world bake) pair, counted here. */
-  private bindings = 0;
-  private bound?: { inputs: number; world: number };
-  /** Timed pass draws in submission order; `tile` collects a tile's passes into one total. */
-  private readonly queries: { query: WebGLQuery; family: string; pass: string; tile?: TimedTile }[] = [];
-  /** The tile whose passes the next draws time. */
-  private timing?: TimedTile;
-  /** GPU milliseconds per tile, all its passes (moving average); undefined until a tile's results arrive. */
-  private tileMs?: number;
-
-  /** Created before a context loss: every GL object it holds is dead. */
-  get lost(): boolean {
-    return this.generation !== contextGeneration(this.gl);
-  }
+  private readonly identities = new WeakMap<object, number>();
+  private nextIdentity = 0;
   private readonly generation: number;
+  private disposed = false;
+  private binding: object = {};
+  private prepared?: { context: AnyGroundBakeContext; view: AnyGroundBakeContext; programs: FamilyPrograms };
+  private submitted = 0;
+  private boundUnits = 0;
+  private nextReclaim = 0;
+  private budget = 0;
 
-  /** `label` tags this baker's `ground-bake:pass` and `ground-bake:tile` marks (the ground bench uses its own baker). */
   constructor(
     private readonly gl: WebGL2RenderingContext,
-    private readonly label?: string,
+    diagnostics?: GroundBakeDiagnostics,
   ) {
     this.generation = contextGeneration(gl);
+    this.programCache = acquireGroundPrograms(gl, this.generation);
     this.inputs = new GroundInputs(gl);
-    this.parallel = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
-    this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null;
+    this.targets = new BakeTargets(gl);
+    this.timer = new GroundTimer(gl, diagnostics);
+    gl.canvas?.addEventListener?.('webglcontextlost', this.onLoss);
   }
 
-  /** Uploads what changed and advances the programs; never waits for the driver when the parallel extension exists. */
-  prepare(context: AnyGroundBakeContext, family: GroundFamily): BakeReadiness {
-    const state = this.link(family),
-      programs = this.families.get(family.name)!;
+  private readonly onLoss = (): void => this.dispose();
+
+  get lost(): boolean {
+    return this.disposed || this.gl.isContextLost() || this.generation !== contextGeneration(this.gl);
+  }
+
+  /** Compare before and after a work slice to distinguish driver submission from CPU work and polling. */
+  get submissionCount(): number {
+    return this.submitted + this.inputs.submissionCount + this.targets.submissionCount;
+  }
+
+  prepare(context: AnyGroundBakeContext, family: GroundFamily, deadline = performance.now() + INPUT_SLICE_MS): BakeReadiness {
+    const state = this.link(family);
     if (state !== 'ready') return state;
-    // What this family uses stays; what no family used for a while is given back.
-    const now = performance.now(),
-      fields = this.worlds.get(programs.world);
-    if (fields) fields.used = now;
-    for (const pass of programs.assembled)
-      for (const output of pass.outputs) {
-        const held = this.pool.get(outputSampler(output.name));
-        if (held) held.used = now;
-      }
-    this.releaseIdle(now);
-    // Module textures still being fetched: the family is not ready yet, its stand-ins show.
-    if (!this.inputs.update(this.view(context, family), programs.modules)) return 'compiling';
-    this.bakeWorld(this.view(context, family), programs, now);
-    return programs.state;
+    const programs = this.families.get(family)!;
+    const now = performance.now();
+    this.reclaim(programs, now);
+    const current = this.prepared;
+    if (current?.context === context && current.programs === programs) {
+      this.inputs.update(current.view, programs.modules, programs.required, deadline);
+      return 'ready';
+    }
+
+    let view = context;
+    if (family.context) {
+      view = programs.views.get(context) ?? family.context(context);
+      programs.views.set(context, view);
+    }
+    const changed = !this.inputs.matches(view, programs.modules, programs.required);
+    try {
+      if (!this.inputs.update(view, programs.modules, programs.required, deadline)) return 'compiling';
+    } catch (error) {
+      if (error instanceof GpuStageError) throw error;
+      throw new GpuStageError('inputs', 'bake:inputs', String(error), this.generation, undefined, undefined, { cause: error });
+    }
+    // A previous preparation may have uploaded its inputs and then failed in the world pass.
+    this.prepared = undefined;
+    if (changed) this.binding = {};
+    this.bakeWorld(view, programs, now);
+    this.prepared = { context, view, programs };
+    return 'ready';
   }
 
-  /** The context as the family's modules see it (GroundFamily.context), the same object for the same context. */
-  private readonly views = new WeakMap<AnyGroundBakeContext, AnyGroundBakeContext>();
-  private view(context: AnyGroundBakeContext, family: GroundFamily): AnyGroundBakeContext {
-    if (!family.context) return context;
-    let view = this.views.get(context);
-    if (!view) this.views.set(context, (view = family.context(context)));
-    return view;
-  }
-
-  /**
-   * Starts the family's programs (no context needed) and reports whether they have all linked. With
-   * KHR_parallel_shader_compile all start at once and are polled; without it a link check blocks, so one program is
-   * checked and the next started per call (one per work slice).
-   */
+  /** Start all links with KHR_parallel_shader_compile. Without it, start at most one new link per slice. */
   link(family: GroundFamily): BakeReadiness {
+    if (this.lost) return 'failed';
     const programs = this.programs(family);
     if (programs.state !== 'compiling') return programs.state;
-    const { assembled, passes } = programs;
-    if (this.parallel) while (passes.length < assembled.length) passes.push(this.start(assembled[passes.length]));
-    else if (passes.length < assembled.length && (!passes.length || this.settle(passes[passes.length - 1]) === 'done')) {
-      passes.push(this.start(assembled[passes.length]));
-      return 'compiling';
+    const { assembled, started } = programs;
+    const parallel = this.programCache.parallel;
+    if (!parallel && started.length && this.settle(started[started.length - 1]) === 'failed') return (programs.state = 'failed');
+    try {
+      while (started.length < assembled.length) {
+        const pass = assembled[started.length];
+        const formats = pass.final ? PLANE_FORMATS : pass.outputs.map(output => output.format);
+        const linked = this.programCache.start(pass.source, () => this.submitted++);
+        const entry = { pass, linked, formats, signature: formats.join(','), skip: family.passes[pass.index].skip };
+        started.push(entry);
+        (pass.kind === 'world' ? programs.world : programs.tiles).push(entry);
+        if (!parallel && linked.pending) return 'compiling';
+      }
+    } catch (error) {
+      if (!this.lost) console.warn(`Ground bake program ${family.name} could not start`, error);
+      return (programs.state = 'failed');
     }
-    const states = passes.map(p => this.settle(p));
-    programs.state = states.includes('failed') ? 'failed' : passes.length === assembled.length && states.every(state => state === 'done') ? 'ready' : 'compiling';
+    let pending = false;
+    for (const program of started) {
+      const result = this.settle(program);
+      if (result === 'failed') return (programs.state = 'failed');
+      pending ||= result === 'pending';
+    }
+    if (!pending) programs.state = 'ready';
     return programs.state;
   }
 
+  private settle(program: PassProgram): 'done' | 'pending' | 'failed' {
+    return this.programCache.settle(program.linked, `${program.pass.family}/${program.pass.pass}`);
+  }
+
   /**
-   * ANGLE D3D11 and the driver finish a program's pixel shader at its first draw, not at link: up to 1.6 s per pass on
-   * a cold cache (land-ground, land-cover; measured with a first-draw probe), serialised in the GPU process. One linked
-   * pass per call is drawn once against 1x1 targets of its real output formats, as a strip whose vertices 4..6 lie
-   * above the clip volume: the pipeline is completed and no fragment runs. True once every pass is warm.
+   * D3D11 defers part of compilation to the first draw. Prime one pipeline per slice with three vertices outside
+   * the clip volume, using its actual attachment formats and no terrain inputs.
    */
   warm(family: GroundFamily): boolean {
-    const programs = this.families.get(family.name);
-    if (programs?.state !== 'ready') return false;
-    const program = programs.passes.find(p => !p.warmed);
-    if (!program) return true;
-    const started = performance.now();
-    const targets = (program.pass.final ? (['rgba8', 'rgba8', 'rgba8'] as const) : program.pass.outputs.map(o => o.format)).map(format => ({ texture: this.warmTarget(format), layer: -1 }));
-    this.draw(programs, program, targets, 1, 1, [0, 0], 4, 3);
-    this.unbind();
-    program.warmed = true;
-    performance.mark('ground-bake:warm', { detail: { family: family.name, pass: program.pass.pass, cpuMs: performance.now() - started } });
-    return programs.passes.every(p => p.warmed);
+    const programs = this.families.get(family);
+    if (this.lost || programs?.state !== 'ready') return false;
+    const entry = programs.started.find(({ linked, signature }) => !linked.warmed.has(signature));
+    if (!entry) return true;
+    const { linked, signature, formats } = entry;
+    const targets = this.targets.warmSet(signature, formats);
+    const reads = new Map<string, WebGLTexture>();
+    for (const name of entry.pass.samplers) {
+      const uniform = linked.uniforms.get(name);
+      if (uniform) reads.set(name, this.targets.zero(uniform.type === this.gl.UNSIGNED_INT_SAMPLER_2D ? 'rgba32ui' : 'rgba8'));
+    }
+    try {
+      this.drawState(1);
+      this.draw(entry, targets, 1, ORIGIN, reads, undefined, true);
+      linked.warmed.add(signature);
+    } finally {
+      this.end();
+    }
+    return programs.started.every(({ linked, signature }) => linked.warmed.has(signature));
   }
 
-  /** Tiles the next slice may bake. */
   tilesAllowed(moving: boolean): number {
-    this.poll();
-    if (this.tileMs === undefined) return moving ? MOVING_TILES : REST_TILES;
-    return Math.max(1, Math.min(moving ? MOVING_CAP : REST_CAP, Math.floor((moving ? MOVING_MS : REST_MS) / this.tileMs)));
+    this.timer.poll();
+    const ms = this.timer.tileMs;
+    if (ms === undefined) return moving ? MOVING_TILES : REST_TILES;
+    return Math.max(1, Math.min(moving ? MOVING_CAP : REST_CAP, Math.floor((moving ? MOVING_MS : REST_MS) / ms)));
   }
 
-  /** Timed draws whose results have not arrived yet (the ground bench waits for 0). */
   pendingTimings(): number {
-    this.poll();
-    return this.queries.length;
+    return this.timer.poll();
   }
 
-  /** The next `prepare` draws the world passes again even though nothing they read changed (the ground bench times them). */
+  /** Invalidate the content without reallocating its storage, for a diagnostic world bake. */
   forgetWorld(): void {
-    for (const fields of this.worlds.values()) fields.key = '';
+    for (const fields of this.worlds.values()) fields.content = '';
+    this.prepared = undefined;
   }
 
-  /** Starts a batch of bakes in a work slice; `end` leaves the GL state clean for the compositor. */
   begin(): void {
-    this.poll();
+    this.timer.poll();
+    this.timer.startSlice();
   }
 
   end(): void {
-    this.unbind();
-  }
-
-  /** Leaves no framebuffer or bake texture bound for the compositor. */
-  private unbind(): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    for (let unit = 0; unit < 16; unit++) {
+    for (let unit = 0; unit < this.boundUnits; unit++) {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
     gl.activeTexture(gl.TEXTURE0);
+    this.boundUnits = 0;
   }
 
-  /** Bakes one tile of a ready family into the page layers. */
   bake(context: AnyGroundBakeContext, family: GroundFamily, target: BakeTarget, address: BakeAddress): void {
-    const programs = this.families.get(family.name);
-    if (programs?.state !== 'ready') throw new Error(`Ground family '${family.name}' is not ready`);
-    const side = address.pixels + 2 * address.gutter;
-    const metres = Math.fround(context.source.height.width / (2 ** address.level * address.pixels));
-    const pixel = [address.x * address.pixels - address.gutter, address.y * address.pixels - address.gutter] as const;
-    this.timing = this.timer ? { level: address.level, x: address.x, y: address.y, ms: 0, pending: 0 } : undefined;
-    for (const program of programs.passes) {
-      if (program.pass.kind !== 'tile') continue;
-      const targets = program.pass.final ? [0, 1, 2].map(plane => ({ texture: target.page, layer: target.layer + plane * target.stride })) : program.pass.outputs.map(output => ({ texture: this.intermediate(output, side), layer: -1 }));
-      // A skipped pass still leaves allocated targets behind for its readers' samplers.
-      if (programs.family.passes[program.pass.index].skip?.(this.view(context, family), metres)) continue;
-      this.draw(programs, program, targets, side, metres, pixel);
+    const ready = this.prepared;
+    if (this.lost || ready?.context !== context || ready.programs.family !== family) throw new GpuStageError('bake', 'bake:tile', `Ground family '${family.name}' is not prepared`, this.generation);
+    const { programs, view } = ready;
+    const { level, x, y, pixels, gutter } = address;
+    const side = pixels + 2 * gutter;
+    const metres = Math.fround(context.source.height.width / (2 ** level * pixels));
+    const pixel = [x * pixels - gutter, y * pixels - gutter] as const;
+    const root = level === 0 && pixels === MATERIAL_ROOT_PIXELS;
+    const pageTargets = PLANE_FORMATS.map((_, plane) => ({ texture: target.page, layer: target.layer + plane * target.stride }));
+    this.targets.verifyPage(target.page, target.stride, pageTargets);
+    const plan = this.tilePlan(programs, view, metres, side, root);
+    const sample = this.timer.beginTile(family.name, { level, x, y });
+    const world = this.worlds.get(programs.worldLayout);
+    let complete = false;
+    try {
+      this.drawState(side);
+      for (const { program, targets, reads } of plan.draws) this.timedDraw(program, targets ?? pageTargets, metres, pixel, reads, world);
+      complete = true;
+    } finally {
+      this.timer.endTile(sample, complete);
     }
-    this.timing = undefined;
   }
 
-  /** One full-target draw of a pass into its attachments (layer -1: a 2D texture). */
-  private draw(programs: FamilyPrograms, program: PassProgram, targets: readonly { texture: WebGLTexture; layer: number }[], side: number, metres: number, pixel: readonly [number, number], first = 0, count = 4): void {
+  private tilePlan(programs: FamilyPrograms, context: AnyGroundBakeContext, metres: number, side: number, required: boolean): TilePlan {
+    let mask = '';
+    for (const entry of programs.tiles) if (entry.skip?.(context, metres)) mask += `:${entry.pass.index}:`;
+    let variants = programs.plans.get(side);
+    if (!variants) programs.plans.set(side, (variants = new Map()));
+    let plan = variants.get(mask);
+    if (!plan || plan.epoch !== this.targets.scratchEpoch) {
+      const active = programs.tiles.filter(entry => !mask.includes(`:${entry.pass.index}:`));
+      const slots = active.flatMap(({ pass }) => pass.outputs.map(output => programs.scratch.get(outputSampler(output.name))!));
+      if (!required && !this.targets.scratchFits(side, slots)) {
+        this.reclaim(programs, performance.now(), true);
+        if (!this.targets.scratchFits(side, slots)) throw new GroundStorageError(this.gl, 'bake:scratch', 'budget');
+        variants = programs.plans.get(side) ?? new Map();
+        programs.plans.set(side, variants);
+      }
+      plan = this.targets.withScratch(side, required, get => {
+        const bySampler = new Map<string, ScratchTarget>();
+        for (const { pass } of active) {
+          for (const output of pass.outputs) {
+            const name = outputSampler(output.name);
+            bySampler.set(name, get(programs.scratch.get(name)!));
+          }
+        }
+        const draws = active.map(program => {
+          const { pass, linked } = program;
+          const targets = pass.final ? undefined : pass.outputs.map(output => colorAttachment(bySampler.get(outputSampler(output.name))!.storage));
+          const reads = new Map<string, WebGLTexture>();
+          for (const { kind, output } of pass.reads) {
+            const name = outputSampler(output.name);
+            if (kind === 'tile' && linked.uniforms.has(name)) reads.set(name, bySampler.get(name)?.storage.handle ?? this.targets.zero(output.format));
+          }
+          if (targets) this.targets.verifyScratch(targets);
+          return { program, targets, reads };
+        });
+        return { epoch: this.targets.scratchEpoch, draws, scratch: new Set(bySampler.values()) };
+      });
+      variants.set(mask, plan);
+    }
+    const now = performance.now();
+    for (const target of plan.scratch) target.used = now;
+    return plan;
+  }
+
+  private drawState(side: number): void {
     const gl = this.gl;
-    this.framebuffer ??= gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.viewport(0, 0, side, side);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.STENCIL_TEST);
     gl.colorMask(true, true, true, true);
     gl.bindVertexArray(null);
-    const attachments: number[] = [];
-    for (const [i, { texture, layer }] of targets.entries()) {
-      if (layer < 0) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0);
-      else gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, texture, 0, layer);
-      attachments.push(gl.COLOR_ATTACHMENT0 + i);
-    }
-    gl.drawBuffers(attachments);
-    gl.viewport(0, 0, side, side);
-    gl.useProgram(program.handle);
-    const binding = this.bindingOf(programs);
-    if (program.bound !== binding) {
-      for (const [name, value] of Object.entries(this.inputs.uniforms())) this.uniform(program, name, value);
-      for (const [name, value] of Object.entries(this.worlds.get(programs.world)?.uniforms ?? {})) this.uniform(program, name, value);
-      program.pass.samplers.forEach((name, unit) => {
-        const sampler = program.uniforms.get(name);
-        if (sampler) gl.uniform1i(sampler.location, unit);
-      });
-      program.bound = binding;
-    }
-    this.uniform(program, 'uBakeMetres', metres);
-    const at = program.uniforms.get('uBakePixel');
-    if (at) gl.uniform2i(at.location, pixel[0], pixel[1]);
-    program.pass.samplers.forEach((name, unit) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      // A sampler the compiler dropped gets nothing: it may name a target this very draw writes.
-      gl.bindTexture(gl.TEXTURE_2D, program.uniforms.has(name) ? (this.worlds.get(programs.world)?.textures.get(name)?.texture ?? this.pool.get(name)?.texture ?? this.inputs.texture(name) ?? null) : null);
-    });
-    const query = this.timer ? gl.createQuery() : null;
-    if (query) gl.beginQuery(this.timer!.TIME_ELAPSED_EXT, query);
-    gl.drawArrays(gl.TRIANGLE_STRIP, first, count);
-    if (query) {
-      gl.endQuery(this.timer!.TIME_ELAPSED_EXT);
-      if (this.timing) this.timing.pending++;
-      this.queries.push({ query, family: programs.family.name, pass: program.pass.pass, tile: this.timing });
-    }
-    // Detach so no target stays attached while the compositor or a later pass samples it.
-    for (let i = 0; i < targets.length; i++) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, null, 0);
   }
 
-  private bindingOf(programs: FamilyPrograms): number {
-    const world = this.worlds.get(programs.world)?.revision ?? -1;
-    if (this.bound?.inputs !== this.inputs.revision || this.bound.world !== world) {
-      this.bound = { inputs: this.inputs.revision, world };
-      this.bindings++;
+  private timedDraw(entry: PassProgram, targets: readonly Attachment[], metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world: WorldFields | undefined): void {
+    if (!this.timer.detailed) return this.draw(entry, targets, metres, pixel, reads, world);
+    const sample = this.timer.beginPass(entry.pass.family, entry.pass.pass);
+    let complete = false;
+    try {
+      this.draw(entry, targets, metres, pixel, reads, world);
+      complete = true;
+    } finally {
+      this.timer.end(sample, complete);
     }
-    return this.bindings;
   }
 
-  /** What the family's world passes read: their active uniforms (bar the per-draw ones) and sampled textures. */
-  private worldKey(programs: FamilyPrograms, sides: readonly number[]): string {
-    const values = this.inputs.uniforms();
-    const parts: unknown[] = [sides];
-    for (const program of programs.passes) {
-      if (program.pass.kind !== 'world') continue;
-      for (const name of program.uniforms.keys()) {
-        if (name === 'uBakeMetres' || name === 'uBakePixel' || name.endsWith('Rect')) continue;
-        if (program.pass.samplers.includes(name)) {
-          const texture = this.inputs.texture(name);
-          if (texture && !this.textureIds.has(texture)) this.textureIds.set(texture, ++this.nextTextureId);
-          parts.push(name, texture ? this.textureIds.get(texture) : 0);
-        } else parts.push(name, values[name]);
+  private draw(entry: PassProgram, targets: readonly Attachment[], metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world?: WorldFields, warm = false): void {
+    const gl = this.gl;
+    const { pass, linked } = entry;
+    this.targets.bind(targets);
+    try {
+      gl.useProgram(linked.handle);
+      if (warm || linked.bound !== this.binding) {
+        if (!warm) {
+          for (const [name, value] of Object.entries(this.inputs.uniforms())) setGroundUniform(gl, linked, name, value);
+          if (world) for (const [name, value] of Object.entries(world.uniforms)) setGroundUniform(gl, linked, name, value);
+        }
+        for (const [unit, name] of pass.samplers.entries()) {
+          const sampler = linked.uniforms.get(name);
+          if (sampler) gl.uniform1i(sampler.location, unit);
+        }
+        linked.bound = warm ? undefined : this.binding;
       }
+      const metresAt = linked.uniforms.get('uBakeMetres');
+      if (metresAt) gl.uniform1f(metresAt.location, metres);
+      const pixelAt = linked.uniforms.get('uBakePixel');
+      if (pixelAt) gl.uniform2i(pixelAt.location, pixel[0], pixel[1]);
+      this.boundUnits = Math.max(this.boundUnits, pass.samplers.length);
+      for (const [unit, name] of pass.samplers.entries()) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        const texture = linked.uniforms.has(name) ? (reads.get(name) ?? world?.storage.get(name)?.handle ?? (warm ? undefined : this.inputs.texture(name))) : undefined;
+        gl.bindTexture(gl.TEXTURE_2D, texture ?? null);
+      }
+      gl.drawArrays(gl.TRIANGLE_STRIP, warm ? 4 : 0, warm ? 3 : 4);
+      this.submitted++;
+    } finally {
+      this.targets.detach(targets.length);
     }
-    return JSON.stringify(parts);
   }
 
-  /** Draws the family's world passes over the height rectangle when what they read changed, into reused textures. */
+  private identity(value: object): number {
+    let id = this.identities.get(value);
+    if (id === undefined) this.identities.set(value, (id = ++this.nextIdentity));
+    return id;
+  }
+
   private bakeWorld(context: AnyGroundBakeContext, programs: FamilyPrograms, now: number): void {
-    const gl = this.gl,
-      { x, y, width, n } = context.source.height;
-    const worldPasses = programs.passes.filter(program => program.pass.kind === 'world');
-    if (!worldPasses.length) return;
-    const sides = worldPasses.map(program => {
-      const declared = programs.family.passes[program.pass.index];
+    if (!programs.world.length) return;
+    const { x, y, width, n } = context.source.height;
+    const rect = [Math.fround(x), Math.fround(y), Math.fround(width), 0];
+    const sides = programs.world.map(({ pass }) => {
+      const declared = programs.family.passes[pass.index];
       return Math.max(WORLD_MIN_SIDE, Math.min(declared.maxSide ?? WORLD_MAX_SIDE, Math.ceil(width / (declared.metres ?? width / n))));
     });
-    const rect = [Math.fround(x), Math.fround(y), Math.fround(width), 0];
-    const key = this.worldKey(programs, sides) + JSON.stringify(rect);
-    let fields = this.worlds.get(programs.world);
-    if (!fields) this.worlds.set(programs.world, (fields = { key: '', textures: new Map(), uniforms: {}, revision: 0, used: now }));
+    const values = this.inputs.uniforms();
+    const parts: unknown[] = [this.identity(context.source.height), rect, sides];
+    for (const { pass, linked } of programs.world) {
+      for (const name of linked.uniforms.keys()) {
+        if (name === 'uBakeMetres' || name === 'uBakePixel') continue;
+        const texture = pass.samplers.includes(name) ? this.inputs.texture(name) : undefined;
+        parts.push(name, texture ? this.identity(texture) : values[name]);
+      }
+    }
+    const content = JSON.stringify(parts);
+    const previous = this.worlds.get(programs.worldLayout);
+    if (previous?.content === content) {
+      previous.used = now;
+      return;
+    }
+    const reuse = !!previous && sides.every((side, i) => previous.sides[i] === side);
+    const fields: WorldFields = reuse ? previous : { content: '', sides, storage: new Map(), attachments: [], uniforms: {}, used: now };
+    fields.content = '';
     fields.used = now;
-    if (fields.key === key) return;
-    for (const [index, program] of worldPasses.entries()) {
-      const declared = programs.family.passes[program.pass.index],
-        side = sides[index];
-      fields.uniforms[`u${declared.name[0].toUpperCase()}${declared.name.slice(1)}Rect`] = rect;
-      const targets = program.pass.outputs.map(output => {
-        const name = outputSampler(output.name);
-        let held = fields.textures.get(name);
-        if (!held || held.side !== side || held.format !== output.format) {
-          if (held) gl.deleteTexture(held.texture);
-          held = { texture: this.target(output.format, side), format: output.format, side };
-          fields.textures.set(name, held);
+    try {
+      if (!reuse) {
+        fields.attachments = programs.world.map(({ pass }, index) => {
+          const targets = pass.outputs.map(output => {
+            const texture = this.targets.create('bake:world', output.format, sides[index]);
+            fields.storage.set(outputSampler(output.name), texture);
+            return colorAttachment(texture);
+          });
+          this.targets.verify(targets, 'bake:world');
+          return targets;
+        });
+      }
+      for (const { pass } of programs.world) {
+        fields.uniforms[`${outputSampler(pass.pass)}Rect`] = rect;
+        for (const output of pass.outputs) fields.uniforms[`${outputSampler(output.name)}Rect`] = rect;
+      }
+      this.binding = {};
+      const code = checkedRun(this.gl, () => {
+        for (const [index, program] of programs.world.entries()) {
+          const side = sides[index];
+          this.drawState(side);
+          this.timedDraw(program, fields.attachments[index], Math.fround(width / side), ORIGIN, NO_TEXTURES, fields);
         }
-        fields.uniforms[`${name}Rect`] = rect;
-        return { texture: held.texture, layer: -1 };
       });
-      // A new revision per world pass: a later world pass re-binds to see the rectangles written before it.
-      fields.revision++;
-      this.draw(programs, program, targets, side, Math.fround(width / side), [0, 0]);
+      checkBatch(this.gl, 'bake:world', 'bake', code);
+      fields.content = content;
+      this.worlds.set(programs.worldLayout, fields);
+      if (previous && !reuse) this.releaseWorld(previous);
+    } catch (error) {
+      if (!reuse) this.releaseWorld(fields);
+      throw error;
+    } finally {
+      this.end();
     }
-    fields.key = key;
-    this.unbind();
-    performance.mark('ground-bake:world', { detail: { family: programs.family.name, outputs: fields.textures.size, sides } });
   }
 
-  /** Gives back the world fields and scratch targets nothing used for IDLE_RELEASE_MS. Programs stay linked. */
-  private releaseIdle(now: number): void {
-    const gl = this.gl;
+  private releaseWorld(fields: WorldFields): void {
+    for (const texture of fields.storage.values()) releaseBakeTexture(this.gl, texture);
+  }
+
+  private reclaim(programs: FamilyPrograms, now: number, force = false): void {
+    const ledger = gpuContext(this.gl).ledger;
+    if (!force && now < this.nextReclaim && this.budget === ledger.limit) return;
+    this.nextReclaim = now + 1000;
+    this.budget = ledger.limit;
+    const over = ledger.used() > ledger.limit;
+    const pressure = force || over;
+    this.inputs.reclaim(now, pressure);
     for (const [key, fields] of this.worlds) {
-      if (now - fields.used < IDLE_RELEASE_MS) continue;
-      for (const { texture } of fields.textures.values()) gl.deleteTexture(texture);
-      this.worlds.delete(key);
+      if (key === programs.worldLayout) fields.used = now;
+      else if (pressure || now - fields.used >= IDLE_RELEASE_MS) {
+        this.releaseWorld(fields);
+        this.worlds.delete(key);
+        if (this.prepared?.programs.worldLayout === key) this.prepared = undefined;
+      }
     }
-    for (const [name, held] of this.pool) {
-      if (now - held.used < IDLE_RELEASE_MS) continue;
-      gl.deleteTexture(held.texture);
-      this.pool.delete(name);
-    }
-  }
-
-  /** The 1x1 targets of the warm-up draws, deleted with the baker. */
-  private readonly warmTargets: WebGLTexture[] = [];
-  private warmTarget(format: GroundTargetFormat): WebGLTexture {
-    const texture = this.target(format, 1);
-    this.warmTargets.push(texture);
-    return texture;
-  }
-
-  /** Every target is read with texelFetch (world fields with a manual bilinear, modules/world.glsl). */
-  private target(format: GroundTargetFormat, side: number): WebGLTexture {
-    const gl = this.gl,
-      texture = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format === 'rgba8' ? gl.RGBA8 : format === 'rg32ui' ? gl.RG32UI : gl.RGBA32UI, side, side);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    return texture;
-  }
-
-  /** The pooled scratch target of a tile output, sized to the largest tile side seen. */
-  private intermediate(output: GroundOutput, side: number): WebGLTexture {
-    if (side > this.poolSide) {
-      for (const { texture } of this.pool.values()) this.gl.deleteTexture(texture);
-      this.pool.clear();
-      this.poolSide = side;
-    }
-    const name = outputSampler(output.name);
-    let held = this.pool.get(name);
-    if (!held || held.format !== output.format) {
-      if (held) this.gl.deleteTexture(held.texture);
-      held = { texture: this.target(output.format, this.poolSide), format: output.format, used: 0 };
-      this.pool.set(name, held);
-    }
-    held.used = performance.now();
-    return held.texture;
-  }
-
-  dispose(): void {
-    const gl = this.gl;
-    if (!gl.isContextLost()) {
-      for (const { passes } of this.families.values()) for (const p of passes) if (!p.failed) gl.deleteProgram(p.handle);
-      if (this.framebuffer) gl.deleteFramebuffer(this.framebuffer);
-      for (const { texture } of this.pool.values()) gl.deleteTexture(texture);
-      for (const texture of this.warmTargets) gl.deleteTexture(texture);
-      for (const fields of this.worlds.values()) for (const { texture } of fields.textures.values()) gl.deleteTexture(texture);
-      for (const { query } of this.queries) gl.deleteQuery(query);
-    }
-    this.families.clear();
-    this.worlds.clear();
-    this.pool.clear();
-    this.inputs.dispose();
-    this.queries.length = 0;
+    const active = new Set<ScratchTarget>();
+    for (const plans of programs.plans.values()) for (const plan of plans.values()) for (const target of plan.scratch) active.add(target);
+    const epoch = this.targets.scratchEpoch;
+    this.targets.reclaim(now, over, pressure, ROOT_SIDE, active);
+    if (this.targets.scratchEpoch !== epoch) for (const family of this.families.values()) family.plans.clear();
   }
 
   private programs(family: GroundFamily): FamilyPrograms {
-    let programs = this.families.get(family.name);
+    let programs = this.families.get(family);
     if (programs) return programs;
     const assembled = assembleFamily(family);
-    const world = assembled.filter(pass => pass.kind === 'world').map(pass => pass.source).join('\n');
-    programs = { family, assembled, passes: [], modules: [...new Set(assembled.flatMap(pass => pass.modules))], state: 'compiling', world };
-    this.families.set(family.name, programs);
+    const worldLayout = JSON.stringify(assembled.filter(pass => pass.kind === 'world').map(pass => [pass.source, pass.pass, family.passes[pass.index].metres, family.passes[pass.index].maxSide]));
+    programs = {
+      family,
+      assembled,
+      started: [],
+      tiles: [],
+      world: [],
+      required: requiredGroundInputs(assembled),
+      modules: [...new Set(assembled.flatMap(pass => pass.modules))],
+      scratch: scratchSlots(assembled),
+      plans: new Map(),
+      views: new WeakMap(),
+      state: 'compiling',
+      worldLayout,
+    };
+    this.families.set(family, programs);
     return programs;
   }
 
-  /** Compile and link started, nothing read back. */
-  private start(pass: AssembledPass): PassProgram {
-    const gl = this.gl;
-    const vertex = gl.createShader(gl.VERTEX_SHADER)!,
-      fragment = gl.createShader(gl.FRAGMENT_SHADER)!,
-      handle = gl.createProgram()!;
-    gl.shaderSource(vertex, BAKE_VERTEX);
-    gl.compileShader(vertex);
-    gl.shaderSource(fragment, pass.source);
-    gl.compileShader(fragment);
-    gl.attachShader(handle, vertex);
-    gl.attachShader(handle, fragment);
-    gl.linkProgram(handle);
-    performance.mark('ground-bake:program-start', { detail: { family: pass.family, pass: pass.pass, bytes: pass.strippedBytes } });
-    return { pass, handle, unchecked: { vertex, fragment }, uniforms: new Map(), bound: -1 };
-  }
-
-  /** 'done' once linked and its uniforms read; 'pending' while the driver still works (parallel extension only). */
-  private settle(program: PassProgram): 'done' | 'pending' | 'failed' {
-    const gl = this.gl,
-      held = program.unchecked;
-    if (!held) return program.failed ? 'failed' : 'done';
-    if (this.parallel && !gl.getProgramParameter(program.handle, this.parallel.COMPLETION_STATUS_KHR)) return 'pending';
-    program.unchecked = undefined;
-    const linked = !!gl.getProgramParameter(program.handle, gl.LINK_STATUS);
-    const log = linked ? '' : gl.getShaderInfoLog(held.fragment) || gl.getProgramInfoLog(program.handle) || 'unknown';
-    gl.deleteShader(held.vertex);
-    gl.deleteShader(held.fragment);
-    performance.mark('ground-bake:program-done', { detail: { family: program.pass.family, pass: program.pass.pass, linked } });
-    if (!linked) {
-      if (!gl.isContextLost()) console.warn(`Ground bake program ${program.pass.family}/${program.pass.pass} failed`, log);
-      gl.deleteProgram(program.handle);
-      program.failed = true;
-      return 'failed';
-    }
-    const count = Number(gl.getProgramParameter(program.handle, gl.ACTIVE_UNIFORMS)) || 0;
-    for (let i = 0; i < count; i++) {
-      const info = gl.getActiveUniform(program.handle, i);
-      const location = info && gl.getUniformLocation(program.handle, info.name);
-      if (info && location) program.uniforms.set(info.name.replace(/\[0\]$/, ''), { location, type: info.type, size: info.size });
-    }
-    return 'done';
-  }
-
-  /** Sets a uniform by its declared GLSL type; names the program does not use are skipped. */
-  private uniform(program: PassProgram, name: string, value: GroundUniformValue): void {
-    const active = program.uniforms.get(name);
-    if (!active) return;
-    const gl = this.gl,
-      v = typeof value === 'number' ? [value] : [...value],
-      at = active.location;
-    switch (active.type) {
-      case gl.FLOAT:
-        return gl.uniform1fv(at, v);
-      case gl.FLOAT_VEC2:
-        return gl.uniform2fv(at, v);
-      case gl.FLOAT_VEC3:
-        return gl.uniform3fv(at, v);
-      case gl.FLOAT_VEC4:
-        return gl.uniform4fv(at, v);
-      case gl.INT:
-      case gl.BOOL:
-        return gl.uniform1iv(at, v);
-      case gl.INT_VEC2:
-      case gl.BOOL_VEC2:
-        return gl.uniform2iv(at, v);
-      case gl.INT_VEC3:
-      case gl.BOOL_VEC3:
-        return gl.uniform3iv(at, v);
-      case gl.INT_VEC4:
-      case gl.BOOL_VEC4:
-        return gl.uniform4iv(at, v);
-      case gl.UNSIGNED_INT:
-        return gl.uniform1uiv(at, v);
-      case gl.UNSIGNED_INT_VEC4:
-        return gl.uniform4uiv(at, v);
-      case gl.FLOAT_MAT3:
-        return gl.uniformMatrix3fv(at, false, v);
-      case gl.FLOAT_MAT4:
-        return gl.uniformMatrix4fv(at, false, v);
-    }
-  }
-
-  /** Arrived pass timings become marks; a tile whose passes have all arrived feeds the per-tile average. A disjoint
-   * period drops the results it spoiled. */
-  private poll(): void {
-    const gl = this.gl;
-    if (!this.timer) return;
-    const disjoint = !!gl.getParameter(this.timer.GPU_DISJOINT_EXT);
-    while (this.queries.length && gl.getQueryParameter(this.queries[0].query, gl.QUERY_RESULT_AVAILABLE)) {
-      const { query, family, pass, tile } = this.queries.shift()!;
-      const ms = Number(gl.getQueryParameter(query, gl.QUERY_RESULT)) / 1e6;
-      gl.deleteQuery(query);
-      if (disjoint) {
-        if (tile) tile.pending = -1;
-        continue;
-      }
-      performance.mark('ground-bake:pass', { detail: { family, pass, ms, ...(tile && { level: tile.level, x: tile.x, y: tile.y }), ...(this.label && { baker: this.label }) } });
-      if (!tile || tile.pending < 0) continue;
-      tile.ms += ms;
-      if (--tile.pending) continue;
-      performance.mark('ground-bake:tile', { detail: { family, level: tile.level, x: tile.x, y: tile.y, ms: tile.ms, ...(this.label && { baker: this.label }) } });
-      this.tileMs = this.tileMs === undefined ? tile.ms : this.tileMs * 0.7 + tile.ms * 0.3;
-    }
+  dispose(): void {
+    if (this.disposed) return;
+    const lost = this.lost;
+    this.disposed = true;
+    this.gl.canvas?.removeEventListener?.('webglcontextlost', this.onLoss);
+    this.programCache.release(lost);
+    this.targets.dispose(lost);
+    this.timer.dispose(lost);
+    this.inputs.dispose();
+    for (const fields of this.worlds.values()) this.releaseWorld(fields);
+    this.worlds.clear();
+    this.families.clear();
+    this.prepared = undefined;
   }
 }
 
-/** Context losses seen per context, counted by `contextlost` on its canvas. */
-const losses = new WeakMap<WebGL2RenderingContext, { count: number }>();
-function contextGeneration(gl: WebGL2RenderingContext): number {
-  let held = losses.get(gl);
-  if (!held) {
-    const counter = { count: 0 };
-    losses.set(gl, (held = counter));
-    (gl.canvas as HTMLCanvasElement | OffscreenCanvas).addEventListener('webglcontextlost', () => counter.count++);
-  }
-  return held.count;
-}
-
-/** One baker per context: its linked, warmed programs and world textures serve every ground layer made on it. A lost
- * context takes it along (WeakMap) and a restored one starts a new baker. */
+/** Live ground layers on the same context share the baker across looks. */
 const bakers = new WeakMap<WebGL2RenderingContext, GroundBaker>();
 export function groundBaker(gl: WebGL2RenderingContext): GroundBaker {
   let baker = bakers.get(gl);
-  if (!baker || baker.lost) bakers.set(gl, (baker = new GroundBaker(gl)));
+  if (!baker || baker.lost) {
+    baker?.dispose();
+    bakers.set(gl, (baker = new GroundBaker(gl)));
+  }
   return baker;
 }

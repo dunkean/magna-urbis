@@ -1,0 +1,165 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { captureContext } from './render.compositorFixture';
+import { gpuContext } from '../src/render/gpu/context';
+import { IdleErrorRead } from '../src/render/gpu/glErrors';
+import { createLiveRasterizer, vectorSubmission } from '../src/render/gpu/liveRasterizer';
+import { Program } from '../src/render/gpu/program';
+import { createGpuTimer } from '../src/render/live/gpuTimer';
+import { createIsolatedGroup } from '../src/render/live/isolatedGroup';
+import { createRasterQuad } from '../src/render/live/rasterQuad';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it('checks real-size attachments after a smaller target and releases an incomplete candidate', () => {
+  const { gl, calls } = captureContext();
+  const group = createIsolatedGroup(gl, 'compositor:isolated');
+  const ledger = gpuContext(gl).ledger;
+  const small = group.ensure(4, 4, 4);
+  expect(small?.samples).toBe(4);
+  expect(ledger.used()).toBe(4 * 4 * 36);
+  expect(calls.checkFramebufferStatus).toHaveBeenCalledTimes(2);
+
+  calls.checkFramebufferStatus.mockReturnValueOnce(gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT);
+  expect(group.ensure(3840, 2160, 4)).toBeUndefined();
+  expect(calls.checkFramebufferStatus).toHaveBeenCalledTimes(3);
+  expect(ledger.used()).toBe(4 * 4 * 36);
+  expect(ledger.stats().peak).toBe((4 * 4 + 3840 * 2160) * 36);
+  expect(calls.deleteFramebuffer).toHaveBeenCalledTimes(2);
+  expect(calls.deleteRenderbuffer).toHaveBeenCalledTimes(2);
+  expect(calls.deleteTexture).toHaveBeenCalledTimes(1);
+
+  const fallback = group.ensure(3840, 2160);
+  expect(fallback?.samples).toBe(1);
+  expect(fallback?.fbo).toBe(fallback?.resolve);
+  expect(ledger.used()).toBe(3840 * 2160 * 8);
+  expect(group.ensure(3840, 2160, 4)).toBeUndefined();
+  expect(group.ensure(3840, 2160)).toBe(fallback);
+  expect(calls.checkFramebufferStatus).toHaveBeenCalledTimes(4);
+  group.drop();
+  expect(ledger.used()).toBe(0);
+});
+
+it.each(['null texture', 'storage OOM'])('unwinds a partially allocated group after %s', mode => {
+  const { gl, calls } = captureContext();
+  const group = createIsolatedGroup(gl, 'compositor:isolated');
+  if (mode === 'null texture') calls.createTexture.mockReturnValueOnce(null);
+  else calls.texStorage2D.mockImplementationOnce(() => calls.getError.mockReturnValueOnce(gl.OUT_OF_MEMORY));
+  expect(group.ensure(900, 600, 4)).toBeUndefined();
+  expect(gpuContext(gl).ledger.used()).toBe(0);
+  expect(calls.deleteRenderbuffer).toHaveBeenCalledTimes(2);
+  expect(calls.deleteTexture).toHaveBeenCalledTimes(mode === 'storage OOM' ? 1 : 0);
+  expect(calls.createFramebuffer).not.toHaveBeenCalled();
+});
+
+it('keeps new multisample storage within the budget before choosing a single-sample target', () => {
+  const { gl, calls } = captureContext();
+  const { ledger } = gpuContext(gl);
+  const group = createIsolatedGroup(gl, 'compositor:isolated');
+  ledger.limit = 512 * 512 * 8;
+  expect(group.ensure(512, 512, 4)).toBeUndefined();
+  expect(calls.createRenderbuffer).not.toHaveBeenCalled();
+  expect(group.ensure(512, 512)?.samples).toBe(1);
+  expect(ledger.stats()).toMatchObject({ used: ledger.limit, over: 0 });
+  group.drop();
+});
+
+it('reports idle errors for the shared context after the last submission', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const { gl, calls } = captureContext();
+  const report = vi.fn();
+  const reader = new IdleErrorRead(gl, report);
+  gpuContext(gl).noteUnattributed(gl.OUT_OF_MEMORY);
+  calls.getError.mockReturnValueOnce(gl.INVALID_OPERATION);
+  reader.schedule();
+  vi.advanceTimersByTime(1400);
+  reader.schedule();
+  vi.advanceTimersByTime(100);
+  expect(calls.getError).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1400);
+  expect(report.mock.calls).toEqual([[[gl.OUT_OF_MEMORY, gl.INVALID_OPERATION]]]);
+  reader.schedule();
+  reader.cancel();
+  vi.advanceTimersByTime(1500);
+  expect(report).toHaveBeenCalledOnce();
+});
+
+it('drops unavailable frame queries across another owner’s disjoint and bounds outstanding queries', () => {
+  const { gl, calls } = captureContext();
+  const ext = { TIME_ELAPSED_EXT: 101, GPU_DISJOINT_EXT: 102 };
+  calls.getExtension.mockReturnValue(ext);
+  let disjoint = false;
+  calls.getParameter.mockImplementation(() => {
+    const value = disjoint;
+    disjoint = false;
+    return value;
+  });
+  const record = vi.fn();
+  const timer = createGpuTimer(gl, record);
+  timer.begin();
+  timer.end();
+  const old = calls.beginQuery.mock.calls[0][1] as WebGLQuery;
+  disjoint = true;
+  gpuContext(gl).timer.current();
+  timer.begin();
+  timer.end();
+  expect(calls.deleteQuery.mock.calls).toEqual([[old]]);
+
+  for (let i = 0; i < 10; i++) {
+    timer.begin();
+    timer.end();
+  }
+  expect(calls.createQuery).toHaveBeenCalledTimes(5);
+  expect(record).not.toHaveBeenCalled();
+  calls.getQueryParameter.mockImplementation((_query, key) => (key === gl.QUERY_RESULT_AVAILABLE ? true : 3e6));
+  timer.begin();
+  timer.end();
+  expect(record.mock.calls).toEqual([[3], [3], [3], [3]]);
+  timer.dispose();
+  expect(calls.deleteQuery).toHaveBeenCalledTimes(5);
+});
+
+it('releases pending vector shaders with their program, idempotently', () => {
+  const { gl, calls } = captureContext();
+  const program = Program.start(gl, 'fan', { submitted: 0 });
+  expect(program.ready).toBe(false);
+  program.dispose();
+  program.dispose();
+  expect(calls.deleteShader).toHaveBeenCalledTimes(2);
+  expect(calls.deleteProgram.mock.calls).toEqual([[program.handle]]);
+  expect(calls.getProgramParameter).not.toHaveBeenCalled();
+});
+
+it('counts live vector compile submissions without counting the pending-program poll', () => {
+  const { gl, calls } = captureContext();
+  calls.getExtension.mockReturnValue({ COMPLETION_STATUS_KHR: 101 });
+  const raster = createLiveRasterizer(gl)!;
+  expect(raster.warm()).toBe(false);
+  const submitted = vectorSubmission(gl);
+  expect(submitted).toBeGreaterThan(0);
+  expect(raster.warm()).toBe(false);
+  expect(vectorSubmission(gl)).toBe(submitted);
+  raster.dispose();
+  expect(calls.deleteShader).toHaveBeenCalledTimes(2 * submitted);
+  expect(calls.deleteProgram).toHaveBeenCalledTimes(submitted);
+});
+
+it('releases every unowned quad object if the VAO allocation fails', () => {
+  const { gl, calls } = captureContext();
+  calls.createVertexArray.mockReturnValueOnce(null);
+  expect(createRasterQuad(gl)).toBeUndefined();
+  expect(calls.deleteShader).toHaveBeenCalledTimes(2);
+  expect(calls.deleteProgram).toHaveBeenCalledOnce();
+  expect(calls.deleteVertexArray).not.toHaveBeenCalled();
+});
+
+it('declares highp sampling coordinates in both quad stages', () => {
+  const { gl, calls } = captureContext();
+  const quad = createRasterQuad(gl);
+  expect(quad).toBeDefined();
+  expect(calls.shaderSource).toHaveBeenNthCalledWith(1, expect.anything(), expect.stringContaining('out highp vec2 vUv'));
+  expect(calls.shaderSource).toHaveBeenNthCalledWith(2, expect.anything(), expect.stringContaining('in highp vec2 vUv'));
+  quad!.dispose();
+});

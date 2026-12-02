@@ -90,6 +90,45 @@ export class TilePyramid {
   get size(): number {
     return this.tiles.size;
   }
+
+  /** Resizes between bakes. The old locations stay published until the new storage has their contents. */
+  resize(capacity: number, copy: (slots: readonly number[]) => boolean): boolean {
+    const shrinking = capacity < this.capacity;
+    const retained = [...this.tiles.values()];
+    if (shrinking) {
+      retained.sort((a, b) => Number(b.tier < this.coarseTiers) - Number(a.tier < this.coarseTiers) || b.used - a.used || a.tier - b.tier);
+      retained.length = Math.min(retained.length, capacity - 1);
+    }
+    // The array index is the new slot; a hole on growth keeps the old slot numbers intact.
+    const slots = new Array<number>(shrinking ? retained.length : this.capacity).fill(-1);
+    for (let i = 0; i < retained.length; i++) slots[shrinking ? i : retained[i].slot] = retained[i].slot;
+    if (!copy(slots)) return false;
+    this.capacity = capacity;
+    this.free.length = 0;
+    for (let slot = capacity - 1; slot >= 0; slot--) if ((slots[slot] ?? -1) < 0) this.free.push(slot);
+    if (shrinking) {
+      this.tiles.clear();
+      for (let i = 0; i < retained.length; i++) {
+        const tile = retained[i];
+        tile.slot = i;
+        this.tiles.set(tileKey(tile.tier, tile.ix, tile.iy), tile);
+      }
+      this.revision++;
+    }
+    return true;
+  }
+
+  /** By the time the table fills, the coarsest tiles, visible stand-ins and distinct requests need room together. */
+  requestedCapacity(finest: number): number {
+    const keys = new Set<number>();
+    for (let tier = 0; tier < this.coarseTiers && tier <= finest; tier++) {
+      const n = 2 ** tier;
+      for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) keys.add(tileKey(tier, ix, iy));
+    }
+    for (const [key, tile] of this.tiles) if (tile.used === this.stamp) keys.add(key);
+    for (let i = 0; i < this.wantedCount; i++) keys.add(tileKey(this.wantedTier[i], this.wantedX[i], this.wantedY[i]));
+    return keys.size + 1;
+  }
   /** Every tile baked so far shows a previous content. */
   stale(): void {
     this.generation++;
@@ -152,7 +191,11 @@ export class TilePyramid {
     let nearest = -1;
     for (let i = 0; i < this.wantedCount; i++) if ((nearest < 0 || this.wantedPriority[i] < this.wantedPriority[nearest]) && this.needs(this.wantedTier[i], this.wantedX[i], this.wantedY[i])) nearest = i;
     if (nearest >= 0) return this.found(this.wantedTier[nearest], this.wantedX[nearest], this.wantedY[nearest]);
-    for (let tier = 1; tier < this.coarseTiers && tier <= finest; tier++) {
+    return this.nextCoarse(finest);
+  }
+  /** The permanent coverage gets the first use of a coarse-only atlas. */
+  nextCoarse(finest: number): boolean {
+    for (let tier = 0; tier < this.coarseTiers && tier <= finest; tier++) {
       const n = 2 ** tier;
       for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) if (this.needs(tier, ix, iy)) return this.found(tier, ix, iy);
     }

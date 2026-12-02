@@ -27,6 +27,8 @@ import { NightLamps } from './nightLamps';
 import { FarRasters } from './farRasters';
 import type { LiveCityLayer, LiveCityTowns } from './contract';
 import { countWork } from '../../workCount';
+import { GpuStageError, type GpuStage } from '../../gpu/submission';
+import { contextGeneration } from '../../gpu/context';
 
 interface Look {
   appearance: ResolvedAppearance;
@@ -86,8 +88,10 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     /** A retargeted scene is being packed or uploaded over the drawn one. */
     coming = false;
   let renderer: CityGlSharedRenderer | undefined,
-    broken = false,
     disposed = false;
+  /** Why the towns cannot be shown (`failure`): readiness and capture reject on it rather than complete a map without
+   * them. Cleared by new towns (`retarget`) and by a new context (`contextLost`), which both start again from scratch. */
+  let failed: GpuStageError | undefined;
   /** The building tier of the current look: city volumes stand the buildings (render/world/buildingsLayer.ts) and this
    * layer draws the plan only; other looks draw the buildings flat. One layer serves both tiers: the plan is uploaded
    * once, the buildings the first time a look draws them, and both stay while the style changes. */
@@ -360,11 +364,19 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       error => {
         if (gen !== generation) return;
         building--;
-        broken = true;
-        console.warn('Live town meshes unavailable', error);
+        fail('upload', error);
       },
     );
   };
+  /** The towns cannot be shown: everything is released, so that the next try (new towns, a new context) starts from a
+   * new renderer, and the frame is asked again so that readiness sees the failure. */
+  function fail(stage: GpuStage, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`Live town ${stage} failed: ${message}`);
+    drop(true);
+    failed = error instanceof GpuStageError ? error : new GpuStageError(stage, 'town', message, contextGeneration(gl), towns.uploadOptions?.revision, undefined, { cause: error });
+    env.invalidate();
+  }
   const bytes = (): number => meshBytes + far.bytes + canopy.bytes + stamps.bytes;
   /** Advances a generator for about `budget` ms from `start`; true once it is done. */
   const advance = <T>(steps: Generator<void, T>, start: number, budget: number, done: (value: T) => void): boolean => {
@@ -389,7 +401,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** The town and any canopy drawn above it, from retained data. Warm-up draws every eligible pass. */
   function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean, cached = false): void {
     if (!cached) {
-      const f = renderer!.draw(l.farTown && far.ready && !far.count && options.live ? { ...options, hideOverviewRoofs: false } : options);
+      // A town in view without its roofscape raster (still owed, evicted, refused) keeps its vector roofs.
+      const f = renderer!.draw(l.farTown && options.live && far.missingIn(frame.rect) ? { ...options, hideOverviewRoofs: false } : options);
       stats.drawCalls = f.drawCalls;
       stats.triangles = f.triangles;
       stats.instances = f.instances;
@@ -488,8 +501,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       return drapeRevision;
     },
     ready(tile: DrapeCanvas): boolean {
-      // An unavailable or hidden town cannot hold up the drape.
-      if (disposed || broken) return true;
+      // A hidden town cannot hold up the drape; a failed one is reported by `failure`, not by a drape kept waiting.
+      if (disposed || failed) return true;
       const l = lookNow();
       if (l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
       // The plan is all the drape draws: a building tier being packed or uploaded does not hold it back.
@@ -507,7 +520,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     paint(tile: DrapeCanvas): void {
       const l = lookNow();
-      if (disposed || broken || !renderer) return;
+      if (disposed || failed || !renderer) return;
       if (l.opacity > 0) {
         const target = tile.group();
         if (!target) return;
@@ -533,7 +546,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** Why `draw` cannot show the towns of this frame ('' when it can). Checks that the draw will create nothing. */
   const notReady = (frame: LiveFrame): string => {
     if (disposed) return 'disposed';
-    if (broken) return 'broken';
+    if (failed) return 'failed';
     if (!renderer) return 'no renderer';
     const l = lookNow();
     if (!renderer.programsLinked || (l.farTown && !far.linked) || (l.canopy && !canopy.linked) || (l.trees && !stamps.linked)) return 'linking programs';
@@ -603,7 +616,11 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         return;
       }
       // The look, the programs, the uploaded scene and its tables stay until the new scene is uploaded; what the
-      // towns hold besides their scene is read again from the new map.
+      // towns hold besides their scene is read again from the new map. New towns are a new try after a failure.
+      if (failed) {
+        failed = undefined;
+        drapeRevision++;
+      }
       towns = next;
       parked = false;
       stale = true;
@@ -613,6 +630,19 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       env.invalidate();
     },
     opacity: () => lookNow().opacity,
+    failure: () => failed,
+    contributes(frame) {
+      // Lamps and the waterways drawn over are part of the town's draw: none of them shows without the town in view.
+      if (disposed || failed || !requested || lookNow().opacity <= 0) return false;
+      const e = requested.extent,
+        [sx, sy, tx, ty] = frame.worldToPixel;
+      if (!e || !(e.maxX > e.minX)) return true;
+      const x0 = e.minX * sx + tx,
+        x1 = e.maxX * sx + tx,
+        y0 = e.minY * sy + ty,
+        y1 = e.maxY * sy + ty;
+      return Math.max(x0, x1) >= 0 && Math.min(x0, x1) <= frame.width && Math.max(y0, y1) >= 0 && Math.min(y0, y1) <= frame.height;
+    },
     ready(frame) {
       const why = notReady(frame);
       // Read by the probes (nav_fps_probe.mjs, smoke tests): why the stand-in shows instead of the meshes.
@@ -653,7 +683,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     work(budgetMs, frame) {
       // A lost context compiles nothing: wait for the restore (contextLost dropped the renderer).
-      if (disposed || broken || gl.isContextLost()) return false;
+      if (disposed || failed || gl.isContextLost()) return false;
       const start = performance.now(),
         moving = !!frame?.moving,
         l = lookNow();
@@ -665,8 +695,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           linkingOwn = programsStep(l);
         linking = linkingRenderer || linkingOwn;
       } catch (error) {
-        broken = true;
-        console.warn('Live town programs unavailable', error);
+        fail('link', error);
         return false;
       }
       // The scene is merged and requested at rest only (slices); its polygons are then packed a slice per call. A look
@@ -812,11 +841,11 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         }
         if (!moving && l.farTown && mpp > FAR_TOWN_FADE[0]) {
           const options = optionsFor(frame, l, own);
-          if (
-            far.work(towns.farTowns(), l.key, (viewport, target) => {
-              renderer!.draw({ ...options, viewport, target, overviewTile: true });
-            })
-          ) {
+          const baked = far.work(towns.farTowns(), l.key, viewportOf(frame), (viewport, target) => {
+            renderer!.draw({ ...options, viewport, target, overviewTile: true });
+          });
+          stats.farExamined = far.examined;
+          if (baked) {
             stats.farTextures = far.count;
             stats.gpuBytes = bytes();
             warmedLods.delete(own);
@@ -838,8 +867,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           stats.warmMs = performance.now() - t;
         }
       } catch (error) {
-        broken = true;
-        console.warn('Live town extras unavailable', error);
+        fail('bake', error);
         return false;
       }
       return building > 0;
@@ -854,6 +882,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     contextLost() {
       drop(false);
+      // The new context is a new try.
+      failed = undefined;
     },
     stats: () => stats,
     dispose() {

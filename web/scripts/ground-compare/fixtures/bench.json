@@ -1,0 +1,42 @@
+{
+  "side": 536,
+  "tiles": [
+    { "level": 0, "x": 0, "y": 0 },
+    { "level": 2, "x": 1, "y": 2 },
+    { "level": 4, "x": 8, "y": 7 },
+    { "level": 2, "x": 2, "y": 1 },
+    { "level": 4, "x": 5, "y": 10 },
+    { "level": 6, "x": 32, "y": 32 }
+  ],
+  "scenarios": {
+    "surface": {
+      "styles": {
+        "satellite": { "variant": "render-v2", "family": "physical", "recipe": { "kind": "physical" } },
+        "satellite/render3d": { "variant": "render3d", "family": "physical-looks", "recipe": { "kind": "physical", "appearance": { "kind": "multiscale" } } },
+        "painted-map": { "variant": "painted-map", "family": "painted-map", "recipe": { "kind": "paintedMap" } },
+        "parchment": { "variant": "parchment", "family": "paper", "recipe": { "kind": "paper" } },
+        "atlas": { "variant": "atlas", "family": "paper", "recipe": { "kind": "paper" } },
+        "topographic": { "variant": "topographic", "family": "paper", "recipe": { "kind": "paper" } },
+        "illustration": { "variant": "fantasy-color", "family": "illustration", "recipe": { "kind": "illustration", "wash": { "atlas": "color" } } }
+      }
+    },
+    "underdark": {
+      "board": {
+        "extent": 3200,
+        "options": { "biome": "underdark", "relief": "hills", "coast": "none", "port": "no", "siteType": "plain", "culture": "drow-enclave", "population": 1200, "seed": "phase3-q-cavern" },
+        "terrain": { "relief": "hills", "climate": "temperate" },
+        "town": { "siteType": "plain", "culture": "drow-enclave", "population": 1200 }
+      },
+      "camera": "underdark-overview",
+      "tiles": [
+        { "level": 0, "x": 0, "y": 0 },
+        { "level": 2, "x": 1, "y": 3 },
+        { "level": 3, "x": 2, "y": 5 },
+        { "level": 3, "x": 2, "y": 6 },
+        { "level": 3, "x": 3, "y": 5 },
+        { "level": 6, "x": 22, "y": 52 }
+      ],
+      "styles": { "satellite": { "variant": "render-v2", "family": "cavern", "recipe": { "kind": "physical", "terrain": { "kind": "cavern" } } } }
+    }
+  }
+}

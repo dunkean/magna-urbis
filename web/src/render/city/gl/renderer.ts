@@ -32,7 +32,7 @@ import { loadMaterialImages, uploadMaterialArrays } from '../../buildingMaterial
 import { cityWallDetails, cityWallColors, cityWallStrokes, createCityGlWalls, type CityGlWalls } from '../../cityWalls'; // walls hook (cityWalls.ts)
 import { CityGlDrawOptions, CityGlFrame, CityGlBuildStats, CityGlRenderer, CityGlSharedRenderer, CityGlCreateOptions } from './contract';
 import { FILL_VS, FILL_FS, PAVED_VS, PAVED_FS, STROKE_VS, STROKE_FS, TFILL_VS, TFILL_FS, DISC_VS, DISC_FS, WATER_VS, WATER_FS, strokeVariant } from './shaders';
-import { Program, PendingProgram, startProgram, programLinked, finishProgram, compile } from './programs';
+import { Program, PendingProgram, startProgram, programLinked, finishProgram, compile, deletePending } from './programs';
 import { tableRows, replaceBufferParts, FillPack, FillPages, StrokePack, crossingStart, type CellColors, type CellPaint, type FillPage } from './packs';
 import { changedStreets, sameWalls, sameYards } from './sceneChanges';
 import { CellPageMesh, type MeshCell } from './cellMesh';
@@ -308,7 +308,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       if (streetData !== uploadedStreets) streets.replaceParts(streetData, changes.indices);
       for (const i of changes.indices) streetPaintDirty.add(i);
       for (const i of changes.indices) streetMaterialDirty.add(i);
-      if (tableRows(changes.base.streets?.length ?? 0) !== tableRows(scene?.streets.length ?? 0)) {
+      if (tableRows(streets.layout, changes.base.streets?.length ?? 0) !== tableRows(streets.layout, scene?.streets.length ?? 0)) {
         streetKey = streetMatKey = '';
       }
     } else if (streetData !== uploadedStreets || !streets) {
@@ -403,17 +403,20 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
 
   /** The meshes of the pages a build packed again, triangulated in one run. `kind`: the plan or the buildings, each
    * triangulating only the polygons its last packing did not hold. */
-  async function buildFills<T>(builds: PageBuild<T>[], workers: number, kind: 'plan' | 'buildings'): Promise<{ triangulateMs: number; assembleMs: number; workers: number }> {
+  async function buildFills<T>(builds: PageBuild<T>[], workers: number, kind: 'plan' | 'buildings', current: () => boolean): Promise<{ triangulateMs: number; assembleMs: number; workers: number } | undefined> {
     const fresh = builds.filter(b => b.source);
     if (!fresh.length) return { triangulateMs: 0, assembleMs: 0, workers: 0 };
     let t = performance.now();
     const regions = fresh.map(b => ({ key: b.key, polygons: b.source!.polygons }));
-    const { results, workers: used } = await triangulator.run(
+    const run = await triangulator.run(
       regions,
       workers,
       kind,
       builds.map(b => b.key),
+      current,
     );
+    if (!run) return undefined;
+    const { results, workers: used } = run;
     const triangulateMs = performance.now() - t;
     t = performance.now();
     fresh.forEach((b, i) => {
@@ -645,8 +648,9 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         if (!linking.length) for (const [vs, fs, set] of programDefs) linking.push({ pending: startProgram(gl, vs, fs), set, done: false });
         for (const l of linking)
           if (!l.done && programLinked(gl, l.pending, true)) {
-            l.set(finishProgram(gl, l.pending));
+            // Done first: a failed link releases its program and shaders itself (finishProgram).
             l.done = true;
+            l.set(finishProgram(gl, l.pending));
           }
         if (linking.some(l => !l.done)) return true;
       } else if (linking.length < programDefs.length) {
@@ -878,8 +882,9 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         td = out.towers!,
         pb = out.plan!,
         bb = out.built;
-      const [p, b] = await Promise.all([buildFills(pb, workers, 'plan'), bb && buildFills(bb, workers, 'buildings')]);
-      if (gen !== generation) return { packMs, triangulateMs: p.triangulateMs, assembleMs: p.assembleMs, uploadMs: 0, workers: p.workers, totalMs: performance.now() - start };
+      const current = (): boolean => gen === generation;
+      const [p, b] = await Promise.all([buildFills(pb, workers, 'plan', current), bb && buildFills(bb, workers, 'buildings', current)]);
+      if (!p || !current()) return abortedStats(start);
       const commit = (): number => {
         sceneRevision = options.revision;
         scene = next;
@@ -939,8 +944,9 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       const packMs = performance.now() - t;
       if (gen !== buildingGeneration) return abortedStats(start);
       const source = out.built,
-        b = source && (await buildFills(source, workers, 'buildings'));
-      if (gen !== buildingGeneration) return { packMs, triangulateMs: b?.triangulateMs ?? 0, assembleMs: b?.assembleMs ?? 0, uploadMs: 0, workers: b?.workers ?? 0, totalMs: performance.now() - start };
+        current = (): boolean => gen === buildingGeneration,
+        b = source && (await buildFills(source, workers, 'buildings', current));
+      if ((source && !b) || !current()) return abortedStats(start);
       const commit = (): number => {
         buildingRevision = options.revision;
         buildings = next;
@@ -1054,11 +1060,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         gl.deleteVertexArray(towers.vao);
       }
       for (const p of madePrograms()) gl.deleteProgram(p.program);
-      for (const l of linking)
-        if (!l.done) {
-          gl.deleteProgram(l.pending.program);
-          l.pending.shaders.forEach(s => gl.deleteShader(s));
-        }
+      for (const l of linking) if (!l.done) deletePending(gl, l.pending);
       if (water) {
         gl.deleteBuffer(water.vbo);
         gl.deleteVertexArray(water.vao);

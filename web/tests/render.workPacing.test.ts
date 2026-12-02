@@ -1,16 +1,18 @@
-/** Rest-plan preparation shares the compositor's nonblocking GPU queue limit. */
 import { afterEach, expect, it, vi } from 'vitest';
+import { captureContext } from './render.compositorFixture';
+import { gpuContext } from '../src/render/gpu/context';
 import { createLiveCompositor } from '../src/render/live/compositor';
+import type { LiveLayer } from '../src/render/live/contract';
 import { liveStats } from '../src/render/live/liveStats';
 
-vi.mock('../src/render/live/gpuTimer', () => ({ createGpuTimer: () => ({ init() {}, poll() {}, begin() {}, end() {}, contextLost() {}, dispose() {} }) }));
-vi.mock('../src/render/live/rasterQuad', () => ({ createRasterQuad: () => ({ draw() {}, dispose() {} }), dropRaster() {}, uploadRaster() {} }));
-vi.mock('../src/render/live/isolatedGroup', () => ({ createIsolatedGroup: () => ({ probe() {}, ensure: () => true, target: { fbo: {}, resolve: {}, texture: {} }, drop() {}, contextLost() {}, failed: false }) }));
+const { quadDraw, drapeWork } = vi.hoisted(() => ({ quadDraw: vi.fn(), drapeWork: vi.fn(() => false) }));
+vi.mock('../src/render/live/rasterQuad', () => ({ createRasterQuad: () => ({ draw: quadDraw, dispose() {} }), uploadFurniture: vi.fn() }));
 vi.mock('../src/render/world/mapDrape', () => ({
   MapDrape: class {
     stats = {};
-    tiles = {};
-    work() {
+    tiles = { pageCount: () => 0 };
+    work = drapeWork;
+    submittedWork() {
       return false;
     }
     forget() {}
@@ -19,107 +21,250 @@ vi.mock('../src/render/world/mapDrape', () => ({
   },
 }));
 
+const view = { cx: 500, cy: 500, scale: 1 };
+const tile = { view, width: 8, height: 8, x: 0, y: 0 };
+const compositorDisposals: (() => void)[] = [];
+
 afterEach(() => {
+  for (const dispose of compositorDisposals.splice(0)) dispose();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  quadDraw.mockClear();
+  drapeWork.mockClear();
 });
 
 function fixture() {
   let now = 0,
-    behind = true,
+    submitted = true,
     visiblePending = false;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
-  const constants = new Map<PropertyKey, number>();
-  const calls = {
-    isContextLost: () => false,
-    getExtension: () => null,
-    getParameter: (key: number) => (key === gl.RENDERER ? 'NVIDIA RTX 5090' : key === gl.MAX_SAMPLES ? 4 : 8192),
-    fenceSync: vi.fn(() => ({})),
-    clientWaitSync: vi.fn(() => (behind ? gl.TIMEOUT_EXPIRED : gl.ALREADY_SIGNALED)),
-    deleteSync: vi.fn(),
-    flush: vi.fn(),
-  };
-  const gl = new Proxy(calls, {
-    get(target, key) {
-      if (key in target) return target[key as keyof typeof calls];
-      if (/^[A-Z_0-9]+$/.test(String(key))) {
-        if (!constants.has(key)) constants.set(key, constants.size + 1);
-        return constants.get(key);
-      }
-      return () => {};
-    },
-  }) as unknown as WebGL2RenderingContext;
-  const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => gl, remove() {} });
+  const mock = captureContext();
+  const { gl, canvas } = mock;
   vi.stubGlobal('document', { createElement: () => canvas });
   vi.stubGlobal('requestIdleCallback', () => 1);
   vi.stubGlobal('cancelIdleCallback', () => {});
   const compositor = createLiveCompositor({ invalidate() {}, quality: () => 'full', relief: () => undefined, mapSize: () => 1000, restPending: () => true, visiblePending: () => visiblePending })!;
+  compositorDisposals.push(compositor.dispose);
   const work = vi.fn((_budgetMs: number) => {
-    now += 1;
+    now += submitted ? 0.1 : 2;
     return false;
   });
-  compositor.setLayer('overlay', { name: 'overlay', ready: () => true, work, draw() {}, dispose() {} });
+  const overlay = { name: 'overlay', ready: () => true, work, submittedWork: () => submitted, draw() {}, dispose() {} } satisfies LiveLayer;
+  compositor.setLayer('overlay', overlay);
   return {
+    ...mock,
     compositor,
+    overlay,
     work,
-    calls,
-    startAppearance: () => {
-      visiblePending = true;
+    cpuOnly() {
+      submitted = false;
     },
-    complete: () => {
-      behind = false;
+    startAppearance() {
+      visiblePending = true;
     },
   };
 }
 
-it('keeps a rest layer pending until the preceding preparation has reached the GPU', () => {
+it('fences fast GPU submissions, then polls without waiting before the next rest slice', () => {
   const f = fixture();
-  try {
-    expect(f.compositor.advanceLayer('overlay', 2)).toBe(false);
-    expect(f.calls.fenceSync).toHaveBeenCalledOnce();
-    expect(f.calls.flush).toHaveBeenCalledOnce();
-    expect(f.compositor.advanceLayer('overlay', 2)).toBe(true);
-    expect(f.work).toHaveBeenCalledOnce();
-    expect(liveStats().pending.overlay).toBe(true);
-    expect(f.calls.clientWaitSync).toHaveBeenLastCalledWith(expect.anything(), 0, 0);
-    f.complete();
-    expect(f.compositor.advanceLayer('overlay', 2)).toBe(false);
-    expect(f.work).toHaveBeenCalledTimes(2);
-    expect(f.calls.deleteSync).toHaveBeenCalledOnce();
-    expect(liveStats().pending.overlay).toBe(false);
-  } finally {
-    f.compositor.dispose();
-  }
+  expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+  expect(f.calls.fenceSync).toHaveBeenCalledOnce();
+  expect(f.calls.flush).toHaveBeenCalledOnce();
+  expect(f.compositor.advanceLayer('overlay', 3)).toBe(true);
+  expect(f.work).toHaveBeenCalledOnce();
+  expect(liveStats().pending.overlay).toBe(true);
+  expect(f.calls.clientWaitSync).toHaveBeenLastCalledWith(expect.anything(), 0, 0);
+  f.complete();
+  expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+  expect(f.work).toHaveBeenCalledTimes(2);
+  expect(f.calls.deleteSync).toHaveBeenCalledOnce();
+  expect(liveStats().pending.overlay).toBe(false);
 });
 
-it('lets a presented frame add a second slice in flight, never a third', () => {
+it('leaves slow CPU-only polls unfenced', () => {
   const f = fixture();
-  const view = { cx: 500, cy: 500, scale: 1 };
-  try {
-    f.compositor.advanceLayer('overlay', 2);
-    f.compositor.draw(view, 800, 600, 1, false);
-    expect(f.work).toHaveBeenCalledTimes(2);
-    f.compositor.draw(view, 800, 600, 1, false);
-    expect(f.work).toHaveBeenCalledTimes(2);
-    f.complete();
-    f.compositor.draw(view, 800, 600, 1, false);
-    expect(f.work).toHaveBeenCalledTimes(3);
-  } finally {
-    f.compositor.dispose();
+  f.cpuOnly();
+  for (let i = 0; i < 3; i++) expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+  expect(f.work).toHaveBeenCalledTimes(3);
+  expect(f.calls.fenceSync).not.toHaveBeenCalled();
+  expect(f.calls.clientWaitSync).not.toHaveBeenCalled();
+});
+
+it('requires a presentation before a second in-flight slice and gates capture on the same limit', () => {
+  const f = fixture();
+  const output = { background: false, groundOnly: false };
+  f.compositor.advanceLayer('overlay', 3);
+  expect(f.compositor.readTile(tile, new Uint8Array(256), output)).toBe(false);
+  expect(f.work).toHaveBeenCalledOnce();
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(f.work).toHaveBeenCalledTimes(2);
+  expect(f.calls.fenceSync).toHaveBeenCalledTimes(2);
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(f.compositor.readTile(tile, new Uint8Array(256), output)).toBe(false);
+  expect(f.work).toHaveBeenCalledTimes(2);
+  expect(f.calls.fenceSync).toHaveBeenCalledTimes(2);
+
+  f.complete();
+  expect(f.compositor.readTile(tile, new Uint8Array(256), output)).toBe(true);
+  expect(f.work).toHaveBeenCalledTimes(3);
+  expect(f.calls.fenceSync).toHaveBeenCalledTimes(3);
+  expect(f.calls.deleteSync).toHaveBeenCalledTimes(2);
+  f.compositor.dispose();
+  expect(f.calls.deleteSync).toHaveBeenCalledTimes(3);
+});
+
+it.each(['insert', 'poll'] as const)('reports a fence %s failure and stops preparation while retaining presentation', when => {
+  const f = fixture();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  if (when === 'insert') f.calls.fenceSync.mockReturnValueOnce(null);
+  f.compositor.advanceLayer('overlay', 3);
+  if (when === 'poll') {
+    f.calls.clientWaitSync.mockReturnValueOnce(f.gl.WAIT_FAILED);
+    expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+    expect(f.calls.deleteSync).toHaveBeenCalledOnce();
   }
+  expect(f.compositor.failure()).toMatchObject({ stage: 'context', message: expect.stringMatching(/fence/) });
+  expect(f.compositor.draw(view, 8, 8, 1, false)).toBe(true);
+  expect(f.work).toHaveBeenCalledOnce();
+  expect(f.calls.fenceSync).toHaveBeenCalledOnce();
+  expect(() => f.compositor.readTile(tile, new Uint8Array(256), { background: false, groundOnly: false })).toThrow(/fence/);
+});
+
+it('fences GPU commands even when a layer throws after submitting', () => {
+  const f = fixture();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  f.work.mockImplementationOnce(() => {
+    throw new Error('partial upload');
+  });
+  expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+  expect(f.calls.fenceSync).toHaveBeenCalledOnce();
+  expect(f.compositor.failure('overlay')).toMatchObject({ stage: 'upload', message: 'partial upload' });
+  expect(f.compositor.hasLayer('overlay')).toBe(false);
+});
+
+it('forgets fences on loss and admits work in the next context generation', () => {
+  const f = fixture();
+  f.compositor.advanceLayer('overlay', 3);
+  f.lose();
+  expect(f.compositor.active()).toBe(false);
+  expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+  expect(f.calls.deleteSync).not.toHaveBeenCalled();
+  f.restore();
+  expect(f.compositor.advanceLayer('overlay', 3)).toBe(false);
+  expect(f.calls.fenceSync).toHaveBeenCalledTimes(2);
+  f.compositor.dispose();
+  expect(f.calls.deleteSync).toHaveBeenCalledOnce();
 });
 
 it('reserves the larger rest slice for a new appearance', () => {
   const f = fixture();
-  const view = { cx: 500, cy: 500, scale: 1 };
-  try {
-    f.compositor.draw(view, 800, 600, 1, false);
-    expect(f.work.mock.calls[0][0]).toBe(8);
-    f.complete();
-    f.startAppearance();
-    f.compositor.draw(view, 800, 600, 1, false);
-    expect(f.work.mock.calls[1][0]).toBe(14);
-  } finally {
-    f.compositor.dispose();
-  }
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(f.work.mock.calls[0][0]).toBe(8);
+  f.complete();
+  f.startAppearance();
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(f.work.mock.calls[1][0]).toBe(14);
+});
+
+it('skips empty groups, retains lamps and applies opacity without affecting overlays', () => {
+  const f = fixture();
+  f.compositor.setPaused(true);
+  const city = { name: 'city', isolated: true, ready: () => true, contributes: () => false, draw: vi.fn(), drawOver: vi.fn(), dispose() {} } satisfies LiveLayer;
+  f.compositor.setLayer('city', city);
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(f.calls.clear).toHaveBeenCalledOnce();
+  expect(f.calls.blitFramebuffer).not.toHaveBeenCalled();
+  expect(city.draw).not.toHaveBeenCalled();
+  expect(city.drawOver).not.toHaveBeenCalled();
+  expect(liveStats().layers.city).toMatchObject({ ready: true, drawCalls: 0 });
+
+  f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0.4 });
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(city.draw).toHaveBeenCalledOnce();
+  expect(f.calls.clear).toHaveBeenCalledTimes(3);
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
+  expect(quadDraw).toHaveBeenLastCalledWith(expect.anything(), -1, -1, 1, 1, 0.4);
+  expect(city.drawOver).toHaveBeenCalledOnce();
+
+  f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0 });
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(city.draw).toHaveBeenCalledOnce();
+  expect(f.calls.clear).toHaveBeenCalledTimes(4);
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
+  expect(city.drawOver).toHaveBeenCalledTimes(2);
+});
+
+it('clears and reads a transparent capture directly with no blit and releases export charges', () => {
+  const f = fixture();
+  f.compositor.setPaused(true);
+  f.compositor.setLayer('overlay', { ...f.overlay, isolated: true, contributes: () => false });
+  f.cpuOnly();
+  const pixels = new Uint8Array(256);
+  expect(f.compositor.readTile(tile, pixels, { background: false, groundOnly: false })).toBe(true);
+  expect(f.calls.clearColor).toHaveBeenCalledWith(0, 0, 0, 0);
+  expect(f.calls.clear).toHaveBeenCalledOnce();
+  expect(f.calls.blitFramebuffer).not.toHaveBeenCalled();
+  expect(f.calls.readPixels).toHaveBeenCalledOnce();
+  expect(f.calls.fenceSync).toHaveBeenCalledOnce();
+  expect(gpuContext(f.gl).ledger.used()).toBe(8 * 8 * 8);
+  f.compositor.finishReadback();
+  expect(gpuContext(f.gl).ledger.used()).toBe(0);
+});
+
+it('charges live, capture and capture resolve storage through their overlap', () => {
+  const f = fixture();
+  f.compositor.setPaused(true);
+  f.cpuOnly();
+  f.compositor.setLayer('city', { name: 'city', isolated: true, ready: () => true, draw() {}, dispose() {} });
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(f.compositor.readTile(tile, new Uint8Array(256), { background: true, groundOnly: false })).toBe(true);
+  const { ledger } = gpuContext(f.gl);
+  expect(ledger.stats()).toMatchObject({ used: (36 + 8 + 36) * 64, peak: (36 + 8 + 36) * 64 });
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
+  f.compositor.finishReadback();
+  expect(ledger.used()).toBe(36 * 64);
+});
+
+it('gives coarse tilted coverage initial priority and reports a mandatory atlas refusal', () => {
+  const f = fixture();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  f.compositor.setLayer('overlay', { ...f.overlay, drape: { ready: () => true, paint() {}, revision: () => 1 } });
+  f.compositor.draw({ ...view, pitch: 0.5 }, 8, 8, 1, false);
+  expect(drapeWork).toHaveBeenCalledOnce();
+  expect(drapeWork.mock.invocationCallOrder[0]).toBeLessThan(f.work.mock.invocationCallOrder[0]);
+  expect(f.compositor.failure()).toMatchObject({ stage: 'allocate', owner: 'drape' });
+});
+
+it('restores shared depth, masks and framebuffer after a tilted layer throws', () => {
+  const f = fixture();
+  const { gl } = f;
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let scene: WebGLFramebuffer | null = null;
+  f.compositor.setLayer('buildings', {
+    name: 'buildings',
+    tilts: true,
+    ready: () => true,
+    draw(frame) {
+      scene = frame.target;
+      gl.disable(gl.BLEND);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(false);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, {});
+      throw new Error('world draw');
+    },
+    dispose() {},
+  });
+  const text = vi.fn((frame: Parameters<LiveLayer['draw']>[0]) => {
+    expect(scene).not.toBeNull();
+    expect(frame.target).toBe(scene);
+    expect(f.calls.disable).toHaveBeenCalledWith(gl.POLYGON_OFFSET_FILL);
+    expect(f.calls.depthFunc).toHaveBeenLastCalledWith(gl.LESS);
+    expect(f.calls.depthMask).toHaveBeenLastCalledWith(true);
+    expect(f.calls.bindFramebuffer).toHaveBeenLastCalledWith(gl.FRAMEBUFFER, scene);
+  });
+  f.compositor.setLayer('text', { name: 'text', tilts: true, ready: () => true, draw: text, dispose() {} });
+  f.compositor.draw({ ...view, pitch: 0.5 }, 8, 8, 1, false);
+  expect(text).toHaveBeenCalledOnce();
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
 });

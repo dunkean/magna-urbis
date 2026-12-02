@@ -8,7 +8,7 @@ import { SHADE, type CanopyTree, type CityCanopy } from '../../cityGrove';
 import { TREE_ATLAS, townTreeBrush, treeSeason } from '../../paintedTrees';
 import type { CityPaletteLook } from '../../style/cityPalette';
 import type { LiveLayerStats } from '../../live/contract';
-import { finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
+import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 
 type TownTrees = NonNullable<CityPaletteLook['townTrees']>;
 /** Floats per stamp: centre, half side, shadow height; display colour, snow; brush, turn cosine and sine, mirror. */
@@ -113,8 +113,9 @@ export class TreeStamps {
     if (this.program) return;
     this.pending ??= startProgram(this.gl, VS, FS);
     if (programLinked(this.gl, this.pending, parallel)) {
-      this.program = finishProgram(this.gl, this.pending);
+      const pending = this.pending;
       this.pending = undefined;
+      this.program = finishProgram(this.gl, pending);
     }
   }
   /** The tree season of each town, as a key: the stamps are built again when it changes. */
@@ -244,7 +245,8 @@ export class TreeStamps {
       if (this.atlas) gl.deleteTexture(this.atlas);
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.buffer) gl.deleteBuffer(this.buffer);
-      for (const p of [this.program, this.pending]) if (p) gl.deleteProgram(p.program);
+      if (this.program) gl.deleteProgram(this.program.program);
+      if (this.pending) deletePending(gl, this.pending);
     }
     this.atlas = this.vao = this.buffer = this.program = this.pending = this.built = undefined;
     this.count = this.draped = 0;
