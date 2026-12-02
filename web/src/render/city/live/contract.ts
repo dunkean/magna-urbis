@@ -46,6 +46,6 @@ export interface LiveCityTowns {
  * holds and prepares nothing new (its map was disposed before the next one adopted it). */
 export interface LiveCityLayer extends LiveLayer {
   readonly disposed: boolean;
-  presented(): boolean;
+  presented(tilted: boolean): boolean;
   retarget(towns: LiveCityTowns | undefined): void;
 }

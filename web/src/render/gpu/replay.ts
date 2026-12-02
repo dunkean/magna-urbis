@@ -84,16 +84,6 @@ export abstract class ListReplayer {
     this.vao = null;
   }
 
-  /** Discard prepared inputs and the clip and VAO bindings that refer to them. */
-  releasePreparedLists(): void {
-    this.resources.dispose();
-    this.currentClip = undefined;
-    this.fillRuns = new WeakMap();
-    this.strokeRuns = new WeakMap();
-    this.gl.deleteVertexArray(this.vao);
-    this.vao = this.gl.createVertexArray();
-  }
-
   /** State of the context this instance does not own that the winding stencil depends on (reset in `setup`). */
   protected abstract resetForeignState(): void;
 

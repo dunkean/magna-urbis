@@ -11,8 +11,9 @@
  * whose raster did not change).
  *
  * Scalloped marks (Engraving) gather 49 crowns and sort them for each pixel: that recipe, every other family,
- * and the tilted frames (the drape over the relief mesh) stay with the baked layer this one wraps. Its work runs only
- * when it draws, so a paper look in the top view bakes nothing.
+ * and the tilted frames (the drape over the relief mesh) stay with the baked layer this one wraps. Under a direct look
+ * at rest it gets only frameless idle slices (family prewarm, this look's root, the tilt relief), never view tiles. A
+ * baked look replaces the direct picture only once the baker holds that look's own root.
  */
 import MAIN from './directGround.glsl?raw';
 import COMMON from '../ground/glsl/common.glsl?raw';
@@ -98,6 +99,10 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   let paper: [number, number, number] = [1, 1, 1];
   /** The last frame was drawn by the direct pass (the baked layer's stats describe the others). */
   let drewDirect = false;
+  /** The last look the direct pass drew as the current one: it stands in, until the next look can be drawn, rather
+   * than a baked root of an older look. */
+  let lastDrawn: 'flat' | 'paper' | undefined;
+  let shownFlat: readonly number[] | undefined;
 
   /** The revision and its direct context, when the current look is one the direct pass draws; `flat` is the albedo
    * of a flat recipe (a paper look without ramp, relief, grain or symbols: Topographic, Minimal), one colour. */
@@ -245,12 +250,27 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     miniatureTarget = undefined;
   }
 
-  /** The direct pass draws the top view of this frame: the current look, or the previous paper look while the baker
-   * has nothing to show. */
+  /** The previous direct look can still be drawn. */
+  const standIn = (): boolean => lastDrawn === 'flat' || (lastDrawn === 'paper' && drawable());
+  /** The revision the baker's last work slice started on: its `materialPending` is 0 when its root was that one's. */
+  let bakedRevision = -1;
+  /** The baker's root is the current revision's, not a root of an older look. */
+  const bakedCurrent = (): boolean => bakedRevision === options.renderer()?.contentRevision() && baked.stats?.().materialPending === 0;
+  function bakedWork(budgetMs: number, frame: LiveFrame | undefined): boolean {
+    bakedRevision = options.renderer()?.contentRevision() ?? -1;
+    const more = baked.work?.(budgetMs, frame) ?? false;
+    submitted ||= baked.submittedWork?.() ?? true;
+    return more;
+  }
+
+  /** The direct pass draws the top view of this frame: the current look, or the previous direct look until the next
+   * one can be drawn. A baked look takes over only with its own root: an older look's root left in the baker (Painted
+   * map between Topographic and Satellite) is never shown. */
   function directFrame(frame: LiveFrame): boolean {
     if (frame.camera.tilted) return false;
     const now = current();
-    return !!now?.flat || (drawable() && (!!now || !baked.ready(frame)));
+    if (now) return !!now.flat || drawable() || standIn();
+    return standIn() && !(baked.ready(frame) && bakedCurrent());
   }
 
   function draw(frame: LiveFrame): void {
@@ -262,8 +282,14 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
     const now = current();
-    if (now?.flat) fill(frame, now.flat);
+    const currentPaper = !!now && !now.flat && drawable() && now.context === shownContext;
+    const flat = now?.flat ?? (!currentPaper && lastDrawn === 'flat' ? shownFlat : undefined);
+    if (flat) fill(frame, flat);
     else pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
+    if (now?.flat) {
+      shownFlat = now.flat;
+      lastDrawn = 'flat';
+    } else if (currentPaper) lastDrawn = 'paper';
     stats.drawCalls = 1;
     stats.triangles = 2;
     stats.ms = performance.now() - started;
@@ -336,7 +362,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   return {
     name: 'ground',
     tilts: true,
-    covers: tilted => (tilted ? baked.covers(true) : !!current()?.flat || drawable() || baked.covers(false)),
+    covers: tilted => (tilted ? baked.covers(true) : !!current()?.flat || drawable() || standIn() || baked.covers(false)),
     crownFree: () => baked.crownFree(),
     eraseTownCanopy: (viewport, town, width, height) => baked.eraseTownCanopy(viewport, town, width, height),
     materialLight: () => baked.materialLight?.(),
@@ -353,10 +379,17 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
 
     work(budgetMs, frame) {
       submitted = false;
-      // The baked layer works only for what it draws: tilted frames, and the looks the direct pass cannot draw.
+      const started = performance.now();
+      // The baked layer works for what it draws: tilted frames, and the looks the direct pass cannot draw.
       const direct = frame?.camera.tilted ? false : !!current();
-      const pending = direct ? work(budgetMs, frame) : (baked.work?.(budgetMs, frame) ?? false);
-      if (!direct) submitted ||= baked.submittedWork?.() ?? true;
+      const pending = direct ? work(budgetMs, frame) : bakedWork(budgetMs, frame);
+      // Under a direct look at rest, the rest of the slice goes to the baker without a frame: it warms the default
+      // family (the first switch to Satellite), bakes this look's root and prepares the relief (the first tilt), and
+      // no view tile. Neither the view's readiness nor its frames wait for it; it asks for its own frames.
+      if (direct && !pending && frame && !frame.moving && rootPresented === current()?.revision) {
+        const left = budgetMs - (performance.now() - started);
+        if (left > 1) bakedWork(left, undefined);
+      }
       stats.pending = Number(direct && pending);
       return pending;
     },
@@ -366,7 +399,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
 
     contextLost() {
       // Handles died with the context; its ledger forgot their charges.
-      programs = linked = inputs = shownContext = miniatureTarget = undefined;
+      programs = linked = inputs = shownContext = miniatureTarget = lastDrawn = shownFlat = undefined;
       shownRevision = familyReady = rootPresented = miniatureRevision = -1;
       failure = undefined;
       miniature.forget();

@@ -14,13 +14,13 @@
  * bridges, walls, quays, boardwalks, lot boundaries, groves, Underdark ornaments, farms and stand-in houses.
  * The draped ground supplies the canal water surface.
  *
- * The trees are the near trees of the satellite looks (worldTreesAvailable), shown when the appearance's `trees3d` is
+ * The trees are the near trees of the material looks (worldTreesAvailable), shown when the appearance's `trees3d` is
  * on, at its `treeDistance`: the "3D trees" switch and the distance of the map toolbar while the view is tilted
  * (v2/page/view3d.ts).
  */
 import { ambienceLook } from '../../render/style/ambience';
 import { cityPaletteLook } from '../../render/style/cityPalette';
-import { STYLE_SPECS } from '../../render/style';
+import { GROUND_STYLES, STYLE_SPECS } from '../../render/style';
 import { city3dWorldHeight, SeatedMeshes } from '../../render/city3d/seatedMeshes';
 import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
@@ -126,19 +126,19 @@ const VOLUME_COMPARE_BUDGET = 16e6;
 const WATER_SEA = 1,
   WATER_LAKE = 2,
   WATER_RIVER = 3;
-type Ground = ReturnType<typeof v2Terrain3dGround>;
-/** Satellite looks share their forest, including the fast preset, whose simplification concerns the buildings. The Painted
- * map stands its painted woods as atlas sprites (render/world/paintedTrees3d.ts). No tree grows in the Underdark. */
-const paintedMaterial = (resolved: ResolvedAppearance) => {
+/** Only the material families with a matching volume layer can give up their flat crowns. */
+const treeMaterial = (resolved: ResolvedAppearance) => {
+  if (resolved.underdark) return;
   const material = styleStack(resolved)?.material;
-  return material?.kind === 'paintedMap' ? material : undefined;
+  if (material?.kind === 'paintedMap' && material.forest) return material;
+  if (material?.kind === 'physical' && material.forest.crowns && !material.diagnostic && !material.cavern) return material;
 };
-const treesInLook = (ground: Ground, resolved: ResolvedAppearance): ground is NonNullable<Ground> => !!ground && !ground.underdark && ((ground.renderV2 ?? 0) > 0 || !!paintedMaterial(resolved)) && !ground.forestBrushes && !resolved.traits.fantasy;
+const volumeGround = (resolved: ResolvedAppearance): CityGround => (resolved.traits.ground3d || treeMaterial(resolved) ? ((GROUND_STYLES[resolved.styleId]?.townMaterial ?? resolved.styleId) as CityGround) : 'map');
 /** Whether the look of the map has modelled trees: the page offers the "3D trees" switch only then. */
 export function worldTreesAvailable(world: World | undefined, settings: V2Settings | undefined): boolean {
   if (!world || !settings) return false;
   const resolved = resolveSettingsAppearance(settings, world, 'view2d');
-  return treesInLook(v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'), resolved);
+  return !!treeMaterial(resolved) && !!v2Terrain3dGround(world, settings, volumeGround(resolved));
 }
 /** Time a composition slice may take (ms), and how long an idle callback may wait before it runs anyway. */
 const SLICE_MS = 4,
@@ -340,7 +340,7 @@ export class WorldVolumes {
     }
     // The appearance of the volumes is the 3D resolution of the settings; the ground they stand on is the look on screen.
     const r = v2Resolved3d(settings, world),
-      ground = v2Terrain3dGround(world, settings, resolved.traits.ground3d ? (resolved.styleId as CityGround) : 'map'),
+      ground = v2Terrain3dGround(world, settings, volumeGround(resolved)),
       buildingsOnly = !!STYLE_SPECS[r.composition.recipe.ground.look].volumesWithoutPlan,
       shown = r.city.buildingStyle !== 'silhouette' && r.composition.buildings.visible && r.composition.buildings.meshes !== 'none';
     // A view that starts overhead draws fences as plan strokes until its first tilt.
@@ -652,19 +652,21 @@ export class WorldVolumes {
     // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
     this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.distance = clampTreeDistance(r.city.treeDistance);
-    const field = treesInLook(ground, resolved) ? v2DisplayForest(world, this.map.settings!, resolved, this.forestReady) : undefined;
+    const material = treeMaterial(resolved),
+      field = ground && !ground.underdark && material ? v2DisplayForest(world, this.map.settings!, resolved, this.forestReady) : undefined;
     if (!ground || !field || !(Number.isInteger(field.n) && field.n > 0 && Number.isFinite(field.width) && field.width > 0 && field.rgba instanceof Uint8Array && field.rgba.length === field.n ** 2 * 4)) {
       this.treeSource = undefined;
       this.paintedTreePalette = undefined;
       return;
     }
-    const painted = paintedMaterial(resolved);
+    const painted = material?.kind === 'paintedMap' ? material : undefined;
     const next: TreeSource = {
       field,
       occupation: v2ForestOccupation(world, this.forestReady),
       seed: ground.seed >>> 0,
       climate: ground.climate,
-      renderV2: ground.renderV2 ?? 0,
+      // The physical looks share the Satellite tree placement and seasonal shading.
+      renderV2: painted ? 0 : 1,
       zone: renderV2ZoneUniform(ground.climateZone),
       season: ground.v2Season ?? 0.5,
       crownSnow: ground.v2Calendar?.crownSnow,

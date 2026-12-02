@@ -1,5 +1,5 @@
 // Serialized by Playwright and installed before the application creates a context.
-export function installFeltProbe({ profileGl, recordState = profileGl }) {
+export function installFeltProbe({ profileGl, recordState = profileGl, traceFlicker = false }) {
   const methods = [
     'readPixels',
     'getBufferSubData',
@@ -48,17 +48,44 @@ export function installFeltProbe({ profileGl, recordState = profileGl }) {
     trackingMs = 0;
   const counters = () => {
     const live = window.__muLive;
-    return { ground: live?.layers.ground?.baked ?? 0, overlay: live?.layers.overlay?.recorded ?? 0, trees: live?.layers.trees?.built ?? 0, drape: live?.drape?.baked ?? 0 };
+    return { ground: live?.layers.ground?.baked ?? 0, overlay: live?.layers.overlay?.recorded ?? 0, trees: live?.layers.trees?.built ?? 0, drape: live?.drape?.repainted ?? 0 };
   };
-  for (const type of ['wheel', 'pointerdown', 'pointerup', 'pointermove']) {
+  const tracedEvents = new WeakMap();
+  const camera = view => view && [view.cx, view.cy, view.scale, view.pitch ?? 0, view.yaw ?? 0, view.eye ?? null];
+  const viewerCamera = () => camera(window.__v2Test?.getView?.());
+  const surface = target => target?.id || target?.localName || '';
+  const types = ['wheel', 'pointerdown', 'pointerup', 'pointermove'];
+  if (traceFlicker) types.push('gotpointercapture', 'lostpointercapture', 'pointercancel');
+  for (const type of types) {
     window.addEventListener(
       type,
       event => {
         if (phaseStart === undefined || !event.isTrusted || (type === 'pointermove' && !event.buttons)) return;
-        inputs.push({ type, at: performance.now(), x: event.clientX, y: event.clientY, buttons: event.buttons, ...(type === 'wheel' && { deltaY: event.deltaY }) });
+        const row = { type, at: performance.now(), x: event.clientX, y: event.clientY, buttons: event.buttons, ...(type === 'wheel' && { deltaY: event.deltaY }) };
+        if (traceFlicker) {
+          row.target = surface(event.target);
+          row.targetOwner = event.target?.closest?.('[id]')?.id;
+          row.onMap = event.composedPath().some(node => node?.id === 'map-canvas');
+          row.capture = event.target?.hasPointerCapture?.(event.pointerId) ?? false;
+          row.viewerBefore = viewerCamera();
+          tracedEvents.set(event, row);
+        }
+        inputs.push(row);
       },
       { capture: true, passive: true },
     );
+    if (traceFlicker)
+      window.addEventListener(
+        type,
+        event => {
+          const row = tracedEvents.get(event);
+          if (!row) return;
+          row.viewerAfter = viewerCamera();
+          row.capturedAfter = event.target?.hasPointerCapture?.(event.pointerId) ?? false;
+          row.prevented = event.defaultPrevented;
+        },
+        { passive: true },
+      );
   }
   const visitedTiles = new Set();
   function collectNewTiles(since) {
@@ -88,6 +115,41 @@ export function installFeltProbe({ profileGl, recordState = profileGl }) {
     const vectorPending = tilted ? !!state.compositor.drapePending : state.compositor.pending.some(name => ['overlay', 'water', 'city'].includes(name));
     return [standIn ? 'stand-in' : 'ground', missing, vectorPending, held, blurry];
   };
+  const layerFields = [
+    'ready',
+    'configured',
+    'drawCalls',
+    'triangles',
+    'instances',
+    'opacity',
+    'presentedRevision',
+    'direct',
+    'tier',
+    'otherTier',
+    'drapeOtherTier',
+    'fading',
+    'recorded',
+    'built',
+    'blocks',
+    'farTextures',
+    'coarser',
+    'thinner',
+    'glyphs',
+    'baked',
+    'tiles',
+    'repainted',
+    'invalidatedBy',
+    'pending',
+  ];
+  function layerState(live, state) {
+    const layers = {};
+    for (const [name, values] of Object.entries({ ...live?.layers, drape: live?.drape })) {
+      if (!values) continue;
+      layers[name] = Object.fromEntries(layerFields.filter(key => values[key] !== undefined).map(key => [key, values[key]]));
+      if (live.pending?.[name] !== undefined) layers[name].workPending = live.pending[name];
+    }
+    return { layers, presentation: { presenter: state?.frame?.presenter, live: state?.live, request: state?.request, shownRequest: state?.frame?.request, preparing: state?.preparing, rest: state?.compositor?.rest }, viewer: viewerCamera() };
+  }
   function collect(at) {
     const calls = Object.entries(pending);
     for (const [key] of calls) delete pending[key];
@@ -100,7 +162,8 @@ export function installFeltProbe({ profileGl, recordState = profileGl }) {
         gap: previous === undefined ? 0 : at - previous,
         ...(calls.length && { calls }),
         ...(recordState && { mapFrame: live?.frames ?? 0, mapCpuMs: live?.frameMs.at(-1), coverage: coverage(state) }),
-        ...(view && { camera: [view.cx, view.cy, view.scale, view.pitch ?? 0, view.yaw ?? 0] }),
+        ...(view && { camera: traceFlicker ? camera(view) : [view.cx, view.cy, view.scale, view.pitch ?? 0, view.yaw ?? 0] }),
+        ...(traceFlicker && layerState(live, state)),
       });
     }
     previous = at;

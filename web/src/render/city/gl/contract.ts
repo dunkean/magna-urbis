@@ -130,7 +130,7 @@ export interface CityGlRenderer {
 export interface CityGlSharedRenderer extends Omit<CityGlRenderer, 'canvas' | 'resize'> {
   readonly hasWaterways: boolean;
   readonly buildingsReady: boolean;
-  /** Uploads the meshes built since the last call (scene first, then buildings); true when it uploaded something. */
+  /** Publishes a completed scene and its buildings together, or a replacement building tier alone. */
   upload(): boolean;
   /** Built meshes wait for `upload`. */
   readonly pendingUpload: boolean;
@@ -141,6 +141,8 @@ export interface CityGlSharedRenderer extends Omit<CityGlRenderer, 'canvas' | 'r
   /** What a draw with these options would have to create on the GPU first ('' when nothing: the draw only binds and
    * draws). The owner shows a stand-in and prepares the state in its work instead. */
   check(options: CityGlDrawOptions): string;
+  /** The colour table used to bake the overview roofs. */
+  roofPaintKey(options: CityGlDrawOptions): string;
   /** `prepare` in resumable steps: the colour tables not kept yet are computed a slice at a time (a pass over every
    * block, parcel, building, pan and street), then the state is completed at once. Run it to its end before drawing
    * that state, or the draw computes what is missing. */

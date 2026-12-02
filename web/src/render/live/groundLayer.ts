@@ -7,14 +7,14 @@
  * root page, family link, inputs, bake) becomes one `GpuStageError` per revision: `bakeFailed` and `failure()`.
  */
 import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialGroundTiles } from './contract';
-import { MAX_SCALE, type Rect4 } from '../view';
+import { clampView, MAX_SCALE, viewRect, type Rect4, type View } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
 import type { TerrainHeights } from '../world/heights';
 import { findTile, tileKey } from '../world/tilePyramid';
 import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
 import { paintedCrownFootprint } from '../ground/families/painted-map';
-import { CROWN_FOOTPRINT_LIMIT } from '../ground/modules/crowns';
+import { STAND_FOOTPRINT_LIMIT } from '../ground/modules/landCover';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import { groundBaker, type GroundBaker } from '../ground/baker';
@@ -26,7 +26,7 @@ import { canvasColor } from '../gpu/colors';
 import { contextGeneration, gpuContext } from '../gpu/context';
 import { checkedRun } from '../gpu/targets';
 import { GpuStageError, type GpuStage } from '../gpu/submission';
-import { GroundPages, PINNED_TIER, pinnedSlot, pageStride, ROOT_SIDE, ROOT_SLOTS, TILE_SIDE } from './groundPages';
+import { FIRST_FINE_PAGE, GroundPages, isFineSlot, isWideSlot, PINNED_TIER, pinnedSlot, pageStride, ROOT_SIDE, ROOT_SLOTS, TILE_SIDE, WIDE_TIER } from './groundPages';
 import { GroundMiniature } from './groundMiniature';
 import { GroundStorageError } from '../ground/storage';
 import { generationRunning, onGenerationIdle } from '../generationActivity';
@@ -52,6 +52,11 @@ const COVER_TIERS = 2;
 const FINER_STAND_IN_TIERS = 2;
 /** Tier units (log2 of the density) a top view zooming out keeps the finer tier past its boundary: down to 0.8x. */
 const TIER_HOLD = 0.32;
+/** Time for a few fence-limited bake slices at the display's normal pace. */
+const AHEAD_MS = 140;
+const WIDE_MAP_METRES = 40_000;
+/** Speculation can grow the atlas this far, leaving room for the visible working set. */
+const PREFETCH_PAGES = 10;
 /** Clip w of the near plane the boxes of tilted squares are cut at (squareOnScreen). */
 const NEAR_W = 1e-3;
 /** Control points a side beyond which a square's relief range is the map's (squareRange). */
@@ -138,6 +143,8 @@ interface RefinementRoom {
   moving?: boolean;
 }
 
+type TileRequest = 'visible' | 'ahead' | 'prefetch';
+
 type GroundBakeRevision = NonNullable<ReturnType<NonNullable<MaterialGroundTiles['groundBake']>>>;
 interface GlState {
   program: WebGLProgram;
@@ -195,6 +202,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
    * while the ledger is over its limit, raised by one only when a whole page fits under it again, so shedding and
    * growth never alternate. Views are demoted to coarser tiers until what they show fits (`viewTier`, `drapeDemotion`). */
   let pressureCap = Infinity;
+  let wideCover = false;
+  let motion: { view: View; at: number; x: number; y: number; zoom: number } | undefined;
   /** Both crown modes keep their baked tiles in the same page budget. */
   let tiles = new Map<number, Tile>(),
     alternate = new Map<number, Tile>(),
@@ -258,7 +267,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   const sent = new Float32Array(instanceData.length);
   let sentCount = -1;
   /** Per draw: page, first instance, count. */
-  const ranges = new Int32Array(2 * (PAGE_CAP.full + 5) * 3);
+  const ranges = new Int32Array(2 * (PAGE_CAP.full + FIRST_FINE_PAGE) * 3);
   /** `patches`: squares of the terrain mesh in the last tilted frame; `patchUploads`: lists of squares sent to the GPU;
    * optional coarse-tile probes are owned by layerDiagnostics.ts. */
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, tiles: 0, bytes: 0, pending: 0, bakeMs: 0, baked: 0, tier: 0, patches: 0, patchUploads: 0, fading: 0, pagesRefused: 0 };
@@ -300,8 +309,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     if (alternate.get(0)?.generation !== generation) {
       const recipe = gpu?.context.recipe;
       const root = tiles.get(0);
-      const limit = recipe?.kind === 'paintedMap' ? paintedCrownFootprint(recipe) : CROWN_FOOTPRINT_LIMIT;
-      // At overview resolution the root already has no individual crowns. Both modes can display the same slot.
+      const limit = recipe?.kind === 'paintedMap' ? paintedCrownFootprint(recipe) : STAND_FOOTPRINT_LIMIT;
+      // At overview resolution the shared root already has no crown detail.
       if (!gpu || root?.generation !== generation || Math.fround(gpu.context.source.height.width / MATERIAL_ROOT_PIXELS) < limit) return false;
       alternate.set(0, root);
     }
@@ -341,7 +350,41 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   const density0 = (): number => TILE / gridSize;
   const finestTier = (dpr: number): number => Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2((MAX_SCALE * dpr) / density0()) - 1e-9)));
   const pageLimit = (): number => Math.min(maxPages, pageCeiling, pressureCap);
-  const drawable = (tile: Tile): boolean => pages.admits(tile.slot, pageLimit());
+  const drawable = (tile: Tile): boolean => pages.admits(tile.slot, pageLimit()) && (wideCover || !isWideSlot(tile.slot));
+
+  function noteCoverQuality(frame: LiveFrame): void {
+    const next = frame.quality === 'full' && gridSize <= WIDE_MAP_METRES && gpuContext(gl).ledger.limit >= 6 * pages.pageBytes;
+    if (wideCover === next) return;
+    wideCover = next;
+    tileRevision++;
+  }
+
+  function noteMotion(frame: LiveFrame): void {
+    const { view, now } = frame;
+    if (!motion || !frame.moving || now - motion.at > AHEAD_MS) {
+      motion = { view: { cx: view.cx, cy: view.cy, scale: view.scale }, at: now, x: 0, y: 0, zoom: 0 };
+      return;
+    }
+    const { view: previous } = motion;
+    if (previous.cx === view.cx && previous.cy === view.cy && previous.scale === view.scale) return;
+    const dt = Math.max(8, now - motion.at);
+    motion.x = (motion.x + (view.cx - previous.cx) / dt) / 2;
+    motion.y = (motion.y + (view.cy - previous.cy) / dt) / 2;
+    motion.zoom = (motion.zoom + Math.log2(view.scale / previous.scale) / dt) / 2;
+    motion.at = now;
+    previous.cx = view.cx;
+    previous.cy = view.cy;
+    previous.scale = view.scale;
+  }
+
+  function projectedView(frame: LiveFrame): View | undefined {
+    if (!motion || !(motion.x || motion.y || motion.zoom < 0)) return;
+    const dt = Math.max(0, AHEAD_MS - (performance.now() - motion.at));
+    const { cx, cy, scale } = frame.view;
+    const limit = (v: number, extent: number): number => Math.max(-extent, Math.min(extent, v));
+    if (!dt) return;
+    return clampView({ cx: cx + limit(motion.x * dt, frame.cssW / scale), cy: cy + limit(motion.y * dt, frame.cssH / scale), scale: scale * 2 ** Math.max(-2, Math.min(0, motion.zoom * dt)) }, gridSize, frame.cssW, frame.cssH);
+  }
   function setPressureCap(cap: number): void {
     if (pressureCap === cap) return;
     pressureCap = cap;
@@ -349,11 +392,13 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     options.invalidate();
   }
 
+  const viewLevel = (scale: number, frame: LiveFrame): number => Math.log2((scale * frame.dpr * (frame.quality === 'light' ? 0.5 : 1)) / density0());
+
   /** The coarsest tier at the frame's density that can cover the entire view with the atlas slots available to it. */
   const viewTier = (frame: LiveFrame): number => {
     const max = frame.exportBackground === undefined ? finestTier(frame.dpr) : MAX_TIER;
     const density = frame.view.scale * frame.dpr * (frame.quality === 'light' ? 0.5 : 1);
-    const level = Math.log2(density / density0());
+    const level = viewLevel(frame.view.scale, frame);
     let tier = Math.max(0, Math.min(max, frame.moving ? Math.floor(level + 1e-9) : Math.ceil(level - 1e-9)));
     // At rest just past a tier boundary below the finer tier the last frame showed, that tier stays (its tiles are
     // resident and sharper) until the density is TIER_HOLD below the boundary: a view settling on a boundary does not
@@ -460,6 +505,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     alternate.clear();
     drawnDrapeTiles.clear();
     drawnTopTiles.clear();
+    motion = undefined;
     tileRevision++;
     miniature.cancel();
     pages.freeAll();
@@ -484,6 +530,15 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       pages.keepFine(pages.refinementPages - 1);
       tileRevision++;
     }
+    return true;
+  }
+
+  function shedWideCover(): boolean {
+    if (wideCover || !pages.widePages) return true;
+    for (const cache of [tiles, alternate]) for (const tile of cache.values()) if (isWideSlot(tile.slot) && tile.used >= stamp - 1) return false;
+    for (const cache of [tiles, alternate]) for (const [key, tile] of cache) if (isWideSlot(tile.slot)) cache.delete(key);
+    pages.dropWideCover();
+    tileRevision++;
     return true;
   }
 
@@ -549,22 +604,28 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
   /** A free refinement layer: a free slot, a new page within the caps and the context's ledger, or the least recently
    * drawn evictable tile; -1 when none. */
-  function allocate(tier: number, ix: number, iy: number, visible: boolean): number {
+  function allocate(tier: number, ix: number, iy: number, request: TileRequest): number {
     waitingForSlot = false;
-    if (tier <= PINNED_TIER) {
-      const refused = pages.ensureCover(tier, crownFree);
-      if (!refused) return pinnedSlot(tier, ix, iy, crownFree);
+    if (tier <= PINNED_TIER || (tier === WIDE_TIER && wideCover && !crownFree)) {
+      const slot = pinnedSlot(tier, ix, iy, crownFree);
+      const refused = pages.ensureCover(slot);
+      if (!refused) return slot;
       stats.pagesRefused++;
-      if (refused === 'budget' || refused === 'lost') return -1;
-      throw new GpuStageError('allocate', 'ground', `The tier ${tier} ground cover page could not be allocated (${refused})`, contextGeneration(gl), seenRevision);
+      if (refused === 'lost') return -1;
+      if (tier <= PINNED_TIER) {
+        if (refused === 'budget') return -1;
+        throw new GpuStageError('allocate', 'ground', `The tier ${tier} ground cover page could not be allocated (${refused})`, contextGeneration(gl), seenRevision);
+      }
+      if (request !== 'visible') return -1;
     }
     const free = freeFineSlot();
-    if (free >= 0 || !visible) return free;
-    if (pages.refinementPages < pageLimit()) {
+    if (free >= 0 || request === 'prefetch') return free;
+    const visible = request === 'visible';
+    if (pages.refinementPages < Math.min(pageLimit(), visible ? Infinity : PREFETCH_PAGES)) {
       const refused = pages.addPage();
       if (!refused) return freeFineSlot();
       stats.pagesRefused++;
-      if (refused === 'lost') return -1;
+      if (!visible || refused === 'lost') return -1;
       // The device refused this storage: keep the pages it gave and evict from now on. A full ledger ('budget') caps
       // the pages like memory pressure does (views demote to fit them) and lifts as a whole page fits again.
       if (refused !== 'budget') {
@@ -573,6 +634,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         options.invalidate();
       } else setPressureCap(pages.refinementPages);
     }
+    if (!visible) return -1;
     // Keep the coarse cover across zooms, even while it shows the previous look. Protect the current and previous draw
     // as well as work in this slice, so a finer stand-in survives between tier changes.
     let victim: Tile | undefined,
@@ -581,7 +643,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       victimRank = Infinity;
     for (const cache of [tiles, alternate])
       for (const [key, tile] of cache) {
-        if (tile.tier <= PINNED_TIER || !drawable(tile) || tile.used >= stamp) continue;
+        if (!isFineSlot(tile.slot) || !drawable(tile) || tile.used >= stamp) continue;
         if (tile.used === stamp - 1) {
           waitingForSlot = true;
           continue;
@@ -610,7 +672,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   /** The tile needing a bake and not yet asked for nearest to (cx, cy) (distance from its centre: the picture refines
    * from the centre of the view outwards, in rings, never in rows or columns), within the world rectangle grown by
    * `pad` tiles. */
-  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number): boolean {
+  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number, protect = false): boolean {
     const n = 2 ** tier,
       ts = gridSize / n;
     if (maxX <= 0 || maxY <= 0 || minX >= gridSize || minY >= gridSize) return false;
@@ -633,11 +695,12 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       }
     // Fresh tiles nearer than the next one to bake belong to the current plan: touched, they cannot be evicted for a
     // tile of lower priority (else a plan larger than the budget would bake and evict in a loop at rest).
-    for (let iy = y0; iy <= y1; iy++)
-      for (let ix = x0; ix <= x1; ix++) {
-        const tile = tiles.get(tileKey(tier, ix, iy));
-        if (tile && drawable(tile) && tile.generation === generation && (ix - px) ** 2 + (iy - py) ** 2 < best) tile.used = stamp;
-      }
+    if (protect)
+      for (let iy = y0; iy <= y1; iy++)
+        for (let ix = x0; ix <= x1; ix++) {
+          const tile = tiles.get(tileKey(tier, ix, iy));
+          if (tile && drawable(tile) && tile.generation === generation && (ix - px) ** 2 + (iy - py) ** 2 < best) tile.used = stamp;
+        }
     if (best === Infinity) return false;
     foundTier = tier;
     return true;
@@ -685,8 +748,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     return true;
   }
 
-  /** Coarse coverage and visible detail get the atlas first. The ring around a resting view uses spare slots. */
-  function nextRequest(frame: LiveFrame | undefined): 'visible' | 'prefetch' | undefined {
+  /** A resting view sharpens its visible footprint first. During a zoom-out, the upcoming coarser tier can serve
+   * many later ticks, so it gets time before the fine tier that is about to leave. */
+  function nextRequest(frame: LiveFrame | undefined, speculate: boolean): TileRequest | undefined {
     if (!frame) return;
     if (frame.camera.tilted) {
       // What the squares of the tilted frame asked for, from the centre of the view outwards (PatchList.centreOffset).
@@ -713,11 +777,34 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       maxY = (frame.height - ty) / sy,
       { cx, cy } = frame.view,
       tier = viewTier(frame);
-    if (tier > 0 && (scanCover(tier, minX, minY, maxX, maxY, cx, cy) || scan(tier, minX, minY, maxX, maxY, cx, cy, 0))) return 'visible';
-    if (frame.moving || frame.exportBackground !== undefined) return;
-    for (let coarse = 1; coarse <= Math.min(PINNED_TIER, finestTier(frame.dpr)); coarse++) {
-      if (scan(coarse, 0, 0, gridSize, gridSize, cx, cy, 0)) return 'prefetch';
+    const live = frame.exportBackground === undefined,
+      projected = live && speculate && frame.moving ? projectedView(frame) : undefined,
+      landingTier = projected ? Math.max(1, Math.min(finestTier(frame.dpr), Math.ceil(viewLevel(projected.scale, frame)))) : 0,
+      landing = projected && viewRect(projected, frame.cssW, frame.cssH),
+      zoomingOut = !!projected && projected.scale < frame.view.scale;
+    if (tier > 0 && scanCover(tier, minX, minY, maxX, maxY, cx, cy)) return 'visible';
+    if (projected && landing && zoomingOut && landingTier <= tier) {
+      if (scan(landingTier, landing.minX, landing.minY, landing.maxX, landing.maxY, projected.cx, projected.cy, 0)) return 'ahead';
     }
+    if (tier > 0 && scan(tier, minX, minY, maxX, maxY, cx, cy, 0, true)) return 'visible';
+    if (!live || !speculate) return;
+    if (projected && landing && scan(landingTier, landing.minX, landing.minY, landing.maxX, landing.maxY, projected.cx, projected.cy, 1)) return 'ahead';
+    // At rest the whole low-tier cover is useful well beyond the current view, especially before the first zoom-out.
+    const pinned = wideCover && !crownFree ? WIDE_TIER : PINNED_TIER;
+    if (!frame.moving)
+      for (let coarse = 1; coarse <= Math.min(pinned, finestTier(frame.dpr)); coarse++) {
+        if (scan(coarse, 0, 0, gridSize, gridSize, cx, cy, 0)) return 'prefetch';
+      }
+    // Warm both tiers a fast burst crosses. Use the viewport where each tier first becomes visible and a tile of
+    // margin for an off-centre wheel anchor or a sweep starting immediately after the burst.
+    if (!frame.moving || zoomingOut)
+      for (let coarse = tier - 1; coarse >= Math.max(1, tier - 2); coarse--) {
+        const aim = projected ?? frame.view;
+        const scale = Math.min(aim.scale, frame.view.scale * 2 ** (coarse - viewLevel(frame.view.scale, frame)));
+        const { minX, minY, maxX, maxY } = viewRect({ ...aim, scale }, frame.cssW, frame.cssH);
+        if (scan(coarse, minX, minY, maxX, maxY, aim.cx, aim.cy, 1)) return 'ahead';
+      }
+    if (frame.moving) return;
     if (tier > PINNED_TIER && pages.free.length && scan(tier, minX, minY, maxX, maxY, cx, cy, 1)) return 'prefetch';
   }
 
@@ -746,7 +833,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       existing.generation = generation;
       return;
     }
-    if (existing && existing.tier > PINNED_TIER) pages.free.push(existing.slot);
+    if (existing && isFineSlot(existing.slot)) pages.free.push(existing.slot);
     tiles.set(key, { tier, ix, iy, slot, generation, used: stamp, bakedAt: performance.now() });
     tileRevision++;
   }
@@ -785,6 +872,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     const moving = !!frame?.moving;
     const allowed = baker!.tilesAllowed(moving, interval * (moving ? 0.4 : 0.9));
     let baked = 0,
+      speculate = true,
       arrived = false;
     baker!.begin();
     try {
@@ -805,14 +893,18 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       if (slotsFull && frame?.camera.tilted) return { arrived, more: false };
       for (;;) {
         if (baked >= allowed || performance.now() - started >= budgetMs) return { arrived, more: true };
-        const request = nextRequest(frame);
+        const request = nextRequest(frame, speculate);
         if (!request) return { arrived, more: false };
         const visible = request === 'visible',
           key = tileKey(foundTier, foundX, foundY),
           existing = tiles.get(key),
-          slot = existing && drawable(existing) ? existing.slot : allocate(foundTier, foundX, foundY, visible);
+          slot = existing && drawable(existing) ? existing.slot : allocate(foundTier, foundX, foundY, request);
         if (slot < 0) {
-          if (!visible || frame?.exportBackground !== undefined) return { arrived, more: false };
+          if (!visible) {
+            speculate = false;
+            continue;
+          }
+          if (frame?.exportBackground !== undefined) return { arrived, more: false };
           if (waitingForSlot) {
             options.invalidate();
             return { arrived, more: true };
@@ -829,8 +921,11 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         } catch (error) {
           if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && error.reason === 'budget')) throw error;
           // Refused before any draw: the slot holds nothing new, the root and the tiles on screen stay.
-          if (existing?.slot !== slot && foundTier > PINNED_TIER) returnFineSlot(slot);
-          if (!visible) return { arrived, more: false };
+          if (existing?.slot !== slot && isFineSlot(slot)) returnFineSlot(slot);
+          if (!visible) {
+            speculate = false;
+            continue;
+          }
           scratchRefusal = refinementRoom(frame);
           stats.scratchRefused = 1;
           return { arrived, more: false };
@@ -1328,6 +1423,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     // A tilted frame shows up to 134 tiles of several tiers (tests/world.drapeBudget.test.ts) whatever the quality:
     // the light cap would evict, as the camera moves, tiles a few frames from being shown again.
     if (frame) {
+      if (frame.exportBackground === undefined) noteCoverQuality(frame);
       const cap = PAGE_CAP[frame.camera.tilted ? 'tilted' : frame.quality];
       if (cap !== maxPages) tileRevision++;
       maxPages = cap;
@@ -1341,6 +1437,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     if (over) setPressureCap(Math.max(0, Math.min(pressureCap, pages.refinementPages - 1)));
     else if (pressureCap !== Infinity && ledger.fits(pages.pageBytes * Math.max(1, pressureCap + 1 - pages.refinementPages))) setPressureCap(pressureCap + 1 >= PAGE_CAP.full ? Infinity : pressureCap + 1);
     if (!shedPages(pageLimit())) options.invalidate();
+    if (!shedWideCover()) options.invalidate();
     stats.pressurePages = pressureCap === Infinity ? -1 : pressureCap;
     if (!renderer) return false;
     const copy = miniature.poll();
@@ -1446,6 +1543,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       const lighting = frame.materialLight ?? materialLight();
       light = frame.quality === 'light';
       if (frame.exportBackground === undefined) {
+        noteCoverQuality(frame);
+        if (frame.camera.tilted) motion = undefined;
+        else noteMotion(frame);
         const gap = frame.now - lastFrame;
         // The fastest recent frames estimate the display period without counting a missed frame as extra GPU time.
         if (gap >= 4 && gap < 50) interval = Math.min(interval * 1.01, gap);

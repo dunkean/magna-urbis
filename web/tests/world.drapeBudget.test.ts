@@ -141,27 +141,61 @@ function drapeGl() {
   return { gl, state, enabled, lose: () => loss.forEach(listener => listener()) };
 }
 
-const source: DrapeSource = { revision: () => 0, ready: () => true, paint: () => undefined };
+const source: DrapeSource = { key: () => ['test'], ready: () => true, paint: () => undefined };
 const out: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 0 };
 const center: View = { cx: 20000, cy: 20000, scale: 1.5, pitch: (70 * Math.PI) / 180, yaw: 0.7 };
 const MiB = 1048576;
 
 function drawDrape(drape: MapDrape, scene: ReturnType<typeof requests>) {
   drape.tiles.begin();
-  for (const { tier, x, y, wanted, priority } of scene.tiles) expect(drape.tiles.resolve(tier, x, y, wanted, priority, out)).toBe(true);
+  return scene.tiles.map(({ tier, x, y, wanted, priority }) => {
+    expect(drape.tiles.resolve(tier, x, y, wanted, priority, out)).toBe(true);
+    return out.span;
+  });
 }
 
-function settleDrape(drape: MapDrape, scene: ReturnType<typeof requests>) {
+function settleDrape(drape: MapDrape, scene: ReturnType<typeof requests>, paint = source) {
   let pending = true;
   for (let slice = 0; slice < 100 && pending; slice++) {
     drawDrape(drape, scene);
-    pending = drape.work(100, scene.frame, [source]);
+    pending = drape.work(100, scene.frame, [paint]);
   }
   expect(pending).toBe(false);
   drawDrape(drape, scene);
 }
 
 describe('resident map drape', () => {
+  it('keeps painted tiles across DPR and quality changes and equivalent source replacement', () => {
+    const { gl } = drapeGl();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {} });
+    const { frame } = requests(center, 1600, 1000, 2, 'full');
+    const product = {};
+    const original: DrapeSource = { ...source, key: () => ['roads', product, 'black'] };
+    let prepared = false;
+    const replacement: DrapeSource = { ...source, key: () => (prepared ? ['roads', product, 'black'] : undefined), paint: vi.fn() };
+    const scene = { frame, tiles: [{ tier: 3, x: 2, y: 1, wanted: 3, priority: 1 }] };
+    drape.work(100, frame, [original]);
+    settleDrape(drape, scene, original);
+    const baked = drape.stats.baked,
+      layer = out.layer,
+      capacity = drape.stats.capacity;
+    expect(drape.work(100, frame, [replacement])).toBe(true);
+    drawDrape(drape, scene);
+    expect(out.layer).toBe(layer);
+    prepared = true;
+    Object.assign(frame, { dpr: 1, quality: 'light' });
+    settleDrape(drape, scene, replacement);
+    expect(drape.stats).toMatchObject({ baked, capacity, repainted: 0 });
+    expect(out.layer).toBe(layer);
+    expect(replacement.paint).not.toHaveBeenCalled();
+
+    const recolour: DrapeSource = { ...replacement, key: () => ['roads', product, 'blue'] };
+    settleDrape(drape, scene, recolour);
+    expect(drape.stats.repainted).toBeGreaterThan(0);
+    expect(drape.stats.invalidatedBy).toBe('roads');
+    drape.dispose();
+  });
+
   it('keeps visited tiles across alternating views while there is atlas room', () => {
     const { gl } = drapeGl();
     const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {} });
@@ -208,13 +242,12 @@ describe('resident map drape', () => {
     const filler = ledger.charge({ owner: 'test:pressure', priority: 'required', bytes: 190 * MiB })!;
     ledger.limit = 192 * MiB;
     const light = requests(center, 1600, 1000, 2, 'light');
-    drawDrape(drape, light);
+    const presented = drawDrape(drape, light),
+      baked = drape.stats.baked;
     drape.work(100, { ...light.frame, moving: true }, [source]);
-    expect(drape.stats.bytes).toBe(6 * MiB);
     expect(drape.stats.bytes).toBeLessThan(fullBytes);
-    settleDrape(drape, light);
-    expect(drape.stats.full).toBe(1);
-    expect(drape.stats.pending).toBe(0);
+    expect(drawDrape(drape, light)).toEqual(presented);
+    expect(drape.stats.baked).toBe(baked);
     filler.release();
 
     mapSize = MAP / 2;

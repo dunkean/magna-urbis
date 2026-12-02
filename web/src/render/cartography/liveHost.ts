@@ -1,6 +1,6 @@
 /** Records the map in metres. Only cartography content and paint participate in its key. */
 import { groundRoadLook } from '../composition';
-import { mapLandSnowKey } from '../seasonPalette';
+import { mapLandSeasonRevision, mapLandSnowKey } from '../seasonPalette';
 import { getLanduseForestTone } from '../landuseForestTone';
 import { roadCanopyRevision, roadGroundKey, type RoadStyle } from '../roadStyle';
 import { LAND_ORDER } from '../scene';
@@ -79,6 +79,7 @@ export function createLiveHost(c: CartographyContext) {
         c.syncPalette();
         return `${c.paintRevision()}|${recordingKey(light)}`;
       },
+      drapeInputs: light => [c.scene, c.world.terrain, c.world.landuse, c.basePalette, JSON.stringify(deps.colors), recordingKey(light), seenCanopy, deps.terrain ? mapLandSeasonRevision() : 0],
       contentRevision,
       contentChanges: since => content.changesSince(since),
       *record(light) {

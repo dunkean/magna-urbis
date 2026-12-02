@@ -37,9 +37,11 @@ function workerForGeometry(): Worker {
   };
   worker.onerror = worker.onmessageerror = () => {
     worker.terminate();
+    if (geometryWorker !== worker) return;
     geometryWorker = undefined;
-    for (const [id, resolve] of requests) resolve({ id, error: 'Vector geometry worker stopped' });
+    const stopped = [...requests];
     requests.clear();
+    for (const [id, resolve] of stopped) resolve({ id, error: 'Vector geometry worker stopped' });
   };
   return worker;
 }
@@ -47,19 +49,26 @@ function workerForGeometry(): Worker {
 function* prepareMeshes(batch: GeometryBatch, wake?: () => void): Generator<GeometryPreparationStep, PackedMeshes> {
   const input = batch.request();
   if (!wake || typeof Worker === 'undefined') return packMeshes(input);
+  let worker: Worker;
+  try {
+    worker = workerForGeometry();
+  } catch {
+    return packMeshes(input);
+  }
   const result: { reply?: MeshResponse } = {};
-  const worker = workerForGeometry(),
-    id = ++meshId;
+  const id = ++meshId;
   requests.set(id, response => {
     result.reply = response;
     wake();
   });
   try {
-    worker.postMessage({ id, batch: input } satisfies MeshRequest);
+    try {
+      worker.postMessage({ id, batch: input } satisfies MeshRequest);
+    } catch {
+      return packMeshes(input);
+    }
     while (!result.reply) yield 'worker';
-    const { reply } = result;
-    if (!reply.meshes) throw new GpuRasterError(reply.error);
-    return reply.meshes;
+    return result.reply.meshes ?? packMeshes(input);
   } finally {
     requests.delete(id);
   }

@@ -23,9 +23,8 @@
  * Baking: `work` bakes what the squares of the last tilted frame asked for (tilePyramid.ts: tier 0 first, then the
  * square nearest the centre of the view first), and only while the view rests. A tile is baked by each source in turn painting its retained picture
  * of the tile's square with its own GPU renderer in this context, into a layer no tile is shown from; a source whose
- * picture is long to make paints it in steps, and the bake then spans several slices (`baking`). Tiles are stale when
- * a source's revision (its content) changes, and keep showing until baked again; a tile a source painted without a
- * product still being made for its scale (contour paths) is stale, alone, when that source's `arrivals` changes. Least recently shown tiles are evicted; tiers 0
+ * picture is long to make paints it in steps, and the bake then spans several slices (`baking`). A change to a source's
+ * paint inputs queues new tiles while those already on screen keep showing. Least recently shown tiles are evicted; tiers 0
  * and 1 never, nor a tile the last frame shows. The atlas grows before evicting when the budget allows, so revisiting
  * an orbit or zoom level can reuse the tiles of the earlier view.
  *
@@ -39,10 +38,10 @@
  * the cartography (which roads, which fields) follows the distance.
  */
 import { gpuContext } from '../gpu/context';
-import { resetLiveState, type LiveFrame } from '../live/contract';
+import { resetLiveState } from '../live/contract';
 import { createIsolatedGroup, type GroupTarget } from '../live/isolatedGroup';
 import { MAX_SCALE, type Rect4 } from '../view';
-import type { DrapeCanvas, DrapeSource, DrapeTile, DrapeTiles } from './contract';
+import type { DrapeCanvas, DrapeFrame, DrapeKey, DrapeSource, DrapeTile, DrapeTiles } from './contract';
 import { DrapeAtlas } from './drapeAtlas';
 import { TilePyramid } from './tilePyramid';
 import { startVolumeProgram, volumeProgramLinked } from './volumes';
@@ -109,6 +108,8 @@ export interface MapDrapeStats {
   baked: number;
   /** Bakes that replaced a resident tile after its paint inputs changed. */
   repainted: number;
+  /** The paint inputs that last invalidated the whole atlas. */
+  invalidatedBy?: string;
   bakeMs: number;
   stepMs: number;
 }
@@ -130,14 +131,13 @@ interface Baking {
   source: number;
   step: number;
   ms: number;
-  /** A source painted it without a product still being made (DrapeCanvas.provisional). */
-  provisional: boolean;
 }
 
 export class MapDrape {
   readonly stats: MapDrapeStats = { tiles: 0, capacity: 0, bytes: 0, pending: 0, full: 0, baked: 0, repainted: 0, bakeMs: 0, stepMs: 0 };
   /** The tiles as the terrain of a tilted frame reads them. */
   readonly tiles: DrapeTiles;
+  readonly captureTiles: DrapeTiles;
   private state?: GlState;
   private program?: WebGLProgram;
   private readonly atlas: DrapeAtlas;
@@ -146,24 +146,16 @@ export class MapDrape {
   private openedGroup?: GroupTarget;
   /** Map side the tiles were baked for; they are dropped when it changes. */
   private gridSize = 0;
-  /** Device scale and quality of the current tile paint. */
-  private paintDpr = 0;
-  private paintLight = false;
-  /** The sources of the last slice and their revisions. */
-  private readonly seen: DrapeSource[] = [];
-  private readonly seenRevision: number[] = [];
-  /** Their `arrivals` in the last slice: another count makes the tiles painted provisionally stale, and only those. */
-  private readonly seenArrivals: number[] = [];
+  private readonly seen: { key: DrapeKey; source: DrapeSource; revision?: number }[] = [];
+  private readonly keys: DrapeKey[] = [];
   private blockedUntil = 0;
   private retryLayersAt = 0;
   private painted = false;
   private tiltedAt = 0;
-  /** A source whose `paint` threw is reported once. */
-  private warned = false;
   private baking?: Baking;
   /** The tile being baked, as the sources see it. */
   private readonly rect = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
-  private readonly canvas: DrapeCanvas & { scale: number; dpr: number; light: boolean; step: number };
+  private readonly canvas: DrapeCanvas & { scale: number; step: number };
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -182,19 +174,15 @@ export class MapDrape {
       pageCount: () => (this.atlas.current ? 1 : 0),
       page: () => this.atlas.current!.handle,
     };
+    this.captureTiles = { ...this.tiles, begin() {}, resolve: (tier, x, y, wanted, _priority, out) => pyramid.read(tier, x, y, wanted, out) };
     this.canvas = {
       rect: this.rect,
       pixels: TILE,
       scale: 1,
-      dpr: 1,
-      light: false,
       step: 0,
       put: (texture, uWest, vNorth, uEast, vSouth, opacity, uMin, vMin, uMax, vMax) => this.put(texture, uWest, vNorth, uEast, vSouth, opacity, uMin, vMin, uMax, vMax),
       group: () => this.openGroup(),
       putGroup: opacity => this.putGroup(opacity),
-      provisional: () => {
-        if (this.baking) this.baking.provisional = true;
-      },
     };
   }
 
@@ -285,11 +273,11 @@ export class MapDrape {
     gl.bindVertexArray(null);
     gl.useProgram(null);
   }
-  private openGroup(): WebGLFramebuffer | undefined {
+  private openGroup(): WebGLFramebuffer {
     const gl = this.gl;
     const samples = Math.max(1, Math.min(4, gpuContext(gl).limits().maxSamples));
     const group = (this.openedGroup = this.group.ensure(TILE, TILE, samples) ?? this.group.ensure(TILE, TILE, 1));
-    if (!group) return undefined;
+    if (!group) throw new Error('Could not allocate a map drape paint target.');
     const fbo = group.fbo;
     resetLiveState(gl, fbo, TILE, TILE);
     gl.clearColor(0, 0, 0, 0);
@@ -342,9 +330,8 @@ export class MapDrape {
       rect.minY = iy * side;
       rect.maxX = rect.minX + side;
       rect.maxY = rect.minY + side;
-      canvas.scale = TILE / DRAPE_LINE_SCALE / side / this.paintDpr;
-      canvas.dpr = this.paintDpr;
-      canvas.light = this.paintLight;
+      // The tile has its own raster scale. Screen DPR chooses the sampled tier.
+      canvas.scale = TILE / DRAPE_LINE_SCALE / side;
       canvas.step = 0;
       // Asked first: a tile is baked with all its sources or not at all, and a refusal must not cost an eviction.
       for (let i = 0; i < sources.length; i++) if (!sources[i].ready(canvas)) return 'wait';
@@ -356,7 +343,7 @@ export class MapDrape {
       gl.clearColor(0, 0, 0, 0);
       this.painted = true;
       gl.clear(gl.COLOR_BUFFER_BIT);
-      baking = this.baking = { tier, ix, iy, slot, source: 0, step: 0, ms: 0, provisional: false };
+      baking = this.baking = { tier, ix, iy, slot, source: 0, step: 0, ms: 0 };
     }
     if (baking.source < sources.length) {
       // A source that starts after another is asked again: the bake spans slices, and the source's own work between
@@ -368,12 +355,6 @@ export class MapDrape {
       try {
         this.painted = true;
         more = sources[baking.source].paint(canvas) === true;
-      } catch (error) {
-        gl.disable(gl.POLYGON_OFFSET_FILL);
-        gl.depthFunc(gl.LESS);
-        // The tile is kept without (the rest of) that source rather than baked again at every slice.
-        if (!this.warned) console.warn('Map drape: a layer could not be painted into a tile.', error);
-        this.warned = true;
       } finally {
         this.openedGroup = undefined;
       }
@@ -384,7 +365,7 @@ export class MapDrape {
       }
       if (baking.source < sources.length) return 'more';
     }
-    if (pyramid.baked(baking.tier, baking.ix, baking.iy, baking.slot, baking.provisional)) this.stats.repainted++;
+    if (pyramid.baked(baking.tier, baking.ix, baking.iy, baking.slot)) this.stats.repainted++;
     this.baking = undefined;
     return 'baked';
   }
@@ -392,7 +373,7 @@ export class MapDrape {
   /** One slice of baking for the last frame, with the sources of the flat layers in their order, bottom first. True
    * while tiles are pending. Only a tilted frame at rest has tiles baked. A slice always makes one step, whatever
    * time it is given: its units are indivisible, and a caller that has little time left must not starve the drape. */
-  work(budgetMs: number, frame: LiveFrame | undefined, sources: readonly DrapeSource[]): boolean {
+  work(budgetMs: number, frame: DrapeFrame | undefined, sources: readonly DrapeSource[]): boolean {
     const gl = this.gl,
       now = performance.now(),
       pyramid = this.pyramid,
@@ -435,67 +416,59 @@ export class MapDrape {
     const layers = atlas.current!.layers;
     const ledger = gpuContext(gl).ledger;
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
-    const target = Math.max(COARSE_LAYERS, Math.min(limit, layers - excess));
-    if (layers > target) {
+    const target = excess ? Math.max(COARSE_LAYERS, pyramid.presentedCapacity(), layers - excess) : layers;
+    if (layers > target && now >= this.retryLayersAt) {
       this.abandon();
-      // The reserve preserves coverage even when there is no headroom for a light-sized candidate.
-      if (!atlas.resize(target, s.layer, pyramid)) {
-        atlas.resize(COARSE_LAYERS, s.layer, pyramid);
-        this.retryLayersAt = now + ALLOCATION_RETRY_MS;
-      }
-      this.options.invalidate();
+      if (atlas.resize(target, s.layer, pyramid)) this.options.invalidate();
+      else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     } else if (stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking) {
       const desired = Math.min(limit, Math.floor(ledger.available() / TILE_BYTES), Math.max(layers * 2, pyramid.requestedCapacity(finest)));
       const smaller = Math.floor((desired + layers) / 2);
       if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     }
-    const seen = this.seen,
-      seenRevision = this.seenRevision,
-      seenArrivals = this.seenArrivals;
-    const light = frame.quality === 'light';
-    let whole = seen.length !== sources.length || this.paintDpr !== frame.dpr || this.paintLight !== light,
-      arrived = false,
-      changes: Rect4[] | undefined;
-    this.paintDpr = frame.dpr;
-    this.paintLight = light;
-    for (let i = 0; i < sources.length; i++) {
-      const revision = sources[i].revision(),
-        arrivals = sources[i].arrivals?.() ?? 0;
-      if (seen[i] !== sources[i]) whole = true;
-      else {
-        if (!whole && seenRevision[i] !== revision) {
-          const boxes = sources[i].contentChanges?.(seenRevision[i]);
-          if (!boxes) whole = true;
-          else if (boxes.length) (changes ??= []).push(...boxes);
-        }
-        if (seenArrivals[i] !== arrivals) arrived = true;
-      }
-      seen[i] = sources[i];
-      seenRevision[i] = revision;
-      seenArrivals[i] = arrivals;
-    }
-    seen.length = seenRevision.length = seenArrivals.length = sources.length;
-    let bakingChanged = whole;
-    if (whole) pyramid.stale();
-    else {
-      if (changes) {
-        const boxes = changes;
-        const affected = (tier: number, x: number, y: number): boolean => {
-          const side = size / 2 ** tier,
-            pad = (32 * DRAPE_LINE_SCALE * frame.dpr * side) / TILE;
-          return boxes.some(box => x * side - pad <= box.maxX && box.minX <= (x + 1) * side + pad && y * side - pad <= box.maxY && box.minY <= (y + 1) * side + pad);
-        };
-        pyramid.staleWhere(affected);
-        const baking = this.baking;
-        bakingChanged = !!baking && affected(baking.tier, baking.ix, baking.iy);
-      }
-      if (arrived) pyramid.staleProvisional();
-    }
-    // A bake under way was started for other sources, or for another pixel ratio or quality, or painted without a
-    // product that has just arrived: it starts again.
-    if (this.baking && (bakingChanged || (arrived && this.baking.provisional))) this.abandon();
     stats.capacity = atlas.current!.layers - 1;
     stats.bytes = atlas.bytes;
+    const seen = this.seen,
+      keys = this.keys;
+    keys.length = sources.length;
+    for (let i = 0; i < sources.length; i++) {
+      const key = sources[i].key(frame.camera.pitch);
+      if (!key) {
+        stats.pending = Math.max(1, pyramid.pending(finest));
+        return true;
+      }
+      keys[i] = key;
+    }
+    let whole = seen.length !== sources.length ? 'layers' : undefined,
+      changes: Rect4[] | undefined;
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i],
+        key = keys[i],
+        revision = source.revision?.(),
+        previous = seen[i];
+      if (!whole && (previous.key.length !== key.length || key.some((input, j) => !Object.is(input, previous.key[j])))) {
+        const boxes = previous.source === source && previous.revision !== undefined ? source.contentChanges?.(previous.revision) : undefined;
+        if (!boxes) whole = key[0];
+        else if (boxes.length) (changes ??= []).push(...boxes);
+      }
+      seen[i] = { key, source, revision };
+    }
+    seen.length = sources.length;
+    if (whole) {
+      if (pyramid.size) stats.invalidatedBy = whole;
+      pyramid.stale();
+      this.abandon();
+    } else if (changes) {
+      const boxes = changes;
+      const affected = (tier: number, x: number, y: number): boolean => {
+        const side = size / 2 ** tier,
+          pad = (32 * DRAPE_LINE_SCALE * side) / TILE;
+        return boxes.some(box => x * side - pad <= box.maxX && box.minX <= (x + 1) * side + pad && y * side - pad <= box.maxY && box.minY <= (y + 1) * side + pad);
+      };
+      pyramid.staleWhere(affected);
+      const baking = this.baking;
+      if (baking && affected(baking.tier, baking.ix, baking.iy)) this.abandon();
+    }
     let pending = false,
       baked = 0;
     if (frame.moving || now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
@@ -533,6 +506,9 @@ export class MapDrape {
             baked++;
           }
         }
+      } catch (error) {
+        this.abandon();
+        throw error;
       } finally {
         resetLiveState(gl, null, frame.width, frame.height);
       }
@@ -556,7 +532,7 @@ export class MapDrape {
   contextLost(): void {
     this.release(true);
     this.gridSize = 0;
-    this.seen.length = this.seenRevision.length = this.seenArrivals.length = 0;
+    this.seen.length = 0;
     this.blockedUntil = 0;
   }
 

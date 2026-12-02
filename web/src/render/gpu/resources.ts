@@ -239,11 +239,18 @@ export const RECORDED_TOLERANCE: ToleranceRule = {
   keepsFinerGeometry: true,
 };
 
+/** Uploading a replacement must leave the resources of the drawing still on screen resident. */
+class PreparedInputs {
+  readonly geometry = new Set<GeometryData>();
+  readonly textures = new Set<ImageSource | ImageData>();
+  readonly sprites = new Set<Float32Array>();
+}
+
 export class GpuResources {
   private arena: Arena;
   private cache = new Map<RecordedPath, GeometryData>();
-  private prepared = new Set<GeometryData>();
-  private preparing?: Set<GeometryData>;
+  private prepared = new PreparedInputs();
+  private preparing?: PreparedInputs;
   /** Entries a replay is about to draw: a later upload must not evict them. */
   readonly pinned = new Set<GeometryData>();
   private textures = new Map<ImageSource | ImageData, TextureData>();
@@ -273,7 +280,7 @@ export class GpuResources {
   }
 
   beginPreparation(): void {
-    this.preparing = new Set();
+    this.preparing = new PreparedInputs();
   }
   endPreparation(complete: boolean): void {
     if (complete && this.preparing) this.prepared = this.preparing;
@@ -304,7 +311,7 @@ export class GpuResources {
       this.ensurePreparation();
       entry = { version: path.version, bucket, geometry: path.geometry(bucket), strokes: new Map(), bytes: 0 };
     }
-    this.preparing?.add(entry);
+    this.preparing?.geometry.add(entry);
     this.cache.delete(path);
     this.cache.set(path, entry);
     return entry;
@@ -437,6 +444,7 @@ export class GpuResources {
       this.textures.set(source, t);
       t.used = this.epoch;
     }
+    if (!this.counting) this.preparing?.textures.add(source);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smoothing ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smoothing ? gl.LINEAR : gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeatX ? gl.REPEAT : gl.CLAMP_TO_EDGE);
@@ -466,8 +474,9 @@ export class GpuResources {
   }
   /** The instance buffer of a sprite op, made ahead of its first draw. */
   uploadSprites(op: SpriteOp): void {
-    if (!op.count || this.spriteBuffers.has(op.instances)) return;
-    this.makeSpriteBuffer(op);
+    if (!op.count) return;
+    this.preparing?.sprites.add(op.instances);
+    if (!this.spriteBuffers.has(op.instances)) this.makeSpriteBuffer(op);
   }
   private makeSpriteBuffer(op: SpriteOp): { buffer: WebGLBuffer; bytes: number; used: number } {
     const gl = this.gl,
@@ -486,7 +495,7 @@ export class GpuResources {
   private evictSprites(): void {
     for (const [op, held] of this.spriteBuffers) {
       if (this.spriteCapacity <= SPRITE_BUDGET) return;
-      if (held.used === this.epoch) continue;
+      if (held.used === this.epoch || this.prepared.sprites.has(op) || this.preparing?.sprites.has(op)) continue;
       this.gl.deleteBuffer(held.buffer);
       this.spriteBuffers.delete(op);
       this.spriteCapacity -= held.bytes;
@@ -495,7 +504,7 @@ export class GpuResources {
   private evictTextures(limit: number): void {
     for (const [source, t] of this.textures) {
       if (this.textureBytes <= limit) return;
-      if (t.used === this.epoch) continue;
+      if (t.used === this.epoch || this.prepared.textures.has(source) || this.preparing?.textures.has(source)) continue;
       this.dropTexture(source, t);
     }
   }
@@ -515,7 +524,7 @@ export class GpuResources {
   }
   private evict = (): boolean => {
     for (const [path, entry] of this.cache) {
-      if (this.pinned.has(entry) || this.prepared.has(entry) || this.preparing?.has(entry)) continue;
+      if (this.pinned.has(entry) || this.prepared.geometry.has(entry) || this.preparing?.geometry.has(entry)) continue;
       this.release(entry);
       this.cache.delete(path);
       return true;
@@ -527,7 +536,7 @@ export class GpuResources {
     this.arena.dispose();
     this.cache.clear();
     this.pinned.clear();
-    this.prepared.clear();
+    this.prepared = new PreparedInputs();
     this.preparing = undefined;
     for (const [source, t] of this.textures) this.dropTexture(source, t);
     for (const held of this.spriteBuffers.values()) this.gl.deleteBuffer(held.buffer);
@@ -539,7 +548,7 @@ export class GpuResources {
     this.arena = new Arena(this.gl, this.commands);
     this.cache.clear();
     this.pinned.clear();
-    this.prepared.clear();
+    this.prepared = new PreparedInputs();
     this.preparing = undefined;
     for (const [source, t] of this.textures) this.dropTexture(source, t, false);
     this.spriteBuffers.clear();

@@ -15,8 +15,8 @@ import { waterPasses } from '../modules/water';
 const WATER = waterPasses({ look: 'read' });
 const water = (name: string): GroundPass => WATER.find(p => p.name === name)!;
 
-/** From this footprint the Painted ground contains stand tint and hedges only in both crown modes. */
-export const paintedCrownFootprint = (recipe: PaintedMapRecipe): number => 0.86 * recipe.paintedMap.paint.crownSpacing;
+/** From this footprint both crown modes share the same ground: woods, hedges and orchard marks have faded out. */
+export const paintedCrownFootprint = (recipe: PaintedMapRecipe): number => Math.max(0.86 * Math.max(recipe.paintedMap.paint.crownSpacing, recipe.paintedMap.paint.rowSpacing), 3);
 
 export const PAINTED_MAP_FAMILY: GroundFamily = {
   name: 'painted-map',

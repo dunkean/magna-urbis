@@ -330,8 +330,8 @@ describe('live material ground', () => {
 
   it('charges coarse pages as required coverage and sheds only fine pages under pressure', () => {
     const { frame, gl, layer, work } = fixture();
-    // A large view at tier 3: more tiles than one page holds.
-    const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 4 }, worldToPixel: [4, 4, -548, -548], cssW: 3000, cssH: 3000, width: 3000, height: 3000 };
+    // A tier above the pinned cover, with more visible tiles than one fine page holds.
+    const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 8 }, worldToPixel: [8, 8, -2596, -2596], cssW: 3000, cssH: 3000, width: 3000, height: 3000 };
     const ledger = gpuContext(gl).ledger,
       pages = () => ledger.stats().owners['ground:page']?.count ?? 0;
     ledger.limit = 1;
@@ -353,6 +353,22 @@ describe('live material ground', () => {
     expect(pages()).toBe(0);
     const owners = ledger.stats().owners;
     expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:cover'].bytes);
+  });
+
+  it('pins a complete tier 3 on a small full-quality map and prepares both zoom-out rings after visible work', () => {
+    const { frame, gl, layer, work } = fixture();
+    const close: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 20 }, worldToPixel: [20, 20, -9940, -9940] };
+    const bake = vi.spyOn(groundBaker(gl), 'bake');
+    for (let i = 0; i < 32; i++) work(close);
+    const levels = bake.mock.calls.map(call => call[3].level);
+    expect(levels.filter(level => level === 3)).toHaveLength(64);
+    expect(levels).toContain(4);
+    expect(levels).toContain(5);
+    expect(gpuContext(gl).ledger.stats().owners['ground:wide-cover'].count).toBe(4);
+    const covered: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 4 }, worldToPixel: [4, 4, -1748, -1748] };
+    layer.draw(covered);
+    expect(layer.stats!()).toMatchObject({ tier: 3, triangles: 8 });
+    bake.mockRestore();
   });
 
   it('treats a refused refinement scratch as an optional refusal: the root stays, the slice stops, a view change retries', () => {

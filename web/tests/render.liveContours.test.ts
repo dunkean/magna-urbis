@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createContourInk, type ContourInkSource } from '../src/render/live/contourInk';
 import { createLiveRasterizer } from '../src/render/gpu/liveRasterizer';
 import { RecordingCanvas, RecordingContext } from '../src/render/gpu/recorder';
-import type { ContourTint, LiveRasterizer } from '../src/render/gpu/contract';
+import type { ContourTint, GeometryPreparationStep, LiveRasterizer } from '../src/render/gpu/contract';
 import type { LiveFrame } from '../src/render/live/contract';
 
 vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn(), vectorSubmission: () => 0 }));
@@ -12,10 +12,10 @@ function fixture() {
   const canvas = new RecordingCanvas(4000, 4000),
     ctx = canvas.getContext('2d')! as unknown as RecordingContext;
   ctx.drawContourImage({ width: 8192, height: 8192 } as HTMLCanvasElement, tint, 0, 0, 8192, 8192, 0, 0, 4000, 4000);
-  const initial: ContourInkSource = { terrain: {}, list: canvas.finish() };
+  const initial: ContourInkSource = { list: canvas.finish() };
   let source: ContourInkSource | null | undefined = initial;
   const raster = {
-    prepareSteps: vi.fn(function* () {
+    prepareSteps: vi.fn(function* (): Generator<GeometryPreparationStep> {
       yield;
       yield;
     }),
@@ -25,7 +25,6 @@ function fixture() {
     liveTally: () => ({ late: 0, fan: 0, stroke: 0, sprite: 2 }),
     bytes: () => 4096,
     dispose: vi.fn(),
-    releasePreparedLists: vi.fn(),
     dropContext: vi.fn(),
   } as unknown as LiveRasterizer;
   vi.mocked(createLiveRasterizer).mockReturnValue(raster);
@@ -73,7 +72,6 @@ describe('retained overlay contours', () => {
     f.ink.work(1000, f.frame());
     f.ink.draw(f.frame());
     expect(f.raster.replayLive).not.toHaveBeenCalled();
-    expect(f.raster.releasePreparedLists).not.toHaveBeenCalled();
     f.source(f.initial);
     f.ink.work(1000, f.frame());
     f.ink.draw(f.frame());
@@ -81,7 +79,38 @@ describe('retained overlay contours', () => {
     expect(vi.mocked(f.raster.replayLive).mock.lastCall![0][0].list).toBe(f.initial.list);
   });
 
-  it('waits for worker paths and programs, and prepares again only after context loss or terrain replacement', () => {
+  it('holds the shown contours across a path wait and a partial upload', () => {
+    const f = fixture();
+    f.ink.work(1000, f.frame());
+    const revision = f.ink.revision();
+    const drawHeld = () => {
+      expect(f.ink.visible()).toBe(true);
+      expect(f.ink.content()).toBe(f.initial);
+      expect(f.ink.revision()).toBe(revision);
+      f.ink.draw(f.frame(0.35, 475, 2));
+      expect(vi.mocked(f.raster.replayLive).mock.lastCall![0][0].list).toBe(f.initial.list);
+    };
+    f.source(null);
+    expect(f.ink.work(1000, f.frame())).toBe(true);
+    expect(f.ink.ready()).toBe(false);
+    drawHeld();
+
+    const replacement = { list: { ...f.initial.list } };
+    f.source(replacement);
+    vi.mocked(f.raster.prepareSteps).mockImplementationOnce(function* () {
+      yield 'worker';
+    });
+    expect(f.ink.work(1000, f.frame())).toBe(true);
+    drawHeld();
+
+    expect(f.ink.work(1000, f.frame())).toBe(false);
+    expect(f.ink.content()).toBe(replacement);
+    expect(f.ink.revision()).toBe(revision + 1);
+    f.ink.draw(f.frame());
+    expect(vi.mocked(f.raster.replayLive).mock.lastCall![0][0].list).toBe(replacement.list);
+  });
+
+  it('waits for programs and restores the shown contours after context loss', () => {
     const f = fixture();
     f.source(null);
     expect(f.ink.work(1000, f.frame())).toBe(true);
@@ -92,11 +121,9 @@ describe('retained overlay contours', () => {
     expect(f.ink.work(1000, f.frame())).toBe(false);
     f.ink.contextLost();
     expect(f.ink.ready()).toBe(false);
+    expect(f.ink.work(1000, f.frame())).toBe(true);
+    expect(f.ink.visible()).toBe(true);
     expect(f.ink.work(1000, f.frame())).toBe(false);
     expect(f.raster.prepareSteps).toHaveBeenCalledTimes(2);
-    f.source({ ...f.initial, terrain: {} });
-    expect(f.ink.work(1000, f.frame())).toBe(false);
-    expect(f.raster.releasePreparedLists).toHaveBeenCalledOnce();
-    expect(f.raster.prepareSteps).toHaveBeenCalledTimes(3);
   });
 });

@@ -110,6 +110,8 @@ The style and setup checks retain the input-to-settle limit of 1.2× production 
 
 The two raw captures and the verdict JSON are written under `web/out/fb2`. A missing settle sample fails the corresponding interaction, apart from the Painted map case above. Use `--url https://magna-urbis.org/` for a standalone production capture. Run `--gl-audit` on a local sourcemapped production build to record GL call sites, transfer bytes and layer rebuilds without applying the timing gate. Append `?debug=gl` to that local URL only when investigating GL error flags.
 
+Run `--flicker` on a local production build to trace the same replay without the timing gate. It matches CDP screenshot regions that visibly change and return within one second with per-frame presenter and layer changes. The trace also records trusted input targets, pointer capture, and the viewer and presented camera positions. View the ranked sources and raw events together when several layers change on the same frame.
+
 ### Prepare the shared inputs
 
 These are Windows PowerShell examples. Invoke the tools **from the repository root**. Use the [tracked board recipe](../web/scripts/ground-compare/fixtures/recipe.json), [camera file](../web/scripts/ground-compare/fixtures/cameras.json) and [bench expectations](../web/scripts/ground-compare/fixtures/bench.json) on both sides. The surface board is a 6 km estuary with one 20,000-resident town. The Underdark board uses a 3.2 km world with a 1,200-resident Drow town and tiles near the cavern floor. Illustration uses the real V2 JSON recipe editor to choose `fantasy-color` under a custom Parchment look. The bench requires an `illustration` recipe with a colour wash and a `cavern` family with a Physical cavern recipe, respectively.

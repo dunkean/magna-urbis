@@ -127,7 +127,8 @@ export interface LiveLayer {
   readonly drape?: DrapeSource;
   /** Group opacity 0..1 of an isolated layer (default 1). Read per frame. */
   opacity?(): number;
-  /** True when `draw` can show the layer from data already on the GPU. Keep this check allocation-free. */
+  /** True when `draw` can show data already on the GPU, including the last ready content while its replacement prepares.
+   * Keep this check allocation-free. */
   ready(frame: LiveFrame): boolean;
   /** Draws the layer. Only called when `ready(frame)` returned true for the same frame. */
   draw(frame: LiveFrame): void;
@@ -135,7 +136,7 @@ export interface LiveLayer {
   drawOver?(frame: LiveFrame): void;
   /** Preparation between frames: bake a tile, upload a mesh, record a list. Does at most about `budgetMs` of work for
    * the view of `frame` (the last frame; undefined before the first) and returns true while more is pending. Called
-   * after presentation and from the rest work animation callback. */
+   * after presentation and from the work animation callback. */
   work?(budgetMs: number, frame: LiveFrame | undefined): boolean;
   /** The last `work` call queued GPU commands (draws, uploads, copies), as opposed to CPU-only progress or polling:
    * the compositor fences such slices only. A layer without this method is taken to submit whenever its work ran. */
@@ -148,9 +149,7 @@ export interface LiveLayer {
   failure?(): GpuStageError | undefined;
   /** What the layer shows changed (new world, appearance, revision): retained GPU data is stale. */
   invalidate?(): void;
-  /** Another look (the map style was switched): what the layer shows is a picture of the previous look and must not
-   * be shown with any part of the new one. The layer shows the new look as soon as it has some of it (coarse first),
-   * and nothing of the old one from then on. */
+  /** Starts preparing another look. Keep the last ready content drawable until the new visible content is ready. */
   lookChanged?(): void;
   /** The layer draws nothing in the top view (the volumes): its work there only prepares a later tilt, so in a
    * top-view frame it runs only once the other layers and the page's picture at rest have nothing left to do. */
@@ -176,12 +175,20 @@ export function forgetLiveState(gl: WebGL2RenderingContext): void {
   liveState.get(gl)?.forget();
 }
 
+/** An isolated layer still draws in scene pixel coordinates. Translate its viewport and scissors to the scratch target. */
+export function setLiveTargetOrigin(gl: WebGL2RenderingContext, origin?: { target: WebGLFramebuffer; left: number; bottom: number }): void {
+  liveState.get(gl)?.setTargetOrigin(origin);
+}
+
 /** Observe changes at the context boundary because the retained renderers also use the raw WebGL API. */
 function trackLiveState(gl: WebGL2RenderingContext) {
   let read: WebGLFramebuffer | null | undefined, draw: WebGLFramebuffer | null | undefined;
   let vao: WebGLVertexArrayObject | null | undefined, program: WebGLProgram | null | undefined;
   let texture0: WebGLTexture | null | undefined, textureUnit: number | undefined;
-  let viewportWidth = -1,
+  let origin: Parameters<typeof setLiveTargetOrigin>[1];
+  let viewportX = 0,
+    viewportY = 0,
+    viewportWidth = -1,
     viewportHeight = -1,
     defaults = 0;
   const DEPTH = 1,
@@ -206,10 +213,20 @@ function trackLiveState(gl: WebGL2RenderingContext) {
     if (target === gl.FRAMEBUFFER || target === gl.READ_FRAMEBUFFER) read = value;
     if (target === gl.FRAMEBUFFER || target === gl.DRAW_FRAMEBUFFER) draw = value;
   });
-  gl.viewport = observe(gl.viewport, (x, y, w, h) => {
-    viewportWidth = x === 0 && y === 0 ? w : -1;
+  const viewport = gl.viewport.bind(gl),
+    scissor = gl.scissor.bind(gl);
+  gl.viewport = (x, y, w, h) => {
+    const region = origin?.target === draw ? origin : undefined;
+    viewportX = x - (region?.left ?? 0);
+    viewportY = y - (region?.bottom ?? 0);
+    viewport(viewportX, viewportY, w, h);
+    viewportWidth = w;
     viewportHeight = h;
-  });
+  };
+  gl.scissor = (x, y, w, h) => {
+    const region = origin?.target === draw ? origin : undefined;
+    scissor(x - (region?.left ?? 0), y - (region?.bottom ?? 0), w, h);
+  };
   gl.bindVertexArray = observe(gl.bindVertexArray, value => (vao = value));
   gl.useProgram = observe(gl.useProgram, value => (program = value));
   gl.enable = observe(gl.enable, cap => caps.set(cap, true));
@@ -237,7 +254,8 @@ function trackLiveState(gl: WebGL2RenderingContext) {
   return {
     reset(target: WebGLFramebuffer | null, width: number, height: number) {
       if (draw !== target || read !== target) gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      if (viewportWidth !== width || viewportHeight !== height) gl.viewport(0, 0, width, height);
+      const region = origin?.target === target ? origin : undefined;
+      if (viewportWidth !== width || viewportHeight !== height || viewportX !== -(region?.left ?? 0) || viewportY !== -(region?.bottom ?? 0)) gl.viewport(0, 0, width, height);
       if (vao !== null) gl.bindVertexArray(null);
       if (program !== null) gl.useProgram(null);
       for (const cap of disabled) if (caps.get(cap) !== false) gl.disable(cap);
@@ -252,8 +270,12 @@ function trackLiveState(gl: WebGL2RenderingContext) {
       if (!(defaults & PREMULTIPLY)) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
       if (!(defaults & FLIP)) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     },
+    setTargetOrigin(value: typeof origin) {
+      origin = value;
+    },
     forget() {
       read = draw = vao = program = texture0 = textureUnit = undefined;
+      origin = undefined;
       defaults = 0;
       viewportWidth = viewportHeight = -1;
       caps.clear();
@@ -364,6 +386,8 @@ export interface LiveCityEnv {
   volumeBuildings?(): boolean;
   /** In the tilted view, the volume layer draws the lot boundaries instead of the terrain drape. */
   volumeYards?(): boolean;
+  /** The tilted view can replace flat tree crowns with the world tree layer. */
+  volumeTrees?(): boolean;
   /** The relief of the tilted view digs the moats (ui/urbanGroundCuts.ts): the map drape paints their bed and banks without
    * hachures or near-view detail. */
   dugMoats?(): boolean;

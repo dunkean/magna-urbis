@@ -110,8 +110,11 @@ export function createIsolatedGroup(gl: WebGL2RenderingContext, owner: string) {
   }
 
   return {
-    ensure(width: number, height: number, samples = 1): GroupTarget | undefined {
-      if (group?.width === width && group.height === height && group.samples === samples) return group;
+    ensure(width: number, height: number, samples = 1, reuseLarger = false): GroupTarget | undefined {
+      if (group?.samples === samples) {
+        if (group.width === width && group.height === height) return group;
+        if (reuseLarger && group.width >= width && group.height >= height) return group;
+      }
       if (width !== rejectedWidth || height !== rejectedHeight) {
         rejected.clear();
         rejectedWidth = width;

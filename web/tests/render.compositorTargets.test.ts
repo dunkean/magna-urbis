@@ -3,7 +3,9 @@ import { captureContext } from './render.compositorFixture';
 import { gpuContext } from '../src/render/gpu/context';
 import { IdleErrorRead } from '../src/render/gpu/glErrors';
 import { createLiveRasterizer, vectorSubmission } from '../src/render/gpu/liveRasterizer';
+import { IDENTITY } from '../src/render/gpu/contract';
 import { Program } from '../src/render/gpu/program';
+import { RecordingCanvas } from '../src/render/gpu/recorder';
 import { createGpuTimer } from '../src/render/live/gpuTimer';
 import { createIsolatedGroup } from '../src/render/live/isolatedGroup';
 import { createRasterQuad } from '../src/render/live/rasterQuad';
@@ -11,6 +13,7 @@ import { forgetLiveState, resetLiveState } from '../src/render/live/contract';
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -173,6 +176,67 @@ it('counts live vector compile submissions without counting the pending-program 
   raster.dispose();
   expect(calls.deleteShader).toHaveBeenCalledTimes(2 * submitted);
   expect(calls.deleteProgram).toHaveBeenCalledTimes(submitted);
+});
+
+it('prepares and draws a vector list when its mesh worker stops', () => {
+  class MeshWorker {
+    static current: MeshWorker;
+    onerror?: () => void;
+    terminate = vi.fn();
+    postMessage = vi.fn();
+    constructor() {
+      MeshWorker.current = this;
+    }
+  }
+  vi.stubGlobal('Worker', MeshWorker);
+  const { gl } = captureContext();
+  const raster = createLiveRasterizer(gl)!;
+  const canvas = new RecordingCanvas(64, 64);
+  canvas.getContext('2d')!.fillRect(5, 5, 54, 54);
+  const list = canvas.finish(),
+    wake = vi.fn();
+  for (let i = 0; i < 16 && !raster.warm(); i++) {
+    // Let each live program link before checking replay for late work.
+  }
+  const steps = raster.prepareSteps(list, wake);
+  expect(steps.next().done).toBe(false);
+  expect(steps.next()).toMatchObject({ done: false, value: 'worker' });
+  const worker = MeshWorker.current,
+    submitted = vectorSubmission(gl);
+  worker.onerror!();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(wake).toHaveBeenCalledOnce();
+  expect(steps.next().done).toBe(true);
+  expect(vectorSubmission(gl)).toBeGreaterThan(submitted);
+  raster.replayLive([{ list, post: IDENTITY, scissor: [0, 0, 64, 64] }], null, 64, 64);
+  expect(raster.lastStats().drawCalls).toBeGreaterThan(0);
+  expect(raster.liveTally().late).toBe(0);
+  raster.dispose();
+});
+
+it('keeps sprite textures resident while a replacement list uploads', () => {
+  const { gl, calls } = captureContext();
+  const raster = createLiveRasterizer(gl)!;
+  const imageList = () => {
+    const canvas = new RecordingCanvas(64, 64);
+    canvas.getContext('2d')!.drawImage({ width: 7680, height: 4608 } as HTMLCanvasElement, 0, 0, 64, 64);
+    return canvas.finish();
+  };
+  const shown = imageList(),
+    replacement = imageList();
+  for (let i = 0; i < 16 && !raster.warm(); i++) {
+    // A replay of the held list should issue no late allocations.
+  }
+  raster.prepare(shown);
+  raster.replayLive([], null, 64, 64);
+  const steps = raster.prepareSteps(replacement);
+  expect(steps.next().done).toBe(false);
+  expect(calls.createTexture).toHaveBeenCalledTimes(2);
+  raster.replayLive([{ list: shown, post: IDENTITY, scissor: [0, 0, 64, 64] }], null, 64, 64);
+  expect(calls.createTexture).toHaveBeenCalledTimes(2);
+  expect(raster.liveTally().late).toBe(0);
+  steps.return(undefined);
+  raster.dispose();
 });
 
 it('releases every unowned quad object if the VAO allocation fails', () => {

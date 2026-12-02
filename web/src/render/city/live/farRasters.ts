@@ -8,7 +8,6 @@
  */
 import type { LiveFrame, LiveLayerStats } from '../../live/contract';
 import type { Box, CityBuildings, CityScene } from '../model/contract';
-import { roofSeasonKey } from '../../seasonPalette';
 import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 import { fullMipLevels, type Allocation } from '../../gpu/allocation';
 import { gpuContext } from '../../gpu/context';
@@ -131,9 +130,11 @@ export class FarRasters {
     this.deleteTile(oldest[1]);
     this.textures.delete(oldest[0]);
     // Owed again, baked when it comes back into view; meanwhile it keeps its vector roofs (missingIn).
-    const owed = oldest[1].owed!;
-    owed.waitsForView = true;
-    this.owed.push(owed);
+    if (oldest[1].key === this.queued?.key) {
+      const owed = oldest[1].owed!;
+      owed.waitsForView = true;
+      this.owed.push(owed);
+    }
     return true;
   }
   /** Bakes `rect` into a new mipmapped texture through a multisampled target; undefined when the storage is refused
@@ -214,8 +215,7 @@ export class FarRasters {
   }
   /** Bakes the next owed town: in `view` first, nearest its centre first, then the others while they fit without
    * evicting anything. True while it baked or there is more to bake. */
-  work(towns: readonly FarTown[], lookKey: string, view: Box, draw: TownBake): boolean {
-    const key = lookKey + '|' + roofSeasonKey();
+  work(towns: readonly FarTown[], key: string, view: Box, draw: TownBake): boolean {
     this.enqueue(towns, key);
     const cx = (view.minX + view.maxX) / 2,
       cy = (view.minY + view.maxY) / 2;
@@ -264,9 +264,10 @@ export class FarRasters {
     this.owed.pop();
     return true;
   }
-  /** Towns with a previous raster keep it until the replacement is ready. */
-  missingIn(rect: Box): boolean {
-    for (const o of this.owed) if (!this.textures.has(o.town.buildings) && overlaps(rect, o.bounds)) return true;
+  /** A raster of another paint cannot replace the matching vector roofs. */
+  missingIn(towns: readonly FarTown[], key: string, rect: Box): boolean {
+    if (this.queued?.towns !== towns || this.queued.key !== key) return true;
+    for (const o of this.owed) if (overlaps(rect, o.bounds)) return true;
     for (const o of this.vector) if (overlaps(rect, o.bounds)) return true;
     return false;
   }
@@ -329,10 +330,11 @@ export class FarRasters {
     stats.triangles += 2;
   }
   /** The roofscape tiles in view (all of them for a warm-up) at the current fade. */
-  draw(frame: LiveFrame, alpha: number, warmup: boolean, stats: LiveLayerStats): void {
+  draw(frame: LiveFrame, key: string, alpha: number, warmup: boolean, stats: LiveLayerStats): void {
     if (!this.textures.size || !this.bind(frame, alpha)) return;
     const r = frame.rect;
     for (const t of this.textures.values()) {
+      if (t.key !== key) continue;
       const [x0, y0, x1, y1] = t.rect;
       if (!warmup && (x0 > r.maxX || x1 < r.minX || y0 > r.maxY || y1 < r.minY)) continue;
       this.drawTile(t, frame.now, stats);

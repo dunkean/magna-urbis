@@ -609,10 +609,21 @@ describe('world trees', () => {
     layer.draw(tilted);
     const stats = layer.stats!();
     expect(stats.drawCalls).toBeGreaterThan(0);
-    // Moving and turning within the built blocks builds nothing.
+    const built = stats.built;
+    expect(built).toBeGreaterThan(0);
+    const turned = frame(gl, { ...view, cx: 1230, yaw: 0.9 }, heights);
+    // Blocks just entering the frustum can upload their retained placements once.
+    layer.draw(turned);
+    expect(stats.built).toBe(built);
+    // The turn also asks work to fill any new blocks outside the original view.
+    while (layer.work!(8, turned));
+    const warmed = stats.built;
     const uploads = vi.mocked(gl.bufferData).mock.calls.length;
-    layer.draw(frame(gl, { ...view, cx: 1230, yaw: 0.9 }, heights));
-    layer.draw(tilted);
+    for (const pose of [tilted, turned]) {
+      layer.draw(pose);
+      while (layer.work!(8, pose));
+    }
+    expect(stats.built).toBe(warmed);
     expect(vi.mocked(gl.bufferData).mock.calls.length).toBe(uploads);
     console.info(
       `world trees: ${stats.blocks} blocks drawn, ${stats.drawCalls} draws, ${stats.instances} trees, ${Math.round(stats.triangles)} triangles (${Math.round(stats.triangles * 3)} vertices), ${(stats.bytes / 1048576).toFixed(1)} MiB, built in ${Math.round(buildMs)} ms (block ${stats.blockMs.toFixed(1)} ms, longest slice ${stats.sliceMs.toFixed(1)} ms), draw ${stats.ms.toFixed(2)} ms`,

@@ -10,6 +10,7 @@ import { drawVectorSteps } from '../src/render/cartography/vector';
 import { applySeason, seasonPaint } from '../src/render/seasonPalette';
 import { PALETTES } from '../src/render/styles';
 import { fakeWorld } from '../scripts/fakeworld';
+import { captureContext } from './render.compositorFixture';
 
 vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn(), vectorSubmission: () => 0 }));
 
@@ -23,15 +24,16 @@ it('replays the same world drawing during a fling and on the terrain drape', () 
     return { list, rebound: false };
   });
   const replayLive = vi.fn<LiveRasterizer['replayLive']>();
-  const prepareSteps = vi.fn(function* () {
+  const prepareSteps = vi.fn<LiveRasterizer['prepareSteps']>(function* () {
     yield;
   });
   const raster = { warm: () => true, prepareSteps, replayLive, bytes: () => 0, lastStats: () => ({ drawCalls: 1, triangles: 2, ms: 1 }), liveTally: () => ({ fan: 0, stroke: 0, sprite: 0, late: 0 }), dispose() {} } as unknown as LiveRasterizer;
   vi.mocked(createLiveRasterizer).mockReturnValue(raster);
-  let content = 0;
+  let content = 0,
+    style = 'style';
   const gl = new Proxy({}, { get: () => vi.fn() }) as WebGL2RenderingContext;
-  const layer = createOverlayLayer(gl, { size: 6000, active: () => true, key: () => 'style', contentRevision: () => content, contentChanges: () => undefined, record, invalidate() {}, now: () => 0 })!;
-  const before = { gl, view: { cx: 3000, cy: 3000, scale: 2 }, quality: 'full', width: 1000, height: 800, dpr: 1, worldToPixel: [2, 2, -5500, -5600], target: null, moving: false } as unknown as LiveFrame;
+  const layer = createOverlayLayer(gl, { size: 6000, active: () => true, key: () => style, drapeInputs: () => [style, content], contentRevision: () => content, contentChanges: () => undefined, record, invalidate() {}, now: () => 0 })!;
+  const before = { gl, view: { cx: 3000, cy: 3000, scale: 2 }, camera: { tilted: false }, quality: 'full', width: 1000, height: 800, dpr: 1, worldToPixel: [2, 2, -5500, -5600], target: null, moving: false } as unknown as LiveFrame;
   expect(layer.work!(10, before)).toBe(false);
   expect(layer.ready(before)).toBe(true);
   expect(layer.requiresIsolation!(before)).toBe(false);
@@ -44,17 +46,86 @@ it('replays the same world drawing during a fling and on the terrain drape', () 
   expect(layer.ready(fling)).toBe(true);
   expect(record).toHaveBeenCalledOnce();
   expect(prepareSteps).toHaveBeenCalledOnce();
-  const tile = { rect: { minX: 1200, minY: 4000, maxX: 1456, maxY: 4256 }, scale: 0.75, dpr: 1, light: false, pixels: 256, step: 0, group: () => ({}), putGroup: vi.fn(), put: vi.fn(), provisional: vi.fn() };
+  const tile = { rect: { minX: 1200, minY: 4000, maxX: 1456, maxY: 4256 }, scale: 0.75, pixels: 256, step: 0, group: () => ({}), putGroup: vi.fn(), put: vi.fn() };
+  expect(layer.drape!.ready(tile)).toBe(false);
+  layer.work!(10, { ...fling, moving: false });
+  expect(record).toHaveBeenCalledTimes(2);
   expect(layer.drape!.ready(tile)).toBe(true);
   layer.drape!.paint(tile);
   expect(replayLive.mock.lastCall![0][0]).toMatchObject({ list, post: [1, 0, 0, 1, -1200, -4000], dpr: 4 / 3 });
   expect(tile.putGroup).toHaveBeenCalledWith(1);
-  layer.work!(10, { ...fling, moving: false });
-  expect(record).toHaveBeenCalledTimes(2);
+  const cancel = vi.fn();
+  prepareSteps.mockImplementationOnce(function* () {
+    try {
+      yield 'worker';
+    } finally {
+      cancel();
+    }
+  });
+  style = 'other';
+  expect(layer.work!(10, before)).toBe(true);
+  style = 'style';
+  expect(layer.work!(10, before)).toBe(false);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(layer.ready(before)).toBe(true);
   layer.dispose();
 });
 
-it('reuses land-use ops across dates while the band records the current backdrop', () => {
+it('keeps the overlay after a failed candidate upload and retries on invalidate', () => {
+  const { gl } = captureContext();
+  const canvas = createMapRecording(100, 100),
+    ctx = canvas.getContext('2d')!;
+  ctx.fillRect(0, 0, 100, 100);
+  const original = canvas.finish(),
+    replacement = { ...original };
+  let content = 0;
+  const prepareSteps = vi.fn<LiveRasterizer['prepareSteps']>(function* () {}),
+    replayLive = vi.fn<LiveRasterizer['replayLive']>();
+  const raster = { warm: () => true, prepareSteps, replayLive, bytes: () => 0, lastStats: () => ({ drawCalls: 1, triangles: 2, ms: 1 }), liveTally: () => ({ fan: 0, stroke: 0, sprite: 0, late: 0 }), dispose() {} } as unknown as LiveRasterizer;
+  vi.mocked(createLiveRasterizer).mockReturnValue(raster);
+  const layer = createOverlayLayer(gl, {
+    size: 100,
+    active: () => true,
+    key: () => 'style',
+    drapeInputs: () => [content],
+    contentRevision: () => content,
+    contentChanges: () => undefined,
+    *record() {
+      return { list: content ? replacement : original, rebound: false };
+    },
+    invalidate() {},
+    now: () => 0,
+  })!;
+  const frame = { gl, camera: { tilted: false }, width: 100, height: 100, quality: 'full', worldToPixel: [1, 1, 0, 0], dpr: 1, target: null, moving: false } as unknown as LiveFrame;
+  expect(layer.work!(10, frame)).toBe(false);
+  const committed = layer.drape!.key(0);
+  content++;
+  prepareSteps.mockImplementationOnce(function* () {
+    throw new Error('test allocation refusal');
+  });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(layer.work!(10, frame)).toBe(false);
+    expect(layer.work!(10, frame)).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(prepareSteps).toHaveBeenCalledTimes(2);
+    expect(layer.ready(frame)).toBe(true);
+    expect(layer.failure!()).toBeUndefined();
+    expect(layer.drape!.key(0)).toEqual(committed);
+    layer.draw(frame);
+    expect(replayLive.mock.lastCall![0][0].list).toBe(original);
+    layer.invalidate!();
+    expect(layer.work!(10, frame)).toBe(false);
+    expect(layer.drape!.key(0)).not.toEqual(committed);
+    layer.draw(frame);
+    expect(replayLive.mock.lastCall![0][0].list).toBe(replacement);
+  } finally {
+    warn.mockRestore();
+    layer.dispose();
+  }
+});
+
+it('reuses land-use paths without repainting the previous drawing as a new date prepares', () => {
   const w = fakeWorld({ mapSize: 1600, buildings: 0, streets: 0, landAreas: 0 });
   w.urban = undefined;
   w.roads = [];
@@ -89,9 +160,9 @@ it('reuses land-use ops across dates while the band records the current backdrop
   pal = palette(0);
   const winter = record(2);
   expect(winter.list.ops).toHaveLength(fall.list.ops.length);
-  expect(winter.field).toBe(fall.field);
   expect(winter.field.paths).toBe(fall.field.paths);
   expect([...winter.paint.rgba]).not.toEqual(fallInk);
+  expect([...fall.paint.rgba]).toEqual(fallInk);
   expect(winter.paint.slot?.css).toBe(pal.furrow);
   expect(winter.backdrop.source).not.toBe(fall.backdrop.source);
   expect(record(3).field).not.toBe(fall.field);

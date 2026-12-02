@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Layout, Partition } from '../../rust/bridge/urban';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { buildCityBuildings, buildCityScene } from '../src/render/cityCanvas';
-import { createCityGlRenderer } from '../src/render/city/gl/renderer';
+import { createCityGlRenderer, createCityGlRendererOn } from '../src/render/city/gl/renderer';
+import type { CityGlDrawOptions } from '../src/render/city/gl/contract';
 import { FillPack, tableLayout, tableRows, tableTexel } from '../src/render/city/gl/packs';
 import { compile, deletePending, startProgram } from '../src/render/city/gl/programs';
 import { FarRasters, type FarTown } from '../src/render/city/live/farRasters';
@@ -264,6 +265,11 @@ it('addresses feature tables in rows the context can hold, identically on upload
     expect(pack.bytes).toBe(2 * table);
     pack.colors('night', [patch(0, new Uint8Array(8))]);
     expect(pack.bytes).toBe(5 * table);
+    for (let variant = 0; variant < 4; variant++) pack.colors(`look ${variant}`, [patch(0)]);
+    pack.table('day');
+    pack.colors('incoming', [patch(0)]);
+    expect(pack.has('day')).toBe(true);
+    expect(pack.has('night')).toBe(false);
     pack.dispose();
   }
 });
@@ -288,6 +294,17 @@ describe('far-town rasters under the context ledger', () => {
     bake = side * side * 4 * 4;
   const view = (x: number) => ({ minX: x, minY: 0, maxX: x + 2000, maxY: 2000 });
 
+  it('keys roof fills by their paint, independently of vector-only options', () => {
+    const { canvas } = context();
+    const renderer = createCityGlRendererOn(canvas.getContext());
+    const options: CityGlDrawOptions = { viewport: view(0), metresPerPixel: 4, palette: 'painted-map', view: 'buildings', live: { roadLook: 'rendered', emphasis: 1 } };
+    const key = renderer.roofPaintKey(options);
+    expect(renderer.roofPaintKey({ ...options, roofEdges: true, colors: { buildingEdge: '#a75599' }, live: { ...options.live!, grain: true } })).toBe(key);
+    expect(renderer.roofPaintKey({ ...options, colors: { building: '#a75599' } })).not.toBe(key);
+    expect(renderer.roofPaintKey({ ...options, live: { ...options.live!, cave: true } })).not.toBe(key);
+    renderer.dispose();
+  });
+
   it('bakes the towns in view first, evicts out of view for them, keeps vector roofs while one is owed, and returns every byte', () => {
     const { canvas } = context();
     const gl = canvas.getContext(),
@@ -301,20 +318,20 @@ describe('far-town rasters under the context ledger', () => {
     expect(work(0)).toBe(true);
     // The town in view comes first, then the others nearest first while they fit without evicting anything.
     expect(baked).toEqual([0]);
-    expect(far.missingIn(view(0))).toBe(false);
+    expect(far.missingIn(towns, 'look', view(0))).toBe(false);
     while (work(0));
     expect(baked).toEqual([0, 10000, 20000]);
     expect(far.count).toBe(3);
     expect(ledger.stats().peak).toBeLessThanOrEqual(ledger.limit);
     // The fourth does not fit: out of view it waits, and keeps its vector roofs.
-    expect(far.missingIn(view(30000))).toBe(true);
+    expect(far.missingIn(towns, 'look', view(30000))).toBe(true);
     // In view, the least recently drawn raster out of view makes room for it.
-    far.draw({ rect: view(10000), now: 5, worldToClip: new Float32Array(9) } as unknown as LiveFrame, 1, false, { drawCalls: 0, triangles: 0, ms: 0 });
-    far.draw({ rect: view(20000), now: 6, worldToClip: new Float32Array(9) } as unknown as LiveFrame, 1, false, { drawCalls: 0, triangles: 0, ms: 0 });
+    far.draw({ rect: view(10000), now: 5, worldToClip: new Float32Array(9) } as unknown as LiveFrame, 'look', 1, false, { drawCalls: 0, triangles: 0, ms: 0 });
+    far.draw({ rect: view(20000), now: 6, worldToClip: new Float32Array(9) } as unknown as LiveFrame, 'look', 1, false, { drawCalls: 0, triangles: 0, ms: 0 });
     expect(work(30000)).toBe(true);
     expect(baked).toEqual([0, 10000, 20000, 30000]);
-    expect(far.missingIn(view(30000))).toBe(false);
-    expect(far.missingIn(view(0))).toBe(true);
+    expect(far.missingIn(towns, 'look', view(30000))).toBe(false);
+    expect(far.missingIn(towns, 'look', view(0))).toBe(true);
     expect(ledger.stats().peak).toBeLessThanOrEqual(ledger.limit);
     // Finished towns are not looked at again: one more slice examines only the evicted town.
     const examined = far.examined;
@@ -332,8 +349,34 @@ describe('far-town rasters under the context ledger', () => {
       towns = [town(0)];
     expect(far.work(towns, 'look', view(0), () => {})).toBe(true);
     expect(far.count).toBe(0);
-    expect(far.missingIn(view(0))).toBe(true);
+    expect(far.missingIn(towns, 'look', view(0))).toBe(true);
     expect(far.work(towns, 'look', view(0), () => {})).toBe(false);
     expect(gpuContext(gl).ledger.used()).toBe(0);
+  });
+
+  it('uses the vector roofs of the new paint until its visible rasters are ready', () => {
+    const { canvas } = context();
+    const gl = canvas.getContext();
+    const far = new FarRasters(gl);
+    const towns = [town(0), town(30000)];
+    const rect = { ...view(0), maxX: 32000 };
+    const frame = { rect, now: 5, worldToClip: new Float32Array(9) } as unknown as LiveFrame;
+    const painted = (key: string) => {
+      const stats = { drawCalls: 0, triangles: 0, ms: 0 };
+      far.draw(frame, key, 1, false, stats);
+      return stats.drawCalls;
+    };
+    far.link(false);
+    while (far.work(towns, 'winter', rect, () => {}));
+    expect(painted('winter')).toBe(2);
+    expect(far.missingIn(towns, 'summer', rect)).toBe(true);
+    expect(painted('summer')).toBe(0);
+    expect(far.work(towns, 'summer', rect, () => {})).toBe(true);
+    expect(far.missingIn(towns, 'summer', rect)).toBe(true);
+    expect(painted('summer')).toBe(1);
+    expect(far.work(towns, 'summer', rect, () => {})).toBe(true);
+    expect(far.missingIn(towns, 'summer', rect)).toBe(false);
+    expect(painted('summer')).toBe(2);
+    far.drop(true);
   });
 });

@@ -1,5 +1,7 @@
 import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
+import { contextGeneration } from '../gpu/context';
 import { RecordingCanvas } from '../gpu/recorder';
+import { GpuStageError } from '../gpu/submission';
 import type { DisplayList, GeometryPreparationStep, LivePart } from '../gpu/contract';
 import type { LiveLayer } from './contract';
 import type { WaterInk } from './waterInk';
@@ -9,24 +11,21 @@ import { countWork } from '../workCount';
 export function createWaterLayer(gl: WebGL2RenderingContext, content: () => WaterInk | undefined, invalidate: () => void): LiveLayer | undefined {
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
-  let previous: WaterInk | undefined;
-  let revision = 0,
-    warmed = false,
-    beforeWork = 0;
-  let list: DisplayList | undefined, preparing: Generator<GeometryPreparationStep> | undefined;
+  type Drawing = { ink: WaterInk; list: DisplayList };
+  let shown: Drawing | undefined;
+  let preparing: { drawing: Drawing; steps: Generator<GeometryPreparationStep> } | undefined;
+  let failed: { ink: WaterInk; error: GpuStageError } | undefined;
+  let restoring = false;
+  let beforeWork = 0;
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
   const scissor: [number, number, number, number] = [0, 0, 0, 0];
   const parts: LivePart[] = [];
-  const read = () => {
-    const current = content();
-    if (previous !== current) {
-      previous = current;
-      revision++;
-      preparing?.return(undefined);
-      preparing = list = undefined;
-    }
-    return current;
+  const cancel = (): void => {
+    preparing?.steps.return(undefined);
+    preparing = undefined;
   };
+  const ready = (): boolean => !restoring && (!!shown || !content());
+  const readyForDrape = (): boolean => !restoring && shown?.ink === content();
   const draw = (list: DisplayList, scaleX: number, scaleY: number, tx: number, ty: number, target: WebGLFramebuffer | null, w: number, h: number, dpr: number): void => {
     post[0] = scaleX;
     post[3] = scaleY;
@@ -42,66 +41,91 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
   return {
     name: 'water',
     isolated: true,
-    ready: () => !read() || (!!list && !preparing),
-    contributes: () => !!list?.ops.length && !preparing,
+    ready,
+    failure: () => (shown ? undefined : failed?.error),
+    contributes: () => !restoring && !!shown?.list.ops.length,
     submittedWork: () => vectorSubmission(gl) !== beforeWork,
     work(budget, frame) {
       beforeWork = vectorSubmission(gl);
-      const current = read();
-      if (!current || !frame) return false;
-      if (frame.moving) return !list || !!preparing;
-      if (!warmed && !(warmed = raster.warm())) return true;
-      if (!list) {
-        const canvas = new RecordingCanvas(1, 1);
-        current.paint(canvas.getContext('2d')!, 1);
-        list = canvas.finish();
-        preparing = raster.prepareSteps(list, invalidate);
-        countWork('water.record');
-      }
-      if (!preparing) return false;
-      const until = performance.now() + budget;
-      do {
-        const step = preparing.next();
-        if (!step.done) {
-          if (step.value === 'worker') break;
-          continue;
-        }
-        preparing = undefined;
+      const current = restoring ? shown?.ink : content();
+      if (!frame || frame.moving) return restoring || current !== shown?.ink;
+      if (preparing && preparing.drawing.ink !== current) cancel();
+      if (failed && failed.ink === current) return false;
+      failed = undefined;
+      if (!restoring && current === shown?.ink) return false;
+      if (!current) {
+        shown = undefined;
         invalidate();
         return false;
-      } while (performance.now() < until);
-      return true;
+      }
+      try {
+        if (!raster.warm()) return true;
+        if (!preparing) {
+          let drawing = restoring ? shown : undefined;
+          if (!drawing) {
+            const canvas = new RecordingCanvas(1, 1);
+            current.paint(canvas.getContext('2d')!, 1);
+            const list = canvas.finish();
+            if (list.unsupported) throw new Error(list.unsupported);
+            drawing = { ink: current, list };
+            countWork('water.record');
+          }
+          preparing = { drawing, steps: raster.prepareSteps(drawing.list, invalidate) };
+        }
+        const until = performance.now() + budget;
+        do {
+          const step = preparing.steps.next();
+          if (!step.done) {
+            if (step.value === 'worker') break;
+            continue;
+          }
+          shown = preparing.drawing;
+          preparing = undefined;
+          restoring = false;
+          invalidate();
+          return current !== content();
+        } while (performance.now() < until);
+        return true;
+      } catch (cause) {
+        cancel();
+        if (restoring) shown = undefined;
+        restoring = false;
+        if (raster.lost) return false;
+        const message = cause instanceof Error ? cause.message : String(cause);
+        failed = { ink: current, error: new GpuStageError('upload', 'water', message, contextGeneration(gl), undefined, undefined, { cause }) };
+        console.warn('Could not prepare water ink', cause);
+        return current !== content();
+      }
     },
     draw(frame) {
-      if (list && !preparing) draw(list, ...frame.worldToPixel, frame.target, frame.width, frame.height, frame.dpr);
+      if (!restoring && shown) draw(shown.list, ...frame.worldToPixel, frame.target, frame.width, frame.height, frame.dpr);
     },
     drape: {
-      revision: () => {
-        read();
-        return revision;
-      },
-      ready: () => !read() || (!!list && !preparing),
+      key: () => (readyForDrape() ? ['water', shown?.ink] : undefined),
+      ready: readyForDrape,
       paint(tile) {
-        if (!read() || !list || preparing) return;
+        if (restoring || !shown?.list.ops.length) return;
         const target = tile.group();
-        if (!target) return;
         const scale = tile.pixels / (tile.rect.maxX - tile.rect.minX);
-        draw(list, scale, scale, -tile.rect.minX * scale, -tile.rect.minY * scale, target, tile.pixels, tile.pixels, scale / tile.scale);
+        draw(shown.list, scale, scale, -tile.rect.minX * scale, -tile.rect.minY * scale, target, tile.pixels, tile.pixels, scale / tile.scale);
         tile.putGroup(1);
       },
     },
+    invalidate() {
+      failed = undefined;
+    },
     contextLost() {
+      cancel();
       raster.dropContext();
-      preparing?.return(undefined);
-      preparing = list && raster.prepareSteps(list, invalidate);
-      warmed = false;
+      restoring = !!shown;
+      failed = undefined;
     },
     stats() {
       const { drawCalls, triangles, ms } = raster.lastStats();
       return { drawCalls, triangles, ms };
     },
     dispose() {
-      preparing?.return(undefined);
+      cancel();
       raster.dispose();
     },
   };

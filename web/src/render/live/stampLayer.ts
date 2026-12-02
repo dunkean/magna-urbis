@@ -214,8 +214,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
   let preparing: AtlasJob | undefined;
   let gpu: { program: WebGLProgram; vao: WebGLVertexArrayObject; buffer: WebGLBuffer; holdings: WebGLTexture; uniforms: Record<string, WebGLUniformLocation | null> } | undefined;
   let atlasError: unknown,
-    failed = false,
-    revision = 0;
+    failed = false;
   let spans: Pick<ReturnType<typeof instances>, 'full' | 'coarse'> | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0 };
   let submitted = false;
@@ -353,7 +352,6 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     gl.bindTexture(gl.TEXTURE_2D, null);
     spans = { full, coarse };
     uploaded = product;
-    revision++;
   };
 
   const ready = (): boolean => !content || content.plan.length === STAMP_HEADER || uploaded === content;
@@ -427,7 +425,6 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     content = product;
     atlasError = undefined;
     failed = false;
-    revision++;
     invalidate();
   };
 
@@ -457,21 +454,20 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       return false;
     },
     drape: {
-      revision: () => revision,
+      key: () => ['stamps', content?.atlas, content?.plan, content?.size, content?.holdings],
       ready,
       paint(tile) {
         const { minX, minY, maxX, maxY }: Rect4 = tile.rect;
         const sx = 2 / (maxX - minX),
           sy = -2 / (maxY - minY);
         matrix.set([sx, 0, 0, 0, sy, 0, -minX * sx - 1, 1 - minY * sy, 1]);
-        draw(matrix, tile.rect, tile.scale * tile.dpr, tile.light);
+        draw(matrix, tile.rect, tile.scale, false);
       },
     },
     contextLost() {
       dispose();
       atlasError = undefined;
       failed = false;
-      revision++;
     },
     stats: () => stats,
     dispose,

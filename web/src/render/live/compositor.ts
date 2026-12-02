@@ -4,16 +4,15 @@ import { contextBudget, gpuContext } from '../gpu/context';
 import { IdleErrorRead } from '../gpu/glErrors';
 import { vectorSubmission } from '../gpu/liveRasterizer';
 import { deleteFence, GpuStageError, insertFence, pollFence, type GpuFence } from '../gpu/submission';
-import { LIVE_CONTEXT_ATTRIBUTES, LIVE_LAYER_ORDER, forgetLiveState, resetLiveState, type LiveFrame, type LiveLayer, type LiveLayerName, type LiveLayerState, type LiveLayerStats } from './contract';
+import { LIVE_CONTEXT_ATTRIBUTES, LIVE_LAYER_ORDER, forgetLiveState, resetLiveState, setLiveTargetOrigin, type LiveFrame, type LiveLayer, type LiveLayerName, type LiveLayerState, type LiveLayerStats } from './contract';
 import { createGpuTimer } from './gpuTimer';
 import { createIsolatedGroup, groupBounds, type GroupBounds, type GroupTarget } from './isolatedGroup';
 import { liveStats, noteLiveUnit, pushSample } from './liveStats';
-import type { LiveOverlayLayer } from './overlayLayer';
 import { createRasterQuad, uploadFurniture, type RasterQuad } from './rasterQuad';
 import { SOFTWARE_GL } from '../softwareGl';
 import type { View } from '../view';
 import { createFrameCamera, frameCamera, isTilted, topViewMapping } from '../world/camera';
-import type { DrapeSource, WorldRelief } from '../world/contract';
+import type { DrapeFrame, DrapeSource, WorldRelief } from '../world/contract';
 import { traceStyle } from '../style/trace';
 import { MapDrape } from '../world/mapDrape';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
@@ -22,20 +21,15 @@ import { parseColor } from '../gpu/colors';
 
 const PACE_MIN_GAP_MS = 4;
 const paceHolds = (gap: number, best: number): boolean => gap <= Math.max(best, PACE_MIN_GAP_MS) * 1.4 + 1;
-/**
- * Work budget of the ground behind the display's pace: one tile (about 0.4 ms of CPU, and a 576 px square of the ground
- * shader on the GPU) on full quality, so that the edge a pan uncovers reaches its wanted tier during the pan; the
- * display without tiles drew the ground of the whole view every frame, at many times that cost. On light quality
- * (slow hardware) the ground waits for the pace or for the rest.
- */
-const groundBudgetBehindPace = (quality: 'full' | 'light'): number => (quality === 'full' ? 0.5 : 0);
+/** Reserve enough CPU to submit a ground tile even when the frame is behind or another pass ran long. */
+const MIN_GROUND_WORK_MS = 0.5;
 
 const WORK_MOVING_MS = 3,
   WORK_REST_MS = 8,
   WORK_VISIBLE_MS = 14;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
-const PAN_WORK_ORDER: readonly LiveLayerName[] = ['overlay', ...LIVE_LAYER_ORDER.filter(name => name !== 'overlay')];
+const GROUP_BUCKET = 64;
 const TILT_WORK_ORDER: readonly LiveLayerName[] = ['trees', ...LIVE_LAYER_ORDER.filter(name => name !== 'trees')];
 /** Ignore presentation intervals that span a pause between gestures. */
 const GESTURE_MS = 120;
@@ -99,7 +93,7 @@ export interface LiveCompositor {
 }
 
 /** The one frame object, refilled in place every frame (layers receive it as a LiveFrame). */
-type Frame = { -readonly [K in keyof Omit<LiveFrame, 'worldToPixel'>]: LiveFrame[K] } & { worldToPixel: [number, number, number, number] };
+type Frame = { -readonly [K in keyof Omit<LiveFrame, 'worldToPixel' | 'camera'>]: LiveFrame[K] } & { worldToPixel: [number, number, number, number]; camera: ReturnType<typeof createFrameCamera> };
 /** Undefined without WebGL2 or on a software renderer: the caller keeps the fallback view. */
 export function createLiveCompositor(options: LiveCompositorOptions): LiveCompositor | undefined {
   if (typeof document === 'undefined') {
@@ -137,7 +131,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     paused = false,
     paper = '';
   let paperColor: NonNullable<ReturnType<typeof parseColor>> = [1, 1, 1, 1];
-  const layers: Partial<Record<LiveLayerName, LiveLayer>> & { overlay?: LiveOverlayLayer } = {};
+  const layers: Partial<Record<LiveLayerName, LiveLayer>> = {};
   const layerFailures: Partial<Record<LiveLayerName, GpuStageError>> = {};
   const shown: Record<LiveLayerName, boolean> = { ground: true, water: true, overlay: true, stamps: true, city: true, buildings: true, trees: true, banks: true, cave: true, text: true };
   const states = {} as Record<LiveLayerName, LiveLayerState>;
@@ -148,8 +142,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   }
   delete stats.errors;
 
-  const camera = createFrameCamera();
-  const frame: Frame = {
+  const newFrame = (): Frame => ({
     gl,
     view: { cx: 0, cy: 0, scale: 1 },
     cssW: 1,
@@ -160,13 +153,15 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     rect: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
     worldToClip: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
     worldToPixel: [1, 1, 0, 0],
-    camera,
+    camera: createFrameCamera(),
     drape: undefined,
     target: null,
     now: 0,
     moving: false,
     quality: 'full',
-  };
+  });
+  const frame = newFrame(),
+    exportFrame = newFrame();
   /** A frame was drawn since the context was (re)created: `frame` describes it. */
   let frameValid = false,
     lastFrameAt = 0,
@@ -174,13 +169,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     styleW = 0,
     styleH = 0;
   /** Pace of a moving view: the smoothed interval between its frames, and the best one seen (about the display's).
-   * Preparation shares the task of a moving frame, and its units are indivisible (a ground tile, a recorded band): it
-   * only runs while the frames keep the display's pace. A slower machine prepares at rest. */
+   * Preparation shares the task of a moving frame. Behind pace the ground gets a small slice in either quality. */
   let paceGap = 0,
     paceBest = Infinity,
     paceOk = true;
-  /** Refills the one frame object for a view. `frame.rect` is `viewRect(view, cssW, cssH)` (render/view.ts). */
-  const fillFrame = (view: View, cssW: number, cssH: number, dpr: number, moving: boolean, now: number): void => {
+  /** Refills the frame for a view. `frame.rect` is `viewRect(view, cssW, cssH)` (render/view.ts). */
+  const fillFrame = (frame: Frame, view: View, cssW: number, cssH: number, dpr: number, moving: boolean, now: number): void => {
     const width = Math.max(1, Math.round(cssW * dpr)),
       height = Math.max(1, Math.round(cssH * dpr));
     const hw = cssW / (2 * view.scale),
@@ -198,35 +192,44 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     frame.rect.maxX = view.cx + hw;
     frame.rect.maxY = view.cy + hh;
     topViewMapping(view, width, height, dpr, frame.worldToClip, frame.worldToPixel);
-    frameCamera(camera, view, cssW, cssH, width, height, dpr, isTilted(view) ? options.relief() : undefined);
-    frame.drape = camera.tilted ? drape.tiles : undefined;
+    frameCamera(frame.camera, view, cssW, cssH, width, height, dpr, isTilted(view) ? options.relief() : undefined);
+    frame.drape = frame.camera.tilted ? drape.tiles : undefined;
     frame.materialLight = layers.ground?.materialLight?.();
     frame.sceneSun = frame.materialLight ?? layers.city?.sceneSun?.();
     frame.target = null;
     frame.now = now;
     frame.moving = moving;
     frame.quality = options.quality();
+    frame.refineAtRest = options.refineAtRest?.() ?? true;
+    frame.exportBackground = undefined;
+  };
+  const syncLiveBudget = (): void => {
     const limit = contextBudget(frame.quality);
     if (gpu.ledger.limit !== limit) {
       gpu.ledger.limit = limit;
       if (gpu.ledger.used() > limit) {
         sceneGroup.drop();
-        group.drop();
+        dropLiveGroups();
       }
     }
-    frame.refineAtRest = options.refineAtRest?.() ?? true;
-    frame.exportBackground = undefined;
-    frameValid = true;
   };
 
   // --- own GL resources (rebuilt after a context loss) ---------------------------------------------------------------
   let quad: RasterQuad | undefined;
   const sceneGroup = createIsolatedGroup(gl, 'compositor:scene');
   const group = createIsolatedGroup(gl, 'compositor:isolated');
+  const boundedGroup = createIsolatedGroup(gl, 'compositor:isolated-bounds');
+  const wideGroup = createIsolatedGroup(gl, 'compositor:isolated-wide');
+  const dropLiveGroups = (): void => {
+    group.drop();
+    boundedGroup.drop();
+    wideGroup.drop();
+  };
   const captureGroup = createIsolatedGroup(gl, 'compositor:export');
   const captureIsolation = createIsolatedGroup(gl, 'compositor:export-isolated');
   const timer = createGpuTimer(gl, ms => pushSample(stats.gpuMs, ms));
-  let maxSamples = 1;
+  let maxSamples = 1,
+    twoSamples = false;
   let initFailure: GpuStageError | undefined;
   const init = (): boolean => {
     if (quad) return true;
@@ -242,6 +245,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       return false;
     }
     maxSamples = Math.max(1, Math.min(4, gpu.limits().maxSamples));
+    // WebGL can round a two-sample request up to four when the format only supports four.
+    const colorSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA8, gl.SAMPLES) as Int32Array | undefined;
+    const depthSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, gl.SAMPLES) as Int32Array | undefined;
+    twoSamples = !!colorSamples?.includes(2) && !!depthSamples?.includes(2);
     return true;
   };
 
@@ -347,6 +354,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   // --- the map drape of the tilted frames ----------------------------------------------------------------------------
   const drape = new MapDrape(gl, { mapSize: options.mapSize, invalidate: options.invalidate });
   stats.drape = drape.stats;
+  const presentedDrape: DrapeFrame = { camera: { tilted: false, pitch: 0 }, dpr: 1, width: 0, height: 0, moving: false, quality: 'full' };
   /** The sources of the flat layers shown, bottom first: refilled at each slice. */
   const drapeSources: DrapeSource[] = [],
     submittedDrapeLayers: LiveLayerName[] | undefined = traceStyle ? [] : undefined;
@@ -358,8 +366,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   /** One slice of the drape's baking for the last frame, with what is `left` of the slice. True while tiles are
    * pending. The drape comes after the layers in a slice; when they left it nothing it comes first in the next one:
    * layers with long preparation (a large town, the volumes) would otherwise keep it waiting for as long as it lasts. */
-  const drapeWork = (left: number, last: LiveFrame | undefined, refine: boolean): boolean => {
-    const tilted = !!last?.camera.tilted;
+  const drapeWork = (left: number, refine: boolean): boolean => {
+    const tilted = presentedDrape.camera.tilted;
     if (!tilted) drapeFailure = undefined;
     if (drapeFailure) return false;
     // Behind the display's pace, as the ground: the tiles wait. Out of time: the drape goes first next time.
@@ -384,7 +392,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       const { baked } = drape.stats;
       const before = vectorSubmission(gl);
       try {
-        drapePending = drape.work(left, last, drapeSources);
+        drapePending = drape.work(left, presentedDrape, drapeSources);
       } finally {
         if (tilted && !submitted) submitted = drape.submittedWork() || vectorSubmission(gl) !== before;
       }
@@ -433,49 +441,37 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     return pending && !workFailure;
   };
-  /** One slice of preparation. Ground coverage goes first, then an imminent overlay edge before ground refinement. */
-  /** `refine` false (a moving view behind the display's pace): the ground, whose work only sharpens what is already
-   * shown, gets a small budget; the other layers' work is what keeps
-   * their frames cheap (a snapshot, a baked prefix) and goes on. */
+  /** Behind the display's pace, leave a small ground slice while other layers continue their preparation. */
   const workSlice = (budgetMs: number, refine: boolean): boolean => {
     if (lost || disposed || !init()) return false;
     const started = performance.now(),
       last = frameValid ? frame : undefined;
     let pending = false,
       othersPending = false;
-    const coarseDrape = !!last?.camera.tilted && !drape.tiles.pageCount();
+    const coarseDrape = presentedDrape.camera.tilted && !drape.tiles.pageCount();
     const drapeFirst = coarseDrape || drapeWaited;
-    if (drapeFirst && drapeWork(budgetMs, last, refine || coarseDrape)) pending = true;
+    if (drapeFirst && drapeWork(budgetMs, refine || coarseDrape)) pending = true;
     for (let i = 1; i < LIVE_LAYER_ORDER.length; i++) othersPending ||= !!stats.pending[LIVE_LAYER_ORDER[i]];
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());
     if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= !layers[name]?.tiltOnly && !!stats.pending[name];
     const firstTrees = !!last?.camera.tilted && !stats.layers.trees?.instances;
-    const workOrder = firstTrees ? TILT_WORK_ORDER : last?.moving && !last.camera.tilted && states.ground.ready && layers.overlay?.needsPanCoverage?.(last) ? PAN_WORK_ORDER : LIVE_LAYER_ORDER;
-    // When a pan's overlay edge goes first, the ground's allowance of the slice is set aside before it: the road edge
-    // and the ground's refinement both progress every frame, instead of the overlay taking the slice every frame and
-    // the ground never getting past its ancestors.
-    const panFirst = workOrder === PAN_WORK_ORDER;
-    const groundAllowance = refine ? budgetMs * (panFirst || othersPending || drapePending ? GROUND_SHARE : 1) : groundBudgetBehindPace(last?.quality ?? 'light');
-    for (const name of workOrder) {
+    const groundAllowance = refine ? budgetMs * (othersPending || drapePending ? GROUND_SHARE : 1) : MIN_GROUND_WORK_MS;
+    for (const name of firstTrees ? TILT_WORK_ORDER : LIVE_LAYER_ORDER) {
       const layer = layers[name];
       if (!layer?.work || (last?.refineAtRest === false && !last.moving && !last.camera.tilted && layer.tiltOnly)) {
         stats.pending[name] = false;
         continue;
       }
-      const behind = !refine && name === 'ground' ? groundBudgetBehindPace(last?.quality ?? 'light') : -1;
-      if (behind === 0 || (shownPending && layer.tiltOnly)) {
+      if (shownPending && layer.tiltOnly) {
         pending ||= !!stats.pending[name];
         continue;
       }
-      const spent = performance.now() - started;
-      let left = panFirst && name === 'ground' ? groundAllowance : panFirst && name === 'overlay' ? budgetMs - groundAllowance - spent : (behind > 0 ? behind : name === 'ground' ? groundAllowance : budgetMs) - spent;
+      let left = budgetMs - (performance.now() - started);
+      if (name === 'ground') left = Math.max(MIN_GROUND_WORK_MS, Math.min(left, groundAllowance));
       // Ground, drape and buildings can consume a tilt slice before the near forest gets its first upload.
       // Give it a bounded share of the same submission, leaving the two-fence admission policy in charge.
-      if (firstTrees) {
-        if (name === 'trees') left = Math.min(left, budgetMs * 0.55);
-        if (name === 'ground' && behind < 0) left = Math.min(budgetMs - spent, groundAllowance);
-      }
+      if (firstTrees && name === 'trees') left = Math.min(left, budgetMs * 0.55);
       // Out of time: its answer is unknown, so the loop comes back for it.
       if (left <= 0.2) {
         stats.pending[name] = true;
@@ -505,18 +501,20 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       stats.pending[name] = more;
       pending ||= more;
     }
-    if (!drapeFirst && drapeWork(budgetMs - (performance.now() - started), last, refine)) pending = true;
+    if (!drapeFirst && drapeWork(budgetMs - (performance.now() - started), refine)) pending = true;
     resetLiveState(gl, null, frame.width, frame.height);
     return pending;
   };
   const restWorkBudget = (): number => (options.visiblePending() ? WORK_VISIBLE_MS : WORK_REST_MS);
   const onWorkFrame = (): void => {
     workFrame = undefined;
-    if (lost || disposed || paused || (frameValid && frame.moving)) return;
-    if (runWork(restWorkBudget())) schedule();
+    if (lost || disposed || paused || workFailure) return;
+    // Prepare between input frames even if the viewer did not request another draw.
+    const moving = frameValid && frame.moving;
+    if (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk)) schedule();
   };
   const schedule = (): void => {
-    if (workFrame !== undefined || lost || disposed || paused || workFailure || (frameValid && frame.moving)) return;
+    if (workFrame !== undefined || lost || disposed || paused || workFailure) return;
     workFrame = requestAnimationFrame(onWorkFrame);
   };
 
@@ -534,10 +532,13 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     forgetLiveState(gl);
     sceneGroup.contextLost();
     group.contextLost();
+    boundedGroup.contextLost();
+    wideGroup.contextLost();
     captureGroup.contextLost();
     captureIsolation.contextLost();
     timer.contextLost();
     drape.contextLost();
+    presentedDrape.camera.tilted = false;
     drapeFailure = undefined;
     bakedDrapeLayers = undefined;
     drapePending = drapeWaited = false;
@@ -569,43 +570,41 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   canvas.addEventListener('webglcontextrestored', onRestored);
   if (!lost) init();
 
-  const drawIsolated = (layer: LiveLayer, g: GroupTarget, target: WebGLFramebuffer | null, opacity: number, bounds: GroupBounds): boolean => {
-    const { fbo, resolve, texture, width, height, samples } = g;
+  const drawIsolated = (frame: Frame, layer: LiveLayer, g: GroupTarget, target: WebGLFramebuffer | null, opacity: number, bounds: GroupBounds, live: boolean): boolean => {
+    const { fbo, resolve, texture, samples } = g;
+    const { width, height } = frame;
     const [left, bottom, right, top] = bounds;
-    const cropped = left !== 0 || bottom !== 0 || right !== width || top !== height;
+    const local: GroupBounds = live ? [0, 0, right - left, top - bottom] : bounds;
+    const clippedClear = local[0] !== 0 || local[1] !== 0 || local[2] !== g.width || local[3] !== g.height;
     frame.target = fbo;
-    resetLiveState(gl, fbo, width, height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clearDepth(1);
-    gl.clearStencil(0);
-    if (cropped) {
-      gl.scissor(left, bottom, right - left, top - bottom);
-      gl.enable(gl.SCISSOR_TEST);
-    }
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    if (cropped) gl.disable(gl.SCISSOR_TEST);
     try {
+      if (live && (left || bottom)) setLiveTargetOrigin(gl, { target: fbo, left, bottom });
+      resetLiveState(gl, fbo, width, height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clearDepth(1);
+      gl.clearStencil(0);
+      if (clippedClear) {
+        gl.scissor(left, bottom, right - left, top - bottom);
+        gl.enable(gl.SCISSOR_TEST);
+      }
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      if (clippedClear) gl.disable(gl.SCISSOR_TEST);
       layer.draw(frame);
     } finally {
+      if (live) setLiveTargetOrigin(gl);
       frame.target = target;
     }
     if (layer.failure?.()) return false;
-    if (samples > 1) blit(fbo, resolve, bounds);
+    if (samples > 1) blit(fbo, resolve, local);
     resetLiveState(gl, target, width, height);
-    if (cropped) {
-      const u0 = left / width,
-        v0 = bottom / height,
-        u1 = right / width,
-        v1 = top / height;
-      quad!.draw(texture, u0 * 2 - 1, v0 * 2 - 1, u1 * 2 - 1, v1 * 2 - 1, opacity, u0, v0, u1, v1);
-    } else quad!.draw(texture, -1, -1, 1, 1, opacity);
+    quad!.draw(texture, (left * 2) / width - 1, (bottom * 2) / height - 1, (right * 2) / width - 1, (top * 2) / height - 1, opacity, local[0] / g.width, local[1] / g.height, local[2] / g.width, local[3] / g.height, live && samples === 1);
     return true;
   };
 
   // Water's clips use the scene stencil, and its paints are all source-over.
-  const needsGroup = (layer: LiveLayer, opacity: number): boolean => opacity < 1 || (layer.requiresIsolation?.(frame) ?? layer.name !== 'water');
+  const needsGroup = (frame: LiveFrame, layer: LiveLayer, opacity: number): boolean => opacity < 1 || (layer.requiresIsolation?.(frame) ?? layer.name !== 'water');
 
-  const submitLayer = (layer: LiveLayer, target: WebGLFramebuffer | null, samples: number, isolation: typeof group | undefined, started?: number): false | 'empty' | 'drawn' => {
+  const submitLayer = (frame: Frame, layer: LiveLayer, target: WebGLFramebuffer | null, samples: number, isolation: typeof group | undefined, started?: number): false | 'empty' | 'drawn' => {
     const { width, height } = frame;
     frame.target = target;
     resetLiveState(gl, target, width, height);
@@ -616,7 +615,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     if (layer.contributes?.(frame) === false) return 'empty';
     const opacity = Math.min(1, layer.opacity?.() ?? 1);
-    if (isolation === group && !needsGroup(layer, opacity)) {
+    const live = isolation === group;
+    if (live && !needsGroup(frame, layer, opacity)) {
       layer.draw(frame);
       if (layer.drawOver) {
         resetLiveState(gl, target, width, height);
@@ -626,18 +626,29 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     if (opacity > 0) {
       let rectangle = layer.isolationBounds?.(frame);
-      if (!rectangle && isolation === group && layer.name === 'overlay') {
+      if (!rectangle && live && layer.name === 'overlay') {
         const side = options.mapSize();
         // The cartography is clipped to the map. Include a pixel at its edge for filtered replay rasters.
         const edge = 1 / (frame.view.scale * frame.dpr);
         if (side > 0) rectangle = { minX: -edge, minY: -edge, maxX: side + edge, maxY: side + edge };
       }
       const bounds = groupBounds(frame, rectangle);
-      if (bounds[2] <= bounds[0] || bounds[3] <= bounds[1]) return 'empty';
-      const g = isolation.ensure(width, height, samples) ?? (samples > 1 ? isolation.ensure(width, height) : undefined);
+      const cropWidth = bounds[2] - bounds[0],
+        cropHeight = bounds[3] - bounds[1];
+      if (cropWidth <= 0 || cropHeight <= 0) return 'empty';
+      let g: GroupTarget | undefined;
+      if (live) {
+        const storageWidth = Math.min(width, Math.ceil(cropWidth / GROUP_BUCKET) * GROUP_BUCKET),
+          storageHeight = Math.min(height, Math.ceil(cropHeight / GROUP_BUCKET) * GROUP_BUCKET);
+        // A wide group never repeats the four-sample scene clear. If two samples are unavailable, smooth the resolved edge on composition.
+        const bounded = storageWidth * storageHeight <= width * height * 0.75;
+        if (samples > 1 && bounded) g = boundedGroup.ensure(storageWidth, storageHeight, samples, true);
+        if (!g && samples > 1 && twoSamples) g = wideGroup.ensure(storageWidth, storageHeight, 2, true);
+        g ??= group.ensure(storageWidth, storageHeight, 1, true);
+      } else g = isolation.ensure(width, height, samples) ?? (samples > 1 ? isolation.ensure(width, height) : undefined);
       if (!g) throw new GpuStageError('allocate', 'compositor:isolated', `Could not allocate the ${width}×${height} isolated target for ${layer.name}.`, gpu.generation);
       if (started !== undefined) noteLiveUnit('group', started);
-      if (!drawIsolated(layer, g, target, opacity, bounds)) return false;
+      if (!drawIsolated(frame, layer, g, target, opacity, bounds, live)) return false;
     } else if (!layer.drawOver) {
       return 'empty';
     }
@@ -695,7 +706,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       schedule();
     },
     lookChanged() {
-      drape.forget();
       drapeFailure = undefined;
       for (const name of LIVE_LAYER_ORDER) {
         const layer = layers[name];
@@ -719,14 +729,16 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     layerReady(name, view, cssW, cssH, dpr) {
       const layer = layers[name];
       if (!layer || lost || disposed || !init()) return false;
-      fillFrame(view, cssW, cssH, dpr, false, performance.now());
+      fillFrame(frame, view, cssW, cssH, dpr, false, performance.now());
+      syncLiveBudget();
+      frameValid = true;
       busy++;
       try {
         resetLiveState(gl, null, frame.width, frame.height);
         if (!layer.ready(frame)) return false;
         if (!layer.isolated || frame.camera.tilted || !group.rejected(frame.width, frame.height)) return true;
         const opacity = layer.opacity?.() ?? 1;
-        return opacity <= 0 || !needsGroup(layer, opacity) || layer.contributes?.(frame) === false;
+        return opacity <= 0 || !needsGroup(frame, layer, opacity) || layer.contributes?.(frame) === false;
       } catch (error) {
         restoreAfterFailure();
         fail(name, error, 'present');
@@ -770,7 +782,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (lost || disposed || !init()) return false;
       busy++;
       try {
-        return drawFrame(view, cssW, cssH, dpr, moving);
+        return drawFrame(frame, view, cssW, cssH, dpr, moving);
       } finally {
         busy--;
       }
@@ -781,8 +793,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       busy++;
       let output: ImageData | undefined;
       try {
-        if (!drawFrame(view, cssW, cssH, dpr, false, true)) return undefined;
-        const { width, height } = frame;
+        if (!drawFrame(exportFrame, view, cssW, cssH, dpr, false, true)) return undefined;
+        const { width, height } = exportFrame;
         const pixels = new Uint8ClampedArray(width * height * 4);
         readFramePixels(gl, width, height, new Uint8Array(pixels.buffer));
         output = new ImageData(pixels, width, height);
@@ -802,14 +814,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       try {
         complete = readTile(tile, bytes, output);
       } catch (error) {
-        frame.target = null;
         restoreAfterFailure();
         throw error;
       } finally {
-        frame.exportBackground = undefined;
-        frame.target = null;
+        exportFrame.exportBackground = undefined;
+        exportFrame.target = null;
         resetLiveState(gl, null, canvas.width, canvas.height);
-        frameValid = false;
         busy--;
         fenceWork();
       }
@@ -849,7 +859,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!lost && !gl.isContextLost()) {
         drape.dispose();
         sceneGroup.drop();
-        group.drop();
+        dropLiveGroups();
         captureGroup.drop();
         captureIsolation.drop();
         quad?.dispose();
@@ -866,7 +876,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
 
   function readTile(tile: ExportTile, pixels: Uint8Array, output: { background: boolean; groundOnly: boolean; furniture?: HTMLCanvasElement }): boolean {
     const { view, width, height } = tile;
-    fillFrame(view, width, height, 1, false, performance.now());
+    const frame = exportFrame;
+    fillFrame(frame, view, width, height, 1, false, performance.now());
     frame.quality = 'full';
     frame.refineAtRest = true;
     frame.exportBackground = output.background;
@@ -898,7 +909,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     for (const name of LIVE_LAYER_ORDER) {
       const layer = layers[name];
       if (!selected(name) || !layer || layer.tiltOnly) continue;
-      if (!submitLayer(layer, fbo, maxSamples, captureIsolation)) throw layer.failure?.() ?? new Error(`The export ${name} layer is unavailable.`);
+      if (!submitLayer(frame, layer, fbo, maxSamples, captureIsolation)) throw layer.failure?.() ?? new Error(`The export ${name} layer is unavailable.`);
     }
     const furniture = output.furniture;
     if (furniture) {
@@ -925,12 +936,20 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     gl.blitFramebuffer(...bounds, ...bounds, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
 
-  function drawFrame(view: View, cssW: number, cssH: number, dpr: number, moving: boolean, readback = false): boolean {
+  function drawFrame(frame: Frame, view: View, cssW: number, cssH: number, dpr: number, moving: boolean, readback = false): boolean {
     const started = performance.now();
-    fillFrame(view, cssW, cssH, dpr, moving, started);
+    fillFrame(frame, view, cssW, cssH, dpr, moving, started);
+    if (!readback) {
+      syncLiveBudget();
+      frameValid = true;
+    }
+    if (readback && frame.drape) frame.drape = drape.captureTiles;
     const width = frame.width,
       height = frame.height;
-    if (canvas.width !== width || canvas.height !== height) forgetLiveState(gl);
+    if (canvas.width !== width || canvas.height !== height) {
+      dropLiveGroups();
+      forgetLiveState(gl);
+    }
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     if (styleW !== cssW || styleH !== cssH) {
@@ -942,6 +961,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     // Light quality drops the multisampling of a moving view only: a live layer is also the picture at rest, where
     // the edges are looked at and the fill cost is paid once.
     const samples = frame.refineAtRest === false || (frame.quality === 'light' && moving) ? 1 : maxSamples;
+    const { camera } = frame;
     const tilted = camera.tilted,
       scene = samples > 1 ? sceneGroup.ensure(width, height, samples) : undefined;
     const target = scene?.fbo ?? null;
@@ -953,7 +973,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       gl.clearDepth(1);
       gl.clearStencil(0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-      drawLayers(target, tilted);
+      drawLayers(frame, target, tilted, scene?.samples ?? 1);
       if (scene) {
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
         resetLiveState(gl, null, width, height);
@@ -968,6 +988,14 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     idleErrors.schedule();
     if (lost || gl.isContextLost()) return false;
     if (readback) return true;
+    const presentation = presentedDrape;
+    presentation.camera.tilted = camera.tilted;
+    presentation.camera.pitch = camera.pitch;
+    presentation.dpr = dpr;
+    presentation.width = width;
+    presentation.height = height;
+    presentation.moving = moving;
+    presentation.quality = frame.quality;
     stats.active = true;
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     if (!workFailure) delete stats.reason;
@@ -993,12 +1021,11 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     wasMoving = moving;
     // A real frame already gets the current view's slice. Its continuation can use the next animation frame.
     cancelWork();
-    // Behind the display's pace: the ground's refinement waits for the pace to come back or for the view to rest.
     if (!paused && runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk)) schedule();
     return !lost;
   }
 
-  function drawLayers(target: WebGLFramebuffer | null, tilted: boolean): void {
+  function drawLayers(frame: Frame, target: WebGLFramebuffer | null, tilted: boolean, samples: number): void {
     for (let i = 0; i < LIVE_LAYER_ORDER.length; i++) {
       const name = LIVE_LAYER_ORDER[i],
         state = states[name];
@@ -1017,7 +1044,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (layer) {
         try {
           if (layerFailures[name]?.owner === 'compositor:isolated') delete layerFailures[name];
-          drawn = submitLayer(layer, target, 1, tilted ? undefined : group, t);
+          drawn = submitLayer(frame, layer, target, samples, tilted ? undefined : group, t);
         } catch (error) {
           restoreAfterFailure();
           if (error instanceof GpuStageError && error.owner === 'compositor:isolated') layerFailures[name] = error;

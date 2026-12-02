@@ -10,6 +10,7 @@ uniform vec4 uPaintFlora; // flowering, bare family id, blossom family id, water
 uniform vec4 uPaintBiomesA; // Flora cumulative biome edges 0..3
 uniform vec3 uPaintBiomesB; // edges 4..6
 uniform vec2 uPaintSeed; // u32 as two 16-bit halves
+uniform bool uPaintModelledTrees;
 uniform highp sampler2D uPaintedAtlas;
 uniform highp sampler2D uPaintedFlora;
 

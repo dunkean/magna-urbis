@@ -5,11 +5,12 @@
  * Page 0 holds the root in two slots: the shown root and the candidate the next revision bakes into, so a replacement
  * never overwrites the picture on screen and a failed bake leaves it intact. Its three planes of slot s are layers s,
  * s + 2, s + 4 (stride ROOT_SLOTS). The next four indices are reserved for tiers 1 and 2, with a second pair for
- * the crown-free view. The tier-1 pages need only four layers per plane. The remaining pages hold LAYERS tiles each.
+ * the crown-free view. Tier 3 uses four pages on small maps in full quality. The tier-1 pages need only four layers
+ * per plane. The remaining pages hold LAYERS tiles each.
  * A slot is still addressed by page and layer with a stride of LAYERS in the slot table.
  *
- * The primary coarse cover is required. Crown-free cover and fine pages need room in the ledger. Only fine pages
- * can be reclaimed, from the end of the atlas.
+ * The primary tiers 0–2 are required. The wider cover and crown-free cover need room in the ledger. Fine pages
+ * are reclaimed from the end of the atlas, independently of coarse coverage.
  */
 import { shapeBytes, type Allocation } from '../gpu/allocation';
 import { createTexture, type TargetFailure } from '../gpu/targets';
@@ -20,9 +21,13 @@ export const ROOT_SLOTS = 2;
 export const ROOT_SIDE = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
 export const TILE_SIDE = MATERIAL_TILE_PIXELS + 2 * MATERIAL_TILE_GUTTER;
 export const PINNED_TIER = 2;
-const FIRST_FINE_PAGE = 5;
+export const WIDE_TIER = 3;
+const FIRST_WIDE_PAGE = 5;
+export const FIRST_FINE_PAGE = FIRST_WIDE_PAGE + 4 ** WIDE_TIER / LAYERS;
 
-export const pinnedSlot = (tier: number, x: number, y: number, crownFree: boolean): number => (tier + (crownFree ? PINNED_TIER : 0)) * LAYERS + (y << tier) + x;
+export const pinnedSlot = (tier: number, x: number, y: number, crownFree: boolean): number => (tier === WIDE_TIER ? FIRST_WIDE_PAGE : tier + (crownFree ? PINNED_TIER : 0)) * LAYERS + (y << tier) + x;
+export const isFineSlot = (slot: number): boolean => slot >= FIRST_FINE_PAGE * LAYERS;
+export const isWideSlot = (slot: number): boolean => slot >= FIRST_WIDE_PAGE * LAYERS && !isFineSlot(slot);
 export const pageStride = (page: number): number => (page === 0 ? ROOT_SLOTS : page === 1 || page === 3 ? 4 : LAYERS);
 
 export class GroundPages {
@@ -40,6 +45,12 @@ export class GroundPages {
 
   get refinementPages(): number {
     return this.textures.length - FIRST_FINE_PAGE;
+  }
+
+  get widePages(): number {
+    let count = 0;
+    for (let page = FIRST_WIDE_PAGE; page < FIRST_FINE_PAGE; page++) if (this.textures[page]) count++;
+    return count;
   }
 
   admits(slot: number, finePages: number): boolean {
@@ -60,10 +71,22 @@ export class GroundPages {
     return this.add(0, { owner: 'ground:root', priority: 'required', width: ROOT_SIDE, layers: 3 * ROOT_SLOTS });
   }
 
-  ensureCover(tier: number, crownFree: boolean): TargetFailure | undefined {
-    const page = tier + (crownFree ? PINNED_TIER : 0);
+  ensureCover(slot: number): TargetFailure | undefined {
+    const page = Math.floor(slot / LAYERS);
     if (this.textures[page]) return undefined;
-    return this.add(page, { owner: 'ground:cover', priority: crownFree ? 'optional' : 'required', width: TILE_SIDE, layers: 3 * pageStride(page) });
+    const wide = isWideSlot(slot);
+    return this.add(page, { owner: wide ? 'ground:wide-cover' : 'ground:cover', priority: page <= PINNED_TIER ? 'required' : 'optional', width: TILE_SIDE, layers: 3 * pageStride(page) });
+  }
+
+  dropWideCover(): void {
+    for (let page = FIRST_WIDE_PAGE; page < FIRST_FINE_PAGE; page++) {
+      const texture = this.textures[page];
+      if (!texture) continue;
+      this.dropLit(page);
+      this.gl.deleteTexture(texture);
+      this.charges[page]!.release();
+      this.textures[page] = this.charges[page] = undefined;
+    }
   }
 
   /** The source page remains available for tilt, canopy and a later light change. */

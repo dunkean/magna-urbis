@@ -88,6 +88,7 @@ export class DrapedGround {
   private anchorY = 0;
   /** What the squares in the buffer were selected for: a frame with the same values draws them again as they are. */
   private readonly selectedFor = new Float64Array(16 + 3 + 7).fill(NaN);
+  private selectedDrape?: DrapeTiles;
   private selectedHeights?: TerrainHeights;
   private selectedShape?: GroundShape;
   /** Tier of the tiles each square of the last selection showed, by square key (footprint.ts drapeTier `previous`);
@@ -140,7 +141,7 @@ export class DrapedGround {
   private selected(frame: LiveFrame, heights: TerrainHeights | undefined): boolean {
     const key = this.selectedFor,
       camera = frame.camera;
-    let same = this.selectedHeights === heights && this.selectedShape === heights?.shape;
+    let same = this.selectedHeights === heights && this.selectedShape === heights?.shape && this.selectedDrape === frame.drape;
     const note = (index: number, value: number): void => {
       if (key[index] !== value) {
         key[index] = value;
@@ -156,6 +157,7 @@ export class DrapedGround {
     note(23, this.tiles.revision());
     note(24, this.tiles.mapSize());
     note(25, frame.drape ? frame.drape.revision() : -1);
+    this.selectedDrape = frame.drape;
     this.selectedHeights = heights;
     this.selectedShape = heights?.shape;
     return same;

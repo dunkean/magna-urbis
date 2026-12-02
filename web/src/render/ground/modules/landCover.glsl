@@ -1,5 +1,5 @@
 // land.rs stage 2b (forest): stands and crowns over the painted ground, zone finish, and variants/light.rs.
-uniform bool uModelledTrees;
+uniform float uModelledTreeFootprint;
 
 // variants/light.rs finish_land: the crown-free ground pigment of floor-only forests (physical.rs applies it before water).
 void finishLightLand(LandSite site, inout Material m) {
@@ -14,6 +14,12 @@ void finishLightLand(LandSite site, inout Material m) {
 // ForestTile::apply after the stand stage (land-stand's ForestStand words): the resolved crowns of land-crown-shade, the
 // mean / resolved blend and the zone finish. Returns the resolved crown cover that may overhang water.
 float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, inout Material material) {
+  float fp = max(bakeFootprint(), 0.02);
+  // Keep the woodland wash below the meshes without the flat stand mosaic or canopy relief.
+  if (fp < uModelledTreeFootprint) {
+    if (s.height >= 0.0) material.albedo = toDisplay(s.meanColor);
+    return 0.0;
+  }
   if (s.height < -1.5) {
     material.albedo = s.albedo;
     material.canopy = s.canopy;
@@ -22,14 +28,13 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
     return 0.0;
   }
   if (s.height < 0.0) return 0.0;
-  float fp = max(bakeFootprint(), 0.02);
   float tileReveal = 1.0 - sm(1.0, 5.0, log2(fp));
   int z = zone();
   float snow = material.snow;
   float crownSnow = snow * (uClimateWorld.x / 0.7);
   Stand st = Stand(0.0, s.height, s.needle, 0.0, forestClimate());
   float radius = standRadius(st);
-  float crownVis = uModelledTrees ? 0.0 : sm(0.9, 2.0, radius / fp);
+  float crownVis = sm(0.9, 2.0, radius / fp);
   float patchDetail = sm(0.2, 0.7, radius / fp);
   float krumm = krummholz(st);
   float snowyMosaic = snow * (1.0 - sm(8.0, 20.0, fp)) * (1.0 - krumm);

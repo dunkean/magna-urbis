@@ -1,5 +1,5 @@
 /** Map presentation, camera motion, and compositor readback. */
-import { noteFallbackFrame } from '../../render/live/liveStats';
+import { liveStats, noteFallbackFrame } from '../../render/live/liveStats';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
@@ -28,6 +28,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   private presenter: Presenter = 'none';
   /** The last compositor frame stays at its original camera while the appearance passes run. */
   private frozen?: HTMLDivElement;
+  private frozenTrees3d?: boolean;
   /** The captured frame covers the view through late invalidations until the camera moves. */
   private captured?: ViewFrame;
   private exporting = false;
@@ -80,6 +81,12 @@ export class MapView implements AppearanceListener, ViewStatus {
       this.present('composed');
       this.composed.draw(view, w, h, dpr, moved, now);
       if (this.frozen && !this.composed.townPresented(view)) return;
+      // Changing 3D trees can swap the material tiles under the same tilted camera. Keep the settled picture
+      // while its replacement is refining. Camera input must still reveal the responsive view immediately.
+      if (this.frozenTrees3d !== undefined && this.frozenTrees3d !== map.resolved?.city.trees3d && sameFrame(this.presented, view, w, h, dpr) && liveStats().pending.ground) {
+        map.stats.live = 'holding: replacement ground';
+        return;
+      }
       this.releaseFrozen();
       this.notePresented(now);
       if (!this.presented?.moving) this.readiness.notePresented();
@@ -157,8 +164,12 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed.prepare();
     this.releaseCapture();
     this.motion.restDone();
+    const trees3d = this.presented && isTilted(this.presented.view) && !liveStats().pending.ground ? map.resolved?.city.trees3d : undefined;
     const sources = holdPicture && !this.frozen && this.presenter === 'composed' ? this.composed.frozenSources() : undefined;
-    if (sources) this.frozen = this.freeze(sources);
+    if (sources) {
+      this.frozen = this.freeze(sources);
+      this.frozenTrees3d = trees3d;
+    }
     // The terrain renderer draws nothing by itself, and no tile is baked, while the passes change its state.
     map.preparing = true;
     this.composed.syncWork();
@@ -175,6 +186,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   private releaseFrozen(): void {
     this.frozen?.remove();
     this.frozen = undefined;
+    this.frozenTrees3d = undefined;
   }
   contentChanged(before?: ResolvedAppearance): void {
     this.composed.contentChanged(before);

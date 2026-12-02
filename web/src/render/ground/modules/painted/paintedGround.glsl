@@ -51,6 +51,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   // The retained crop ramp groups wheat and barley with stubble in the light band: rows follow crop position, not colour index.
   float plough = index == 0 ? 0.46 * (1.0 - orchard) : 0.0;
   float plants = orchard + (1.0 - orchard) * sm(0.25, 0.29, crop);
+  if (uPaintModelledTrees && orchard > 0.0) plants = 0.0;
   if (fade > 0.0 && (plough > 0.0 || plants > 0.0)) {
     float angle = 0.5 * atan(2.0 * d.z - 1.0, 2.0 * d.y - 1.0);
     float s = sin(angle), c = cos(angle);

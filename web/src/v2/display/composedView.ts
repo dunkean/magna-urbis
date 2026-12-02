@@ -146,6 +146,7 @@ export class ComposedView {
       water: () => water.cityWater,
       volumeBuildings: () => this.volumeBuildings,
       volumeYards: () => this.volumes.yardsShown(),
+      volumeTrees: () => this.volumes.trees.shown(),
       dugMoats: () => this.volumes.moatsDug(),
       selectedBuilding: () => this.highlighted,
       eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),
@@ -451,7 +452,7 @@ export class ComposedView {
       stats = liveStats();
     if ((tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || !this.buildings?.presented())) return false;
     if (!this.liveCity || !this.shows('city')) return true;
-    return this.liveCity.presented() && (tilted ? !!stats.drape?.tiles && !stats.drape.pending : !!stats.layers.city?.ready);
+    return this.liveCity.presented(tilted) && (tilted ? !!stats.drape?.tiles && !stats.drape.pending : !!stats.layers.city?.ready);
   }
 
   // --- frames --------------------------------------------------------------------------------------------------------

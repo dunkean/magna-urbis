@@ -1,4 +1,4 @@
-// Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit]
+// Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit|--flicker]
 import { spawn } from 'node:child_process';
 import { createRequire, SourceMap } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import { inputHash, loadInputs, registerPath, web } from './ground-compare/input
 import { installFeltProbe } from './felt_probe.mjs';
 import { feltGate } from './felt_gate.mjs';
 import { CACHE_GESTURES, feltGestures, playFeltGesture } from './felt_gestures.mjs';
+import { traceFlicker } from './felt_flicker.mjs';
 
 const requireFromPlaywright = createRequire(import.meta.resolve('playwright'));
 const { PNG } = requireFromPlaywright('playwright-core/lib/utilsBundle');
@@ -23,7 +24,7 @@ const resolutions = new Map([
 const quietMs = 1800;
 const recoveryMs = 2000;
 const changedFraction = 0.0015;
-const { values } = parseArgs({ options: { url: { type: 'string' }, dist: { type: 'string' }, resolution: { type: 'string', default: '1080p' }, 'gpu-throttle': { type: 'boolean' }, 'gl-audit': { type: 'boolean' } } });
+const { values } = parseArgs({ options: { url: { type: 'string' }, dist: { type: 'string' }, resolution: { type: 'string', default: '1080p' }, 'gpu-throttle': { type: 'boolean' }, 'gl-audit': { type: 'boolean' }, flicker: { type: 'boolean' } } });
 const epoch = () => performance.timeOrigin + performance.now();
 const round = value => Math.round(value * 10) / 10;
 
@@ -68,13 +69,15 @@ function mapDiff(old, next, crop, viewport) {
 }
 
 async function screencast(session, crop, viewport) {
-  let previous, failure;
+  let previous, failure, pixels;
   const samples = [];
   const receive = ({ sessionId, data, metadata }) => {
     void session.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
     try {
       const next = PNG.sync.read(Buffer.from(data, 'base64'));
-      samples.push([metadata.timestamp ? metadata.timestamp * 1000 : epoch(), mapDiff(previous, next, crop, viewport)]);
+      const at = metadata.timestamp ? metadata.timestamp * 1000 : epoch();
+      samples.push([at, mapDiff(previous, next, crop, viewport)]);
+      if (pixels) pixels.push({ at, png: next });
       previous = next;
     } catch (error) {
       failure ??= error;
@@ -84,6 +87,14 @@ async function screencast(session, crop, viewport) {
   await session.send('Page.startScreencast', { format: 'png', maxWidth: 480, maxHeight: 270, everyNthFrame: 1 });
   return {
     samples,
+    beginPixels(at) {
+      pixels = previous ? [{ at, png: previous }] : [];
+    },
+    takePixels() {
+      const result = pixels ?? [];
+      pixels = undefined;
+      return result;
+    },
     check() {
       if (failure) throw failure;
     },
@@ -257,7 +268,25 @@ async function chooseStyle(page, id, label) {
   await select.selectOption(option.value);
 }
 
-async function session(page, cdp, url, dist, fixture, renderer, pids, profile, profileGl) {
+async function ensureMapInput(page, events) {
+  // The Places list floats over the canvas. Its collapse button clears the stroke origins on both releases.
+  const collapse = page.locator('#places-collapse[aria-expanded="true"]');
+  if (await collapse.isVisible()) await collapse.click();
+  const targets = events.filter(({ input }) => input.type === 'mousePressed' || input.type === 'mouseWheel').map(({ input: { x, y } }) => [x, y]);
+  const blocked = await page.evaluate(
+    points =>
+      points.flatMap(([x, y]) => {
+        const target = document.elementFromPoint(x, y);
+        return target?.id === 'map-canvas' ? [] : [`${x},${y} hits ${target?.closest('[id]')?.id || target?.localName || 'nothing'}`];
+      }),
+    targets,
+  );
+  if (blocked.length) throw Error(`Gesture origin is outside the interactive map (${blocked[0]})`);
+}
+
+async function session(page, cdp, url, dist, fixture, renderer, pids, profile, role) {
+  const profileGl = role === 'gl-audit',
+    flicker = role === 'flicker';
   const captureStarted = epoch();
   const local = ['127.0.0.1', 'localhost'].includes(url.hostname);
   const { viewport, dpr, cpuRate } = profile;
@@ -267,7 +296,7 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, p
   else url.searchParams.delete('test');
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.context().addInitScript(installFeltProbe, { profileGl, recordState: local });
+  await page.context().addInitScript(installFeltProbe, { profileGl, recordState: local, traceFlicker: flicker });
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 25_000 });
   await page.bringToFront();
   await page.locator('#expert-open').waitFor({ state: 'visible', timeout: 25_000 });
@@ -289,6 +318,7 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, p
   const stop = () => page.evaluate(() => window.__felt.stop());
   const run = async (label, action, { cap = 15_000, allowNoChange = false } = {}) => {
     const started = await start();
+    if (flicker && label !== 'Generate') cast.beginPixels(started);
     let lastChange,
       firstChange,
       status,
@@ -339,6 +369,7 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, p
       error = String(cause.message ?? cause);
     }
     const observedUntil = epoch();
+    const pictures = cast.takePixels();
     const timing = await stop();
     const samples = cast.samples.filter(([at]) => at >= started && at <= observedUntil);
     const inputEnded = gesture?.inputEnd ?? done ?? observedUntil;
@@ -359,7 +390,8 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, p
       screencastFrames: samples.length,
       materialChanges: samples.filter(([, delta]) => delta >= changedFraction).length,
     };
-    results.push({ visual, timing, samples });
+    const flickers = flicker ? traceFlicker(pictures, timing, crop, viewport) : undefined;
+    results.push({ visual, timing, samples, flickers });
     console.log(`${label}: ${status}${visual.settledMs === null ? '' : `, ${visual.settledMs} ms`}${error ? ` (${error.split('\n')[0]})` : ''}`);
     return status;
   };
@@ -383,7 +415,10 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, p
       const fit = (Math.min(crop.width, crop.height) - 24) / recipe.extent;
       const town = { x: centre.x + (camera.cx - recipe.extent / 2) * fit, y: centre.y + (camera.cy - recipe.extent / 2) * fit };
       const gestures = feltGestures(crop, town);
-      const play = label => playFeltGesture(cdp, gestures[label]);
+      const play = async label => {
+        await ensureMapInput(page, gestures[label]);
+        return playFeltGesture(cdp, gestures[label]);
+      };
       await run('Frame town', () => play('town'));
       for (const label of CACHE_GESTURES.slice(0, -1)) await run(label, () => play(label));
       await run('Return to town', async () => {
@@ -439,19 +474,20 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, p
     errors,
     unmappedBundles: mapped.missingMaps,
     stacks: mapped.stacks,
-    interactions: results.map(({ visual, timing, samples }) => ({ ...visual, ...summarize(timing, visual, mapped.stacks), state: timing.state, slow: timing.slow, frames: timing.frames, trustedInputs: timing.inputs, screencast: samples })),
+    interactions: results.map(({ visual, timing, samples, flickers }) => ({ ...visual, ...summarize(timing, visual, mapped.stacks), state: timing.state, slow: timing.slow, flicker: flickers, frames: timing.frames, trustedInputs: timing.inputs, screencast: samples })),
   };
 }
 
 async function main() {
-  if (!values.url) throw Error('Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit]');
+  if (!values.url) throw Error('Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit|--flicker]');
   const url = new URL(values.url);
   const dist = values.dist && resolve(values.dist);
   const isProduction = url.origin === new URL(production).origin && url.pathname === '/';
   const isLocal = ['localhost', '127.0.0.1'].includes(url.hostname) && url.protocol === 'http:';
   if (!isProduction && !isLocal) throw Error('Use an HTTP localhost candidate URL or https://magna-urbis.org/ for a standalone production capture');
   if (dist && !isLocal) throw Error('--dist requires a localhost URL');
-  if (values['gl-audit'] && !isLocal) throw Error('--gl-audit requires a localhost URL');
+  if ((values['gl-audit'] || values.flicker) && !isLocal) throw Error('GL and flicker audits require a localhost URL');
+  if (values['gl-audit'] && values.flicker) throw Error('Run the GL and flicker audits separately');
   if (!values['gl-audit'] && url.searchParams.getAll('debug').includes('gl')) throw Error('Run the felt gate with GL debug validation disabled');
   const viewport = resolutions.get(values.resolution);
   if (!viewport) throw Error('Resolution must be 1080p, 1440p or 4k');
@@ -483,7 +519,7 @@ async function main() {
           page.setDefaultTimeout(9000);
           const cdp = await page.context().newCDPSession(page);
           try {
-            return await session(page, cdp, target, targetDist, fixture, renderer, pids, profile, role === 'gl-audit');
+            return await session(page, cdp, target, targetDist, fixture, renderer, pids, profile, role);
           } finally {
             await cdp.detach().catch(() => {});
           }
@@ -495,17 +531,29 @@ async function main() {
     await save(role, result);
     return result;
   };
-  if (isProduction || values['gl-audit']) {
-    const result = await capture(isProduction ? 'production' : 'gl-audit', url, dist);
+  if (isProduction || values['gl-audit'] || values.flicker) {
+    const result = await capture(isProduction ? 'production' : values.flicker ? 'flicker' : 'gl-audit', url, dist);
     console.table(
-      result.interactions.map(({ label, status, settledMs, rAF, quietWindowLongestMs, rebuilds }) => ({
+      result.interactions.map(({ label, status, settledMs, rAF, quietWindowLongestMs, rebuilds, flicker }) => ({
         interaction: label,
         settleMs: settledMs ?? status,
         over33: rAF.over33,
         longestMs: Math.max(rAF.longestMs, quietWindowLongestMs),
         rebuilt: rebuilds ? Object.keys(rebuilds).length : '—',
+        ...(flicker && { flickers: flicker.events.length }),
       })),
     );
+    if (values.flicker) {
+      const bySource = new Map();
+      for (const { flicker } of result.interactions)
+        for (const event of flicker?.events ?? []) {
+          const row = bySource.get(event.source) ?? { events: 0, regions: 0 };
+          row.events++;
+          row.regions += event.regions.length;
+          bySource.set(event.source, row);
+        }
+      console.table([...bySource].map(([source, row]) => ({ source, ...row })).sort((a, b) => b.events - a.events));
+    }
     if (result.errors.length || result.interactions.some(item => item.status === 'error')) process.exitCode = 1;
     return;
   }

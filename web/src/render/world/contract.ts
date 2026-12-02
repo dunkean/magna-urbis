@@ -128,12 +128,8 @@ export interface DrapeCanvas {
   readonly rect: Rect4;
   /** Device pixels of a tile side. */
   readonly pixels: number;
-  /** The view the tile stands for: CSS pixels per metre and pixel ratio. A source draws the tile as it draws a top view
-   * of that scale (level of detail, widths given in pixels), stretched to `pixels`: see DRAPE_LINE_SCALE (mapDrape.ts). */
+  /** Logical pixels per metre before stretching the paint to the tile's raster grid (DRAPE_LINE_SCALE in mapDrape.ts). */
   readonly scale: number;
-  readonly dpr: number;
-  /** Light display quality: sources drop optional detail. */
-  readonly light: boolean;
   /** How many times the source being asked has already painted this tile in this bake (see DrapeSource.paint). */
   readonly step: number;
   /** Lays a premultiplied texture over the tile with source-over: the tile's west edge reads `uWest`, its north edge
@@ -142,26 +138,29 @@ export interface DrapeCanvas {
   put(texture: WebGLTexture, uWest: number, vNorth: number, uEast: number, vSouth: number, opacity: number, uMin?: number, vMin?: number, uMax?: number, vMax?: number): void;
   /** A cleared, transparent, multisampled target of `pixels` x `pixels` (RGBA8 + depth24/stencil8), bound, with the
    * state of `resetLiveState`: the isolated group of a source that needs its own blending, stencil or opacity. The
-   * source draws the tile's square into the whole target, north at the top, then calls `putGroup`. Undefined when the
-   * context cannot make it. */
-  group(): WebGLFramebuffer | undefined;
+   * source draws the tile's square into the whole target, north at the top, then calls `putGroup`. */
+  group(): WebGLFramebuffer;
   /** Resolves the group and lays it over the tile with `opacity`. */
   putGroup(opacity: number): void;
-  /** The source painted this tile without a product that is still being made for its scale (contour paths in the
-   * worker): the tile is baked again, alone, when the source's `arrivals` changes. */
-  provisional(): void;
 }
+
+/** Only presented camera data travels into the between-frame drape work. */
+export interface DrapeFrame {
+  camera: { tilted: boolean; pitch: number };
+  dpr: number;
+  width: number;
+  height: number;
+  moving: boolean;
+  quality: 'full' | 'light';
+}
+export type DrapeKey = readonly [layer: string, ...inputs: unknown[]];
 
 /** What a layer that lies flat on the ground gives the map drape (LiveLayer.drape). Called between frames only. */
 export interface DrapeSource {
-  /** Changes whenever `paint` would paint another picture, or `ready` could answer differently for good: the tiles
-   * baked before are stale. Content only: a product made per scale or per view does not move it (`arrivals`). Read
-   * once per work slice. */
-  revision(): number;
-  /** Changes when a product that a tile was painted without arrives: only the tiles painted `provisional` are baked
-   * again. Absent: the source never paints a tile provisionally. */
-  arrivals?(): number;
-  /** The affected world boxes since a source revision. Absent or undefined means any tile may have changed. */
+  /** The paint inputs, compared by value or retained product reference. Undefined until the source knows its inputs. */
+  key(pitch: number): DrapeKey | undefined;
+  /** Local history used to narrow a key change to world boxes when the source is retained. */
+  revision?(): number;
   contentChanges?(since: number): readonly Rect4[] | undefined;
   /** False while the source cannot paint this tile yet (programs linking, data not on the GPU): the tile is baked
    * later, and until then the drape bakes nothing. A source with nothing to show is ready and paints nothing. Cheap. */

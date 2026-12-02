@@ -21,7 +21,6 @@ import { activityGround, activityScene, activitySitesOf } from './activitySites'
 import type { LiveCityEnv, LiveLayer } from '../render/live/contract';
 import { createLiveCityLayer } from '../render/city/live/townLayer';
 import type { LiveCityLayer, LiveCityTowns } from '../render/city/live/contract';
-import { settlementLightsOn } from '../render/underdarkLighting';
 import { countWork } from '../render/workCount';
 import { updateYardEnclosures } from '../render/cityLotEnclosures';
 import { shapeBox, SpatialBins } from '../render/city/model/geometry';
@@ -352,13 +351,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
         held.layer.retarget(towns);
         liveBinding = held;
       } else {
-        const layer = Object.assign(createLiveCityLayer(context, env, towns), {
-          requiresIsolation: () => {
-            const appearance = env.appearance();
-            // Canopy cut-outs and additive lamps use the town's own colour buffer.
-            return (!!env.eraseCanopy && !!appearance.composition.vegetation.procedural && appearance.city.palette !== 'painted-map') || settlementLightsOn(appearance.composition.ambience, appearance.underdark);
-          },
-        });
+        const layer = createLiveCityLayer(context, env, towns);
         liveBinding = { gl: context, world, activities, layer, owner: liveLayers };
         liveBindings.set(layer, liveBinding);
       }

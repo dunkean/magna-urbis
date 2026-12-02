@@ -6,8 +6,8 @@ interface DrapeStorage extends WorldTexture {
   layers: number;
 }
 
-/** One texture stays bound for the terrain draw. A small reserve lets demotion copy coarse tiles even when
- * the budget cannot hold both large arrays at once. */
+/** One texture stays bound for the terrain draw. The smaller replacement holds the last presented tiles before
+ * the larger texture can be released. */
 export class DrapeAtlas {
   current?: DrapeStorage;
   submitted = false;
@@ -31,7 +31,8 @@ export class DrapeAtlas {
     let next = reserve;
     try {
       if (!next) {
-        const storage = createTexture(gl, { owner: 'drape:layers', priority: layers === this.coarseLayers ? 'required' : 'optional', width: this.pixels, height: this.pixels, layers, format: 'RGBA8' });
+        const priority = layers === this.coarseLayers || (previous && layers < previous.layers) ? 'required' : 'optional';
+        const storage = createTexture(gl, { owner: 'drape:layers', priority, width: this.pixels, height: this.pixels, layers, format: 'RGBA8' });
         if (!storage.ok) {
           this.submitted ||= storage.reason === 'storage';
           return false;

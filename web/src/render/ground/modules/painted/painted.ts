@@ -35,7 +35,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   glsl: PAINTED_PIGMENT.declarations + PAINTED_WASH.declarations + commonGlsl,
   requires: ['noise', 'climate'],
   inputs: ['occupation', 'landDetail'],
-  uniforms: ({ recipe }) => {
+  uniforms: ({ recipe, modelledTrees }) => {
     const { paint, water, seed, climate } = recipe.painted;
     const flora = floraClimate(climate.temperature, climate.rainfall, climate.date);
     const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
@@ -64,6 +64,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintBiomesA: flora.biomes.slice(0, 4),
       uPaintBiomesB: flora.biomes.slice(4, 7),
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
+      uPaintModelledTrees: Number(!!modelledTrees),
       ...PAINTED_PIGMENT.uniforms(recipe.params),
       ...PAINTED_WASH.uniforms(recipe.params),
     };
@@ -93,7 +94,7 @@ export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   glsl: PAINTED_STAMPS.declarations + treesGlsl,
   requires: ['paintedCommon', 'landUse', 'stand', 'relief', 'rivers', 'waterSite'],
   inputs: ['forest'],
-  uniforms: ({ recipe, modelledTrees }) => ({ ...PAINTED_STAMPS.uniforms(recipe.params), uPaintModelledTrees: Number(!!modelledTrees) }),
+  uniforms: ({ recipe }) => PAINTED_STAMPS.uniforms(recipe.params),
 };
 export const paintedCompose: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedCompose', glsl: composeGlsl, requires: ['paintedCommon', 'waterCompose'], inputs: ['height', 'coast'], uniforms: none };
 

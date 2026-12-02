@@ -192,7 +192,7 @@ export class ContourInk implements Contours {
   private contourWaiters = new Map<TerrainData, Set<() => void>>();
   private liveInks = new Map<WebGL2RenderingContext, OverlayInk>();
   private landform?: { revision: number; settings: MapState['settings']; size: number; look: { landform: string } | undefined };
-  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource };
+  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource; tint?: ContourTint; thin?: number; index?: number };
   private liveLists = new WeakMap<ContourSet, ReturnType<typeof recordContourInk>>();
   private platePaint?: { resolved: MapState['resolved']; tint: ContourTint };
 
@@ -261,11 +261,22 @@ export class ContourInk implements Contours {
       ink = recordContourInk(levels, terrain.width, topographic);
       this.liveLists.set(paths, ink);
     }
-    ink.pigment.rgba.set(this.tint(pal, mode.opacity).rgba);
-    ink.width.contourThinW = pal.contourThinW ?? 1;
-    ink.width.contourIndexW = pal.contourIndexW;
-    const source: ContourInkSource = { terrain, list: ink.list };
-    this.liveAppearance = { ...appearance, source };
+    const binding = ink,
+      tint = this.tint(pal, mode.opacity),
+      thin = pal.contourThinW ?? 1,
+      index = pal.contourIndexW;
+    const source: ContourInkSource =
+      previous?.source?.list === binding.list && previous.thin === thin && previous.index === index && previous.tint?.rgba.every((channel, i) => channel === tint.rgba[i])
+        ? previous.source
+        : {
+            list: binding.list,
+            applyLook() {
+              binding.pigment.rgba.set(tint.rgba);
+              binding.width.contourThinW = thin;
+              binding.width.contourIndexW = index;
+            },
+          };
+    this.liveAppearance = { ...appearance, source, tint, thin, index };
     return source;
   }
   private tint(palette: Parameters<typeof contourTint>[0], opacity: number): ContourTint {

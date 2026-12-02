@@ -98,7 +98,7 @@ describe('viewer presentation and scheduling', () => {
     viewer.setView({ cx: 1200, cy: 1300, scale: 2 });
     tick();
     expect(draw).toHaveBeenCalledOnce();
-    expect(draw.mock.calls[0][0]).toMatchObject({ view: { cx: 1200, cy: 1300, scale: 2 }, dpr: 2 });
+    expect(draw.mock.calls[0][0]).toMatchObject({ view: { cx: 1200, cy: 1300, scale: 2 }, dpr: 1.5 });
     expect(canvas.style.opacity).toBe('0');
     expect(container.children).toContain(element);
     expect(canvas.context.transferFromImageBitmap).not.toHaveBeenCalled();
@@ -107,6 +107,8 @@ describe('viewer presentation and scheduling', () => {
     tick();
     expect(draw).toHaveBeenCalledTimes(2);
     expect(minimap.context.drawImage).toHaveBeenCalledTimes(2);
+    expect(minimap.context.drawImage).toHaveBeenLastCalledWith(mini, 0, 0, minimap.width, minimap.height);
+    expect(callbacks.size).toBe(0);
     viewer.clear();
     expect(container.children).not.toContain(element);
     expect(canvas.style.opacity).toBe('');

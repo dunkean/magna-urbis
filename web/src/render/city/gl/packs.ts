@@ -232,7 +232,10 @@ export class FillPack {
     let t = this.tables.get(key);
     if (!t) {
       if (this.tables.size >= TABLES_KEPT) {
-        const [oldest, old] = this.tables.entries().next().value!;
+        // A sliced preparation can outlive a frame that still draws the current table.
+        const stale = this.tables.entries();
+        let [oldest, old] = stale.next().value!;
+        if (old.fill === this.fill) [oldest, old] = stale.next().value!;
         this.tables.delete(oldest);
         this.deleteTable(old.fill);
         this.deleteTable(old.edge);

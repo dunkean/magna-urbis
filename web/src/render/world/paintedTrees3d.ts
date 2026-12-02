@@ -1,7 +1,7 @@
 /**
  * The Painted map's woods as 3D sprites: the same lattice stamps the painted ground lays (ground/modules/painted/paintedTrees.glsl
  * paintRoot, paintStampAllowed, paintPick, paintLeafColor; painted_map.rs Painter::stamp at f1f0bcaf), placed per tree block so
- * the tilted view stands one sprite on every painted woods crown. Hedges stay painted on the ground (radius 1 to 1.5 m).
+ * the tilted view stands one sprite on every painted woods crown.
  *
  * Instances use the tree layer's TREE_STRIDE layout: x, y (m), ground height (m), crown radius (m) | sprite height
  * (m), brush (index + 1, negative when mirrored), turn (rad), range jitter (rad, read by the layer's distance fade) |

@@ -3,7 +3,6 @@ import { captureContext } from './render.compositorFixture';
 import { gpuContext } from '../src/render/gpu/context';
 import { createLiveCompositor } from '../src/render/live/compositor';
 import type { LiveFrame, LiveLayer } from '../src/render/live/contract';
-import type { LiveOverlayLayer } from '../src/render/live/overlayLayer';
 import { liveStats } from '../src/render/live/liveStats';
 
 const { quadDraw, drapeWork } = vi.hoisted(() => ({ quadDraw: vi.fn(), drapeWork: vi.fn(() => false) }));
@@ -34,25 +33,27 @@ afterEach(() => {
   drapeWork.mockClear();
 });
 
-function fixture() {
+function fixture(quality: 'full' | 'light' = 'full', samples = [4]) {
   let now = 0,
     submitted = true,
     visiblePending = false;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const mock = captureContext();
+  mock.calls.getInternalformatParameter.mockReturnValue(new Int32Array(samples));
   const { gl, canvas } = mock;
   vi.stubGlobal('document', { createElement: () => canvas });
   const animation = vi.fn((_callback: FrameRequestCallback) => 1);
   const cancel = vi.fn((_id: number) => {});
   vi.stubGlobal('requestAnimationFrame', animation);
   vi.stubGlobal('cancelAnimationFrame', cancel);
-  const compositor = createLiveCompositor({ invalidate() {}, quality: () => 'full', relief: () => undefined, mapSize: () => 1000, restPending: () => true, visiblePending: () => visiblePending })!;
+  const invalidate = vi.fn();
+  const compositor = createLiveCompositor({ invalidate, quality: () => quality, relief: () => undefined, mapSize: () => 1000, restPending: () => true, visiblePending: () => visiblePending })!;
   compositorDisposals.push(compositor.dispose);
   const work = vi.fn((_budgetMs: number) => {
     now += submitted ? 0.1 : 2;
     return false;
   });
-  const overlay = { name: 'overlay', ready: () => true, work, needsPanCoverage: vi.fn(() => false), submittedWork: () => submitted, draw() {}, dispose() {} } satisfies LiveOverlayLayer;
+  const overlay = { name: 'overlay', ready: () => true, work, submittedWork: () => submitted, draw() {}, dispose() {} } satisfies LiveLayer;
   compositor.setLayer('overlay', overlay);
   return {
     ...mock,
@@ -61,6 +62,10 @@ function fixture() {
     work,
     animation,
     cancel,
+    invalidate,
+    time(ms: number) {
+      now = ms;
+    },
     cpuOnly() {
       submitted = false;
     },
@@ -83,6 +88,19 @@ it('coalesces rest preparation onto animation frames and cancels it when paused'
   f.animation.mock.calls[1][0](16);
   expect(f.work).toHaveBeenCalledOnce();
   expect(f.animation).toHaveBeenCalledTimes(2);
+});
+
+it('continues pending ground work between movement frames under the existing submission fence', () => {
+  const f = fixture();
+  const work = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  f.compositor.setLayer('ground', { name: 'ground', ready: () => true, work, submittedWork: () => true, draw() {}, dispose() {} });
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(work).toHaveBeenCalledOnce();
+  f.animation.mock.calls.at(-1)![0](16);
+  expect(work).toHaveBeenCalledOnce();
+  f.complete();
+  f.animation.mock.calls.at(-1)![0](32);
+  expect(work).toHaveBeenCalledTimes(2);
 });
 
 it('fences fast GPU submissions, then polls without waiting before the next rest slice', () => {
@@ -110,41 +128,37 @@ it('leaves slow CPU-only polls unfenced', () => {
   expect(f.calls.clientWaitSync).not.toHaveBeenCalled();
 });
 
-it('gives an approaching overlay edge a slice before ready ground refines', () => {
-  const f = fixture();
+it('keeps preparing an out-of-time layer between camera frames without requesting an early draw', () => {
+  const f = fixture('light');
   f.cpuOnly();
-  const order: string[] = [];
-  const ground = { name: 'ground', ready: vi.fn(() => false), work: () => (order.push('ground'), true), submittedWork: () => false, draw() {}, dispose() {} } satisfies LiveLayer;
-  f.compositor.setLayer('ground', ground);
-  f.overlay.needsPanCoverage.mockReturnValue(true);
-  f.work.mockImplementation(() => (order.push('overlay'), false));
+  const ground = vi
+    .fn()
+    .mockImplementationOnce(() => (f.time(10), true))
+    .mockReturnValue(false);
+  f.compositor.setLayer('ground', { name: 'ground', ready: () => true, work: ground, submittedWork: () => false, draw() {}, dispose() {} });
   f.compositor.draw(view, 8, 8, 1, true);
-  expect(order.splice(0)).toEqual(['ground', 'overlay']);
-  ground.ready.mockReturnValue(true);
-  f.compositor.draw(view, 8, 8, 1, true);
-  expect(order.splice(0)).toEqual(['overlay', 'ground']);
-  f.overlay.needsPanCoverage.mockReturnValue(false);
-  f.compositor.draw(view, 8, 8, 1, true);
-  expect(order).toEqual(['ground', 'overlay']);
+  expect(f.work).not.toHaveBeenCalled();
+  expect(f.invalidate).not.toHaveBeenCalled();
+  expect(liveStats().pending.overlay).toBe(true);
+  f.animation.mock.calls.at(-1)![0](16);
+  expect(f.work).toHaveBeenCalledOnce();
+  expect(liveStats().pending.overlay).toBe(false);
 });
 
-it('keeps the ground its share of every pan slice while an expensive overlay edge goes first', () => {
-  const f = fixture();
+it('gives ground a minimum slice behind cadence in light mode, even after tilted preparation runs long', () => {
+  const f = fixture('light');
   f.cpuOnly();
-  let clock = 0;
-  vi.spyOn(performance, 'now').mockImplementation(() => clock);
-  const groundBudgets: number[] = [];
-  const ground = { name: 'ground', ready: () => true, work: (budget: number) => (groundBudgets.push(budget), true), submittedWork: () => false, draw() {}, dispose() {} } satisfies LiveLayer;
-  f.compositor.setLayer('ground', ground);
-  f.overlay.needsPanCoverage.mockReturnValue(true);
-  // Every overlay step takes all the time it is given, and more.
-  f.work.mockImplementation((budget: number) => ((clock += budget + 1), true));
-  for (let i = 0; i < 4; i++) {
-    clock += 16;
-    f.compositor.draw({ ...view, cx: view.cx + i }, 8, 8, 1, true);
-  }
-  expect(groundBudgets.length).toBe(4);
-  for (const budget of groundBudgets) expect(budget).toBeGreaterThan(0.2);
+  const work = vi.fn((_budget: number) => false);
+  f.compositor.setLayer('ground', { name: 'ground', ready: () => true, work, submittedWork: () => false, draw() {}, dispose() {} });
+  f.compositor.draw(view, 8, 8, 1, true);
+  f.time(10);
+  f.compositor.draw(view, 8, 8, 1, true);
+  f.compositor.setLayer('trees', { name: 'trees', tilts: true, ready: () => true, work: () => (f.time(54), false), submittedWork: () => false, draw() {}, dispose() {} });
+  f.time(50);
+  f.compositor.draw({ ...view, pitch: 0.5 }, 8, 8, 1, true);
+  expect(work).toHaveBeenCalledTimes(3);
+  expect(work.mock.calls[0][0]).toBeGreaterThan(0.5);
+  expect(work.mock.calls[2][0]).toBe(0.5);
 });
 
 it('requires a presentation before a second in-flight slice and gates capture on the same limit', () => {
@@ -240,7 +254,7 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(3);
   expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
-  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0.25, 0.375, 0.75, 0.875);
+  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0, 0, 0.5, 0.5, true);
   expect(city.drawOver).toHaveBeenCalledOnce();
 
   f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0 });
@@ -249,6 +263,49 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   expect(f.calls.clear).toHaveBeenCalledTimes(4);
   expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(3);
   expect(city.drawOver).toHaveBeenCalledTimes(2);
+});
+
+it('allocates and resolves cropped multisample storage while retaining scene pixel coordinates', () => {
+  const f = fixture();
+  f.compositor.setPaused(true);
+  const draw = vi.fn((frame: LiveFrame) => {
+    expect([frame.width, frame.height]).toEqual([512, 400]);
+    f.gl.viewport(0, 0, frame.width, frame.height);
+    f.gl.scissor(220, 210, 50, 20);
+  });
+  const city = { name: 'city', isolated: true, ready: () => true, draw, isolationBounds: () => ({ minX: 462, minY: 467, maxX: 517, maxY: 491 }), dispose() {} } satisfies LiveLayer;
+  f.compositor.setLayer('city', city);
+  f.compositor.draw(view, 512, 400, 1, false);
+  expect(draw).toHaveBeenCalledOnce();
+  expect(f.calls.renderbufferStorageMultisample).toHaveBeenCalledWith(f.gl.RENDERBUFFER, 4, f.gl.RGBA8, 64, 64);
+  expect(f.calls.viewport).toHaveBeenCalledWith(-218, -209, 512, 400);
+  expect(f.calls.viewport).toHaveBeenLastCalledWith(0, 0, 512, 400);
+  expect(f.calls.scissor).toHaveBeenCalledWith(2, 1, 50, 20);
+  expect(f.calls.blitFramebuffer).toHaveBeenNthCalledWith(1, 0, 0, 55, 24, 0, 0, 55, 24, f.gl.COLOR_BUFFER_BIT, f.gl.NEAREST);
+  expect(f.calls.blitFramebuffer).toHaveBeenNthCalledWith(2, 0, 0, 512, 400, 0, 0, 512, 400, f.gl.COLOR_BUFFER_BIT, f.gl.NEAREST);
+});
+
+it.each([true, false])('keeps wide private blends antialiased without a second full-size four-sample clear (2× supported: %s)', twoSamples => {
+  const f = fixture('full', twoSamples ? [4, 2] : [4]);
+  f.compositor.setPaused(true);
+  f.compositor.setLayer('city', { name: 'city', isolated: true, ready: () => true, draw() {}, dispose() {} });
+  f.compositor.draw(view, 512, 400, 1, false);
+  expect(f.calls.renderbufferStorageMultisample.mock.calls.filter(call => call[1] === 4)).toHaveLength(2); // Only the scene's colour and depth.
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(twoSamples ? 2 : 1);
+  expect(quadDraw).toHaveBeenNthCalledWith(1, expect.anything(), -1, -1, 1, 1, 1, 0, 0, 1, 1, !twoSamples);
+});
+
+it('keeps the visible camera and motion for continued work after an export tile', () => {
+  const f = fixture();
+  f.cpuOnly();
+  const work = vi.fn((_budget: number, frame: LiveFrame | undefined) => false);
+  f.compositor.setLayer('ground', { name: 'ground', ready: () => true, work, submittedWork: () => false, draw() {}, dispose() {} });
+  f.compositor.draw(view, 8, 8, 1.5, true);
+  expect(f.compositor.readTile({ ...tile, view: { ...view, cx: 300 } }, new Uint8Array(256), { background: true, groundOnly: true })).toBe(true);
+  f.complete();
+  f.compositor.advanceLayer('ground', 3);
+  expect(work).toHaveBeenNthCalledWith(2, expect.any(Number), expect.objectContaining({ view: { ...view, cx: 300 }, dpr: 1, moving: false }));
+  expect(work).toHaveBeenLastCalledWith(3, expect.objectContaining({ view, dpr: 1.5, moving: true }));
 });
 
 it('draws opaque source-over layers into one scene and resolves the scene once', () => {
@@ -308,7 +365,7 @@ it('charges live, capture and capture resolve storage through their overlap', ()
 it('gives coarse tilted coverage initial priority and reports a mandatory atlas refusal', () => {
   const f = fixture();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  f.compositor.setLayer('overlay', { ...f.overlay, drape: { ready: () => true, paint() {}, revision: () => 1 } });
+  f.compositor.setLayer('overlay', { ...f.overlay, drape: { ready: () => true, paint() {}, key: () => ['overlay'] } });
   f.compositor.draw({ ...view, pitch: 0.5 }, 8, 8, 1, false);
   expect(drapeWork).toHaveBeenCalledOnce();
   expect(drapeWork.mock.invocationCallOrder[0]).toBeLessThan(f.work.mock.invocationCallOrder[0]);

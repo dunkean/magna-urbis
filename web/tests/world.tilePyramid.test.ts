@@ -71,6 +71,39 @@ describe('tile pyramid of the map drape', () => {
     expect(pyramid.size).toBe(2);
   });
 
+  it('holds presented fine tiles through motion and replaces a look without reusing unseen stale tiles', () => {
+    const pyramid = new TilePyramid(1);
+    pyramid.reset(8);
+    const out = tile();
+    const put = (tier: number, x: number): number => {
+      const slot = pyramid.spare(tier, x, 0);
+      pyramid.baked(tier, x, 0, slot);
+      return slot;
+    };
+    put(0, 0);
+    const left = put(2, 0);
+    put(2, 3);
+    pyramid.begin();
+    pyramid.resolve(2, 0, 0, 2, 0, out);
+    expect(out.layer).toBe(left);
+    pyramid.begin();
+    pyramid.resolve(2, 0, 0, 0, 0, out);
+    expect(out.layer).toBe(left);
+    expect(pyramid.pending(0)).toBe(0);
+    pyramid.stale();
+    expect(pyramid.read(2, 3, 0, 2, out)).toBe(true);
+    const root = put(0, 0);
+    pyramid.begin();
+    pyramid.resolve(2, 0, 0, 2, 0, out);
+    expect(out.layer).toBe(left);
+    pyramid.resolve(2, 3, 0, 2, 1, out);
+    expect(out.layer).toBe(root);
+    const replacement = put(2, 0);
+    pyramid.begin();
+    pyramid.resolve(2, 0, 0, 2, 0, out);
+    expect(out.layer).toBe(replacement);
+  });
+
   it('keeps one layer free for the bake under way, and takes back the layer of a bake given up', () => {
     const pyramid = new TilePyramid(1);
     pyramid.reset(3);
@@ -129,6 +162,8 @@ describe('tile pyramid of the map drape', () => {
     pyramid.begin();
     pyramid.resolve(5, 26, 13, 4, 1, out);
     expect(out.layer).toBe(1);
+    pyramid.begin();
+    pyramid.begin();
     pyramid.resolve(5, 26, 13, 1, 1, out);
     expect(out).toMatchObject({ layer: 2, u0: 2 / 8, v0: 5 / 8, span: 1 / 8 });
   });

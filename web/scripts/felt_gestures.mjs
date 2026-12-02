@@ -22,11 +22,11 @@ export function feltGestures(crop, town) {
       const buttons = button === 'left' ? 1 : 2;
       const steps = Math.ceil(duration / 12);
       move(from);
-      send(0, 'mousePressed', from, { button, buttons, clickCount: 1 });
+      send(0, 'mousePressed', from, { button, buttons, clickCount: 1, force: 0.5 });
       for (let i = 1; i <= steps; i++) {
         const fraction = Math.sin((i / steps) * Math.PI * 0.5);
         const pos = { x: Math.round(from.x + (to.x - from.x) * fraction), y: Math.round(from.y + (to.y - from.y) * fraction) };
-        send((duration * i) / steps, 'mouseMoved', pos, { buttons });
+        send((duration * i) / steps, 'mouseMoved', pos, { button, buttons, force: 0.5 });
       }
       send(duration, 'mouseReleased', to, { button, buttons: 0, clickCount: 1 });
       ms += duration;

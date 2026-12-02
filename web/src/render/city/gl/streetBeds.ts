@@ -9,15 +9,14 @@ export class StreetBeds {
   private target?: { texture: WebGLTexture; inverseSize: number };
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
-  private keyFor(live: CityGlLiveLook | undefined): string {
+  keyFor(live: CityGlLiveLook | undefined): string {
     return live && groundRoadLook(live.roadLook) ? townRoadBedKey(live.emphasis, live.roadLook === 'rendered', !!live.cave) : '';
   }
-  ready(live: CityGlLiveLook | undefined): boolean {
-    const key = this.keyFor(live);
+  ready(key: string): boolean {
     return !key || key === this.key;
   }
-  get(live: CityGlLiveLook | undefined) {
-    return this.key && this.keyFor(live) === this.key ? this.target : undefined;
+  get(key: string) {
+    return key && key === this.key ? this.target : undefined;
   }
   *prepare(live: CityGlLiveLook | undefined): Generator<void, void> {
     const key = this.keyFor(live);

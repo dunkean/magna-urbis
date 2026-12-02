@@ -9,15 +9,12 @@ import { RegionalRevision } from '../regionalRevision';
 import type { Rect4 } from '../view';
 import type { OverlayInk } from './contourInk';
 
-export interface LiveOverlayLayer extends LiveLayer {
-  needsPanCoverage?(frame: LiveFrame): boolean;
-}
-
 export interface OverlayHost {
   readonly size: number;
   readonly ink?: OverlayInk;
   active(): boolean;
   key(light: boolean): string;
+  drapeInputs(light: boolean): readonly unknown[];
   contentRevision(): number;
   contentChanges(since: number): readonly Rect4[] | undefined;
   record(light: boolean): Generator<void, { list: DisplayList; rebound: boolean }>;
@@ -30,9 +27,10 @@ interface Drawing {
   above: DisplayList;
   below?: DisplayList;
   isolated: boolean;
+  paint: readonly unknown[];
 }
 
-export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost): LiveOverlayLayer | undefined {
+export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost): LiveLayer | undefined {
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
   let shown: Drawing | undefined,
@@ -42,6 +40,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     pendingKey: string | undefined,
     pendingContent = -1,
     failed: GpuStageError | undefined,
+    failedKey: string | undefined,
     beforeWork = 0,
     inkSubmitted = false;
   const drapeRevision = new RegionalRevision();
@@ -58,10 +57,12 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       stats.recorded++;
       stats.recordMs = Math.max(stats.recordMs, list.stats.recordMs);
     }
-    yield* raster.prepareSteps(list, host.invalidate);
     const split = host.ink ? markIndex(list, CRISP_MARK) : 0;
     const [below, above] = split > 0 ? splitList(list, split) : [undefined, list];
-    return { whole: list, above, below, isolated: list.ops.some(op => op.type === 'clear' || op.composite !== 'source-over') };
+    const isolated = list.ops.some(op => op.type === 'clear' || op.composite !== 'source-over');
+    const paint = host.drapeInputs(light);
+    yield* raster.prepareSteps(list, host.invalidate);
+    return { whole: list, above, below, isolated, paint };
   };
 
   const cancel = (): void => {
@@ -71,10 +72,9 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   };
   const fail = (error: unknown, stage: 'upload' | 'present'): void => {
     cancel();
-    shown = undefined;
     if (raster.lost) return;
     const message = error instanceof Error ? error.message : String(error);
-    failed = new GpuStageError(stage, 'overlay', message, contextGeneration(gl), undefined, undefined, { cause: error });
+    failed = new GpuStageError(stage, 'overlay', message, contextGeneration(gl), pendingContent, undefined, { cause: error });
     console.warn(`Live overlay: ${message}`);
   };
 
@@ -114,31 +114,42 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     } else if (shown) replay(shown.whole);
     stats.lateTotal += stats.late;
   };
-  const drawable = (): boolean => !!shown && !failed && !raster.lost && host.active();
+  const failure = (): GpuStageError | undefined => (failed?.stage === 'present' || (!shown && !host.ink?.visible()) ? failed : undefined);
+  const drawable = (): boolean => !failure() && !raster.lost && host.active() && (!!shown || !!host.ink?.visible());
   const invalidate = (): void => {
     cancel();
+    failed = undefined;
     shownKey = undefined;
+    host.ink?.invalidate();
   };
 
   return {
     name: 'overlay',
     isolated: true,
     requiresIsolation: () => !!shown?.isolated,
-    failure: () => failed,
+    failure,
     ready: drawable,
     contributes: () => !!(shown?.whole.ops.length || host.ink?.visible()),
     submittedWork: () => inkSubmitted || vectorSubmission(gl) !== beforeWork,
     drape: {
+      key: () => {
+        if (failed && !shown) throw failed;
+        if (!host.active()) return ['overlay'];
+        if (shown && host.ink?.ready() !== false) return ['overlay', ...shown.paint, host.ink?.content()];
+      },
       revision: () => drapeRevision.value(),
       contentChanges: since => drapeRevision.changesSince(since),
-      ready: () => !!failed || !host.active() || (drawable() && (!host.ink || host.ink.ready())),
+      ready: () => {
+        const error = failure();
+        if (error) throw error;
+        return !host.active() || (!!shown && shownKey === host.key(false) && shownContent === host.contentRevision() && (!host.ink || host.ink.ready()));
+      },
       paint(tile) {
         if (!drawable()) return;
         const target = tile.group();
-        if (!target) return;
-        const { rect, pixels, scale, light } = tile,
+        const { rect, pixels, scale } = tile,
           s = pixels / (rect.maxX - rect.minX);
-        draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: light ? 'light' : 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale });
+        draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale });
         tile.putGroup(1);
       },
     },
@@ -154,18 +165,29 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     work(budget, frame) {
       beforeWork = vectorSubmission(gl);
       inkSubmitted = false;
-      if (!frame || failed || raster.lost || !host.active()) return false;
+      if (!frame || failed?.stage === 'present' || raster.lost || !host.active()) return false;
       // The drawing already covers the world. Even an outstanding content update waits for the end of a gesture.
       if (frame.moving) return !shown || !!pending || (host.ink !== undefined && !host.ink.ready());
       const deadline = host.now() + budget;
+      let key: string | undefined,
+        content = -1,
+        inkWork = false;
       try {
-        const inkBefore = host.ink?.revision(),
-          inkWork = host.ink?.work(budget * 0.5, frame) ?? false;
-        if (inkBefore !== host.ink?.revision()) drapeRevision.bump();
-        const light = frame.quality === 'light',
-          key = host.key(light),
-          content = host.contentRevision();
-        if (shownKey === key && shownContent === content) return inkWork;
+        const inkBefore = host.ink?.revision();
+        inkWork = host.ink?.work(budget * 0.5, frame) ?? false;
+        if (inkBefore !== host.ink?.revision()) {
+          drapeRevision.bump();
+          host.invalidate();
+        }
+        const light = frame.quality === 'light' && !frame.camera.tilted;
+        key = host.key(light);
+        content = host.contentRevision();
+        if (failed && failedKey === key && failed.revision === content) return inkWork;
+        failed = undefined;
+        if (shownKey === key && shownContent === content) {
+          cancel();
+          return inkWork;
+        }
         if (!raster.warm()) return true;
         if (!pending || pendingKey !== key || pendingContent !== content) {
           cancel();
@@ -190,8 +212,10 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         } while (host.now() < deadline);
         return true;
       } catch (error) {
+        failedKey = key;
+        pendingContent = content;
         fail(error, 'upload');
-        return false;
+        return inkWork;
       } finally {
         inkSubmitted = host.ink?.submittedWork?.() ?? false;
         stats.pending = pending || !shown ? 1 : 0;
@@ -200,13 +224,15 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       }
     },
     invalidate,
-    lookChanged: () => drapeRevision.bump(),
+    lookChanged() {
+      failed = undefined;
+      host.ink?.invalidate();
+    },
     contextLost() {
       invalidate();
       raster.dropContext();
       host.ink?.contextLost();
       shown = undefined;
-      failed = undefined;
     },
     stats: () => stats,
     dispose() {

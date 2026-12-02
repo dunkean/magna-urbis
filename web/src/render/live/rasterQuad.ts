@@ -3,7 +3,7 @@ import { gpuContext } from '../gpu/context';
 
 export interface RasterQuad {
   /** Premultiplied source-over quad; corners in clip space, (x0, y0) is the texel (0, 0). */
-  draw(texture: WebGLTexture, x0: number, y0: number, x1: number, y1: number, opacity: number, u0?: number, v0?: number, u1?: number, v1?: number): void;
+  draw(texture: WebGLTexture, x0: number, y0: number, x1: number, y1: number, opacity: number, u0?: number, v0?: number, u1?: number, v1?: number, smoothEdges?: boolean): void;
   dispose(): void;
 }
 
@@ -20,9 +20,34 @@ const QUAD_FS = `#version 300 es
 precision mediump float;
 uniform sampler2D uTex;
 uniform float uOpacity;
+uniform bool uSmoothEdges;
+uniform highp vec4 uUv;
 in highp vec2 vUv;
 out vec4 color;
-void main() { color = texture(uTex, vUv) * uOpacity; }`;
+float edgeSignal(vec4 rgba) {
+  return dot(rgba, vec4(0.299, 0.587, 0.114, 0.5));
+}
+void main() {
+  vec4 mid = texture(uTex, vUv);
+  if (uSmoothEdges) {
+    highp vec2 pixel = 1.0 / vec2(textureSize(uTex, 0));
+    highp vec2 low = uUv.xy + pixel * 0.5;
+    highp vec2 high = uUv.zw - pixel * 0.5;
+    vec4 west = texture(uTex, clamp(vUv - vec2(pixel.x, 0.0), low, high));
+    vec4 east = texture(uTex, clamp(vUv + vec2(pixel.x, 0.0), low, high));
+    float m = edgeSignal(mid);
+    float threshold = max(0.06, m * 0.12);
+    float x = max(abs(m - edgeSignal(west)), abs(m - edgeSignal(east)));
+    // Both axes change along a stair step. Filter across that edge, leaving aligned edges and flat paint alone.
+    if (x > threshold) {
+      vec4 south = texture(uTex, clamp(vUv - vec2(0.0, pixel.y), low, high));
+      vec4 north = texture(uTex, clamp(vUv + vec2(0.0, pixel.y), low, high));
+      float y = max(abs(m - edgeSignal(south)), abs(m - edgeSignal(north)));
+      if (y > threshold) mid = mix(mid, x > y ? (west + east) * 0.5 : (south + north) * 0.5, 0.35);
+    }
+  }
+  color = mid * uOpacity;
+}`;
 
 export function createRasterQuad(gl: WebGL2RenderingContext): RasterQuad | undefined {
   let vs: WebGLShader | null = null,
@@ -53,11 +78,13 @@ export function createRasterQuad(gl: WebGL2RenderingContext): RasterQuad | undef
       array = vao;
     const rect = gl.getUniformLocation(program, 'uRect'),
       uv = gl.getUniformLocation(program, 'uUv'),
-      alpha = gl.getUniformLocation(program, 'uOpacity');
+      alpha = gl.getUniformLocation(program, 'uOpacity'),
+      edges = gl.getUniformLocation(program, 'uSmoothEdges');
+    let smooth = false;
     gl.useProgram(program);
     gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0);
     quad = {
-      draw(texture, x0, y0, x1, y1, opacity, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
+      draw(texture, x0, y0, x1, y1, opacity, u0 = 0, v0 = 0, u1 = 1, v1 = 1, smoothEdges = false) {
         gl.useProgram(handle);
         gl.bindVertexArray(array);
         gl.activeTexture(gl.TEXTURE0);
@@ -65,6 +92,10 @@ export function createRasterQuad(gl: WebGL2RenderingContext): RasterQuad | undef
         gl.uniform4f(rect, x0, y0, x1, y1);
         gl.uniform4f(uv, u0, v0, u1, v1);
         gl.uniform1f(alpha, opacity);
+        if (smooth !== smoothEdges) {
+          smooth = smoothEdges;
+          gl.uniform1i(edges, Number(smooth));
+        }
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       },
       dispose() {

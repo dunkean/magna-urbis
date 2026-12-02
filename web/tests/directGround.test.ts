@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { directPaperContext, directPaperProgram } from '../src/render/live/directGround';
+import { describe, expect, it, vi } from 'vitest';
+import { createDirectGroundLayer, directPaperContext, directPaperProgram } from '../src/render/live/directGround';
+import type { LiveFrame } from '../src/render/live/contract';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
 
 const grid = (n: number) => ({ x: 0, y: 0, width: 1000, n, data: new Uint8Array(n * n * 4) });
@@ -35,5 +36,48 @@ describe('direct paper ground', () => {
     expect(program.source).not.toMatch(/oPlane0/);
     // glsl_check.mjs input: MU_DIRECT_GLSL=<file> npx vitest run tests/directGround.test.ts
     if (process.env.MU_DIRECT_GLSL) writeFileSync(process.env.MU_DIRECT_GLSL, program.source);
+  });
+});
+
+/** A context that accepts every call: the flat looks only clear and scissor. */
+const glMock = () => new Proxy({ isContextLost: () => false } as Record<string, unknown>, { get: (target, name) => target[name as string] ?? (typeof name === 'string' && /^[A-Z_0-9]+$/.test(name) ? 1 : () => null) }) as unknown as WebGL2RenderingContext;
+
+function handover() {
+  const look = { revision: 1, recipe: { kind: 'flat', albedo: [1, 1, 1], height: 0 } as object };
+  const renderer = { contentRevision: () => look.revision, groundBake: () => ({ context: { recipe: look.recipe }, family: {} }), lighting: () => ({ night: false }), milestone: vi.fn(), rootBaked: vi.fn(), bakeFailed: vi.fn() };
+  const bakedStats = { drawCalls: 0, triangles: 0, ms: 0, materialPending: 1 };
+  const baked = { name: 'ground', ready: vi.fn(() => true), draw: vi.fn(), work: vi.fn((_budget: number, _frame?: LiveFrame) => false), stats: () => bakedStats, covers: () => true, crownFree: () => false, eraseTownCanopy: () => {}, dispose: () => {} };
+  const layer = createDirectGroundLayer(glMock(), { renderer: () => renderer as never, mapSize: () => 100, paper: () => '#ffffff', terrain: () => undefined, invalidate: () => {} }, baked as never);
+  const frame = { camera: { tilted: false }, worldToPixel: [1, 1, 0, 0], width: 100, height: 100, moving: false } as unknown as LiveFrame;
+  return { look, baked, bakedStats, layer, frame };
+}
+
+describe('direct to baked hand-over', () => {
+  it('keeps the direct picture until the baker holds the new look’s own root', () => {
+    const { look, baked, bakedStats, layer, frame } = handover();
+    layer.draw(frame);
+    expect(baked.draw).not.toHaveBeenCalled();
+    // Satellite: the baker still holds an older root (ready, and pending 0 from its last slice on the old revision).
+    look.revision = 2;
+    look.recipe = { kind: 'physical' };
+    bakedStats.materialPending = 0;
+    expect(layer.ready(frame)).toBe(true);
+    layer.draw(frame);
+    expect(baked.draw).not.toHaveBeenCalled();
+    // Its slice on revision 2 found that revision's root.
+    layer.work!(8, frame);
+    layer.draw(frame);
+    expect(baked.draw).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the baker frameless idle slices under a direct look at rest only', () => {
+    const { baked, layer, frame } = handover();
+    layer.work!(8, frame);
+    layer.draw(frame);
+    layer.work!(8, { ...frame, moving: true } as LiveFrame);
+    expect(baked.work).not.toHaveBeenCalled();
+    layer.work!(8, frame);
+    expect(baked.work).toHaveBeenCalledTimes(1);
+    expect(baked.work.mock.calls[0][1]).toBeUndefined();
   });
 });
