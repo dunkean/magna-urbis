@@ -6,4 +6,4 @@ import pass from './landCover.pass.glsl?raw';
 export const landCoverPass = pass;
 
 // land.rs stage 2b: stands, crown blending, zone finish (the final pass appends water).
-export const landCover: GroundModule = { name: 'landCover', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'regional', 'forestCommon', 'paint', 'land', 'shadeRead', 'forest', 'pack', 'landRead', 'paintRead'], inputs: ['forest', 'bank', 'occupation', 'beach'], uniforms: () => ({}) };
+export const landCover: GroundModule = { name: 'landCover', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'regional', 'forestCommon', 'paint', 'land', 'shadeRead', 'forest', 'pack', 'landRead', 'paintRead', 'physicalLook'], inputs: ['forest', 'bank', 'occupation', 'beach'], uniforms: () => ({}) };

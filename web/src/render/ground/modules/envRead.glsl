@@ -23,5 +23,5 @@ LandEnv envUnpack(ivec2 pixel) {
   v.mottle = sm2.y;
   v.clay = 0.0;
   v.perennial = 0.0;
-  return LandEnv(v, r.z, r.w);
+  return LandEnv(v, r.z, r.w, upk4(w1.w).rgb);
 }

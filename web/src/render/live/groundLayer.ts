@@ -1,20 +1,19 @@
-/** Uploads Rust material planes, or bakes them on the GPU (render/ground/baker.ts), and lights the retained tiles in the overhead and tilted views. */
+/** Bakes the material tiles on the GPU (render/ground/baker.ts) and lights the retained tiles in the overhead and tilted views. */
 import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialGroundTiles } from './contract';
 import { MAX_SCALE, type Rect4 } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
 import { findTile, tileKey } from '../world/tilePyramid';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
-import { MATERIAL_LAYOUT_VERSION, MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
-import type { ConstantMaterialPlane, MaterialTilePlanes, MaterialTileSource } from './contract';
-import { GroundBaker } from '../ground/baker';
-import { albedoUrl, fullPlane, planeDifference, type GroundParity } from '../ground/parity';
+import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
+import { groundBaker, type GroundBaker } from '../ground/baker';
+import { PREWARM_FAMILY } from '../ground/registry';
 import { noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, materialLightUniforms, type MaterialLight } from './materialLight';
 
 /** Device pixels of a baked tile. */
 const TILE = MATERIAL_TILE_PIXELS;
 const ROOT_BYTES = (MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER) ** 2 * 4 * 3;
-const MATERIAL_UPLOAD_BYTES = (TILE + 2 * MATERIAL_TILE_GUTTER) ** 2 * 4 * 3;
+const TILE_BYTES = (TILE + 2 * MATERIAL_TILE_GUTTER) ** 2 * 4 * 3;
 /** At most 512 MiB whatever the budget: bounds the draws of a frame (one per page and pass). */
 const MAX_PAGES = 32;
 const MAX_TIER = 20;
@@ -24,14 +23,6 @@ const MAX_ITEMS = 2048;
 const FLOATS = 10;
 /** Tiles a tilted frame may ask for: one per square it draws at most. */
 const MAX_WANTED = 1024;
-/** Tiles uploaded after a moving frame; the per-frame upload budget and the work budget stop it sooner. */
-const MOVING_BAKES = 3;
-/** Tiles uploaded per presented frame, moving or not (about 0.5 ms each): a gesture shows each tile as it lands. */
-const FRAME_UPLOAD_BYTES = 4 * MATERIAL_UPLOAD_BYTES;
-/** Requests kept waiting in the producer: its lane holds the next tiles while one bakes (a cheap style bakes several
- * per frame), and each lane slot costs at most one superseded tile when the view moves on (cancelled jobs stop
- * between quarters). */
-const IN_FLIGHT = 4;
 /** Where a view tile's nearest drawable ancestor is more than this many tiers coarser, the ancestor this many tiers up
  * is baked first: one tile of it covers 16 view tiles for the price of one. */
 const COVER_TIERS = 2;
@@ -73,14 +64,13 @@ void main() {
 const CANOPY_MASK_FS = `#version 300 es
 precision highp float;
 uniform highp sampler2DArray uTiles;
-uniform int uLayer, uConstant;
+uniform int uLayer;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
   float side = float(textureSize(uTiles, 0).x);
   vec2 uv = (vUv * (side - ${MATERIAL_TILE_GUTTER * 2}.0) + ${MATERIAL_TILE_GUTTER}.0) / side;
-  float canopy = uConstant == 1 ? texelFetch(uTiles, ivec3(0, 0, uLayer), 0).a : texture(uTiles, vec3(uv, float(uLayer))).a;
-  outColor = vec4(0.0, 0.0, 0.0, canopy);
+  outColor = vec4(0.0, 0.0, 0.0, texture(uTiles, vec3(uv, float(uLayer))).a);
 }`;
 
 interface Tile {
@@ -89,48 +79,10 @@ interface Tile {
   iy: number;
   slot: number;
   generation: number;
-  constantPlanes?: number;
-  source?: MaterialTileSource;
-  hasCanopy: boolean;
   used: number;
 }
-// The top view groups instances by page before expanding this mask into the layer attribute.
-const instanceSlot = (tile: Tile): number => tile.slot + (tile.constantPlanes ?? 0) / 8;
 
-type MaterialPlane = Uint8Array | ConstantMaterialPlane;
 type GroundBakeRevision = NonNullable<ReturnType<NonNullable<MaterialGroundTiles['groundBake']>>>;
-interface MaterialJob {
-  generation: number;
-  tier: number;
-  x: number;
-  y: number;
-  abort: AbortController;
-  planes?: readonly MaterialPlane[];
-  bytes: number;
-  light: MaterialLight;
-  source?: MaterialTileSource;
-}
-
-function materialPlanes(reply: MaterialTilePlanes, pixels: number, light: MaterialLight): readonly MaterialPlane[] {
-  const bytes = (pixels + 2 * MATERIAL_TILE_GUTTER) ** 2 * 4;
-  const { layoutVersion, heightEncoding, constantPlanes } = reply.header;
-  if (layoutVersion !== MATERIAL_LAYOUT_VERSION || constantPlanes.length !== 3) throw new Error('Unsupported material plane layout');
-  if (!Number.isFinite(heightEncoding.min) || !Number.isFinite(heightEncoding.span) || heightEncoding.span <= 0 || Math.fround(light.heightMin) !== Math.fround(heightEncoding.min) || Math.fround(light.heightSpan) !== Math.fround(heightEncoding.span))
-    throw new Error('Material tile height encoding changed');
-  let offset = 0;
-  const planes = constantPlanes.map(plane => {
-    if (plane !== null) {
-      if (plane.length !== 4 || !plane.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) throw new Error('Invalid constant material plane');
-      return plane;
-    }
-    const start = offset;
-    offset += bytes;
-    return reply.bytes.subarray(start, offset);
-  });
-  if (offset !== reply.bytes.byteLength) throw new Error('Invalid material tile length');
-  return planes;
-}
-
 interface GlState {
   program: WebGLProgram;
   uSize: WebGLUniformLocation | null;
@@ -142,7 +94,7 @@ interface GlState {
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
   pages: WebGLTexture[];
   free: number[];
-  canopyMask?: { program: WebGLProgram; box: WebGLUniformLocation | null; uv: WebGLUniformLocation | null; layer: WebGLUniformLocation | null; constant: WebGLUniformLocation | null };
+  canopyMask?: { program: WebGLProgram; box: WebGLUniformLocation | null; uv: WebGLUniformLocation | null; layer: WebGLUniformLocation | null };
 }
 
 /** CSS colour -> 0..1 RGB components as written (no colour-space conversion, as the 2D canvas paints them). Hex and rgb() directly; anything else is normalized by
@@ -188,8 +140,8 @@ function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgr
 export function createLiveGroundLayer(
   gl: WebGL2RenderingContext,
   options: LiveGroundOptions,
-): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; bakeParity(tier: number, x: number, y: number): Promise<GroundParity> } {
-  const pageBytes = MATERIAL_UPLOAD_BYTES * LAYERS;
+): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; } {
+  const pageBytes = TILE_BYTES * LAYERS;
   let state: GlState | undefined;
   /** Baked tiles only (slot >= 0), by tileKey. */
   const tiles = new Map<number, Tile>();
@@ -208,11 +160,8 @@ export function createLiveGroundLayer(
   let lastMaterialLight: MaterialLight | undefined;
   let seenRenderer: MaterialGroundTiles | undefined,
     seenRevision = NaN;
-  /** Producer requests by tileKey, in the order they were made (nearest first); `planes` once arrived. */
-  const materialJobs = new Map<number, MaterialJob>();
-  let uploadFrame: number | undefined,
-    uploadedMaterialBytes = 0;
-  let materialFailure = -1;
+  /** Generation whose family failed to link: nothing more is baked for it, the map shows the error. */
+  let bakeFailure = -1;
   let presentedMaterial = -1;
   let refinedMaterial = -1;
   let firstTopDraw = true;
@@ -304,8 +253,7 @@ export function createLiveGroundLayer(
   }
 
   function release(): void {
-    cancelMaterialJobs();
-    baker?.dispose();
+    // The context's baker outlives the layer: a new layer on the same context finds its programs linked and warm.
     baker = undefined;
     if (state && !gl.isContextLost()) {
       gl.deleteProgram(state.program);
@@ -323,7 +271,6 @@ export function createLiveGroundLayer(
 
   /** Forgets every tile (new map size); pages stay allocated. */
   function resetTiles(size: number): void {
-    cancelMaterialJobs();
     gridSize = size;
     rootLight = lastMaterialLight = undefined;
     rootRevision = -1;
@@ -391,13 +338,6 @@ export function createLiveGroundLayer(
     return !tile || tile.generation !== generation;
   };
 
-  function cancelMaterialJobs(keep?: (tier: number, x: number, y: number) => boolean): void {
-    for (const [key, job] of materialJobs) {
-      if (job.generation === generation && keep?.(job.tier, job.x, job.y)) continue;
-      materialJobs.delete(key);
-      job.abort.abort();
-    }
-  }
   /** Marks stale only the current tiles whose baked square (with its gutter, and the reach of a few of its pixels:
    * filtering, symbols) meets one of the world boxes; the others are carried into the new generation. */
   function staleIn(boxes: readonly Rect4[]): void {
@@ -442,7 +382,7 @@ export function createLiveGroundLayer(
     for (let iy = y0; iy <= y1; iy++)
       for (let ix = x0; ix <= x1; ix++) {
         const d = (ix - px) ** 2 + (iy - py) ** 2;
-        if (d < best && needs(tier, ix, iy) && !materialJobs.has(tileKey(tier, ix, iy))) {
+        if (d < best && needs(tier, ix, iy)) {
           best = d;
           foundX = ix;
           foundY = iy;
@@ -492,7 +432,7 @@ export function createLiveGroundLayer(
         const d = (ix - px) ** 2 + (iy - py) ** 2,
           ax = ix >> COVER_TIERS,
           ay = iy >> COVER_TIERS;
-        if (d >= best || !needs(cover, ax, ay) || materialJobs.has(tileKey(cover, ax, ay)) || !needs(tier, ix, iy) || standInTier(tier, ix, iy) >= cover) continue;
+        if (d >= best || !needs(cover, ax, ay) || !needs(tier, ix, iy) || standInTier(tier, ix, iy) >= cover) continue;
         best = d;
         foundX = ax;
         foundY = ay;
@@ -506,7 +446,6 @@ export function createLiveGroundLayer(
    * at rest the ring of tiles around it, which a pan reaches first. */
   function nextRequest(frame: LiveFrame | undefined): boolean {
     if (needs(0, 0, 0)) {
-      if (materialJobs.has(0)) return false;
       foundTier = 0;
       foundX = 0;
       foundY = 0;
@@ -527,7 +466,6 @@ export function createLiveGroundLayer(
         const tier = wantedTier[i],
           x = wantedX[i],
           y = wantedY[i];
-        if (materialJobs.has(tileKey(tier, x, y))) continue;
         const beforeNearest = nearest < 0 || wantedDepth[i] < wantedDepth[nearest];
         if (beforeNearest && needs(tier, x, y)) nearest = i;
       }
@@ -571,101 +509,51 @@ export function createLiveGroundLayer(
     return count;
   }
 
-  function requestMaterial(renderer: MaterialGroundTiles, tier: number, x: number, y: number): void {
-    const key = tileKey(tier, x, y);
-    if (materialJobs.has(key)) return;
-    const pixels = tier === 0 ? MATERIAL_ROOT_PIXELS : TILE;
-    const light = renderer.lighting();
-    const job: MaterialJob = { generation, tier, x, y, abort: new AbortController(), bytes: 0, light: { ...light } };
-    materialJobs.set(key, job);
-    performance.mark('material:tile-request', { detail: { level: tier, x, y } });
-    void renderer
-      .materialTile(tier, x, y, pixels, MATERIAL_TILE_GUTTER, job.abort.signal)
-      .then(reply => {
-        if (materialJobs.get(key) !== job) return;
-        job.planes = materialPlanes(reply, pixels, job.light);
-        job.bytes = job.planes.reduce((size, data) => size + data.length, 0);
-        job.source = reply.source ?? 'producer';
-        options.invalidate();
-      })
-      .catch(error => {
-        if (materialJobs.get(key) !== job) return;
-        materialJobs.delete(key);
-        if (renderer.contentRevision() !== seenRevision) {
-          options.invalidate();
-          return;
-        }
-        materialFailure = job.generation;
-        console.warn('Ground material tile failed', error);
-        options.invalidate();
-      });
-  }
-
-  /** Uploads the planes of one arrived job. A refused upload must not cost an eviction. */
-  function upload(s: GlState, key: number, job: MaterialJob, planes: readonly MaterialPlane[], tilted: boolean): 'ok' | 'deferred' | 'full' {
-    const { tier, x: ix, y: iy } = job,
-      existing = tiles.get(key);
-    const root = tier === 0;
-    if (!root && uploadedMaterialBytes + job.bytes > FRAME_UPLOAD_BYTES) return 'deferred';
-    const slot = existing?.slot ?? allocate(s, tier);
-    if (slot < 0) return 'full';
-    const side = (root ? MATERIAL_ROOT_PIXELS : TILE) + 2 * MATERIAL_TILE_GUTTER;
-    const uploadStarted = performance.now();
-    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, s.pages[Math.floor(slot / LAYERS)]);
-    let constants = 0;
-    for (const [plane, data] of planes.entries()) {
-      const size = data instanceof Uint8Array ? side : 1;
-      if (size === 1) constants |= 1 << plane;
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, (slot % LAYERS) + plane * (root ? 1 : LAYERS), size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, data instanceof Uint8Array ? data : Uint8Array.from(data));
-    }
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-    performance.mark('material:tile-upload', { detail: { level: tier, x: ix, y: iy, ms: performance.now() - uploadStarted } });
-    materialJobs.delete(key);
-    storeTile(key, existing, tier, ix, iy, slot, constants, job.source, hasCanopy(planes[0]));
-    if (root) {
-      if (generation === replacementGeneration) retireMaterialRefinements(s, tilted);
-      rootLight = job.light;
-      rootRevision = seenRevision;
-      performance.mark('material:root-upload');
-    } else uploadedMaterialBytes += job.bytes;
-    return 'ok';
-  }
-
-  function hasCanopy(plane: MaterialPlane): boolean {
-    for (let i = 3; i < plane.length; i += 4) if (plane[i]) return true;
-    return false;
-  }
-
-  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number, constantPlanes: number, source: MaterialTileSource | undefined, hasCanopy: boolean): void {
-    if (existing) {
-      existing.generation = generation;
-      existing.constantPlanes = constantPlanes;
-      existing.source = source;
-      existing.hasCanopy = hasCanopy;
-    } else tiles.set(key, { tier, ix, iy, slot, generation, constantPlanes, source, hasCanopy, used: stamp });
+  function storeTile(key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number): void {
+    if (existing) existing.generation = generation;
+    else tiles.set(key, { tier, ix, iy, slot, generation, used: stamp });
     tileRevision++;
   }
 
-  /** Bakes the next tiles in request order straight into their slots, within the baker's GPU budget and the slice's
-   * time; the root still comes from the producer. `more`: tiles remain for a later slice. */
+  /** The root of this revision. Its albedo is read back once (the miniature): the only readback of the display path. */
+  function bakeRootOnGpu(s: GlState, renderer: MaterialGroundTiles, gpu: GroundBakeRevision, tilted: boolean): void {
+    const existing = tiles.get(0),
+      slot = allocate(s, 0),
+      side = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
+    baker!.bake(gpu.context, gpu.family, { page: s.pages[0], layer: slot, stride: 1 }, { level: 0, x: 0, y: 0, pixels: MATERIAL_ROOT_PIXELS, gutter: MATERIAL_TILE_GUTTER });
+    storeTile(0, existing, 0, 0, 0, slot);
+    if (generation === replacementGeneration) retireMaterialRefinements(s, tilted);
+    rootLight = { ...renderer.lighting() };
+    rootRevision = seenRevision;
+    const albedo = new Uint8Array(side * side * 4),
+      framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, s.pages[0], 0, slot);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(0, 0, side, side, gl.RGBA, gl.UNSIGNED_BYTE, albedo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    renderer.rootBaked(seenRevision, albedo, side);
+    performance.mark('material:root-upload');
+  }
+
+  /** Bakes the root, then the next tiles in request order, straight into their slots, within the baker's GPU budget and
+   * the slice's time. `more`: tiles remain for a later slice. */
   function bakeOnGpu(s: GlState, renderer: MaterialGroundTiles, gpu: GroundBakeRevision, frame: LiveFrame | undefined, started: number, budgetMs: number): { arrived: boolean; more: boolean } {
     const allowed = baker!.tilesAllowed(!!frame?.moving);
     let baked = 0,
       arrived = false;
     baker!.begin();
     try {
+      const root = tiles.get(0);
+      if (!root || root.generation !== generation) {
+        bakeRootOnGpu(s, renderer, gpu, !!frame?.camera.tilted);
+        baked++;
+        arrived = true;
+      }
       for (;;) {
         if (baked >= allowed || performance.now() - started >= budgetMs) return { arrived, more: true };
         if (!nextRequest(frame)) return { arrived, more: false };
-        if (foundTier === 0) {
-          requestMaterial(renderer, 0, 0, 0);
-          return { arrived, more: true };
-        }
         const key = tileKey(foundTier, foundX, foundY),
           existing = tiles.get(key),
           slot = existing?.slot ?? allocate(s, foundTier);
@@ -673,8 +561,7 @@ export function createLiveGroundLayer(
         if (slot < 0) return { arrived, more: false };
         const t = performance.now();
         baker!.bake(gpu.context, gpu.family, { page: s.pages[Math.floor(slot / LAYERS)], layer: slot % LAYERS, stride: LAYERS }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER });
-        // Canopy is unknown without a readback: the town canopy mask reads the tile (one draw) instead of skipping it.
-        storeTile(key, existing, foundTier, foundX, foundY, slot, 0, undefined, true);
+        storeTile(key, existing, foundTier, foundX, foundY, slot);
         baked++;
         stats.baked++;
         stats.bakeMs = performance.now() - t;
@@ -715,7 +602,7 @@ export function createLiveGroundLayer(
             break;
           }
         }
-        if (!tile?.hasCanopy) continue;
+        if (!tile) continue;
         if (!drawing) {
           gl.useProgram(mask.program);
           gl.activeTexture(gl.TEXTURE0);
@@ -731,7 +618,6 @@ export function createLiveGroundLayer(
         gl.uniform4f(mask.box, -1 + (x0 - viewport.minX) * sx, 1 + (y0 - viewport.minY) * sy, -1 + (x1 - viewport.minX) * sx, 1 + (y1 - viewport.minY) * sy);
         gl.uniform4f(mask.uv, x0 / srcSpan - px, y0 / srcSpan - py, x1 / srcSpan - px, y1 / srcSpan - py);
         gl.uniform1i(mask.layer, tile.slot % LAYERS);
-        gl.uniform1i(mask.constant, (tile.constantPlanes ?? 0) & 1);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, s.pages[Math.floor(tile.slot / LAYERS)]);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
@@ -786,15 +672,9 @@ export function createLiveGroundLayer(
   function beginTiles(): void {
     stamp++;
     drawFloor();
-    stats.materialMemoryTiles = stats.materialDiskTiles = stats.materialProducerTiles = 0;
   }
 
   function markDrawn(tile: Tile): void {
-    if (tile.used !== stamp) {
-      if (tile.source === 'memory') stats.materialMemoryTiles++;
-      else if (tile.source === 'disk') stats.materialDiskTiles++;
-      else if (tile.source === 'producer') stats.materialProducerTiles++;
-    }
     tile.used = stamp;
   }
 
@@ -810,7 +690,7 @@ export function createLiveGroundLayer(
       const span = 1 / 2 ** shift,
         u0 = (ix - (ax << shift)) * span,
         v0 = (iy - (ay << shift)) * span;
-      if (opaqueCount < MAX_ITEMS) pushItem(opaqueItems, opaqueCount++, x0, y0, x1, y1, u0, v0, u0 + span, v0 + span, instanceSlot(tile), 1);
+      if (opaqueCount < MAX_ITEMS) pushItem(opaqueItems, opaqueCount++, x0, y0, x1, y1, u0, v0, u0 + span, v0 + span, tile.slot, 1);
       return true;
     }
     return false;
@@ -836,7 +716,7 @@ export function createLiveGroundLayer(
       ym = (y0 + y1) / 2;
     for (const [c, tile] of found.entries()) {
       markDrawn(tile);
-      pushItem(opaqueItems, opaqueCount++, c & 1 ? xm : x0, c >> 1 ? ym : y0, c & 1 ? x1 : xm, c >> 1 ? y1 : ym, 0, 0, 1, 1, instanceSlot(tile), 1);
+      pushItem(opaqueItems, opaqueCount++, c & 1 ? xm : x0, c >> 1 ? ym : y0, c & 1 ? x1 : xm, c >> 1 ? y1 : ym, 0, 0, 1, 1, tile.slot, 1);
     }
     return true;
   }
@@ -866,7 +746,7 @@ export function createLiveGroundLayer(
       if (!tile) return false;
       markDrawn(tile);
       out.page = Math.floor(tile.slot / LAYERS);
-      out.layer = (tile.slot % LAYERS) + (tile.constantPlanes ?? 0) * LAYERS;
+      out.layer = tile.slot % LAYERS;
       return true;
     },
     pageCount: () => state?.pages.length ?? 0,
@@ -899,28 +779,10 @@ export function createLiveGroundLayer(
   /** Tier 0 covers the map. A tilt also needs the prepared relief mesh. */
   const covers = (tilted: boolean): boolean => !!state && gridSize > 0 && options.mapSize() === gridSize && tiles.has(0) && (!tilted || draped?.prepared(options.terrain()) === true);
 
-  /** Test hook only: one tile baked on the GPU and by the Rust producer, compared plane by plane (readPixels). */
-  async function bakeParity(tier: number, x: number, y: number): Promise<GroundParity> {
-    const renderer = options.renderer(),
-      gpu = renderer?.groundBake?.();
-    if (!renderer || !gpu) throw new Error('The current look is not baked on the GPU');
-    const probe = (baker ??= new GroundBaker(gl));
-    let readiness = probe.prepare(gpu.context, gpu.family);
-    for (; readiness === 'compiling'; readiness = probe.prepare(gpu.context, gpu.family)) await new Promise(resolve => requestAnimationFrame(resolve));
-    if (readiness === 'failed') throw new Error(`Ground family ${gpu.family.name} failed to link`);
-    const pixels = tier === 0 ? MATERIAL_ROOT_PIXELS : TILE,
-      side = pixels + 2 * MATERIAL_TILE_GUTTER;
-    const ours = probe.bakeToBytes(gpu.context, gpu.family, { level: tier, x, y, pixels, gutter: MATERIAL_TILE_GUTTER });
-    const theirs = materialPlanes(await renderer.materialTile(tier, x, y, pixels, MATERIAL_TILE_GUTTER), pixels, renderer.lighting()).map(plane => fullPlane(plane, side));
-    options.invalidate();
-    return { tier, x, y, side, planes: ours.map((plane, i) => planeDifference(plane, theirs[i])), gpuAlbedo: albedoUrl(ours[0], side), rustAlbedo: albedoUrl(theirs[0], side) };
-  }
-
   return {
     name: 'ground',
     covers,
     eraseTownCanopy,
-    bakeParity,
     materialLight,
     tilts: true,
 
@@ -985,7 +847,7 @@ export function createLiveGroundLayer(
               continue;
             }
             markDrawn(tile);
-            if (opaqueCount < MAX_ITEMS) pushItem(opaqueItems, opaqueCount++, wx0, wy0, wx1, wy1, 0, 0, 1, 1, instanceSlot(tile), 1);
+            if (opaqueCount < MAX_ITEMS) pushItem(opaqueItems, opaqueCount++, wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile.slot, 1);
           }
         }
       }
@@ -1000,7 +862,7 @@ export function createLiveGroundLayer(
           if (Math.floor(slot / LAYERS) !== page) continue;
           const d = used * FLOATS;
           for (let c = 0; c < 8; c++) instanceData[d + c] = opaqueItems[o + c];
-          instanceData[d + 8] = Math.floor(slot) - page * LAYERS + (slot % 1) * 8 * LAYERS;
+          instanceData[d + 8] = slot - page * LAYERS;
           instanceData[d + 9] = opaqueItems[o + 9];
           used++;
         }
@@ -1069,7 +931,7 @@ export function createLiveGroundLayer(
       if (size !== gridSize) resetTiles(size);
       if (!s.canopyMask && options.townCanopy?.()) {
         const program = compile(gl, CANOPY_MASK_VS, CANOPY_MASK_FS);
-        s.canopyMask = { program, box: gl.getUniformLocation(program, 'uBox'), uv: gl.getUniformLocation(program, 'uUv'), layer: gl.getUniformLocation(program, 'uLayer'), constant: gl.getUniformLocation(program, 'uConstant') };
+        s.canopyMask = { program, box: gl.getUniformLocation(program, 'uBox'), uv: gl.getUniformLocation(program, 'uUv'), layer: gl.getUniformLocation(program, 'uLayer') };
       }
       // A tilted frame shows up to 134 tiles of several tiers (tests/world.drapeBudget.test.ts) whatever the quality:
       // the light budget (96 tiles) would evict, as the camera moves, tiles a few frames from being shown again.
@@ -1096,69 +958,38 @@ export function createLiveGroundLayer(
           tileRevision++;
         }
       }
-      cancelMaterialJobs((tier, x, y) => {
-        if (tier === 0 || !frame) return true;
-        if (frame.camera.tilted) {
-          for (let i = 0; i < wantedCount; i++) if (tier === wantedTier[i] && x === wantedX[i] && y === wantedY[i]) return true;
-          return false;
-        }
-        const target = viewTier(frame);
-        return (tier === target || tier === target - COVER_TIERS) && inView(frame, tier, x, y, 1);
-      });
       stats.materialPending = Number(rootRevision !== seenRevision || tiles.get(0)?.generation !== generation);
-      stats.materialFailed = Number(materialFailure === generation);
-      if (materialFailure === generation && !tiles.has(0)) return false;
+      stats.materialFailed = Number(bakeFailure === generation);
+      if (bakeFailure === generation) return false;
       const started = performance.now();
-      const limit = frame?.moving ? MOVING_BAKES : 4;
-      // The upload budget is per presented frame, including all its idle slices.
-      if (uploadFrame !== frame?.now) {
-        uploadFrame = frame?.now;
-        uploadedMaterialBytes = 0;
-      }
-      let baked = 0,
-        waiting = 0,
-        arrived = false,
+      let arrived = false,
         pending = false;
       try {
-        // The arrived tiles, in the order they were asked for.
-        for (const [key, job] of materialJobs) {
-          if (materialFailure === generation) break;
-          if (!job.planes) continue;
-          if (baked >= limit || performance.now() - started >= budgetMs) {
-            pending = true;
-            break;
-          }
-          const t = performance.now(),
-            result = upload(s, key, job, job.planes, !!frame?.camera.tilted);
-          if (result === 'deferred') {
-            pending = true;
-            break;
-          }
-          // No layer can be freed before the next frame marks what it still shows.
-          if (result === 'full') break;
-          baked++;
-          stats.baked++;
-          stats.bakeMs = performance.now() - t;
-          if (job.tier === 0 || (frame && shown(frame, job.tier, job.x, job.y))) arrived = true;
-        }
-        for (const job of materialJobs.values()) if (!job.planes) waiting++;
-        // Once the root has landed, a GPU-baked revision refines on the GPU; stand-ins show while its programs link.
-        // A family whose program fails to link stays on the producer.
-        const gpu = tiles.has(0) && materialFailure !== generation ? renderer.groundBake?.() : undefined;
-        const readiness = gpu && (baker ??= new GroundBaker(gl)).prepare(gpu.context, gpu.family);
-        if (gpu && readiness === 'ready') {
-          const result = bakeOnGpu(s, renderer, gpu, frame, started, budgetMs);
-          arrived ||= result.arrived;
-          pending ||= result.more;
-        } else if (gpu && readiness === 'compiling') pending = true;
-        else {
-          // The producer stays IN_FLIGHT requests ahead of the uploads, whether or not this frame could upload.
-          while (materialFailure !== generation && waiting < IN_FLIGHT && nextRequest(frame)) {
-            requestMaterial(renderer, foundTier, foundX, foundY);
-            waiting++;
-          }
-        }
-        pending ||= waiting > 0;
+        // The revision's family links at once, warms one pass per slice (the D3D11 first-draw compile), then bakes every
+        // tier, root first; until then the previous look's tiles stand in. A family that cannot link is an error.
+        const gpu = renderer.groundBake();
+        const linked = gpu && (baker ??= groundBaker(gl)).link(gpu.family);
+        const warm = linked === 'ready' && baker!.warm(gpu!.family);
+        // Under another look, once its own family is warm: the default family links and warms at rest. Not reported as
+        // pending, since this look's readiness must not wait for another look's programs; a redraw brings the next slice.
+        if (PREWARM_FAMILY && gpu?.family !== PREWARM_FAMILY && (!gpu || warm) && !frame?.moving && (baker ??= groundBaker(gl)).link(PREWARM_FAMILY) !== 'failed' && !baker.warm(PREWARM_FAMILY)) options.invalidate();
+        if (gpu && linked === 'failed') {
+          bakeFailure = generation;
+          stats.materialFailed = 1;
+          renderer.bakeFailed(new Error(`The ${gpu.family.name} ground programs failed to link`));
+        } else if (gpu && warm) {
+          const readiness = baker!.prepare(gpu.context, gpu.family);
+          if (readiness === 'ready') {
+            const result = bakeOnGpu(s, renderer, gpu, frame, started, budgetMs);
+            arrived = result.arrived;
+            pending = result.more;
+          } else pending = true;
+        } else pending = !!gpu;
+      } catch (error) {
+        // Module textures that failed to load (GroundInputs.update), or a bake that threw.
+        bakeFailure = generation;
+        stats.materialFailed = 1;
+        renderer.bakeFailed(error);
       } finally {
         gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.target ?? null);
       }
@@ -1183,7 +1014,6 @@ export function createLiveGroundLayer(
     },
 
     contextLost(): void {
-      cancelMaterialJobs();
       // Its programs, textures and queries died with the context.
       baker = undefined;
       state = undefined;

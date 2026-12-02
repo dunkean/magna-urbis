@@ -316,9 +316,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     delete ground.presentedRevision;
     delete ground.materialPending;
     delete ground.materialFailed;
-    delete ground.materialMemoryTiles;
-    delete ground.materialDiskTiles;
-    delete ground.materialProducerTiles;
   };
 
   const noteGroundWork = (layer: LiveLayer): void => {

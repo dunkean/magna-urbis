@@ -19,7 +19,7 @@ export interface PassSpec {
 }
 /** Declarative contract of every pass (documentation checked by the unit test against passKeys). */
 export const PASSES: Readonly<Record<PassName, PassSpec>> = {
-  terrainLook: { inputs: ['resolved material and light', 'terrain and retained occupation revisions', 'forest settings'], owns: ['Rust material tile source and stamp plan'], invalidation: 'material recipe, lighting, terrain, canopy and occupation' },
+  terrainLook: { inputs: ['resolved material and light', 'terrain and retained occupation revisions', 'forest settings'], owns: ['GPU material revision and Rust stamp plan'], invalidation: 'material recipe, lighting, terrain, canopy and occupation' },
   water: {
     inputs: ['keys.water', 'revisions.terrain', 'layers.water', 'mode', 'drawn water regime (climateZone, season, calendar)', 'moat runs of the native towns'],
     owns: ['GPU water/overlay textures', 'water vector SVG'],

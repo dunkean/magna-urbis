@@ -1,0 +1,138 @@
+// painted_map.rs Painter::trees, stamp, hedge and the beach after them, over two passes so neither program inlines everything
+// (FXC compile time grows superlinearly with the inlined code):
+// - painted-cover decides, for the 9 woods cells and 9 hedge cells around the pixel, whether each Painter::stamp / Painter::hedge
+//   exists (occupation, stand cover, dry root over the land and the river capsules), and samples the pixel's own occupation and
+//   stand cover: one uint of stamp bits plus three floats.
+// - painted-trees rebuilds only the existing stamps' brushes and lays them.
+// Rust caches one stamp per lattice cell; here each pixel rebuilds its 18 neighbouring cells, which gives the same stamps.
+
+// Cell k of the pixel's neighbourhood: 0..8 woods cells, 9..17 hedge cells, both in Rust's (dx, dy) order.
+ivec2 paintCell(vec2 at, int k) {
+  float spacing = k >= 9 ? 5.2 : uPaintShape.w * 0.6;
+  return ivec2(floor(at / spacing)) + ivec2(k % 3 - 1, (k % 9) / 3 - 1);
+}
+
+// The stamp root of a cell: jittered in its cell, a hedge moved onto the parcel edge (Painter::hedge). False when the hedge
+// geometry rejects the cell. h: the cell hash both stamp kinds derive their fractions from.
+bool paintRoot(ivec2 cell, bool hedge, out vec2 root, out uint h) {
+  uint seed = paintSeed();
+  float gap = hedge ? 5.2 : uPaintShape.w * 0.6;
+  h = fhash(ivec3(cell, 0), seed + (hedge ? 614u : 911u));
+  vec2 f = vec2(uvec2(h, h >> 8) & 255u) / 255.0;
+  vec2 site = (vec2(cell) + (hedge ? 0.2 : 0.16) + (hedge ? 0.6 : 0.68) * f) * gap;
+  root = site;
+  if (!hedge) return true;
+  if (paintWash(site / 55.0, seed + 615u) < 0.06) return false;
+  // The holding edge at the site, then at +-0.7 m on each axis for its gradient.
+  float e[5];
+  for (int k = 0; k < 5 + uLoopZero; k++) {
+    e[k] = paintHoldingEdge(site + (k == 0 ? vec2(0.0) : vec2(k == 1 ? 0.7 : k == 2 ? -0.7 : 0.0, k == 3 ? 0.7 : k == 4 ? -0.7 : 0.0)));
+    if (e[k] > 1e8) return false;
+  }
+  if (e[0] < -3.7 || e[0] > 0.0) return false;
+  vec2 gradient = vec2(e[1] - e[2], e[3] - e[4]);
+  float norm = length(gradient);
+  if (norm < 0.6) return false;
+  root = site + gradient / norm * (-0.9 - e[0]);
+  return true;
+}
+
+// The stamp rules of Painter::stamp / Painter::hedge given the root's occupation and stand (cover, foliage, needle).
+bool paintStampAllowed(bool hedge, uint h, Occupation place, vec3 env) {
+  int cls = place.cls;
+  if (hedge) return !(cls >= 7 && cls <= 10);
+  if (!mHasForestField() || place.clearing || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls >= 7 && cls <= 9)) return false;
+  float cover = max(env.x, sm(-6.0, 16.0, place.woods) * 0.97);
+  return !(cover < 0.018 || float((h >> 24) & 255u) / 255.0 > 0.13 + 0.94 * cover);
+}
+
+// Pass painted-cover: the pixel's occupation and stand (query 18) and the existence of the 18 stamps around it (queries 0..17),
+// with one inlined copy of the occupation, stand and dry-root queries. Returns (open, woods, stand cover) and the bits.
+vec3 paintCover(vec2 at, float fp, out uint bits, out bool clearing) {
+  bits = 0u;
+  clearing = false;
+  vec3 pixel = vec3(0.0);
+  for (int k = 0; k < 19 + uLoopZero; k++) {
+    bool hedge = k >= 9 && k < 18;
+    vec2 q = at;
+    uint h = 0u;
+    if (k < 18 && !paintRoot(paintCell(at, k), hedge, q, h)) continue;
+    Occupation place = occAt(q);
+    vec3 env = forestEnvironment(q);
+    if (k == 18) {
+      clearing = place.clearing;
+      pixel = vec3(place.open, place.woods, env.x);
+    } else if (paintStampAllowed(hedge, h, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q)) bits |= 1u << k;
+  }
+  return pixel;
+}
+
+// Painter::trees over a material (albedo, canopy, height) from painted-cover's words; edge: the holding edge (1e9 none).
+void paintTrees(inout Material m, vec2 at, float fp, float mottle, float edge, vec3 pixel, bool clearing, uint bits) {
+  bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
+  float gap = uPaintShape.w;
+  bool hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
+  if (open && !hedges) return;
+  float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
+  float coarse = sm(gap * 0.2, gap * 0.86, fp);
+  m.albedo = prmix(m.albedo, uPaintWood, cover * (0.25 + 0.55 * coarse));
+  m.canopy = cover * coarse * 0.75;
+  bool woods = !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
+  // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
+  float north[6];
+  vec4 texel[6];
+  vec3 leaf[6];
+  float bumps[6];
+  int count = 0;
+  float shadow = 0.0;
+  for (int k = 0; k < 18 + uLoopZero; k++) {
+    bool hedge = k >= 9;
+    if ((hedge ? !hedges : !woods) || (bits & (1u << k)) == 0u) continue;
+    ivec2 cell = paintCell(at, k);
+    vec2 root;
+    uint h;
+    paintRoot(cell, hedge, root, h);
+    // Woods take their family from the root's land use and stand; hedges keep the season's broadleaf foliage.
+    int cls = hedge ? 0 : occAt(root).cls;
+    vec3 env = hedge ? vec3(0.0, uClimateSeason.y, 0.0) : forestEnvironment(root);
+    float f16 = float((h >> 16) & 255u) / 255.0;
+    float radius = hedge ? rmix(1.02, 1.55, f16) : gap * 0.6 * rmix(0.46, 0.72, f16);
+    vec2 p = (at - root) / radius;
+    if (max(abs(p.x), abs(p.y)) > 1.8) continue;
+    Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + 912u));
+    int level = paintLevel(brush, radius, fp);
+    // The southeast shadow (one level coarser, offset away from the sun), then the crown texel: one atlas call site.
+    vec4 t = vec4(0.0);
+    for (int j = 0; j < 2 + uLoopZero; j++) {
+      t = paintAtlas(j == 0 ? max(level - 1, 0) : level, brush, j == 0 ? p - PAINT_SHADE_SIDE : p);
+      if (j == 0) shadow = max(shadow, PAINT_SHADOW * t.w);
+    }
+    if (t.w <= 0.0) continue;
+    int slot = count;
+    if (count == 6) {
+      slot = 0;
+      for (int j = 1; j < 6 + uLoopZero; j++)
+        if (north[j] < north[slot]) slot = j;
+      if (north[slot] >= root.y) continue;
+    } else count++;
+    north[slot] = root.y;
+    texel[slot] = t;
+    leaf[slot] = paintLeafColor(brush, int((h >> 21) & 3u), env.y);
+    bumps[slot] = radius * (0.9 + t.w) * t.w;
+  }
+  float detail = 1.0 - coarse;
+  m.albedo = prmix(m.albedo, uPaintCrownInk, shadow * detail);
+  float bump = 0.0;
+  // Lay north to south: pick the northernmost remaining layer each time.
+  for (int i = 0; i < 6 + uLoopZero; i++) {
+    if (i >= count) break;
+    int next = 0;
+    for (int j = 1; j < 6 + uLoopZero; j++)
+      if (j < count && north[j] < north[next]) next = j;
+    m.albedo = paintLay(m.albedo, leaf[next] + mottle * 0.026, texel[next], detail);
+    m.canopy = max(m.canopy, texel[next].w * detail);
+    bump = max(bump, bumps[next]);
+    north[next] = 1e30;
+  }
+  m.height += bump * detail;
+}

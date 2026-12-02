@@ -177,7 +177,7 @@ impl<'a> Index<'a> {
                     && o.holes.iter().all(|h| path(h))
             })
         {
-            return Err(MaterialError::InvalidRecipe);
+            return Err(MaterialError::InvalidOptions);
         }
         let mut index = Self {
             frame: Bounds {

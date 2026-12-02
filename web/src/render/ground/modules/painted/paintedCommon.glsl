@@ -1,0 +1,152 @@
+// Painted map helpers shared by its passes: painted_map.rs pigments, water wash and crown laying, tree_brushes.rs brush choice
+// (Flora::pick) and atlas sampling (Atlas::level / Atlas::sample). Rust's mix / mix_color are a + (b - a) t: prmix / rmix.
+uniform vec3 uPaintGrass, uPaintMoss, uPaintDryGrass, uPaintStone, uPaintTown, uPaintSand, uPaintSeaDeep, uPaintSeaMiddle, uPaintSeaShallow;
+uniform vec3 uPaintWaterLine, uPaintFieldInk, uPaintOrchard, uPaintWood, uPaintCrownInk, uPaintCrownMean;
+uniform vec3 uPaintCrops[4];
+uniform vec3 uPaintCrowns[4];
+uniform vec4 uPaintShape; // grain, beach width, shelf width, crown spacing
+uniform vec4 uPaintRows; // row spacing, sea lines, forest (0/1), summer
+uniform vec4 uPaintFlora; // flowering, bare family id, blossom family id, water visible
+uniform vec4 uPaintBiomesA; // Flora cumulative biome edges 0..3
+uniform vec3 uPaintBiomesB; // edges 4..6
+uniform vec2 uPaintSeed; // u32 as two 16-bit halves
+uniform highp sampler2D uPaintedAtlas;
+uniform highp sampler2D uPaintedFlora;
+
+const float PAINT_SHADOW = 0.66;
+const vec2 PAINT_SHADE_SIDE = vec2(0.6, 0.8) * 0.8; // SHADE_SIDE * SHADOW_REACH
+const int PAINT_FAMILY_ROW = 70;
+
+uint paintSeed() {
+  return uint(uPaintSeed.x) | (uint(uPaintSeed.y) << 16);
+}
+
+vec3 prmix(vec3 a, vec3 b, float t) {
+  return a + (b - a) * t;
+}
+
+// Rust f32::round: half away from zero.
+float pround(float x) {
+  return sign(x) * floor(abs(x) + 0.5);
+}
+
+// painted_map.rs wash: smoothstep value noise over forest_hash gradients.
+float paintWash(vec2 p, uint seed) {
+  vec2 a = floor(p), u = p - a;
+  u = u * u * (3.0 - 2.0 * u);
+  ivec2 c = ivec2(a);
+  float h00 = float(fhash(ivec3(c, 0), seed) & 1023u) / 511.5 - 1.0, h10 = float(fhash(ivec3(c + ivec2(1, 0), 0), seed) & 1023u) / 511.5 - 1.0;
+  float h01 = float(fhash(ivec3(c + ivec2(0, 1), 0), seed) & 1023u) / 511.5 - 1.0, h11 = float(fhash(ivec3(c + 1, 0), seed) & 1023u) / 511.5 - 1.0;
+  return rmix(rmix(h00, h10, u.x), rmix(h01, h11, u.x), u.y);
+}
+
+// Painter::pigment
+float paintPigment(vec2 at, vec2 size, uint salt, float fp) {
+  float fade = 1.0 - sm(0.22, 0.64, fp / min(size.x, size.y));
+  return fade == 0.0 ? 0.0 : paintWash(at / size, paintSeed() + salt) * fade;
+}
+
+float paintLine(float distance, float width, float aa) {
+  return (1.0 - sm(max(width - aa, 0.0), width + aa, abs(distance))) * min(width / aa, 1.0);
+}
+
+// Painter::water_wash: sea and freshwater pigment by distance from the shore, with footprint-filtered contour lines.
+vec3 paintWaterWash(vec2 at, float distance, float shelf, float fp) {
+  uint seed = paintSeed();
+  float scale = min(shelf / uPaintShape.z, 1.0);
+  float broad = pattern(at, 380.0 * scale, fp, seed + 312u), bloom = pattern(at, 110.0 * scale, fp, seed + 381u), pigment = pattern(at, 43.0 * scale, fp, seed + 357u);
+  float shallow = sm(0.0, shelf * 0.96, distance + 22.0 * scale * bloom);
+  float deep = sm(shelf * 0.52, shelf * 4.1, distance + scale * (84.0 * broad + 23.0 * bloom));
+  vec3 wash = prmix(prmix(uPaintSeaShallow, uPaintSeaMiddle, shallow), uPaintSeaDeep, deep) + (0.039 * broad + 0.025 * bloom + (0.005 + 0.45 * uPaintShape.x) * pigment);
+  float aa = max(0.66 * fp, 0.5 * scale), stroke = sqrt(scale), ink = 0.0;
+  for (int k = 0; k < 4 + uLoopZero; k++) {
+    float edge = k == 0 ? 4.0 * stroke : shelf * (k == 1 ? 0.24 : k == 2 ? 0.55 : 1.03);
+    float width = stroke * (k == 0 ? 1.8 : k == 1 ? 1.55 : k == 2 ? 1.4 : 1.25);
+    ink += (k == 0 ? 0.72 : k == 1 ? 0.52 : k == 2 ? 0.43 : 0.36) * paintLine(distance - edge, max(width, aa * 0.25), aa);
+  }
+  return prmix(wash, uPaintWaterLine, min(ink * uPaintRows.y, 1.0));
+}
+
+// forest.rs ByteTexture::edge through holding_edge: signed holding-edge distance, or 1e9 where the raster says no edge is near.
+float paintHoldingEdge(vec2 at) {
+  if (!mHasOccupation() || !mHasLandDetail() || !rectContains(uLandDetailRect, at)) return 1e9;
+  float edge = mLandDetailLevel(at, 0).a;
+  return edge > 0.0 && edge < 1.0 ? (2.0 * edge - 1.0) * max(2.5 * byteCell(uLandDetail, uLandDetailRect), 6.0) : 1e9;
+}
+
+struct Brush {
+  int index;
+  vec2 turn;
+  bool mirror;
+  float scale;
+  vec3 tint;
+};
+
+float paintFraction(uint bits, int shift) {
+  return float((bits >> shift) & 255u) / 256.0;
+}
+
+// tree_brushes.rs Flora::pick. setting: 0 woods, 1 scrub, 2 marsh, 3 orchard, 4 hedge.
+Brush paintPick(int setting, float needle, float leaf, uint hash) {
+  uint more = fhash(ivec3(int(hash), 7, 0), 0x7ee5u);
+  float f = paintFraction(hash, 0);
+  int b = min(int(dot(step(uPaintBiomesA, vec4(f)), vec4(1.0)) + dot(step(uPaintBiomesB, vec3(f)), vec3(1.0))), 6);
+  int row = (b * 5 + setting) * 2 + (setting == 0 && paintFraction(hash, 8) < needle ? 1 : 0);
+  vec2 head = texelFetch(uPaintedFlora, ivec2(4, row), 0).xy;
+  int count = int(head.x);
+  float choice = paintFraction(hash, 16) * head.y;
+  int family = int(texelFetch(uPaintedFlora, ivec2(count - 1, row), 0).x);
+  for (int k = 0; k < 4 + uLoopZero; k++) {
+    if (k >= count) break;
+    vec2 entry = texelFetch(uPaintedFlora, ivec2(k, row), 0).xy;
+    if (choice < entry.y) {
+      family = int(entry.x);
+      break;
+    }
+    choice -= entry.y;
+  }
+  if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && (b == 0 || b == 1 || b == 3)) {
+    if (paintFraction(hash, 24) >= leaf) family = int(uPaintFlora.y);
+    else if (setting == 3 && b == 0 && paintFraction(more, 24) < uPaintFlora.x) family = int(uPaintFlora.z);
+  }
+  vec4 data = texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0);
+  float angle = (paintFraction(more, 8) - 0.5) * 0.6;
+  return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).rgb);
+}
+
+// Atlas::level: the level whose cell fits the crown's pixel size.
+int paintLevel(Brush brush, float radius, float fp) {
+  return clamp(int(max(pround(log2(radius / (fp * brush.scale) / 4.0)), 0.0)), 0, 4);
+}
+
+// Atlas::sample: (shade, ink, 0, coverage) of a brush at crown-local coordinates, bilinear within its cell.
+vec4 paintAtlas(int level, Brush brush, vec2 local) {
+  vec2 turned = vec2(local.x * brush.turn.x + local.y * brush.turn.y, local.y * brush.turn.x - local.x * brush.turn.y);
+  vec2 uv = 0.5 + (brush.mirror ? turned.yx : turned) * brush.scale;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
+  int cell = 4 << level;
+  ivec2 origin = ivec2(brush.index % 16 * cell, brush.index / 16 * cell + 40 * ((1 << level) - 1));
+  vec2 g = uv * float(cell) - 0.5, g0 = floor(g), t = g - g0;
+  ivec2 a = origin + clamp(ivec2(g0), 0, cell - 1), b = origin + clamp(ivec2(g0) + 1, 0, cell - 1);
+  vec4 p = texelFetch(uPaintedAtlas, a, 0), q = texelFetch(uPaintedAtlas, ivec2(b.x, a.y), 0), r = texelFetch(uPaintedAtlas, ivec2(a.x, b.y), 0), s = texelFetch(uPaintedAtlas, b, 0);
+  vec4 top = p + (q - p) * t.x, bottom = r + (s - r) * t.x;
+  return top + (bottom - top) * t.y;
+}
+
+vec3 paintCrown(int i) {
+  return i == 0 ? uPaintCrowns[0] : i == 1 ? uPaintCrowns[1] : i == 2 ? uPaintCrowns[2] : uPaintCrowns[3];
+}
+
+// Painter::leaf_color: the family tint varied per tree by the palette's crown colours, toward wood as the leaves turn.
+vec3 paintLeafColor(Brush brush, int color, float foliage) {
+  vec3 own = paintCrown(color), luma = vec3(0.2126, 0.7152, 0.0722);
+  float lightness = dot(own, luma) / max(dot(uPaintCrownMean, luma), 0.02);
+  vec3 hue = own / max(uPaintCrownMean * lightness, 0.02);
+  return prmix(brush.tint * lightness * (1.0 + (hue - 1.0) * 0.3), uPaintWood, (1.0 - foliage) * 0.32);
+}
+
+// Painter::crown: the tinted shade by coverage, then the ink (INK_WEIGHT 1.3; brushes drawn in black, the palette ink at half).
+vec3 paintLay(vec3 color, vec3 leaf, vec4 texel, float opacity) {
+  vec3 painted = prmix(color, leaf * texel.x, texel.w * opacity);
+  return prmix(painted, uPaintCrownInk * 0.5, min(1.3 * texel.y, texel.w) * opacity);
+}

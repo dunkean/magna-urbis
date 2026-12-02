@@ -83,6 +83,7 @@ struct LandEnv {
   Environment env;
   float beach;
   float tended;
+  vec3 diagnostic; // the Diagnostic look's land colour (look.glsl), unorm8 in the words
 };
 
 // The land-site intermediate between the site+substrate stage and the environment stage (see B-passes.md).
@@ -130,3 +131,9 @@ struct LandGround {
   vec2 regionalForest;
 };
 
+// land.rs mineral_palette (open ground and the substrate diagnostic).
+vec3 mineralPalette(float mineral) {
+  vec3 dark = mix(vec3(0.19, 0.19, 0.175), vec3(0.39, 0.335, 0.27), sm(0.08, 0.35, mineral));
+  vec3 pale = mix(vec3(0.68, 0.655, 0.57), vec3(0.49, 0.37, 0.285), sm(0.68, 0.94, mineral));
+  return mix(dark, pale, sm(0.34, 0.66, mineral));
+}

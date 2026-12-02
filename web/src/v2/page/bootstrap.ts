@@ -146,7 +146,6 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
     lastRunError: () => state.lastRunError,
     frameState: () => state.client.frameState(),
     displayReport: () => state.client.displayReport(),
-    groundBakeParity: (tier, x, y) => state.client.groundBakeParity(tier, x, y),
     styleReportInput: () => state.client.styleReportInput(),
     appearanceSettled: signal => actions.appearanceSettled(signal),
     appearanceIdle: () => state.client.appearanceIdle(),

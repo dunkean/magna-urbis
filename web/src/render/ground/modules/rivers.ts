@@ -36,6 +36,8 @@ export interface RiverPackInput {
   estuaries?: Float32Array;
   regime: boolean;
   visible: boolean;
+  /** RiverWidth cartographic / thinned: channels draw at least 3.2 px wide (RiverWidth::radius), so the index pads that width. */
+  screenWidth?: boolean;
 }
 
 export interface RiverPackStats {
@@ -116,7 +118,7 @@ export function simplifyRecords(records: Float32Array, tolerance: number, maxLen
     }
     return true;
   };
-  for (let i = 0; i < count; ) {
+  for (let i = 0; i < count;) {
     let last = i;
     if (at(i, 8) >= 0) while (last + 1 < count && last + 1 - i < MAX_RUN && chained(last, last + 1) && fits(i, last + 1)) last++;
     const merged = Array.from(records.subarray(i * F, i * F + F));
@@ -133,11 +135,13 @@ export function simplifyRecords(records: Float32Array, tolerance: number, maxLen
 }
 
 /** RiverTile::try_new padding at footprint fp: the reach of every query of a capsule. */
-function padding(record: Float32Array, at: number, fp: number): number {
+function padding(record: Float32Array, at: number, fp: number, screenWidth: boolean): number {
   const radius = 0.5 * Math.max(record[at + 4], record[at + 5], 0);
   const marker = record[at + 8];
   if (marker < -1.5) return radius + fp;
   if (marker < 0) return Math.SQRT2 * (radius + fp);
+  // Screen-width channels pad their display radius, at most 0.5 * 3.2 pixels (RiverWidth::radius), as RiverTile does.
+  if (screenWidth) return Math.max(radius, 1.6 * fp) + bankReach(fp) * 1.25 + fp;
   // Coverage bias adds at most 0.37 fp to the wet radius, inside the bank reach.
   return radius + bankReach(fp) * 1.25 + fp;
 }
@@ -193,7 +197,7 @@ export function packRivers(input: RiverPackInput): RiverPack {
     const fp = RIVER_FP0 * 2 ** k * 1.01;
     const buckets = new Map<number, number[]>();
     for (let at = 0; at < set.length; at += F) {
-      const pad = padding(set, at, fp);
+      const pad = padding(set, at, fp, !!input.screenWidth);
       const x0 = Math.max(0, Math.floor((Math.min(set[at], set[at + 2]) - pad - origin[0]) / cell));
       const x1 = Math.min(n - 1, Math.floor((Math.max(set[at], set[at + 2]) + pad - origin[0]) / cell));
       const y0 = Math.max(0, Math.floor((Math.min(set[at + 1], set[at + 3]) - pad - origin[1]) / cell));
@@ -219,7 +223,10 @@ export function packRivers(input: RiverPackInput): RiverPack {
         const cx = origin[0] + ((key % n) + 0.5) * cell,
           cy = origin[1] + (Math.floor(key / n) + 0.5) * cell;
         const reach = (i: number) => segmentDistance(cx, cy, set[i * F], set[i * F + 1], set[i * F + 2], set[i * F + 3]) - 0.5 * Math.max(set[i * F + 4], set[i * F + 5]);
-        bucket = [...bucket].sort((a, b) => reach(a) - reach(b)).slice(0, RIVER_CANDIDATES).sort((a, b) => a - b);
+        bucket = [...bucket]
+          .sort((a, b) => reach(a) - reach(b))
+          .slice(0, RIVER_CANDIDATES)
+          .sort((a, b) => a - b);
         truncatedCells++;
         truncatedByLevel[k]++;
       }
@@ -259,7 +266,8 @@ export function riverPack(ctx: GroundBakeContext): RiverPack {
   if (!pack) {
     const { x, y, width } = ctx.source.height;
     const { rivers, estuaries, riverRegime } = ctx.configuration;
-    pack = packRivers({ x, y, width, rivers, estuaries, regime: riverRegime, visible: ctx.recipe.water.visible });
+    const water = ctx.recipe.water;
+    pack = packRivers({ x, y, width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth: water.visible && !!water.riverWidth && water.riverWidth !== 'physical' });
     packs.set(key, pack);
   }
   return pack;
@@ -268,7 +276,7 @@ export function riverPack(ctx: GroundBakeContext): RiverPack {
 export const riversModule: GroundModule = {
   name: 'rivers',
   glsl,
-  requires: ['noise'],
+  requires: ['noise', 'waterLookWidth'],
   inputs: [],
   uniforms: ctx => {
     const pack = riverPack(ctx);
@@ -284,6 +292,7 @@ export const riversModule: GroundModule = {
 };
 
 /** RiverTile::channel (water-fresh). */
-export const riverChannelModule: GroundModule = { name: 'riverChannel', glsl: channelGlsl, requires: ['rivers', 'riverState'], inputs: [], uniforms: () => ({}) };
+// uRiverCave: the cave look (cavern::prepare_water sets it) drops the channel coverage bias, as RiverTile::try_new does.
+export const riverChannelModule: GroundModule = { name: 'riverChannel', glsl: channelGlsl, requires: ['rivers', 'riverState', 'waterLook'], inputs: [], uniforms: ctx => ({ uRiverCave: ctx.recipe.water.look?.kind === 'cave' ? 1 : 0 }) };
 /** RiverTile::mouth (water-fresh lake inlets, water-compose estuary plumes). */
 export const riverMouthModule: GroundModule = { name: 'riverMouth', glsl: mouthGlsl, requires: ['rivers'], inputs: [], uniforms: () => ({}) };

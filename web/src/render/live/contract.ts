@@ -5,7 +5,7 @@
  * GPU resources. The cost of a frame must not depend on the amount of map content: no Canvas 2D drawing, no
  * canvas-to-canvas copy, no per-frame upload proportional to the data, no per-frame allocation proportional to it.
  *
- *   ground  : world-space Rust material tiles (render/live/groundLayer.ts)
+ *   ground  : world-space material tiles baked on the GPU (render/live/groundLayer.ts)
  *   overlay : retained cartography display lists (render/retainedCartography.ts)
  *   city    : town meshes (NativeCityMap.createLiveLayer)
  *   buildings, trees : the volumes of a tilted frame (render/world/volumes.ts); they draw nothing in the top view
@@ -44,7 +44,7 @@ import type { TerrainHeights } from '../world/heights';
 import type { WorldCave } from '../world/cave';
 import type { RoofSun } from '../roofPlaneLight';
 import type { MaterialLight } from './materialLight';
-import type { GroundBakeContext } from '../ground/module';
+import type { AnyGroundBakeContext } from '../ground/module';
 import type { GroundFamily } from '../ground/assemble';
 
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
@@ -163,34 +163,23 @@ export function resetLiveState(gl: WebGL2RenderingContext, target: WebGLFramebuf
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Ground material planes, validated by the tile controller.
+// Ground material tiles: the three RGBA8 planes of render/ground/glsl/planes.glsl, baked on the GPU.
 
 export const MATERIAL_ROOT_PIXELS = 128;
 export const MATERIAL_TILE_PIXELS = 512;
 export const MATERIAL_TILE_GUTTER = 12;
-export const MATERIAL_LAYOUT_VERSION = 1;
 
-export type ConstantMaterialPlane = readonly [number, number, number, number];
-export type MaterialTileSource = 'memory' | 'disk' | 'producer';
-export interface MaterialTilePlanes {
-  header: {
-    layoutVersion: typeof MATERIAL_LAYOUT_VERSION;
-    heightEncoding: { min: number; span: number };
-    /** One RGBA8 quartet or null per plane. Omitted payloads are concatenated in plane order. */
-    constantPlanes: readonly [ConstantMaterialPlane | null, ConstantMaterialPlane | null, ConstantMaterialPlane | null];
-  };
-  bytes: Uint8Array;
-  source?: MaterialTileSource;
-}
-
-/** The controller validates the echoed address and identity and exposes upload-ready planes. */
+/** The material revision the ground layer bakes on the GPU (render/ground/baker.ts), every tier including the root. */
 export interface MaterialGroundTiles {
   contentRevision(): number;
   contentChanges?(since: number): readonly Rect4[] | undefined;
   lighting(): MaterialLight;
-  materialTile(tier: number, x: number, y: number, pixels: number, gutter: number, signal?: AbortSignal): Promise<MaterialTilePlanes>;
-  /** The current revision when the GPU bakes its refinements (render/ground/baker.ts); undefined: this producer bakes them. The root always comes from `materialTile`. */
-  groundBake?(): { context: GroundBakeContext; family: GroundFamily } | undefined;
+  /** The current revision's bake context and family; undefined while none is configured. */
+  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily } | undefined;
+  /** The root of `revision` is baked: its albedo plane (RGBA8 rows of `side`, gutter included) for the miniature. */
+  rootBaked(revision: number, albedo: Uint8Array, side: number): void;
+  /** The revision's family cannot be baked (a program failed to link): the map shows an error. */
+  bakeFailed(error: unknown): void;
 }
 
 export interface LiveGroundOptions {

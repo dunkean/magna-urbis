@@ -43,7 +43,7 @@ describe('V2 style report', () => {
       presentedLook: requested,
       request: 9,
       presentedRequest: 8,
-      material: { producer: 'Rust/WASM', presentedRevision: 'm1-fixture', cacheStatus: 'disk', timings: { rootMs: 8 } },
+      material: { producer: 'gpu-material', presentedRevision: 'm1-fixture', cacheStatus: 'pending' },
       tier: 'light',
       presentation: { presenter: 'composed', layers: { furniture: false, groundWoods: true } },
     });
@@ -53,8 +53,7 @@ describe('V2 style report', () => {
       request: 9,
       presentedRequest: 8,
       presentedRevision: 'm1-fixture',
-      cacheStatus: 'disk',
-      timings: { rootMs: 8 },
+      cacheStatus: 'pending',
     });
     expect(report.requested?.material?.kind === 'paper' && report.requested.material.paper.ramp.at(-1)).toEqual([1, '#493b34']);
     expect(report.requested?.modules).toContain('paper');

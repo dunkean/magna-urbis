@@ -18,7 +18,8 @@
 import COMMON from './glsl/common.glsl?raw';
 import INPUTS from './glsl/inputs.glsl?raw';
 import PLANES from './glsl/planes.glsl?raw';
-import type { GroundBakeContext, GroundInput, GroundModule } from './module';
+import type { AnyGroundBakeContext, GroundInput, AnyGroundModule } from './module';
+import type { MaterialRecipe } from '../style/spec';
 
 export type GroundTargetFormat = 'rgba8' | 'rgba16f' | 'rgba32ui';
 
@@ -41,13 +42,20 @@ export interface GroundPass {
   metres?: number;
   maxSide?: number;
   /** Tile passes: true skips the draw for this tile (its outputs keep whatever they hold; readers must not depend on them). */
-  skip?(context: GroundBakeContext, metresPerPixel: number): boolean;
+  skip?(context: AnyGroundBakeContext, metresPerPixel: number): boolean;
 }
 
 export interface GroundFamily {
   name: string;
-  /** Every module the passes may use, by name. */
-  registry: ReadonlyMap<string, GroundModule>;
+  /** The recipes this family bakes (ground/registry.ts picks the first match). */
+  matches(recipe: MaterialRecipe): boolean;
+  /** The context its modules, uniforms, textures and skip rules see, when it differs from the producer's (e.g. a recipe
+   * mapped onto the shape shared modules read). Called once per context. */
+  context?(context: AnyGroundBakeContext): AnyGroundBakeContext;
+  /** Every module the passes may use, by name (moduleRegistry.ts). */
+  registry: ReadonlyMap<string, AnyGroundModule>;
+  /** Module swaps: a required name served by another module of the registry (a cheaper variant this family can use). */
+  substitute?: Readonly<Record<string, string>>;
   passes: readonly GroundPass[];
 }
 
@@ -59,7 +67,7 @@ export interface AssembledPass {
   final: boolean;
   outputs: readonly GroundOutput[];
   source: string;
-  modules: readonly GroundModule[];
+  modules: readonly AnyGroundModule[];
   inputs: ReadonlySet<GroundInput>;
   samplers: readonly string[];
   /** Comments and whitespace removed, as glsl_check.mjs counts it. */
@@ -101,10 +109,11 @@ export function inputSections(text = INPUTS): { preamble: string; sections: Map<
 }
 
 /** Dependencies before dependants, each module once; throws on an unknown name or a cycle. */
-export function orderModules(roots: readonly string[], registry: ReadonlyMap<string, GroundModule>): GroundModule[] {
-  const ordered: GroundModule[] = [];
+export function orderModules(roots: readonly string[], registry: ReadonlyMap<string, AnyGroundModule>, substitute: Readonly<Record<string, string>> = {}): AnyGroundModule[] {
+  const ordered: AnyGroundModule[] = [];
   const state = new Map<string, 'visiting' | 'done'>();
-  const visit = (name: string, from: string): void => {
+  const visit = (wanted: string, from: string): void => {
+    const name = substitute[wanted] ?? wanted;
     const seen = state.get(name);
     if (seen === 'done') return;
     if (seen === 'visiting') throw new Error(`Ground module cycle through '${name}'`);
@@ -159,7 +168,7 @@ export function assemblePass(family: GroundFamily, index: number): AssembledPass
     if (pass.kind === 'world' && found.kind === 'tile') throw new Error(`World pass ${family.name}/${pass.name} cannot read tile output '${name}'`);
     return found;
   });
-  const modules = orderModules(pass.modules, family.registry);
+  const modules = orderModules(pass.modules, family.registry, family.substitute);
   const inputs = new Set<GroundInput>(modules.flatMap(module => module.inputs));
   const wanted = new Set<string>([...inputs].flatMap(input => [input, ...(IMPLIED[input] ?? [])]));
   const { preamble, sections } = inputSections();

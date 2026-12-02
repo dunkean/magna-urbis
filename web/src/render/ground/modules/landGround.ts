@@ -6,4 +6,4 @@ import pass from './landGround.pass.glsl?raw';
 export const landGroundPass = pass;
 
 // land.rs stage 1c: micro relief, open ground, ground detail.
-export const landGround: GroundModule = { name: 'landGround', glsl, requires: ['noise', 'climate', 'relief', 'land', 'pack', 'siteRead', 'envRead', 'landPack'], inputs: [], uniforms: () => ({}) };
+export const landGround: GroundModule = { name: 'landGround', glsl, requires: ['noise', 'climate', 'relief', 'land', 'pack', 'siteRead', 'envRead', 'landPack', 'physicalLook'], inputs: [], uniforms: () => ({}) };

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { resolvedValues, type AppearanceInput, type RenderTarget } from '../src/render/appearanceRecipe';
 import { DEFAULT_CITY_LAYERS } from '../src/render/style/defaults';
 import { prepareMaterialRecipe, resolveStyle } from '../src/render/style/resolve';
-import { decodeMaterialRecipe, type ResolvedStyle, type StylePass } from '../src/render/style/spec';
+import { type ResolvedStyle, type StylePass } from '../src/render/style/spec';
 import { AMBIENCES, groundVariants, PRESET_IDS, lookOfVariant, presetComposition, withCompositionQuality, type PresetId } from '../src/render/composition';
 import { PALETTES, STYLE_LIST } from '../src/render/styles';
 import { TERRAIN_STYLE_LIST, terrainStyle, type TerrainStyle } from '../src/render/terrainStyle';
@@ -158,15 +158,12 @@ describe('backend style stack', () => {
     } as const;
     const physical = prepareMaterialRecipe(sat.stack.material, world);
     expect(physical).toMatchObject({ schemaVersion: 1, kind: 'physical', climate: { temperature: 12, rainfall: 850, date: 0.5 }, water: { visible: true, lakes: true, waves: 1 } });
-    expect(decodeMaterialRecipe(JSON.stringify(physical))).toEqual(physical);
     expect(physical).not.toHaveProperty('appearance');
     expect(physical).not.toHaveProperty('forest');
     const light = prepareMaterialRecipe(stackFor('satellite-light').stack.material, world);
     expect(light).toMatchObject({ kind: 'physical', forest: { floor: true, crowns: false } });
-    expect(decodeMaterialRecipe(JSON.stringify(light))).toEqual(light);
     const painted = prepareMaterialRecipe(stackFor('satellite-2').stack.material, world);
     expect(painted).toMatchObject({ kind: 'physical', appearance: { kind: 'paperWash', paper: [238 / 255, 226 / 255, 195 / 255], grain: 0.022 }, water: { seaInMaterial: false, riverWidth: 'cartographic', look: { kind: 'painted' } } });
-    expect(decodeMaterialRecipe(JSON.stringify(painted))).toEqual(painted);
     const customized = resolveStyle({ style: 'parchment', composition: presetComposition('satellite-2'), colors: { paper: '#b2c1d4', river: '#70949f' } }, base, { nativeCities: true }, 'view2d');
     expect(prepareMaterialRecipe(customized.stack.material, world)).toMatchObject({ appearance: { kind: 'paperWash', paper: [178 / 255, 193 / 255, 212 / 255] }, water: { look: { kind: 'painted', river: [112 / 255, 148 / 255, 159 / 255] } } });
     const styles = [
@@ -182,29 +179,16 @@ describe('backend style stack', () => {
       const style = stackFor('satellite', composition => (composition.ground.variant = variant));
       const recipe = prepareMaterialRecipe(style.stack.material, world);
       expect(recipe, variant).toMatchObject({ kind: 'physical', appearance });
-      expect(decodeMaterialRecipe(JSON.stringify(recipe))).toEqual(recipe);
     }
     const sheet = resolveStyle({ style: 'minimal', terrainLayers: { relief: false, hypsometry: false, frame: false } }, base, { nativeCities: true }, 'export');
     const flat = prepareMaterialRecipe(sheet.stack.material, { kind: 'flat', height: -8 });
     expect(flat).toEqual({ schemaVersion: 1, kind: 'flat', albedo: [244 / 255, 241 / 255, 234 / 255], height: -8 });
-    expect(decodeMaterialRecipe(JSON.stringify(flat))).toEqual(flat);
-    expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, schemaVersion: 2 }))).toThrow('Unsupported material recipe schema');
-    expect(() => decodeMaterialRecipe(JSON.stringify({ ...flat, albedo: [1, 0] }))).toThrow('Invalid material recipe');
-    expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, appearance: { kind: 'diagnostic', channel: 'height' } }))).toThrow('Invalid material recipe');
-    expect(() => decodeMaterialRecipe(JSON.stringify({ ...physical, forest: { floor: false, crowns: true } }))).toThrow('Invalid material recipe');
-  });
-
-  it('decodes both recipes in the Rust contract fixture', () => {
-    const shared = JSON.parse(readFileSync(new URL('../../rust/crates/terrain/src/material/contract_fixture.json', import.meta.url), 'utf8'));
-    expect(decodeMaterialRecipe(JSON.stringify(shared.physical))).toEqual(shared.physical);
-    expect(decodeMaterialRecipe(JSON.stringify(shared.flat))).toEqual(shared.flat);
-    expect(() => decodeMaterialRecipe(JSON.stringify({ ...shared.physical, lighting: { azimuth: 70 } }))).toThrow('Invalid material recipe');
   });
 
   it('resolves Painted map with lit roof pans, owned water and a separate prepared recipe', () => {
-    const shared = JSON.parse(readFileSync(new URL('../../rust/crates/terrain/src/material/contract_fixture.json', import.meta.url), 'utf8'));
-    const { climate, water, seed } = shared.physical;
-    const world = { kind: 'physical', seed, climate, water } as const;
+    const climate = { temperature: 12, rainfall: 450 };
+    const water = { coldOffset: 0, thaw: 0, seaIce: null, lakeDrawdown: 0, riverMouths: false, proceduralLakeShore: true, fresh: [0, 0, 0, 0], reach: [0.12, 0.38, 0.3], bed: [0.63, 0.46, 0.28] } as const;
+    const world = { kind: 'physical', seed: 303, climate, water } as const;
     const top = stackFor('painted-map');
     const tilt = stackFor('painted-map', c => (c.effects.lighting.azimuth = 80), 'view3d');
     expect(top.stack).toMatchObject({ look: 'painted-map', effectiveVariant: 'painted-map', material: { kind: 'paintedMap', forest: true } });
@@ -218,8 +202,6 @@ describe('backend style stack', () => {
     const recipe = prepareMaterialRecipe(top.stack.material, world);
     if (recipe?.kind !== 'paintedMap') throw new Error('Expected the Painted map wire recipe');
     expect(prepareMaterialRecipe(tilt.stack.material, world)).toEqual(recipe);
-    expect(decodeMaterialRecipe(JSON.stringify(recipe))).toEqual(recipe);
-    expect(() => decodeMaterialRecipe(JSON.stringify({ ...recipe, paintedMap: { ...recipe.paintedMap, paint: { ...recipe.paintedMap.paint, crownSpacing: 40 } } }))).toThrow('Invalid material recipe');
     expect(prepareMaterialRecipe(stackFor('satellite-2').stack.material, world)?.kind).toBe('physical');
     const look = cityPaletteLook(top.city.palette);
     expect(streetInk('road', 1, top.city.palette)).toEqual({ fill: '#e2d7bb', casing: '#453b30' });

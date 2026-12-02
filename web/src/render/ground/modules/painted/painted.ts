@@ -1,0 +1,76 @@
+/**
+ * Painted map modules (painted_map.rs, tree_brushes.rs). The painted recipe reaches them as a Physical recipe carrying the
+ * paint (`paintedContext`, families/painted-map.ts): PaintedMapRecipe::prepare builds exactly that Physical recipe for the
+ * shared land and water samplers, so the climate, land use, stand, relief and water modules bind their usual uniforms.
+ */
+import type { MaterialRecipe } from '../../../style/spec';
+import type { GroundBakeContext, GroundModule, MaterialRecipeJson } from '../../module';
+import { familyId, floraClimate, loadPaintedAtlas, paintedFloraTexture } from './paintedAtlas';
+import commonGlsl from './paintedCommon.glsl?raw';
+import composeGlsl from './paintedCompose.glsl?raw';
+import composePass from './paintedCompose.pass.glsl?raw';
+import coverPass from './paintedCover.pass.glsl?raw';
+import groundGlsl from './paintedGround.glsl?raw';
+import groundPass from './paintedGround.pass.glsl?raw';
+import treesGlsl from './paintedTrees.glsl?raw';
+import treesPass from './paintedTrees.pass.glsl?raw';
+
+export type PaintedMapRecipe = Extract<MaterialRecipe, { kind: 'paintedMap' }>;
+/** The Physical recipe of PaintedMapRecipe::prepare, with the painted recipe it came from. */
+export type PaintedPhysicalRecipe = MaterialRecipeJson & { painted: PaintedMapRecipe['paintedMap'] };
+
+/** PaintedMapRecipe::prepare: no surf or sea in the material (the painted sea wash replaces it), no terrain, appearance or forest variant. */
+export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): GroundBakeContext<PaintedPhysicalRecipe> {
+  const painted = ctx.recipe.paintedMap;
+  const recipe = { schemaVersion: ctx.recipe.schemaVersion, kind: 'physical', seed: painted.seed, climate: painted.climate, water: { ...painted.water, waves: 0, seaInMaterial: false }, painted } as PaintedPhysicalRecipe;
+  return { ...ctx, recipe };
+}
+
+const TAU = 2 * Math.PI;
+
+export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
+  name: 'paintedCommon',
+  glsl: commonGlsl,
+  requires: ['noise', 'climate'],
+  inputs: ['occupation', 'landDetail'],
+  uniforms: ({ recipe }) => {
+    const { paint, water, seed, climate } = recipe.painted;
+    const flora = floraClimate(climate.temperature, climate.rainfall, climate.date);
+    const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
+    return {
+      uPaintGrass: paint.grass,
+      uPaintMoss: paint.moss,
+      uPaintDryGrass: paint.dryGrass,
+      uPaintStone: paint.stone,
+      uPaintTown: paint.town,
+      uPaintSand: paint.sand,
+      uPaintSeaDeep: paint.seaDeep,
+      uPaintSeaMiddle: paint.seaMiddle,
+      uPaintSeaShallow: paint.seaShallow,
+      uPaintWaterLine: paint.waterLine,
+      uPaintFieldInk: paint.fieldInk,
+      uPaintOrchard: paint.orchard,
+      uPaintWood: paint.wood,
+      uPaintCrownInk: paint.crownInk,
+      uPaintCrownMean: mean,
+      uPaintCrops: paint.crops.flat(),
+      uPaintCrowns: paint.crowns.flat(),
+      uPaintShape: [paint.grain, paint.beachWidth, paint.shelfWidth, paint.crownSpacing],
+      // Sea contour lines keep the recipe's waves (the shared water recipe drops them); summer from the date.
+      uPaintRows: [paint.rowSpacing, water.visible ? water.waves : 0, +recipe.painted.forest, (1 - Math.cos(climate.date * TAU)) * 0.5],
+      uPaintFlora: [flora.flowering, familyId('bare-winter'), familyId('flowering-garden'), +water.visible],
+      uPaintBiomesA: flora.biomes.slice(0, 4),
+      uPaintBiomesB: flora.biomes.slice(4, 7),
+      uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
+    };
+  },
+  // The atlas PNGs are fetched: the family stays not ready, its stand-ins showing, until they decode.
+  textures: async () => [await loadPaintedAtlas(), paintedFloraTexture()],
+};
+
+const none = () => ({});
+export const paintedGround: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedGround', glsl: groundGlsl, requires: ['paintedCommon', 'landUse', 'forestCommon'], inputs: ['height', 'coast'], uniforms: none };
+export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedTrees', glsl: treesGlsl, requires: ['paintedCommon', 'landUse', 'stand', 'relief', 'rivers', 'waterSite'], inputs: ['forest'], uniforms: none };
+export const paintedCompose: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedCompose', glsl: composeGlsl, requires: ['paintedCommon', 'waterCompose'], inputs: ['height', 'coast'], uniforms: none };
+
+export const PAINTED_PASS_MAINS = { ground: groundPass, cover: coverPass, trees: treesPass, compose: composePass } as const;

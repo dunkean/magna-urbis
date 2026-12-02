@@ -1,54 +1,22 @@
-//! Illustrated sheets and retained sprite instances in world coordinates.
+//! The illustration brush stamp plan: retained sprite instances in world coordinates, planned once per world and look
+//! over the registered grids (the wash beneath them is baked on the GPU).
 
 mod clearance;
+mod cover;
 mod placement;
-mod wash;
 
 pub use clearance::{BrushClearance, BrushCorridor, BrushOrchard, BrushRing, BrushTown};
 pub use placement::{BrushOptions, BrushStamp, BrushStampKind, BrushStampPlan};
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    ConfiguredMaterial, ForestField, HeightEncoding, HeightPyramid, MaterialError, MaterialSample,
-    Point, ScalarGrid, Tile, forest::ByteTexture, planes::write_rows, recipe::Sampler,
-    source::Grid, unit,
-};
-
-pub(super) const VERSION: &str = "illustration-wash/1";
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BrushAtlas {
-    Color,
-    Ink,
-}
+use super::{ForestField, MaterialError, Point, RegisteredSource, ScalarGrid, forest::ByteTexture, source::Grid};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrushClimate {
     pub temperature: f32,
     pub rainfall: f32,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrushWash {
-    pub climate: BrushClimate,
-    pub atlas: BrushAtlas,
-}
-
-pub(super) struct Illustration {
-    pub seed: u32,
-    pub paper: [f32; 3],
-    pub wash: Option<BrushWash>,
-}
-
-impl Illustration {
-    pub fn valid(&self) -> bool {
-        self.paper.into_iter().all(|v| (0.0..=1.0).contains(&v))
-            && self.wash.is_none_or(|wash| wash.climate.valid())
-    }
 }
 
 impl BrushClimate {
@@ -60,7 +28,7 @@ impl BrushClimate {
 pub(super) struct Inputs<'a> {
     pub origin: Point,
     pub width: f32,
-    pub height: &'a HeightPyramid,
+    pub height: ScalarGrid<'a>,
     pub forest: Option<&'a ForestField>,
     pub coast: Option<ScalarGrid<'a>>,
     pub lake: Option<&'a Grid<[f32; 2]>>,
@@ -135,10 +103,6 @@ impl Inputs<'_> {
                 .as_ref()
                 .is_some_and(|lake| lake.sample(at) > 96.0 / 255.0)
     }
-
-    fn relief(&self, at: Point, height: f32, radius: f32, lod: usize) -> (f32, f32) {
-        surrounding_relief(at, height, radius, |p| self.height.height_level(p, lod))
-    }
 }
 
 fn surrounding_relief(
@@ -168,66 +132,12 @@ fn surrounding_relief(
     (high - low, (height - sum / 8.0) / radius)
 }
 
-impl ConfiguredMaterial {
-    /// Plan foreground marks for the current illustrated sheet. Geometry is retained by the
-    /// caller alongside the immutable material revision and can be edited without rebaking wash tiles.
-    pub fn brush_stamps(
-        &self,
-        options: BrushOptions,
-        geometry: &BrushClearance,
-        cancelled: impl Fn() -> bool,
-    ) -> Result<BrushStampPlan, MaterialError> {
-        let Sampler::Illustration(look) = &self.sampler else {
-            return Err(MaterialError::InvalidRecipe);
-        };
-        placement::plan(
-            self.source.brush_inputs(),
-            look.seed,
-            options,
-            geometry,
-            cancelled,
-        )
+impl RegisteredSource {
+    /// Plan the foreground marks of an illustrated sheet with the recipe's seed. Geometry is retained by the caller
+    /// and can be edited without touching the wash, which the GPU bakes.
+    pub fn brush_stamps(&self, seed: u32, options: BrushOptions, geometry: &BrushClearance, cancelled: impl Fn() -> bool) -> Result<BrushStampPlan, MaterialError> {
+        placement::plan(self.brush_inputs(), seed, options, geometry, cancelled)
     }
-}
-
-pub(super) fn render(
-    source: Inputs<'_>,
-    look: &Illustration,
-    tile: Tile,
-    encoding: HeightEncoding,
-    parallel: bool,
-    cancelled: impl Fn() -> bool + Sync,
-) -> Result<Vec<u8>, MaterialError> {
-    let stride = tile.size * tile.size * 4;
-    let mut bytes = vec![0; stride * 3];
-    let (albedo, rest) = bytes.split_at_mut(stride);
-    let (relief, masks) = rest.split_at_mut(stride);
-    let lod = source.height.lod(tile.metres_per_pixel).round() as usize;
-    write_rows(
-        [albedo, relief, masks],
-        tile,
-        encoding,
-        parallel,
-        cancelled,
-        |at, _: &mut ()| {
-            let surface = source.height.level(at, lod);
-            MaterialSample {
-                albedo: wash::color(
-                    &source,
-                    look,
-                    at,
-                    surface.height,
-                    surface.gradient,
-                    lod,
-                    tile.metres_per_pixel,
-                ),
-                height: surface.height,
-                normal: unit([-surface.gradient[0], -surface.gradient[1], 1.0]),
-                ..MaterialSample::default()
-            }
-        },
-    )?;
-    Ok(bytes)
 }
 
 #[cfg(test)]

@@ -104,6 +104,11 @@ void winterIces(LandSite site, FreshIce fi, bool freshOn, vec3 seaColor, bool se
   for (int j = 0; j < 2 + uLoopZero; j++) {
     bool fresh = j == 0;
     if (fresh ? !freshOn : !seaOn) continue;
+    // An authored look inks its fresh ice sheet (B: mod.rs apply, water.inks(); from the water-look words).
+    if (fresh && waterLookOn()) {
+      sheet = vec4(waterLookSheet(), cover);
+      continue;
+    }
     // Coarse tiles and an ice-free sea take the area means without floes.
     if (fresh ? coarse || cover <= 0.0 : state.x <= 0.0 || coarse) {
       if (fresh) sheet = vec4(0.75, 0.82, 0.87, cover);
@@ -137,11 +142,13 @@ void winterIces(LandSite site, FreshIce fi, bool freshOn, vec3 seaColor, bool se
     float seam = winterLead(pack.fracture, mix(0.72, 1.25, fi.still) * sm(-0.65, 0.85, 0.24 - 0.68 * drift + 0.48 * frost), max(pf, 0.3));
     sheet = vec4(mix(ice, vec3(0.36, 0.5, 0.59), 0.72 * pack.body * seam * (1.0 - sm(16.0, 42.0, pf))), cover);
   }
-  if (freshOn) sheet.rgb = mix(sheet.rgb, vec3(0.47, 0.6, 0.67), 0.42 * fi.edge * mix(1.0, closed, fi.still));
+  if (freshOn && !waterLookOn()) sheet.rgb = mix(sheet.rgb, vec3(0.47, 0.6, 0.67), 0.42 * fi.edge * mix(1.0, closed, fi.still));
 }
 
 // Water::sea_color without an authored look, before its sea ice: optical sea, warm shelf, arid and cold tints.
 vec3 waterSeaColor(LandSite site, float cover, bool coarse) {
+  // An authored look ramps its own sea over the shore distance (B: Water::authored_pigment, from the water-look words).
+  if (waterLookOn()) return waterLookSea();
   float depth = max(-site.height, 0.0), t = site.temperature;
   vec3 color = waterOptical(0, depth, cover, site);
   if (!coarse) {

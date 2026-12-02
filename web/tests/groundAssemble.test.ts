@@ -18,7 +18,7 @@ describe('ground assembler', () => {
   });
 
   it('includes only the declared input sections and their helpers', () => {
-    const family: GroundFamily = { name: 't', registry, passes: [{ name: 'a', kind: 'tile', modules: ['water'], main: 'void main() {}' }] };
+    const family: GroundFamily = { name: 't', matches: () => false, registry, passes: [{ name: 'a', kind: 'tile', modules: ['water'], main: 'void main() {}' }] };
     const pass = assemblePass(family, 0);
     expect(pass.final).toBe(true);
     expect(pass.samplers).toEqual(['uHeight', 'uCoast', 'uForest']);
@@ -30,6 +30,7 @@ describe('ground assembler', () => {
   it('wires world outputs and tile intermediates by name', () => {
     const family: GroundFamily = {
       name: 't',
+      matches: () => false,
       registry,
       passes: [
         { name: 'fields', kind: 'world', modules: ['climate'], main: 'void main() {}', outputs: [{ name: 'climateField', format: 'rgba16f' }], metres: 64 },
@@ -53,7 +54,7 @@ describe('ground assembler', () => {
 
   it('rejects a broken pass graph', () => {
     const tile = (name: string, extra: object = {}) => ({ name, kind: 'tile' as const, modules: ['noise'], main: 'void main() {}', ...extra });
-    const graph = (...passes: GroundFamily['passes']): GroundFamily => ({ name: 't', registry, passes });
+    const graph = (...passes: GroundFamily['passes']): GroundFamily => ({ name: 't', matches: () => false, registry, passes });
     expect(() => assemblePass(graph(tile('a', { reads: ['ghost'] })), 0)).toThrow(/no earlier pass/);
     expect(() => assemblePass(graph(tile('a', { outputs: [{ name: 'x', format: 'rgba8' }] })), 0)).toThrow(/only the last pass/);
     expect(() => assemblePass(graph(tile('a', { outputs: [{ name: 'x', format: 'rgba8' }] }), { name: 'w', kind: 'world', modules: [], main: '', outputs: [{ name: 'y', format: 'rgba8' }], reads: ['x'] }, tile('b')), 1)).toThrow(/cannot read tile output/);

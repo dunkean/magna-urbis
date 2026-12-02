@@ -137,7 +137,7 @@ void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   vec2 radial = d / max(dist, 1e-4);
   float radius = crownOutline(c, radial, aa);
   hit.near = min(hit.near, dist / radius);
-  float alpha = clamp((radius - dist) / aa + 0.5, 0.0, 1.0);
+  float alpha = crownAlpha(c, world, radius, dist, aa);
   if (alpha <= 0.0) return;
   hit.cover = 1.0 - (1.0 - hit.cover) * (1.0 - alpha);
   float rel = min(dist / radius, 1.0), r2 = rel * rel, tip = sqrt(r2 + 0.006);

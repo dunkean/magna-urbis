@@ -15,7 +15,7 @@ import { lakeShores, riverSegments } from '../../ui/vectorWaterRender';
 import { MoatEnvelopes } from '../../render/moatEnvelope';
 import { underdarkCavernOf } from '../../render/underdarkCavern';
 import type { nativeCitiesOf } from '../nativeProducts';
-import { MATERIAL_GRID_ORDER, type MaterialConfiguration, type MaterialRaster, type MaterialSource, type MaterialSourceIdentity } from './materialTileProtocol';
+import type { MaterialConfiguration, MaterialRaster, MaterialSource } from './materialTileProtocol';
 
 function lakeCoverage(t: TerrainData, packed: Float32Array | undefined): MaterialSource['lakeCoverage'] {
   if (!packed || !t.water) return undefined;
@@ -83,38 +83,6 @@ export function materialSource(terrain: MaterialSource, field?: ForestField, occ
     landDetail: occupation?.detail && { x: occupation.detail.x, y: occupation.detail.y, width: occupation.detail.width, n: occupation.detail.n, data: occupation.detail.rgba },
     beach: field?.beach,
   };
-}
-
-const productHashes = new WeakMap<Float32Array | Uint8Array, Promise<string>>();
-const encoder = new TextEncoder();
-
-async function digest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** Hash the retained products once, without using session-local product revisions or settings guesses. */
-export async function materialSourceIdentity(source: MaterialSource, world: string): Promise<MaterialSourceIdentity | null> {
-  if (!globalThis.crypto?.subtle) return null;
-  try {
-    const products = await Promise.all(
-      MATERIAL_GRID_ORDER.map(async kind => {
-        const field = source[kind];
-        if (!field) return null;
-        const { x, y, width, n, data } = field;
-        let hash = productHashes.get(data);
-        if (!hash) {
-          const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-          hash = digest(data.buffer instanceof ArrayBuffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : Uint8Array.from(view));
-          productHashes.set(data, hash);
-        }
-        return [kind, x, y, width, n, await hash];
-      }),
-    );
-    return { world, products: await digest(encoder.encode(JSON.stringify(products))) };
-  } catch {
-    return null;
-  }
 }
 
 export function materialWorldInputs(effective: TerrainSettings, r: ResolvedAppearance, worldSeed: string, proceduralLakeShore: boolean, heightRange?: readonly [number, number]) {

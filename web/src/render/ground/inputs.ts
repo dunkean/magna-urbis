@@ -5,7 +5,7 @@
  * the same way and uploaded as explicit levels read with texelFetch.
  */
 import type { MaterialRaster, MaterialSource } from '../../v2/display/materialTileProtocol';
-import type { GroundBakeContext, GroundInput, GroundModule, GroundTextureData, GroundUniformValue } from './module';
+import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';
 
 const f = Math.fround;
 
@@ -131,13 +131,21 @@ function glFormat(gl: WebGL2RenderingContext, format: Format): GlFormat {
 }
 
 /** Uploads levels with nearest filtering only: every read is a texelFetch at an explicit level. */
-function upload(gl: WebGL2RenderingContext, texture: WebGLTexture, format: Format, width: number, height: number, levels: readonly ArrayBufferView[]): void {
+function upload(gl: WebGL2RenderingContext, texture: WebGLTexture, format: Format, width: number, height: number, levels: readonly (ArrayBufferView | ImageBitmap)[]): void {
   const { internal, format: layout, type } = glFormat(gl, format);
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texStorage2D(gl.TEXTURE_2D, levels.length, internal, width, height);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-  for (const [level, data] of levels.entries()) gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, Math.max(1, width >> level), Math.max(1, height >> level), layout, type, data);
+  // Decoded images go in as stored: no premultiply, no colour conversion, rows top-first like the grids.
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  for (const [level, data] of levels.entries()) {
+    if (ArrayBuffer.isView(data)) gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, Math.max(1, width >> level), Math.max(1, height >> level), layout, type, data);
+    else gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, layout, type, data);
+  }
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels.length > 1 ? gl.NEAREST_MIPMAP_NEAREST : gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -155,17 +163,32 @@ interface Resident {
 /** Textures by sampler name and the world/recipe uniforms of one bake context. */
 export class GroundInputs {
   private readonly resident = new Map<string, Resident>();
-  private context?: GroundBakeContext;
-  private moduleSet?: readonly GroundModule[];
+  private context?: AnyGroundBakeContext;
+  private moduleSet?: readonly AnyGroundModule[];
   private values: Record<string, GroundUniformValue> = {};
+  /** Module textures still being fetched for this context, and those that arrived since the last update. */
+  private readonly waiting = new Set<string>();
+  private readonly arrived = new Map<string, readonly GroundTextureData[]>();
+  private failure?: unknown;
   /** Bumped when textures or uniforms change: programs bound to an older value re-bind. */
   revision = 0;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
-  /** Brings the textures and uniforms to this context. Cheap when nothing changed (identity checks). */
-  update(context: GroundBakeContext, modules: readonly GroundModule[]): void {
-    if (context === this.context && modules === this.moduleSet) return;
+  /** Brings the textures and uniforms to this context. Cheap when nothing changed (identity checks). False while module
+   * textures are still being fetched; throws when one failed. */
+  update(context: AnyGroundBakeContext, modules: readonly AnyGroundModule[]): boolean {
+    if (this.failure) throw this.failure;
+    if (context === this.context && modules === this.moduleSet) {
+      if (!this.arrived.size) return !this.waiting.size;
+      for (const [name, list] of this.arrived) {
+        this.waiting.delete(name);
+        this.placeModule(list);
+      }
+      this.arrived.clear();
+      this.revision++;
+      return !this.waiting.size;
+    }
     const gl = this.gl;
     for (const input of ['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'forest', 'bank', 'occupation', 'landDetail', 'beach'] as const) {
       const raster = context.source[input];
@@ -181,13 +204,32 @@ export class GroundInputs {
       // Module textures depend on the world and its configuration only.
       const fresh = context.source !== this.context?.source || context.configuration !== this.context?.configuration;
       if (!module.textures || (!fresh && modules === this.moduleSet)) continue;
-      for (const data of module.textures(context)) this.place(data.name, data, this.resident.get(data.name), texture => upload(gl, texture, data.format, data.width, data.height, [data.data]));
+      const textures = module.textures(context);
+      if (!(textures instanceof Promise)) {
+        this.placeModule(textures);
+        continue;
+      }
+      this.waiting.add(module.name);
+      this.arrived.delete(module.name);
+      textures.then(
+        list => {
+          if (this.context === context) this.arrived.set(module.name, list);
+        },
+        error => {
+          if (this.context === context) this.failure = error;
+        },
+      );
     }
     values.uBakeHeight = [f(context.heightEncoding.min), f(context.heightEncoding.span)];
     this.values = values;
     this.context = context;
     this.moduleSet = modules;
     this.revision++;
+    return !this.waiting.size;
+  }
+
+  private placeModule(textures: readonly GroundTextureData[]): void {
+    for (const data of textures) this.place(data.name, data, this.resident.get(data.name), texture => upload(this.gl, texture, data.format, data.width, data.height, [data.data]));
   }
 
   private place(name: string, from: unknown, held: Resident | undefined, fill: (texture: WebGLTexture) => void): void {
@@ -211,5 +253,7 @@ export class GroundInputs {
     this.resident.clear();
     this.context = undefined;
     this.moduleSet = undefined;
+    this.waiting.clear();
+    this.arrived.clear();
   }
 }

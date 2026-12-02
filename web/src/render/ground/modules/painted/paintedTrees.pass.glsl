@@ -1,0 +1,27 @@
+// Tile pass "painted-trees": crowns, crown shadows and hedges over the painted ground, then the beach; written as the water site
+// words (waterSitePack) so the shared water-river / water-fresh / water-ice passes run on the painted land unchanged.
+void main() {
+  vec2 at = bakeWorld();
+  float fp = bakeFootprint();
+  uvec4 a = tPground0(), b = tPground1();
+  vec2 rg = unpackHalf2x16(a.x), bb = unpackHalf2x16(a.y), gradient = unpackHalf2x16(a.w);
+  float height = uintBitsToFloat(a.z), beach = bb.y, edge = uintBitsToFloat(b.x);
+  // Outside the grid and on open sea the water passes leave the pixel alone; painted-compose paints it.
+  bool inside = b.y == 0u;
+  Material m = materialDefault();
+  m.albedo = vec3(rg, bb.x);
+  m.height = height;
+  m.normal = normalize(vec3(-gradient * 0.47, 1.0));
+  if (inside) {
+    float mottle = paintPigment(at, vec2(205.0), 41u, fp), bloom = paintPigment(at, vec2(58.0), 85u, fp);
+    float grain = uPaintShape.x * paintPigment(at, vec2(5.0), 106u, fp);
+    if (beach < 0.98 && uPaintRows.z > 0.0 && mHasForestField() && beach < 0.66) {
+      uvec4 c = tPcover0();
+      paintTrees(m, at, fp, mottle, edge, vec3(uintBitsToFloat(c.x), uintBitsToFloat(c.y), uintBitsToFloat(c.z)), (c.w >> 18 & 1u) != 0u, c.w & 0x3ffffu);
+    }
+    m.albedo = prmix(m.albedo, uPaintSand + (grain + 0.025 * bloom), beach);
+  }
+  // LandSite of apply_with_freshwater_pigment: crown ink belongs on dry ground and cannot blot out a river or lake.
+  LandSite s = LandSite(at, inside, fp, height, gradient, temperature(), 0.0, 0.0, 0.0, uPaintSand, beach, 0.0, 0.0, 0.0);
+  waterSitePack(s, m, oWater0, oWater1);
+}

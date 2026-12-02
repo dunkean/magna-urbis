@@ -108,6 +108,40 @@ describe('GPU river capsule packing', () => {
     expect(checked).toBeGreaterThan(100);
   });
 
+  it('pads screen-width channels to their 3.2 px display width (RiverWidth cartographic / thinned)', () => {
+    // Narrow channels (2 m) at map footprints: the display radius 1.6 fp exceeds the physical radius by far.
+    const width = 6000;
+    const { rivers, estuaries } = network(width, 20, 5, false, 8);
+    for (let i = 0; i < rivers.length; i += 9) rivers[i + 4] = rivers[i + 5] = 2;
+    const pack = packRivers({ x: 0, y: 0, width, rivers, estuaries, regime: true, visible: true, screenWidth: true });
+    const next = random(9);
+    const c = pack.capsules;
+    let checked = 0;
+    for (let trial = 0; trial < 2000; trial++) {
+      const fp = RIVER_FP0 * 2 ** (2 + next() * 5);
+      const at0 = 12 * Math.floor(next() * pack.levelCapsules[0][1]);
+      const x = Math.min(width - 1e-3, Math.max(0, c[at0] + (next() - 0.5) * 30 * fp)),
+        y = Math.min(width - 1e-3, Math.max(0, c[at0 + 1] + (next() - 0.5) * 30 * fp));
+      const found = new Set(candidates(pack, x, y, fp));
+      const k = Math.min(pack.levels - 1, Math.max(0, Math.ceil(Math.log2(fp / RIVER_FP0) - 1e-3)));
+      const [first, end] = pack.levelCapsules[k];
+      for (let i = first; i < end; i++) {
+        const at = 12 * i;
+        if (c[at + 8] < 0) continue;
+        const display = Math.max(0.5 * Math.max(c[at + 4], c[at + 5]), 1.6 * fp);
+        const reach = display + 1.25 * Math.min(6 * fp, Math.max(1.5 * fp, 7)) + fp;
+        const dx = c[at + 2] - c[at],
+          dy = c[at + 3] - c[at + 1];
+        const t = Math.min(1, Math.max(0, ((x - c[at]) * dx + (y - c[at + 1]) * dy) / Math.max(dx * dx + dy * dy, 1e-12)));
+        if (Math.hypot(x - c[at] - dx * t, y - c[at + 1] - dy * t) < reach) {
+          expect(found.has(i)).toBe(true);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
   it('packs nothing when water is hidden', () => {
     const { rivers } = network(6000, 2, 1);
     expect(packRivers({ x: 0, y: 0, width: 6000, rivers, regime: true, visible: false }).levels).toBe(0);

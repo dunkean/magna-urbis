@@ -10,10 +10,7 @@ void paintApply(Paint p, OccSite s, inout Material m) {
   m.normal = normalize(vec3(normal.xy - p.fieldSlope * p.opacity * p.fieldShare, normal.z));
 }
 
-vec3 grassClass(OccSite s, float green, vec3 bare, bool grazed) {
-  uint salt = s.seed + 1013u;
-  float broad = surf(s.world, 120.0, salt);
-  float mid = surf(s.world, 34.0, salt + 1u);
+vec3 grassClass(OccSite s, float green, vec3 bare, bool grazed, float broad, float mid) {
   float ragged = 0.12 + 0.05 * s.footprint;
   float community = (1.0 - sm(4.0, 14.0, s.footprint)) * (sm(-ragged, ragged, broad + 0.6 * mid) - 0.5);
   vec3 color = mix(mix(vec3(0.36, 0.38, 0.24), vec3(0.30, 0.42, 0.21), green), mix(vec3(0.40, 0.37, 0.25), vec3(0.40, 0.43, 0.24), green), 0.5 + community);
@@ -26,10 +23,8 @@ vec3 grassClass(OccSite s, float green, vec3 bare, bool grazed) {
   return mix(bare, color, 0.62) * (1.0 + 0.035 * community);
 }
 
-vec3 heathClass(OccSite s, float green, vec3 bare) {
+vec3 heathClass(OccSite s, float green, vec3 bare, float broad, float mid) {
   uint salt = s.seed + 1039u;
-  float broad = surf(s.world, 58.0, salt);
-  float mid = surf(s.world, 15.0, salt + 1u);
   float t = clamp(0.5 + 0.8 * broad + 0.5 * mid, 0.0, 1.0);
   vec3 gorse = mix(vec3(0.28, 0.30, 0.20), vec3(0.25, 0.32, 0.18), green);
   vec3 ground = mix(bare, mix(mix(vec3(0.40, 0.33, 0.23), vec3(0.34, 0.37, 0.21), green), gorse, sm(0.35, 0.75, t)), 0.5);
@@ -48,15 +43,12 @@ vec3 heathClass(OccSite s, float green, vec3 bare) {
 }
 
 // marsh: colour in rgb, roughness in a.
-vec4 marshClass(OccSite s, vec3 bare) {
-  uint salt = s.seed + 1061u;
+vec4 marshClass(OccSite s, vec3 bare, float broad, float mid, float tussockRaw) {
   float fp = s.footprint;
-  float broad = surf(s.world, 41.0, salt);
-  float mid = surf(s.world, 13.0, salt + 1u);
   float keep = 1.0 - sm(0.6, 1.8, fp);
   float seen = 1.0 - sm(5.0, 12.0, fp);
   float ragged = clamp(0.06 * fp, 0.04, 0.5);
-  float tussock = keep > 0.0 ? surf(s.world, 2.1, salt + 2u) * keep : 0.0;
+  float tussock = tussockRaw * keep;
   float channel = broad - 0.3 * mid;
   float thread = exp2(-1100.0 / max(fp * fp, 1.0) * channel * channel) * (1.0 - sm(2.5, 6.0, fp));
   float pool = mix(0.33, max(sm(0.47 - ragged, 0.47 + ragged, broad + 0.45 * mid + 0.1 * tussock), 0.85 * thread), seen);
@@ -69,11 +61,9 @@ float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-vec3 townClass(OccSite s, float green, vec3 bare) {
-  uint salt = s.seed + 1103u;
-  float mid = surf(s.world, 19.0, salt);
+vec3 townClass(OccSite s, float green, vec3 bare, float mid, float fineRaw) {
   float keep = 1.0 - sm(1.0, 3.0, s.footprint);
-  float fine = keep > 0.0 ? surf(s.world, 5.3, salt + 1u) * keep : 0.0;
+  float fine = fineRaw * keep;
   vec3 earth = mix(mix(winterCrop(0.3), mix(vec3(0.55, 0.49, 0.36), vec3(0.58, 0.51, 0.32), (0.3 - 0.18) / 0.18), green), vec3(0.56, 0.50, 0.38), 0.25);
   vec3 soil = vec3(bare.x, min(bare.y, mix(bare.x, bare.z, 0.35)), bare.z);
   earth = mix(earth, soil * (luma(earth) / max(luma(soil), 0.001)), 0.4) * (1.0 + 0.08 * fine);
@@ -81,16 +71,34 @@ vec3 townClass(OccSite s, float green, vec3 bare) {
   return yard * mix(1.0, luma(bare) / max(luma(yard), 0.001), 0.24);
 }
 
+// Every surface noise of occupation.rs paint from one noise3 call site (each surf() call was an inlined noise copy for FXC):
+// nw = the class-weight drift (43 ws, salts +0/+1) and wander (13 ws, +2/+3) noises; then the palettes of grass (120, 34 m),
+// heath (58, 15), marsh (41, 13, 2.1) and town (19, 5.3). Tussock and town grain are unfaded here; their classes apply the keep.
+void paintNoise(OccSite s, float ws, out vec4 nw, out vec4 na, out vec4 nb, out float nc) {
+  const vec2 P[9] = vec2[9](vec2(120.0, 1013.0), vec2(34.0, 1014.0), vec2(58.0, 1039.0), vec2(15.0, 1040.0), vec2(41.0, 1061.0), vec2(13.0, 1062.0), vec2(2.1, 1063.0), vec2(19.0, 1103.0), vec2(5.3, 1104.0));
+  nw = na = nb = vec4(0.0);
+  nc = 0.0;
+  for (int k = 0; k < 13 + uLoopZero; k++) {
+    int j = max(k - 4, 0);
+    vec2 p = k < 4 ? vec2((k < 2 ? 43.0 : 13.0) * ws, float(1091 + k)) : P[j];
+    float v = surf(s.world, p.x, s.seed + uint(p.y));
+    nw += vec4(equal(ivec4(k), ivec4(0, 1, 2, 3))) * v;
+    na += vec4(equal(ivec4(k), ivec4(4, 5, 6, 7))) * v;
+    nb += vec4(equal(ivec4(k), ivec4(8, 9, 10, 11))) * v;
+    nc += k == 12 ? v : 0.0;
+  }
+}
+
 // class_material: colour in rgb, roughness in a.
-vec4 classMaterial(int cls, OccSite s, float green, vec3 bare, float dry) {
+vec4 classMaterial(int cls, OccSite s, float green, vec3 bare, float dry, vec4 na, vec4 nb, float nc) {
   vec4 c;
   if (cls == 1) c = vec4(mix(mix(vec3(0.39, 0.32, 0.19), vec3(0.38, 0.43, 0.20), green), bare, 0.34), 0.9);
-  else if (cls == 2 || cls == 3) c = vec4(grassClass(s, green, bare, cls == 3), cls == 3 ? 0.87 : 0.84);
+  else if (cls == 2 || cls == 3) c = vec4(grassClass(s, green, bare, cls == 3, na.x, na.y), cls == 3 ? 0.87 : 0.84);
   else if (cls == 4) c = vec4(mix(bare, mix(vec3(0.45, 0.43, 0.27), vec3(0.42, 0.50, 0.27), green), 0.85), 0.87);
   else if (cls == 5) c = vec4(mix(bare, mix(vec3(0.39, 0.35, 0.25), vec3(0.33, 0.40, 0.24), green), 0.75), 0.86);
-  else if (cls == 6) c = vec4(heathClass(s, green, bare), 0.9);
-  else if (cls == 10) c = marshClass(s, bare);
-  else if (cls == 7) c = vec4(townClass(s, green, bare), 0.9);
+  else if (cls == 6) c = vec4(heathClass(s, green, bare, na.z, na.w), 0.9);
+  else if (cls == 10) c = marshClass(s, bare, nb.x, nb.y, nb.z);
+  else if (cls == 7) c = vec4(townClass(s, green, bare, nb.w, nc), 0.9);
   else c = vec4(mix(bare, vec3(0.45, 0.40, 0.31), 0.55), 0.91);
   if (cls == 1) c.rgb = mix(c.rgb, fieldDry(0.32, green, bare), dry);
   else if (cls == 2) c.rgb = mix(c.rgb, mix(bare, vec3(0.33, 0.40, 0.21) * (0.8 + 0.4 * green), 0.3), dry);
@@ -119,7 +127,10 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   float cell = byteCell(uOccupation, uOccupationRect);
   uint salt = site.seed + 1091u;
   float ws = max(cell / 24.0, 1.0);
-  vec2 broad = vec2(surf(world, 43.0 * ws, salt), surf(world, 43.0 * ws, salt + 1u));
+  vec4 nw, na, nb;
+  float nc;
+  paintNoise(site, ws, nw, na, nb, nc);
+  vec2 broad = nw.xy;
   float w[13] = occClasses(world + broad * min(0.35 * cell, 8.0));
   w[7] += w[8];
   float hard = w[0] + w[12];
@@ -146,7 +157,7 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   float covered = tended + wild;
   if (covered <= 0.0) return none;
   if (wild > 0.001) {
-    vec2 wandered = world + (broad * 16.0 + vec2(surf(world, 13.0 * ws, salt + 2u), surf(world, 13.0 * ws, salt + 3u)) * 6.0) * ws;
+    vec2 wandered = world + (broad * 16.0 + nw.zw * 6.0) * ws;
     float ww[13] = occClasses(wandered);
     w[2] = wild * max(1.0 - ww[3] - ww[6] - ww[10], 0.0);
     w[3] = wild * ww[3];
@@ -167,26 +178,26 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
       c = vec4(hold.color, hold.roughness);
       field = true;
     } else {
-      c = classMaterial(1, site, green, bare, dry);
+      c = classMaterial(1, site, green, bare, dry, na, nb, nc);
     }
     addClass(target, roughness, k, c, micro);
   }
   k = w[4] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(4, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(4, site, green, bare, dry, na, nb, nc), micro);
   k = w[5] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(5, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(5, site, green, bare, dry, na, nb, nc), micro);
   k = w[7] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(7, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(7, site, green, bare, dry, na, nb, nc), micro);
   k = w[9] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(9, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(9, site, green, bare, dry, na, nb, nc), micro);
   k = w[2] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(2, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(2, site, green, bare, dry, na, nb, nc), micro);
   k = w[3] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(3, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(3, site, green, bare, dry, na, nb, nc), micro);
   k = w[6] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(6, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(6, site, green, bare, dry, na, nb, nc), micro);
   k = w[10] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(10, site, green, bare, dry), micro);
+  if (k > 0.0) addClass(target, roughness, k, classMaterial(10, site, green, bare, dry, na, nb, nc), micro);
   float fieldShare = field ? w[1] : 0.0;
   float edgeWidth = fieldShare > 0.5 * covered ? max(fp, min(cell * 0.6, 12.0)) : max(fp * 2.0, min(cell * 3.0, 45.0));
   float width = min(edgeWidth * (1.0 + 1.5 * dry), cell * 6.0);

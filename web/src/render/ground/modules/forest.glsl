@@ -98,7 +98,13 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
   int z = zone();
   float snow = material.snow;
   float crownSnow = snow * (uClimateWorld.x / 0.7);
-  Stand st = standAt(world, lod + 2.0 * (1.0 - tileReveal) * sm(4.0, 16.0, fp));
+  // The stand at the softened stand lod and at the plain lod, from one standAt call site.
+  Stand st, mean;
+  for (int i = 0; i < 2 + uLoopZero; i++) {
+    Stand s = standAt(world, lod + (i == 0 ? 2.0 * (1.0 - tileReveal) * sm(4.0, 16.0, fp) : 0.0));
+    if (i == 0) st = s;
+    else mean = s;
+  }
   Occupation occ = base.occupation;
   float beachAvailable = 1.0 - base.beach;
   float openWidth = max(fp, occ.cell * 0.5);
@@ -150,20 +156,29 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
     material.roughness = mix(material.roughness, 0.9, cover);
     return 0.0;
   }
-  vec3 baseNeedle = crownBaseColor(st, guide, st.needle), baseBroad = crownBaseColor(st, guide, 0.0);
+  // crown_base_color for (stand, needle share) and (stand, broadleaf), then the same for the plain-lod stand: one call site.
+  vec3 baseNeedle, baseBroad, meanNeedle, meanBroad;
+  for (int i = 0; i < 4 + uLoopZero; i++) {
+    Stand s = st;
+    if (i >= 2) s = mean;
+    vec3 b = crownBaseColor(s, guide, (i & 1) == 0 ? s.needle : 0.0);
+    if (i == 0) baseNeedle = b;
+    else if (i == 1) baseBroad = b;
+    else if (i == 2) meanNeedle = b;
+    else meanBroad = b;
+  }
   vec3 crownNeedle = crownTurn(st, baseNeedle, baseBroad, st.needle);
   vec3 close = toLinear(snowed(woodMean(crownNeedle, leaf), crownSnow * snowLoad(st.needle)));
   vec3 galleryColor = woodMean(crownTurn(st, baseBroad, baseBroad, 0.0) * vec3(1.06, 1.08, 0.96), uClimateSeason.y);
   float galleryShow = galleryArea * show * beachAvailable;
   vec3 open = lfloor(base.occupiedOpen, base.floor);
   vec3 litter = forestFloor(base.occupiedOpen, st, snow);
-  Stand mean = standAt(world, lod);
   vec3 meanColor;
   float meanCover;
   if (!mHasOccupation() && galleryArea < 0.001) {
     float meanCanopy = mean.cover * show * available;
     float meanStand = max(mean.cover / max(standDensity(mean), 1e-3) * available * sm(0.12, 0.45, mean.cover), meanCanopy);
-    vec3 meanCrown = snowed(woodMean(crownColor(mean, guide, mean.needle), leaf), crownSnow * snowLoad(mean.needle));
+    vec3 meanCrown = snowed(woodMean(crownTurn(mean, meanNeedle, meanBroad, mean.needle), leaf), crownSnow * snowLoad(mean.needle));
     meanColor = standColor(open, lfloor(forestFloor(base.occupiedOpen, mean, snow), base.floor), toLinear(meanCrown), meanCanopy, meanStand);
     meanCover = meanCanopy;
   } else {
@@ -201,13 +216,16 @@ float forestApply(vec2 world, ForestMaterial base, inout Material material) {
   float patchVis = max((1.0 - sm(6.0, 14.0, fp)) * mix(0.18, 1.0, patchDetail) * mix(0.6, 1.0, crisp) * (1.0 - krumm), snowyMosaic);
   float standMask = share, grain = 0.0, margin = 0.0, lone = 0.0;
   if (patchVis > 0.0 && cover > 0.002) {
-    vec3 pt = forestPatch(world, seed);
+    float edgeVisE = (1.0 - crownVis) * crisp * (1.0 - sm(5.0, 10.0, fp));
+    float grainVisE = (1.0 - crownVis) * sm(0.35, 1.2, radius / fp) * (1.0 - sm(6.0, 12.0, fp));
+    vec4 patchLobe = forestPatchLobe(world, seed, grainVisE > 0.0 || edgeVisE > 0.0);
+    vec3 pt = patchLobe.xyz;
     vec2 td = cdf(clamp(pt.x * 0.6 + 0.5, 0.0, 1.0) * 16.0, false);
     float edgeGradient = td.y * 16.0 * 0.6 * length(pt.yz);
     float feather = mix(mix(clamp(2.0 * min(share, 1.0 - share), 0.12, 0.5), 0.04, crisp), 0.015, crownVis);
     float edgeVis = (1.0 - crownVis) * crisp * (1.0 - sm(5.0, 10.0, fp));
     float grainVis = (1.0 - crownVis) * sm(0.35, 1.2, radius / fp) * (1.0 - sm(6.0, 12.0, fp));
-    float lobe = grainVis > 0.0 || edgeVis > 0.0 ? forestNoise(world / 14.0 + vec2(17.3, -41.9), ivec2(0), seed).x : 0.0;
+    float lobe = patchLobe.w;
     float edgeShift = 2.0 * radius * lobe * edgeVis;
     standMask = mix(share, clamp((share - td.x + edgeGradient * edgeShift) / max(edgeGradient * fp, feather) + 0.5, 0.0, 1.0), patchVis);
     float edgeSd = min(-occ.open - edgeShift, (share - td.x) / max(edgeGradient, 1e-3) + edgeShift);

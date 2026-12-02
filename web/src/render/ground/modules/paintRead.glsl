@@ -16,5 +16,6 @@ LandPaint paintUnpack(ivec2 pixel, LandGround g) {
   p.paint.opacity = r.y;
   p.paint.extraSnow = r.z;
   p.paint.orchard = r.w;
+  p.paint.heath = unpackHalf2x16(w1.z).x;
   return p;
 }

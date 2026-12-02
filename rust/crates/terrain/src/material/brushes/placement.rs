@@ -5,7 +5,7 @@ use super::{
     BrushClearance, BrushClimate, Inputs, Landuse, Point, ScalarGrid,
     clearance::{Bounds, Index, edges, inside, segment_distance2},
     surrounding_relief,
-    wash::{Cover, cover, hash, noise},
+    cover::{Cover, cover, hash, noise},
 };
 use crate::material::{MaterialError, length, raster::Bilinear, smooth};
 
@@ -140,8 +140,8 @@ struct Relief<'a> {
 
 impl<'a> Relief<'a> {
     fn new(input: &Inputs<'a>, cancelled: &impl Fn() -> bool) -> Result<Self, MaterialError> {
-        let (n, data) = input.height.controls();
-        let height = ScalarGrid::new(input.origin, input.width, n, data);
+        let height = input.height;
+        let (n, data) = height.texels();
         let size = n.min(512);
         let cell = input.width / size as f32;
         let radius = input.width / 65.0 * 3.0;
@@ -167,7 +167,7 @@ impl<'a> Relief<'a> {
             origin: input.origin,
             width: input.width,
             size,
-            cell: input.height.cell(),
+            cell: input.width / n as f32,
             neighbours,
         })
     }
@@ -979,7 +979,7 @@ pub(super) fn plan(
             .into_iter()
             .any(|x| !x.is_finite())
     {
-        return Err(MaterialError::InvalidRecipe);
+        return Err(MaterialError::InvalidOptions);
     }
     if cancelled() {
         return Err(MaterialError::Cancelled);

@@ -6,4 +6,4 @@ import pass from './landPaint.pass.glsl?raw';
 export const landPaintPass = pass;
 
 // land.rs stage 2a: occupation paint and regional forest.
-export const landPaint: GroundModule = { name: 'landPaint', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'paint', 'crops', 'occupation', 'regional', 'land', 'pack', 'landRead', 'holdingRead', 'paintPack'], inputs: ['occupation', 'landDetail'], uniforms: () => ({}) };
+export const landPaint: GroundModule = { name: 'landPaint', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'paint', 'crops', 'occupation', 'regional', 'land', 'pack', 'landRead', 'holdingRead', 'paintPack', 'physicalLook'], inputs: ['occupation', 'landDetail'], uniforms: () => ({}) };

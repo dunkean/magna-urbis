@@ -62,10 +62,8 @@ import { mountPreferences } from './page/preferences';
 import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
 import { startJournal } from './deviceJournal';
-import { warmMaterialPool } from './display/materialTiles';
 import { onDisplayQualityChange } from '../render/displayQuality';
 
-warmMaterialPool();
 const state = createPageState();
 const actions = createPageActions(state);
 

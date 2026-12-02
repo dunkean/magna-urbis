@@ -125,6 +125,7 @@ LandEnv landEnv(vec2 world, LandSiteSub s) {
   LandEnv e;
   e.tended = 0.0;
   e.beach = s.sub.beach;
+  e.diagnostic = vec3(0.0);
   if (!s.inside) return e;
   uint seed = landSeed();
   float T = temperature(), R = rainfall();
@@ -140,12 +141,14 @@ LandEnv landEnv(vec2 world, LandSiteSub s) {
   if (beachKept) sub.beach = retainedBeach;
   bool hasForms = uClimateArt[6] != vec4(0.0);
   vec3 env3 = vec3(0.0);
-  if (hasForms) env3 = field ? forestEnvironment(world) : vec3(min(sub.woods * art0.x, 1.0), uClimateSeason.y, art0.y);
+  // The stand (woody, leaf, needle) feeds landforms, the vegetation diagnostic and the woodland looks.
+  if (hasForms || uPhysicalLookKind == 1 || lookWoodland()) env3 = field ? forestEnvironment(world) : vec3(min(sub.woods * art0.x, 1.0), uClimateSeason.y, art0.y);
   float tended = 0.0;
   if ((hasForms || floorOnly) && field && mHasOccupation() && rectContains(uOccupationRect, world)) tended = tendedShare(occClasses(world));
   Environment env = environment(envSite, T, R, seed, bank, water, env3.x, tended, floorOnly);
   env.grass *= 1.0 - retainedBeach;
   env.rock *= 1.0 - retainedBeach;
+  if (uPhysicalLookKind == 1) e.diagnostic = lookDiagnostic(vec4(env.temperature, env.sand, env.clay, env.organic), vec4(env.mineral, env.rock, env.moisture, env.grass), vec4(env3.x * (1.0 - env.bare) * (1.0 - water), env3.yz, env.perennial), landHeight > 0.0 ? env.snow : 0.0);
   e.env = env;
   e.beach = sub.beach;
   e.tended = tended;

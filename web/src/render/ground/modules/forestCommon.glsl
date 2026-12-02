@@ -75,10 +75,24 @@ vec3 forestNoise(vec2 point, ivec2 offset, uint seed) {
   return vec3(n00 + u.x * (n10 - n00) + u.y * (n01 - n00) + u.x * u.y * k, g + du * vec2(n10 - n00 + u.y * k, n01 - n00 + u.x * k));
 }
 
+// patch() and, when lobe is true, the 14 m edge lobe noise of ForestTile::apply: one forestNoise call site in a short loop
+// (each call was an inlined copy for FXC). The lobe comes back in w.
+vec4 forestPatchLobe(vec2 world, uint seed, bool lobe) {
+  vec3 n[2];
+  float l = 0.0;
+  for (int i = 0; i < (lobe ? 3 : 2) + uLoopZero; i++) {
+    vec2 p = i == 0 ? world / 56.0 : i == 1 ? vec2(dot(world, vec2(0.83, -0.21)) / 210.0 + 43.1, dot(world, vec2(0.39, 1.27)) / 210.0 - 17.7) : world / 14.0 + vec2(17.3, -41.9);
+    vec3 v = forestNoise(p, i == 1 ? ivec2(7919, -4421) : ivec2(0), seed);
+    if (i == 0) n[0] = v;
+    else if (i == 1) n[1] = v;
+    else l = v.x;
+  }
+  vec3 fine = n[0], m = n[1];
+  return vec4(0.5 * fine.x + 0.866 * m.x, 0.5 * fine.yz / 56.0 + 0.866 * vec2(0.83 * m.y + 0.39 * m.z, -0.21 * m.y + 1.27 * m.z) / 210.0, l);
+}
+
 vec3 forestPatch(vec2 world, uint seed) {
-  vec3 fine = forestNoise(world / 56.0, ivec2(0), seed);
-  vec3 n = forestNoise(vec2(dot(world, vec2(0.83, -0.21)) / 210.0 + 43.1, dot(world, vec2(0.39, 1.27)) / 210.0 - 17.7), ivec2(7919, -4421), seed);
-  return vec3(0.5 * fine.x + 0.866 * n.x, 0.5 * fine.yz / 56.0 + 0.866 * vec2(0.83 * n.y + 0.39 * n.z, -0.21 * n.y + 1.27 * n.z) / 210.0);
+  return forestPatchLobe(world, seed, false).xyz;
 }
 
 struct Crown {

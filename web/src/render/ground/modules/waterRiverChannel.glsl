@@ -23,9 +23,13 @@ vec2 riverOptics(RiverCapsule c, vec4 p, vec2 world, float fp) {
   return vec2(min(core / 0.3, 1.0), max((core - 0.3) / 0.7, 0.0));
 }
 
+// 1 under WaterLook::Cave (cavern family): river.rs gives cave channels no coverage bias. 0 (unset) everywhere else.
+uniform int uRiverCave;
+
 // RiverTile::channel with physical widths (Satellite): water, exposed bed and bank damp stay distinct within one texel.
 RiverChannel riverChannel(vec2 world, float fp) {
-  RiverChannel o = RiverChannel(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  RiverChannel o = RiverChannel(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  float open = 0.0;
   float core = 0.0, scour = 0.0, wetBank = -1e30, nearBank = -1e30, nearRunning = 0.0;
   vec4 near = vec4(0.0);
   // Fixed-grid texels then pass through a bilinear display filter: recover the wet coverage lost by channels up to two texels wide at fit.
@@ -37,6 +41,7 @@ RiverChannel riverChannel(vec2 world, float fp) {
   for (int i = 0; i < count; i++) {
     RiverCapsule c = riverCapsule(riverWord(s.x + uint(i)));
     if (c.marker < 0.0) continue;
+    c.radius = waterLookRadius(c.radius, fp); // RiverWidth display radius (B)
     vec4 p = riverPoint(c, world);
     float bank = p.y - p.z;
     if (bank > nearBank) {
@@ -46,7 +51,8 @@ RiverChannel riverChannel(vec2 world, float fp) {
     }
     float alpha = riverAlpha(p.y, p.z, fp);
     float wetAlpha = alpha;
-    if (c.running > 0.0) {
+    // Only physical widths outside caves recover the coverage the display filter loses (river.rs coverage_bias).
+    if (c.running > 0.0 && uWaterLookWidth == 0 && uRiverCave == 0) {
       float bias = mix(recovery * (1.0 - sm(0.5, resolved, 2.0 * c.radius.x / fp)), recovery * (1.0 - sm(0.5, resolved, 2.0 * c.radius.y / fp)), p.x);
       if (bias > 0.0) wetAlpha = riverAlpha(p.y + bias, p.z, fp);
     }
@@ -54,6 +60,8 @@ RiverChannel riverChannel(vec2 world, float fp) {
     float dry = 1.0 - c.running, wet = wetAlpha * c.running;
     o.liquid = max(o.liquid, wet);
     o.bed = max(o.bed, alpha * dry);
+    // Multiscale authored ice: the open share the capsules carry (river.rs authored_ice).
+    if (uWaterLookKind == 1) open = max(open, alpha * clamp(c.open, 0.0, 1.0));
     if (c.running > 0.0) {
       wetBank = max(wetBank, bank);
       vec2 optics = riverOptics(c, p, world, fp);
@@ -81,6 +89,8 @@ RiverChannel riverChannel(vec2 world, float fp) {
     o.bed *= 1.0 - o.liquid;
     o.pools *= 1.0 - o.liquid;
   }
+  float wetShare = max(o.liquid, o.pools);
+  if (uWaterLookKind == 1 && wetShare > 0.0) o.freeze = 1.0 - min(open / wetShare, 1.0);
   if (nearBank > -(riverReach(fp) * 1.25 + fp) && o.liquid < 0.999) {
     float reach = riverReach(fp) * mix(0.3, 1.25, riverNoise(world / 43.0));
     float bank = 0.0;

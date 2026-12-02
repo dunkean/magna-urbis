@@ -1,36 +1,10 @@
-//! Sampling conventions shared with the retained GPU textures.
+//! Retained world grids with GL's linear/clamp-to-edge addressing, as the GPU ground samples them.
 
 use super::{Point, mix};
 use std::array::from_fn;
 
-/// Square world-space texture with GL's linear/clamp-to-edge addressing.
-pub struct ShoreRing<'a> {
-    origin: Point,
-    width: f32,
-    size: usize,
-    samples: &'a [[f32; 4]],
-}
-
-impl<'a> ShoreRing<'a> {
-    /// Shore distance (m), open-water fraction, sky occlusion, sun horizon tangent.
-    pub fn new(origin: Point, width: f32, size: usize, samples: &'a [[f32; 4]]) -> Self {
-        assert!(width.is_finite() && width > 0.0 && size > 0);
-        assert_eq!(size.checked_mul(size), Some(samples.len()));
-        Self {
-            origin,
-            width,
-            size,
-            samples,
-        }
-    }
-
-    pub fn sample(&self, world: Point) -> [f32; 4] {
-        let grid = Bilinear::at(world, self.origin, self.width, self.size);
-        from_fn(|i| grid.sample(|j| self.samples[j][i]))
-    }
-}
-
 /// Retained scalar texture already in the material's units.
+#[derive(Clone, Copy)]
 pub struct ScalarGrid<'a> {
     origin: Point,
     width: f32,
@@ -54,8 +28,9 @@ impl<'a> ScalarGrid<'a> {
         Bilinear::at(world, self.origin, self.width, self.size).sample(|i| self.samples[i])
     }
 
-    pub(super) fn data(&self) -> (Point, f32, usize, &'a [f32]) {
-        (self.origin, self.width, self.size, self.samples)
+    /// Side and texels.
+    pub(super) fn texels(&self) -> (usize, &'a [f32]) {
+        (self.size, self.samples)
     }
 }
 

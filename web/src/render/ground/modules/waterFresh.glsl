@@ -67,7 +67,8 @@ const vec2 WATER_RAYS[20] = vec2[20](vec2(1, 0), vec2(0, 1), vec2(-1, 0), vec2(0
 
 // Water::fresh_ice_site for painted inland water.
 FreshIce waterFreshIceSite(LandSite s, bool interior, vec3 lake, bool painted, bool coarse) {
-  float freeze = winterFreshFreeze(s.height);
+  // Multiscale lake ice (B): the look's lake_ice replaces the climate freeze of standing water.
+  float freeze = uWaterLookKind == 1 && uWaterLookDry.w >= 0.0 ? uWaterLookDry.w : winterFreshFreeze(s.height);
   if (freeze <= 0.001) return FreshIce(0.0, 0.0, 0.0, 0.0, 0.0);
   float still = 0.0, shore = 0.0, edge = 0.0;
   if (interior) {
@@ -141,16 +142,18 @@ Fresh waterChannel(RiverChannel ch, LandSite s, inout Material m, float crown, b
     float wash = riverNoise(vec2(q.x / 53.0 + 1.7 * bend, q.y / 53.0 - 0.8 * bend));
     float lens = riverNoise(vec2(q.x / 21.0 - 2.3 * wash, q.y / 9.0 + 1.6 * wash));
     float fine = fp < 1.8 ? (riverNoise(vec2(w.x / 2.1 + 1.8 * lens, w.y / 2.1 - 2.4 * lens)) - 0.5) * (1.0 - sm(0.45, 1.8, fp)) : 0.0;
-    vec3 bed = mix(mix(uWaterBed, vec3(0.66, 0.63, 0.56), 0.5), uWaterBed * 1.07, sm(0.19, 0.85, 0.65 * wash + 0.35 * lens) * (1.0 - 0.45 * ch.scour)) * mix(1.0, 0.47, ch.scour) + 0.055 * (wash - 0.5) + 0.048 * fine;
-    bed.b = min(bed.b, bed.r - 0.155);
+    vec3 inkBed = waterLookBedInk(); // the look's bed ink (B)
+    vec3 bed = mix(mix(inkBed, vec3(0.66, 0.63, 0.56), 0.5), inkBed * 1.07, sm(0.19, 0.85, 0.65 * wash + 0.35 * lens) * (1.0 - 0.45 * ch.scour)) * mix(1.0, 0.47, ch.scour) + 0.055 * (wash - 0.5) + 0.048 * fine;
+    if (uWaterLookKind > 0) bed = mix(bed, uWaterLookDry.rgb, 0.5 * (1.0 - ch.bedInterior));
+    else bed.b = min(bed.b, bed.r - 0.155);
     m.albedo = mix(m.albedo, bed, ch.bed * bare * (uWaterMap.y > 0.0 ? 1.0 : crown) * 0.72);
   }
   if (ch.damp > 0.0) {
     float running = sm(0.2, 0.7, ch.dampRunning);
     m.albedo *= 1.0 - 0.3 * ch.damp * running * crown;
-    m.albedo = mix(m.albedo, uWaterBed, 0.4 * ch.damp * (1.0 - running) * bare * crown);
+    m.albedo = mix(m.albedo, waterLookBedInk(), 0.4 * ch.damp * (1.0 - running) * bare * crown);
   }
-  float wet = max(ch.liquid, ch.pools) * crown, freeze = winterFreshFreeze(s.height);
+  float wet = max(ch.liquid, ch.pools) * crown, freeze = uWaterLookKind == 1 ? ch.freeze : winterFreshFreeze(s.height);
   Fresh f = Fresh(wet, 8.0, 0.0, clamp(0.255 + 0.26 * (1.0 - ch.depth) - 92.0 / 255.0, -0.18, 0.35), ch.foam, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), max(ch.bank, 0.0), ch.liquid > 0.0 ? riverFit(fp) : 0.0);
   if (wet > 0.0 && freeze > 0.001) f.ice = winterChannelIce(freeze, ch.bank, fp, coarse);
   return f;

@@ -92,12 +92,6 @@ Micro overviewMicro(Site site, Environment env, Substrate base, uint seed, float
   return Micro(hue * clamp(tone, 0.55, 1.45), microSlope * dry, cavity);
 }
 
-vec3 mineralPalette(float mineral) {
-  vec3 dark = mix(vec3(0.19, 0.19, 0.175), vec3(0.39, 0.335, 0.27), sm(0.08, 0.35, mineral));
-  vec3 pale = mix(vec3(0.68, 0.655, 0.57), vec3(0.49, 0.37, 0.285), sm(0.68, 0.94, mineral));
-  return mix(dark, pale, sm(0.34, 0.66, mineral));
-}
-
 // dunes: (tone, slope.xy)
 vec3 dunes(Site site, float amount, uint seed) {
   float fp = site.footprint;
@@ -349,6 +343,31 @@ vec4 groundDetail(vec2 world, uint seed, float footprint, float dry, float rock)
 
 // Stage 1 of LandTile::pixel: site, substrate, environment, micro relief, open ground and ground detail.
 
+// multiscale.rs apply on the level-0 site (base surface, tpi, footprint >= 1 m) over the Satellite ground g.
+LandGround multiscaleGround(LandGround g, LandSiteSub s, Substrate sub, vec3 closed, float snow, float rock, vec4 detail) {
+  Surface surface = s.base;
+  float grade = length(surface.gradient);
+  float temperature = temperature() - 0.0065 * max(surface.height, 0.0);
+  float wet = sm(250.0, 1400.0, rainfall());
+  float exposed = 1.0 - snow;
+  float grass = wet * sm(-8.0, 4.0, temperature) * (1.0 - sm(28.0, 42.0, temperature)) * (exposed - rock);
+  vec4 cover = vec4(rock, exposed - rock - grass, grass, snow);
+  float gain = sm(0.025, 0.18, grade) * sm(0.0, 2.0, surface.height) * dot(cover, vec4(1.0, 0.16, 0.045, 0.018));
+  float form = clamp(detail.x * 18.0, -1.0, 1.0);
+  float cavity = clamp(-detail.x * 20.0, 0.0, 1.0) * rock;
+  vec3 albedo = g.open * g.flr;
+  vec3 macroColor = lookMacro(sub.open, closed, 0.0, sub.flats, sub.sediment, sub.beach, s.tpi, snow);
+  float relief = (1.0 + form * dot(cover, vec4(0.12, 0.055, 0.045, 0.012))) * (1.0 - cavity * 0.11);
+  mat4x3 tones = mat4x3(mix(macroColor, albedo, 0.7), mix(macroColor, albedo, 0.18), macroColor * vec3(0.94, 0.94, 0.91), mix(macroColor, vec3(0.87, 0.91, 0.95), 0.35));
+  g.open = clamp(relief * (tones * cover), 0.015, 0.96);
+  g.flr = 1.0;
+  g.normal = normalize(vec3(-surface.gradient - gain * detail.yz, 1.0));
+  g.height = surface.height + detail.x * gain;
+  float roughness = dot(cover, vec4(0.52, 0.83, 0.91, 0.76)) - wet * exposed * (0.08 * cover.y + 0.1 * cavity) + 0.025 * rock * form;
+  g.roughness = clamp(sqrt(sqrt(pow(clamp(roughness, 0.38, 0.98), 4.0) + gain * gain * detail.w)), 0.38, 0.98);
+  return g;
+}
+
 // Stage 1c of LandTile::pixel: micro relief, open ground and ground detail over the environment.
 LandGround landGround(vec2 world, LandSiteSub s, LandEnv le) {
   float fp = bakeFootprint();
@@ -373,13 +392,37 @@ LandGround landGround(vec2 world, LandSiteSub s, LandEnv le) {
   g.open = openGround(envSite, base.gradient, env, sub, micro, seed, formSlope);
   g.groundGradient = s.surfaceGradient + formSlope;
   float gain = mix(0.02 + 0.43 * env.rock + 0.07 * (1.0 - env.grass), 0.008, env.snow);
-  vec4 detail = groundDetail(world, seed, fp, (1.0 - water) * sm(-0.5, 0.0, landHeight), env.rock);
+  // Multiscale (multiscale.rs apply) re-details the level-0 surface: both ground_detail fields from one call site.
+  int look = uPhysicalLookKind;
+  float snowMat = landHeight > 0.0 ? env.snow : 0.0;
+  float grade = length(base.gradient), exposed = 1.0 - snowMat;
+  float msRock = sm(0.25, 0.9, grade) * exposed;
+  vec4 detail, msDetail;
+  for (int i = 0; i < (look == 3 ? 2 : 1) + uLoopZero; i++) {
+    vec4 d = i == 0 ? groundDetail(world, seed, fp, (1.0 - water) * sm(-0.5, 0.0, landHeight), env.rock) : groundDetail(world, seed, max(fp, 1.0), sm(-0.5, 0.0, base.height), msRock);
+    if (i == 0) detail = d;
+    else msDetail = d;
+  }
   g.normal = normalize(vec3(-g.groundGradient - (detail.yz + micro.slope + sub.rockSlope) * gain, 1.0));
   g.ao = clamp(1.0 - (0.10 * max(-detail.x * 12.0, 0.0) + 0.09 * (sub.rockCavity + micro.cavity) * (1.0 - env.snow)) * env.rock, 0.8, 1.0);
   g.roughness = clamp(sqrt(sqrt(pow(mix(0.88, 0.54, env.rock), 4.0) + gain * gain * detail.w)), 0.4, 0.98);
   float sward = clamp(detail.x * 4.0, -1.0, 1.0) * 0.025 * env.grass * (1.0 - env.snow) * detailVisibility(0.32, fp);
   g.flr = 1.0 + clamp(detail.x * 10.0, -1.0, 1.0) * mix(mix(0.04, 0.06, env.rock), 0.006, env.snow) + sward;
   g.height = landHeight + detail.x * gain;
+  vec3 closedTinted = sub.closed * uClimateArt[4].rgb;
+  if (look == 1) {
+    // Diagnostic (diagnostic.rs land): the channel colour replaces the albedo; normal, height and roughness stay.
+    g.open = le.diagnostic;
+    g.flr = 1.0;
+  } else if (look == 2) {
+    // Neural (neural.rs apply) on the coast-refined site; the variant substrate keeps a unit floor.
+    g.open = lookMacro(sub.open, closedTinted, uLandForest.x > 0.0 ? min(sub.woods * art0.x, 1.0) : 0.0, sub.flats, sub.sediment, sub.beach, s.envTpi, snowMat);
+    g.flr = 1.0;
+    g.normal = normalize(vec3(-s.surfaceGradient, 1.0));
+    g.roughness = 0.88;
+  } else if (look == 3) {
+    g = multiscaleGround(g, s, sub, closedTinted, snowMat, msRock, msDetail);
+  }
   g.landHeight = landHeight;
   g.surfaceGradient = s.surfaceGradient;
   g.closed = sub.closed * uClimateArt[4].rgb;

@@ -37,9 +37,6 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.captured()                               // [{ stage, town?, fields }] of the last run
 //   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
 //   __v2Test.display()                                // backends, GL renderers, WebGPU adapter, fallbacks, losses, programs
-//   await __v2Test.groundBakeParity({ tier, x, y })   // one ground tile of the current GPU-baked look (Satellite) baked on the GPU and by
-//                                                     // the Rust producer: per-plane mean/max absolute byte difference and both albedo
-//                                                     // planes as data URLs (readPixels, this path only)
 //   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
@@ -86,7 +83,6 @@ export interface V2TestBindings {
   /** The last frame on screen; undefined when the Minimal or classic path draws the map. */
   frameState(): FrameState | undefined;
   displayReport(): Record<string, unknown>;
-  groundBakeParity(tier: number, x: number, y: number): Promise<import('../render/ground/parity').GroundParity>;
   styleReportInput(): StyleReportInput;
   /** Resolves once no look change is owed to the map, counted from the moment it is scheduled (page/appearance.ts);
    * rejects with the failure of the last one. */
@@ -607,7 +603,6 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     style() {
       return styleReport(bindings.styleReportInput());
     },
-    groundBakeParity: ({ tier, x, y }: { tier: number; x: number; y: number }) => bindings.groundBakeParity(tier, x, y),
     /** Resolves once the compositor (or the fallback view, in its own cases) has drawn a frame of the last look asked of
      * the map and of the camera `view` (default: the viewer's) with every layer complete: no generation running, no look
      * change owed (a change counts from the moment it is scheduled), the frame carrying the last render request, the ground

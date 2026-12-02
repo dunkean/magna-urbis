@@ -1,11 +1,10 @@
-/** Rust material and illustration products for the retained V2 scene. */
+/** The material revision of the GPU ground and the illustration stamp plan for the retained V2 scene. */
 import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { V2Settings } from '../contracts';
 import { setRoadCanopy } from '../../render/roadStyle';
 import { v2DisplayForestAsync, v2ForestOccupationParts, withBuildingOccupationAsync } from '../displayForest';
 import { localEditRegions } from '../localEditRegion';
-import { fingerprintBytes } from '../terrainFingerprint';
 import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { brushClearance, brushOptions, type StampProduct } from '../../render/live/stampProducts';
 import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
@@ -15,14 +14,14 @@ import { materialLight } from '../../render/live/materialLight';
 import { styleStack } from '../../render/style/spec';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
-import { nativeCitiesOf, nativeTerrainLayer } from '../nativeProducts';
+import { nativeCitiesOf } from '../nativeProducts';
 import { retainTerrainDisplayPreparation } from '../displayPrep';
 import type { Ground } from './contract';
 import type { MapState } from './mapState';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { noteDisplayRenderer } from '../../render/displayReport';
 import { MaterialTiles } from './materialTiles';
-import { materialCaveRaster, materialConfiguration, materialSource, materialSourceIdentity, materialTerrainSource } from './materialInputs';
+import { materialCaveRaster, materialConfiguration, materialSource, materialTerrainSource } from './materialInputs';
 import type { MaterialConfiguration, MaterialSource } from './materialTileProtocol';
 
 function prepareGroundOccupation(world: World, region?: Parameters<typeof withBuildingOccupationAsync>[2]) {
@@ -39,19 +38,8 @@ function prepareGroundOccupation(world: World, region?: Parameters<typeof withBu
 function warmMaterialFields(world: World, terrain: TerrainData, parts = () => prepareGroundOccupation(world)): void {
   if (isUnderdarkBiome(world.options.biome)) return;
   retainTerrainDisplayPreparation(world);
-  const source = materialTerrainSource(terrain, world.terrain);
-  const forest = nativeTerrainLayer(world)?.v2ForestField;
-  const worldId = materialWorldId(world, terrain);
-  void materialSourceIdentity(materialSource(source, forest), worldId);
-  if (world.landuse || nativeCitiesOf(world).length) {
-    void parts()
-      .full.then(land => materialSourceIdentity(materialSource(source, forest, land), worldId))
-      .catch(() => {});
-  }
-}
-
-function materialWorldId(world: World, terrain: TerrainData): string {
-  return fingerprintBytes(new TextEncoder().encode(JSON.stringify(['v2-ground', world.seed, terrain.x, terrain.y, terrain.width])));
+  materialTerrainSource(terrain, world.terrain);
+  if (world.landuse || nativeCitiesOf(world).length) void parts().full.catch(() => {});
 }
 
 export class GroundProducts implements Ground {
@@ -138,10 +126,6 @@ export class GroundProducts implements Ground {
     return this.ownsMaterialGround ? this.tiles?.contentRevision() : undefined;
   }
 
-  materialEvidence(revision: number) {
-    return this.tiles?.evidence(revision);
-  }
-
   noteMaterialPresented(revision: number): void {
     if (revision < 0) return;
     this.materialPresentedRevision = revision;
@@ -159,7 +143,8 @@ export class GroundProducts implements Ground {
 
   prepareMaterial(): Promise<void> {
     const request = this.map.request;
-    const pending = (this.programWork = (this.tiles?.ready() ?? Promise.resolve()).then(
+    // The GPU family links and bakes in the live layer; a link failure reaches programError through bakeFailed.
+    const pending = (this.programWork = Promise.resolve().then(
       () => {
         if (this.programWork !== pending || this.map.request !== request) return;
         this.programWork = undefined;
@@ -225,7 +210,6 @@ export class GroundProducts implements Ground {
     const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span });
     this.materialRivers = material.rivers;
     const terrainSource = materialTerrainSource(terrain, world.terrain);
-    const worldId = materialWorldId(world, terrain);
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;
     const needsForest = !!stamps || stack.modules.some(module => module === 'forest' || module === 'symbols' || module === 'brushes');
     const needsOccupation = needsForest || stack.modules.includes('occupation');
@@ -234,11 +218,11 @@ export class GroundProducts implements Ground {
     const matching = held?.terrain === terrain && held.key === fieldKey;
     const source = matching ? held.source : terrainSource;
     const patch = material.recipe.kind !== 'flat' && needsOccupation && (!matching || held.world !== world);
-    const root = tiles.configure(source, worldId, material, light, patch);
-    noteDisplayRenderer('ground', tiles.backend === 'native-material' ? 'Rust native tiles + WebGL2 light' : 'Rust WASM tiles + WebGL2 light');
+    tiles.configure(source, material, light);
+    noteDisplayRenderer('ground', 'GPU ground bake + WebGL2 light');
     if (!stamps || patch) this.clearStamps();
     if (!patch) {
-      if (stamps) this.planStamps(tiles, source, world, settings, r, root, matching ? held.occupation : undefined);
+      if (stamps) this.planStamps(tiles, source, world, settings, r, matching ? held.occupation : undefined);
       return;
     }
 
@@ -254,16 +238,15 @@ export class GroundProducts implements Ground {
           });
     const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);
     const occupation = this.groundOccupationProducts().full;
-    const work = (this.materialPatch = Promise.all([root, presented, forest, occupation])
-      .then(async ([, , field, land]) => {
+    const work = (this.materialPatch = Promise.all([presented, forest, occupation])
+      .then(([, field, land]) => {
         cancel.signal.throwIfAborted();
         setRoadCanopy(field, land);
         const source = materialSource(terrainSource, field, land);
         this.materialInput = { terrain, world, key: fieldKey, source, occupation: land };
         performance.measure('material:retained-inputs', { start: started });
-        const patched = tiles.configure(source, worldId, material, light);
-        if (stamps) this.planStamps(tiles, source, world, settings, r, patched, land);
-        await patched;
+        tiles.configure(source, material, light);
+        if (stamps) this.planStamps(tiles, source, world, settings, r, land);
       })
       .then(
         () => {
@@ -285,7 +268,7 @@ export class GroundProducts implements Ground {
     this.stampPlan = this.stampProduct = this.stampWork = undefined;
   }
 
-  private planStamps(tiles: MaterialTiles, source: MaterialSource, world: World, settings: V2Settings, appearance: ResolvedAppearance, root: Promise<unknown>, occupation?: ForestOccupation): void {
+  private planStamps(tiles: MaterialTiles, source: MaterialSource, world: World, settings: V2Settings, appearance: ResolvedAppearance, occupation?: ForestOccupation): void {
     const stack = styleStack(appearance)!;
     const pass = stack.passes.find(pass => pass.id === 'stamps')!;
     const { temperature, precipitation } = climateOf(displayTerrainSettings(settings, world.mapSize));
@@ -294,10 +277,7 @@ export class GroundProducts implements Ground {
     if (this.stampPlan?.world !== world || this.stampPlan.source !== source || this.stampPlan.key !== key) {
       this.clearStamps();
       const abort = new AbortController();
-      const plan = root.then(() => {
-        abort.signal.throwIfAborted();
-        return tiles.brushStamps(options, brushClearance(world, occupation), abort.signal);
-      });
+      const plan = tiles.brushStamps(source, options, brushClearance(world, occupation), abort.signal);
       this.stampPlan = { world, source, key, plan, abort };
     }
     const candidate = this.stampPlan;

@@ -100,7 +100,7 @@ const none = () => ({});
 export const waterSite: GroundModule = { name: 'waterSite', glsl: siteGlsl, requires: ['land'], inputs: [], uniforms: none };
 /** RiverChannel and its two words between water-river and water-fresh. */
 export const riverState: GroundModule = { name: 'riverState', glsl: riverStateGlsl, requires: [], inputs: [], uniforms: none };
-export const waterFresh: GroundModule = { name: 'waterFresh', glsl: freshGlsl, requires: ['waterBase', 'waterSite', 'riverState', 'riverMouth'], inputs: ['lake', 'lakeCoverage'], uniforms: none };
+export const waterFresh: GroundModule = { name: 'waterFresh', glsl: freshGlsl, requires: ['waterBase', 'waterSite', 'riverState', 'riverMouth', 'waterLook'], inputs: ['lake', 'lakeCoverage'], uniforms: none };
 export const waterWinterModule: GroundModule = { name: 'waterWinter', glsl: winterGlsl, requires: ['waterBase', 'waterSite'], inputs: [], uniforms: none };
 export const waterSurf: GroundModule = { name: 'waterSurf', glsl: surfGlsl, requires: ['waterBase', 'waterSite', 'riverMouth'], inputs: ['coast'], uniforms: none };
 export const waterCompose: GroundModule = { name: 'waterCompose', glsl: composeGlsl, requires: ['waterBase', 'waterSite'], inputs: [], uniforms: none };
@@ -115,7 +115,7 @@ export const WATER_SITE_OUTPUTS = [
 export const WATER_PASSES = [
   { name: 'water-river', kind: 'tile', modules: ['riverChannel'], main: riverPass, reads: [], outputs: [0, 1].map(i => ({ name: `river${i}`, format: 'rgba32ui' as const })) },
   { name: 'water-fresh', kind: 'tile', modules: ['waterFresh'], main: freshPass, reads: ['water0', 'water1', 'river0', 'river1'], outputs: [0, 1, 2].map(i => ({ name: `fresh${i}`, format: 'rgba32ui' as const })) },
-  { name: 'water-ice', kind: 'tile', modules: ['waterWinter'], main: icePass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2'], outputs: [{ name: 'ice0', format: 'rgba32ui' as const }] },
+  { name: 'water-ice', kind: 'tile', modules: ['waterLookNone', 'waterWinter'], main: icePass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2'], outputs: [{ name: 'ice0', format: 'rgba32ui' as const }] },
   { name: 'water-surf', kind: 'tile', modules: ['waterSurf'], main: surfPass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0'], outputs: [{ name: 'surf0', format: 'rgba32ui' as const }] },
-  { name: 'water-compose', kind: 'tile', modules: ['waterCompose'], main: composePass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0', 'surf0'] },
+  { name: 'water-compose', kind: 'tile', modules: ['waterLookNone', 'waterCompose', 'physicalLookDiagnostic'], main: composePass, reads: ['water0', 'water1', 'fresh0', 'fresh1', 'fresh2', 'ice0', 'surf0'] },
 ] as const;

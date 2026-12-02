@@ -1,4 +1,4 @@
-/** Miniature of the Rust material root and retained water. */
+/** Miniature of the GPU material root (read back once per revision) and retained water. */
 import type { DisplayParts, ViewStatus } from './contract';
 import type { MapState } from './mapState';
 

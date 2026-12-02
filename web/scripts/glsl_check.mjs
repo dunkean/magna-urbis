@@ -1,6 +1,6 @@
 // Compiles a WebGL2 fragment program on the RTX 4090 through headless Chrome and reports errors and cold compile time.
-// node web/scripts/glsl_check.mjs [--gpu 5090|4090] [--backend d3d11|vulkan|both] [--defines A=1,B] file.glsl [more.glsl ...]
-// Default GPU is the RTX 5090 so compile checks leave the 4090 to timed measurement runs (owner allowed the 5090 on 2026-12-02).
+// node web/scripts/glsl_check.mjs [--gpu 4090|5090] [--backend d3d11|vulkan|both] [--defines A=1,B] file.glsl [more.glsl ...]
+// Default GPU is the RTX 4090 (the RTX 5090 is reserved by the owner); --gpu 5090 only with the owner's explicit go.
 // Files are concatenated in order; "#version 300 es" and highp precision are prepended unless the first file has a #version line.
 // One page at a time per GPU (lock dir), shader disk cache off, Chrome closed in finally. Never wrap this in a shell timeout.
 import { chromium } from 'playwright';
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const args = process.argv.slice(2);
 let backend = 'd3d11';
-let gpu = '5090';
+let gpu = '4090';
 let defines = [];
 const files = [];
 for (let i = 0; i < args.length; i++) {

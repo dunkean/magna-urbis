@@ -157,7 +157,7 @@ export class AppearancePasses {
       view.endAppearanceChange();
     }
     map.stats.style = r.ground.style;
-    map.stats.renderer = 'Rust material tiles + WebGL2 compositor';
+    map.stats.renderer = 'GPU material tiles + WebGL2 compositor';
     map.stats.terrainBackend = ground.materialBackend;
   }
 }

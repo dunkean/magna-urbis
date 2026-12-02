@@ -1,5 +1,4 @@
 import { MOONLIGHT_GLSL } from '../materialLook';
-import { GROUND_PAGE_LAYERS } from '../world/contract';
 import { MATERIAL_TILE_GUTTER } from './contract';
 import { roofSceneSun, type RoofSun } from '../roofPlaneLight';
 import type { TerrainLighting } from '../terrainLighting';
@@ -66,23 +65,18 @@ vec3 materialLand(vec3 rgb, vec3 normal, vec3 sun, float roughness, float canopy
   float peak = max(displayRgb.r, max(displayRgb.g, displayRgb.b));
   return peak <= .8 ? displayRgb : displayRgb * ((.8 + .2 * (1. - exp(-(peak - .8) / .2))) / peak);
 }
-// The instance packs a three-bit mask of constant planes above the array layer.
-vec4 materialPlane(vec3 p, int flags, int stride, int plane, vec2 offset) {
-  int layer = int(p.z) + plane * stride;
-  if ((flags & (1 << plane)) != 0) return texelFetch(uTiles, ivec3(0, 0, layer), 0);
-  return textureLod(uTiles, vec3(p.xy + offset, float(layer)), 0.);
+vec4 materialPlane(vec3 p, int stride, int plane, vec2 offset) {
+  return textureLod(uTiles, vec3(p.xy + offset, p.z + float(plane * stride)), 0.);
 }
 vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
-  int packedLayer = int(round(tile.z));
-  int flags = packedLayer / ${GROUND_PAGE_LAYERS};
   ivec3 size = textureSize(uTiles, 0);
   int layers = size.z / 3;
   float side = float(size.x);
   float px = side - ${2 * MATERIAL_TILE_GUTTER}.;
-  vec3 p = vec3((tile.xy * px + ${MATERIAL_TILE_GUTTER}.) / side, float(packedLayer % ${GROUND_PAGE_LAYERS}));
-  vec4 surface = materialPlane(p, flags, layers, 0, vec2(0.));
+  vec3 p = vec3((tile.xy * px + ${MATERIAL_TILE_GUTTER}.) / side, round(tile.z));
+  vec4 surface = materialPlane(p, layers, 0, vec2(0.));
   if (uMaterialMode == 0) return gradeMaterial(surface.rgb);
-  vec4 relief = materialPlane(p, flags, layers, 1, vec2(0.));
+  vec4 relief = materialPlane(p, layers, 1, vec2(0.));
   vec3 normal = materialNormal(relief.rg);
   vec3 sun = normalize(uMaterialSun.xyz);
   if (uMaterialMode == 1) {
@@ -91,14 +85,14 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
     vec3 rgb = surface.rgb * pow(gain, 1. / 2.2);
     return gradeMaterial(rgb);
   }
-  vec4 masks = materialPlane(p, flags, layers, 2, vec2(0.));
+  vec4 masks = materialPlane(p, layers, 2, vec2(0.));
   float height = materialHeight(relief), shadow = 0.;
   float footprint = 1. / (px * uvPerMetre);
   float stepMetres = 1.4 * footprint;
   vec2 stride = sun.xy * (1.4 / side);
-  for (int i = 1; (flags & 2) == 0 && i <= uMaterialSteps; ++i) {
+  for (int i = 1; i <= uMaterialSteps; ++i) {
     float t = float(i);
-    vec4 tap = materialPlane(p, flags, layers, 1, t * stride);
+    vec4 tap = materialPlane(p, layers, 1, t * stride);
     float rise = (materialHeight(tap) - height) * uMaterialRelief.z;
     shadow = max(shadow, smoothstep(1., 5., rise - t * stepMetres * sun.z));
   }
@@ -108,7 +102,7 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
   // the stand mean. The guard texels make the filter continuous at tile edges.
   float canopyFilter = surface.a * smoothstep(2., 5., footprint) * (1. - smoothstep(8., 16., footprint));
   vec3 landNormal = normal;
-  if (canopyFilter > .001 && (flags & 2) == 0) {
+  if (canopyFilter > .001) {
     vec3 reliefAddress = p + vec3(0., 0., float(layers));
     vec2 meanSlope = .25 * (
       textureLodOffset(uTiles, reliefAddress, 0., ivec2(-2, 0)).rg +

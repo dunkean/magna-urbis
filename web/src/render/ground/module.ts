@@ -1,6 +1,11 @@
 import type { MaterialConfiguration, MaterialHeightEncoding, MaterialSource } from '../../v2/display/materialTileProtocol';
 import type { MaterialRecipe } from '../style/spec';
 
+/** Any module or context, whatever recipe variant its family bakes (registries and the baker hold these). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- variance: each module only ever sees its own family's recipes.
+export type AnyGroundModule = GroundModule<any>;
+export type AnyGroundBakeContext = GroundBakeContext<MaterialRecipe>;
+
 /** The physical wire recipe, exactly as the Rust kernel receives it (serde camelCase of MaterialRecipe). */
 export type MaterialRecipeJson = Extract<MaterialRecipe, { kind: 'physical' }>;
 
@@ -12,12 +17,13 @@ export interface GroundTextureData {
   width: number;
   height: number;
   format: 'r8' | 'rg8' | 'rgba8' | 'r32f' | 'rg32f' | 'rgba32f' | 'r32ui' | 'rgba32ui';
-  data: ArrayBufferView;
+  data: ArrayBufferView | ImageBitmap; // an ImageBitmap (rgba8 only) is decoded by the module with premultiplyAlpha and colorSpaceConversion 'none'
   filter: 'nearest'; // manual bilinear in GLSL where Rust interpolates (float textures are not filterable everywhere)
 }
 
-export interface GroundBakeContext {
-  recipe: MaterialRecipeJson; // the exact JSON the Rust kernel receives today
+/** `R`: the recipe variant a family bakes (its `matches` guarantees it); Physical by default. */
+export interface GroundBakeContext<R extends MaterialRecipe = MaterialRecipeJson> {
+  recipe: R; // the exact JSON the Rust kernel receives today
   source: MaterialSource; // grids as sent to the worker today
   configuration: MaterialConfiguration; // includes rivers / capsules as today
   heightEncoding: MaterialHeightEncoding;
@@ -26,11 +32,13 @@ export interface GroundBakeContext {
 /** Uniform values: a number sets a float/int/bool, an array sets vecN or an array uniform; the baker reads the declared GLSL type. */
 export type GroundUniformValue = number | readonly number[];
 
-export interface GroundModule {
+export interface GroundModule<R extends MaterialRecipe = MaterialRecipeJson> {
   name: string; // 'land', 'forest', 'water', ...
   glsl: string; // import src from './land.glsl?raw'
   requires: readonly string[]; // modules whose functions this one calls (assembler orders and dedups)
   inputs: readonly GroundInput[]; // shared grids it samples
-  uniforms(ctx: GroundBakeContext): Record<string, GroundUniformValue>; // world/recipe constants, season, palette, light, quality, ambience
-  textures?(ctx: GroundBakeContext): readonly GroundTextureData[]; // module-owned world textures (rivers), uploaded once per world revision
+  uniforms(ctx: GroundBakeContext<R>): Record<string, GroundUniformValue>; // world/recipe constants, season, palette, light, quality, ambience
+  // Module-owned world textures (rivers, brush atlases), uploaded once per world revision. A promise (fetched images) keeps
+  // the family not ready, its stand-ins showing, until it resolves.
+  textures?(ctx: GroundBakeContext<R>): readonly GroundTextureData[] | Promise<readonly GroundTextureData[]>;
 }

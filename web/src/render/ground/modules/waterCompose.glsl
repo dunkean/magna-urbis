@@ -71,19 +71,22 @@ Material waterCompose(LandSite site, Material base, WaterFresh w, vec4 sheet, ve
     float share = isSea ? (estuary > 0.002 ? estuary * (1.0 - iced.a) : 0.0) : (f.inlet > 0.002 ? f.inlet : 0.0);
     vec3 pigment = iced.rgb;
     for (int j = isSea ? 1 : 0; j < 2 + uLoopZero; j++) {
-      vec3 optics = waterOptical(j == 0 ? kind : 2, j == 0 ? f.depth : 8.0, cover, site);
+      // An authored look replaces the optics (B: authored_pigment for the estuary river and the fresh water).
+      vec3 optics = waterLookOn() ? (isSea ? waterLookEstuary() : waterLookFreshPigment()) : waterOptical(j == 0 ? kind : 2, j == 0 ? f.depth : 8.0, cover, site);
       pigment = j == 0 ? optics : share > 0.0 ? mix(pigment, optics, share) : pigment;
     }
     vec3 color = mix(m.albedo, pigment, cover);
-    if (!isSea && w.interior) color = waterLakeSurface(color, w.lakeDistance, cover, world, fp, seed);
-    color = waterTone(color, isSea ? estuary * liquid : cover, world, fp, seed);
+    // The authored looks (B) skip the physical lake surface, tone, sediment and stream response; the sea keeps its surf.
+    bool authored = waterLookOn();
+    if (!isSea && w.interior && !authored) color = waterLakeSurface(color, w.lakeDistance, cover, world, fp, seed);
+    if (!authored) color = waterTone(color, isSea ? estuary * liquid : cover, world, fp, seed);
     if (isSea) {
       // Coast::apply on this colour: the swell scales with its darkness, then the breaking foam.
       float dark = (1.0 - sm(0.42, 0.68, dot(color.rg, vec2(0.3, 0.55)) + 0.15 * color.b)) * mix(0.2, 1.0, sm(-0.02, 0.1, color.b - color.r));
       color = mix(color + surf.x * dark * vec3(0.85, 0.95, 1.0), vec3(0.84, 0.88, 0.87), min(0.7 * surf.y, 0.7) * liquid);
       foam = surf.y;
       slope = surf.zw;
-    } else {
+    } else if (!authored) {
       float stream = kind == 2 ? cover : cover * f.inlet;
       // Lake sediment, then the running stream (sheen, its own sediment, foam): one sediment call site.
       for (int j = 0; j < 2 + uLoopZero; j++) {

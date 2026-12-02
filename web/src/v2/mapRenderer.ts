@@ -100,9 +100,6 @@ export class MapRenderer {
   walkCollisions(): Terrain3dCollisions | undefined {
     return this.view.walkCollisions();
   }
-  groundBakeParity(tier: number, x: number, y: number) {
-    return this.view.groundBakeParity(tier, x, y);
-  }
   retainedBytes(): number {
     return this.products.cartography.retainedBytes();
   }
@@ -166,9 +163,7 @@ export class MapRenderer {
     const tiles = presentation.presenter === 'composed' && frame?.presenter === 'composed' ? liveStats().layers.ground : undefined;
     const revision = presentation.presenter === 'none' ? undefined : ground.materialPresentedRevision;
     const pending = ground.ownsMaterialGround && (revision !== ground.materialRevision || !!tiles?.materialPending);
-    const evidence = revision !== undefined ? ground.materialEvidence(revision) : undefined;
-    const cacheStatus: NonNullable<StyleReportInput['material']>['cacheStatus'] = tiles?.materialProducerTiles ? 'producer' : tiles?.materialDiskTiles ? 'disk' : tiles?.materialMemoryTiles ? 'memory' : (evidence?.rootSource ?? (pending ? 'pending' : undefined));
-    const material = ground.ownsMaterialGround || evidence ? { producer: evidence?.producer ?? ground.materialBackend, presentedRevision: revision, cacheStatus, timings: evidence?.timings } : undefined;
+    const material = ground.ownsMaterialGround ? { producer: ground.materialBackend, presentedRevision: revision, ...(pending ? { cacheStatus: 'pending' as const } : {}) } : undefined;
     return { presentedLook: this.map.resolved, presentation, tier: getDisplayQuality(), view: frame?.view, request: this.map.request?.id, presentedRequest: frame?.request, material, waterRegime: water.regime, readback: this.lastReadback };
   }
 

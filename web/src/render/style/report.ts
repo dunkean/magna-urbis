@@ -27,8 +27,7 @@ export interface StyleReportInput {
 export interface MaterialPresentation {
   producer?: string;
   presentedRevision?: number | string;
-  cacheStatus?: 'memory' | 'disk' | 'producer' | 'disabled' | 'pending';
-  timings?: Readonly<Record<string, number>>;
+  cacheStatus?: 'pending';
 }
 
 interface LayerRow {
@@ -99,7 +98,7 @@ function composedStack(frame: StyleReportInput, inputs: ReturnType<typeof layerI
     const { ms: cpuMs, drawCalls, triangles, bakeMs, bytes, baked, tiles, tier } = state;
     const cost = { cpuMs, drawCalls, triangles, ...(typeof bytes === 'number' ? { bytes } : {}), ...(typeof bakeMs === 'number' && bakeMs > 0 ? { bakeMs } : {}) };
     if (id === 'ground')
-      return { ...row, inputs: { ...row.inputs, producer: frame.material?.producer ?? 'Rust material tile producer', baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
+      return { ...row, inputs: { ...row.inputs, producer: frame.material?.producer ?? 'GPU ground bake', baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
     return { ...row, state: 'drawn', owner: 'WebGL2 compositor', program: livePrograms[id], cost };
   });
   if (tilted && layers[0]?.state === 'drawn' && stats.drape?.tiles) {
@@ -141,10 +140,10 @@ export function styleReport(frame: StyleReportInput) {
   const materialPending = usingMaterial ? !!liveGround?.materialPending || cacheStatus === 'pending' : undefined;
   const frameCpuMs = composed ? stats.frameMs.at(-1) : undefined;
   const frameGpuMs = composed ? stats.gpuMs.at(-1) : undefined;
-  const timings = { ...(frameCpuMs === undefined ? {} : { frameCpuMs }), ...(frameGpuMs === undefined ? {} : { frameGpuMs }), ...frame.material?.timings };
+  const timings = { ...(frameCpuMs === undefined ? {} : { frameCpuMs }), ...(frameGpuMs === undefined ? {} : { frameGpuMs }) };
   const groundLayer = layers.find(layer => layer.id === 'ground');
   if (groundLayer) {
-    Object.assign(groundLayer.inputs, { modules: shown?.modules, materialRecipe: shown?.material, cacheStatus, materialPending, presentedRevision, presentedRequest: frame.presentedRequest, timings: frame.material?.timings });
+    Object.assign(groundLayer.inputs, { modules: shown?.modules, materialRecipe: shown?.material, cacheStatus, materialPending, presentedRevision, presentedRequest: frame.presentedRequest });
   }
   return structuredClone({
     requested: requested &&

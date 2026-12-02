@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { GROUND_FS, GROUND_VS } from '../src/render/live/groundLayer';
 import { TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
 import { assembleFamily } from '../src/render/ground/assemble';
-import { GROUND_FAMILIES, PHYSICAL_FAMILY } from '../src/render/ground/families';
+import { GROUND_FAMILIES, gpuFamilyFor } from '../src/render/ground/registry';
+import { PHYSICAL_FAMILY } from '../src/render/ground/families/physical';
+import { PAPER_FAMILY } from '../src/render/ground/families/paper';
+import { FLAT_FAMILY } from '../src/render/ground/families/flat';
+import { CAVERN_FAMILY } from '../src/render/ground/families/cavern';
 
 describe('display ground program budget', () => {
   it.each([
@@ -32,6 +36,21 @@ describe('GPU ground bake programs', () => {
 
   it('keeps the measured Physical pass graph', () => {
     expect(PHYSICAL_FAMILY.passes).toHaveLength(PHYSICAL_PASSES);
+  });
+
+  // E-report.md, 2026-12-02: paper ground / marks / scallops / finish at 106 / 187 / 241 / 58 ms D3D11 cold, flat 8 ms.
+  it('keeps the measured Paper and Flat pass graphs, every paper recipe on the GPU', () => {
+    expect(PAPER_FAMILY.passes.map(pass => pass.name)).toEqual(['paper-ground', 'paper-marks', 'paper-scallops', 'paper-finish']);
+    expect(FLAT_FAMILY.passes).toHaveLength(1);
+    expect(GROUND_FAMILIES).toContain(PAPER_FAMILY);
+    expect(GROUND_FAMILIES).toContain(FLAT_FAMILY);
+  });
+
+  // E-report.md Phase 2b: cavern wall / ground / floor / rock / compose at 92 / 112 / 306 / 152 / 60 ms D3D11 cold, plus C's water passes.
+  it('keeps the measured Cavern pass graph and routes cavern terrain to it', () => {
+    expect(CAVERN_FAMILY.passes.map(pass => pass.name)).toEqual(['cavern-wall', 'cavern-ground', 'cavern-floor', 'cavern-rock', 'water-river', 'water-fresh', 'water-ice', 'cavern-compose']);
+    const recipe = { schemaVersion: 1, kind: 'physical', seed: 1, climate: { temperature: 10, rainfall: 800, date: 0.5 }, water: {}, terrain: { kind: 'cavern', roof: 40, darkness: 0.45, fungi: 1 } } as unknown as Parameters<typeof gpuFamilyFor>[0];
+    expect(gpuFamilyFor(recipe)).toBe(CAVERN_FAMILY);
   });
 
   it.each(passes.map(pass => [`${pass.family}/${pass.pass}`, pass] as const))('keeps %s under the measured size and 16 samplers', (_name, pass) => {

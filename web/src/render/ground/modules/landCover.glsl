@@ -23,12 +23,16 @@ LandResult landForest(vec2 world, LandGround g, LandPaint p) {
   int z = zone();
   Material m = p.material;
   Paint paint = p.paint;
+  int look = uPhysicalLookKind;
+  Occupation occ = occAt(world);
   float resolvedCrown = 0.0;
-  if (mHasForestField() && crownsOn) resolvedCrown = forestApply(world, ForestMaterial(g.open, paint.on ? paintGuide(paint, g.open) : g.open, paint, occAt(world), g.closed, g.woods, g.flats, g.sediment, g.flr, g.beach, g.water, g.bare, g.groundGradient, g.temperature, floorOn), m);
-  if (z == 0 && !paint.on) m.albedo *= mix(1.0, 0.978, sm(1.5, 5.0, fp) * (1.0 - g.snow)) * mix(g.ao, 1.0, 0.5);
-  if (z == 6 && floorOn && crownsOn && !paint.on) m.albedo *= 1.0 - 0.023 * sm(1.5, 5.0, fp) * (1.0 - g.snow) * (1.0 - g.beach) * (1.0 - 0.55 * g.grass);
+  if (look != 1 && mHasForestField() && crownsOn) resolvedCrown = forestApply(world, ForestMaterial(g.open, paint.on ? paintGuide(paint, g.open) : g.open, paint, occ, g.closed, g.woods, g.flats, g.sediment, g.flr, g.beach, g.water, g.bare, g.groundGradient, g.temperature, lookPhysicalCanopy()), m);
+  if (look == 0 && z == 0 && !paint.on) m.albedo *= mix(1.0, 0.978, sm(1.5, 5.0, fp) * (1.0 - g.snow)) * mix(g.ao, 1.0, 0.5);
+  if (look == 0 && z == 6 && floorOn && crownsOn && !paint.on) m.albedo *= 1.0 - 0.023 * sm(1.5, 5.0, fp) * (1.0 - g.snow) * (1.0 - g.beach) * (1.0 - 0.55 * g.grass);
   r.site = LandSite(world, true, fp, g.landHeight, g.surfaceGradient, g.temperature, g.sand, g.moisture, g.mineral, g.sediment, g.beach, g.water, resolvedCrown, 0.0);
-  if (floorOnly) finishLightLand(r.site, m);
+  // physical.rs: the floor-only pigment without an appearance. The Neural / Multiscale / PaperWash finishes (lookFinish.glsl)
+  // need their own pass before water; Satellite and the diagnostics have none.
+  if (look == 0 && floorOnly) finishLightLand(r.site, m);
   r.material = m;
   return r;
 }
