@@ -18,7 +18,7 @@ import { $ } from './dom';
 
 registerMessages({
   '3D trees': { en: '3D trees', fr: 'Arbres 3D' },
-  'Modelled trees near the camera (satellite looks)': { en: 'Modelled trees near the camera (satellite looks)', fr: 'Arbres modélisés près de la caméra (sols satellite)' },
+  'Modelled trees near the camera': { en: 'Modelled trees near the camera', fr: 'Arbres modélisés près de la caméra' },
   'Display distance of the modelled trees (m)': { en: 'Display distance of the modelled trees (m)', fr: 'Distance d’affichage des arbres modélisés (m)' },
 });
 
@@ -27,7 +27,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
   insertHTML(
     bar,
     'beforeend',
-    '<label title="Modelled trees near the camera (satellite looks)" hidden><input type="checkbox" data-trees>3D trees</label>' +
+    '<label title="Modelled trees near the camera" hidden><input type="checkbox" data-trees>3D trees</label>' +
       // The range follows the switch without its own words, so the tilted row keeps to 1600 px with the PNG button.
       `<label title="Display distance of the modelled trees (m)" data-tree-distance-label hidden><input type="range" data-tree-distance min="${TREE_DISTANCE_MIN}" max="${TREE_DISTANCE_MAX}" step="100" aria-label="Display distance of the modelled trees (m)"></label>`,
   );

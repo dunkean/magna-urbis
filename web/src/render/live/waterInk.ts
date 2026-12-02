@@ -1,5 +1,6 @@
 import { RecPath2D } from '../gpu/path';
 import { parseColor } from '../gpu/colors';
+import { RecordingContext } from '../gpu/recorder';
 
 type Context = CanvasRenderingContext2D;
 type Paint = (ctx: Context, scale: number) => void;
@@ -125,29 +126,49 @@ async function imageOf(url: string, night: boolean): Promise<CanvasImageSource> 
 }
 
 /** Compiles the retained water shapes into replayable paths. Only existing diagnostic and lake colour grids use images. */
-export async function compileWaterInk(body: string, night = false): Promise<WaterInk | undefined> {
+export async function compileWaterInk(body: string, night: boolean, retained: Map<string, RecPath2D>): Promise<WaterInk | undefined> {
   if (!body) return undefined;
   const document = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${body}</svg>`, 'image/svg+xml');
   if (document.documentElement.localName !== 'svg') throw new Error('Invalid retained water geometry.');
-  const paths = new WeakMap<Element, RecPath2D>();
+  const paths = new WeakMap<Element, { key: string; path: RecPath2D }>();
   const loadImages = new Map<string, Promise<CanvasImageSource>>();
   const attr = (node: Element, name: string, fallback = '') => node.getAttribute(name) ?? fallback;
   const num = (node: Element, name: string, fallback = 0) => Number(attr(node, name, String(fallback)));
-  const shape = (node: Element): RecPath2D => {
+  const keep = (key: string, make: () => RecPath2D): RecPath2D => {
+    const path = retained.get(key);
+    if (path) return path;
+    const made = make();
+    retained.set(key, made);
+    return made;
+  };
+  const shape = (node: Element): { key: string; path: RecPath2D } => {
     const cached = paths.get(node);
     if (cached) return cached;
     const name = node.localName;
-    const path = name === 'path' ? svgPath(attr(node, 'd')) : new RecPath2D();
-    if (name === 'rect') path.rect(num(node, 'x'), num(node, 'y'), num(node, 'width'), num(node, 'height'));
-    if (name === 'circle') path.arc(num(node, 'cx'), num(node, 'cy'), num(node, 'r'), 0, 2 * Math.PI);
-    paths.set(node, path);
-    return path;
+    const args = name === 'rect' ? [num(node, 'x'), num(node, 'y'), num(node, 'width'), num(node, 'height')] : [num(node, 'cx'), num(node, 'cy'), num(node, 'r')];
+    const key = name === 'path' ? `path ${attr(node, 'd')}` : `${name} ${args.join(' ')}`;
+    const path = keep(key, () => {
+      if (name === 'path') return svgPath(attr(node, 'd'));
+      const path = new RecPath2D();
+      if (name === 'rect') path.rect(args[0], args[1], args[2], args[3]);
+      if (name === 'circle') path.arc(args[0], args[1], args[2], 0, 2 * Math.PI);
+      return path;
+    });
+    const entry = { key, path };
+    paths.set(node, entry);
+    return entry;
   };
   const maskPath = (node: Element, mask: boolean): RecPath2D => {
-    const path = new RecPath2D();
-    if (mask) path.rect(num(node, 'x'), num(node, 'y'), num(node, 'width'), num(node, 'height'));
-    for (const child of Array.from(node.children)) if (!mask || attr(child, 'fill') === 'black') path.addPath(shape(child));
-    return path;
+    const rect = mask ? [num(node, 'x'), num(node, 'y'), num(node, 'width'), num(node, 'height')] : [];
+    const children = Array.from(node.children)
+      .filter(child => !mask || attr(child, 'fill') === 'black')
+      .map(shape);
+    return keep(JSON.stringify([rect, children.map(child => child.key)]), () => {
+      const path = new RecPath2D();
+      if (mask) path.rect(rect[0], rect[1], rect[2], rect[3]);
+      for (const child of children) path.addPath(child.path);
+      return path;
+    });
   };
   const colour = (value: string): string => {
     if (!night || value === 'none') return value;
@@ -188,7 +209,7 @@ export async function compileWaterInk(body: string, night = false): Promise<Wate
       y = num(node, 'y'),
       w = num(node, 'width'),
       h = num(node, 'height');
-    const path = ['path', 'rect', 'circle'].includes(name) ? shape(node) : undefined;
+    const path = ['path', 'rect', 'circle'].includes(name) ? shape(node).path : undefined;
     const source = name === 'image' ? attr(node, 'href', attr(node, 'xlink:href')) : '';
     let image: CanvasImageSource | undefined;
     if (/^data:image\/png;base64,/i.test(source)) {
@@ -227,7 +248,8 @@ export async function compileWaterInk(body: string, night = false): Promise<Wate
         ctx.lineWidth = style.width / (style.constantWidth ? scale : 1);
         ctx.lineCap = style.cap;
         ctx.lineJoin = style.join;
-        ctx.stroke(path);
+        if (style.constantWidth && ctx instanceof RecordingContext) ctx.stroke(path, () => style.width);
+        else ctx.stroke(path);
       }
       if (image) {
         ctx.globalAlpha = style.alpha;

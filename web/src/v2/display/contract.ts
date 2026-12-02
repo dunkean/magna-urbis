@@ -25,7 +25,6 @@ import type { MaterialGroundTiles } from '../../render/live/contract';
 import type { OverlayInk } from '../../render/live/contourInk';
 import type { Rect } from '../../render/tileindex';
 import type { View } from '../../render/view';
-import type { TerrainData } from '../../../../rust/bridge/terrain';
 import type { NativeCityMap } from '../nativeCityMap';
 import type { ResourceCache } from '../passes/pass';
 
@@ -53,7 +52,6 @@ export interface Ground {
   readonly ownsMaterialStamps: boolean;
   readonly stampProduct?: StampProduct;
   readonly materialRevision?: number;
-  allowMaterialPatch(): void;
   readonly materialRivers?: Float32Array;
   readonly programWork?: Promise<void>;
   readonly programError?: unknown;
@@ -131,10 +129,10 @@ export interface DisplayParts {
 /** What `set()` tells the view on screen (mapView.ts). */
 export interface AppearanceListener {
   /** The passes are about to change the products: the picture on screen is kept as it is until they end. */
-  beginAppearanceChange(): void;
+  beginAppearanceChange(holdPicture: boolean): void;
   endAppearanceChange(): void;
-  /** The passes that ran, and the appearance and terrain they replaced. */
-  contentChanged(ran: readonly string[], before: { resolved?: ResolvedAppearance; native?: TerrainData }): void;
+  /** The new appearance passes have installed their products. */
+  contentChanged(before?: ResolvedAppearance): void;
 }
 
 /** What the readiness and the miniature ask the view on screen. */

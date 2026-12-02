@@ -30,19 +30,8 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   float fp = site.footprint;
   float cell = byteCell(uLandDetail, uLandDetailRect);
   float sd = edgeDistance(world);
-  vec2 at = world;
-  if (fp < cell * 2.0 && abs(sd) < cell * 1.2) {
-    vec2 grad = vec2(0.0);
-    for (int i = 0; i < 3 + uLoopZero; i++) {
-      vec2 dir = i == 0 ? vec2(0.0, 1.0) : vec2(i == 1 ? -0.8660254 : 0.8660254, -0.5);
-      grad += mLandDetailLevel(world + dir * cell * 0.5, 0).a * dir;
-    }
-    float magnitude = length(grad);
-    if (magnitude * 4.0 * detailEdgeRange() / (1.5 * cell) > 0.5) at = world + grad / magnitude * (cell * 1.2 - sd);
-  }
   float edge = max(sd, 0.0);
-  float lod = max(log2(fp / cell), 0.0);
-  vec4 t = mLandDetailSample(at, lod);
+  vec4 t = holdingDetail(world, fp, sd);
   Holding h = Holding(mix(bare, vec3(0.39, 0.36, 0.22), 0.5), 0.94, vec2(0.0), false, 0.0, edge);
   if (t.a <= 0.0) return h;
   float cropByte = t.r;
@@ -86,6 +75,7 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   }
   float limit = (1.0 - sm(0.0, max(fp * 0.8, 1.2), edge)) * (1.0 - close) * (1.0 - sm(14.0, 40.0, fp));
   if (limit > 0.0) {
+    float lod = max(log2(fp / cell), 0.0);
     float contrast = sm(0.04, 0.15, abs(mLandDetailSample(world, lod + 1.5).r - cropByte));
     color *= 1.0 - 0.1 * limit * contrast * sm(-0.3, 0.3, soil + 0.5 * patchy);
   }

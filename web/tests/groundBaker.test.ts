@@ -6,7 +6,7 @@ import { GroundInputs } from '../src/render/ground/inputs';
 import type { AnyGroundBakeContext, GroundInput, GroundModule, GroundTextureData } from '../src/render/ground/module';
 import { GroundTimer } from '../src/render/ground/timing';
 
-function mockGl({ parallel = false, timer = false, uniforms = {} }: { parallel?: boolean; timer?: boolean; uniforms?: Record<string, 'FLOAT' | 'UNSIGNED_INT_SAMPLER_2D'> } = {}) {
+function mockGl({ parallel = false, timer = false, uniforms = {} }: { parallel?: boolean; timer?: boolean; uniforms?: Record<string, 'FLOAT' | 'SAMPLER_2D' | 'UNSIGNED_INT_SAMPLER_2D'> } = {}) {
   const canvas = new EventTarget();
   const constants = new Map<string, number>();
   const constant = (name: string): number => {
@@ -124,8 +124,8 @@ describe('ground baker ownership', () => {
     const { gl, mock } = mockGl({ uniforms: { uValue: 'FLOAT' } });
     const baker = new GroundBaker(gl);
     const otherOwner = new GroundBaker(gl);
-    expect(baker.tilesAllowed(true)).toBe(2);
-    expect(baker.tilesAllowed(false)).toBe(4);
+    expect(baker.tilesAllowed(true, 7)).toBe(2);
+    expect(baker.tilesAllowed(false, 16)).toBe(4);
     const common = context();
     const first = family('first', 11);
     const second = family('second', 22);
@@ -273,6 +273,42 @@ describe('ground baker ownership', () => {
     expect(ledger.stats().owners['bake:scratch'].count).toBe(2);
     baker.dispose();
     expect(ledger.used()).toBe(0);
+  });
+
+  it('keeps scratch outputs attached and shares sampler binds across tiles in a slice', () => {
+    const { gl, mock } = mockGl({ uniforms: { uHeight: 'SAMPLER_2D', uStage: 'UNSIGNED_INT_SAMPLER_2D' } });
+    const height: GroundModule = { name: 'height', requires: [], inputs: ['height'], glsl: 'uniform sampler2D uHeight;', uniforms: () => ({}) };
+    const look: GroundFamily = {
+      name: 'retained',
+      matches: () => true,
+      registry: new Map([['height', height]]),
+      passes: [
+        { name: 'intermediate', kind: 'tile', modules: ['height'], main: 'void main() { oStage = uvec4(texelFetch(uHeight, ivec2(0), 0)); }', outputs: [{ name: 'stage', format: 'rgba32ui' }] },
+        { name: 'finish', kind: 'tile', modules: ['height'], reads: ['stage'], main: 'void main() { oPlane0 = vec4(texelFetch(uStage, ivec2(0), 0)) + texelFetch(uHeight, ivec2(0), 0); }' },
+      ],
+    };
+    const baker = new GroundBaker(gl),
+      input = context();
+    try {
+      prepare(baker, input, look);
+      baker.begin();
+      baker.bake(input, look, externalPage, root);
+      mock.framebufferTexture2D.mockClear();
+      vi.mocked(gl.bindTexture).mockClear();
+      vi.mocked(gl.uniform1i).mockClear();
+      baker.bake(input, look, { ...externalPage, layer: 1 }, { ...root, x: 1 });
+      expect(mock.framebufferTexture2D).not.toHaveBeenCalled();
+      expect(gl.bindTexture).not.toHaveBeenCalled();
+      expect(gl.uniform1i).not.toHaveBeenCalled();
+      baker.end();
+      expect(vi.mocked(gl.bindTexture).mock.calls).toEqual([
+        [gl.TEXTURE_2D, null],
+        [gl.TEXTURE_2D, null],
+      ]);
+      expect(gl.activeTexture).toHaveBeenLastCalledWith(gl.TEXTURE0);
+    } finally {
+      baker.dispose();
+    }
   });
 });
 

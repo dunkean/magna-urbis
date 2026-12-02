@@ -128,6 +128,15 @@ describe('Urban Bench countryside on retained plans', async () => {
     expect(world.site!.center).toEqual(input.city!.center);
   });
 
+  it('lets farmers ford narrow brooks and keeps wide channels blocked away from crossings', () => {
+    const input = fixture(),
+      brook = 30 * input.raster.n + 2;
+    input.raster.riverWidth[brook] = 2.5;
+    const pass = urbanLanduseWorld(input).site!.travel!.pass;
+    expect(pass[brook]).toBe(2);
+    expect(pass[brook - 1]).toBe(0);
+  });
+
   it('lets countryside occupy retained open-fringe reserves while protecting built blocks', async () => {
     const input = fixture(),
       free = box(1020, 1100, 300, 450);

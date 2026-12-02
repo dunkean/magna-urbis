@@ -39,9 +39,15 @@ bool giantAt(vec2 p, float value, float share, uint seed) {
   return value < share * (grove ? 3.7 : 0.15);
 }
 
+// The jittered centre of a cell's crown, before any test.
+vec2 crownCentre(ivec2 cell, int level, float spacing) {
+  uint h = fhash(ivec3(cell, level * 2), landSeed() ^ 0x2c1b3c6du);
+  return (vec2(cell) + 0.15 + 0.7 * vec2(draw(h, 0), draw(h, 8))) * spacing;
+}
+
 // ForestTile::crown, in two halves for FXC (one per pass, chosen by the constant `search` at each call site):
-// search = true (land-crown-sites) runs every test that rejects the crown, the rooting test included, and returns only `alive`;
-// search = false (land-crowns) runs only on the cells land-crown-sites marked alive, skips those tests and builds the crown.
+// search = true (land-crown-cells, once per cell) runs every test that rejects the crown, the rooting test included, and returns only `alive`;
+// search = false (land-crowns) runs only on the cells land-crown-cells marked alive, skips those tests and builds the crown.
 // The search also returns in `edge` whether the crown is a stand-interior one (not lone, share - threshold >= 0.11, so edge is
 // exactly 0): land-crowns then skips the patch noise (edgeZero).
 Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZero) {
@@ -49,7 +55,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   none.alive = false;
   uint seed = landSeed() ^ 0x2c1b3c6du;
   uint h = fhash(ivec3(cell, level * 2), seed), id = fhash(ivec3(cell, level * 2 + 1), seed);
-  vec2 centre = (vec2(cell) + 0.15 + 0.7 * vec2(draw(h, 0), draw(h, 8))) * spacing;
+  vec2 centre = crownCentre(cell, level, spacing);
   if (search && !rectContains(uForestRect, centre)) return none;
   Stand st = standAt0(centre);
   if (search) {
@@ -125,17 +131,4 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   uint ph = id * 0x9e3779b9u;
   float a0 = draw(ph, 0) * 6.2831855, a1 = draw(ph, 8) * 6.2831855;
   return Crown(true, centre, radius, spacing, st.height * (giant ? 1.7 : hw.x), depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)));
-}
-
-// The candidate cell k of ForestTile::crowns: one flat loop over (level, cell) in both crown passes, k = level * 25 + row * 5 + column.
-// Each level visits at most 5 x 5 cells by construction of `reach`; false where the cell lies outside it.
-bool crownCell(vec2 world, float aa, int k, out ivec2 cell, out int level, out float spacing) {
-  level = k / 25;
-  int i = k - level * 25;
-  spacing = 2.0 * exp2(0.5 * float(level));
-  vec2 grid = world / spacing;
-  float reach = 1.36 + min(aa / spacing, 0.5);
-  ivec2 lo = ivec2(ceil(grid - reach - 0.85)), hi = ivec2(floor(grid + reach - 0.15));
-  cell = lo + ivec2(i % 5, i / 5);
-  return cell.x <= hi.x && cell.y <= hi.y;
 }

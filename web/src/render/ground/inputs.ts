@@ -88,6 +88,27 @@ type Format = GroundTextureData['format'] | 'r8ui' | 'rgba8ui';
 
 const GRID_FORMAT = { height: 'r32f', cave: 'r8ui', shore: 'rg32f', coast: 'r32f', lake: 'rg32f', lakeCoverage: 'r8ui', forest: 'rgba8ui', bank: 'rgba8ui', occupation: 'rgba8ui', landDetail: 'rgba8ui', beach: 'r8ui' } satisfies Record<GroundInput, Format>;
 const ALL_INPUTS = Object.keys(GRID_FORMAT) as GroundInput[];
+const GEOMETRY_GRIDS = ['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage'] as const;
+const LAND_GRIDS = ['forest', 'bank', 'occupation', 'landDetail', 'beach'] as const;
+const gridIds = new WeakMap<ArrayBufferView, number>();
+let nextGridId = 0;
+
+function rasterKey(raster: MaterialSource[GroundInput]): string | undefined {
+  if (!raster) return;
+  const { data, x, y, width, n } = raster;
+  let id = gridIds.get(data);
+  if (id === undefined) gridIds.set(data, (id = ++nextGridId));
+  return `${id}:${x}:${y}:${width}:${n}`;
+}
+
+export function groundGeometry({ source, heightEncoding }: AnyGroundBakeContext) {
+  return { terrain: [heightEncoding.min, heightEncoding.span, ...GEOMETRY_GRIDS.map(input => rasterKey(source[input]))].join('|'), land: LAND_GRIDS.map(input => rasterKey(source[input])) };
+}
+
+export function groundGeometryChanged(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): boolean {
+  // Occupation, forest and field grids repaint tiles on the same relief and with the same height encoding.
+  return before.terrain !== after.terrain;
+}
 const MIPMAPPED = new Set<GroundInput>(['forest', 'bank', 'occupation', 'landDetail']);
 const samplerOf = (input: GroundInput): string => `u${input[0].toUpperCase()}${input.slice(1)}`;
 
@@ -172,7 +193,7 @@ function upload(gl: WebGL2RenderingContext, texture: WebGLTexture, submit: () =>
 
 interface Resident {
   texture: BakeTexture;
-  from: MaterialRaster<Float32Array | Uint8Array> | GroundInput | ArrayBufferView | ImageBitmap;
+  from: GroundInput | ArrayBufferView | ImageBitmap;
   layout: string;
   input?: GroundInput;
   used: number;
@@ -268,7 +289,7 @@ export class GroundInputs {
     for (const input of pending.required) {
       const raster = pending.context.source[input];
       const side = raster?.n ?? 1;
-      yield* this.stageTexture(pending, samplerOf(input), raster ?? input, GRID_FORMAT[input], side, side, topLevel(input, raster) + 1, gridLevels(input, raster), input);
+      yield* this.stageTexture(pending, samplerOf(input), raster?.data ?? input, GRID_FORMAT[input], side, side, topLevel(input, raster) + 1, gridLevels(input, raster), input);
     }
     for (const module of pending.requests.keys()) {
       let request = pending.requests.get(module)!;
@@ -347,7 +368,7 @@ export class GroundInputs {
     for (const held of this.current?.textures.values() ?? []) held.used = now;
     for (const [name, held] of this.cache) {
       const replacement = pending.textures.get(name);
-      const staleGrid = held.input && held.from !== (pending.context.source[held.input] ?? held.input);
+      const staleGrid = held.input && held.from !== (pending.context.source[held.input]?.data ?? held.input);
       if (replacement ? held !== replacement : staleGrid) {
         releaseBakeTexture(this.gl, held.texture);
         this.cache.delete(name);

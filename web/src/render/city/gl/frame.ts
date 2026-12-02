@@ -106,6 +106,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
   const { palette, layers, footprint, painted, softStreets, textured, d, gardens } = style;
+  const roofEdges = o.roofEdges !== false;
   const v = o.viewport,
     sx = 2 / (v.maxX - v.minX),
     sy = -2 / (v.maxY - v.minY);
@@ -634,7 +635,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
         if (grain) {
           const gf = coverGrainFrame(devPx);
           gl.uniform1i(fillP.u.uRoofGrain, 1);
-          gl.uniform1i(fillP.u.uRims, !o.smoothRoofs && devPx <= RIM_DEVICE_MPP ? 1 : 0);
+          gl.uniform1i(fillP.u.uRims, roofEdges && devPx <= RIM_DEVICE_MPP ? 1 : 0);
           gl.uniform1f(fillP.u.uGrainStrength, gf?.alpha[0] ?? 0);
           gl.uniform1i(fillP.u.uGrainTab, 3);
           gl.uniform1i(fillP.u.uRimTab, 4);
@@ -670,9 +671,9 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
           gl.uniform1i(fillP.u.uGrainMarks, 0);
         }
       }
-      if (!o.smoothRoofs) fills(built, 'roofs', true);
+      if (roofEdges) fills(built, 'roofs', true);
     }
-    if (d.buildingLines && (!o.smoothRoofs || footprint)) fills(built, buildingLayer, true);
+    if (d.buildingLines && (roofEdges || footprint)) fills(built, buildingLayer, true);
     if (footprint && built.counts.ruins?.triangles) {
       // Only native ruin pieces: roofed parts of a decaying lot stay intact.
       gl.uniform4fv(fillP.u.uTint, rgba01(RUIN_PAPER));
@@ -687,7 +688,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   if (showMarks && buildingMarks) {
     const ridgeStart = buildingMarks.pack.strokes.count - buildingMarks.ridges;
     if (paletteLook.naturalMaterials) drawBuildingMarks(buildingMarks.shadows, ridgeStart - buildingMarks.shadows, mpp <= MILL_MARKS.paddles.maxMpp ? 1 : 0);
-    if (!o.smoothRoofs && lod !== 'mid' && o.roof !== 'minimal') drawBuildingMarks(ridgeStart, buildingMarks.ridges, 0, o.colors?.buildingEdge ?? (o.live?.night ? '#6a7987' : undefined));
+    if (roofEdges && lod !== 'mid' && o.roof !== 'minimal') drawBuildingMarks(ridgeStart, buildingMarks.ridges, 0, o.colors?.buildingEdge ?? (o.live?.night ? '#6a7987' : undefined));
   }
   if (diagnostic?.fills) {
     const pack = diagnostic.fills;

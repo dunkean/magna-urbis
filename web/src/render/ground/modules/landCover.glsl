@@ -1,4 +1,5 @@
 // land.rs stage 2b (forest): stands and crowns over the painted ground, zone finish, and variants/light.rs.
+uniform bool uModelledTrees;
 
 // variants/light.rs finish_land: the crown-free ground pigment of floor-only forests (physical.rs applies it before water).
 void finishLightLand(LandSite site, inout Material m) {
@@ -28,7 +29,7 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   float crownSnow = snow * (uClimateWorld.x / 0.7);
   Stand st = Stand(0.0, s.height, s.needle, 0.0, forestClimate());
   float radius = standRadius(st);
-  float crownVis = sm(0.9, 2.0, radius / fp);
+  float crownVis = uModelledTrees ? 0.0 : sm(0.9, 2.0, radius / fp);
   float patchDetail = sm(0.2, 0.7, radius / fp);
   float krumm = krummholz(st);
   float snowyMosaic = snow * (1.0 - sm(8.0, 20.0, fp)) * (1.0 - krumm);

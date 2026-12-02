@@ -9,13 +9,15 @@ export const PAINTED_TREE_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 treeBase;  // x, y (block-local m), ground (m), crown radius (m)
 layout(location=1) in vec4 treeShape; // sprite height (m), brush (index + 1, negative mirrored), turn (rad), jitter
-layout(location=2) in vec4 treeColor; // leaf rgb
+layout(location=2) in vec4 treeColor; // brush tint rgb, pigment index + half leaf fraction
 uniform mat4 uProjection;
 uniform vec4 uBlock;
 uniform vec2 uRelief;
 uniform vec3 uFacing;
 uniform vec3 eye;
 uniform float fogDistance;
+uniform vec3 uCrownTints[4];
+uniform vec3 uWood;
 out vec2 vLocal;
 out float vFog;
 flat out vec4 vBrush; // index, cos, sin, mirrored
@@ -32,7 +34,7 @@ void main(){
   vLocal=vec2(corner.x,-corner.y)*(.5/${PAINTED_BRUSH_SCALE});
   float brush=treeShape.y;
   vBrush=vec4(abs(brush)-1.,cos(treeShape.z),sin(treeShape.z),brush<0.?1.:0.);
-  vLeaf=treeColor.rgb;
+  vLeaf=mix(treeColor.rgb*uCrownTints[int(treeColor.w)],uWood,(1.-2.*fract(treeColor.w))*.32);
   vec3 d=(pos-eye)/fogDistance;
   vFog=min(.62,1.-exp(-dot(d,d)*.11));
 }`;

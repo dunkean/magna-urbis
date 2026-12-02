@@ -3,6 +3,8 @@ import { resolvedValues, applyAppearancePatch, type AppearanceInput, type Render
 import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { renderScene } from '../src/v2/renderScene';
+import { internGenerationProducts } from '../src/v2/terrainIntern';
+import type { V2TerrainLayer } from '../src/v2/terrainProjection';
 import type { World } from '../src/gen/types';
 import type { Decor } from '../src/ui/decor';
 
@@ -111,5 +113,20 @@ describe('render scene', () => {
     const replaced = renderScene({ ...world, terrain: replacedTerrain });
     expect(replaced.terrain.height[0]).toBe(22);
     expect(replaced.revisions.terrain).not.toBe(initial.revisions.terrain);
+  });
+  it('keeps native relief and regional roads when generation adds town metadata to a cloned world', () => {
+    const world = make();
+    world.stats['v2.terrainKey'] = 'same relief';
+    const next = structuredClone(world);
+    Object.assign(next.terrain, { v2CityGround: { water: new Uint8Array([0]) } });
+    const retained = internGenerationProducts(world, next);
+    const before = renderScene(world),
+      after = renderScene(retained);
+    expect(retained.terrain).not.toBe(world.terrain);
+    expect(after.terrain).toBe(before.terrain);
+    expect(after.revisions).toEqual(before.revisions);
+    const changed = structuredClone(retained);
+    Object.assign((changed.terrain as V2TerrainLayer).v2NativeTerrain!, { width: 900 });
+    expect(renderScene(internGenerationProducts(retained, changed)).terrain).not.toBe(before.terrain);
   });
 });

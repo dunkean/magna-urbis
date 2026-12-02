@@ -28,7 +28,7 @@ const FULL_GENERATION_HELP: Record<StageFamily, { en: string; fr: string }> = {
   region: { en: 'Run every unfinished or stale stage, from relief through cities', fr: 'Exécuter toutes les étapes manquantes ou périmées, du relief aux villes' },
   settlements: { en: 'Run every unfinished or stale stage, including relief if needed, through cities', fr: 'Exécuter toutes les étapes manquantes ou périmées, y compris le relief si nécessaire, jusqu’aux villes' },
   cities: { en: 'Run every unfinished or stale stage through the targeted cities, including earlier stages if needed', fr: 'Exécuter toutes les étapes manquantes ou périmées jusqu’aux villes ciblées, y compris les étapes précédentes si nécessaire' },
-  map: { en: 'Run every unfinished or stale stage, from relief through cities, then redraw the map', fr: 'Exécuter toutes les étapes manquantes ou périmées, du relief aux villes, puis redessiner la carte' },
+  map: { en: 'Run every unfinished or stale stage, from relief through cities', fr: 'Exécuter toutes les étapes manquantes ou périmées, du relief aux villes' },
 };
 
 /** Label of the sidebar's main button for each family (run by runFamily). */
@@ -101,7 +101,6 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
       world: () => state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world,
       generate: (action, keys, through) => actions.generate(action, undefined, through, undefined, keys),
       targets: actions.cityTargets,
-      redraw: actions.refreshAppearance,
       progress: p => actions.log(p.label),
     });
   }

@@ -84,7 +84,7 @@ const none = () => ({});
 export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedGround',
   glsl: PAINTED_STROKES.declarations + groundGlsl,
-  requires: ['paintedCommon', 'landUse', 'forestCommon'],
+  requires: ['paintedCommon', 'landUse', 'forestCommon', 'crops'],
   inputs: ['height', 'coast'],
   uniforms: ({ recipe }) => PAINTED_STROKES.uniforms(recipe.params),
 };
@@ -93,7 +93,7 @@ export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   glsl: PAINTED_STAMPS.declarations + treesGlsl,
   requires: ['paintedCommon', 'landUse', 'stand', 'relief', 'rivers', 'waterSite'],
   inputs: ['forest'],
-  uniforms: ({ recipe }) => PAINTED_STAMPS.uniforms(recipe.params),
+  uniforms: ({ recipe, modelledTrees }) => ({ ...PAINTED_STAMPS.uniforms(recipe.params), uPaintModelledTrees: Number(!!modelledTrees) }),
 };
 export const paintedCompose: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedCompose', glsl: composeGlsl, requires: ['paintedCommon', 'waterCompose'], inputs: ['height', 'coast'], uniforms: none };
 

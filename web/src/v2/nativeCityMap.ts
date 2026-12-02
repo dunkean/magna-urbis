@@ -13,7 +13,7 @@ import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { mergePlanGeometrySteps, type PlanMerge } from '../render/city/gl/mergePlan';
 import { buildingTiers, groupBuildings, type BuildingSet } from '../render/city/gl/buildingSet';
 import { localEditRegions } from './localEditRegion';
-import { nativeCitiesOf, nativeCityRecords } from './nativeProducts';
+import { nativeCitiesOf, nativeCityRecords, nativeTerrainOf } from './nativeProducts';
 import { cityGroundOf, type RustTownSnapshot } from './rustUrban';
 import { buildCityBuildingsParallel, clipCityGroundAhead, releaseCityBuildingWorkers } from '../render/cityBuildingsParallel';
 import { cityGroundFor } from '../render/cityGround';
@@ -21,6 +21,7 @@ import { activityGround, activityScene, activitySitesOf } from './activitySites'
 import type { LiveCityEnv, LiveLayer } from '../render/live/contract';
 import { createLiveCityLayer } from '../render/city/live/townLayer';
 import type { LiveCityLayer, LiveCityTowns } from '../render/city/live/contract';
+import { settlementLightsOn } from '../render/underdarkLighting';
 import { countWork } from '../render/workCount';
 import { updateYardEnclosures } from '../render/cityLotEnclosures';
 import { shapeBox, SpatialBins } from '../render/city/model/geometry';
@@ -34,7 +35,7 @@ export interface NativeCityMap {
   building(id: string): CityBuilding | undefined;
   /** The live town layer uses the compositor's shared WebGL2 context and retains
    * meshes drawn while the view moves. Undefined without towns. Disposed with this map at the latest. */
-  createLiveLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, previous?: LiveLayer): LiveLayer | undefined;
+  createLiveLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, previous?: LiveLayer): LiveCityLayer | undefined;
   dispose(): void;
 }
 interface Entry {
@@ -265,7 +266,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
   /** Both building tiers share the merged plan and its derived enclosures. */
   let volumePlan: CityScene | undefined;
   let liveBinding: LiveBinding | undefined;
-  function* liveSceneSteps(planOnly = false): Generator<void, { plan: CityScene; buildings?: BuildingSet }> {
+  function* liveSceneSteps(planOnly = false, view?: { viewport: Box; metresPerPixel: number }): Generator<void, { plan: CityScene; buildings?: BuildingSet }> {
     yield* lotEnclosureSteps();
     if (!volumePlan) {
       const plans = entries.filter(e => e.plan.layouts.length || e.plan.footprint.length || e.plan.blocks.length || e.plan.parcels.length || e.plan.streets.length || e.plan.walls.length || e.plan.activityGround?.length);
@@ -277,6 +278,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       if (liveBinding) liveBinding.planMerge = merged;
     }
     if (planOnly) return { plan: volumePlan };
+    if (view) return { plan: volumePlan, buildings: liveBuildings(view.viewport, view.metresPerPixel) };
     const parts = entries.map(entry => entry.buildings);
     if (!sameParts(parts)) liveTier = { parts, merged: groupBuildings(liveParts(parts)) };
     return { plan: volumePlan, buildings: liveTier!.merged };
@@ -340,7 +342,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       // A map made again for the same terrain (a local edit): the previous map's layer takes these towns and keeps
       // its programs and GPU data (townLayer.ts retarget). Same object: the compositor keeps it installed.
       const held = previous && liveBindings.get(previous);
-      if (held && !held.layer.disposed && held.gl === context && held.world.terrain === world.terrain) {
+      if (held && !held.layer.disposed && held.gl === context && (nativeTerrainOf(held.world) ?? held.world.terrain) === (nativeTerrainOf(world) ?? world.terrain)) {
         const rects = localEditRegions(held.world, world);
         if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: idOf(held.world), rects };
         held.world = world;
@@ -350,7 +352,13 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
         held.layer.retarget(towns);
         liveBinding = held;
       } else {
-        const layer = createLiveCityLayer(context, env, towns);
+        const layer = Object.assign(createLiveCityLayer(context, env, towns), {
+          requiresIsolation: () => {
+            const appearance = env.appearance();
+            // Canopy cut-outs and additive lamps use the town's own colour buffer.
+            return (!!env.eraseCanopy && !!appearance.composition.vegetation.procedural && appearance.city.palette !== 'painted-map') || settlementLightsOn(appearance.composition.ambience, appearance.underdark);
+          },
+        });
         liveBinding = { gl: context, world, activities, layer, owner: liveLayers };
         liveBindings.set(layer, liveBinding);
       }

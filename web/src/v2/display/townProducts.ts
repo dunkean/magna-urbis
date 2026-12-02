@@ -2,9 +2,9 @@
 import type { ExportLayers } from '../../render/exportLayers';
 import { createNativeCityMapAsync, type NativeCityMap } from '../nativeCityMap';
 import type { CityScene } from '../../render/city/model/contract';
-import { volumeTownBuildings } from '../../render/cityDrawOptions';
 import type { Town } from './contract';
 import type { MapState } from './mapState';
+import { activityScene } from '../activitySites';
 
 export class TownProducts implements Town {
   city?: NativeCityMap;
@@ -12,7 +12,9 @@ export class TownProducts implements Town {
   constructor(private readonly map: MapState) {}
 
   async cityPass(): Promise<void> {
-    const next = await createNativeCityMapAsync(this.map.world!, !this.map.planarTown && volumeTownBuildings(this.map.resolved) && this.map.resolved?.target === 'view2d', this.streetFilter);
+    // Interactive views request roof detail as they need it, so switching to another town presentation keeps the same map.
+    const world = this.map.world!;
+    const next = this.map.scene?.cities.length || activityScene(world) ? await createNativeCityMapAsync(world, !this.map.planarTown && this.map.resolved?.target === 'view2d', this.streetFilter) : undefined;
     this.city?.dispose();
     this.city = next;
   }

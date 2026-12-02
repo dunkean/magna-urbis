@@ -23,7 +23,7 @@ function stamp() {
   const date = new Date();
   return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
 }
-export function gpuWindow({ register, port, purpose, interrupted, checkInterrupted, onLeaseLost }) {
+export function gpuWindow({ register, port, purpose, interrupted, checkInterrupted, onLeaseLost, headed = false }) {
   const logWindow = (state, run, note) => appendFile(register, `${stamp()} — ${state} GPU ${purpose} ${run}${port ? `, :${port}` : ''}, RTX 4090 0x2684, cores 9–23, ${note}.\r\n`);
 
   async function acquireGpu() {
@@ -99,11 +99,14 @@ export function gpuWindow({ register, port, purpose, interrupted, checkInterrupt
     const lines = (await readFile(register, 'utf8')).split(/\r?\n/);
     const builds = [],
       gpu = new Map();
+    let activeWebBuild;
     for (const line of lines) {
       const event = line.match(/^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+— (IN PROGRESS|RELEASED) (.+)/);
       if (!event) continue;
       const [, date, state, description] = event;
       const age = Math.abs(Date.now() - new Date(date.replace(' ', 'T')).getTime());
+      // Headed timing also needs the CPU cores to itself. Web-only qualification does not take Cargo's mutex.
+      if (headed) activeWebBuild = state === 'IN PROGRESS' && age < 30 * 60_000 && /\b(?:vite|tsc|vitest)\b/i.test(description) ? line : undefined;
       const gpuKey = description
         .replace(/[^\w\s-]/g, '')
         .toLowerCase()
@@ -127,7 +130,7 @@ export function gpuWindow({ register, port, purpose, interrupted, checkInterrupt
         }
       }
     }
-    return builds[0]?.line ?? [...gpu.values()].at(-1);
+    return activeWebBuild ?? builds[0]?.line ?? [...gpu.values()].at(-1);
   }
 
   async function withWindow(run, task) {
@@ -168,7 +171,7 @@ export function gpuWindow({ register, port, purpose, interrupted, checkInterrupt
         unguard = await cargoGuard();
         checkInterrupted();
         if ((await pendingWindow()) || !(await ownsGpu(lease))) continue;
-        await logWindow('IN PROGRESS', run, 'one headless Chrome page; hold new builds until RELEASED');
+        await logWindow('IN PROGRESS', run, `one ${headed ? 'headed' : 'headless'} Chrome page; hold new builds until RELEASED`);
         registered = true;
         result = await task();
         return result;

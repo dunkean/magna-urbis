@@ -27,6 +27,7 @@ export interface GroundBakeContext<R extends MaterialRecipe = MaterialRecipeJson
   source: MaterialSource; // the world grids (materialInputs.ts)
   configuration: MaterialConfiguration; // recipe, height encoding, river and estuary segments
   heightEncoding: MaterialHeightEncoding;
+  modelledTrees?: boolean;
 }
 
 /** Uniform values: a number sets a float/int/bool, an array sets vecN or an array uniform; the baker reads the declared GLSL type. */

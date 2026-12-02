@@ -15,9 +15,7 @@ describe('Atlas display', () => {
       const appearance = resolveStyle({ style: 'atlas', composition, contours: true }, { mapStyle: 'atlas', contours: true }, { nativeCities: true }, target);
       expect(appearance.ground.contours).toBe(false);
       const map = { resolved: appearance, native: {}, world: {}, exportLayers: {} };
-      const contours = new ContourInk(map as never, () => {
-        throw new Error('Atlas must not prepare contours');
-      });
+      const contours = new ContourInk(map as never);
       expect(contours.contourLook()).toBeUndefined();
       expect(contours.paintContours({} as never, { minX: 0, minY: 0, maxX: 100, maxY: 100 }, 1)).toBe(false);
       contours.dispose();

@@ -15,6 +15,9 @@ import { waterPasses } from '../modules/water';
 const WATER = waterPasses({ look: 'read' });
 const water = (name: string): GroundPass => WATER.find(p => p.name === name)!;
 
+/** From this footprint the Painted ground contains stand tint and hedges only in both crown modes. */
+export const paintedCrownFootprint = (recipe: PaintedMapRecipe): number => 0.86 * recipe.paintedMap.paint.crownSpacing;
+
 export const PAINTED_MAP_FAMILY: GroundFamily = {
   name: 'painted-map',
   registry: GROUND_MODULES,
@@ -25,7 +28,6 @@ export const PAINTED_MAP_FAMILY: GroundFamily = {
     { name: 'painted-ground', kind: 'tile', modules: ['paintedGround'], main: PAINTED_PASS_MAINS.ground, outputs: words('pground', 2) },
     { name: 'painted-cover', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.cover, outputs: words('pcover', 1), reads: ['pground0', 'pground1'] },
     { name: 'painted-trees', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.trees, outputs: [...words('water', 2), ...words('pcrown', 1)], reads: ['pground0', 'pground1', 'pcover0'] },
-    water('water-river'),
     water('water-fresh'),
     water('water-look'),
     water('water-ice'),

@@ -9,7 +9,7 @@ void main() {
   if (b.y == 0u && beach < 0.66 && uPaintRows.z > 0.0 && mHasForestField()) {
     uint bits;
     bool clearing;
-    vec3 pixel = paintCover(at, fp, bits, clearing);
+    vec3 pixel = paintCover(at, fp, uintBitsToFloat(b.x), bits, clearing);
     words = uvec4(floatBitsToUint(pixel.x), floatBitsToUint(pixel.y), floatBitsToUint(pixel.z), bits | uint(clearing) << 18);
   }
   oPcover0 = words;

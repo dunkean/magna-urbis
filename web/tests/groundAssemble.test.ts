@@ -147,11 +147,11 @@ describe('ground assembler', () => {
     expect(slots.get('uD')?.format).toBe('rg32ui');
   });
 
-  it('reduces plain Physical from 32 named targets to 14 storage slots', () => {
+  it('reduces plain Physical from 28 named targets to 13 storage slots', () => {
     const family = GROUND_FAMILIES.find(family => family.name === 'physical')!;
     const slots = [...scratchSlots(assembleFamily(family)).values()];
-    expect(slots).toHaveLength(32);
-    expect(new Set(slots.map(({ format, index }) => `${format}:${index}`)).size).toBe(14);
+    expect(slots).toHaveLength(28);
+    expect(new Set(slots.map(({ format, index }) => `${format}:${index}`)).size).toBe(13);
   });
 
   it('splits inputs.glsl into named sections', () => {

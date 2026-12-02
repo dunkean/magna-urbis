@@ -41,6 +41,7 @@ import { drawTownFrame } from './frame';
 import { Triangulator } from './triangulator';
 import { cityGlPick } from './hostTools';
 import { SOFTWARE_GL } from '../../softwareGl';
+import { gpuContext } from '../../gpu/context';
 import { countWork } from '../../workCount';
 
 const defaultWorkers = (): number => Math.max(0, Math.min(4, ((globalThis.navigator?.hardwareConcurrency ?? 2) >> 1) - 1));
@@ -447,14 +448,24 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       colors: o.colors,
       live: o.live,
     };
-    const colorKey = o.colors ? JSON.stringify(o.colors) : '',
-      liveKey = o.live ? `live:${o.live.roadLook}:${o.live.emphasis}:${o.live.waterColor ?? ''}:${o.live.grain ? 1 : 0}:${o.live.farTown ? 1 : 0}:${o.live.night ? 1 : 0}:${o.live.cave ? 1 : 0}` : '';
-    const key =
-      JSON.stringify([o.view, lod, palette, layers, style.buildingsVisible, o.buildingStyle, refusedKey(o.refusedParcels), painted, style.blended, !!cityPaletteLook(palette).engravedPlan ? seasonKey : '', o.live?.urban, o.live?.survey, o.live?.activityGround]) + liveKey;
+    const live = o.live,
+      key = JSON.stringify([
+        o.view,
+        lod,
+        palette,
+        layers,
+        style.buildingsVisible,
+        o.buildingStyle,
+        style.diagnostic,
+        refusedKey(o.refusedParcels),
+        style.blended,
+        live && [live.roadLook, live.waterColor, live.lineWidth, live.farTown, live.night, live.urban, live.survey, live.activityGround],
+        cityPaletteLook(palette).engravedPlan ? seasonKey : '',
+      ]);
     const softStreets = !!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome),
-      sKey = `${palette}|${softStreets}|${colorKey}|${liveKey}|${roadKey}`;
+      sKey = JSON.stringify([palette, softStreets, o.colors?.road, o.colors?.roadEdge, o.colors?.track, live?.roadLook, live?.emphasis, live?.night, roadKey]);
     // Each page keeps the tables of its own buildings: no building generation in the key.
-    const bKey = `${o.view}|${palette}|${style.diagnostic}|${o.buildingStyle}|${o.roof ?? ''}|${painted}|${colorKey}|${seasonKey}|${liveKey}|${roofSunKey(o.live?.roofSun)}`;
+    const bKey = JSON.stringify([o.view, palette, style.diagnostic, o.buildingStyle, o.roof, painted, o.colors?.building, o.colors?.buildingEdge, seasonKey, live && [live.roadLook === 'rendered', live.grain, live.night, live.cave], roofSunKey(live?.roofSun)]);
     return { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey, wallPaintKey: `${palette}|${Number(!!o.live?.night)}` };
   }
   const styleStates = new WeakMap<object, Map<string, { season: string; roads: string; state: ReturnType<typeof buildStyleState> }>>();
@@ -498,7 +509,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     !!o.live && !!o.target && o.palette !== 'painted-map' && ((o.metresPerPixel * o.target.width) / Math.max(1e-6, o.viewport.maxX - o.viewport.minX) > 1.001 || !!o.groundBlend || lod === 'close' || o.view === 'roles' || !!o.refusedParcels?.size || (o.live.lineWidth ?? 0) > 1);
   function* prepareOutlines(o: CityGlDrawOptions, lod: CityLod): Generator<void, void> {
     if (!outlinesNeeded(o, lod)) return;
-    for (const pages of [plan, built]) for (const page of pages?.pages ?? []) yield* page.pack.prepareOutlines();
+    for (const pages of [plan, o.buildingsVisible === false ? undefined : built]) for (const page of pages?.pages ?? []) yield* page.pack.prepareOutlines();
   }
   const diagnosticsFor = (o: CityGlDrawOptions, lod: CityLod, layers: CityLayers): string => (o.live ? diagnosticKey(layers, lod === 'close' || lod === 'near', !!o.centersVisible, planLineWidthPx(o.live.lineWidth ?? 0.6)) : '');
   const selectionOf = (o: CityGlDrawOptions): string => (o.selectedId === undefined && o.selectedParcel === undefined ? '' : `${o.buildingStyle ?? ''}|${o.selectedId ?? ''}|${o.selectedParcel ?? ''}|${generation}|${buildingGeneration}`);
@@ -558,7 +569,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       styleKey = key;
     }
     if (sKey !== streetKey || streetPaintDirty.size || wallKey !== state.wallPaintKey) runSteps(prepareStreets(s, state, o));
-    if (built && bKey !== builtKey) {
+    if (built && style.buildingsVisible && bKey !== builtKey) {
       if (!built.has(bKey)) runSteps(prepareBuildings(built, bKey, style));
       built.table(bKey);
       builtKey = bKey;
@@ -584,7 +595,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         streetMaterialDirty.clear();
         streetMatKey = 'on';
       }
-      if (built && builtMatKey !== bKey) {
+      if (built && style.buildingsVisible && builtMatKey !== bKey) {
         for (const page of built.pages) page.pack.materials(bKey, page.geometry, p => roofMaterialTable(p.buildings, style));
         builtMatKey = bKey;
       }
@@ -675,17 +686,18 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       if (!renderer.ready) return 'scene not uploaded';
       if (o.textured && !albedoTex && !albedoFailed) return 'textured materials';
       const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod),
-        st = stateOf(o, lod);
-      if (o.textured && albedoTex && (planMatKey !== `${st.key}|true` || (built && builtMatKey !== st.bKey) || (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
+        st = stateOf(o, lod),
+        buildings = st.style.buildingsVisible ? built : undefined;
+      if (o.textured && albedoTex && (planMatKey !== `${st.key}|true` || (buildings && builtMatKey !== st.bKey) || (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
       if ((st.layers.roadSurface !== false) !== streetSurface) return 'street surface';
       if (st.key !== styleKey && !plan!.has(st.key)) return 'plan tables';
-      if (outlinesNeeded(o, lod) && [plan, built].some(pages => pages?.pages.some(p => p.pack.mesh.lines.length && !p.pack.outlines))) return 'outline strokes';
+      if (outlinesNeeded(o, lod) && [plan, buildings].some(pages => pages?.pages.some(p => p.pack.mesh.lines.length && !p.pack.outlines))) return 'outline strokes';
       if (!diagnostics.ready(scene!, diagnosticsFor(o, lod, st.layers))) return 'diagnostic geometry';
       if (selectionOf(o) !== selectionKey) return 'selection outline';
       if (!streetBeds.ready(streetLook(o))) return 'road bed pigments';
       if (st.sKey !== streetKey || streetPaintDirty.size || wallKey !== st.wallPaintKey) return 'street tables';
       if (!wallGl.ready(lod, o.dugMoats, st.layers.enclosures)) return 'moat detail';
-      if (built && st.bKey !== builtKey && !built.has(st.bKey)) return 'building tables';
+      if (buildings && st.bKey !== builtKey && !buildings.has(st.bKey)) return 'building tables';
       if (o.water !== water?.source) return 'water';
       if (yards && yards.palette !== st.palette) return 'enclosure colours';
       if (gardensOf(o, st, lod, false) === 'missing') return 'garden beds';
@@ -693,6 +705,9 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     },
     get hasWaterways() {
       return !!draws?.waterways;
+    },
+    get buildingsReady() {
+      return !!built;
     },
     get pendingUpload() {
       return !!commitPlan || !!commitBuildings;
@@ -742,7 +757,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       yield* streetBeds.prepare(streetLook(o));
       yield* prepareStreets(s, st, o);
       if (scene !== s) return;
-      const bb = built;
+      const bb = st.style.buildingsVisible ? built : undefined;
       if (bb && !bb.has(st.bKey)) {
         yield* prepareBuildings(bb, st.bKey, st.style);
         if (built !== bb) return;
@@ -1030,7 +1045,6 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         }
         return out;
       };
-      const info = gl.getExtension('WEBGL_debug_renderer_info');
       return {
         plan: fs(plan),
         buildings: fs(built),
@@ -1042,7 +1056,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         build: buildStats,
         buildingsBuild: buildingStats,
         frame: lastFrame,
-        renderer: String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+        renderer: gpuContext(gl).renderer(),
       };
     },
     dispose() {

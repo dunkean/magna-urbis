@@ -8,7 +8,7 @@
  *   result later and reads every active uniform location once, from the live layer's `work` (liveRasterizer.ts
  *   `warm`): a frame then never asks the context anything (each query waits for the graphics process).
  */
-import { GpuRasterError } from './contract';
+import { GpuRasterError, type Mat } from './contract';
 import { SHADERS, type ProgramKind } from './shaders';
 import { noteProgramDone, noteProgramStart, type DisplayProgram } from '../displayReport';
 import type { VectorCommands } from './resources';
@@ -17,6 +17,7 @@ export class Program {
   /** The uViewport this program holds (uniforms belong to the program: set again only when the target size changes). */
   viewW = -1;
   viewH = -1;
+  matrix?: Mat;
   private locations = new Map<string, WebGLUniformLocation | null>();
   /** Every active uniform location is known (`settle`): `u` never asks the context again. */
   private resolved = false;

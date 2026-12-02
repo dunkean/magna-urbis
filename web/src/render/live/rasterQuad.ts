@@ -1,17 +1,19 @@
 import { createTexture } from '../gpu/targets';
+import { gpuContext } from '../gpu/context';
 
 export interface RasterQuad {
   /** Premultiplied source-over quad; corners in clip space, (x0, y0) is the texel (0, 0). */
-  draw(texture: WebGLTexture, x0: number, y0: number, x1: number, y1: number, opacity: number): void;
+  draw(texture: WebGLTexture, x0: number, y0: number, x1: number, y1: number, opacity: number, u0?: number, v0?: number, u1?: number, v1?: number): void;
   dispose(): void;
 }
 
 const QUAD_VS = `#version 300 es
 uniform vec4 uRect;
+uniform vec4 uUv;
 out highp vec2 vUv;
 void main() {
   vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
-  vUv = c;
+  vUv = mix(uUv.xy, uUv.zw, c);
   gl_Position = vec4(mix(uRect.xy, uRect.zw, c), 0.0, 1.0);
 }`;
 const QUAD_FS = `#version 300 es
@@ -50,21 +52,20 @@ export function createRasterQuad(gl: WebGL2RenderingContext): RasterQuad | undef
     const handle = program,
       array = vao;
     const rect = gl.getUniformLocation(program, 'uRect'),
+      uv = gl.getUniformLocation(program, 'uUv'),
       alpha = gl.getUniformLocation(program, 'uOpacity');
     gl.useProgram(program);
     gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0);
     quad = {
-      draw(texture, x0, y0, x1, y1, opacity) {
+      draw(texture, x0, y0, x1, y1, opacity, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
         gl.useProgram(handle);
         gl.bindVertexArray(array);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.uniform4f(rect, x0, y0, x1, y1);
+        gl.uniform4f(uv, u0, v0, u1, v1);
         gl.uniform1f(alpha, opacity);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        gl.bindVertexArray(null);
-        gl.useProgram(null);
       },
       dispose() {
         gl.deleteProgram(handle);
@@ -101,7 +102,7 @@ export function uploadFurniture(gl: WebGL2RenderingContext, source: HTMLCanvasEl
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) return;
+    if (gl.isContextLost() || gpuContext(gl).readDebugError() !== gl.NO_ERROR) return;
     uploaded = true;
     return { texture, dispose };
   } finally {

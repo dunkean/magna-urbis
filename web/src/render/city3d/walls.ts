@@ -22,7 +22,7 @@ const ROUND_ROOFED = new Set(['curtain', 'flanked', 'concentric']);
 /** Curtains, towers, gatehouses, bastions, outworks and lean-tos of every
  * enclosure. Stone curtains carry a wall walk and merlons; palisades are a
  * timber line (on an earth bank for `gord`); thorn enclosures follow the same gate cuts. */
-export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dHeight, key = 'w', culture = '', waterColor?: string, engraved = false, stoneLook?: CityPaletteLook['stoneWall']): PlacedBuilding[] {
+export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dHeight, key = 'w', culture = '', waterColor?: string | import('../city3dMoat').MoatWaterPaint, engraved = false, stoneLook?: CityPaletteLook['stoneWall']): PlacedBuilding[] {
   const out: PlacedBuilding[] = [];
   // The ground under a point is read once per call: the water sheet of a moat and the prisms of a curtain ask for the
   // same corners again and again (each triangle its three, each piece its neighbour's).

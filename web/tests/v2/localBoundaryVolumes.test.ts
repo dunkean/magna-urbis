@@ -98,6 +98,17 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
     expect(yard).toBeDefined();
     expect(wall).toBeDefined();
     expect(stairs).toBeDefined();
+    const tread = (b: typeof stairs) => {
+      if (!('volumes' in b) || !b.volumes?.length) throw new Error('Missing stair flight mesh');
+      return b.volumes[0].roof_mesh.faces[0].material;
+    };
+    const dayPaint = active.buildings.structurePaint!()!.color(stairs.id, tread(stairs));
+    const changeSeasonAndTrees = { ...appearance, city: { trees3d: true }, composition: { ...day, effects: { ...day.effects, season: 0 } } };
+    map.settings = { ...settings, appearance: changeSeasonAndTrees };
+    begin(active);
+    expect(active.pending()).toBe(false);
+    expect(active.buildings.scene()!.buildings).toBe(initial);
+    map.settings = settings;
     map.world = world([{ ...layout, streets: [...layout.streets] }]);
     begin(active);
     const local = finish(active);
@@ -128,11 +139,8 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
     const flight = get(night, 'city3d-stairs:');
     expect(isDeepStrictEqual(flight, stairs)).toBe(false);
     expect('ground_z_m' in flight && 'ground_z_m' in stairs && flight.ground_z_m !== stairs.ground_z_m).toBe(true);
-    const tread = (b: typeof flight) => {
-      if (!('volumes' in b) || !b.volumes?.length) throw new Error('Missing stair flight mesh');
-      return b.volumes[0].roof_mesh.faces[0].material;
-    };
-    expect(tread(flight)).not.toEqual(tread(stairs));
+    expect(tread(flight)).toEqual(tread(stairs));
+    expect(active.buildings.structurePaint!()!.color(flight.id, tread(flight))).not.toEqual(dayPaint);
     expect(isDeepStrictEqual(get(night, 'yard:'), yard)).toBe(false);
   } finally {
     clock.mockRestore();

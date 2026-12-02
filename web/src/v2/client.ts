@@ -4,7 +4,7 @@ import { RenderReadiness } from '../render/renderReadiness';
 import { getLanguage } from './i18n';
 import { defaultSettings } from './settings';
 import { getDistanceUnit } from './units';
-import { internTerrain } from './terrainIntern';
+import { internGenerationProducts } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
@@ -123,7 +123,7 @@ export class StudioClient {
       if (pending.local?.key !== message.delta.key) throw new Error('Local edit result does not match its requested town.');
       return internLocalEdit(pending.local.base, message.delta);
     }
-    return internTerrain(this.world, unpackWorldPartitions(unpackWorldLanduse(message.world)));
+    return internGenerationProducts(this.world, unpackWorldPartitions(unpackWorldLanduse(message.world)));
   }
   private attachEngine(): void {
     this.engine.onmessage = ({ data: m }) => {
@@ -369,7 +369,7 @@ export class StudioClient {
       if (this.mapActive && this.world && !this.map?.redrawOnly) {
         this.mapMiniRevision = -1;
       }
-      if (this.mapActive && this.world) this.viewer.contentChanged(this.world.mapSize, true);
+      if (this.mapActive) this.viewer.invalidate();
     });
     this.viewer.setRelief(() => this.map?.relief());
     this.viewer.setWalkCollisions(() => this.map?.walkCollisions());
@@ -391,9 +391,13 @@ export class StudioClient {
     }
     // A newer show() already owns the map: never put this older one back.
     if (superseded()) return;
-    this.mapActive = true;
-    this.viewer.setDirectSource({ element: this.map.element, draw: frame => this.drawMap(frame) });
-    this.viewer.contentChanged(world.mapSize, keepView && !mapChanged);
+    const activate = !this.mapActive;
+    if (activate) {
+      this.mapActive = true;
+      this.viewer.setDirectSource({ element: this.map.element, draw: frame => this.drawMap(frame) });
+    }
+    if (activate || newWorld) this.viewer.contentChanged(world.mapSize, !activate && keepView && !mapChanged);
+    else this.viewer.invalidate();
   }
   private drawMap(frame: FrameRequest): { mini?: HTMLCanvasElement; ms: number; band: number; scale: number } {
     const started = performance.now();

@@ -25,7 +25,7 @@ class Hash {
 }
 
 class Geometry {
-  private readonly cells = new Map<string, { value: string }[]>();
+  private readonly cells = new Map<number, { value: unknown; serialized?: string }[]>();
   add(points: readonly Point[], value: unknown, margin = REACH): void {
     if (!points.length) return;
     let x0 = Infinity,
@@ -39,17 +39,17 @@ class Geometry {
       y1 = Math.max(y1, p.y);
     }
     if (![x0, y0, x1, y1].every(Number.isFinite)) return;
-    const entry = { value: JSON.stringify(value) };
+    const entry = { value };
     for (let y = Math.floor((y0 - margin) / TREES_BLOCK); y <= Math.floor((y1 + margin) / TREES_BLOCK); y++)
       for (let x = Math.floor((x0 - margin) / TREES_BLOCK); x <= Math.floor((x1 + margin) / TREES_BLOCK); x++) {
-        const key = `${x},${y}`,
+        const key = y * 65536 + x,
           cell = this.cells.get(key);
         if (cell) cell.push(entry);
         else this.cells.set(key, [entry]);
       }
   }
   key(bx: number, by: number, hash: Hash): void {
-    for (const entry of this.cells.get(`${bx},${by}`) ?? []) hash.add(entry.value);
+    for (const entry of this.cells.get(by * 65536 + bx) ?? []) hash.add((entry.serialized ??= JSON.stringify(entry.value)));
   }
 }
 
@@ -93,7 +93,7 @@ export class TreeContent {
     private readonly buildings?: TreeBuildings,
   ) {
     this.geometry = geometryOf(inputs);
-    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.season, inputs.crownSnow, inputs.climateZone, inputs.calendar, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile]);
+    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.season, inputs.crownSnow, inputs.climateZone, inputs.calendar, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.painted?.key]);
   }
   key(bx: number, by: number): string {
     const block = by * 65536 + bx,

@@ -8,12 +8,20 @@ interface ActiveUniform {
   type: number;
 }
 
+export interface GroundSampler {
+  name: string;
+  unit: number;
+  location: WebGLUniformLocation;
+  type: number;
+}
+
 export interface GroundProgram {
   handle: WebGLProgram;
   pending?: { vertex: WebGLShader; fragment: WebGLShader };
   failed?: boolean;
   uniforms: Map<string, ActiveUniform>;
   bound?: object;
+  samplers?: readonly GroundSampler[];
   warmed: Set<string>;
 }
 

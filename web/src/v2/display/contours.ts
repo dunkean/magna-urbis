@@ -6,10 +6,10 @@
  * strokes and the wait for paths still in the worker. Called by the cartography's semantic hook and by the captures,
  * which await the paths of their scale first.
  */
-import { GROUND_STYLES, mapDrawing } from '../../render/style';
+import { GROUND_STYLES } from '../../render/style';
 import { RecOnlyPath2D } from '../../render/gpu/path';
 import { RecordingCanvas, RecordingContext } from '../../render/gpu/recorder';
-import type { ContourTint, DisplayList } from '../../render/gpu/contract';
+import { ColorSlot, CONTOUR_THIN_OPACITY, type ContourTint } from '../../render/gpu/contract';
 import { createContourInk, type ContourInkSource, type OverlayInk } from '../../render/live/contourInk';
 import { terrainStyle } from '../../render/terrainStyle';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
@@ -17,10 +17,10 @@ import { effectiveTerrainSettings } from '../terrainSettings';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { contourDrawOf } from '../../render/composition';
 import type { Rect } from '../../render/tileindex';
-import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourPathsReady, paintFixedContours } from '../../render/cityContours';
+import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourPathsReady } from '../../render/cityContours';
 import { CANVAS_MAP_STROKES, mapStrokeWidth } from '../../render/strokes';
 import { countWork } from '../../render/workCount';
-import { contourRaster, contourRasterSide, contourTint, paintContourRaster, type ContourRaster } from '../../render/contourRaster';
+import { contourRaster, contourRasterSide, contourTint, paintContourRaster } from '../../render/contourRaster';
 import type { Contours } from './contract';
 import type { MapState } from './mapState';
 
@@ -82,13 +82,39 @@ function scanContourPath(d: string, point: (move: boolean, x: number, y: number,
   }
 }
 /** The GPU engine cannot record a native Path2D(string), so it gets the same lines as a RecPath2D. */
-function recordedContourPath(d: string): Path2D {
+function recordedContourPath(d: string, spacing = 0): Path2D {
   const path = new RecOnlyPath2D();
+  let x = 0,
+    y = 0,
+    endX = 0,
+    endY = 0,
+    omitted = false;
+  const end = (): void => {
+    if (omitted) path.lineTo(endX, endY);
+    omitted = false;
+  };
   scanContourPath(
     d,
-    (move, x, y) => (move ? path.moveTo(x, y) : path.lineTo(x, y)),
-    () => path.closePath(),
+    (move, px, py) => {
+      if (move) {
+        end();
+        path.moveTo(px, py);
+      } else if (spacing && (px - x) ** 2 + (py - y) ** 2 < spacing ** 2) {
+        endX = px;
+        endY = py;
+        omitted = true;
+        return;
+      } else path.lineTo(px, py);
+      x = px;
+      y = py;
+      omitted = false;
+    },
+    () => {
+      end();
+      path.closePath();
+    },
   );
+  end();
   return path;
 }
 /** The lines of a set cut by square, once per set: each line goes whole to the square of its centre and a chunk's box
@@ -139,24 +165,45 @@ const chunkPath = (chunk: ContourChunk, recording: boolean): Path2D => {
   return (chunk.path ??= new Path2D(chunk.d));
 };
 
+type ContourLevel = { paths: ContourSet; min: number; max: number; spacing?: number };
+
+function recordContourInk(levels: readonly ContourLevel[], size: number, topographic: boolean) {
+  const canvas = new RecordingCanvas(size, size);
+  const ctx = canvas.getContext('2d')! as unknown as RecordingContext;
+  const pigment = new ColorSlot();
+  const width = { contourThinW: 1, contourIndexW: 1 };
+  ctx.strokeStyle = pigment;
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const { paths, min, max, spacing } of levels)
+    for (const kind of ['thin', 'index'] as const) {
+      ctx.globalAlpha = kind === 'thin' ? CONTOUR_THIN_OPACITY : 1;
+      const widthAt = (scale: number): number => (scale >= min && scale < max ? contourWidths(width, scale, topographic)[kind] * scale : 0);
+      ctx.strokePaths(
+        contourChunks(paths, kind, size).map(chunk => (spacing ? recordedContourPath(chunk.d, spacing) : chunkPath(chunk, true))),
+        widthAt,
+      );
+    }
+  countWork('contour.record');
+  return { list: canvas.finish(), pigment, width };
+}
+
 export class ContourInk implements Contours {
   revision = 0;
   private contourWaiters = new Map<TerrainData, Set<() => void>>();
   private liveInks = new Map<WebGL2RenderingContext, OverlayInk>();
   private landform?: { revision: number; settings: MapState['settings']; size: number; look: { landform: string } | undefined };
   private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource };
-  private livePlate?: { plate: ContourRaster; list: DisplayList };
-  private readonly liveTint: ContourTint = { rgba: [0, 0, 0, 0] };
+  private liveLists = new WeakMap<ContourSet, ReturnType<typeof recordContourInk>>();
   private platePaint?: { resolved: MapState['resolved']; tint: ContourTint };
 
   createLiveInk(gl: WebGL2RenderingContext): OverlayInk | undefined {
-    if (!this.map.resolved?.ground.contours || contourDrawOf(this.map.resolved?.composition.recipe).detail !== 'fixed') {
-      this.releaseLiveInk(gl);
-      return undefined;
-    }
     let ink = this.liveInks.get(gl);
     if (!ink) {
-      ink = createContourInk(gl, () => this.liveSource());
+      ink = createContourInk(
+        gl,
+        () => this.liveSource(),
+        () => this.map.invalidate(),
+      );
       if (ink) this.liveInks.set(gl, ink);
     }
     return ink;
@@ -188,24 +235,36 @@ export class ContourInk implements Contours {
       terrain = this.map.native!,
       mode = contourDrawOf(r.composition.recipe);
     const topographic = !!GROUND_STYLES[r.composition.recipe.ground.variant].surveyContours;
-    const paths = cityContourPaths(terrain, look.landform, 0, topographic, undefined, 'fixed', mode.sparse);
-    if (cityContourPathsPending(terrain, look.landform, 0, topographic, 'fixed', mode.sparse)) {
-      this.afterContours(this.contoursReady);
+    const fixed = topographic || mode.detail === 'fixed',
+      scales = fixed ? [0] : [0.0625, 0.25, 1];
+    const sets = scales.map(scale => cityContourPaths(terrain, look.landform, scale, topographic, this.contoursReady, mode.detail, mode.sparse));
+    if (scales.some(scale => cityContourPathsPending(terrain, look.landform, scale, topographic, mode.detail, mode.sparse))) {
       return null;
     }
-    const pal = terrainStyle(r.ground.style, r.palette.colors).palette,
-      plate = contourRaster(terrain, paths, pal, topographic),
-      tint = this.tint(pal, mode.opacity).rgba;
-    this.liveTint.rgba = tint;
-    if (this.livePlate?.plate !== plate) {
-      const canvas = new RecordingCanvas(plate.worldSize, plate.worldSize);
-      paintContourRaster(canvas.getContext('2d')!, plate, this.liveTint, 0, 0, plate.worldSize, plate.worldSize);
-      this.livePlate = { plate, list: canvas.finish() };
+    const pal = terrainStyle(r.ground.style, r.palette.colors).palette;
+    const paths = sets[0];
+    let ink = this.liveLists.get(paths);
+    if (!ink) {
+      const levels: ContourLevel[] = !fixed
+        ? [
+            { paths, min: 0, max: 0.125 },
+            { paths: sets[1], min: 0.125, max: 0.5 },
+            { paths: sets[2], min: 0.5, max: Infinity },
+          ]
+        : topographic
+          ? [
+              { paths, min: 0, max: 0.3, spacing: 1.5 },
+              { paths, min: 0.3, max: 0.9, spacing: 0.5 },
+              { paths, min: 0.9, max: Infinity },
+            ]
+          : [{ paths, min: 0, max: Infinity }];
+      ink = recordContourInk(levels, terrain.width, topographic);
+      this.liveLists.set(paths, ink);
     }
-    const source: ContourInkSource = { terrain, list: this.livePlate.list };
-    if ((paths.thin || paths.index) && !mapDrawing({ name: r.palette.mapStyle }).fixedOverlayRaster) {
-      source.detail = { size: plate.worldSize, density: 1 / plate.metresPerTexel, paint: (rect, scale) => paintFixedContours(terrain, look.landform, topographic, mode.sparse, { ...rect, tint, ...contourWidths(pal, scale, topographic) }) };
-    }
+    ink.pigment.rgba.set(this.tint(pal, mode.opacity).rgba);
+    ink.width.contourThinW = pal.contourThinW ?? 1;
+    ink.width.contourIndexW = pal.contourIndexW;
+    const source: ContourInkSource = { terrain, list: ink.list };
     this.liveAppearance = { ...appearance, source };
     return source;
   }
@@ -216,14 +275,11 @@ export class ContourInk implements Contours {
   dispose(): void {
     for (const ink of this.liveInks.values()) ink.dispose();
     this.liveInks.clear();
-    this.livePlate = this.liveAppearance = undefined;
+    this.liveAppearance = undefined;
+    this.liveLists = new WeakMap();
   }
 
-  constructor(
-    private readonly map: MapState,
-    /** New paths arrived: whoever retains the contours of the overlay (its live lists) is told. */
-    private readonly onChanged: () => void,
-  ) {}
+  constructor(private readonly map: MapState) {}
 
   pending(): number {
     return cityContoursPending(this.map.native) + this.contourWaiters.size;
@@ -231,7 +287,6 @@ export class ContourInk implements Contours {
   private contoursReady = (): void => {
     if (this.map.disposed) return;
     this.revision++;
-    this.onChanged();
     this.map.invalidate();
   };
   private afterContours(ready: () => void): void {

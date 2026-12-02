@@ -132,7 +132,7 @@ void main(){vec3 N=normalize(n);vec3 gx=dFdx(grainPosition),gy=dFdy(grainPositio
   vec3 albedo=houseLayer>.5?houseSurface(base,houseLayer,N,grainPosition,houseUv):materialGrain(base,cls,N,grainPosition,fp);
   if(extra.x>.5&&extra.x<15.5&&uCave.x<.5){vec4 snow=roofSnow(extra.x,N,grainPosition,fp);albedo=mix(albedo,snow.rgb,snow.a);}
   float light=buildingLight(N);vec3 rgb=buildingNight(albedo*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp));
-  if(uRoofInkDpr>0.) rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr);
+  if(uRoofInkDpr>0.) rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr,vec3(.32),.38,vec2(1.5,4.));
   color=vec4(buildingCave(rgb,facadePosition,lit,N),1.);}`;
 const GROVE_UNIFORMS = ['matrix', 'exaggeration', 'offset', 'sectorOrigin', 'uNight', 'uCave', 'uCaveEye'] as const;
 
@@ -202,7 +202,7 @@ void main(){
     N=normalize(mat3(T*invmax,-B*invmax,N)*normalize(tn));
   }
   float light=buildingLight(N);vec3 rgb=buildingNight(base*light*baseOcclusion(n,facadePosition),facadePosition,litWindow>.5,0.);
-  if(uRoofInkDpr>0.) rgb*=1.-roofInk(roofEdge,dp1,dp2,uRoofInkDpr);
+  if(uRoofInkDpr>0.) rgb*=1.-roofInk(roofEdge,dp1,dp2,uRoofInkDpr,vec3(.32),.38,vec2(1.5,4.));
   color=vec4(buildingCave(rgb,facadePosition,litWindow>.5,N),1.);
 }`;
 /** First material layer that keeps half its contrast in the natural texture mode (roads, places; not the stone wall layer). */

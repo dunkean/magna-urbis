@@ -1,5 +1,21 @@
 import { gpuContext } from '../gpu/context';
 import { createRenderbuffer, createTexture, framebufferComplete, type Created, type TargetFailure } from '../gpu/targets';
+import type { LiveFrame } from './contract';
+import type { Rect4 } from '../view';
+
+/** Pixel bounds in framebuffer coordinates (bottom left origin). */
+export type GroupBounds = [left: number, bottom: number, right: number, top: number];
+
+export function groupBounds(frame: LiveFrame, bounds?: Rect4): GroupBounds {
+  const { width, height } = frame;
+  if (!bounds) return [0, 0, width, height];
+  const [sx, sy, tx, ty] = frame.worldToPixel;
+  const left = Math.max(0, Math.floor(bounds.minX * sx + tx));
+  const right = Math.min(width, Math.ceil(bounds.maxX * sx + tx));
+  const bottom = Math.max(0, height - Math.ceil(bounds.maxY * sy + ty));
+  const top = Math.min(height, height - Math.floor(bounds.minY * sy + ty));
+  return [left, bottom, right, top].every(Number.isFinite) ? [left, bottom, right, top] : [0, 0, width, height];
+}
 
 export interface GroupTarget {
   readonly fbo: WebGLFramebuffer;

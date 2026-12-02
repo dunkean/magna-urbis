@@ -23,9 +23,11 @@ import type { ExportLayers } from '../../render/exportLayers';
 import { mapRoadTones, setRoadGround } from '../../render/roadStyle';
 import { setMapClimateZone, setMapSeason, setMapSnowRelief, snowReliefOf } from '../../render/seasonPalette';
 import { terrainStyle } from '../../render/terrainStyle';
+import { cityBuildingAppearance } from '../../render/cityDrawOptions';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
 import { effectiveTerrainSettings } from '../terrainSettings';
-import { renderScene } from '../renderScene';
+import { renderScene, revisionOf } from '../renderScene';
+import { activityScene } from '../activitySites';
 import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { nativeCitiesOf } from '../nativeProducts';
@@ -39,6 +41,12 @@ import type { WaterProducts } from './waterProducts';
 const GROUND_PASSES: readonly PassName[] = ['terrainLook', 'water', 'frame'];
 const MAP_PASSES = PASS_ORDER.filter(name => !GROUND_PASSES.includes(name) && name !== 'city');
 
+/** Plan marks and labels can change over the currently visible roofs. */
+function townPicture(r: ResolvedAppearance): string {
+  const { layers: _layers, ...city } = r.city;
+  return JSON.stringify([r.styleId, r.quality, city, cityBuildingAppearance(r), r.ground.season, r.ground.calendar, r.ground.lighting, r.ground.layers.relief]);
+}
+
 export class AppearancePasses {
   constructor(
     private readonly map: MapState,
@@ -50,10 +58,11 @@ export class AppearancePasses {
       { ground, water, cartography, town } = this.products;
     map.request = request;
     ground.beginAppearance();
-    map.townContent++;
-    view.beginAppearanceChange();
     const previous = { world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native };
+    const holdTown = previous.world !== world || !previous.resolved || townPicture(previous.resolved) !== townPicture(r);
+    view.beginAppearanceChange(holdTown);
     try {
+      map.townContent++;
       map.settings = settings;
       map.resolved = r;
       layers = { ...(r.cartography.roads ? {} : { roads: false }), ...layers };
@@ -86,15 +95,18 @@ export class AppearancePasses {
         ambienceLook(r.composition.ambience).moonlight,
         r.composition.networks.roads.look === 'rendered' ? world.terrain : undefined,
       );
-      const effectiveKey = JSON.stringify([effective.relief, effective.refine, effective.detailNoise, effective.climate, effective.climateValues, effective.climateZone, effective.hydrology?.riverMode]);
+      const effectiveKey = JSON.stringify([effective.climate, effective.climateValues, effective.climateZone, effective.hydrology?.riverMode]);
       // The forest field grows from the generation climate (displayForest.ts): a display biome only repaints it.
       const forestKey = JSON.stringify([effective.forest, effectiveTerrainSettings(settings, world.mapSize).climateValues]);
       const worldSig = JSON.stringify([world.mapSize, world.seed, world.options.biome, getLanguage(), getDistanceUnit(), settings.naming?.mode, settings.naming?.mapLanguage, settings.naming?.script]);
       // The moats of the towns cut the streams they take in (waterProducts.ts): the water pass follows their runs only.
       const moats = nativeCitiesOf(world)
         .map(city => moatEnvelopeKey(city.layouts))
+        .filter(Boolean)
         .join('|');
-      map.input = () => ({ r, revisions: scene.revisions, layers, material: ground.materialPassKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats });
+      const activities = revisionOf(activityScene(world));
+      const cityPreview = world.stats['v2.cityOutput'] ? JSON.stringify([world.stats['v2.cityOutput'], world.stats['v2.cityOutputKeys']]) : undefined;
+      map.input = () => ({ r, revisions: scene.revisions, layers, material: ground.materialPassKey, materialWater: ground.materialWaterKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats, activities, cityPreview });
       if (r.target === 'view2d' && r.ground.style === 'minimal' && world !== previous.world) ground.warmMinimalMaterials();
       map.paper = terrainStyle(r.styleId, r.palette.colors).palette.paper;
       // What the ground shader itself lays under and around the map (setLook `background`): the live ground tiles' paper.
@@ -142,7 +154,7 @@ export class AppearancePasses {
       startVectors();
       await vectors;
       map.stats.passes = ran;
-      view.contentChanged(ran, previous);
+      view.contentChanged(previous.resolved);
     } catch (error) {
       // Restore the previous renderer state; every pass re-runs next time (a partial update must not look current).
       Object.assign(map, previous);

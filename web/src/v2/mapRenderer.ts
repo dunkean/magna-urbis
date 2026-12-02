@@ -54,7 +54,7 @@ export class MapRenderer {
     // The products tell the view what it retains of them (the events below); the view is built last, from the
     // complete set, so they reach it through `this`.
     const map = (this.map = new MapState(invalidate, { cache: new ResourceCache() }, true, () => this.view.inCompositor()));
-    const contours = new ContourInk(map, () => this.view.contoursChanged());
+    const contours = new ContourInk(map);
     const ground = new GroundProducts(map);
     const water = new WaterProducts(map, { ground });
     // The town paints the urban semantics of the cartography, which draws the names of the towns: one of the two

@@ -13,7 +13,7 @@ import type { View } from '../../render/view';
 import type { ViewFrame } from './contract';
 
 /** A view stays `moving` this long after its last change. */
-export const SETTLE_MS = 160;
+export const SETTLE_MS = 60;
 
 export const sameFrame = (frame: ViewFrame | undefined, view: View, w: number, h: number, dpr: number): boolean =>
   !!frame &&

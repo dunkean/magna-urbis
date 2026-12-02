@@ -4,8 +4,8 @@
  * the tilted view stands one sprite on every painted woods crown. Hedges stay painted on the ground (radius 1 to 1.5 m).
  *
  * Instances use the tree layer's TREE_STRIDE layout: x, y (m), ground height (m), crown radius (m) | sprite height
- * (m), brush (index + 1, negative when mirrored), turn (rad), range jitter (rad, read by the layer's distance fade) | leaf rgb,
- * 0 (not bare).
+ * (m), brush (index + 1, negative when mirrored), turn (rad), range jitter (rad, read by the layer's distance fade) |
+ * brush tint rgb, crown pigment index plus half the leaf fraction.
  *
  * Root dryness: the ground tests the trunk against the land water share and the drawn river capsules (landRootIsDry,
  * waterRiverRootIsDry); here it is the tree layer's `water` sampler, the drawn sea, lakes and river capsules, plus defined
@@ -18,6 +18,17 @@ import type { MaterialRecipe } from '../style/spec';
 import type { TreeInputs } from '../terrain3dTrees';
 
 type Paint = Extract<MaterialRecipe, { kind: 'paintedMap' }>['paintedMap']['paint'];
+export type PaintedTreePalette = { tints: Float32Array; wood: Float32Array; ink: Float32Array };
+
+function paintedTreePalette(paint: Paint): PaintedTreePalette {
+  const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
+  const luma = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const tints = paint.crowns.flatMap(own => {
+    const lightness = luma(own) / Math.max(luma(mean), 0.02);
+    return own.map((c, i) => lightness * (1 + (c / Math.max(mean[i] * lightness, 0.02) - 1) * 0.3));
+  });
+  return { tints: Float32Array.from(tints), wood: Float32Array.from(paint.wood), ink: Float32Array.from(paint.crownInk, v => v * 0.5) };
+}
 
 /** What the painted sprites read beside the tree layer's own inputs: the paint and the painted recipe's climate and seed. */
 export interface PaintedTreeSource {
@@ -62,12 +73,7 @@ function occupationAt(o: ForestOccupation | undefined, wx: number, wy: number): 
   const cell = o.width / o.n,
     tx = Math.min(Math.max(Math.floor((wx - o.x) / cell), 0), o.n - 1),
     ty = Math.min(Math.max(Math.floor((wy - o.y) / cell), 0), o.n - 1);
-  return {
-    open: ((byteBilinear(o, wx, wy, 0) * 255 - 128) * cell) / 16,
-    woods: ((byteBilinear(o, wx, wy, 1) * 255 - 128) * cell) / 16,
-    cls: o.rgba[(ty * o.n + tx) * 4 + 2],
-    clearing: byteBilinear(o, wx, wy, 3) * 255 <= 128,
-  };
+  return { open: ((byteBilinear(o, wx, wy, 0) * 255 - 128) * cell) / 16, woods: ((byteBilinear(o, wx, wy, 1) * 255 - 128) * cell) / 16, cls: o.rgba[(ty * o.n + tx) * 4 + 2], clearing: byteBilinear(o, wx, wy, 3) * 255 <= 128 };
 }
 
 /** The painted recipe's map-wide constants for placement and colour, prepared once per source. */
@@ -78,17 +84,15 @@ export class PaintedTreePlacement {
   private readonly art: readonly number[];
   private readonly broadleaf: number;
   private readonly larch: number;
-  private readonly mean: number[];
   private readonly bare = familyId('bare-winter');
   private readonly blossom = familyId('flowering-garden');
-  /** Publication stamp for treeInputsKey: a new paint, seed or climate rebuilds the blocks. */
+  /** Only placement and brush selection enter the block key. Pigments are draw uniforms. */
   readonly key: string;
-  /** The sprites' ink: the palette's crown ink at half, as on the ground (the brushes were drawn in black). */
-  readonly ink: readonly number[];
+  readonly palette: PaintedTreePalette;
 
   constructor(private readonly source: PaintedTreeSource) {
-    this.key = JSON.stringify(source);
-    this.ink = source.paint.crownInk.map(v => v * 0.5);
+    this.key = JSON.stringify([source.paint.crownSpacing, source.seed, source.climate, source.forest]);
+    this.palette = paintedTreePalette(source.paint);
     const { temperature, rainfall, date } = source.climate;
     ({ biomes: this.biomes, flowering: this.flowering } = floraClimate(temperature, rainfall, date));
     // The painted map's shared Physical recipe has no terrain (PaintedMapRecipe::prepare): the temperate year of climate.ts.
@@ -96,7 +100,6 @@ export class PaintedTreePlacement {
     this.art = year.art[0];
     this.broadleaf = year.broadleaf;
     this.larch = year.larch;
-    this.mean = [0, 1, 2].map(i => source.paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
   }
 
   /** stand.glsl forestEnvironment: (cover, foliage, needle). */
@@ -138,19 +141,6 @@ export class PaintedTreePlacement {
     return { index: t[data] + (more % t[data + 1]), turn: (fraction(more, 8) - 0.5) * 0.6, mirror: (more & 65536) !== 0, tint: [t[tint], t[tint + 1], t[tint + 2]] };
   }
 
-  /** paintedCommon.glsl paintLeafColor. */
-  private leafColor(tint: number[], color: number, foliage: number): number[] {
-    const own = this.source.paint.crowns[color],
-      luma = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2],
-      lightness = luma(own) / Math.max(luma(this.mean), 0.02),
-      wood = this.source.paint.wood;
-    return [0, 1, 2].map(i => {
-      const hue = own[i] / Math.max(this.mean[i] * lightness, 0.02);
-      const varied = tint[i] * lightness * (1 + (hue - 1) * 0.3);
-      return varied + (wood[i] - varied) * (1 - foliage) * 0.32;
-    });
-  }
-
   /** The woods stamps whose root falls in [minX, minX + side) x [minY, minY + side), as tree-layer instances (world x, y:
    * treeBlockSteps filters them by the town footprints and makes them block-local, as it does the modelled trees). */
   block(inputs: TreeInputs, minX: number, minY: number, side: number): Float32Array {
@@ -184,9 +174,9 @@ export class PaintedTreePlacement {
         const setting = cls === 3 || cls === 6 ? 1 : cls === 10 ? 2 : 0,
           radius = gap * mix(0.46, 0.72, f(16)),
           brush = this.pick(setting, needle, foliage, forestHash(cx, cy, 1, (seed + 912) >>> 0)),
-          leaf = this.leafColor(brush.tint, (h >>> 21) & 3, foliage),
+          [r, g, b] = brush.tint,
           half = radius / 2 / PAINTED_BRUSH_SCALE;
-        out.push(rx, ry, ground, radius, 2 * half, (brush.index + 1) * (brush.mirror ? -1 : 1), brush.turn, f(24) * 2 * Math.PI, leaf[0], leaf[1], leaf[2], 0);
+        out.push(rx, ry, ground, radius, 2 * half, (brush.index + 1) * (brush.mirror ? -1 : 1), brush.turn, f(24) * 2 * Math.PI, r, g, b, ((h >>> 21) & 3) + 0.5 * foliage);
       }
     return Float32Array.from(out);
   }

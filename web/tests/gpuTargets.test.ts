@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { contextBudget, contextGeneration, gpuContext } from '../src/render/gpu/context';
-import { createBuffer, createRenderbuffer, createTexture, framebufferComplete } from '../src/render/gpu/targets';
+import { checkedRun, createBuffer, createRenderbuffer, createTexture, framebufferComplete } from '../src/render/gpu/targets';
 import { deleteFence, GpuStageError, insertFence, pollFence } from '../src/render/gpu/submission';
 
 /** A WebGL2 stand-in: real constants, scripted error flags, a canvas whose `webglcontextlost` listeners can be fired. */
@@ -11,6 +11,7 @@ function mockGl(options: { errors?: number[]; nullTexture?: boolean; status?: nu
   const disjoint = [...(options.disjoint ?? [])];
   const gl = {
     NO_ERROR: 0,
+    CONTEXT_LOST_WEBGL: 0x9242,
     OUT_OF_MEMORY: 0x505,
     INVALID_OPERATION: 0x502,
     TEXTURE0: 0x84c0,
@@ -74,6 +75,30 @@ function mockGl(options: { errors?: number[]; nullTexture?: boolean; status?: nu
 const page = { owner: 'ground:page', format: 'RGBA8' as const, width: 536, height: 536, layers: 48 };
 
 describe('checked GPU storage', () => {
+  it('only reads GL errors in a production context with explicit GL debugging', () => {
+    vi.stubEnv('MODE', 'production');
+    vi.stubGlobal('location', { search: '?test=1&debug=display' });
+    try {
+      const live = mockGl({ errors: [0x502] });
+      expect(createTexture(live.gl, page).ok).toBe(true);
+      expect(checkedRun(live.gl, () => {})).toBe(live.gl.NO_ERROR);
+      expect(live.mock.getError).not.toHaveBeenCalled();
+      expect(checkedRun(live.gl, live.lose)).toBe(live.gl.CONTEXT_LOST_WEBGL);
+      const work = vi.fn();
+      expect(checkedRun(live.gl, work)).toBe(live.gl.CONTEXT_LOST_WEBGL);
+      expect(work).not.toHaveBeenCalled();
+      expect(live.mock.getError).not.toHaveBeenCalled();
+
+      vi.stubGlobal('location', { search: '?debug=display&debug=gl' });
+      const debug = mockGl({ errors: [0, 0x505] });
+      expect(checkedRun(debug.gl, () => {})).toBe(debug.gl.OUT_OF_MEMORY);
+      expect(debug.mock.getError).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('charges a created texture and returns the charge on deletion', () => {
     const { gl, mock } = mockGl();
     const made = createTexture(gl, page);
@@ -121,6 +146,20 @@ describe('checked GPU storage', () => {
     expect(createTexture(gl, page).ok).toBe(true);
     expect(gpuContext(gl).takeUnattributed()).toEqual([0x502]);
     expect(gpuContext(gl).takeUnattributed()).toEqual([]);
+  });
+
+  it('only reads renderer metadata once per live context generation', () => {
+    const { gl, mock, lose, restore } = mockGl();
+    const context = gpuContext(gl);
+    expect(context.renderer()).toBe('4096');
+    expect(context.renderer()).toBe('4096');
+    expect(mock.getParameter).toHaveBeenCalledTimes(1);
+    lose();
+    expect(context.renderer()).toBe('');
+    expect(mock.getParameter).toHaveBeenCalledTimes(1);
+    restore();
+    expect(context.renderer()).toBe('4096');
+    expect(mock.getParameter).toHaveBeenCalledTimes(2);
   });
 
   it('sizes multisampled renderbuffers and buffers, and reports an incomplete framebuffer', () => {

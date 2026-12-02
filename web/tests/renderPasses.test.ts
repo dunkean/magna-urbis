@@ -88,8 +88,10 @@ describe('render passes', () => {
     expect(materialKey({ ...parchment, colors: { forest: '#123456' } })).not.toBe(materialKey(parchment));
     expect(keysOf(parchment, revisions, { labels: false }).terrainLook).toBe(before.terrainLook);
   });
-  it('city appearance re-runs the city pass only', async () => {
-    expect(await reruns(v2, { ...v2, city: { palette: 'ink' } })).toEqual(['city']);
+  it('retains the city map across changes to its paint and the tree control', async () => {
+    expect(await reruns(v2, { ...v2, city: { palette: 'ink', trees3d: true } })).toEqual([]);
+    expect(keysOf({ ...v2, composition: presetComposition('painted-map') }).city).toBe(keysOf(v2).city);
+    expect(keysOf(v2, { ...revisions, cities: { main: 7 } }).city).not.toBe(keysOf(v2).city);
   });
   it('a new World with the same revisions re-runs nothing; a new terrain re-runs the terrain passes', async () => {
     expect(await reruns(v2, v2, { ...revisions })).toEqual([]);
@@ -101,6 +103,17 @@ describe('render passes', () => {
       after = keysOf(v2, { ...revisions, roads: 90 });
     expect(before.terrainLook).not.toBe(after.terrainLook);
     expect(before.city).toBe(after.city);
+  });
+  it('keeps water and the native town through placement metadata and keeps all passes through a contour toggle', () => {
+    const appearance: AppearanceInput = { style: 'parchment', composition: presetComposition('painted-map') };
+    const before = keysOf(appearance);
+    const placed = keysOf(appearance, { ...revisions, settlements: 97 });
+    expect(placed.water).toBe(before.water);
+    expect(placed.city).toBe(before.city);
+    expect(placed.semantic).toBe(before.semantic);
+    const composition = structuredClone(appearance.composition!);
+    composition.ground.contours = !composition.ground.contours;
+    expect(keysOf({ ...appearance, composition })).toEqual(before);
   });
   it('a failed pass keeps its key so it runs again', async () => {
     const state = new PassState(),

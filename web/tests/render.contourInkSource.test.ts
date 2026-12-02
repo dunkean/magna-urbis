@@ -6,20 +6,6 @@ import { effectiveTerrainSettings } from '../src/v2/terrainSettings';
 import type { MapState } from '../src/v2/display/mapState';
 
 vi.mock('../src/render/live/contourInk', () => ({ createContourInk: vi.fn() }));
-vi.mock('../src/render/contourRaster', async importOriginal => {
-  const plates = new WeakMap<object, object>();
-  return {
-    ...(await importOriginal<typeof import('../src/render/contourRaster')>()),
-    contourRaster: ({ width: worldSize }: { width: number }, paths: object) => {
-      let plate = plates.get(paths);
-      if (!plate) {
-        plate = { canvas: { width: 8192, height: 8192 }, worldSize, metresPerTexel: worldSize / 8192 };
-        plates.set(paths, plate);
-      }
-      return plate;
-    },
-  };
-});
 vi.mock('../src/render/composition', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/composition')>()), contourDrawOf: () => ({ detail: 'fixed', sparse: false, opacity: 1 }) }));
 vi.mock('../../rust/bridge/fantasyPainting', () => ({ isFantasyStyle: () => false }));
 vi.mock('../src/v2/terrainSettings', () => ({ effectiveTerrainSettings: vi.fn(() => ({ relief: 'hills' })) }));
@@ -44,7 +30,7 @@ it('does not record the nonzero-interval placeholder while the fixed terrain set
     source = read;
     return undefined;
   });
-  const contours = new ContourInk(map, vi.fn());
+  const contours = new ContourInk(map);
   contours.createLiveInk({} as WebGL2RenderingContext);
   vi.mocked(cityContourPaths).mockReturnValue({ step: 5, thin: '', index: '' });
   vi.mocked(cityContourPathsPending).mockReturnValue(true);
@@ -52,13 +38,17 @@ it('does not record the nonzero-interval placeholder while the fixed terrain set
   vi.mocked(cityContourPathsPending).mockReturnValue(false);
   vi.mocked(cityContourPaths).mockReturnValue({ step: 5, thin: 'M0.00,0.00L10.00,20.00', index: 'M20.00,30.00L40.00,50.00' });
   const retained = source()!;
-  expect(retained.list.ops).toHaveLength(1);
-  expect(retained.list.ops[0].type).toBe('sprites');
+  expect(retained.list.ops).toHaveLength(2);
+  const first = retained.list.ops[0];
+  if (first.type !== 'stroke' || first.paint.kind !== 'color') throw new Error('Expected retained contour strokes');
+  expect(first.widthAt?.(8)).toBeCloseTo(0.8);
   expect(source()!.list).toBe(retained.list);
   expect(source()).toBe(retained);
   map.resolved = { ...map.resolved!, palette: { ...map.resolved!.palette, colors: { ...map.resolved!.palette.colors, contour: '#008000' } } };
   expect(source()!.list).toBe(retained.list);
-  expect(retained.list.ops[0]).toMatchObject({ contourTint: { rgba: [0, 128 / 255, 0, 0.4] } });
+  expect(first.paint.rgba[0]).toBe(0);
+  expect(first.paint.rgba[1]).toBeCloseTo(128 / 255);
+  expect(first.paint.rgba[3]).toBeCloseTo(0.4);
   for (let i = 0; i < 20; i++) contours.contourLook();
   expect(effectiveTerrainSettings).toHaveBeenCalledTimes(1);
   map.townContent = 1;

@@ -130,6 +130,12 @@ export interface StrokeOp extends OpState {
   readonly paint: Paint;
   /** Line width in user units (the transform scales it, as in Canvas). */
   readonly width: number;
+  /** CSS-pixel width at the current scale for scale-dependent cartographic strokes. */
+  readonly widthAt?: (scale: number) => number;
+  /** Multiplier when the true width covers only part of a screen pixel. */
+  readonly opacityAt?: (scale: number) => number;
+  /** One stroke split into spatial paths for visibility, with a single coverage stencil. */
+  readonly sharedCoverage?: true;
   readonly cap: LineCap;
   readonly join: LineJoin;
   readonly miterLimit: number;
@@ -239,52 +245,24 @@ export class GpuRasterError extends Error {
 /** Counts of the last replay: draw calls, triangles, submission ms, clip rebuilds, ops; `synced`: it waited for the GPU. */
 export type ReplayStats = { drawCalls: number; triangles: number; ms: number; clips: number; ops: number; synced: boolean };
 
-/** The area prefix of a retained band (or a whole band: a snapshot), rasterized once into a texture of the live context. */
-export interface BakedPrefix {
-  readonly texture: WebGLTexture;
-  readonly width: number;
-  readonly height: number;
-  /** Recorded device pixels the texture covers (the band and its gutter): [x0, y0, x1, y1]. */
-  readonly box: readonly [number, number, number, number];
-  readonly bytes: number;
-}
-/** One band of a live replay: `baked` (if any) is drawn first as one quad, then `list` op by op, inside `scissor`
- * (device pixels of the target, y down). The layer mutates `post` and `scissor` in place between frames. */
+/** One drawing under its current projection and scissor in device pixels. */
 export interface LivePart {
   list: DisplayList;
   post: Mat;
   scissor: readonly [number, number, number, number];
-  baked?: BakedPrefix;
+  dpr?: number;
 }
 
-export interface LiveBakeOptions {
-  under?: BakedPrefix;
-  /** Prepared world symbols above the area texture and below the retained contour pass. */
-  symbols?: DisplayList;
-  samples?: number;
-  /** Retained world ink between the prefix and the list; `post` maps recorded pixels into this bake's target. */
-  between?(target: WebGLFramebuffer, width: number, height: number, post: Mat): void;
-}
+export type GeometryPreparationStep = void | 'worker';
 
 export interface LiveRasterizer {
   readonly lost: boolean;
-  /** Largest side of a baked texture in this context. */
-  readonly maxBakeSize: number;
   /** Uploads what `list` needs (geometry, stroke instances, sprite instances, textures) without drawing. */
-  prepare(list: DisplayList, post?: Mat): void;
-  /** Resumable uploads, yielding after each path or sprite batch. */
-  prepareSteps(list: DisplayList, post?: Mat): Generator<void>;
-  /** Replays `list` once into a transparent multisampled target of `list.width x list.height` recorded pixels times
-   * `density` (plus a gutter) and returns it resolved, with mipmaps. Null when the target cannot be made.
-   * `under`: an earlier bake of the same band drawn first, under the ops. `samples`: multisample count (default 4). */
-  bake(list: DisplayList, density: number, options?: LiveBakeOptions): BakedPrefix | null;
-  /** The same multisampled bake across slices; its scratch target stays private until completion or cancellation. */
-  bakeSteps(list: DisplayList, density: number, options?: LiveBakeOptions): Generator<void, BakedPrefix | null>;
-  releaseBaked(baked: BakedPrefix): void;
-  /** Drop prepared paths, images and instance buffers. Resolved bakes have their own owners. */
+  prepare(list: DisplayList): void;
+  /** Resumable uploads. A live caller that supplies a wake callback yields to the worker between packed batches. */
+  prepareSteps(list: DisplayList, wake?: () => void): Generator<GeometryPreparationStep>;
+  /** Drop prepared paths, images and instance buffers. */
   releasePreparedLists(): void;
-  /** Frees the multisampled scratch target of the bakes (a region is complete). */
-  releaseBakeScratch(): void;
   /** Draws the parts into `target` (`width` x `height` device pixels) over what is there: no colour clear. The stencil
    * of the target is used and left cleared to the clip of the last part. GL errors are read by an idle timer only and
    * thrown by the next replay. */
@@ -296,9 +274,9 @@ export interface LiveRasterizer {
   /** Triangles of the last `replayLive` by kind (fans of fills and clips, stroke instances, sprites); the same
    * object at every call. */
   liveTally(): { readonly fan: number; readonly stroke: number; readonly sprite: number; readonly late: number };
-  /** Creates what every replay and bake needs besides the data of a list: the vertex array and all the programs,
+  /** Creates what every replay needs besides the data of a list: the vertex array and all the programs,
    * compiled and linked without waiting (KHR_parallel_shader_compile; one program per call without it), their
-   * uniform locations read once. Call it from `work` until it answers true, and only then bake or replay: a frame
+   * uniform locations read once. Call it from `work` until it answers true, and only then replay: a frame
    * creates nothing. `liveTally().late` counts what a frame still had to create or upload (expected 0). */
   warm(): boolean;
   dispose(): void;

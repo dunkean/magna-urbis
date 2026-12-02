@@ -24,7 +24,6 @@ import type { WorldRelief } from './contract';
 import type { VolumeTownLook } from '../city/buildingLook';
 import { VIEW_DEPTH_MAX } from './viewDepth';
 import type { RoofMode } from '../roofMode';
-import type { CityPaletteLook } from '../style/cityPalette';
 
 export const BUILDING_BLOCK = 256;
 /** Cells of a block per side (64 m): the parts of a near block that take their own level. */
@@ -32,6 +31,7 @@ export const BLOCK_CELLS = 4;
 export const BLOCK_CELL = BUILDING_BLOCK / BLOCK_CELLS;
 
 export interface BuildingBlock {
+  readonly key: string;
   /** North-west corner (map metres, x east, y south): the origin of the block-local vertex positions. */
   readonly origin: [number, number];
   readonly buildings: Building3dVisual[];
@@ -110,10 +110,12 @@ export class BlockGrouping {
         cy = (box[1] + box[4]) / 2,
         yard = isYardMesh(building),
         origin: [number, number] = [Math.floor(cx / BUILDING_BLOCK) * BUILDING_BLOCK, Math.floor(cy / BUILDING_BLOCK) * BUILDING_BLOCK],
-        key = `${origin}${yard ? '/yard' : ''}`;
+        // Changes to a retaining wall or a moat reach must leave the neighbouring house blocks intact.
+        kind = yard ? 'yard' : (/^city3d-(wall|bridge|quay|harbour|stairs|canal|canopy|boardwalk):/.exec(building.id)?.[1] ?? 'building'),
+        key = `${origin}/${kind}`;
       let block = this.byKey.get(key);
       if (!block) {
-        this.byKey.set(key, (block = { origin, buildings: [], yard, width: 0, ground: 0, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, low: Infinity, high: -Infinity, levels: 3, cells: new Int32Array(BLOCK_CELLS * BLOCK_CELLS + 1), cellOf: [] }));
+        this.byKey.set(key, (block = { key, origin, buildings: [], yard, width: 0, ground: 0, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, low: Infinity, high: -Infinity, levels: 3, cells: new Int32Array(BLOCK_CELLS * BLOCK_CELLS + 1), cellOf: [] }));
         this.blocks.push(block);
       }
       block.buildings.push(building);
@@ -208,26 +210,15 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
     collectPalette: false,
     // Edge ink is drawn over the pans (roofInk); it does not change how the overhead plan roofs are coded.
     planRoofs: !!look,
-    roofInk: !!appearance.edges,
+    roofInk: !!slots || !!appearance.edges,
     yardStrips: true,
     snowAltitudes: altitudes,
     look,
     slots,
   };
 }
-/** What the meshes of the world view read of an appearance (with colour slots): the detail level and roof edges, the diagnostic, and the
- * season of crafted houses, whose snowed faces leave the surface atlas. Every other choice (style, colours, season of
- * other roofs, ambience, the town look) is the look table's: looks with one key share their meshes. */
-export const meshKey = (appearance: UrbanBuildingAppearance, season: string, look?: CityPaletteLook): string =>
-  JSON.stringify([
-    appearance.roof ?? '',
-    !!appearance.edges,
-    appearance.diagnostic,
-    showsCraftedHouses(appearance) ? [appearance.style, appearance.roofSnow ?? null, season] : 0,
-    ...(appearance.edges && appearance.stoneWall ? [true] : []),
-    ...(look?.roofInk?.innerWidthPx !== undefined || look?.roofInk?.outerWidthPx !== undefined ? ['roof-ink-widths'] : []),
-    ...(look?.houseInset || look?.roofFittings || look?.houseShadows ? [[look.houseInset ?? 0, !!look.roofFittings, !!look.houseShadows]] : []),
-  ]);
+/** Only boxes and crafted house details change the retained meshes. */
+export const meshKey = (appearance: UrbanBuildingAppearance): string => (appearance.roof === 'minimal' ? 'boxes' : showsCraftedHouses(appearance) ? 'crafted' : 'massing');
 
 /** The vertices of the buildings `from` to `to` of a block at a level, all groups in one array: a block of a dense town
  * is built in parts over several work slices, then copied part by part into one buffer (one draw). */

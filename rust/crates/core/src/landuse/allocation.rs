@@ -14,7 +14,6 @@ struct Source {
     at: usize,
     reach: f64,
     quota: usize,
-    main: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -44,7 +43,7 @@ fn walkable(input: &Input, wet: &[u8], i: usize) -> bool {
 
 /// One bounded wave per source group. A four-connected walk cannot slip diagonally between
 /// blocked cells. Separate waves keep nearby farmsteads from masking residential access.
-fn access_field(input: &Input, wet: &[u8], sources: &[Source], extra: f64) -> Vec<Access> {
+fn access_field(input: &Input, wet: &[u8], sources: &[Source]) -> Vec<Access> {
     if sources.is_empty() {
         return Vec::new();
     }
@@ -64,7 +63,7 @@ fn access_field(input: &Input, wet: &[u8], sources: &[Source], extra: f64) -> Ve
     }
     while let Some(i) = queue.pop_front() {
         let Access { source, steps } = access[i];
-        let limit = sources[source as usize].reach + extra;
+        let limit = sources[source as usize].reach;
         if (steps as f64 + 1.0) * input.cell > limit * SQRT_2 {
             continue;
         }
@@ -101,15 +100,8 @@ fn source_distance(
     let dy = (i / input.w).abs_diff(source.at / input.w);
     let detour = (a.steps as usize).saturating_sub(dx + dy);
     let walk = ((dx as f64).hypot(dy as f64) + detour as f64) * input.cell;
-    // The main site already has a slope-aware travel field. The local wave independently
-    // verifies reachability against the actual crossing mask.
-    let main_cost = f64::from(input.cost[i]) - f64::from(input.cost[source.at]);
-    let distance = if source.main && main_cost.is_finite() {
-        walk.max(main_cost)
-    } else {
-        walk
-    };
-    Some((owner, distance / source.reach))
+    // The working reach is in walking metres, including the detour around barriers.
+    Some((owner, walk / source.reach))
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -287,7 +279,6 @@ impl Surface<'_> {
                     at,
                     reach: working_reach(self.main_pop),
                     quota: (rural_households([self.main_pop]) * holding as f64).ceil() as usize,
-                    main: true,
                 });
             }
         }
@@ -301,7 +292,6 @@ impl Surface<'_> {
                     at: idx(q, n, n, cell),
                     reach: working_reach(pop),
                     quota: (rural_households([pop]) * holding as f64).ceil() as usize,
-                    main: false,
                 });
             }
         }
@@ -312,18 +302,13 @@ impl Surface<'_> {
                 at: idx(q, n, n, cell),
                 reach: FARM_REACH,
                 quota: holding,
-                main: false,
             })
             .collect();
-        let may_add =
-            plan["farmsteads"].as_bool() != Some(false) && households >= farms.len() as f64 + 1.0;
-        let market = access_field(
-            input,
-            self.wet,
-            &residents,
-            if may_add { FARM_REACH } else { 0.0 },
-        );
-        let farm_access = access_field(input, self.wet, &farm_sources, 0.0);
+        // Even a non-agricultural city needs farmers. The farmstead option controls
+        // preplanned farms; unused labour can still settle suitable land near a road.
+        let may_add = households >= farms.len() as f64 + 1.0;
+        let market = access_field(input, self.wet, &residents);
+        let farm_access = access_field(input, self.wet, &farm_sources);
 
         let mut by_farm = vec![Vec::new(); farm_sources.len()];
         let mut by_village = vec![Vec::new(); residents.len()];
@@ -348,15 +333,10 @@ impl Surface<'_> {
                 by_farm[j].push(Candidate::new(i, self.quality[i], d, self.road[i]));
             } else if let Some((j, d)) = local {
                 by_village[j].push(Candidate::new(i, self.quality[i], d, self.road[i]));
+            } else if may_add {
+                state[i] = 1;
             } else {
-                if may_add
-                    && self.quality[i] >= 0.42
-                    && village.is_some_and(|(j, d)| d <= 1.0 + FARM_REACH / residents[j].reach)
-                {
-                    state[i] = 1;
-                } else {
-                    unreachable += 1;
-                }
+                unreachable += 1;
             }
         }
         for (source, mut candidates) in farm_sources.iter().zip(by_farm) {
@@ -384,6 +364,8 @@ impl Surface<'_> {
             (households - (keep as f64 / holding as f64).ceil()).max(0.0) as usize;
         let max_farms = remaining_households.saturating_sub(farms.len());
         let mut remaining = cap - keep;
+        // A farm lot and track need enough adjoining ground to work after the yard is cut out.
+        let min_holding = holding.div_ceil(4);
         let mut claims = Vec::new();
         if may_add && remaining > 0 && max_farms > 0 {
             let mut candidates = BinaryHeap::from(
@@ -392,25 +374,28 @@ impl Surface<'_> {
                     .enumerate()
                     .filter(|&(i, &k)| {
                         k == 1
+                            && self.quality[i] >= 0.42
                             && input.water[i] == 0
                             && input.d_water[i] >= 40.0
                             && input.hab[i] >= 0.8
                             && self.road[i] < 1500.0
                     })
                     .map(|(i, _)| {
-                        let market =
-                            source_distance(input, &residents, &market, i).map_or(2.0, |(_, d)| d);
-                        Candidate::new(i, self.quality[i], 0.5 * market, self.road[i])
+                        let market = f64::from(self.market[i]).min(2.0 * FARM_REACH);
+                        Candidate::new(i, self.quality[i], market / (2.0 * FARM_REACH), self.road[i])
                     })
                     .collect::<Vec<_>>(),
             );
-            while remaining > 0 && claims.len() < max_farms {
+            while remaining >= min_holding && claims.len() < max_farms {
                 let Some(candidate) = candidates.pop() else {
                     break;
                 };
                 let i = candidate.index();
                 if state[i] == 1 {
                     let cells = claim(&mut state, input, self.wet, i, holding.min(remaining));
+                    if cells.len() < min_holding {
+                        continue;
+                    }
                     remaining -= cells.len();
                     claims.push((i, cells));
                 }
@@ -497,14 +482,13 @@ mod tests {
             at: 2 * n + 2,
             reach: 500.0,
             quota: 4,
-            main: false,
         };
         let bank = 2 * n + 4;
         assert_eq!(
-            access_field(&input, &wet, &[source], 0.0)[bank].source,
+            access_field(&input, &wet, &[source])[bank].source,
             NO_SOURCE
         );
         input.pass[2 * n + 3] = 3;
-        assert_eq!(access_field(&input, &wet, &[source], 0.0)[bank].steps, 2);
+        assert_eq!(access_field(&input, &wet, &[source])[bank].steps, 2);
     }
 }

@@ -836,8 +836,28 @@ function setRoadPaint(ctx: CanvasRenderingContext2D, paint: RoadPaint): void {
   else ctx.strokeStyle = paint;
 }
 
+type RoadPath = Path2D | readonly Path2D[];
+
+/** Record each spatial path once. The existing surface painter supplies the relative widths and pigments. */
+const roadStroke = (ctx: CanvasRenderingContext2D, path: RoadPath, rank: RoadRank, metres: number, reference: number, style: RoadStyle, minimumScale: number) => {
+  if (!(ctx instanceof RecordingContext) || !Array.isArray(path)) return (width: number, _detailPx = 0): void => ctx.stroke(path as Path2D);
+  const opacity = style.look === 'rendered' ? (scale: number): number => clamp(metres * scale, 0.1, 1) : undefined;
+  return (width: number, detailPx = 0): void => {
+    const ratio = width / reference;
+    ctx.strokePaths(
+      path,
+      scale => {
+        if (scale < minimumScale) return 0;
+        const pixels = lookRoadWidth(style.look, rank, metres, scale) * scale;
+        return pixels < detailPx ? 0 : ratio * pixels;
+      },
+      opacity,
+    );
+  };
+};
+
 /** One paved regional road class: verge, clean-edged bed, then markings and wear once they resolve. */
-function strokePavedRoad(ctx: CanvasRenderingContext2D, path: Path2D, rank: RoadRank, width: number, scale: number, style: RoadStyle, canopy = 0, metres = width, bed?: ColorSlot): void {
+function strokePavedRoad(ctx: CanvasRenderingContext2D, path: RoadPath, rank: RoadRank, width: number, scale: number, style: RoadStyle, canopy = 0, metres = width, bed?: ColorSlot, minimumScale = 0): void {
   const paint = bed ?? roadPaint(ctx, rank, style),
     marks = pavedMarks(rank, width, scale, style),
     snow = styleSnow(style);
@@ -851,29 +871,30 @@ function strokePavedRoad(ctx: CanvasRenderingContext2D, path: Path2D, rank: Road
     if (cover < 1) marks.strokes.length = 0;
   }
   // Asphalt stops square: a round cap as wide as the road reads as a drawn lollipop at a loose end or a change of surface.
-  const stroke = (color: RoadPaint, w: number, alpha: number, cap: CanvasLineCap = 'square'): void => {
+  const draw = roadStroke(ctx, path, rank, metres, width, style, minimumScale);
+  const stroke = (color: RoadPaint, w: number, alpha: number, cap: CanvasLineCap = 'square', detailPx = 0): void => {
     setRoadPaint(ctx, color);
     ctx.lineWidth = w;
     ctx.globalAlpha = alpha;
     ctx.lineCap = cap;
-    ctx.stroke(path);
+    draw(w, detailPx);
   };
   ctx.lineJoin = 'round';
   if (marks.verge) {
     const rendered = style.look === 'rendered' && !snow && !style.night;
-    stroke(rendered ? roadVergePaint(ctx) : marks.verge.color, width + marks.verge.extra, marks.verge.alpha * (rendered ? 1.6 : 1));
-    if (rendered) stroke(paint, width + 0.45 * marks.verge.extra, 0.24 * marks.bed);
+    stroke(rendered ? roadVergePaint(ctx) : marks.verge.color, width + marks.verge.extra, marks.verge.alpha * (rendered ? 1.6 : 1), 'square', 3);
+    if (rendered) stroke(paint, width + 0.45 * marks.verge.extra, 0.24 * marks.bed, 'square', 3);
   }
   stroke(paint, width, marks.bed);
   // A quiet road under snow: two wheel ruts down to the surface.
   if (snow && rank !== 'major' && width * scale >= 4) {
-    stroke('rgb(130,151,170)', width * 0.66, 0.34 * Number(snow));
-    stroke(paint, width * 0.3, marks.bed);
+    stroke('rgb(130,151,170)', width * 0.66, 0.34 * Number(snow), 'square', 4);
+    stroke(paint, width * 0.3, marks.bed, 'square', 4);
   }
-  for (const s of marks.strokes) stroke(s.paint ?? paint, s.width, s.alpha, s.cap);
+  for (const s of marks.strokes) stroke(s.paint ?? paint, s.width, s.alpha, s.cap, 7);
   if (marks.grain) {
     const grain = roadGrain(ctx);
-    if (grain) stroke(grain, width, marks.grain);
+    if (grain) stroke(grain, width, marks.grain, 'square', 7);
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
@@ -883,7 +904,8 @@ function strokePavedRoad(ctx: CanvasRenderingContext2D, path: Path2D, rank: Road
 /** One natural road class: shoulder, bed with an uneven edge, wear, and wheel ruts on earth tracks up close. `canopy`
  * (0 open … 1 closed, canopyRuns): under closed woods the way is a fainter continuous trace, the gap in the crowns.
  * Earth beds end butt: the runs of one way meet end to end, and round caps would bead at every change of level. */
-export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: Path2D, rank: RoadRank, width: number, scale: number, style: RoadStyle, canopy = 0, metres = width, bed?: ColorSlot): void {
+export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: RoadPath, rank: RoadRank, width: number, scale: number, style: RoadStyle, canopy = 0, metres = width, bed?: ColorSlot, minimumScale = 0): void {
+  const draw = roadStroke(ctx, path, rank, metres, width, style, minimumScale);
   if (style.simple && style.look === 'rendered') {
     const paint = bed ?? roadPaint(ctx, rank, style);
     const alpha = Math.min(1, RENDERED_BED[rank] * emphasisAlpha(style.emphasis)) * roadCanopyOpacity(rank, canopy) * clamp(metres / width, 0.1, 1);
@@ -895,18 +917,18 @@ export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: Path2D, r
       setRoadPaint(ctx, !style.night && !styleSnow(style) ? roadVergePaint(ctx) : paint);
       ctx.lineWidth = width + feather;
       ctx.globalAlpha = alpha * 0.72;
-      ctx.stroke(path);
+      draw(width + feather, 1.5);
     }
     setRoadPaint(ctx, paint);
     ctx.lineWidth = width - feather;
     ctx.globalAlpha = alpha;
-    ctx.stroke(path);
+    draw(width - feather);
     ctx.globalAlpha = 1;
     ctx.lineCap = 'round';
     return;
   }
   if (pavedRank(rank, style.pavement)) {
-    strokePavedRoad(ctx, path, rank, width, scale, style, canopy, metres, bed);
+    strokePavedRoad(ctx, path, rank, width, scale, style, canopy, metres, bed, minimumScale);
     return;
   }
   const paint = bed ?? roadPaint(ctx, rank, style),
@@ -923,25 +945,25 @@ export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: Path2D, r
     under = roadCanopyOpacity(rank, canopy) * cover;
   marks.bed.alpha *= under;
   if (rendered && marks.shadow) marks.shadow.alpha *= cover;
-  const stroke = (color: RoadPaint, w: number, alpha: number, dash: readonly number[] = [], cap: CanvasLineCap = 'butt'): void => {
+  const stroke = (color: RoadPaint, w: number, alpha: number, dash: readonly number[] = [], cap: CanvasLineCap = 'butt', detailPx = 0): void => {
     setRoadPaint(ctx, color);
     ctx.lineWidth = w;
     ctx.globalAlpha = alpha;
     ctx.setLineDash(dash as number[]);
     ctx.lineCap = cap;
-    ctx.stroke(path);
+    draw(w, detailPx);
   };
   ctx.lineJoin = 'round';
   if (marks.shadow) {
     const verge = rendered && !snow && !style.night ? roadVergePaint(ctx) : marks.shadow.color;
     if (snow) stroke(verge, width + marks.shadow.extra * 1.8, marks.shadow.alpha * 0.35 * open);
-    stroke(verge, width + marks.shadow.extra, marks.shadow.alpha * open);
+    stroke(verge, width + marks.shadow.extra, marks.shadow.alpha * open, [], 'butt', rendered && !snow && !style.night ? 1.6 : 0);
   }
   const feather = rendered ? roadFeather(rank, width, scale) : 0;
   if (feather > 0) {
     // Nested translucent shoulders let the material beneath carry through the merge into another way.
     const broken = !snow && !style.night;
-    stroke(broken ? roadVergePaint(ctx) : paint, width + feather, marks.bed.alpha * (broken ? 0.8 : 0.2));
+    stroke(broken ? roadVergePaint(ctx) : paint, width + feather, marks.bed.alpha * (broken ? 0.8 : 0.2), [], 'butt', 1.5);
     stroke(paint, width, marks.bed.alpha * 0.24);
     stroke(paint, width - feather, marks.bed.alpha * 0.44);
     stroke(paint, width - 2 * feather, marks.bed.alpha);
@@ -949,21 +971,21 @@ export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: Path2D, r
   else {
     // A narrower continuous bed and full-width irregular runs: the edge wanders without any new geometry; on earth the grass eats further in.
     stroke(paint, width * (earthen ? 0.66 : 0.88), marks.bed.alpha);
-    stroke(paint, width, marks.bed.alpha * (earthen ? 0.72 : 1), EDGE_DASH);
+    stroke(paint, width, marks.bed.alpha * (earthen ? 0.72 : 1), EDGE_DASH, 'butt', 2.4);
   }
-  if (marks.wear) stroke(marks.wear.color, width * marks.wear.share, marks.wear.alpha * open);
+  if (marks.wear) stroke(marks.wear.color, width * marks.wear.share, marks.wear.alpha * open, [], 'butt', 2.6);
   if (marks.grain) {
     const grain = roadGrain(ctx, rendered && !snow && !style.night);
-    if (grain) stroke(grain, width - feather, marks.grain * under);
+    if (grain) stroke(grain, width - feather, marks.grain * under, [], 'butt', rendered ? 3 : 7);
   }
   if (snow && rank !== 'path' && px >= 4) {
     // A dark band with its centre restored leaves two parallel wheel ruts.
-    stroke('rgb(130,151,170)', width * 0.66, 0.38 * Number(snow));
-    stroke(paint, width * 0.3, marks.bed.alpha);
+    stroke('rgb(130,151,170)', width * 0.66, 0.38 * Number(snow), [], 'butt', 4);
+    stroke(paint, width * 0.3, marks.bed.alpha, [], 'butt', 4);
   } else if ((rendered ? rank === 'track' : earthen) && px >= 5) {
     const grass = texture('bare', style.emphasis, false, rendered),
       p = grass && pattern(ctx, grass);
-    if (p) stroke(p, width * 0.16, 0.38 * under);
+    if (p) stroke(p, width * 0.16, 0.38 * under, [], 'butt', 5);
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);

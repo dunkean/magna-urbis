@@ -1,5 +1,4 @@
-// Fresh-water stage of water/mod.rs (pass water-fresh): lake shore spline, painted inland water, river channels, banks and the
-// fresh-ice site, written as the WaterFresh words for the later water passes.
+// The ground owns lakes and their ice. Rivers are drawn from retained world geometry.
 
 float waterShoreHash(vec2 c) {
   vec2 v = fract(c * vec2(127.1, 311.7));
@@ -125,42 +124,6 @@ Fresh waterInland(vec3 paint, float alpha, LandSite s, inout Material m, float c
   return f;
 }
 
-// winter.rs channel_ice at device pixel ratio 1 (WaterInputs default): border ice grown from the banks.
-FreshIce winterChannelIce(float freeze, float bank, float fp, bool coarse) {
-  if (coarse) return FreshIce(freeze, freeze <= 0.5 ? 1.0 : 0.0, 0.0, 0.0, 0.0);
-  float reach = winterShelf(freeze) / fp, inward = bank / fp;
-  float inner = freeze < 0.97 ? 0.5 + inward - max(reach, 1.0) : 1.0;
-  return FreshIce(freeze, 1.0 - (1.0 - sm(0.35, 0.85, inner)) * min(reach, 1.0), 0.0, 0.0, 1.0 - sm(0.2, 0.9, inward - 0.5));
-}
-
-// Water::channel: exposed gravel, bank damp, the running thread and its border ice.
-Fresh waterChannel(RiverChannel ch, LandSite s, inout Material m, float crown, bool coarse) {
-  float bare = 1.0 - m.snow, fp = s.footprint;
-  if (ch.bed > 0.0) {
-    vec2 w = s.world, q = vec2(0.83 * w.x + 0.56 * w.y, -0.56 * w.x + 0.83 * w.y);
-    float bend = riverNoise(w / 38.0);
-    float wash = riverNoise(vec2(q.x / 53.0 + 1.7 * bend, q.y / 53.0 - 0.8 * bend));
-    float lens = riverNoise(vec2(q.x / 21.0 - 2.3 * wash, q.y / 9.0 + 1.6 * wash));
-    float fine = fp < 1.8 ? (riverNoise(vec2(w.x / 2.1 + 1.8 * lens, w.y / 2.1 - 2.4 * lens)) - 0.5) * (1.0 - sm(0.45, 1.8, fp)) : 0.0;
-    vec3 inkBed = waterLookBedInk(); // the look's bed ink (B)
-    vec3 bed = mix(mix(inkBed, vec3(0.66, 0.63, 0.56), 0.5), inkBed * 1.07, sm(0.19, 0.85, 0.65 * wash + 0.35 * lens) * (1.0 - 0.45 * ch.scour)) * mix(1.0, 0.47, ch.scour) + 0.055 * (wash - 0.5) + 0.048 * fine;
-    if (uWaterLookKind > 0) bed = mix(bed, uWaterLookDry.rgb, 0.5 * (1.0 - ch.bedInterior));
-    else bed.b = min(bed.b, bed.r - 0.155);
-    m.albedo = mix(m.albedo, bed, ch.bed * bare * (uWaterMap.y > 0.0 ? 1.0 : crown) * 0.72);
-  }
-  if (ch.damp > 0.0) {
-    float running = sm(0.2, 0.7, ch.dampRunning);
-    m.albedo *= 1.0 - 0.3 * ch.damp * running * crown;
-    m.albedo = mix(m.albedo, waterLookBedInk(), 0.4 * ch.damp * (1.0 - running) * bare * crown);
-  }
-  float wet = max(ch.liquid, ch.pools) * crown, freeze = uWaterLookKind == 1 ? ch.freeze : winterFreshFreeze(s.height);
-  Fresh f = Fresh(wet, 8.0, 0.0, clamp(0.255 + 0.26 * (1.0 - ch.depth) - 92.0 / 255.0, -0.18, 0.35), ch.foam, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), max(ch.bank, 0.0), ch.liquid > 0.0 ? riverFit(fp) : 0.0);
-  if (wet > 0.0 && freeze > 0.001) f.ice = winterChannelIce(freeze, ch.bank, fp, coarse);
-  return f;
-}
-
-// mod.rs apply_with_freshwater_pigment up to the fresh ice: decides sea / lake / river and runs Water::channel or Water::inland.
-// Sea pixels keep the fresh state too: the sea cover mixes in the fresh water that remains after its ice.
 WaterFresh waterFreshStage(LandSite site, Material base) {
   WaterFresh w = WaterFresh(false, false, Fresh(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), 0.0, 0.0), base.albedo, 0.0, 0.0);
   if (uWaterSwitch.x <= 0.0 || !site.inside) return w;
@@ -170,21 +133,17 @@ WaterFresh waterFreshStage(LandSite site, Material base) {
   bool coastal = uWaterSwitch.y > 0.0, painted = uWaterLakes.x > 0.0, lakes = uWaterLakes.y > 0.0, coarse = fp >= 16.0;
   vec4 paint = painted ? mLakePaint(world) : vec4(0.0);
   float alpha = paint.a;
-  RiverChannel ch = riverChannelUnpack(tRiver0(), tRiver1());
-  if (waterSeaCover(site) <= 0.0 && alpha <= 0.0 && (painted || !lakes) && ch.liquid == 0.0 && ch.bed == 0.0 && ch.damp == 0.0) return w;
+  if (waterSeaCover(site) <= 0.0 && alpha <= 0.0 && (painted || !lakes)) return w;
   w.touched = true;
-  w.channelLiquid = ch.liquid;
   bool level = site.height >= 0.0 || !coastal;
   bool hasLake = lakes && level && (!painted || alpha > 0.0);
   vec3 lake = hasLake ? waterLake(world, fp, uWaterLakes.z > 0.0) : vec3(0.0);
   if (!painted) alpha = hasLake ? clamp(lake.y + 0.5, 0.0, 1.0) : 0.0;
-  bool channel = (!hasLake || lake.x <= 0.0) && (alpha <= 0.0 || ch.liquid > 0.0);
-  w.interior = hasLake && (lake.x > 0.0 || (!painted && alpha > 0.0 && !channel));
+  w.interior = hasLake && (lake.x > 0.0 || (!painted && alpha > 0.0));
   w.lakeDistance = lake.z;
   if (!level) return w;
   Material wet = base;
-  if (channel) w.f = waterChannel(ch, site, wet, waterCrown(site), coarse);
-  else if (alpha > 0.0) w.f = waterInland(paint.rgb / max(paint.a, 1e-6), alpha, site, wet, waterCrown(site), w.interior, lake, painted, coarse, seed);
+  if (alpha > 0.0) w.f = waterInland(paint.rgb / max(paint.a, 1e-6), alpha, site, wet, waterCrown(site), w.interior, lake, painted, coarse, seed);
   w.inland = wet.albedo;
   return w;
 }

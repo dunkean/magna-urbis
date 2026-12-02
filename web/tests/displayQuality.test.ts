@@ -31,9 +31,12 @@ describe('display quality policy', () => {
   it('caps the live pixel ratio', async () => {
     vi.stubGlobal('devicePixelRatio', 3);
     const q = await quality();
-    expect(q.liveDevicePixelRatio()).toBe(3);
-    expect(q.setDisplayPixelRatioCap(1.5)).toBe(true);
-    expect(q.setDisplayPixelRatioCap(1.5)).toBe(false);
+    expect(q.liveDevicePixelRatio()).toBe(1.5);
+    expect(q.setDisplayPixelRatioCap(Infinity)).toBe(false);
+    expect(q.setDisplayPixelRatioCap(1.25)).toBe(true);
+    expect(q.setDisplayPixelRatioCap(1.25)).toBe(false);
+    expect(q.liveDevicePixelRatio()).toBe(1.25);
+    expect(q.setDisplayPixelRatioCap(Infinity)).toBe(true);
     expect(q.liveDevicePixelRatio()).toBe(1.5);
   });
 });

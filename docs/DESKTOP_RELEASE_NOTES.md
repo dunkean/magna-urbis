@@ -1,10 +1,24 @@
 ## Alpha 0.3.11
 
+- The map refines sooner after you stop panning or zooming and skips redraws of an unchanged view.
+- Map navigation skips synchronous graphics error checks during normal rendering.
+- The live map uses a shared antialiasing pass and caps the display at 1.5×. Exports keep their selected resolution.
+- The map keeps more ground detail ready for panning and zooming, fades new tiles into view, and reuses their colour between lighting changes.
+- Towns stay visible through style, season and 3D tree changes, and Painted map keeps its dark roof outlines at town scale.
+- Generation keeps the relief in place as roads and towns arrive, and houses appear at their selected detail once it is ready.
+- Map labels keep their glyphs through colour changes, and tilted views skip terrain uploads when the visible geometry stays the same.
+- Tilted views keep more road and map detail ready when you revisit a view and do less terrain shading on each frame.
+- Larger agricultural areas return, and Satellite and Painted map show clearer crop colours and smoother field edges.
+- Ground tiles stay visible through season and colour changes, reuse cached detail on zoom-out, and fill wide Parchment views evenly.
+- Roads, walls, rivers and contours stay drawn during fast pans and zooms in every map style. Cadastre stays sharp at close zoom.
+- The paper styles (Topographic, Atlas, White, Minimal, Cadastre, Parchment, Illuminated and the elevation sheets) draw their ground directly at every zoom in the top view, without waiting for ground tiles.
+- Satellite ground tiles look up tree crowns once per tile instead of once per pixel and skip crowns too small to show, so zooming refines forests faster.
 - On Windows desktop, Vulkan speeds up map shader compilation where supported. The app switches to the default graphics backend if Vulkan is unavailable.
 - V2 map styles bake their ground on the GPU with small modular shaders and draw it through a shared WebGL2 compositor. Zooming and panning refine the ground as fast as the former GPU renderer, and Satellite now shows full detail about 2 s after the first display, including on Windows browsers that use Direct3D 11. Browsers without usable WebGL2 show a simplified Canvas 2D map with a visible notice.
 - Tilted views keep shaped ground, roads and buildings aligned on GPUs with smaller texture arrays.
 - Tilted views use natural height differences for terrain shadows, softening overly deep relief shading.
 - 3D forests fill outward from the centre of the tilted view and keep their visible detail steady as nearby stands arrive.
+- Nearby 3D trees appear sooner on large maps and replace flat crowns when enabled in tilted Painted map and Satellite views.
 - Parchment and the other hatched paper styles draw their hill hatching across the whole map instead of only part of it.
 - In Satellite and Painted Satellite, houses cast shadows on the ground that follow the sun, in overhead and tilted views.
 - Parchment and Topographic contour lines stay crisp when you zoom in on the top-down map, including on high-density displays.

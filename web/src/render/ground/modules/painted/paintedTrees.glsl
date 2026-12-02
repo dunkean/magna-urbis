@@ -6,6 +6,8 @@
 // - painted-trees rebuilds only the existing stamps' brushes and lays them.
 // Rust caches one stamp per lattice cell; here each pixel rebuilds its 18 neighbouring cells, which gives the same stamps.
 
+uniform bool uPaintModelledTrees;
+
 // Cell k of the pixel's neighbourhood: 0..8 woods cells, 9..17 hedge cells, both in Rust's (dx, dy) order.
 ivec2 paintCell(vec2 at, int k) {
   float spacing = k >= 9 ? 5.2 : uPaintShape.w * 0.6;
@@ -46,14 +48,18 @@ bool paintStampAllowed(bool hedge, uint h, Occupation place, vec3 env) {
   return !(cover < 0.018 || float((h >> 24) & 255u) / 255.0 > 0.13 + 0.94 * cover);
 }
 
-// Pass painted-cover: the pixel's occupation and stand (query 18) and the existence of the 18 stamps around it (queries 0..17),
-// with one inlined copy of the occupation, stand and dry-root queries. Returns (open, woods, stand cover) and the bits.
-vec3 paintCover(vec2 at, float fp, out uint bits, out bool clearing) {
+// Pass painted-cover: the pixel's occupation and stand (query 18, first) and the existence of the stamps around it that
+// paintTrees lays at this pixel (queries 0..17: woods cells only where woods show, hedge cells only near a holding edge), with
+// one inlined copy of the occupation, stand and dry-root queries. Returns (open, woods, stand cover) and the bits.
+vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing) {
   bits = 0u;
   clearing = false;
   vec3 pixel = vec3(0.0);
-  for (int k = 0; k < 19 + uLoopZero; k++) {
+  bool woods = false, hedges = false;
+  for (int i = 0; i < 19 + uLoopZero; i++) {
+    int k = i == 0 ? 18 : i - 1;
     bool hedge = k >= 9 && k < 18;
+    if (k < 18 && (hedge ? !hedges : !woods)) continue;
     vec2 q = at;
     uint h = 0u;
     if (k < 18 && !paintRoot(paintCell(at, k), hedge, q, h)) continue;
@@ -62,6 +68,11 @@ vec3 paintCover(vec2 at, float fp, out uint bits, out bool clearing) {
     if (k == 18) {
       clearing = place.clearing;
       pixel = vec3(place.open, place.woods, env.x);
+      // paintTrees' conditions for laying woods stamps and hedges at this pixel.
+      bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
+      float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
+      hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
+      woods = !uPaintModelledTrees && !open && sm(uPaintShape.w * 0.2, uPaintShape.w * 0.86, fp) < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
     } else if (paintStampAllowed(hedge, h, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q)) bits |= 1u << k;
   }
   return pixel;
@@ -87,7 +98,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   float coarse = sm(gap * 0.2, gap * 0.86, fp);
   m.albedo = prmix(m.albedo, uPaintWood, cover * (0.25 + 0.55 * coarse));
   m.canopy = cover * coarse * 0.75;
-  bool woods = !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
+  bool woods = !uPaintModelledTrees && !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
   float north[6];
   vec4 texel[6];

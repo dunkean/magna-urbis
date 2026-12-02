@@ -60,7 +60,7 @@ export function fillFans(geometry: PathGeometry): Float32Array {
   return out;
 }
 
-export function strokeSegments(geometry: PathGeometry, options: StrokeOptions): StrokeGeometry {
+export function strokeSegments(geometry: PathGeometry, options: StrokeOptions, paintTriangles = true): StrokeGeometry {
   const segments = new Floats(),
     discs = new Floats(),
     joins = new Floats(),
@@ -113,6 +113,9 @@ export function strokeSegments(geometry: PathGeometry, options: StrokeOptions): 
         vy = (p[c + 1] - p[b + 1]) / l2;
       const turn = ux * vy - uy * vx;
       if (Math.abs(turn) < 1e-7) continue;
+      // The GPU extrudes joins at the current pixel width. Explicit triangles are only needed by CPU callers.
+      joins.push(p[a], p[a + 1], p[b], p[b + 1], p[c], p[c + 1], along, options.join === 'miter' ? 2 : 1);
+      if (!paintTriangles) continue;
       const side = turn > 0 ? -1 : 1,
         nx = -uy * side,
         ny = ux * side,
@@ -122,8 +125,6 @@ export function strokeSegments(geometry: PathGeometry, options: StrokeOptions): 
       const ox = denom > 1e-12 ? (nx + mx) / denom : 0,
         oy = denom > 1e-12 ? (ny + my) / denom : 0;
       const miter = options.join === 'miter' && denom > 1e-12 && Math.hypot(ox, oy) <= options.miterLimit;
-      // Keep adjacent points so the GPU can recompute the wedge after an anisotropic transform.
-      joins.push(p[a], p[a + 1], p[b], p[b + 1], p[c], p[c + 1], along, options.join === 'miter' ? 2 : 1);
       const x = p[b],
         y = p[b + 1],
         x1 = x + nx * hw,

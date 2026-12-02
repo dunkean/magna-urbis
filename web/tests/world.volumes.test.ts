@@ -300,7 +300,38 @@ describe('world buildings', () => {
     layer.draw(frame(gl, { ...view, pitch: 0.0001 }, heights));
     expect(layer.stats!().triangles).toBe(drawn);
     expect(vi.mocked(gl.bufferData).mock.calls.length).toBe(uploaded);
+    const close = frame(gl, { ...view, scale: 4 }, heights);
+    layer.draw(close);
+    expect(layer.presented()).toBe(false);
+    expect(layer.stats!().triangles).toBe(drawn);
+    while (layer.work!(Infinity, close));
+    layer.draw(close);
+    expect(layer.presented()).toBe(true);
+    expect(layer.stats!().triangles).toBeGreaterThan(drawn);
     layer.dispose();
+  });
+
+  it('can publish a visible LOD set larger than the eviction budget without showing partial meshes', () => {
+    const heights = relief(4000),
+      scene = town(36, heights, 48),
+      gl = mockGl();
+    const layer = createWorldBuildingsLayer(gl, { scene: () => scene, terrain: () => heights, appearance: () => ({ style: 'cartographic', diagnostic: 'none' }), topView: () => true, budgetBytes: 1, invalidate() {} });
+    const view = frame(gl, { cx: 420, cy: 420, scale: 2 }, heights);
+    let time = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => ++time);
+    try {
+      for (let slice = 0; slice < 200; slice++) {
+        layer.draw(view);
+        if (layer.presented()) break;
+        expect(layer.stats!().triangles).toBe(0);
+        layer.work!(12, view);
+      }
+      expect(layer.presented()).toBe(true);
+      expect(layer.stats!().triangles).toBeGreaterThan(0);
+    } finally {
+      clock.mockRestore();
+      layer.dispose();
+    }
   });
 
   it('leaves overhead fences to the plan and keeps a ribbon at the start of a tilt', () => {

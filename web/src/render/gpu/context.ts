@@ -1,6 +1,6 @@
 /**
  * What belongs to a WebGL2 context as a whole rather than to one of its owners: its loss generation, its byte ledger
- * (allocation.ts), its timer epoch (timerEpoch.ts), its device limits and the GL errors no owner claimed.
+ * (allocation.ts), its timer epoch (timerEpoch.ts), its device limits and optional GL error diagnostics.
  *
  * Kept per context object (a WeakMap: it dies with the context), because every owner is handed only `gl`. It holds no
  * programs, uniforms or other mutable caches: those stay with the owner that binds them.
@@ -35,6 +35,12 @@ export interface GpuContext {
   readonly timer: TimerEpoch;
   /** Device limits, read once per generation. */
   limits(): GpuLimits;
+  /** Driver name, read once after each context restoration. */
+  renderer(): string;
+  /** Error flags require an ANGLE round trip. Read them for `?debug=gl` and unit tests. */
+  readonly debugErrors: boolean;
+  readDebugError(): number;
+  drainDebugErrors(): void;
   /** A GL error found before an owner's checked operation (targets.ts): queued by someone else, reported context-wide. */
   noteUnattributed(code: number): void;
   /** The unattributed errors since the last call, oldest first (the compositor reports them as a context error). */
@@ -52,8 +58,10 @@ export function gpuContext(gl: WebGL2RenderingContext): GpuContext {
 export const contextGeneration = (gl: WebGL2RenderingContext): number => gpuContext(gl).generation;
 
 function createGpuContext(gl: WebGL2RenderingContext): GpuContext {
+  const debugErrors = import.meta.env.MODE === 'test' || (typeof location !== 'undefined' && new URLSearchParams(location.search).getAll('debug').includes('gl'));
   let generation = 0,
     limits: GpuLimits | undefined,
+    renderer: string | undefined,
     unattributed: number[] = [];
   const ledger = createAllocationLedger(FULL_CONTEXT_BYTES),
     timer = createTimerEpoch(gl);
@@ -62,14 +70,31 @@ function createGpuContext(gl: WebGL2RenderingContext): GpuContext {
     ledger.clear();
     timer.reset();
     limits = undefined;
+    renderer = undefined;
     unattributed = [];
   });
-  return {
+  const context: GpuContext = {
     get generation() {
       return generation;
     },
     ledger,
     timer,
+    renderer() {
+      if (gl.isContextLost()) return '';
+      if (renderer !== undefined) return renderer;
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      return (renderer = String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || ''));
+    },
+    debugErrors,
+    readDebugError: () => (debugErrors ? gl.getError() : gl.NO_ERROR),
+    drainDebugErrors() {
+      if (!debugErrors) return;
+      for (let i = 0; i < 8; i++) {
+        const code = context.readDebugError();
+        if (code === gl.NO_ERROR || code === gl.CONTEXT_LOST_WEBGL) break;
+        context.noteUnattributed(code);
+      }
+    },
     limits() {
       return (limits ??= {
         maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)),
@@ -88,4 +113,5 @@ function createGpuContext(gl: WebGL2RenderingContext): GpuContext {
       return taken;
     },
   };
+  return context;
 }

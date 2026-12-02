@@ -12,7 +12,9 @@ import { moatForm, moatScarp, moatSpec, moatState, moatWaterColour, type MoatFor
  * - a deck with parapets over the ditch at each bridge crossing (a causeway is undug ground, the street is drawn on it).
  * `g` is the placement height: the undug ground on which walls, bridges and quays stand; `frame` is a run on that ground
  * (moatLine.ts `runFrame`). */
-const MOAT_WATER_DEFAULT = '#6f8f98';
+export const MOAT_WATER_DEFAULT = '#6f8f98';
+export const MOAT_WATER_MATERIAL = 'city3d:water:moat:';
+export type MoatWaterPaint = (fill: import('./moatModel').MoatFill) => string;
 type Shape = { outer: Point[]; holes: Point[][] };
 type Face = (points: Vertex3[], material: string) => void;
 type Prism = (shape: Shape, bottom: (p: Point) => number, top: (p: Point) => number, side: string, cap: string | undefined, under?: boolean) => void;
@@ -54,7 +56,7 @@ export function moatMeshInputs(enclosure: Enclosure): unknown[] {
  * holds a sheet, one flat strip at one height (moatLine.ts `reachWater`), clipped to the wetted width of the dug section at
  * each station; a dry station closes the strip. `depth`: the nominal depth, for stations without engine heights.
  * `engraved`: a plan in ink keeps its wash. Returns the plan strips of the reaches that hold water. */
-export function moatWater(run: MoatRun, frame: RunFrame, form: MoatForm, depth: number, face: Face, waterColor = MOAT_WATER_DEFAULT, town: MoatState = '', engraved = false): Shape[] {
+export function moatWater(run: MoatRun, frame: RunFrame, form: MoatForm, depth: number, face: Face, waterColor: string | MoatWaterPaint = MOAT_WATER_DEFAULT, town: MoatState = '', engraved = false): Shape[] {
   const owner = quadReaches(run),
     wet: Shape[] = [];
   run.reaches.forEach((reach, ri) => {
@@ -63,7 +65,7 @@ export function moatWater(run: MoatRun, frame: RunFrame, form: MoatForm, depth: 
       mean = stations.reduce((s, k) => s + stationDepth(run, k, depth), 0) / Math.max(1, stations.length),
       z = reachWater(run, frame, reach, fill, mean);
     if (z === undefined) return;
-    const material = `city3d:water@${moatWaterColour(fill, waterColor, engraved).replace('#', '')}`,
+    const material = typeof waterColor === 'function' ? waterColor(fill) : `city3d:water@${moatWaterColour(fill, waterColor, engraved).slice(1)}`,
       spans = new Map<number, [number, number] | undefined>(),
       span = (k: number): [number, number] | undefined => {
         if (!spans.has(k)) spans.set(k, wettedSpan(form, frame, run, k, z, TERRAIN_MIN_SCARP));

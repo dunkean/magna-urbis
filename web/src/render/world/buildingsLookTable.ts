@@ -4,10 +4,9 @@
  * so another style, season or ambience fills another table on the CPU (slotLooks, a few microseconds a slot) and keeps
  * every mesh. A table grows with the slots of the levels built since, uploaded by rows: no upload per frame.
  */
-import { slotLooks, type BuildingColorSlots, type BuildingPaint } from './buildingsMesh';
+import { slotLooks, LOOK_TABLE_WIDTH, type BuildingColorSlots, type BuildingPaint } from './buildingsMesh';
+import { cityPaletteLook } from '../style/cityPalette';
 
-/** Slots per row of the texture (WORLD_BUILDING_VS reads slot & 1023, slot >> 10). */
-export const LOOK_TABLE_WIDTH = 1024;
 /** Slots filled between two looks at the clock. */
 const FILL_CHUNK = 512;
 
@@ -21,13 +20,18 @@ export class BuildingLookTable {
   private readonly reused = new Set<number>();
   private readonly dirtyRows = new Set<number>();
   texture?: WebGLTexture;
+  readonly inset: boolean;
+  private readonly width: number;
 
   constructor(
     /** The look (buildingsLayer.ts appearance key). */
     readonly key: string,
     /** Its paint, for the slots still to fill: a new look object with the same key paints the same. */
     public paint: BuildingPaint,
-  ) {}
+  ) {
+    this.inset = !!cityPaletteLook(paint.look?.frame.palette).houseInset;
+    this.width = this.inset ? LOOK_TABLE_WIDTH * 2 : LOOK_TABLE_WIDTH;
+  }
 
   invalidate(index: number): void {
     if (index < this.filled) this.reused.add(index);
@@ -36,22 +40,22 @@ export class BuildingLookTable {
   /** Fills the slots added since, until `deadline` (performance.now()); true once every slot has its paint. */
   fill(slots: BuildingColorSlots, deadline: number): boolean {
     const count = slots.length;
-    if (this.data.length < count * 4) {
+    if ((this.data.length / this.width / 4) * LOOK_TABLE_WIDTH < count) {
       const rows = Math.max(1, 2 ** Math.ceil(Math.log2(Math.ceil(count / LOOK_TABLE_WIDTH)))),
-        grown = new Float32Array(rows * LOOK_TABLE_WIDTH * 4);
-      grown.set(this.data.subarray(0, this.filled * 4));
+        grown = new Float32Array(rows * this.width * 4);
+      grown.set(this.data);
       this.data = grown;
     }
     let repainted = 0;
     for (const index of this.reused) {
-      slotLooks(slots, index, index + 1, this.paint, this.data);
+      slotLooks(slots, index, index + 1, this.paint, this.data, this.inset);
       this.reused.delete(index);
       this.dirtyRows.add(Math.floor(index / LOOK_TABLE_WIDTH));
       if (++repainted % FILL_CHUNK === 0 && performance.now() >= deadline) return false;
     }
     while (this.filled < count) {
       const to = Math.min(count, this.filled + FILL_CHUNK);
-      slotLooks(slots, this.filled, to, this.paint, this.data);
+      slotLooks(slots, this.filled, to, this.paint, this.data, this.inset);
       this.filled = to;
       if (to < count && performance.now() >= deadline) return false;
     }
@@ -60,7 +64,7 @@ export class BuildingLookTable {
 
   /** Uploads the rows filled since: the whole table when it grew. */
   upload(gl: WebGL2RenderingContext, noteSubmission?: () => void): void {
-    const rows = this.data.length / 4 / LOOK_TABLE_WIDTH;
+    const rows = this.data.length / 4 / this.width;
     if (!rows || (this.texture && this.rows === rows && this.uploaded === this.filled && !this.dirtyRows.size)) return;
     gl.activeTexture(gl.TEXTURE2);
     if (!this.texture || this.rows !== rows) {
@@ -73,15 +77,15 @@ export class BuildingLookTable {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       } else gl.bindTexture(gl.TEXTURE_2D, this.texture);
       noteSubmission?.();
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, LOOK_TABLE_WIDTH, rows, 0, gl.RGBA, gl.FLOAT, this.data);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.width, rows, 0, gl.RGBA, gl.FLOAT, this.data);
       this.rows = rows;
     } else {
       const first = Math.floor(this.uploaded / LOOK_TABLE_WIDTH),
         last = Math.ceil(this.filled / LOOK_TABLE_WIDTH);
       gl.bindTexture(gl.TEXTURE_2D, this.texture);
       noteSubmission?.();
-      if (this.uploaded < this.filled) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, first, LOOK_TABLE_WIDTH, last - first, gl.RGBA, gl.FLOAT, this.data, first * LOOK_TABLE_WIDTH * 4);
-      for (const row of this.dirtyRows) if (this.uploaded === this.filled || row < first || row >= last) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, LOOK_TABLE_WIDTH, 1, gl.RGBA, gl.FLOAT, this.data, row * LOOK_TABLE_WIDTH * 4);
+      if (this.uploaded < this.filled) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, first, this.width, last - first, gl.RGBA, gl.FLOAT, this.data, first * this.width * 4);
+      for (const row of this.dirtyRows) if (this.uploaded === this.filled || row < first || row >= last) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, this.width, 1, gl.RGBA, gl.FLOAT, this.data, row * this.width * 4);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
@@ -90,7 +94,7 @@ export class BuildingLookTable {
   }
 
   get bytes(): number {
-    return this.rows * LOOK_TABLE_WIDTH * 16;
+    return this.rows * this.width * 16;
   }
 
   /** The context is gone: the next upload makes the texture again. */

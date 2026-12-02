@@ -25,6 +25,7 @@ import {
   type Repeat,
   type Rgba,
   type SpriteTint,
+  type StrokeOp,
   type Stripe,
 } from './contract';
 import { PlainPath, RecPath2D, matFromInit, pAppend, pArcTo, pClose, pCopy, pCubic, pEllipse, pLineTo, pMoveTo, pQuad, pRect, pReset, pRoundRect, pTransform, type PathData } from './path';
@@ -829,7 +830,7 @@ export class RecordingContext {
     this.push({ type: 'fill', transform: t, alpha: s.alpha, composite: comp, clip: s.clip, paths: [path], rule, paint });
   }
 
-  private emitStroke(path: AnyPath, t: Mat, isDefault: boolean): void {
+  private emitStroke(path: AnyPath, t: Mat, isDefault: boolean, widthAt?: StrokeOp['widthAt'], sharedCoverage?: true, opacityAt?: StrokeOp['opacityAt']): void {
     const comp = this.composite();
     if (!comp) return;
     const s = this.s,
@@ -851,6 +852,9 @@ export class RecordingContext {
       l.composite === comp &&
       l.clip === s.clip &&
       l.width === s.lineWidth &&
+      l.widthAt === widthAt &&
+      l.opacityAt === opacityAt &&
+      l.sharedCoverage === sharedCoverage &&
       l.cap === s.cap &&
       l.join === s.join &&
       l.miterLimit === s.miter &&
@@ -862,7 +866,7 @@ export class RecordingContext {
       (l.paths as RecordedPath[]).push(path);
       return;
     }
-    this.push({ type: 'stroke', transform: t, alpha: s.alpha, composite: comp, clip: s.clip, paths: [path], paint, width: s.lineWidth, cap: s.cap, join: s.join, miterLimit: s.miter, dash, dashOffset: s.dashOffset });
+    this.push({ type: 'stroke', transform: t, alpha: s.alpha, composite: comp, clip: s.clip, paths: [path], paint, width: s.lineWidth, widthAt, opacityAt, sharedCoverage, cap: s.cap, join: s.join, miterLimit: s.miter, dash, dashOffset: s.dashOffset });
   }
 
   fill(a?: Path2D | CanvasFillRule, b?: CanvasFillRule): void {
@@ -894,26 +898,38 @@ export class RecordingContext {
     this.emitFill(p, this.matNow(), ruleOf(rule), false, { kind: 'stripes', rgba: base.rgba, slot: base.slot, stripe });
   }
 
-  stroke(a?: Path2D): void {
+  stroke(a?: Path2D, widthAt?: StrokeOp['widthAt']): void {
     this.nCalls++;
     if (this.reason !== undefined) return;
     if (a !== undefined) {
       const p = this.userPath(a);
-      if (p) this.emitStroke(p, this.matNow(), false);
+      if (p) this.emitStroke(p, this.matNow(), false, widthAt);
       return;
     }
     // Canvas strokes the default path with the line styles of the CTM at stroke time: express it in that space.
     const p = this.path,
       ctm = this.matNow();
     if (p.cmds.length === 0 || matEq(this.pathFrame, ctm)) {
-      this.emitStroke(p, ctm, true);
+      this.emitStroke(p, ctm, true, widthAt);
       return;
     }
     const inv = invert(ctm);
     if (!inv) return;
     const q = new PlainPath();
     pAppend(q, p, compose(inv, this.pathFrame));
-    this.emitStroke(q, ctm, false);
+    this.emitStroke(q, ctm, false, widthAt);
+  }
+
+  /** The parts of one path may be culled independently while sharing coverage. */
+  strokePaths(parts: readonly Path2D[], widthAt: NonNullable<StrokeOp['widthAt']>, opacityAt?: StrokeOp['opacityAt']): void {
+    const transform = this.matNow();
+    this.last = null;
+    for (const part of parts) {
+      this.nCalls++;
+      const path = this.userPath(part);
+      if (path) this.emitStroke(path, transform, false, widthAt, true, opacityAt);
+    }
+    this.last = null;
   }
 
   clip(a?: Path2D | CanvasFillRule, b?: CanvasFillRule): void {

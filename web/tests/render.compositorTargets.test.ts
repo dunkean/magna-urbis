@@ -7,10 +7,39 @@ import { Program } from '../src/render/gpu/program';
 import { createGpuTimer } from '../src/render/live/gpuTimer';
 import { createIsolatedGroup } from '../src/render/live/isolatedGroup';
 import { createRasterQuad } from '../src/render/live/rasterQuad';
+import { forgetLiveState, resetLiveState } from '../src/render/live/contract';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('resets just the state changed by a layer and forgets it on context loss', () => {
+  const { gl, calls } = captureContext();
+  const target = gl.createFramebuffer()!;
+  resetLiveState(gl, target, 12, 8);
+  calls.bindFramebuffer.mockClear();
+  calls.depthMask.mockClear();
+  calls.disable.mockClear();
+  resetLiveState(gl, target, 12, 8);
+  expect(calls.bindFramebuffer).not.toHaveBeenCalled();
+  expect(calls.depthMask).not.toHaveBeenCalled();
+  expect(calls.disable).not.toHaveBeenCalled();
+
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+  gl.depthMask(false);
+  gl.enable(gl.SCISSOR_TEST);
+  resetLiveState(gl, target, 12, 8);
+  expect(calls.bindFramebuffer.mock.calls).toEqual([
+    [gl.READ_FRAMEBUFFER, null],
+    [gl.FRAMEBUFFER, target],
+  ]);
+  expect(calls.depthMask.mock.calls).toEqual([[false], [true]]);
+  expect(calls.disable.mock.calls).toEqual([[gl.SCISSOR_TEST]]);
+
+  forgetLiveState(gl);
+  resetLiveState(gl, target, 12, 8);
+  expect(calls.disable).toHaveBeenCalledTimes(5);
 });
 
 it('checks real-size attachments after a smaller target and releases an incomplete candidate', () => {

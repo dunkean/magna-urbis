@@ -43,6 +43,10 @@ it('marks water compiles and uploads while leaving polls and empty lists free of
   expect(layer.contributes!(frame)).toBe(true);
   expect(layer.work!(10, frame)).toBe(false);
   expect(layer.submittedWork!()).toBe(false);
+  const zoomed = { ...frame, dpr: 2, view: { cx: 300, cy: -200, scale: 8 } };
+  expect(layer.work!(10, zoomed)).toBe(false);
+  expect(layer.ready(zoomed)).toBe(true);
+  expect(layer.submittedWork!()).toBe(false);
   layer.dispose();
 });
 

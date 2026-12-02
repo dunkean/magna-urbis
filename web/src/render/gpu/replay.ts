@@ -136,8 +136,12 @@ export abstract class ListReplayer {
     return a;
   }
   private matrices(p: Program, m: Mat): void {
-    this.gl.uniformMatrix3fv(p.u('uMatrix'), false, this.mat3(m));
-    this.gl.uniformMatrix3fv(p.u('uInverse'), false, this.mat3(inverse(m) ?? IDENTITY));
+    if (p.matrix && p.matrix.every((value, i) => value === m[i])) return;
+    p.matrix = m;
+    const forward = p.u('uMatrix'),
+      backward = p.u('uInverse');
+    if (forward) this.gl.uniformMatrix3fv(forward, false, this.mat3(m));
+    if (backward) this.gl.uniformMatrix3fv(backward, false, this.mat3(inverse(m) ?? IDENTITY));
   }
   private paint(p: Program, paint: Paint, alpha: number, m: Mat): void {
     const gl = this.gl;
@@ -324,7 +328,7 @@ export abstract class ListReplayer {
       this.reset(box);
     }
   }
-  private fills(paths: readonly RecordedPath[], rule: FillRule, m: Mat, paint: Paint, alpha: number, composite: Composite, recorded: Mat = m): void {
+  private fills(paths: readonly RecordedPath[], rule: FillRule, m: Mat, paint: Paint, alpha: number, composite: Composite, recorded: Mat): void {
     const pinned = this.resources.pinned;
     let run: RecordedPath[] = [],
       boxes: Box[] = [],
@@ -371,6 +375,7 @@ export abstract class ListReplayer {
       // destination-in affects the whole clip per path, even for disjoint or empty paths.
       if (!known && run.length && (composite === 'destination-in' || boxes.some(other => overlaps(other, b)))) breaks[i] = 1;
       if (breaks[i]) flush();
+      if (known && composite !== 'destination-in' && !overlaps(b, this.clipBox)) continue;
       run.push(paths[i]);
       if (!known) boxes.push(b);
       box = union(box, b);
@@ -378,7 +383,7 @@ export abstract class ListReplayer {
     if (!known) this.fillRuns.set(paths, breaks);
     flush();
   }
-  private strokeInstances(meshes: readonly StrokeSlices[], op: StrokeOp, m: Mat, alpha: number, deviceWidth: number, hair = false): void {
+  private strokeInstances(meshes: readonly StrokeSlices[], op: StrokeOp, m: Mat, alpha: number, deviceWidth: number, pad: number, hair: boolean): void {
     const gl = this.gl,
       p = this.program('stroke');
     this.matrices(p, m);
@@ -400,29 +405,32 @@ export abstract class ListReplayer {
     gl.uniform1f(p.u('uDashOffset'), op.dashOffset);
     // One instanced draw per run of contiguous arena slices (consecutive uploads usually are).
     const draw = (kind: 0 | 1 | 2, stride: number, sizes: readonly number[]): void => {
-      let first: Slice | null = null,
+      let buffer: WebGLBuffer | undefined,
+        first = 0,
         count = 0;
       const emit = (): void => {
-        if (!first || !count) return;
-        this.attributes(first.page.buffer, first.offset, stride, sizes);
+        if (!buffer || !count) return;
+        this.attributes(buffer, first, stride, sizes);
         gl.uniform1i(p.u('uKind'), kind);
         gl.drawArraysInstanced(kind === 2 ? gl.TRIANGLES : gl.TRIANGLE_STRIP, 0, kind === 2 ? 6 : 4, count);
         this.stats.drawCalls++;
         this.stats.triangles += count * 2;
         this.tally.stroke += count * 2;
-        first = null;
         count = 0;
+      };
+      const append = (next: WebGLBuffer, offset: number, floats: number): void => {
+        if (!count || buffer !== next || first + count * stride * 4 !== offset) {
+          emit();
+          buffer = next;
+          first = offset;
+        }
+        count += floats / stride;
       };
       for (const slices of meshes) {
         const slice = slices[kind];
         if (!slice) continue;
-        const n = slice.floats / stride;
-        if (first && first.page === slice.page && first.offset + count * stride * 4 === slice.offset) count += n;
-        else {
-          emit();
-          first = slice;
-          count = n;
-        }
+        if (!slice.ranges) append(slice.page.buffer, slice.offset, slice.floats);
+        else for (const range of slice.ranges) if (overlaps(transformedBox(range.box, m, pad), this.clipBox)) append(slice.page.buffer, slice.offset + range.first * 4, range.floats);
       }
       emit();
     };
@@ -431,12 +439,12 @@ export abstract class ListReplayer {
     draw(1, DISC_STRIDE, [4]);
     draw(2, JOIN_STRIDE, [4, 4]);
   }
-  private strokes(op: StrokeOp, m: Mat): void {
+  private strokes(op: StrokeOp, m: Mat, dpr: number): void {
     const gl = this.gl,
       pinned = this.resources.pinned,
       s = scale(m),
-      width = op.width * s;
-    if (!(op.width > 0) || !(s > 0)) {
+      width = op.widthAt ? op.widthAt(s / dpr) * dpr : op.width * s;
+    if (!(width > 0) || !(s > 0)) {
       if (op.composite === 'destination-in') this.cover([0, 0, 0, 0], m, op.paint, 0, op.composite, 'stroke');
       return;
     }
@@ -444,9 +452,9 @@ export abstract class ListReplayer {
     // blended on its own, so dense parallel lines (field strips) accumulate instead of drawing once per path.
     const hair = width < 1 && (op.composite === 'source-over' || op.composite === 'destination-out');
     const deviceWidth = hair ? 1 : Math.max(1, width),
-      alpha = op.alpha * Math.min(1, width);
-    const direct = hair || (op.composite === 'source-over' && op.paint.kind === 'color' && !op.paint.slot && op.paint.rgba[3] === 1 && alpha === 1 && op.dash.length === 0);
-    const pad = (deviceWidth * Math.max(1, op.join === 'miter' ? op.miterLimit : 1)) / 2 + 1;
+      alpha = op.alpha * Math.min(1, width) * (op.opacityAt?.(s / dpr) ?? 1);
+    const direct = hair || (op.composite === 'source-over' && op.paint.kind === 'color' && op.paint.rgba[3] === 1 && alpha === 1 && op.dash.length === 0);
+    const pad = (deviceWidth * Math.max(op.cap === 'square' ? Math.SQRT2 : 1, op.join === 'miter' ? op.miterLimit : 1)) / 2 + 1;
     // Paths with pairwise disjoint bounds stroke together (one draw per instance kind, one cover): the draw-once
     // stencil then matches per-path Canvas strokes. Opaque direct strokes always batch.
     let meshes: StrokeSlices[] = [],
@@ -461,7 +469,7 @@ export abstract class ListReplayer {
       gl.stencilOp(gl.KEEP, gl.KEEP, direct ? gl.KEEP : gl.INCR);
       gl.colorMask(direct, direct, direct, direct);
       this.blend(op.composite);
-      this.strokeInstances(meshes, op, m, alpha, deviceWidth, hair);
+      this.strokeInstances(meshes, op, m, alpha, deviceWidth, pad, hair);
       if (!direct) this.cover(box, m, op.paint, alpha, op.composite, 'stroke');
       meshes = [];
       boxes = [];
@@ -469,26 +477,27 @@ export abstract class ListReplayer {
       for (const entry of held) pinned.delete(entry);
       held.length = 0;
     };
-    const known = direct ? undefined : this.strokeRuns.get(op.paths),
-      breaks = !direct && !known ? new Uint8Array(op.paths.length) : undefined;
+    const known = direct || op.sharedCoverage ? undefined : this.strokeRuns.get(op.paths),
+      breaks = direct || op.sharedCoverage || known ? undefined : new Uint8Array(op.paths.length);
     const key = `${op.cap}/${op.join}`;
     let index = 0;
     try {
       for (const path of op.paths) {
-        const entry = this.resources.geometry(path, m, op.transform);
+        const b = transformedBox(path.bounds(), m, pad);
         // Direct strokes draw each fragment as it arrives. They need neither a coverage rectangle
         // nor overlap checks. For stencil strokes only the first replay needs the individual boxes.
         if (!direct) {
-          const b = transformedBox(entry.geometry.bbox, m, pad);
           if (known?.[index]) flush();
           else if (breaks && boxes.some(other => overlaps(other, b))) {
             breaks[index] = 1;
             flush();
           }
           if (breaks) boxes.push(b);
-          box = union(box, b);
         }
         index++;
+        if (!breaks && op.composite !== 'destination-in' && !overlaps(b, this.clipBox)) continue;
+        if (!direct) box = union(box, b);
+        const entry = this.resources.geometry(path, m, op.transform);
         const slices = this.resources.strokeSlices(entry, op, key);
         pinned.add(entry);
         held.push(entry);
@@ -608,7 +617,7 @@ export abstract class ListReplayer {
     this.resetForeignState();
   }
   /** The ops of one list under `post`, inside the scissor in force. */
-  protected replayList(list: DisplayList, post: Mat, continuing = false): void {
+  protected replayList(list: DisplayList, post: Mat, continuing = false, dpr = 1): void {
     // Each part starts from the full clip (the stencil clear of the first clip change respects the scissor).
     this.post = post;
     if (!continuing) {
@@ -623,7 +632,7 @@ export abstract class ListReplayer {
         const m = compose(post, op.transform);
         if (op.type === 'clear') this.clear(op.x, op.y, op.w, op.h, m);
         else if (op.type === 'fill') this.fills(op.paths, op.rule, m, op.paint, op.alpha, op.composite, op.transform);
-        else this.strokes(op, m);
+        else this.strokes(op, m, dpr);
       }
     }
   }

@@ -123,7 +123,6 @@ export interface MapDrawingSpec {
   plantInk?: 'monochrome' | 'twilight';
   labelInk?: { color: string; halo: string; haloOpacity: number };
   engravedVegetation?: true;
-  fixedOverlayRaster?: true;
   cavernRock?: { color: string; minerals: 'blue' | 'none' };
   singleInkFungi?: true;
 }

@@ -5,7 +5,7 @@ import { RecordingCanvas, RecordingContext } from '../src/render/gpu/recorder';
 import type { ContourTint, LiveRasterizer } from '../src/render/gpu/contract';
 import type { LiveFrame } from '../src/render/live/contract';
 
-vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn() }));
+vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn(), vectorSubmission: () => 0 }));
 
 function fixture() {
   const tint: ContourTint = { rgba: [0.4, 0.2, 0.1, 0.5] };
@@ -25,6 +25,7 @@ function fixture() {
     liveTally: () => ({ late: 0, fan: 0, stroke: 0, sprite: 2 }),
     bytes: () => 4096,
     dispose: vi.fn(),
+    releasePreparedLists: vi.fn(),
     dropContext: vi.fn(),
   } as unknown as LiveRasterizer;
   vi.mocked(createLiveRasterizer).mockReturnValue(raster);
@@ -65,19 +66,18 @@ describe('retained overlay contours', () => {
     expect(f.ink.stats()).toMatchObject({ drawCalls: 1, late: 0, bytes: 4096, strokeTriangles: 0, spriteTriangles: 2, ops: 1 });
   });
 
-  it('releases the retained image when the active look drops contours', () => {
+  it('hides contours while keeping their buffers for the next look', () => {
     const f = fixture();
     f.ink.work(1000, f.frame());
     f.source(undefined);
     f.ink.work(1000, f.frame());
     f.ink.draw(f.frame());
     expect(f.raster.replayLive).not.toHaveBeenCalled();
-    expect(f.raster.dispose).toHaveBeenCalledOnce();
-    expect(f.ink.stats().bytes).toBe(0);
+    expect(f.raster.releasePreparedLists).not.toHaveBeenCalled();
     f.source(f.initial);
     f.ink.work(1000, f.frame());
     f.ink.draw(f.frame());
-    expect(f.raster.prepareSteps).toHaveBeenCalledTimes(2);
+    expect(f.raster.prepareSteps).toHaveBeenCalledTimes(1);
     expect(vi.mocked(f.raster.replayLive).mock.lastCall![0][0].list).toBe(f.initial.list);
   });
 
@@ -96,7 +96,7 @@ describe('retained overlay contours', () => {
     expect(f.raster.prepareSteps).toHaveBeenCalledTimes(2);
     f.source({ ...f.initial, terrain: {} });
     expect(f.ink.work(1000, f.frame())).toBe(false);
-    expect(f.raster.dispose).toHaveBeenCalledOnce();
+    expect(f.raster.releasePreparedLists).toHaveBeenCalledOnce();
     expect(f.raster.prepareSteps).toHaveBeenCalledTimes(3);
   });
 });

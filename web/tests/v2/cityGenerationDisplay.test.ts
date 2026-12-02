@@ -386,7 +386,9 @@ describe('V2 city generation and display', () => {
     expect(citySiteArchetypes([placed])).toEqual({ main: 'bridge' });
     expect(citySiteArchetypes([{ ...placed, siteType: 'hilltop' }])).toEqual({ main: 'hilltop' });
     expect(townSiteArchetypes(world, 'main', { main: 'harbor' })).toEqual({ main: 'harbor' });
-    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('cityRegionalStreets(r, townRoadStreets(world))');
+    const volumes = read('../../src/v2/display/worldVolumes.ts');
+    expect(volumes).toContain('roads = townRoadStreets(world)');
+    expect(volumes).toContain('cityRegionalStreets(r, roads)');
   });
 
   it('carries manual foundations into town generation', () => {
@@ -653,7 +655,9 @@ describe('V2 city generation and display', () => {
   });
 
   it('draws stepped streets as 3D flights over a plain ground strip', () => {
-    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dStairs(layouts, heightAt, street => stairStreetColor(street, stairPaint))');
+    const source = read('../../src/v2/display/worldVolumes.ts');
+    expect(source).toContain('city3dStairs(layouts, heightAt)');
+    expect(source).toContain('stairColors(stairStreetColor(street, stairPaint))');
   });
 
   it('keeps the massing and its 3D facade windows on the shared silhouette path', () => {
@@ -1120,7 +1124,7 @@ describe('retained city environment parity', () => {
     }
   });
   it('shares grove seating and instance templates across the display passes', () => {
-    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(canopy, heightAt, crown)');
+    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(canopy, heightAt)');
     expect(read('../../src/render/cityGrove.ts')).toContain('const steps = city3dCanopySteps(canopy, heightAt, crown)');
   });
 });

@@ -24,8 +24,8 @@ export function paintStructures(c: CartographyContext, f: VectorFrame): void {
   // walls: casing + fill (stretches between gate openings), towers and gate towers
   const walls = linesOf(l => l.role === 'wall');
   const ws = U.wallScale;
-  for (const l of walls) strokeLines([l], c.ink('wall'), () => Math.max(l.width * ws + 1.4, 3 / sc), 1, [], 'butt');
-  for (const l of walls) strokeLines([l], c.ink('wallFill'), () => Math.max(0.6, l.width * ws - 1, 1.5 / sc), 1, [], 'butt');
+  strokeLines(walls, c.ink('wall'), (l, scale) => Math.max(l.width * ws + 1.4, 3 / scale), 1, [], 'butt');
+  strokeLines(walls, c.ink('wallFill'), (l, scale) => Math.max(0.6, l.width * ws - 1, 1.5 / scale), 1, [], 'butt');
   if (walls.length && lod.towers) {
     for (const name of ['towers', 'gate-towers']) {
       fillPolys(name, c.ink('wallFill'));

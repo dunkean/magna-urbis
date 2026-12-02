@@ -159,6 +159,11 @@ export class TilePyramid {
     return this.tiles.get(tileKey(tier, ix, iy))?.generation !== this.generation;
   }
 
+  /** Replacing a stale tile can use the spare layer without evicting another tile. */
+  needsRoom(tier: number, ix: number, iy: number): boolean {
+    return this.tiles.size >= this.capacity - 1 && !this.tiles.has(tileKey(tier, ix, iy));
+  }
+
   /** A frame is about to name the tiles it shows (DrapeTiles.begin). */
   begin(): void {
     this.stamp++;
@@ -222,7 +227,7 @@ export class TilePyramid {
    * is a new one, that of the least recently shown tile that is neither coarse nor shown by the last frame, which is
    * evicted. -1: none. The caller then says `baked` or `discard`. */
   spare(tier: number, ix: number, iy: number): number {
-    if (this.tiles.has(tileKey(tier, ix, iy)) || this.tiles.size < this.capacity - 1) return this.free.pop() ?? -1;
+    if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
     let victim: Tile | undefined,
       victimKey = 0;
     for (const [key, tile] of this.tiles) {
@@ -239,7 +244,7 @@ export class TilePyramid {
   }
   /** The tile was baked into `slot` (from `spare`) with the current content: it is shown from there, and the layer
    * it was shown from is free. */
-  baked(tier: number, ix: number, iy: number, slot: number, provisional = false): void {
+  baked(tier: number, ix: number, iy: number, slot: number, provisional = false): boolean {
     const key = tileKey(tier, ix, iy),
       existing = this.tiles.get(key);
     if (existing) {
@@ -249,6 +254,7 @@ export class TilePyramid {
       existing.provisional = provisional;
     } else this.tiles.set(key, { tier, ix, iy, slot, generation: this.generation, used: this.stamp, provisional });
     this.revision++;
+    return existing !== undefined;
   }
   /** The bake into `slot` (from `spare`) was given up: the layer is free again. */
   discard(slot: number): void {

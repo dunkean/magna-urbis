@@ -16,7 +16,7 @@ export interface LiveCityTowns {
   uploadOptions?: import('../gl/contract').CityGlSetOptions;
   /** Every town's plan and buildings merged as one GL scene (the GL path's plan; buildings of every town, those of the
    * native house renderer as their city volumes), in resumable steps. Run at rest, once per town content. */
-  sceneSteps(planOnly?: boolean): Generator<void, { plan: CityScene; buildings?: BuildingSet }>;
+  sceneSteps(planOnly?: boolean, view?: { viewport: Box; metresPerPixel: number }): Generator<void, { plan: CityScene; buildings?: BuildingSet }>;
   /** Merged buildings for a view when a town is prepared in tiers (more than LARGE_TOWN_BUILDINGS): the same object
    * while the tiers of that view do not change. Undefined: no tiered town. */
   buildingsFor?(viewport: Box, mpp: number): BuildingSet | undefined;
@@ -46,5 +46,6 @@ export interface LiveCityTowns {
  * holds and prepares nothing new (its map was disposed before the next one adopted it). */
 export interface LiveCityLayer extends LiveLayer {
   readonly disposed: boolean;
+  presented(): boolean;
   retarget(towns: LiveCityTowns | undefined): void;
 }

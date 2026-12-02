@@ -4,7 +4,7 @@
  * Every part of the display (v2/display/) reads the map from here. Written by:
  *   appearance.ts : `world`, `scene`, `settings`, `resolved`, `exportLayers`, `native`, the papers, `input`, `request`,
  *                   `townContent`, and `stats.passes/style/renderer/terrainBackend`;
- *   mapView.ts    : `preparing`, `townContent` (another display quality or vector engine), `stats.live`;
+ *   mapView.ts    : `preparing`, `stats.live`;
  *   the paints    : `dpr` (ExactFrame.paint, ComposedView.draw) and `stats.city` (the statistics of the last exact
  *                   town paint);
  *   the products  : `stats.gpuFallback`, `stats.cartographyUpdate`, `stats.resourcesError`, `passes.reset` (a product
@@ -53,7 +53,7 @@ export class MapState {
   input!: () => PassInput;
   /** Resource payload provider (StudioClient): fetched lazily, only when a resource diagnostic is shown. */
   resourceSource?: ResourceSource;
-  /** Bumped by every set() and quality or engine change: a town layer kept by the exact town renderer is then repainted. */
+  /** A new set() can change effective display settings edited in place. */
   townContent = 0;
   /** The hardware compositor draws town, farm and placeholder houses with its world mesh layer. */
   volumeBuildings = false;
@@ -61,6 +61,8 @@ export class MapState {
   redrawOnly = false;
   /** Bumped whenever the picture at rest is due again; a view compares it with the revision it painted. */
   paintRevision = 0;
+  /** Bumped for every presentation request from the map, including a change confined to retained GPU content. */
+  frameRevision = 0;
   /** The embed can select the Canvas path for its fast satellite button. */
   webglUnavailable = false;
   /** A top-down-only host draws the town with the shared 2D roof and cast-shadow passes. */
@@ -81,6 +83,7 @@ export class MapState {
       return;
     }
     this.paintRevision++;
+    this.frameRevision++;
     this.notify();
   }
   repaint(): void {
@@ -91,6 +94,7 @@ export class MapState {
     if (!this.disposed) this.frame();
   };
   private frame(): void {
+    this.frameRevision++;
     const only = this.redrawOnly;
     this.redrawOnly = true;
     try {

@@ -14,7 +14,7 @@ import { viewRect, type Rect4, type View } from '../view';
 import { RecordingContext, setMapInk, type MapInk } from '../gpu/recorder';
 import { CRISP_MARK } from '../gpu/contract';
 import type { LineLayer, PolyLayer } from '../scene';
-import { growRect, linePath, polyPath } from './geometry';
+import { growRect, linePath, polyPath, worldLinePaths } from './geometry';
 import type { CartographyContext, DrawMode } from './context';
 import type { CanvasLike, FrameStats } from './contract';
 import type { FrameBase, VectorFrame } from './frame';
@@ -39,7 +39,7 @@ export function drawVector(c: CartographyContext, view: View, target: CanvasLike
 }
 
 /** Same calls and draw order as a synchronous vector draw, with boundaries for the drape's idle slices. */
-export function* drawVectorSteps(c: CartographyContext, view: View, target: CanvasLike = c.canvas, mode: DrawMode = 'all', fullRect?: Rect4, retainedLand?: LandRecording, retainedRoads?: RoadRecording): Generator<void, FrameStats> {
+export function* drawVectorSteps(c: CartographyContext, view: View, target: CanvasLike = c.canvas, mode: DrawMode = 'all', fullRect?: Rect4, retainedLand?: LandRecording, retainedRoads?: RoadRecording, worldSpace = false): Generator<void, FrameStats> {
   c.syncPalette();
   const { deps, pal, S, now, cache, furrowCache, brushes } = c;
   const t0 = now();
@@ -61,8 +61,9 @@ export function* drawVectorSteps(c: CartographyContext, view: View, target: Canv
     // background (device pixels)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
-    if (deps.transparentBackground || mode === 'ground') ctx.clearRect(0, 0, target.width, target.height);
-    else {
+    if (deps.transparentBackground || mode === 'ground') {
+      if (!worldSpace) ctx.clearRect(0, 0, target.width, target.height);
+    } else {
       ctx.fillStyle = pal.paper;
       ctx.fillRect(0, 0, target.width, target.height);
     }
@@ -71,13 +72,15 @@ export function* drawVectorSteps(c: CartographyContext, view: View, target: Canv
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.setLineDash([]);
-    // everything below is clipped to the map rectangle (sea polygons etc. run past it)
+    // The retained world list already has the map rectangle as its replay scissor.
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, S, S);
-    ctx.clip();
+    if (!worldSpace) {
+      ctx.beginPath();
+      ctx.rect(0, 0, S, S);
+      ctx.clip();
+    }
 
-    const base = frameBase(c, ctx, view, mode, dpr, cssW, cssH, lod, rect, budgetRect, fs);
+    const base = frameBase(c, ctx, view, mode, dpr, cssW, cssH, lod, rect, budgetRect, fs, worldSpace);
     const roads = roadPainters(c, base),
       land = landPainters(c, base);
     // 1. terrain
@@ -189,7 +192,7 @@ function recordingTextureFrame(c: CartographyContext, f: VectorFrame, band: Rect
 }
 
 /** The view-dependent part of a frame: culling rectangles, widths, and the paths of a layer for this view. */
-function frameBase(c: CartographyContext, ctx: CanvasRenderingContext2D, view: View, mode: DrawMode, dpr: number, cssW: number, cssH: number, lod: Lod, rect: Rect4, budgetRect: Rect4, fs: FrameStats): FrameBase {
+function frameBase(c: CartographyContext, ctx: CanvasRenderingContext2D, view: View, mode: DrawMode, dpr: number, cssW: number, cssH: number, lod: Lod, rect: Rect4, budgetRect: Rect4, fs: FrameStats, worldSpace: boolean): FrameBase {
   const { cached, polyL } = c;
   const sc = view.scale,
     band = lod.band,
@@ -240,6 +243,7 @@ function frameBase(c: CartographyContext, ctx: CanvasRenderingContext2D, view: V
     return out;
   };
   const linePaths = (l: LineLayer): Path2D[] => {
+    if (worldSpace) return worldLinePaths(c, l);
     const out: Path2D[] = [];
     for (const t of l.index.tilesInRect(rect)) {
       const p = cached(`${l.name}|${band}|t${t}|${l.tileKeys?.[t] ?? ''}`, () => linePath(c.P, l, l.index.itemsOf(t), minEdge));
@@ -277,19 +281,21 @@ function frameBase(c: CartographyContext, ctx: CanvasRenderingContext2D, view: V
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
   };
-  const strokeLines = (ls: LineLayer[], color: MapInk, widthOf: (l: LineLayer) => number, alpha = 1, dash: number[] = [], cap: CanvasLineCap = 'round'): void => {
+  const strokeLines: FrameBase['strokeLines'] = (ls, color, widthOf, alpha = 1, dash = [], cap = 'round') => {
     if (!ls.length) return;
     setMapInk(ctx, 'strokeStyle', color);
     ctx.globalAlpha = alpha;
     ctx.setLineDash(dash);
     ctx.lineCap = cap;
     for (const l of ls) {
-      ctx.lineWidth = widthOf(l);
-      for (const p of linePaths(l)) ctx.stroke(p);
+      ctx.lineWidth = widthOf(l, sc);
+      const paths = linePaths(l);
+      if (worldSpace && ctx instanceof RecordingContext) ctx.strokePaths(paths, scale => (l.role === 'road' && l.kind === 'minor' && scale < 0.02 ? 0 : widthOf(l, scale) * scale));
+      else for (const path of paths) ctx.stroke(path);
     }
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     ctx.lineCap = 'round';
   };
-  return { ctx, view, mode, dpr, cssW, cssH, sc, lod, band, rect, budgetRect, pathRect, fs, minEdge, px, lw, polyPaths, linePaths, fillPolys, strokePolys, strokeLines };
+  return { ctx, view, mode, dpr, cssW, cssH, sc, worldSpace, lod, band, rect, budgetRect, pathRect, fs, minEdge, px, lw, polyPaths, linePaths, fillPolys, strokePolys, strokeLines };
 }

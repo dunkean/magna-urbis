@@ -230,6 +230,14 @@ function stairRiserTone(rgb: readonly number[], drop = 0.1): number[] {
   return [R + m, G + m, B + m].map(v => v * 255);
 }
 
+export const STAIR_TREAD = 'city3d:road:stairs';
+export const STAIR_RISER = 'city3d:road:stairs-riser';
+
+export function stairColors(color: string): [string, string] | undefined {
+  const bed = cssRgb(color);
+  return bed && [`#${hex6(bed.map(v => v / 255))}`, `#${hex6(stairRiserTone(bed).map(v => v / 255))}`];
+}
+
 /** The stepped streets of the towns as one display building per flight. `heightAt` is the displayed ground before
  * exaggeration; the building pass lifts every vertex with the relief (ids `city3d-stairs`). `streetColor` is the CSS colour
  * the 3D ground paints the street in (city/streetLook.ts): the whole flight takes it, its risers a darker tone
@@ -241,9 +249,9 @@ export function city3dStairs(layouts: readonly Layout[], heightAt?: City3dHeight
     layout.streets.forEach((street, si) => {
       if (street.role !== 'stairs' || street.path.length < 2) return;
       // One colour per flight, chosen here: no per-frame work, two materials whatever the number of steps.
-      const bed = streetColor && cssRgb(streetColor(street)),
-        tread = bed ? `city3d:road:stairs@${hex6(bed.map(v => v / 255))}` : 'city3d:road:stairs',
-        riser = bed ? `city3d:road:stairs@${hex6(stairRiserTone(bed).map(v => v / 255))}` : 'city3d:road:stairs';
+      const colors = streetColor && stairColors(streetColor(street)),
+        tread = colors ? `${STAIR_TREAD}@${colors[0].slice(1)}` : STAIR_TREAD,
+        riser = colors ? `${STAIR_TREAD}@${colors[1].slice(1)}` : STAIR_RISER;
       const materials: MaterialSlots = { frame: tread, infill: tread, coating: tread, cladding: tread, base: tread, roof_frame: riser };
       const w = way(street.path);
       if (!w) return;

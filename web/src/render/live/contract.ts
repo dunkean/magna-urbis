@@ -28,9 +28,8 @@
  *  - The context is shared. On entry of `draw` and `work` the state is the one `resetLiveState` sets; a layer sets
  *    everything else it relies on and must not assume state left by an earlier call of its own.
  *  - A layer that binds its own framebuffer binds `frame.target` back and restores the viewport before it returns.
- *  - Colours are premultiplied alpha. A layer draws with blending it chooses; `isolated` layers draw into a cleared
- *    transparent multisampled group (RGBA8 + depth24/stencil8), composited afterwards with source-over and `opacity`.
- *    A layer that is not isolated draws straight over what is below it: it may only use source-over.
+ *  - Colours are premultiplied alpha. Top-view layers share a multisampled scene when quality allows. A layer
+ *    needing opacity or a private destination draws into a transparent group, then composites with source-over.
  *  - No `readPixels`, `finish`, `getError` or other synchronous query in `draw`.
  *  - Resources are created in this context only; `contextLost` drops every handle, the next `work`/`draw` rebuilds.
  *
@@ -58,7 +57,7 @@ import type { GroundFamily } from '../ground/assemble';
 import type { GpuStageError } from '../gpu/submission';
 
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
-export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
+export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: false, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
 
 export type LiveLayerName = 'ground' | 'water' | 'overlay' | 'stamps' | 'city' | 'buildings' | 'trees' | 'banks' | 'cave' | 'text';
 /** Bottom to top. */
@@ -89,7 +88,7 @@ export interface LiveFrame {
   /** Scene daylight supplied by the material ground. */
   readonly materialLight?: MaterialLight;
   readonly sceneSun?: RoofSun;
-  /** Framebuffer the layer draws into: null (the canvas), the isolated group, or the scene of a tilted frame. */
+  /** Framebuffer the layer draws into: null (the canvas), an isolated group, or the shared scene. */
   readonly target: WebGLFramebuffer | null;
   /** `performance.now()` of the frame. */
   readonly now: number;
@@ -111,9 +110,12 @@ export interface LiveLayerStats {
 
 export interface LiveLayer {
   readonly name: LiveLayerName;
-  /** Drawn in the isolated multisampled group and composited with `opacity()`. Required for any blending other than
-   * source-over, for stencil use, and for a group opacity. */
+  /** Uses layer opacity or a private destination in the top view. */
   readonly isolated?: boolean;
+  /** Whether blending needs a transparent destination in this frame, including clears of the colour buffer. */
+  requiresIsolation?(frame: LiveFrame): boolean;
+  /** Conservative world-space bounds of the private group's pixels, including stroke, shadow and filter overhang. */
+  isolationBounds?(frame: LiveFrame): Rect4 | undefined;
   /** The layer draws the frames of a tilted camera (`frame.camera.tilted`) as well as the top view, with
    * `frame.camera`, as the header says. A layer without it only knows the 2D mapping: the compositor leaves it out of
    * a tilted frame. */
@@ -133,7 +135,7 @@ export interface LiveLayer {
   drawOver?(frame: LiveFrame): void;
   /** Preparation between frames: bake a tile, upload a mesh, record a list. Does at most about `budgetMs` of work for
    * the view of `frame` (the last frame; undefined before the first) and returns true while more is pending. Called
-   * after each frame and from idle callbacks; never from `draw`. */
+   * after presentation and from the rest work animation callback. */
   work?(budgetMs: number, frame: LiveFrame | undefined): boolean;
   /** The last `work` call queued GPU commands (draws, uploads, copies), as opposed to CPU-only progress or polling:
    * the compositor fences such slices only. A layer without this method is taken to submit whenever its work ran. */
@@ -161,24 +163,102 @@ export interface LiveLayer {
 
 /** Puts the shared context in the state every `draw` and `work` starts from. */
 export function resetLiveState(gl: WebGL2RenderingContext, target: WebGLFramebuffer | null, width: number, height: number): void {
-  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-  gl.viewport(0, 0, width, height);
-  gl.bindVertexArray(null);
-  gl.useProgram(null);
-  gl.disable(gl.SCISSOR_TEST);
-  gl.disable(gl.DEPTH_TEST);
-  gl.disable(gl.STENCIL_TEST);
-  gl.disable(gl.CULL_FACE);
-  gl.depthMask(true);
-  gl.colorMask(true, true, true, true);
-  gl.stencilMask(0xff);
-  gl.enable(gl.BLEND);
-  gl.blendEquation(gl.FUNC_ADD);
-  gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, null);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+  let state = liveState.get(gl);
+  if (!state) {
+    state = trackLiveState(gl);
+    liveState.set(gl, state);
+  }
+  state.reset(target, width, height);
+}
+
+const liveState = new WeakMap<WebGL2RenderingContext, ReturnType<typeof trackLiveState>>();
+export function forgetLiveState(gl: WebGL2RenderingContext): void {
+  liveState.get(gl)?.forget();
+}
+
+/** Observe changes at the context boundary because the retained renderers also use the raw WebGL API. */
+function trackLiveState(gl: WebGL2RenderingContext) {
+  let read: WebGLFramebuffer | null | undefined, draw: WebGLFramebuffer | null | undefined;
+  let vao: WebGLVertexArrayObject | null | undefined, program: WebGLProgram | null | undefined;
+  let texture0: WebGLTexture | null | undefined, textureUnit: number | undefined;
+  let viewportWidth = -1,
+    viewportHeight = -1,
+    defaults = 0;
+  const DEPTH = 1,
+    COLOR = 2,
+    FRONT = 4,
+    BACK = 8,
+    EQUATION = 16,
+    BLEND = 32,
+    PREMULTIPLY = 64,
+    FLIP = 128;
+  const caps = new Map<number, boolean>();
+  const remember = (bit: number, value: boolean) => {
+    defaults = value ? defaults | bit : defaults & ~bit;
+  };
+  const observe =
+    <Args extends unknown[]>(call: (...args: Args) => void, note: (...args: Args) => void) =>
+    (...args: Args) => {
+      call.apply(gl, args);
+      note(...args);
+    };
+  gl.bindFramebuffer = observe(gl.bindFramebuffer, (target, value) => {
+    if (target === gl.FRAMEBUFFER || target === gl.READ_FRAMEBUFFER) read = value;
+    if (target === gl.FRAMEBUFFER || target === gl.DRAW_FRAMEBUFFER) draw = value;
+  });
+  gl.viewport = observe(gl.viewport, (x, y, w, h) => {
+    viewportWidth = x === 0 && y === 0 ? w : -1;
+    viewportHeight = h;
+  });
+  gl.bindVertexArray = observe(gl.bindVertexArray, value => (vao = value));
+  gl.useProgram = observe(gl.useProgram, value => (program = value));
+  gl.enable = observe(gl.enable, cap => caps.set(cap, true));
+  gl.disable = observe(gl.disable, cap => caps.set(cap, false));
+  gl.depthMask = observe(gl.depthMask, value => remember(DEPTH, value));
+  gl.colorMask = observe(gl.colorMask, (r, g, b, a) => remember(COLOR, r && g && b && a));
+  gl.stencilMask = observe(gl.stencilMask, mask => remember(FRONT | BACK, mask === 0xff));
+  gl.stencilMaskSeparate = observe(gl.stencilMaskSeparate, (face, mask) => {
+    if (face !== gl.BACK) remember(FRONT, mask === 0xff);
+    if (face !== gl.FRONT) remember(BACK, mask === 0xff);
+  });
+  gl.blendEquation = observe(gl.blendEquation, mode => remember(EQUATION, mode === gl.FUNC_ADD));
+  gl.blendEquationSeparate = observe(gl.blendEquationSeparate, (rgb, alpha) => remember(EQUATION, rgb === gl.FUNC_ADD && alpha === gl.FUNC_ADD));
+  gl.blendFunc = observe(gl.blendFunc, (src, dst) => remember(BLEND, src === gl.ONE && dst === gl.ONE_MINUS_SRC_ALPHA));
+  gl.blendFuncSeparate = observe(gl.blendFuncSeparate, (src, dst, srcA, dstA) => remember(BLEND, src === gl.ONE && dst === gl.ONE_MINUS_SRC_ALPHA && srcA === src && dstA === dst));
+  gl.activeTexture = observe(gl.activeTexture, unit => (textureUnit = unit));
+  gl.bindTexture = observe(gl.bindTexture, (target, texture) => {
+    if (target === gl.TEXTURE_2D && textureUnit === gl.TEXTURE0) texture0 = texture;
+  });
+  gl.pixelStorei = observe(gl.pixelStorei, (name, value) => {
+    if (name === gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL) remember(PREMULTIPLY, value === 0);
+    if (name === gl.UNPACK_FLIP_Y_WEBGL) remember(FLIP, value === 0);
+  });
+  const disabled = [gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.STENCIL_TEST, gl.CULL_FACE];
+  return {
+    reset(target: WebGLFramebuffer | null, width: number, height: number) {
+      if (draw !== target || read !== target) gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      if (viewportWidth !== width || viewportHeight !== height) gl.viewport(0, 0, width, height);
+      if (vao !== null) gl.bindVertexArray(null);
+      if (program !== null) gl.useProgram(null);
+      for (const cap of disabled) if (caps.get(cap) !== false) gl.disable(cap);
+      if (!(defaults & DEPTH)) gl.depthMask(true);
+      if (!(defaults & COLOR)) gl.colorMask(true, true, true, true);
+      if ((defaults & (FRONT | BACK)) !== (FRONT | BACK)) gl.stencilMask(0xff);
+      if (caps.get(gl.BLEND) !== true) gl.enable(gl.BLEND);
+      if (!(defaults & EQUATION)) gl.blendEquation(gl.FUNC_ADD);
+      if (!(defaults & BLEND)) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      if (textureUnit !== gl.TEXTURE0) gl.activeTexture(gl.TEXTURE0);
+      if (texture0 !== null) gl.bindTexture(gl.TEXTURE_2D, null);
+      if (!(defaults & PREMULTIPLY)) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+      if (!(defaults & FLIP)) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    },
+    forget() {
+      read = draw = vao = program = texture0 = textureUnit = undefined;
+      defaults = 0;
+      viewportWidth = viewportHeight = -1;
+      caps.clear();
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -239,6 +319,8 @@ export interface LiveGroundOptions {
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */
   night?(): boolean;
+  /** The tilted view can show modelled trees for the current ground look. */
+  modelledTrees?(): boolean;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
   townCanopy?(): boolean;
@@ -307,6 +389,8 @@ export interface LiveLayerState {
   triangles: number;
   /** CPU time of the layer in the last frame, measured by the compositor. */ ms: number;
   /** `ready` answered true for the last frame. */ ready: boolean;
+  /** Enabled and installed when the last frame drew. Flat layers in tilt render through the drape. */
+  configured: boolean;
   [key: string]: number | boolean;
 }
 /** `globalThis.__muLive`, always defined by the V2 page once a renderer exists. */

@@ -162,6 +162,27 @@ function settleDrape(drape: MapDrape, scene: ReturnType<typeof requests>) {
 }
 
 describe('resident map drape', () => {
+  it('keeps visited tiles across alternating views while there is atlas room', () => {
+    const { gl } = drapeGl();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {} });
+    const { frame } = requests(center, 1600, 1000, 1, 'full');
+    const at = (start: number) => ({ frame, tiles: Array.from({ length: 6 }, (_, i) => ({ tier: 4, x: start + i, y: 1, wanted: 4, priority: i })) });
+    const west = at(0),
+      east = at(8);
+    drape.work(100, frame, [source]);
+    settleDrape(drape, west);
+    settleDrape(drape, east);
+    expect(drape.stats.baked).toBe(17);
+    for (const scene of [west, east]) {
+      drawDrape(drape, scene);
+      drape.work(100, { ...frame, moving: true }, [source]);
+      settleDrape(drape, scene);
+    }
+    expect(drape.stats.baked).toBe(17);
+    expect(drape.stats.repainted).toBe(0);
+    drape.dispose();
+  });
+
   it('grows from coarse coverage and keeps it through pan, tilt, demotion, resize and restore', () => {
     const { gl, state, lose } = drapeGl();
     let mapSize = MAP;
@@ -320,6 +341,38 @@ it('draws the configured mesh relief and casts shadows at the natural terrain sc
   draped.draw(frame, heights, [1, 1, 1], undefined, false, { direction: [0, 0, 1], fill: [0, 0, 1], strength: 1, night: false, heightMin: -20, heightSpan: 100, exaggeration: 2 });
   expect(state.uniform4f).toHaveBeenCalledWith('uGrid', 2 / MAP, 2, 0, 3 * frame.camera.rise);
   expect(state.uniform3f).toHaveBeenCalledWith('uMaterialRelief', -20, 100, 1);
+  draped.dispose();
+});
+
+it('keeps the terrain instance buffer when a tile revision leaves the selection unchanged', () => {
+  const { gl } = drapeGl();
+  let version = 0,
+    layer = 0;
+  const tiles: DrapeTiles = {
+    tilePixels: TILE,
+    mapSize: () => MAP,
+    finestTier: () => 0,
+    revision: () => version,
+    begin() {},
+    resolve: (_tier, _ix, _iy, _wanted, _priority, tile) => {
+      Object.assign(tile, { page: 0, layer, u0: 0, v0: 0, span: 1 });
+      return true;
+    },
+    pageCount: () => 1,
+    page: () => ({}),
+  };
+  const draped = new DrapedGround(gl, tiles);
+  const { frame } = requests(center, 1600, 1000, 1, 'full');
+  expect(draped.prepare(undefined)).toBe(true);
+  draped.draw(frame, undefined, [1, 1, 1]);
+  expect(draped.stats.uploads).toBe(1);
+  version++;
+  draped.draw(frame, undefined, [1, 1, 1]);
+  expect(draped.stats.uploads).toBe(1);
+  version++;
+  layer++;
+  draped.draw(frame, undefined, [1, 1, 1]);
+  expect(draped.stats.uploads).toBe(2);
   draped.dispose();
 });
 

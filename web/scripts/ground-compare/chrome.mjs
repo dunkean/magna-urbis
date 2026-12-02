@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { chromePids, gpuWindow, pinChromeHost } from './gpu-window.mjs';
 import { qualificationRenderer } from './inputs.mjs';
 
-export async function inGroundWindow({ register, purpose, run }, task) {
+export async function inGroundWindow({ register, purpose, run, headed = false }, task) {
   const luid = pinChromeHost();
   let context,
     interrupted = false;
@@ -17,22 +17,23 @@ export async function inGroundWindow({ register, purpose, run }, task) {
   const checkInterrupted = () => {
     if (interrupted) throw Error('Interrupted');
   };
-  const inWindow = gpuWindow({ register, purpose, interrupted: () => interrupted, checkInterrupted, onLeaseLost: stop });
+  const inWindow = gpuWindow({ register, purpose, headed, interrupted: () => interrupted, checkInterrupted, onLeaseLost: stop });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, interrupt);
   try {
     return await inWindow(run, () =>
-      task(async ({ backend, cold, viewport }, usePage) => {
+      task(async ({ backend, cold, viewport, deviceScaleFactor = 1 }, usePage) => {
         checkInterrupted();
         const profile = await mkdtemp(join(tmpdir(), 'magna-compare-'));
         const env = { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684', MAGNA_GPU_DEVICE_ID: '0x2684' };
         delete env.MAGNA_TEST_ADAPTER_LUID;
         const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${luid}`, '--disable-background-networking'];
         if (cold) args.push('--disable-gpu-shader-disk-cache');
+        if (headed) args.push('--kiosk', '--window-position=0,0', `--window-size=${viewport.width},${viewport.height}`);
         try {
-          context = await chromium.launchPersistentContext(profile, { headless: true, channel: 'chrome', env, args, viewport, deviceScaleFactor: 1, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+          context = await chromium.launchPersistentContext(profile, { headless: !headed, channel: 'chrome', env, args, viewport, deviceScaleFactor, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
           checkInterrupted();
           const [page, extra] = context.pages();
-          if (!page || extra) throw Error('Expected exactly one headless Chrome page');
+          if (!page || extra) throw Error('Expected exactly one Chrome page');
           const pids = chromePids(profile);
           const renderer = await page.evaluate(() => {
             const gl = document.createElement('canvas').getContext('webgl2');

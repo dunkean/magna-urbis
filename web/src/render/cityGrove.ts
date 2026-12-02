@@ -13,7 +13,7 @@ import type { TreeDwelling } from './cityTrees';
 import { roofPlaneLight } from './roofPlaneLight';
 import { leafClumps } from './crownClumpAtlas';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
-import { GROVE_BLOCK, GROVE_TRUNK_COLOR, type GroveBlock, type GroveInstances } from './city3d/groveInstances';
+import { GROVE_BLOCK, GROVE_STRIDE, GROVE_TRUNK_COLOR, type GroveBlock, type GroveInstances } from './city3d/groveInstances';
 import type { TreeSite } from './paintedTrees';
 
 /** Culture data: trunk spacing of the grove between the buildings (m), share of giant trees carrying a platform,
@@ -1139,6 +1139,24 @@ export interface City3dCanopy {
   instances: GroveInstances;
 }
 const EMPTY_3D: City3dCanopy = { buildings: [], instances: { light: false, blocks: [] } };
+
+/** Use the original instance order to recolour just the lobes, keeping the trunks and all the seated town meshes. */
+export function paintGroveCrowns(canopy: CityCanopy, instances: GroveInstances, crown: (t: CanopyTree) => number): GroveInstances {
+  const blocks = instances.blocks.map(block => ({ ...block, lobes: block.lobes.slice() }));
+  const byCell = new Map(blocks.map(block => [block.origin.join(':'), { block, next: 10 }]));
+  for (const tree of canopy.trees) {
+    const bx = Math.floor(tree.x / GROVE_BLOCK) * GROVE_BLOCK,
+      by = Math.floor(tree.y / GROVE_BLOCK) * GROVE_BLOCK,
+      cell = byCell.get(`${bx}:${by}`)!;
+    const tint = crown(tree);
+    for (const [j, lobe] of tree.lobes.entries()) {
+      if (instances.light && j > 0 && j < tree.lobes.length - 1 && j % 2 === 0) continue;
+      cell.block.lobes[cell.next] = scalePacked(tint, 0.72 + 0.32 * lobe.tone);
+      cell.next += GROVE_STRIDE;
+    }
+  }
+  return { light: instances.light, blocks };
+}
 /** The grove seats once on the shaped ground. Only the unique limbs, platforms, walkways and stairs are baked. `crown`:
  * the packed colour of a tree's crown (its painted family's tint), lit lobes lighter; the 3D greens without it. */
 export function city3dCanopy(canopy: CityCanopy, heightAt?: (x: number, y: number) => number, crown?: (t: CanopyTree) => number): City3dCanopy {

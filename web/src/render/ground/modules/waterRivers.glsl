@@ -2,7 +2,6 @@
 // Module 'rivers' (this file), for land and forest:
 //   float waterRiverCoverage(vec2 world, float footprint)    RiverTile::coverage (land.rs water share of `with_rivers`)
 //   bool waterRiverRootIsDry(vec2 world)                      RiverTile::root_is_dry at this tile's footprint (forest crown roots)
-// Module 'riverChannel' (waterRiverChannel.glsl): RiverChannel riverChannel(vec2 world, float footprint) = RiverTile::channel.
 // Module 'riverMouth' (waterRiverMouth.glsl): float riverMouth(vec2 world, float footprint, bool lake) = RiverTile::mouth.
 // uRiverCapsules: RGBA32F, 3 texels per capsule (512 capsules per row) = the 12 floats of the GPU instance record.
 // uRiverIndex: R32UI words, 2048 per row. Per footprint level k (fpRef = 0.5 m * 2^k): a 3-word header (table base, cells per side,

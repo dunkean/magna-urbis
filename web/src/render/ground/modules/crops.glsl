@@ -27,6 +27,28 @@ float edgeDistance(vec2 world) {
   return (2.0 * mLandDetailLevel(world, 0).a - 1.0) * detailEdgeRange();
 }
 
+float holdingCoverage(float coarse, float sd, float footprint) {
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  float near = 1.0 - sm(cell, 2.0 * cell, footprint);
+  float halfPixel = 0.5 * max(footprint, 0.25);
+  return mix(coarse, sm(-halfPixel, halfPixel, sd), near);
+}
+
+vec4 holdingDetail(vec2 world, float footprint, float sd) {
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  // Follow the filtered distance into the plot so adjacent rows and crop tones meet at the edge.
+  if (footprint < cell * 2.0 && abs(sd) < cell * 1.2) {
+    vec2 grad = vec2(0.0);
+    for (int i = 0; i < 3 + uLoopZero; i++) {
+      vec2 dir = i == 0 ? vec2(0.0, 1.0) : vec2(i == 1 ? -0.8660254 : 0.8660254, -0.5);
+      grad += mLandDetailLevel(world + dir * cell * 0.5, 0).a * dir;
+    }
+    float magnitude = length(grad);
+    if (magnitude * 4.0 * detailEdgeRange() / (1.5 * cell) > 0.5) world += grad / magnitude * (cell * 1.2 - sd);
+  }
+  return mLandDetailSample(world, max(log2(footprint / cell), 0.0));
+}
+
 vec3 winterCrop(float crop) {
   return mix(vec3(0.31, 0.25, 0.19), vec3(0.25, 0.35, 0.19), sm(0.3, 0.8, crop));
 }

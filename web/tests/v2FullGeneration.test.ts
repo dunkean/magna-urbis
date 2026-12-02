@@ -74,8 +74,8 @@ describe('full generation uses product validity from any tab', () => {
     const api = controls(terrain);
     await runRemainingGeneration('map', api);
     expect(api.generate.mock.calls).toEqual([['region'], ['towns', ['main'], 'buildings']]);
+    expect(api.redraw).not.toHaveBeenCalled();
     api.generate.mockClear();
-    api.redraw.mockClear();
     expect(await runRemainingGeneration('settlements', api)).toBe(true);
     expect(api.generate).not.toHaveBeenCalled();
     expect(api.redraw).not.toHaveBeenCalled();

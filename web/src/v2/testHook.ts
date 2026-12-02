@@ -38,6 +38,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
 //   __v2Test.display()                                // backends, GL renderers, WebGPU adapter, fallbacks, losses, programs
 //   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
+//   __v2Test.frameState()                             // read the last frame without requesting a repaint or waiting
 //   await __v2Test.setShotAppearance(preset, season, custom?) // update only the display before framing a capture
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
@@ -630,6 +631,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     style() {
       return styleReport(bindings.styleReportInput());
     },
+    frameState: () => bindings.frameState(),
     async groundBench(options?: import('../render/ground/bench').GroundBenchOptions) {
       const [{ groundBench }, { latestGroundBake }] = await Promise.all([import('../render/ground/bench'), import('./display/materialTiles')]);
       const bake = latestGroundBake();

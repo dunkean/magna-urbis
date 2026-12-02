@@ -136,6 +136,8 @@ export interface WaterDisplay {
   /** GPU segments (`riverSegments`): where a town's moat takes a course in, it ends at the outer lip (render/moatEnvelope.ts
    * `courseCut`, given the drawn vertices). */
   cut?: (points: readonly number[]) => CourseCut | undefined;
+  /** The moat geometry used by `cut` is part of the retained river drawing. */
+  cutKey?: string;
 }
 
 /** The course up to `at`: its vertices to the start of the cut segment, then the point of the cut. */
@@ -253,7 +255,7 @@ const iceEdge = (w: number): number => Math.min(3.5, Math.max(0.6, 0.16 * w));
 
 interface RegimeGroup {
   symbol: RiverSymbol;
-  colour: string;
+  kind: number;
   banks: string;
   inner: string;
   axes: string;
@@ -263,13 +265,13 @@ const groupMemo = new WeakMap<VectorWater, Map<string, RegimeGroup[]>>();
  * headwater keeps its taper in every state (no cap at the source). Memoized per network and display. */
 function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] {
   const climate = displayClimate(display),
-    key = JSON.stringify([display.style, display.colors, display.showLakes, display.showOxbows, display.riverArea, display.overlay, climate ?? null]);
+    styled = display.overlay === 'v-styles',
+    key = JSON.stringify([display.showLakes, display.showOxbows, display.riverArea, display.cutKey, styled, climate ?? null]);
   let memo = groupMemo.get(water);
   if (!memo) groupMemo.set(water, (memo = new Map()));
   const found = memo.get(key);
   if (found) return found;
-  const network = water.rivers!,
-    { colourOf } = waterInk(display);
+  const network = water.rivers!;
   const groups = new Map<string, RegimeGroup>();
   const lines: [RiverLine, number][] = [
     ...(display.showOxbows ? network.oxbows.map(l => [l, 1] as [RiverLine, number]) : []),
@@ -279,8 +281,11 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
     ...(!display.showLakes ? (network.lakeLinks ?? []).map(l => [l, 0] as [RiverLine, number]) : []),
   ];
   const cap = (x: number, y: number, r: number): string => (r <= 0 ? '' : `M${format(x + r)},${format(y)}a${format(r)},${format(r)} 0 1 0 ${format(-2 * r)},0a${format(r)},${format(r)} 0 1 0 ${format(2 * r)},0Z`);
+  const groupKey = (symbol: RiverSymbol, kind: number, x: number, y: number): string => `${symbol}:${kind}:${Math.floor(x / 512)},${Math.floor(y / 512)}`;
   for (const [line, thinner] of lines) {
-    const geo = riverGeometry(water, line, thinner, display.riverArea),
+    const drawn = riverGeometry(water, line, thinner, display.riverArea),
+      geo = display.cut ? cutCourse(drawn, display.cut(drawn.points)) : drawn,
+      cut = geo !== drawn,
       widths = geo.widths,
       packed = new Float32Array(widths.length * 4);
     for (let k = 0; k < widths.length; k++) packed.set([geo.points[2 * k], geo.points[2 * k + 1], widths[k], geo.level[k]], k * 4);
@@ -291,10 +296,10 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
     let inset: Float32Array | undefined;
     let start = 0;
     while (start + 1 < widths.length) {
-      const colour = colourOf(geo.kind[start]),
+      const kind = styled ? geo.kind[start] : 0,
         run = symbolAt(start);
       let end = start + 1;
-      while (end + 1 < widths.length && end !== geo.sea - 1 && colourOf(geo.kind[end]) === colour && symbolAt(end) === run) end++;
+      while (end + 1 < widths.length && end !== geo.sea - 1 && (!styled || geo.kind[end] === kind) && symbolAt(end) === run) end++;
       const symbol: RiverSymbol = thread && run === 'water' ? 'dry' : run,
         bare = symbol === 'dry' || symbol === 'intermittent';
       // A bare bed stops on the coastline, without a cap: only running water blends into the sea.
@@ -302,20 +307,20 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
         start = end;
         continue;
       }
-      const id = `${symbol}${colour}`,
-        group = groups.get(id) ?? { symbol, colour, banks: '', inner: '', axes: '' };
+      const id = groupKey(symbol, kind, geo.points[start * 2], geo.points[start * 2 + 1]),
+        group = groups.get(id) ?? { symbol, kind, banks: '', inner: '', axes: '' };
       group.banks += riverBank(packed, start, end + 1);
       // Round terminal caps and incident bank joins, like the GPU capsules. A headwater source has none:
       // its bank closes on a point and the hairline axis below is the pen's first touch.
       const caps = (start === 0 && geo.reach > 0 ? [end] : [start, end]).filter(k => !bare || k < geo.sea - 1 || geo.sea === widths.length);
-      for (const k of caps) group.banks += cap(packed[k * 4], packed[k * 4 + 1], widths[k] / 2);
+      for (const k of caps) if (!cut || k < widths.length - 1) group.banks += cap(packed[k * 4], packed[k * 4 + 1], widths[k] / 2);
       if (symbol === 'ice') {
         if (!inset) {
           inset = packed.slice();
           for (let k = 0; k < widths.length; k++) inset[k * 4 + 2] = Math.max(0, widths[k] - 2 * iceEdge(widths[k]));
         }
         group.inner += riverBank(inset, start, end + 1);
-        for (const k of caps) group.inner += cap(inset[k * 4], inset[k * 4 + 1], inset[k * 4 + 2] / 2);
+        for (const k of caps) if (!cut || k < widths.length - 1) group.inner += cap(inset[k * 4], inset[k * 4 + 1], inset[k * 4 + 2] / 2);
       }
       group.axes += `M${geo.points
         .slice(2 * start, 2 * end + 2)
@@ -332,12 +337,12 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
           packedThread = new Float32Array(strand.widths.length * 4);
         strand.widths.forEach((w, k) => packedThread.set([strand.points[2 * k], strand.points[2 * k + 1], w, 0], k * 4));
         for (const [a, b] of wetStretches(strand.widths)) {
-          const colour = colourOf(strand.kind[a]),
-            id = `water${colour}`,
-            group = groups.get(id) ?? { symbol: 'water' as RiverSymbol, colour, banks: '', inner: '', axes: '' };
+          const kind = styled ? strand.kind[a] : 0,
+            id = groupKey('water', kind, strand.points[a * 2], strand.points[a * 2 + 1]),
+            group = groups.get(id) ?? { symbol: 'water' as RiverSymbol, kind, banks: '', inner: '', axes: '' };
           group.banks += riverBank(packedThread, a, b + 1);
           if (a === 0 && geo.reach <= 0) group.banks += cap(strand.points[0], strand.points[1], strand.widths[0] / 2);
-          if (b === last) group.banks += cap(strand.points[2 * b], strand.points[2 * b + 1], strand.widths[b] / 2);
+          if (!cut && b === last) group.banks += cap(strand.points[2 * b], strand.points[2 * b + 1], strand.widths[b] / 2);
           group.axes += `M${strand.points
             .slice(2 * a, 2 * b + 2)
             .map((v, k) => (k % 2 ? ',' : k ? 'L' : '') + format(v))
@@ -1083,21 +1088,41 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
   if (lakes) {
     svg += `<path class="water-lakes" d="${lakes}" fill="${lakeFill}" fill-rule="evenodd"${lakeStroke}/>`;
   }
+  svg += vectorRiversSvg(water, display);
+  if (material && display.showLakes && !lakeFrozen) svg += vectorLakeMaterial(water, display.style, display.colors);
+  // The exposed shore lies over the lake material and the river mouths, inside the lake only.
+  if (lakes && ring > 1 && climate) {
+    const inlet = inletPaths(water, climate),
+      span = water.hydro.width;
+    if (inlet) svg += `<mask id="water-inlets" maskUnits="userSpaceOnUse" x="0" y="0" width="${span}" height="${span}"><rect width="${span}" height="${span}" fill="white"/><path d="${inlet}" fill="black"/></mask>`;
+    svg += `<clipPath id="water-regime-lakes"><path d="${lakes}" clip-rule="evenodd"/></clipPath><path d="${lakes}" fill="none" stroke="${ink.bed}" stroke-width="${format(2 * ring)}" stroke-linejoin="round" clip-path="url(#water-regime-lakes)"${inlet ? ' mask="url(#water-inlets)"' : ''}/>`;
+  }
+  return svg + '</g>';
+}
+
+/** Rivers use world ribbons and full course joins. The material ground still owns lakes and estuaries. */
+export function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
+  const { edge, colourOf } = waterInk(display),
+    ink = regimeInk(display.style, edge),
+    physical = display.material;
+  let svg = '';
   if ((display.riverMode === 'vector' || water.editedNetwork) && water.rivers) {
-    for (const { colour, symbol, axes, banks, inner } of regimeGroups(water, display)) {
+    for (const { kind, symbol, axes, banks, inner } of regimeGroups(water, display)) {
+      const colour = colourOf(kind);
       if (symbol === 'water') {
-        svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        if (!physical) svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
         svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
       } else if (symbol === 'ice') {
         // Frozen: the course keeps its water-ink banks as two darker bank lines; inside, a pale blue-grey sheet with
         // faint streaks along the flow. Hairline streams show as a blue-grey line, never a white band.
-        svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        if (!physical) svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
         svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
         svg += `<path d="${inner}" fill="${ink.ice}" stroke="none"/>`;
         svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="0.6" stroke-opacity="0.3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       } else {
-        // Bank lines mark the exposed channel on ink maps. The seasonal land is visible between them.
-        svg += `<path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        // The material sheet carries the exposed bed, while pen styles mark its banks.
+        if (physical) svg += `<path d="${banks}" fill="${ink.bed}" fill-opacity="0.85" stroke="none"/>`;
+        else svg += `<path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       }
     }
   } else {
@@ -1110,19 +1135,11 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
       groups.set(width, (groups.get(width) ?? '') + d);
     }
     for (const [width, d] of groups) {
-      svg += `<path d="${d}" fill="none" stroke="${edge}" stroke-width="0.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+      if (!physical) svg += `<path d="${d}" fill="none" stroke="${edge}" stroke-width="0.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       svg += `<path d="${d}" fill="none" stroke="${edge}" stroke-width="${width}" stroke-linecap="round"/>`;
     }
   }
-  if (material && display.showLakes && !lakeFrozen) svg += vectorLakeMaterial(water, display.style, display.colors);
-  // The exposed shore lies over the lake material and the river mouths, inside the lake only.
-  if (lakes && ring > 1 && climate) {
-    const inlet = inletPaths(water, climate),
-      span = water.hydro.width;
-    if (inlet) svg += `<mask id="water-inlets" maskUnits="userSpaceOnUse" x="0" y="0" width="${span}" height="${span}"><rect width="${span}" height="${span}" fill="white"/><path d="${inlet}" fill="black"/></mask>`;
-    svg += `<clipPath id="water-regime-lakes"><path d="${lakes}" clip-rule="evenodd"/></clipPath><path d="${lakes}" fill="none" stroke="${ink.bed}" stroke-width="${format(2 * ring)}" stroke-linejoin="round" clip-path="url(#water-regime-lakes)"${inlet ? ' mask="url(#water-inlets)"' : ''}/>`;
-  }
-  return svg + '</g>';
+  return svg;
 }
 
 /** Shared lake material for live rendering and retained terrain exports. */

@@ -25,7 +25,6 @@ import type { Palette } from '../../render/styles';
 import { displayBiomeName } from '../displayBiome';
 import { LAND_ORDER, buildScene, type SceneMask, type Scene } from '../../render/scene';
 import { drawRuralSemantic, ruralSemanticLegend, urbanSemanticLegend } from '../../render/semanticLayer';
-import { contourDrawOf } from '../../render/composition';
 import { hasRetainedInk } from '../../render/cartography/mapRecording';
 import type { SemanticLegendEntry } from '../../render/legend';
 import { sceneDirty, worldDirty, changedShapes, shapeKey, mergeRects } from '../../render/sceneDiff';
@@ -175,7 +174,7 @@ export class CartographyProducts implements Cartography {
     this.map.stats.cartographyUpdate = 'rebuilt';
     const map = this.map;
     const semanticLook = (): string =>
-      `${this.drawingKey}|${this.semantic?.key ?? ''}|c${this.parts.contours.contourLook()?.landform ?? ''}:${JSON.stringify(contourDrawOf(this.map.resolved?.composition.recipe))}|w${this.parts.water.waterAboveLand() ? JSON.stringify([this.map.resolved!.keys.water, this.parts.water.regime]) : ''}|v${this.map.volumeBuildings ? 1 : 0}${this.map.volumeBuildings ? '' : `|roof:${this.map.resolved?.composition.buildings.roof ?? r.composition.buildings.roof}`}`;
+      `${this.drawingKey}|${this.semantic?.key ?? ''}|w${this.parts.water.waterAboveLand() ? JSON.stringify([this.map.resolved!.keys.water, this.parts.water.regime, this.parts.water.revision]) : ''}|v${this.map.volumeBuildings ? 1 : 0}${this.map.volumeBuildings ? '' : `|roof:${this.map.resolved?.composition.buildings.roof ?? r.composition.buildings.roof}`}`;
     this.renderer = createLiveCartography(this.overlay, shown, mapStyle, {
       ...countryside,
       ...look,
@@ -196,10 +195,11 @@ export class CartographyProducts implements Cartography {
         arrivals: () => this.parts.contours.revision + this.parts.water.revision,
         provisional: () => this.provisionalDraws,
         draw: (ctx, rect, mpp, quality) => {
-          if (!hasRetainedInk(ctx)) this.parts.contours.paintContours(ctx, rect, mpp, quality === 'light');
+          const contours = !hasRetainedInk(ctx);
+          if (contours) this.parts.contours.paintContours(ctx, rect, mpp, quality === 'light');
           this.paintRural(ctx, rect, mpp, quality === 'light');
           this.parts.water.cutWater(ctx, 1 / mpp);
-          if (!hasRetainedInk(ctx) && this.parts.contours.pendingAt(mpp)) this.provisionalDraws++;
+          if (contours && this.parts.contours.pendingAt(mpp)) this.provisionalDraws++;
         },
         legend: () => this.semanticLegend(),
       },

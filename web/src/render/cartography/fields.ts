@@ -12,7 +12,7 @@ import { RecordingContext, setMapInk } from '../gpu/recorder';
 import { CANVAS_MAP_STROKES as MAP_STROKES, mapStrokeWidth } from '../strokes';
 import { literalPalette } from './bandRecording';
 import { trackSlot } from './roads';
-import { WAY_SCALE, FURROW_MIN_PX, FURROW_HOLDER_BUDGET } from '../lod';
+import { MID_SCALE, WAY_SCALE, FURROW_MIN_PX, FURROW_HOLDER_BUDGET } from '../lod';
 import type { CartographyContext } from './context';
 import type { VectorFrame } from './frame';
 
@@ -99,7 +99,7 @@ export function paintFieldNetwork(c: CartographyContext, f: VectorFrame): void {
     strokeLines(
       linesOf(l => l.name === 'headlands'),
       c.ink('furrow'),
-      () => mapStrokeWidth(MAP_STROKES.headland, sc),
+      (_line, scale) => (scale >= MID_SCALE ? mapStrokeWidth(MAP_STROKES.headland, scale) : 0),
       pal.rural.headland,
       [],
       'butt',
@@ -108,14 +108,14 @@ export function paintFieldNetwork(c: CartographyContext, f: VectorFrame): void {
       const ways = linesOf(l => l.name === 'field-ways');
       if (natural) {
         if (ways.length) strokeEarthRoads(ways, 'path', ways[0].width * 0.7);
-      } else if (ways.length) strokeLines(ways, c.ink(trackSlot(pal)), () => lw(1.4, 0.8), Math.min(1, pal.rural.way * inkAlpha), [], 'butt');
+      } else if (ways.length) strokeLines(ways, c.ink(trackSlot(pal)), (_line, scale) => (scale >= WAY_SCALE ? Math.max(1.4, 0.8 / scale) : 0), Math.min(1, pal.rural.way * inkAlpha), [], 'butt');
     }
     if (pal.hedgeOn) {
       const hedge = fieldHedgeStyle(literalPalette(pal), u);
       strokeLines(
         linesOf(l => l.name === 'hedges'),
         c.ink('fieldHedge'),
-        () => lw(hedge.width, 0.35),
+        (_line, scale) => (scale >= MID_SCALE ? Math.max(hedge.width, 0.35 / scale) : 0),
         hedge.alpha * Math.min(1, sc / 0.3),
       );
       for (const [name, material] of [
@@ -126,7 +126,7 @@ export function paintFieldNetwork(c: CartographyContext, f: VectorFrame): void {
         strokeLines(
           linesOf(l => l.name === name),
           k.color,
-          () => lw(k.width, 0.35),
+          (_line, scale) => (scale >= MID_SCALE ? Math.max(k.width, 0.35 / scale) : 0),
           k.alpha * Math.min(1, sc / 0.3),
           [],
           'butt',

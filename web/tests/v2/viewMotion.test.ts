@@ -44,9 +44,10 @@ describe('view motion', () => {
     motion.awaitRest(0, true, rest);
     expect(motion.restOwed).toBe(true);
     // A frame of the gesture that did not move the view leaves the armed callback alone.
-    vi.advanceTimersByTime(100);
-    motion.awaitRest(100, false, rest);
-    vi.advanceTimersByTime(SETTLE_MS - 100 + 1);
+    const midpoint = SETTLE_MS / 2;
+    vi.advanceTimersByTime(midpoint);
+    motion.awaitRest(midpoint, false, rest);
+    vi.advanceTimersByTime(SETTLE_MS - midpoint + 1);
     expect(rest).toHaveBeenCalledOnce();
     // The callback only asks for the frame: the picture stays owed until that frame has made it.
     expect(motion.restOwed).toBe(true);
@@ -60,9 +61,10 @@ describe('view motion', () => {
     motion.note(view(0), 800, 600, 1, 0);
     motion.note(view(10), 800, 600, 1, 0);
     motion.awaitRest(0, true, rest);
-    vi.advanceTimersByTime(100);
-    motion.note(view(20), 800, 600, 1, 100);
-    motion.awaitRest(100, true, rest);
+    const midpoint = SETTLE_MS / 2;
+    vi.advanceTimersByTime(midpoint);
+    motion.note(view(20), 800, 600, 1, midpoint);
+    motion.awaitRest(midpoint, true, rest);
     vi.advanceTimersByTime(SETTLE_MS - 1);
     expect(rest).not.toHaveBeenCalled();
     vi.advanceTimersByTime(3);

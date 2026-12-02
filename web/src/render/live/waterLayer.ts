@@ -1,10 +1,9 @@
 import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
 import { RecordingCanvas } from '../gpu/recorder';
-import type { DisplayList, LivePart } from '../gpu/contract';
+import type { DisplayList, GeometryPreparationStep, LivePart } from '../gpu/contract';
 import type { LiveLayer } from './contract';
 import type { WaterInk } from './waterInk';
-
-const inkScale = (scale: number): number => 2 ** (Math.round(8 * Math.log2(scale)) / 8);
+import { countWork } from '../workCount';
 
 /** Retained water geometry feeds both the overhead compositor and its terrain drape. */
 export function createWaterLayer(gl: WebGL2RenderingContext, content: () => WaterInk | undefined, invalidate: () => void): LiveLayer | undefined {
@@ -14,10 +13,7 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
   let revision = 0,
     warmed = false,
     beforeWork = 0;
-  let shown: DisplayList | undefined,
-    shownScale = 0;
-  let preparing: { key: number; list: DisplayList; steps: Generator<void> } | undefined;
-  const lists = new Map<number, DisplayList>();
+  let list: DisplayList | undefined, preparing: Generator<GeometryPreparationStep> | undefined;
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
   const scissor: [number, number, number, number] = [0, 0, 0, 0];
   const parts: LivePart[] = [];
@@ -26,24 +22,12 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
     if (previous !== current) {
       previous = current;
       revision++;
-      preparing?.steps.return(undefined);
-      preparing = shown = undefined;
-      shownScale = 0;
-      lists.clear();
-      raster.releasePreparedLists();
+      preparing?.return(undefined);
+      preparing = list = undefined;
     }
     return current;
   };
-  const make = (ink: WaterInk, scale: number) => {
-    const canvas = new RecordingCanvas(1, 1);
-    ink.paint(canvas.getContext('2d')!, scale);
-    return canvas.finish();
-  };
-  const remember = (scale: number, list: DisplayList) => {
-    if (lists.size === 8) lists.delete(lists.keys().next().value!);
-    lists.set(scale, list);
-  };
-  const draw = (list: DisplayList, scaleX: number, scaleY: number, tx: number, ty: number, target: WebGLFramebuffer | null, w: number, h: number): void => {
+  const draw = (list: DisplayList, scaleX: number, scaleY: number, tx: number, ty: number, target: WebGLFramebuffer | null, w: number, h: number, dpr: number): void => {
     post[0] = scaleX;
     post[3] = scaleY;
     post[4] = tx;
@@ -52,39 +36,36 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
     scissor[3] = h;
     const part = (parts[0] ??= { list, post, scissor });
     part.list = list;
+    part.dpr = dpr;
     raster.replayLive(parts, target, w, h);
   };
   return {
     name: 'water',
     isolated: true,
-    ready: frame => !read() || (!!shown && (shownScale === inkScale(frame.view.scale) || frame.moving)),
-    contributes: () => !!shown?.ops.length,
+    ready: () => !read() || (!!list && !preparing),
+    contributes: () => !!list?.ops.length && !preparing,
     submittedWork: () => vectorSubmission(gl) !== beforeWork,
     work(budget, frame) {
       beforeWork = vectorSubmission(gl);
       const current = read();
       if (!current || !frame) return false;
+      if (frame.moving) return !list || !!preparing;
       if (!warmed && !(warmed = raster.warm())) return true;
-      const key = inkScale(frame.view.scale);
-      if (key === shownScale) return false;
-      const known = lists.get(key);
-      if (known) {
-        shown = known;
-        shownScale = key;
-        invalidate();
-        return false;
+      if (!list) {
+        const canvas = new RecordingCanvas(1, 1);
+        current.paint(canvas.getContext('2d')!, 1);
+        list = canvas.finish();
+        preparing = raster.prepareSteps(list, invalidate);
+        countWork('water.record');
       }
-      if (preparing?.key !== key) {
-        preparing?.steps.return(undefined);
-        const list = make(current, key);
-        preparing = { list, key, steps: raster.prepareSteps(list) };
-      }
+      if (!preparing) return false;
       const until = performance.now() + budget;
       do {
-        if (!preparing.steps.next().done) continue;
-        shown = preparing.list;
-        shownScale = key;
-        remember(key, shown);
+        const step = preparing.next();
+        if (!step.done) {
+          if (step.value === 'worker') break;
+          continue;
+        }
         preparing = undefined;
         invalidate();
         return false;
@@ -92,42 +73,36 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
       return true;
     },
     draw(frame) {
-      if (shown) draw(shown, ...frame.worldToPixel, frame.target, frame.width, frame.height);
+      if (list && !preparing) draw(list, ...frame.worldToPixel, frame.target, frame.width, frame.height, frame.dpr);
     },
     drape: {
       revision: () => {
         read();
         return revision;
       },
-      ready: () => !read() || warmed || (warmed = raster.warm()),
+      ready: () => !read() || (!!list && !preparing),
       paint(tile) {
-        const current = read();
-        if (!current) return;
+        if (!read() || !list || preparing) return;
         const target = tile.group();
         if (!target) return;
-        const key = inkScale(tile.scale);
-        let list = lists.get(key);
-        if (!list) {
-          list = make(current, key);
-          remember(key, list);
-        }
         const scale = tile.pixels / (tile.rect.maxX - tile.rect.minX);
-        draw(list, scale, scale, -tile.rect.minX * scale, -tile.rect.minY * scale, target, tile.pixels, tile.pixels);
+        draw(list, scale, scale, -tile.rect.minX * scale, -tile.rect.minY * scale, target, tile.pixels, tile.pixels, scale / tile.scale);
         tile.putGroup(1);
       },
     },
     contextLost() {
       raster.dropContext();
-      shown = undefined;
-      shownScale = 0;
-      preparing = undefined;
-      lists.clear();
+      preparing?.return(undefined);
+      preparing = list && raster.prepareSteps(list, invalidate);
       warmed = false;
     },
     stats() {
       const { drawCalls, triangles, ms } = raster.lastStats();
       return { drawCalls, triangles, ms };
     },
-    dispose: () => raster.dispose(),
+    dispose() {
+      preparing?.return(undefined);
+      raster.dispose();
+    },
   };
 }

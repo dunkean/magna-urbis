@@ -65,7 +65,7 @@ const transition = (pixels: number, start: number, end: number): number => {
 /** Cumulative shares upgraded from the impostor to a solid crown, then to the close mesh. */
 export const treeSolidShare = (pixels: number): number => transition(pixels, 18, 38);
 export const treeCloseShare = (pixels: number): number => transition(pixels, 64, 112);
-/** Even very distant trees leave individually as their painted crowns take over. */
+/** At a distance the ground's stand pigment can carry the forest without subpixel trees. */
 export const treeDrawShare = (pixels: number): number => Math.min(1, (pixels / 5) ** 2) * transition(pixels, 1, 2);
 export function treeDrawCount(count: number, pixels: number): number {
   return Math.round(count * treeDrawShare(pixels));

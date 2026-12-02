@@ -1,15 +1,9 @@
 /**
- * Checked creation of GPU storage: a texture, renderbuffer or buffer is charged to the context's ledger, created, given
- * its storage, and verified before its owner may record it. WebGL reports a failed allocation (out of memory, a size
- * past the limits) through the sticky error flags, not an exception, so the flags are read here: once before, to hand
- * an error someone else queued to the context (`GpuContext.noteUnattributed`) instead of blaming this owner, and once
- * after. Both reads are synchronous round trips, which is why they happen at allocation boundaries only (a new page,
- * a resize), never in a frame's draw or a tile's bake.
- *
- * Every failure deletes what was created and returns the charge, so the caller holds either a complete, charged object
- * or nothing.
+ * The ledger and device limits bound allocation requests before submission. The runtime checks null handles, lost
+ * contexts and new framebuffer attachments. `?debug=gl` additionally checks sticky error flags at allocation and
+ * upload boundaries, where stale errors can be separated from the owner's commands.
  */
-import { type Allocation, type AllocationRequest, type GpuFormat, type TextureShape } from './allocation';
+import { fullMipLevels, type Allocation, type AllocationRequest, type GpuFormat, type TextureShape } from './allocation';
 import { gpuContext } from './context';
 
 export type TargetFailure = 'lost' | 'limits' | 'budget' | 'create' | 'storage' | 'incomplete';
@@ -44,27 +38,18 @@ export interface BufferRequest {
   usage: number;
 }
 
-/** Reads every pending error flag; they were queued before the owner's operation, so they belong to the context. */
-function handOverPendingErrors(gl: WebGL2RenderingContext): void {
-  // Each call returns one flag; WebGL has at most a handful, the bound only guards a broken driver.
-  for (let i = 0; i < 8; i++) {
-    const code = gl.getError();
-    if (code === gl.NO_ERROR) return;
-    gpuContext(gl).noteUnattributed(code);
-  }
-}
-
 /** Charges, creates and checks an object. `make` binds the handle, gives it storage and returns a failure when the request
  * cannot be met; `unbind` runs after it whatever happened. Any failure, an exception included, deletes the handle and
  * returns the charge before the result (or the exception) leaves. */
 function created<T>(gl: WebGL2RenderingContext, request: AllocationRequest, object: { create(): T | null; make(handle: T): TargetFailure | undefined; unbind(): void; remove(handle: T): void }): Created<T> {
   if (gl.isContextLost()) return { ok: false, reason: 'lost' };
-  const allocation = gpuContext(gl).ledger.charge(request);
+  const context = gpuContext(gl);
+  const allocation = context.ledger.charge(request);
   if (!allocation) return { ok: false, reason: 'budget' };
   let handle: T | null = null,
     kept = false;
   try {
-    handOverPendingErrors(gl);
+    context.drainDebugErrors();
     handle = object.create();
     if (!handle) return { ok: false, reason: gl.isContextLost() ? 'lost' : 'create' };
     let refused: TargetFailure | undefined;
@@ -73,32 +58,37 @@ function created<T>(gl: WebGL2RenderingContext, request: AllocationRequest, obje
     } finally {
       object.unbind();
     }
-    if (refused) return { ok: false, reason: gl.isContextLost() ? 'lost' : refused };
-    const code = gl.getError();
+    if (gl.isContextLost() || allocation.generation !== context.ledger.generation) return { ok: false, reason: 'lost' };
+    if (refused) return { ok: false, reason: refused };
+    const code = context.readDebugError();
     if (code !== gl.NO_ERROR) return { ok: false, reason: gl.isContextLost() ? 'lost' : 'storage', code };
     kept = true;
     return { ok: true, handle, allocation };
   } finally {
     if (!kept) {
-      if (handle && !gl.isContextLost()) object.remove(handle);
+      if (handle && !gl.isContextLost() && allocation.generation === context.ledger.generation) object.remove(handle);
       allocation.release();
     }
   }
 }
 
+const positiveInt = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
+
 export function createTexture(gl: WebGL2RenderingContext, request: TextureRequest): Created<WebGLTexture> {
   const array = request.array ?? request.layers !== undefined,
     target = array ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D,
-    levels = request.levels ?? 1;
+    levels = request.levels ?? 1,
+    layers = request.layers ?? 1;
+  if (!positiveInt(request.width) || !positiveInt(request.height) || !positiveInt(layers) || !positiveInt(levels) || levels > fullMipLevels(request.width, request.height)) return { ok: false, reason: 'limits' };
   return created(gl, request, {
     create: () => gl.createTexture(),
     make(texture) {
       const limits = gpuContext(gl).limits();
-      if (request.width > limits.maxTextureSize || request.height > limits.maxTextureSize || (array && (request.layers ?? 1) > limits.maxArrayLayers)) return 'limits';
+      if (request.width > limits.maxTextureSize || request.height > limits.maxTextureSize || (array && layers > limits.maxArrayLayers)) return 'limits';
       const filter = request.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(target, texture);
-      if (array) gl.texStorage3D(target, levels, gl[request.format], request.width, request.height, request.layers ?? 1);
+      if (array) gl.texStorage3D(target, levels, gl[request.format], request.width, request.height, layers);
       else gl.texStorage2D(target, levels, gl[request.format], request.width, request.height);
       gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, request.filter === 'mipmap' ? gl.LINEAR_MIPMAP_LINEAR : filter);
       gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter);
@@ -113,6 +103,7 @@ export function createTexture(gl: WebGL2RenderingContext, request: TextureReques
 
 export function createRenderbuffer(gl: WebGL2RenderingContext, request: RenderbufferRequest): Created<WebGLRenderbuffer> {
   const samples = request.samples ?? 1;
+  if (!positiveInt(request.width) || !positiveInt(request.height) || !positiveInt(samples)) return { ok: false, reason: 'limits' };
   return created(gl, request, {
     create: () => gl.createRenderbuffer(),
     make(renderbuffer) {
@@ -129,6 +120,7 @@ export function createRenderbuffer(gl: WebGL2RenderingContext, request: Renderbu
 }
 
 export function createBuffer(gl: WebGL2RenderingContext, request: BufferRequest): Created<WebGLBuffer> {
+  if (!Number.isSafeInteger(request.bytes) || request.bytes < 0) return { ok: false, reason: 'limits' };
   return created(gl, request, {
     create: () => gl.createBuffer(),
     make(buffer) {
@@ -144,14 +136,17 @@ export function createBuffer(gl: WebGL2RenderingContext, request: BufferRequest)
 /** Whether `framebuffer`, with its attachments set, is complete. A synchronous query: ask it when attachments change
  * (a new target, a resize), never per draw. Leaves `framebuffer` bound to FRAMEBUFFER. */
 export function framebufferComplete(gl: WebGL2RenderingContext, framebuffer: WebGLFramebuffer): boolean {
+  if (gl.isContextLost()) return false;
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 }
 
-/** Runs `work` and returns the GL error it raised (`gl.NO_ERROR` when none); errors queued before it go to the context.
- * Two synchronous reads, like the constructors above: for rare publication points (a revision's root), not per draw. */
+/** Runs `work` and detects context loss. Only GL diagnostics read and attribute error flags. */
 export function checkedRun(gl: WebGL2RenderingContext, work: () => void): number {
-  handOverPendingErrors(gl);
+  const context = gpuContext(gl);
+  const generation = context.generation;
+  if (gl.isContextLost()) return gl.CONTEXT_LOST_WEBGL;
+  context.drainDebugErrors();
   work();
-  return gl.getError();
+  return gl.isContextLost() || context.generation !== generation ? gl.CONTEXT_LOST_WEBGL : context.readDebugError();
 }

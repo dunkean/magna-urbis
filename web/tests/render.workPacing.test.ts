@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { captureContext } from './render.compositorFixture';
 import { gpuContext } from '../src/render/gpu/context';
 import { createLiveCompositor } from '../src/render/live/compositor';
-import type { LiveLayer } from '../src/render/live/contract';
+import type { LiveFrame, LiveLayer } from '../src/render/live/contract';
 import type { LiveOverlayLayer } from '../src/render/live/overlayLayer';
 import { liveStats } from '../src/render/live/liveStats';
 
@@ -42,8 +42,10 @@ function fixture() {
   const mock = captureContext();
   const { gl, canvas } = mock;
   vi.stubGlobal('document', { createElement: () => canvas });
-  vi.stubGlobal('requestIdleCallback', () => 1);
-  vi.stubGlobal('cancelIdleCallback', () => {});
+  const animation = vi.fn((_callback: FrameRequestCallback) => 1);
+  const cancel = vi.fn((_id: number) => {});
+  vi.stubGlobal('requestAnimationFrame', animation);
+  vi.stubGlobal('cancelAnimationFrame', cancel);
   const compositor = createLiveCompositor({ invalidate() {}, quality: () => 'full', relief: () => undefined, mapSize: () => 1000, restPending: () => true, visiblePending: () => visiblePending })!;
   compositorDisposals.push(compositor.dispose);
   const work = vi.fn((_budgetMs: number) => {
@@ -57,6 +59,8 @@ function fixture() {
     compositor,
     overlay,
     work,
+    animation,
+    cancel,
     cpuOnly() {
       submitted = false;
     },
@@ -65,6 +69,21 @@ function fixture() {
     },
   };
 }
+
+it('coalesces rest preparation onto animation frames and cancels it when paused', () => {
+  const f = fixture();
+  f.cpuOnly();
+  f.compositor.lookChanged();
+  expect(f.animation).toHaveBeenCalledOnce();
+  f.compositor.setPaused(true);
+  expect(f.cancel).toHaveBeenCalledWith(1);
+  f.compositor.setPaused(false);
+  f.compositor.setPaused(false);
+  expect(f.animation).toHaveBeenCalledTimes(2);
+  f.animation.mock.calls[1][0](16);
+  expect(f.work).toHaveBeenCalledOnce();
+  expect(f.animation).toHaveBeenCalledTimes(2);
+});
 
 it('fences fast GPU submissions, then polls without waiting before the next rest slice', () => {
   const f = fixture();
@@ -211,25 +230,48 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   f.compositor.setLayer('city', city);
   f.compositor.draw(view, 8, 8, 1, false);
   expect(f.calls.clear).toHaveBeenCalledOnce();
-  expect(f.calls.blitFramebuffer).not.toHaveBeenCalled();
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
   expect(city.draw).not.toHaveBeenCalled();
   expect(city.drawOver).not.toHaveBeenCalled();
   expect(liveStats().layers.city).toMatchObject({ ready: true, drawCalls: 0 });
 
-  f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0.4 });
+  f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0.4, isolationBounds: () => ({ minX: 498, minY: 497, maxX: 502, maxY: 501 }) });
   f.compositor.draw(view, 8, 8, 1, false);
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(3);
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
-  expect(quadDraw).toHaveBeenLastCalledWith(expect.anything(), -1, -1, 1, 1, 0.4);
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
+  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0.25, 0.375, 0.75, 0.875);
   expect(city.drawOver).toHaveBeenCalledOnce();
 
   f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0 });
   f.compositor.draw(view, 8, 8, 1, false);
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(4);
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(3);
   expect(city.drawOver).toHaveBeenCalledTimes(2);
+});
+
+it('draws opaque source-over layers into one scene and resolves the scene once', () => {
+  const f = fixture();
+  f.compositor.setPaused(true);
+  const targets: (WebGLFramebuffer | null)[] = [];
+  const draw = (frame: LiveFrame) => {
+    targets.push(frame.target);
+  };
+  const ground = { name: 'ground', ready: () => true, draw, dispose() {} } satisfies LiveLayer;
+  const water = { ...ground, name: 'water', isolated: true } satisfies LiveLayer;
+  const overlay = { ...water, name: 'overlay', requiresIsolation: () => false } satisfies LiveLayer;
+  const city = { ...overlay, name: 'city', opacity: () => 1 } satisfies LiveLayer;
+  f.compositor.setLayer('ground', ground);
+  f.compositor.setLayer('water', water);
+  f.compositor.setLayer('overlay', overlay);
+  f.compositor.setLayer('city', city);
+  f.compositor.draw(view, 8, 8, 1, false);
+  const [target] = targets;
+  expect(target).toBeTruthy();
+  expect(targets).toEqual([target, target, target, target]);
+  expect(f.calls.clear).toHaveBeenCalledOnce();
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledOnce();
 });
 
 it('clears and reads a transparent capture directly with no blit and releases export charges', () => {
@@ -257,10 +299,10 @@ it('charges live, capture and capture resolve storage through their overlap', ()
   f.compositor.draw(view, 8, 8, 1, false);
   expect(f.compositor.readTile(tile, new Uint8Array(256), { background: true, groundOnly: false })).toBe(true);
   const { ledger } = gpuContext(f.gl);
-  expect(ledger.stats()).toMatchObject({ used: (36 + 8 + 36) * 64, peak: (36 + 8 + 36) * 64 });
+  expect(ledger.stats()).toMatchObject({ used: (36 + 8 + 8 + 36) * 64, peak: (36 + 8 + 8 + 36) * 64 });
   expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
   f.compositor.finishReadback();
-  expect(ledger.used()).toBe(36 * 64);
+  expect(ledger.used()).toBe((36 + 8) * 64);
 });
 
 it('gives coarse tilted coverage initial priority and reports a mandatory atlas refusal', () => {

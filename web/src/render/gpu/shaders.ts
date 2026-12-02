@@ -285,26 +285,7 @@ void main() {
   outColor = vec4(uContourTint.rgb * alpha, alpha);
 }
 `;
-// A baked prefix: uBox is the texture's rectangle in recorded pixels, uMatrix the replay matrix of its band.
-// Framebuffer rows are bottom-up, recorded pixels top-down: v is flipped.
-const BAKED_VS = `#version 300 es
-${COMMON_VS}
-uniform vec4 uBox;
-out vec2 vUV;
-void main() {
-  vec2 q = corner(gl_VertexID);
-  vUV = vec2(q.x, 1.0 - q.y);
-  gl_Position = position(device(mix(uBox.xy, uBox.zw, q)));
-}
-`;
-const BAKED_FS = `#version 300 es
-precision highp float;
-uniform sampler2D uImage;
-in vec2 vUV;
-out vec4 outColor;
-void main() { outColor = texture(uImage, vUV); }
-`;
-export type ProgramKind = 'fan' | 'cover' | 'stroke' | 'sprite' | 'pen' | 'land' | 'contour' | 'clear' | 'baked';
+export type ProgramKind = 'fan' | 'cover' | 'stroke' | 'sprite' | 'pen' | 'land' | 'contour' | 'clear';
 export const SHADERS: Record<ProgramKind, readonly [string, string]> = {
   fan: [FAN_VS, EMPTY_FS],
   cover: [COVER_VS, COVER_FS],
@@ -314,5 +295,4 @@ export const SHADERS: Record<ProgramKind, readonly [string, string]> = {
   land: [SPRITE_VS, LAND_FS],
   contour: [SPRITE_VS, CONTOUR_FS],
   clear: [COVER_VS, EMPTY_FS],
-  baked: [BAKED_VS, BAKED_FS],
 };

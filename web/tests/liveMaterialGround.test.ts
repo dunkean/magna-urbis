@@ -13,6 +13,7 @@ import { groundBaker } from '../src/render/ground/baker';
 import { GroundStorageError } from '../src/render/ground/storage';
 import { PREWARM_FAMILY } from '../src/render/ground/registry';
 import { noteGenerationRun } from '../src/render/generationActivity';
+import { MaterialTiles } from '../src/v2/display/materialTiles';
 
 const NO_ERROR = 0,
   OUT_OF_MEMORY = 0x505,
@@ -116,13 +117,14 @@ function fixture(script: Script = {}) {
     rect: { minX: 268, minY: 268, maxX: 1268, maxY: 1268 },
   };
   let revision = 1,
+    heightMin = 5,
     mapSize = 1024;
   const sun = roofSceneSun(DEFAULT_TERRAIN_LIGHTING);
-  const light = () => ({ ...sun, night: false, exaggeration: 2, heightMin: revision * 5, heightSpan: 300, mode: 'unlit' as const });
+  const light = () => ({ ...sun, night: false, exaggeration: 2, heightMin, heightSpan: 300, mode: 'unlit' as const });
   const recipe: MaterialRecipe = { schemaVersion: 1, kind: 'flat', albedo: [0.4, 0.5, 0.6], height: 0 };
   const source = { height: { x: 0, y: 0, width: 1024, n: 4, data: new Float32Array(16) } };
   const contexts = new Map<number, AnyGroundBakeContext>();
-  const context = () => contexts.get(revision) ?? contexts.set(revision, { recipe, source, configuration: { recipe, heightEncoding: { min: revision * 5, span: 300 }, waterGeometryKey: '', riverRegime: false }, heightEncoding: { min: revision * 5, span: 300 } }).get(revision)!;
+  const context = () => contexts.get(revision) ?? contexts.set(revision, { recipe, source, configuration: { recipe, heightEncoding: { min: heightMin, span: 300 }, waterGeometryKey: '', riverRegime: false }, heightEncoding: { min: heightMin, span: 300 } }).get(revision)!;
   const rootBaked = vi.fn();
   const bakeFailed = vi.fn();
   const milestone = vi.fn();
@@ -143,10 +145,30 @@ function fixture(script: Script = {}) {
     layer.contextLost!();
     lost = false;
   };
-  return { gl, get, frame, layer, work, rootBaked, bakeFailed, milestone, script, bakedLayers, lose, change: () => revision++, resize: (size: number) => (mapSize = size) };
+  const change = (newEncoding = true) => {
+    revision++;
+    if (newEncoding) heightMin = revision * 5;
+  };
+  return { gl, get, frame, layer, work, rootBaked, bakeFailed, milestone, script, bakedLayers, lose, change, resize: (size: number) => (mapSize = size) };
 }
 
 describe('live material ground', () => {
+  it('updates light without creating a material revision or changing shared raster geometry', () => {
+    const invalidate = vi.fn();
+    const producer = new MaterialTiles({ invalidate, failed: vi.fn(), milestone: vi.fn() });
+    const data = new Float32Array(16);
+    const source = { height: { x: 0, y: 0, width: 1024, n: 4, data } };
+    const configuration = { recipe: { schemaVersion: 1, kind: 'flat', albedo: [0.2, 0.3, 0.4], height: 0 }, heightEncoding: { min: 0, span: 300 }, waterGeometryKey: '', riverRegime: false } as const;
+    const light = { ...roofSceneSun(DEFAULT_TERRAIN_LIGHTING), exaggeration: 2, night: false, heightMin: 0, heightSpan: 300 };
+    producer.configure(source, configuration, light);
+    const revision = producer.contentRevision();
+    producer.configure({ height: { ...source.height } }, configuration, { ...light, night: true });
+    expect(producer.contentRevision()).toBe(revision);
+    expect(producer.lighting().night).toBe(true);
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    producer.dispose();
+  });
+
   it('bakes the root on the GPU, copies its albedo for the miniature without a synchronous read, and rebuilds after context loss', () => {
     const { get, gl, frame, layer, work, rootBaked, lose } = fixture();
     expect(layer.ready(frame)).toBe(false);
@@ -200,6 +222,25 @@ describe('live material ground', () => {
       ['family-ready', 2],
       ['root-presented', 2],
     ]);
+  });
+
+  it('keeps visible refinement slots through a compatible material update', () => {
+    const { frame, layer, work, change, get } = fixture();
+    for (let i = 0; i < 10; i++) work();
+    layer.draw(frame);
+    const { triangles, tiles, baked } = layer.stats!();
+    expect(tiles).toBeGreaterThan(1);
+    const uploads = get('bufferData').mock.calls.length;
+    change(false);
+    // The budget fits the new root, leaving refinement for later slices.
+    layer.work!(0, frame);
+    layer.draw(frame);
+    expect(layer.stats!()).toMatchObject({ triangles, tiles, baked, presentedRevision: 2 });
+    expect(layer.stats!().pending).toBeGreaterThan(0);
+    work();
+    layer.draw(frame);
+    expect(layer.stats!()).toMatchObject({ triangles, tiles, pending: 0 });
+    expect(get('bufferData').mock.calls).toHaveLength(uploads);
   });
 
   it('reports a family that cannot link instead of baking', () => {
@@ -287,7 +328,7 @@ describe('live material ground', () => {
     expect(rootBaked).toHaveBeenCalledTimes(2);
   });
 
-  it('charges refinement pages to the context: the first is required, further ones yield to the limit', () => {
+  it('charges coarse pages as required coverage and sheds only fine pages under pressure', () => {
     const { frame, gl, layer, work } = fixture();
     // A large view at tier 3: more tiles than one page holds.
     const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 4 }, worldToPixel: [4, 4, -548, -548], cssW: 3000, cssH: 3000, width: 3000, height: 3000 };
@@ -295,22 +336,23 @@ describe('live material ground', () => {
       pages = () => ledger.stats().owners['ground:page']?.count ?? 0;
     ledger.limit = 1;
     for (let i = 0; i < 4; i++) work(near);
-    // Root and the first refinement page despite the limit, no second page, no exception.
-    expect(pages()).toBe(1);
-    // Over the limit from the start: the ground does not even ask for a second page.
-    expect(layer.stats!().pressurePages).toBe(1);
+    expect(pages()).toBe(0);
+    expect(ledger.stats().owners['ground:cover'].count).toBe(2);
+    expect(layer.stats!().pressurePages).toBe(0);
     expect(layer.ready(near)).toBe(true);
     ledger.limit = 2 ** 40;
     for (let i = 0; i < 4; i++) work(near);
     expect(pages()).toBeGreaterThan(1);
-    // Over the limit again: optional pages are shed one per slice, even those the view still draws from, down to the
-    // required one, and their charges returned.
+    // The draw shifts to retained pages before the previous coverage is released.
     ledger.limit = 1;
     layer.draw(near);
-    for (let i = 0; i < 12; i++) layer.work!(100, near);
-    expect(pages()).toBe(1);
+    for (let i = 0; i < 12; i++) {
+      layer.work!(100, near);
+      layer.draw(near);
+    }
+    expect(pages()).toBe(0);
     const owners = ledger.stats().owners;
-    expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:page'].bytes);
+    expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:cover'].bytes);
   });
 
   it('treats a refused refinement scratch as an optional refusal: the root stays, the slice stops, a view change retries', () => {
@@ -323,7 +365,7 @@ describe('live material ground', () => {
       bake(context, family, target, address);
     });
     const refined = () => spy.mock.calls.filter(call => call[3].level > 0).length;
-    const near: LiveFrame = { ...frame, view: { ...frame.view, scale: 1.2 }, worldToPixel: [1.2, 1.2, -621.6, -621.6] };
+    const near: LiveFrame = { ...frame, view: { ...frame.view, scale: 2.2 }, worldToPixel: [2.2, 2.2, -1389.6, -1389.6] };
     expect(layer.work!(100, near)).toBe(false);
     const asked = refined();
     expect(asked).toBe(1);
@@ -365,7 +407,7 @@ describe('live material ground', () => {
     expect(baker.warm(PREWARM_FAMILY!)).toBe(true);
   });
 
-  it('converges under the context limit on a light demotion: pages shed even in view, tiers coarsen, no regrowth', () => {
+  it('converges under the context limit on a light demotion once the draw has moved to retained pages', () => {
     const { gl, frame, layer } = fixture();
     const ledger = gpuContext(gl).ledger,
       MIB = 1048576;
@@ -388,13 +430,13 @@ describe('live material ground', () => {
     const light: LiveFrame = { ...big, quality: 'light' };
     settle(light, 30);
     expect(ledger.used()).toBeLessThanOrEqual(ledger.limit);
-    expect(pages()).toBe(1);
+    expect(pages()).toBe(0);
     expect(layer.stats!().tier).toBeLessThan(fullTier);
     expect(layer.ready(light)).toBe(true);
     // Stable: no page comes back while a whole one does not fit, nothing is baked again and again.
     const baked = layer.stats!().baked;
     settle(light, 20);
-    expect(pages()).toBe(1);
+    expect(pages()).toBe(0);
     expect(layer.stats!().baked - baked).toBeLessThanOrEqual(8);
     // Room again: pages come back one at a time.
     ledger.limit = 2 ** 40;
@@ -454,13 +496,44 @@ describe('live material ground', () => {
     const { frame, layer, work } = fixture();
     work();
     // 16000 px square at 20 px/m: tier 6 (16 m tiles), about 50 x 50 of them, more than one instance list holds.
-    const huge: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 20 }, worldToPixel: [20, 20, 8000 - 512 * 20, 8000 - 512 * 20], cssW: 16000, cssH: 16000, width: 16000, height: 16000 };
+    const huge: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 20 }, worldToPixel: [20, 20, 8000 - 512 * 20, 8000 - 512 * 20], cssW: 16000, cssH: 16000, width: 16000, height: 16000, exportBackground: true };
     layer.draw(huge);
     const { tier, triangles } = layer.stats!();
     expect(tier).toBeLessThan(6);
     // Every view tile of the tier drawn has an item: (16000 / 20 / 32)^2 = 25^2 tiles at tier 5.
     expect(triangles / 2).toBeGreaterThanOrEqual(25 * 25);
     expect(triangles / 2).toBeLessThanOrEqual(2048);
+  });
+
+  it('fills a wide full-quality view at its native tier when the ledger admits enough pages', () => {
+    (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics = true;
+    try {
+      const { frame, layer, resize } = fixture();
+      resize(6000);
+      const wide: LiveFrame = { ...frame, view: { cx: 3000, cy: 3000, scale: 0.36 }, worldToPixel: [0.72, 0.72, 840, -460], dpr: 2, cssW: 3000, cssH: 1700, width: 6000, height: 3400 };
+      for (let i = 0; i < 64; i++) {
+        layer.work!(100, wide);
+        layer.draw(wide);
+      }
+      expect(layer.stats!()).toMatchObject({ tier: 4, pending: 0, otherTier: 0, triangles: 448 });
+    } finally {
+      delete (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics;
+    }
+  });
+
+  it('chooses a coarser tier during a gesture and fades newly baked detail at rest', () => {
+    const { frame, layer, work } = fixture();
+    const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 2.2 }, worldToPixel: [2.2, 2.2, -826.4, -826.4] };
+    work(frame);
+    layer.draw({ ...near, moving: true });
+    expect(layer.stats!().tier).toBe(2);
+    work(near);
+    const now = performance.now() + 5;
+    layer.draw({ ...near, now });
+    expect(layer.stats!().tier).toBe(3);
+    expect(layer.stats!().fading).toBeGreaterThan(0);
+    layer.draw({ ...near, now: now + 100 });
+    expect(layer.stats!().fading).toBe(0);
   });
 
   it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {

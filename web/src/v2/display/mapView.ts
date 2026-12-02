@@ -1,15 +1,14 @@
 /** Map presentation, camera motion, and compositor readback. */
 import { noteFallbackFrame } from '../../render/live/liveStats';
-import { onDisplayQualityChange } from '../../render/displayQuality';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
+import { getViewDepth } from '../../render/world/viewDepth';
 import type { ExportFrame } from '../../render/live/readback';
 import type { WorldRelief } from '../../render/world/contract';
 import type { GpuStageError } from '../../render/gpu/submission';
 import type { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
-import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { ComposedView, GROUND_WARMING, type MapPick } from './composedView';
 import type { AppearanceListener, DisplayParts, DrawnFrame, ViewFrame, ViewStatus } from './contract';
 import { MinimalFallback } from './minimalFallback';
@@ -34,24 +33,21 @@ export class MapView implements AppearanceListener, ViewStatus {
   private exporting = false;
   /** The last frame presented (drawnFrame). */
   private presented?: DrawnFrame;
+  private presentedRevision = -1;
+  private presentedDepth = 0;
   private readonly captureCanvas = document.createElement('canvas');
   private readonly unlisten: () => void;
 
   constructor(
     private readonly map: MapState,
-    private readonly parts: DisplayParts,
+    parts: DisplayParts,
     private readonly readiness: DisplayReadiness,
   ) {
     this.element.className = 'viewer-direct';
     this.element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
-    this.composed = new ComposedView(map, parts, this.element, this.motion, readiness);
-    // The display quality and the vector engine are part of what every retained picture shows.
-    const offQuality = onDisplayQualityChange(({ changed }) => changed && this.styleChanged(this.parts.ground.ownsPaperWoods()));
+    this.composed = new ComposedView(map, parts, this.element, this.motion);
     if (handheldDevice()) document.addEventListener('visibilitychange', this.visibilityChanged);
-    this.unlisten = () => {
-      offQuality();
-      document.removeEventListener('visibilitychange', this.visibilityChanged);
-    };
+    this.unlisten = () => document.removeEventListener('visibilitychange', this.visibilityChanged);
   }
 
   private visibilityChanged = (): void => {
@@ -73,14 +69,23 @@ export class MapView implements AppearanceListener, ViewStatus {
       this.releaseCapture();
     }
     const now = performance.now(),
-      moved = this.motion.note(view, w, h, dpr, now);
+      moved = this.motion.note(view, w, h, dpr, now),
+      revision = map.frameRevision,
+      depth = getViewDepth();
+    if (!moved && !this.frozen && this.presenter === 'composed' && this.presented && !this.presented.moving && this.presentedRevision === revision && this.presentedDepth === depth && sameFrame(this.presented, view, w, h, dpr)) return;
     const blocked = this.composed.blocked(view, w, h, dpr);
     map.stats.live = blocked ?? 'compositor';
     if (!blocked) {
       if (this.presenter === 'fallback') this.fallback?.leave();
       this.present('composed');
       this.composed.draw(view, w, h, dpr, moved, now);
+      if (this.frozen && !this.composed.townPresented(view)) return;
+      this.releaseFrozen();
       this.notePresented(now);
+      if (!this.presented?.moving) this.readiness.notePresented();
+      // Requests raised inside the draw are for the next frame, even when its camera is identical.
+      this.presentedRevision = revision;
+      this.presentedDepth = depth;
       return;
     }
     if (blocked === GROUND_WARMING || blocked === 'context lost') {
@@ -90,13 +95,13 @@ export class MapView implements AppearanceListener, ViewStatus {
     }
     if (blocked !== 'no hardware WebGL2' || !map.scene) return;
     map.webglUnavailable = true;
-    this.parts.ground.allowMaterialPatch();
     if (this.presenter === 'composed') this.composed.leave();
     this.present('fallback');
     this.composed.standBy(false);
     this.motion.restDone();
     noteFallbackFrame(blocked);
     (this.fallback ??= new MinimalFallback(this.element)).drawScene(map.scene, view, w, h, dpr);
+    this.releaseFrozen();
     this.notePresented(now);
     this.readiness.notePresented();
   }
@@ -120,7 +125,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     return this.motion.restOwed || this.motion.phase() === 'moving';
   }
   pendingViewOnly(): number {
-    return this.presenter === 'fallback' ? 0 : this.composed.pendingViewOnly();
+    return this.presenter === 'fallback' ? 0 : Number(!!this.frozen) + this.composed.pendingViewOnly();
   }
   drawnFrame(): DrawnFrame | undefined {
     return this.presented && { ...this.presented, view: { ...this.presented.view } };
@@ -144,18 +149,15 @@ export class MapView implements AppearanceListener, ViewStatus {
   inCompositor(): boolean {
     return this.composed.inCompositor();
   }
-  contoursChanged(): void {
-    this.composed.contoursChanged();
-  }
   // --- style switch ---------------------------------------------------------------------------------------------------
 
-  beginAppearanceChange(): void {
+  beginAppearanceChange(holdPicture: boolean): void {
     if (this.exporting) return;
     const map = this.map;
     this.composed.prepare();
     this.releaseCapture();
     this.motion.restDone();
-    const sources = this.presenter === 'composed' ? this.composed.frozenSources() : undefined;
+    const sources = holdPicture && !this.frozen && this.presenter === 'composed' ? this.composed.frozenSources() : undefined;
     if (sources) this.frozen = this.freeze(sources);
     // The terrain renderer draws nothing by itself, and no tile is baked, while the passes change its state.
     map.preparing = true;
@@ -165,15 +167,17 @@ export class MapView implements AppearanceListener, ViewStatus {
     if (this.exporting) return;
     const map = this.map;
     map.preparing = false;
-    this.frozen?.remove();
-    this.frozen = undefined;
     this.composed.thaw();
     // Products can finish while preparing hides the frame. Publish the completed state even when no worker or
     // program has another callback left to wake the view (notably a regenerated town on an unchanged terrain).
     if (!map.disposed && map.world) map.repaint();
   }
-  contentChanged(ran: readonly string[], before: { resolved?: ResolvedAppearance; native?: TerrainData }): void {
-    this.composed.contentChanged(ran, before);
+  private releaseFrozen(): void {
+    this.frozen?.remove();
+    this.frozen = undefined;
+  }
+  contentChanged(before?: ResolvedAppearance): void {
+    this.composed.contentChanged(before);
   }
   /** Flatten the currently presented map layers, redrawing non-preserved GPU buffers in this task. */
   snapshot(canvas = document.createElement('canvas')): HTMLCanvasElement | undefined {
@@ -205,20 +209,11 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.element.append(frozen);
     return frozen;
   }
-  private styleChanged(groundWoodsChanged = false): void {
-    const map = this.map;
-    this.releaseCapture();
-    map.townContent++;
-    this.motion.restDone();
-    this.composed.invalidateLayers(groundWoodsChanged);
-    if (!map.disposed && map.world) map.invalidate();
-  }
-
   // --- capture --------------------------------------------------------------------------------------------------------
 
   /** Hold the presented view while its compositor renders a separate export camera. */
   beginReadback(): void {
-    this.beginAppearanceChange();
+    this.beginAppearanceChange(true);
     this.exporting = true;
   }
   endReadback(): void {
@@ -268,8 +263,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.unlisten();
     this.motion.restDone();
     this.releaseCapture();
-    this.frozen?.remove();
-    this.frozen = undefined;
+    this.releaseFrozen();
     this.fallback?.leave();
     this.composed.leave();
     this.composed.dispose();

@@ -5,6 +5,8 @@
 import type { Vec2 } from '../../gen/types';
 import { PolyLayer, LineLayer } from '../scene';
 import { Rect4 } from '../view';
+import { RecOnlyPath2D } from '../gpu/path';
+import { shapeKey } from '../sceneDiff';
 
 const hexRgb = (h: string): number[] | null => {
   const m = /^#([0-9a-f]{6})$/i.exec(h);
@@ -233,6 +235,32 @@ export function linePath(P: new () => Path2D, l: LineLayer, ids: ArrayLike<numbe
     any = true;
   }
   return any ? path : null;
+}
+
+const lineGeometry = new WeakMap<object, Map<string, Path2D>>();
+const lineKeys = new WeakMap<readonly Vec2[], string>();
+
+/** An edit can replace one route without discarding any other route in its index cell. */
+export function worldLinePaths(owner: object, layer: LineLayer): Path2D[] {
+  let retained = lineGeometry.get(owner);
+  if (!retained) lineGeometry.set(owner, (retained = new Map()));
+  const paths: Path2D[] = [];
+  for (const points of layer.lines) {
+    if (points.length < 2) continue;
+    let key = lineKeys.get(points);
+    if (!key) lineKeys.set(points, (key = shapeKey(points)));
+    let path = retained.get(key);
+    if (!path) {
+      path = new RecOnlyPath2D();
+      path.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) path.lineTo(points[i].x, points[i].y);
+    }
+    retained.delete(key);
+    retained.set(key, path);
+    if (retained.size > 16000) retained.delete(retained.keys().next().value!);
+    paths.push(path);
+  }
+  return paths;
 }
 
 /** The runs of one canopy level (roadStyle.ts canopyRuns) of some lines, simplified as linePath does. */

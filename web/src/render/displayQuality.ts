@@ -40,8 +40,9 @@ let override = typeof location === 'undefined' ? null : new URLSearchParams(loca
 if (override !== 'full' && override !== 'light') override = null;
 let preference: DisplayQuality = valid(stored) ? stored : 'auto';
 let detail: RoofMode = ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
+const LIVE_PIXEL_RATIO_CAP = 1.5;
 let policy: ResolvedDisplayQuality | undefined,
-  pixelRatioCap = Infinity;
+  pixelRatioCap = LIVE_PIXEL_RATIO_CAP;
 export const getDisplayQualityPreference = (): DisplayQuality => (override as DisplayQuality | null) ?? preference;
 /** What Auto means on this device now: the performance level's choice. */
 export const getDisplayQualityPolicy = (): ResolvedDisplayQuality => policy ?? 'full';
@@ -75,8 +76,9 @@ export function setDisplayQualityOverride(quality: ResolvedDisplayQuality | unde
 export const liveDevicePixelRatio = (): number => Math.min(((typeof window === 'undefined' ? globalThis : window) as { devicePixelRatio?: number }).devicePixelRatio || 1, pixelRatioCap);
 /** Returns whether the cap changed: the owner then re-sizes its live canvases. */
 export function setDisplayPixelRatioCap(cap: number): boolean {
-  if (pixelRatioCap === cap) return false;
-  pixelRatioCap = cap;
+  const liveCap = Math.min(cap, LIVE_PIXEL_RATIO_CAP);
+  if (pixelRatioCap === liveCap) return false;
+  pixelRatioCap = liveCap;
   return true;
 }
 /** Every non-live draw, including sheet screenshots, is exact and full quality. */

@@ -100,4 +100,4 @@ const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
   cart: { fill: '#f8f3e3', stroke: '#1f1c1e', accent: '#c4566b', op: 0.96 },
 });
 
-export const ground = mapGround(palette, { climateWaterTint: 0.3, mapDrawing: { fixedOverlayRaster: true }, buildings2d: 'flat', buildings3d: 'flat', buildingInk: { building: '#323232', buildingEdge: '#000000' } });
+export const ground = mapGround(palette, { climateWaterTint: 0.3, buildings2d: 'flat', buildings3d: 'flat', buildingInk: { building: '#323232', buildingEdge: '#000000' } });

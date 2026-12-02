@@ -49,16 +49,19 @@ export function captureContext() {
     getProgramInfoLog: () => 'mock link log',
     shaderSource: vi.fn(),
   };
-  const gl = new Proxy(calls, {
-    get(target, key) {
-      if (key in target) return target[key as keyof typeof calls];
-      if (/^[A-Z_0-9]+$/.test(String(key))) {
-        if (!constants.has(key)) constants.set(key, constants.size + 1);
-        return constants.get(key);
-      }
-      return () => {};
+  const gl = new Proxy(
+    { ...calls },
+    {
+      get(target, key) {
+        if (key in target) return target[key as keyof typeof calls];
+        if (/^[A-Z_0-9]+$/.test(String(key))) {
+          if (!constants.has(key)) constants.set(key, constants.size + 1);
+          return constants.get(key);
+        }
+        return () => {};
+      },
     },
-  }) as unknown as WebGL2RenderingContext;
+  ) as unknown as WebGL2RenderingContext;
   return {
     calls,
     canvas,

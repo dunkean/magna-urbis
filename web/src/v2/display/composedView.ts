@@ -7,9 +7,10 @@ import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
 import { exportTiledPng, type ExportFrame } from '../../render/live/readback';
 import { createWaterLayer } from '../../render/live/waterLayer';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
+import { createDirectGroundLayer } from '../../render/live/directGround';
 import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
-import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveLayer, type LiveLayerName } from '../../render/live/contract';
+import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveGroundOptions, type LiveLayer, type LiveLayerName } from '../../render/live/contract';
 import type { GpuStageError } from '../../render/gpu/submission';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
@@ -34,11 +35,11 @@ import { reportDrawnLabels } from '../drawnLabels';
 import type { DisplayParts } from './contract';
 import { materialCaveRaster } from './materialInputs';
 import type { MapState } from './mapState';
-import type { DisplayReadiness } from './readiness';
 import { SETTLE_MS, type ViewMotion } from './viewMotion';
 import { type CaveSection, WorldVolumes } from './worldVolumes';
 import { machineDecision, reportMachineCompositor } from '../machineTier';
 import { volumeTownBuildings } from '../../render/cityDrawOptions';
+import type { LiveCityLayer } from '../../render/city/live/contract';
 import { noteDisplayFallback } from '../../render/displayReport';
 
 /** Gallery products may have a different resolution from the compositor's relief grid. */
@@ -117,7 +118,7 @@ export class ComposedView {
 
   private readonly cityEnv: LiveCityEnv;
   /** The town layer last handed to the compositor, which the next town map may adopt. */
-  private liveCity?: LiveLayer;
+  private liveCity?: LiveCityLayer;
   /** The town in volume and the trees of the tilted map, for the two volume layers. */
   private readonly volumes: WorldVolumes;
   /** The buildings layer on the compositor, for picking and the selection tint. */
@@ -137,7 +138,6 @@ export class ComposedView {
     private readonly parts: DisplayParts,
     private readonly element: HTMLElement,
     private readonly motion: ViewMotion,
-    private readonly readiness: DisplayReadiness,
   ) {
     const { water, town } = parts;
     this.cityEnv = {
@@ -164,10 +164,6 @@ export class ComposedView {
   /** Inside a compositor frame or work slice: a frame request raised now comes from a live layer. */
   inCompositor(): boolean {
     return !!this.live?.busy();
-  }
-  /** New contour paths: they are inked through the overlay's semantic hook, so its live lists are stale. */
-  contoursChanged(): void {
-    this.live?.invalidateLayer('overlay');
   }
   /** The whole-map capture of the ground may stand in for the live ground tiles (composeFrame): it showed the previous ground. */
   relief(): TerrainHeights | undefined {
@@ -326,19 +322,19 @@ export class ComposedView {
     if (owners.terrain !== map.native || groundMissing) {
       if (owners.terrain === map.native) this.groundReinstalled = map.request;
       owners.terrain = map.native;
-      live.setLayer(
-        'ground',
-        (this.groundLayer = createLiveGroundLayer(gl, {
-          renderer: () => ground.groundTiles(),
-          mapSize: () => map.world?.mapSize ?? 1,
-          paper: () => map.groundPaper,
-          terrain: () => this.relief(),
-          cave: this.volumes.cave,
-          night: this.volumes.trees.night,
-          townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
-          invalidate: map.compose,
-        })),
-      );
+      const options: LiveGroundOptions = {
+        renderer: () => ground.groundTiles(),
+        mapSize: () => map.world?.mapSize ?? 1,
+        paper: () => map.groundPaper,
+        terrain: () => this.relief(),
+        cave: this.volumes.cave,
+        night: this.volumes.trees.night,
+        modelledTrees: this.volumes.trees.shown,
+        townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
+        invalidate: map.compose,
+      };
+      // The paper looks draw their top view directly from the world grids; the baked tiles serve the others and tilt.
+      live.setLayer('ground', (this.groundLayer = createDirectGroundLayer(gl, options, createLiveGroundLayer(gl, options))));
     }
     if (ground.ownsMaterialStamps) {
       if (!this.stamps) live.setLayer('stamps', (this.stamps = createStampLayer(gl, map.compose)));
@@ -348,10 +344,9 @@ export class ComposedView {
       this.stamps = undefined;
     }
     // One text layer for the page: it reads the placement of whichever cartography is current.
-    const vectorWater = !!this.parts.water.ink;
-    if (owners.water !== vectorWater) {
-      owners.water = vectorWater;
-      live.setLayer('water', vectorWater ? createWaterLayer(gl, () => this.parts.water.ink, map.compose) : undefined);
+    if (!owners.water) {
+      owners.water = true;
+      live.setLayer('water', createWaterLayer(gl, () => this.parts.water.ink, map.compose));
     }
     if (!owners.text) {
       owners.text = true;
@@ -362,7 +357,7 @@ export class ComposedView {
       owners.volumes = true;
       live.setLayer('buildings', (this.buildings = createWorldBuildingsLayer(gl, this.volumes.buildings)));
       this.buildings.highlight(this.highlighted);
-      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, this.volumes.trees)));
+      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, groundCrownFree: () => this.groundLayer?.crownFree() ?? false })));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, this.volumes.trees));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
     }
@@ -387,32 +382,20 @@ export class ComposedView {
         if (layer && layer === this.liveCity) live.invalidateLayer('city');
         else live.setLayer('city', layer);
         this.liveCity = layer;
-      } else live.invalidateLayer('city');
+      }
     }
   }
 
-  /** After the passes of set(): what the live layers cannot see by themselves. The ground layer follows the
-   * renderer's contentRevision, the text layer the placement revision. */
-  contentChanged(ran: readonly string[], before: { resolved?: ResolvedAppearance; native?: TerrainData }): void {
+  /** The layers read their content keys directly. The drape also follows a change of ground style or climate. */
+  contentChanged(before?: ResolvedAppearance): void {
     const live = this.live,
       r = this.map.resolved!;
     if (!live) return;
     // Another map style: the old look leaves the screen as soon as the coarsest tiles of the new one are baked (the
     // first thing baked), and nothing of it is ever drawn with the new one.
     const climate = this.map.settings && this.map.world && displayTerrainSettings(this.map.settings, this.map.world.mapSize).climateZone;
-    if (before.resolved && (before.resolved.styleId !== r.styleId || (this.displayedClimate !== undefined && this.displayedClimate !== climate))) live.lookChanged();
+    if (before && (before.styleId !== r.styleId || (this.displayedClimate !== undefined && this.displayedClimate !== climate))) live.lookChanged();
     this.displayedClimate = climate;
-    // The semantic hook of the overlay (contours, rural semantics, water cut) and the town hooks (urban semantics,
-    // rivers) are the display's own state. The town layer follows its look itself (townLayer.ts lookNow).
-    if (ran.some(name => name === 'water' || name === 'frame') || (ran.includes('semantic') && before.resolved?.keys.semantic !== r.keys.semantic) || (ran.includes('overlays') && before.resolved?.keys.overlays !== r.keys.overlays)) live.invalidateLayer('overlay');
-    if (ran.some(name => name === 'city' || name === 'semantic' || name === 'water')) live.invalidateLayer('city');
-  }
-  /** The display quality or the vector engine changed: what the overlay and the names retain is stale. The live town
-   * reads neither, and keeps its tables (its look follows the appearance, townLayer.ts lookNow). */
-  invalidateLayers(ground = false): void {
-    if (ground) this.live?.invalidateLayer('ground');
-    for (const name of ['overlay', 'text'] as const) this.live?.invalidateLayer(name);
-    this.rest = 'due';
   }
 
   // --- the page ------------------------------------------------------------------------------------------------------
@@ -462,6 +445,15 @@ export class ComposedView {
     return { furniture: this.furnitureCanvas.style.visibility === 'visible', groundWoods: this.paintedGroundWoods };
   }
 
+  /** The next composite can replace the frozen picture once its visible town has been drawn. */
+  townPresented(view: View): boolean {
+    const tilted = isTilted(view),
+      stats = liveStats();
+    if ((tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || !this.buildings?.presented())) return false;
+    if (!this.liveCity || !this.shows('city')) return true;
+    return this.liveCity.presented() && (tilted ? !!stats.drape?.tiles && !stats.drape.pending : !!stats.layers.city?.ready);
+  }
+
   // --- frames --------------------------------------------------------------------------------------------------------
 
   /** One frame of the view. `moved`: the view differs from the previous frame's. */
@@ -486,10 +478,7 @@ export class ComposedView {
     // progressed, the names were being prepared), else the compositor alone (a ground tile arrived, the page asked
     // for a frame of the same content).
     if (this.rest === 'due' || this.awaited || this.paintedRevision !== map.paintRevision) this.restFrame(live, view, w, h, dpr, now);
-    else {
-      this.composeFrame(live, view, w, h, dpr, false, now);
-      this.readiness.notePresented();
-    }
+    else this.composeFrame(live, view, w, h, dpr, false, now);
   }
   private viewRested = (): void => {
     if (!this.map.disposed && this.map.world) this.map.repaint();
@@ -521,9 +510,6 @@ export class ComposedView {
       this.volumes.refresh();
     }
     this.composeFrame(live, view, w, h, dpr, moving, now);
-    // A tilted view at rest is presented by this frame: the readiness marks of the request (visible-complete ends the
-    // page's wait for the display) are given here as the top view's picture at rest gives them.
-    if (!moving) this.readiness.notePresented();
   }
   /** The names of a tilted view at rest: the placement of the top view of its centre and scale (the names then keep
    * the sizes and the spacing of the map the camera tilts from), over a wider square. Placing for the perspective
@@ -622,7 +608,6 @@ export class ComposedView {
     this.rest = this.awaited ? 'awaiting' : 'live';
     liveStats().rest = { picture: this.rest };
     noteLiveUnit('rest', started);
-    this.readiness.notePresented();
   }
 
   // --- picking and captures of a tilted view --------------------------------------------------------------------------

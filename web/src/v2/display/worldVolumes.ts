@@ -28,14 +28,18 @@ import { city3dBuildingsSteps, city3dFarmBuildings, city3dFarmSources, city3dPad
 import type { City3dDisplayScene } from '../../render/city3d/scene';
 import type { City3dHeight } from '../../render/city3d/types';
 import { city3dLotEnclosures } from '../../render/city3d/yards';
-import { city3dStairs } from '../../render/city3dStairs';
+import { city3dStairs, stairColors, STAIR_RISER, STAIR_TREAD } from '../../render/city3dStairs';
+import { moatMeshInputs, MOAT_WATER_DEFAULT, MOAT_WATER_MATERIAL, type MoatWaterPaint } from '../../render/city3dMoat';
+import { moatWaterColour, type MoatFill } from '../../render/moatModel';
+import { mixHex } from '../../render/cartography/geometry';
 import { stairStreetColor, type StairPaintOptions } from '../../render/city/streetLook';
 import { roadGroundKey } from '../../render/roadStyle';
 import { cityRegionalStreets } from '../../render/cityContract';
 import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '../../render/city/buildingLook';
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
-import { roofSeasonKey } from '../../render/seasonPalette';
-import { city3dCanopySteps, cityCanopy, type City3dCanopy } from '../../render/cityGrove';
+import { mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
+import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
+import type { CityPalette } from '../../render/city/model/contract';
 import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
 import { placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/underdarkOrnaments';
@@ -70,7 +74,7 @@ import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
-import { PaintedTreePlacement } from '../../render/world/paintedTrees3d';
+import { PaintedTreePlacement, type PaintedTreePalette } from '../../render/world/paintedTrees3d';
 import { styleStack } from '../../render/style/spec';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
@@ -99,8 +103,23 @@ export interface CaveSection {
 const NO_LAMPS = new Float32Array(0);
 /** Radius (m) of the pool of light around an isolated farm of the Underdark. */
 const FARM_LIGHT = 55;
-/** Composed town scenes kept per look (WorldVolumes.townMeshes). */
+/** Composed scenes kept for alternate geometry, such as a tilted view with lot boundaries. */
 const LOOK_SCENES = 3;
+const moatMaterial: MoatWaterPaint = fill => MOAT_WATER_MATERIAL + fill;
+type StructurePaint = NonNullable<ReturnType<NonNullable<WorldBuildingsOptions['structurePaint']>>>;
+interface TownGeometry {
+  cities: readonly RustTownSnapshot[];
+  world: World;
+  heights: TerrainHeights;
+  city?: NativeCityMap;
+  roads: ReturnType<typeof townRoadStreets>;
+  farms?: NonNullable<World['landuse']>['farmsteads'];
+  placeholders: ReturnType<typeof placeholderPlacedBuildings>;
+  key: string;
+}
+const sameGroundInputs = (a: TownGeometry, b: TownGeometry): boolean => a.heights === b.heights && a.roads === b.roads && a.farms === b.farms && a.placeholders === b.placeholders;
+const sameGeometry = (a: TownGeometry | undefined, b: TownGeometry): boolean =>
+  !!a && sameGroundInputs(a, b) && a.city === b.city && a.key === b.key && sameV2NativeInputs(a.cities, b.cities, 'scene') && sameV2NativeInputs(a.cities, b.cities, 'layouts') && sameV2NativeInputs(a.cities, b.cities, 'partitions');
 /** Objects visited when the volumes of a new composition are compared with the previous ones (terrainIntern sameContent). */
 const VOLUME_COMPARE_BUDGET = 16e6;
 /** Water codes of the planning raster (gen/types.ts). */
@@ -142,7 +161,11 @@ export class WorldVolumes {
   private display?: City3dDisplayScene;
   private readonly collisions = new WeakMap<City3dDisplayScene, Terrain3dCollisions>();
   private appearance: UrbanBuildingAppearance = { style: 'cartographic', diagnostic: 'none' };
+  private structurePaint?: StructurePaint;
+  private structureLayouts?: RustTownSnapshot['layouts'];
+  private grovePalette: CityPalette = 'terrain';
   private treeSource?: TreeSource;
+  private paintedTreePalette?: PaintedTreePalette;
   private updateTrees?: () => void;
   private treesDirty = false;
   private distance = TREE_DISTANCE_DEFAULT;
@@ -158,29 +181,23 @@ export class WorldVolumes {
   /** What the products were made for: the map (`content`: MapState.townContent, bumped by every set()), the relief. */
   private madeFor: { world?: World; content: number; resolved?: ResolvedAppearance; heights?: TerrainHeights; city?: NativeCityMap; tiltRequested?: boolean } = { content: -1 };
   private tilted?: boolean;
-  /** What the town was composed from, besides the world and the relief. */
-  private townOf: { cities: readonly RustTownSnapshot[]; world?: World; heights?: TerrainHeights; city?: NativeCityMap; key: string } = { cities: [], key: '' };
+  private townOf?: TownGeometry;
+  private requestedTown?: TownGeometry;
   /** Layout and source arrays shared by every look of the same town content. */
   private sourceOf?: { cities: readonly RustTownSnapshot[]; activities: ReturnType<typeof activityScene>; layouts: RustTownSnapshot['layouts']; source: ReturnType<typeof combineV2NativeScenes> };
   /** The towns' meshes (city3dBuildingsSteps), which no look changes, and the scenes composed from them per look (a few,
    * most recent last): a switch between looks of the same town publishes the scene it made before, whose blocks the
    * buildings layer keeps. Dropped with the town or the relief. */
   private townMeshes?: {
-    cities: readonly RustTownSnapshot[];
-    world: World;
-    heights: TerrainHeights;
+    inputs: TownGeometry;
     terraces: boolean;
     levelled: boolean;
-    /** The regional roads, squeezed where they cross steep slopes (render/steepRoads.ts). */
-    steepRoads: ReturnType<typeof cityRegionalStreets>;
     city?: NativeCityMap;
     /** The ground shaped for the towns, which their meshes stand on. */
     shape: GroundShape | undefined;
     display: City3dDisplayScene | undefined;
     farms: Building3dVisual[];
-    /** The grove, for the crown colours of `key` (the painted tree season, or '' for the 3D greens). */
-    grove?: { key: string; canopy: City3dCanopy };
-    groveJob?: { key: string; steps: Generator<void, City3dCanopy> };
+    grove?: { canopy: CityCanopy; geometry: City3dCanopy; painted?: { key: string; instances: City3dCanopy['instances'] } };
     scenes: Map<string, { display?: City3dDisplayScene }>;
   };
   /** The meshes made for the buildings on one relief and ground options, kept across compositions: a local edit gives
@@ -235,7 +252,8 @@ export class WorldVolumes {
       composing: () => this.pending(),
       appearance: () => this.appearance,
       look: () => this.townLook(),
-      terrain: relief,
+      structurePaint: () => this.structurePaint,
+      terrain: () => this.townOf?.heights ?? relief(),
       cave: this.cave,
       topView,
       // The fast looks draw the town as boxes.
@@ -254,10 +272,11 @@ export class WorldVolumes {
       distance: () => this.distance,
       shown: () => {
         this.refreshTreeSource();
-        return this.treesOn;
+        return this.treesOn && !!this.treeSource;
       },
       night: () => this.night,
       palette: () => this.palette,
+      paintedPalette: () => this.paintedTreePalette,
       invalidate: map.compose,
     };
   }
@@ -279,7 +298,7 @@ export class WorldVolumes {
   walkCollisions(): Terrain3dCollisions | undefined {
     this.refresh();
     const scene = this.display,
-      heights = this.madeFor.heights;
+      heights = this.townOf?.heights;
     if (!scene || !heights) return undefined;
     let collisions = this.collisions.get(scene);
     if (!collisions) {
@@ -303,16 +322,15 @@ export class WorldVolumes {
       tiltRequested = this.tilted !== false || (!!made.tiltRequested && world?.terrain === made.world?.terrain);
     if (sameInputs && tiltRequested === made.tiltRequested) return;
     this.madeFor = { world, content: map.townContent, resolved, heights, city, tiltRequested };
-    if (world !== made.world || heights !== made.heights || (world && map.townContent !== made.content && !sameV2NativeInputs(this.townOf.cities, v2NativeCities(world), 'scene'))) {
-      this.display = undefined;
-    }
     if (world?.terrain !== made.world?.terrain) this.treeSource = undefined;
     if (!world || !settings || !resolved || !heights) {
       this.job = undefined;
       this.display = this.treeSource = undefined;
       this.updateTrees = undefined;
       this.caveOf = undefined;
-      this.townOf = { cities: [], key: '' };
+      this.townOf = this.requestedTown = undefined;
+      this.structurePaint = undefined;
+      this.structureLayouts = undefined;
       this.sourceOf = undefined;
       this.townMeshes = undefined;
       this.wallReuse.clear();
@@ -351,7 +369,42 @@ export class WorldVolumes {
     };
     this.updateTrees = () => this.refreshTrees(world, r, resolved, ground);
     this.treesDirty = true;
-    this.job = this.composeTown(world, r, heights, ground, shown, buildingsOnly);
+
+    const plan = city3dPlanOptions(r),
+      look = plan.appearance,
+      cities = v2NativeCities(world),
+      source = this.townSource(world, cities),
+      roads = townRoadStreets(world),
+      regional = cityRegionalStreets(r, roads),
+      farms = world.landuse?.farmsteads,
+      placeholders = placeholderPlacedBuildings(world),
+      enclosures = shown && !buildingsOnly ? source.layouts.flatMap(layout => layout.enclosures ?? []) : [];
+    this.appearance = {
+      ...look,
+      edges: resolved.composition.buildings.edges,
+      diagnostic: look.diagnostic === 'uses' ? 'none' : look.diagnostic,
+      roofSnow: ground?.renderV2 === 1 ? { season: ground.v2Season ?? 0.5, climateZone: ground.climateZone, climate: ground.climate, calendar: ground.v2Calendar } : undefined,
+    };
+    this.grovePalette = plan.palette;
+    this.paintGrove();
+    this.updateStructurePaint(plan, source.layouts, r.composition.networks.water.look === 'ink');
+    const key = JSON.stringify([shown, this.yardMeshes, buildingsOnly, r.underdark, r.city.terraces, r.city.groundShaping, !!regional.length, enclosures.filter(e => e.moat).map(e => moatMeshInputs(e).filter((_, i) => i !== 1))]);
+    const next = { cities, world, heights, city, roads, farms, placeholders, key };
+    if (sameGeometry(this.requestedTown, next)) return;
+    this.requestedTown = next;
+    if (sameGeometry(this.townOf, next)) {
+      this.job = undefined;
+      heights.shape = shown && this.townMeshes?.inputs.heights === heights ? this.townMeshes.shape : undefined;
+      return;
+    }
+    if (!shown || !(roads.length || farms?.length || placeholders?.length || source.layouts.length || source.source?.buildings.length)) {
+      this.job = undefined;
+      this.townOf = next;
+      this.display = undefined;
+      heights.shape = undefined;
+      return;
+    }
+    this.job = this.composeTown(next, r, buildingsOnly, this.yardMeshes, regional);
     this.jobStarted = performance.now();
     this.jobActiveMs = 0;
     if (traceStyle) performance.mark('v2work:volumes-start', { detail: { content: map.townContent, tiltRequested } });
@@ -360,6 +413,69 @@ export class WorldVolumes {
 
   pending(): boolean {
     return !!this.job;
+  }
+
+  private townSource(world: World, cities: readonly RustTownSnapshot[]): NonNullable<WorldVolumes['sourceOf']> {
+    const activities = activityScene(world),
+      held = this.sourceOf;
+    if (held && held.activities === activities && sameV2NativeInputs(held.cities, cities, 'scene') && sameV2NativeInputs(held.cities, cities, 'layouts')) return held;
+    return (this.sourceOf = { cities, activities, layouts: cities.length === 1 ? cities[0].layouts : cities.flatMap(city => city.layouts), source: withV2ActivityScene(combineV2NativeScenes(cities), activities) });
+  }
+
+  /** Steps, flooded moat reaches and yard faces keep the same material slots when their map colours change. */
+  private updateStructurePaint(plan: ReturnType<typeof city3dPlanOptions>, layouts: RustTownSnapshot['layouts'], engraved: boolean): void {
+    const stairPaint: StairPaintOptions = {
+      palette: plan.palette,
+      roadLook: plan.roadLook,
+      roadEmphasis: plan.roadEmphasis,
+      streetPalette: plan.streetPalette,
+      colors: plan.colors,
+      groundBlend: plan.groundBlend,
+      night: plan.night,
+      appearance: { colors: plan.appearance.colors, ambience: plan.appearance.ambience },
+    };
+    const key = JSON.stringify([stairPaint, roadGroundKey(), mapLandSnowKey(), plan.waterColor, engraved]);
+    if (this.structurePaint?.key === key && this.structureLayouts === layouts) return;
+    this.structureLayouts = layouts;
+    const stairs = new Map<string, [string, string] | undefined>();
+    this.structurePaint = {
+      key,
+      color(id, material) {
+        if (material.startsWith(MOAT_WATER_MATERIAL)) return moatWaterColour(material.slice(MOAT_WATER_MATERIAL.length) as MoatFill, plan.waterColor ?? MOAT_WATER_DEFAULT, engraved);
+        if (material === STAIR_TREAD || material === STAIR_RISER) {
+          if (!stairs.has(id)) {
+            const [, li, si] = id.split(':'),
+              street = layouts[Number(li)]?.streets[Number(si)];
+            stairs.set(id, street && stairColors(stairStreetColor(street, stairPaint)));
+          }
+          return stairs.get(id)?.[material === STAIR_RISER ? 1 : 0];
+        }
+        if ((plan.palette === 'parchment' || plan.palette === 'ink') && id.startsWith('yard:')) {
+          const tint = /@([0-9a-f]{6})$/.exec(material)?.[1];
+          if (tint) return mixHex('#' + tint, '#6b5236', 0.2);
+        }
+        return undefined;
+      },
+    };
+  }
+
+  private paintGrove(): void {
+    const meshes = this.townMeshes,
+      grove = meshes?.grove;
+    if (!grove || !this.display?.grove || !this.townOf || !sameGroundInputs(this.townOf, meshes.inputs)) return;
+    const palette = cityPaletteLook(this.grovePalette);
+    if (!palette.townTrees) {
+      this.display.grove = grove.geometry.instances;
+      return;
+    }
+    const season = treeSeason(grove.canopy.altitude),
+      value = palette.buildingValue ?? 1,
+      key = `${season.key}|${value}`;
+    if (grove.painted?.key !== key) {
+      const biome = meshes.inputs.world.options.biome;
+      grove.painted = { key, instances: paintGroveCrowns(grove.canopy, grove.geometry.instances, tree => townTreeBrush(tree, biome, season, value).tint.reduce((rgb, c) => (rgb << 8) | Math.round(c * 255), 0)) };
+    }
+    this.display.grove = grove.painted.instances;
   }
 
   /** Runs the composition in idle slices; a newer one replaces it. The layers are told when it is done. */
@@ -428,59 +544,20 @@ export class WorldVolumes {
     return look;
   }
 
-  private *composeTown(world: World, r: ResolvedAppearance, heights: TerrainHeights, ground: Ground | undefined, shown: boolean, buildingsOnly: boolean): Generator<void, void> {
-    const plan = city3dPlanOptions(r),
-      look = plan.appearance,
-      yards = this.yardMeshes;
-    // Published with the scene it paints, so the buildings layer does not start again for the old one.
-    const appearance: UrbanBuildingAppearance = {
-      roof: look?.roof,
-      // The roof-edges toggle (Painted map's default outlines included) reaches the volumes as the flat town has it.
-      edges: look?.edges,
-      ambience: look?.ambience,
-      lightsOn: look?.lightsOn,
-      colors: look?.colors,
-      style: look?.style ?? 'cartographic',
-      stoneWall: look?.stoneWall,
-      diagnostic: look?.diagnostic === 'uses' ? 'none' : (look?.diagnostic ?? 'none'),
-      roofSnow: ground?.renderV2 === 1 ? { season: ground.v2Season ?? 0.5, climateZone: ground.climateZone, climate: ground.climate, calendar: ground.v2Calendar } : undefined,
-    };
-    const cities = v2NativeCities(world),
-      city = this.parts.town.city,
-      of = this.townOf,
-      // Flights of steps take the colour their street has on the map under them (`stairStreetColor`).
-      stairPaint: StairPaintOptions = { palette: plan.palette, roadLook: plan.roadLook, roadEmphasis: plan.roadEmphasis, streetPalette: plan.streetPalette, colors: plan.colors, groundBlend: plan.groundBlend, night: plan.night, appearance: look },
-      // What the scene reads of the look (the extras below; the buildings' colours are the layer's appearance): another
-      // style with the same inputs keeps the scene object, whose blocks the buildings and trees layers keep.
-      key = JSON.stringify([shown, yards, buildingsOnly, r.underdark, r.city.terraces, r.city.groundShaping, r.composition.networks.roads.visible, plan.waterColor, plan.palette, stairPaint, roadGroundKey()]);
-    // The same town on the same relief keeps its scene object: the buildings layer starts again for a new one.
-    if (world === of.world && heights === of.heights && city === of.city && key === of.key && sameV2NativeInputs(of.cities, cities, 'scene') && sameV2NativeInputs(of.cities, cities, 'layouts')) {
-      this.appearance = appearance;
-      // A composition given up in between may have left the ground of another town.
-      heights.shape = shown && this.townMeshes?.heights === heights ? this.townMeshes.shape : undefined;
-      return;
-    }
-    if (!shown) {
-      this.townOf = { cities, world, heights, city, key };
-      this.appearance = appearance;
-      this.display = undefined;
-      heights.shape = undefined;
-      return;
-    }
+  private *composeTown(next: TownGeometry, r: ResolvedAppearance, buildingsOnly: boolean, yards: boolean, regional: ReturnType<typeof cityRegionalStreets>): Generator<void, void> {
+    const { cities, world, heights, city, key } = next;
     let meshes = this.townMeshes;
     // The caves keep their own floors.
     const levelled = r.city.groundShaping && !r.underdark,
-      steepRoads = cityRegionalStreets(r, townRoadStreets(world));
+      steepRoads = next.roads;
     const sameTown =
       !!meshes &&
-      meshes.world === world &&
-      meshes.heights === heights &&
+      sameGroundInputs(meshes.inputs, next) &&
       meshes.terraces === r.city.terraces &&
       meshes.levelled === levelled &&
-      meshes.steepRoads === steepRoads &&
-      sameV2NativeInputs(meshes.cities, cities, 'scene') &&
-      sameV2NativeInputs(meshes.cities, cities, 'layouts') &&
-      sameV2NativeInputs(meshes.cities, cities, 'partitions');
+      sameV2NativeInputs(meshes.inputs.cities, cities, 'scene') &&
+      sameV2NativeInputs(meshes.inputs.cities, cities, 'layouts') &&
+      sameV2NativeInputs(meshes.inputs.cities, cities, 'partitions');
     if (sameTown) heights.shape = meshes!.shape;
     if (sameTown && meshes!.city !== city) {
       meshes!.city = city;
@@ -490,30 +567,26 @@ export class WorldVolumes {
     if (kept) {
       meshes!.scenes.delete(key);
       meshes!.scenes.set(key, kept);
-      this.townOf = { cities, world, heights, city, key };
-      this.appearance = appearance;
+      this.townOf = next;
       this.display = kept.display;
+      this.paintGrove();
       return;
     }
     // The scene holds real heights; the layer seats it on the relief as drawn.
     const unit = heights.exaggeration > 0 ? 1 / heights.exaggeration : 1,
       naturalAt = (x: number, y: number): number => heights.naturalAt(x, y) * unit,
       heightAt = city3dWorldHeight(heights);
-    const activities = activityScene(world),
-      heldSource = this.sourceOf;
-    if (!heldSource || heldSource.activities !== activities || !sameV2NativeInputs(heldSource.cities, cities, 'scene') || !sameV2NativeInputs(heldSource.cities, cities, 'layouts'))
-      this.sourceOf = { cities, activities, layouts: cities.length === 1 ? cities[0].layouts : cities.flatMap(city => city.layouts), source: withV2ActivityScene(combineV2NativeScenes(cities), activities) };
-    const { layouts, source } = this.sourceOf!;
+    const { layouts, source } = this.townSource(world, cities);
     if (!sameTown) {
       countWork('volumes.compose');
       // The buildings' floors are set on the natural ground, and the ground is shaped to them. The caves keep their own.
       const ground = { at: naturalAt, cut: !r.underdark, blockAt: blockOutlines(layouts) },
-        farms = city3dFarmSources(world.landuse?.farmsteads, placeholderPlacedBuildings(world), naturalAt);
+        farms = city3dFarmSources(next.farms, next.placeholders, naturalAt);
       yield;
       let shape: GroundShape | undefined;
       // A local edit of the town on the same relief and ground options shapes the ground again only where it changed.
-      const held = meshes && meshes.heights === heights && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.steepRoads === steepRoads ? meshes : undefined,
-        region = held && !r.underdark ? localEditRegions(held.world, world) : undefined;
+      const held = meshes && meshes.inputs.heights === heights && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.roads === steepRoads ? meshes : undefined,
+        region = held && !r.underdark ? localEditRegions(held.inputs.world, world) : undefined;
       if (held && region && !region.length) shape = held.shape;
       else if (!r.underdark) {
         // Projections of accepted plans keep their recorded heights: nothing is shaped to them.
@@ -546,45 +619,31 @@ export class WorldVolumes {
       heights.shape = shape;
       const reuse = this.reuseFor(heights, r.city.terraces, levelled, !!r.underdark);
       const display = yield* city3dBuildingsSteps(source, { heightAt, ground, terraces: r.city.terraces }, reuse.buildings);
-      meshes = this.townMeshes = { cities, world, heights, terraces: r.city.terraces, levelled, steepRoads, city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
+      meshes = this.townMeshes = { inputs: next, terraces: r.city.terraces, levelled, city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
     }
     const display = meshes!.display;
     yield;
-    const structures = buildingsOnly
-      ? undefined
-      : city3dStructures(layouts, cityRegionalStreets(r, townRoadStreets(world)), { height: heightAt, quayHeight: heightAt, causewayWater: this.stillWater(world, heightAt) }, plan.waterColor, false, r.composition.networks.water.look === 'ink', this.wallReuse, look?.stoneWall);
+    const structures = buildingsOnly ? undefined : city3dStructures(layouts, regional, { height: heightAt, quayHeight: heightAt, causewayWater: this.stillWater(world, heightAt) }, moatMaterial, false, false, this.wallReuse);
     yield;
     // Stepped streets stand as flights of steps on the relief (city3dStairs.ts).
-    const stairs = buildingsOnly ? [] : city3dStairs(layouts, heightAt, street => stairStreetColor(street, stairPaint));
+    const stairs = buildingsOnly ? [] : city3dStairs(layouts, heightAt);
     yield;
-    const enclosures = yards && city ? city3dLotEnclosures(yield* city.lotEnclosureSteps(), heightAt, plan.palette, this.yardReuse) : [];
+    const enclosures = yards && city ? city3dLotEnclosures(yield* city.lotEnclosureSteps(), heightAt, 'terrain', this.yardReuse) : [];
     yield;
-    if (!buildingsOnly) {
-      // Where the town trees are painted brushes (the yard trees lie flat in the map drape), the grove and the tree
-      // dwellings keep their 3D crowns in the tint of their painted family.
-      const canopy = cityCanopy(layouts, source?.buildings),
-        palette = cityPaletteLook(plan.palette),
-        season = palette.townTrees ? treeSeason(canopy.altitude) : undefined,
-        key = season?.key ?? '';
-      if (meshes!.grove?.key !== key) {
-        const value = palette.buildingValue ?? 1,
-          crown = season && ((t: Parameters<typeof townTreeBrush>[0]) => townTreeBrush(t, world.options.biome, season, value).tint.reduce((rgb, c) => (rgb << 8) | Math.round(c * 255), 0));
-        // A look change can replace the surrounding composition while the grove is still seating on this ground.
-        if (meshes!.groveJob?.key !== key) meshes!.groveJob = { key, steps: city3dCanopySteps(canopy, heightAt, crown) };
-        meshes!.grove = { key, canopy: yield* meshes!.groveJob.steps };
-        meshes!.groveJob = undefined;
-      }
+    if (!buildingsOnly && !meshes!.grove) {
+      const canopy = cityCanopy(layouts, source?.buildings);
+      meshes!.grove = { canopy, geometry: yield* city3dCanopySteps(canopy, heightAt) };
     }
-    const grove = buildingsOnly ? undefined : meshes!.grove?.canopy;
+    const grove = buildingsOnly ? undefined : meshes!.grove?.geometry;
     yield;
     const ornaments = buildingsOnly ? [] : city3dUnderdarkOrnaments(underdarkOrnaments(layouts, source?.buildings), heightAt, display?.buildings);
     yield;
     // Published whole, once made: the buildings layer starts its blocks again for a new scene object.
-    this.townOf = { cities, world, heights, city, key };
-    this.appearance = appearance;
+    this.townOf = next;
     const compare = this.compareVolumes('extras');
     const extras = [...(structures?.bridges.map(compare) ?? []), ...(structures?.walls ?? []), ...(structures?.quays.map(compare) ?? []), ...(structures?.boardwalks.map(compare) ?? []), ...stairs.map(compare), ...enclosures, ...ornaments.map(compare)];
     this.display = city3dWithExtras(display, [...extras, ...(grove?.buildings ?? []), ...meshes!.farms], grove?.instances);
+    this.paintGrove();
     meshes!.scenes.set(key, { display: this.display });
     if (meshes!.scenes.size > LOOK_SCENES) meshes!.scenes.delete(meshes!.scenes.keys().next().value!);
   }
@@ -596,12 +655,13 @@ export class WorldVolumes {
     const field = treesInLook(ground, resolved) ? v2DisplayForest(world, this.map.settings!, resolved, this.forestReady) : undefined;
     if (!ground || !field || !(Number.isInteger(field.n) && field.n > 0 && Number.isFinite(field.width) && field.width > 0 && field.rgba instanceof Uint8Array && field.rgba.length === field.n ** 2 * 4)) {
       this.treeSource = undefined;
+      this.paintedTreePalette = undefined;
       return;
     }
     const painted = paintedMaterial(resolved);
     const next: TreeSource = {
       field,
-      occupation: v2ForestOccupation(world, resolved.ground.style === 'render-v2' ? this.forestReady : undefined),
+      occupation: v2ForestOccupation(world, this.forestReady),
       seed: ground.seed >>> 0,
       climate: ground.climate,
       renderV2: ground.renderV2 ?? 0,
@@ -613,6 +673,7 @@ export class WorldVolumes {
       water: this.waterAt(world),
       painted: painted && new PaintedTreePlacement({ paint: painted.paint, seed: ground.seed >>> 0, climate: { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation, date: painted.season.date }, forest: painted.forest }),
     };
+    this.paintedTreePalette = next.painted?.palette;
     // Another style with the same trees keeps the inputs object: the trees layer keeps its blocks without checking them.
     const held = this.treeSource;
     if (!held || held.field !== next.field || held.occupation !== next.occupation || held.water !== next.water || treeInputsKey(held) !== treeInputsKey(next)) this.treeSource = next;

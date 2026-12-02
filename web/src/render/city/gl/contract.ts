@@ -12,7 +12,7 @@ import type { YardBoundary } from '../../cityLotEnclosures';
 // walls hook (cityWalls.ts)
 
 export interface CityGlDrawOptions {
-  smoothRoofs?: boolean;
+  roofEdges?: boolean;
   roof?: RoofMode;
   viewport: Box;
   metresPerPixel: number;
@@ -129,6 +129,7 @@ export interface CityGlRenderer {
  * `upload`, which the owner calls between frames; colour tables are built by `prepare`, so a draw only binds them. */
 export interface CityGlSharedRenderer extends Omit<CityGlRenderer, 'canvas' | 'resize'> {
   readonly hasWaterways: boolean;
+  readonly buildingsReady: boolean;
   /** Uploads the meshes built since the last call (scene first, then buildings); true when it uploaded something. */
   upload(): boolean;
   /** Built meshes wait for `upload`. */

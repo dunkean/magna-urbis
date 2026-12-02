@@ -19,7 +19,7 @@ import { groundShapePads, type GroundShapePad } from '../../ui/urbanGroundShape'
 import { buildingSeats, city3dProjectionScene, city3dScene, drawnKind, type City3dDisplayScene, type City3dKind, type City3dSceneOptions } from './scene';
 import type { SeatGround } from './terrainSeat';
 import type { City3dHeight } from './types';
-import { moatMeshInputs } from '../city3dMoat';
+import { moatMeshInputs, type MoatWaterPaint } from '../city3dMoat';
 import { SeatedMeshes } from './seatedMeshes';
 import { city3dWalls } from './walls';
 import type { CityPaletteLook } from '../style/cityPalette';
@@ -46,7 +46,7 @@ export function city3dStructures(
   layouts: readonly Layout[],
   regional: readonly Street[],
   ground: City3dStructureGround,
-  waterColor: string | undefined,
+  waterColor: string | MoatWaterPaint | undefined,
   canalSurfaces: boolean,
   /** The town is drawn as a plan in ink: its moat water keeps the plan's wash. */
   engraved = false,
@@ -64,7 +64,7 @@ export function city3dStructures(
         return batch(String(li), inputs, ground.height, at => city3dWalls(circuits, at, String(li), layout.culture, waterColor, engraved, stoneLook));
       }),
     ),
-    quays: [...city3dQuays(layouts, ground.quayHeight, ground.quayWater), ...city3dWaterways(layouts, waterColor, canalSurfaces)],
+    quays: [...city3dQuays(layouts, ground.quayHeight, ground.quayWater), ...city3dWaterways(layouts, typeof waterColor === 'string' ? waterColor : undefined, canalSurfaces)],
     boardwalks: city3dBoardwalks(bridgeStreets, ground.height, ground.bridgeWater),
   };
 }

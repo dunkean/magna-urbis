@@ -1,5 +1,5 @@
 /**
- * When the vector rasterizers read the WebGL error flags. Reading them is a synchronous round trip: the page waits
+ * With GL diagnostics enabled, the vector rasterizers sample the WebGL error flags. Reading them is a synchronous round trip: the page waits
  * until the graphics process has run everything queued, this replay and any other canvas's work. The flags are
  * sticky, so an error still reaches the caller when they are read later. Two policies:
  * - `SampledErrorRead` (tile rasterizer, tileRasterizer.ts): the first replays of a context read at once (a broken
@@ -21,10 +21,11 @@ export class SampledErrorRead {
   private lastRead = 0;
   /** After a replay that started at `start`: reads the flags when due and throws on an error. True when it read. */
   check(gl: WebGL2RenderingContext, start: number, lost: boolean): boolean {
+    if (!gpuContext(gl).debugErrors) return false;
     const first = this.replays++ < ERROR_READ_FIRST;
     if (!first && start - this.lastRead < ERROR_READ_MS) return false;
     this.lastRead = start;
-    const error = gl.getError();
+    const error = gpuContext(gl).readDebugError();
     if (error !== gl.NO_ERROR) throw new GpuRasterError(`Vector WebGL2 error 0x${error.toString(16)}`, lost);
     return true;
   }
@@ -39,6 +40,7 @@ export class IdleErrorRead {
   ) {}
 
   schedule(): void {
+    if (!gpuContext(this.gl).debugErrors) return;
     this.readAfter = performance.now() + ERROR_IDLE_MS;
     this.timer ??= setTimeout(this.read, ERROR_IDLE_MS);
   }
@@ -52,11 +54,7 @@ export class IdleErrorRead {
       return;
     }
     const context = gpuContext(this.gl);
-    for (let i = 0; i < 8; i++) {
-      const code = this.gl.getError();
-      if (code === this.gl.NO_ERROR || code === this.gl.CONTEXT_LOST_WEBGL) break;
-      context.noteUnattributed(code);
-    }
+    context.drainDebugErrors();
     const codes = context.takeUnattributed();
     if (codes.length) this.report(codes);
   };

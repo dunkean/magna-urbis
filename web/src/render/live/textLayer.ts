@@ -26,6 +26,7 @@ import { fontString } from '../labelStyles';
 import type { GlyphPos, PlacedMapLabel } from '../mapLabels';
 import type { LiveFrame, LiveLayer, LiveLayerStats, LiveTextOptions, LiveTextPlacement } from './contract';
 import type { WorldRelief } from '../world/contract';
+import { startVolumeProgram, volumeProgramLinked } from '../world/volumes';
 import { GLYPH_ATLAS_SIZE, GlyphAtlas, type AtlasSprite, type TextColour } from './glyphAtlas';
 
 type PlacementView = Pick<LiveTextPlacement, 'view' | 'w' | 'h'>;
@@ -183,42 +184,10 @@ interface TextWork {
   symbols: number;
 }
 
-function linkProgram(gl: WebGL2RenderingContext, vertex: string, noteSubmission: () => void): WebGLProgram {
-  const shaders: WebGLShader[] = [];
-  let program: WebGLProgram | null = null;
-  try {
-    for (const [kind, source] of [
-      [gl.VERTEX_SHADER, vertex],
-      [gl.FRAGMENT_SHADER, FRAGMENT],
-    ] as const) {
-      const shader = gl.createShader(kind);
-      if (!shader) throw new Error('Cannot allocate a live text shader');
-      shaders.push(shader);
-      gl.shaderSource(shader, source);
-      noteSubmission();
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`Live text shader: ${gl.getShaderInfoLog(shader)}`);
-    }
-    program = gl.createProgram();
-    if (!program) throw new Error('Cannot allocate a live text program');
-    for (const shader of shaders) gl.attachShader(program, shader);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Live text link: ${gl.getProgramInfoLog(program)}`);
-    return program;
-  } catch (error) {
-    if (program) gl.deleteProgram(program);
-    throw error;
-  } finally {
-    for (const shader of shaders) gl.deleteShader(shader);
-  }
-}
-
-function createProgram(gl: WebGL2RenderingContext, noteSubmission: () => void): TextProgram {
-  const program = linkProgram(gl, VERTEX, noteSubmission);
+function textProgram(gl: WebGL2RenderingContext, program: WebGLProgram): TextProgram {
   return { handle: program, world: gl.getUniformLocation(program, 'uWorldToPixel'), viewport: gl.getUniformLocation(program, 'uViewport'), dpr: gl.getUniformLocation(program, 'uDpr'), atlas: gl.getUniformLocation(program, 'uAtlas') };
 }
-function createTiltedProgram(gl: WebGL2RenderingContext, noteSubmission: () => void): TiltedProgram {
-  const program = linkProgram(gl, TILTED_VERTEX, noteSubmission);
+function tiltedProgram(gl: WebGL2RenderingContext, program: WebGLProgram): TiltedProgram {
   return {
     handle: program,
     projection: gl.getUniformLocation(program, 'uProjection'),
@@ -296,11 +265,13 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
   const atlas = new GlyphAtlas(gl, noteSubmission);
   const counters: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, glyphs: 0, symbols: 0, instances: 0, atlasPages: 0, atlasSprites: 0, atlasBytes: 0, atlasUploads: 0, instanceUploads: 0, pendingLabels: 0, workMs: 0, errors: 0 };
   let program: TextProgram | undefined,
+    textHandle: WebGLProgram | undefined,
     batches: GpuBatch[] = [],
     pending: TextWork | undefined;
   /** The program of the tilted frames, made in the first work slice of a tilted frame. A failure only costs the names
    * of the tilted frames: the top view does not use it. */
   let tilted: TiltedProgram | undefined,
+    tiltedHandle: WebGLProgram | undefined,
     tiltedFailed = false;
   /** The relief the heights of the shown instances were read from, and the scale of their placement (CSS px / m). */
   let relief: WorldRelief | undefined,
@@ -308,7 +279,6 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
   let complete = false,
     revision = -1,
     density = -1,
-    paletteKey: string | undefined,
     family: string | undefined;
   let originX = 0,
     originY = 0;
@@ -447,8 +417,12 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       if (hidden(frame)) return false;
       if (frame.camera.tilted && !tilted && !tiltedFailed) {
         try {
-          tilted = createTiltedProgram(gl, noteSubmission);
+          tiltedHandle ??= startVolumeProgram(gl, TILTED_VERTEX, FRAGMENT, noteSubmission);
+          if (!volumeProgramLinked(gl, tiltedHandle, 'Tilted names')) return true;
+          tilted = tiltedProgram(gl, tiltedHandle);
         } catch (error) {
+          if (tiltedHandle) gl.deleteProgram(tiltedHandle);
+          tiltedHandle = undefined;
           tiltedFailed = true;
           console.warn('Live names: no program for the tilted view, the names are hidden while the map is tilted.', error);
         }
@@ -461,22 +435,20 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
         deadline = started + budgetMs;
       try {
         if (!pending || pending.source.revision !== source.revision || pending.dpr !== frame.dpr || pending.relief !== ground) {
-          const nextPaletteKey = JSON.stringify(source.palette);
-          // Another style or pixel ratio: the sprites of the shown instances go with the atlas. Otherwise the shown
-          // instances stay until those of this placement replace them.
-          if (nextPaletteKey !== paletteKey || source.family !== family || frame.dpr !== density) {
+          // Glyph masks have no colour. Keep the atlas and the shown instances while preparing another palette.
+          if (source.family !== family || frame.dpr !== density) {
             dropInstances();
             atlas.reset();
           } else dropPending();
-          paletteKey = nextPaletteKey;
           family = source.family;
           density = frame.dpr;
           pending = { source, relief: ground, dpr: frame.dpr, label: 0, passes: [new Map(), new Map(), new Map()], upload: 0, batches: [], glyphs: 0, symbols: 0 };
         }
         while (pending && performance.now() < deadline) {
           if (!program) {
-            program = createProgram(gl, noteSubmission);
-            continue;
+            textHandle ??= startVolumeProgram(gl, VERTEX, FRAGMENT, noteSubmission);
+            if (!volumeProgramLinked(gl, textHandle, 'Live names')) break;
+            program = textProgram(gl, textHandle);
           }
           const state = pending;
           if (!state.queue) {
@@ -512,6 +484,10 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
           }
         }
       } catch {
+        if (!program && textHandle) {
+          gl.deleteProgram(textHandle);
+          textHandle = undefined;
+        }
         // Keep the compositor's exact stand-in if rasterization or resource allocation fails for this revision.
         dropInstances();
         failedRevision = source.revision;
@@ -572,6 +548,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       dropInstances(false);
       program = undefined;
       tilted = undefined;
+      textHandle = tiltedHandle = undefined;
       tiltedFailed = false;
       atlas.reset(false);
       refreshAtlasStats();
@@ -587,8 +564,9 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       dropInstances();
       atlas.dispose();
       refreshAtlasStats();
-      if (program) gl.deleteProgram(program.handle);
-      if (tilted) gl.deleteProgram(tilted.handle);
+      if (textHandle) gl.deleteProgram(textHandle);
+      if (tiltedHandle) gl.deleteProgram(tiltedHandle);
+      textHandle = tiltedHandle = undefined;
       program = tilted = undefined;
     },
   };

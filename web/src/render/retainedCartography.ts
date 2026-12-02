@@ -70,7 +70,7 @@ export function createCartography(c: CartographyContext, style: MapStyle | Palet
       c.layerTiles.invalidate(nextScene.dirty, LAYER_TILE_REACH + LAYER_TILE_GUTTER);
     } else if (nextScene !== scene || terrainChanged || nextSource.roads !== sourceWorld.roads || nextSource.landuse !== sourceWorld.landuse) c.layerTiles.clear();
     // Path caches are keyed by index tile: only the incremental builder's tile keys tell a rebuilt tile from a retained one.
-    if (nextScene !== scene && (!nextScene.dirty || ![...nextScene.poly.values()].some(l => l.tileKeys))) c.cache.clear();
+    if (!sameContent && nextScene !== scene && (!nextScene.dirty || ![...nextScene.poly.values()].some(l => l.tileKeys))) c.cache.clear();
     if (world.options.landuse !== nextSource.options.landuse || world.options.contours !== nextSource.options.contours) tiles?.rasterCache.clear();
     // Entries can predate several scene updates; expand by the new absolute paint radius, not a last-update delta.
     else if (nextScene !== scene) tiles?.rasterCache.invalidate(nextScene.dirty, c.paintMargin(1, nextScene));

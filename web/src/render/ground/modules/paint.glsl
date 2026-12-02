@@ -18,7 +18,8 @@ vec3 paintGuide(Paint p, vec3 open) {
 }
 
 vec3 paintAlbedo(Paint p, vec3 albedo, float flr) {
-  return mix(mix(albedo, toLinear(p.target * flr), p.opacity), toLinear(vec3(0.88, 0.91, 0.91) * flr), p.extraSnow);
+  // Floor modulation belongs in linear light so shadows preserve the crop palette.
+  return mix(mix(albedo, toLinear(p.target) * flr, p.opacity), toLinear(vec3(0.88, 0.91, 0.91)) * flr, p.extraSnow);
 }
 
 // The paint pass result: the material after occupation paint and regional forest, and the paint the forest stage blends with.

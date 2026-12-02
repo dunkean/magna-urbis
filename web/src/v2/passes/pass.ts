@@ -25,29 +25,32 @@ export const PASSES: Readonly<Record<PassName, PassSpec>> = {
     owns: ['GPU water/overlay textures', 'water vector SVG'],
     invalidation: 'water colours, lakes, oxbows, diagnostic overlay, the drawn regime of the date (a freeze, a step of rain in a dry zone; resource diagnostics also read revisions.settlements and the lazily fetched payload)',
   },
-  frame: { inputs: ['ground style + palette', 'layers.decor'], owns: ['frame vector SVG'], invalidation: 'frame toggle, palette' },
+  frame: { inputs: ['ground style', 'relief and frame visibility', 'layers.decor'], owns: ['frame vector SVG'], invalidation: 'frame ink and visibility' },
   cartography: {
     inputs: ['keys.cartography', 'revisions.roads|landuse|settlements|names|terrain', 'layers.roads|landuse|city|labels|decor'],
     owns: ['CanvasRenderer (Path2D caches)', 'export overlay raster'],
     invalidation: 'palette, roads, land use, painted, vegetation, world products',
   },
   overlays: { inputs: ['keys.overlays', 'keys.roads', 'layers.labels|decor'], owns: [], invalidation: 'text settings, legend, cartouche, road emphasis: repaint without rebuilding cartography' },
-  semantic: { inputs: ['keys.semantic', 'revisions.landuse|cities', 'layers.landuse'], owns: ['semantic layer state'], invalidation: 'semantic looks, classes, opacity, land-use and city products; nothing else re-runs' },
-  city: { inputs: ['keys.city', 'revisions.cities|settlements|terrain'], owns: ['NativeCityMap (plans, houses LOD)'], invalidation: 'city products; appearance is read per frame' },
+  semantic: { inputs: ['keys.semantic', 'layers.landuse'], owns: ['semantic layer state'], invalidation: 'semantic looks, classes, opacity and visibility' },
+  city: { inputs: ['revisions.cities|terrain', 'city preview', 'activity buildings'], owns: ['NativeCityMap (plans, houses LOD)'], invalidation: 'town content and terrain' },
 };
 
 export interface PassInput {
   r: ResolvedAppearance;
   revisions: SceneRevisions;
   layers: Partial<ExportLayers>;
-  /** Terrain settings read by the look and the forest (climate, relief, refine, forest...). */
+  /** Climate and flow settings read by the water pass. */
   effective: string;
   /** Climate zone of the display: with the date, it sets the drawn water regime (waterRegime.ts drawnWaterKey). */
   climateZone?: ClimateZone;
   forestEffective: string;
   material?: string;
+  materialWater?: string;
   /** mapSize, seed, biome: read by the overlay renderer outside the products. */
   worldSig: string;
+  activities?: number;
+  cityPreview?: string;
   /** The moat runs of the native towns (render/moatEnvelope.ts `moatEnvelopeKey`): a stream a moat takes in ends at its lip. */
   moats?: string;
 }
@@ -59,14 +62,14 @@ export function passKeys(i: PassInput): Record<PassName, string> {
     k = r.keys;
   const cartLayers = j(l.roads, l.landuse, l.city, l.streets, l.labels, l.decor, l.background, l.terrain, l.water, l.decor);
   return {
-    terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.roads, v.landuse, v.cities, v.settlements, i.forestEffective),
+    terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.roads, v.landuse, v.cities, v.settlements, i.activities, i.forestEffective),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
-    water: j(k.water, v.terrain, l.water, i.material, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
-    frame: j(r.ground.style, r.palette.colors, rel(i), r.ground.layers.frame, l.decor),
-    cartography: j(k.cartography, !!i.material, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
+    water: j(k.water, v.terrain, l.water, i.materialWater, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
+    frame: !rel(i) && r.ground.layers.frame && l.decor !== false ? j(r.ground.style, v.terrain) : '',
+    cartography: j(k.cartography, !!i.material, r.quality, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
     overlays: j(k.overlays, k.roads, l.labels, l.decor),
-    semantic: j(k.semantic, v.landuse, JSON.stringify(v.cities), l.landuse),
-    city: j(k.city, JSON.stringify(v.cities), v.settlements, v.terrain),
+    semantic: j(k.semantic, l.landuse),
+    city: i.activities || Object.keys(v.cities).length ? j(v.cities, v.terrain, i.cityPreview, i.activities) : '',
   };
 }
 

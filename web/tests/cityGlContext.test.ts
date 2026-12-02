@@ -301,7 +301,6 @@ describe('far-town rasters under the context ledger', () => {
     expect(work(0)).toBe(true);
     // The town in view comes first, then the others nearest first while they fit without evicting anything.
     expect(baked).toEqual([0]);
-    expect(far.ready).toBe(true);
     expect(far.missingIn(view(0))).toBe(false);
     while (work(0));
     expect(baked).toEqual([0, 10000, 20000]);
@@ -333,7 +332,6 @@ describe('far-town rasters under the context ledger', () => {
       towns = [town(0)];
     expect(far.work(towns, 'look', view(0), () => {})).toBe(true);
     expect(far.count).toBe(0);
-    expect(far.ready).toBe(true);
     expect(far.missingIn(view(0))).toBe(true);
     expect(far.work(towns, 'look', view(0), () => {})).toBe(false);
     expect(gpuContext(gl).ledger.used()).toBe(0);

@@ -1,6 +1,6 @@
 import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
-/** Camera-dependent coverage of modelled trees. treesLayer uses it before selection and work; the terrain's painted
- * crowns take over when the visible ground around the target outgrows the modelled radius. No geometry changes. */
+/** Camera-dependent coverage of modelled trees. The layer can skip selection and streaming when the view is
+ * overhead or the landscape around the target outgrows the modelled radius. */
 import type { LiveFrame } from '../live/contract';
 import { clampTreeDistance } from '../terrain3dTrees';
 import { createCameraPose, groundHit } from './camera';
@@ -14,7 +14,7 @@ const smooth = (x: number): number => {
 export class TreeCoverage {
   private readonly pose = createCameraPose();
   private readonly hit: [number, number] = [0, 0];
-  /** The distant horizon is deliberately excluded: it always has painted crowns. These eight rays bound the ground
+  /** The distant horizon is deliberately excluded. These eight rays bound the ground
    * neighbourhood around the target (80% of the viewport width, 60% of its height), including its foreground. */
   opacity(frame: LiveFrame, relief: WorldRelief, radius: number): number {
     radius = clampTreeDistance(radius);

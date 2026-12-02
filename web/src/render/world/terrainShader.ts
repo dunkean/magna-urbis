@@ -46,6 +46,7 @@ uniform vec4 uGrid;
 uniform sampler2D uHeights;
 // 1 on a coastal map (TerrainHeights.shore).
 uniform float uShore;
+uniform vec4 uCave;
 ${SHORE_DETAIL_VERTEX_GLSL}
 ${GROUND_SHAPE_GLSL}
 out vec3 vUv; out vec3 vDrapeUv; out vec2 vSlope; out float vDistance; out vec3 vWorld;
@@ -63,15 +64,19 @@ void main() {
   vec2 g = clamp((uTarget.xy + place) * uGrid.x, vec2(0.0), vec2(uGrid.y)) - 0.5;
   vec2 b = floor(g), t = g - b;
   ivec2 first = ivec2(b) - 1, last = ivec2(int(uGrid.y) - 1);
-  vec4 wx = weights(t.x), wy = weights(t.y), sx = slopes(t.x), sy = slopes(t.y);
+  vec4 wx = weights(t.x), wy = weights(t.y);
+  bool needSlope = uShore > 0.5 || uCave.x > 0.0;
+  vec4 sx = needSlope ? slopes(t.x) : vec4(0.0), sy = needSlope ? slopes(t.y) : vec4(0.0);
   float height = 0.0; vec2 slope = vec2(0.0);
   for (int j = 0; j < 4; j++) {
     float row = 0.0, rowSlope = 0.0;
     for (int i = 0; i < 4; i++) {
       float control = texelFetch(uHeights, clamp(first + ivec2(i, j), ivec2(0), last), 0).r;
-      row += control * wx[i]; rowSlope += control * sx[i];
+      row += control * wx[i];
+      if (needSlope) rowSlope += control * sx[i];
     }
-    height += row * wy[j]; slope += vec2(rowSlope * wy[j], row * sy[j]);
+    height += row * wy[j];
+    if (needSlope) slope += vec2(rowSlope * wy[j], row * sy[j]);
   }
   slope *= uGrid.x;
   // A coastal map: the fractal shore detail of the drawn coastline (render/shoreDetail.ts), so the mesh meets the drape's shore.
@@ -83,7 +88,7 @@ void main() {
     int slot = shapeSlot(block);
     if (slot >= 0) {
       height += shapeMove(at, block, slot);
-      slope += 0.5 * vec2(shapeMove(at + vec2(1.0, 0.0)) - shapeMove(at - vec2(1.0, 0.0)), shapeMove(at + vec2(0.0, 1.0)) - shapeMove(at - vec2(0.0, 1.0)));
+      if (uCave.x > 0.0) slope += 0.5 * vec2(shapeMove(at + vec2(1.0, 0.0)) - shapeMove(at - vec2(1.0, 0.0)), shapeMove(at + vec2(0.0, 1.0)) - shapeMove(at - vec2(0.0, 1.0)));
     }
   }
   vec3 position = vec3(place, height * uGrid.w - uTarget.z);
@@ -146,12 +151,13 @@ void main() {
   // are squeezed as the ground's. The level is explicit (the tiles have one) because the lookup is inside a branch.
   vec2 drapeSpread = dFdy(drapeUv) * excess;
   if (vDrapeUv.z >= 0.0) {
-    vec4 drape = 0.25 * (textureLod(uDrape, vec3(drapeUv - 0.375 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv - 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.375 * drapeSpread, vDrapeUv.z), 0.0));
+    vec4 drape;
+    if (excess == 0.0) drape = textureLod(uDrape, vec3(drapeUv, vDrapeUv.z), 0.0);
+    else drape = 0.25 * (textureLod(uDrape, vec3(drapeUv - 0.375 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv - 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.375 * drapeSpread, vDrapeUv.z), 0.0));
     rgb = drape.rgb + rgb * (1.0 - drape.a);
   }
-  vec3 normal = normalize(vec3(-vSlope, 1.0));
   if (uCave.x > 0.0) {
-    rgb = mix(rgb, caveGround(rgb, normal), uCave.x);
+    rgb = mix(rgb, caveGround(rgb, normalize(vec3(-vSlope, 1.0))), uCave.x);
     outColor = vec4(mix(rgb, uHaze, smoothstep(uCave.y, uCave.z, vDistance) * uCave.x), 1.0);
     return;
   }

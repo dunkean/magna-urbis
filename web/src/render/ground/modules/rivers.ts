@@ -11,7 +11,6 @@
  */
 import { riverInstances, RIVER_INSTANCE_FLOATS } from '../../../ui/terrain/riverProfiles';
 import type { GroundBakeContext, GroundModule, GroundTextureData } from '../module';
-import channelGlsl from './waterRiverChannel.glsl?raw';
 import mouthGlsl from './waterRiverMouth.glsl?raw';
 import glsl from './waterRivers.glsl?raw';
 
@@ -305,8 +304,5 @@ export const riversModule: GroundModule = {
   },
 };
 
-/** RiverTile::channel (water-fresh). */
-// uRiverCave: the cave look (cavern::prepare_water sets it) drops the channel coverage bias, as RiverTile::try_new does.
-export const riverChannelModule: GroundModule = { name: 'riverChannel', glsl: channelGlsl, requires: ['rivers', 'riverState', 'waterLook', 'waterLookWidth'], inputs: [], uniforms: ctx => ({ uRiverCave: ctx.recipe.water.look?.kind === 'cave' ? 1 : 0 }) };
 /** RiverTile::mouth (water-fresh lake inlets, water-compose estuary plumes). */
 export const riverMouthModule: GroundModule = { name: 'riverMouth', glsl: mouthGlsl, requires: ['rivers'], inputs: [], uniforms: () => ({}) };

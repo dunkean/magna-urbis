@@ -1,9 +1,9 @@
 import type { PaintedTreePlacement } from './world/paintedTrees3d';
-import { TREE_CELL_BLOCK } from '../../../rust/bridge/treeOwnership';
+import { TREE_CELL_BLOCK, TREE_VOLUME_BLOCK } from '../../../rust/bridge/treeOwnership';
 /** Satellite 3D near trees: low-poly instanced trees standing on the crowns the ground shader paints
  * (rust/bridge/terrainForest.ts, forestCrown). The placement below is a CPU port of forestCrown on the same
- * hash, lattices, field and occupation. The ground keeps the painted crown until its matching instance is
- * uploaded and within range. Instances take over at a stable, tree-specific distance. Height and crown
+ * hash, lattices, field and occupation so the forest keeps its placement across views. Instances have a
+ * stable, tree-specific range. Height and crown
  * form follow the tree's social class in its stand and its biome (terrainForestStature.ts, treeForm), with rare giants. Colours follow the crown palette and its grade per forest type, zone and season approximately (
  * autumn hues, leaf fall, snow load from a climate proxy): the painted crown keeps the exact Render colour. Display only. */
 import { groundSnowAtAltitude } from './seasonPalette';
@@ -15,8 +15,7 @@ import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMAR
 import { ORCHARD_SPACING, orchardClears, orchardTree, rowAxisOfBytes, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
 
-/** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. Beyond,
- * the painted crowns are the forest's far level of detail. */
+/** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
 export const TREE_DISTANCE_MIN = 200,
   TREE_DISTANCE_MAX = 5000,
   TREE_DISTANCE_DEFAULT = 600;
@@ -134,6 +133,8 @@ const tauOf = (d: number): number => {
   return mix(FOREST_TAU_TABLE[k], FOREST_TAU_TABLE[k + 1], u - k);
 };
 const rhoOf = (tau: number): number => 0.5 + 0.4 * Math.max(0, (tau - 0.55) / 0.45);
+const MAX_RHO = rhoOf(tauOf(0.985));
+const CROWN_SPACING = [0, 1, 2, 3, 4, 5, 6].map(level => 2 * 2 ** (level * 0.5));
 const lookupCrown = (x: number): number => {
   const u = clamp(x) * 16,
     k = Math.min(Math.floor(u), 15);
@@ -156,7 +157,7 @@ function fieldTree(i: number, j: number, level: number, s: number, centreLevel: 
 }
 
 /** Bilinear RGBA8 sample (0..255 per channel) of a square raster with texel centres at x+(i+.5)·width/n, clamped. */
-function bilinear(rgba: Uint8Array, n: number, x0: number, y0: number, width: number, x: number, y: number, out: Float64Array): boolean {
+function bilinear(rgba: Uint8Array, n: number, x0: number, y0: number, width: number, x: number, y: number, out: Float64Array, channels = 4): boolean {
   const u = (x - x0) / width,
     v = (y - y0) / width;
   if (u < 0 || v < 0 || u > 1 || v > 1) return false;
@@ -166,15 +167,15 @@ function bilinear(rgba: Uint8Array, n: number, x0: number, y0: number, width: nu
     iy = Math.floor(gy),
     fx = gx - ix,
     fy = gy - iy;
-  const i0 = clamp(ix, 0, n - 1),
-    i1 = clamp(ix + 1, 0, n - 1),
-    j0 = clamp(iy, 0, n - 1),
-    j1 = clamp(iy + 1, 0, n - 1);
-  for (let c = 0; c < 4; c++) {
-    const a = rgba[(j0 * n + i0) * 4 + c],
-      b = rgba[(j0 * n + i1) * 4 + c],
-      d = rgba[(j1 * n + i0) * 4 + c],
-      e = rgba[(j1 * n + i1) * 4 + c];
+  const i0 = clamp(ix, 0, n - 1) * 4,
+    i1 = clamp(ix + 1, 0, n - 1) * 4,
+    j0 = clamp(iy, 0, n - 1) * n * 4,
+    j1 = clamp(iy + 1, 0, n - 1) * n * 4;
+  for (let c = 0; c < channels; c++) {
+    const a = rgba[j0 + i0 + c],
+      b = rgba[j0 + i1 + c],
+      d = rgba[j1 + i0 + c],
+      e = rgba[j1 + i1 + c];
     out[c] = (a + (b - a) * fx) * (1 - fy) + (d + (e - d) * fx) * fy;
   }
   return true;
@@ -307,7 +308,10 @@ export function wayRoomOf(ways: NonNullable<ForestOccupation['ways']>): ForestRo
   return room;
 }
 const clearingRooms = new WeakMap<object, ForestClearingRoom>(),
-  orchardRooms = new WeakMap<object, ForestRoom>();
+  orchardIndexes = new WeakMap<Orchards, OrchardIndex>();
+type Orchards = NonNullable<NonNullable<ForestOccupation['detail']>['orchards']>;
+type TreeArea = NonNullable<TreeView['area']>;
+type OrchardBounds = { patch: Orchards[number]; u0: number; u1: number; v0: number; v1: number };
 /** The point indexes of clearings and orchards, kept with the occupation that carries them: the world view builds
  * its trees in many small blocks, each of which would index the whole map again. */
 function clearingRoomOf(clearings: NonNullable<ForestOccupation['clearings']>): ForestClearingRoom {
@@ -315,10 +319,69 @@ function clearingRoomOf(clearings: NonNullable<ForestOccupation['clearings']>): 
   if (!room) clearingRooms.set(clearings, (room = new ForestClearingRoom(clearings)));
   return room;
 }
-function orchardRoomOf(orchards: NonNullable<NonNullable<ForestOccupation['detail']>['orchards']>): ForestRoom {
-  let room = orchardRooms.get(orchards);
-  if (!room) orchardRooms.set(orchards, (room = new ForestRoom([], orchards)));
-  return room;
+class OrchardIndex {
+  readonly room: ForestRoom;
+  private readonly cells = new Map<number, number[]>();
+  private readonly bounds: OrchardBounds[];
+
+  constructor(orchards: Orchards) {
+    this.room = new ForestRoom([], orchards);
+    this.bounds = orchards.map((patch, id) => {
+      const [ca, sa] = patch.along;
+      let x0 = Infinity,
+        x1 = -Infinity,
+        y0 = Infinity,
+        y1 = -Infinity;
+      let u0 = Infinity,
+        u1 = -Infinity,
+        v0 = Infinity,
+        v1 = -Infinity;
+      for (const { x, y } of patch.poly) {
+        const u = x * ca + y * sa,
+          v = -x * sa + y * ca;
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+        u0 = Math.min(u0, u);
+        u1 = Math.max(u1, u);
+        v0 = Math.min(v0, v);
+        v1 = Math.max(v1, v);
+      }
+      for (let by = Math.floor(y0 / TREE_VOLUME_BLOCK); by <= Math.floor(y1 / TREE_VOLUME_BLOCK); by++)
+        for (let bx = Math.floor(x0 / TREE_VOLUME_BLOCK); bx <= Math.floor(x1 / TREE_VOLUME_BLOCK); bx++) {
+          const key = by * 65536 + bx;
+          let cell = this.cells.get(key);
+          if (!cell) this.cells.set(key, (cell = []));
+          cell.push(id);
+        }
+      return { patch, u0, u1, v0, v1 };
+    });
+  }
+
+  *inArea({ minX, minY, maxX, maxY }: TreeArea): Generator<OrchardBounds> {
+    const side = TREE_VOLUME_BLOCK;
+    const x0 = Math.floor(minX / side),
+      x1 = Math.ceil(maxX / side) - 1;
+    const y0 = Math.floor(minY / side),
+      y1 = Math.ceil(maxY / side) - 1;
+    if (x0 === x1 && y0 === y1) {
+      for (const id of this.cells.get(y0 * 65536 + x0) ?? []) yield this.bounds[id];
+      return;
+    }
+    // The standalone view may span several cells. Keep parcel order for deterministic output and budget cuts.
+    const ids = new Set<number>();
+    for (let by = y0; by <= y1; by++)
+      for (let bx = x0; bx <= x1; bx++)
+        for (const id of this.cells.get(by * 65536 + bx) ?? []) ids.add(id);
+    for (const id of [...ids].sort((a, b) => a - b)) yield this.bounds[id];
+  }
+}
+
+function orchardIndexOf(orchards: Orchards): OrchardIndex {
+  let index = orchardIndexes.get(orchards);
+  if (!index) orchardIndexes.set(orchards, (index = new OrchardIndex(orchards)));
+  return index;
 }
 /** Same instance order and arithmetic, with one bounded world block per step. Blocks run nearest first; `partial`
  * receives the stream built so far every PARTIAL_BLOCKS blocks, so trees appear around the eye before the rest. That
@@ -344,6 +407,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const biomeRow = forestBiomeRow(inputs.renderV2, inputs.zone),
     biome = FOREST_BIOMES[biomeRow],
     tropicalCanopy = biomeRow === 9 ? 1 : kind[1];
+  const heightScale = 50 * (zone && inputs.zone === 6 ? 0.35 : 1);
   const fieldAt = (x: number, y: number): Stand | undefined => {
     if (!bilinear(field.rgba, field.n, field.x, field.y, field.width, x, y, px)) return undefined;
     let cover = px[0] / 255,
@@ -352,14 +416,14 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
       cover = clamp(cover * zone[0]);
       needle = mix(needle, zone[1], zone[2]);
     }
-    return { cover, height: (px[1] / 255) * 50 * (zone && inputs.zone === 6 ? 0.35 : 1), needle, tone: px[3] / 255 };
+    return { cover, height: (px[1] / 255) * heightScale, needle, tone: px[3] / 255 };
   };
   const clearingRoom = occ?.clearings?.length ? clearingRoomOf(occ.clearings) : undefined;
   const occCell = occ ? occ.width / occ.n : 1;
   // Exact ways: no trunk stands on a road or a street, whatever the raster resolution (crowns may still overhang an earth way).
   const wayRoom = occ?.ways?.length ? wayRoomOf(occ.ways) : undefined;
   const occAt = (x: number, y: number): [number, number, number] | undefined => {
-    if (!occ || !bilinear(occ.rgba, occ.n, occ.x, occ.y, occ.width, x, y, px)) return undefined;
+    if (!occ || !bilinear(occ.rgba, occ.n, occ.x, occ.y, occ.width, x, y, px, 2)) return undefined;
     const i = clamp(Math.floor(((x - occ.x) / occ.width) * occ.n), 0, occ.n - 1),
       j = clamp(Math.floor(((y - occ.y) / occ.width) * occ.n), 0, occ.n - 1);
     return [((px[0] - 128) / 16) * occCell, ((px[1] - 128) / 16) * occCell, occ.rgba[(j * occ.n + i) * 4 + 2]];
@@ -397,7 +461,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     return 1 - Math.pow(1 - c, Math.max(bankDensity, 0));
   };
   const bankAt = (x: number, y: number): [number, number] => {
-    if (!field.bank || !bilinear(field.bank, field.n, field.x, field.y, field.width, x, y, px)) return [-1e3, 0];
+    if (!field.bank || !bilinear(field.bank, field.n, field.x, field.y, field.width, x, y, px, 3)) return [-1e3, 0];
     const w = px[2] / 2;
     if (w <= 0) return [-1e3, 0];
     return [w - Math.hypot(px[0] - 128, px[1] - 128) * (bankRange / 127), w];
@@ -478,7 +542,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   // Decode the same nearest detail texel and use the shader's hash/grid, including its crown setback.
   const detail = occ?.detail;
   // Exact parcel boundaries supplement the categorical raster along sub-texel edges.
-  const orchardRoom = detail?.orchards?.length ? orchardRoomOf(detail.orchards) : undefined;
+  const orchards = detail?.orchards?.length ? orchardIndexOf(detail.orchards) : undefined,
+    orchardRoom = orchards?.room;
   const inside = (ring: readonly { x: number; y: number }[], x: number, y: number): boolean => {
     let hit = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -489,10 +554,9 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     return hit;
   };
   const tree = {} as OrchardTree;
-  for (const patch of detail?.orchards ?? []) {
+  const orchardArea = area ?? { minX: view.x - TREE_FAR, minY: view.y - TREE_FAR, maxX: view.x + TREE_FAR, maxY: view.y + TREE_FAR };
+  for (const { patch, u0, u1, v0, v1 } of orchards?.inArea(orchardArea) ?? []) {
     const [ca, sa] = patch.along;
-    const us = patch.poly.map(p => p.x * ca + p.y * sa),
-      vs = patch.poly.map(p => -p.x * sa + p.y * ca);
     // The lattice range around the eye, or around the area (its corners in the orchard's frame).
     const corners = area ? [area.minX, area.minY, area.maxX, area.minY, area.minX, area.maxY, area.maxX, area.maxY] : [view.x, view.y],
       cu: number[] = [],
@@ -502,10 +566,10 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
       cv.push(-corners[k] * sa + corners[k + 1] * ca);
     }
     const reach = area ? 1 : TREE_FAR + 1;
-    const i0 = Math.floor(Math.max(Math.min(...us), Math.min(...cu) - reach) / ORCHARD_SPACING),
-      i1 = Math.ceil(Math.min(Math.max(...us), Math.max(...cu) + reach) / ORCHARD_SPACING);
-    const j0 = Math.floor(Math.max(Math.min(...vs), Math.min(...cv) - reach) / ORCHARD_SPACING),
-      j1 = Math.ceil(Math.min(Math.max(...vs), Math.max(...cv) + reach) / ORCHARD_SPACING);
+    const i0 = Math.floor(Math.max(u0, Math.min(...cu) - reach) / ORCHARD_SPACING),
+      i1 = Math.ceil(Math.min(u1, Math.max(...cu) + reach) / ORCHARD_SPACING);
+    const j0 = Math.floor(Math.max(v0, Math.min(...cv) - reach) / ORCHARD_SPACING),
+      j1 = Math.ceil(Math.min(v1, Math.max(...cv) + reach) / ORCHARD_SPACING);
     for (let j = j0; j <= j1; j++) {
       yield;
       for (let i = i0; i <= i1; i++) {
@@ -573,7 +637,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         if (d2 > (TREE_FAR + block) ** 2 || dx * view.forwardX + dy * view.forwardY < -2 * block) continue;
         blocks.push([view.inView && !view.inView((bx + 0.5) * block, (by + 0.5) * block) ? d2 + unseen : d2, bx, by]);
       }
-  blocks.sort((a, b) => a[0] - b[0]);
+  if (!area) blocks.sort((a, b) => a[0] - b[0]);
   // Divide the finite standalone mesh budget across the visible cone. Short, dense gallery shrubs
   // and firs may fill one block, but cannot spend the triangles of the remaining river or mountainside.
   const distributed = !area && !!view.inView;
@@ -586,6 +650,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const blockIds: number[] = [];
   const social: ForestSocial = { share: 1, width: 1, rank: 4 },
     form: TreeForm = { height: 1, crown: 0.5, shape: 0 };
+  const texel = (metres: number, origin: number): number => Math.floor(((metres - origin) / field.width) * field.n - 0.5);
   let shown = count;
   for (let b = 0; b < blocks.length; b++) {
     yield;
@@ -596,8 +661,42 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     const [priority, bx, by] = blocks[b];
     const blockStart = count;
     blockIds.length = 0;
+    // Bilinear crown inputs cannot exceed the extrema of these texels. Skip lattice levels no root here could
+    // belong to, especially the densely sampled small-crown levels in mature stands.
+    const x0 = clamp(texel(bx * block, field.x), 0, field.n - 1),
+      x1 = clamp(texel((bx + 1) * block, field.x) + 1, 0, field.n - 1),
+      y0 = clamp(texel(by * block, field.y), 0, field.n - 1),
+      y1 = clamp(texel((by + 1) * block, field.y) + 1, 0, field.n - 1);
+    let minHeight = 255,
+      maxHeight = 0,
+      minNeedle = 255,
+      maxNeedle = 0,
+      bank = false;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = (y * field.n + x) * 4;
+        const h = field.rgba[i + 1],
+          n = field.rgba[i + 2];
+        minHeight = Math.min(minHeight, h);
+        maxHeight = Math.max(maxHeight, h);
+        minNeedle = Math.min(minNeedle, n);
+        maxNeedle = Math.max(maxNeedle, n);
+        bank ||= !!field.bank?.[i + 2];
+      }
+    let n0 = minNeedle / 255,
+      n1 = maxNeedle / 255;
+    if (zone) {
+      n0 = mix(n0, zone[1], zone[2]);
+      n1 = mix(n1, zone[1], zone[2]);
+    }
+    if (bank) n0 *= 0.3;
+    const h0 = (minHeight / 255) * heightScale,
+      h1 = (maxHeight / 255) * heightScale;
+    const minRadius = Math.min(radiusOf(h0, n0, dry, biome), radiusOf(h0, n1, dry, biome));
+    const maxRadius = Math.max(radiusOf(h1, n0, dry, biome), radiusOf(h1, n1, dry, biome));
     for (let level = 0; level <= 6; level++) {
-      const s = 2 * Math.pow(2, level * 0.5);
+      if ((level > 0 && maxRadius < 0.5 * CROWN_SPACING[level - 1]) || (level < 5 && minRadius > MAX_RHO * CROWN_SPACING[level + 1])) continue;
+      const s = CROWN_SPACING[level];
       // A crown centre lies at (cell + .1514 .. .8486) * s: only the cells whose centre range meets the block are visited.
       const i0 = Math.ceil((bx * block) / s - 0.849),
         i1 = Math.floor(((bx + 1) * block) / s - 0.151),
@@ -650,7 +749,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           }
           if (forced > 0) cover = Math.max(cover, 0.25 * heightGate(height));
           let kappa = kappaOf(height, needle);
-          const gal = gallery(bankAt(cx, cy));
+          const gal = bank ? gallery(bankAt(cx, cy)) : 0;
           let riparian = false;
           if (gal > cover) {
             riparian = true;

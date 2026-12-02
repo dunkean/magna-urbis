@@ -2,8 +2,9 @@
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
 import { terrainLandClip } from '../../../../rust/bridge/terrainCoast';
-import { climateOf } from '../../../../rust/bridge/terrain';
+import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
 import { compileWaterInk, type WaterInk } from '../../render/live/waterInk';
+import type { RecPath2D } from '../../render/gpu/path';
 import { paintedSeaReplay } from '../../render/paintedSea';
 import { ambienceLook } from '../../render/style/ambience';
 import { cityWaterCutsLand } from '../../render/cityEnvironment';
@@ -12,12 +13,15 @@ import { decorWaterSvg } from '../../ui/decorWater';
 import { terrainStyle } from '../../render/terrainStyle';
 import { displayTerrainSettings } from '../displayBiome';
 import { drawnWaterKey } from '../../render/waterRegime';
-import { vectorWaterSvg, vectorOverlaySvg, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
+import { vectorWaterSvg, vectorRiversSvg, vectorOverlaySvg, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
 import { renderHydrology } from '../../../../rust/bridge/hydrologyRender';
 import type { HydrologyOverlay } from '../../../../rust/bridge/hydrology';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { isResourceDiagnostic } from '../../render/displayDiagnostics';
 import { resourceOverlayBody } from '../resourceLayer';
+import { nativeCitiesOf } from '../nativeProducts';
+import { MoatEnvelopes, moatEnvelopeKey } from '../../render/moatEnvelope';
+import { cavernPathD } from '../../render/caverns';
 import type { DisplayParts, Water } from './contract';
 import type { MapState } from './mapState';
 
@@ -25,6 +29,7 @@ export class WaterProducts implements Water {
   private waterSvg = '';
   private frameSvg = '';
   private inkKey = '';
+  private readonly paths = new WeakMap<TerrainData, Map<string, RecPath2D>>();
   private vectorsDirty = false;
   ink?: WaterInk;
   revision = 0;
@@ -66,9 +71,23 @@ export class WaterProducts implements Water {
       visible = layers.water && r.composition.networks.water.visible;
     // The next compositor frame that draws this water marks `mu:water-2d-shown`.
     this.waterShownDue = visible && !!(t.water || t.hydrology || retainedDecorOf(this.map.world!.terrain));
-    const vectorDisplay = { ...water, style: ink ? r.palette.mapStyle : ('render3d' as const) };
     const materialWater = this.parts.ground.ownsMaterialWater;
     if (materialWater) this.cityWater = this.parts.ground.materialRivers;
+    const cities = nativeCitiesOf(this.map.world!);
+    const moats = new MoatEnvelopes(cities.flatMap(city => city.layouts));
+    const vectorDisplay: WaterDisplay = {
+      ...water,
+      style: ink ? r.palette.mapStyle : materialWater ? style : 'render3d',
+      material: !ink && materialWater,
+      cut: moats.empty ? undefined : points => moats.courseCut(points),
+      cutKey: moats.empty ? undefined : cities.map(city => moatEnvelopeKey(city.layouts)).join('|'),
+    };
+    const surfaceRivers = (body: string): string => {
+      if (!body) return '';
+      const cave = this.map.world!.terrain.caverns;
+      const land = cave ? cavernPathD(cave.floor) : t.globalMinHeight < 0 ? terrainLandClip(t) : '';
+      return land ? `<clipPath id="river-surface-land"><path d="${land}" clip-rule="evenodd"/></clipPath><g clip-path="url(#river-surface-land)">${body}</g>` : body;
+    };
     const decor = retainedDecorOf(this.map.world!.terrain);
     let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     const ownership = styleStack(r)?.passes.find(pass => pass.id === 'water')?.inputs;
@@ -83,12 +102,16 @@ export class WaterProducts implements Water {
       }
     }
     if (t.water && visible) {
-      if (ink || !materialWater || isFantasyStyle(style)) svg += vectorWaterSvg(t.water, vectorDisplay, !ink);
+      svg += ink || !materialWater || isFantasyStyle(style) ? vectorWaterSvg(t.water, vectorDisplay, !ink) : surfaceRivers(vectorRiversSvg(t.water, vectorDisplay));
       if (water.overlay !== 'none') svg += vectorOverlaySvg(t.water, water.overlay, t.conditioning?.delta ? { values: t.conditioning.delta, n: t.conditioning.n } : undefined);
     }
     if (t.hydrology) {
       const diagnostic = r.diagnostic !== 'none' && !r.diagnostic.startsWith('v-') && r.diagnostic !== 'elevation' && !isResourceDiagnostic(r.diagnostic) ? (r.diagnostic as HydrologyOverlay) : 'none';
       const hydrology = water.showLakes ? t.hydrology : { ...t.hydrology, lakeOffsets: t.hydrology.lakeOffsets.slice(0, 1), lakePoints: t.hydrology.lakePoints.slice(0, 0) };
+      if (materialWater && !ink && !t.water && visible) {
+        const riverOnly = { ...hydrology, lakeOffsets: hydrology.lakeOffsets.slice(0, 1), lakePoints: hydrology.lakePoints.subarray(0, 0) };
+        svg += surfaceRivers(renderHydrology(riverOnly, 'none', true, style, false, colors));
+      }
       svg += renderHydrology(hydrology, diagnostic, (ink || !materialWater) && visible, ink ? r.palette.mapStyle : 'render3d', true, colors);
     }
     if (isResourceDiagnostic(r.diagnostic)) {
@@ -132,7 +155,10 @@ export class WaterProducts implements Water {
     const night = ambienceLook(r.composition.ambience).moonlight && r.composition.networks.water.look === 'natural';
     const key = `${night}|${this.waterSvg}|${this.frameSvg}`;
     if (key === this.inkKey) return;
-    const [water, frame] = await Promise.all([compileWaterInk(this.waterSvg, night), compileWaterInk(this.frameSvg)]);
+    const terrain = this.map.native!;
+    let paths = this.paths.get(terrain);
+    if (!paths) this.paths.set(terrain, (paths = new Map()));
+    const [water, frame] = await Promise.all([compileWaterInk(this.waterSvg, night, paths), compileWaterInk(this.frameSvg, false, paths)]);
     this.ink =
       water || frame
         ? {

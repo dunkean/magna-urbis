@@ -47,7 +47,6 @@ export async function runRemainingGeneration(
     world(): World | undefined;
     generate(action: FullGenerationAction, keys?: string[], through?: V2TownStage): Promise<boolean>;
     targets(): string[] | undefined;
-    redraw(): Promise<void>;
     /** Log line of each stage kept as it is. */
     progress?(progress: V2Progress): void;
   },
@@ -84,7 +83,6 @@ export async function runRemainingGeneration(
       // Explicitly complete the chain even if a previous preview stopped at layout.
       if (!(await api.generate('towns', keys, 'buildings'))) return false;
     }
-    await api.redraw();
     return true;
   } finally {
     ended();

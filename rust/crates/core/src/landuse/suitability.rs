@@ -66,11 +66,17 @@ pub(super) fn quality(
     fertility: f64,
     drainage: f64,
 ) -> f32 {
-    if [raw, slope, fertility, drainage].iter().any(|value| !value.is_finite()) || raw > cap {
+    if [raw, slope, fertility, drainage].iter().any(|value| !value.is_finite())
+        || raw.max(slope) > cap
+        || fertility < 0.12
+        || drainage < 0.35
+    {
         return FORBIDDEN;
     }
-    let grade = 1.0 - 0.88 * smooth(slope, 0.018, slope_reference.max(0.065));
-    let q = grade * drainage.clamp(0.0, 1.0) * (0.30 + 0.70 * fertility.clamp(0.0, 1.0));
+    // Soil, drainage and slope rank usable land independently. Multiplying
+    // them discarded ordinary loam with moderate drainage on gentle slopes.
+    let grade = 1.0 - 0.88 * smooth(slope, 0.5 * slope_reference, cap);
+    let q = 0.45 * fertility.min(1.0) + 0.35 * drainage.min(1.0) + 0.20 * grade;
     if q >= MIN_QUALITY { q as f32 } else { FORBIDDEN }
 }
 
@@ -185,6 +191,7 @@ mod tests {
         let terrace = quality(0.025, 0.022, 0.1, 0.15, 0.85, drainage(48.0, 5.0, -0.5));
         let poor = quality(0.025, 0.022, 0.1, 0.15, 0.3, drainage(180.0, 8.0, 1.0));
         assert!(terrace > poor && poor > 0.0);
+        assert!(quality(0.065, 0.06, 0.06, 0.15, 0.45, 0.60) > 0.0);
         for (raw, drain) in [(0.151, 1.0), (0.025, 0.15), (0.025, f64::NAN)] {
             assert_eq!(quality(raw, 0.022, 0.1, 0.15, 0.85, drain), FORBIDDEN);
         }

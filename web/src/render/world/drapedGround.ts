@@ -266,8 +266,7 @@ export class DrapedGround {
     }
     this.count = used;
     this.draws = draws;
-    this.mesh!.setSquares(squares, used);
-    this.stats.uploads++;
+    if (this.mesh!.setSquares(squares, used)) this.stats.uploads++;
   }
 
   prepared(heights: TerrainHeights | undefined): boolean {

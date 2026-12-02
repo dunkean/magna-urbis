@@ -31,14 +31,10 @@ export function releaseBakeTexture(gl: WebGL2RenderingContext, texture: BakeText
 
 /** Storage and staged subimage uploads are separate batches. Attribute earlier GL errors to the context. */
 export function beginCheckedBatch(gl: WebGL2RenderingContext): void {
-  for (let i = 0; i < 8; i++) {
-    const code = gl.getError();
-    if (code === gl.NO_ERROR) return;
-    gpuContext(gl).noteUnattributed(code);
-  }
+  gpuContext(gl).drainDebugErrors();
 }
 
-export function checkBatch(gl: WebGL2RenderingContext, owner: string, stage: GpuStage, code = gl.getError()): void {
+export function checkBatch(gl: WebGL2RenderingContext, owner: string, stage: GpuStage, code = gpuContext(gl).readDebugError()): void {
   if (gl.isContextLost()) throw new GroundStorageError(gl, owner, 'lost', undefined, stage);
   if (code !== gl.NO_ERROR) throw new GroundStorageError(gl, owner, 'storage', code, stage);
 }

@@ -3,7 +3,7 @@ import type { PlacedBuilding, PlacementBatch } from '../../rust/bridge/urbanArch
 import { city3dBuildings } from '../src/render/city3d/display';
 import type { UrbanBuildingAppearance } from '../src/render/urbanBuildingStyle';
 import { BlockGrouping, blockPart, meshKey, worldPaint, worldSeat } from '../src/render/world/buildingsBlocks';
-import { BuildingColorSlots, slotLooks } from '../src/render/world/buildingsMesh';
+import { BuildingColorSlots, LOOK_TABLE_WIDTH, slotLooks } from '../src/render/world/buildingsMesh';
 import { roofFrame } from '../src/render/city/buildingLook';
 import { buildCityBuildings } from '../src/render/city/model/buildings';
 import { massingSlots, paletteSlots } from '../src/render/city3d/materials';
@@ -13,6 +13,7 @@ import { createWorldBuildingsLayer } from '../src/render/world/buildingsLayer';
 import { GroundShape } from '../src/render/world/groundShape';
 import type { Building3dScene, Building3dVisual } from '../src/render/urbanBuildingGeometry';
 import { TerrainHeights } from '../src/render/world/heights';
+import { CLIMATE_ZONE_VALUES } from '../../rust/bridge/terrainClimate';
 
 function fixture() {
   const heights = new TerrainHeights(new Float32Array(16 * 16).fill(50), 16, 2000, 0, 1.5);
@@ -55,7 +56,7 @@ describe('look tables of the tilted town', () => {
   it('gives two looks the same meshes and different tables', () => {
     const { scene, grouping, block, seat, plain, custom } = fixture();
     // Another style, colour, ambience or season keeps the meshes of a geometry.
-    expect(meshKey(custom, 'winter')).toBe(meshKey(plain, 'summer'));
+    expect(meshKey({ ...custom, roof: 'flat', edges: true })).toBe(meshKey(plain));
     const slots = new BuildingColorSlots(),
       one = worldPaint(scene, plain, grouping.altitudes, undefined, slots),
       two = worldPaint(scene, custom, grouping.altitudes, undefined, slots);
@@ -70,6 +71,22 @@ describe('look tables of the tilted town', () => {
     expect(a.fill(slots, Infinity)).toBe(true);
     expect(b.fill(slots, Infinity)).toBe(true);
     expect(Array.from(a.data.subarray(0, 4 * count))).not.toEqual(Array.from(b.data.subarray(0, 4 * count)));
+  });
+
+  it('keeps roof ink, inset and crafted roof seasons in draw state for resident meshes', () => {
+    const { scene, grouping, block, seat, plain } = fixture();
+    const summer: UrbanBuildingAppearance = { ...plain, roof: 'crafted', roofSnow: { season: 0.5, climateZone: 'arctic', climate: CLIMATE_ZONE_VALUES.arctic } },
+      winter: UrbanBuildingAppearance = { ...summer, edges: true, roofSnow: { season: 0, climateZone: 'arctic', climate: CLIMATE_ZONE_VALUES.arctic } };
+    const slots = new BuildingColorSlots(),
+      painted = { frame: roofFrame({ palette: 'painted-map', mpp: 2, dpr: 1, diagnostic: 'none' }), item: () => undefined },
+      a = worldPaint(scene, summer, grouping.altitudes, undefined, slots),
+      b = worldPaint(scene, winter, grouping.altitudes, painted, slots);
+    expect(meshKey(summer)).toBe(meshKey(winter));
+    const baked = blockPart(block, 0, a, seat, 0, 1);
+    expect(new Uint32Array(blockPart(block, 0, b, seat, 0, 1).buffer)).toEqual(new Uint32Array(baked.buffer));
+    const table = new BuildingLookTable('painted', b);
+    expect(table.fill(slots, Infinity)).toBe(true);
+    expect(table.data[LOOK_TABLE_WIDTH * 4 + 2]).toBeGreaterThan(0);
   });
 
   it('paints each volume with its prescribed tint when two wall slots have the same material string', () => {

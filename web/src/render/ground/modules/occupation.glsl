@@ -72,7 +72,7 @@ vec3 townClass(OccSite s, float green, vec3 bare, float mid, float fineRaw) {
 }
 
 // Every surface noise of occupation.rs paint from one noise3 call site (each surf() call was an inlined noise copy for FXC):
-// nw = the class-weight drift (43 ws, salts +0/+1) and wander (13 ws, +2/+3) noises; then the palettes of grass (120, 34 m),
+// nw = the two scales of wild-ground wander (43 ws, salts +0/+1 and 13 ws, +2/+3); then the palettes of grass (120, 34 m),
 // heath (58, 15), marsh (41, 13, 2.1) and town (19, 5.3). Tussock and town grain are unfaded here; their classes apply the keep.
 void paintNoise(OccSite s, float ws, out vec4 nw, out vec4 na, out vec4 nb, out float nc) {
   const vec2 P[9] = vec2[9](vec2(120.0, 1013.0), vec2(34.0, 1014.0), vec2(58.0, 1039.0), vec2(15.0, 1040.0), vec2(41.0, 1061.0), vec2(13.0, 1062.0), vec2(2.1, 1063.0), vec2(19.0, 1103.0), vec2(5.3, 1104.0));
@@ -125,32 +125,26 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   vec3 micro = clamp(site.micro, 0.35, 1.65);
   vec3 bare = open / micro;
   float cell = byteCell(uOccupation, uOccupationRect);
-  uint salt = site.seed + 1091u;
   float ws = max(cell / 24.0, 1.0);
   vec4 nw, na, nb;
   float nc;
   paintNoise(site, ws, nw, na, nb, nc);
   vec2 broad = nw.xy;
-  float w[13] = occClasses(world + broad * min(0.35 * cell, 8.0));
-  w[7] += w[8];
-  float hard = w[0] + w[12];
+  // Plots keep their surveyed edges. Only the wild colour lookup wanders.
+  float w[13] = occClasses(world);
+  float hard = w[0] + w[8] + w[12];
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, world);
   float detailed = w[1] + w[4] + w[5];
-  if (detail && detailed > 0.0 && detailed < 1.0 && w[7] < 0.001) {
-    float dc = byteCell(uLandDetail, uLandDetailRect);
-    float near = 1.0 - sm(dc, 2.0 * dc, fp);
-    if (near > 0.0) {
-      float hw = 0.5 * max(fp, 0.25);
-      float share = mix(detailed, sm(-hw, hw, edgeDistance(world)), near);
-      float rest = 1.0 - detailed;
-      float other = rest > 0.001 ? (1.0 - share) / rest : 0.0;
-      hard *= other;
-      w[9] *= other;
-      float k = share / detailed;
-      w[1] *= k;
-      w[4] *= k;
-      w[5] *= k;
-    }
+  if (detail && detailed > 0.0 && w[7] + w[8] < 0.001) {
+    float share = holdingCoverage(detailed, edgeDistance(world), fp);
+    float rest = 1.0 - detailed;
+    float other = rest > 0.001 ? (1.0 - share) / rest : 0.0;
+    hard *= other;
+    w[9] *= other;
+    float k = share / detailed;
+    w[1] *= k;
+    w[4] *= k;
+    w[5] *= k;
   }
   float tended = w[1] + w[4] + w[5] + w[7] + w[9];
   float wild = max(1.0 - tended - hard, 0.0);

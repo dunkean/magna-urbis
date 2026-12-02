@@ -7,7 +7,7 @@ import { PAINTED_MAP_FAMILY } from '../src/render/ground/families/painted-map';
 import { illustrationWash, type IllustrationRecipe } from '../src/render/ground/modules/illustration/illustration';
 import { FAMILY_ROW, familyId, floraClimate, halve, paintedAtlasTexture, paintedFloraTexture } from '../src/render/ground/modules/painted/paintedAtlas';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
-import { paintedContext, type PaintedMapRecipe } from '../src/render/ground/modules/painted/painted';
+import { paintedContext, paintedTrees, type PaintedMapRecipe } from '../src/render/ground/modules/painted/painted';
 
 function stampSheet(cell: number, height = 10 * cell): Uint8Array {
   const width = 16 * cell;
@@ -100,7 +100,7 @@ describe('painted map on the GPU', () => {
     expect(mapped.kind).toBe('physical');
     expect(mapped.water.waves).toBe(0);
     expect(mapped.water.seaInMaterial).toBe(false);
-    expect(assembleFamily(PAINTED_MAP_FAMILY).map(p => p.pass)).toEqual(['painted-ground', 'painted-cover', 'painted-trees', 'water-river', 'water-fresh', 'water-look', 'water-ice', 'painted-compose']);
+    expect(assembleFamily(PAINTED_MAP_FAMILY).map(p => p.pass)).toEqual(['painted-ground', 'painted-cover', 'painted-trees', 'water-fresh', 'water-look', 'water-ice', 'painted-compose']);
   });
 
   it('bakes the Illustration wash in one pass and binds its recipe', () => {
@@ -130,6 +130,8 @@ describe('painted map on the GPU', () => {
     const context = { recipe, source: { height }, configuration: { recipe, heightEncoding: { min: 0, span: 1 }, waterGeometryKey: '', riverRegime: true }, heightEncoding: { min: 0, span: 1 } } as unknown as AnyGroundBakeContext;
     const mapped = PAINTED_MAP_FAMILY.context!(context);
     expect(mapped.recipe.kind).toBe('physical');
+    expect(paintedTrees.uniforms(paintedContext(context as never)).uPaintModelledTrees).toBe(0);
+    expect(paintedTrees.uniforms(paintedContext({ ...context, recipe: context.recipe as PaintedMapRecipe, modelledTrees: true })).uPaintModelledTrees).toBe(1);
     for (const pass of assembleFamily(PAINTED_MAP_FAMILY))
       for (const module of pass.modules) {
         const uniforms = module.uniforms(mapped);

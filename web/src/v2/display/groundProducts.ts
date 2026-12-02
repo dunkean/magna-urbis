@@ -46,17 +46,11 @@ function warmMaterialFields(world: World, terrain: TerrainData, parts = () => pr
 
 export class GroundProducts implements Ground {
   private tiles?: MaterialTiles;
-  private materialInput?: { terrain: TerrainData; world: World; key: string; source: MaterialSource; occupation?: ForestOccupation };
+  private materialInput?: { terrain: TerrainData; key: string; source: MaterialSource; occupation?: ForestOccupation };
   private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; woods: boolean; key: string; configuration?: MaterialConfiguration };
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
   materialPresentedRevision?: number;
-  private rootPresentation?: { revision: number; resolve: () => void };
-
-  allowMaterialPatch(): void {
-    this.rootPresentation?.resolve();
-    this.rootPresentation = undefined;
-  }
   materialRivers?: Float32Array;
   stampProduct?: StampProduct;
   private stampWork?: Promise<void>;
@@ -81,7 +75,10 @@ export class GroundProducts implements Ground {
     const effective = displayTerrainSettings(settings, world.mapSize);
     const stack = styleStack(r);
     const cities = nativeCitiesOf(world);
-    const moats = cities.map(city => moatEnvelopeKey(city.layouts)).join('|');
+    const moats = cities
+      .map(city => moatEnvelopeKey(city.layouts))
+      .filter(Boolean)
+      .join('|');
     const key = JSON.stringify([
       stack?.material,
       stack?.passes.find(pass => pass.id === 'stamps')?.inputs,
@@ -95,7 +92,7 @@ export class GroundProducts implements Ground {
       woods,
       moats,
     ]);
-    const prepared = held?.terrain === terrain && held.world === world && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world.seed, cities, water, moats);
+    const prepared = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world.seed, cities, water, moats);
     const configuration = !woods && prepared?.recipe.kind === 'paper' && prepared.recipe.paper.symbols ? { ...prepared, recipe: { ...prepared.recipe, paper: { ...prepared.recipe.paper, symbols: undefined } } } : prepared;
     this.materialLook = { appearance: r, terrain, world, settings, water, woods, key, configuration };
     return configuration;
@@ -103,6 +100,10 @@ export class GroundProducts implements Ground {
 
   get materialPassKey(): string | undefined {
     return this.material ? `${this.map.resolved?.target === 'export' ? 'export:' : ''}${this.materialLook!.key}` : undefined;
+  }
+
+  get materialWaterKey(): string | undefined {
+    return this.ownsMaterialWater ? this.material?.waterGeometryKey : undefined;
   }
 
   get ownsMaterialGround(): boolean {
@@ -133,19 +134,9 @@ export class GroundProducts implements Ground {
     return this.ownsMaterialGround ? this.tiles?.contentRevision() : undefined;
   }
 
-  /** The ground layer presented the root of `revision` (its `root-presented` milestone). */
-  private noteMaterialPresented(revision: number): void {
-    this.materialPresentedRevision = revision;
-    const pending = this.rootPresentation;
-    if (!pending || pending.revision !== revision) return;
-    this.rootPresentation = undefined;
-    performance.mark('material:provisional-presented', { detail: { revision, request: this.map.request?.id } });
-    pending.resolve();
-  }
-
   cancelMaterialPatch(): void {
     this.materialPatchAbort?.abort();
-    this.materialPatchAbort = this.materialPatch = this.rootPresentation = undefined;
+    this.materialPatchAbort = this.materialPatch = undefined;
   }
 
   /** The GPU family of the current revision while it links and warms on the compositor's context. */
@@ -162,6 +153,7 @@ export class GroundProducts implements Ground {
       this.map.request?.mark('programs-ready');
       return;
     }
+    if (this.family?.revision === revision) return;
     let resolve!: () => void;
     const promise = new Promise<void>(done => (resolve = done));
     this.family = { revision, promise, resolve };
@@ -169,13 +161,12 @@ export class GroundProducts implements Ground {
 
   /** The ground layer's milestones (MaterialGroundTiles.milestone), for the revisions of this map's tiles. */
   private milestone(event: RenderMilestone): void {
-    if (event.kind === 'root-presented') this.noteMaterialPresented(event.revision);
+    if (event.kind === 'root-presented') this.materialPresentedRevision = event.revision;
     if (event.kind !== 'family-ready') return;
     this.familyReady = Math.max(this.familyReady, event.revision);
     // A failure on an earlier context is over once this one linked the family.
     if (this.programError instanceof GpuStageError && this.programError.generation < event.generation) this.programError = undefined;
     const pending = this.family;
-    // A provisional and an enriched revision of a request share their family: the first one ready answers both.
     if (!pending || event.revision < pending.revision) return;
     this.family = undefined;
     pending.resolve();
@@ -193,13 +184,13 @@ export class GroundProducts implements Ground {
     this.family = undefined;
   }
 
-  terrainLookPass(): void {
+  terrainLookPass(): Promise<void> | void {
     const material = this.material;
     if (!material) throw new Error('The selected map style has no material recipe.');
-    this.materialLookPass(material);
+    return this.materialLookPass(material);
   }
 
-  private materialLookPass(material: MaterialConfiguration): void {
+  private materialLookPass(material: MaterialConfiguration): Promise<void> | void {
     const map = this.map,
       terrain = map.native!,
       world = map.world!,
@@ -235,41 +226,35 @@ export class GroundProducts implements Ground {
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;
     const needsForest = !!stamps || stack.modules.some(module => module === 'forest' || module === 'symbols' || module === 'brushes');
     const needsOccupation = needsForest || stack.modules.includes('occupation');
-    const fieldKey = JSON.stringify([needsForest, needsOccupation, r.keys.forest, map.input().forestEffective]);
-    const held = this.materialInput;
-    const matching = held?.terrain === terrain && held.key === fieldKey;
-    const source = matching ? held.source : terrainSource;
-    const patch = material.recipe.kind !== 'flat' && needsOccupation && (!matching || held.world !== world);
-    tiles.configure(source, material, light);
+    const fieldKey = JSON.stringify([needsForest ? [world.seed, r.keys.forest, map.input().forestEffective] : null, this.occupationRevision()]);
+    const held = this.materialInput?.terrain === terrain ? this.materialInput : undefined;
+    const matching = held?.key === fieldKey;
+    const source = needsOccupation ? (held?.source ?? terrainSource) : terrainSource;
+    const patch = material.recipe.kind !== 'flat' && needsOccupation && !matching;
     noteDisplayRenderer('ground', 'GPU ground bake + WebGL2 light');
-    if (!stamps || patch) this.clearStamps();
+    if (!stamps) this.clearStamps();
     if (!patch) {
+      tiles.configure(source, material, light);
       if (stamps) this.planStamps(tiles, source, world, settings, r, matching ? held.occupation : undefined);
       return;
     }
 
+    // Keep the installed fields while roads, land use or towns prepare their replacement. Installing a bare root
+    // between complete field sets would displace the ground and discard the visible tile refinements twice.
+    if (held) tiles.configure(source, material, light);
     const started = performance.now();
     const cancel = (this.materialPatchAbort = new AbortController());
-    const revision = tiles.contentRevision();
-    const presented =
-      r.target === 'export' || this.map.webglUnavailable
-        ? Promise.resolve()
-        : new Promise<void>((resolve, reject) => {
-            // A revision already presented (the same look again) is not presented a second time.
-            if (this.materialPresentedRevision === revision) resolve();
-            else this.rootPresentation = { revision, resolve };
-            cancel.signal.addEventListener('abort', () => reject(cancel.signal.reason), { once: true });
-          });
     const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);
     const occupation = this.groundOccupationProducts().full;
-    const work = (this.materialPatch = Promise.all([presented, forest, occupation])
-      .then(([, field, land]) => {
+    const work = (this.materialPatch = Promise.all([forest, occupation])
+      .then(([field, land]) => {
         cancel.signal.throwIfAborted();
         setRoadCanopy(field, land);
         const source = materialSource(terrainSource, field, land);
-        this.materialInput = { terrain, world, key: fieldKey, source, occupation: land };
+        this.materialInput = { terrain, key: fieldKey, source, occupation: land };
         performance.measure('material:retained-inputs', { start: started });
         tiles.configure(source, material, light);
+        this.prepareMaterial();
         if (stamps) this.planStamps(tiles, source, world, settings, r, land);
       })
       .then(
@@ -285,6 +270,8 @@ export class GroundProducts implements Ground {
           map.invalidate();
         },
       ));
+    // The first root of a terrain is useful only with its fields. Later revisions can keep drawing the held ground.
+    if (!held) return work;
   }
 
   private clearStamps(): void {
@@ -307,7 +294,7 @@ export class GroundProducts implements Ground {
     const candidate = this.stampPlan;
     const work = (this.stampWork = candidate.plan.then(
       plan => {
-        if (this.stampWork !== work || this.map.world !== world || !this.ownsMaterialStamps || this.map.disposed) return;
+        if (this.stampWork !== work || !this.ownsMaterialStamps || this.map.disposed) return;
         this.stampProduct = { atlas: pass.inputs.atlas, plan, size: options.size, holdings: occupation?.detail };
         this.stampWork = undefined;
         this.map.invalidate();
@@ -327,6 +314,10 @@ export class GroundProducts implements Ground {
   }
 
   private occupationCache?: { world: World; revision: string; products: ReturnType<typeof prepareGroundOccupation>; merged?: ForestOccupation };
+  private occupationRevision(): string {
+    const { revisions: v } = this.map.scene!;
+    return JSON.stringify([v.terrain, v.roads, v.landuse, v.cities, v.settlements, this.map.input().activities]);
+  }
   /** Start the next shaded look's occupation work while the Minimal map is preparing. */
   warmMinimalMaterials(): void {
     const { world, native: terrain } = this.map;
@@ -334,9 +325,8 @@ export class GroundProducts implements Ground {
   }
   private groundOccupationProducts(): ReturnType<typeof prepareGroundOccupation> {
     const world = this.map.world!,
-      v = this.map.scene!.revisions;
-    const revision = JSON.stringify([v.roads, v.landuse, v.cities, v.settlements]);
-    if (this.occupationCache?.world !== world || this.occupationCache.revision !== revision) {
+      revision = this.occupationRevision();
+    if (this.occupationCache?.revision !== revision) {
       // A local town edit merges the buildings again only where it changed them (localEditRegion.ts).
       const held = this.occupationCache,
         rects = held?.merged ? localEditRegions(held.world, world) : undefined,

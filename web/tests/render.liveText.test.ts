@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { KindStyle } from '../src/render/labelStyles';
 import type { PlacedMapLabel } from '../src/render/mapLabels';
 import type { View } from '../src/render/view';
-import { liveGlyphAnchor, liveSymbolAnchor, type LiveGlyphAnchor } from '../src/render/live/textLayer';
+import { createLiveTextLayer, liveGlyphAnchor, liveSymbolAnchor, type LiveGlyphAnchor } from '../src/render/live/textLayer';
+import type { LiveFrame, LiveTextPlacement } from '../src/render/live/contract';
 import { GLYPH_ATLAS_SIZE, ShelfPacker, type ShelfRect } from '../src/render/live/glyphAtlas';
+import { PALETTES } from '../src/render/styles';
+import { captureContext } from './render.compositorFixture';
 
 const source = { view: { cx: 260, cy: 410, scale: 0.8 }, w: 900, h: 650 };
 const style: KindStyle = { shape: 'point', italic: false, bold: false, caps: 'none', spacing: 0, stretch: 0, color: '#223344', sizeM: 12, minPx: 10, maxPx: 20, minScale: 0, maxScale: 100, priority: 1 };
@@ -35,6 +38,62 @@ function project(anchor: LiveGlyphAnchor, next: View, dpr: number): [number, num
 const views: View[] = [source.view, { cx: 300, cy: 370, scale: 0.8 }, { cx: 410, cy: 510, scale: 2.3 }, { cx: 100, cy: 200, scale: 0.17 }];
 
 describe('live text movement', () => {
+  it('updates instance colours while keeping the glyph masks', () => {
+    class GlyphCanvas {
+      getContext() {
+        return {
+          fillRect() {},
+          fillText() {},
+          strokeText() {},
+          setTransform() {},
+          getImageData: () => ({ data: new Uint8ClampedArray([32, 64, 128, 255]) }),
+          measureText: () => ({ actualBoundingBoxLeft: 3, actualBoundingBoxRight: 4, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 2 }),
+        };
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', GlyphCanvas);
+    const { gl, calls } = captureContext();
+    const uploadMask = vi.fn();
+    gl.texSubImage2D = uploadMask;
+    let text: LiveTextPlacement = { placed: [placement()], view: source.view, w: source.w, h: source.h, palette: PALETTES.parchment, family: 'serif', revision: 1 };
+    const layer = createLiveTextLayer(gl, { placement: () => text, terrain: () => undefined, invalidate() {} });
+    const frame = { gl, camera: { tilted: false }, view: source.view, dpr: 1 } as LiveFrame;
+    try {
+      expect(layer.work!(100, frame)).toBe(false);
+      const masks = uploadMask.mock.calls.length;
+      const batches = layer.stats!().instanceUploads;
+      expect(masks).toBeGreaterThan(0);
+      text = { ...text, palette: { ...text.palette, lab: { ...text.palette.lab, halo: '#328050' } }, revision: 2 };
+      expect(layer.work!(100, frame)).toBe(false);
+      expect(layer.stats!().instanceUploads).toBeGreaterThan(batches);
+      expect(uploadMask).toHaveBeenCalledTimes(masks);
+      expect(calls.deleteTexture).not.toHaveBeenCalled();
+    } finally {
+      layer.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('only reads link status after the driver reports completion', () => {
+    const { gl, calls } = captureContext();
+    const completion = 0x91b1;
+    let linked = false;
+    calls.getExtension.mockReturnValue({ COMPLETION_STATUS_KHR: completion });
+    calls.getProgramParameter.mockImplementation((_program, key) => key === gl.LINK_STATUS || (key === completion && linked));
+    const placement: LiveTextPlacement = { placed: [], view: source.view, w: source.w, h: source.h, palette: PALETTES.parchment, family: 'serif', revision: 1 };
+    const layer = createLiveTextLayer(gl, { placement: () => placement, terrain: () => undefined, invalidate() {} });
+    const frame = { gl, camera: { tilted: false }, view: source.view, dpr: 1 } as LiveFrame;
+    expect(layer.work!(10, frame)).toBe(true);
+    expect(layer.submittedWork!()).toBe(true);
+    expect(layer.work!(10, frame)).toBe(true);
+    expect(layer.submittedWork!()).toBe(false);
+    expect(calls.getProgramParameter.mock.calls.map(([, key]) => key)).toEqual([completion, completion]);
+    linked = true;
+    expect(layer.work!(100, frame)).toBe(false);
+    expect(layer.ready(frame)).toBe(true);
+    layer.dispose();
+  });
+
   it('keeps straight point and area glyph offsets constant about the map anchor', () => {
     for (const shape of ['point', 'area'] as const) {
       const pl = placement();

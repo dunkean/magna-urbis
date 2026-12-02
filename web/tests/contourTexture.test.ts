@@ -3,10 +3,11 @@ import { contourRaster, paintContourRaster, type ContourRaster } from '../src/re
 import { IDENTITY, SPRITE_STRIDE, type DisplayList, type LiveRasterizer } from '../src/render/gpu/contract';
 import { createLiveRasterizer } from '../src/render/gpu/liveRasterizer';
 import { RecordingCanvas } from '../src/render/gpu/recorder';
+import { RecPath2D } from '../src/render/gpu/path';
 
 afterEach(() => vi.unstubAllGlobals());
 
-// Exercise the real recorder, prepare, replay, bake and LRU without allocating an 8192-square test canvas.
+// Exercise the real recorder, replay and LRU without allocating an 8192-square test canvas.
 function glProbe() {
   const calls = {
     isContextLost: () => false,
@@ -19,6 +20,7 @@ function glProbe() {
     getActiveUniform: () => ({ name: 'uContourTint' }),
     getUniformLocation: (_program: unknown, name: string) => name,
     uniform4f: vi.fn(),
+    bufferSubData: vi.fn(),
     texImage2D: vi.fn(),
     texStorage2D: vi.fn(),
     texSubImage2D: vi.fn(),
@@ -60,13 +62,34 @@ function band(coverage?: ContourRaster, ordinary?: HTMLCanvasElement) {
 function replay(raster: LiveRasterizer, list: DisplayList) {
   raster.replayLive([{ list, post: IDENTITY, scissor: [0, 0, 32, 32] }], null, 32, 32);
 }
-function bake(raster: LiveRasterizer, list: DisplayList) {
+function prepareAndReplay(raster: LiveRasterizer, list: DisplayList) {
   raster.prepare(list);
-  const baked = raster.bake(list, 1)!;
-  raster.releaseBaked(baked);
+  replay(raster, list);
 }
 
-it('shares one immutable coverage plate across ink and tilted band bakes', () => {
+it('packs the paths of a retained drawing into one upload and leaves replay upload-free', () => {
+  const { gl, calls } = glProbe(),
+    raster = createLiveRasterizer(gl)!;
+  const canvas = new RecordingCanvas(128, 128),
+    ctx = canvas.getContext('2d')!;
+  for (let x = 1; x < 97; x++) {
+    const path = new RecPath2D();
+    path.moveTo(x, 0);
+    path.lineTo(x, 20);
+    ctx.stroke(path);
+  }
+  const list = canvas.finish();
+  expect(raster.warm()).toBe(true);
+  raster.prepare(list);
+  expect(calls.bufferSubData).toHaveBeenCalledOnce();
+  replay(raster, list);
+  replay(raster, list);
+  expect(calls.bufferSubData).toHaveBeenCalledOnce();
+  expect(raster.liveTally().late).toBe(0);
+  raster.dispose();
+});
+
+it('shares one immutable coverage plate across rasterizers in the same context', () => {
   const produced = plate();
   function uploads(coverage: ContourRaster) {
     const { gl, calls } = glProbe();
@@ -78,9 +101,9 @@ it('shares one immutable coverage plate across ink and tilted band bakes', () =>
       replay(ink, initial);
       const inkTextureBytes = ink.bytes() - SPRITE_STRIDE * Float32Array.BYTES_PER_ELEMENT;
       for (let i = 0; i < 6; i++) {
-        // A band without contours ages their texture. New ordinary sprites in the next prepare trigger the LRU.
-        bake(drape, band(undefined, image(32)));
-        bake(drape, band(coverage, image(32)));
+        // A drawing without contours ages their texture. New ordinary sprites in the next prepare trigger the LRU.
+        prepareAndReplay(drape, band(undefined, image(32)));
+        prepareAndReplay(drape, band(coverage, image(32)));
       }
       return { count: calls.texImage2D.mock.calls.filter(args => args[5] === coverage.canvas).length + calls.texStorage2D.mock.calls.filter(args => args[2] === gl.RG8).length, inkTextureBytes };
     } finally {
@@ -89,8 +112,8 @@ it('shares one immutable coverage plate across ink and tilted band bakes', () =>
     }
   }
   // Same-sized untagged source follows the original mipmapped RGBA path and reproduces all seven uploads.
-  expect(uploads({ ...produced, canvas: image(8192) })).toEqual({ count: 7, inkTextureBytes: Math.ceil(8192 ** 2 * 4 * 4 / 3) });
-  expect(uploads(produced)).toEqual({ count: 1, inkTextureBytes: Math.ceil(8192 ** 2 * 2 * 4 / 3) });
+  expect(uploads({ ...produced, canvas: image(8192) })).toEqual({ count: 7, inkTextureBytes: Math.ceil((8192 ** 2 * 4 * 4) / 3) });
+  expect(uploads(produced)).toEqual({ count: 1, inkTextureBytes: Math.ceil((8192 ** 2 * 2 * 4) / 3) });
 });
 
 it('keeps ordinary and contour draws of the same source lossless in either order', () => {

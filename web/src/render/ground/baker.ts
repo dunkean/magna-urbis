@@ -9,18 +9,16 @@ import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER } from '../live/contract';
 import { assembleFamily, outputSampler, requiredGroundInputs, type AssembledPass, type GroundFamily, type GroundPass, type GroundTargetFormat } from './assemble';
 import { GroundInputs } from './inputs';
 import type { AnyGroundBakeContext, AnyGroundModule, GroundInput, GroundUniformValue } from './module';
-import { acquireGroundPrograms, setGroundUniform, type GroundProgram, type GroundPrograms } from './programs';
+import { acquireGroundPrograms, setGroundUniform, type GroundProgram, type GroundPrograms, type GroundSampler } from './programs';
 import { scratchSlots, type ScratchSlot } from './scratch';
-import { checkBatch, GroundStorageError, releaseBakeTexture, type BakeTexture } from './storage';
-import { BakeTargets, colorAttachment, type Attachment, type ScratchTarget } from './targets';
+import { checkBatch, GroundStorageError, type BakeTexture } from './storage';
+import { BakeTargets, type ScratchTarget } from './targets';
 import { GroundTimer, type GroundBakeDiagnostics } from './timing';
 
 export { BAKE_VERTEX } from './programs';
 export type { GroundBakeDiagnostics, GroundTiming } from './timing';
 
 /** Work-slice GPU budgets and conservative counts until timing results are available. */
-const MOVING_MS = 4;
-const REST_MS = 20;
 const MOVING_CAP = 6;
 const REST_CAP = 16;
 const MOVING_TILES = 2;
@@ -56,11 +54,12 @@ interface PassProgram {
   skip?: GroundPass['skip'];
   formats: readonly GroundTargetFormat[];
   signature: string;
+  samplers?: readonly GroundSampler[];
 }
 
 interface TileDraw {
   program: PassProgram;
-  targets?: readonly Attachment[];
+  frame?: WebGLFramebuffer;
   reads: ReadonlyMap<string, WebGLTexture>;
 }
 
@@ -89,7 +88,7 @@ interface WorldFields {
   content: string;
   sides: readonly number[];
   storage: Map<string, BakeTexture>;
-  attachments: readonly (readonly Attachment[])[];
+  frames: readonly WebGLFramebuffer[];
   uniforms: Record<string, GroundUniformValue>;
   used: number;
 }
@@ -110,7 +109,7 @@ export class GroundBaker {
   private binding: object = {};
   private prepared?: { context: AnyGroundBakeContext; view: AnyGroundBakeContext; programs: FamilyPrograms };
   private submitted = 0;
-  private boundUnits = 0;
+  private readonly boundTextures: (WebGLTexture | null | undefined)[] = [];
   private nextReclaim = 0;
   private budget = 0;
 
@@ -197,12 +196,30 @@ export class GroundBaker {
       if (result === 'failed') return (programs.state = 'failed');
       pending ||= result === 'pending';
     }
-    if (!pending) programs.state = 'ready';
+    if (!pending) {
+      this.assignSamplers(started);
+      programs.state = 'ready';
+    }
     return programs.state;
   }
 
   private settle(program: PassProgram): 'done' | 'pending' | 'failed' {
     return this.programCache.settle(program.linked, `${program.pass.family}/${program.pass.pass}`);
+  }
+
+  private assignSamplers(passes: readonly PassProgram[]): void {
+    // Unit 0 belongs to checked texture allocation. Common inputs stay at the same unit across passes.
+    const units = new Map<string, number>();
+    for (const { pass, linked } of passes) for (const name of pass.samplers) if (linked.uniforms.has(name) && !units.has(name)) units.set(name, units.size + 1);
+    const shared = units.size < Number(this.gl.getParameter(this.gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
+    for (const entry of passes) {
+      const samplers: GroundSampler[] = [];
+      for (const name of entry.pass.samplers) {
+        const uniform = entry.linked.uniforms.get(name);
+        if (uniform) samplers.push({ name, unit: shared ? units.get(name)! : samplers.length + 1, ...uniform });
+      }
+      entry.samplers = samplers;
+    }
   }
 
   /**
@@ -215,15 +232,13 @@ export class GroundBaker {
     const entry = programs.started.find(({ linked, signature }) => !linked.warmed.has(signature));
     if (!entry) return true;
     const { linked, signature, formats } = entry;
-    const targets = this.targets.warmSet(signature, formats);
+    const target = this.targets.warmFrame(formats);
     const reads = new Map<string, WebGLTexture>();
-    for (const name of entry.pass.samplers) {
-      const uniform = linked.uniforms.get(name);
-      if (uniform) reads.set(name, this.targets.zero(uniform.type === this.gl.UNSIGNED_INT_SAMPLER_2D ? 'rgba32ui' : 'rgba8'));
-    }
+    for (const { name, type } of entry.samplers!) reads.set(name, this.targets.zero(type === this.gl.UNSIGNED_INT_SAMPLER_2D ? 'rgba32ui' : 'rgba8'));
     try {
       this.drawState(1);
-      this.draw(entry, targets, 1, ORIGIN, reads, undefined, true);
+      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, target);
+      this.draw(entry, 1, ORIGIN, reads, undefined, true);
       linked.warmed.add(signature);
     } finally {
       this.end();
@@ -231,11 +246,11 @@ export class GroundBaker {
     return programs.started.every(({ linked, signature }) => linked.warmed.has(signature));
   }
 
-  tilesAllowed(moving: boolean): number {
+  tilesAllowed(moving: boolean, gpuMs: number): number {
     this.timer.poll();
     const ms = this.timer.tileMs;
     if (ms === undefined) return moving ? MOVING_TILES : REST_TILES;
-    return Math.max(1, Math.min(moving ? MOVING_CAP : REST_CAP, Math.floor((moving ? MOVING_MS : REST_MS) / ms)));
+    return Math.max(1, Math.min(moving ? MOVING_CAP : REST_CAP, Math.floor(gpuMs / Math.max(0.01, ms))));
   }
 
   pendingTimings(): number {
@@ -249,19 +264,22 @@ export class GroundBaker {
   }
 
   begin(): void {
+    this.boundTextures.length = 0;
     this.timer.poll();
     this.timer.startSlice();
   }
 
   end(): void {
+    this.targets.end();
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    for (let unit = 0; unit < this.boundUnits; unit++) {
+    // Other layers can leave their optional samplers unset. They must not inherit a baker texture with an incompatible format.
+    for (let unit = 1; unit < this.boundTextures.length; unit++) {
+      if (!this.boundTextures[unit]) continue;
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
     gl.activeTexture(gl.TEXTURE0);
-    this.boundUnits = 0;
+    this.boundTextures.length = 0;
   }
 
   bake(context: AnyGroundBakeContext, family: GroundFamily, target: BakeTarget, address: BakeAddress): void {
@@ -273,15 +291,17 @@ export class GroundBaker {
     const metres = Math.fround(context.source.height.width / (2 ** level * pixels));
     const pixel = [x * pixels - gutter, y * pixels - gutter] as const;
     const root = level === 0 && pixels === MATERIAL_ROOT_PIXELS;
-    const pageTargets = PLANE_FORMATS.map((_, plane) => ({ texture: target.page, layer: target.layer + plane * target.stride }));
-    this.targets.verifyPage(target.page, target.stride, pageTargets);
     const plan = this.tilePlan(programs, view, metres, side, root);
     const sample = this.timer.beginTile(family.name, { level, x, y });
     const world = this.worlds.get(programs.worldLayout);
     let complete = false;
     try {
       this.drawState(side);
-      for (const { program, targets, reads } of plan.draws) this.draw(program, targets ?? pageTargets, metres, pixel, reads, world);
+      for (const { program, frame, reads } of plan.draws) {
+        if (frame) this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, frame);
+        else this.targets.bindPage(target.page, target.layer, target.stride);
+        this.draw(program, metres, pixel, reads, world);
+      }
       complete = true;
     } finally {
       this.timer.endTile(sample, complete);
@@ -313,14 +333,18 @@ export class GroundBaker {
         }
         const draws = active.map(program => {
           const { pass, linked } = program;
-          const targets = pass.final ? undefined : pass.outputs.map(output => colorAttachment(bySampler.get(outputSampler(output.name))!.storage));
+          const frame = pass.final
+            ? undefined
+            : this.targets.frame(
+                pass.outputs.map(output => bySampler.get(outputSampler(output.name))!.storage.handle),
+                'bake:scratch',
+              );
           const reads = new Map<string, WebGLTexture>();
           for (const { kind, output } of pass.reads) {
             const name = outputSampler(output.name);
             if (kind === 'tile' && linked.uniforms.has(name)) reads.set(name, bySampler.get(name)?.storage.handle ?? this.targets.zero(output.format));
           }
-          if (targets) this.targets.verifyScratch(targets);
-          return { program, targets, reads };
+          return { program, frame, reads };
         });
         return { epoch: this.targets.scratchEpoch, draws, scratch: new Set(bySampler.values()) };
       });
@@ -342,46 +366,42 @@ export class GroundBaker {
     gl.bindVertexArray(null);
   }
 
-  private draw(entry: PassProgram, targets: readonly Attachment[], metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world?: WorldFields, warm = false): void {
+  private draw(entry: PassProgram, metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world?: WorldFields, warm = false): void {
     const gl = this.gl;
-    const { pass, linked } = entry;
-    this.targets.bind(targets);
-    try {
-      gl.useProgram(linked.handle);
-      if (warm || linked.bound !== this.binding) {
-        if (!warm) {
-          for (const [name, value] of Object.entries(this.inputs.uniforms())) setGroundUniform(gl, linked, name, value);
-          if (world) for (const [name, value] of Object.entries(world.uniforms)) setGroundUniform(gl, linked, name, value);
-        }
-        for (const [unit, name] of pass.samplers.entries()) {
-          const sampler = linked.uniforms.get(name);
-          if (sampler) gl.uniform1i(sampler.location, unit);
-        }
-        linked.bound = warm ? undefined : this.binding;
-      }
-      const metresAt = linked.uniforms.get('uBakeMetres');
-      if (metresAt) gl.uniform1f(metresAt.location, metres);
-      const pixelAt = linked.uniforms.get('uBakePixel');
-      if (pixelAt) gl.uniform2i(pixelAt.location, pixel[0], pixel[1]);
-      this.boundUnits = Math.max(this.boundUnits, pass.samplers.length);
-      for (const [unit, name] of pass.samplers.entries()) {
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        const texture = linked.uniforms.has(name) ? (reads.get(name) ?? world?.storage.get(name)?.handle ?? (warm ? undefined : this.inputs.texture(name))) : undefined;
-        gl.bindTexture(gl.TEXTURE_2D, texture ?? null);
-      }
-      // Start after binding the draw so elapsed pass samples exclude framebuffer and sampler setup.
-      const sample = warm ? undefined : this.timer.beginPass(pass.family, pass.pass);
-      let drawn = false;
-      try {
-        gl.drawArrays(gl.TRIANGLE_STRIP, warm ? 4 : 0, warm ? 3 : 4);
-        drawn = true;
-      } finally {
-        this.timer.end(sample, drawn);
-      }
-      this.submitted++;
-    } finally {
-      this.targets.detach(targets.length);
+    const { pass, linked, samplers } = entry;
+    gl.useProgram(linked.handle);
+    if (samplers !== linked.samplers) {
+      for (const { unit, location } of samplers!) gl.uniform1i(location, unit);
+      linked.samplers = samplers;
     }
+    if (warm || linked.bound !== this.binding) {
+      if (!warm) {
+        for (const [name, value] of Object.entries(this.inputs.uniforms())) setGroundUniform(gl, linked, name, value);
+        if (world) for (const [name, value] of Object.entries(world.uniforms)) setGroundUniform(gl, linked, name, value);
+      }
+      linked.bound = warm ? undefined : this.binding;
+    }
+    const metresAt = linked.uniforms.get('uBakeMetres');
+    if (metresAt) gl.uniform1f(metresAt.location, metres);
+    const pixelAt = linked.uniforms.get('uBakePixel');
+    if (pixelAt) gl.uniform2i(pixelAt.location, pixel[0], pixel[1]);
+    for (const { unit, name } of samplers!) {
+      const texture = reads.get(name) ?? world?.storage.get(name)?.handle ?? (warm ? null : (this.inputs.texture(name) ?? null));
+      if (texture === this.boundTextures[unit]) continue;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      this.boundTextures[unit] = texture;
+    }
+    // Start after binding the draw so elapsed pass samples exclude framebuffer and sampler setup.
+    const sample = warm ? undefined : this.timer.beginPass(pass.family, pass.pass);
+    let drawn = false;
+    try {
+      gl.drawArrays(gl.TRIANGLE_STRIP, warm ? 4 : 0, warm ? 3 : 4);
+      drawn = true;
+    } finally {
+      this.timer.end(sample, drawn);
+    }
+    this.submitted++;
   }
 
   private identity(value: object): number {
@@ -414,19 +434,18 @@ export class GroundBaker {
       return;
     }
     const reuse = !!previous && sides.every((side, i) => previous.sides[i] === side);
-    const fields: WorldFields = reuse ? previous : { content: '', sides, storage: new Map(), attachments: [], uniforms: {}, used: now };
+    const fields: WorldFields = reuse ? previous : { content: '', sides, storage: new Map(), frames: [], uniforms: {}, used: now };
     fields.content = '';
     fields.used = now;
     try {
       if (!reuse) {
-        fields.attachments = programs.world.map(({ pass }, index) => {
+        fields.frames = programs.world.map(({ pass }, index) => {
           const targets = pass.outputs.map(output => {
             const texture = this.targets.create('bake:world', output.format, sides[index]);
             fields.storage.set(outputSampler(output.name), texture);
-            return colorAttachment(texture);
+            return texture.handle;
           });
-          this.targets.verify(targets, 'bake:world');
-          return targets;
+          return this.targets.frame(targets, 'bake:world');
         });
       }
       for (const { pass } of programs.world) {
@@ -434,11 +453,13 @@ export class GroundBaker {
         for (const output of pass.outputs) fields.uniforms[`${outputSampler(output.name)}Rect`] = rect;
       }
       this.binding = {};
+      this.boundTextures.length = 0;
       const code = checkedRun(this.gl, () => {
         for (const [index, program] of programs.world.entries()) {
           const side = sides[index];
           this.drawState(side);
-          this.draw(program, fields.attachments[index], Math.fround(width / side), ORIGIN, NO_TEXTURES, fields);
+          this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, fields.frames[index]);
+          this.draw(program, Math.fround(width / side), ORIGIN, NO_TEXTURES, fields);
         }
       });
       checkBatch(this.gl, 'bake:world', 'bake', code);
@@ -454,7 +475,7 @@ export class GroundBaker {
   }
 
   private releaseWorld(fields: WorldFields): void {
-    for (const texture of fields.storage.values()) releaseBakeTexture(this.gl, texture);
+    for (const texture of fields.storage.values()) this.targets.release(texture);
   }
 
   private reclaim(programs: FamilyPrograms, now: number, force = false): void {

@@ -956,11 +956,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         let horticulture = if yes(&pl["denserSmallholdings"]) { 0.05 } else { 0.0 };
         par::for_each2(&mut cls, &mut arable_quality, |i, class, score| {
             let irrigation = supply.get(i).copied().unwrap_or_default();
+            // The broad riverside-meadow estimate reaches dry terraces, too. Exclude
+            // low ground there and let soil and drainage decide on higher terraces.
             if wet[i] != 0 || reserve[i] != 0 || excl[i] != 0 || farm_mask[i] == 1
                 || urban_cover.get(i).is_some_and(|&k| k != 0)
                 || activity_mask.get(i).is_some_and(|&k| k != 0)
                 || compact_wood.get(i).copied().unwrap_or(false)
-                || wet_ground[i] != 0 || flood[i]
+                || wet_ground[i] != 0 || flood[i] && input.hab[i] < 2.0
                 || climate == Climate::Desert && irrigation == 0
             {
                 return;
@@ -998,15 +1000,17 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let direct = farm_access.max(road_access * 0.82).max(home_access * 0.78);
             let garden = noise.fbm(wx / 70.0 - 9.0, wy / 70.0 + 5.0, 2);
             let horticulture_quality = preference + 0.17 * direct + horticulture;
+            // Good arable soil can still be too far from water to work as a garden or orchard.
+            let watered = dw < 250.0;
             *class = if irrigation != 0 {
                 if grade > 0.055 || direct < 0.18 {
                     return;
                 }
                 let spring = if irrigation == 2 { 0.16 } else { 0.0 };
                 if garden + 0.35 * farm_access + spring > 0.1 { 6 } else { 5 }
-            } else if direct > 0.40 && horticulture_quality + 0.13 * garden > 0.82 {
+            } else if watered && direct > 0.40 && horticulture_quality + 0.13 * garden > 0.82 {
                 6
-            } else if direct > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
+            } else if watered && direct > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
                 5
             } else if enclosure > 0.02 && boc_noise.fbm(wx / 640.0, wy / 640.0, 2)
                 + 0.55 * enclosure + 0.23 * farm_access + if climate == Climate::Steppe { 0.13 } else { 0.0 } > 0.49

@@ -40,6 +40,8 @@ export interface BuildingSlot {
   seen: number;
   /** Last screen-size level of a yard block, before the triangle budget. */
   yardLevel: number;
+  /** Last published level per cell, with element zero for a level shared by the whole block. */
+  shown?: Int8Array;
 }
 
 interface BuildingJob {
@@ -108,12 +110,12 @@ export class BuildingBlockCache {
    * are built again. `previous` is cleared (what it keeps is not adopted). Returns the blocks kept. */
   adoptBlocks(blocks: BuildingBlock[], previous: BuildingBlockCache, compatible: (block: BuildingBlock) => boolean): number {
     const held = new Map<string, BuildingSlot>();
-    for (const slot of previous.slots) held.set(`${slot.block.origin}${slot.block.yard ? '/yard' : ''}`, slot);
+    for (const slot of previous.slots) held.set(slot.block.key, slot);
     this.setBlocks(blocks);
     let kept = 0,
       keptLevels = 0;
     for (const slot of this.slots) {
-      const was = held.get(`${slot.block.origin}${slot.block.yard ? '/yard' : ''}`),
+      const was = held.get(slot.block.key),
         a = was?.block.buildings,
         b = slot.block.buildings;
       if (!was || !a || a.length !== b.length || was.levels.length !== slot.levels.length || a.some((building, i) => building !== b[i]) || !compatible(slot.block)) continue;
@@ -130,6 +132,7 @@ export class BuildingBlockCache {
         slot.block.high = Math.max(slot.block.high, level.high);
       }
       slot.yardLevel = was.yardLevel;
+      slot.shown = was.shown;
       kept++;
     }
     previous.clear();

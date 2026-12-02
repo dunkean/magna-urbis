@@ -5,8 +5,8 @@
  */
 import PHYSICAL_COVER from '../glsl/physical.glsl?raw';
 import { crownShadePass } from '../modules/crownShade';
+import { crownCellsPass } from '../modules/crownCells';
 import { CROWN_FOOTPRINT_LIMIT, crownsPass } from '../modules/crowns';
-import { crownSitesPass } from '../modules/crownSites';
 import { landEnvPass } from '../modules/landEnv';
 import { landGroundPass } from '../modules/landGround';
 import { landHoldingPass } from '../modules/landHolding';
@@ -29,7 +29,6 @@ const LAND = words('land', 4);
 const ENV = words('env', 2);
 const HOLDING = words('holding', 1);
 const PAINT = words('paint', 2);
-const CROWN_SITE = words('crownSite', 3);
 const CROWN = words('crown', 2);
 const SHADE = words('shade', 2);
 const STAND = words('stand', 3);
@@ -37,7 +36,7 @@ const STAND = words('stand', 3);
 // No stand resolves a crown from this footprint on (crowns.ts), and none without crowns: land-cover then never reads the crown words.
 // The Diagnostic looks skip the occupation and forest stages altogether (land.rs skip_occupation).
 const noStands: GroundPass['skip'] = context => context.recipe.kind === 'physical' && (context.recipe.forest?.crowns === false || context.recipe.appearance?.kind === 'diagnostic');
-const noCrowns: GroundPass['skip'] = (context, metres) => metres >= CROWN_FOOTPRINT_LIMIT || (context.recipe.kind === 'physical' && (context.recipe.forest?.crowns === false || context.recipe.appearance?.kind === 'diagnostic'));
+const noCrowns: GroundPass['skip'] = (context, metres) => context.modelledTrees === true || metres >= CROWN_FOOTPRINT_LIMIT || (context.recipe.kind === 'physical' && (context.recipe.forest?.crowns === false || context.recipe.appearance?.kind === 'diagnostic'));
 
 /** The variant hooks of the Physical graph: the crown outline and shading modules, the land finish, the water look. */
 export interface PhysicalVariant {
@@ -65,15 +64,16 @@ export function physicalPasses({ crownStyle, crownShadeStyle, finish, look }: Ph
     { name: 'land-paint', kind: 'tile', modules: ['landPaint'], main: landPaintPass, outputs: PAINT, reads: [...names(LAND), ...names(HOLDING)] },
     // The stand stage of the forest (stand mean and mosaic), split from land-cover for FXC; land-cover reads it under the same condition.
     { name: 'land-stand', kind: 'tile', modules: ['landStand'], main: landStandPass, outputs: STAND, reads: [...names(LAND), ...names(PAINT)], skip: noStands },
-    // The crown search in two halves for FXC: the alive candidate crowns (rooting included), then those crowns built and blended.
-    { name: 'land-crown-sites', kind: 'tile', modules: ['crownSites'], main: crownSitesPass, outputs: CROWN_SITE, skip: noCrowns },
-    { name: 'land-crowns', kind: 'tile', modules: [crownStyle, 'crownHit', 'crownPack'], main: crownsPass, outputs: CROWN, reads: names(CROWN_SITE), skip: noCrowns },
+    // The crown search in two halves for FXC: the alive crowns once per candidate cell of the tile (rooting included), then
+    // per pixel those crowns built and blended where the pixel's stand shows crowns.
+    { name: 'land-crown-cells', kind: 'tile', modules: ['crownCells'], main: crownCellsPass, outputs: words('crownCell', 1), reads: ['stand0'], skip: noCrowns },
+    { name: 'land-crowns', kind: 'tile', modules: [crownStyle, 'crownHit', 'crownPack'], main: crownsPass, outputs: CROWN, reads: ['crownCell0', 'stand0'], skip: noCrowns },
     { name: 'land-crown-shade', kind: 'tile', modules: [crownShadeStyle, 'crownShade'], main: crownShadePass, outputs: SHADE, reads: [...names(LAND), ...names(CROWN)], skip: noCrowns },
     ...(finish
-      ? [
+      ? ([
           { name: 'land-cover', kind: 'tile', modules: ['landCover', 'waterSite'], main: landCoverWordsPass, outputs: cover, reads: coverReads },
           { name: 'land-finish', kind: 'tile', modules: ['landFinish'], main: landFinishPass, outputs: [...WATER_SITE_OUTPUTS], reads: [...names(cover), ...names(LAND), ...names(PAINT)] },
-        ] satisfies GroundPass[]
+        ] satisfies GroundPass[])
       : [{ name: 'land-cover', kind: 'tile', modules: ['landCover', 'waterSite'], main: PHYSICAL_COVER, outputs: [...WATER_SITE_OUTPUTS], reads: coverReads } satisfies GroundPass]),
     ...waterPasses({ look }),
   ];
@@ -86,7 +86,6 @@ export const PHYSICAL_FAMILY: GroundFamily = {
   registry: GROUND_MODULES,
   // Physical river widths only (V2 traits): no screen-width code in its capsule loops (waterLookWidthPhysical).
   substitute: { waterLookWidth: 'waterLookWidthPhysical' },
-  matches: recipe =>
-    recipe.kind === 'physical' && recipe.terrain?.kind !== 'cavern' && !recipe.water.look && (!recipe.appearance || recipe.appearance.kind === 'diagnostic') && (!recipe.water.riverWidth || recipe.water.riverWidth === 'physical'),
+  matches: recipe => recipe.kind === 'physical' && recipe.terrain?.kind !== 'cavern' && !recipe.water.look && (!recipe.appearance || recipe.appearance.kind === 'diagnostic') && (!recipe.water.riverWidth || recipe.water.riverWidth === 'physical'),
   passes: physicalPasses({ crownStyle: 'crownStyle', crownShadeStyle: 'crownShadeStyle', finish: false, look: 'none' }),
 };

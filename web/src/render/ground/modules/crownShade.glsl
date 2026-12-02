@@ -84,13 +84,14 @@ CrownShade crownShade(vec2 world, LandGround g) {
   CrownShade cs = CrownShade(false, 0.0, 0.0, 0.0, vec3(0.0), vec2(0.0), 0.0);
   if (!g.inside || !mHasForest() || !rectContains(uForestRect, world)) return cs;
   float fp = max(bakeFootprint(), 0.02);
+  // The crown words first: most pixels hold no crown and need no stand sample.
+  Hit hit = forestHit(world, fp);
+  cs.nearFade = 1.0 - sm(1.0, 1.8, hit.near);
+  if (!hit.has) return cs;
   float lod = max(log2(fp / standCell()), 0.0);
   float tileReveal = 1.0 - sm(1.0, 5.0, log2(fp));
   Stand st = standAt(world, lod + 2.0 * (1.0 - tileReveal) * sm(4.0, 16.0, fp));
   float snow = g.landHeight > 0.0 ? g.snow : 0.0;
-  Hit hit = forestHit(world, fp);
-  cs.nearFade = 1.0 - sm(1.0, 1.8, hit.near);
-  if (!hit.has) return cs;
   Crown c = hit.crown;
   float crownLeaf = c.needle && !isLarch(c) ? 1.0 : uClimateSeason.y;
   cs.has = true;

@@ -10,24 +10,33 @@ import type { CityGlDrawOptions } from '../../src/render/city/gl/contract';
 
 // The GPU town renderer and the layer's GL extras as fakes: the test counts what the layer builds, not pixels.
 const renderer = vi.hoisted(() => {
+  const tables = new Set<string>();
+  const key = (o: CityGlDrawOptions): string => JSON.stringify([o.lod, o.palette, o.buildingsVisible, o.live?.night, o.live?.cave, o.live?.urban, o.live?.survey]);
   const fake = {
     programsLinked: true,
     ready: false,
+    buildingsReady: false,
     packing: false,
     pendingUpload: false,
     programsStep: vi.fn(() => false),
     step: () => false,
     upload: () => {},
     stats: () => ({ gpuBytes: 0 }),
-    setScene: vi.fn(async () => {
+    setScene: vi.fn(async (_plan: unknown, buildings?: unknown) => {
+      tables.clear();
       fake.ready = true;
+      fake.buildingsReady = !!buildings;
     }),
-    setBuildings: vi.fn(async () => {}),
+    setBuildings: vi.fn(async () => {
+      fake.buildingsReady = true;
+    }),
     setYards: () => {},
-    prepareSteps: vi.fn(function* (_options: CityGlDrawOptions) {}),
-    check: () => '',
+    prepareSteps: vi.fn(function* (options: CityGlDrawOptions) {
+      tables.add(key(options));
+    }),
+    check: (options: CityGlDrawOptions) => (tables.has(key(options)) ? '' : 'paint tables'),
     prepare: () => {},
-    draw: vi.fn(() => ({ drawCalls: 0, triangles: 0, instances: 0 })),
+    draw: vi.fn((_options: CityGlDrawOptions) => ({ drawCalls: 0, triangles: 0, instances: 0 })),
     dispose: () => {},
   };
   return fake;
@@ -36,7 +45,6 @@ vi.mock('../../src/render/city/gl/renderer', () => ({ createCityGlRendererOn: ()
 vi.mock('../../src/render/city/live/farRasters', () => ({
   FarRasters: class {
     linked = true;
-    ready = false;
     bytes = 0;
     count = 0;
     examined = 0;
@@ -55,6 +63,18 @@ vi.mock('../../src/render/city/live/farRasters', () => ({
     }
   },
 }));
+vi.mock('../../src/render/city/live/treeStamps', () => ({
+  TreeStamps: class {
+    linked = true;
+    bytes = 0;
+    ready() {
+      return true;
+    }
+    link() {}
+    draw() {}
+    drop() {}
+  },
+}));
 vi.mock('../../src/render/city/live/canopyDiscs', () => ({
   CanopyDiscs: class {
     linked = true;
@@ -62,6 +82,7 @@ vi.mock('../../src/render/city/live/canopyDiscs', () => ({
     link() {}
     drop() {}
     draw() {}
+    drawWalkways() {}
     ready() {
       return true;
     }
@@ -141,7 +162,7 @@ describe('live town layer across styles', () => {
       refused: () => new Set(),
     };
     // Satellite stands the buildings as volumes (the layer draws the plan only), the topographic map draws them flat.
-    const looks = (['satellite', 'topographic'] as const).map(style => ({ volumes: style === 'satellite', appearance: resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') }));
+    const looks = (['satellite', 'topographic', 'painted-map'] as const).map(style => ({ volumes: style === 'satellite', appearance: resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') }));
     let shown = looks[0];
     const layer = createLiveCityLayer(gl, { appearance: () => shown.appearance, visibility: () => undefined, volumeBuildings: () => shown.volumes, invalidate: () => {} }, towns);
     const frame = { view: { cx: 50, cy: 50, scale: 1 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: false }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
@@ -158,10 +179,20 @@ describe('live town layer across styles', () => {
     expect(renderer.prepareSteps).toHaveBeenCalledTimes(2);
     for (const style of [1, 0, 1, 0, 1]) {
       shown = looks[style];
-      // What composedView.syncLayers does on another building tier: the same layer, told.
-      layer.invalidate!();
       await settle();
     }
+    shown = looks[2];
+    await settle();
+    expect(layer.ready(frame)).toBe(true);
+    layer.draw(frame);
+    expect(renderer.draw.mock.lastCall?.[0]).toMatchObject({ roofEdges: true });
+    const composition = presetComposition('painted-map');
+    composition.buildings.edges = false;
+    shown = { volumes: false, appearance: resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d') };
+    await settle();
+    expect(layer.ready(frame)).toBe(true);
+    layer.draw(frame);
+    expect(renderer.draw.mock.lastCall?.[0]).toMatchObject({ roofEdges: false });
     expect(sceneSteps.mock.calls.map(call => call[0])).toEqual([true, false]);
     expect(renderer.setScene).toHaveBeenCalledTimes(1);
     expect(renderer.setBuildings).toHaveBeenCalledTimes(1);

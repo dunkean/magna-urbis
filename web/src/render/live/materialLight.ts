@@ -1,5 +1,7 @@
 import { MOONLIGHT_GLSL } from '../materialLook';
-import { MATERIAL_TILE_GUTTER } from './contract';
+import { contextGeneration } from '../gpu/context';
+import { GpuStageError } from '../gpu/submission';
+import { MATERIAL_TILE_GUTTER, resetLiveState } from './contract';
 import { roofSceneSun, type RoofSun } from '../roofPlaneLight';
 import type { TerrainLighting } from '../terrainLighting';
 
@@ -132,6 +134,129 @@ vec3 lightCavernTowns(vec3 rgb, vec2 world) {
   return rgb + vec3(.20, .12, .05) * min(glow, 1.2);
 }`;
 
+/** The resolved array has one colour layer per slot, with the original gutter and linear filtering. */
+export const RESOLVED_MATERIAL_GLSL = `
+vec3 sampleResolvedMaterial(highp sampler2DArray tiles, vec3 tile) {
+  float side = float(textureSize(tiles, 0).x);
+  vec2 uv = (tile.xy * (side - ${2 * MATERIAL_TILE_GUTTER}.) + ${MATERIAL_TILE_GUTTER}.) / side;
+  return textureLod(tiles, vec3(uv, tile.z), 0.).rgb;
+}`;
+
+const RESOLVE_VS = `#version 300 es
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  gl_Position = vec4(corner * 2. - 1., 0., 1.);
+}`;
+const RESOLVE_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray uTiles;
+uniform vec2 uResolve; // source slot, interior UV per world metre
+out vec4 color;
+${MATERIAL_LIGHT_GLSL}
+void main() {
+  float interior = float(textureSize(uTiles, 0).x) - ${2 * MATERIAL_TILE_GUTTER}.;
+  vec2 uv = (gl_FragCoord.xy - ${MATERIAL_TILE_GUTTER}.) / interior;
+  color = vec4(lightMaterial(vec3(uv, uResolve.x), uResolve.y, vec3(0., 0., 1.)), 1.);
+}`;
+
+type MaterialQuality = 'full' | 'light';
+
+/** The ground cache owns the tile generation and the light key independently. The top view adds lamps after sampling. */
+export function materialLightKey(light: MaterialLight, quality: MaterialQuality): string {
+  return [light.mode ?? 'physical', ...light.direction, light.strength, ...light.fill, light.heightMin, light.heightSpan, light.exaggeration, Number(light.night), quality].join(',');
+}
+
+export interface MaterialResolveTile {
+  /** Three RGBA8 planes in the existing material page. */
+  source: WebGLTexture;
+  sourceLayer: number;
+  /** One RGBA8 colour plane, in a different page from the source. */
+  target: WebGLTexture;
+  targetLayer: number;
+  /** Whole texture side, including the gutter. */
+  side: number;
+  /** Reciprocal of the tile's world-space side. */
+  uvPerMetre: number;
+}
+
+/** Overhead lighting of one tile at its texel centres. Submit from ground work before publishing the destination slot. */
+export function createMaterialLightResolver(gl: WebGL2RenderingContext) {
+  const owner = 'ground:light-resolve';
+  const fail = (stage: 'allocate' | 'program', message: string) => new GpuStageError(stage, owner, message, contextGeneration(gl));
+  const program = gl.createProgram(),
+    fbo = gl.createFramebuffer();
+  const shaders: WebGLShader[] = [];
+  function dispose() {
+    if (!gl.isContextLost()) {
+      if (fbo) gl.deleteFramebuffer(fbo);
+      if (program) gl.deleteProgram(program);
+    }
+  }
+  try {
+    if (!program || !fbo) throw fail('allocate', 'Could not allocate the tile lighting resolver.');
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, RESOLVE_VS],
+      [gl.FRAGMENT_SHADER, RESOLVE_FS],
+    ] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) throw fail('allocate', 'Could not allocate a tile lighting shader.');
+      shaders.push(shader);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+  } catch (error) {
+    dispose();
+    throw error;
+  } finally {
+    for (const shader of shaders) gl.deleteShader(shader);
+  }
+
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  let uniforms: { light: ReturnType<typeof materialLightUniforms>; resolve: WebGLUniformLocation | null; tiles: WebGLUniformLocation | null } | undefined;
+  const checkedPages = new WeakSet<WebGLTexture>();
+  const ready = (): boolean => {
+    if (gl.isContextLost()) return false;
+    if (uniforms) return true;
+    if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw fail('program', 'Tile lighting shader: ' + gl.getProgramInfoLog(program));
+    uniforms = { light: materialLightUniforms(gl, program), resolve: gl.getUniformLocation(program, 'uResolve'), tiles: gl.getUniformLocation(program, 'uTiles') };
+    return true;
+  };
+  return {
+    ready,
+    resolve(tile: MaterialResolveTile, light: MaterialLight, quality: MaterialQuality): boolean {
+      if (!ready()) return false;
+      const { source, sourceLayer, target, targetLayer, side, uvPerMetre } = tile;
+      if (source === target) throw new Error('Tile lighting needs a different source and destination texture.');
+      resetLiveState(gl, fbo, side, side);
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, 0, targetLayer);
+      try {
+        if (!checkedPages.has(target)) {
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw fail('allocate', 'Could not attach the resolved tile lighting page.');
+          checkedPages.add(target);
+        }
+        gl.disable(gl.BLEND);
+        gl.useProgram(program);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, source);
+        const u = uniforms!;
+        gl.uniform1i(u.tiles, 0);
+        gl.uniform2f(u.resolve, sourceLayer, uvPerMetre);
+        u.light(light, quality);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        return !gl.isContextLost();
+      } finally {
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, null, 0, 0);
+        resetLiveState(gl, null, side, side);
+      }
+    },
+    dispose,
+  };
+}
+
 export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGLProgram) {
   const sun = gl.getUniformLocation(program, 'uMaterialSun'),
     mode = gl.getUniformLocation(program, 'uMaterialMode'),
@@ -141,7 +266,7 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     night = gl.getUniformLocation(program, 'uMaterialNight'),
     lampCount = gl.getUniformLocation(program, 'uMaterialLampCount'),
     lamps = gl.getUniformLocation(program, 'uMaterialLamps[0]');
-  return (light: MaterialLight, quality: 'full' | 'light'): void => {
+  return (light: MaterialLight, quality: MaterialQuality): void => {
     gl.uniform4f(sun, ...light.direction, light.strength);
     gl.uniform3f(fill, ...light.fill);
     gl.uniform3f(relief, light.heightMin, light.heightSpan, light.exaggeration);

@@ -5,13 +5,14 @@
  */
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type MaterialGroundTiles, type RenderMilestone } from '../../render/live/contract';
 import type { GpuStageError } from '../../render/gpu/submission';
-import type { MaterialLight } from '../../render/live/materialLight';
+import { materialLightKey, type MaterialLight } from '../../render/live/materialLight';
 import type { BrushOptions, BrushClearance } from '../../render/live/stampProducts';
 import { wasmWorkerOptions } from '../../../../rust/bridge/wasmThreads';
 import { gpuFamilyFor } from '../../render/ground/registry';
 import type { AnyGroundBakeContext } from '../../render/ground/module';
 import type { GroundFamily } from '../../render/ground/assemble';
 import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
+import { groundGeometry, groundGeometryChanged } from '../../render/ground/inputs';
 import { STAMP_GRIDS, type StampJob, type StampReply } from './stampProtocol';
 
 let nextRevision = 0;
@@ -21,15 +22,16 @@ export const latestGroundBake = (): MaterialRevision['gpu'] | undefined => lates
 
 interface MaterialRevision {
   id: number;
-  source: MaterialSource;
   configuration: MaterialConfiguration;
-  key: string;
+  geometry: ReturnType<typeof groundGeometry>;
+  appearance: string;
   gpu: { context: AnyGroundBakeContext; family: GroundFamily };
 }
 
 export class MaterialTiles implements MaterialGroundTiles {
   private current?: MaterialRevision;
   private light!: MaterialLight;
+  private lightKey = '';
   private root?: { revision: number; albedo: Uint8Array; side: number; canvas?: HTMLCanvasElement };
   private worker?: Worker;
   private id = 0;
@@ -53,16 +55,27 @@ export class MaterialTiles implements MaterialGroundTiles {
     return 'gpu-material';
   }
 
-  /** A new revision when the source, recipe or encoding changed; `provisional` revisions bake like any other. */
+  /** Light can invalidate the display without changing the generation of any material tile. */
   configure(source: MaterialSource, configuration: MaterialConfiguration, light: MaterialLight): void {
+    const key = `${materialLightKey(light, 'full')}:${light.townGlow?.join(',') ?? ''}`;
+    const lightChanged = key !== this.lightKey;
     this.light = light;
-    const key = JSON.stringify([configuration.recipe, configuration.heightEncoding, configuration.waterGeometryKey]);
+    this.lightKey = key;
+    const { recipe, heightEncoding } = configuration;
+    const context = { recipe, source, configuration, heightEncoding };
+    const geometry = groundGeometry(context);
+    // Prepared channels include seasonal flow, colour and drawn width. They change the baked appearance without
+    // changing the terrain grids or the position of a tile.
+    const appearance = JSON.stringify([recipe, geometry.land, configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers, configuration.rivers?.length, configuration.estuaries?.length]);
     const current = this.current;
-    if (current && source === current.source && key === current.key) return;
-    const family = gpuFamilyFor(configuration.recipe);
+    if (current && current.appearance === appearance && !groundGeometryChanged(current.geometry, geometry)) {
+      if (lightChanged) this.events.invalidate();
+      return;
+    }
+    const family = gpuFamilyFor(recipe);
     if (!family) throw new Error(`No ground family bakes the '${configuration.recipe.kind}' material recipe`);
     const id = ++nextRevision;
-    this.current = { id, source, configuration, key, gpu: { family, context: { recipe: configuration.recipe, source, configuration, heightEncoding: configuration.heightEncoding } } };
+    this.current = { id, configuration, geometry, appearance, gpu: { family, context } };
     latest = this.current.gpu;
     performance.mark('material:revision', { detail: { revision: id, recipe: configuration.recipe.kind, family: family.name } });
     this.events.invalidate();

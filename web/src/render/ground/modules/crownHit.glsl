@@ -1,4 +1,4 @@
-// The build half of ForestTile::crowns (pass "land-crowns"): the crowns land-crown-sites marked alive (samplers uCrownSite0..2),
+// The build half of ForestTile::crowns (pass "land-crowns"): the crowns land-crown-cells marked alive (sampler uCrownCell0),
 // built and added to the Hit from one forestCrown call site.
 
 vec2 cmul(vec2 a, vec2 b) {
@@ -47,25 +47,47 @@ void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   hit.slope = -slope * radial;
 }
 
-Hit forestHit(vec2 world, float fp) {
-  float aa = fp * 0.75;
+Hit hitNone() {
   Hit hit;
   hit.cover = 0.0;
   hit.near = 9.0;
   hit.has = false;
+  return hit;
+}
+
+// land-cover blends the crowns only where the pixel's own stand resolves them (forestBlend: stand height >= 0, crownVis > 0);
+// elsewhere the Hit is never read, so the pass skips the search.
+bool crownsResolved(float fp) {
+  vec4 s = uintBitsToFloat(tStand0());
+  return s.x >= 0.0 && sm(0.9, 2.0, standRadius(Stand(0.0, s.x, s.y, 0.0, forestClimate())) / fp) > 0.0;
+}
+
+Hit forestHit(vec2 world, float fp) {
+  float aa = fp * 0.75;
+  Hit hit = hitNone();
+  if (!crownsResolved(fp)) return hit;
   float umbrella = forestClimate().kind.z;
-  ivec2 pixel = bakePixel();
-  uvec4 w0 = texelFetch(uCrownSite0, pixel, 0), w1 = texelFetch(uCrownSite1, pixel, 0), w2 = texelFetch(uCrownSite2, pixel, 0);
-  if (all(equal(w0, uvec4(0u))) && w1.x == 0u && w1.y == 0u) return hit;
+  // The table layout of each level (crownCells.glsl): n cells a side (0 when left out) and its corner texel.
+  int side = textureSize(uCrownCell0, 0).y;
+  uvec3 header[7];
+  for (int level = 0; level < uForestLevels; level++) header[level] = texelFetch(uCrownCell0, ivec2(level, side - 1), 0).xyz;
+  // One flat loop over (level, cell), k = level * 25 + row * 5 + column, at most 5 x 5 cells a level by construction of
+  // `reach`: nested loops made FXC compile the crown build for seconds.
   for (int k = 0; k < uForestLevels * 25; k++) {
-    int w = k >> 5;
-    uint word = w == 0 ? w0.x : w == 1 ? w0.y : w == 2 ? w0.z : w == 3 ? w0.w : w == 4 ? w1.x : w1.y;
-    uint interior = w == 0 ? w1.z : w == 1 ? w1.w : w == 2 ? w2.x : w == 3 ? w2.y : w == 4 ? w2.z : w2.w;
-    ivec2 cell;
-    int level;
-    float spacing;
-    if (((word >> uint(k & 31)) & 1u) == 0u || !crownCell(world, aa, k, cell, level, spacing)) continue;
-    hitAdd(hit, forestCrown(cell, level, spacing, false, ((interior >> uint(k & 31)) & 1u) != 0u), world, aa, umbrella);
+    int level = k / 25, n = int(header[level].x);
+    if (n == 0) continue;
+    float spacing = 2.0 * exp2(0.5 * float(level));
+    vec2 grid = world / spacing;
+    float reach = 1.36 + min(aa / spacing, 0.5);
+    ivec2 lo = ivec2(ceil(grid - reach - 0.85)), hi = ivec2(floor(grid + reach - 0.15)), o = ivec2(k % 5, (k / 5) % 5), cell = lo + o;
+    if (cell.x > hi.x || cell.y > hi.y) continue;
+    uvec2 u = uvec2(crownTorus(cell, n));
+    uvec4 t = texelFetch(uCrownCell0, ivec2(header[level].yz + (u >> 2u)), 0);
+    uint bit = (u.y & 3u) * 4u + (u.x & 3u);
+    // hitAdd ignores a crown from 2 radii + aa (a needle crown shifts its centre by up to 0.17 radius), and no crown is wider
+    // than 1.14 spacings: skip building those.
+    if (((t.x >> bit) & 1u) == 0u || distance(world, crownCentre(cell, level, spacing)) >= 2.5 * spacing + aa) continue;
+    hitAdd(hit, forestCrown(cell, level, spacing, false, ((t.y >> bit) & 1u) != 0u), world, aa, umbrella);
   }
   return hit;
 }

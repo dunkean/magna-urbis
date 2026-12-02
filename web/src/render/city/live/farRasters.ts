@@ -75,8 +75,6 @@ export class FarRasters {
   private queued?: { towns: readonly FarTown[]; key: string };
   private owed: Owed[] = [];
   private readonly vector: Owed[] = [];
-  /** Every far town in view has its raster or its vector stand-in (for the current look). */
-  ready = false;
   /** Towns looked at by `work` since the last drop, for the qualification of many-town boards. */
   examined = 0;
   constructor(private readonly gl: WebGL2RenderingContext) {}
@@ -237,10 +235,7 @@ export class FarRasters {
         bestDistance = distance;
       }
     }
-    if (best < 0) {
-      this.ready = true;
-      return false;
-    }
+    if (best < 0) return false;
     const owed = this.owed[best],
       b = owed.bounds;
     const cell = Math.max(2, (b.maxX - b.minX) / MAX_SIDE, (b.maxY - b.minY) / MAX_SIDE);
@@ -267,12 +262,11 @@ export class FarRasters {
     }
     this.owed[best] = this.owed[this.owed.length - 1];
     this.owed.pop();
-    if (!this.owed.some(o => overlaps(view, o.bounds))) this.ready = true;
     return true;
   }
-  /** Some far town in `rect` has no raster of the current look: the overview must draw its vector roofs. */
+  /** Towns with a previous raster keep it until the replacement is ready. */
   missingIn(rect: Box): boolean {
-    for (const o of this.owed) if (overlaps(rect, o.bounds)) return true;
+    for (const o of this.owed) if (!this.textures.has(o.town.buildings) && overlaps(rect, o.bounds)) return true;
     for (const o of this.vector) if (overlaps(rect, o.bounds)) return true;
     return false;
   }
@@ -361,6 +355,5 @@ export class FarRasters {
     this.owed = [];
     this.vector.length = 0;
     this.program = this.pending = this.vao = undefined;
-    this.ready = false;
   }
 }

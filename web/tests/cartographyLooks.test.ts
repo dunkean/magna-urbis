@@ -5,15 +5,14 @@ import { CartographyContext } from '../src/render/cartography/context';
 import { markDatedDrawing } from '../src/render/gpu/recorder';
 import { createMapRecording } from '../src/render/cartography/mapRecording';
 import { drawTexture } from '../src/render/cartography/symbols';
-import { createOverlayLayer, type OverlayBand } from '../src/render/live/overlayLayer';
+import { createOverlayLayer, type OverlayHost } from '../src/render/live/overlayLayer';
 import { PALETTES } from '../src/render/styles';
 import { GpuResources, RECORDED_TOLERANCE } from '../src/render/gpu/resources';
 import { SPRITE_STRIDE } from '../src/render/gpu/contract';
 import type { DisplayList } from '../src/render/gpu/contract';
-import { boundedList, clipList, cullList } from '../src/render/gpu/listTools';
-import { boxOf } from '../src/render/live/overlayTypes';
 import type { BrushImages } from '../src/render/brushes';
 import { CartographyProducts } from '../src/v2/display/cartographyProducts';
+import { passKeys } from '../src/v2/passes/pass';
 import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { buildScene, type Scene } from '../src/render/scene';
@@ -22,6 +21,12 @@ import { setDisplayQualityPreference } from '../src/render/displayQuality';
 import { forestLandPaint } from '../src/render/landuseForestTone';
 
 vi.mock('../src/render/live/overlayLayer', () => ({ createOverlayLayer: vi.fn(() => ({ dispose() {} })) }));
+const recordWorld = (host: OverlayHost) => {
+  const record = host.record(false);
+  let step = record.next();
+  while (!step.done) step = record.next();
+  return step.value;
+};
 function regionWorld() {
   const world = fakeWorld({ mapSize: 512, buildings: 0, streets: 0, landAreas: 0 });
   world.urban = undefined;
@@ -107,7 +112,14 @@ it('keeps the V2 overlay renderer and scene through a change of road colours', a
     vi.unstubAllGlobals();
   }
 });
-it('reuses road recordings outside an edit and redraws intersecting bands with the new geometry', () => {
+it('keeps the retained map passes when only the fixed contour pigment changes', () => {
+  const keys = (contour: string) => {
+    const r = resolveStyle({ style: 'topographic', composition: presetComposition('topographic'), colors: { contour } }, { mapStyle: 'topographic' }, { nativeCities: true }, 'view2d');
+    return passKeys({ r, material: JSON.stringify(r.stack.material), revisions: { terrain: 1, roads: 2, landuse: 3, settlements: 4, names: 5, cities: { town: 6 } }, layers: {}, effective: '', forestEffective: '', worldSig: '' });
+  };
+  expect(keys('#725028')).toEqual(keys('#995523'));
+});
+it('retains the unchanged roads when a world edit replaces one path', () => {
   const world = regionWorld();
   const farRoad = {
     ...world.roads![0],
@@ -117,8 +129,7 @@ it('reuses road recordings outside an edit and redraws intersecting bands with t
     ],
   };
   world.roads = [...world.roads!, farRoad];
-  const first = { minX: 0, minY: 0, maxX: 160, maxY: 100 },
-    second = { minX: 284, minY: 300, maxX: 508, maxY: 408 };
+  const second = { minX: 284, minY: 300, maxX: 508, maxY: 408 };
   const make = (source: typeof world) => {
     const draw = vi.fn();
     const renderer = createCanvasRenderer(createMapRecording(512, 512), source, 'parchment', {
@@ -132,26 +143,12 @@ it('reuses road recordings outside an edit and redraws intersecting bands with t
     });
     renderer.createLiveLayer({} as WebGL2RenderingContext);
     const host = vi.mocked(createOverlayLayer).mock.calls.at(-1)![1];
-    const plan = (rect: typeof first) => ({ key: 'map', rect, bands: [rect], scale: 1, dpr: 1 });
-    const record = (rect: typeof first) => host.record(plan(rect), rect, false)!;
-    const drape = (rect: typeof first) => {
-      const steps = host.recordSteps!(plan(rect), rect, false, true);
-      let step = steps.next();
-      while (!step.done) step = steps.next();
-      return step.value!;
-    };
-    return { renderer, record, drape, draw };
+    return { renderer, record: () => recordWorld(host), draw };
   };
-  const strokes = (band: OverlayBand) => {
-    const box = boxOf(band);
-    return clipList(cullList(band.list, box), box)
-      .ops.filter(op => op.type === 'stroke')
-      .map(op => [op.width, op.transform, op.paths.map(path => path.geometry(1).points)]);
-  };
+  const strokes = (list: DisplayList) => list.ops.flatMap(op => (op.type === 'stroke' ? op.paths : []));
+  const points = (list: DisplayList) => strokes(list).map(path => path.geometry(1).points);
   const base = make(world);
-  base.record(first);
-  const old = strokes(base.record(second));
-  const pendingDrape = base.drape(second);
+  const old = base.record();
   const changed = {
     ...world,
     roads: [
@@ -169,44 +166,27 @@ it('reuses road recordings outside an edit and redraws intersecting bands with t
   const reference = make(changed);
   try {
     expect(base.renderer.update(changed, { ...nextScene, dirty: [second] })).toBe(true);
-    // Baking can finish after an edit invalidates a recording that has not entered the cache yet.
-    expect(pendingDrape.retainDrape).toBeTypeOf('function');
-    const box = boxOf(pendingDrape);
-    pendingDrape.retainDrape!(boundedList(clipList(cullList(pendingDrape.list, box), box)));
-    const nextDrape = base.drape(second);
-    expect(nextDrape.replayed).toBeFalsy();
-    expect(strokes(nextDrape)).toEqual(strokes(reference.drape(second)));
-    const before = base.draw.mock.calls.length;
-    const clean = base.record(first);
-    expect(clean.replayed).toBe(true);
-    expect(base.draw).toHaveBeenCalledTimes(before);
-    expect(strokes(clean)).toEqual(strokes(reference.record(first)));
-    const dirty = base.record(second);
-    expect(dirty.replayed).toBeFalsy();
-    expect(base.draw).toHaveBeenCalledTimes(before + 1);
-    expect(strokes(dirty)).not.toEqual(old);
-    expect(strokes(dirty)).toEqual(strokes(reference.record(second)));
-    // The paint of a road centred just outside the band can still enter its frame.
-    expect(base.renderer.update(changed, { ...nextScene, dirty: [{ ...first, minY: 102, maxY: 104 }] })).toBe(true);
-    expect(base.record(first).replayed).toBeFalsy();
-    expect(base.record(second).replayed).toBe(true);
-    expect(base.renderer.update(changed, nextScene)).toBe(true);
-    expect(base.record(second).replayed).toBeFalsy();
+    const updated = base.record();
+    expect(updated.rebound).toBe(false);
+    expect(points(updated.list)).not.toEqual(points(old.list));
+    expect(points(updated.list)).toEqual(points(reference.record().list));
+    expect(strokes(updated.list).some(path => strokes(old.list).includes(path))).toBe(true);
   } finally {
     base.renderer.dispose();
     reference.renderer.dispose();
   }
 });
-it('rebinds a live band to new road ink in place and records a different road style just once', () => {
+it('rebinds a world drawing to new road ink and retains its prepared paths', () => {
   const world = regionWorld(),
     palette = () => PALETTES.parchment;
   let roadLook: RoadLook = 'ink',
+    emphasis = 1,
     materialColor: string | undefined;
   let dated = false;
   const draw = vi.fn((ctx: CanvasRenderingContext2D) => {
       if (dated) markDatedDrawing(ctx);
     }),
-    sceneDeps = { draw, look: () => 'roads', key: () => (dated ? 'dated' : 'roads'), arrivals: () => 0, provisional: () => 0 };
+    sceneDeps = { draw, look: () => (dated ? 'dated' : 'roads'), key: () => (dated ? 'dated' : 'roads'), arrivals: () => 0, provisional: () => 0 };
   const renderer = createCanvasRenderer(createMapRecording(256, 256), world, 'parchment', {
     palette,
     transparentBackground: true,
@@ -215,14 +195,12 @@ it('rebinds a live band to new road ink in place and records a different road st
     createCanvas: () => null,
     invalidate: () => {},
     semantic: sceneDeps,
-    roadStyle: () => ({ look: roadLook, emphasis: 1, night: false, colors: materialColor ? { road: materialColor } : undefined }),
+    roadStyle: () => ({ look: roadLook, emphasis, night: false, colors: materialColor ? { road: materialColor } : undefined }),
   });
   renderer.createLiveLayer({} as WebGL2RenderingContext);
   const host = vi.mocked(createOverlayLayer).mock.calls.at(-1)![1];
-  const rect = { minX: 0, minY: 0, maxX: 256, maxY: 128 },
-    plan = { key: 'map', rect, scale: 1, dpr: 1, bands: [rect] };
   const record = () => {
-    const list = host.record(plan, rect, false)?.list;
+    const { list } = recordWorld(host);
     expect(list?.unsupported).toBeUndefined();
     const op = list && [...list.ops].reverse().find(op => op.type === 'stroke' && op.paint.kind === 'color' && op.paint.slot);
     if (op?.type !== 'stroke' || op.paint.kind !== 'color') throw new Error('Missing slotted road stroke');
@@ -278,21 +256,21 @@ it('rebinds a live band to new road ink in place and records a different road st
     },
   );
   try {
-    plan.scale = 2;
-    const textured = host.record(plan, rect, false)!,
+    emphasis = 1.1;
+    const textured = recordWorld(host),
       calls = draw.mock.calls.length;
     const verge = textured.list.ops.find(op => op.type === 'stroke' && op.paint.kind === 'pattern');
     expect(verge).toBeDefined();
     materialColor = '#bb7733';
     renderer.setLook({ palette, colors: { road: materialColor } });
-    const rebound = host.record(plan, rect, false)!;
-    expect(rebound.replayed).toBe(true);
+    const rebound = recordWorld(host);
+    expect(rebound.rebound).toBe(true);
     expect(draw).toHaveBeenCalledTimes(calls);
     expect(rebound.list.ops[textured.list.ops.indexOf(verge!)]).toBe(verge);
     expect(record().paint.slot?.css).toBe(materialColor);
     materialColor = undefined;
     renderer.setLook({ palette, colors: {} });
-    expect(host.record(plan, rect, false)?.replayed).toBeFalsy();
+    expect(recordWorld(host).rebound).toBe(false);
     expect(draw).toHaveBeenCalledTimes(calls + 1);
   } finally {
     vi.unstubAllGlobals();
@@ -300,7 +278,7 @@ it('rebinds a live band to new road ink in place and records a different road st
   renderer.dispose();
 });
 
-it('rebinds the sampled field motif on a clipped drape row and keeps its original extent and draw order', () => {
+it('rebinds the sampled field motif in the world drawing without touching its geometry', () => {
   vi.stubGlobal(
     'DOMMatrix',
     class {
@@ -354,25 +332,10 @@ it('rebinds the sampled field motif on a clipped drape row and keeps its origina
       });
       renderer.createLiveLayer({} as WebGL2RenderingContext);
       const host = vi.mocked(createOverlayLayer).mock.calls.at(-1)![1];
-      const record = (height: number, drape = true, width = 256) => {
-        const rect = { minX: 0, minY: 0, maxX: width, maxY: width },
-          band = { ...rect, maxY: height };
-        const steps = host.recordSteps!({ key: 'test', scale: 1, dpr: 1, rect, bands: [band] }, band, false, drape);
-        let next = steps.next();
-        while (!next.done) next = steps.next();
-        const made = next.value!;
-        if (made.retainDrape) {
-          const box = boxOf(made),
-            prepared = boundedList(clipList(cullList(made.list, box), box));
-          made.retainDrape(prepared);
-          return { ...made, list: prepared };
-        }
-        return made;
-      };
-      return { renderer, draw, record };
+      return { renderer, draw, record: () => recordWorld(host) };
     };
     const first = make('#779944'),
-      cold = first.record(48);
+      cold = first.record();
     const motif = (list: DisplayList) => {
       const op = list.ops.find(op => op.type === 'fill' && op.paint.kind === 'pattern');
       if (op?.type !== 'fill' || op.paint.kind !== 'pattern') throw Error('Missing field pattern');
@@ -382,12 +345,11 @@ it('rebinds the sampled field motif on a clipped drape row and keeps its origina
       originalStamps = structuredClone(old.tile.stamps);
     expect(originalStamps.length).toBeGreaterThan(0);
     first.renderer.setLook({ palette, colors: { forest: '#bb1177' } });
-    const replay = first.record(16),
+    const replay = first.record(),
       changed = motif(replay.list);
     expect(first.draw).toHaveBeenCalledTimes(1);
-    expect(replay.replayed).toBe(true);
-    expect(replay.rect).toEqual(cold.rect);
-    expect(replay.h).toBe(48);
+    expect(replay.rebound).toBe(true);
+    expect(replay.list.width).toBe(world.mapSize);
     expect(changed.op.paths).toBe(old.op.paths);
     expect(changed.op.clip).toBe(old.op.clip);
     expect(changed.paint.transform).toBe(old.paint.transform);
@@ -395,17 +357,12 @@ it('rebinds the sampled field motif on a clipped drape row and keeps its origina
     expect(changed.tile.stamps).not.toEqual(originalStamps);
     expect(old.tile.stamps).toEqual(originalStamps);
     const reference = make('#bb1177'),
-      fresh = reference.record(48);
+      fresh = reference.record();
     expect(changed.tile.stamps).toEqual(motif(fresh.list).tile.stamps);
     expect(replay.list.ops.map(op => op.type)).toEqual(fresh.list.ops.map(op => op.type));
-    // Different tile clips, top-view bands and newly selected atlases all take their own recording.
-    expect(first.record(48, true, 512).replayed).toBeFalsy();
-    expect(first.record(48, false).replayed).toBeFalsy();
-    first.renderer.setLook({ palette, brushes: { ...brushes, terrain: {} as CanvasImageSource } });
-    expect(first.record(48).replayed).toBeFalsy();
     first.renderer.setLook({ palette, fullLanduse: () => false });
-    const transferred = first.record(48);
-    expect(transferred.replayed).toBeFalsy();
+    const transferred = first.record();
+    expect(transferred.rebound).toBe(false);
     expect(transferred.list.ops.some(op => op.type === 'fill' && op.paint.kind === 'pattern')).toBe(false);
     first.renderer.dispose();
     reference.renderer.dispose();
@@ -445,7 +402,7 @@ it('reuses y-sorted world-space pen instances across pan, zoom and pigment chang
       ctx = target.getContext('2d')!;
     ctx.setTransform(scale, 0, 0, scale, tx, 0);
     drawTexture(c, ctx, layer, rect, 3, w => w);
-    const list: DisplayList = boundedList(target.finish());
+    const list = target.finish();
     expect(list.unsupported).toBeUndefined();
     return list.ops.filter(op => op.type === 'sprites');
   };

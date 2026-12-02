@@ -1,0 +1,97 @@
+import type { LineCap, LineJoin, PathGeometry } from './contract';
+import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, fillFans, strokeSegments } from './tessellate';
+import type { Box } from './transforms';
+
+export const GEOMETRY_BATCH_BYTES = 4 * 1024 * 1024;
+export interface StrokeRange {
+  box: Box;
+  first: number;
+  floats: number;
+}
+interface Mesh {
+  data: Float32Array;
+  ranges?: StrokeRange[];
+}
+export interface MeshBlock {
+  data: Float32Array;
+  parts: { index: number; first: number; floats: number; ranges?: StrokeRange[] }[];
+}
+export interface MeshBatch {
+  fans: PathGeometry[];
+  strokes: { geometry: PathGeometry; cap: LineCap; join: LineJoin }[];
+}
+export type PackedMeshes = [MeshBlock[], MeshBlock[], MeshBlock[], MeshBlock[]];
+
+/** Bin long paths without splitting their joins, caps or dash phase. The ranges share a single allocation. */
+function spatialStroke(data: Float32Array, stride: number, kind: 0 | 1 | 2): Mesh {
+  if (data.length < 768 * stride) return { data };
+  type Bin = { box: [number, number, number, number]; offsets: number[] };
+  const bins = new Map<string, Bin>(),
+    cell = 512;
+  for (let at = 0; at < data.length; at += stride) {
+    const ax = data[at],
+      ay = data[at + 1],
+      bx = kind === 1 ? ax : data[at + 2],
+      by = kind === 1 ? ay : data[at + 3],
+      x = kind === 0 ? (ax + bx) / 2 : bx,
+      y = kind === 0 ? (ay + by) / 2 : by,
+      key = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+    // The inflated join vertex bounds the join. The other points only give its directions.
+    const x0 = kind === 0 ? Math.min(ax, bx) : x,
+      y0 = kind === 0 ? Math.min(ay, by) : y,
+      x1 = kind === 0 ? Math.max(ax, bx) : x,
+      y1 = kind === 0 ? Math.max(ay, by) : y;
+    let bin = bins.get(key);
+    if (!bin) bins.set(key, (bin = { box: [x0, y0, x1, y1], offsets: [] }));
+    bin.box[0] = Math.min(bin.box[0], x0);
+    bin.box[1] = Math.min(bin.box[1], y0);
+    bin.box[2] = Math.max(bin.box[2], x1);
+    bin.box[3] = Math.max(bin.box[3], y1);
+    bin.offsets.push(at);
+  }
+  if (bins.size <= 1) return { data };
+  const packed = new Float32Array(data.length),
+    ranges: StrokeRange[] = [];
+  let first = 0;
+  for (const { box, offsets } of bins.values()) {
+    ranges.push({ box, first, floats: offsets.length * stride });
+    for (const offset of offsets) for (let i = 0; i < stride; i++) packed[first++] = data[offset + i];
+  }
+  return { data: packed, ranges };
+}
+
+function pack(meshes: Mesh[]): MeshBlock[] {
+  const blocks: MeshBlock[] = [];
+  let parts: MeshBlock['parts'] = [],
+    floats = 0;
+  const flush = (): void => {
+    if (!floats) return;
+    const data = parts.length === 1 ? meshes[parts[0].index].data : new Float32Array(floats);
+    if (parts.length > 1) for (const part of parts) data.set(meshes[part.index].data, part.first);
+    blocks.push({ data, parts });
+    parts = [];
+    floats = 0;
+  };
+  meshes.forEach(({ data, ranges }, index) => {
+    if (!data.length) return;
+    if ((floats + data.length) * 4 > GEOMETRY_BATCH_BYTES) flush();
+    parts.push({ index, ranges, first: floats, floats: data.length });
+    floats += data.length;
+  });
+  flush();
+  return blocks;
+}
+
+/** Pack each attribute layout independently so paths in draw order can share an instanced draw. */
+export function packMeshes(batch: MeshBatch): PackedMeshes {
+  const strokes = batch.strokes.map(({ geometry, cap, join }) => strokeSegments(geometry, { width: 1, cap, join, miterLimit: 1 }, false));
+  return [
+    pack(batch.fans.map(geometry => ({ data: fillFans(geometry) }))),
+    pack(strokes.map(mesh => spatialStroke(mesh.segments, SEGMENT_STRIDE, 0))),
+    pack(strokes.map(mesh => spatialStroke(mesh.discs, DISC_STRIDE, 1))),
+    pack(strokes.map(mesh => spatialStroke(mesh.joins, JOIN_STRIDE, 2))),
+  ];
+}
+
+export type MeshRequest = { id: number; batch: MeshBatch };
+export type MeshResponse = { id: number; meshes: PackedMeshes; error?: never } | { id: number; error: string; meshes?: never };

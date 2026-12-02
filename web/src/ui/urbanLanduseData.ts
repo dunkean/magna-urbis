@@ -212,9 +212,7 @@ export function urbanLanduseWorld(input: UrbanLanduseInput): World {
   const crossings = [
     ...(input.crossings ?? []).map(path => ({ path, kind: 'bridge' })),
     ...(input.roads?.segments ?? []).flatMap(road => road.crossings),
-    ...(input.layouts ?? []).flatMap(layout =>
-      layout.streets.filter(street => ['bridge', 'ford', 'causeway'].includes(street.role)).map(street => ({ path: street.path, kind: street.role })),
-    ),
+    ...(input.layouts ?? []).flatMap(layout => layout.streets.filter(street => ['bridge', 'ford', 'causeway'].includes(street.role)).map(street => ({ path: street.path, kind: street.role }))),
   ];
   const pass = new Uint8Array(count);
   for (const { path, kind } of crossings)
@@ -225,8 +223,12 @@ export function urbanLanduseWorld(input: UrbanLanduseInput): World {
       });
     }
   const fields: SiteFields = { dWater: waterDistance.dist, dSea, dMain, hab, slopeS, riverMask, bridgeZone, wide };
-  // Passability classes; the engine runs the travel-cost search from the town centre (site::travel_cost).
-  for (let i = 0; i < count; i++) pass[i] = r.water[i] === 0 ? 1 : r.rock?.[i] || r.water[i] === 4 ? 0 : pass[i];
+  // A shallow brook is fordable on foot even when there is no road crossing.
+  for (let i = 0; i < count; i++) {
+    if (r.water[i] === 0) pass[i] = 1;
+    else if (r.rock?.[i] || r.water[i] === 4) pass[i] = 0;
+    else if (pass[i] === 0 && r.water[i] === 3 && r.riverWidth[i] > 0 && !wide[i]) pass[i] = 2;
+  }
   const index = Math.max(0, Math.min(n - 1, Math.floor(city.center.y / cell))) * n + Math.max(0, Math.min(n - 1, Math.floor(city.center.x / cell)));
   world.site = {
     center: city.center,
@@ -285,10 +287,7 @@ export async function generateUrbanLanduseWith(input: UrbanLanduseInput, buildin
   const profile = input.city?.profile ?? input.layouts?.find(layout => layout.key === input.city?.key)?.programme?.context;
   if (input.city) {
     const settlementFootprints = input.layouts && Object.fromEntries(input.layouts.map(layout => [layout.key, ruralFootprint(layout)]));
-    const footprint = unionS([
-      ...(input.layouts === undefined ? [extent(input.city)] : Object.values(settlementFootprints!).flat()),
-      ...(input.urbanGreen ?? []).map(area => ({ outer: area.poly, holes: area.holes ?? [] })),
-    ]);
+    const footprint = unionS([...(input.layouts === undefined ? [extent(input.city)] : Object.values(settlementFootprints!).flat()), ...(input.urbanGreen ?? []).map(area => ({ outer: area.poly, holes: area.holes ?? [] }))]);
     const generated = await generateRuralNative(
       world,
       root,

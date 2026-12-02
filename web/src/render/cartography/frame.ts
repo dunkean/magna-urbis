@@ -23,6 +23,7 @@ export interface FrameBase {
   readonly cssH: number;
   /** World to CSS pixels. */
   readonly sc: number;
+  readonly worldSpace: boolean;
   readonly lod: Lod;
   readonly band: number;
   /** The view in world units (with the paint margin when a tile is recorded inside a larger request). */
@@ -41,7 +42,7 @@ export interface FrameBase {
   readonly linePaths: (l: LineLayer) => Path2D[];
   readonly fillPolys: (name: string, color: MapInk, alpha?: number, rule?: CanvasFillRule) => PolyLayer | undefined;
   readonly strokePolys: (name: string, color: MapInk, width: number, alpha?: number, dash?: number[]) => void;
-  readonly strokeLines: (ls: LineLayer[], color: MapInk, widthOf: (l: LineLayer) => number, alpha?: number, dash?: number[], cap?: CanvasLineCap) => void;
+  readonly strokeLines: (ls: LineLayer[], color: MapInk, widthOf: (l: LineLayer, scale: number) => number, alpha?: number, dash?: number[], cap?: CanvasLineCap) => void;
 }
 
 /** The road painters of a frame (roads.ts roadPainters). */

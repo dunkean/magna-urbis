@@ -9,6 +9,8 @@
 import { GpuRasterError, opaqueContourPlates, SPRITE_STRIDE, type ImageSource, type Mat, type PathGeometry, type RecordedPath, type SpriteOp, type StrokeOp } from './contract';
 import { fillFans, strokeSegments, type StrokeGeometry } from './tessellate';
 import { tolerance } from './transforms';
+import { GEOMETRY_BATCH_BYTES, type MeshBatch, type PackedMeshes, type StrokeRange } from './meshPacking';
+import { countWork } from '../workCount';
 
 const BUDGET = 256 * 1024 * 1024;
 /** Textures (patterns, sprite atlases, cut masks) beyond this are dropped least recently used first, never during the render that uses them. */
@@ -34,8 +36,8 @@ export interface Slice {
   offset: number;
   bytes: number;
   floats: number;
+  ranges?: readonly StrokeRange[];
 }
-
 /** Growing slab arena: tiny paths share buffers; empty slabs are deleted on LRU eviction. */
 class Arena {
   readonly pages: Page[] = [];
@@ -47,10 +49,30 @@ class Arena {
   ) {}
   upload(data: Float32Array, evict: () => boolean): Slice | null {
     if (!data.length) return null;
-    const size = Math.ceil(data.byteLength / 24) * 24; // Both vec2 vertices and six-float instances align.
+    const slice = this.reserve(data.length, evict);
+    try {
+      this.write(slice, data);
+      return slice;
+    } catch (error) {
+      this.release(slice);
+      throw error;
+    }
+  }
+  private write(slice: Slice, data: Float32Array): void {
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, slice.page.buffer);
+    this.gl.bufferSubData(this.gl.ARRAY_BUFFER, slice.offset, data);
+    if (this.commands) {
+      this.commands.submitted++;
+      countWork('vector.geometryUpload');
+    }
+  }
+  private reserve(floats: number, evict: () => boolean): Slice {
+    const size = floats * 4;
     if (size > BUDGET) throw new GpuRasterError('Vector geometry exceeds the 256 MiB budget');
     for (;;) {
-      for (const page of this.pages) {
+      // Recent slabs have the append space. Older holes are reused only when a whole batch fits there.
+      for (let pageIndex = this.pages.length - 1; pageIndex >= 0; pageIndex--) {
+        const page = this.pages[pageIndex];
         const i = page.free.findIndex(b => b.size >= size);
         if (i < 0) continue;
         const block = page.free[i],
@@ -59,12 +81,9 @@ class Arena {
         block.size -= size;
         if (!block.size) page.free.splice(i, 1);
         page.used += size;
-        this.gl.bindBuffer(this.gl.ARRAY_BUFFER, page.buffer);
-        this.gl.bufferSubData(this.gl.ARRAY_BUFFER, offset, data);
-        if (this.commands) this.commands.submitted++;
-        return { page, offset, bytes: size, floats: data.length };
+        return { page, offset, bytes: size, floats };
       }
-      const capacity = Math.ceil(Math.max(this.nextSize, size) / 24) * 24;
+      const capacity = Math.max(this.nextSize, size);
       if (this.capacity + capacity > BUDGET) {
         if (evict()) continue;
         throw new GpuRasterError('Vector geometry cache is full');
@@ -120,6 +139,41 @@ export interface GeometryData {
   strokes: Map<string, StrokeSlices>;
   bytes: number;
 }
+interface PendingStroke {
+  entry: GeometryData;
+  key: string;
+  cap: StrokeOp['cap'];
+  join: StrokeOp['join'];
+}
+
+export class GeometryBatch {
+  readonly fans = new Set<GeometryData>();
+  readonly strokes: PendingStroke[] = [];
+  private strokeKeys = new Map<GeometryData, Set<string>>();
+  private bytes = 0;
+
+  get full(): boolean {
+    return this.bytes >= GEOMETRY_BATCH_BYTES;
+  }
+  fan(entry: GeometryData): void {
+    if (entry.fan !== undefined || this.fans.has(entry)) return;
+    this.fans.add(entry);
+    this.bytes += entry.geometry.points.byteLength * 3;
+  }
+  stroke(entry: GeometryData, op: StrokeOp): void {
+    const key = `${op.cap}/${op.join}`;
+    if (entry.strokes.has(key)) return;
+    let keys = this.strokeKeys.get(entry);
+    if (!keys) this.strokeKeys.set(entry, (keys = new Set()));
+    if (keys.has(key)) return;
+    keys.add(key);
+    this.strokes.push({ entry, key, cap: op.cap, join: op.join });
+    this.bytes += entry.geometry.points.byteLength * 7;
+  }
+  request(): MeshBatch {
+    return { fans: [...this.fans].map(entry => entry.geometry), strokes: this.strokes.map(({ entry, cap, join }) => ({ geometry: entry.geometry, cap, join })) };
+  }
+}
 interface TextureImage {
   texture: WebGLTexture;
   width: number;
@@ -174,15 +228,22 @@ export interface ToleranceRule {
 }
 /** Tile rasterizer: each replay flattens at its own scale. */
 export const REPLAY_TOLERANCE: ToleranceRule = { bucket: m => tolerance(m), keepsFinerGeometry: false };
-/** Live rasterizer: the tolerance of the recorded scale, whatever the replay matrix, so a zoom over a retained list
- * never flattens or uploads a path inside a frame (the list is stretched by a fraction of an octave at most); and a
- * finer geometry already uploaded serves (two regions of neighbouring scales share their paths while one replaces the
- * other: neither may flatten the other's upload away). */
-export const RECORDED_TOLERANCE: ToleranceRule = { bucket: (_m, recorded) => tolerance(recorded), keepsFinerGeometry: true };
+/** Live geometry uses the recorded tolerance under any camera transform. */
+const recordedBuckets = new WeakMap<Mat, number>();
+export const RECORDED_TOLERANCE: ToleranceRule = {
+  bucket(_m, recorded) {
+    let bucket = recordedBuckets.get(recorded);
+    if (bucket === undefined) recordedBuckets.set(recorded, (bucket = tolerance(recorded)));
+    return bucket;
+  },
+  keepsFinerGeometry: true,
+};
 
 export class GpuResources {
   private arena: Arena;
   private cache = new Map<RecordedPath, GeometryData>();
+  private prepared = new Set<GeometryData>();
+  private preparing?: Set<GeometryData>;
   /** Entries a replay is about to draw: a later upload must not evict them. */
   readonly pinned = new Set<GeometryData>();
   private textures = new Map<ImageSource | ImageData, TextureData>();
@@ -211,6 +272,18 @@ export class GpuResources {
     return this.arena.capacity + this.spriteCapacity + this.textureBytes;
   }
 
+  beginPreparation(): void {
+    this.preparing = new Set();
+  }
+  endPreparation(complete: boolean): void {
+    if (complete && this.preparing) this.prepared = this.preparing;
+    this.preparing = undefined;
+  }
+
+  private ensurePreparation(): void {
+    if (this.counting && this.rule.keepsFinerGeometry) throw new GpuRasterError('Live vector geometry was not prepared');
+  }
+
   geometry(path: RecordedPath, m: Mat, recorded: Mat = m): GeometryData {
     if (!path.readable) throw new GpuRasterError('Unreadable vector path');
     let bucket = this.rule.bucket(m, recorded);
@@ -221,18 +294,57 @@ export class GpuResources {
       else if (path.geometry(bucket) === entry.geometry) entry.bucket = bucket;
     }
     if (entry && (entry.version !== path.version || entry.bucket !== bucket)) {
+      this.ensurePreparation();
       this.release(entry);
       this.cache.delete(path);
       entry = undefined;
     }
-    if (!entry) entry = { version: path.version, bucket, geometry: path.geometry(bucket), strokes: new Map(), bytes: 0 };
+    if (entry && this.counting && this.rule.keepsFinerGeometry) return entry;
+    if (!entry) {
+      this.ensurePreparation();
+      entry = { version: path.version, bucket, geometry: path.geometry(bucket), strokes: new Map(), bytes: 0 };
+    }
+    this.preparing?.add(entry);
     this.cache.delete(path);
     this.cache.set(path, entry);
     return entry;
   }
+  uploadGeometry(batch: GeometryBatch, meshes: PackedMeshes): void {
+    const fans = [...batch.fans],
+      strokes = batch.strokes;
+    const filled: (Slice | null)[] = new Array(fans.length).fill(null),
+      lined: StrokeSlices[] = strokes.map(() => [null, null, null]),
+      allocations: Slice[] = [];
+    try {
+      for (let kind = 0; kind < meshes.length; kind++) {
+        for (const { data, parts } of meshes[kind]) {
+          const slice = this.arena.upload(data, this.evict)!;
+          for (const { index, first, floats, ranges } of parts) {
+            const part = { page: slice.page, offset: slice.offset + first * 4, bytes: floats * 4, floats, ranges };
+            allocations.push(part);
+            if (kind === 0) filled[index] = part;
+            else lined[index][kind - 1] = part;
+          }
+        }
+      }
+      fans.forEach((entry, i) => {
+        entry.fan = filled[i];
+        entry.bytes += filled[i]?.bytes ?? 0;
+      });
+      strokes.forEach(({ entry, key }, i) => {
+        const slices = lined[i];
+        entry.strokes.set(key, slices);
+        for (const slice of slices) entry.bytes += slice?.bytes ?? 0;
+      });
+    } catch (error) {
+      for (const slice of allocations) this.arena.release(slice);
+      throw error;
+    }
+  }
   /** The fill fan, uploaded on first use (strokes never need it). */
   fanOf(entry: GeometryData): Slice | null {
     if (entry.fan === undefined) {
+      this.ensurePreparation();
       this.noteLate();
       this.pinned.add(entry);
       try {
@@ -249,8 +361,9 @@ export class GpuResources {
   strokeSlices(entry: GeometryData, op: StrokeOp, key = `${op.cap}/${op.join}`): StrokeSlices {
     let slices = entry.strokes.get(key);
     if (!slices) {
+      this.ensurePreparation();
       this.noteLate();
-      const mesh: StrokeGeometry = strokeSegments(entry.geometry, { width: 1, cap: op.cap, join: op.join, miterLimit: op.miterLimit });
+      const mesh: StrokeGeometry = strokeSegments(entry.geometry, { width: 1, cap: op.cap, join: op.join, miterLimit: op.miterLimit }, false);
       const made: (Slice | null)[] = [];
       this.pinned.add(entry);
       try {
@@ -402,7 +515,7 @@ export class GpuResources {
   }
   private evict = (): boolean => {
     for (const [path, entry] of this.cache) {
-      if (this.pinned.has(entry)) continue;
+      if (this.pinned.has(entry) || this.prepared.has(entry) || this.preparing?.has(entry)) continue;
       this.release(entry);
       this.cache.delete(path);
       return true;
@@ -414,6 +527,8 @@ export class GpuResources {
     this.arena.dispose();
     this.cache.clear();
     this.pinned.clear();
+    this.prepared.clear();
+    this.preparing = undefined;
     for (const [source, t] of this.textures) this.dropTexture(source, t);
     for (const held of this.spriteBuffers.values()) this.gl.deleteBuffer(held.buffer);
     this.spriteBuffers.clear();
@@ -424,6 +539,8 @@ export class GpuResources {
     this.arena = new Arena(this.gl, this.commands);
     this.cache.clear();
     this.pinned.clear();
+    this.prepared.clear();
+    this.preparing = undefined;
     for (const [source, t] of this.textures) this.dropTexture(source, t, false);
     this.spriteBuffers.clear();
     this.spriteCapacity = 0;

@@ -29,17 +29,19 @@ float paintGrassStrokes(vec2 at, float bloom, float fp) {
 float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   if (!mHasOccupation() || !rectContains(uOccupationRect, at)) return 1e9;
   float k[13] = occClasses(at);
-  albedo = prmix(albedo, uPaintTown + texture, (k[7] + k[8] + k[9]) * 0.81);
+  float town = k[7] + k[8];
+  albedo = prmix(albedo, uPaintTown + texture, (town + k[9]) * 0.81);
   albedo = prmix(albedo, uPaintCrops[3] + 1.8 * texture, k[2] * 0.82);
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, at);
-  float distance = detail && fp < 8.0 ? paintHoldingEdge(at) : 1e9;
+  float sd = detail ? edgeDistance(at) : -1e9;
+  float distance = detail && fp < 8.0 && abs(sd) < detailEdgeRange() ? sd : 1e9;
   float edge = distance < 1e8 ? paintLine(distance, 0.7, max(fp * 0.55, 0.26)) * (1.0 - sm(4.0, 8.0, fp)) : 0.0;
   float cultivated = k[1] + k[4] + k[5];
   if (cultivated < 0.001) {
     albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
     return distance;
   }
-  vec4 d = detail ? mLandDetailLevel(at, 0) : vec4(0.38, 0.5, 1.0, 0.0);
+  vec4 d = detail ? holdingDetail(at, fp, sd) : vec4(0.38, 0.5, 1.0, 0.0);
   float crop = d.x;
   int index = int(step(0.19, crop) + step(0.48, crop) + step(0.71, crop));
   float orchard = k[4] / cultivated;
@@ -86,7 +88,8 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
       }
     }
   }
-  albedo = prmix(albedo, fill + texture, cultivated);
+  float cover = detail && town < 0.001 ? holdingCoverage(cultivated, sd, fp) : cultivated;
+  albedo = prmix(albedo, fill + texture, cover);
   albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
   return distance;
 }

@@ -24,6 +24,8 @@ export class TerrainMesh {
   private lattice?: WebGLBuffer;
   private indices?: WebGLBuffer;
   private instances?: WebGLBuffer;
+  private readonly sent = new Float32Array(MAX_PATCHES * SQUARE_FLOATS);
+  private sentLength = 0;
   private readonly fragment: string;
   private readonly started: number;
 
@@ -86,12 +88,20 @@ export class TerrainMesh {
     return true;
   }
 
-  /** Replaces the squares of the frame: `count` instances of SQUARE_FLOATS floats. */
-  setSquares(data: Float32Array, count: number): void {
+  /** Refreshes the instance stream only if the selected squares changed. Tile arrivals can leave it identical. */
+  setSquares(data: Float32Array, count: number): boolean {
+    const length = count * SQUARE_FLOATS;
+    if (!length) return false;
+    let same = length === this.sentLength;
+    for (let i = 0; same && i < length; i++) same = this.sent[i] === data[i];
+    if (same) return false;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances!);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * SQUARE_FLOATS);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, length);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this.sent.set(data.subarray(0, length));
+    this.sentLength = length;
+    return true;
   }
 
   /** Before `drawSquares`: the program and the mesh; the caller sets the uniforms and the textures. */

@@ -27,6 +27,32 @@ const column = (trees: Float32Array, k: number): number[] => Array.from({ length
 /** Field height byte of a zone's typical stand (its default climate's field height, terrainForestStature.ts). */
 const fieldByte = (metres: number): number => Math.round((metres / 50) * 255);
 
+it('keeps orchard rows continuous across streamed blocks', () => {
+  const inputs = stand(0, 110, 0);
+  const poly = [
+    { x: 70, y: 30 },
+    { x: 130, y: 30 },
+    { x: 130, y: 76 },
+    { x: 70, y: 76 },
+  ];
+  const raster = { x: 0, y: 0, width: 192, n: 1, key: 'orchard' };
+  inputs.occupation = { ...raster, rgba: new Uint8Array([128, 128, 4, 255]), detail: { ...raster, rgba: new Uint8Array([0, 255, 128, 255]), orchards: [{ poly, along: [1, 0] }] } };
+  const roots = (minX: number, maxX: number) => {
+    const ids: number[] = [];
+    inputs.emittedId = (id, cell) => {
+      if (cell >>> 16 === 7) ids.push(id);
+    };
+    buildNearTrees(inputs, { ...view, area: { minX, minY: 0, maxX, maxY: 96 } });
+    return ids;
+  };
+  const west = roots(0, 96),
+    east = roots(96, 192);
+  expect(west.length).toBeGreaterThan(0);
+  expect(east.length).toBeGreaterThan(0);
+  expect(new Set([...west, ...east])).toEqual(new Set(roots(0, 192)));
+  expect(new Set([...west, ...east]).size).toBe(west.length + east.length);
+});
+
 it('keeps the painted gallery roots as low 3D shrubs where canopy stature is zero', () => {
   const inputs = stand(0, 0, 0);
   const bank = new Uint8Array(inputs.field.rgba.length);

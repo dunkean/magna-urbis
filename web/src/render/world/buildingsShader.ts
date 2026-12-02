@@ -167,7 +167,7 @@ vec4 roofSnow(float extra,vec3 N,vec3 p,float fp){
 `;
 /** V1 roof edges, antialiased in pixels. The caller selects V1 with a uniform branch. */
 export const ROOF_INK_GLSL = `
-float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr, vec3 widthPx, float alpha){
+float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr, vec3 widthPx, float alpha, vec2 fade){
   vec3 ex=dFdx(edge),ey=dFdy(edge);
   vec3 edgePixel=sqrt(ex*ex+ey*ey);
   vec3 reach=widthPx*dpr;
@@ -175,7 +175,7 @@ float roofInk(vec3 edge, vec3 gx, vec3 gy, float dpr, vec3 widthPx, float alpha)
   vec3 d=edge/max(edgePixel,vec3(1.e-6));
   float mpp=sqrt(max(dot(gx.xz,gx.xz),dot(gy.xz,gy.xz)))*dpr;
   vec3 ink=1.-smoothstep(max(vec3(0.),reach-.5),reach+.5,d);
-  return max(ink.x,max(ink.y,ink.z))*alpha*(1.-smoothstep(1.5,4.,mpp));
+  return max(ink.x,max(ink.y,ink.z))*alpha*(1.-smoothstep(fade.x,fade.y,mpp));
 }
 `;
 export const WORLD_BUILDING_VS = `#version 300 es
@@ -198,6 +198,7 @@ uniform bool uSelected;
 uniform mat4 uProjection;
 // Block origin relative to the target (x, y) and minus the target's height.
 uniform vec4 uBlock; // w: local ground luma, or -1 without a sample
+uniform vec3 uHouseInset; // world target x/y and whether the look table carries the inset
 uniform vec4 uRoofSun;
 uniform vec2 uPlanRoof; // plan strength and street-scale material simplification
 flat out float planGrainFade;
@@ -218,16 +219,21 @@ out vec3 roofEdge;
 flat out int roofSeams;
 void main(){
   n=normalize(normal);
-  // Inspect the bits directly so zero channels can carry a negative zero.
-  roofEdge=uRoofInkDpr>0.?vec3(greaterThanEqual(floatBitsToInt(albedo),ivec3(0))):vec3(1.);
   float code=floor((length(normal)-1.)*32.+.5);
   houseLayer=floor(code/1024.);code-=houseLayer*1024.;
+  bool swatch=houseLayer>.5;
   houseUv=vec3(albedo.xy,albedo.z<0.?albedo.y:100.);
   // The face's paint in the look on screen: a crafted face holds its slot on z (negative under the eaves), any other on x.
   vec3 a=abs(albedo);
-  flatCoverDirection=a.z;
-  int slot=int((houseLayer>.5?(albedo.z<0.?-albedo.z-1.:albedo.z):a.x)+.5);
-  vec4 ink=texelFetch(uLook,ivec2(slot&1023,slot>>10),0);
+  float packedSlot=swatch?(albedo.z<0.?-albedo.z-1.:albedo.z):a.x;
+  int slot=int(packedSlot);
+  ivec2 address=ivec2(slot&1023,slot>>10);
+  vec4 ink=texelFetch(uLook,address,0);
+  if(ink.a<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // Inspect the sign bits directly so zero channels can carry a negative zero. Crafted faces use the slot fraction.
+  int inkSides=int(fract(packedSlot)*8.);
+  roofEdge=uRoofInkDpr<=0.?vec3(1.):swatch?vec3(equal(ivec3(inkSides)&ivec3(1,2,4),ivec3(0))):vec3(greaterThanEqual(floatBitsToInt(albedo),ivec3(0)));
+  flatCoverDirection=swatch?0.:a.z;
   base=ink.rgb;
   // The selection's red (selectionOverlay.ts) over the faces of the selected building.
   if(uSelected&&texelFetch(uSelection,ivec2(slot&1023,slot>>10),0).r>.5)base=mix(base,vec3(.9,.17,.21),.55);
@@ -237,15 +243,21 @@ void main(){
   if(code<.5)code=lookCode;
   // extra: the snow (1 to 15) of the table, or the night light of a wall (16 to 31) with the place of its lit opening.
   float glow=mod(a.y,32.);
-  extra=houseLayer>.5?vec3(0.):glow>15.5?vec3(glow,floor(a.y/32.),a.z):vec3(ink.a-16.*lookCode,0.,0.);
+  extra=!swatch&&glow>15.5?vec3(glow,floor(a.y/32.),a.z):vec3(ink.a-16.*lookCode,0.,0.);
+  if(swatch&&extra.x>.5)houseLayer=0.;
   float painted=floor(code/64.);
   materialClass=code-64.*painted;townGain=painted/15.;
   bool roof=materialClass>=35.;
-  roofSeams=roof?(int(a.y)&7):-1;
+  roofSeams=roof&&!swatch?(int(a.y)&7):-1;
   if(roof)materialClass-=35.;
   if(roof&&uAuthoredRoofs)townGain=max(townGain,.001);
+  vec3 place=position;
+  if(uHouseInset.z>0.){
+    vec3 inset=texelFetch(uLook,address+ivec2(1024,0),0).xyz;
+    place.xz+=(inset.xy-(uHouseInset.xy+uBlock.xy+place.xz))*inset.z;
+  }
   if(uHouseShadow.z>0.){
-    vec2 p=uBlock.xy+position.xz+uHouseShadow.xy*clamp(.83+.024*position.y,.83,1.14);
+    vec2 p=uBlock.xy+place.xz+uHouseShadow.xy*clamp(.83+.024*place.y,.83,1.14);
     gl_Position=roof&&n.y>.05?uProjection*vec4(p,(seat+.18)*uRise+uBlock.z,1.):vec4(2.,2.,2.,1.);
     if(uTop&&roof&&n.y>.05)gl_Position.z=clamp(-seat*.00001,-.95,.95);
     return;
@@ -262,7 +274,6 @@ void main(){
     base=clamp(base*(1.+.23*uPlanRoof.x*pan)+uPlanRoof.x*shift,0.,1.);
     planGrainFade=.55*uPlanRoof.x*uPlanRoof.y;
   }
-  vec3 place=position;
   if(materialClass>32.5){
     // A strip of lot boundary: its normal is the side of the line the vertex lies on. It stays about a pixel wide however
     // far, and sinks into the ground before its block is left out: no width or presence ever jumps.
@@ -335,8 +346,9 @@ void main(){
   if(uRoofInkDpr>0.){
     if(uRoofInk.a>0.){
       vec3 widths=roofSeams<0?vec3(uRoofInkWidth.x):mix(vec3(uRoofInkWidth.y),vec3(uRoofInkWidth.z),notEqual(ivec3(roofSeams)&ivec3(1,2,4),ivec3(0)));
-      rgb=mix(rgb,uRoofInk.rgb,roofInk(roofEdge,gx,gy,uRoofInkDpr,widths,uRoofInk.a));
-    }else rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr,vec3(.32),.38);
+      // The cartographic outlines still read at the scale of a town.
+      rgb=mix(rgb,uRoofInk.rgb,roofInk(roofEdge,gx,gy,uRoofInkDpr,widths,uRoofInk.a,vec2(3.,7.)));
+    }else rgb*=1.-roofInk(roofEdge,gx,gy,uRoofInkDpr,vec3(.32),.38,vec2(1.5,4.));
   }
   // The far town dissolves into the cave's darkness as the ground does (uHaze is that darkness then), else into the haze.
   float haze=uCave.x>.5?smoothstep(uCave.z,uCave.w,vDistance)*uAir.y:min(.62,1.-exp(-pow(vDistance/uAir.x,2.)*.11))*uAir.y;
