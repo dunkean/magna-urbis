@@ -47,6 +47,8 @@ const WIDE_ENTER = 0.8,
 /** Top-view warm-up slices of the drape in a row that may submit nothing (a source without a key, a blocked bake)
  * before the work loop stops polling it; a presented frame or a layer change starts it again. */
 const WARM_IDLE_SLICES = 30;
+// The released view's names should not wait behind meshes for every visible town block.
+const TOP_WORK_ORDER: readonly LiveLayerName[] = ['text', 'ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'trees', 'banks', 'cave'];
 const TILT_WORK_ORDER: readonly LiveLayerName[] = ['trees', ...LIVE_LAYER_ORDER.filter(name => name !== 'trees')];
 /** Ignore presentation intervals that span a pause between gestures. */
 const GESTURE_MS = 120;
@@ -496,7 +498,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     const firstTrees = !!last?.camera.tilted && !stats.layers.trees?.instances;
     const groundAllowance = refine ? budgetMs * (othersPending || drapePending ? GROUND_SHARE : 1) : MIN_GROUND_WORK_MS;
-    for (const name of firstTrees ? TILT_WORK_ORDER : LIVE_LAYER_ORDER) {
+    for (const name of firstTrees ? TILT_WORK_ORDER : tilted ? LIVE_LAYER_ORDER : TOP_WORK_ORDER) {
       const layer = layers[name];
       if (!layer?.work || (last?.refineAtRest === false && !last.moving && !last.camera.tilted && layer.tiltOnly)) {
         stats.pending[name] = false;
@@ -577,6 +579,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     captureGroup.contextLost();
     captureIsolation.contextLost();
     timer.contextLost();
+    opProbe?.contextLost();
     if (layerTimers) for (const each of Object.values(layerTimers)) each.contextLost();
     drape.contextLost();
     presentedDrape.camera.tilted = false;
@@ -617,12 +620,16 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     const { width, height } = frame;
     const [left, bottom, right, top] = bounds;
     const local: GroupBounds = live ? [0, 0, right - left, top - bottom] : bounds;
-    const clippedClear = local[0] !== 0 || local[1] !== 0 || local[2] !== g.width || local[3] !== g.height;
+    // Nothing samples the unused part of a live scratch target. A whole-attachment clear lets D3D clear metadata instead of drawing a scissored quad.
+    const clippedClear = !live && (local[0] !== 0 || local[1] !== 0 || local[2] !== g.width || local[3] !== g.height);
+    const multiplyGroup = live && !!layer.multiplyGroup?.();
     frame.target = fbo;
     try {
+      const clearing = opProbe?.group('group clear');
       if (live && (left || bottom)) setLiveTargetOrigin(gl, { target: fbo, left, bottom });
       resetLiveState(gl, fbo, width, height);
-      gl.clearColor(0, 0, 0, 0);
+      const base = multiplyGroup ? 1 : 0;
+      gl.clearColor(base, base, base, 0);
       gl.clearDepth(1);
       gl.clearStencil(0);
       if (clippedClear) {
@@ -631,15 +638,22 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       }
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       if (clippedClear) gl.disable(gl.SCISSOR_TEST);
-      layer.draw(frame);
+      if (clearing) opProbe!.endGroup();
+      layer.draw(frame, multiplyGroup);
     } finally {
       if (live) setLiveTargetOrigin(gl);
       frame.target = target;
     }
     if (layer.failure?.()) return false;
-    if (samples > 1) blit(fbo, resolve, local);
+    if (samples > 1) {
+      const resolving = opProbe?.group('group resolve');
+      blit(fbo, resolve, local);
+      if (resolving) opProbe!.endGroup();
+    }
+    const composing = opProbe?.group('group composite');
     resetLiveState(gl, target, width, height);
-    quad!.draw(texture, (left * 2) / width - 1, (bottom * 2) / height - 1, (right * 2) / width - 1, (top * 2) / height - 1, opacity, local[0] / g.width, local[1] / g.height, local[2] / g.width, local[3] / g.height, live && samples === 1);
+    quad!.draw(texture, (left * 2) / width - 1, (bottom * 2) / height - 1, (right * 2) / width - 1, (top * 2) / height - 1, opacity, local[0] / g.width, local[1] / g.height, local[2] / g.width, local[3] / g.height, live && samples === 1, multiplyGroup);
+    if (composing) opProbe!.endGroup();
     return true;
   };
 
@@ -934,6 +948,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       releaseFences();
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
+      opProbe?.dispose();
       for (const name of LIVE_LAYER_ORDER) {
         try {
           layers[name]?.dispose();
@@ -1046,9 +1061,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       canvas.style.width = cssW + 'px';
       canvas.style.height = cssH + 'px';
     }
-    // Light quality drops the multisampling of a moving view only: a live layer is also the picture at rest, where
-    // the edges are looked at and the fill cost is paid once.
-    const samples = frame.refineAtRest === false || (frame.quality === 'light' && moving) ? 1 : maxSamples;
+    // The high-density overhead view draws its ink at native framebuffer resolution during a gesture. Contours and town ink filter their own edges.
+    // Its stationary frame and exact readback keep multisampling for the hard polygon boundaries.
+    const nativeInk = moving && !readback && !frame.camera.tilted && dpr > 1;
+    const samples = frame.refineAtRest === false || (frame.quality === 'light' && moving) || nativeInk ? 1 : maxSamples;
     const { camera } = frame;
     const tilted = camera.tilted,
       scene = samples > 1 ? sceneGroup.ensure(width, height, samples) : undefined;
@@ -1076,6 +1092,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       }
     } finally {
       frame.target = null;
+      opProbe?.endFrame();
       resetLiveState(gl, null, width, height);
       timer.end();
     }
@@ -1154,6 +1171,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
           if (error instanceof GpuStageError && error.owner === 'compositor:isolated') layerFailures[name] = error;
           else fail(name, error, 'present');
         } finally {
+          opProbe?.endLayer();
           layerTimers?.[name].end();
         }
       }

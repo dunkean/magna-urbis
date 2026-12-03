@@ -278,7 +278,8 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(3);
   expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
-  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0, 0, 0.5, 0.5, true);
+  // The trailing false: this layer declares no multiply group, so the composite keeps plain source-over.
+  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0, 0, 0.5, 0.5, true, false);
   expect(city.drawOver).toHaveBeenCalledOnce();
 
   f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0 });
@@ -316,7 +317,7 @@ it.each([true, false])('keeps wide private blends antialiased without a second f
   f.compositor.draw(view, 512, 400, 1, false);
   expect(f.calls.renderbufferStorageMultisample.mock.calls.filter(call => call[1] === 4)).toHaveLength(2); // Only the scene's colour and depth.
   expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(twoSamples ? 2 : 1);
-  expect(quadDraw).toHaveBeenNthCalledWith(1, expect.anything(), -1, -1, 1, 1, 1, 0, 0, 1, 1, !twoSamples);
+  expect(quadDraw).toHaveBeenNthCalledWith(1, expect.anything(), -1, -1, 1, 1, 1, 0, 0, 1, 1, !twoSamples, false);
 });
 
 it('keeps the visible camera and motion for continued work after an export tile', () => {

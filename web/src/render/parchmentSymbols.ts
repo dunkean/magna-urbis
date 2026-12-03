@@ -2,6 +2,7 @@ import { unzlibSync } from 'fflate';
 import sheet from './assets/parchment-symbols.json';
 import { SPRITE_STRIDE, type SpriteTint } from './gpu/contract';
 import { RecordingContext } from './gpu/recorder';
+import type { Rect4 } from './view';
 import type { CanvasLike } from './canvas';
 
 /** Hand-drawn parchment symbols (assets/parchment-symbols.json, see PROVENANCE.md): two masks per cell, ink and wash.
@@ -85,17 +86,27 @@ export class ParchmentSymbols {
   }
 
   /** Instance attributes for the mask atlas in map metres, sorted in the Canvas painter's order. */
-  instances(marks: { cell: number; x: number; y: number; size: number }[]): Float32Array {
+  instances(marks: { cell: number; x: number; y: number; size: number }[], bounds?: Rect4): Float32Array {
     const data = new Float32Array(marks.length * SPRITE_STRIDE);
     marks.sort((a, b) => a.y - b.y);
     let i = 0;
     for (const { cell, x, y, size } of marks) {
-      data[i] = (cell % this.columns) * this.stride + 1;
-      data[i + 1] = Math.floor(cell / this.columns) * this.stride + 1;
-      data[i + 2] = data[i + 3] = sheet.size;
-      data[i + 4] = x - size / 2;
-      data[i + 5] = y - size / 2;
-      data[i + 6] = data[i + 7] = size;
+      const west = x - size / 2,
+        north = y - size / 2;
+      const left = bounds ? Math.max(west, bounds.minX) : west,
+        top = bounds ? Math.max(north, bounds.minY) : north;
+      const right = bounds ? Math.min(x + size / 2, bounds.maxX) : x + size / 2,
+        bottom = bounds ? Math.min(y + size / 2, bounds.maxY) : y + size / 2;
+      // Split the quad and its UVs at the same place. Adjacent blocks then meet without a stencil clip or a double wash.
+      const texels = sheet.size / size;
+      data[i] = (cell % this.columns) * this.stride + 1 + (left - west) * texels;
+      data[i + 1] = Math.floor(cell / this.columns) * this.stride + 1 + (top - north) * texels;
+      data[i + 2] = (right - left) * texels;
+      data[i + 3] = (bottom - top) * texels;
+      data[i + 4] = left;
+      data[i + 5] = top;
+      data[i + 6] = right - left;
+      data[i + 7] = bottom - top;
       data[i + 8] = data[i + 11] = 1;
       data[i + 14] = 0.8;
       i += SPRITE_STRIDE;

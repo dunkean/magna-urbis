@@ -129,4 +129,5 @@ export const DEFAULT_CITY = {
   perspective: { view: 'parcels', palette: 'terrain', opacity: 1, domains: false },
 } as const;
 
-export const DEFAULT_RIVER_INK: RiverInkSpec = { dry: '#86663f', bed: '#e3d4b2', ice: '#d4e2eb', iceLine: '#8fb0c6' };
+// Dry beds: blue-grey stone banks over pale gravel, never the brown and sand of tracks.
+export const DEFAULT_RIVER_INK: RiverInkSpec = { dry: '#6f8188', bed: '#dbd8ca', ice: '#d4e2eb', iceLine: '#8fb0c6' };

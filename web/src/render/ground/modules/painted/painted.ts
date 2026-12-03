@@ -5,8 +5,9 @@
  */
 import type { MaterialRecipe } from '../../../style/spec';
 import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipeJson } from '../../module';
-import { season } from '../climate';
-import { familyId, floraClimate, loadPaintedAtlas, paintedFloraTexture } from './paintedAtlas';
+import { ochreHerb, season } from '../climate';
+import { vegetationFloraTexture, vegetationMix, vegetationZone } from '../vegetationMix';
+import { loadPaintedAtlas } from './paintedAtlas';
 import commonGlsl from './paintedCommon.glsl?raw';
 import composeGlsl from './paintedCompose.glsl?raw';
 import composePass from './paintedCompose.pass.glsl?raw';
@@ -30,6 +31,7 @@ export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): Ground
 }
 
 const TAU = 2 * Math.PI;
+
 let paintedTextures: Promise<readonly GroundTextureData[]> | undefined;
 
 export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
@@ -41,7 +43,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
     const { recipe, modelledTrees } = context;
     const { paint, water, seed, climate } = recipe.painted;
     const year = season(context);
-    const flora = floraClimate(climate.temperature, climate.rainfall, climate.date);
+    const zone = vegetationZone(recipe.terrain?.kind === 'surface' ? recipe.terrain.zone : undefined, climate.temperature, climate.rainfall);
     const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
     return {
       uPaintGrass: paint.grass,
@@ -64,12 +66,11 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintShape: [paint.grain, paint.beachWidth, paint.shelfWidth, paint.crownSpacing],
       // Sea contour lines keep the recipe's waves (the shared water recipe drops them); summer from the date.
       uPaintRows: [paint.rowSpacing, water.visible ? water.waves : 0, +recipe.painted.forest, (1 - Math.cos(climate.date * TAU)) * 0.5],
-      uPaintFlora: [flora.flowering, familyId('bare-winter'), familyId('flowering-garden'), +water.visible],
-      uPaintBiomesA: flora.biomes.slice(0, 4),
-      uPaintBiomesB: flora.biomes.slice(4, 7),
+      uPaintFlora: [0, 0, 0, +water.visible],
+      uPaintMix: vegetationMix(zone),
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
       uPaintModelledTrees: Number(!!modelledTrees),
-      uPaintHerb: year.herb.map((v, i) => v / year.summerHerb[i]),
+      uPaintHerb: ochreHerb(year.herb.map((v, i) => v / year.summerHerb[i])),
       ...PAINTED_PIGMENT.uniforms(recipe.params),
       ...PAINTED_WASH.uniforms(recipe.params),
     };
@@ -78,7 +79,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   // context, so a recipe change after the first load costs no extra frame.
   textures: () => {
     if (!paintedTextures) {
-      paintedTextures = loadPaintedAtlas().then(atlas => [atlas, paintedFloraTexture()] as const);
+      paintedTextures = loadPaintedAtlas().then(atlas => [atlas, vegetationFloraTexture()] as const);
       // A failed load must not stick: the next context retries.
       paintedTextures.catch(() => (paintedTextures = undefined));
     }

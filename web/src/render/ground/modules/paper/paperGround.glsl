@@ -98,14 +98,14 @@ float paperSnow(float height, float slope, vec2 world) {
   return sm(0.28, 0.62, cover + 0.3 * (paperTexture(world, 190.0, uPaperSeed ^ 0x5a0f1u) - 0.5) + 0.1 * (paperTexture(world, 47.0, uPaperSeed ^ 0x5a0f2u) - 0.5));
 }
 
-// A parchment winter: a white-grey wash of the sheet's own tone (never blue), the relief still shading it, and ink hatching
-// on the slopes in proportion to their steepness, darker on the lee side, as an engraver marks snowfields.
+// A parchment winter: a warm white-grey wash that keeps the sheet's own hue, the relief still shading it, and ink hatching on
+// the slopes in proportion to their steepness, darker on the lee side, as an engraver marks snowfields. Greying the sheet toward
+// its luminance read blue against the yellow parchment around it.
 vec3 paperWinter(vec3 color, float height, vec2 gradient, vec2 world, float fp) {
   float slope = length(gradient);
   float snow = paperSnow(height, slope, world);
   if (snow <= 0.0) return color;
-  float lum = dot(uPaperColor, vec3(0.2126, 0.7152, 0.0722));
-  vec3 wash = paperMix(paperMix(uPaperColor, vec3(lum), 0.55), vec3(0.962, 0.955, 0.936), 0.72);
+  vec3 wash = paperMix(uPaperColor, vec3(0.955, 0.948, 0.925), 0.8);
   color = paperMix(color, wash, 0.88 * snow);
   float lee = max(-(gradient.x + gradient.y) * 0.707, 0.0);
   float density = sm(0.08, 0.55, slope) * (0.45 + 0.55 * sm(0.02, 0.3, lee));

@@ -61,9 +61,9 @@ vec4 riverPoint(RiverCapsule c, vec2 world) {
   return vec4(p, mix(c.radius.x, c.radius.y, p), length(d - c.axis * p), dot(d, vec2(-c.tangent.y, c.tangent.x)));
 }
 
-// RIVER_FS's half-pixel bank ramp: even a very narrow stream has half coverage on its axis.
+// Integrate both banks over the pixel footprint so subpixel channels converge to their area on zoom-out.
 float riverAlpha(float radius, float distance, float fp) {
-  return clamp(0.5 + (radius - distance) / fp, 0.0, 1.0);
+  return clamp(0.5 + (radius - distance) / fp, 0.0, 1.0) - clamp(0.5 - (radius + distance) / fp, 0.0, 1.0);
 }
 
 // Reach of a running channel's wet bank, in metres at every footprint: refinement only sharpens it.

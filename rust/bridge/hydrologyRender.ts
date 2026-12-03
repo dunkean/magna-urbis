@@ -18,7 +18,7 @@ function ring(points: Float32Array, start: number, end: number): string {
   return d + 'Z';
 }
 
-export function riverBank(points: Float32Array, start: number, end: number): string {
+export function riverBank(points: Float32Array, start: number, end: number, openBanks = false): string {
   if (end - start < 2) return '';
   const left: number[][] = [],
     right: number[][] = [];
@@ -51,7 +51,8 @@ export function riverBank(points: Float32Array, start: number, end: number): str
       right.push([x - px * radius, y - py * radius], [x - nx * radius, y - ny * radius]);
     }
   }
-  return [...left, ...right.reverse()].map((p, i) => `${i ? 'L' : 'M'}${format(p[0])},${format(p[1])}`).join('') + 'Z';
+  const side = (bank: number[][], first: string) => bank.map((p, i) => `${i ? 'L' : first}${format(p[0])},${format(p[1])}`).join('');
+  return side(left, 'M') + side(right.reverse(), openBanks ? 'M' : 'L') + (openBanks ? '' : 'Z');
 }
 
 function diagnosticImage(data: HydrologyData, overlay: HydrologyOverlay): string {

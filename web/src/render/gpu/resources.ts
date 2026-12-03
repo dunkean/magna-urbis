@@ -148,7 +148,9 @@ export interface GeometryData {
 }
 /** The uploaded fill serves `rule`: a stencil fan serves every rule, a solid mesh its own. */
 const covers = (entry: GeometryData, rule: FillRule): boolean => entry.fan !== undefined && (!entry.fan || entry.solid === undefined || entry.solid === 'both' || entry.solid === rule);
+export const strokeKey = (op: StrokeOp) => (op.contourLine ? 'contour' : `${op.cap}/${op.join}`);
 interface PendingStroke {
+  contourLine?: true;
   entry: GeometryData;
   key: string;
   cap: StrokeOp['cap'];
@@ -172,17 +174,17 @@ export class GeometryBatch {
     this.fans.set(entry, (asked ?? entry.rules ?? 0) | ruleBit(rule));
   }
   stroke(entry: GeometryData, op: StrokeOp): void {
-    const key = `${op.cap}/${op.join}`;
+    const key = strokeKey(op);
     if (entry.strokes.has(key)) return;
     let keys = this.strokeKeys.get(entry);
     if (!keys) this.strokeKeys.set(entry, (keys = new Set()));
     if (keys.has(key)) return;
     keys.add(key);
-    this.strokes.push({ entry, key, cap: op.cap, join: op.join });
+    this.strokes.push({ entry, key, cap: op.cap, join: op.join, contourLine: op.contourLine });
     this.bytes += entry.geometry.points.byteLength * 7;
   }
   request(solid: boolean): MeshBatch {
-    return { solid, fans: [...this.fans].map(([entry, rules]) => ({ geometry: entry.geometry, rules })), strokes: this.strokes.map(({ entry, cap, join }) => ({ geometry: entry.geometry, cap, join })) };
+    return { solid, fans: [...this.fans].map(([entry, rules]) => ({ geometry: entry.geometry, rules })), strokes: this.strokes.map(({ entry, cap, join, contourLine }) => ({ geometry: entry.geometry, cap, join, contourLine })) };
   }
 }
 interface TextureImage {
@@ -271,6 +273,7 @@ export class GpuResources {
   private spriteCapacity = 0;
   /** Render counter: textures and sprite buffers used by the current render are never evicted. */
   epoch = 0;
+  geometryRevision = 0;
   /** Fills become solid triangles where exact (tessellate.ts fillMesh); false only under the test hook's `&fills=stencil`. */
   solidFills = true;
   counting = false;
@@ -324,7 +327,7 @@ export class GpuResources {
       this.ensurePreparation();
       entry = { version: path.version, bucket, geometry: path.geometry(bucket), strokes: new Map(), bytes: 0 };
     }
-    this.preparing?.geometry.add(entry);
+    if (!this.counting) this.preparing?.geometry.add(entry);
     this.cache.delete(path);
     this.cache.set(path, entry);
     return entry;
@@ -394,12 +397,12 @@ export class GpuResources {
   }
   /** Instances depend neither on the width (a uniform) nor on the miter limit (recomputed in the shader): uploaded once
    * per path, cap and join, then replayed from the arena at every frame (map-wide contours never stream again). */
-  strokeSlices(entry: GeometryData, op: StrokeOp, key = `${op.cap}/${op.join}`): StrokeSlices {
+  strokeSlices(entry: GeometryData, op: StrokeOp, key = strokeKey(op)): StrokeSlices {
     let slices = entry.strokes.get(key);
     if (!slices) {
       this.ensurePreparation();
       this.noteLate();
-      const mesh: StrokeGeometry = strokeSegments(entry.geometry, { width: 1, cap: op.cap, join: op.join, miterLimit: op.miterLimit }, false);
+      const mesh: StrokeGeometry = strokeSegments(entry.geometry, { width: 1, cap: op.cap, join: op.join, miterLimit: op.miterLimit, contourLine: op.contourLine }, false);
       const made: (Slice | null)[] = [];
       this.pinned.add(entry);
       try {
@@ -504,7 +507,7 @@ export class GpuResources {
   /** The instance buffer of a sprite op, made ahead of its first draw. */
   uploadSprites(op: SpriteOp): void {
     if (!op.count) return;
-    this.preparing?.sprites.add(op.instances);
+    if (!this.counting) this.preparing?.sprites.add(op.instances);
     if (!this.spriteBuffers.has(op.instances)) this.makeSpriteBuffer(op);
   }
   private makeSpriteBuffer(op: SpriteOp): { buffer: WebGLBuffer; bytes: number; used: number } {
@@ -549,11 +552,13 @@ export class GpuResources {
   }
   private releaseFan(entry: GeometryData): void {
     if (!entry.fan) return;
+    this.geometryRevision++;
     this.arena.release(entry.fan);
     entry.bytes -= entry.fan.bytes;
     entry.fan = undefined;
   }
   private release(entry: GeometryData): void {
+    this.geometryRevision++;
     this.arena.release(entry.fan ?? null);
     for (const slices of entry.strokes.values()) for (const slice of slices) this.arena.release(slice);
   }
@@ -580,6 +585,7 @@ export class GpuResources {
   }
   /** The context was lost: every handle died with it; forget them without a GL call. */
   drop(): void {
+    this.geometryRevision++;
     this.arena = new Arena(this.gl, this.commands);
     this.cache.clear();
     this.pinned.clear();

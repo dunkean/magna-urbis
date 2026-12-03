@@ -58,7 +58,8 @@ const softCap = (x: number, cap: number): number => cap * Math.tanh(x / cap);
 export const TREE_BLOCK = TREE_CELL_BLOCK;
 /** World blocks between two partial installs of a stream that is still being built (nearest blocks first). */
 const PARTIAL_BLOCKS = 96;
-/** Floats per instance: (x, y, ground z, r) (h, crown length, form: 0 broadleaf 1 conifer 2 parasol broadleaf 3 parasol conifer, phase) (r, g, b, leafless flag + .45 x snow load). */
+/** Floats per instance: (x, y, ground z, r) (h, crown length, form: 0 broadleaf 1 conifer 2 parasol broadleaf 3 parasol conifer, phase =
+ * tint x 2 pi) (season-independent r, g, b, flags: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE as an integer). */
 export const TREE_STRIDE = 12;
 
 export interface TreeInputs {
@@ -127,6 +128,97 @@ const sstep = (a: number, b: number, v: number): number => {
 const clamp = (v: number, a = 0, b = 1): number => (v < a ? a : v > b ? b : v);
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const u8 = (h: number, shift: number): number => (((h >>> shift) & 255) + 0.5) / 256;
+
+/** Climate proxy of the stands: tropical and dry shares, and the (Mediterranean, tropical, savanna) kind shares. */
+function treeClimateKind(T: number, P: number): { trop: number; dry: number; humid: number; kind: [number, number, number] } {
+  const humid = P / Math.max(20 * T + 280, 120),
+    trop = sstep(13, 19, T - 6),
+    dry = 1 - sstep(0.8, 2, humid);
+  const savanna = trop * sstep(0.3, 0.6, dry);
+  return { trop, dry, humid, kind: [(1 - trop) * sstep(10, 14, T) * sstep(0.35, 0.7, dry), trop - savanna, savanna] };
+}
+
+/** Instance flags (float 11, an integer): what the season may do to a tree. The season itself enters only through the draw
+ * uniforms (treeSeasonUniforms), so a change of date or calendar colours recolours the trees without rebuilding a block. */
+export const TREE_LEAFLESS = 1, // may stand bare (deciduous broadleaf, larch, fruit tree): its branch mesh when leaf < 0.5
+  TREE_LARCH = 2,
+  TREE_FRUIT = 4,
+  TREE_DECIDUOUS = 8, // broadleaf autumn hues and leaf fall
+  TREE_NEEDLE = 16; // the conifers' snow retention
+/** The season of the trees as draw uniforms (treesShader.ts WORLD_TREE_VS). */
+export interface TreeSeason {
+  /** Leaf state of the deciduous trees: below 0.5 they draw their branches. */
+  leafless: boolean;
+  /** (leaf of the crown colours, broadleaf autumn share, larch gold share, fruit summer share). */
+  colour: Float32Array;
+  /** (fruit leaf, fruit autumn share, conifer snow load, broadleaf snow load). */
+  fruitSnow: Float32Array;
+  /** Snow on level ground over an altitude band (m): SNOW_LUT samples from `snowBand.x` to `snowBand.y`. */
+  snowBand: Float32Array;
+  snowLut: Float32Array;
+}
+export const SNOW_LUT = 8;
+/** Season scalars of the map, from its date, zone, calendar and climate: the same arithmetic the instances once baked. */
+export function treeSeasonUniforms(inputs: Pick<TreeInputs, 'season' | 'renderV2' | 'climateZone' | 'calendar' | 'crownSnow' | 'climate'>): TreeSeason {
+  const season = inputs.season,
+    v2 = inputs.renderV2 > 0,
+    { kind } = treeClimateKind(inputs.climate.temperature, inputs.climate.precipitation),
+    sx = Math.max(-Math.sin(6.2831853 * season), 0),
+    at = (((season % 1) + 1) % 1) * 4,
+    winter = Math.max(0, 1 - Math.min(Math.abs(at), Math.abs(at - 4))),
+    evergreen = v2 ? kind[0] + kind[1] : 1,
+    year = v2 && inputs.climateZone ? calendarSeason(inputs.climateZone, inputs.calendar) : undefined,
+    w = seasonWeights(season),
+    leaf = year ? clamp(year.leaf.reduce((sum, v, i) => sum + v * w[i], 0)) : 1 - winter * (1 - evergreen) * 0.9,
+    temperate = 1 - kind[0] - kind[1] - kind[2],
+    crownSnow = clamp(inputs.crownSnow ?? inputs.calendar?.crownSnow ?? 0.7);
+  const snowAt = v2 ? groundSnowAtAltitude({ season, climate: inputs.climate, climateZone: inputs.climateZone ?? 'temperate', calendar: inputs.calendar }) : () => 0;
+  // The snow rises monotonically with altitude: find where it starts and where it is full, and sample the band between.
+  let low = Infinity,
+    high = Infinity;
+  for (let z = 0; z <= 9000 && high === Infinity; z += 25) {
+    const s = snowAt(z);
+    if (low === Infinity && s > 0.001) low = Math.max(0, z - 25);
+    if (s > 0.999) high = z;
+  }
+  if (high === Infinity) high = 9000;
+  if (low === Infinity) low = high = 1e6;
+  const snowLut = Float32Array.from({ length: SNOW_LUT }, (_, i) => snowAt(low + ((high - low) * i) / (SNOW_LUT - 1)));
+  return {
+    leafless: leaf < 0.5,
+    colour: Float32Array.of(v2 ? leaf : 1, v2 ? sx * temperate : 0, v2 ? 0.85 * sx : 0, 0.5 - 0.5 * Math.cos(6.2831853 * (v2 ? season : 0.5))),
+    fruitSnow: Float32Array.of(v2 ? leaf : 1, sx * temperate * 0.65, 0.45 * mix(0.24, 0.62, crownSnow), 0.45 * mix(0.2, 0.8, crownSnow)),
+    snowBand: Float32Array.of(low, Math.max(high, low + 1)),
+    snowLut,
+  };
+}
+/** WORLD_TREE_VS seasonColour and snowLoad on the CPU (asset exports): an instance's colour, snow load and bare state. */
+export function seasonedTree(season: TreeSeason, rgb: readonly number[], flags: number, tint: number, z: number): { rgb: number[]; snow: number; bare: boolean } {
+  const [leaf, fall, gold, summer] = season.colour,
+    [fruitLeaf, fruitFall, needleSnow, broadSnow] = season.fruitSnow,
+    bare = [0.31, 0.27, 0.23].map(v => v * (0.85 + 0.3 * tint)),
+    blend = (c: number[], to: readonly number[], t: number) => c.map((v, i) => mix(v, to[i], t));
+  let c = [...rgb];
+  if (flags & TREE_LARCH) c = blend(blend(c, [0.7, 0.52, 0.17].map(v => v * (0.9 + 0.2 * tint)), gold), bare, 1 - leaf);
+  if (flags & TREE_DECIDUOUS) {
+    if (fall > 0) {
+      const pick = (tint * 5.31) % 1,
+        late = (tint * 3.77) % 1,
+        hue = pick < 0.38 ? [0.86, 0.46, 0.07] : pick < 0.56 ? [0.64, 0.18, 0.07] : pick < 0.86 ? [0.86, 0.66, 0.1] : [0.3, 0.4, 0.12],
+        lift = pick < 0.38 ? 1.35 : pick < 0.56 ? 1.08 : pick < 0.86 ? 1.4 : 1,
+        lum = (v: readonly number[]) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2],
+        scale = (lum(c) * lift) / lum(hue);
+      c = blend(c, hue.map(v => v * scale), fall * (pick < 0.86 ? 0.92 : 0.4) * (0.75 + 0.25 * late));
+    }
+    c = blend(c, bare, 1 - leaf);
+  }
+  if (flags & TREE_FRUIT) c = blend(blend(c.map((v, i) => v * mix(1, [0.88, 1.0882353, 1.0666667][i], summer)), [0.47, 0.34, 0.12], fruitFall), bare, 1 - fruitLeaf);
+  const [low, high] = season.snowBand,
+    t = clamp((z - low) / (high - low)) * (SNOW_LUT - 1),
+    i = Math.min(Math.floor(t), SNOW_LUT - 2),
+    snow = mix(season.snowLut[i], season.snowLut[i + 1], t - i) * (flags & TREE_NEEDLE ? needleSnow : broadSnow);
+  return { rgb: c, snow, bare: !!(flags & TREE_LEAFLESS) && season.leafless };
+}
 const tauOf = (d: number): number => {
   const u = clamp(d, 0, 0.985) * 32,
     k = Math.min(Math.floor(u), 31);
@@ -394,11 +486,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const { field, occupation: occ, seed } = inputs,
     T = inputs.climate.temperature,
     P = inputs.climate.precipitation;
-  const humid = P / Math.max(20 * T + 280, 120),
-    trop = sstep(13, 19, T - 6),
-    dry = 1 - sstep(0.8, 2, humid);
-  const savanna = trop * sstep(0.3, 0.6, dry);
-  const kind: [number, number, number] = [(1 - trop) * sstep(10, 14, T) * sstep(0.35, 0.7, dry), trop - savanna, savanna];
+  const { humid, trop, dry, kind } = treeClimateKind(T, P);
   const climate: Climate = { trop, dry, humid, kind, kappaBase: mix(0.25, 0.78, sstep(0.9, 1.8, humid)) * (1 - 0.6 * trop) * (1 - 0.5 * kind[0]) * (1 - 0.85 * kind[2]) };
   const zone = inputs.renderV2 > 0 && inputs.zone > 0 ? V2_ZONE_FOREST[clamp(inputs.zone - 1, 0, 10)] : undefined;
   const px = new Float64Array(4),
@@ -484,21 +572,10 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const kappaOf = (height: number, needle: number): number => climate.kappaBase * mix(0.55, 1, sstep(3, 10, height)) * mix(1, 0.85, needle);
   const density = (c: number, kappa: number): number => clamp(c + kappa * (1 - 0.5 * sstep(0.55, 0.9, c)) * (0.985 - c), c, 0.985);
 
-  const season = inputs.season,
-    sx = Math.max(-Math.sin(6.2831853 * season), 0);
-  const at = (((season % 1) + 1) % 1) * 4,
-    winter = Math.max(0, 1 - Math.min(Math.abs(at), Math.abs(at - 4)));
-  const evergreen = inputs.renderV2 > 0 ? kind[0] + kind[1] : 1;
-  // Deciduous leaf state and larch share of the zone's year, as the painted crowns under these trees read them.
-  const year = inputs.renderV2 > 0 && inputs.climateZone ? calendarSeason(inputs.climateZone, inputs.calendar) : undefined,
-    w = seasonWeights(season);
-  const leaf = year ? clamp(year.leaf.reduce((sum, v, i) => sum + v * w[i], 0)) : 1 - winter * (1 - evergreen) * 0.9,
-    larchShare = year?.larch ?? 0;
-  const snowAt = inputs.renderV2 > 0 ? groundSnowAtAltitude({ season, climate: inputs.climate, climateZone: inputs.climateZone ?? 'temperate', calendar: inputs.calendar }) : () => 0;
-  const crownSnow = clamp(inputs.crownSnow ?? inputs.calendar?.crownSnow ?? 0.7);
-  // Same local snow and species retention as the painted crown, packed below the leafless flag.
-  const snowLoad = (needle: boolean, z: number): number => 0.45 * snowAt(z) * (needle ? mix(0.24, 0.62, crownSnow) : mix(0.2, 0.8, crownSnow));
-  const temperate = 1 - kind[0] - kind[1] - kind[2];
+  // The season is not baked: instances carry their season-independent colour and flags (TREE_LEAFLESS …), and the draw
+  // applies the date's autumn hues, leaf fall and snow (treeSeasonUniforms). Only the larch share decides a species here.
+  const v2 = inputs.renderV2 > 0,
+    larchShare = v2 && inputs.climateZone ? (calendarSeason(inputs.climateZone, inputs.calendar).larch ?? 0) : 0;
   const pigments = FOREST_CROWN_PIGMENTS;
   // Resolved satellite crowns use forestPalette directly. forestGrade and the zone canopy tint
   // belong to the unresolved stand, and applying them here turned conifers blue at the hand-off.
@@ -525,7 +602,9 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     out[count + 5] = depth;
     out[count + 6] = needle;
     out[count + 7] = phase;
-    if (inputs.paperMap && w < .5) {
+    if (inputs.paperMap) {
+      // The paper ink ramp replaces the crown colours: no seasonal recolouring, only the bare branches and the snow.
+      w &= TREE_LEAFLESS | TREE_NEEDLE;
       const luma = .30 * cr + .59 * cg + .11 * cb;
       const ink = sstep(.06, .30, luma);
       cr = mix(.16, .31, ink);
@@ -596,14 +675,11 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         if (z === undefined || z <= 0) continue;
         const tint = u8(Math.imul(h2, 0x9e3779b9) >>> 0, 0),
           tone = 0.86 + 0.28 * tint;
-        const summer = 0.5 - 0.5 * Math.cos(6.2831853 * (inputs.renderV2 > 0 ? season : 0.5));
-        const fruitLeaf = inputs.renderV2 > 0 ? leaf : 1;
-        const fall = sx * temperate * 0.65;
-        let c = [mix(0.25, 0.22, summer) * tone, mix(0.34, 0.37, summer) * tone, mix(0.15, 0.16, summer) * tone];
-        c = c.map((v, k) => mix(mix(v, [0.47, 0.34, 0.12][k], fall), [0.31, 0.27, 0.23][k] * (0.85 + 0.3 * tint), 1 - fruitLeaf));
+        // The spring colour; the draw turns it towards summer, autumn and bare branches (WORLD_TREE_VS fruit).
+        const c = [0.25 * tone, 0.34 * tone, 0.15 * tone];
         // Standard fruit trees: a 2.4-2.9 m stem under the crown (crown 60 % of the height).
         inputs.emittedId?.(h2, (i & 255) | ((j & 255) << 8) | (7 << 16));
-        emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, c[0], c[1], c[2], (fruitLeaf < 0.5 ? 1 : 0) + snowLoad(false, z));
+        emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, c[0], c[1], c[2], TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
         if (count >= cap) return out.slice(0, count);
       }
     }
@@ -818,34 +894,13 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           if (z === undefined || z <= 0) continue;
           const hf = forestHash(i, j, level * 2 + 83, crownSeed);
           treeForm(form, social, biome, giant, isNeedle, margin, krumm, kind, softCap(height * biome.stature, biome.cap), u8(Math.imul(h2, 0x85ebca6b) >>> 0, 24), u8(hf, 16), u8(hf, 0));
-          // Use the paint's species pigments and local field tone, preserving the seasonal tint of each crown.
+          // The paint's species pigments and local field tone; the draw adds the season (larch gold, autumn hues, leaf fall).
           const tint = u8(Math.imul(h2, 0x9e3779b9) >>> 0, 0),
             tone = (0.86 + 0.28 * tint) * (1 + 0.34 * (centre.tone - 0.5));
           const pigment = isNeedle ? conifer : broadleaf;
           let c: [number, number, number] = riparian ? [pigment[0] * 1.06, pigment[1] * 1.08, pigment[2] * 0.96] : [pigment[0], pigment[1], pigment[2]];
           c = [c[0] * tone, c[1] * tone, c[2] * tone];
-          if (larch && inputs.renderV2 > 0) {
-            // Larches: gold in autumn, bare in winter, as their painted crowns.
-            const t = 0.85 * sx,
-              gold = 0.9 + 0.2 * tint;
-            c = [mix(c[0], 0.7 * gold, t), mix(c[1], 0.52 * gold, t), mix(c[2], 0.17 * gold, t)];
-            c = [mix(c[0], 0.31 * (0.85 + 0.3 * tint), 1 - leaf), mix(c[1], 0.27 * (0.85 + 0.3 * tint), 1 - leaf), mix(c[2], 0.23 * (0.85 + 0.3 * tint), 1 - leaf)];
-          }
-          if (!isNeedle && inputs.renderV2 > 0) {
-            const fall = sx * temperate;
-            if (fall > 0) {
-              const pick = (tint * 5.31) % 1,
-                late = (tint * 3.77) % 1;
-              const hue = pick < 0.38 ? [0.86, 0.46, 0.07] : pick < 0.56 ? [0.64, 0.18, 0.07] : pick < 0.86 ? [0.86, 0.66, 0.1] : [0.3, 0.4, 0.12];
-              const lift = pick < 0.38 ? 1.35 : pick < 0.56 ? 1.08 : pick < 0.86 ? 1.4 : 1;
-              const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2],
-                hueLum = 0.2126 * hue[0] + 0.7152 * hue[1] + 0.0722 * hue[2];
-              const t = fall * (pick < 0.86 ? 0.92 : 0.4) * (0.75 + 0.25 * late);
-              c = [mix(c[0], (hue[0] * lum * lift) / hueLum, t), mix(c[1], (hue[1] * lum * lift) / hueLum, t), mix(c[2], (hue[2] * lum * lift) / hueLum, t)];
-            }
-            const bare = [0.31 * (0.85 + 0.3 * tint), 0.27 * (0.85 + 0.3 * tint), 0.23 * (0.85 + 0.3 * tint)];
-            c = [mix(c[0], bare[0], 1 - leaf), mix(c[1], bare[1], 1 - leaf), mix(c[2], bare[2], 1 - leaf)];
-          }
+          const flags = isNeedle ? TREE_NEEDLE | (larch ? TREE_LEAFLESS | TREE_LARCH : 0) : TREE_LEAFLESS | (v2 ? TREE_DECIDUOUS : 0);
           // Same centre and radius as the painted crown it stands on. Height at the biome's real size next to the buildings
           // (3 m storeys): the stand top height saturates smoothly below the biome cap, then each tree takes its class
           // share of it, so the stand structure survives the cap; a giant's height comes from its class, not the field.
@@ -881,7 +936,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const cellId = (i & 255) | ((j & 255) << 8) | (level << 16);
           if (distributed && inputs.emittedId) blockIds.push(h2, cellId);
           else inputs.emittedId?.(h2, cellId);
-          emit(cx, cy, z, width, tree, crown, form.shape, tint * 6.2831853, c[0], c[1], c[2], ((!isNeedle || larch) && leaf < 0.5 ? 1 : 0) + snowLoad(isNeedle, z));
+          emit(cx, cy, z, width, tree, crown, form.shape, tint * 6.2831853, c[0], c[1], c[2], flags);
           if (!distributed && count >= cap) return out.slice(0, count);
         }
     }

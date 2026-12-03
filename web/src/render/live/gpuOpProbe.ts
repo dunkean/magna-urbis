@@ -3,21 +3,27 @@
 import { replayOpProbe } from '../gpu/replay';
 import { gpuContext } from '../gpu/context';
 import type { DisplayList } from '../gpu/contract';
+import { vectorDrawTiming } from '../style/trace';
 
 type Op = DisplayList['ops'][number];
 export interface OpGpuTotals {
   frames: number;
   /** key -> [summed ms, ops] */
   ops: Record<string, [number, number]>;
+  /** Semantic drawing section -> GPU ms, submission ms, measured ops. */
+  features?: Record<string, [number, number, number]>;
 }
 
-export function installOpProbe(gl: WebGL2RenderingContext, totals: OpGpuTotals): { frame(moving: boolean): void; layer(name: string): void } {
-  const extension = gpuContext(gl).timer.extension;
-  const pending: { query: WebGLQuery; key: string }[] = [];
+export function installOpProbe(gl: WebGL2RenderingContext, totals: OpGpuTotals) {
+  const clock = gpuContext(gl).timer;
+  const names = new WeakMap<Op, string>();
+  let started = 0;
+  const pending: { query: WebGLQuery; key: string; feature: string; cpu: number; epoch: number; series: OpGpuTotals['ops'] }[] = [];
   const free: WebGLQuery[] = [];
   let layer = '',
     moving = false,
-    open = false;
+    epoch = 0,
+    open: 'native' | 'op' | undefined;
   const describe = (op: Op): string => {
     if (op.type === 'sprites') return 'sprites';
     if (op.type === 'clear') return 'clear';
@@ -26,36 +32,109 @@ export function installOpProbe(gl: WebGL2RenderingContext, totals: OpGpuTotals):
     return `${op.type} ${paint}${composite}${op.clip ? ' clipped' : ''}`;
   };
   const poll = (): void => {
-    while (pending.length && gl.getQueryParameter(pending[0].query, gl.QUERY_RESULT_AVAILABLE)) {
-      const { query, key } = pending.shift()!;
+    let ready = 0;
+    for (const sample of pending) {
+      if (!gl.getQueryParameter(sample.query, gl.QUERY_RESULT_AVAILABLE)) break;
+      ready++;
+    }
+    epoch = clock.current();
+    let consumed = 0;
+    for (const sample of pending) {
+      const { query, key, feature, cpu } = sample;
+      if (sample.epoch !== epoch) {
+        gl.deleteQuery(query);
+        consumed++;
+        continue;
+      }
+      if (consumed >= ready) break;
+      consumed++;
+      free.push(query);
+      if (sample.series !== totals.ops) continue;
       const ms = Number(gl.getQueryParameter(query, gl.QUERY_RESULT)) / 1e6;
+      if (!Number.isFinite(ms) || ms < 0) continue;
       const entry = (totals.ops[key] ??= [0, 0]);
       entry[0] += ms;
       entry[1]++;
-      free.push(query);
+      const grouped = ((totals.features ??= {})[feature] ??= [0, 0, 0]);
+      grouped[0] += ms;
+      grouped[1] += cpu;
+      grouped[2]++;
     }
+    if (consumed) pending.splice(0, consumed);
   };
-  replayOpProbe.begin = op => {
-    if (!extension || !moving || open || pending.length > 4096) return;
+  replayOpProbe.tagList = list => {
+    let feature = '',
+      last = 0;
+    for (const mark of list.marks ?? []) {
+      if (!mark.name.startsWith('feature/')) continue;
+      if (feature) for (let i = last; i < mark.at; i++) names.set(list.ops[i], feature);
+      last = mark.at;
+      feature = mark.name.slice(8);
+    }
+    if (feature) for (let i = last; i < list.ops.length; i++) names.set(list.ops[i], feature);
+  };
+  const begin = (owner: 'op' | 'native', key: string, feature: string): boolean => {
+    const extension = clock.extension;
+    if (!extension || !moving || open || pending.length > 4096) return false;
     const query = free.pop() ?? gl.createQuery();
-    if (!query) return;
+    if (!query) return false;
     gl.beginQuery(extension.TIME_ELAPSED_EXT, query);
-    pending.push({ query, key: `${layer}: ${describe(op)}` });
-    open = true;
+    pending.push({ query, key, feature, cpu: 0, epoch, series: totals.ops });
+    started = performance.now();
+    open = owner;
+    return true;
   };
-  replayOpProbe.end = () => {
-    if (!open) return;
-    gl.endQuery(extension!.TIME_ELAPSED_EXT);
-    open = false;
+  const end = (owner: 'op' | 'native'): void => {
+    if (open !== owner) return;
+    pending[pending.length - 1].cpu = performance.now() - started;
+    gl.endQuery(clock.extension!.TIME_ELAPSED_EXT);
+    open = undefined;
   };
+  replayOpProbe.begin = op => begin('op', `${layer}: ${describe(op)}`, op.type === 'stroke' && op.contourLine ? 'Contours' : (names.get(op) ?? layer));
+  replayOpProbe.end = () => end('op');
+  vectorDrawTiming.begin = (context, feature) => context === gl && begin('native', `${layer}: ${feature}`, feature);
+  vectorDrawTiming.end = () => end('native');
+  const ownedHook = replayOpProbe.begin;
   return {
-    frame(isMoving) {
+    frame(isMoving: boolean) {
       poll();
       moving = isMoving;
       if (moving) totals.frames++;
     },
-    layer(name) {
+    layer(name: string) {
       layer = name;
+    },
+    group(section: string) {
+      return begin('native', `${layer}: ${section}`, `${layer} ${section}`);
+    },
+    endGroup() {
+      end('native');
+    },
+    endLayer() {
+      if (open) end(open);
+    },
+    endFrame() {
+      if (open) end(open);
+      moving = false;
+    },
+    contextLost() {
+      pending.length = free.length = 0;
+      open = undefined;
+      moving = false;
+    },
+    dispose() {
+      if (!gl.isContextLost()) {
+        if (open) end(open);
+        for (const { query } of pending) gl.deleteQuery(query);
+        for (const query of free) gl.deleteQuery(query);
+      }
+      if (replayOpProbe.begin === ownedHook) {
+        delete replayOpProbe.tagList;
+        delete replayOpProbe.begin;
+        delete replayOpProbe.end;
+        delete vectorDrawTiming.begin;
+        delete vectorDrawTiming.end;
+      }
     },
   };
 }

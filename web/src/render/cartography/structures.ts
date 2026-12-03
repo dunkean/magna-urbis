@@ -4,7 +4,7 @@
  * clip that drawVector opened before the land use.
  * Reads: world, scene, palette, the cave rock image.
  */
-import { setMapInk, type MapInk } from '../gpu/recorder';
+import { RecordingContext, profileVectorFeature, setMapInk, type MapInk } from '../gpu/recorder';
 import { cavernWallFill, CAVERN_RIM } from '../caverns';
 import { drawCaveTunnels } from '../caveTunnels';
 import { bridgeShapes, isKinded, type BridgeShapes } from '../townbridges';
@@ -34,6 +34,7 @@ export function paintStructures(c: CartographyContext, f: VectorFrame): void {
   }
 
   // 6. bridges
+  profileVectorFeature(ctx, 'Bridges');
   if (c.world.bridges?.length) drawBridges(ctx, c.world, c.ink, rect, sc);
   // site marker (placeholder until an urban layer exists)
   if (!c.world.urban && c.world.site && deps.urbanPlan?.() !== false) drawSiteMarker(ctx, c.world, c.ink('ink'), sc, false);
@@ -108,19 +109,22 @@ function drawTownBridge(ctx: CanvasRenderingContext2D, sh: BridgeShapes, ink: Ca
     ctx.fill();
     ctx.globalAlpha = 1;
   }
-  if (sh.seams && sc > 2) {
+  if (sh.seams && (sc > 2 || ctx instanceof RecordingContext)) {
     poly(sh.seams.pts);
     setMapInk(ctx, 'strokeStyle', ink('bridgeInk'));
     ctx.globalAlpha = 0.3;
     ctx.lineWidth = sh.seams.w;
-    ctx.stroke();
+    const width = sh.seams.w;
+    if (ctx instanceof RecordingContext) ctx.stroke(undefined, scale => (scale > 2 ? width * scale : 0));
+    else ctx.stroke();
     ctx.globalAlpha = 1;
   }
   setMapInk(ctx, 'strokeStyle', ink('bridgeInk'));
   for (const l of sh.lines) {
     poly(l.pts);
     ctx.lineWidth = Math.max(l.w, 0.8 / sc);
-    ctx.stroke();
+    if (ctx instanceof RecordingContext) ctx.stroke(undefined, scale => Math.max(l.w * scale, 0.8));
+    else ctx.stroke();
   }
   if (sh.stones.length) {
     setMapInk(ctx, 'fillStyle', ink('bridgeDeck'));
@@ -157,6 +161,25 @@ function drawBridges(ctx: CanvasRenderingContext2D, world: World, ink: Cartograp
       ay = b.a.y - ty * pad,
       bx = b.b.x + tx * pad,
       by = b.b.y + ty * pad;
+    if (ctx instanceof RecordingContext) {
+      // Both rails and the deck keep their screen-width floors when this world recording is reprojected.
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      setMapInk(ctx, 'strokeStyle', ink('bridgeInk'));
+      ctx.stroke(undefined, scale => {
+        const { deck, rail } = regionalBridgeSurface(b.width, scale);
+        return (deck + rail) * scale;
+      });
+      setMapInk(ctx, 'strokeStyle', ink('bridgeDeck'));
+      ctx.stroke(undefined, scale => {
+        const { deck, rail } = regionalBridgeSurface(b.width, scale);
+        return (deck - rail) * scale;
+      });
+      ctx.lineCap = 'round';
+      continue;
+    }
     ctx.beginPath();
     ctx.moveTo(ax + nx * h, ay + ny * h);
     ctx.lineTo(bx + nx * h, by + ny * h);

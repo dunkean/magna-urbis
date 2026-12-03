@@ -72,5 +72,15 @@ export function planRoofColor(b: CityBuilding, roofs: CityRoofs, k: number, pale
   const light = Math.max(cityPaletteLook(palette).roofShadeFloor ?? -Infinity, panLight * roofRelief(palette, roofs.flat?.[k] === 2) * relief);
   const color = planShade(custom ?? planBuildingColors(b, palette, roofs.cover[k], roofs.wall?.[k], roofs.tone[k]).roof, light);
   const snow = snowShare * mapGroundSnow(b.snowAltitude ?? b.building.ground_z_m);
-  return snow > 0 ? hex(snowRoofTint([1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255) as PaletteRgb, snow, light)) : color;
+  return snow > 0 ? hex(snowRoofTint([1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255) as PaletteRgb, snow, light, roofSnowGrade(palette))) : color;
+}
+
+// snowRoofTint's sunlit snow, which a palette's own roof snow replaces.
+const SATELLITE_SNOW: PaletteRgb = [0.955, 0.965, 0.97];
+/** The snow grade of a town palette: painted and parchment towns take their ground's softened snow (CityPaletteLook.roofSnow),
+ * keeping snowRoofTint's sunlit-to-shaded ratio, instead of Satellite's bright blue-white. Pass it as snowRoofTint's `grade`
+ * wherever roofs are snowed (plan and 3D). */
+export function roofSnowGrade(palette: CityPalette | undefined): ((snow: PaletteRgb) => PaletteRgb) | undefined {
+  const own = cityPaletteLook(palette).roofSnow;
+  return own && (snow => snow.map((v, i) => (v * own[i]) / SATELLITE_SNOW[i]) as PaletteRgb);
 }

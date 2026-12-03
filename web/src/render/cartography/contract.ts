@@ -51,6 +51,9 @@ export interface CanvasRendererDeps {
    * palette object, painted with the scene, paths and marks of the same renderer. Absent: the biome palette of the
    * style given to createCanvasRenderer. */
   palette?: () => Palette;
+  /** Physical town-street coverage at the approaches, excluded from the regional wash. */
+  outsideTownStreets?(path: new () => Path2D): Path2D | undefined;
+  townRoadTone?(): import('../groundBlend').BlendTone | undefined;
   regionalRoadsOnGround?: () => boolean;
   roadLook?: RoadLook;
   /** Look, emphasis and ambience of the roads, read per frame so a new emphasis repaints without a rebuild. */
@@ -96,6 +99,8 @@ export interface CanvasRendererDeps {
   semantic?: {
     /** World ink drawn between the retained area prefix and semantic suffix, independently of band recordings. */
     createInk?(gl: WebGL2RenderingContext): OverlayInk | undefined;
+    /** Changes to water or other features embedded in the retained overlay while a gesture is in progress. */
+    embeddedRevision?(): number;
     key(): string;
     /** `key` without the products made per view (contour paths from the worker, the water raster of the view): a rectangle drawn with all of them in hand stays valid while only those move. The live overlay keys its regions on it (cartography/liveHost.ts). */
     look(): string;

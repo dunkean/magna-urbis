@@ -1,4 +1,5 @@
 /** Retained water geometry, diagnostics and town water crossings. */
+import { profileVectorFeature } from '../../render/gpu/recorder';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
 import { terrainLandClip } from '../../../../rust/bridge/terrainCoast';
@@ -8,19 +9,21 @@ import type { RecPath2D } from '../../render/gpu/path';
 import { paintedSeaReplay } from '../../render/paintedSea';
 import { ambienceLook } from '../../render/style/ambience';
 import { cityWaterCutsLand } from '../../render/cityEnvironment';
+import { isLiveMapRecording } from '../../render/cartography/mapRecording';
 import { retainedDecorOf } from '../decorTerrain';
 import { decorWaterSvg } from '../../ui/decorWater';
 import { terrainStyle } from '../../render/terrainStyle';
 import { displayTerrainSettings } from '../displayBiome';
 import { drawnWaterKey } from '../../render/waterRegime';
-import { vectorWaterSvg, vectorOverlaySvg, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
-import { renderHydrology } from '../../../../rust/bridge/hydrologyRender';
+import { vectorWaterSvg, vectorOverlaySvg, riverSegments, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
+import { hydrologySegments, renderHydrology } from '../../../../rust/bridge/hydrologyRender';
 import type { HydrologyOverlay } from '../../../../rust/bridge/hydrology';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { isResourceDiagnostic } from '../../render/displayDiagnostics';
 import { resourceOverlayBody } from '../resourceLayer';
 import { nativeCitiesOf } from '../nativeProducts';
 import { MoatEnvelopes, moatEnvelopeKey } from '../../render/moatEnvelope';
+import { projectedRiverSegments } from './materialInputs';
 import type { DisplayParts, Water } from './contract';
 import type { MapState } from './mapState';
 
@@ -30,6 +33,10 @@ export class WaterProducts implements Water {
   private inkKey = '';
   private readonly paths = new WeakMap<TerrainData, Map<string, RecPath2D>>();
   private vectorsDirty = false;
+  private passGeneration = 0;
+  private inkGeneration = 0;
+  private streetMask?: { source: object; key: string; network?: object; segments?: Float32Array };
+  streetWater?: Float32Array;
   ink?: WaterInk;
   revision = 0;
 
@@ -57,8 +64,9 @@ export class WaterProducts implements Water {
   regime = '';
   /** Retain the water and hydrology shapes in world coordinates. */
   async waterPass(): Promise<void> {
+    const generation = ++this.passGeneration;
+    ++this.inkGeneration;
     performance.mark('mu:water-2d-requested');
-    this.cityWater = undefined;
     const t = this.map.native!,
       r = this.map.resolved!,
       style = r.ground.style,
@@ -71,8 +79,12 @@ export class WaterProducts implements Water {
     // The next compositor frame that draws this water marks `mu:water-2d-shown`.
     this.waterShownDue = visible && !!(t.water || t.hydrology || retainedDecorOf(this.map.world!.terrain));
     const materialWater = this.parts.ground.ownsMaterialWater;
-    if (materialWater) this.cityWater = this.parts.ground.materialRivers;
+    const cityWater = materialWater ? this.parts.ground.materialRivers : undefined;
     const decor = retainedDecorOf(this.map.world!.terrain);
+    const cities = !materialWater && visible ? nativeCitiesOf(this.map.world!) : [];
+    const layouts = cities.flatMap(city => city.layouts);
+    const moats = new MoatEnvelopes(layouts);
+    const display: WaterDisplay = { ...water, style: ink ? r.palette.mapStyle : 'render3d', cut: moats.empty ? undefined : points => moats.courseCut(points), cutKey: moats.empty ? undefined : cities.map(city => moatEnvelopeKey(city.layouts)).join('|') };
     let svg = decor && visible && !materialWater ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     const ownership = styleStack(r)?.passes.find(pass => pass.id === 'water')?.inputs;
     if (this.parts.ground.ownsMaterialGround && ownership?.sea && visible && t.globalMinHeight < 0 && !isUnderdarkBiome(this.map.world!.options.biome)) {
@@ -87,9 +99,7 @@ export class WaterProducts implements Water {
     }
     if (t.water && visible) {
       if (!materialWater) {
-        const cities = nativeCitiesOf(this.map.world!);
-        const moats = new MoatEnvelopes(cities.flatMap(city => city.layouts));
-        svg += vectorWaterSvg(t.water, { ...water, style: ink ? r.palette.mapStyle : 'render3d', cut: moats.empty ? undefined : points => moats.courseCut(points), cutKey: moats.empty ? undefined : cities.map(city => moatEnvelopeKey(city.layouts)).join('|') }, !ink);
+        svg += vectorWaterSvg(t.water, display, !ink);
       }
       if (water.overlay !== 'none') svg += vectorOverlaySvg(t.water, water.overlay, t.conditioning?.delta ? { values: t.conditioning.delta, n: t.conditioning.n } : undefined);
     }
@@ -100,10 +110,26 @@ export class WaterProducts implements Water {
     }
     if (isResourceDiagnostic(r.diagnostic)) {
       const resources = await resourceOverlayBody(this.map.world!, r, this.map.resourceSource);
+      if (generation !== this.passGeneration) return;
       svg += resources.svg;
       if (resources.error) this.map.stats.resourcesError = resources.error;
       else delete this.map.stats.resourcesError;
     }
+    let streetWater = cityWater;
+    if (!materialWater && visible) {
+      const saved = this.map.world!.terrain.rivers;
+      const source = t.water ?? t.hydrology ?? saved;
+      const key = JSON.stringify([display.style, display.riverMode, display.riverArea, display.showLakes, display.showOxbows, display.cutKey, this.regime, t.water?.widthScale ?? t.water?.rivers?.widthScale]);
+      const cached = this.streetMask;
+      if (cached?.source === source && cached.key === key && cached.network === t.water?.rivers) streetWater = cached.segments;
+      else {
+        const segments = t.water ? riverSegments(t.water, display) : t.hydrology ? hydrologySegments(t.hydrology, '#285e62') : projectedRiverSegments(saved, moats);
+        streetWater = segments.length ? segments : undefined;
+        this.streetMask = { source, key, network: t.water?.rivers, segments: streetWater };
+      }
+    }
+    this.cityWater = cityWater;
+    this.streetWater = streetWater;
     this.waterSvg = svg;
     this.vectorsDirty = true;
   }
@@ -131,9 +157,12 @@ export class WaterProducts implements Water {
   }
   /** Retain the last installed ink when an appearance pass fails. */
   rollback(): void {
+    ++this.passGeneration;
+    ++this.inkGeneration;
     this.vectorsDirty = false;
   }
   private async refreshVectors(): Promise<void> {
+    const generation = ++this.inkGeneration;
     this.vectorsDirty = false;
     const r = this.map.resolved!;
     const night = ambienceLook(r.composition.ambience).moonlight && r.composition.networks.water.look === 'natural';
@@ -143,6 +172,7 @@ export class WaterProducts implements Water {
     let paths = this.paths.get(terrain);
     if (!paths) this.paths.set(terrain, (paths = new Map()));
     const [water, frame] = await Promise.all([compileWaterInk(this.waterSvg, night, paths), compileWaterInk(this.frameSvg, false, paths)]);
+    if (generation !== this.inkGeneration) return;
     this.ink =
       water || frame
         ? {
@@ -153,6 +183,7 @@ export class WaterProducts implements Water {
           }
         : undefined;
     this.waterInk = water;
+    this.frameInk = frame;
     this.inkKey = key;
     this.revision++;
   }
@@ -163,10 +194,18 @@ export class WaterProducts implements Water {
     return !!r && cityWaterCutsLand(r);
   }
   private waterInk?: WaterInk;
-  cutWater(ctx: CanvasRenderingContext2D, scale: number): void {
-    if (!this.waterAboveLand() || !this.waterInk) return;
+  private frameInk?: WaterInk;
+  /** Ink lakes and rivers belong between land use and roads. Record them there once, together with the
+   * overlay they replace. Material water and the map frame retain their independent pass. */
+  get standaloneInk(): WaterInk | undefined {
+    return this.waterAboveLand() ? this.frameInk : this.ink;
+  }
+  paintAboveLand(ctx: CanvasRenderingContext2D, scale: number): void {
+    if (!this.waterAboveLand() || !this.waterInk || this.map.exportLayers.water === false) return;
+    profileVectorFeature(ctx, 'Water');
     ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
+    // Export has a water layer underneath. The live overlay owns its paper water, even if a separate contour raster could not be allocated.
+    ctx.globalCompositeOperation = isLiveMapRecording(ctx) ? 'source-over' : 'destination-out';
     this.waterInk.paint(ctx, scale);
     ctx.restore();
   }

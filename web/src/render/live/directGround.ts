@@ -1,7 +1,7 @@
 /**
- * The paper looks without the tile baker: Topographic, Atlas, White, Minimal, Cadastre, Parchment, Illuminated, the
- * elevation sheets and every other paper recipe without scalloped marks. A flat recipe (one colour: Topographic and
- * Minimal on their default settings) is a scissored clear. Otherwise one full-screen pass evaluates the paper
+ * The paper looks without the tile baker: Topographic, Atlas, Minimal, Cadastre, Parchment, Illuminated, the
+ * elevation sheets and every other paper recipe without scalloped marks. A flat recipe (one colour) is a scissored
+ * clear. Otherwise one full-screen pass evaluates the paper
  * family's own modules (paperGround: ramp, relief, grain, hatch, coast, wood wash; paperMarks: plain wood marks under
  * 4 m per pixel; paperFinish: cavern ink, coast blend) at each pixel of the frame from the world grids, and lights the
  * result as the baked tiles are lit (materialLight.ts, unlit and hillshade modes).
@@ -108,7 +108,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   let shownFlat: readonly number[] | undefined;
 
   /** The revision and its direct context, when the current look is one the direct pass draws; `flat` is the albedo
-   * of a flat recipe (a paper look without ramp, relief, grain or symbols: Topographic, Minimal), one colour. */
+   * of a flat recipe (a paper look without ramp, relief, grain or symbols), one colour. */
   function current(): { revision: number; context: AnyGroundBakeContext; flat?: readonly number[] } | undefined {
     const renderer = options.renderer(),
       bake = renderer?.groundBake();
@@ -381,6 +381,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     tilts: true,
     covers: tilted => (tilted ? baked.covers(true) : !!current()?.flat || drawable() || standIn() || baked.covers(false)),
     eraseTownCanopy: (viewport, town, width, height) => baked.eraseTownCanopy(viewport, town, width, height),
+    yieldTopView: () => baked.yieldTopView(),
     materialLight: () => baked.materialLight?.(),
 
     ready(frame) {
@@ -398,6 +399,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       const started = performance.now();
       // The baked layer works for what it draws: tilted frames, and the looks the direct pass cannot draw.
       const direct = frame?.camera.tilted ? false : !!current();
+      if (direct) baked.yieldTopView();
       const pending = direct ? work(budgetMs, frame) : bakedWork(budgetMs, frame);
       // Under a direct look at rest, the rest of the slice goes to the baker without a frame: it warms the default
       // family (the first switch to Satellite), bakes this look's root and prepares the relief (the first tilt), and
@@ -407,6 +409,8 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
         if (left > 1) bakedWork(left, undefined);
       }
       stats.pending = Number(direct && pending);
+      // The ground's memory includes what the baked layer holds for a tilt.
+      stats.bytes = baked.stats?.().bytes ?? 0;
       return pending;
     },
 

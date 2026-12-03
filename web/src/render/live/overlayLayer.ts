@@ -25,8 +25,11 @@ export interface OverlayHost {
 interface Drawing {
   whole: DisplayList;
   above: DisplayList;
+  over?: DisplayList;
   below?: DisplayList;
   isolated: boolean;
+  multiplyGroup: boolean;
+  directInk: boolean;
   paint: readonly unknown[];
 }
 
@@ -39,6 +42,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   let shown: Drawing | undefined,
     shownKey: string | undefined,
     shownLight = false,
+    checkLook = false,
     shownContent = -1,
     pending: Generator<GeometryPreparationStep, Drawing | undefined> | undefined,
     pendingKey: string | undefined,
@@ -65,11 +69,21 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       stats.recordMs = Math.max(stats.recordMs, list.stats.recordMs);
     }
     const split = host.ink ? markIndex(list, CRISP_MARK) : 0;
-    const [below, above] = split > 0 ? splitList(list, split) : [undefined, list];
-    const isolated = list.ops.some(op => op.type === 'clear' || op.composite !== 'source-over');
+    let lastComposite = -1;
+    for (let i = 0; i < list.ops.length; i++) {
+      const op = list.ops[i];
+      if (op.type === 'clear' || op.composite !== 'source-over') lastComposite = i;
+    }
+    const isolated = lastComposite >= 0;
+    // Only the prefix through the last erase or blend needs a private destination. Source-over
+    // roads, walls and bridges go directly to the scene at its sample density.
+    const end = Math.max(split, lastComposite + 1);
+    const [whole, over] = isolated && end < list.ops.length ? splitList(list, end) : [list, undefined];
+    const [below, above] = split > 0 ? splitList(whole, split) : [undefined, whole];
     const paint = host.drapeInputs(light);
     yield* raster.prepareSteps(list, host.invalidate);
-    return { whole: list, above, below, isolated, paint };
+    const multiplyGroup = isolated && whole.ops.every(op => op.type !== 'clear' && (op.composite === 'source-over' || op.composite === 'multiply'));
+    return { whole, above, below, over, isolated, multiplyGroup, directInk: isolated && lastComposite < split, paint };
   };
 
   const cancel = (): void => {
@@ -92,7 +106,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   const addStats = (part: LiveLayerStats): void => {
     for (const key of ['drawCalls', 'triangles', 'ms', 'clips', 'ops', 'fanTriangles', 'solidTriangles', 'strokeTriangles', 'spriteTriangles', 'late']) stats[key] += part[key] ?? 0;
   };
-  const draw = (frame: InkFrame): void => {
+  const draw = (frame: InkFrame, pass: 'group' | 'over' | 'drape', multiplyGroup = false): void => {
     const [sx, sy, tx, ty] = frame.worldToPixel;
     post[0] = sx;
     post[3] = sy;
@@ -102,23 +116,34 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     scissor[1] = ty;
     scissor[2] = sx * host.size + tx;
     scissor[3] = sy * host.size + ty;
-    resetStats();
+    if (pass !== 'over') resetStats();
     const replay = (list: DisplayList): void => {
       if (!list.ops.length) return;
       const part = (parts[0] ??= { list, post, scissor });
       part.list = list;
       part.dpr = frame.dpr;
-      raster.replayLive(parts, frame.target, frame.width, frame.height);
+      raster.replayLive(parts, frame.target, frame.width, frame.height, multiplyGroup);
       const { fan, solid, stroke, sprite, late } = raster.liveTally();
       const { drawCalls, triangles, ms, ops, clips } = raster.lastStats();
       addStats({ drawCalls, triangles, ms, ops, clips, fanTriangles: fan, solidTriangles: solid, strokeTriangles: stroke, spriteTriangles: sprite, late });
     };
-    if (host.ink?.visible()) {
+    if (pass === 'over') {
+      const before = stats.late;
+      if (shown?.directInk && host.ink?.visible()) {
+        host.ink.draw(frame);
+        addStats(host.ink.stats());
+      }
+      if (shown?.over) replay(shown.over);
+      stats.lateTotal += stats.late - before;
+      return;
+    }
+    if (host.ink?.visible() && !(pass === 'group' && shown?.directInk)) {
       if (shown?.below) replay(shown.below);
-      host.ink.draw(frame);
+      host.ink.draw(pass === 'drape' ? { ...frame, drapeTile: true } : frame);
       addStats(host.ink.stats());
       if (shown) replay(shown.above);
     } else if (shown) replay(shown.whole);
+    if (pass === 'drape' && shown?.over) replay(shown.over);
     stats.lateTotal += stats.late;
   };
   /** One presentation error keeps `shown` on screen and prepares the drawing again; only an error that survives
@@ -151,36 +176,47 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     name: 'overlay',
     isolated: true,
     requiresIsolation: () => !!shown?.isolated,
+    multiplyGroup: () => !!shown?.multiplyGroup,
     failure,
     ready: drawable,
-    contributes: () => !!(shown?.whole.ops.length || host.ink?.visible()),
+    contributes: () => !!(shown?.whole.ops.length || shown?.over?.ops.length || host.ink?.visible()),
     submittedWork: () => inkSubmitted || vectorSubmission(gl) !== beforeWork,
     drape: {
       key: () => {
         if (failed && !shown) throw failed;
         if (!host.active()) return ['overlay'];
-        if (shown && host.ink?.ready() !== false) return ['overlay', ...shown.paint, host.ink?.content()];
+        if (shown && (host.ink?.presentable?.() ?? host.ink?.ready()) !== false) return ['overlay', ...shown.paint, host.ink?.content(), host.ink?.revision()];
       },
       revision: () => drapeRevision.value(),
       contentChanges: since => drapeRevision.changesSince(since),
       ready: () => {
         const error = failure();
         if (error) throw error;
-        return !host.active() || (!!shown && shownKey === host.key(shownLight) && shownContent === host.contentRevision() && (!host.ink || host.ink.ready()));
+        return !host.active() || (!!shown && shownKey === host.key(shownLight) && shownContent === host.contentRevision() && (!host.ink || (host.ink.presentable?.() ?? host.ink.ready())));
       },
       paint(tile) {
         if (!drawable()) return;
         const target = tile.group();
         const { rect, pixels, scale } = tile,
           s = pixels / (rect.maxX - rect.minX);
-        draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale });
+        draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale }, 'drape');
         tile.putGroup(1);
       },
     },
-    draw(frame) {
+    draw(frame, multiplyGroup) {
       try {
-        draw(frame);
+        draw(frame, 'group', multiplyGroup);
         if (!retrying) presentRetries = 0;
+      } catch (error) {
+        presentFailed(error);
+      } finally {
+        resetLiveState(gl, frame.target, frame.width, frame.height);
+      }
+    },
+    drawOver(frame) {
+      if (!shown?.over && !shown?.directInk) return;
+      try {
+        draw(frame, 'over');
       } catch (error) {
         presentFailed(error);
       } finally {
@@ -191,9 +227,6 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       beforeWork = vectorSubmission(gl);
       inkSubmitted = false;
       if (!frame || failed?.stage === 'present' || raster.lost || !host.active()) return false;
-      // The drawing already covers the world. Even an outstanding content update waits for the end of a gesture; a
-      // first drawing (nothing shown yet) prepares in the moving slices too.
-      if (frame.moving && shown) return !!pending || (host.ink !== undefined && !host.ink.ready());
       const deadline = host.now() + budget;
       let key: string | undefined,
         content = -1,
@@ -202,12 +235,14 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         const inkBefore = host.ink?.revision();
         inkWork = host.ink?.work(budget * 0.5, frame) ?? false;
         if (inkBefore !== host.ink?.revision()) {
-          drapeRevision.bump();
+          drapeRevision.bump(host.ink?.changes?.());
           host.invalidate();
         }
         const light = frame.quality === 'light' && !frame.camera.tilted;
-        key = host.key(light);
         content = host.contentRevision();
+        if (frame.moving && shownKey !== undefined && !pending && !checkLook && content === shownContent && light === shownLight) return inkWork;
+        key = host.key(light);
+        checkLook = false;
         if (failed && failedKey === key && failed.revision === content) return inkWork;
         failed = undefined;
         if (shownKey === key && shownContent === content) {
@@ -247,13 +282,15 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         return inkWork;
       } finally {
         inkSubmitted = host.ink?.submittedWork?.() ?? false;
-        stats.pending = pending || !shown ? 1 : 0;
+        stats.pending = pending || !shown || inkWork ? 1 : 0;
+        stats.contourRevision = host.ink?.revision() ?? 0;
         stats.bytes = raster.bytes() + (host.ink?.stats().bytes ?? 0);
         if (vectorSubmission(gl) !== beforeWork) resetLiveState(gl, frame.target, frame.width, frame.height);
       }
     },
     invalidate,
     lookChanged() {
+      checkLook = true;
       failed = undefined;
       presentRetries = 0;
       retrying = false;

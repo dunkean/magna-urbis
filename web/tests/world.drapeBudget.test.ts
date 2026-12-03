@@ -60,6 +60,8 @@ describe('budget of the map drape', () => {
     expect(drapeLevels(1000, 100, MAP, TILE, 16)).toBeGreaterThan(patchLevels(256));
     expect(drapeFootprintDepth(100, 100)).toBe(100);
     expect(drapeFootprintDepth(400, 100)).toBe(800);
+    // A cliff faces the eye: no grazing loss, and its stretched texels refine by a tier.
+    expect(drapeFootprintDepth(400, 100, 2)).toBe(200);
   });
   it('holds every tile a 1600 x 1000 tilted view asks for, up to the steepest tilt', () => {
     const pitches = [20, 40, 55, 62, 70];

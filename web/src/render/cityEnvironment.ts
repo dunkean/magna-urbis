@@ -1,4 +1,4 @@
-import { GROUND_STYLES, STYLE_SPECS } from './style';
+import { GROUND_STYLES, mapDrawing, STYLE_SPECS } from './style';
 import { NEAR_SCALE, TEXTURE_SCALE } from './lod';
 /** Physical and display inputs for town rendering. */
 import type { ResolvedAppearance } from './appearanceRecipe';
@@ -57,6 +57,7 @@ const atlasPlate = (r: ResolvedAppearance): boolean => !!STYLE_SPECS[r.compositi
 /** V2's vector overlay ownership: full material/Illustrated grounds paint their farmland; light grounds need
  * flat polygons here because their shader has neither occupation nor procedural crowns. Exports resolve full. */
 export function cityOverlayLandKinds(r: ResolvedAppearance): true | ((kind: LandKind) => boolean) {
+  if (mapDrawing({ name: r.ground.style }).flatLanduse) return true;
   if (r.quality === 'light' && !r.ground.traits.fantasy && !r.ground.traits.satelliteVariant) return true;
   const symbols = r.composition.vegetation.cartographic;
   // An atlas plate is physical geography: the hypsometric tints and relief are the map. Woods stay as a faint wash

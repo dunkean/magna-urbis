@@ -4,8 +4,23 @@ import { createContourInk, type ContourInkSource } from '../src/render/live/cont
 import { cityContourPaths, cityContourPathsPending } from '../src/render/cityContours';
 import { effectiveTerrainSettings } from '../src/v2/terrainSettings';
 import type { MapState } from '../src/v2/display/mapState';
+import { prepareContourTiles } from '../src/render/cartography/contourTiles';
+import { strokeSegments } from '../src/render/gpu/tessellate';
 
 vi.mock('../src/render/live/contourInk', () => ({ createContourInk: vi.fn() }));
+
+it('splits a map-spanning isoline into bounded uploads with identical normals at a mixed-detail tile seam', () => {
+  const transfer: Transferable[] = [];
+  const tiles = prepareContourTiles({ thin: 'M1,3L30,3L38,3L40,4L40.4,4.4L42,6L157,6', index: '' }, 160, 8, transfer).thin;
+  expect(tiles.length).toBe(16);
+  expect(tiles.every(t => t.maxX - t.minX <= 10 && t.full.points.length / 2 <= 4096)).toBe(true);
+  expect(new Set(transfer).size).toBe(transfer.length);
+  const options = { width: 1, cap: 'butt' as const, join: 'round' as const, miterLimit: 2, contourLine: true as const };
+  const left = strokeSegments(tiles[3].far!, options, false).segments;
+  const right = strokeSegments(tiles[4].full, options, false).segments;
+  expect([...left.slice(-6, -4)]).toEqual([...right.slice(0, 2)]);
+  expect([...left.slice(-2)]).toEqual([...right.slice(4, 6)]);
+});
 vi.mock('../src/render/composition', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/composition')>()), contourDrawOf: () => ({ detail: 'fixed', sparse: false, opacity: 1 }) }));
 vi.mock('../../rust/bridge/fantasyPainting', () => ({ isFantasyStyle: () => false }));
 vi.mock('../src/v2/terrainSettings', () => ({ effectiveTerrainSettings: vi.fn(() => ({ relief: 'hills' })) }));
@@ -82,4 +97,38 @@ it('does not record the nonzero-interval placeholder while the fixed terrain set
   map.settings = {} as NonNullable<MapState['settings']>;
   contours.contourLook();
   expect(effectiveTerrainSettings).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('streams the fine geometry of the visible contour tile and preserves the held coarse paths elsewhere', () => {
+  const paths = { step: 1, thin: 'M40,20L40.5,20.1L42,22L52,21M4800,4800L4800.5,4801L4820,4810', index: '' };
+  const map = {
+    resolved: { composition: { recipe: { ground: { look: 'atlas', variant: 'atlas' } } }, ground: { style: 'atlas', contours: true }, palette: {} },
+    native: { width: 6000, caveMask: new Uint8Array() },
+    world: { mapSize: 6000 },
+    exportLayers: {},
+    layers: () => ({ relief: true }),
+  } as unknown as MapState;
+  let source!: (scale: number) => ContourInkSource | null | undefined;
+  vi.mocked(createContourInk).mockImplementation((_gl, read) => {
+    source = read;
+    return undefined;
+  });
+  vi.mocked(cityContourPaths).mockReturnValue(paths);
+  vi.mocked(cityContourPathsPending).mockReturnValue(false);
+  new ContourInk(map).createLiveInk({} as WebGL2RenderingContext);
+  const base = source(1)!;
+  const near = { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    far = { minX: 4700, minY: 4700, maxX: 4900, maxY: 4900 };
+  const local = base.refine!(near, base.list)!;
+  expect(local.areas).toHaveLength(1);
+  expect(base.refine!(near, base.list)!.list).toBe(local.list);
+  expect(base.refine!(near, local.list)).toBeUndefined();
+  const a = base.list.ops.at(-1),
+    b = local.list.ops.at(-1);
+  if (a?.type !== 'stroke' || b?.type !== 'stroke') throw Error('Expected tiled contour strokes');
+  expect(b.paths[0].geometry(1).points.length).toBeGreaterThan(a.paths[0].geometry(1).points.length);
+  expect(b.paths[1]).toBe(a.paths[1]);
+  const remote = base.refine!(far, local.list)!;
+  expect(remote.areas).toHaveLength(1);
+  expect(base.refine!(far, remote.list)).toBeUndefined();
 });

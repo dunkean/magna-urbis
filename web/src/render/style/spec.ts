@@ -13,7 +13,6 @@ import type { TextGroup, TextSettings } from '../textLayer';
 import type { WaterStyle } from '../waterStyle';
 import type { UnderdarkCavern3d } from '../underdarkCavern';
 import type { GroundParamOverrides } from '../ground/params';
-import type { TreeVolume } from '../world/paintedTrees3d';
 
 /** Defaults selected by a preset. The recipe can override these choices independently. */
 export interface PresetSpec {
@@ -88,9 +87,6 @@ export interface GroundSpec {
   roadInk?: Pick<RenderColors, 'road' | 'roadEdge' | 'track'>;
   cityPalette?: CityPalette;
   paintedMap?: PaintedMapPaint;
-  /** How a Painted map's tilted view stands its trees (render/world/paintedTrees3d.ts): the hybrid of brushed volumes near and
-   * sprites beyond by default, or sprites only. */
-  treeVolume?: TreeVolume;
   /** Named ground parameters of the paper and Painted map modules (render/ground/paramRegistry.ts), by group then member;
    * validated when the style resolves. Omitted members keep their defaults (today's look). */
   groundParams?: GroundParamOverrides;
@@ -127,6 +123,7 @@ export interface EmbedStyleSpec {
 
 export interface MapDrawingSpec {
   terrainTint?: 'fixed' | 'twilight';
+  flatLanduse?: true;
   plantInk?: 'monochrome' | 'twilight';
   labelInk?: { color: string; halo: string; haloOpacity: number };
   engravedVegetation?: true;
@@ -174,7 +171,7 @@ export type StyleMaterialRecipe =
     }>
   | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; winter?: Readonly<{ season: MaterialSeason; ink: string }>; cavern?: PaperCavern; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'illustration'; paper: string; wash?: Readonly<{ atlas: 'color' | 'ink'; season: MaterialSeason }> }>
-  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides; treeVolume?: TreeVolume }>
+  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'elevation'; ramp: ColorRamp }>;
 
 export type MaterialModule = 'relief' | 'hillshade' | 'hypsometry' | 'paper' | 'land' | 'climate' | 'occupation' | 'forest' | 'snow' | 'water' | 'symbols' | 'brushes' | 'cavern' | 'diagnostic' | 'neural' | 'multiscale' | 'painted-map';
@@ -221,7 +218,7 @@ type PaperPaint = Readonly<{
   elevation: boolean;
   heightRange?: readonly [number, number] | null;
   hatch?: Readonly<{ amount: number; ink: Rgb }> | null;
-  symbols?: Readonly<{ fill: Rgb; ink: Rgb; wash: Rgb; washOpacity: number; density: number; leaf: number; autumn: number; snow: number; spring: number; conifer: number; palm: number; larch: number; drawing?: WoodDrawing | null }> | null;
+  symbols?: Readonly<{ fill: Rgb; ink: Rgb; wash: Rgb; washOpacity: number; density: number; leaf: number; autumn: number; snow: number; spring: number; conifer: number; palm: number; larch: number; zone: ClimateZone; drawing?: WoodDrawing | null }> | null;
   cavern?: Readonly<{ color: Rgb; minerals: PaperCavern['minerals'] }> | null;
   /** The winter sheet: seasonPalette.ts snowTerms of the date, the calendar's low-ground snow and the hatching ink. */
   winter?: Readonly<{ terms: readonly [number, number, number, number]; low: number; ink: Rgb }> | null;

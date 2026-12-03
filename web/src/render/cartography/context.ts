@@ -169,7 +169,7 @@ export class CartographyContext {
   /** GPU recording: canopy sprite data per index tile and atlas resolution (woods.ts recordTreeSprites). */
   readonly treeSprites = new Map<TextureLayer, Map<string, { data: Float32Array; marks: Mark[] }>>();
   readonly penMarks = new Map<string, PenMark[]>();
-  readonly penBlocks = new RasterTileCache<{ instances: Float32Array; clip: Path2D } | null>(24 * 1024 * 1024);
+  readonly penBlocks = new RasterTileCache<Float32Array | null>(24 * 1024 * 1024);
   penMask?: ParchmentSymbols;
   penCoverage?: ParchmentSymbols;
   readonly penSheets = new Map<string, ParchmentSymbols>();

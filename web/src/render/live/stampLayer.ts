@@ -210,13 +210,13 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
   let content: StampProduct | undefined;
   let uploaded: StampProduct | undefined;
   let atlas: StampAtlas | undefined;
-  type AtlasJob = { kind: StampProduct['atlas']; abort: AbortController; bitmaps: { cell: Cell; image: ImageBitmap }[]; packed?: ReturnType<typeof packAtlas> };
+  type AtlasJob = { atlas?: StampAtlas; kind: StampProduct['atlas']; abort: AbortController; bitmaps: { cell: Cell; image: ImageBitmap }[]; packed?: ReturnType<typeof packAtlas> };
   let preparing: AtlasJob | undefined;
   let gpu: { program: WebGLProgram; vao: WebGLVertexArrayObject; buffer: WebGLBuffer; holdings: WebGLTexture; uniforms: Record<string, WebGLUniformLocation | null> } | undefined;
   let atlasError: unknown,
     failed = false;
   let spans: Pick<ReturnType<typeof instances>, 'full' | 'coarse'> | undefined;
-  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0 };
+  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instanceUploads: 0 };
   let submitted = false;
   const noteSubmission = (): void => {
     submitted = true;
@@ -225,6 +225,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
   const cancelAtlas = (): void => {
     if (!preparing) return;
     preparing.abort.abort();
+    if (preparing.atlas) gl.deleteTexture(preparing.atlas.texture);
     for (const { image } of preparing.bitmaps) image.close();
     preparing = undefined;
   };
@@ -270,7 +271,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
   const uploadAtlas = (budgetMs: number): boolean => {
     const job = preparing;
     if (!job?.packed) return false;
-    if (!atlas) {
+    if (!job.atlas) {
       const texture = gl.createTexture();
       if (!texture) throw new Error('Could not allocate stamp atlas');
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
@@ -281,9 +282,9 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      atlas = { texture, cells: job.packed.cells, kind: job.kind, library: job.packed.library };
+      job.atlas = { texture, cells: job.packed.cells, kind: job.kind, library: job.packed.library };
     }
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.texture);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, job.atlas.texture);
     const start = performance.now();
     while (job.bitmaps.length) {
       const { cell, image } = job.bitmaps.pop()!;
@@ -302,11 +303,10 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     if (pending) return true;
-    preparing = undefined;
     return false;
   };
 
-  const upload = (product: StampProduct): void => {
+  const upload = (product: StampProduct, nextAtlas: StampAtlas): void => {
     if (!gpu) {
       const program = programFor(gl, noteSubmission);
       const vao = gl.createVertexArray();
@@ -328,11 +328,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       const uniforms = Object.fromEntries(['uWorldToClip', 'uAtlas', 'uHoldings', 'uWorld', 'uHoldingFrame', 'uPixelsPerMetre'].map(name => [name, gl.getUniformLocation(program, name)]));
       gpu = { program, vao, buffer, holdings, uniforms };
     }
-    const { data, full, coarse } = instances(product, atlas!);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
-    submitted = true;
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const { data, full, coarse } = instances(product, nextAtlas);
     const holdings = full.landforms ? product.holdings : undefined;
     const n = holdings ? Math.min(holdings.n, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : 1;
     const mask = new Uint8Array(n * n);
@@ -343,6 +339,11 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
         for (let x = 0; x < n; x++) mask[y * n + x] = holdings.rgba[(row + Math.floor((x + 0.5) * step)) * 4 + 3];
       }
     }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
+    submitted = true;
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    stats.instanceUploads++;
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D, gpu.holdings);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, n, n, 0, gl.RED, gl.UNSIGNED_BYTE, mask);
@@ -351,21 +352,27 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindTexture(gl.TEXTURE_2D, null);
     spans = { full, coarse };
+    if (atlas && atlas !== nextAtlas) gl.deleteTexture(atlas.texture);
+    atlas = nextAtlas;
+    preparing = undefined;
     uploaded = product;
   };
 
-  const ready = (): boolean => !content || content.plan.length === STAMP_HEADER || uploaded === content;
+  const current = (): boolean => !content || content.plan.length === STAMP_HEADER || uploaded === content;
+  let fullDetail = false;
   const matrix = new Float32Array(9);
-  const draw = (worldToClip: Float32Array, rect: Rect4, ppm: number, light: boolean): void => {
-    if (!content || !gpu || !atlas || !spans || uploaded !== content) return;
-    const span = !light && 11 * content.size * ppm >= 4 ? spans.full : spans.coarse;
+  const draw = (worldToClip: Float32Array, rect: Rect4, ppm: number, light: boolean, drape = false): void => {
+    if (!content || content.plan.length === STAMP_HEADER || !gpu || !atlas || !spans || !uploaded) return;
+    const px = 11 * uploaded.size * ppm;
+    if (!drape) fullDetail = !light && px >= (fullDetail ? 3.6 : 4.4);
+    const span = (drape ? px >= 4 : fullDetail) ? spans.full : spans.coarse;
     const first = firstAt(span, rect.minY - span.tallest * 0.05);
     const end = firstAt(span, rect.maxY + span.tallest * 0.95);
     if (end === first && !span.landforms) return;
     const start = performance.now();
     const { program, vao, holdings, uniforms: u } = gpu;
-    const [x, y, width] = content.plan;
-    const field = content.holdings;
+    const [x, y, width] = uploaded.plan;
+    const field = uploaded.holdings;
     gl.useProgram(program);
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
@@ -417,7 +424,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     if (content === product) return;
     if (uploaded && product && uploaded.plan === product.plan && uploaded.atlas === product.atlas && uploaded.holdings === product.holdings) uploaded = product;
     if (product?.atlas !== preparing?.kind) cancelAtlas();
-    if (atlas && product?.atlas !== atlas.kind) {
+    if (atlas && !product) {
       gl.deleteTexture(atlas.texture);
       atlas = undefined;
       uploaded = undefined;
@@ -431,7 +438,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
   return {
     name: 'stamps',
     setContent,
-    ready,
+    ready: () => current() || !!uploaded,
     submittedWork: () => submitted,
     draw(frame) {
       stats.drawCalls = stats.triangles = stats.ms = 0;
@@ -445,23 +452,25 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
         failed = true;
         throw error;
       }
-      if (!content || failed || ready()) return false;
-      if (!atlas && !preparing) prepareAtlas(content.atlas);
-      if (!preparing?.packed && !atlas) return false;
-      if (uploadAtlas(budgetMs)) return true;
-      upload(content);
+      if (!content || failed || current()) return false;
+      if (atlas?.kind !== content.atlas) {
+        if (!preparing) prepareAtlas(content.atlas);
+        if (!preparing?.packed) return false;
+        if (uploadAtlas(budgetMs)) return true;
+      }
+      upload(content, preparing?.atlas ?? atlas!);
       invalidate();
       return false;
     },
     drape: {
-      key: () => ['stamps', content?.atlas, content?.plan, content?.size, content?.holdings],
-      ready,
+      key: () => (current() ? ['stamps', content?.atlas, content?.plan, content?.size, content?.holdings] : undefined),
+      ready: current,
       paint(tile) {
         const { minX, minY, maxX, maxY }: Rect4 = tile.rect;
         const sx = 2 / (maxX - minX),
           sy = -2 / (maxY - minY);
         matrix.set([sx, 0, 0, 0, sy, 0, -minX * sx - 1, 1 - minY * sy, 1]);
-        draw(matrix, tile.rect, tile.scale, false);
+        draw(matrix, tile.rect, tile.scale, false, true);
       },
     },
     contextLost() {
@@ -469,7 +478,10 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       atlasError = undefined;
       failed = false;
     },
-    stats: () => stats,
+    stats() {
+      stats.pending = Number(!!content && !failed && !current());
+      return stats;
+    },
     dispose,
   };
 }

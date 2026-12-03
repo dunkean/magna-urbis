@@ -38,8 +38,8 @@ not re-measured. **[I]** inferred or proposed.
 | Roads / water / town plan per look | `composition.ts:135-145` `VIEW_STYLE` | `roads: ink\|wash\|rendered`, `water: ink\|natural`, `plan`, `parcels`, `blocks` | V |
 | Ground variants | `composition.ts:63-73` `GROUND_VARIANTS` | look → concrete `TerrainStyle` list (parchment: parchment, engraving, illuminated; cadastre: cadastre, watabou, blueprint; satellite: render-v2 + 7 diagnostics) | V |
 | Building look → 2D style, 3D meshes | `composition.ts:237-242` `BUILDING_2D`, overridden per variant at `:307-317` | footprints / roofs / volumes; flat plans forced to footprints by variant id | V |
-| Night | `composition.ts:244-245` | map-family grounds swap their whole palette for the one `night` palette; `minimal` and `white` stay day | V |
-| Recipe → low-level appearance | `composition.ts:251-289` `applyComposition` | ten style-id tests (parchment trees, topographic/white land use, layers, `palette: 'terrain'` on material grounds) | V |
+| Night | `composition.ts:244-245` | map-family grounds swap their whole palette for the one `night` palette; `minimal` stays day | V |
+| Recipe → low-level appearance | `composition.ts:251-289` `applyComposition` | style-specific choices for Parchment trees, Topographic land use, layers, and `palette: 'terrain'` on material grounds | V |
 | Ground material and traits | `src/render/terrainStyle.ts:6`, `:11-50`, `:58-77`, `:81-158` | `TerrainStyle` ids, `StyleTraits` (19 fields), five trait bases, one definition per style (palette + water ramp) | V |
 | Palettes (design tokens) | `src/render/styles.ts:31-153` (`Palette`, about 90 tokens), eleven literals, `:1069` `PALETTES` | paper, inks, hypsometric stops, shade, water, land fills, textures, roads, urban, labels, frame, cartouche | V |
 | Appearance resolver | `src/render/appearanceRecipe.ts:296-476` | path (`minimal`/`classic`/`composite`, `:309`), flat building inks by style id (`:351-358`), atlas/plan layer cuts (`:396-397`), 2D building style (`:399-407`), hand-written pass keys (`:424-470`) | V |
@@ -79,8 +79,7 @@ Bottom to top, `live/contract.ts:55` **[V]**. This order is the same for every s
 | 9 | `text` | names and symbols | names layer | glyph atlas (`live/textLayer.ts`) | `TextSettings`, `labelStyles.ts` |
 | — | furniture, exact canvases | frame, legend, scale bar; Canvas 2D repaint of any layer whose live layer is not `restExact` | — | Canvas 2D | `composedView.ts:8-23` |
 
-Not composed at all **[V]**: `minimal` (own Canvas renderer, `v2/client.ts:455-466`), illustrated grounds (`composedView.ts:277`), a CPU
-ground without tiles (`:279`).
+The Canvas fallback for displays without WebGL2 runs outside the compositor. The Minimal preset uses the compositor on WebGL2 displays.
 
 ### 1.3 The stack per style (defaults of each preset)
 
@@ -95,8 +94,7 @@ All rows **[V]** from `composition.ts:120-145`, `:183`, `:188`, `:244-289`, `:30
 | **atlas** | hypsometric tints, mode 0 | none (faint wash) | painter on, urban semantic off | ink | ink | off (`buildingsAndRoadsOnly`) | volumes / volumes | sans | palette → `night` |
 | **topographic** | relief **off** by default: CPU raster tiles (`groundProducts.ts:500-530`) | none | painter off; rural `outlines`, fields only | ink | ink | on, no blocks, no domains/gardens/places | footprints (edge `#262626`) / volumes | sans, dense, 4 groups | palette → `night` |
 | **cadastre** (+ watabou, blueprint) | flat paper, mode 0 | none | rural + urban `categorical`, readable | ink | ink | on, blocks, parcels | footprints `#323232` / footprints | sans, city + landmarks + pins | palette → `night` |
-| **white** | white paper + hillshade | none | painter off | ink | ink | on; no lot enclosures | footprints `#4d4d4d` / volumes | sans | none (day only) |
-| **minimal** | own Canvas renderer (`v2/minimalRenderer.ts:12`), relief off | none | off | ink | ink | on, blocks | footprints | sans, places only | none |
+| **minimal** | light paper with retained hillshade | none | plain, soft class washes | ink | ink | blocks and parcels | coloured footprints in both views | sans, places only | none (day only) |
 | **illustration** (hidden, `:166`) | `fantasy-color` / `fantasy-ink`: CPU raster + washes and stamps, fallback view | painted brushes | urban `subtle` | ink | ink | on, blocks | volumes | palette | palette → `night` |
 | *satellite-light* | material kept, forest and brushes dropped at compile time (`variant.ts:55-63`) | forest floor tone only | as satellite | rendered, simple | as satellite | off | boxes | as satellite | as satellite |
 | *parchment-light* | mode 0 without symbols (`variant.ts:53`) | flat land-use fills | flat | ink, simple (`cartography/roads.ts:104`) | ink | on | boxes | as parchment | as parchment |
@@ -147,7 +145,7 @@ src/render/style/
   resolve.ts     resolveStyle(), styleKeys(); no DOM, no GL
   report.ts      styleReport(): the resolved stack + live costs, read by the debug panel and the test hook
   styles/
-    parchment.ts  satellite.ts  satellite2.ts  atlas.ts  topographic.ts  cadastre.ts  white.ts  minimal.ts  illustration.ts
+    parchment.ts  satellite.ts  satellite2.ts  atlas.ts  topographic.ts  cadastre.ts  minimal.ts  illustration.ts
     variants.ts   engraving, illuminated, watabou, blueprint as patches of their base
   index.ts       STYLES: Record<StyleId, StyleSpec>
 ```
@@ -166,7 +164,7 @@ export interface StyleSpec {
   layers: readonly LayerSpec[];
   light: LightKnobs; // sun azimuth, elevation, strength, relief exaggeration, ambient, roof contrast, cast-shadow strength
   season: SeasonKnobs; // tint response, snow threshold by slope/exposure/altitude, crown calendar response, water regime on/off
-  /** Day/night as a patch of this spec; `false`: the style has no night (white, minimal). */
+  /** Day/night as a patch of this spec; `false`: the style has no night (Minimal). */
   night: StylePatch | false;
   /** Quality tiers as patches: what `light` and `minimal` remove or coarsen. */
   tiers: { light?: StylePatch; minimal?: StylePatch };
@@ -391,7 +389,7 @@ decision) is assumed done or in progress: nothing below needs City Bench.
 
 | Lot | Content | Deleted in the lot | Risk | Parity check | Gain |
 |---|---|---|---|---|---|
-| **S0** Reference set | Extend `scripts/render_board.mjs` (style list at `:17` lacks white, satellite-2, minimal and night) to iterate `STYLE_IDS` × day/night × 3 zooms × top/tilt on V2; freeze one board + the v7 megacity subset as references, with the report JSON. Needs the honest frame signal (audit lot B) | nothing | none | — | a parity baseline per style that does not depend on a bench |
+| **S0** Reference set | Extend `scripts/render_board.mjs` to iterate `STYLE_IDS` × day/night × 3 zooms × top/tilt on V2; freeze one board + the v7 megacity subset as references, with the report JSON. Needs the honest frame signal (audit lot B) | nothing | none | — | a parity baseline per style that does not depend on a bench |
 | **S1** Spec as the source of the tables | Write `render/style/` with the nine styles and four variants. `PRESETS`, `VIEW_STYLE`, `GROUND_VARIANTS`, `BUILDING_2D`, `StyleTraits`, the definitions map and `LIVE_LOOK_QUALITY` are *computed from the spec* | the literals at `composition.ts:63-73`, `:120-145`, `:237-242`, `terrainStyle.ts:58-158` | low: pure data move | unit test: for every preset × ambience × quality × target, `resolveAppearance` output and `lookVariant` are deep-equal before/after (snapshot taken first); `cityParity.test.ts` green; no image run needed | one readable file per style |
 | **S2** Report and panel, read-only | `styleReport()`, `?debug=style` stack + costs + programs + tiles, `style` section in the hook's display report, rotating GPU query | `__muLiveOverlayWhy`, `__muLiveCityGaps` globals once the panel shows the same (`live/contract.ts:286-289`) | low | none (no render change) | per-layer cost visible per style; sheets carry their cost |
 | **S3** Knobs and derived keys | Regroup `Palette` tokens and the town/road/label constants into per-layer knobs; `KNOBS` with `affects`; `styleKeys` replaces hand-written keys; resolver takes season/zone/quality as values; live editing + export in the panel | `appearanceRecipe.ts:351-358` (ink by style id), `:424-470` (key lists); module setters `seasonPalette.ts:38-114`, `roadStyle.ts:272`; `applyComposition` id tests (`composition.ts:260-286`) | medium: a forgotten key dependency shows as a stale layer | S1's unit test extended to keys (a key moves iff a knob of its class moved); render board vs S0, expected identical on the same backend | art direction editable live; cache keys cannot be forgotten |

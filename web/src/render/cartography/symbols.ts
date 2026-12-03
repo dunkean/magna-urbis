@@ -29,7 +29,7 @@ export interface PenMark {
   size: number;
 }
 /** Symbol choice for one parchment mark: clumped by noise, sized in metres, or null in a gap. */
-function penSymbol(kind: string, m: Mark): Omit<PenMark, 'x' | 'y'> | null {
+export function penSymbol(kind: string, m: Mark): Omit<PenMark, 'x' | 'y'> | null {
   const h1 = frac(m.k * 7.31 + 0.17),
     h2 = frac(m.k * 13.7 + 0.41),
     h3 = frac(m.k * 31.3 + 0.73);
@@ -131,7 +131,7 @@ const TEX: Record<string, TexSpec> = {
   commons: { sp: 18, shape: 'dot', r: 0.7, fill: 'grass', stroke: 'grass', alpha: 0.75 },
 };
 const PEN_NAMES = { treeInk: 'penTreeInk', treeFill: 'penTreeFill', reed: 'penReed', grass: 'penGrass', orchardDot: 'penOrchardDot' } as const;
-const TEX_SALT: Record<string, number> = { forest: 11, orchard: 23, meadow: 37, pasture: 41, marsh: 53, commons: 67 };
+export const TEX_SALT: Record<string, number> = { forest: 11, orchard: 23, meadow: 37, pasture: 41, marsh: 53, commons: 67 };
 export function drawTexture(c: CartographyContext, ctx: CanvasRenderingContext2D, tl: TextureLayer, rect: Rect4, band: number, lw: (w: number, m: number) => number, budgetRect: Rect4 = rect): number {
   const steps = drawTextureSteps(c, ctx, tl, rect, band, lw, budgetRect);
   let step = steps.next();
@@ -226,29 +226,24 @@ function recordPenBlocks(c: CartographyContext, ctx: RecordingContext, tl: Textu
   const image = sheet.sheetImage();
   if (!image) return;
   const tint: SpriteTint = [c.ink(tl.kind === 'marsh' ? 'sheetReed' : 'sheetGrass'), c.ink('sheetWash')];
-  const side = 128;
+  const side = 512;
   for (let y = Math.floor(Math.max(0, rect.minY) / side); y < Math.ceil(Math.min(c.S, rect.maxY) / side); y++)
     for (let x = Math.floor(Math.max(0, rect.minX) / side); x < Math.ceil(Math.min(c.S, rect.maxX) / side); x++) {
       const key = `${tl.kind}|${x},${y}`;
+      const bounds = { minX: x * side, minY: y * side, maxX: (x + 1) * side, maxY: (y + 1) * side };
       let block = c.penBlocks.get(key);
       if (block === undefined) {
-        const bounds = { minX: x * side, minY: y * side, maxX: (x + 1) * side, maxY: (y + 1) * side };
         const reach = growRect(bounds, LAYER_TILE_REACH);
         const marks = penMarkList(c, tl, tl.index.tilesInRect(reach), reach).filter(m => m.x + m.size / 2 > bounds.minX && m.x - m.size / 2 < bounds.maxX && m.y + m.size / 2 > bounds.minY && m.y - m.size / 2 < bounds.maxY);
-        block = null;
-        if (marks.length) {
-          const clip = new c.recordedP();
-          clip.rect(bounds.minX, bounds.minY, side, side);
-          block = { instances: sheet.instances(marks), clip };
-        }
-        c.penBlocks.put(key, { value: block, bounds, bytes: 128 + (block?.instances.byteLength ?? 0), release() {} });
+        block = marks.length ? sheet.instances(marks, bounds) : null;
+        c.penBlocks.put(key, { value: block, bounds, bytes: 128 + (block?.byteLength ?? 0), release() {} });
       }
-      if (!block) continue;
-      ctx.save();
-      ctx.clip(block.clip);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawWorldSprites(image, block.instances, tint);
-      ctx.restore();
+      if (block) {
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawWorldSprites(image, block, tint, [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY]);
+        ctx.restore();
+      }
     }
 }
 /** Canopy lone trees of an open land layer (cached per index tile); `area` keeps only the marks inside it. */

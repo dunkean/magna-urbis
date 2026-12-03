@@ -10,7 +10,6 @@ import { ground as cadastreGround, preset as cadastrePreset } from './styles/cad
 import { ground as blueprintGround } from './styles/blueprint';
 import { ground as illuminatedGround } from './styles/illuminated';
 import { ground as topographicGround, preset as topographicPreset } from './styles/topographic';
-import { ground as whiteGround, preset as whitePreset } from './styles/white';
 import { ground as nightGround } from './styles/parchment-night';
 import { ground as renderGround } from './styles/render';
 import { ground as render3dGround } from './styles/render3d';
@@ -35,7 +34,6 @@ const presets = {
   atlas: atlasPreset,
   cadastre: cadastrePreset,
   topographic: topographicPreset,
-  white: whitePreset,
   satellite: satellitePreset,
   'satellite-2': satellite2Preset,
   'painted-map': paintedMapPreset,
@@ -59,7 +57,6 @@ export const MAP_STYLES: Readonly<Record<MapStyle, MapGroundSpec>> = {
   blueprint: blueprintGround,
   illuminated: illuminatedGround,
   topographic: topographicGround,
-  white: whiteGround,
   night: nightGround,
 };
 

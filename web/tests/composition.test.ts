@@ -24,12 +24,12 @@ describe('render composition', () => {
   it('validates Minimal and resolves its independent path, palette and optional layers', () => {
     const c = presetComposition('minimal');
     expect(() => validateComposition(c)).not.toThrow();
-    expect(c.ground).toEqual({ look: 'minimal', variant: 'minimal', contours: true });
-    expect(c.effects.relief).toBe(false);
+    expect(c.ground).toEqual({ look: 'minimal', variant: 'minimal', contours: false });
+    expect(c.effects.relief).toBe(true);
     expect(c.vegetation.look).toBe('none');
     expect(c.landuse).toMatchObject({ rural: 'off', urban: 'off' });
-    expect(c.buildings).toMatchObject({ visible: true, look: 'simple-volumes' });
-    expect(resolve(c).city.layers.parcels).toBe(false);
+    expect(c.buildings).toMatchObject({ visible: true, look: 'footprints' });
+    expect(resolve(c).city.layers).toMatchObject({ blocks: true, parcels: true, parcelOverlay: true, lotEnclosures: false });
     expect(c.annotations).toEqual({ legend: false, cartouche: false });
     expect(
       Object.entries(c.text.groups)
@@ -166,7 +166,7 @@ describe('render composition', () => {
     expect(resolve(c).composition.recipe.effects.ambience).toBe('night');
   });
   it('lists the styles, a cadastre default variant and validated global effects', () => {
-    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'white', 'satellite', 'satellite-2', 'painted-map', 'parchment', 'illustration']);
+    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'satellite', 'satellite-2', 'painted-map', 'parchment', 'illustration']);
     expect(groundVariants('cadastre')[0]).toBe('cadastre');
     expect(presetComposition('cadastre').ground.variant).toBe('cadastre');
     expect(presetComposition('atlas').effects).toMatchObject({ ambience: 'day', season: 0.5, relief: true });

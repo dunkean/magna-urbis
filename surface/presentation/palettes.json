@@ -3,7 +3,7 @@
   "version": 1,
   "paletteSource": "web/src/render/styles.ts",
   "sourceFilesSha256": {
-    "web/src/render/styles.ts": "69c51ebe932e8cf94664380db598c6a12989dd59ac35238a57618785bada9efa",
+    "web/src/render/styles.ts": "852477e1766bed08f298d9d62f1dfd79da8fdef6438512a6d85c995a2939ad34",
     "web/src/render/waterStyle.ts": "1acbd9730ad38970e8ca8243f63fe67b3a8049c2a8f24f40c5cbdc14c43244ce",
     "web/src/render/terrainStyle.ts": "881d6936c0cbed8bfba39587665879595d9cae51d5654f5f81c19ff4f76a94f3"
   },
@@ -11,42 +11,42 @@
     "minimal": {
       "name": "minimal",
       "label": "Minimal",
-      "paper": "#f4f1ea",
-      "ink": "#4a443d",
-      "inkSoft": "#a8957f",
+      "paper": "#ffffff",
+      "ink": "#222222",
+      "inkSoft": "#6b6b6b",
       "hypso": [
         [
           0,
-          "#f4f1ea"
-        ],
-        [
-          0.6,
-          "#e9e8db"
+          "#ffffff"
         ],
         [
           1,
-          "#e1ddd4"
+          "#ffffff"
         ]
       ],
-      "shade": 0.3,
+      "shade": 0.8,
       "hatch": 0,
       "grain": 0,
-      "seaFill": "#bfd9e8",
+      "seaFill": "#dbe7ef",
       "water": {
         "stops": [
           [
             0,
-            "#a9cde2"
+            "#7d9fb8"
+          ],
+          [
+            0.12,
+            "#dbe7ef"
           ],
           [
             1,
-            "#bfd9e8"
+            "#dbe7ef"
           ]
         ],
         "bandFraction": 0.016
       },
-      "lakeFill": "#bfd9e8",
-      "waterEdge": "#9fc3d8",
+      "lakeFill": "#dbe7ef",
+      "waterEdge": "#7d9fb8",
       "ripple": "#5d7e82",
       "rippleOpacity": [
         0,
@@ -54,28 +54,28 @@
         0,
         0
       ],
-      "riverFill": "#a9cde2",
-      "riverEdge": "#a9cde2",
+      "riverFill": "#7d9fb8",
+      "riverEdge": "#7d9fb8",
       "waterLines": null,
-      "contour": "#8a6b47",
-      "contourOpacity": 0,
+      "contour": "#9a9a9a",
+      "contourOpacity": 0.4,
       "contourIndexW": 1.9,
       "frame": "#4e3b28",
       "frameKind": "none",
       "accent": "#8a6b47",
       "grid": null,
-      "fontFamily": "sans-serif",
+      "fontFamily": "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif",
       "land": {
-        "field": "#efe9d2",
-        "meadow": "#e4edd3",
+        "field": "#e7d9ad",
+        "meadow": "#dce8c5",
         "pasture": "#e6ecd6",
-        "forest": "#d6e5cb",
-        "orchard": "#dce9c8",
-        "garden": "#dde9cd",
-        "marsh": "#d5e4e0",
+        "forest": "#c4dab9",
+        "orchard": "#d1e1b5",
+        "garden": "#d6e4c9",
+        "marsh": "#c8dedb",
         "commons": "#e8ead7"
       },
-      "landOpacity": 0.4,
+      "landOpacity": 0.5,
       "landBlend": "normal",
       "tex": {
         "field": false,
@@ -103,16 +103,16 @@
       "grass": "#5f7a3c",
       "reed": "#4f7a72",
       "orchardDot": "#55703a",
-      "roadEdge": "#cfc8bb",
+      "roadEdge": "#5a5a5a",
       "roadFill": "#ffffff",
-      "trackFill": "#c9c1b3",
+      "trackFill": "#8c8c8c",
       "rural": {
-        "track": 0.6,
-        "way": 0.42,
-        "headland": 0.32
+        "track": 0.55,
+        "way": 0.3,
+        "headland": 0
       },
-      "bridgeDeck": "#ece0bc",
-      "bridgeInk": "#4a3a28",
+      "bridgeDeck": "#ffffff",
+      "bridgeInk": "#333333",
       "farmRoof": "#c69b70",
       "farmInk": "#4e3b28",
       "farmYard": "#d8c79a",
@@ -123,8 +123,8 @@
         "yard": "#eee6d8",
         "garden": "#d3cf98",
         "gardenInk": "#6f7a42",
-        "mass": "#cdb99b",
-        "massEdge": "#725c47",
+        "mass": "#ffffff",
+        "massEdge": "#000000",
         "massEdgeW": 0.3,
         "plotLine": "#5a4530",
         "plotAlpha": 0.45,
@@ -138,17 +138,23 @@
         "towerScale": 1,
         "blockEdge": "#5a4530",
         "blockEdgeW": 0.4,
-        "landmark": "#b28755",
-        "landmarkEdge": "#624b35",
-        "shadow": null,
+        "landmark": "#ffffff",
+        "landmarkEdge": "#000000",
+        "shadow": {
+          "color": "#000000",
+          "alpha": 0.32,
+          "dx": 1.9,
+          "dy": 2.3,
+          "hatch": false
+        },
         "lit": null
       },
       "lab": {
-        "water": "#4a443d",
-        "wood": "#4a443d",
-        "town": "#4a443d",
-        "halo": "#f4f1ea",
-        "haloOp": 0.8,
+        "water": "#3f6a88",
+        "wood": "#52664e",
+        "town": "#151515",
+        "halo": "#ffffff",
+        "haloOp": 0.85,
         "areaCaps": "small",
         "waterItalic": true
       },
@@ -158,7 +164,10 @@
         "accent": "#4e3b28",
         "ornate": false,
         "op": 0.9
-      }
+      },
+      "waterAboveLand": true,
+      "forestTint": 0.65,
+      "furlongAlpha": 0
     },
     "parchment": {
       "name": "parchment",
@@ -296,7 +305,13 @@
         "blockEdgeW": 0.4,
         "landmark": "#9c7a55",
         "landmarkEdge": "#4a3826",
-        "shadow": null,
+        "shadow": {
+          "color": "#4e3b28",
+          "alpha": 0.3,
+          "dx": 1.9,
+          "dy": 2.3,
+          "hatch": false
+        },
         "lit": null
       },
       "lab": {
@@ -1446,161 +1461,6 @@
       "waterAboveLand": true,
       "furlongAlpha": 0.35
     },
-    "white": {
-      "name": "white",
-      "label": "White",
-      "paper": "#ffffff",
-      "ink": "#222222",
-      "inkSoft": "#6b6b6b",
-      "hypso": [
-        [
-          0,
-          "#ffffff"
-        ],
-        [
-          1,
-          "#ffffff"
-        ]
-      ],
-      "shade": 0.8,
-      "hatch": 0,
-      "grain": 0,
-      "seaFill": "#dbe7ef",
-      "water": {
-        "stops": [
-          [
-            0,
-            "#7d9fb8"
-          ],
-          [
-            0.12,
-            "#dbe7ef"
-          ],
-          [
-            1,
-            "#dbe7ef"
-          ]
-        ],
-        "bandFraction": 0.016
-      },
-      "lakeFill": "#dbe7ef",
-      "waterEdge": "#7d9fb8",
-      "ripple": "#ffffff",
-      "rippleOpacity": [
-        0,
-        0,
-        0,
-        0
-      ],
-      "riverFill": "#7d9fb8",
-      "riverEdge": "#7d9fb8",
-      "waterLines": null,
-      "contour": "#9a9a9a",
-      "contourOpacity": 0.4,
-      "contourIndexW": 1.9,
-      "frame": "#222222",
-      "frameKind": "none",
-      "accent": "#222222",
-      "grid": null,
-      "fontFamily": "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif",
-      "land": {
-        "field": "#ffffff",
-        "meadow": "#ffffff",
-        "pasture": "#ffffff",
-        "forest": "#ffffff",
-        "orchard": "#ffffff",
-        "garden": "#ffffff",
-        "marsh": "#ffffff",
-        "commons": "#ffffff"
-      },
-      "landOpacity": 0,
-      "landBlend": "multiply",
-      "tex": {
-        "field": false,
-        "meadow": false,
-        "pasture": false,
-        "forest": false,
-        "orchard": false,
-        "garden": false,
-        "marsh": false,
-        "commons": false
-      },
-      "treeShape": "blob",
-      "stripA": "#e8d9a4",
-      "stripB": "#d9c488",
-      "stripAlpha": [
-        0,
-        0
-      ],
-      "furrow": "#8d7443",
-      "furrowAlpha": 0,
-      "hedge": "#5f6d3d",
-      "hedgeOn": false,
-      "treeFill": "#98a57b",
-      "treeInk": "#596144",
-      "grass": "#5f7a3c",
-      "reed": "#4f7a72",
-      "orchardDot": "#55703a",
-      "roadEdge": "#5a5a5a",
-      "roadFill": "#ffffff",
-      "trackFill": "#8c8c8c",
-      "rural": {
-        "track": 0.55,
-        "way": 0.3,
-        "headland": 0
-      },
-      "bridgeDeck": "#ffffff",
-      "bridgeInk": "#333333",
-      "farmRoof": "#4d4d4d",
-      "farmInk": "#1f1f1f",
-      "farmYard": "#ffffff",
-      "marker": "#b3261e",
-      "urban": {
-        "street": "#ffffff",
-        "streetEdge": "#7a7a7a",
-        "yard": "#ffffff",
-        "garden": "#ffffff",
-        "gardenInk": "#9a9a9a",
-        "mass": "#4d4d4d",
-        "massEdge": "#1f1f1f",
-        "massEdgeW": 0.3,
-        "plotLine": "#9a9a9a",
-        "plotAlpha": 0.3,
-        "plotLightAlpha": 0,
-        "plotW": 0.12,
-        "place": "#ffffff",
-        "placeInk": "#b4b4b4",
-        "wall": "#262626",
-        "wallFill": "#262626",
-        "wallScale": 0.85,
-        "towerScale": 1,
-        "blockEdge": "#5a5a5a",
-        "blockEdgeW": 0.38,
-        "landmark": "#333333",
-        "landmarkEdge": "#1a1a1a",
-        "shadow": null,
-        "lit": null
-      },
-      "lab": {
-        "water": "#3f6a88",
-        "wood": "#555555",
-        "town": "#151515",
-        "halo": "#ffffff",
-        "haloOp": 0.85,
-        "areaCaps": "upper",
-        "waterItalic": true
-      },
-      "cart": {
-        "fill": "#ffffff",
-        "stroke": "#222222",
-        "accent": "#222222",
-        "ornate": false,
-        "op": 0.96
-      },
-      "forestTint": 0,
-      "furlongAlpha": 0,
-      "waterAboveLand": true
-    },
     "night": {
       "name": "night",
       "label": "Night",
@@ -1774,42 +1634,42 @@
       "palette": {
         "name": "minimal",
         "label": "Minimal",
-        "paper": "#f4f1ea",
-        "ink": "#4a443d",
-        "inkSoft": "#a8957f",
+        "paper": "#ffffff",
+        "ink": "#222222",
+        "inkSoft": "#6b6b6b",
         "hypso": [
           [
             0,
-            "#f4f1ea"
-          ],
-          [
-            0.6,
-            "#e9e8db"
+            "#ffffff"
           ],
           [
             1,
-            "#e1ddd4"
+            "#ffffff"
           ]
         ],
-        "shade": 0.3,
+        "shade": 0.8,
         "hatch": 0,
         "grain": 0,
-        "seaFill": "#bfd9e8",
+        "seaFill": "#dbe7ef",
         "water": {
           "stops": [
             [
               0,
-              "#a9cde2"
+              "#7d9fb8"
+            ],
+            [
+              0.12,
+              "#dbe7ef"
             ],
             [
               1,
-              "#bfd9e8"
+              "#dbe7ef"
             ]
           ],
           "bandFraction": 0.016
         },
-        "lakeFill": "#bfd9e8",
-        "waterEdge": "#9fc3d8",
+        "lakeFill": "#dbe7ef",
+        "waterEdge": "#7d9fb8",
         "ripple": "#5d7e82",
         "rippleOpacity": [
           0,
@@ -1817,28 +1677,28 @@
           0,
           0
         ],
-        "riverFill": "#a9cde2",
-        "riverEdge": "#a9cde2",
+        "riverFill": "#7d9fb8",
+        "riverEdge": "#7d9fb8",
         "waterLines": null,
-        "contour": "#8a6b47",
-        "contourOpacity": 0,
+        "contour": "#9a9a9a",
+        "contourOpacity": 0.4,
         "contourIndexW": 1.9,
         "frame": "#4e3b28",
         "frameKind": "none",
         "accent": "#8a6b47",
         "grid": null,
-        "fontFamily": "sans-serif",
+        "fontFamily": "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif",
         "land": {
-          "field": "#efe9d2",
-          "meadow": "#e4edd3",
+          "field": "#e7d9ad",
+          "meadow": "#dce8c5",
           "pasture": "#e6ecd6",
-          "forest": "#d6e5cb",
-          "orchard": "#dce9c8",
-          "garden": "#dde9cd",
-          "marsh": "#d5e4e0",
+          "forest": "#c4dab9",
+          "orchard": "#d1e1b5",
+          "garden": "#d6e4c9",
+          "marsh": "#c8dedb",
           "commons": "#e8ead7"
         },
-        "landOpacity": 0.4,
+        "landOpacity": 0.5,
         "landBlend": "normal",
         "tex": {
           "field": false,
@@ -1866,16 +1726,16 @@
         "grass": "#5f7a3c",
         "reed": "#4f7a72",
         "orchardDot": "#55703a",
-        "roadEdge": "#cfc8bb",
+        "roadEdge": "#5a5a5a",
         "roadFill": "#ffffff",
-        "trackFill": "#c9c1b3",
+        "trackFill": "#8c8c8c",
         "rural": {
-          "track": 0.6,
-          "way": 0.42,
-          "headland": 0.32
+          "track": 0.55,
+          "way": 0.3,
+          "headland": 0
         },
-        "bridgeDeck": "#ece0bc",
-        "bridgeInk": "#4a3a28",
+        "bridgeDeck": "#ffffff",
+        "bridgeInk": "#333333",
         "farmRoof": "#c69b70",
         "farmInk": "#4e3b28",
         "farmYard": "#d8c79a",
@@ -1886,8 +1746,8 @@
           "yard": "#eee6d8",
           "garden": "#d3cf98",
           "gardenInk": "#6f7a42",
-          "mass": "#cdb99b",
-          "massEdge": "#725c47",
+          "mass": "#ffffff",
+          "massEdge": "#000000",
           "massEdgeW": 0.3,
           "plotLine": "#5a4530",
           "plotAlpha": 0.45,
@@ -1901,17 +1761,23 @@
           "towerScale": 1,
           "blockEdge": "#5a4530",
           "blockEdgeW": 0.4,
-          "landmark": "#b28755",
-          "landmarkEdge": "#624b35",
-          "shadow": null,
+          "landmark": "#ffffff",
+          "landmarkEdge": "#000000",
+          "shadow": {
+            "color": "#000000",
+            "alpha": 0.32,
+            "dx": 1.9,
+            "dy": 2.3,
+            "hatch": false
+          },
           "lit": null
         },
         "lab": {
-          "water": "#4a443d",
-          "wood": "#4a443d",
-          "town": "#4a443d",
-          "halo": "#f4f1ea",
-          "haloOp": 0.8,
+          "water": "#3f6a88",
+          "wood": "#52664e",
+          "town": "#151515",
+          "halo": "#ffffff",
+          "haloOp": 0.85,
           "areaCaps": "small",
           "waterItalic": true
         },
@@ -1921,7 +1787,10 @@
           "accent": "#4e3b28",
           "ornate": false,
           "op": 0.9
-        }
+        },
+        "waterAboveLand": true,
+        "forestTint": 0.65,
+        "furlongAlpha": 0
       },
       "traits": {
         "family": "map",
@@ -1943,11 +1812,15 @@
         "stops": [
           [
             0,
-            "#a9cde2"
+            "#7d9fb8"
+          ],
+          [
+            0.12,
+            "#dbe7ef"
           ],
           [
             1,
-            "#bfd9e8"
+            "#dbe7ef"
           ]
         ],
         "bandFraction": 0.016
@@ -2092,7 +1965,13 @@
           "blockEdgeW": 0.4,
           "landmark": "#9c7a55",
           "landmarkEdge": "#4a3826",
-          "shadow": null,
+          "shadow": {
+            "color": "#4e3b28",
+            "alpha": 0.3,
+            "dx": 1.9,
+            "dy": 2.3,
+            "hatch": false
+          },
           "lit": null
         },
         "lab": {
@@ -3510,198 +3389,6 @@
           [
             1,
             "#a9d9ef"
-          ]
-        ],
-        "bandFraction": 0.016
-      }
-    },
-    "white": {
-      "id": "white",
-      "label": "White",
-      "palette": {
-        "name": "white",
-        "label": "White",
-        "paper": "#ffffff",
-        "ink": "#222222",
-        "inkSoft": "#6b6b6b",
-        "hypso": [
-          [
-            0,
-            "#ffffff"
-          ],
-          [
-            1,
-            "#ffffff"
-          ]
-        ],
-        "shade": 0.8,
-        "hatch": 0,
-        "grain": 0,
-        "seaFill": "#dbe7ef",
-        "water": {
-          "stops": [
-            [
-              0,
-              "#7d9fb8"
-            ],
-            [
-              0.12,
-              "#dbe7ef"
-            ],
-            [
-              1,
-              "#dbe7ef"
-            ]
-          ],
-          "bandFraction": 0.016
-        },
-        "lakeFill": "#dbe7ef",
-        "waterEdge": "#7d9fb8",
-        "ripple": "#ffffff",
-        "rippleOpacity": [
-          0,
-          0,
-          0,
-          0
-        ],
-        "riverFill": "#7d9fb8",
-        "riverEdge": "#7d9fb8",
-        "waterLines": null,
-        "contour": "#9a9a9a",
-        "contourOpacity": 0.4,
-        "contourIndexW": 1.9,
-        "frame": "#222222",
-        "frameKind": "none",
-        "accent": "#222222",
-        "grid": null,
-        "fontFamily": "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif",
-        "land": {
-          "field": "#ffffff",
-          "meadow": "#ffffff",
-          "pasture": "#ffffff",
-          "forest": "#ffffff",
-          "orchard": "#ffffff",
-          "garden": "#ffffff",
-          "marsh": "#ffffff",
-          "commons": "#ffffff"
-        },
-        "landOpacity": 0,
-        "landBlend": "multiply",
-        "tex": {
-          "field": false,
-          "meadow": false,
-          "pasture": false,
-          "forest": false,
-          "orchard": false,
-          "garden": false,
-          "marsh": false,
-          "commons": false
-        },
-        "treeShape": "blob",
-        "stripA": "#e8d9a4",
-        "stripB": "#d9c488",
-        "stripAlpha": [
-          0,
-          0
-        ],
-        "furrow": "#8d7443",
-        "furrowAlpha": 0,
-        "hedge": "#5f6d3d",
-        "hedgeOn": false,
-        "treeFill": "#98a57b",
-        "treeInk": "#596144",
-        "grass": "#5f7a3c",
-        "reed": "#4f7a72",
-        "orchardDot": "#55703a",
-        "roadEdge": "#5a5a5a",
-        "roadFill": "#ffffff",
-        "trackFill": "#8c8c8c",
-        "rural": {
-          "track": 0.55,
-          "way": 0.3,
-          "headland": 0
-        },
-        "bridgeDeck": "#ffffff",
-        "bridgeInk": "#333333",
-        "farmRoof": "#4d4d4d",
-        "farmInk": "#1f1f1f",
-        "farmYard": "#ffffff",
-        "marker": "#b3261e",
-        "urban": {
-          "street": "#ffffff",
-          "streetEdge": "#7a7a7a",
-          "yard": "#ffffff",
-          "garden": "#ffffff",
-          "gardenInk": "#9a9a9a",
-          "mass": "#4d4d4d",
-          "massEdge": "#1f1f1f",
-          "massEdgeW": 0.3,
-          "plotLine": "#9a9a9a",
-          "plotAlpha": 0.3,
-          "plotLightAlpha": 0,
-          "plotW": 0.12,
-          "place": "#ffffff",
-          "placeInk": "#b4b4b4",
-          "wall": "#262626",
-          "wallFill": "#262626",
-          "wallScale": 0.85,
-          "towerScale": 1,
-          "blockEdge": "#5a5a5a",
-          "blockEdgeW": 0.38,
-          "landmark": "#333333",
-          "landmarkEdge": "#1a1a1a",
-          "shadow": null,
-          "lit": null
-        },
-        "lab": {
-          "water": "#3f6a88",
-          "wood": "#555555",
-          "town": "#151515",
-          "halo": "#ffffff",
-          "haloOp": 0.85,
-          "areaCaps": "upper",
-          "waterItalic": true
-        },
-        "cart": {
-          "fill": "#ffffff",
-          "stroke": "#222222",
-          "accent": "#222222",
-          "ornate": false,
-          "op": 0.96
-        },
-        "forestTint": 0,
-        "furlongAlpha": 0,
-        "waterAboveLand": true
-      },
-      "traits": {
-        "family": "map",
-        "ground3d": false,
-        "neuralEarth": false,
-        "satelliteVariant": 0,
-        "forestBrushes": false,
-        "waterAlwaysDrawn": false,
-        "physicalRiverWidth": false,
-        "seaInMaterial": false,
-        "customWaterColors": true,
-        "elevation": false,
-        "contours": true,
-        "customGroundColors": true,
-        "cartographicVegetation": true,
-        "paintedCityByDefault": false
-      },
-      "water": {
-        "stops": [
-          [
-            0,
-            "#7d9fb8"
-          ],
-          [
-            0.12,
-            "#dbe7ef"
-          ],
-          [
-            1,
-            "#dbe7ef"
           ]
         ],
         "bandFraction": 0.016
@@ -5490,11 +5177,11 @@
           "stops": [
             [
               0,
-              "#5f7a7d"
+              "#1a4d5c"
             ],
             [
               1,
-              "#bccbc8"
+              "#051126"
             ]
           ],
           "bandFraction": 0.016
@@ -5621,9 +5308,9 @@
         "satelliteVariant": 1,
         "forestBrushes": false,
         "waterAlwaysDrawn": true,
-        "physicalRiverWidth": false,
-        "seaInMaterial": false,
-        "customWaterColors": true,
+        "physicalRiverWidth": true,
+        "seaInMaterial": true,
+        "customWaterColors": false,
         "elevation": false,
         "contours": true,
         "customGroundColors": false,
@@ -5636,11 +5323,11 @@
         "stops": [
           [
             0,
-            "#5f7a7d"
+            "#1a4d5c"
           ],
           [
             1,
-            "#bccbc8"
+            "#051126"
           ]
         ],
         "bandFraction": 0.016

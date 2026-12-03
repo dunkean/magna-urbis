@@ -5,6 +5,7 @@
  * renderer and turns the calls into a `DisplayList` (displayList.ts). Anything it cannot represent sets `unsupported`
  * (first reason wins) and recording continues cheaply; the caller then falls back to the CPU engine.
  */
+import { traceOpGpu } from '../style/trace';
 import {
   ColorSlot,
   IDENTITY,
@@ -25,6 +26,7 @@ import {
   type RecordedPath,
   type Repeat,
   type Rgba,
+  type SpriteOp,
   type SpriteTint,
   type StrokeOp,
   type Stripe,
@@ -406,8 +408,9 @@ export class RecordingContext {
       this.last = null;
     }
   }
-  /** Ops recorded so far: a producer marks where its sections start (`interleave`). */
-  opCount(): number {
+  /** Keep the first paint inside this section even when it matches the last paint of the previous one. */
+  sectionStart(): number {
+    this.last = null;
     return this.ops.length;
   }
   /** Reorders the sections that start at `starts` (ascending, the last one running to the end) step by step: sections
@@ -1023,14 +1026,14 @@ export class RecordingContext {
   }
 
   /** A trusted, immutable batch in world coordinates. The producer packs per-instance alpha. */
-  drawWorldSprites(image: CanvasImageSource, instances: Float32Array, tint: SpriteTint): void {
+  drawWorldSprites(image: CanvasImageSource, instances: Float32Array, tint: SpriteTint, bounds?: SpriteOp['bounds']): void {
     const count = instances.length / SPRITE_STRIDE;
     if (!count || this.reason) return;
     const composite = this.composite();
     if (!composite) return;
     this.nCalls++;
     this.nSprites += count;
-    this.push({ type: 'sprites', source: image, tint, instances, count, transform: this.matNow(), clip: this.s.clip, smoothing: this.s.smoothing, composite });
+    this.push({ type: 'sprites', source: image, tint, instances, count, bounds, transform: this.matNow(), clip: this.s.clip, smoothing: this.s.smoothing, composite });
     this.last = null;
   }
 
@@ -1333,3 +1336,8 @@ const sameDash = (a: readonly number[], b: readonly number[]): boolean => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 };
+
+/** Semantic timing labels never split ordinary production batches. */
+export function profileVectorFeature(ctx: CanvasRenderingContext2D, feature: string): void {
+  if (traceOpGpu && ctx instanceof RecordingContext) ctx.mark('feature/' + feature);
+}

@@ -122,7 +122,8 @@ export const ground = mapGround(
     shadedLandBackdrop: true,
     paperCanopy: true,
     mapDrawing: { engravedVegetation: true },
-    riverInk: { intermittent: '#6e5232', dry: '#6e5232', bed: '#c9a874', ice: '#d9dfd8', iceLine: '#8e9d9a' },
+    // Dry beds in a slate grey ink over pale gravel: the brown of the old surveys read as one more path.
+    riverInk: { intermittent: '#5f7a7d', dry: '#5e6e74', bed: '#dcd6c3', ice: '#e4e0d6', iceLine: '#8e9792' },
   },
 );
 

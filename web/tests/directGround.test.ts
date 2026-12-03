@@ -47,7 +47,7 @@ function handover() {
   const look = { revision: 1, recipe: { kind: 'flat', albedo: [1, 1, 1], height: 0 } as object };
   const renderer = { contentRevision: () => look.revision, groundBake: () => ({ context: { recipe: look.recipe }, family: {} }), lighting: () => ({ night: false }), milestone: vi.fn(), rootBaked: vi.fn(), bakeFailed: vi.fn() };
   const bakedStats = { drawCalls: 0, triangles: 0, ms: 0, materialPending: 1 };
-  const baked = { name: 'ground', ready: vi.fn(() => true), draw: vi.fn(), work: vi.fn((_budget: number, _frame?: LiveFrame) => false), stats: () => bakedStats, covers: () => true, crownFree: () => false, eraseTownCanopy: () => {}, dispose: () => {} };
+  const baked = { name: 'ground', ready: vi.fn(() => true), draw: vi.fn(), work: vi.fn((_budget: number, _frame?: LiveFrame) => false), stats: () => bakedStats, covers: () => true, crownFree: () => false, eraseTownCanopy: () => {}, yieldTopView: vi.fn(), dispose: () => {} };
   const layer = createDirectGroundLayer(glMock(), { renderer: () => renderer as never, mapSize: () => 100, paper: () => '#ffffff', terrain: () => undefined, invalidate: () => {} }, baked as never);
   const frame = { camera: { tilted: false }, worldToPixel: [1, 1, 0, 0], width: 100, height: 100, moving: false } as unknown as LiveFrame;
   return { look, baked, bakedStats, layer, frame };

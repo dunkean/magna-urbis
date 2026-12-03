@@ -33,6 +33,7 @@ const stats: LiveStats = {
     if (stats.opGpu) {
       stats.opGpu.frames = 0;
       stats.opGpu.ops = {};
+      stats.opGpu.features = {};
     }
     for (const name of LIVE_LAYER_ORDER) {
       const series = stats.layerMs![name];

@@ -8,9 +8,10 @@
  */
 import { GROUND_STYLES } from '../../render/style';
 import { RecOnlyPath2D } from '../../render/gpu/path';
-import { RecordingCanvas, RecordingContext } from '../../render/gpu/recorder';
-import { ColorSlot, CONTOUR_THIN_OPACITY, type ContourTint } from '../../render/gpu/contract';
+import { RecordingContext } from '../../render/gpu/recorder';
+import { ColorSlot, CONTOUR_THIN_OPACITY, type ContourTint, type RecordedPath, type StrokeOp, type DisplayList, type PathGeometry } from '../../render/gpu/contract';
 import { createContourInk, type ContourInkSource, type OverlayInk } from '../../render/live/contourInk';
+import { CHUNKS_PER_SIDE, prepareContourTiles, scanContourPath, splitContourLines, type ContourTile, type ContourTiles } from '../../render/cartography/contourTiles';
 import { terrainStyle } from '../../render/terrainStyle';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { effectiveTerrainSettings } from '../terrainSettings';
@@ -24,9 +25,6 @@ import { contourRaster, contourRasterSide, contourTint, paintContourRaster } fro
 import type { Contours } from './contract';
 import type { MapState } from './mapState';
 
-/** Squares per side of the map a contour set is cut into: a paint strokes the chunks under its rectangle, not the
- * whole map's lines (a stroke of a map-wide path costs the whole path on every tile and in every band). */
-const CHUNKS_PER_SIDE = 16;
 interface ContourChunk {
   minX: number;
   minY: number;
@@ -35,165 +33,130 @@ interface ContourChunk {
   d: string;
   path?: Path2D;
   recorded?: Path2D;
-  /** Decimated recordings by vertex spacing: the full-detail list reuses the far levels' uploaded geometry. */
-  spaced?: Map<number, Path2D>;
 }
-type ContourSet = { thin: string; index: string };
+type ContourSet = { thin: string; index: string; tiles?: ContourTiles };
 /** The chunks of each set, kept as long as its cached strings. */
 const CONTOUR_CHUNKS = new WeakMap<ContourSet, Partial<Record<'thin' | 'index', ContourChunk[]>>>();
-/** Contour data is absolute M/L/Z only, written with fixed decimals. A character scan: map-wide sets hold megabytes,
- * which a regular expression and split parse an order of magnitude slower. `point` gets each vertex and the offset of
- * its command, `close` each Z. */
-function scanContourPath(d: string, point: (move: boolean, x: number, y: number, at: number) => void, close?: () => void): void {
-  const n = d.length;
-  let i = 0;
-  const num = (): number => {
-    let sign = 1,
-      whole = 0,
-      frac = 0,
-      div = 1,
-      c = d.charCodeAt(i);
-    if (c === 45) {
-      sign = -1;
-      i++;
-    }
-    while (i < n && (c = d.charCodeAt(i)) >= 48 && c <= 57) {
-      whole = whole * 10 + c - 48;
-      i++;
-    }
-    if (d.charCodeAt(i) === 46) {
-      i++;
-      while (i < n && (c = d.charCodeAt(i)) >= 48 && c <= 57) {
-        frac = frac * 10 + c - 48;
-        div *= 10;
-        i++;
-      }
-    }
-    return sign * (whole + frac / div);
-  };
-  while (i < n) {
-    const at = i,
-      c = d.charCodeAt(i++);
-    if (c === 90) close?.();
-    else if (c === 77 || c === 76) {
-      const x = num();
-      i++;
-      const y = num();
-      point(c === 77, x, y, at);
-    }
-  }
-}
-/** The GPU engine cannot record a native Path2D(string), so it gets the same lines as a RecPath2D. */
-function recordedContourPath(d: string, spacing = 0): Path2D {
+function recordedContourPath(d: string): Path2D {
   const path = new RecOnlyPath2D();
-  let x = 0,
-    y = 0,
-    endX = 0,
-    endY = 0,
-    omitted = false;
-  const end = (): void => {
-    if (omitted) path.lineTo(endX, endY);
-    omitted = false;
-  };
   scanContourPath(
     d,
-    (move, px, py) => {
-      if (move) {
-        end();
-        path.moveTo(px, py);
-      } else if (spacing && (px - x) ** 2 + (py - y) ** 2 < spacing ** 2) {
-        endX = px;
-        endY = py;
-        omitted = true;
-        return;
-      } else path.lineTo(px, py);
-      x = px;
-      y = py;
-      omitted = false;
-    },
-    () => {
-      end();
-      path.closePath();
-    },
+    (move, x, y) => (move ? path.moveTo(x, y) : path.lineTo(x, y)),
+    () => path.closePath(),
   );
-  end();
   return path;
 }
-/** The lines of a set cut by square, once per set: each line goes whole to the square of its centre and a chunk's box
- * is its lines' union, so the chunks that meet a rectangle hold every line that reaches it, each stroked as before. */
 function contourChunks(set: ContourSet, kind: 'thin' | 'index', size: number): ContourChunk[] {
   let held = CONTOUR_CHUNKS.get(set);
   if (!held) CONTOUR_CHUNKS.set(set, (held = {}));
-  const known = held[kind];
-  if (known) return known;
+  if (held[kind]) return held[kind];
   countWork('contour.chunkSplit');
-  const d = set[kind],
-    cell = size / CHUNKS_PER_SIDE,
-    squares = new Map<number, { minX: number; minY: number; maxX: number; maxY: number; parts: string[] }>();
-  let start = -1,
-    minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  const square = (v: number): number => Math.max(0, Math.min(CHUNKS_PER_SIDE - 1, Math.floor(v / cell)));
-  const flush = (end: number): void => {
-    if (start < 0 || !(maxX >= minX)) return;
-    const key = square((minY + maxY) / 2) * CHUNKS_PER_SIDE + square((minX + maxX) / 2);
-    let sq = squares.get(key);
-    if (!sq) squares.set(key, (sq = { minX, minY, maxX, maxY, parts: [] }));
-    sq.minX = Math.min(sq.minX, minX);
-    sq.minY = Math.min(sq.minY, minY);
-    sq.maxX = Math.max(sq.maxX, maxX);
-    sq.maxY = Math.max(sq.maxY, maxY);
-    sq.parts.push(d.slice(start, end));
-  };
-  scanContourPath(d, (move, x, y, at) => {
-    if (move) {
-      flush(at);
-      start = at;
-      minX = minY = Infinity;
-      maxX = maxY = -Infinity;
-    }
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  });
-  flush(d.length);
-  return (held[kind] = [...squares.values()].map(({ parts, ...box }) => ({ ...box, d: parts.join('') })));
+  return (held[kind] = splitContourLines(set[kind], size));
 }
-const spacedPath = (chunk: ContourChunk, spacing: number): Path2D => {
-  let path = (chunk.spaced ??= new Map()).get(spacing);
-  if (!path) chunk.spaced.set(spacing, (path = recordedContourPath(chunk.d, spacing)));
-  return path;
-};
 const chunkPath = (chunk: ContourChunk, recording: boolean): Path2D => {
   if (recording) return (chunk.recorded ??= recordedContourPath(chunk.d));
   return (chunk.path ??= new Path2D(chunk.d));
 };
 
-/** The view scale (CSS px per metre) from which survey contours prepare their full-detail level, ahead of its 0.3 start. */
-const SURVEY_DETAIL_SOON = 0.2;
-type ContourLevel = { paths: ContourSet; min: number; max: number; spacing?: number };
+type ContourLevel = { paths: ContourSet; min: number; max: number; spacing?: number; stream?: boolean };
 
-function recordContourInk(levels: readonly ContourLevel[], size: number, topographic: boolean) {
-  const canvas = new RecordingCanvas(size, size);
-  const ctx = canvas.getContext('2d')! as unknown as RecordingContext;
-  const pigment = new ColorSlot();
-  const width = { contourThinW: 1, contourIndexW: 1 };
-  ctx.strokeStyle = pigment;
-  ctx.lineJoin = ctx.lineCap = 'round';
-  for (const { paths, min, max, spacing } of levels)
-    for (const kind of ['thin', 'index'] as const) {
-      ctx.globalAlpha = kind === 'thin' ? CONTOUR_THIN_OPACITY : 1;
-      const widthAt = (scale: number): number => (scale >= min && scale < max ? contourWidths(width, scale, topographic)[kind] * scale : 0);
-      ctx.strokePaths(
-        contourChunks(paths, kind, size).map(chunk => (spacing ? spacedPath(chunk, spacing) : chunkPath(chunk, true))),
-        widthAt,
-      );
+function contourRecording(levels: readonly ContourLevel[], size: number, topographic: boolean) {
+  const pigment = new ColorSlot(),
+    width = { contourThinW: 1, contourIndexW: 1 };
+  let band: number | undefined, overheadBand: number | undefined;
+  const fine = new Set<ContourTile>();
+  const byGeometry = new WeakMap<PathGeometry, RecordedPath>();
+  const recorded = (g: PathGeometry) => {
+    let path = byGeometry.get(g);
+    if (!path) byGeometry.set(g, (path = { version: 0, readable: true, bounds: () => g.bbox, geometry: () => g }));
+    return path;
+  };
+  // Workerless exports may construct the same products locally. Live worker results already contain every level.
+  const tileSets = new Map<ContourSet, ContourTiles>();
+  for (const { paths } of levels) if (!tileSets.has(paths)) tileSets.set(paths, paths.tiles ?? prepareContourTiles(paths, size, Math.max(...levels.filter(l => l.paths === paths).map(l => l.spacing ?? 0))));
+  const record = (): DisplayList => {
+    const started = performance.now(),
+      ops: StrokeOp[] = [];
+    let paths = 0;
+    for (const level of levels) {
+      const tiles = tileSets.get(level.paths)!;
+      for (const kind of ['thin', 'index'] as const) {
+        if (!tiles[kind].length) continue;
+        const lines = tiles[kind].map(tile => recorded(level.stream && fine.has(tile) ? tile.full : level.spacing === 8 ? (tile.far ?? tile.full) : level.spacing === 2 ? (tile.mid ?? tile.full) : tile.full));
+        const widthAt = (scale: number): number => ((band ?? scale) >= level.min && (band ?? scale) < level.max ? contourWidths(width, scale, topographic)[kind] * scale : 0);
+        ops.push({
+          type: 'stroke',
+          paths: lines,
+          widthAt,
+          paint: pigment,
+          contourLine: true,
+          width: 1,
+          cap: 'butt',
+          join: 'round',
+          miterLimit: 2,
+          dash: [],
+          dashOffset: 0,
+          clip: null,
+          composite: 'source-over',
+          alpha: kind === 'thin' ? CONTOUR_THIN_OPACITY : 1,
+          transform: [1, 0, 0, 1, 0, 0],
+        });
+        paths += lines.length;
+      }
     }
-  countWork('contour.record');
-  return { list: canvas.finish(), pigment, width };
+    countWork('contour.record');
+    return { width: size, height: size, ops, stats: { calls: ops.length, ops: ops.length, paths, sprites: 0, recordMs: performance.now() - started } };
+  };
+  const base = record();
+  const candidates = levels
+    .filter(l => l.stream)
+    .flatMap(l => {
+      const tiles = tileSets.get(l.paths)!;
+      return [...tiles.thin, ...tiles.index];
+    });
+  let latest = base,
+    previous = base,
+    areas: readonly ContourTile[] = [],
+    covered: Rect | undefined;
+  return {
+    list: base,
+    pigment,
+    width,
+    select(scale?: number, overhead = true) {
+      if (scale === undefined || !overhead) {
+        band = scale;
+        return;
+      }
+      const old = levels.find(level => level.min === overheadBand);
+      if (!old || scale < old.min * 0.9 || scale >= old.max * 1.1) overheadBand = levels.find(level => scale >= level.min && scale < level.max)?.min;
+      band = overheadBand;
+    },
+    refine(rect: Rect, current: ContourInkSource['list']) {
+      if (current !== latest) return { list: latest, areas: current === previous ? areas : undefined };
+      if (!rect || (covered && rect.minX >= covered.minX && rect.minY >= covered.minY && rect.maxX <= covered.maxX && rect.maxY <= covered.maxY)) return;
+      const pad = size / (CHUNKS_PER_SIDE * 2);
+      const region = { minX: rect.minX - pad, minY: rect.minY - pad, maxX: rect.maxX + pad, maxY: rect.maxY + pad };
+      const needed = candidates.filter(c => !fine.has(c) && c.minX <= region.maxX && c.maxX >= region.minX && c.minY <= region.maxY && c.maxY >= region.minY);
+      if (!needed.length) {
+        covered = region;
+        return;
+      }
+      // Whole contour lines retain their joins, including lines whose centres fall outside this tile.
+      // Bound each upload request by vertex count as well as by tile count.
+      let vertices = 0,
+        count = 0;
+      do {
+        const chunk = needed[count++];
+        fine.add(chunk);
+        vertices += chunk.full.points.length / 2;
+      } while (count < needed.length && count < 12 && vertices < 8192);
+      areas = needed.slice(0, count);
+      previous = latest;
+      latest = record();
+      covered = count === needed.length ? region : undefined;
+      return { list: latest, areas };
+    },
+  };
 }
 
 export class ContourInk implements Contours {
@@ -201,10 +164,8 @@ export class ContourInk implements Contours {
   private contourWaiters = new Map<TerrainData, Set<() => void>>();
   private liveInks = new Map<WebGL2RenderingContext, OverlayInk>();
   private landform?: { revision: number; settings: MapState['settings']; size: number; look: { landform: string } | undefined };
-  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource; tint?: ContourTint; thin?: number; index?: number; coarse?: boolean };
-  private liveLists = new WeakMap<ContourSet, ReturnType<typeof recordContourInk>>();
-  /** Survey sets whose full-detail level a near view asked for: from then on their list carries it. */
-  private fullLists = new WeakMap<ContourSet, ReturnType<typeof recordContourInk>>();
+  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource; tint?: ContourTint; thin?: number; index?: number };
+  private liveLists = new WeakMap<ContourSet, { sets: readonly ContourSet[]; ink: ReturnType<typeof contourRecording> }>();
   private platePaint?: { resolved: MapState['resolved']; tint: ContourTint };
 
   createLiveInk(gl: WebGL2RenderingContext): OverlayInk | undefined {
@@ -212,7 +173,7 @@ export class ContourInk implements Contours {
     if (!ink) {
       ink = createContourInk(
         gl,
-        scale => this.liveSource(scale),
+        () => this.liveSource(),
         () => this.map.invalidate(),
       );
       if (ink) this.liveInks.set(gl, ink);
@@ -223,11 +184,10 @@ export class ContourInk implements Contours {
     this.liveInks.get(gl)?.dispose();
     this.liveInks.delete(gl);
   }
-  private liveSource(scale: number): ContourInkSource | null | undefined {
+  private liveSource(): ContourInkSource | null | undefined {
     const previous = this.liveAppearance;
     if (
       previous &&
-      !(previous.coarse && scale >= SURVEY_DETAIL_SOON) &&
       previous.townContent === this.map.townContent &&
       previous.contours === this.revision &&
       previous.native === this.map.native &&
@@ -250,38 +210,31 @@ export class ContourInk implements Contours {
     const fixed = topographic || mode.detail === 'fixed',
       scales = fixed ? [0] : [0.0625, 0.25, 1];
     const sets = scales.map(scale => cityContourPaths(terrain, look.landform, scale, topographic, this.contoursReady, mode.detail, mode.sparse));
-    if (scales.some(scale => cityContourPathsPending(terrain, look.landform, scale, topographic, mode.detail, mode.sparse))) {
-      return null;
-    }
+    const ready = scales.map(scale => !cityContourPathsPending(terrain, look.landform, scale, topographic, mode.detail, mode.sparse));
+    const first = ready.indexOf(true);
+    if (first < 0) return null;
+    // Publish the first available band while the worker is tracing the rest. Missing bands use the nearest ready one.
+    for (let i = 0; i < sets.length; i++) if (!ready[i]) sets[i] = i <= first ? sets[first] : sets[i - 1];
     const pal = terrainStyle(r.ground.style, r.palette.colors).palette;
     const paths = sets[0];
-    // Large survey maps upload the full-detail level only once a view nears its scale; until it is ready the
-    // 2 m-spaced level keeps drawing (the overlay ink shows its last list until the next one is prepared).
-    const full = topographic && (this.fullLists.has(paths) || scale >= SURVEY_DETAIL_SOON),
-      lists = full ? this.fullLists : this.liveLists;
-    let ink = lists.get(paths);
+    const cached = this.liveLists.get(paths);
+    let ink = cached && cached.sets.length === sets.length && sets.every((s, i) => s === cached.sets[i]) ? cached.ink : undefined;
     if (!ink) {
       const levels: ContourLevel[] = !fixed
         ? [
             { paths, min: 0, max: 0.125 },
             { paths: sets[1], min: 0.125, max: 0.5 },
-            { paths: sets[2], min: 0.5, max: Infinity },
+            { paths: sets[2], min: 0.5, max: Infinity, spacing: 2, stream: true },
           ]
         : topographic
-          ? // Survey contours are dense: a far level keeps about one vertex per 0.6 px of its finest scale, so the map-wide
-            // view neither uploads nor strokes every survey vertex (each level is retained geometry of its own).
-            [
+          ? [
               { paths, min: 0, max: 0.075, spacing: 8 },
-              ...(full
-                ? [
-                    { paths, min: 0.075, max: 0.3, spacing: 2 },
-                    { paths, min: 0.3, max: Infinity },
-                  ]
-                : [{ paths, min: 0.075, max: Infinity, spacing: 2 }]),
+              { paths, min: 0.075, max: 0.3, spacing: 2 },
+              { paths, min: 0.3, max: Infinity, spacing: 2, stream: true },
             ]
-          : [{ paths, min: 0, max: Infinity }];
-      ink = recordContourInk(levels, terrain.width, topographic);
-      lists.set(paths, ink);
+          : [{ paths, min: 0, max: Infinity, spacing: 2, stream: true }];
+      ink = contourRecording(levels, terrain.width, topographic);
+      this.liveLists.set(paths, { sets, ink });
     }
     const binding = ink,
       tint = this.tint(pal, mode.opacity),
@@ -292,13 +245,15 @@ export class ContourInk implements Contours {
         ? previous.source
         : {
             list: binding.list,
-            applyLook() {
+            refine: binding.refine,
+            applyLook(scale, overhead) {
+              binding.select(scale, overhead);
               binding.pigment.rgba.set(tint.rgba);
               binding.width.contourThinW = thin;
               binding.width.contourIndexW = index;
             },
           };
-    this.liveAppearance = { ...appearance, source, tint, thin, index, coarse: topographic && !full };
+    this.liveAppearance = { ...appearance, source, tint, thin, index };
     return source;
   }
   private tint(palette: Parameters<typeof contourTint>[0], opacity: number): ContourTint {
@@ -310,7 +265,6 @@ export class ContourInk implements Contours {
     this.liveInks.clear();
     this.liveAppearance = undefined;
     this.liveLists = new WeakMap();
-    this.fullLists = new WeakMap();
   }
 
   constructor(private readonly map: MapState) {}

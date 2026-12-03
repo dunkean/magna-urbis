@@ -29,6 +29,7 @@ import { Program } from './programs';
 import { FillPack, FillPages, StrokePack } from './packs';
 import type { TownDiagnostics } from './diagnostics';
 import { TERRACE_PAVING, TERRACE_WALL } from '../../cityMassing';
+import { vectorDrawTiming } from '../../style/trace';
 
 /** Depth bands of the street classes (strokes `union`): the crossings by rank, then the streets by rank. */
 const UNION_SLOTS = 32;
@@ -122,6 +123,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   // parcels and non-crossing streets are drawn only off it, so the river shows through, bridges and fords over it.
   const wet = !o.waterwaysOnly && !o.overviewTile && !!water && water.count > 0;
   if (wet) {
+    const timing = vectorDrawTiming.begin?.(gl, 'Town river mask');
     gl.enable(gl.STENCIL_TEST);
     gl.stencilMask(0xff);
     gl.clearStencil(0);
@@ -140,6 +142,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.colorMask(true, true, true, true);
     gl.stencilMask(0xff);
     gl.disable(gl.STENCIL_TEST);
+    if (timing) vectorDrawTiming.end?.();
   }
   /** Draws only off the drawn water (no-op without it). */
   const dry = (on: boolean): void => {
@@ -402,12 +405,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform3f(u.uRoadOriginInvSize, 0, 0, 0);
     gl.uniform2f(u.uUnion, 0, 0);
   };
-  /** Draws the strokes of `pack` from `first`. `union`: the town streets, each class (a rank, then the crossings) as one
-   * coverage: a depth pass keeps at each sample the piece it lies deepest in (the least signed distance, shaders.ts
-   * uUnion), then the class paints only there, once per sample (stencil), so a textured or translucent paint and its soft
-   * edges never show the stacked segments and caps at joins and junctions. Later classes take lower depth bands (the
-   * fills below every casing): a major street covers the minor ones under it as before. Without a depth buffer (the
-   * plan canvas) the stencil alone keeps the first piece. */
+  /** Town streets first select one rank and its deepest interior segment per sample. Stencil then admits one blend
+   * into the casing or fill, including at a junction of several translucent roads. */
   const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }, union = false): void => {
     if (!pack || pack.strokes.count - first <= 0) return;
     const ranges = pack.strokes.chunks ? visibleRanges(pack.strokes.chunks, v, c => ({ start: c.first, count: c.count }), 8 * mpp, first) : [[first, pack.strokes.count - first]];
@@ -420,11 +419,11 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1i(u.uMaxRank, p.maxRank);
     gl.uniform1i(u.uCrossings, p.crossings ? 1 : 0);
     // Streets stay off the drawn water up to their crossings (sorted last), which run over it.
-    const wetFrom = wet && pack === streets ? streetCrossings : -1;
+    const crossingFrom = pack === streets ? streetCrossings : -1;
     if (!union) {
       for (const [start, count] of ranges) {
         const end = start + count,
-          split = wetFrom < 0 ? start : Math.max(start, Math.min(end, wetFrom));
+          split = !wet || crossingFrom < 0 ? start : Math.max(start, Math.min(end, crossingFrom));
         if (split > start) {
           dry(true);
           pack.bind(start);
@@ -465,8 +464,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
         const r = rankOf(i),
           stop = Math.min(end, r > 0 ? bounds[r - 1] : end);
         let next = stop > i ? stop : end;
-        if (wetFrom >= 0 && i < wetFrom && next > wetFrom) next = wetFrom;
-        runs.push(i, next - i, r, wetFrom >= 0 && i >= wetFrom ? 1 : 0);
+        if (crossingFrom >= 0 && i < crossingFrom && next > crossingFrom) next = crossingFrom;
+        runs.push(i, next - i, r, crossingFrom >= 0 && i >= crossingFrom ? 1 : 0);
         i = next;
       }
     }
@@ -478,27 +477,26 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
         frame.instances += runs[k + 1];
       }
     };
-    for (let k = 0; k < runs.length;) {
-      const r = runs[k + 2],
-        crossing = runs[k + 3] === 1;
-      let to = k + 4;
-      while (to < runs.length && runs[to + 2] === r && runs[to + 3] === runs[k + 3]) to += 4;
-      // Bands: casings above fills; within each, the crossings (drawn last) lowest, then the major ranks.
-      const slot = crossing ? r : 16 + r;
-      gl.uniform2f(u.uUnion, (pass === 0 ? 0.5 : 0) + (slot * 0.5) / UNION_SLOTS, (0.5 / UNION_SLOTS) * 0.999);
-      gl.stencilFunc(gl.GREATER, crossing ? 32 - r : 16 - r, crossing ? WATER_BIT - 1 : 0xff);
-      // The class's least distance at every sample, then its paint where it holds it.
-      gl.colorMask(false, false, false, false);
-      gl.depthMask(true);
-      gl.depthFunc(gl.LESS);
-      gl.stencilMask(0);
-      draw(k, to);
-      gl.colorMask(true, true, true, true);
-      gl.depthMask(false);
-      gl.depthFunc(gl.EQUAL);
-      gl.stencilMask(wet ? WATER_BIT - 1 : 0xff);
-      draw(k, to);
-      k = to;
+    // Choose the winning street across every rank before blending any ink. Painting one rank at a time
+    // leaves its translucent wash underneath the next rank at a junction.
+    for (const paint of [false, true]) {
+      gl.colorMask(paint, paint, paint, paint);
+      gl.depthMask(!paint);
+      gl.depthFunc(paint ? gl.EQUAL : gl.LESS);
+      gl.stencilMask(paint ? (wet ? WATER_BIT - 1 : 0xff) : 0);
+      for (let k = 0; k < runs.length;) {
+        const r = runs[k + 2],
+          crossing = runs[k + 3] === 1;
+        let to = k + 4;
+        while (to < runs.length && runs[to + 2] === r && runs[to + 3] === runs[k + 3]) to += 4;
+        const slot = crossing ? r : 16 + r;
+        const band = (pass === 0 ? 0.5 : 0) + (slot * 0.5) / UNION_SLOTS,
+          span = (0.5 / UNION_SLOTS) * 0.999;
+        gl.uniform2f(u.uUnion, band, paint ? span : -span);
+        gl.stencilFunc(gl.GREATER, crossing ? 32 - r : 16 - r, crossing ? WATER_BIT - 1 : 0xff);
+        draw(k, to);
+        k = to;
+      }
     }
     gl.uniform2f(u.uUnion, 0, 0);
     gl.depthFunc(gl.LESS);
@@ -511,6 +509,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   // Readable gardens over the plan, under the streets (as the Canvas town): metric widths, butt ends.
   if (gardens) strokes(gardens, 0, 1, { edgePx: 0, inner: 1, minPx: 0, maxRank: 15, crossings: false });
   if (d.streets && streets) {
+    const timing = vectorDrawTiming.begin?.(gl, 'Town streets');
     const maxRank = streetMaxRank(lod),
       crossings = true;
     const first = Math.min(streets.strokes.firstWithRank[maxRank], crossings ? streets.strokes.firstWithRank[0] : Infinity);
@@ -562,6 +561,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     if (street?.grain) gl.uniform1f(u.uStreetGrain, 0);
     gl.uniform1i(u.uRoadFeather, 0);
     gl.uniform1i(u.uBridgeDeck, 0);
+    if (timing) vectorDrawTiming.end?.();
   }
   if (d.yardGround) {
     gl.useProgram(fillP.program);
@@ -580,6 +580,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     if (jambs >= 0) strokes(yards.jambs, 0, 1, { edgePx: 0, inner: 1, minPx: 1, maxRank: jambs, crossings: false });
   }
   useStroke(strokeP);
+  const wallsTiming = (d.walls || d.towers) && vectorDrawTiming.begin?.(gl, 'Town walls and towers');
   if (d.walls && walls) {
     // Wall instances carry the near minimum width; far walls are thinner (the look's wallMinPx).
     const s = { edgePx: 0, inner: WALL_CORE, minPx: wallMinPx(lod) / wallMinPx('near'), maxRank: 15, crossings: false };
@@ -601,6 +602,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     frame.instances += towers.count;
   }
   frame.drawCalls += wallGl.draw('works', wallDraw); // walls hook: outworks, towers, gatehouses, lean-tos
+  if (wallsTiming) vectorDrawTiming.end?.();
   drawWaterways();
   if (target) o.eraseCanopy?.(v, extent, W, H);
   const showMarks = d.buildings && !footprint && o.diagnostic === 'none' && lod !== 'far' && (!(o.hideOverviewRoofs ?? o.live?.farTown) || farTownBuildingsShown(mpp));

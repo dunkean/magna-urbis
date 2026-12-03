@@ -3,7 +3,7 @@ import { gpuContext } from '../gpu/context';
 
 export interface RasterQuad {
   /** Premultiplied source-over quad; corners in clip space, (x0, y0) is the texel (0, 0). */
-  draw(texture: WebGLTexture, x0: number, y0: number, x1: number, y1: number, opacity: number, u0?: number, v0?: number, u1?: number, v1?: number, smoothEdges?: boolean): void;
+  draw(texture: WebGLTexture, x0: number, y0: number, x1: number, y1: number, opacity: number, u0?: number, v0?: number, u1?: number, v1?: number, smoothEdges?: boolean, multiplyGroup?: boolean): void;
   dispose(): void;
 }
 
@@ -21,11 +21,12 @@ precision mediump float;
 uniform sampler2D uTex;
 uniform float uOpacity;
 uniform bool uSmoothEdges;
+uniform bool uMultiplyGroup;
 uniform highp vec4 uUv;
 in highp vec2 vUv;
 out vec4 color;
 float edgeSignal(vec4 rgba) {
-  return dot(rgba, vec4(0.299, 0.587, 0.114, 0.5));
+  return dot(rgba, vec4(0.299, 0.587, 0.114, 0.5)) - (uMultiplyGroup ? 1.0 - rgba.a : 0.0);
 }
 void main() {
   vec4 mid = texture(uTex, vUv);
@@ -46,6 +47,8 @@ void main() {
       if (y > threshold) mid = mix(mid, x > y ? (west + east) * 0.5 : (south + north) * 0.5, 0.35);
     }
   }
+  // The wash stores T = premultiplied RGB + (1 - alpha). Multiply alone is T *= 1 - srcAlpha + srcRGB.
+  if (uMultiplyGroup) mid.rgb = clamp(mid.rgb - (1.0 - mid.a), vec3(0.0), vec3(mid.a));
   color = mid * uOpacity;
 }`;
 
@@ -79,12 +82,14 @@ export function createRasterQuad(gl: WebGL2RenderingContext): RasterQuad | undef
     const rect = gl.getUniformLocation(program, 'uRect'),
       uv = gl.getUniformLocation(program, 'uUv'),
       alpha = gl.getUniformLocation(program, 'uOpacity'),
-      edges = gl.getUniformLocation(program, 'uSmoothEdges');
-    let smooth = false;
+      edges = gl.getUniformLocation(program, 'uSmoothEdges'),
+      multiply = gl.getUniformLocation(program, 'uMultiplyGroup');
+    let smooth = false,
+      whiteBase = false;
     gl.useProgram(program);
     gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0);
     quad = {
-      draw(texture, x0, y0, x1, y1, opacity, u0 = 0, v0 = 0, u1 = 1, v1 = 1, smoothEdges = false) {
+      draw(texture, x0, y0, x1, y1, opacity, u0 = 0, v0 = 0, u1 = 1, v1 = 1, smoothEdges = false, multiplyGroup = false) {
         gl.useProgram(handle);
         gl.bindVertexArray(array);
         gl.activeTexture(gl.TEXTURE0);
@@ -92,6 +97,10 @@ export function createRasterQuad(gl: WebGL2RenderingContext): RasterQuad | undef
         gl.uniform4f(rect, x0, y0, x1, y1);
         gl.uniform4f(uv, u0, v0, u1, v1);
         gl.uniform1f(alpha, opacity);
+        if (whiteBase !== multiplyGroup) {
+          whiteBase = multiplyGroup;
+          gl.uniform1i(multiply, Number(whiteBase));
+        }
         if (smooth !== smoothEdges) {
           smooth = smoothEdges;
           gl.uniform1i(edges, Number(smooth));

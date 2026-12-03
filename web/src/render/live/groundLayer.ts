@@ -10,8 +10,8 @@ import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialG
 import { clampView, MAX_SCALE, viewRect, type Rect4, type View } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
-import type { TerrainHeights } from '../world/heights';
 import { findTile, tileKey } from '../world/tilePyramid';
+import { SquareRanges } from '../world/footprint';
 import { crownFreeWanted } from './crownMode';
 import { paintedCrownFootprint } from '../ground/families/painted-map';
 import { STAND_FOOTPRINT_LIMIT } from '../ground/modules/landCover';
@@ -65,11 +65,7 @@ const WIDE_MAP_METRES = 40_000;
 const PREFETCH_PAGES = 10;
 /** Clip w of the near plane the boxes of tilted squares are cut at (squareOnScreen). */
 const NEAR_W = 1e-3;
-/** Control points a side beyond which a square's relief range is the map's (squareRange). */
-const RANGE_CELLS = 48;
-/** The shore offset of a coastal relief (shoreDetail.ts) stays under the local slope times a cell times its reach and
- * amplitudes: twice the local control range bounds it. */
-const SHORE_MARGIN = 2;
+const FLAT_RANGE = new Float64Array(2);
 /** The twelve edges of a box whose corner c has x = c & 1, y = c >> 1 & 1, z = c >> 2. */
 const BOX_EDGES = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
 
@@ -194,7 +190,7 @@ function compile(gl: WebGL2RenderingContext, name: string, vs: string, fs: strin
   throw new GpuStageError('program', 'ground', `Live ground ${name} program: ${log}`, contextGeneration(gl));
 }
 
-export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void } {
+export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; yieldTopView(): void } {
   let state: GlState | undefined;
   // Prewarm warm-ups held back by a running generation resume when it ends.
   const stopIdleWatch = onGenerationIdle(() => options.invalidate());
@@ -202,6 +198,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     miniature = new GroundMiniature(gl);
   /** The view tier of the last top-view frame on screen (viewTier's hysteresis); -1 before one. */
   let heldTier = -1;
+  /** When the top view last changed tier: for FADE_MS its tiles fade in over what the previous tier showed there. */
+  let tierSwitchAt = -Infinity;
   /** Refinement pages the device refused to create (storage, limits) in this context: no more are asked for. */
   let pageCeiling = Infinity;
   /** Refinement pages the context's limit leaves the ground (Infinity while it has room): lowered by one page per slice
@@ -257,6 +255,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   let light = false;
   /** Draw counter: keeps coverage through adjacent frames of a gesture. */
   let stamp = 0;
+  /** The last frame this layer drew was tilted (`yieldTopView` keeps a tilt's tiles). */
+  let drewTilted = false;
   let interval = DEFAULT_FRAME_MS,
     lastFrame = -Infinity;
   const drawnDrapeTiles = new Set<Tile>();
@@ -923,7 +923,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     if (projected && landing && zoomingOut && landingTier <= tier) {
       if (scan(landingTier, landing.minX, landing.minY, landing.maxX, landing.maxY, projected.cx, projected.cy, 0)) return 'ahead';
     }
-    if (tier > 0 && scan(tier, minX, minY, maxX, maxY, cx, cy, 0, true, frame.moving)) return 'visible';
+    // A moving view refines from where it is heading: the edge the motion brings in first, not the trailing one (fb4 PA1).
+    const focus = projected ?? frame.view;
+    if (tier > 0 && scan(tier, minX, minY, maxX, maxY, focus.cx, focus.cy, 0, true, frame.moving)) return 'visible';
     if (!live || !speculate) return;
     if (projected && landing && scan(landingTier, landing.minX, landing.minY, landing.maxX, landing.maxY, projected.cx, projected.cy, 1)) return 'ahead';
     // At rest the whole low-tier cover is useful well beyond the current view, especially before the first zoom-out.
@@ -1299,11 +1301,14 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
             continue;
           }
           markDrawn(tile);
-          const age = now - (tile.bakedAt ?? -Infinity);
+          // A tile fades in over what was drawn there before: when it arrives, and when the view changes tier. A tier
+          // change swapped resident tiles at once, and two tiers draw rivers, banks and fields at their own footprint:
+          // every tier crossed in a zoom-out flickered (fb4 SA1). Under it, the stand-ins the frame drew without it.
+          const age = Math.min(now - (tile.bakedAt ?? -Infinity), now - tierSwitchAt);
           const fading = fade && age >= 0 && age < FADE_MS;
           if (fading) {
-            const fromChildren = finer && coveredFiner(k, ix, iy, FINER_STAND_IN_TIERS) && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1, FINER_STAND_IN_TIERS);
-            if (fromChildren || pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1)) {
+            const fromFiner = finer && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1, FINER_STAND_IN_TIERS);
+            if (fromFiner || pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1)) {
               addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, age / FADE_MS);
               continue;
             }
@@ -1358,48 +1363,15 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   let tiltFrame: LiveFrame | undefined;
   /** Clip-space x, y, w of the eight corners of a square's box (squareOnScreen). */
   const boxClip = new Float64Array(24);
-  /** Lowest and highest drawn ground over a square (squareRange). */
-  const range = new Float64Array(2);
-  /** squareRange by square (tileKey), for one relief and one shaped ground: a tile arrival reselects the squares of an
-   * unmoved camera, which must not scan the relief again. */
-  const squareRanges = new Map<number, [number, number]>();
-  let rangesFor: { heights: TerrainHeights; shape: TerrainHeights['shape'] } | undefined;
-  /** Into `range`: the drawn heights over the square (x, y, span) can lie within: the range of the relief control points
-   * whose spline support meets it (the spline stays within them), plus the shaped ground's own range. A square over
-   * more than RANGE_CELLS control points a side takes the map's range: such a square is far and large, on screen anyway. */
-  function squareRange(heights: TerrainHeights, x: number, y: number, span: number): void {
-    const n = heights.n,
-      scale = n / heights.width;
-    const i0 = Math.max(0, Math.floor(x * scale - 0.5) - 1),
-      i1 = Math.min(n - 1, Math.ceil((x + span) * scale - 0.5) + 2),
-      j0 = Math.max(0, Math.floor(y * scale - 0.5) - 1),
-      j1 = Math.min(n - 1, Math.ceil((y + span) * scale - 0.5) + 2);
-    let low = heights.low,
-      high = heights.high;
-    if (i1 - i0 <= RANGE_CELLS && j1 - j0 <= RANGE_CELLS) {
-      let a = Infinity,
-        b = -Infinity;
-      for (let j = j0; j <= j1; j++)
-        for (let i = i0; i <= i1; i++) {
-          const value = heights.data[j * n + i];
-          if (value < a) a = value;
-          if (value > b) b = value;
-        }
-      // A coastal relief adds the fractal shore offset near sea level (heights.ts), bounded by the local relief.
-      const shore = heights.shore && a <= b - a && b >= a - b ? (b - a) * SHORE_MARGIN : 0;
-      low = Math.max(a - shore, heights.floor) * heights.exaggeration;
-      high = Math.max(b + shore, heights.floor) * heights.exaggeration;
-    }
-    range[0] = low + (heights.shape?.low ?? 0) * heights.exaggeration;
-    range[1] = high + (heights.shape?.high ?? 0) * heights.exaggeration;
-  }
+  /** The drawn heights over the squares (footprint.ts). */
+  const squareRanges = new SquareRanges();
   /**
    * The square (squareTier, sx, sy) of the tilted frame shows on screen: the box over it, from the lowest to the
    * highest ground, projects into the view. The patch walk (render/world/patches.ts) keeps every square whose box is not
    * wholly outside one frustum plane, which under a pitched eye includes squares under and beside the camera, at the
    * finest tiers since they are nearest: they are drawn (and clipped), but asking their tiles baked them before the
    * view's own and let them hold slots the view needed ("HD tiles behind me"). The box spans the square's own range of
-   * relief (`squareRange`), not the map's, so a mountain elsewhere does not lift every square near the eye into view.
+   * relief (`SquareRanges`), not the map's, so a mountain elsewhere does not lift every square near the eye into view.
    */
   function squareOnScreen(squareTier: number, sx: number, sy: number): boolean {
     const frame = tiltFrame;
@@ -1410,19 +1382,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       rise = frame.camera.rise,
       span = gridSize / 2 ** squareTier,
       clip = boxClip;
-    if (heights) {
-      if (rangesFor?.heights !== heights || rangesFor.shape !== heights.shape) {
-        squareRanges.clear();
-        rangesFor = { heights, shape: heights.shape };
-      }
-      const key = tileKey(squareTier, sx, sy),
-        known = squareRanges.get(key);
-      if (known) [range[0], range[1]] = known;
-      else {
-        squareRange(heights, sx * span, sy * span, span);
-        squareRanges.set(key, [range[0], range[1]]);
-      }
-    } else range[0] = range[1] = 0;
+    const range = heights ? squareRanges.of(heights, tileKey(squareTier, sx, sy), sx * span, sy * span, span) : FLAT_RANGE;
     const z0 = range[0] * rise - t[2],
       z1 = range[1] * rise - t[2];
     for (let c = 0; c < 8; c++) {
@@ -1537,6 +1497,25 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame.target);
       if (done) options.invalidate();
     }
+  }
+
+  /** The direct paper pass draws the top view (directGround.ts): the view need, the lit planes and, when this layer last
+   * drew a top view (another look's, retired by the next root anyway), the fine pages go back to the context. The pages
+   * a view needs are charged as required: kept under Parchment, about 1.1 GB at 1440p, they left the other layers'
+   * optional caches refused (fb4 PA1/PA2). A tilt's tiles stay for the next tilt, the root and coarse cover for both. */
+  function yieldTopView(): void {
+    if (viewNeed) {
+      viewNeed = 0;
+      tileRevision++;
+    }
+    for (let page = 0; page < pages.lit.length; page++) pages.dropLit(page);
+    if (!drewTilted && pages.refinementPages) {
+      // No tile of this layer is on screen any more.
+      stamp += 2;
+      shedPages(0);
+    }
+    stats.pages = pages.refinementPages;
+    stats.bytes = pages.bytes();
   }
 
   /** Tier 0 covers the map. A tilt also needs the prepared relief mesh. */
@@ -1685,6 +1664,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     name: 'ground',
     covers,
     eraseTownCanopy,
+    yieldTopView,
     materialLight,
     tilts: true,
 
@@ -1708,6 +1688,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
         lastFrame = frame.now;
       }
       stamp++;
+      drewTilted = frame.camera.tilted;
       if (frame.camera.tilted) {
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
@@ -1737,7 +1718,10 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       const wanted = viewTier(frame);
       const live = frame.exportBackground === undefined;
       resolveEnabled = live && !!lighting && lighting.mode !== 'unlit';
-      if (frame.exportBackground === undefined) heldTier = wanted;
+      if (live) {
+        if (heldTier >= 0 && wanted !== heldTier) tierSwitchAt = frame.now;
+        heldTier = wanted;
+      }
       const minX = -tx / sx,
         minY = -ty / sy,
         maxX = (frame.width - tx) / sx,

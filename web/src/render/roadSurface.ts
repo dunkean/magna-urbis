@@ -361,6 +361,14 @@ export interface JoinedStreet {
   widths: readonly number[];
 }
 
+const retainedJoins = new WeakMap<readonly SurfaceStreet[], JoinedStreet[]>();
+/** The native plan and the surrounding road mask must use the same snapped ends. */
+export function retainedStreetJoins(streets: readonly SurfaceStreet[]): JoinedStreet[] {
+  let joined = retainedJoins.get(streets);
+  if (!joined) retainedJoins.set(streets, (joined = joinStreets(streets)));
+  return joined;
+}
+
 /** Join decisions of a street set: a grid over segments, no pair test; the same result whatever the street order. */
 export function joinStreets(streets: readonly SurfaceStreet[]): JoinedStreet[] {
   const CELL = 16,

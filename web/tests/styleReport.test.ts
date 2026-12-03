@@ -32,7 +32,7 @@ describe('V2 style report', () => {
     expect(report.layers.map(layer => layer.id)).toEqual(['flat map']);
     expect(report.layers[0]).toMatchObject({ program: 'Canvas 2D retained geometry' });
     report.requested!.recipe.ground.contours = false;
-    expect(resolve('minimal').composition.recipe.ground.contours).toBe(true);
+    expect(resolve('minimal').composition.recipe.ground.contours).toBe(false);
   });
 
   it('shows a Parchment material override and reports requested and presented revisions separately', () => {

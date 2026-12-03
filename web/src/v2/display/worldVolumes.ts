@@ -38,7 +38,9 @@ import { roadGroundKey } from '../../render/roadStyle';
 import { cityRegionalStreets } from '../../render/cityContract';
 import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '../../render/city/buildingLook';
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
-import { mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
+import { groundSnowAtAltitude, mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
+import { prepareMaterialRecipe } from '../../render/style/resolve';
+import { revisionOf } from '../renderScene';
 import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
 import type { CityPalette } from '../../render/city/model/contract';
 import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
@@ -75,7 +77,7 @@ import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
-import { PaintedTreePlacement, TreeYards, paintedTreePalette, paperTreePalette, type PaintedTreePalette, type PaintedTreeSource } from '../../render/world/paintedTrees3d';
+import { PaintedTreePlacement, TreeYards, paintedTreePalette, paperTreePalette, sheetTufts, type PaintedTreePalette, type PaintedTreeSource } from '../../render/world/paintedTrees3d';
 import { styleStack } from '../../render/style/spec';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
@@ -176,6 +178,8 @@ export class WorldVolumes {
   private paintedTreePalette?: PaintedTreePalette;
   private updateTrees?: () => void;
   private treesDirty = false;
+  /** The vector scene whose grass tufts the Parchment's 3D grass stands on (it arrives after the trees' inputs). */
+  private tuftScene?: object;
   private distance = TREE_DISTANCE_DEFAULT;
   private treesOn = false;
   private night = false;
@@ -248,7 +252,7 @@ export class WorldVolumes {
 
   constructor(
     private readonly map: MapState,
-    private readonly parts: Pick<DisplayParts, 'town' | 'water'>,
+    private readonly parts: Pick<DisplayParts, 'town' | 'water' | 'cartography'>,
     private readonly relief: () => TerrainHeights | undefined,
     topView: () => boolean = () => false,
     private readonly section: () => CaveSection | undefined = () => undefined,
@@ -675,12 +679,21 @@ export class WorldVolumes {
       return;
     }
     const unit = (hex: string) => hexToRgb(hex).map(v => v / 255);
-    // The brushed trees: the Painted map's own, or its placement drawn with the parchment's engraved brushes.
-    const look: Omit<PaintedTreeSource, 'seed' | 'climate'> & { date: number } | undefined =
+    // The billboard trees: the Painted map's woods, or the parchment's wood marks. Their season is the palette's (draw uniforms).
+    const scene = (this.tuftScene = this.parts.cartography.renderer?.scene),
+      climate = { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation },
+      paper = material?.kind === 'paper' && material.symbols ? prepareMaterialRecipe(material, { kind: 'physical', seed: ground.seed >>> 0, climate: { ...climate, zone: ground.climateZone }, water: {} as never }) : undefined,
+      symbols = paper?.kind === 'paper' ? paper.paper.symbols : undefined;
+    const look: Omit<PaintedTreeSource, 'seed' | 'climate' | 'zone'> | undefined =
       material?.kind === 'paintedMap'
-        ? { spacing: material.paint.crownSpacing, palette: paintedTreePalette(material.paint), atlas: 'painted', date: material.season.date, forest: material.forest, treeVolume: material.treeVolume }
-        : material?.kind === 'paper' && material.symbols
-          ? { spacing: PAPER_CROWN_SPACING, palette: paperTreePalette(unit(material.symbols.fill), unit(material.symbols.ink)), atlas: 'paper', date: material.symbols.season.date, forest: true }
+        ? {
+            spacing: material.paint.crownSpacing,
+            palette: paintedTreePalette(material.paint, { ...climate, date: material.season.date }, ground.climateZone, groundSnowAtAltitude({ season: material.season.date, climate: ground.climate, climateZone: ground.climateZone, calendar: ground.v2Calendar })),
+            atlas: 'painted',
+            forest: material.forest,
+          }
+        : material?.kind === 'paper' && material.symbols && symbols
+          ? { spacing: PAPER_CROWN_SPACING, palette: paperTreePalette(unit(material.symbols.fill), unit(material.symbols.ink), symbols), atlas: 'paper', forest: true, paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone }, tufts: scene && { key: revisionOf(scene), at: sheetTufts(scene.textures, world.seed) } }
           : undefined;
     const next: TreeSource = {
       field,
@@ -695,15 +708,22 @@ export class WorldVolumes {
       climateZone: ground.climateZone,
       calendar: ground.v2Calendar,
       water: this.waterAt(world),
-      painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate: { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation, date: look.date } }),
+      painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate, zone: ground.climateZone }),
     };
     this.paintedTreePalette = next.painted?.palette;
     // Another style with the same trees keeps the inputs object: the trees layer keeps its blocks without checking them.
     const held = this.treeSource;
     if (!held || held.field !== next.field || held.occupation !== next.occupation || held.water !== next.water || treeInputsKey(held) !== treeInputsKey(next)) this.treeSource = next;
+    else {
+      // The season is no part of the key (it only recolours, treesLayer seasonOf): the held inputs take the new date.
+      held.season = next.season;
+      held.crownSnow = next.crownSnow;
+      held.calendar = next.calendar;
+    }
   }
   private refreshTreeSource(): void {
     this.refresh();
+    if (this.parts.cartography.renderer?.scene !== this.tuftScene) this.treesDirty = true;
     if (this.treesDirty) {
       this.treesDirty = false;
       this.updateTrees?.();

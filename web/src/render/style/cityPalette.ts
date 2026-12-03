@@ -39,6 +39,9 @@ export interface CityPaletteLook {
    * reaching `shadowLength` metres per metre of tree height. */
   townTrees?: Readonly<{ yardScale: number; ink: string; inkWeight: number; shadowAlpha: number; shadowLength: number }>;
   snowBreakup?: number;
+  /** Sunlit roof snow (0..1 rgb) when the style's ground snow is not Satellite's: the same softened white as its land snow
+   * (cityBuildingPalette.ts roofSnowGrade). */
+  roofSnow?: readonly [number, number, number];
   streetPalette?: CityPalette;
   nightStreet: string;
 }
@@ -53,6 +56,8 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     monochrome: true,
     roofSepia: { strength: 0.86, paperMix: 0.12 },
     snowBreakup: 0.65,
+    // paperGround.glsl paperWinter's wash on the parchment sheet, also the Painted satellite's softened snow (materialLight.ts).
+    roofSnow: [0.951, 0.936, 0.893],
     nightStreet: '#647b95',
   },
   ink: {

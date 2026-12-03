@@ -1,3 +1,7 @@
+import { approachMask } from '../src/render/cartography/approachMask';
+import { RecOnlyPath2D } from '../src/render/gpu/path';
+import type { Layout } from '../../rust/bridge/urban';
+import { riverBank } from '../../rust/bridge/hydrologyRender';
 import { describe, expect, it } from 'vitest';
 import type { PathGeometry } from '../src/render/gpu/contract';
 import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, STROKE_CLOSED, STROKE_DOT, STROKE_END, STROKE_START, EVENODD, NONZERO, fillFans, fillMesh, strokeSegments, type StrokeOptions } from '../src/render/gpu/tessellate';
@@ -124,6 +128,30 @@ describe('GPU solid fills', () => {
     const fans = fillFans(crossing);
     for (let y = -2.3; y < 17; y += 1.1) for (let x = -2.1; x < 17; x += 1.3) expect(winding(mesh.data, x, y)).toBe(winding(fans, x, y));
   });
+  it('resolves a crossing bank and overlapping shores to one coverage per filled point', () => {
+    const bank = geometry([0, 0, 10, 10, 10, 0, 0, 10], [0, 4], [1]);
+    const shores = geometry([...square(0, 0, 10), ...square(5, 5, 10)], [0, 4, 8], [1, 1]);
+    const opposed = geometry([...square(0, 0, 10), ...square(5, 5, 10, true)], [0, 4, 8], [1, 1]);
+    const twice = geometry([...square(0, 0, 10), ...square(0, 0, 10)], [0, 8], [1]);
+    for (const [g, rule, area] of [
+      [bank, NONZERO, 50],
+      [shores, NONZERO, 175],
+      [shores, EVENODD, 150],
+      [opposed, NONZERO, 150],
+      [twice, EVENODD, 0],
+      [twice, NONZERO, 100],
+    ] as const) {
+      const mesh = fillMesh(g, true, rule),
+        reference = fillFans(g);
+      expect(mesh.solid).toBe(rule === NONZERO ? 'nonzero' : 'evenodd');
+      expect(Math.abs(signedArea(mesh.data))).toBeCloseTo(area);
+      for (let x = 0.17; x < 15; x += 0.87)
+        for (let y = 0.39; y < 15; y += 0.93) {
+          const w = Math.abs(winding(reference, x, y));
+          expect(Math.abs(winding(mesh.data, x, y))).toBe(rule === NONZERO ? Number(w > 0) : w % 2);
+        }
+    }
+  });
   it('gives a concave ring crossing another the winding of the fans, touching only its inside', () => {
     // A C-shaped ring (clockwise) crossed by a square, and a bow tie that keeps its fan.
     const c = [0, 0, 0, 30, 30, 30, 30, 20, 10, 20, 10, 10, 30, 10, 30, 0];
@@ -148,6 +176,16 @@ describe('GPU stroke geometry', () => {
     expect(mesh.discs.length).toBe(DISC_STRIDE);
     expect(Array.from(mesh.discs)).toEqual([3, 0, 3, 0]);
     expect(mesh.triangles.length).toBe(0);
+  });
+  it('shares each contour extrusion across adjacent segments, including the closing edge', () => {
+    const mesh = strokeSegments(geometry([0, 0, 6, 0, 4, 5], [0, 3], [1]), { ...options, contourLine: true });
+    expect(mesh.discs.length + mesh.joins.length + mesh.triangles.length).toBe(0);
+    expect(mesh.segments.length).toBe(24);
+    for (let i = 0; i < 3; i++) {
+      const a = i * 8,
+        b = ((i + 1) % 3) * 8;
+      expect(mesh.segments.slice(a + 6, a + 8)).toEqual(mesh.segments.slice(b + 4, b + 6));
+    }
   });
   it('closes rings without endpoint caps and joins every vertex, including the seam', () => {
     const mesh = strokeSegments(geometry([0, 0, 3, 0, 3, 4, 0, 0], [0, 4], [1]), options);
@@ -198,4 +236,73 @@ describe('GPU stroke geometry', () => {
     expect(strokeSegments(g, options).segments.length).toBe(0);
     expect(strokeSegments(geometry([0, 0, 1, 1], [0, 2], [0]), { ...options, width: 0 }).segments.length).toBe(0);
   });
+});
+
+it('excludes the native ribbon once at a regional approach, including overlapping street pieces', () => {
+  const layouts = [
+    {
+      streets: [
+        {
+          path: [
+            { x: 50, y: 50 },
+            { x: 70, y: 50 },
+            { x: 100, y: 50 },
+          ],
+          widths: [10, 10, 10],
+          rank: 0,
+          role: 'regional',
+        },
+        {
+          path: [
+            { x: 70, y: 50 },
+            { x: 70, y: 90 },
+          ],
+          widths: [8, 8],
+          rank: 1,
+          role: 'approach',
+        },
+      ],
+    },
+  ] as unknown as Layout[];
+  const mask = approachMask(
+    {
+      mapSize: 200,
+      roads: [
+        {
+          path: [
+            { x: 5, y: 50 },
+            { x: 52, y: 50 },
+          ],
+          width: 10,
+        },
+      ],
+    } as Parameters<typeof approachMask>[0],
+    layouts,
+  );
+  const path = mask(RecOnlyPath2D) as RecOnlyPath2D;
+  expect(mask(RecOnlyPath2D)).toBe(path);
+  const fans = fillFans(path.geometry(0.1));
+  for (const [x, y, inside] of [
+    [43.4, 50.2, 1],
+    [52.3, 50.1, 0],
+    [69.8, 51.3, 0],
+    [68.9, 62.2, 0],
+    [78.9, 65.6, 1],
+  ])
+    expect(Math.abs(winding(fans, x, y)) % 2).toBe(inside);
+});
+
+it('strokes interrupted riverbanks as open banks while keeping closed water polygons', () => {
+  const channel = Float32Array.of(0, 0, 4, 0, 10, 0, 4, 0, 20, 0, 4, 0, 30, 0, 4, 0);
+  for (const [a, b] of [
+    [0, 3],
+    [2, 4],
+  ]) {
+    const dry = riverBank(channel, a, b, true),
+      wet = riverBank(channel, a, b);
+    expect(dry.match(/M/g)).toHaveLength(2);
+    expect(dry).not.toContain('Z');
+    expect(wet.match(/M/g)).toHaveLength(1);
+    expect(wet.endsWith('Z')).toBe(true);
+  }
 });

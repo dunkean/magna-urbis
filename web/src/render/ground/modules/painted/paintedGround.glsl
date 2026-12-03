@@ -99,14 +99,11 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
         fill = prmix(fill, uPaintCrownInk, wash * PAINT_SHADOW * paintAtlas(max(level - 1, 0), brush, local - PAINT_SHADE_SIDE).w);
         fill = paintLay(fill, paintLeafColor(brush, int((seed >> 24) & 3u), leaf), paintAtlas(level, brush, local), wash);
       } else {
+        // One soft dab of paint per plant, drawn out along its row so the rows read as brushed strokes; the shaded side a
+        // little darker. Inked disks (shadow, outline, highlight) made every plant a small circle.
         vec3 leaf = prmix(uPaintCrowns[0], uPaintCrowns[1], v.w * 0.74);
-        // Ink shadow, crown ink, then the leaf highlight: three disks of the same plant.
-        for (int j = 0; j < 3 + uLoopZero; j++) {
-          vec2 p = j == 0 ? vec2(x - 0.07, y - 0.06) : j == 1 ? vec2(x * 1.22, y) : vec2((x + 0.03) * 1.22, y + 0.024);
-          float r = j == 2 ? radius * 0.61 : radius;
-          float disk = 1.0 - sm(max(r - feather, 0.0), r + feather, length(p));
-          fill = prmix(fill, j == 0 ? uPaintFieldInk : j == 1 ? uPaintCrownInk : leaf, wash * disk * (j == 0 ? 0.57 : 1.0));
-        }
+        float dab = 1.0 - sm(max(1.0 - feather / radius, 0.0), 1.0 + feather / radius, length(vec2(x / radius, y / (radius * rmix(1.9, 2.6, v.z)))));
+        fill = prmix(fill, leaf * rmix(0.8, 1.0, sm(-radius, radius, x + 0.4 * y)), wash * dab * 0.85);
       }
     }
   }

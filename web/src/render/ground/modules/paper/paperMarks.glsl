@@ -8,7 +8,8 @@ const float PAPER_MARK_TRUE = 1.0;
 // forest.rs PATCH_CDF as a uniform array: indexing it at run time then reads a constant buffer, not a D3D indexable temporary.
 uniform float uPaperPatchCdf[17];
 // The parchment brush atlas (paperBrushes.ts: R ink, G crown fill; four levels of 8..64 px cells, 16 columns) and the brush
-// range (first, count) of each mark family: 0 broadleaf, 1 conifer, 2 dead, 3 palm, 4 shrub, 5 clump.
+// range (first, count) of each mark family, the zone's (vegetationMix.ts vegetationMarks): 0 woods, 1 needle, 2 leafless, 3 palm,
+// 4 shrub, 5 the woods' second family.
 uniform highp sampler2D uPaperBrushes;
 uniform vec2 uPaperBrushFamily[6];
 uniform int uPaperBrushRows;
@@ -99,7 +100,7 @@ vec2 paperBrush(int level, int brush, vec2 local) {
   return mix(mix(p, q, t.x), mix(r, u, t.x), t.y);
 }
 
-// Mark::paint with the parchment brushes: the family of the mark's kind (a broadleaf now and then as a clump of crowns), a
+// Mark::paint with the parchment brushes: the family of the mark's kind (a woods mark now and then of the zone's second family), a
 // variant and a turn of its own, the crown fill shaded from the north-west and the engraved ink over it.
 vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible) {
   vec2 local = (world - m.centre) / m.radius;

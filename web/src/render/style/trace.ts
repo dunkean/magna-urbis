@@ -6,3 +6,6 @@ export const traceStyle = query.get('debug') === 'style' || query.get('test') ==
 export const traceLayerGpu = traceStyle && query.get('gpu') === 'layers';
 /** `&gpu=ops`: GPU time of each replayed vector op, summed by layer and op kind (LiveStats.opGpu). */
 export const traceOpGpu = traceStyle && query.get('gpu') === 'ops';
+
+/** Native vector draws share the op timer with cartography on the compositor context. */
+export const vectorDrawTiming: { begin?(gl: WebGL2RenderingContext, feature: string): boolean; end?(): void } = {};

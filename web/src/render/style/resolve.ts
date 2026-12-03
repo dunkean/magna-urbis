@@ -135,7 +135,7 @@ function resolveComposition(recipe: CompositionRecipe | undefined, traits: Style
       ? ground.buildings2d
         ? 'footprints'
         : 'detailed-volumes'
-      : // Cadastre is a ground diagram in perspective too; other map tiers retain their 3D architecture.
+      : // Styles with a flat 3D plan drape their footprints over the terrain.
         ground.buildings3d
         ? 'footprints'
         : c.buildings.look === 'footprints'
@@ -447,7 +447,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   const groundParams = mergedGroundParams(spec.groundParams, configured?.groundParams);
   let material: StyleMaterialRecipe;
   if (spec.paintedMap) {
-    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', groundParams) }), ...(spec.treeVolume && { treeVolume: spec.treeVolume }) });
+    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', groundParams) }) });
   } else if (traits.family === 'material') {
     material = Object.freeze({
       kind: 'physical',
@@ -503,7 +503,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     });
   }
 
-  const landusePass: StylePass = { id: 'landuse', inputs: { visible: cartography.landuse, rural: cartography.rural, semantic: c.landuse, forestTone: c.vegetation.forestTone, woods, forestOnly: !!preset.forestWashOnly, simple: !!detail?.flatLanduse } };
+  const landusePass: StylePass = { id: 'landuse', inputs: { visible: cartography.landuse, rural: cartography.rural, semantic: c.landuse, forestTone: c.vegetation.forestTone, woods, forestOnly: !!preset.forestWashOnly, simple: !!(spec.mapDrawing?.flatLanduse || detail?.flatLanduse) } };
   const waterPass: StylePass = {
     id: 'water',
     inputs: {
@@ -661,6 +661,7 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
       snow: seasonal ? Math.min(1, paint.snow * (calendar.crownSnow ?? 0.7) * 1.25) : 0,
       spring: seasonal ? paint.spring * (1 - paint.evergreen) : 0,
       ...treeMix(biome, { zone, larch: calendarSeason(zone, calendar).larch }),
+      zone,
     };
   };
   return {

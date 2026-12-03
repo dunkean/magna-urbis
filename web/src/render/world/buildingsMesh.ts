@@ -24,6 +24,7 @@ import { roofCourseDirection, roofGrain, coverLayer, wallLayer, layerExtent, MAT
 import { buildingPaintHash, buildingTint } from '../buildingPalette';
 import { roofPlaneLight, type RoofSun } from '../roofPlaneLight';
 import { buildingHeat, nightSnow, roofSnowShare, snowRoofTint } from '../roofSnow';
+import { roofSnowGrade } from '../cityBuildingPalette';
 import { mapGroundSnow } from '../seasonPalette';
 import { buildingPaint, showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
 import { building3dHeight, eachBuildingTriangle, isBuildingProjection, isYardMesh, type Building3dVisual, type BuildingTriangle } from '../urbanBuildingGeometry';
@@ -555,7 +556,7 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
     }
     // Heavy snow covers the authored swatch. Leave its UVs installed so the next season can show them again.
     const showSwatch = slot.project && snow < 0.4;
-    const color = showSwatch && snow ? snowRoofTint(look.color, snow, slopeLight, look.townRoof && paint.look!.frame.night ? nightSnow : undefined) : look.color;
+    const color = showSwatch && snow ? snowRoofTint(look.color, snow, slopeLight, look.townRoof && paint.look!.frame.night ? nightSnow : roofSnowGrade(paint.look?.frame.palette ?? paint.appearance.palette)) : look.color;
     out[at] = color[0];
     out[at + 1] = color[1];
     out[at + 2] = color[2];
@@ -668,7 +669,7 @@ export function buildingBatches(
         // The shader lays the snow of a flat-coloured face over its cover. The other programs take it in the colour, under
         // the light the top view's look painted the pan with.
         const bare = c;
-        if (snow) c = snowRoofTint(c, snow, -(face.normal[0] + face.normal[1]) * 0.4, look.townRoof && paint.look!.frame.night ? nightSnow : undefined);
+        if (snow) c = snowRoofTint(c, snow, -(face.normal[0] + face.normal[1]) * 0.4, look.townRoof && paint.look!.frame.night ? nightSnow : roofSnowGrade(paint.look?.frame.palette ?? paint.appearance.palette));
         const laid = snow > 0 && !textured && !project,
           extra = laid ? snowExtra(snow) : 0;
         red = (laid ? bare[0] : c[0]) + 2 * extra;

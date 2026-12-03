@@ -503,9 +503,9 @@ describe('V2 city generation and display', () => {
   });
 
   it('uses the same unoutlined roof appearance for volume recipes in plan, tilt and export', () => {
-    for (const style of ['satellite', 'satellite-2', 'parchment', 'atlas', 'cadastre', 'topographic', 'white', 'minimal'] as const) {
+    for (const style of ['satellite', 'satellite-2', 'parchment', 'atlas', 'cadastre', 'topographic', 'minimal'] as const) {
       // Atlas roofs are bordered like Painted map.
-      const smooth = !['cadastre', 'topographic', 'white', 'minimal', 'atlas'].includes(style);
+      const smooth = !['cadastre', 'topographic', 'minimal', 'atlas'].includes(style);
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(cityBuildingAppearance(r).smoothRoofs, `${style} ${target}`).toBe(smooth);
@@ -545,7 +545,7 @@ describe('V2 city generation and display', () => {
     for (const style of PRESET_IDS)
       for (const target of ['view2d', 'view3d'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
-        const fences = !['atlas', 'white', 'painted-map'].includes(r.composition.recipe.ground.look) && r.composition.buildings.visible;
+        const fences = !['atlas', 'minimal', 'painted-map'].includes(r.composition.recipe.ground.look) && r.composition.buildings.visible;
         expect(r.city.layers.lotEnclosures, `${style} ${target}`).toBe(fences);
         expect(city3dPlanOptions(r).layers.lotEnclosures, `${style} ${target} 3D`).toBe(fences);
       }

@@ -8,7 +8,7 @@ import { polygonArea } from '../gen/core/geom';
 import { buildingPaint, type UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { mapGroundSnow, roofSeasonKey } from './seasonPalette';
 import { roofSnowPatches, snowRoofTint } from './roofSnow';
-import { planShade } from './cityBuildingPalette';
+import { planShade, roofSnowGrade } from './cityBuildingPalette';
 import { massingFootprint, readMassing, planRoof, roofLight } from './cityMassing';
 import { caveRoof, drawNightBuildings, nightRoof, nightWindowReach } from './cityNight';
 import { drawRuinPlan, ruinFootprint } from './cityRuins';
@@ -754,7 +754,8 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
 
   private drawVector(ctx: CanvasRenderingContext2D, options: BuildingDrawOptions): BuildingRenderMetrics {
     const night = ambienceLook(options.appearance.ambience).moonlight && options.appearance.diagnostic === 'none',
-      ink = !!options.appearance.nightInk;
+      ink = !!options.appearance.nightInk,
+      snowGrade = roofSnowGrade(options.appearance.palette);
     const start = performance.now(),
       frame = this.query(options.viewport, options.metresPerPixel, options.appearance);
     const painted = paintedBuildings(options),
@@ -808,7 +809,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
       metrics.lod[lod]++;
       const paint = buildingPaint(building.materials ?? building.volumes?.[0]?.materials, building.function, visualHeight(building), options.appearance, undefined, catalogue);
       const landmark = painted && isLandmark(building);
-      const color = options.appearance.style === 'silhouette' || options.appearance.diagnostic !== 'none' ? paint.roof : options.appearance.cave ? caveRoof(paint.roof) : snowHex(paint.roof, mapGroundSnow(building.ground_z_m) * 0.72, 0, night, ink);
+      const color = options.appearance.style === 'silhouette' || options.appearance.diagnostic !== 'none' ? paint.roof : options.appearance.cave ? caveRoof(paint.roof) : snowHex(paint.roof, mapGroundSnow(building.ground_z_m) * 0.72, 0, night, ink, snowGrade);
       const group = fills.get(color) ?? [];
       group.push(geometry.outline);
       fills.set(color, group);
@@ -868,7 +869,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
           const paint = buildingPaint(building.materials ?? building.volumes?.[0]?.materials, building.function, visualHeight(building), options.appearance, undefined, catalogue);
           for (const face of relief) {
             const light = face.light * (painted && !face.flat ? PAINTED_ROOF_RELIEF : 1);
-            ctx.fillStyle = snowHex(planShade(paint.roof, light), face.snow * mapGroundSnow(building.ground_z_m), light, night, ink);
+            ctx.fillStyle = snowHex(planShade(paint.roof, light), face.snow * mapGroundSnow(building.ground_z_m), light, night, ink, snowGrade);
             paintGeometry(ctx, face.geometry, metrics);
             if (painted && !night && !face.snow && options.appearance.roof !== 'flat') paintCoverGrain(ctx, face, mpp, metrics);
             if (!face.snow && !options.appearance.smoothRoofs) {
@@ -889,7 +890,7 @@ export class UrbanBuildingLodRenderer<B extends CompactBuildingVisual = PlacedBu
             for (const layer of facets)
               for (const group of layer.groups) {
                 const color = options.appearance.colors?.building ? shadeMaterial(options.appearance.colors.building, group.darkness) : night ? nightRoof(group.color, ink) : group.color;
-                ctx.fillStyle = options.appearance.diagnostic === 'none' ? snowHex(color, mapGroundSnow(building.ground_z_m) * 0.8, -group.darkness, night, ink) : color;
+                ctx.fillStyle = options.appearance.diagnostic === 'none' ? snowHex(color, mapGroundSnow(building.ground_z_m) * 0.8, -group.darkness, night, ink, snowGrade) : color;
                 paintGeometry(ctx, group.geometry, metrics);
                 if (painted && !night && options.appearance.roof !== 'flat') paintCoverGrain(ctx, group, mpp, metrics);
               }
@@ -1228,7 +1229,7 @@ function shadeMaterial(color: string, darkness: number): string {
   return `rgb(${Math.round(((value >> 16) & 255) * (1 - shade) + 41 * shade)},${Math.round(((value >> 8) & 255) * (1 - shade) + 51 * shade)},${Math.round((value & 255) * (1 - shade) + 45 * shade)})`;
 }
 
-function snowHex(color: string, amount: number, light: number, night = false, ink = false): string {
+function snowHex(color: string, amount: number, light: number, night = false, ink = false, grade = roofSnowGrade(undefined)): string {
   if (!amount) return color;
   const c = color.startsWith('rgb')
     ? color
@@ -1238,7 +1239,7 @@ function snowHex(color: string, amount: number, light: number, night = false, in
     : [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255);
   const snow =
     '#' +
-    snowRoofTint(c as [number, number, number], amount, light)
+    snowRoofTint(c as [number, number, number], amount, light, grade)
       .map(v =>
         Math.round(v * 255)
           .toString(16)

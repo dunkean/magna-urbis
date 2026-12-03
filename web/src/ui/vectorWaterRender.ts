@@ -309,11 +309,11 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
       }
       const id = groupKey(symbol, kind, geo.points[start * 2], geo.points[start * 2 + 1]),
         group = groups.get(id) ?? { symbol, kind, banks: '', inner: '', axes: '' };
-      group.banks += riverBank(packed, start, end + 1);
+      group.banks += riverBank(packed, start, end + 1, bare);
       // Round terminal caps and incident bank joins, like the GPU capsules. A headwater source has none:
       // its bank closes on a point and the hairline axis below is the pen's first touch.
       const caps = (start === 0 && geo.reach > 0 ? [end] : [start, end]).filter(k => !bare || k < geo.sea - 1 || geo.sea === widths.length);
-      for (const k of caps) if (!cut || k < widths.length - 1) group.banks += cap(packed[k * 4], packed[k * 4 + 1], widths[k] / 2);
+      for (const k of caps) if (!bare && (!cut || k < widths.length - 1)) group.banks += cap(packed[k * 4], packed[k * 4 + 1], widths[k] / 2);
       if (symbol === 'ice') {
         if (!inset) {
           inset = packed.slice();

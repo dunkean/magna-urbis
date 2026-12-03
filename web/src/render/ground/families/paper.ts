@@ -1,5 +1,5 @@
 /**
- * The Paper family (paper.rs): parchment, engraving, illuminated, atlas, topographic, cadastre, watabou, blueprint, white,
+ * The Paper family (paper.rs): parchment, engraving, illuminated, atlas, topographic, cadastre, watabou, blueprint,
  * minimal and the elevation sheets. Per tile: the ground (relief, ramp, grain, hatch, wood wash), the wood marks when the
  * footprint shows them (plain or scalloped, at most one of the two runs), then the cavern ink, the coast blend and the
  * planes. Intermediates hold f32 bits (rgba32ui) so the finish resumes Rust's arithmetic exactly.

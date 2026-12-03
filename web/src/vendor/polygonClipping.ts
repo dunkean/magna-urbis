@@ -821,6 +821,13 @@ class Segment {
   afterState() {
     if (this._afterState !== undefined) return this._afterState;
     const beforeState = this.beforeState();
+    // Canvas paths use the total signed winding of all subpaths. A reversed subpath can cancel
+    // only part of an overlapping one, so exterior/hole membership cannot represent this fill.
+    if (operation.type === "nonzero" || operation.type === "evenodd") {
+      let winding = beforeState.winding || 0;
+      for (const change of this.windings) winding += change;
+      return this._afterState = { winding };
+    }
     this._afterState = {
       rings: beforeState.rings.slice(0),
       windings: beforeState.windings.slice(0),
@@ -869,6 +876,11 @@ class Segment {
     // if we've been consumed, we're not in the result
     if (this.consumedBy) return false;
     if (this._isInResult !== undefined) return this._isInResult;
+    if (operation.type === "nonzero" || operation.type === "evenodd") {
+      const before = this.beforeState().winding || 0;
+      const after = this.afterState().winding;
+      return this._isInResult = operation.type === "evenodd" ? (before & 1) !== (after & 1) : (before !== 0) !== (after !== 0);
+    }
     const mpsBefore = this.beforeState().multiPolys;
     const mpsAfter = this.afterState().multiPolys;
     switch (operation.type) {
@@ -1551,4 +1563,8 @@ var index = {
   difference: difference
 };
 
+/** Faces of one Canvas path, preserving every ring's original direction through the sweep. */
+export function resolveFillRings(rings: number[][][], rule: 'evenodd' | 'nonzero'): number[][][][] {
+  return operation.run(rule, [rings], []);
+}
 export { index as default };

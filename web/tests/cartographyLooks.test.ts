@@ -93,7 +93,7 @@ it('keeps the V2 overlay renderer and scene through a change of road colours', a
   const map = { world: regionWorld(), scene: { capabilities: { nativeCities: true }, revisions: { terrain: 1, names: 1 } }, resolved: resolve('#113355'), exportLayers: {}, shared: { cache: { get } }, stats: { cartographyUpdate: '' }, passes: { reset: vi.fn() } };
   vi.stubGlobal('document', { createElement: () => createMapRecording(256, 256) });
   try {
-    const products = new CartographyProducts(map as never, { ground: { gpuActive: false } } as never);
+    const products = new CartographyProducts(map as never, { ground: { gpuActive: false }, water: { waterAboveLand: () => false, revision: 0 } } as never);
     await products.cartographyPass();
     const renderer = products.renderer!,
       scene = renderer.scene,
@@ -409,8 +409,9 @@ it('reuses y-sorted world-space pen instances across pan, zoom and pigment chang
   const a = record(1, 0);
   pal = { ...pal, grass: '#ff00ff' };
   const b = record(2, -32);
-  expect(a).toHaveLength(2);
-  expect(b).toHaveLength(2);
+  // One 512 m pen block now covers the 253 m meadow (blocks were 128 m before).
+  expect(a).toHaveLength(1);
+  expect(b).toHaveLength(1);
   const gl = { createBuffer: () => ({}), bindBuffer: vi.fn(), bufferData: vi.fn() };
   const gpu = new GpuResources(gl as unknown as WebGL2RenderingContext, RECORDED_TOLERANCE);
   a.forEach((op, i) => {
@@ -422,6 +423,8 @@ it('reuses y-sorted world-space pen instances across pan, zoom and pigment chang
     expect(b[i].tint?.[0].css).not.toBe(op.tint?.[0].css);
     let last = -Infinity;
     for (let j = 0; j < op.instances.length; j += SPRITE_STRIDE) {
+      // Quads cut at the block edge no longer carry their mark's centre; only whole (square) quads show the sort key.
+      if (op.instances[j + 6] !== op.instances[j + 7]) continue;
       const y = op.instances[j + 5] + op.instances[j + 7] / 2;
       expect(y).toBeGreaterThanOrEqual(last);
       last = y;
@@ -429,5 +432,5 @@ it('reuses y-sorted world-space pen instances across pan, zoom and pigment chang
     gpu.uploadSprites(op);
     gpu.uploadSprites(b[i]);
   });
-  expect(gl.bufferData).toHaveBeenCalledTimes(2);
+  expect(gl.bufferData).toHaveBeenCalledTimes(1);
 });

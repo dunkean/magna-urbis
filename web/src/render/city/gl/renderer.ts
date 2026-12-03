@@ -1,3 +1,4 @@
+import { riverSegmentsInBox } from '../../riverCapsules';
 import { diagnosticKey, TownDiagnostics } from './diagnostics';
 import { roofSunKey } from '../../roofPlaneLight';
 import { planLineWidthPx } from '../planLook';
@@ -46,7 +47,7 @@ import { countWork } from '../../workCount';
 
 const defaultWorkers = (): number => Math.max(0, Math.min(4, ((globalThis.navigator?.hardwareConcurrency ?? 2) >> 1) - 1));
 export function createCityGlRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, create: CityGlCreateOptions = {}): CityGlRenderer {
-  const maybe = canvas.getContext('webgl2', { antialias: create.antialias ?? true, premultipliedAlpha: true, alpha: true, depth: false, stencil: true, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: !create.allowSoftware }) as WebGL2RenderingContext | null;
+  const maybe = canvas.getContext('webgl2', { antialias: create.antialias ?? true, premultipliedAlpha: true, alpha: true, depth: true, stencil: true, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: !create.allowSoftware }) as WebGL2RenderingContext | null;
   if (!maybe) throw new Error(create.allowSoftware ? 'WebGL2 indisponible' : 'WebGL2 matériel indisponible');
   const gl: WebGL2RenderingContext = maybe;
   if (!create.allowSoftware) {
@@ -84,6 +85,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     drapeDiagnostics = new TownDiagnostics(gl);
   const diagnosticsOf = (o: CityGlDrawOptions): TownDiagnostics => (o.drapeTile ? drapeDiagnostics : diagnostics);
   const streetLook = (o: CityGlDrawOptions) => (o.layers?.streets !== false && o.palette !== 'painted-map' ? o.live : undefined);
+  let waterInput: { scene: CityScene; rivers: Float32Array } | undefined;
   let water: { source: Float32Array; vbo: WebGLBuffer; vao: WebGLVertexArrayObject; count: number } | undefined,
     streetCrossings = 0;
   // Textured materials: the albedo array (loaded lazily on the first textured draw) and the key of each uploaded material table.
@@ -392,6 +394,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     gardens = undefined;
     uploadedStreets = uploadedWalls = undefined;
     water = undefined;
+    waterInput = undefined;
     albedoTex = undefined;
     albedoLoading = false;
     try {
@@ -613,18 +616,36 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         builtMatKey = bKey;
       }
     }
-    if (o.water !== water?.source) {
-      if (water) {
-        gl.deleteBuffer(water.vbo);
-        gl.deleteVertexArray(water.vao);
-        water = undefined;
+    const rivers = o.water?.length ? o.water : undefined;
+    if (rivers !== waterInput?.rivers || (rivers && waterInput?.scene !== s)) {
+      const previous = water;
+      // Survives camera and LOD changes. A new native plan can add an approach outside the old
+      // bounds even if the water pass itself did not change.
+      let local: Float32Array | undefined;
+      if (rivers) {
+        const box = { ...s.extent };
+        for (const street of s.streets)
+          for (let i = 0; i < street.joined.stroke.length; i++) {
+            const { x, y } = street.joined.stroke[i],
+              reach = (street.joined.widths[i] || street.width) / 2 + 8;
+            box.minX = Math.min(box.minX, x - reach);
+            box.maxX = Math.max(box.maxX, x + reach);
+            box.minY = Math.min(box.minY, y - reach);
+            box.maxY = Math.max(box.maxY, y + reach);
+          }
+        local = riverSegmentsInBox(rivers, box);
       }
-      if (o.water && o.water.length >= 9) {
-        const vbo = gl.createBuffer()!,
-          vao = gl.createVertexArray()!;
+      if (local?.length) {
+        const vbo = gl.createBuffer(),
+          vao = gl.createVertexArray();
+        if (!vbo || !vao) {
+          gl.deleteBuffer(vbo);
+          gl.deleteVertexArray(vao);
+          throw new Error('Could not allocate the town river mask');
+        }
         gl.bindVertexArray(vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-        gl.bufferData(gl.ARRAY_BUFFER, o.water, gl.STATIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, local, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(0);
         gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 36, 0);
         gl.vertexAttribDivisor(0, 1);
@@ -632,7 +653,12 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 36, 16);
         gl.vertexAttribDivisor(1, 1);
         gl.bindVertexArray(null);
-        water = { source: o.water, vbo, vao, count: Math.floor(o.water.length / 9) };
+        water = { source: local, vbo, vao, count: Math.floor(local.length / 9) };
+      } else water = undefined;
+      waterInput = rivers ? { scene: s, rivers } : undefined;
+      if (previous) {
+        gl.deleteBuffer(previous.vbo);
+        gl.deleteVertexArray(previous.vao);
       }
     }
     wallGl.prepare(lod, o.dugMoats, layers.enclosures);
@@ -711,7 +737,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       if (st.sKey !== streetKey || streetPaintDirty.size || wallKey !== st.wallPaintKey) return 'street tables';
       if (!wallGl.ready(lod, o.dugMoats, st.layers.enclosures)) return 'moat detail';
       if (buildings && st.bKey !== builtKey && !buildings.has(st.bKey)) return 'building tables';
-      if ((o.water && o.water.length >= 9 ? o.water : undefined) !== water?.source) return 'water';
+      const rivers = o.water?.length ? o.water : undefined;
+      if (rivers !== waterInput?.rivers || (rivers && waterInput?.scene !== scene)) return 'water';
       if (yards && yards.palette !== st.palette) return 'enclosure colours';
       if (gardensOf(o, st, lod, false) === 'missing') return 'garden beds';
       return '';

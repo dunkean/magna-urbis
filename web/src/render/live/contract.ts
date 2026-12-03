@@ -114,6 +114,8 @@ export interface LiveLayer {
   readonly isolated?: boolean;
   /** Whether blending needs a transparent destination in this frame, including clears of the colour buffer. */
   requiresIsolation?(frame: LiveFrame): boolean;
+  /** The isolated band uses only source-over and multiply. Its RGB can store colour over white for single-pass multiply. */
+  multiplyGroup?(): boolean;
   /** Conservative world-space bounds of the private group's pixels, including stroke, shadow and filter overhang. */
   isolationBounds?(frame: LiveFrame): Rect4 | undefined;
   /** The layer draws the frames of a tilted camera (`frame.camera.tilted`) as well as the top view, with
@@ -131,7 +133,7 @@ export interface LiveLayer {
    * Keep this check allocation-free. */
   ready(frame: LiveFrame): boolean;
   /** Draws the layer. Only called when `ready(frame)` returned true for the same frame. */
-  draw(frame: LiveFrame): void;
+  draw(frame: LiveFrame, multiplyGroup?: boolean): void;
   /** Features that keep full opacity after this layer's isolated group is composited. */
   drawOver?(frame: LiveFrame): void;
   /** Preparation between frames: bake a tile, upload a mesh, record a list. Does at most about `budgetMs` of work for

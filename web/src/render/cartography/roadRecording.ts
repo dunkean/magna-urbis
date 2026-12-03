@@ -25,7 +25,7 @@ export class RoadRecording {
     const material = f.natural
       ? [roadGroundKey(), mapLandSnowKey(), style.snow ?? mapGroundSnow(), style.night, style.simple, style.urban, style.pavement, materialBedSlot(c, style, false) ? true : style.colors?.road, materialBedSlot(c, style, true) ? true : style.colors?.track]
       : undefined;
-    const key = JSON.stringify([f.view, f.rect, f.cssW, f.cssH, f.dpr, style.look, style.emphasis, c.pal.rural.track, trackSlot(c.pal), roadCanopyRevision(), material]);
+    const key = JSON.stringify([f.view, f.rect, f.cssW, f.cssH, f.dpr, style.look, style.emphasis, c.pal.rural.track, trackSlot(c.pal), roadCanopyRevision(), material, style.look === 'wash' && [c.deps.townRoadTone?.(), style.colors?.road, style.colors?.roadEdge]]);
     const held = this.held;
     if (held && held.scene === c.scene && held.key === key && held.strokes.every(s => !s.name || c.ink(s.name).valid)) {
       const ops = held.strokes.map(({ op, name }) => {

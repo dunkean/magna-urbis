@@ -30,6 +30,8 @@ import type { SemanticLegendEntry } from '../../render/legend';
 import { sceneDirty, worldDirty, changedShapes, shapeKey, mergeRects } from '../../render/sceneDiff';
 import type { Rect } from '../../render/tileindex';
 import { seedSubset } from '../../../../rust/bridge/generationSeed';
+import { blendTone } from '../../render/groundBlend';
+import { approachMask } from '../../render/cartography/approachMask';
 import { cityRegionalNetwork } from '../../render/cityBridges';
 import type { Cartography, DisplayParts, SemanticState, WorldBox } from './contract';
 import type { MapState } from './mapState';
@@ -55,6 +57,20 @@ export class CartographyProducts implements Cartography {
   private roadStyle = (): RoadStyle => {
     const r = this.map.resolved!;
     return { look: r.composition.networks.roads.look, emphasis: r.composition.networks.roads.emphasis, night: ambienceLook(r.composition.ambience).moonlight, colors: r.palette.colors, simple: r.quality === 'light' };
+  };
+  private mask?: { shown: World; paths: ReturnType<typeof approachMask> };
+  private townRoadTone = () => {
+    const r = this.map.resolved!;
+    return r.city.visible && r.city.layers.streets && this.map.exportLayers.streets !== false && this.map.scene?.capabilities.nativeCities ? blendTone(r.city.palette) : undefined;
+  };
+  private outsideTownStreets = (P: new () => Path2D): Path2D | undefined => {
+    if (!this.townRoadTone()) return;
+    const shown = this.shownWorld();
+    if (this.mask?.shown !== shown) {
+      const layouts = nativeCitiesOf(this.map.world!).flatMap(city => city.layouts ?? []);
+      this.mask = { shown, paths: approachMask(shown, layouts) };
+    }
+    return this.mask.paths(P);
   };
   private drawingKey = '';
   private provisionalDraws = 0;
@@ -187,9 +203,12 @@ export class CartographyProducts implements Cartography {
       scene: built,
       urbanPlan: () => !!this.map.resolved && cityOverlayPlanMarks(this.map.resolved),
       roadStyle: this.roadStyle,
+      outsideTownStreets: this.outsideTownStreets,
+      townRoadTone: this.townRoadTone,
       // Read per frame: a new look repaints the raster tiles through `key`, never the cartography pass.
       semantic: {
         createInk: gl => this.parts.contours.createLiveInk(gl),
+        embeddedRevision: () => (this.parts.water.waterAboveLand() ? this.parts.water.revision : 0),
         key: () => `${semanticLook()}|${this.parts.contours.revision}|${this.parts.water.revision}`,
         look: semanticLook,
         arrivals: () => this.parts.contours.revision + this.parts.water.revision,
@@ -198,7 +217,7 @@ export class CartographyProducts implements Cartography {
           const contours = !hasRetainedInk(ctx);
           if (contours) this.parts.contours.paintContours(ctx, rect, mpp, quality === 'light');
           this.paintRural(ctx, rect, mpp, quality === 'light');
-          this.parts.water.cutWater(ctx, 1 / mpp);
+          this.parts.water.paintAboveLand(ctx, 1 / mpp);
           if (contours && this.parts.contours.pendingAt(mpp)) this.provisionalDraws++;
         },
         legend: () => this.semanticLegend(),

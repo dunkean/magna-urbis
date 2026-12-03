@@ -3,7 +3,7 @@ import { contextGeneration } from '../gpu/context';
 import { RecordingCanvas } from '../gpu/recorder';
 import { GpuStageError } from '../gpu/submission';
 import type { DisplayList, GeometryPreparationStep, LivePart } from '../gpu/contract';
-import type { LiveLayer } from './contract';
+import type { LiveLayer, LiveLayerStats } from './contract';
 import type { WaterInk } from './waterInk';
 import { countWork } from '../workCount';
 
@@ -49,9 +49,6 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
       beforeWork = vectorSubmission(gl);
       const current = restoring ? shown?.ink : content();
       if (!frame) return restoring || current !== shown?.ink;
-      // A replacement waits for the end of a gesture (the shown water holds); a first drawing, or one lost with the
-      // context, prepares in the moving slices too.
-      if (frame.moving && shown && !restoring) return current !== shown.ink;
       if (preparing && preparing.drawing.ink !== current) cancel();
       if (failed && failed.ink === current) return false;
       failed = undefined;
@@ -123,9 +120,11 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
       restoring = !!shown;
       failed = undefined;
     },
-    stats() {
-      const { drawCalls, triangles, ms } = raster.lastStats();
-      return { drawCalls, triangles, ms };
+    stats(): LiveLayerStats {
+      if (!shown?.list.ops.length || restoring) return { drawCalls: 0, triangles: 0, ms: 0, pending: Number(!!preparing) };
+      const { drawCalls, triangles, ms, ops, clips } = raster.lastStats();
+      const { fan, solid, stroke, sprite, late } = raster.liveTally();
+      return { drawCalls, triangles, ms, ops, clips, fanTriangles: fan, solidTriangles: solid, strokeTriangles: stroke, spriteTriangles: sprite, late, pending: Number(!!preparing) };
     },
     dispose() {
       cancel();

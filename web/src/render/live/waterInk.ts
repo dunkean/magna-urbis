@@ -231,7 +231,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       );
     }
     return (ctx, scale) => {
-      if (sections && (path || name === 'image')) sections.push((ctx as unknown as RecordingContext).opCount());
+      if (sections && (path || name === 'image')) sections.push((ctx as unknown as RecordingContext).sectionStart());
       ctx.save();
       if (transform) ctx.transform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
       if (name === 'svg' && w > 0 && h > 0) {
@@ -257,7 +257,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
         ctx.lineWidth = style.width / (style.constantWidth ? scale : 1);
         ctx.lineCap = style.cap;
         ctx.lineJoin = style.join;
-        if (style.constantWidth && ctx instanceof RecordingContext) ctx.stroke(path, constantWidth(style.width));
+        if (style.constantWidth && ctx instanceof RecordingContext) ctx.strokePaths([path], constantWidth(style.width));
         else ctx.stroke(path);
       }
       if (image) {

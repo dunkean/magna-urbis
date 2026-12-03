@@ -1,3 +1,4 @@
+import type { ContourTiles } from './cartography/contourTiles';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import type { Relief } from '../gen/options';
 import type { World } from '../gen/types';
@@ -8,6 +9,7 @@ import { chaikin, simplify, polylineLength } from '../gen/core/geom';
 import { countWork } from './workCount';
 
 export interface CityContourPaths {
+  tiles?: ContourTiles;
   step: number;
   thin: string;
   index: string;
@@ -177,6 +179,7 @@ function contourKey(entry: Entry, scale: number, topographic = false, detail: Co
 export type ContourView = { minX: number; minY: number; maxX: number; maxY: number };
 /** UTF-8 encoded canonical SVG path commands; no point-object graph crosses the worker boundary. */
 interface TypedContourPaths {
+  tiles?: ContourTiles;
   step: number;
   thin: Uint8Array;
   index: Uint8Array;
@@ -237,7 +240,7 @@ function ensureWarmer(): void {
     warming.delete(data.id);
     job.entry.pending.delete(job.key);
     if (data.paths) {
-      const paths = { step: data.paths.step, thin: decode.decode(data.paths.thin), index: decode.decode(data.paths.index) };
+      const paths = { step: data.paths.step, tiles: data.paths.tiles, thin: decode.decode(data.paths.thin), index: decode.decode(data.paths.index) };
       job.entry.paths.set(job.key, paths);
       // A fixed set is the only one of its map: no zoom band to prewarm, and it is not the fallback of the zoom bands.
       if (!job.background && job.detail === 'zoom') {

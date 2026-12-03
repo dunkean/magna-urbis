@@ -86,6 +86,19 @@ describe('GPU river capsule packing', () => {
     expect(pack.stats.maxCandidates).toBeLessThanOrEqual(RIVER_CANDIDATES);
   });
 
+  it('retains the water under a bridge near the edge of a crowded overview cell', () => {
+    const rivers = [140, 300, 160, 300, 15, 15, 1, 0, 0];
+    for (let i = 0; i < 140; i++) {
+      const x = 490 + (i % 14) * 2,
+        y = 480 + Math.floor(i / 14) * 3;
+      rivers.push(x, y, x + 1, y + 1, 2, 2, 1, 0, 0);
+    }
+    const pack = packRivers({ x: 0, y: 0, width: 6000, rivers: Float32Array.from(rivers), regime: true, visible: true });
+    for (const fp of [64, 64.1, 128]) {
+      expect(candidates(pack, 150, 300, fp).some(id => pack.capsules[12 * id] === 140)).toBe(true);
+    }
+  });
+
   it('gives a pixel every capsule of its level within reach', () => {
     const width = 6000;
     const { rivers, estuaries } = network(width, 20, 7);

@@ -22,23 +22,29 @@ void main() { gl_Position = position(device(aPoint)); }
 const SOLID_VS = `#version 300 es
 ${COMMON_VS}
 layout(location=0) in vec2 aPoint;
-out vec2 vUser;
-void main() { vUser = aPoint; gl_Position = position(device(aPoint)); }
+out vec2 vUser, vDevice;
+void main() { vUser = aPoint; vDevice = device(aPoint); gl_Position = position(vDevice); }
 `;
 const EMPTY_FS = `#version 300 es
 precision highp float;
 out vec4 outColor;
 void main() { outColor = vec4(0.0); }
 `;
+const INK_FS = `#version 300 es
+precision highp float;
+uniform vec4 uInk;
+out vec4 outColor;
+void main() { outColor = uInk; }
+`;
 const COVER_VS = `#version 300 es
 ${COMMON_VS}
 uniform vec4 uBox;
 uniform vec4 uRect;
 uniform int uRectMode;
-out vec2 vUser;
+out vec2 vUser, vDevice;
 void main() {
   vec2 p = uRectMode == 0 ? mix(uBox.xy, uBox.zw, corner(gl_VertexID)) : device(uRect.xy + corner(gl_VertexID) * uRect.zw);
-  vUser = (uInverse * vec3(p, 1.0)).xy;
+  vDevice = p; vUser = (uInverse * vec3(p, 1.0)).xy;
   gl_Position = position(p);
 }
 `;
@@ -55,7 +61,7 @@ uniform float uAlpha;
 uniform vec4 uStripe;
 uniform vec2 uStripeLine;
 uniform vec2 uViewport;
-in vec2 vUser;
+in vec2 vUser, vDevice;
 // Share of the pixel footprint covered by a line at distance d (box filter): sub-pixel lines fade by their width,
 // as Canvas hairlines do.
 float lineCover(float d) {
@@ -65,7 +71,7 @@ float lineCover(float d) {
 vec4 paint() {
   if (uPattern == 0) return vec4(uColor.rgb * uColor.a, uColor.a) * uAlpha;
   if (uPattern == 2) {
-    float q = mod(dot(uStripe.xy, vec2(gl_FragCoord.x, uViewport.y - gl_FragCoord.y)) + uStripe.w, uStripe.z), d = min(q, uStripe.z - q);
+    float q = mod(dot(uStripe.xy, vDevice) + uStripe.w, uStripe.z), d = min(q, uStripe.z - q);
     return vec4(uColor.rgb * uColor.a, uColor.a) * (uAlpha * min(1.0, lineCover(d) + lineCover(uStripe.z - d)));
   }
   vec2 uv = (uPatternInverse * vec3(vUser, 1.0)).xy / uImageSize;
@@ -91,14 +97,20 @@ layout(location=0) in vec4 aData;
 layout(location=1) in vec4 aMore;
 uniform int uKind, uCap, uDashCount;
 uniform float uWidth, uMiterLimit;
-out vec2 vUser, vLocal;
+out vec2 vUser, vLocal, vDevice;
 flat out float vLength, vUnits, vAlong;
 flat out int vFlags, vKind;
 void main() {
   float r = uWidth * .5;
   vec2 p;
   vKind = uKind; vFlags = 0; vLength = 0.0; vUnits = 1.0; vAlong = 0.0; vLocal = vec2(0.0);
-  if (uKind == 0) {
+  if (uKind == 3) {
+    vec2 side = corner(gl_VertexID);
+    vec2 metric = mix(aMore.xy, aMore.zw, side.x);
+    vec2 normal = mat2(uMatrix) * metric / max(length(uMatrix[0].xy), 1e-9);
+    vLocal.y = (2.0 * side.y - 1.0) * (r + 0.5);
+    p = device(mix(aData.xy, aData.zw, side.x)) + normal * vLocal.y;
+  } else if (uKind == 0 || uKind == 4) {
     vec2 a = device(aData.xy), b = device(aData.zw), d = b - a;
     float len = length(d);
     vec2 t = len > 1e-12 ? d / len : vec2(1.0, 0.0), n = vec2(-t.y, t.x);
@@ -106,7 +118,8 @@ void main() {
     vUnits = len > 1e-12 ? length(aData.zw - aData.xy) / len : 1.0;
     float left = uCap != 0 && ((vFlags & 1) != 0 || uDashCount > 0) ? r : 0.0;
     float right = uCap != 0 && ((vFlags & 2) != 0 || uDashCount > 0) ? r : 0.0;
-    vLocal = vec2(mix(-left, len + right, corner(gl_VertexID).x), mix(-r, r, corner(gl_VertexID).y));
+    float reach = r + (uKind == 4 ? 0.5 : 0.0);
+    vLocal = vec2(mix(-left, len + right, corner(gl_VertexID).x), mix(-reach, reach, corner(gl_VertexID).y));
     p = a + t * vLocal.x + n * vLocal.y;
   } else if (uKind == 1) {
     vAlong = aData.z; vFlags = int(aData.w);
@@ -132,7 +145,7 @@ void main() {
     }
     p = b + offset * r; vAlong = aMore.z;
   }
-  vUser = (uInverse * vec3(p, 1.0)).xy;
+  vDevice = p; vUser = (uInverse * vec3(p, 1.0)).xy;
   gl_Position = position(p);
 }
 `;
@@ -189,6 +202,12 @@ bool segment(float s, float across) {
 void main() {
   float r = uWidth * .5;
   vec4 color = paint(); // derivatives need uniform control flow: sample before discarding
+  if (vKind == 3) {
+    float d = abs(vLocal.y);
+    float coverage = clamp(0.5 + r - d, 0.0, 1.0) - clamp(0.5 - r - d, 0.0, 1.0);
+    outColor = color * coverage;
+    return;
+  }
   if (vKind == 0) {
     if (!segment(vLocal.x, abs(vLocal.y))) discard;
   } else {
@@ -196,6 +215,33 @@ void main() {
     if (!dashOn(vAlong, (vFlags & 8) == 0)) discard;
   }
   outColor = color;
+}
+`;
+// The common undashed ink has no texture coordinates, inverse transform, stripe footprint or sixteen-entry dash loop.
+const undashedStroke = (ink: boolean) => `#version 300 es
+precision highp float;
+precision highp int;
+${ink ? 'uniform vec4 uInk;' : PAINT_FS}
+uniform float uWidth;
+uniform int uCap;
+in vec2 vLocal;
+flat in float vLength;
+flat in int vKind, vFlags;
+out vec4 outColor;
+void main() {
+  float r = 0.5 * uWidth;
+  vec4 pigment = ${ink ? 'uInk' : 'paint()'};
+  if (vKind == 3 || vKind == 4) {
+    float d = abs(vLocal.y);
+    outColor = pigment * (clamp(0.5 + r - d, 0.0, 1.0) - clamp(0.5 - r - d, 0.0, 1.0));
+    return;
+  }
+  if (vKind == 1 && dot(vLocal, vLocal) > r*r) discard;
+  if (vKind == 0 && uCap == 1 && (vFlags & 8) == 0) {
+    float cap = max(-vLocal.x, vLocal.x - vLength);
+    if (cap > 0.0 && cap*cap + vLocal.y*vLocal.y > r*r) discard;
+  }
+  outColor = pigment;
 }
 `;
 const SPRITE_VS = `#version 300 es
@@ -292,12 +338,15 @@ void main() {
   outColor = vec4(uContourTint.rgb * alpha, alpha);
 }
 `;
-export type ProgramKind = 'fan' | 'solid' | 'cover' | 'stroke' | 'sprite' | 'pen' | 'land' | 'contour' | 'clear';
+export type ProgramKind = 'fan' | 'solid' | 'inkFill' | 'cover' | 'stroke' | 'inkStroke' | 'undashedStroke' | 'sprite' | 'pen' | 'land' | 'contour' | 'clear';
 export const SHADERS: Record<ProgramKind, readonly [string, string]> = {
   fan: [FAN_VS, EMPTY_FS],
   solid: [SOLID_VS, COVER_FS],
+  inkFill: [FAN_VS, INK_FS],
   cover: [COVER_VS, COVER_FS],
   stroke: [STROKE_VS, STROKE_FS],
+  inkStroke: [STROKE_VS, undashedStroke(true)],
+  undashedStroke: [STROKE_VS, undashedStroke(false)],
   sprite: [SPRITE_VS, SPRITE_FS],
   pen: [SPRITE_VS, PEN_FS],
   land: [SPRITE_VS, LAND_FS],

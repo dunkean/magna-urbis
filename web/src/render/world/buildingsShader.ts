@@ -156,13 +156,17 @@ float wallGlow(vec3 extra,vec3 N,vec3 p,float height,float fp){
 // Moonlit snow of a roof: lighter than the ground's, its facets apart by the light of the relief (north-west), a flat
 // roof at 1.
 float moonFacet(vec3 N){return 1.22*(.5+.8*max(dot(N,roofSunDirection()),0.));}
+// The town palette's snow grade (cityBuildingPalette.ts roofSnowGrade): painted towns take their ground's softened snow.
+// Unset (0) in a pass that knows no palette: Satellite's snow.
+uniform vec3 uSnowGrade;
 // rgb: the snow's own colour (shaded faces take the blue of the sky); a: its cover.
 vec4 roofSnow(float extra,vec3 N,vec3 p,float fp){
   float drift=0.;
   if(fp<1.6)drift=.75*grainKeep(5.2,fp)*grainNoise(p.xz/5.2);
   if(fp<.72)drift+=.4*grainKeep(2.4,fp)*grainNoise(p.xz/2.4+17.3);
   float shade=clamp(uRoofSun.w>0.?(1.-buildingLight(N))*1.8:(N.x+N.z)*.72,0.,1.);
-  return vec4((vec3(.955,.965,.97)-shade*vec3(.18,.14,.09))*(uNight==0?1.:moonFacet(N))*(1.+.12*drift),mix(.48*smoothstep(0.,.6,extra/15.),1.,smoothstep(.3,.66,extra/15.+.64*drift)));
+  vec3 grade=any(greaterThan(uSnowGrade,vec3(0.)))?uSnowGrade:vec3(1.);
+  return vec4((vec3(.955,.965,.97)-shade*vec3(.18,.14,.09))*grade*(uNight==0?1.:moonFacet(N))*(1.+.12*drift),mix(.48*smoothstep(0.,.6,extra/15.),1.,smoothstep(.3,.66,extra/15.+.64*drift)));
 }
 `;
 /** V1 roof edges, antialiased in pixels. The caller selects V1 with a uniform branch. */

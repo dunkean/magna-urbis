@@ -44,6 +44,17 @@ interface Calendar {
   crownSnow?: number;
 }
 
+/**
+ * A herb ratio to summer as the map colours take it. A dry season that reddens the herbs far past their green (the savanna's,
+ * red 1.56, green 0.88 of summer) turned summer-green paint pink: there green is raised toward red / 1.4 and blue held under
+ * 0.8 of green, so dry grass reads ochre. Milder warm shifts (temperate autumn and winter) are left as they are.
+ */
+export function ochreHerb([r, g, b]: readonly number[]): [number, number, number] {
+  const warm = Math.min(1, Math.max(0, (r / g - 1.25) * 3));
+  const green = g + (Math.max(g, r / 1.4) - g) * warm;
+  return [r, green, b + (Math.min(b, green * 0.8) - b) * warm];
+}
+
 /** climate.rs Season::surface; Season::new when the recipe has no surface terrain (a cavern keeps the temperate year without a zone). */
 export function season(ctx: GroundBakeContext) {
   const { recipe } = ctx;

@@ -151,8 +151,8 @@ function padding(record: Float32Array, at: number, fp: number, screenWidth: bool
 }
 
 export function packRivers(input: RiverPackInput): RiverPack {
-  const origin = [input.x, input.y] as const;
   const records = input.visible ? riverRecords(input) : new Float32Array();
+  const origin = [input.x, input.y] as const;
   const empty: RiverPack = { origin, levels: 0, levelCapsules: [], capsules: new Float32Array(4), capsuleRows: 1, index: new Uint32Array(1), indexRows: 1, stats: { levels: 0, capsules: 0, maxCandidates: 0, truncatedCells: 0, truncatedByLevel: [] } };
   if (!records.length) return empty;
 
@@ -161,12 +161,9 @@ export function packRivers(input: RiverPackInput): RiverPack {
   const sets: Float32Array[] = [];
   const bases: number[] = [];
   let capsuleCount = 0;
-  const cells: { n: number; cell: number }[] = [];
   for (let k = 0; k < levelCount; k++) {
     const fpRef = RIVER_FP0 * 2 ** k;
-    const cell = Math.max(MIN_CELL, 8 * fpRef, input.width / MAX_CELLS);
-    cells.push({ n: Math.max(1, Math.ceil(input.width / cell)), cell });
-    const simplified = simplifyRecords(records, 0.25 * fpRef, cell);
+    const simplified = simplifyRecords(records, 0.25 * fpRef, Math.max(MIN_CELL, 8 * fpRef, input.width / MAX_CELLS));
     // A level reuses the previous (more exact) set unless merging saves a quarter of it: the texture holds at most 4x the source capsules.
     const previous = sets[k - 1];
     if (previous && simplified.length > 0.75 * previous.length) {
@@ -182,7 +179,22 @@ export function packRivers(input: RiverPackInput): RiverPack {
   const capsuleRows = Math.ceil(capsuleCount / CAPSULES_PER_ROW);
   const capsules = new Float32Array(capsuleRows * CAPSULES_PER_ROW * F);
   sets.forEach((set, k) => capsules.set(set, bases[k] * F));
+  const levelCapsules = sets.map((set, k) => [bases[k], bases[k] + set.length / F] as const);
+  // An eight-texel bucket can discard water hundreds of metres from its centre. Use the finest grid that fits the index texture.
+  for (const bucketTexels of [1, 2, 4, 8]) {
+    const packed = indexRiverLevels(input, sets, bases, capsuleCount, bucketTexels);
+    if (packed) return { origin, levels: levelCount, levelCapsules, capsules, capsuleRows, ...packed };
+  }
+  throw new Error(`River index exceeds ${MAX_INDEX_ROWS} rows of ${INDEX_ROW} words`);
+}
 
+function indexRiverLevels(input: RiverPackInput, sets: readonly Float32Array[], bases: readonly number[], capsuleCount: number, bucketTexels: number): Pick<RiverPack, 'index' | 'indexRows' | 'stats'> | undefined {
+  const origin = [input.x, input.y],
+    levelCount = sets.length;
+  const cells = sets.map((_, k) => {
+    const cell = Math.max(MIN_CELL, bucketTexels * RIVER_FP0 * 2 ** k, input.width / MAX_CELLS);
+    return { cell, n: Math.max(1, Math.ceil(input.width / cell)) };
+  });
   const words: number[] = [];
   const tables: number[][] = [];
   const lists: number[] = [];
@@ -214,6 +226,9 @@ export function packRivers(input: RiverPackInput): RiverPack {
           else buckets.set(key, [at / F]);
         }
     }
+    let levelWords = 0;
+    for (const bucket of buckets.values()) levelWords += Math.min(RIVER_CANDIDATES, bucket.length);
+    if (listStart + lists.length + levelWords > MAX_INDEX_ROWS * INDEX_ROW) return undefined;
     truncatedByLevel.push(0);
     bits.setFloat32(0, cell, true);
     words.push(listStart, n, bits.getUint32(0, true));
@@ -223,13 +238,18 @@ export function packRivers(input: RiverPackInput): RiverPack {
       let bucket = buckets.get(key);
       if (!bucket) continue;
       if (bucket.length > RIVER_CANDIDATES) {
-        // Keep the capsules nearest to the cell: they decide its coverage and its nearest bank.
+        // Score once while packing; the bounded shader loop needs the nearest channels in source order.
         const cx = origin[0] + ((key % n) + 0.5) * cell,
           cy = origin[1] + (Math.floor(key / n) + 0.5) * cell;
-        const reach = (i: number) => segmentDistance(cx, cy, set[i * F], set[i * F + 1], set[i * F + 2], set[i * F + 3]) - 0.5 * Math.max(set[i * F + 4], set[i * F + 5]);
-        bucket = [...bucket]
-          .sort((a, b) => reach(a) - reach(b))
+        bucket = bucket
+          .map(id => {
+            const at = id * F;
+            const radius = 0.5 * Math.max(set[at + 4], set[at + 5]);
+            return { id, distance: segmentDistance(cx, cy, set[at], set[at + 1], set[at + 2], set[at + 3]) - radius };
+          })
+          .sort((a, b) => a.distance - b.distance || a.id - b.id)
           .slice(0, RIVER_CANDIDATES)
+          .map(candidate => candidate.id)
           .sort((a, b) => a - b);
         truncatedCells++;
         truncatedByLevel[k]++;
@@ -248,7 +268,6 @@ export function packRivers(input: RiverPackInput): RiverPack {
   }
   const total = listStart + lists.length;
   const indexRows = Math.ceil(total / INDEX_ROW);
-  if (indexRows > MAX_INDEX_ROWS) throw new Error(`River index needs ${indexRows} rows of ${INDEX_ROW} words`);
   const index = new Uint32Array(indexRows * INDEX_ROW);
   index.set(words, 0);
   let at = headerWords;
@@ -257,11 +276,10 @@ export function packRivers(input: RiverPackInput): RiverPack {
     at += table.length;
   }
   index.set(lists, listStart);
-  const levelCapsules = sets.map((set, k) => [bases[k], bases[k] + set.length / F] as const);
   const stats = { levels: levelCount, capsules: capsuleCount, maxCandidates, truncatedCells, truncatedByLevel };
   // A truncated cell drops its farthest capsules (a small look change at coarse footprints): say so once per pack.
   if (truncatedCells) reportTruncation(stats);
-  return { origin, levels: levelCount, levelCapsules, capsules, capsuleRows, index, indexRows, stats };
+  return { index, indexRows, stats };
 }
 
 /** One performance mark and one console warning per pack with truncated cells (the stats say at which footprint levels). */

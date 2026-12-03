@@ -1,5 +1,5 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
-import { TREE_PROFILE_GLSL } from '../terrain3dTrees';
+import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 
 interface TreeMesh {
   segments: number;
@@ -67,8 +67,8 @@ export const TREE_MESHES: readonly TreeMesh[] = [
 ];
 
 type Rgb = readonly [number, number, number];
-/** The colours of the trees in a look, uniforms of the vertex shader: the instances carry the satellite's crown colours
- * (season, autumn hues, leaf fall), and a look that repaints its painted crowns repaints the trees the same way. */
+/** The colours of the trees in a look, uniforms of the vertex shader: the instances carry the satellite's crown colours,
+ * the season's uniforms add autumn hues, leaf fall and snow, and a look that repaints its painted crowns repaints the trees the same way. */
 export interface TreePalette {
   readonly trunk: Rgb;
   /** Crowns and trunk repainted by luminance (display RGB, weights .30 .59 .11) on a ramp from `low` to `high` between
@@ -103,6 +103,11 @@ uniform vec3 treeLight;
 uniform float fogDistance;
 uniform float uFar; // modelled tree range (m); 0: no edge ramp
 uniform int uNight;
+// The season (terrain3dTrees.ts treeSeasonUniforms); the instances carry season-independent colours and flags.
+uniform vec4 uSeasonColour; // crown leaf, broadleaf autumn, larch gold, fruit summer
+uniform vec4 uFruitSnow;    // fruit leaf, fruit autumn, conifer snow load, broadleaf snow load
+uniform vec2 uSnowBand;     // altitudes (m) of the first and last snow samples
+uniform float uSnowLut[${SNOW_LUT}];
 out vec3 colour;
 out vec3 grain;
 out vec3 ray;
@@ -113,6 +118,29 @@ flat out float crownPhase;
 
 ${TREE_PROFILE_GLSL}
 const float WORLD_NEEDLE_R[6]=float[6](1.,.69,.86,.51,.61,0.);
+// Larch gold, broadleaf autumn hues, fruit trees through the year and leaf fall, as the instances once baked them.
+vec3 seasonColour(vec3 c,int flags,float tint){
+  vec3 bare=vec3(.31,.27,.23)*(.85+.3*tint);
+  if((flags&${TREE_LARCH})!=0)c=mix(mix(c,vec3(.7,.52,.17)*(.9+.2*tint),uSeasonColour.z),bare,1.-uSeasonColour.x);
+  if((flags&${TREE_DECIDUOUS})!=0){
+    if(uSeasonColour.y>0.){
+      float pick=fract(tint*5.31),late=fract(tint*3.77);
+      vec3 hue=pick<.38?vec3(.86,.46,.07):pick<.56?vec3(.64,.18,.07):pick<.86?vec3(.86,.66,.1):vec3(.3,.4,.12);
+      float lift=pick<.38?1.35:pick<.56?1.08:pick<.86?1.4:1.;
+      const vec3 L=vec3(.2126,.7152,.0722);
+      c=mix(c,hue*dot(c,L)*lift/dot(hue,L),uSeasonColour.y*(pick<.86?.92:.4)*(.75+.25*late));
+    }
+    c=mix(c,bare,1.-uSeasonColour.x);
+  }
+  if((flags&${TREE_FRUIT})!=0)c=mix(mix(c*mix(vec3(1.),vec3(.88,1.0882353,1.0666667),uSeasonColour.w),vec3(.47,.34,.12),uFruitSnow.y),bare,1.-uFruitSnow.x);
+  return c;
+}
+// Snow on level ground at an altitude (m), and the share a crown holds.
+float snowLoad(float z,int flags){
+  float t=clamp((z-uSnowBand.x)/(uSnowBand.y-uSnowBand.x),0.,1.)*${SNOW_LUT - 1}.;
+  int i=min(int(t),${SNOW_LUT - 2});
+  return mix(uSnowLut[i],uSnowLut[i+1],t-float(i))*((flags&${TREE_NEEDLE})!=0?uFruitSnow.z:uFruitSnow.w);
+}
 void main(){
   vec2 place=uBlock.xy+treeBase.xy;
   int id=int(meshVertex.x),form=int(treeShape.z+.5);
@@ -190,17 +218,24 @@ void main(){
   vec2 chart=mat2(phase.x,-phase.y,phase.y,phase.x)*local;
   vec2 grainUv=parasol&&!trunk?vec2(chart.x,chart.y+.32*y):vec2(chart.x+.71*chart.y,y+.29*chart.y);
   grain=uSegments>0?vec3(grainUv*(trunk?vec2(3.6,.72):vec2(spire?2.1:1.42,1.56))+phase*47.,trunk?.34:spire?.26:.35):contour;
-  vec3 tint=trunk?uTrunk:treeColor.rgb;
+  int flags=int(treeColor.w+.5);
+  vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853);
   if(uSegments<0)tint=vec3(.26,.235,.21)*(uSegments==-1?meshVertex.w:1.);
-  if(uRepaint==1&&uSegments>=0)tint=mix(uRepaintLow.rgb,uRepaintHigh.rgb,smoothstep(uRepaintLow.w,uRepaintHigh.w,dot(tint,vec3(.30,.59,.11))));
+  // The painted ground draws bare crowns as limbs too (crownShade.glsl bareCrown), in its repainted wood: so do the branches.
+  if(uRepaint==1)tint=mix(uRepaintLow.rgb,uRepaintHigh.rgb,smoothstep(uRepaintLow.w,uRepaintHigh.w,dot(tint,vec3(.30,.59,.11))));
   // Diffuse skylight on satellite foliage matches the lifted dark colours of the
   // terrain material. Paper foliage already carries the ink-and-wash ramp.
   vec3 sky=vec3(.77,.85,.88);
   if(!trunk&&uRepaint==0)tint=mix(tint,sky,.065);
-  float snow=uSegments<0?fract(treeColor.w)*u:trunk?0.:min(fract(treeColor.w)/.45*mix(.45,1.35,u),.95);
+  float load=snowLoad(treeBase.z,flags);
+  float snow=uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
   float lit=(.9+.4*max(dot(normal,treeLight),0.))/(.9+.4*max(treeLight.z,0.));
-  colour=mix(tint,vec3(.84,.88,.90),snow)*lit*mix(.84,1.,u);
-  if(solidCrown)colour=mix(tint,vec3(.84,.88,.90),min(fract(treeColor.w)/.45,.95));
+  // Painted satellite: the painted ground's warm paper snow (paintedCommon.glsl PAINT_SNOW), laid softly: the snowy part of
+  // a crown keeps half of its relief shading, as a wash does, instead of the satellite's bright, cold, fully lit snow.
+  vec3 white=uRepaint==1?vec3(.925,.93,.915):vec3(.84,.88,.90);
+  if(uRepaint==1)lit=mix(lit,1.,.5*snow);
+  colour=mix(tint,white,snow)*lit*mix(.84,1.,u);
+  if(solidCrown)colour=mix(tint,white,min(load/.45,.95));
   if(uNight==1)colour*=vec3(.149,.196,.31);
   vec3 d=((solidCrown?crownCentre:pos)-eye)/fogDistance;
   float fog=min(.62,1.-exp(-dot(d,d)*.11));
@@ -222,6 +257,7 @@ uniform vec3 eye;
 uniform vec3 treeLight;
 uniform mat4 uProjection;
 uniform highp int uSegments;
+uniform float uAppear; // a newly installed block's share of its 250 ms fade-in, 1 once shown
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -246,6 +282,12 @@ const vec3 broadFaces[6]=vec3[6](
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
   vec3(.85065,0.,.52573),vec3(-.85065,0.,.52573));
 void main(){
+  // The fade-in trades pixels on a 4 x 4 ordered dither, never blends: the trees stay opaque and depth-sorted.
+  if(uAppear<1.){
+    ivec2 q=ivec2(gl_FragCoord.xy)&3;
+    const float B[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+    if((B[(q.y<<2)|q.x]+.5)/16.>=uAppear)discard;
+  }
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
   if(crownAxes.x>0.){

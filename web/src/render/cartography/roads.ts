@@ -10,7 +10,7 @@ import { MID_SCALE } from '../lod';
 import { literalPalette } from './bandRecording';
 import { type Palette, ruralInk } from '../styles';
 import { regionalRoadSurface } from '../roadSurfaces';
-import { BLEND_ROAD_ALPHA, BLEND_ROAD_PX } from '../groundBlend';
+import { BLEND_ROAD_ALPHA, BLEND_ROAD_PX, softStreet } from '../groundBlend';
 import { CANOPY_LEVELS, ROAD_CANOPY_REACH, canopyRuns, emphasisAlpha, hasRoadCanopy, lookRoadWidth, regionalRank, roadCanopyChanges, roadCanopyLineChanged, roadCanopyOpacity, roadCanopyRevision, strokeNaturalRoad, trackInk, type RoadStyle } from '../roadStyle';
 import type { LineLayer } from '../scene';
 import type { Rect4 } from '../view';
@@ -86,6 +86,10 @@ export function paintRegionalRoads(c: CartographyContext, f: VectorFrame): void 
   // roads, tracks and the street strokes below never spill over the sea or the lakes (bridges come later)
   ctx.save();
   if (land) ctx.clip(land, 'evenodd');
+  if (f.roadStyle.look === 'wash') {
+    const outside = c.deps.outsideTownStreets?.(ctx instanceof RecordingContext ? c.recordedP : c.P);
+    if (outside) ctx.clip(outside, 'evenodd');
+  }
   drawRegionalRoads(roads, tracks);
   ctx.restore();
 }
@@ -164,7 +168,7 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
       const together = (ls: LineLayer[], draw: (l: LineLayer) => void): void => {
         const starts: number[] = [];
         for (const l of ls) {
-          if (rec) starts.push(rec.opCount());
+          if (rec) starts.push(rec.sectionStart());
           draw(l);
         }
         rec?.interleave(starts);
@@ -197,8 +201,10 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
         const ls = roads.filter(l => l.kind === kind),
           rank = kind === 'major' ? 'highway' : 'local',
           width = (l: LineLayer, scale: number): number => Math.max(BLEND_ROAD_PX[rank] / scale, l.width);
-        strokeLines(ls, c.ink('roadEdge'), (l, scale) => width(l, scale) + 1.6 / scale, BLEND_ROAD_ALPHA[rank] * 0.22 * inkAlpha);
-        strokeLines(ls, c.ink('roadFill'), width, Math.min(1, BLEND_ROAD_ALPHA[rank] * inkAlpha));
+        const townTone = deps.townRoadTone?.(),
+          wash = townTone && softStreet('regional', kind === 'major' ? 0 : 2, townTone);
+        strokeLines(ls, wash ? (roadStyle.colors?.roadEdge ?? wash.edge) : c.ink('roadEdge'), (l, scale) => width(l, scale) + 1.6 / scale, (wash?.edgeAlpha ?? BLEND_ROAD_ALPHA[rank] * 0.22) * inkAlpha, [], 'butt');
+        strokeLines(ls, wash ? (roadStyle.colors?.road ?? wash.fill) : c.ink('roadFill'), width, Math.min(1, (wash?.alpha ?? BLEND_ROAD_ALPHA[rank]) * inkAlpha), [], 'butt');
         if (kind === 'major') pavedCentre(width);
       }
       strokeCoveredTracks(tracks);

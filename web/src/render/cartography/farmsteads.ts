@@ -94,7 +94,6 @@ export function paintFarmsteads(c: CartographyContext, f: VectorFrame): void {
       }
     }
   }
-  // Not behind the physical land-use switch (`luOn`): the details are their own setting, which a style without field fills (Topographic,
-  // White) also honours; the host leaves them off the world when the land-use export layer is hidden.
+  // The host leaves rural details off when the land-use export layer is hidden. Styles without field fills can still show them.
   if (!c.activeLight && lod.strips) timedRec('rural', () => drawRuralDetails(ctx, c.world, pal, pathRect, c.ink('furrow')));
 }

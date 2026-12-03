@@ -10,14 +10,14 @@ export const PAPER_MARKS = defineParams('paperMarks', 'paper', {
   autumnRust: rgb(0.8, 0.48, 0.18),
   autumnRed: rgb(0.66, 0.3, 0.17),
   spring: rgb(0.65, 0.74, 0.45),
-  snow: rgb(0.965, 0.969, 0.953),
+  snow: rgb(0.955, 0.948, 0.925),
   mosaicFineWavelength: metres(56),
   mosaicBroadWavelength: metres(210),
   salt: salt(0x51ed270b),
 });
 
 /** Scalloped wood marks (scalloped.rs Mark::paint_scalloped). */
-export const PAPER_SCALLOPS = defineParams('paperScallops', 'paper', { snow: rgb(0.96, 0.965, 0.95) });
+export const PAPER_SCALLOPS = defineParams('paperScallops', 'paper', { snow: rgb(0.955, 0.948, 0.925) });
 
 /** paper.rs CavernInk::rock: the five rock noises of the cavern ink. */
 export const PAPER_ROCK = defineParams('paperRock', 'paper', {

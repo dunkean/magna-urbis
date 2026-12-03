@@ -35,6 +35,7 @@ export function paintContours(c: CartographyContext, f: VectorFrame): void {
 export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = c.ink): Generator<void> {
   const { pal, brushes, polyL, timedRec } = c;
   const { ctx, sc, lod, rect, lw, strokePolys, brushFill, luOn, fillLandSteps, flushWashes, multiply } = f;
+  const flat = mapDrawing(pal).flatLanduse;
   for (const kind of LAND_ORDER) {
     if (!luOn) break;
     // The open classes come first in LAND_ORDER: their shared fringe lands before the woods and the cultivated land.
@@ -44,6 +45,11 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
     if (!polyL(name)) continue;
     // The ground paints the woods (render/treeSymbols.ts).
     if (kind === 'forest' && c.deps.groundTrees?.()) continue;
+    if (flat) {
+      // The class polygons already describe the land cover for a plain sheet.
+      yield* fillLandSteps(name, kind, ink);
+      continue;
+    }
     if (kind === 'forest' && !c.activeLight) {
       ctx.save();
       const clip = timedRec('forestClip', () => forestClip(c, rect));
@@ -106,11 +112,13 @@ export function landPainters(c: CartographyContext, f: FrameBase): LandPainters 
   const luAlpha = pal.landOpacity;
   // Forest class: tone chosen by the shared « forest land use » setting (landuseForestTone.ts).
 
+  const flat = mapDrawing(pal).flatLanduse;
   const landAlpha = (kind: keyof Palette['land']): number => (kind === 'forest' ? forestLandPaint(literalPalette(pal)).alpha : luAlpha);
   const fillLandSteps = function* (name: string, kind: keyof Palette['land'], ink = c.ink): Generator<void> {
     const landFill = (kind: keyof Palette['land']) => ink(kind === 'forest' ? (getLanduseForestTone() === 'ground' ? 'groundForest' : 'markedForest') : kind);
-    if (c.activeLight) {
+    if (flat || c.activeLight) {
       fillPolys(name, landFill(kind), landAlpha(kind));
+      if (flat) yield;
       return;
     }
     if (kind === 'forest' && !isUnderdarkBiome(world.options.biome)) {

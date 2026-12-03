@@ -1,7 +1,9 @@
 import type { FillRule, LineCap, LineJoin, PathGeometry } from './contract';
+import { resolveFillRings } from '../../vendor/polygonClipping';
 import { earcut } from '../cityGlEarcut';
 
 export const SEGMENT_STRIDE = 6; // ax, ay, bx, by, length at a, flags
+export const CONTOUR_STRIDE = 8; // endpoints and their shared extrusion normals
 export const DISC_STRIDE = 4; // x, y, length, flags
 export const JOIN_STRIDE = 8; // previous xy, vertex xy, next xy, length, kind (1 bevel, 2 miter)
 export const STROKE_START = 1;
@@ -14,6 +16,7 @@ export interface StrokeOptions {
   cap: LineCap;
   join: LineJoin;
   miterLimit: number;
+  contourLine?: true;
 }
 export interface StrokeGeometry {
   readonly segments: Float32Array;
@@ -171,6 +174,39 @@ export function fillMesh(geometry: PathGeometry, solid = true, rules = EVENODD |
     if (faces) {
       tally(`solid ${faces.solid}`, edges);
       return faces;
+    }
+  }
+  // Resolve compound shore and land boundaries once in the worker. Accumulating signed windings
+  // through intersections preserves islands and holes even when several opposite rings overlap.
+  if ((rules === EVENODD || rules === NONZERO) && edges <= 32768 && rings <= 512) {
+    const rule = rules === EVENODD ? 'evenodd' : 'nonzero';
+    const contours = Array.from({ length: rings }, (_, r) => ids.slice(ringStart[r], ringStart[r + 1]).map(i => [p[i * 2], p[i * 2 + 1]]));
+    try {
+      const result = resolveFillRings(contours, rule);
+      const vertices: number[] = [];
+      for (const polygon of result) {
+        const coords: number[] = [],
+          holes: number[] = [];
+        let expected = 0;
+        for (const ring of polygon) {
+          if (coords.length) holes.push(coords.length / 2);
+          let area = 0;
+          for (let i = 0; i + 1 < ring.length; i++) {
+            coords.push(ring[i][0], ring[i][1]);
+            area += orient(ring[0][0], ring[0][1], ring[i][0], ring[i][1], ring[i + 1][0], ring[i + 1][1]);
+          }
+          expected += holes.length ? -Math.abs(area) : Math.abs(area);
+        }
+        const mesh = triangulate(coords, holes);
+        let covered = 0;
+        for (let i = 0; i < mesh.length; i += 6) covered += Math.abs(orient(mesh[i], mesh[i + 1], mesh[i + 2], mesh[i + 3], mesh[i + 4], mesh[i + 5]));
+        if (Math.abs(covered - expected) > 1e-6 * expected) throw new Error('Ambiguous fill area');
+        for (const v of mesh) vertices.push(v);
+      }
+      tally('solid crossing', edges);
+      return { data: new Float32Array(vertices), solid: rule };
+    } catch {
+      // A numerically ambiguous intersection retains the original winding geometry.
     }
   }
   // Winding triangles ring by ring.
@@ -559,10 +595,40 @@ export function strokeSegments(geometry: PathGeometry, options: StrokeOptions, p
     if (ring && n > 1 && p[ids[0] * 2] === p[ids[n - 1] * 2] && p[ids[0] * 2 + 1] === p[ids[n - 1] * 2 + 1]) n--;
     if (!n) continue;
     if (n === 1) {
+      if (options.contourLine) continue;
       const x = p[ids[0] * 2],
         y = p[ids[0] * 2 + 1];
       if (options.cap === 'round') discs.push(x, y, 0, STROKE_DOT);
       else if (options.cap === 'square') segments.push(x, y, x, y, 0, STROKE_START | STROKE_END | STROKE_DOT);
+      continue;
+    }
+    if (options.contourLine) {
+      // Adjacent quads share the same end edge; their translucent AA fringes meet exactly at bends.
+      const normals = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const a = ids[!ring && i === 0 ? i : (i + n - 1) % n] * 2,
+          b = ids[i] * 2,
+          c = ids[!ring && i === n - 1 ? i : (i + 1) % n] * 2;
+        const before = !ring && i === 0 && geometry.neighbours;
+        const after = !ring && i === n - 1 && geometry.neighbours;
+        const ux = p[b] - (before ? before[s * 4] : p[a]),
+          uy = p[b + 1] - (before ? before[s * 4 + 1] : p[a + 1]),
+          vx = (after ? after[s * 4 + 2] : p[c]) - p[b],
+          vy = (after ? after[s * 4 + 3] : p[c + 1]) - p[b + 1];
+        const u = Math.hypot(ux, uy) || 1,
+          v = Math.hypot(vx, vy) || 1;
+        const nx = -uy / u - vy / v,
+          ny = ux / u + vx / v;
+        const divisor = Math.max(1 + (ux * vx + uy * vy) / (u * v), Math.hypot(nx, ny) / 2);
+        normals[2 * i] = divisor > 1e-6 ? nx / divisor : -vy / v;
+        normals[2 * i + 1] = divisor > 1e-6 ? ny / divisor : vx / v;
+      }
+      for (let i = 0; i < (ring ? n : n - 1); i++) {
+        const j = (i + 1) % n,
+          a = ids[i] * 2,
+          b = ids[j] * 2;
+        segments.push(p[a], p[a + 1], p[b], p[b + 1], normals[2 * i], normals[2 * i + 1], normals[2 * j], normals[2 * j + 1]);
+      }
       continue;
     }
     const lengths = new Float32Array(n);

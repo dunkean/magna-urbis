@@ -39,7 +39,7 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
       return value;
     },
   };
-  // The Painted map stands its woods as atlas sprites on the painted ground's stamps.
+  // The Painted map and the Parchment stand their 2D trees as billboards on the same roots (paintedTrees3d.ts).
   const painted = inputs.painted;
   const trees = painted ? painted.block(observed, minX, minY, TREES_BLOCK, yards) : yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREES_BLOCK, maxY: minY + TREES_BLOCK } });
   let count = 0;
@@ -81,10 +81,9 @@ export function treeInputsKey(inputs: Omit<TreeInputs, 'height'>): string {
     inputs.seed,
     inputs.renderV2,
     inputs.zone,
-    inputs.season,
-    inputs.crownSnow,
+    // The season, crown snow and the calendar's colours are draw uniforms (treeSeasonUniforms): only the larch share places trees.
     inputs.climateZone,
-    JSON.stringify(inputs.calendar ?? {}),
+    inputs.calendar?.larch,
     inputs.painted?.key ?? '',
     inputs.climate.temperature,
     inputs.climate.precipitation,

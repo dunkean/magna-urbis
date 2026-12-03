@@ -25,12 +25,18 @@ export function createLiveHost(c: CartographyContext) {
     view = { cx: S / 2, cy: S / 2, scale: 1 };
   const content = new RegionalRevision();
   let seenCanopy = roadCanopyRevision(),
+    seenEmbedded = deps.semantic?.embeddedRevision?.(),
     seenScene = c.scene;
   const recordings = new Map<string, SeasonRecording>();
   let land = new LandRecording(),
     roads = new RoadRecording();
 
   const contentRevision = (): number => {
+    const embedded = deps.semantic?.embeddedRevision?.();
+    if (embedded !== seenEmbedded) {
+      seenEmbedded = embedded;
+      content.bump(undefined);
+    }
     const revision = roadCanopyRevision();
     if (seenCanopy !== revision) {
       const boxes = roadCanopyRegions(c, seenCanopy);
@@ -64,6 +70,7 @@ export function createLiveHost(c: CartographyContext) {
       road.snow,
       road.pavement,
       road.urban,
+      road.look === 'wash' && [deps.townRoadTone?.(), road.colors?.road, road.colors?.roadEdge],
       groundRoadLook(road.look) ? [roadGroundKey(), mapLandSnowKey(), materialBedSlot(c, road, false) ? true : road.colors?.road, materialBedSlot(c, road, true) ? true : road.colors?.track] : trackSlot(c.pal),
     ]);
   };
@@ -84,7 +91,7 @@ export function createLiveHost(c: CartographyContext) {
       contentChanges: since => content.changesSince(since),
       *record(light) {
         c.syncPalette();
-        const key = `${contentRevision()}|${recordingKey(light)}`;
+        const key = `${contentRevision()}|${!!ink}|${recordingKey(light)}`;
         const cached = recordings.get(key)?.replay();
         if (cached) return { list: cached.list, rebound: true };
         const rec = createMapRecording(S, S, !!ink),

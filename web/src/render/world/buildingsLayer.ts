@@ -1,5 +1,6 @@
 import { ambienceLook } from '../style/ambience';
 import { cityPaletteLook } from '../style/cityPalette';
+import { roofSnowGrade } from '../cityBuildingPalette';
 /**
  * Building volumes created by worldVolumes and drawn by the live compositor after the draped town, against its terrain depth.
  * Selects block/cell levels by screen size, protecting buildings over DETAILED_PIXELS from budget demotion. Unbuilt levels
@@ -103,6 +104,7 @@ const UNIFORMS = [
   'uHaze',
   'uNight',
   'uRoofSun',
+  'uSnowGrade',
   'uRoofFill',
   'uCoverGrain',
   'uCave',
@@ -888,6 +890,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               const paletteLook = cityPaletteLook(palette),
                 strength = paletteLook.snowBreakup ?? 0;
               gl.uniform1i(u.uAuthoredRoofs, paletteLook.roofShadeFloor === undefined ? 0 : 1);
+              gl.uniform3fv(u.uSnowGrade, roofSnowGrade(palette)?.([1, 1, 1]) ?? [1, 1, 1]);
               const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' ? 0 : strength * (1 - rise);
               const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
               const groundKey = roadGroundKey();

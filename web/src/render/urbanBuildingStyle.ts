@@ -7,6 +7,7 @@ import { nightRoof } from './cityNight';
 import type { GroundSnowSettings } from './seasonPalette';
 import type { RoofMode } from './roofMode';
 import type { CityPaletteLook } from './style/cityPalette';
+import type { CityPalette } from './city/model/contract';
 
 /** `silhouette`: flat occupied footprints with optional uniform ink; no relief or shadows. */
 export type UrbanBuildingStyle = 'geometric' | 'cartographic' | 'silhouette';
@@ -27,6 +28,7 @@ export interface UrbanBuildingAppearance {
   houseShadows?: CityPaletteLook['houseShadows'];
   style: UrbanBuildingStyle;
   diagnostic: UrbanBuildingDiagnostic;
+  /** The town palette: its roof snow grade (cityBuildingPalette.ts roofSnowGrade). */ palette?: CityPalette;
   /** Physical satellite ground driving roof snow, including season cache invalidation. */ roofSnow?: GroundSnowSettings;
   /** Textured materials (3D): PBR roofs and walls by cover / wall id. */ textured?: boolean;
 }

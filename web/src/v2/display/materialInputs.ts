@@ -116,7 +116,7 @@ export function prepareWorldMaterial(style: NonNullable<ReturnType<typeof styleS
 }
 
 /** Saved terrain carries river paths and measured widths in its own local map coordinates. */
-function projectedRiverSegments(rivers: World['terrain']['rivers'], envelopes: MoatEnvelopes): Float32Array {
+export function projectedRiverSegments(rivers: World['terrain']['rivers'], envelopes: MoatEnvelopes): Float32Array {
   const segments: number[] = [];
   for (const { path, width } of rivers) {
     const cut = envelopes.empty ? undefined : envelopes.courseCut(path.flatMap(({ x, y }) => [x, y]));

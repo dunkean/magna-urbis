@@ -143,7 +143,7 @@ export class ComposedView {
     this.cityEnv = {
       appearance: () => map.resolved!,
       visibility: () => town.shownLayers(),
-      water: () => water.cityWater,
+      water: () => water.streetWater,
       volumeBuildings: () => this.volumeBuildings,
       volumeYards: () => this.volumes.yardsShown(),
       volumeTrees: () => this.volumes.trees.shown(),
@@ -351,7 +351,7 @@ export class ComposedView {
     // One text layer for the page: it reads the placement of whichever cartography is current.
     if (!owners.water) {
       owners.water = true;
-      live.setLayer('water', createWaterLayer(gl, () => this.parts.water.ink, map.compose));
+      live.setLayer('water', createWaterLayer(gl, () => (live.hasLayer('overlay') ? this.parts.water.standaloneInk : this.parts.water.ink), map.compose));
     }
     if (!owners.text) {
       owners.text = true;
@@ -562,7 +562,8 @@ export class ComposedView {
     if (water.waterShownDue) {
       const stats = liveStats(),
         tiles = stats.layers.ground;
-      if ((water.ink && !live.layerPending('water')) || (tiles?.ready && !stats.pending.ground)) water.noteWaterShown();
+      const owner = water.waterAboveLand() && live.hasLayer('overlay') ? 'overlay' : 'water';
+      if (drawn && ((water.ink && live.hasLayer(owner) && !live.layerPending(owner)) || (tiles?.ready && !stats.pending.ground))) water.noteWaterShown();
     }
     this.paintFurniture(view, w, h, dpr, now, moving, repaintFurniture);
   }

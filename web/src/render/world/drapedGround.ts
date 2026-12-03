@@ -15,7 +15,7 @@ import { checkedRun, createTexture } from '../gpu/targets';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
-import { drapeFootprintDepth, drapeLevels, drapeTier } from './footprint';
+import { drapeFootprintDepth, drapeLevels, drapeTier, SquareRanges } from './footprint';
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
 import type { TerrainHeights } from './heights';
@@ -70,6 +70,8 @@ export class DrapedGround {
   private flat?: WorldTexture;
   private readonly shape: GroundShapeTexture;
   private readonly patches = new PatchList();
+  /** The drawn heights over each square, for its depth and slope (`select`). */
+  private readonly squareRanges = new SquareRanges();
   private readonly query: PatchQuery = { mapSize: 1, levels: 1, ratio: 3, low: 0, high: 0, tanX: 1, tanY: 1 };
   private readonly tile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   private readonly drapeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
@@ -177,6 +179,8 @@ export class DrapedGround {
     // walk still emits coarse squares in the distance and retains its patch budget.
     const finest = tiles.finestTier(frame.dpr);
     const eyeHeight = lodEyeHeight(camera);
+    // The walk's floor on square depths (patches.ts).
+    const nearDepth = Math.hypot(camera.eye[0] - camera.target[0], camera.eye[1] - camera.target[1], camera.eye[2] - camera.target[2]) * 0.05;
     const textureLevels = drapeLevels(camera.focal, eyeHeight, mapSize, tiles.tilePixels, finest);
     query.levels = Math.max(textureLevels, shape ? shapedPatchLevels(levels, mapSize) : levels);
     query.ratio = patchRatio(camera.focal / frame.dpr, frame.quality);
@@ -216,7 +220,20 @@ export class DrapedGround {
         iy = list.iy[i],
         finer = 2 ** (tier - 1),
         key = tileKey(tier, ix, iy);
-      const depth = drapeFootprintDepth(list.depth[i], eyeHeight);
+      // The square's tier follows its own box, not the ground at the target's height: a cliff beside a low view rises
+      // towards the eye and faces it, and was draped as distant flat ground (fb4 SA2).
+      let nearest = list.depth[i],
+        relief = 0;
+      if (heights) {
+        const span = mapSize / 2 ** tier,
+          range = this.squareRanges.of(heights, key, ix * span, iy * span, span),
+          { eye, forward } = camera;
+        const along = (a: number, b: number, e: number, f: number): number => Math.min((a - e) * f, (b - e) * f);
+        const box = along(ix * span, (ix + 1) * span, eye[0], forward[0]) + along(iy * span, (iy + 1) * span, eye[1], forward[1]) + along(range[0] * camera.rise, range[1] * camera.rise, eye[2], forward[2]);
+        nearest = Math.max(nearDepth, Math.min(nearest, box));
+        relief = ((range[1] - range[0]) * camera.rise) / span;
+      }
+      const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
       const old = previous.get(key) ?? (tier > 0 ? (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1) : -1);
       const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;

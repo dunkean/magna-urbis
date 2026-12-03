@@ -479,7 +479,7 @@ export class MapDrape {
     }
     let pending = false,
       baked = 0;
-    if (frame.moving || now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
+    if (now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
     else {
       const deadline = performance.now() + budgetMs;
       const canGrow = stats.capacity + 1 < limit && now >= this.retryLayersAt;
@@ -488,7 +488,7 @@ export class MapDrape {
       try {
         for (let steps = 0; ; steps++) {
           const t = performance.now();
-          if (steps > 0 && (baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
+          if (steps > 0 && (frame.moving || baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
             pending = !!this.baking || next();
             break;
           }

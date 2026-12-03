@@ -5,13 +5,14 @@
  */
 import { RecordingCanvas } from '../gpu/recorder';
 
-const retainedInk = new WeakSet<object>();
-export const hasRetainedInk = (context: object): boolean => retainedInk.has(context);
+const retainedContours = new WeakMap<object, boolean>();
+export const isLiveMapRecording = (context: object): boolean => retainedContours.has(context);
+export const hasRetainedInk = (context: object): boolean => retainedContours.get(context) === true;
 
 export function createMapRecording(width: number, height: number, ink = false): RecordingCanvas {
   const canvas = new RecordingCanvas(width, height);
   const context = canvas.getContext('2d')!;
-  if (ink) retainedInk.add(context);
+  retainedContours.set(context, ink);
   context.fillText = context.strokeText = () => {};
   return canvas;
 }

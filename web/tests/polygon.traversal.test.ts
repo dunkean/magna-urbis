@@ -24,14 +24,18 @@ const rect = (x: number, y: number, w: number, h: number): import('polygon-clipp
 ];
 
 describe('bounded consumed-neighbour traversal in polygon clipping', () => {
-  it('keeps the pinned upstream artifact byte-exact apart from the two guards and attribution header', () => {
+  it('keeps the pinned upstream artifact byte-exact apart from the two guards, the fill-rule resolver and attribution header', () => {
     let source = readFileSync(new URL('../src/vendor/polygonClipping.ts', import.meta.url), 'utf8');
     source = source.slice(source.indexOf("import SplayTree from 'splaytree';"));
     source = source
       .replace('    const consumedTraversalLimit = this.tree.size + 1;\n    let prevSteps = 0;\n', '')
       .replace('      if (++prevSteps > consumedTraversalLimit) throw new Error("SweepLine consumed predecessor traversal violated tree-size invariant.");\n', '')
       .replace('    let nextSteps = 0;\n', '')
-      .replace('      if (++nextSteps > consumedTraversalLimit) throw new Error("SweepLine consumed successor traversal violated tree-size invariant.");\n', '');
+      .replace('      if (++nextSteps > consumedTraversalLimit) throw new Error("SweepLine consumed successor traversal violated tree-size invariant.");\n', '')
+      // The nonzero/evenodd Canvas fill-rule resolver is a deliberate local extension that leaves upstream operations untouched.
+      .replace(/ {4}\/\/ Canvas paths use the total signed winding[\s\S]*?return this\._afterState = \{ winding \};\n {4}\}\n/, '')
+      .replace(/ {4}if \(operation\.type === "nonzero" \|\| operation\.type === "evenodd"\) \{\n {6}const before[\s\S]*?\n {4}\}\n/, '')
+      .replace(/\/\*\* Faces of one Canvas path[\s\S]*?\n\}\n/, '');
     expect(createHash('sha256').update(source).digest('hex')).toBe('766d182d2908c03d19608f90837e870a99df42c313c537363d2a0adb0f44baaa');
     expect(
       createHash('sha256')

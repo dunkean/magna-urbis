@@ -1,96 +1,156 @@
 import { readFileSync } from 'node:fs';
-import { crc32, deflateSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { assembleFamily } from '../src/render/ground/assemble';
 import { ILLUSTRATION_FAMILY } from '../src/render/ground/families/illustration';
 import { PAINTED_MAP_FAMILY } from '../src/render/ground/families/painted-map';
 import { illustrationWash, type IllustrationRecipe } from '../src/render/ground/modules/illustration/illustration';
-import { FAMILY_ROW, familyId, floraClimate, halve, paintedAtlasTexture, paintedFloraTexture } from '../src/render/ground/modules/painted/paintedAtlas';
+import { loadPaintedAtlas } from '../src/render/ground/modules/painted/paintedAtlas';
+import { paperBrushAtlas } from '../src/render/ground/modules/paper/paperBrushes';
+import {
+  VEGETATION_BILLBOARD_BASE,
+  VEGETATION_BILLBOARD_CELL,
+  VEGETATION_BILLBOARD_COLUMNS,
+  VEGETATION_BILLBOARD_ROWS,
+  VEGETATION_COUNT,
+  VEGETATION_CROWN_COLUMNS,
+  VEGETATION_CROWN_ROWS,
+  VEGETATION_FAMILIES,
+  loadVegetationBillboards,
+} from '../src/render/ground/modules/vegetationAtlas';
+import { VEGETATION_FAMILY_ROW, vegetationFamilyId, vegetationFloraTexture, vegetationMarks, vegetationMix, vegetationPick, vegetationZone } from '../src/render/ground/modules/vegetationMix';
+import { ochreHerb } from '../src/render/ground/modules/climate';
+import { PAINTED_WOODS, paintedWoodsCell, paintedWoodsCells, paintedWoodsGap, paintedWoodsKeep, paintedWoodsRoot } from '../src/render/ground/modules/painted/paintedPlacement';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
 import { paintedCommon, paintedContext, type PaintedMapRecipe } from '../src/render/ground/modules/painted/painted';
 
-function stampSheet(cell: number, height = 10 * cell): Uint8Array {
-  const width = 16 * cell;
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 6], 8);
-  const stride = 1 + width * 4;
-  const rows = Buffer.alloc(height * stride);
-  for (let y = 0; y < height; y++) {
-    if (y < cell) for (let x = 0; x < cell; x++) rows.set([cell, 20, 0, 255], y * stride + 1 + 4 * x);
-    if (y >= 9 * cell) for (let x = 11 * cell; x < 12 * cell; x++) rows.set([cell, 160, 0, 255], y * stride + 1 + 4 * x);
-  }
-  const chunk = (name: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(name), data]);
-    const len = Buffer.alloc(4);
-    const checksum = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    checksum.writeUInt32BE(crc32(body));
-    return Buffer.concat([len, body, checksum]);
-  };
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
-}
+// Vite's browser asset plugin inlines these PNGs. Vitest's server transform substitutes path strings.
+const { inlinePng } = vi.hoisted(() => ({
+  async inlinePng(file: string) {
+    const { readFileSync } = await import('node:fs');
+    const data = readFileSync(new URL(`../src/render/assets/vegetation/${file}`, import.meta.url));
+    return { default: `data:image/png;base64,${data.toString('base64')}` };
+  },
+}));
+vi.mock('../src/render/assets/vegetation/painted-crowns.png?inline', () => inlinePng('painted-crowns.png'));
+vi.mock('../src/render/assets/vegetation/paper-crowns.png?inline', () => inlinePng('paper-crowns.png'));
+vi.mock('../src/render/assets/vegetation/painted-billboards.png?inline', () => inlinePng('painted-billboards.png'));
+vi.mock('../src/render/assets/vegetation/paper-billboards.png?inline', () => inlinePng('paper-billboards.png'));
 
 describe('painted map on the GPU', () => {
-  it('stacks the five atlas levels with the decoded 32 and 64 px PNGs', () => {
-    // The app fetches the PNGs by URL (loadPaintedAtlas); the test hands the file bytes over.
-    const png = (cell: number) => new Uint8Array(readFileSync(new URL(`../src/render/assets/painted-trees/runtime/trees-${cell}.png`, import.meta.url)));
-    const atlas = paintedAtlasTexture({ png32: png(32), png64: png(64) });
-    expect([atlas.width, atlas.height]).toEqual([16 * 64, 10 * 4 * 31]);
-    const data = atlas.data as Uint8Array;
-    // Every level holds some coverage, and B (unused by the brushes) stays zero in the derived levels.
-    for (let level = 0; level < 5; level++) {
-      const top = 40 * (2 ** level - 1),
-        rows = 10 * (4 << level),
-        width = 16 * (4 << level);
-      let cover = 0;
-      for (let y = top; y < top + rows; y++) for (let x = 0; x < width; x++) cover += data[(y * atlas.width + x) * 4 + 3];
-      expect(cover).toBeGreaterThan(0);
-    }
-  });
-
-  it('rejects a 64 px source missing its final row', () => {
-    expect(() => paintedAtlasTexture({ png32: stampSheet(32), png64: stampSheet(64, 9 * 64) })).toThrow(/64 px cells require a 1024×640 PNG, got 1024×576/);
-  });
-
-  it('keeps the first and last brush addressable across all five shader levels', () => {
-    const atlas = paintedAtlasTexture({ png32: stampSheet(32), png64: stampSheet(64) });
+  it('keeps every paired crown addressable at each shader mip level', async () => {
+    const ids = Object.values(VEGETATION_FAMILIES).flatMap(({ first, count }) => Array.from({ length: count }, (_, variant) => first + variant));
+    expect(ids).toEqual(Array.from({ length: VEGETATION_COUNT }, (_, id) => id));
     const source = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-trees')!.source;
-    expect(source).toMatch(/int cell\s*=\s*4\s*<<\s*level/);
-    expect(source).toMatch(/brush\.index\s*%\s*16\s*\*\s*cell\s*,\s*brush\.index\s*\/\s*16\s*\*\s*cell\s*\+\s*40\s*\*\s*\(\(1\s*<<\s*level\)\s*-\s*1\)/);
-    const texel = (x: number, y: number) => Array.from((atlas.data as Uint8Array).subarray((y * atlas.width + x) * 4, (y * atlas.width + x) * 4 + 4));
-    for (let level = 0; level < 5; level++) {
-      const cell = 4 << level;
-      const top = 40 * ((1 << level) - 1);
-      const shade = level === 4 ? 64 : 32;
-      for (const [brush, ink] of [
-        [0, 20],
-        [155, 160],
-      ]) {
-        const x = (brush % 16) * cell;
-        const y = top + Math.floor(brush / 16) * cell;
-        expect(texel(x, y)).toEqual([shade, ink, 0, 255]);
-        expect(texel(x + cell - 1, y + cell - 1)).toEqual([shade, ink, 0, 255]);
-        expect(texel(x + cell, y)).toEqual([0, 0, 0, 0]);
+    expect(source).toContain('int rows = textureSize(uPaintedAtlas, 0).y / 124;');
+    for (const [atlas, firstCell] of [
+      [await loadPaintedAtlas(), 4],
+      [paperBrushAtlas(), 8],
+    ] as const) {
+      expect([atlas.width, atlas.height]).toEqual([1024, 2 * (128 - firstCell)]);
+      const pixels = atlas.data as Uint8Array;
+      for (let cell = firstCell; cell <= 64; cell *= 2) {
+        const top = VEGETATION_CROWN_ROWS * (cell - firstCell);
+        for (const id of ids) {
+          const x = (id % VEGETATION_CROWN_COLUMNS) * cell;
+          const y = top + Math.floor(id / VEGETATION_CROWN_COLUMNS) * cell;
+          let coverage = 0,
+            maxColorOverAlpha = 0;
+          for (let j = y; j < y + cell; j++) {
+            for (let i = x; i < x + cell; i++) {
+              const at = (j * atlas.width + i) * 4;
+              const alpha = pixels[at + 3];
+              coverage += alpha;
+              maxColorOverAlpha = Math.max(maxColorOverAlpha, pixels[at] - alpha, pixels[at + 1] - alpha);
+            }
+          }
+          expect(coverage, `${atlas.name} cell ${id}, ${cell} px`).toBeGreaterThan(0);
+          expect(maxColorOverAlpha).toBe(0);
+        }
       }
     }
   });
 
-  it('halves like tree_brushes.rs: coverage-weighted shade, mean ink and coverage', () => {
-    const quad = new Uint8Array([200, 40, 0, 255, 100, 0, 0, 0, 0, 80, 0, 255, 50, 0, 0, 0]);
-    expect([...halve(quad, 2, 2)]).toEqual([100, 30, 0, 128]);
+  it('anchors every RGBA billboard above the base and keeps the mip gutters clear', async () => {
+    const cell = VEGETATION_BILLBOARD_CELL,
+      base = VEGETATION_BILLBOARD_BASE;
+    for (const style of ['painted', 'paper'] as const) {
+      const { width, height, data, maxMipLevel } = await loadVegetationBillboards(style);
+      expect([width, height]).toEqual([cell * VEGETATION_BILLBOARD_COLUMNS, cell * VEGETATION_BILLBOARD_ROWS]);
+      expect(cell >> maxMipLevel).toBe(8);
+      for (let id = 0; id < VEGETATION_COUNT; id++) {
+        const x = (id % VEGETATION_BILLBOARD_COLUMNS) * cell;
+        const y = Math.floor(id / VEGETATION_BILLBOARD_COLUMNS) * cell;
+        let foot = 0,
+          spill = 0,
+          maxColorOverAlpha = 0;
+        for (let j = 0; j < cell; j++) {
+          for (let i = 0; i < cell; i++) {
+            const at = ((y + j) * width + x + i) * 4;
+            const alpha = data[at + 3];
+            if (j === base - 1 && Math.abs(i - cell / 2) <= 6) foot += alpha;
+            if (j >= base || j < cell - base || i < cell - base || i >= base) spill += alpha;
+            maxColorOverAlpha = Math.max(maxColorOverAlpha, data[at] - alpha, data[at + 1] - alpha, data[at + 2] - alpha);
+          }
+        }
+        expect(foot, `${style} cell ${id}`).toBeGreaterThan(0);
+        expect(spill).toBe(0);
+        expect(maxColorOverAlpha).toBe(0);
+      }
+    }
   });
 
-  it('lays out the flora tables and the biome edges', () => {
-    const flora = paintedFloraTexture();
-    const data = flora.data as Float32Array;
-    // Temperate woods, broadleaf: four entries totalling 10.
-    expect([data[4 * 4], data[4 * 4 + 1]]).toEqual([4, 10]);
-    expect(data[0]).toBe(familyId('broadleaf-large'));
-    expect(data[(FAMILY_ROW + familyId('spruce')) * 5 * 4]).toBe(12);
-    const { biomes } = floraClimate(12, 850, 0.5);
-    expect(biomes[6]).toBeCloseTo(1, 5);
+  it('lays out the zone vegetation tables', () => {
+    const data = vegetationFloraTexture().data as Float32Array;
+    // Temperate (zone 0) woods: broadleaf alone.
+    expect([data[4 * 4], data[4 * 4 + 1]]).toEqual([1, 1]);
+    expect(data[0]).toBe(vegetationFamilyId('broadleaf'));
+    expect(data[(VEGETATION_FAMILY_ROW + vegetationFamilyId('conifer')) * 5 * 4]).toBe(VEGETATION_FAMILIES.conifer.first);
+    // paintedCommon.glsl reads the family rows from here.
+    expect(readFileSync(new URL('../src/render/ground/modules/painted/paintedCommon.glsl', import.meta.url), 'utf8')).toContain(`PAINT_FAMILY_ROW = ${VEGETATION_FAMILY_ROW};`);
+  });
+
+  it('stands firs in the Alps, flat-topped trees in an open savanna', () => {
+    const families = (zone: Parameters<typeof vegetationPick>[0], needle: number) => new Set(Array.from({ length: 64 }, (_, i) => vegetationPick(zone, 0, needle, 1, (i * 0x9e3779b9) >>> 0).family));
+    expect(families('alpine', 1)).toEqual(new Set(['conifer']));
+    expect([...families('savanna', 0)].every(f => f === 'savanna' || f === 'dead')).toBe(true);
+    expect(vegetationMix('savanna')[1]).toBeLessThan(0.5);
+    expect(vegetationMarks('alpine')[1]).toBe('conifer');
+    expect(vegetationMarks('savanna')[0]).toBe('savanna');
+    expect(vegetationZone(undefined, 26, 2600)).toBe('tropical');
+  });
+
+  it('places woods roots inside their turned cells, the same lattice in 2D and 3D', () => {
+    const glsl = readFileSync(new URL('../src/render/ground/modules/painted/paintedTrees.glsl', import.meta.url), 'utf8');
+    for (const name of ['woodsTurn', 'woodsJitter', 'clusterWavelength', 'clusterSalt', 'clusterGain']) expect(glsl).toContain(`uPaintedStamps_${name}`);
+    for (const [cx, cy] of [
+      [0, 0],
+      [-7, 12],
+      [301, -45],
+    ]) {
+      const root = paintedWoodsRoot(cx, cy, 303, 20);
+      expect(paintedWoodsCell(root.x, root.y, 20)).toEqual([cx, cy]);
+      expect(root.radius).toBeGreaterThanOrEqual(paintedWoodsGap(20) * 0.46 - 1e-9);
+    }
+    const range = paintedWoodsCells(0, 0, 96, 96, 20);
+    expect(range.x1 - range.x0).toBeGreaterThan(6);
+    expect(PAINTED_WOODS.jitter).toBeGreaterThan(0.9);
+    // A sparse cover keeps fewer roots in an open zone.
+    let closed = 0,
+      open = 0;
+    for (let i = 0; i < 400; i++) {
+      const root = paintedWoodsRoot(i % 20, Math.floor(i / 20), 9, 20);
+      closed += +paintedWoodsKeep(root.h, 0.5, root.x, root.y, 9, 1);
+      open += +paintedWoodsKeep(root.h, 0.5, root.x, root.y, 9, vegetationMix('savanna')[1]);
+    }
+    expect(open).toBeLessThan(0.7 * closed);
+  });
+
+  it('keeps the dry-season savanna grass ochre, not pink', () => {
+    const [r, g, b] = ochreHerb([1.12 / 0.72, 1.0 / 1.14, 0.74 / 0.74]);
+    expect(g).toBeGreaterThan(b);
+    expect(r).toBeGreaterThan(g);
+    // Temperate autumn keeps its own tint.
+    expect(ochreHerb([1.1, 0.906, 0.848])).toEqual([1.1, 0.906, 0.848]);
   });
 
   it('prepares the shared Physical recipe and assembles every pass', () => {

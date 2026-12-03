@@ -273,7 +273,7 @@ export class FarRasters {
   }
   private planFits(frame: LiveFrame, key: string, rect: Box): boolean {
     const page = this.plan;
-    if (!page || page.key !== key || page.dpr !== frame.dpr || Math.abs(frame.view.scale / page.scale - 1) > 0.1) return false;
+    if (!page || page.key !== key || page.dpr !== frame.dpr || frame.view.scale !== page.scale) return false;
     const [x0, y0, x1, y1] = page.rect;
     return rect.minX >= x0 && rect.minY >= y0 && rect.maxX <= x1 && rect.maxY <= y1;
   }

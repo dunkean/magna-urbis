@@ -7,6 +7,7 @@ import { IDENTITY } from '../src/render/gpu/contract';
 import { Program } from '../src/render/gpu/program';
 import { RecordingCanvas } from '../src/render/gpu/recorder';
 import { createGpuTimer } from '../src/render/live/gpuTimer';
+import { installOpProbe, type OpGpuTotals } from '../src/render/live/gpuOpProbe';
 import { createIsolatedGroup } from '../src/render/live/isolatedGroup';
 import { createRasterQuad } from '../src/render/live/rasterQuad';
 import { forgetLiveState, resetLiveState } from '../src/render/live/contract';
@@ -15,6 +16,39 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it('attributes isolated vector passes to the moving frame and style that submitted them', () => {
+  const { gl, calls } = captureContext();
+  calls.getExtension.mockReturnValue({ TIME_ELAPSED_EXT: 50, GPU_DISJOINT_EXT: 51 });
+  calls.getParameter.mockReturnValue(false);
+  calls.getQueryParameter.mockImplementation((_query, key) => (key === gl.QUERY_RESULT_AVAILABLE ? true : 2000000));
+  const totals: OpGpuTotals = { frames: 0, ops: {} };
+  const probe = installOpProbe(gl, totals);
+  try {
+    probe.frame(true);
+    probe.layer('overlay');
+    expect(probe.group('group clear')).toBe(true);
+    probe.endGroup();
+    probe.endFrame();
+    expect(probe.group('group clear')).toBe(false);
+    totals.ops = {};
+    probe.frame(true);
+    expect(totals.ops).toEqual({});
+    expect(probe.group('group resolve')).toBe(true);
+    probe.endLayer();
+    probe.endFrame();
+    probe.frame(false);
+    expect(totals.ops['overlay: group resolve']).toEqual([2, 1]);
+    probe.frame(true);
+    probe.group('group composite');
+    probe.endFrame();
+    calls.getParameter.mockReturnValueOnce(true);
+    probe.frame(false);
+    expect(totals.ops['overlay: group composite']).toBeUndefined();
+  } finally {
+    probe.dispose();
+  }
 });
 
 it('resets just the state changed by a layer and forgets it on context loss', () => {
@@ -43,6 +77,33 @@ it('resets just the state changed by a layer and forgets it on context loss', ()
   forgetLiveState(gl);
   resetLiveState(gl, target, 12, 8);
   expect(calls.disable).toHaveBeenCalledTimes(5);
+});
+
+it('draws overlapping isolated multiply washes once and restores the normal blend for the next target', () => {
+  const { gl } = captureContext();
+  const blend = vi.fn();
+  gl.blendFuncSeparate = blend;
+  const raster = createLiveRasterizer(gl)!;
+  const canvas = new RecordingCanvas(64, 64);
+  const paint = canvas.getContext('2d')!;
+  paint.globalAlpha = 0.6;
+  paint.globalCompositeOperation = 'multiply';
+  paint.fillRect(2, 2, 36, 36);
+  paint.fillRect(8, 8, 36, 36);
+  const list = canvas.finish();
+  const parts = [{ list, post: IDENTITY, scissor: [0, 0, 64, 64] as [number, number, number, number] }];
+  try {
+    raster.prepare(list);
+    raster.replayLive(parts, null, 64, 64, true);
+    expect(blend).toHaveBeenCalledWith(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const isolatedDraws = raster.lastStats().drawCalls;
+    expect(isolatedDraws).toBeGreaterThan(0);
+    raster.replayLive(parts, null, 64, 64);
+    expect(blend).toHaveBeenCalledWith(gl.ONE_MINUS_DST_ALPHA, gl.ONE, gl.ONE_MINUS_DST_ALPHA, gl.ONE);
+    expect(raster.lastStats().drawCalls).toBeGreaterThan(isolatedDraws);
+  } finally {
+    raster.dispose();
+  }
 });
 
 it('checks real-size attachments after a smaller target and releases an incomplete candidate', () => {
@@ -148,7 +209,12 @@ it('drops unavailable frame queries across another owner’s disjoint and bounds
   calls.getQueryParameter.mockImplementation((_query, key) => (key === gl.QUERY_RESULT_AVAILABLE ? true : 3e6));
   timer.begin();
   timer.end();
-  expect(record.mock.calls).toEqual([[3, false], [3, false], [3, false], [3, false]]);
+  expect(record.mock.calls).toEqual([
+    [3, false],
+    [3, false],
+    [3, false],
+    [3, false],
+  ]);
   timer.dispose();
   expect(calls.deleteQuery).toHaveBeenCalledTimes(5);
 });

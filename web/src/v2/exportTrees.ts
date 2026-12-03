@@ -1,6 +1,6 @@
 import { GROUND_STYLES } from '../render/style';
 import type { ExportRect } from '../ui/exportCropGeometry';
-import { TREE_BLOCK, TREE_STRIDE, buildNearTreesSteps, type TreeInputs } from '../render/terrain3dTrees';
+import { TREE_BLOCK, TREE_STRIDE, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, type TreeInputs } from '../render/terrain3dTrees';
 import { TREE_MESHES, PAINTED_TREES, SATELLITE_TREES } from '../render/world/treesShader';
 import { treeBuildings } from '../render/world/treesBuildings';
 import type { Building3dScene, BuildingVector } from '../render/urbanBuildingGeometry';
@@ -88,18 +88,20 @@ export function* exportTreeParts(inputs: TreeInputs, area: ExportRect, buildings
   }
   const parts = new Map<string, { positions: number[]; normals: number[] }>();
   const count = Math.min(MAX_TREES, kept.length);
-  const palette = inputs.paperMap ? PAINTED_TREES : SATELLITE_TREES;
+  const palette = inputs.paperMap ? PAINTED_TREES : SATELLITE_TREES,
+    season = treeSeasonUniforms(inputs);
   for (let j = 0; j < count; j++) {
     const i = kept[Math.floor((j * kept.length) / count)];
     const [x, y, z, r, h, depth, form, phase, red, green, blue, flags] = trees.subarray(i, i + TREE_STRIDE);
+    const seasoned = seasonedTree(season, [red, green, blue], flags, phase / (2 * Math.PI), z);
     const conifer = form === 1 || form === 3,
       parasol = form >= 2,
-      bare = flags >= 1;
+      bare = seasoned.bare;
     const bottom = clamp(h - depth, 0.02 * h, 0.75 * h);
     const stem = Math.max(conifer ? h / 90 : h / 64, r / (conifer ? 8 : 12), 0.17);
-    const snow = clamp((flags % 1) / 0.45, 0, 0.95);
+    const snow = clamp(seasoned.snow / 0.45, 0, 0.95);
     const trunk = treeColor(palette.trunk, bare ? snow * 0.25 : 0),
-      crown = treeColor([red, green, blue], snow);
+      crown = treeColor(seasoned.rgb, snow);
     const source = bare ? bareMiddleMesh : TREE_MESHES[1];
     const profile = profiles[parasol ? 2 : conifer ? 1 : 0];
     const points: BuildingVector[] = [];

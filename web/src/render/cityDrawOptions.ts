@@ -44,6 +44,7 @@ export function cityBuildingAppearance(appearance: ResolvedAppearance, over: { s
     nightInk: over.nightInk ?? !!palette.engravedPlan,
     ...(palette.stoneWall && { stoneWall: palette.stoneWall }),
     houseShadows: STYLE_SPECS[appearance.composition.recipe.ground.look].houseShadows,
+    palette: city.palette,
   };
 }
 

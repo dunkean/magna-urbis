@@ -15,9 +15,14 @@ void finishLightLand(LandSite site, inout Material m) {
 // mean / resolved blend and the zone finish. Returns the resolved crown cover that may overhang water.
 float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, inout Material material) {
   float fp = max(bakeFootprint(), 0.02);
-  // Keep the woodland wash below the meshes without the flat stand mosaic or canopy relief.
+  // Keep the woodland wash below the meshes without the flat stand mosaic or canopy relief. The canopy byte keeps the stand
+  // cover: the Painted satellite wash (materialLight.ts paperMaterial) inks woods by it, the crown-free colour alone read as
+  // open land and turned sepia under the 3D trees.
   if (fp < uModelledTreeFootprint) {
-    if (s.height >= 0.0) material.albedo = toDisplay(s.meanColor);
+    if (s.height >= 0.0) {
+      material.albedo = toDisplay(s.meanColor);
+      material.canopy = s.meanCanopy;
+    }
     return 0.0;
   }
   if (s.height < -1.5) {

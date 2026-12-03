@@ -76,6 +76,8 @@ export interface PathGeometry {
   readonly points: Float32Array;
   readonly starts: Uint32Array;
   readonly closed: Uint8Array;
+  /** Previous and next vertices just outside each streamed contour run: x0,y0,x1,y1. */
+  readonly neighbours?: Float32Array;
   /** [minX, minY, maxX, maxY] of the points; empty path: [Infinity, Infinity, -Infinity, -Infinity]. */
   readonly bbox: readonly [number, number, number, number];
 }
@@ -136,6 +138,8 @@ export interface StrokeOp extends OpState {
   readonly opacityAt?: (scale: number) => number;
   /** One stroke split into spatial paths for visibility, with a single coverage stencil. */
   readonly sharedCoverage?: true;
+  /** Non-branching contour lines have a joined strip and analytic pixel coverage. */
+  readonly contourLine?: true;
   readonly cap: LineCap;
   readonly join: LineJoin;
   readonly miterLimit: number;
@@ -165,6 +169,8 @@ export interface LandTint {
  */
 export interface SpriteOp {
   readonly type: 'sprites';
+  /** Tight batch bounds in sprite coordinates for whole-batch rejection. */
+  readonly bounds?: readonly [number, number, number, number];
   readonly landTint?: LandTint;
   /** World-space instances share their storage across bands; only this draw's map-to-device matrix differs. */
   readonly transform?: Mat;
@@ -264,7 +270,7 @@ export interface LiveRasterizer {
   /** Draws the parts into `target` (`width` x `height` device pixels) over what is there: no colour clear. The stencil
    * of the target is used and left cleared to the clip of the last part. GL errors are read by an idle timer only and
    * thrown by the next replay. */
-  replayLive(parts: readonly LivePart[], target: WebGLFramebuffer | null, width: number, height: number): void;
+  replayLive(parts: readonly LivePart[], target: WebGLFramebuffer | null, width: number, height: number, multiplyGroup?: boolean): void;
   /** The context was lost: every handle is dead, nothing is deleted. */
   dropContext(): void;
   bytes(): number;

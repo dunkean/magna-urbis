@@ -14,6 +14,29 @@ import { compactMapPanels } from '../legend';
 import type { CartographyContext } from './context';
 import type { LiveTextPlacement } from '../live/contract';
 
+/** Pan-only placements with unchanged label geometry already have the correct world anchors on the GPU. */
+function reprojects(previous: LiveTextPlacement, placed: readonly PlacedMapLabel[], view: View, w: number, h: number): boolean {
+  if (previous.placed.length !== placed.length || previous.view.scale !== view.scale) return false;
+  const dx = (previous.view.cx - view.cx) * view.scale + (w - previous.w) / 2;
+  const dy = (previous.view.cy - view.cy) * view.scale + (h - previous.h) / 2;
+  const same = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x + dx - b.x) < 0.001 && Math.abs(a.y + dy - b.y) < 0.001;
+  return placed.every((p, i) => {
+    const prev = previous.placed[i];
+    return (
+      p.label === prev.label &&
+      p.size === prev.size &&
+      !!p.path === !!prev.path &&
+      p.symbol?.r === prev.symbol?.r &&
+      (!p.symbol || (prev.symbol && same(prev.symbol, p.symbol))) &&
+      p.glyphs.length === prev.glyphs.length &&
+      p.glyphs.every((g, j) => {
+        const old = prev.glyphs[j];
+        return old.ch === g.ch && old.size === g.size && old.a === g.a && same(old, g);
+      })
+    );
+  });
+}
+
 export function createNames(c: CartographyContext) {
   const { deps, makeCanvas, overlays } = c;
   let text = DEFAULT_TEXT;
@@ -88,7 +111,8 @@ export function createNames(c: CartographyContext) {
       const previous = last?.labels === combinedLabels ? new Set(last.placed.map(pl => pl.label)) : undefined;
       placedLast = placeMapLabels(combinedLabels, view, cssW, cssH, measureLabel, { ...placement, reserved, previous });
       placementLast = { labels: combinedLabels, cx: view.cx, cy: view.cy, scale: view.scale, w: cssW, h: cssH, maxLabels: placement.maxLabels, pad: placement.pad, reserved: !!reserved, placed: placedLast };
-      liveTextLast = { placed: placedLast, view: { cx: view.cx, cy: view.cy, scale: view.scale }, w: cssW, h: cssH, palette: pal, family, revision: ++liveTextRevision };
+      if (!liveTextLast || liveTextLast.palette !== pal || liveTextLast.family !== family || !reprojects(liveTextLast, placedLast, view, cssW, cssH))
+        liveTextLast = { placed: placedLast, view: { cx: view.cx, cy: view.cy, scale: view.scale }, w: cssW, h: cssH, palette: pal, family, revision: ++liveTextRevision };
     }
     return true;
   }

@@ -10,7 +10,7 @@
 import { GpuRasterError, type ClipNode, type DisplayList, type GeometryPreparationStep, type LivePart, type LiveRasterizer } from './contract';
 import { packMeshes, type MeshRequest, type MeshResponse, type PackedMeshes } from './meshPacking';
 import { Program } from './program';
-import { ListReplayer } from './replay';
+import { ListReplayer, replayOpProbe } from './replay';
 import { GeometryBatch, RECORDED_TOLERANCE, type VectorCommands } from './resources';
 import { SHADERS, type ProgramKind } from './shaders';
 
@@ -147,6 +147,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       resources.uploadGeometry(batch, yield* prepareMeshes(batch, resources.solidFills, wake));
       batch = new GeometryBatch();
     };
+    replayOpProbe.tagList?.(list);
     resources.beginPreparation();
     try {
       for (const op of list.ops) {
@@ -188,12 +189,17 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
         }
       }
       if (batch.fans.size || batch.strokes.length) yield* upload();
+      for (let i = 0; i < list.ops.length; i++) {
+        this.prepareRanges(list.ops[i]);
+        if (i + 1 < list.ops.length) yield;
+      }
       complete = true;
     } finally {
       resources.endPreparation(complete);
     }
   }
-  replayLive(parts: readonly LivePart[], target: WebGLFramebuffer | null, width: number, height: number): void {
+  replayLive(parts: readonly LivePart[], target: WebGLFramebuffer | null, width: number, height: number, multiplyGroup = false): void {
+    this.multiplyGroup = multiplyGroup;
     if (this.lost) throw new GpuRasterError('Vector WebGL2 context lost or disposed', true);
     const gl = this.gl,
       start = performance.now(),

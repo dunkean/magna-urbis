@@ -65,7 +65,7 @@ describe('tree block content', () => {
     layer.dispose();
   });
 
-  it('ignores global keys and callback identities but catches local field, bank, beach and season edits', () => {
+  it('ignores global keys and callback identities but catches local field, bank and beach edits (the season only recolours)', () => {
     const inputs = stand(),
       original = new TreeContent(inputs).key(12, 12);
     expect(new TreeContent({ ...inputs, field: { ...inputs.field, rgba: inputs.field.rgba.slice(), key: 'another-stage' }, water: () => 0 }).key(12, 12)).toBe(original);
@@ -74,7 +74,8 @@ describe('tree block content', () => {
     expect(new TreeContent({ ...inputs, field: { ...inputs.field, rgba } }).key(12, 12)).toBe(original);
     rgba[(64 * 128 + 64) * 4] = 0;
     expect(new TreeContent({ ...inputs, field: { ...inputs.field, rgba } }).key(12, 12)).not.toBe(original);
-    expect(new TreeContent({ ...inputs, season: 0.75 }).key(12, 12)).not.toBe(original);
+    // The season only recolours (draw uniforms): it rebuilds no block.
+    expect(new TreeContent({ ...inputs, season: 0.75 }).key(12, 12)).toBe(original);
     const bank = new Uint8Array(rgba.length),
       beach = { x: 0, y: 0, width: 2400, n: 128, data: new Uint8Array(128 * 128) };
     const before = new TreeContent({ ...inputs, field: { ...inputs.field, bank, beach } }).key(12, 12);
@@ -173,7 +174,7 @@ describe('tree block content', () => {
     expect(layer.stats!().reused).toBeGreaterThan(reused);
     const shaped = layer.stats!().built,
       shapedCalls = layer.stats!().drawCalls;
-    inputs = { ...inputs, season: 0.75 };
+    inputs = { ...inputs, seed: inputs.seed + 1 };
     layer.work!(0.001, frame);
     layer.draw(frame);
     expect(layer.stats!().drawCalls).toBe(shapedCalls);

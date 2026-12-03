@@ -1,5 +1,5 @@
 import type { LineCap, LineJoin, PathGeometry } from './contract';
-import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, fillMesh, strokeSegments, type SolidRule } from './tessellate';
+import { CONTOUR_STRIDE, DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, fillMesh, strokeSegments, type SolidRule } from './tessellate';
 import type { Box } from './transforms';
 
 export const GEOMETRY_BATCH_BYTES = 4 * 1024 * 1024;
@@ -24,12 +24,12 @@ export interface MeshBatch {
   fans: { geometry: PathGeometry; rules: number }[];
   /** Fills as solid triangles where exact (default), else stencil fans only. */
   solid: boolean;
-  strokes: { geometry: PathGeometry; cap: LineCap; join: LineJoin }[];
+  strokes: { geometry: PathGeometry; cap: LineCap; join: LineJoin; contourLine?: true }[];
 }
 export type PackedMeshes = [MeshBlock[], MeshBlock[], MeshBlock[], MeshBlock[]];
 
 /** Bin long paths without splitting their joins, caps or dash phase. The ranges share a single allocation. */
-function spatialStroke(data: Float32Array, stride: number, kind: 0 | 1 | 2): Mesh {
+function spatialMesh(data: Float32Array, stride: number, kind: 0 | 1 | 2 | 3): Mesh {
   if (data.length < 768 * stride) return { data };
   type Bin = { box: [number, number, number, number]; offsets: number[] };
   const bins = new Map<string, Bin>(),
@@ -41,12 +41,14 @@ function spatialStroke(data: Float32Array, stride: number, kind: 0 | 1 | 2): Mes
       by = kind === 1 ? ay : data[at + 3],
       x = kind === 0 ? (ax + bx) / 2 : bx,
       y = kind === 0 ? (ay + by) / 2 : by,
-      key = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+      cx = kind === 3 ? data[at + 4] : x,
+      cy = kind === 3 ? data[at + 5] : y,
+      key = `${Math.floor((kind === 3 ? (ax + bx + cx) / 3 : x) / cell)},${Math.floor((kind === 3 ? (ay + by + cy) / 3 : y) / cell)}`;
     // The inflated join vertex bounds the join. The other points only give its directions.
-    const x0 = kind === 0 ? Math.min(ax, bx) : x,
-      y0 = kind === 0 ? Math.min(ay, by) : y,
-      x1 = kind === 0 ? Math.max(ax, bx) : x,
-      y1 = kind === 0 ? Math.max(ay, by) : y;
+    const x0 = kind === 3 ? Math.min(ax, bx, cx) : kind === 0 ? Math.min(ax, bx) : x,
+      y0 = kind === 3 ? Math.min(ay, by, cy) : kind === 0 ? Math.min(ay, by) : y,
+      x1 = kind === 3 ? Math.max(ax, bx, cx) : kind === 0 ? Math.max(ax, bx) : x,
+      y1 = kind === 3 ? Math.max(ay, by, cy) : kind === 0 ? Math.max(ay, by) : y;
     let bin = bins.get(key);
     if (!bin) bins.set(key, (bin = { box: [x0, y0, x1, y1], offsets: [] }));
     bin.box[0] = Math.min(bin.box[0], x0);
@@ -90,12 +92,17 @@ function pack(meshes: Mesh[]): MeshBlock[] {
 
 /** Pack each attribute layout independently so paths in draw order can share an instanced draw. */
 export function packMeshes(batch: MeshBatch): PackedMeshes {
-  const strokes = batch.strokes.map(({ geometry, cap, join }) => strokeSegments(geometry, { width: 1, cap, join, miterLimit: 1 }, false));
+  const strokes = batch.strokes.map(({ geometry, cap, join, contourLine }) => strokeSegments(geometry, { width: 1, cap, join, miterLimit: 1, contourLine }, false));
   return [
-    pack(batch.fans.map(({ geometry, rules }) => fillMesh(geometry, batch.solid, rules))),
-    pack(strokes.map(mesh => spatialStroke(mesh.segments, SEGMENT_STRIDE, 0))),
-    pack(strokes.map(mesh => spatialStroke(mesh.discs, DISC_STRIDE, 1))),
-    pack(strokes.map(mesh => spatialStroke(mesh.joins, JOIN_STRIDE, 2))),
+    pack(
+      batch.fans.map(({ geometry, rules }) => {
+        const mesh = fillMesh(geometry, batch.solid, rules);
+        return { ...mesh, ...spatialMesh(mesh.data, 6, 3) };
+      }),
+    ),
+    pack(strokes.map((mesh, i) => spatialMesh(mesh.segments, batch.strokes[i].contourLine ? CONTOUR_STRIDE : SEGMENT_STRIDE, 0))),
+    pack(strokes.map(mesh => spatialMesh(mesh.discs, DISC_STRIDE, 1))),
+    pack(strokes.map(mesh => spatialMesh(mesh.joins, JOIN_STRIDE, 2))),
   ];
 }
 

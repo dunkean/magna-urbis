@@ -4,25 +4,34 @@
 //   exists (occupation, stand cover, dry root over the land and the river capsules), and samples the pixel's own occupation and
 //   stand cover: one uint of stamp bits plus three floats.
 // - painted-trees rebuilds only the existing stamps' brushes and lays them.
-// Rust caches one stamp per lattice cell; here each pixel rebuilds its 18 neighbouring cells, which gives the same stamps.
+// Each pixel rebuilds its 18 neighbouring cells; the woods cells follow paintedPlacement.ts, which the 3D trees read too.
 
 
-// Cell k of the pixel's neighbourhood: 0..8 woods cells, 9..17 hedge cells, both in Rust's (dx, dy) order.
-ivec2 paintCell(vec2 at, int k) {
-  float spacing = k >= 9 ? 5.2 : uPaintShape.w * 0.6;
-  return ivec2(floor(at / spacing)) + ivec2(k % 3 - 1, (k % 9) / 3 - 1);
+// The woods lattice turned off the map axes (paintedPlacement.ts, shared with the 3D trees): world to lattice and back.
+vec2 paintWoodsTurn() {
+  return vec2(cos(uPaintedStamps_woodsTurn), sin(uPaintedStamps_woodsTurn));
 }
 
-// The stamp root of a cell: jittered in its cell, a hedge moved onto the parcel edge (Painter::hedge). False when the hedge
-// geometry rejects the cell. h: the cell hash both stamp kinds derive their fractions from.
+// Cell k of the pixel's neighbourhood: 0..8 woods cells (turned lattice), 9..17 hedge cells, both in Rust's (dx, dy) order.
+ivec2 paintCell(vec2 at, int k) {
+  vec2 cs = paintWoodsTurn();
+  vec2 q = k >= 9 ? at / 5.2 : rot(at, vec2(cs.x, -cs.y)) / (uPaintShape.w * 0.6);
+  return ivec2(floor(q)) + ivec2(k % 3 - 1, (k % 9) / 3 - 1);
+}
+
+// The stamp root of a cell: a woods root jittered over nearly its whole turned cell, a hedge moved onto the parcel edge
+// (Painter::hedge). False when the hedge geometry rejects the cell. h: the cell hash both stamp kinds derive their fractions from.
 bool paintRoot(ivec2 cell, bool hedge, out vec2 root, out uint h) {
   uint seed = paintSeed();
-  float gap = hedge ? 5.2 : uPaintShape.w * 0.6;
   h = fhash(ivec3(cell, 0), seed + (hedge ? uPaintedStamps_hedgeSalt : uPaintedStamps_woodsSalt));
   vec2 f = vec2(uvec2(h, h >> 8) & 255u) / 255.0;
-  vec2 site = (vec2(cell) + (hedge ? 0.2 : 0.16) + (hedge ? 0.6 : 0.68) * f) * gap;
+  if (!hedge) {
+    float jitter = uPaintedStamps_woodsJitter;
+    root = rot((vec2(cell) + 0.5 * (1.0 - jitter) + jitter * f) * (uPaintShape.w * 0.6), paintWoodsTurn());
+    return true;
+  }
+  vec2 site = (vec2(cell) + 0.2 + 0.6 * f) * 5.2;
   root = site;
-  if (!hedge) return true;
   if (paintWash(site / uPaintedStamps_hedgeBreakWavelength, seed + uPaintedStamps_hedgeBreakSalt) < 0.06) return false;
   // The holding edge at the site, then at +-0.7 m on each axis for its gradient.
   float e[5];
@@ -38,13 +47,20 @@ bool paintRoot(ivec2 cell, bool hedge, out vec2 root, out uint h) {
   return true;
 }
 
+// paintedPlacement.ts paintedWoodsKeep: the stand's density, thinned by the zone's openness (a savanna keeps scattered crowns)
+// and swung by a cluster wash into groves and glades, never an even sprinkle.
+bool paintWoodsKeep(uint h, float cover, vec2 root) {
+  if (cover < 0.018) return false;
+  float cluster = paintWash(root / uPaintedStamps_clusterWavelength, paintSeed() + uPaintedStamps_clusterSalt);
+  return float((h >> 24) & 255u) / 255.0 <= (0.13 + 0.94 * cover) * uPaintMix.y * (1.0 + uPaintedStamps_clusterGain * cluster);
+}
+
 // The stamp rules of Painter::stamp / Painter::hedge given the root's occupation and stand (cover, foliage, needle).
-bool paintStampAllowed(bool hedge, uint h, Occupation place, vec3 env) {
+bool paintStampAllowed(bool hedge, uint h, vec2 root, Occupation place, vec3 env) {
   int cls = place.cls;
   if (hedge) return !(cls >= 7 && cls <= 10);
   if (!mHasForestField() || place.clearing || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls >= 7 && cls <= 9)) return false;
-  float cover = max(env.x, sm(-6.0, 16.0, place.woods) * 0.97);
-  return !(cover < 0.018 || float((h >> 24) & 255u) / 255.0 > 0.13 + 0.94 * cover);
+  return paintWoodsKeep(h, max(env.x, sm(-6.0, 16.0, place.woods) * 0.97), root);
 }
 
 // Pass painted-cover: the pixel's occupation and stand (query 18, first) and the existence of the stamps around it that
@@ -73,7 +89,7 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
       float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
       hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
       woods = !uPaintModelledTrees && !open && sm(uPaintShape.w * 0.2, uPaintShape.w * 0.86, fp) < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
-    } else if (paintStampAllowed(hedge, h, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q)) bits |= 1u << k;
+    } else if (paintStampAllowed(hedge, h, q, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q)) bits |= 1u << k;
   }
   return pixel;
 }

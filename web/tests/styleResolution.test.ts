@@ -21,7 +21,7 @@ import { planFrame, wallLook } from '../src/render/city/planLook';
 import { streetEdgePx, streetInk } from '../src/render/city/streetLook';
 import { cityPaletteLook } from '../src/render/style/cityPalette';
 import { cityBuildingAppearance, smoothTownBuildings, volumeTownBuildings } from '../src/render/cityDrawOptions';
-import { cityOverlayLandKey } from '../src/render/cityEnvironment';
+import { cityOverlayLandKey, cityOverlayLandKinds } from '../src/render/cityEnvironment';
 import { forestLandPaint } from '../src/render/landuseForestTone';
 import { setMapClimateZone, setMapSeason } from '../src/render/seasonPalette';
 import { mapFreshTone } from '../src/render/waterPalette';
@@ -96,12 +96,19 @@ describe('backend style stack', () => {
     expect(look.roofPaint).toBeUndefined();
   });
 
-  it('chooses inexpensive houses and waterways for Minimal and enables house shadows for the two paper styles', () => {
-    const minimal = stackFor('minimal', undefined, 'view3d');
-    expect(passById(minimal, 'buildings')).toMatchObject({ meshes: 'simple', roof: 'minimal', houseShadows: { opacity: 0.32 } });
-    expect(passById(stackFor('minimal'), 'buildings')).toMatchObject({ look: 'footprints' });
-    expect(passById(minimal, 'trees')).toMatchObject({ enabled: false });
-    expect(passById(minimal, 'water')).toMatchObject({ look: 'ink', simpleRivers: true });
+  it('uses shaded paper, plain land-use washes and flat town plans in Minimal', () => {
+    for (const target of targets) {
+      const minimal = stackFor('minimal', undefined, target);
+      expect(minimal.stack.material).toMatchObject({ kind: 'paper', paper: { color: '#ffffff', shade: 0.8, grain: 0, hatch: 0 } });
+      expect(passById(minimal, 'buildings')).toMatchObject({ look: 'footprints', meshes: 'none', roof: 'minimal', houseShadows: { opacity: 0.32 } });
+      expect(minimal.city).toMatchObject({ palette: 'growth', layers: { blocks: true, parcels: true, parcelOverlay: true, lotEnclosures: false } });
+      expect(volumeTownBuildings(minimal)).toBe(false);
+      expect(cityOverlayLandKinds(minimal)).toBe(true);
+      expect(passById(minimal, 'landuse')).toMatchObject({ visible: true, simple: true, woods: false });
+      expect(forestLandPaint(PALETTES.minimal)).toMatchObject({ color: '#c4dab9', alpha: 0.65 });
+      expect(passById(minimal, 'trees')).toMatchObject({ enabled: false });
+      expect(passById(minimal, 'water')).toMatchObject({ look: 'ink', simpleRivers: true });
+    }
     expect(passById(stackFor('parchment'), 'buildings')).toMatchObject({ houseShadows: { opacity: 0.3 } });
   });
 
@@ -147,7 +154,7 @@ describe('backend style stack', () => {
     expect(direct.stack).toMatchObject({ look: 'atlas', requestedVariant: 'night', ambience: 'night', effectiveVariant: 'night' });
     expect(passById(direct, 'city')).toMatchObject({ look: { plan: false } });
     expect(passById(night, 'city')).toMatchObject({ look: { plan: true } });
-    expect(stackFor('white', c => (c.effects.ambience = 'night')).stack.ambience).toBe('day');
+    expect(stackFor('minimal', c => (c.effects.ambience = 'night')).stack.ambience).toBe('day');
   });
 
   it('keeps sun and the night grade outside the physical recipe', () => {
@@ -224,7 +231,7 @@ describe('backend style stack', () => {
     }
     const sheet = resolveStyle({ style: 'minimal', terrainLayers: { relief: false, hypsometry: false, frame: false } }, base, { nativeCities: true }, 'export');
     const flat = prepareMaterialRecipe(sheet.stack.material, { kind: 'flat', height: -8 });
-    expect(flat).toEqual({ schemaVersion: 1, kind: 'flat', albedo: [244 / 255, 241 / 255, 234 / 255], height: -8 });
+    expect(flat).toEqual({ schemaVersion: 1, kind: 'flat', albedo: [1, 1, 1], height: -8 });
   });
 
   it('resolves Painted map with lit roof pans, owned water and a separate prepared recipe', () => {

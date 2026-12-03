@@ -1,0 +1,157 @@
+/**
+ * The vegetation composition of every climate zone: which brush families stand in its woods, scrub, marshes, orchards and
+ * hedges, and how open its woods are. One table for the Painted map's ground (paintedTrees.glsl through uPaintedFlora), the
+ * Parchment marks (paperMarks.glsl through uPaperMix, same table) and the 3D trees of both (render/world/paintedTrees3d.ts through
+ * vegetationPick): a fir wood in the Alps is a fir wood in every style, a savanna an open stand of flat-topped trees.
+ *
+ * Families and brush ids are the shared vegetation atlas's (vegetationAtlas.ts VEGETATION_FAMILIES): the same id is the
+ * overhead crown of the 2D ground and the side-view billboard of the 3D tree, in the painted and the parchment sheets.
+ */
+import { CLIMATE_ZONES, type ClimateZone } from '../../../../../rust/bridge/terrainClimate';
+import { forestHash } from '../../../../../rust/bridge/terrainForest';
+import type { GroundTextureData } from '../module';
+import { VEGETATION_FAMILIES, type VegetationFamily } from './vegetationAtlas';
+
+type Table = readonly (readonly [VegetationFamily, number])[];
+/** The rows of a zone: broadleaf woods, scrub (heath), marsh, orchard, hedge, needle woods. Setting ids 0..4 as Flora::pick. */
+interface ZoneMix {
+  woods: Table;
+  scrub: Table;
+  marsh: Table;
+  orchard: Table;
+  hedge: Table;
+  needle: Table;
+  /** Share of the stand's crowns a wood keeps (1 closed forest, savanna 0.42: scattered crowns over grass). */
+  open: number;
+  /** Deciduous families stand leafless out of the leaf season (temperate and cold zones). */
+  winterBare: boolean;
+}
+
+const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
+  temperate: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 2], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], open: 1, winterBare: true },
+  continental: { woods: [['broadleaf', 4], ['conifer', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], open: 1, winterBare: true },
+  nordic: { woods: [['conifer', 2], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1], ['broadleaf', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.95, winterBare: true },
+  alpine: { woods: [['conifer', 3], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.95, winterBare: true },
+  arctic: { woods: [['conifer', 2], ['shrub', 2], ['dead', 0.3]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['grass', 1]], marsh: [['shrub', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.55, winterBare: true },
+  mediterranean: { woods: [['broadleaf', 3], ['orchard', 1], ['conifer', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['orchard', 0.5]], marsh: [['broadleaf', 1], ['conifer', 0.5]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['conifer', 1]], open: 0.8, winterBare: false },
+  steppe: { woods: [['broadleaf', 2], ['shrub', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.6, winterBare: true },
+  savanna: { woods: [['savanna', 6], ['dead', 0.25]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['savanna', 1], ['grass', 1]], marsh: [['palm', 1], ['broadleaf', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], open: 0.42, winterBare: false },
+  desert: { woods: [['savanna', 2], ['palm', 1], ['dead', 0.4]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['grass', 1], ['dead', 0.3]], marsh: [['palm', 1]], orchard: [['palm', 1]], hedge: [['shrub', 1]], open: 0.45, winterBare: false },
+  tropical: { woods: [['broadleaf', 5], ['palm', 1]], needle: [['broadleaf', 1]], scrub: [['shrub', 1], ['palm', 0.5]], marsh: [['broadleaf', 1], ['palm', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], open: 1, winterBare: false },
+  wetland: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.85, winterBare: true },
+};
+
+/** Row order of a zone's block in uPaintedFlora: setting 0..4 (woods, scrub, marsh, orchard, hedge), then 5 needle woods. */
+const ROWS = ['woods', 'scrub', 'marsh', 'orchard', 'hedge', 'needle'] as const;
+export const VEGETATION_ROWS_PER_ZONE = ROWS.length;
+/** First family row of uPaintedFlora (paintedCommon.glsl PAINT_FAMILY_ROW). */
+export const VEGETATION_FAMILY_ROW = CLIMATE_ZONES.length * VEGETATION_ROWS_PER_ZONE;
+
+/** Family ids, in VEGETATION_FAMILIES order. */
+export const VEGETATION_FAMILY_NAMES = Object.keys(VEGETATION_FAMILIES) as VegetationFamily[];
+export const vegetationFamilyId = (name: VegetationFamily): number => VEGETATION_FAMILY_NAMES.indexOf(name);
+
+const DECIDUOUS: ReadonlySet<VegetationFamily> = new Set(['broadleaf', 'orchard']);
+/** The leaf tint of each family, laid over the brush's shade (the palette's crown colours vary it per tree). */
+const TINTS: Readonly<Record<VegetationFamily, string>> = { broadleaf: '#86c878', conifer: '#4c8a63', palm: '#93b866', savanna: '#a3a35c', dead: '#b5a68d', leafless: '#b5a68d', shrub: '#93b274', orchard: '#80a65d', grass: '#a2b56e' };
+/** Crown radius to brush uv: every family's crown spans the same share of its cell (58 of 64 px). */
+export const VEGETATION_BRUSH_SCALE = 0.42578125;
+
+/** The map's zone: the terrain's, else the nearest from its mean temperature (°C) and rainfall (mm). */
+export function vegetationZone(zone: ClimateZone | null | undefined, temperature: number, rainfall: number): ClimateZone {
+  if (zone) return zone;
+  const humid = rainfall / Math.max(20 * temperature + 280, 120);
+  if (humid < 0.3) return 'desert';
+  if (temperature >= 20) return humid < 1.1 ? 'savanna' : 'tropical';
+  if (temperature < 3) return humid < 0.75 ? 'arctic' : 'nordic';
+  if (humid < 0.75) return temperature >= 13 ? 'mediterranean' : 'steppe';
+  return temperature < 8 ? 'continental' : 'temperate';
+}
+
+/** Map-wide composition uniforms (uPaintMix): the zone's first table row, its woods' openness, whether its deciduous trees go
+ * leafless, and the leafless family id. */
+export function vegetationMix(zone: ClimateZone): [number, number, number, number] {
+  const mix = ZONES[zone];
+  return [CLIMATE_ZONES.indexOf(zone) * VEGETATION_ROWS_PER_ZONE, mix.open, +mix.winterBare, vegetationFamilyId('leafless')];
+}
+
+const hex = (text: string): number[] => {
+  const value = parseInt(text.replace('#', ''), 16);
+  return [16, 8, 0].map(shift => ((value >> shift) & 255) / 255);
+};
+
+let flora: GroundTextureData | undefined;
+/**
+ * uPaintedFlora (RGBA32F, 5 texels wide). Row zone * 6 + r (r: woods, scrub, marsh, orchard, hedge, needle woods): texels 0..3
+ * (family id, weight), texel 4 (entry count, total weight). Row VEGETATION_FAMILY_ROW + id: texel 0 (first brush, count, radius
+ * scale, deciduous), texel 1 tint rgb. Static: the zone is a uniform, so one texture serves every map.
+ */
+export function vegetationFloraTexture(name = 'uPaintedFlora'): GroundTextureData {
+  if (flora && flora.name === name) return flora;
+  const rows = VEGETATION_FAMILY_ROW + VEGETATION_FAMILY_NAMES.length;
+  const data = new Float32Array(rows * 5 * 4);
+  CLIMATE_ZONES.forEach((zone, z) =>
+    ROWS.forEach((key, r) => {
+      const entries = ZONES[zone][key];
+      if (entries.length > 4) throw new Error('Vegetation table rows hold four entries');
+      const row = z * VEGETATION_ROWS_PER_ZONE + r;
+      entries.forEach(([family, weight], k) => data.set([vegetationFamilyId(family), weight, 0, 0], (row * 5 + k) * 4));
+      data.set([entries.length, entries.reduce((sum, [, w]) => sum + w, 0), 0, 0], (row * 5 + 4) * 4);
+    }),
+  );
+  VEGETATION_FAMILY_NAMES.forEach((family, id) => {
+    const { first, count } = VEGETATION_FAMILIES[family];
+    data.set([first, count, VEGETATION_BRUSH_SCALE, DECIDUOUS.has(family) ? 1 : 0], (VEGETATION_FAMILY_ROW + id) * 5 * 4);
+    data.set([...hex(TINTS[family]), 0], ((VEGETATION_FAMILY_ROW + id) * 5 + 1) * 4);
+  });
+  return (flora = { name, width: 5, height: rows, format: 'rgba32f', data, filter: 'nearest' });
+}
+
+export interface VegetationBrush {
+  /** Brush id in the shared vegetation atlas (2D crown and 3D billboard) and its family. */
+  index: number;
+  family: VegetationFamily;
+  /** Turn (rad) and mirror of the brush, its tint, and whether it is a leafless brush. */
+  turn: number;
+  mirror: boolean;
+  tint: readonly [number, number, number];
+  bare: boolean;
+}
+
+const fraction = (bits: number, shift: number): number => ((bits >>> shift) & 255) / 256;
+
+/**
+ * paintedCommon.glsl paintPick: the brush of a tree. setting 0 woods, 1 scrub, 2 marsh, 3 orchard, 4 hedge; needle and leaf the
+ * stand's needle share and foliage (stand.glsl forestEnvironment), hash the tree's brush hash.
+ */
+export function vegetationPick(zone: ClimateZone, setting: number, needle: number, leaf: number, hash: number): VegetationBrush {
+  const mix = ZONES[zone];
+  const more = forestHash(hash | 0, 7, 0, 0x7ee5);
+  const entries = mix[ROWS[setting === 0 && fraction(hash, 8) < needle ? 5 : setting]];
+  let choice = fraction(hash, 16) * entries.reduce((sum, [, w]) => sum + w, 0),
+    family = entries[entries.length - 1][0];
+  for (const [name, weight] of entries) {
+    if (choice < weight) {
+      family = name;
+      break;
+    }
+    choice -= weight;
+  }
+  if (DECIDUOUS.has(family) && mix.winterBare && fraction(hash, 24) >= leaf) family = 'leafless';
+  const { first, count } = VEGETATION_FAMILIES[family];
+  const tint = hex(TINTS[family]);
+  return { index: first + (more % count), family, turn: (fraction(more, 8) - 0.5) * 0.6, mirror: (more & 65536) !== 0, tint: [tint[0], tint[1], tint[2]], bare: family === 'leafless' };
+}
+
+/**
+ * The parchment mark families of a zone, in paperMarks.glsl uPaperBrushFamily order: the woods' main family, the needle
+ * family, the leafless winter broadleaf, palm, shrub, and the woods' second family (about one woods mark in six) when it
+ * holds at least half the main one's weight. A parchment savanna then draws flat-topped trees, an alpine wood firs.
+ */
+export function vegetationMarks(zone: ClimateZone): readonly VegetationFamily[] {
+  const { woods, needle } = ZONES[zone];
+  const ranked = [...woods].sort((a, b) => b[1] - a[1]);
+  const main = ranked[0][0],
+    second = ranked[1] && ranked[1][1] >= 0.5 * ranked[0][1] ? ranked[1][0] : main;
+  return [main, needle[0][0], 'leafless', 'palm', 'shrub', second];
+}

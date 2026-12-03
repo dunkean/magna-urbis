@@ -67,13 +67,15 @@ export interface Ground {
 
 export interface Water {
   readonly ink?: WaterInk;
+  readonly standaloneInk?: WaterInk;
   readonly revision: number;
   readonly cityWater?: Float32Array;
+  readonly streetWater?: Float32Array;
   readonly waterShownDue: boolean;
   noteWaterShown(): void;
   readonly regime: string;
   waterAboveLand(): boolean;
-  cutWater(ctx: CanvasRenderingContext2D, scale: number): void;
+  paintAboveLand(ctx: CanvasRenderingContext2D, scale: number): void;
 }
 
 export interface Contours {

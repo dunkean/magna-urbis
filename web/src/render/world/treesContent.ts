@@ -95,7 +95,8 @@ export class TreeContent {
     private readonly yards?: TreeYards,
   ) {
     this.geometry = geometryOf(inputs);
-    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.season, inputs.crownSnow, inputs.climateZone, inputs.calendar, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.painted?.key]);
+    // The season enters only through the draw uniforms (treeSeasonUniforms); of the calendar only the larch share places trees.
+    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.climateZone, inputs.calendar?.larch, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.painted?.key]);
   }
   key(bx: number, by: number): string {
     const block = by * 65536 + bx,

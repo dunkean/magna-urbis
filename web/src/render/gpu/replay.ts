@@ -13,14 +13,26 @@
  * Two subclasses own a context each and differ only in what this class leaves to them: tileRasterizer.ts (a private
  * canvas: exact tiles, captures, the 3D drape) and liveRasterizer.ts (the live compositor's context).
  */
-import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite, type DisplayList, type DrawOp, type FillRule, type Mat, type Paint, type RecordedPath, type SpriteOp, type Stripe, type StrokeOp, type ReplayStats } from './contract';
-import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE } from './tessellate';
+import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite, type DisplayList, type DrawOp, type FillOp, type FillRule, type Mat, type Paint, type RecordedPath, type SpriteOp, type Stripe, type StrokeOp, type ReplayStats } from './contract';
+import { addRanges, rangeTrees, strokeRunTree, visibleRanges, visibleStrokeRuns, type DrawRange, type StrokeRun } from './drawRanges';
+import { CONTOUR_STRIDE, DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE } from './tessellate';
 import { compose, intersect, inverse, overlaps, scale, transformedBox, union, type Box } from './transforms';
-import { GpuResources, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule, type VectorCommands } from './resources';
+import { GpuResources, strokeKey, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule, type VectorCommands } from './resources';
 import { Program } from './program';
 import type { ProgramKind } from './shaders';
 
 const emptyStats = (): ReplayStats => ({ drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, synced: false });
+
+interface FillRun {
+  kind: 'solid' | 'winding' | 'compact';
+  box: Box;
+  ranges: DrawRange[];
+}
+const FILL_ATTRIBUTES = [2],
+  SEGMENT_ATTRIBUTES = [4, 2],
+  DISC_ATTRIBUTES = [4],
+  JOIN_ATTRIBUTES = [4, 4],
+  SPRITE_ATTRIBUTES = [4, 4, 4, 3];
 
 /**
  * A stripe seen from the device pixels of `m` (user -> device): across = gx X + gy Y + k in user units, k reduced modulo
@@ -43,16 +55,20 @@ function strokeShape(op: StrokeOp, m: Mat, dpr: number): { width: number; hair: 
   const s = scale(m),
     width = op.widthAt ? op.widthAt(s / dpr) * dpr : op.width * s;
   if (!(width > 0) || !(s > 0)) return null;
+  if (op.contourLine) return { width, hair: false, deviceWidth: width, alpha: op.alpha, direct: true };
   // Sub-pixel strokes follow Skia's modulated hairlines (Chrome's Canvas): 1 px wide, alpha x width, every segment
   // blended on its own, so dense parallel lines (field strips) accumulate instead of drawing once per path. A shared
   // coverage (a road or river network split into spatial paths) is one line: its segments meet without beads.
   const hair = width < 1 && (op.composite === 'source-over' || op.composite === 'destination-out');
   const alpha = op.alpha * Math.min(1, width) * (op.opacityAt?.(s / dpr) ?? 1);
+  if ((alpha <= 0 || (op.paint.kind === 'color' && op.paint.rgba[3] <= 0)) && op.composite !== 'destination-in') return null;
   const direct = (hair && !op.sharedCoverage) || (op.composite === 'source-over' && op.paint.kind === 'color' && op.paint.rgba[3] === 1 && alpha === 1 && op.dash.length === 0);
   return { width, hair, deviceWidth: hair ? 1 : Math.max(1, width), alpha, direct };
 }
 
 /** Paints that cover the same samples identically: consecutive shared coverages of one paint can be painted once. */
+const strokePad = (op: StrokeOp, deviceWidth: number): number => (op.contourLine ? deviceWidth + 2 : (deviceWidth * Math.max(op.cap === 'square' ? Math.SQRT2 : 1, op.join === 'miter' ? op.miterLimit : 1)) / 2 + 1);
+
 function sameCoverPaint(a: Paint, b: Paint): boolean {
   if (a === b) return true;
   if (a.kind === 'pattern' || b.kind === 'pattern') return a.kind === 'pattern' && b.kind === 'pattern' && a.source === b.source && a.repeat === b.repeat && a.smoothing === b.smoothing && a.transform.every((v, i) => v === b.transform[i]);
@@ -61,7 +77,7 @@ function sameCoverPaint(a: Paint, b: Paint): boolean {
 }
 
 /** Debug probe around each replayed op (live/compositor.ts `&gpu=ops`): GPU time per op kind. */
-export const replayOpProbe: { begin?(op: DisplayList['ops'][number]): void; end?(): void } = {};
+export const replayOpProbe: { tagList?(list: DisplayList): void; begin?(op: DisplayList['ops'][number]): void; end?(): void } = {};
 
 export abstract class ListReplayer {
   protected resources: GpuResources;
@@ -76,8 +92,20 @@ export abstract class ListReplayer {
   protected tally = { fan: 0, solid: 0, stroke: 0, sprite: 0, late: 0 };
   /** The program in use and scratch arrays for uniforms: no allocation and no redundant program switch per draw. */
   protected bound: Program | null = null;
+  protected multiplyGroup = false;
+  private stencilEnabled = true;
+  private lastBlend?: Composite;
+  private lastBlendPass = 0;
+  private layoutVao?: WebGLVertexArrayObject | null;
+  private layoutBuffer?: WebGLBuffer;
+  private layoutOffset = -1;
+  private layoutSizes: readonly number[] = [];
+  private readonly divisors = [0, 0, 0, 0];
   private mat3Scratch = new Float32Array(9);
   private dashScratch = new Float32Array(16);
+  private readonly multiDraw: WEBGL_multi_draw | null;
+  private readonly firstVertex = new Int32Array(256);
+  private readonly vertexCount = new Int32Array(256);
   private clipBox: Box = [0, 0, 1, 1];
   private currentClip: ClipNode | null | undefined;
   /** Every stencil sample outside this box is 0 (outside the clip, zero winding); undefined when unknown (a new part).
@@ -90,7 +118,86 @@ export abstract class ListReplayer {
   private post: Mat = IDENTITY;
   /** Batch breaks per path list (see fills and strokes). */
   private fillRuns = new WeakMap<readonly RecordedPath[], Uint8Array>();
-  private strokeRuns = new WeakMap<readonly RecordedPath[], Uint8Array>();
+  private preparedFills = new WeakMap<FillOp, { revision: number; box: Box; stencil: boolean; runs: FillRun[]; singlePass?: FillRun[] }>();
+  private preparedRanges = new WeakMap<DrawOp, { revision: number; box: Box; ranges: DrawRange[][]; strokes?: StrokeRun; singleSegments: boolean }>();
+  /** One ambiguous path keeps its winding pass. Its neighbours retain their direct triangles and every run can be culled. */
+  private prepareFillRanges(op: FillOp): void {
+    const runs: FillRun[] = [],
+      bounds: Box[] = [];
+    let box: Box = [Infinity, Infinity, -Infinity, -Infinity],
+      stencil = false;
+    for (const path of op.paths) {
+      const entry = this.resources.geometry(path, op.transform),
+        slice = this.resources.fanOf(entry, op.rule);
+      if (!slice) continue;
+      const b = path.bounds(),
+        kind = entry.solid ? 'solid' : entry.compact ? 'compact' : 'winding';
+      const disjoint = kind !== 'solid' || op.composite === 'multiply';
+      let run = runs[runs.length - 1];
+      // Bound the overlap checks for a map-wide operation. Splitting a disjoint run preserves its paint order.
+      if (!run || run.kind !== kind || (disjoint && overlaps(run.box, b) && (bounds.length >= 256 || bounds.some(other => overlaps(other, b))))) {
+        run = { kind, box: b, ranges: [] };
+        runs.push(run);
+        bounds.length = 0;
+      }
+      if (disjoint) bounds.push(b);
+      if (kind !== 'solid') stencil = true;
+      box = union(box, b);
+      run.box = union(run.box, b);
+      addRanges(run.ranges, slice, b);
+    }
+    for (const run of runs) run.ranges = rangeTrees(run.ranges);
+    let singlePass: FillRun[] | undefined;
+    if (op.composite === 'multiply' && runs.some((run, i) => run.kind === 'solid' && runs[i - 1]?.kind === 'solid')) {
+      singlePass = [];
+      for (let i = 0; i < runs.length; i++) {
+        const first = runs[i];
+        if (first.kind !== 'solid' || runs[i + 1]?.kind !== 'solid') {
+          singlePass.push(first);
+          continue;
+        }
+        let bounds = first.box;
+        const ranges = first.ranges.slice();
+        while (runs[i + 1]?.kind === 'solid') {
+          const next = runs[++i];
+          bounds = union(bounds, next.box);
+          for (const range of next.ranges) ranges.push(range);
+        }
+        singlePass.push({ kind: 'solid', box: bounds, ranges: rangeTrees(ranges) });
+      }
+    }
+    this.preparedFills.set(op, { revision: this.resources.geometryRevision, box, stencil, runs, singlePass });
+  }
+  /** Compile visible draw ranges while the worker result is resident, before publishing a display list. */
+  protected prepareRanges(op: DrawOp): void {
+    if (op.type !== 'stroke' && op.type !== 'fill') return;
+    if (op.composite === 'destination-in') return;
+    if (op.type === 'fill') return this.prepareFillRanges(op);
+    const ranges: DrawRange[][] = [[], [], []];
+    let box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+    const alwaysDirect = op.contourLine || (op.composite === 'source-over' && op.paint.kind === 'color' && op.paint.rgba[3] === 1 && op.alpha === 1 && !op.opacityAt && !op.dash.length && !op.paint.slot);
+    const independent = !alwaysDirect && !op.sharedCoverage && !op.clip && op.paths.length > 1 && (op.composite === 'source-over' || op.composite === 'destination-out');
+    const leaves: StrokeRun[] = [];
+    let singleSegments = !op.sharedCoverage && op.composite === 'source-over';
+    const key = strokeKey(op);
+    for (const path of op.paths) {
+      const entry = this.resources.geometry(path, op.transform),
+        bounds = path.bounds();
+      box = union(box, bounds);
+      const slices = this.resources.strokeSlices(entry, op, key);
+      if ((slices[0] && slices[0].floats > SEGMENT_STRIDE) || slices[1] || slices[2]) singleSegments = false;
+      const pathRanges = independent ? ([[], [], []] as DrawRange[][]) : ranges;
+      for (let k = 0; k < slices.length; k++) addRanges(pathRanges[k], slices[k], bounds);
+      if (independent) leaves.push({ box: bounds, gap: Infinity, ranges: pathRanges.map(rangeTrees) });
+    }
+    const strokes = strokeRunTree(leaves);
+    this.preparedRanges.set(op, { revision: this.resources.geometryRevision, box, ranges: strokes?.ranges ?? ranges.map(rangeTrees), strokes, singleSegments });
+  }
+  private userClip(m: Mat, pad: number): Box {
+    const inv = inverse(m),
+      b = this.clipBox;
+    return inv ? transformedBox([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], inv) : [-Infinity, -Infinity, Infinity, Infinity];
+  }
   /** The cover of a draw-once stroke coverage still open: the next ops of the same paint add their instances to the
    * same stencil, so a road class drawn as several ops (one per width or layer) is painted once at junctions. */
   private heldCover: { box: Box; m: Mat; paint: Paint; alpha: number; composite: Composite } | undefined;
@@ -105,6 +212,7 @@ export abstract class ListReplayer {
     commands?: VectorCommands,
   ) {
     this.resources = new GpuResources(gl, tolerance, commands);
+    this.multiDraw = gl.getExtension('WEBGL_multi_draw');
   }
 
   get lost(): boolean {
@@ -176,6 +284,16 @@ export abstract class ListReplayer {
     if (forward) this.gl.uniformMatrix3fv(forward, false, this.mat3(m));
     if (backward) this.gl.uniformMatrix3fv(backward, false, this.mat3(inverse(m) ?? IDENTITY));
   }
+  private ink(p: Program, rgba: ArrayLike<number>, opacity: number): void {
+    const alpha = rgba[3] * opacity;
+    this.gl.uniform4f(p.u('uInk'), rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha);
+  }
+  private fillProgram(m: Mat, paint: Paint, alpha: number): void {
+    const p = this.program(paint.kind === 'color' ? 'inkFill' : 'solid');
+    this.matrices(p, m);
+    if (paint.kind === 'color') this.ink(p, paint.rgba, alpha);
+    else this.paint(p, paint, alpha, m);
+  }
   private paint(p: Program, paint: Paint, alpha: number, m: Mat): void {
     const gl = this.gl;
     gl.uniform1f(p.u('uAlpha'), alpha);
@@ -214,19 +332,29 @@ export abstract class ListReplayer {
   }
   private attributes(buffer: WebGLBuffer, start: number, stride: number, sizes: readonly number[]): void {
     const gl = this.gl;
+    if (this.layoutVao !== this.vao) {
+      this.layoutVao = this.vao;
+      this.layoutSizes = [];
+      this.layoutBuffer = undefined;
+      this.divisors.fill(0);
+    }
+    if (this.layoutBuffer === buffer && this.layoutOffset === start && this.layoutSizes === sizes) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     let offset = start;
-    for (let i = 0; i < 4; i++) {
-      if (i < sizes.length) {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, sizes[i], gl.FLOAT, false, stride * 4, offset);
-        gl.vertexAttribDivisor(i, 1);
-        offset += sizes[i] * 4;
-      } else {
-        gl.disableVertexAttribArray(i);
-        gl.vertexAttribDivisor(i, 0);
+    const divisor = sizes === FILL_ATTRIBUTES ? 0 : 1;
+    for (let i = 0; i < sizes.length; i++) {
+      if (i >= this.layoutSizes.length) gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, sizes[i], gl.FLOAT, false, stride * 4, offset);
+      if (this.divisors[i] !== divisor) {
+        gl.vertexAttribDivisor(i, divisor);
+        this.divisors[i] = divisor;
       }
+      offset += sizes[i] * 4;
     }
+    for (let i = sizes.length; i < this.layoutSizes.length; i++) gl.disableVertexAttribArray(i);
+    this.layoutBuffer = buffer;
+    this.layoutOffset = start;
+    this.layoutSizes = sizes;
   }
   private quad(box: Box, p: Program): void {
     const x0 = Math.max(0, Math.floor(box[0])),
@@ -269,28 +397,42 @@ export abstract class ListReplayer {
     if (!slice) return;
     this.fanSlice(slice, m, slice.floats);
   }
-  private fanSlice(slice: Slice, m: Mat, floats: number, kind: 'fan' | 'solid' = 'fan'): void {
+  private fanSlice(slice: Slice, m: Mat, floats: number, kind: 'fan' | 'solid' = 'fan', offset = slice.offset): void {
     const gl = this.gl,
-      p = this.program(kind);
-    this.matrices(p, m);
-    gl.bindBuffer(gl.ARRAY_BUFFER, slice.page.buffer);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, slice.offset);
-    gl.vertexAttribDivisor(0, 0);
-    for (let i = 1; i < 4; i++) {
-      gl.disableVertexAttribArray(i);
-      gl.vertexAttribDivisor(i, 0);
-    }
-    gl.drawArrays(gl.TRIANGLES, 0, floats / 2);
+      base = offset % 8;
+    if (kind === 'fan') this.matrices(this.program('fan'), m);
+    this.fillAttributes(slice.page.buffer, base);
+    gl.drawArrays(gl.TRIANGLES, (offset - base) / 8, floats / 2);
     this.stats.drawCalls++;
     this.stats.triangles += floats / 6;
     this.tally[kind] += floats / 6;
+  }
+  private fillAttributes(buffer: WebGLBuffer, offset: number): void {
+    this.attributes(buffer, offset, 2, FILL_ATTRIBUTES);
   }
   private clip(node: ClipNode | null): void {
     if (node === this.currentClip) return;
     const gl = this.gl,
       chain: ClipNode[] = [];
     this.stats.clips++;
+    if (node && !node.parent) {
+      const m = compose(this.post, node.transform);
+      const entry = this.resources.geometry(node.path, m, node.transform);
+      const slice = this.resources.fanOf(entry, node.rule);
+      if (slice && entry.solid) {
+        gl.stencilMask(0xff);
+        gl.clearStencil(0);
+        gl.clear(gl.STENCIL_BUFFER_BIT);
+        gl.colorMask(false, false, false, false);
+        gl.stencilFunc(gl.ALWAYS, 0x80, 0xff);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        this.fanSlice(slice, m, slice.floats);
+        gl.colorMask(true, true, true, true);
+        this.currentClip = node;
+        this.stencilBox = this.clipBox = intersect(transformedBox(node.path.bounds(), m, 1), this.viewport);
+        return;
+      }
+    }
     // A clip pushed on the current one (save, clip) intersects in place; anything else rebuilds from the root.
     if (node && this.currentClip !== undefined && node.parent === this.currentClip) chain.push(node);
     else if (!node) {
@@ -357,9 +499,13 @@ export abstract class ListReplayer {
     return (this.shownClipVisible = box[2] > box[0] && box[3] > box[1]);
   }
   private blend(composite: Composite, pass = 0): void {
+    if (this.lastBlend === composite && this.lastBlendPass === pass) return;
+    this.lastBlend = composite;
+    this.lastBlendPass = pass;
     const gl = this.gl;
     if (composite === 'multiply') {
-      if (!pass) gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      if (this.multiplyGroup) gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      else if (!pass) gl.blendFuncSeparate(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       else gl.blendFuncSeparate(gl.ONE_MINUS_DST_ALPHA, gl.ONE, gl.ONE_MINUS_DST_ALPHA, gl.ONE);
     } else if (composite === 'destination-out') gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     else if (composite === 'destination-in') gl.blendFunc(gl.ZERO, gl.SRC_ALPHA);
@@ -380,10 +526,10 @@ export abstract class ListReplayer {
       gl.stencilOp(gl.ZERO, gl.ZERO, gl.ZERO);
     };
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-    if (composite !== 'multiply' && composite !== 'destination-in') finish();
+    if ((composite !== 'multiply' || this.multiplyGroup) && composite !== 'destination-in') finish();
     this.blend(composite);
     this.quad(box, p);
-    if (composite === 'multiply') {
+    if (composite === 'multiply' && !this.multiplyGroup) {
       finish();
       this.blend(composite, 1);
       this.quad(box, p);
@@ -393,6 +539,7 @@ export abstract class ListReplayer {
       const clear = this.program('clear');
       gl.stencilFunc(gl.EQUAL, 0x80, rule === 'evenodd' ? 0x81 : 0xff);
       gl.blendFunc(gl.ZERO, gl.ZERO);
+      this.lastBlend = undefined;
       this.quad(this.viewport, clear);
       this.reset(box);
     }
@@ -400,32 +547,80 @@ export abstract class ListReplayer {
   /** Plain triangles of solid fills (resources fillMesh): painted in place inside the clip, no winding, no cover.
    * Triangles of one path never overlap and paths stay in order, so source-over and destination-out match Canvas fills
    * path after path; the two multiply passes see each sample once because a run holds no overlapping paths. */
-  private solid(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite): void {
-    const gl = this.gl,
-      p = this.program('solid');
-    this.matrices(p, m);
-    this.paint(p, paint, alpha, m);
+  private solid(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, ranges?: DrawRange[]): void {
+    const gl = this.gl;
+    this.fillProgram(m, paint, alpha);
     gl.colorMask(true, true, true, true);
-    gl.stencilMask(0);
-    gl.stencilFunc(gl.EQUAL, 0x80, 0x80);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-    for (let pass = 0; pass < (composite === 'multiply' ? 2 : 1); pass++) {
+    if (this.stencilEnabled) {
+      gl.stencilMask(0);
+      gl.stencilFunc(gl.EQUAL, 0x80, 0x80);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    }
+    for (let pass = 0; pass < (composite === 'multiply' && !this.multiplyGroup ? 2 : 1); pass++) {
       this.blend(composite, pass);
-      this.slices(slices, m, 'solid');
+      if (ranges) this.triangleRanges(ranges, this.userClip(m, 1), 'solid');
+      else this.slices(slices, m, 'solid');
     }
   }
+  /** Fragments on the edge of the view share one binding and one submission per arena page. */
+  private triangleRanges(ranges: readonly DrawRange[], view: Box, kind: 'solid' | 'fan'): void {
+    const gl = this.gl;
+    let buffer: WebGLBuffer | undefined,
+      alignment = 0,
+      count = 0;
+    const flush = (): void => {
+      if (!count) return;
+      if (this.multiDraw && count > 1) {
+        this.multiDraw.multiDrawArraysWEBGL(gl.TRIANGLES, this.firstVertex, 0, this.vertexCount, 0, count);
+        this.stats.drawCalls++;
+      } else {
+        for (let i = 0; i < count; i++) gl.drawArrays(gl.TRIANGLES, this.firstVertex[i], this.vertexCount[i]);
+        this.stats.drawCalls += count;
+      }
+      count = 0;
+    };
+    visibleRanges(ranges, view, (slice, offset, floats) => {
+      const base = offset % 8;
+      if (buffer !== slice.page.buffer || base !== alignment) {
+        flush();
+        buffer = slice.page.buffer;
+        alignment = base;
+        this.fillAttributes(buffer, alignment);
+      }
+      this.firstVertex[count] = (offset - alignment) / 8;
+      this.vertexCount[count++] = floats / 2;
+      this.stats.triangles += floats / 6;
+      this.tally[kind] += floats / 6;
+      if (count === this.firstVertex.length) flush();
+    });
+    flush();
+  }
   /** The cover of a stencil run drawn with its own winding triangles (source-over and destination-out only). */
-  private coverTriangles(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, rule: FillRule): void {
-    const gl = this.gl,
-      p = this.program('solid');
-    this.matrices(p, m);
-    this.paint(p, paint, alpha, m);
+  private coverTriangles(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, rule: FillRule, ranges?: DrawRange[]): void {
+    const gl = this.gl;
+    this.fillProgram(m, paint, alpha);
     gl.colorMask(true, true, true, true);
     gl.stencilFunc(gl.LESS, 0x80, rule === 'evenodd' ? 0x81 : 0xff);
     gl.stencilMask(0x7f);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
     this.blend(composite);
-    this.slices(slices, m, 'solid');
+    if (ranges) this.triangleRanges(ranges, this.userClip(m, 1), 'solid');
+    else this.slices(slices, m, 'solid');
+  }
+  private drawFillRuns(runs: readonly FillRun[], op: FillOp, m: Mat): void {
+    const view = this.userClip(m, 1);
+    for (const run of runs) {
+      if (!overlaps(run.box, view)) continue;
+      if (run.kind === 'solid') {
+        this.solid([], m, op.paint, op.alpha, op.composite, run.ranges);
+        continue;
+      }
+      this.windingState(op.rule);
+      this.matrices(this.program('fan'), m);
+      this.triangleRanges(run.ranges, view, 'fan');
+      if (run.kind === 'compact' && (op.composite === 'source-over' || op.composite === 'destination-out' || (op.composite === 'multiply' && this.multiplyGroup))) this.coverTriangles([], m, op.paint, op.alpha, op.composite, op.rule, run.ranges);
+      else this.cover(intersect(transformedBox(run.box, m, 1), this.clipBox), m, op.paint, op.alpha, op.composite, op.rule);
+    }
   }
   /** One draw per run of contiguous arena slices. */
   private slices(slices: readonly Slice[], m: Mat, kind: 'fan' | 'solid'): void {
@@ -493,12 +688,12 @@ export abstract class ListReplayer {
       for (let i = 0; i < paths.length; i++) {
         const b = transformedBox(paths[i].bounds(), m, 1);
         // destination-in affects the whole clip per path, even for disjoint or empty paths.
-        if (!known && boxes.length && (composite === 'destination-in' || boxes.some(other => overlaps(other, b)))) breaks[i] = 1;
+        if (!known && boxes.length && (composite === 'destination-in' || boxes.some(other => overlaps(other, paths[i].bounds())))) breaks[i] = 1;
         if (breaks[i]) {
           flush();
           boxes = [];
         }
-        if (!known) boxes.push(b);
+        if (!known) boxes.push(paths[i].bounds());
         if (known && direct && !overlaps(b, this.clipBox)) continue;
         const entry = this.resources.geometry(paths[i], m, recorded),
           slice = this.resources.fanOf(entry, rule),
@@ -520,26 +715,27 @@ export abstract class ListReplayer {
       for (const entry of held) pinned.delete(entry);
     }
   }
-  private strokeInstances(meshes: readonly StrokeSlices[], op: StrokeOp, m: Mat, alpha: number, deviceWidth: number, pad: number, hair: boolean): void {
+  private strokeInstances(meshes: readonly StrokeSlices[], op: StrokeOp, m: Mat, alpha: number, deviceWidth: number, pad: number, hair: boolean, ranges?: DrawRange[][]): void {
     const gl = this.gl,
-      p = this.program('stroke');
+      plainInk = op.paint.kind === 'color' && !op.dash.length,
+      p = this.program(plainInk ? 'inkStroke' : op.dash.length ? 'stroke' : 'undashedStroke');
     this.matrices(p, m);
-    this.paint(p, op.paint, alpha, m);
+    if (plainInk) this.ink(p, op.paint.rgba, alpha);
+    else this.paint(p, op.paint, alpha, m);
     gl.uniform1f(p.u('uWidth'), deviceWidth);
     gl.uniform1f(p.u('uMiterLimit'), op.miterLimit);
     gl.uniform1i(p.u('uCap'), hair || op.cap === 'butt' ? 0 : op.cap === 'round' ? 1 : 2);
     if (op.dash.length > 16) throw new GpuRasterError('GPU strokes support at most sixteen dash entries');
-    const dash = this.dashScratch;
-    let total = 0;
-    for (let i = 0; i < 16; i++) {
-      const v = i < op.dash.length ? op.dash[i] : 0;
-      dash[i] = v;
-      total += v;
+    if (op.dash.length) {
+      const dash = this.dashScratch;
+      let total = 0;
+      for (let i = 0; i < op.dash.length; i++) total += dash[i] = op.dash[i];
+      if (total > 0) gl.uniform1fv(p.u('uDash[0]'), dash);
+      gl.uniform1i(p.u('uDashCount'), total > 0 ? op.dash.length : 0);
+      gl.uniform1f(p.u('uDashTotal'), total);
+      gl.uniform1f(p.u('uDashOffset'), op.dashOffset);
     }
-    gl.uniform1fv(p.u('uDash[0]'), dash);
-    gl.uniform1i(p.u('uDashCount'), total > 0 ? op.dash.length : 0);
-    gl.uniform1f(p.u('uDashTotal'), total);
-    gl.uniform1f(p.u('uDashOffset'), op.dashOffset);
+    const view = ranges && this.userClip(m, pad);
     // One instanced draw per run of contiguous arena slices (consecutive uploads usually are).
     const draw = (kind: 0 | 1 | 2, stride: number, sizes: readonly number[]): void => {
       let buffer: WebGLBuffer | undefined,
@@ -548,7 +744,7 @@ export abstract class ListReplayer {
       const emit = (): void => {
         if (!buffer || !count) return;
         this.attributes(buffer, first, stride, sizes);
-        gl.uniform1i(p.u('uKind'), kind);
+        gl.uniform1i(p.u('uKind'), op.contourLine ? 3 : kind === 0 && !op.dash.length && hair && !op.sharedCoverage ? 4 : kind);
         gl.drawArraysInstanced(kind === 2 ? gl.TRIANGLES : gl.TRIANGLE_STRIP, 0, kind === 2 ? 6 : 4, count);
         this.stats.drawCalls++;
         this.stats.triangles += count * 2;
@@ -563,18 +759,24 @@ export abstract class ListReplayer {
         }
         count += floats / stride;
       };
-      for (const slices of meshes) {
-        const slice = slices[kind];
-        if (!slice) continue;
-        if (!slice.ranges) append(slice.page.buffer, slice.offset, slice.floats);
-        else for (const range of slice.ranges) if (overlaps(transformedBox(range.box, m, pad), this.clipBox)) append(slice.page.buffer, slice.offset + range.first * 4, range.floats);
-      }
+      if (ranges && view) visibleRanges(ranges[kind], view, (slice, offset, floats) => append(slice.page.buffer, offset, floats));
+      else
+        for (const slices of meshes) {
+          const slice = slices[kind];
+          if (!slice) continue;
+          if (!slice.ranges) append(slice.page.buffer, slice.offset, slice.floats);
+          else for (const range of slice.ranges) if (overlaps(transformedBox(range.box, m, pad), this.clipBox)) append(slice.page.buffer, slice.offset + range.first * 4, range.floats);
+        }
       emit();
     };
-    draw(0, SEGMENT_STRIDE, [4, 2]);
+    if (op.contourLine) {
+      draw(0, CONTOUR_STRIDE, JOIN_ATTRIBUTES);
+      return;
+    }
+    draw(0, SEGMENT_STRIDE, SEGMENT_ATTRIBUTES);
     if (hair) return; // hairlines have neither caps nor joins
-    draw(1, DISC_STRIDE, [4]);
-    draw(2, JOIN_STRIDE, [4, 4]);
+    draw(1, DISC_STRIDE, DISC_ATTRIBUTES);
+    draw(2, JOIN_STRIDE, JOIN_ATTRIBUTES);
   }
   /** True when `next` paints the same coverage as `op` (both shared, same paint, alpha, clip and transform): `op`
    * leaves its cover to it. */
@@ -591,16 +793,15 @@ export abstract class ListReplayer {
     this.heldCover = undefined;
     this.cover(held.box, held.m, held.paint, held.alpha, held.composite, 'stroke');
   }
-  private strokes(op: StrokeOp, m: Mat, dpr: number): void {
+  private strokes(op: StrokeOp, m: Mat, dpr: number, shape = strokeShape(op, m, dpr), coverageTag = 0): void {
     const gl = this.gl,
-      pinned = this.resources.pinned,
-      shape = strokeShape(op, m, dpr);
+      pinned = this.resources.pinned;
     if (!shape) {
       if (op.composite === 'destination-in') this.cover([0, 0, 0, 0], m, op.paint, 0, op.composite, 'stroke');
       return;
     }
     const { hair, deviceWidth, alpha, direct } = shape;
-    const pad = (deviceWidth * Math.max(op.cap === 'square' ? Math.SQRT2 : 1, op.join === 'miter' ? op.miterLimit : 1)) / 2 + 1;
+    const pad = strokePad(op, deviceWidth);
     // Paths with pairwise disjoint bounds stroke together (one draw per instance kind, one cover): the draw-once
     // stencil then matches per-path Canvas strokes. Opaque direct strokes always batch.
     let meshes: StrokeSlices[] = [],
@@ -608,15 +809,24 @@ export abstract class ListReplayer {
       box: Box = [Infinity, Infinity, -Infinity, -Infinity];
     // Entries of the pending run stay pinned: a later upload must not evict slices this run is about to draw.
     const held: GeometryData[] = [];
+    const prepared = this.preparedRanges.get(op);
+    const ranges = prepared?.revision === this.resources.geometryRevision && (direct || op.sharedCoverage || coverageTag) ? prepared.ranges : undefined;
     const flush = (): void => {
-      if (!meshes.length) return;
-      gl.stencilFunc(gl.EQUAL, 0x80, direct ? 0x80 : 0xff);
-      gl.stencilMask(direct ? 0 : 0x7f);
-      gl.stencilOp(gl.KEEP, gl.KEEP, direct ? gl.KEEP : gl.INCR);
-      gl.colorMask(direct, direct, direct, direct);
+      if (!meshes.length && !ranges) return;
+      if (coverageTag) {
+        gl.stencilFunc(gl.NOTEQUAL, coverageTag, 0xff);
+        gl.stencilMask(0xff);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      } else if (this.stencilEnabled) {
+        gl.stencilFunc(gl.EQUAL, 0x80, direct ? 0x80 : 0xff);
+        gl.stencilMask(direct ? 0 : 0x7f);
+        gl.stencilOp(gl.KEEP, gl.KEEP, direct ? gl.KEEP : gl.INCR);
+      }
+      const paint = direct || coverageTag !== 0;
+      gl.colorMask(paint, paint, paint, paint);
       this.blend(op.composite);
-      this.strokeInstances(meshes, op, m, alpha, deviceWidth, pad, hair);
-      if (!direct) {
+      this.strokeInstances(meshes, op, m, alpha, deviceWidth, pad, hair, ranges);
+      if (!paint) {
         const all = this.heldCover ? union(box, this.heldCover.box) : box;
         if (this.holdCover) this.heldCover = { box: all, m, paint: op.paint, alpha, composite: op.composite };
         else {
@@ -630,26 +840,22 @@ export abstract class ListReplayer {
       for (const entry of held) pinned.delete(entry);
       held.length = 0;
     };
-    const known = direct || op.sharedCoverage ? undefined : this.strokeRuns.get(op.paths),
-      breaks = direct || op.sharedCoverage || known ? undefined : new Uint8Array(op.paths.length);
-    if (!breaks && op.composite !== 'destination-in' && !this.reaches(op.paths, m, pad)) return;
-    const key = `${op.cap}/${op.join}`;
-    let index = 0;
+    if (ranges && prepared) {
+      box = intersect(transformedBox(prepared.box, m, pad), this.clipBox);
+      if (box[2] >= box[0] && box[3] >= box[1]) flush();
+      return;
+    }
+    if (op.composite !== 'destination-in' && !this.reaches(op.paths, m, pad)) return;
+    const key = strokeKey(op);
     try {
       for (const path of op.paths) {
         const b = transformedBox(path.bounds(), m, pad);
-        // Direct strokes draw each fragment as it arrives. They need neither a coverage rectangle
-        // nor overlap checks. For stencil strokes only the first replay needs the individual boxes.
-        if (!direct) {
-          if (known?.[index]) flush();
-          else if (breaks && boxes.some(other => overlaps(other, b))) {
-            breaks[index] = 1;
-            flush();
-          }
-          if (breaks) boxes.push(b);
+        if (op.composite !== 'destination-in' && !overlaps(b, this.clipBox)) continue;
+        // Variable-width strokes that overlapped at one zoom can be disjoint at the next.
+        if (!direct && !op.sharedCoverage) {
+          if (op.composite === 'destination-in' || boxes.some(other => overlaps(other, b))) flush();
+          boxes.push(b);
         }
-        index++;
-        if (!breaks && op.composite !== 'destination-in' && !overlaps(b, this.clipBox)) continue;
         if (!direct) box = union(box, b);
         const entry = this.resources.geometry(path, m, op.transform);
         const slices = this.resources.strokeSlices(entry, op, key);
@@ -658,7 +864,6 @@ export abstract class ListReplayer {
         meshes.push(slices);
       }
       flush();
-      if (breaks) this.strokeRuns.set(op.paths, breaks);
     } finally {
       for (const entry of held) pinned.delete(entry);
     }
@@ -670,7 +875,7 @@ export abstract class ListReplayer {
       t = this.resources.texture(op.source, op.smoothing);
     if (!t) return;
     // World instance buffers survive a new recording transform. Ordinary image batches already include that transform.
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.resources.spriteBuffer(op));
+    const buffer = this.resources.spriteBuffer(op);
     gl.uniform1i(p.u('uImage'), 0);
     gl.uniform2f(p.u('uImageSize'), t.width, t.height);
     gl.uniformMatrix3fv(p.u('uPost'), false, this.mat3(op.transform ? compose(this.post, op.transform) : this.post));
@@ -691,14 +896,7 @@ export abstract class ListReplayer {
       gl.uniform4f(p.u('uContourTint'), r, g, b, a);
     }
     const bind = (first: number): void => {
-      const sizes = [4, 4, 4, 3];
-      let offset = first * SPRITE_STRIDE * 4;
-      for (let i = 0; i < 4; i++) {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, sizes[i], gl.FLOAT, false, SPRITE_STRIDE * 4, offset);
-        gl.vertexAttribDivisor(i, 1);
-        offset += sizes[i] * 4;
-      }
+      this.attributes(buffer, first * SPRITE_STRIDE * 4, SPRITE_STRIDE, SPRITE_ATTRIBUTES);
     };
     const draw = (count: number): void => {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
@@ -707,10 +905,12 @@ export abstract class ListReplayer {
       this.tally.sprite += count * 2;
     };
     gl.colorMask(true, true, true, true);
-    if (op.composite !== 'multiply') {
-      gl.stencilMask(0);
-      gl.stencilFunc(gl.EQUAL, 0x80, 0x80);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    if (op.composite !== 'multiply' || this.multiplyGroup) {
+      if (this.stencilEnabled) {
+        gl.stencilMask(0);
+        gl.stencilFunc(gl.EQUAL, 0x80, 0x80);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      }
       this.blend(op.composite);
       bind(0);
       draw(op.count);
@@ -742,6 +942,7 @@ export abstract class ListReplayer {
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
     gl.colorMask(true, true, true, true);
     gl.blendFunc(gl.ZERO, gl.ZERO);
+    this.lastBlend = undefined;
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     this.stats.drawCalls++;
     this.stats.triangles += 2;
@@ -763,6 +964,8 @@ export abstract class ListReplayer {
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.FUNC_ADD);
     gl.enable(gl.STENCIL_TEST);
+    this.stencilEnabled = true;
+    this.lastBlend = undefined;
     gl.colorMask(true, true, true, true);
     gl.stencilMask(0xff);
     gl.clearColor(0, 0, 0, 0);
@@ -783,30 +986,104 @@ export abstract class ListReplayer {
     this.stats.ops += list.ops.length;
     const ops = list.ops;
     this.heldCover = undefined;
-    let continued = false;
+    let continued = false,
+      tag = 0,
+      keepTag = false;
+    let activeClipBox = this.clipBox;
+    const nextTag = (): number => {
+      if (!tag || tag === 255) {
+        this.gl.stencilMask(0xff);
+        this.gl.clearStencil(0);
+        this.gl.clear(this.gl.STENCIL_BUFFER_BIT);
+        tag = 0;
+      }
+      return ++tag;
+    };
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
+      const reuseTag = keepTag;
+      keepTag = false;
       // A coverage left open for an op that does not continue it (skipped, or another kind) is painted first.
       if (!continued) this.coverHeld();
       continued = false;
       // Canvas clips every composite, destination-in included: under an off-target clip an op changes nothing.
       if (op.clip && !this.clipShown(op.clip)) continue;
+      if (op.type === 'sprites' && op.bounds && op.composite !== 'destination-in' && !overlaps(transformedBox(op.bounds, op.transform ? compose(post, op.transform) : post, 1), this.viewport)) continue;
+      const m = op.type === 'sprites' ? post : compose(post, op.transform);
+      const prepared = this.preparedRanges.get(op),
+        hasRanges = prepared?.revision === this.resources.geometryRevision;
+      const fills = op.type === 'fill' ? this.preparedFills.get(op) : undefined,
+        hasFills = fills?.revision === this.resources.geometryRevision;
+      const shape = op.type === 'stroke' ? strokeShape(op, m, dpr) : undefined;
+      // Separate Canvas strokes may overlap each other. Each of these paths contains just one quad, so it cannot paint itself twice.
+      if (shape && hasRanges && prepared.singleSegments) shape.direct = true;
+      if (op.type === 'stroke' && !shape && op.composite !== 'destination-in') continue;
+      if (op.type === 'stroke' && shape && hasRanges && !overlaps(transformedBox(prepared.box, m, strokePad(op, shape.deviceWidth)), this.viewport)) continue;
+      if (hasFills && !overlaps(transformedBox(fills.box, m, 1), this.viewport)) continue;
+      const plain = !op.clip && (op.type === 'clear' || (op.type === 'sprites' && (op.composite !== 'multiply' || this.multiplyGroup)) || (hasFills && !fills.stencil) || !!shape?.direct);
       replayOpProbe.begin?.(op);
-      this.clip(op.clip);
-      if (op.type === 'sprites') this.sprites(op);
-      else {
-        const m = compose(post, op.transform);
-        if (op.type === 'clear') this.clear(op.x, op.y, op.w, op.h, m);
-        else if (op.type === 'fill') this.fills(op.paths, op.rule, m, op.paint, op.alpha, op.composite, op.transform);
-        else {
-          continued = this.holdCover = this.continuesCoverage(op, ops[i + 1], m, dpr);
-          this.strokes(op, m, dpr);
-          this.holdCover = false;
-          if (!continued) this.coverHeld();
+      // The first sample of an unclipped network can write its paint and its coverage tag together.
+      // Subsequent segments see the tag, including across adjacent equal-ink widths at junctions.
+      const separate = hasRanges && prepared.strokes;
+      if (op.type === 'stroke' && !op.clip && shape && !shape.direct && (op.sharedCoverage || op.paths.length === 1 || separate) && (op.composite === 'source-over' || op.composite === 'destination-out')) {
+        const gl = this.gl;
+        if (!this.stencilEnabled) gl.enable(gl.STENCIL_TEST);
+        this.stencilEnabled = true;
+        this.clipBox = this.viewport;
+        this.currentClip = this.stencilBox = undefined;
+        if (separate) {
+          const pad = strokePad(op, shape.deviceWidth),
+            inv = inverse(m);
+          const diameter = inv ? 2 * pad * Math.max(Math.abs(inv[0]) + Math.abs(inv[2]), Math.abs(inv[1]) + Math.abs(inv[3])) : Infinity;
+          gl.colorMask(true, true, true, true);
+          gl.stencilMask(0xff);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+          this.blend(op.composite);
+          visibleStrokeRuns(separate, this.userClip(m, pad), diameter, ranges => {
+            gl.stencilFunc(gl.NOTEQUAL, nextTag(), 0xff);
+            this.strokeInstances([], op, m, shape.alpha, shape.deviceWidth, pad, shape.hair, ranges);
+          });
+        } else {
+          this.strokes(op, m, dpr, shape, reuseTag ? tag : nextTag());
+          keepTag = this.continuesCoverage(op, ops[i + 1], m, dpr);
         }
+        replayOpProbe.end?.();
+        continue;
+      }
+      if (plain) {
+        if (this.stencilEnabled) {
+          this.gl.disable(this.gl.STENCIL_TEST);
+          this.stencilEnabled = false;
+          activeClipBox = this.clipBox;
+          this.clipBox = this.viewport;
+        }
+      } else {
+        tag = 0;
+        if (!this.stencilEnabled) {
+          this.gl.enable(this.gl.STENCIL_TEST);
+          this.clipBox = activeClipBox;
+        }
+        this.stencilEnabled = true;
+        this.clip(op.clip);
+      }
+      if (op.type === 'sprites') this.sprites(op);
+      else if (op.type === 'clear') this.clear(op.x, op.y, op.w, op.h, m);
+      else if (op.type === 'fill') {
+        if (hasFills) this.drawFillRuns(this.multiplyGroup && fills.singlePass ? fills.singlePass : fills.runs, op, m);
+        else this.fills(op.paths, op.rule, m, op.paint, op.alpha, op.composite, op.transform);
+      } else {
+        continued = this.holdCover = this.continuesCoverage(op, ops[i + 1], m, dpr);
+        this.strokes(op, m, dpr, shape);
+        this.holdCover = false;
+        if (!continued) this.coverHeld();
       }
       replayOpProbe.end?.();
     }
     this.coverHeld();
+    if (!this.stencilEnabled) {
+      this.gl.enable(this.gl.STENCIL_TEST);
+      this.stencilEnabled = true;
+      this.clipBox = activeClipBox;
+    }
   }
 }

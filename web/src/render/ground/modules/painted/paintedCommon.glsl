@@ -6,9 +6,8 @@ uniform vec3 uPaintCrops[4];
 uniform vec3 uPaintCrowns[4];
 uniform vec4 uPaintShape; // grain, beach width, shelf width, crown spacing
 uniform vec4 uPaintRows; // row spacing, sea lines, forest (0/1), summer
-uniform vec4 uPaintFlora; // flowering, bare family id, blossom family id, water visible
-uniform vec4 uPaintBiomesA; // Flora cumulative biome edges 0..3
-uniform vec3 uPaintBiomesB; // edges 4..6
+uniform vec4 uPaintFlora; // water visible in w
+uniform vec4 uPaintMix; // vegetationMix.ts: the zone's first uPaintedFlora row, its woods' openness, deciduous leafless in winter (0/1), leafless family id
 uniform vec2 uPaintSeed; // u32 as two 16-bit halves
 uniform bool uPaintModelledTrees;
 uniform vec3 uPaintHerb; // the season's herb colour over its summer colour (climate.ts)
@@ -19,7 +18,7 @@ const float PAINT_SHADOW = 0.66;
 // Painted snow: a warm paper white, never blue.
 const vec3 PAINT_SNOW = vec3(0.925, 0.93, 0.915);
 const vec2 PAINT_SHADE_SIDE = vec2(0.6, 0.8) * 0.8; // SHADE_SIDE * SHADOW_REACH
-const int PAINT_FAMILY_ROW = 70;
+const int PAINT_FAMILY_ROW = 66; // vegetationMix.ts VEGETATION_FAMILY_ROW
 
 uint paintSeed() {
   return uint(uPaintSeed.x) | (uint(uPaintSeed.y) << 16);
@@ -111,12 +110,11 @@ float paintFraction(uint bits, int shift) {
   return float((bits >> shift) & 255u) / 256.0;
 }
 
-// tree_brushes.rs Flora::pick. setting: 0 woods, 1 scrub, 2 marsh, 3 orchard, 4 hedge.
+// vegetationMix.ts vegetationPick: the family of the zone's table row, its brush, turn and tint. setting: 0 woods, 1 scrub,
+// 2 marsh, 3 orchard, 4 hedge; a woods tree of needle share `needle` takes the zone's needle row (5).
 Brush paintPick(int setting, float needle, float leaf, uint hash) {
   uint more = fhash(ivec3(int(hash), 7, 0), 0x7ee5u);
-  float f = paintFraction(hash, 0);
-  int b = min(int(dot(step(uPaintBiomesA, vec4(f)), vec4(1.0)) + dot(step(uPaintBiomesB, vec3(f)), vec3(1.0))), 6);
-  int row = (b * 5 + setting) * 2 + (setting == 0 && paintFraction(hash, 8) < needle ? 1 : 0);
+  int row = int(uPaintMix.x) + (setting == 0 && paintFraction(hash, 8) < needle ? 5 : setting);
   vec2 head = texelFetch(uPaintedFlora, ivec2(4, row), 0).xy;
   int count = int(head.x);
   float choice = paintFraction(hash, 16) * head.y;
@@ -130,10 +128,7 @@ Brush paintPick(int setting, float needle, float leaf, uint hash) {
     }
     choice -= entry.y;
   }
-  if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && (b == 0 || b == 1 || b == 3)) {
-    if (paintFraction(hash, 24) >= leaf) family = int(uPaintFlora.y);
-    else if (setting == 3 && b == 0 && paintFraction(more, 24) < uPaintFlora.x) family = int(uPaintFlora.z);
-  }
+  if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && uPaintMix.z > 0.0 && paintFraction(hash, 24) >= leaf) family = int(uPaintMix.w);
   vec4 data = texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0);
   float angle = (paintFraction(more, 8) - 0.5) * 0.6;
   return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).rgb);
@@ -144,18 +139,22 @@ int paintLevel(Brush brush, float radius, float fp) {
   return clamp(int(max(pround(log2(radius / (fp * brush.scale) / 4.0)), 0.0)), 0, 4);
 }
 
-// Atlas::sample: (shade, ink, 0, coverage) of a brush at crown-local coordinates, bilinear within its cell.
+// Atlas::sample: (straight shade, ink, 0, coverage) of a brush at crown-local coordinates, bilinear within its cell. Levels are stacked
+// with `rows` brush rows each (the texture's height over 4 * (1 + 2 + 4 + 8 + 16) px), so the atlas layout is the texture's.
 vec4 paintAtlas(int level, Brush brush, vec2 local) {
   vec2 turned = vec2(local.x * brush.turn.x + local.y * brush.turn.y, local.y * brush.turn.x - local.x * brush.turn.y);
   vec2 uv = 0.5 + (brush.mirror ? turned.yx : turned) * brush.scale;
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
   int cell = 4 << level;
-  ivec2 origin = ivec2(brush.index % 16 * cell, brush.index / 16 * cell + 40 * ((1 << level) - 1));
+  int rows = textureSize(uPaintedAtlas, 0).y / 124;
+  ivec2 origin = ivec2(brush.index % 16 * cell, brush.index / 16 * cell + rows * 4 * ((1 << level) - 1));
   vec2 g = uv * float(cell) - 0.5, g0 = floor(g), t = g - g0;
   ivec2 a = origin + clamp(ivec2(g0), 0, cell - 1), b = origin + clamp(ivec2(g0) + 1, 0, cell - 1);
   vec4 p = texelFetch(uPaintedAtlas, a, 0), q = texelFetch(uPaintedAtlas, ivec2(b.x, a.y), 0), r = texelFetch(uPaintedAtlas, ivec2(a.x, b.y), 0), s = texelFetch(uPaintedAtlas, b, 0);
-  vec4 top = p + (q - p) * t.x, bottom = r + (s - r) * t.x;
-  return top + (bottom - top) * t.y;
+  vec4 top = p + (q - p) * t.x, bottom = r + (s - r) * t.x, texel = top + (bottom - top) * t.y;
+  // The shade is stored weighted by coverage (vegetationAtlas.ts): straight shade for the laying.
+  texel.x /= max(texel.w, 1.0 / 255.0);
+  return texel;
 }
 
 vec3 paintCrown(int i) {

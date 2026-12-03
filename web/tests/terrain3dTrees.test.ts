@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNearTrees, buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+import { buildNearTrees, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateZone } from '../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, forestGiant, forestSocial, type ForestSocial } from '../../rust/bridge/terrainForestStature';
 import { forestHash } from '../../rust/bridge/terrainForest';
@@ -82,7 +82,10 @@ it.each(['alpine', 'continental', 'steppe'] as const)('loads %s crowns with the 
   const area = { minX: 0, minY: 0, maxX: 96, maxY: 96 };
   const load = (z: number) => {
     inputs.height = () => z;
-    return column(buildNearTrees(inputs, { ...view, area }), 11).map(n => n % 1);
+    // The snow is a draw uniform now: the instance gives the altitude and flags, the season the load.
+    const trees = buildNearTrees(inputs, { ...view, area }),
+      season = treeSeasonUniforms(inputs);
+    return Array.from({ length: trees.length / TREE_STRIDE }, (_, i) => seasonedTree(season, [0, 0, 0], trees[i * TREE_STRIDE + 11], 0, trees[i * TREE_STRIDE + 2]).snow);
   };
   expect(Math.max(...load(20))).toBe(0);
   expect(Math.max(...load(4000))).toBeGreaterThan(.1);

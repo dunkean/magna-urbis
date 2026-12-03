@@ -18,7 +18,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 
 describe('style tokens', () => {
   it('lists every supported style with a label and font stack', () => {
-    const expected = ['atlas', 'blueprint', 'cadastre', 'engraving', 'illuminated', 'minimal', 'night', 'parchment', 'topographic', 'watabou', 'white'];
+    const expected = ['atlas', 'blueprint', 'cadastre', 'engraving', 'illuminated', 'minimal', 'night', 'parchment', 'topographic', 'watabou'];
     expect([...STYLES].sort()).toEqual(expected);
     expect(STYLE_LIST.map(s => s.id).sort()).toEqual(expected);
     for (const s of STYLES) {

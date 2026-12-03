@@ -1,6 +1,6 @@
 /**
  * Paper family modules (rust/crates/terrain/src/material/{paper.rs, hypsometry.rs, hillshade.rs, symbols.rs,
- * symbols/scalloped.rs}): parchment, engraving, illuminated, atlas, topographic, cadastre, watabou, blueprint, white,
+ * symbols/scalloped.rs}): parchment, engraving, illuminated, atlas, topographic, cadastre, watabou, blueprint,
  * minimal and the elevation sheets. Every continuous parameter is a uniform, so switching between these styles re-binds
  * and never recompiles.
  */
@@ -19,6 +19,7 @@ import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
 import { PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
 import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushAtlas } from './paperBrushes';
+import { vegetationMarks } from '../vegetationMix';
 
 export type PaperRecipeJson = Extract<MaterialRecipe, { kind: 'paper' }>;
 type Context = GroundBakeContext<PaperRecipeJson>;
@@ -159,17 +160,17 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
 };
 
 // forest.rs PATCH_CDF
-const PATCH_CDF = [0.0, 0.0, 0.0001, 0.001, 0.0085, 0.0401, 0.1202, 0.2729, 0.5009, 0.7274, 0.8801, 0.9598, 0.9914, 0.999, 0.9999, 1.0, 1.0];
+export const PATCH_CDF = [0.0, 0.0, 0.0001, 0.001, 0.0085, 0.0401, 0.1202, 0.2729, 0.5009, 0.7274, 0.8801, 0.9598, 0.9914, 0.999, 0.9999, 1.0, 1.0];
 
-// paperMarks.glsl uPaperBrushFamily order.
-const MARK_FAMILIES = (['broadleaf', 'conifer', 'dead', 'palm', 'shrub', 'clump'] as const).flatMap(name => [PAPER_BRUSH_FAMILIES[name].first, PAPER_BRUSH_FAMILIES[name].count]);
+// paperMarks.glsl uPaperBrushFamily: the zone's mark families (vegetationMix.ts), as brush ranges of the shared atlas.
+const markFamilies = (recipe: PaperRecipeJson): number[] => vegetationMarks(recipe.paper.symbols?.zone ?? 'temperate').flatMap(name => [PAPER_BRUSH_FAMILIES[name].first, PAPER_BRUSH_FAMILIES[name].count]);
 
 export const paperMarks: GroundModule<PaperRecipeJson> = {
   name: 'paperMarks',
   glsl: PAPER_MARKS.declarations + marks,
   requires: ['paperWoods'],
   inputs: [],
-  uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: MARK_FAMILIES, uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),
+  uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: markFamilies(recipe), uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),
   textures: () => [paperBrushAtlas()],
 };
 

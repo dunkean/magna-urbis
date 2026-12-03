@@ -276,6 +276,25 @@ void main() {
   bool natural = uTownStreet >= 3 && (vMeta & 8192u) != 0u;
   bool paved = (vMeta & 4096u) != 0u;
   uint rank = vMeta & 15u;
+  if (s < 0.0) d = (vMeta & 32u) != 0u ? max(t - hw, -s) : length(vec2(s, t)) - hw;
+  else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - hw, s - vLen) : length(vec2(s - vLen, t)) - hw;
+  else d = t - hw;
+  // The class's signed distance is the least over its pieces: the paint, soft edges and antialiasing below are those of
+  // the union, whichever pieces overlap (4096 device pixels either side of the edge).
+  gl_FragDepth = uUnion.y == 0.0 ? gl_FragCoord.z : uUnion.x + (joined ? 0.0 : abs(uUnion.y) * clamp(0.5 + d / (4096.0 * uDevPx), 0.0, 1.0));
+  float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
+  if (uPass == 0 && (uTownStreet == 2 || natural)) a *= 1.0 - smoothstep(-max(0.5 * uMpp, 0.25), 0.5 * uDevPx, d);
+  if (uPass == 0 && uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
+  if (vDash.y > 0.0) {
+    float run = mod(vAlong, vDash.x + vDash.y);
+    a *= 1.0 - smoothstep(vDash.x - 0.5 * uDevPx, vDash.x + 0.5 * uDevPx, run);
+  }
+  // The depth-only submission needs the same discard and distance, but no road bed, grain or bridge paint.
+  if (uUnion.y < 0.0) {
+    if (!joined && a <= 0.0) discard;
+    outColor = vec4(0.0);
+    return;
+  }
   float snow = 0.0;
   if (natural && uPass == 1 && uRoadOriginInvSize.z > 0.0) {
     bool track = (vMeta & 16384u) != 0u;
@@ -298,7 +317,6 @@ void main() {
 #endif
   if (joined) {
     // A junction's corner piece lies inside the union: it keeps its samples.
-    gl_FragDepth = uUnion.y > 0.0 ? uUnion.x : gl_FragCoord.z;
     outColor = vec4(color, 1.0) * (vColor.a * uFade);
     return;
   }
@@ -344,15 +362,6 @@ void main() {
       color = mix(color, mud, interior * snow * (0.30 + 0.32 * busy));
     }
   }
-  if (s < 0.0) d = (vMeta & 32u) != 0u ? max(t - hw, -s) : length(vec2(s, t)) - hw;
-  else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - hw, s - vLen) : length(vec2(s - vLen, t)) - hw;
-  else d = t - hw;
-  // The class's signed distance is the least over its pieces: the paint, soft edges and antialiasing below are those of
-  // the union, whichever pieces overlap (4096 device pixels either side of the edge).
-  gl_FragDepth = uUnion.y > 0.0 ? uUnion.x + uUnion.y * clamp(0.5 + d / (4096.0 * uDevPx), 0.0, 1.0) : gl_FragCoord.z;
-  float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
-  if (uPass == 0 && (uTownStreet == 2 || natural)) a *= 1.0 - smoothstep(-max(0.5 * uMpp, 0.25), 0.5 * uDevPx, d);
-  if (uPass == 0 && uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
   if (uRoadFeather == 1 && (vMeta & 272u) == 0u && hw > uMpp && !paved) {
     float loose = float((vMeta & 15u) >= 3u);
     float fringe = min(mix(1.6, 1.2, loose), hw * mix(0.26, 0.5, loose)) * smoothstep(1.0, 2.0, hw / uMpp);
@@ -383,10 +392,6 @@ void main() {
     } else {
       cover *= 1.0 - (0.76 - 0.22 * mottle) * smoothstep(-max(0.001, fringe) * (0.65 + mottle), 0.0, d);
     }
-  }
-  if (vDash.y > 0.0) {
-    float run = mod(vAlong, vDash.x + vDash.y);
-    a *= 1.0 - smoothstep(vDash.x - 0.5 * uDevPx, vDash.x + 0.5 * uDevPx, run);
   }
   if (a <= 0.0) discard;
   outColor = vec4(color, 1.0) * (vColor.a * a * cover * uFade);

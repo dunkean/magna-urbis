@@ -72,7 +72,8 @@ it('draws the committed water through a gesture and an incomplete replacement up
 
   ink = replacement;
   const moving = { ...frame, moving: true };
-  expect(layer.work!(10, moving)).toBe(true);
+  // A replacement now prepares in moving slices too; a zero budget leaves its upload incomplete mid-gesture.
+  expect(layer.work!(0, moving)).toBe(true);
   expect(layer.ready(moving)).toBe(true);
   expect(layer.contributes!(moving)).toBe(true);
   layer.draw(moving);

@@ -1,18 +1,22 @@
 /** Replays fixed contours in world coordinates between land and the rest of the overlay. */
 import type { DisplayList, GeometryPreparationStep, LivePart } from '../gpu/contract';
 import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
+import type { Rect4 } from '../view';
 import type { LiveFrame, LiveLayerStats } from './contract';
 
 export interface ContourInkSource {
   list: DisplayList;
-  applyLook?(): void;
+  applyLook?(scale?: number, overhead?: boolean): void;
+  refine?(rect: Rect4, current: DisplayList): { list: DisplayList; areas?: readonly Rect4[] } | undefined;
 }
-type InkFrame = Pick<LiveFrame, 'view' | 'quality' | 'worldToPixel' | 'target' | 'width' | 'height'> & Partial<Pick<LiveFrame, 'dpr'>>;
+type InkFrame = Pick<LiveFrame, 'view' | 'quality' | 'worldToPixel' | 'target' | 'width' | 'height'> & Partial<Pick<LiveFrame, 'dpr'>> & { drapeTile?: boolean };
 
 export interface OverlayInk {
   visible(): boolean;
   content(): ContourInkSource | undefined;
   revision(): number;
+  changes?(): readonly Rect4[] | undefined;
+  presentable?(): boolean;
   ready(): boolean;
   work(budgetMs: number, frame: LiveFrame): boolean;
   submittedWork?(): boolean;
@@ -31,8 +35,11 @@ export function createContourInk(gl: WebGL2RenderingContext, source: (scale: num
   let upload: { list: DisplayList; steps: Generator<GeometryPreparationStep> } | undefined;
   let failed: DisplayList | undefined;
   let revision = 0;
+  let areas: readonly Rect4[] | undefined;
+  let detailed = false;
   let pending = false;
   let restoring = false;
+  let sameSource = false;
   let beforeWork = 0;
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
   const scissor: [number, number, number, number] = [0, 0, 0, 0];
@@ -44,22 +51,34 @@ export function createContourInk(gl: WebGL2RenderingContext, source: (scale: num
   };
 
   return {
-    visible: () => !restoring && !!shown?.list.ops.length,
+    visible: () => !restoring && !!shown && !!retained?.ops.length,
     content: () => shown,
     revision: () => revision,
+    changes: () => areas,
     ready: () => !pending && !failed,
+    presentable: () => !restoring && ((!pending && !failed) || (sameSource && !!shown && !!retained)),
     submittedWork: () => vectorSubmission(gl) !== beforeWork,
     work(budgetMs, frame) {
       beforeWork = vectorSubmission(gl);
       const next = restoring ? shown : source(frame.view.scale);
-      if (upload && upload.list !== next?.list) cancel();
-      if (next === null) return (pending = true);
-      if (failed && failed === next?.list) return (pending = false);
+      sameSource = next === shown;
+      if (next === null) {
+        cancel();
+        return (pending = true);
+      }
+      // Request fine tiles before their drawing band. A zoom near the boundary keeps its request.
+      if (frame.view.scale >= 0.24) detailed = true;
+      else if (frame.view.scale < 0.18) detailed = false;
+      const refinement = next && next === shown && retained && detailed && !restoring ? next.refine?.(frame.rect, retained) : undefined;
+      const target = refinement?.list ?? (next && shown?.list === next.list && retained ? retained : next?.list);
+      if (upload && upload.list !== target) cancel();
+      if (failed && failed === target) return (pending = false);
       failed = undefined;
-      if (next && retained !== next.list) {
+      const changed = !!target && target !== retained;
+      if (target && changed) {
         try {
           if (!raster.warm()) return (pending = true);
-          upload ??= { list: next.list, steps: raster.prepareSteps(next.list, wake) };
+          upload ??= { list: target, steps: raster.prepareSteps(target, wake) };
           const deadline = performance.now() + budgetMs;
           do {
             const step = upload.steps.next();
@@ -77,27 +96,29 @@ export function createContourInk(gl: WebGL2RenderingContext, source: (scale: num
             restoring = false;
             wake?.();
           }
-          failed = next.list;
+          failed = target;
           console.warn('Could not prepare contour ink', error);
           return (pending = false);
         }
       }
       stats.bytes = raster.bytes();
       if (upload) return (pending = true);
-      if (restoring || next !== shown) {
+      if (restoring || changed || next !== shown) {
+        areas = next === shown && !restoring ? refinement?.areas : undefined;
         shown = next;
+        sameSource = true;
         revision++;
       }
-      pending = restoring;
+      pending = restoring || (!!next?.refine && changed && detailed);
       restoring = false;
       return pending;
     },
     draw(frame) {
       stats.drawCalls = stats.triangles = stats.ms = stats.late = 0;
       stats.clips = stats.ops = stats.fanTriangles = stats.strokeTriangles = stats.spriteTriangles = 0;
-      const list = shown?.list;
-      if (restoring || !list?.ops.length) return;
-      shown?.applyLook?.();
+      const list = retained;
+      if (restoring || !shown || !list?.ops.length) return;
+      shown?.applyLook?.(frame.view.scale, !frame.drapeTile);
       const [sx, sy, tx, ty] = frame.worldToPixel;
       post[0] = sx;
       post[3] = sy;

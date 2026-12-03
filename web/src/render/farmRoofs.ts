@@ -18,6 +18,7 @@ import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, farmBuildingRidge, farmEnclosureK
 import { mapGroundSnow } from './seasonPalette';
 import type { UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { footprintTerrain } from './city3d/terrainSeat';
+import { RecordingContext } from './gpu/recorder';
 
 const DWELLING = /house|dwell|cottage|hall|lodge|manor/;
 /** Cover and wall a catalogue material asks for (undefined: keep the roof kind's cover, a plastered wall). */
@@ -612,6 +613,13 @@ function drawFarmLotPieces(ctx: CanvasRenderingContext2D, farmsteads: readonly F
   const Path = o.Path ?? Path2D,
     dim = o.night ? 0.35 : 1,
     v = o.viewport;
+  const recorder = ctx instanceof RecordingContext ? ctx : undefined;
+  const starts: number[] = [],
+    occupied: Box[] = [];
+  const flush = (): void => {
+    recorder?.interleave(starts);
+    starts.length = occupied.length = 0;
+  };
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -622,6 +630,15 @@ function drawFarmLotPieces(ctx: CanvasRenderingContext2D, farmsteads: readonly F
     const p = lotPaths(f, fi, Path),
       b = p.box;
     if (b.minX > v.maxX || b.maxX < v.minX || b.minY > v.maxY || b.maxY < v.minY) return;
+    if (recorder) {
+      // Disjoint farms can share yard, garden and pond paints. Stop before a neighbouring farm can
+      // overlap a wash, including the pond bank's 1.14× outline, its wobble and the stroke footprint.
+      const pad = 0.25 * Math.max(b.maxX - b.minX, b.maxY - b.minY) + Math.max(2, o.mpp);
+      const box = { minX: b.minX - pad, minY: b.minY - pad, maxX: b.maxX + pad, maxY: b.maxY + pad };
+      if (starts.length === 64 || occupied.some(a => a.minX <= box.maxX && a.maxX >= box.minX && a.minY <= box.maxY && a.maxY >= box.minY)) flush();
+      occupied.push(box);
+      starts.push(recorder.sectionStart());
+    }
     const ground: Rgb3 = [98, 104, 64];
     const altitude = o.altitude ? o.altitude(f.pos.x, f.pos.y) : 0,
       snow = o.night ? 0 : mapGroundSnow(Number.isFinite(altitude) ? altitude : 0),
@@ -666,5 +683,6 @@ function drawFarmLotPieces(ctx: CanvasRenderingContext2D, farmsteads: readonly F
     ctx.fillStyle = paintOf(blend([39, 71, 74], [198, 208, 214], 0.85 * snow), 1, dim);
     ctx.fill(p.pond);
   });
+  flush();
   ctx.restore();
 }

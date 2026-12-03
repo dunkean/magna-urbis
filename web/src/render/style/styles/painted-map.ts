@@ -19,7 +19,7 @@ const water = {
 // Match the material sampler's display-space value adjustment.
 const value = 0.94;
 const shade = (color: string): string => mixHex('#000000', color, value);
-const street = { fill: shade('#f0e5c7'), casing: shade('#493f33'), casingAlpha: 0.86, casingPx: 2.65, casingFeatherPx: 1.4, grain: 0.07 } as const;
+const street = { fill: shade('#f0e5c7'), casing: shade('#493f33'), casingAlpha: 0.86, casingPx: 2.65, grain: 0.07 } as const;
 const stoneWall = { edge: shade('#49463a'), fill: shade('#e5dfcb'), tower: shade('#966743'), gate: shade('#d8ceb6'), dark: shade('#403d33'), plainCap: true, curtainWidth: 6.8, fineCrenels: true } as const;
 
 export const city = {
@@ -42,6 +42,8 @@ export const city = {
   moat: { water: shade('#78a5a2'), edge: shade('#546e60'), dam: shade('#9b8e73') },
   glacis: { fill: shade('#a0a289'), fillAlpha: 0.35, edge: shade('#787c64'), edgeAlpha: 0.35 },
   nightStreet: shade('#677784'),
+  // paintedCommon.glsl PAINT_SNOW: roofs under the ground's warm paper white.
+  roofSnow: [0.925, 0.93, 0.915],
 } as const satisfies CityPaletteLook;
 
 const palette = {
@@ -97,7 +99,8 @@ export const ground = {
   cityPalette: 'painted-map',
   buildingInk: { buildingEdge: shade('#503b2c') },
   roadInk: { road: palette.roadFill, roadEdge: palette.roadEdge, track: palette.trackFill },
-  riverInk: { ...DEFAULT_RIVER_INK, bed: '#cbb68f' },
+  // Dry beds: pale grey gravel inside blue-grey stone banks, so a wadi never reads as a sandy track.
+  riverInk: { ...DEFAULT_RIVER_INK, dry: '#71858c', bed: '#d2d1c4' },
   suppressPhysicalLanduse: true,
   suppressTownFills: true,
   suppressLotEnclosures: true,

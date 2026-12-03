@@ -1,3 +1,4 @@
+import { prepareContourTiles } from './cartography/contourTiles';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
 import { cityContourPaths, cityFineContourBlocks, type ContourWorkerRequest, type ContourWorkerResponse } from './cityContours';
@@ -24,7 +25,10 @@ self.onmessage = ({ data }: MessageEvent<ContourWorkerRequest>) => {
       if (data.fine) response.blocks = cityFineContourBlocks(source, data.landform, data.scale, data.fine).map(({ key, block }) => ({ key, ...paths(block) }));
       else {
         const p = cityContourPaths(source, data.landform, data.scale, data.topographic, undefined, data.detail, data.sparse);
-        response.paths = { step: p.step, ...paths(p) };
+        const fixed = data.topographic || data.detail === 'fixed';
+        const tiled = fixed || [0.0625, 0.25, 1].includes(data.scale);
+        const spacing = data.topographic ? 8 : fixed || data.scale === 1 ? 2 : 0;
+        response.paths = { step: p.step, ...paths(p), tiles: tiled ? prepareContourTiles(p, source.width, spacing, transfer) : undefined };
       }
     } catch (error) {
       response.error = String(error);

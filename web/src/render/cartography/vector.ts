@@ -11,7 +11,7 @@
  */
 import { selectLod, lineWidth, BAND_MIN_EDGE, type Lod } from '../lod';
 import { viewRect, type Rect4, type View } from '../view';
-import { RecordingContext, setMapInk, type MapInk } from '../gpu/recorder';
+import { RecordingContext, profileVectorFeature, setMapInk, type MapInk } from '../gpu/recorder';
 import { CRISP_MARK } from '../gpu/contract';
 import type { LineLayer, PolyLayer } from '../scene';
 import { growRect, linePath, polyPath, worldLinePaths } from './geometry';
@@ -123,18 +123,23 @@ export function* drawVectorSteps(c: CartographyContext, view: View, target: Canv
     };
 
     // 2. land use (tints multiply over the hillshade so relief reads through them); graticule and contours under it
+    profileVectorFeature(ctx, 'Graticule');
     paintGraticule(c, f);
     yield;
+    profileVectorFeature(ctx, 'Contours');
     paintContours(c, f);
     yield;
+    profileVectorFeature(ctx, 'Land use');
     if (retainedLand) yield* retainedLand.paint(c, f);
     else yield* paintLandUseSteps(c, f);
     yield;
     paintLandMask(c, f);
+    profileVectorFeature(ctx, 'Fields');
     paintFieldNetwork(c, f);
     yield;
     // textures (procedural marks, visible tiles only, cached per tile)
     // Sprites need only their own overhang and the bake gutter, not the widest road's screen-space paint margin.
+    profileVectorFeature(ctx, 'Symbols');
     yield* paintTextureLayerSteps(c, recordingTextureFrame(c, f, fullRect));
     yield;
     if (mode === 'ground') {
@@ -153,21 +158,27 @@ export function* drawVectorSteps(c: CartographyContext, view: View, target: Canv
     // From here on the layers are replayed at every frame, in the same order over the baked prefix.
     if (c.markCrisp && ctx instanceof RecordingContext) ctx.mark(CRISP_MARK);
     // Semantic land use: above every physical land-use layer, below water, roads and labels.
+    profileVectorFeature(ctx, 'Land use');
     c.timedRec('semantic', () => deps.semantic?.draw(ctx, rect, 1 / sc, c.activeLight ? 'light' : 'full'));
     yield;
     // 3. rivers + water
+    profileVectorFeature(ctx, 'Water');
     paintWater(c, f);
     yield;
     // 4. farmsteads, then regional roads
+    profileVectorFeature(ctx, 'Farmsteads');
     paintFarmsteads(c, f);
     yield;
+    profileVectorFeature(ctx, 'Roads');
     if (retainedRoads) yield* retainedRoads.paint(c, f);
     else paintRegionalRoads(c, f);
     yield;
     // 5. urban
+    profileVectorFeature(ctx, 'Urban plan');
     paintUrban(c, f);
     yield;
     // 6. walls, bridges, site marker, caverns
+    profileVectorFeature(ctx, 'Walls');
     paintStructures(c, f);
 
     ctx.restore();

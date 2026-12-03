@@ -10,6 +10,7 @@ import { canvasColor } from './gpu/colors';
 import { forestLandPaint } from './landuseForestTone';
 import { fieldHedgeStyle } from './hedges';
 import { mixHex } from './cartography/geometry';
+import { ochreHerb } from './ground/modules/climate';
 import type { Palette } from './styles';
 
 export interface SeasonPaint {
@@ -23,7 +24,8 @@ export interface SeasonPaint {
   seaIce: number;
   winter: number;
 }
-const SNOW = '#f1f3ef',
+// A warm white-grey: a neutral or green-grey white reads blue on the warm map sheets.
+const SNOW = '#f2efe7',
   BARE_WOOD = '#8d8373',
   SPRING_WOOD = '#a6bc72',
   YOUNG_CROP = '#b4c47c',
@@ -293,7 +295,7 @@ export function seasonPaint(value: number, climateZone: ClimateZone, edits?: Sea
   const w = seasonWeights(value),
     year = calendarSeason(climateZone, edits),
     blend = (row: readonly number[]): number => row.reduce((sum, v, i) => sum + v * w[i], 0),
-    herb = [0, 1, 2].map(i => blend(year.herb.map(c => c[i])) / year.herb[2][i]) as unknown as SeasonPaint['herb'];
+    herb = ochreHerb([0, 1, 2].map(i => blend(year.herb.map(c => c[i])) / year.herb[2][i]));
   return { herb, leaf: blend(year.leaf), evergreen: year.leaf[0], snow: blend(year.snow), spring: w[1], autumn: w[3], seaIce: blend(year.seaIce), winter: w[0] };
 }
 

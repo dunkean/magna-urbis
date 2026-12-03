@@ -12,7 +12,7 @@ import { roleFamily } from '../look';
 import { CityDistrict, CityAllocation, CityBlock, CityParcel, CityStreet, CityWall, CityLandmark, CityScene } from './contract';
 import { EMPTY, grow, shapeBox, centroid, SpatialBins } from './geometry';
 import { landmarkName } from './roles';
-import { joinStreets } from '../../roadSurface';
+import { retainedStreetJoins } from '../../roadSurface';
 
 /** Optional contract fields read defensively: older plans render without them. */
 type DistrictContract = { role?: string; label?: string; wealth?: number };
@@ -59,7 +59,6 @@ function wallPieces(points: Point[], gates: Point[]): { pieces: Point[][]; gateT
   return { pieces, gateTowers };
 }
 
-const retainedJoins = new WeakMap<Layout['streets'], ReturnType<typeof joinStreets>>();
 const retainedWalls = new WeakMap<NonNullable<Layout['enclosures']>[number], CityWall>();
 /** The shapes `buildCityScene` clips against the water for these layouts and partitions (blocks, lots, allocated
  * ground), the very objects it will ask for: a clip ahead (CityGround.clipAhead) then answers them from its cache.
@@ -126,8 +125,7 @@ export function buildCityScene(layouts: readonly Layout[], partitions: readonly 
     });
     for (const [district, shapes] of districtShapes) district.anchor = centroid(shapes);
     footprintSources.push(...(layout.structure?.allocated?.length ? layout.structure.allocated : layout.quarters.map(q => q.shape)));
-    let joined = retainedJoins.get(layout.streets);
-    if (!joined) retainedJoins.set(layout.streets, (joined = joinStreets(layout.streets)));
+    const joined = retainedStreetJoins(layout.streets);
     layout.streets.forEach((street, si) => {
       const width = street.widths.length ? street.widths.reduce((s, w) => s + w, 0) / street.widths.length : 4;
       streets.push({ layout: li, index: si, street, width: isBoardwalk(street.role) ? boardwalkWidth(width) : Number.isFinite(width) && width > 0 ? width : 4, rank: street.rank, role: street.role, joined: joined[si] });

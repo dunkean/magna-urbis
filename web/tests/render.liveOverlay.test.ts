@@ -5,7 +5,8 @@ import type { LiveRasterizer } from '../src/render/gpu/contract';
 import type { LiveFrame } from '../src/render/live/contract';
 import { CartographyContext } from '../src/render/cartography/context';
 import { LandRecording } from '../src/render/cartography/landRecording';
-import { createMapRecording } from '../src/render/cartography/mapRecording';
+import { createMapRecording, hasRetainedInk, isLiveMapRecording } from '../src/render/cartography/mapRecording';
+import { RecordingCanvas } from '../src/render/gpu/recorder';
 import { drawVectorSteps } from '../src/render/cartography/vector';
 import { applySeason, seasonPaint } from '../src/render/seasonPalette';
 import { PALETTES } from '../src/render/styles';
@@ -13,6 +14,14 @@ import { fakeWorld } from '../scripts/fakeworld';
 import { captureContext } from './render.compositorFixture';
 
 vi.mock('../src/render/gpu/liveRasterizer', () => ({ createLiveRasterizer: vi.fn(), vectorSubmission: () => 0 }));
+
+it('keeps water in the live drawing when separate contour geometry is unavailable', () => {
+  const live = createMapRecording(20, 20, false).getContext('2d')!,
+    separate = createMapRecording(20, 20, true).getContext('2d')!,
+    capture = new RecordingCanvas(20, 20).getContext('2d')!;
+  expect([live, separate, capture].map(isLiveMapRecording)).toEqual([true, true, false]);
+  expect([live, separate, capture].map(hasRetainedInk)).toEqual([false, true, false]);
+});
 
 it('replays the same world drawing during a fling and on the terrain drape', () => {
   const canvas = createMapRecording(6000, 6000),
@@ -41,16 +50,16 @@ it('replays the same world drawing during a fling and on the terrain drape', () 
   layer.work!(10, fling);
   layer.draw(fling);
   expect(replayLive.mock.lastCall![0][0]).toMatchObject({ list, post: [0.3, 0, 0, 0.3, -850, -860] });
+  expect(record).toHaveBeenCalledOnce();
+  expect(prepareSteps).toHaveBeenCalledOnce();
   content++;
   layer.work!(10, fling);
   expect(layer.ready(fling)).toBe(true);
-  expect(record).toHaveBeenCalledOnce();
-  expect(prepareSteps).toHaveBeenCalledOnce();
+  expect(record).toHaveBeenCalledTimes(2);
   const tile = { rect: { minX: 1200, minY: 4000, maxX: 1456, maxY: 4256 }, scale: 0.75, pixels: 256, step: 0, group: () => ({}), putGroup: vi.fn(), put: vi.fn() };
-  expect(layer.drape!.ready(tile)).toBe(false);
+  expect(layer.drape!.ready(tile)).toBe(true);
   layer.work!(10, { ...fling, moving: false });
   expect(record).toHaveBeenCalledTimes(2);
-  expect(layer.drape!.ready(tile)).toBe(true);
   layer.drape!.paint(tile);
   expect(replayLive.mock.lastCall![0][0]).toMatchObject({ list, post: [1, 0, 0, 1, -1200, -4000], dpr: 4 / 3 });
   expect(tile.putGroup).toHaveBeenCalledWith(1);
