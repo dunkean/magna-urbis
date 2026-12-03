@@ -59,12 +59,15 @@ export function season(ctx: GroundBakeContext) {
   const interpolate = (values: readonly number[]) => values[quarter] + (values[next] - values[quarter]) * fraction;
   const leaf = interpolate([calendar.leafWinter ?? year.leaf[0], calendar.leafSpring ?? year.leaf[1], year.leaf[2], calendar.leafAutumn ?? year.leaf[3]]);
   const herb = year.herb[quarter].map((v, i) => v + (year.herb[next][i] - v) * fraction);
+  const green = (tint: readonly number[]) => (calendar.greenery === undefined ? [...tint] : tint.map(v => 1 + (v - 1) * calendar.greenery!));
   return {
     date,
     zone: zoneIndex,
     broadleaf: leaf < 0.5 ? 0 : leaf,
     thaw: interpolate([year.thaw[0], calendar.thawSpring ?? year.thaw[1], year.thaw[2], calendar.thawAutumn ?? year.thaw[3]]),
-    herb: calendar.greenery === undefined ? herb : herb.map(v => 1 + (v - 1) * calendar.greenery!),
+    herb: green(herb),
+    /** The herb tint at midsummer, which the authored summer palettes already carry. */
+    summerHerb: green(year.herb[2]),
     rain: calendar.rain ?? year.rain,
     winterCooling: calendar.winterCold === undefined ? year.winterCooling : -calendar.winterCold,
     larch: calendar.larch ?? year.larch,

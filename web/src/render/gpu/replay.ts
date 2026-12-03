@@ -13,7 +13,7 @@
  * Two subclasses own a context each and differ only in what this class leaves to them: tileRasterizer.ts (a private
  * canvas: exact tiles, captures, the 3D drape) and liveRasterizer.ts (the live compositor's context).
  */
-import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite, type DisplayList, type FillRule, type Mat, type Paint, type RecordedPath, type SpriteOp, type Stripe, type StrokeOp, type ReplayStats } from './contract';
+import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite, type DisplayList, type DrawOp, type FillRule, type Mat, type Paint, type RecordedPath, type SpriteOp, type Stripe, type StrokeOp, type ReplayStats } from './contract';
 import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE } from './tessellate';
 import { compose, intersect, inverse, overlaps, scale, transformedBox, union, type Box } from './transforms';
 import { GpuResources, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule, type VectorCommands } from './resources';
@@ -34,6 +34,30 @@ export function stripeOfDevice(s: Stripe, m: Mat): readonly [gx: number, gy: num
     gy = s.nx * inv[2] + s.ny * inv[3],
     k = s.nx * inv[4] + s.ny * inv[5] - s.offset;
   return [gx, gy, k - Math.floor(k / s.period) * s.period, Math.max(1e-9, Math.hypot(gx, gy))];
+}
+
+/** How one stroke op draws under `m`: its device width, whether it is a modulated hairline, its alpha, and whether it
+ * paints its instances directly (opaque, or accumulating hairlines) instead of through a draw-once coverage stencil.
+ * Null when it draws nothing at this scale. */
+function strokeShape(op: StrokeOp, m: Mat, dpr: number): { width: number; hair: boolean; deviceWidth: number; alpha: number; direct: boolean } | null {
+  const s = scale(m),
+    width = op.widthAt ? op.widthAt(s / dpr) * dpr : op.width * s;
+  if (!(width > 0) || !(s > 0)) return null;
+  // Sub-pixel strokes follow Skia's modulated hairlines (Chrome's Canvas): 1 px wide, alpha x width, every segment
+  // blended on its own, so dense parallel lines (field strips) accumulate instead of drawing once per path. A shared
+  // coverage (a road or river network split into spatial paths) is one line: its segments meet without beads.
+  const hair = width < 1 && (op.composite === 'source-over' || op.composite === 'destination-out');
+  const alpha = op.alpha * Math.min(1, width) * (op.opacityAt?.(s / dpr) ?? 1);
+  const direct = (hair && !op.sharedCoverage) || (op.composite === 'source-over' && op.paint.kind === 'color' && op.paint.rgba[3] === 1 && alpha === 1 && op.dash.length === 0);
+  return { width, hair, deviceWidth: hair ? 1 : Math.max(1, width), alpha, direct };
+}
+
+/** Paints that cover the same samples identically: consecutive shared coverages of one paint can be painted once. */
+function sameCoverPaint(a: Paint, b: Paint): boolean {
+  if (a === b) return true;
+  if (a.kind === 'pattern' || b.kind === 'pattern') return a.kind === 'pattern' && b.kind === 'pattern' && a.source === b.source && a.repeat === b.repeat && a.smoothing === b.smoothing && a.transform.every((v, i) => v === b.transform[i]);
+  if (a.kind !== b.kind || (a.kind === 'stripes' && b.kind === 'stripes' && a.stripe !== b.stripe)) return false;
+  return a.slot || b.slot ? a.slot === b.slot : a.rgba.every((v, i) => v === b.rgba[i]);
 }
 
 /** Debug probe around each replayed op (live/compositor.ts `&gpu=ops`): GPU time per op kind. */
@@ -67,6 +91,11 @@ export abstract class ListReplayer {
   /** Batch breaks per path list (see fills and strokes). */
   private fillRuns = new WeakMap<readonly RecordedPath[], Uint8Array>();
   private strokeRuns = new WeakMap<readonly RecordedPath[], Uint8Array>();
+  /** The cover of a draw-once stroke coverage still open: the next ops of the same paint add their instances to the
+   * same stencil, so a road class drawn as several ops (one per width or layer) is painted once at junctions. */
+  private heldCover: { box: Box; m: Mat; paint: Paint; alpha: number; composite: Composite } | undefined;
+  /** The op being replayed continues into the next one's coverage (`continuesCoverage`). */
+  private holdCover = false;
   /** Union of the path bounds of an op (path coordinates): a whole-world list skips its off-target ops at once. */
   private opBounds = new WeakMap<readonly RecordedPath[], Box>();
 
@@ -547,21 +576,30 @@ export abstract class ListReplayer {
     draw(1, DISC_STRIDE, [4]);
     draw(2, JOIN_STRIDE, [4, 4]);
   }
+  /** True when `next` paints the same coverage as `op` (both shared, same paint, alpha, clip and transform): `op`
+   * leaves its cover to it. */
+  private continuesCoverage(op: StrokeOp, next: DrawOp | undefined, m: Mat, dpr: number): boolean {
+    if (!next || next.type !== 'stroke' || !op.sharedCoverage || !next.sharedCoverage || op.composite !== 'source-over' || next.composite !== 'source-over' || next.clip !== op.clip) return false;
+    if (!next.transform.every((v, i) => v === op.transform[i]) || !sameCoverPaint(op.paint, next.paint)) return false;
+    const a = strokeShape(op, m, dpr),
+      b = strokeShape(next, m, dpr);
+    return !!a && !!b && !a.direct && !b.direct && a.alpha === b.alpha;
+  }
+  private coverHeld(): void {
+    const held = this.heldCover;
+    if (!held) return;
+    this.heldCover = undefined;
+    this.cover(held.box, held.m, held.paint, held.alpha, held.composite, 'stroke');
+  }
   private strokes(op: StrokeOp, m: Mat, dpr: number): void {
     const gl = this.gl,
       pinned = this.resources.pinned,
-      s = scale(m),
-      width = op.widthAt ? op.widthAt(s / dpr) * dpr : op.width * s;
-    if (!(width > 0) || !(s > 0)) {
+      shape = strokeShape(op, m, dpr);
+    if (!shape) {
       if (op.composite === 'destination-in') this.cover([0, 0, 0, 0], m, op.paint, 0, op.composite, 'stroke');
       return;
     }
-    // Sub-pixel strokes follow Skia's modulated hairlines (Chrome's Canvas): 1 px wide, alpha x width, every segment
-    // blended on its own, so dense parallel lines (field strips) accumulate instead of drawing once per path.
-    const hair = width < 1 && (op.composite === 'source-over' || op.composite === 'destination-out');
-    const deviceWidth = hair ? 1 : Math.max(1, width),
-      alpha = op.alpha * Math.min(1, width) * (op.opacityAt?.(s / dpr) ?? 1);
-    const direct = hair || (op.composite === 'source-over' && op.paint.kind === 'color' && op.paint.rgba[3] === 1 && alpha === 1 && op.dash.length === 0);
+    const { hair, deviceWidth, alpha, direct } = shape;
     const pad = (deviceWidth * Math.max(op.cap === 'square' ? Math.SQRT2 : 1, op.join === 'miter' ? op.miterLimit : 1)) / 2 + 1;
     // Paths with pairwise disjoint bounds stroke together (one draw per instance kind, one cover): the draw-once
     // stencil then matches per-path Canvas strokes. Opaque direct strokes always batch.
@@ -578,7 +616,14 @@ export abstract class ListReplayer {
       gl.colorMask(direct, direct, direct, direct);
       this.blend(op.composite);
       this.strokeInstances(meshes, op, m, alpha, deviceWidth, pad, hair);
-      if (!direct) this.cover(box, m, op.paint, alpha, op.composite, 'stroke');
+      if (!direct) {
+        const all = this.heldCover ? union(box, this.heldCover.box) : box;
+        if (this.holdCover) this.heldCover = { box: all, m, paint: op.paint, alpha, composite: op.composite };
+        else {
+          this.heldCover = undefined;
+          this.cover(all, m, op.paint, alpha, op.composite, 'stroke');
+        }
+      }
       meshes = [];
       boxes = [];
       box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -736,7 +781,14 @@ export abstract class ListReplayer {
       this.clipBox = this.viewport;
     }
     this.stats.ops += list.ops.length;
-    for (const op of list.ops) {
+    const ops = list.ops;
+    this.heldCover = undefined;
+    let continued = false;
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      // A coverage left open for an op that does not continue it (skipped, or another kind) is painted first.
+      if (!continued) this.coverHeld();
+      continued = false;
       // Canvas clips every composite, destination-in included: under an off-target clip an op changes nothing.
       if (op.clip && !this.clipShown(op.clip)) continue;
       replayOpProbe.begin?.(op);
@@ -746,9 +798,15 @@ export abstract class ListReplayer {
         const m = compose(post, op.transform);
         if (op.type === 'clear') this.clear(op.x, op.y, op.w, op.h, m);
         else if (op.type === 'fill') this.fills(op.paths, op.rule, m, op.paint, op.alpha, op.composite, op.transform);
-        else this.strokes(op, m, dpr);
+        else {
+          continued = this.holdCover = this.continuesCoverage(op, ops[i + 1], m, dpr);
+          this.strokes(op, m, dpr);
+          this.holdCover = false;
+          if (!continued) this.coverHeld();
+        }
       }
       replayOpProbe.end?.();
     }
+    this.coverHeld();
   }
 }

@@ -158,21 +158,31 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
   const drawRegionalRoads = (roads: LineLayer[], tracks: LineLayer[]): void => {
     if (deps.regionalRoadsOnGround?.()) return;
     if (natural) {
-      // Each retained width has its own layer, as on the 3D road surface.
-      for (const l of tracks) {
-        const rank = l.width < 2 ? 'path' : 'track';
-        strokeEarthRoads([l], rank, l.width);
-      }
+      // Each retained width has its own layer, as on the 3D road surface. The layers of one class are recorded step by
+      // step (RecordingContext.interleave): one textured coverage per class, not a stack of pieces at every junction.
+      const rec = f.worldSpace && ctx instanceof RecordingContext ? ctx : undefined;
+      const together = (ls: LineLayer[], draw: (l: LineLayer) => void): void => {
+        const starts: number[] = [];
+        for (const l of ls) {
+          if (rec) starts.push(rec.opCount());
+          draw(l);
+        }
+        rec?.interleave(starts);
+      };
+      for (const rank of ['path', 'track'] as const)
+        together(
+          tracks.filter(l => (l.width < 2 ? 'path' : 'track') === rank),
+          l => strokeEarthRoads([l], rank, l.width),
+        );
       // Earth and gravel first, then the paved lengths of the same rank (roadPavement.ts).
       for (const kind of ['minor', 'major'] as const)
         for (const pavement of ['earth', 'asphalt'] as const) {
           const ls = roads.filter(l => l.kind === kind && (l.pavement ?? 'earth') === pavement);
-          if (!ls.length) continue;
-          for (const l of ls) {
+          together(ls, l => {
             if (pavement === 'earth') strokeEarthRoads([l], regionalRank(kind), l.width);
             else
               strokeNaturalRoad(ctx, f.worldSpace ? linePaths(l) : merged([l]), regionalRank(kind), lookRoadWidth(roadStyle.look, regionalRank(kind), l.width, sc), sc, { ...roadStyle, pavement }, 0, l.width, materialBedSlot(c, roadStyle, false), minimumScale(regionalRank(kind)));
-          }
+          });
         }
       return;
     }

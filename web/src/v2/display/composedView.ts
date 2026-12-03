@@ -25,7 +25,7 @@ import { displayTerrainSettings } from '../displayBiome';
 import { createWorldTreesLayer, type WorldTreesLayer } from '../../render/world/treesLayer';
 import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
-import { getDisplayQuality } from '../../render/displayQuality';
+import { buildingDetailFor, getDisplayQuality } from '../../render/displayQuality';
 import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { RESTORE_TIMEOUT_MS } from '../../ui/glContextRecovery';
@@ -148,6 +148,7 @@ export class ComposedView {
       volumeYards: () => this.volumes.yardsShown(),
       volumeTrees: () => this.volumes.trees.shown(),
       treeOpacity: () => this.trees?.stats?.().opacity ?? 0,
+      treeCoverage: () => this.trees?.coverage,
       dugMoats: () => this.volumes.moatsDug(),
       selectedBuilding: () => this.highlighted,
       eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),
@@ -333,6 +334,7 @@ export class ComposedView {
         night: this.volumes.trees.night,
         modelledTrees: this.volumes.trees.shown,
         treeOpacity: () => this.trees?.stats?.().opacity ?? 0,
+        treeCoverage: () => this.trees?.coverage,
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
         invalidate: map.compose,
       };
@@ -360,7 +362,7 @@ export class ComposedView {
       owners.volumes = true;
       live.setLayer('buildings', (this.buildings = createWorldBuildingsLayer(gl, this.volumes.buildings)));
       this.buildings.highlight(this.highlighted);
-      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, groundCrownFree: () => this.groundLayer?.crownFree() ?? false })));
+      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, detail: () => buildingDetailFor(getDisplayQuality()) })));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, this.volumes.trees));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
     }

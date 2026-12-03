@@ -5,7 +5,7 @@ import { resolvedValues, type AppearanceInput, type RenderTarget } from '../src/
 import { DEFAULT_CITY_LAYERS } from '../src/render/style/defaults';
 import { prepareMaterialRecipe, resolveStyle } from '../src/render/style/resolve';
 import { type ResolvedStyle, type StylePass } from '../src/render/style/spec';
-import { AMBIENCES, groundVariants, PRESET_IDS, lookOfVariant, presetComposition, type PresetId } from '../src/render/composition';
+import { AMBIENCES, groundVariants, PRESET_IDS, lookOfVariant, presetComposition, withGroundVariant, type PresetId } from '../src/render/composition';
 import { PALETTES, STYLE_LIST } from '../src/render/styles';
 import { TERRAIN_STYLE_LIST, terrainStyle, type TerrainStyle } from '../src/render/terrainStyle';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from '../src/v2/appearance';
@@ -66,6 +66,45 @@ const stackFor = (id: PresetId, patch?: (recipe: ReturnType<typeof presetComposi
 };
 
 describe('backend style stack', () => {
+  it('draws contours by default for Topographic and Atlas, with an independent contour switch', () => {
+    for (const id of ['topographic', 'atlas'] as const) {
+      const style = stackFor(id);
+      expect(style.ground.contours).toBe(true);
+      expect(passById(style, 'overlay')).toMatchObject({ contours: { visible: true, detail: 'fixed' } });
+      expect(stackFor(id, recipe => (recipe.ground.contours = false)).ground.contours).toBe(false);
+    }
+    expect(stackFor('atlas').city.plan).toBe(false);
+  });
+
+  it('keeps contours off in Painted satellite by default and honours explicit contour edits', () => {
+    const composition = withGroundVariant(presetComposition('satellite'), 'parchment-render');
+    const style = resolveStyle({ style: base.mapStyle, composition }, base, { nativeCities: true }, 'view2d');
+    expect(style.stack).toMatchObject({ preset: 'satellite', look: 'satellite-2' });
+    expect(passById(style, 'overlay')).toMatchObject({ contours: { visible: false } });
+    expect(stackFor('satellite-2').ground.contours).toBe(false);
+    expect(stackFor('satellite-2', recipe => (recipe.ground.contours = true)).ground.contours).toBe(true);
+  });
+
+  it('takes Atlas roof borders from Painted map and retains unwashed material colours', () => {
+    const atlas = stackFor('atlas', undefined, 'view3d');
+    const painted = stackFor('painted-map', undefined, 'view3d');
+    expect(atlas.city.palette).toBe('atlas');
+    expect(smoothTownBuildings(atlas)).toBe(false);
+    const look = cityPaletteLook(atlas.city.palette);
+    expect(look.roofInk).toEqual(cityPaletteLook(painted.city.palette).roofInk);
+    expect(look.roofWash).toBeUndefined();
+    expect(look.roofPaint).toBeUndefined();
+  });
+
+  it('chooses inexpensive houses and waterways for Minimal and enables house shadows for the two paper styles', () => {
+    const minimal = stackFor('minimal', undefined, 'view3d');
+    expect(passById(minimal, 'buildings')).toMatchObject({ meshes: 'simple', roof: 'minimal', houseShadows: { opacity: 0.32 } });
+    expect(passById(stackFor('minimal'), 'buildings')).toMatchObject({ look: 'footprints' });
+    expect(passById(minimal, 'trees')).toMatchObject({ enabled: false });
+    expect(passById(minimal, 'water')).toMatchObject({ look: 'ink', simpleRivers: true });
+    expect(passById(stackFor('parchment'), 'buildings')).toMatchObject({ houseShadows: { opacity: 0.3 } });
+  });
+
   it.each([...TERRAIN_STYLE_LIST.map(style => style.id), 'copernicus'] as const)('resolves %s to a material and an ordered stack', variant => {
     const r = stackFor(lookOfVariant(variant), c => (c.ground.variant = variant));
     expect(r.stack.requestedVariant).toBe(variant);
@@ -118,8 +157,8 @@ describe('backend style stack', () => {
     expect(passById(night, 'ground')).toMatchObject({ moonlight: true, lighting: { azimuth: 70 } });
     expect(passById(night, 'buildings')).toMatchObject({ lamps: true });
     const pictured = stackFor('satellite-2');
-    expect(pictured.stack.material).toMatchObject({ kind: 'physical', paper: { color: '#eee2c3' }, water: { sea: false, width: 'cartographic' } });
-    expect(passById(pictured, 'water')).toMatchObject({ sea: true, freshwater: false });
+    expect(pictured.stack.material).toMatchObject({ kind: 'physical', paper: { color: '#eee2c3' }, water: { sea: true, width: 'physical' } });
+    expect(passById(pictured, 'water')).toMatchObject({ sea: false, freshwater: false });
   });
 
   it.each([
@@ -165,9 +204,10 @@ describe('backend style stack', () => {
     const light = prepareMaterialRecipe(stackFor('satellite', undefined, 'view2d', { effectiveQuality: 'light' }).stack.material, world);
     expect(light).toMatchObject({ kind: 'physical', forest: { floor: true, crowns: false } });
     const painted = prepareMaterialRecipe(stackFor('satellite-2').stack.material, world);
-    expect(painted).toMatchObject({ kind: 'physical', appearance: { kind: 'paperWash', paper: [238 / 255, 226 / 255, 195 / 255], grain: 0.022 }, water: { seaInMaterial: false, riverWidth: 'cartographic', look: { kind: 'painted' } } });
+    // Painted satellite bakes Satellite's recipe; its paper washes the lit planes (materialLight.ts).
+    expect(painted).toEqual(prepareMaterialRecipe(stackFor('satellite').stack.material, world));
     const customized = resolveStyle({ style: 'parchment', composition: presetComposition('satellite-2'), colors: { paper: '#b2c1d4', river: '#70949f' } }, base, { nativeCities: true }, 'view2d');
-    expect(prepareMaterialRecipe(customized.stack.material, world)).toMatchObject({ appearance: { kind: 'paperWash', paper: [178 / 255, 193 / 255, 212 / 255] }, water: { look: { kind: 'painted', river: [112 / 255, 148 / 255, 159 / 255] } } });
+    expect(customized.stack.material).toMatchObject({ kind: 'physical', paper: { color: '#b2c1d4' } });
     const styles = [
       ['render-v2-substrate', { kind: 'diagnostic', channel: 'substrate' }],
       ['render-v2-moisture', { kind: 'diagnostic', channel: 'moisture' }],
@@ -290,7 +330,8 @@ function* styleConsumerCases(): Generator<[string, unknown]> {
           composition.effects.ambience = ambience;
           composition.buildings.look = 'detailed-volumes';
           const look = resolveStyle({ style: base.mapStyle, composition, city: { view: 'buildings' } }, base, { nativeCities: true }, target);
-          return [volumeTownBuildings(look), smoothTownBuildings(look), usesSatelliteTown(look), cityOverlayLandKey(look), cityBuildingAppearance(look)];
+          const { houseShadows, ...paint } = cityBuildingAppearance(look);
+          return [volumeTownBuildings(look), smoothTownBuildings(look), usesSatelliteTown(look), cityOverlayLandKey(look), houseShadows ? { ...paint, houseShadows } : paint];
         }),
       );
       yield [`drawing/${preset}/${variant}`, outputs];

@@ -1,4 +1,4 @@
-// Tile pass "paper-marks" (plain wood marks, footprints under 4 m): oPaperMarks0 = albedo rgb after the marks.
+// Tile pass "paper-marks" (plain wood marks, footprints under PAPER_MARK_FOOTPRINT): oPaperMarks0 = albedo rgb after the marks.
 void main() {
   vec3 color = uintBitsToFloat(tPaper0().rgb);
   float land = uintBitsToFloat(tPaper1().w);

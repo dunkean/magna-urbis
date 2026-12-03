@@ -30,6 +30,8 @@ export interface NativeCityMap {
   scenes(): readonly CityScene[];
   /** Boundaries derived from the retained base buildings, in town-sized slices. */
   lotEnclosureSteps(): Generator<void, readonly LotEnclosure[]>;
+  /** Each town's yard, court, park and square trees (shared with the live town layer's stamps, same cache). */
+  yardTreeSteps(yardScale: number): Generator<void, readonly CityCanopy[]>;
   /** The town item of a building (by id) as this map draws it: the tilted view's volumes take its look from it. */
   building(id: string): CityBuilding | undefined;
   /** The live town layer uses the compositor's shared WebGL2 context and retains
@@ -297,6 +299,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
   return {
     scenes: () => textScenes,
     lotEnclosureSteps,
+    yardTreeSteps,
     building(id) {
       for (const entry of entries) {
         const buildings = entry.large?.base ?? entry.buildings,

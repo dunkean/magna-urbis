@@ -111,11 +111,13 @@ export class DetailBudget {
   private changedAt = -Infinity;
   private ceiling = Infinity;
   private ceilingUntil = -Infinity;
+  /** `start`: the factor before any measurement (the floor by default); the trees start at 1 and may also go below it. */
   constructor(
     private readonly floor = 1,
     private readonly max = 3,
+    private readonly start = floor,
   ) {
-    this.factor = floor;
+    this.factor = start;
   }
   /** The detail factor, `floor` to `max`. */
   get value(): number {
@@ -151,13 +153,13 @@ export class DetailBudget {
       }
     }
   }
-  /** Forgets the measurements (a new display, a lost context); the factor returns to its floor. */
+  /** Forgets the measurements (a new display, a lost context); the factor returns to its start. */
   reset(): void {
     this.lastAt = this.changedAt = this.ceilingUntil = -Infinity;
     this.ceiling = Infinity;
     this.pace.reset();
     this.measured = 0;
-    this.factor = this.floor;
+    this.factor = this.start;
   }
 }
 

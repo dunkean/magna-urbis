@@ -5,6 +5,7 @@
  */
 import type { MaterialRecipe } from '../../../style/spec';
 import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipeJson } from '../../module';
+import { season } from '../climate';
 import { familyId, floraClimate, loadPaintedAtlas, paintedFloraTexture } from './paintedAtlas';
 import commonGlsl from './paintedCommon.glsl?raw';
 import composeGlsl from './paintedCompose.glsl?raw';
@@ -23,7 +24,8 @@ export type PaintedPhysicalRecipe = MaterialRecipeJson & { painted: PaintedMapRe
 /** PaintedMapRecipe::prepare: no surf or sea in the material (the painted sea wash replaces it), no terrain, appearance or forest variant. */
 export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): GroundBakeContext<PaintedPhysicalRecipe> {
   const painted = ctx.recipe.paintedMap;
-  const recipe = { schemaVersion: ctx.recipe.schemaVersion, kind: 'physical', seed: painted.seed, climate: painted.climate, water: { ...painted.water, waves: 0, seaInMaterial: false }, painted, params: ctx.recipe.params } as PaintedPhysicalRecipe;
+  // The surface terrain carries the climate zone and calendar: the season's herbs, snow and leaves follow them as on Satellite.
+  const recipe = { schemaVersion: ctx.recipe.schemaVersion, kind: 'physical', seed: painted.seed, climate: painted.climate, water: { ...painted.water, waves: 0, seaInMaterial: false }, ...(painted.terrain && { terrain: painted.terrain }), painted, params: ctx.recipe.params } as PaintedPhysicalRecipe;
   return { ...ctx, recipe };
 }
 
@@ -35,8 +37,10 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   glsl: PAINTED_PIGMENT.declarations + PAINTED_WASH.declarations + commonGlsl,
   requires: ['noise', 'climate'],
   inputs: ['occupation', 'landDetail'],
-  uniforms: ({ recipe, modelledTrees }) => {
+  uniforms: context => {
+    const { recipe, modelledTrees } = context;
     const { paint, water, seed, climate } = recipe.painted;
+    const year = season(context);
     const flora = floraClimate(climate.temperature, climate.rainfall, climate.date);
     const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
     return {
@@ -65,6 +69,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintBiomesB: flora.biomes.slice(4, 7),
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
       uPaintModelledTrees: Number(!!modelledTrees),
+      uPaintHerb: year.herb.map((v, i) => v / year.summerHerb[i]),
       ...PAINTED_PIGMENT.uniforms(recipe.params),
       ...PAINTED_WASH.uniforms(recipe.params),
     };
@@ -85,7 +90,7 @@ const none = () => ({});
 export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedGround',
   glsl: PAINTED_STROKES.declarations + groundGlsl,
-  requires: ['paintedCommon', 'landUse', 'forestCommon', 'crops'],
+  requires: ['paintedCommon', 'landUse', 'forestCommon', 'crops', 'snow'],
   inputs: ['height', 'coast'],
   uniforms: ({ recipe }) => PAINTED_STROKES.uniforms(recipe.params),
 };

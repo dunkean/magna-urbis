@@ -6,7 +6,17 @@ import type { PresetSpec } from '../spec';
 // The pencil contours use a fixed elevation interval. The ground can draw engraved
 // woods, with canopy ink in the overlay when the ground does not own the symbols.
 // Edit the recipe defaults here, or the paper and inks below. Night uses parchment-night.ts.
-export const preset = { label: ['Parchment', 'Parchemin'], variants: ['parchment', 'engraving', 'illuminated'], contours: true, fixedContours: true, vegetation: 'symbols', roads: 'wash', blocks: true, light: { groundSymbols: false, flatLanduse: true } } as const satisfies PresetSpec;
+export const preset = {
+  label: ['Parchment', 'Parchemin'],
+  variants: ['parchment', 'engraving', 'illuminated'],
+  contours: true,
+  fixedContours: true,
+  vegetation: 'symbols',
+  roads: 'wash',
+  blocks: true,
+  houseShadows: { opacity: 0.3, lengthScale: 1 },
+  light: { groundSymbols: false, flatLanduse: true },
+} as const satisfies PresetSpec;
 
 // Paper, terrain tints, water, vegetation, town ink and lettering.
 export const palette: Palette = {
@@ -101,17 +111,20 @@ export const palette: Palette = {
   cart: { fill: '#eee2c3', stroke: '#4e3b28', accent: '#4e3b28', ornate: false, op: 0.9 },
 };
 
-export const ground = mapGround(palette, {
-  variantLabel: ['Parchment', 'Parchemin'] as const,
-  climateWaterTint: 0.22,
-  vegetation: 'canopy',
-  groundWoods: true,
-  paperSymbols: { density: 0.5, fill: '#89956e' },
-  shadedLandBackdrop: true,
-  paperCanopy: true,
-  mapDrawing: { engravedVegetation: true },
-  riverInk: { intermittent: '#6e5232', dry: '#6e5232', bed: '#c9a874', ice: '#d9dfd8', iceLine: '#8e9d9a' },
-});
+export const ground = mapGround(
+  { ...palette, urban: { ...palette.urban, shadow: { color: '#4e3b28', alpha: preset.houseShadows.opacity, dx: 1.9, dy: 2.3, hatch: false } } },
+  {
+    variantLabel: ['Parchment', 'Parchemin'] as const,
+    climateWaterTint: 0.22,
+    vegetation: 'canopy',
+    groundWoods: true,
+    paperSymbols: { density: 0.5, fill: '#89956e' },
+    shadedLandBackdrop: true,
+    paperCanopy: true,
+    mapDrawing: { engravedVegetation: true },
+    riverInk: { intermittent: '#6e5232', dry: '#6e5232', bed: '#c9a874', ice: '#d9dfd8', iceLine: '#8e9d9a' },
+  },
+);
 
 /** Parchment plan, matched to the parchment map background (render/styles.ts PARCHMENT and its urban colours): ink
  * outlines, ochre hatched blocks, light lots, pale streets between dark ink casings, dark ink masses. */

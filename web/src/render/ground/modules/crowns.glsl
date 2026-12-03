@@ -71,9 +71,10 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   int cls = occ.cls;
   if (search && (occ.clearing || cls == 4 || cls == 5 || cls == 8 || cls == 9 || cls == 11 || cls == 12)) return none;
   if (occ.woods > 0.0) st.cover = max(st.cover, 0.25 * sm(2.0, 6.0, st.height));
-  // One level-0 cubic height for the treeline and the root test (each mHeight is a 16-tap inlined body).
+  // One level-0 cubic surface for the treeline, the root test and the cliff test (each mHeightSurface is a 16-tap inlined body).
   float shift = uClimateArt[5].w;
-  float h0 = shift > 0.0 || (search && !mHasCoast()) ? mHeight(centre) : 0.0;
+  vec3 root = shift > 0.0 || search ? mHeightSurface(centre, 0) : vec3(0.0);
+  float h0 = root.x;
   if (shift > 0.0) {
     float t = temperature();
     float warm = t + 6.0 + 0.5 * max(10.0 - t, 0.0) - 0.0065 * max(h0, 0.0);
@@ -113,7 +114,10 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   // Rivers: C's RiverTile::root_is_dry (true where the tile has no rivers).
   if (search) {
     none.edge = !lone && share - threshold >= 0.11 ? 1.0 : 0.0;
-    none.alive = survives && mHeightContains(centre) && landWaterAt(centre) < 0.05 && (mHasCoast() || h0 > 0.0) && waterRiverRootIsDry(centre) && draw(fhash(ivec3(cell, level * 2 + 37), seed), 0) >= beachAt(centre);
+    // Cliffs carry no crowns: the ground there is bare rock (landEnv rock), and the few stand or gallery crowns the coarse
+    // forest field still rooted on it showed as green droplets on the rock face. Steep wooded slopes below 42 degrees keep theirs.
+    float cliff = sm(0.9, 1.5, length(root.yz));
+    none.alive = survives && mHeightContains(centre) && landWaterAt(centre) < 0.05 && (mHasCoast() || h0 > 0.0) && waterRiverRootIsDry(centre) && draw(fhash(ivec3(cell, level * 2 + 37), seed), 0) >= max(beachAt(centre), cliff);
     return none;
   }
   bool needle = draw(id, 8) < st.needle;

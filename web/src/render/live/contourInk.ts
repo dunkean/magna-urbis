@@ -23,7 +23,7 @@ export interface OverlayInk {
   dispose(): void;
 }
 
-export function createContourInk(gl: WebGL2RenderingContext, source: () => ContourInkSource | null | undefined, wake?: () => void): OverlayInk | undefined {
+export function createContourInk(gl: WebGL2RenderingContext, source: (scale: number) => ContourInkSource | null | undefined, wake?: () => void): OverlayInk | undefined {
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
   let retained: DisplayList | undefined;
@@ -49,9 +49,9 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
     revision: () => revision,
     ready: () => !pending && !failed,
     submittedWork: () => vectorSubmission(gl) !== beforeWork,
-    work(budgetMs) {
+    work(budgetMs, frame) {
       beforeWork = vectorSubmission(gl);
-      const next = restoring ? shown : source();
+      const next = restoring ? shown : source(frame.view.scale);
       if (upload && upload.list !== next?.list) cancel();
       if (next === null) return (pending = true);
       if (failed && failed === next?.list) return (pending = false);

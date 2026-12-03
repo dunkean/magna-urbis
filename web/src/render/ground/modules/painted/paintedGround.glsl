@@ -8,21 +8,39 @@ struct PaintedGround {
   vec2 gradient;
   float beach;
   float edge; // holding edge distance, 1e9 when none
+  float snow; // painted snow cover, for the crowns of painted-trees
 };
 
-// Painter::grass_strokes: six stroke scales fade in and out with the footprint, then the finest wash.
-float paintGrassStrokes(vec2 at, float bloom, float fp) {
+// The snow of the climate's date at this height, as the land stage reckons it (landEnv.glsl environment: the year's swing,
+// the zone's winter cooling and thaw, the supply), its line ragged by the washes so it reads painted rather than contoured.
+float paintSnow(float height, float grade, float mottle, float bloom) {
+  float t = temperature();
+  float annual = t - 0.0065 * max(height, 0.0);
+  float amplitude = 6.0 + 0.5 * max(10.0 - t, 0.0);
+  float warm = annual + amplitude, cold = annual - amplitude - uClimateYear.x;
+  float phase = 0.5 - 0.5 * cos(6.2831855 * fract(uClimateSeason.x + 0.92));
+  float supply = clamp(rainfall() / max(120.0, 10.0 * (warm + cold) + 280.0), 0.0, 5.0);
+  float cover = max(snowCover(mix(cold, warm, phase) + uClimateSeason.z, supply, grade, 0.0), perennialSnow(warm, supply, grade));
+  return sm(0.36, 0.54, cover + 0.14 * mottle + 0.07 * bloom);
+}
+
+// Painter::grass_strokes: six stroke scales fade in and out with the footprint, then the finest wash. The stroke directions
+// swing with the bloom and mottle washes: fixed, every scale laid the same parallel hatching over the whole map. The two
+// finest scales and the finest wash are lighter, so close up the grass reads as brushwork, not noise.
+float paintGrassStrokes(vec2 at, float bloom, float mottle, float fp) {
   float pigment = 0.0;
+  float swing = 0.9 * bloom + 0.6 * mottle;
+  vec2 turn = vec2(cos(swing), sin(swing));
   for (int i = 0; i < 6 + uLoopZero; i++) {
     float size = uPaintedStrokes_wavelengths[i];
-    vec2 axis = i == 0 ? vec2(0.93, 0.37) : i == 1 ? vec2(0.78, -0.63) : i == 2 ? vec2(0.56, 0.83) : i == 3 ? vec2(0.86, -0.51) : i == 4 ? vec2(0.74, 0.67) : vec2(0.98, 0.2);
+    vec2 axis = rot(i == 0 ? vec2(0.93, 0.37) : i == 1 ? vec2(0.78, -0.63) : i == 2 ? vec2(0.56, 0.83) : i == 3 ? vec2(0.86, -0.51) : i == 4 ? vec2(0.74, 0.67) : vec2(0.98, 0.2), turn);
     float ratio = fp / size;
-    float weight = (i == 0 ? 1.0 : sm(0.065, 0.16, ratio)) * (1.0 - sm(0.28, 0.54, ratio));
+    float weight = (i == 0 ? 0.55 : i == 1 ? 0.7 * sm(0.065, 0.16, ratio) : sm(0.065, 0.16, ratio)) * (1.0 - sm(0.28, 0.54, ratio));
     if (weight <= 0.0) continue;
     float dry = paintWash(vec2(dot(at, axis) / (size * 3.2), dot(at, vec2(-axis.y, axis.x)) / size + 0.32 * bloom), paintSeed() + uPaintedStrokes_salt + uint(7 * i));
     pigment += weight * (0.053 * sm(0.12, 0.78, dry) - 0.037 * sm(0.22, 0.78, -dry));
   }
-  return pigment + 0.025 * paintPigment(vec2(at.x + at.y * 0.4, at.y - at.x * 0.4), uPaintedStrokes_fineWavelength, uPaintedStrokes_fineSalt, fp);
+  return pigment + 0.014 * paintPigment(vec2(at.x + at.y * 0.4, at.y - at.x * 0.4), uPaintedStrokes_fineWavelength, uPaintedStrokes_fineSalt, fp);
 }
 
 // Painter::holdings: town and meadow tints, crop fills with plough lines, plant rows or orchard brushes, the inked parcel edge.
@@ -33,7 +51,8 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   albedo = prmix(albedo, uPaintTown + texture, (town + k[9]) * 0.81);
   albedo = prmix(albedo, uPaintCrops[3] + 1.8 * texture, k[2] * 0.82);
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, at);
-  float sd = detail ? edgeDistance(at) : -1e9;
+  vec3 strip = detail ? holdingEdge(at, fp) : vec3(-1e9, 0.0, 0.0);
+  float sd = strip.x;
   float distance = detail && fp < 8.0 && abs(sd) < detailEdgeRange() ? sd : 1e9;
   float edge = distance < 1e8 ? paintLine(distance, 0.7, max(fp * 0.55, 0.26)) * (1.0 - sm(4.0, 8.0, fp)) : 0.0;
   float cultivated = k[1] + k[4] + k[5];
@@ -41,11 +60,13 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
     albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
     return distance;
   }
-  vec4 d = detail ? holdingDetail(at, fp, sd) : vec4(0.38, 0.5, 1.0, 0.0);
+  vec4 d = detail ? holdingDetail(at, fp, strip) : vec4(0.38, 0.5, 1.0, 0.0);
   float crop = d.x;
   int index = int(step(0.19, crop) + step(0.48, crop) + step(0.71, crop));
   float orchard = k[4] / cultivated;
   vec3 fill = prmix(index == 0 ? uPaintCrops[0] : index == 1 ? uPaintCrops[1] : index == 2 ? uPaintCrops[2] : uPaintCrops[3], uPaintOrchard, orchard);
+  // Out of the growing season the strips lie ploughed or in winter green: toward the turned soil and the green crop.
+  fill = prmix(fill, prmix(uPaintCrops[0], uPaintCrops[3], 0.35 + 0.3 * step(0.5, fract(crop * 13.7))), 0.55 * (1.0 - uPaintRows.w) * (1.0 - orchard));
   float spacingBase = uPaintRows.x;
   float fade = 1.0 - sm(0.18, 0.86, fp / spacingBase);
   // The retained crop ramp groups wheat and barley with stubble in the light band: rows follow crop position, not colour index.
@@ -89,14 +110,14 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
       }
     }
   }
-  float cover = detail && town < 0.001 ? holdingCoverage(cultivated, sd, fp) : cultivated;
+  float cover = detail && town < 0.001 ? holdingCoverage(at, sd, fp) : cultivated;
   albedo = prmix(albedo, fill + texture, cover);
   albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
   return distance;
 }
 
 PaintedGround paintedGround(vec2 at, float fp) {
-  PaintedGround g = PaintedGround(false, false, uPaintGrass, 0.0, vec2(0.0), 0.0, 1e9);
+  PaintedGround g = PaintedGround(false, false, uPaintGrass, 0.0, vec2(0.0), 0.0, 1e9, 0.0);
   if (!mHeightContains(at)) {
     g.outside = true;
     return g;
@@ -108,15 +129,22 @@ PaintedGround paintedGround(vec2 at, float fp) {
   }
   vec3 surface = mHeightFiltered(at, mHeightLodOf(fp));
   float grade = length(surface.yz);
-  float mottle = paintMottle(at, fp), bloom = paintBloom(at, fp);
+  float bloom = paintBloom(at, fp), mottle = paintMottle(at, bloom, fp);
   float grain = uPaintShape.x * paintGrain(at, fp);
-  vec3 green = prmix(uPaintDryGrass, uPaintGrass, 0.48 + 0.44 * uPaintRows.w);
+  // The season's herb tint (the climate zone's calendar) over the summer-to-dry grass of the date.
+  vec3 green = prmix(uPaintDryGrass, uPaintGrass, 0.48 + 0.44 * uPaintRows.w) * prmix(vec3(1.0), uPaintHerb, 0.8);
   vec3 grass = prmix(green, uPaintMoss, sm(-0.15, 0.65, -mottle + 0.31 * bloom) * 0.76);
-  g.albedo = prmix(grass, uPaintStone, sm(0.2, 0.65, grade + 0.1 * mottle) * 0.72) + (0.018 * bloom + grain + paintGrassStrokes(at, bloom, fp));
+  g.albedo = prmix(grass, uPaintStone, sm(0.2, 0.65, grade + 0.1 * mottle) * 0.72) + (0.018 * bloom + grain + paintGrassStrokes(at, bloom, mottle, fp));
   g.height = surface.x;
   g.gradient = surface.yz;
   float width = uPaintShape.y * (0.92 + 0.58 * mottle + 0.19 * bloom);
   g.beach = coast > -1e29 ? max(beachAt(at), (1.0 - sm(0.32 * width, width + fp * 0.5, -coast)) * (1.0 - sm(0.13, 0.37, grade))) : 0.0;
   if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp);
+  // Snow lies over the ground and the strips; the field limits stay inked through it, as on a winter sheet.
+  g.snow = paintSnow(g.height, grade, mottle, bloom) * (1.0 - g.beach);
+  if (g.snow > 0.0) {
+    g.albedo = prmix(g.albedo, PAINT_SNOW + (0.02 * bloom + 0.6 * grain), 0.94 * g.snow);
+    if (g.edge < 1e8) g.albedo = prmix(g.albedo, uPaintFieldInk, 0.45 * g.snow * paintLine(g.edge, 0.7, max(fp * 0.55, 0.26)) * (1.0 - sm(4.0, 8.0, fp)));
+  }
   return g;
 }

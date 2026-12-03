@@ -64,8 +64,9 @@ export interface CityGlDrawOptions {
   hideOverviewRoofs?: boolean;
   /** The house shadows of this draw (city/houseShadows.ts HouseShadowMode). Absent: the fixed-direction massing
    * shadows of the meshes. 'none': no shadow at all. A function: the sun's shadow pass, called with the draw's
-   * viewport on the ground after the plan and before the buildings (the overview tile bakes it too). */
-  houseShadows?: 'none' | ((viewport: Box) => void);
+   * viewport on the ground after the plan and before the buildings (the overview tile bakes it too). An object: the
+   * style's cast shadows (city/houseShadows.ts `cast`), the drawn bodies shifted south-east in black. */
+  houseShadows?: 'none' | ((viewport: Box) => void) | Readonly<{ opacity: number; lengthScale: number }>;
   /** Clear plan ink where the resident ground material draws crowns. */
   eraseCanopy?(viewport: Box, town: Box, width: number, height: number): void;
   /** Readable gardens (render/readableGardens.ts): their paths and beds from near, where the gardens layer is on. */

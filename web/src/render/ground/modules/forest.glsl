@@ -132,7 +132,8 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   float snowyNeedles = z >= 0 ? snow * local.needle * sm(0.48, 0.82, local.cover) * sm(2.0, 6.0, fp) : 0.0;
   float leaf = foliage(local);
   float show = crownShow(leaf);
-  float available = beachAvailable * (1.0 - base.water) * (1.0 - base.bare);
+  // Cliffs are bare rock, as for the crowns (crowns.glsl): no stand patches on them either.
+  float available = beachAvailable * (1.0 - base.water) * (1.0 - base.bare) * (1.0 - sm(0.9, 1.5, length(base.gradient)));
   vec3 guide = seasonalGuide(base.closed, local.needle, leaf, base.temperature);
   vec3 snowedGuide = mix(woodMean(guide, leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(local.needle));
   if (occ.cls == 4 && !occ.clearing) {

@@ -10,7 +10,7 @@ void main() {
   if (land > 0.0) {
     float fp = bakeFootprint();
     if (fp < PAPER_MARK_FOOTPRINT && uPaperSymbols == 1) m.albedo = uintBitsToFloat(tPaperMarks0().rgb);
-    if (fp < PAPER_MARK_FOOTPRINT && uPaperSymbols == 2) m.albedo = uintBitsToFloat(tPaperScallops0().rgb);
+    if (fp < PAPER_SCALLOP_FOOTPRINT && uPaperSymbols == 2) m.albedo = uintBitsToFloat(tPaperScallops0().rgb);
     paperFinish(bakeWorld(), fp, land, m);
   }
   encodeMaterial(m);

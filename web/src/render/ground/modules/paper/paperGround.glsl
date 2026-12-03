@@ -7,6 +7,9 @@ uniform float uPaperRampAt[8];
 uniform vec3 uPaperRampColor[8];
 // Datum and ceiling of the display ramp: the recipe's heightRange, else the source grid's min/max.
 uniform vec2 uPaperRange;
+// Compression of the hypsometric ramp (paper.ts hypsoCurve): t -> log(1 + k t) / log(1 + k), so the map's median land height
+// reaches the lowland-to-upland part of the ramp whatever its highest peak; 0 keeps the plain t^0.85.
+uniform float uPaperCurve;
 uniform bool uPaperElevation;
 // A coast grid is read (source.rs paper(): never with a cavern ink).
 uniform bool uPaperCoast;
@@ -18,6 +21,10 @@ uniform vec2 uPaperGrain;
 // Hatch ink and amount (0 = no hatch); period in metres (max(width / 250, 5)).
 uniform vec4 uPaperHatch;
 uniform float uPaperPeriod;
+// The winter sheet (paper.ts): the date's snow terms (temperature, warm season, supply divisor, precipitation; seasonPalette.ts
+// snowTerms), the calendar's low-ground snow in w of uPaperWinterInk (< 0: no winter), its rgb the hatching ink.
+uniform vec4 uPaperWinter;
+uniform vec4 uPaperWinterInk;
 
 // hypsometry.rs color_at
 vec3 paperRamp(float t) {
@@ -41,6 +48,8 @@ vec3 paperAlbedo(float height) {
   if (uPaperElevation) {
     // The first stop is the deep elevation blue, reserved for the sea.
     if (uPaperCoast && uPaperRampCount > 1) t = rmix(uPaperRampAt[1], 1.0, t);
+  } else if (uPaperCurve > 0.0) {
+    t = log(1.0 + uPaperCurve * t) / log(1.0 + uPaperCurve);
   } else {
     t = t > 0.0 ? pow(t, 0.85) : 0.0;
   }
@@ -78,6 +87,34 @@ vec3 paperHatch(vec3 color, vec2 slope, vec2 world, float fp) {
   return paperMix(color, uPaperHatch.rgb, ink);
 }
 
+// The snow of level ground at this height (seasonalPalette.ts snowSupply and mapGroundSnow), at least the calendar's low snow,
+// shed from steep slopes and ragged by the sheet's own texture so its line reads drawn.
+float paperSnow(float height, float slope, vec2 world) {
+  float lapse = 0.0065 * max(height, 0.0);
+  float supply = sm(0.12, 0.7, uPaperWinter.w / max(120.0, uPaperWinter.z - 20.0 * lapse));
+  float climatic = sm(0.405, 0.465, max(sm(2.0, -5.0, uPaperWinter.x - lapse), sm(2.5, -2.5, uPaperWinter.y - lapse)) * supply);
+  float cover = max(uPaperWinterInk.w, climatic) * (1.0 - 0.55 * sm(0.55, 1.3, slope));
+  if (cover <= 0.0) return 0.0;
+  return sm(0.28, 0.62, cover + 0.3 * (paperTexture(world, 190.0, uPaperSeed ^ 0x5a0f1u) - 0.5) + 0.1 * (paperTexture(world, 47.0, uPaperSeed ^ 0x5a0f2u) - 0.5));
+}
+
+// A parchment winter: a white-grey wash of the sheet's own tone (never blue), the relief still shading it, and ink hatching
+// on the slopes in proportion to their steepness, darker on the lee side, as an engraver marks snowfields.
+vec3 paperWinter(vec3 color, float height, vec2 gradient, vec2 world, float fp) {
+  float slope = length(gradient);
+  float snow = paperSnow(height, slope, world);
+  if (snow <= 0.0) return color;
+  float lum = dot(uPaperColor, vec3(0.2126, 0.7152, 0.0722));
+  vec3 wash = paperMix(paperMix(uPaperColor, vec3(lum), 0.55), vec3(0.962, 0.955, 0.936), 0.72);
+  color = paperMix(color, wash, 0.88 * snow);
+  float lee = max(-(gradient.x + gradient.y) * 0.707, 0.0);
+  float density = sm(0.08, 0.55, slope) * (0.45 + 0.55 * sm(0.02, 0.3, lee));
+  if (density <= 0.0) return color;
+  float period = max(0.5 * uPaperPeriod, 4.0);
+  float line = paperHatchLine((world.x - world.y) / period, 0.1 + 0.22 * density, fp / period);
+  return paperMix(color, uPaperWinterInk.rgb, 0.5 * snow * density * line);
+}
+
 // paper.rs bake_paper, the per-pixel closure before the symbols' marks and the cavern ink. Returns the land share
 // (0 outside the height grid or at sea: the sample is then final).
 float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out float height) {
@@ -104,6 +141,8 @@ float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out fl
   }
   // Intentionally differs from the old Rust bake_paper, which swapped world and gradient (no hatch where x + y > 0): parity on hatched styles differs here.
   if (uPaperHatch.w > 0.0) albedo = paperHatch(albedo, gradient, world, fp);
+  // The woods' wash darkens the snow after it: winter woods read grey through the white.
+  if (uPaperWinterInk.w >= 0.0) albedo = paperWinter(albedo, height, surface.yz, world, fp);
   if (uPaperSymbols > 0) {
     Occupation o = occAt(world);
     if (paperWooded(o, fp)) albedo = paperWash(albedo, o, fp);

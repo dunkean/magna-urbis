@@ -129,11 +129,15 @@
   border-color: #dcb86f44;
   color: var(--gold);
 }
-/* View spinner left of the view selector: the track follows the text colour (dark or light), the arc is the accent. */
-.view-loading-slot {
-  flex: 0 0 16px;
-  height: 16px;
-  margin-inline-end: -2px;
+#view-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: auto;
+  width: 30px;
+  height: 30px;
+  border-width: 3px;
+  pointer-events: none;
 }
 .view-loading {
   display: block;

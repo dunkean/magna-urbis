@@ -56,7 +56,12 @@ vec3 paperWash(vec3 color, Occupation o, float fp) {
   return paperWashLayer(color, inside, sm(28.0 * ds, 84.0 * ds, woods), 0.46);
 }
 
-// Marks fade out between 3.125 and 4 m per pixel.
+// Plain marks fade out over the last quarter before PAPER_MARK_FOOTPRINT.
 float paperMarkVisibility(float fp) {
-  return 1.0 - sm(3.125, PAPER_MARK_FOOTPRINT, fp);
+  return 1.0 - sm(0.75 * PAPER_MARK_FOOTPRINT, PAPER_MARK_FOOTPRINT, fp);
+}
+
+// Scalloped marks fade out between 3.125 and 4 m per pixel (symbols.rs).
+float paperScallopVisibility(float fp) {
+  return 1.0 - sm(3.125, PAPER_SCALLOP_FOOTPRINT, fp);
 }

@@ -13,6 +13,7 @@ import type { TextGroup, TextSettings } from '../textLayer';
 import type { WaterStyle } from '../waterStyle';
 import type { UnderdarkCavern3d } from '../underdarkCavern';
 import type { GroundParamOverrides } from '../ground/params';
+import type { TreeVolume } from '../world/paintedTrees3d';
 
 /** Defaults selected by a preset. The recipe can override these choices independently. */
 export interface PresetSpec {
@@ -35,12 +36,15 @@ export interface PresetSpec {
   depth?: SemanticDepth;
   fieldsOnly?: true;
   building?: BuildingLook;
+  buildingDetail?: RoofMode;
+  houseShadows?: Readonly<{ opacity: number; lengthScale: number }>;
   /** Roof edge ink by default (the painted outline look). */
   edges?: true;
   text?: Partial<TextSettings>;
   textGroups?: readonly TextGroup[];
   roads?: RoadLook;
   water?: 'natural';
+  simpleRivers?: true;
   town?: 'physical' | 'roads-only';
   blocks?: boolean;
   parcels?: boolean;
@@ -84,6 +88,9 @@ export interface GroundSpec {
   roadInk?: Pick<RenderColors, 'road' | 'roadEdge' | 'track'>;
   cityPalette?: CityPalette;
   paintedMap?: PaintedMapPaint;
+  /** How a Painted map's tilted view stands its trees (render/world/paintedTrees3d.ts): the hybrid of brushed volumes near and
+   * sprites beyond by default, or sprites only. */
+  treeVolume?: TreeVolume;
   /** Named ground parameters of the paper and Painted map modules (render/ground/paramRegistry.ts), by group then member;
    * validated when the style resolves. Omitted members keep their defaults (today's look). */
   groundParams?: GroundParamOverrides;
@@ -165,9 +172,9 @@ export type StyleMaterialRecipe =
       water?: MaterialWater;
       cavern?: string;
     }>
-  | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; cavern?: PaperCavern; params?: GroundParamOverrides }>
+  | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; winter?: Readonly<{ season: MaterialSeason; ink: string }>; cavern?: PaperCavern; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'illustration'; paper: string; wash?: Readonly<{ atlas: 'color' | 'ink'; season: MaterialSeason }> }>
-  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides }>
+  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides; treeVolume?: TreeVolume }>
   | Readonly<{ kind: 'elevation'; ramp: ColorRamp }>;
 
 export type MaterialModule = 'relief' | 'hillshade' | 'hypsometry' | 'paper' | 'land' | 'climate' | 'occupation' | 'forest' | 'snow' | 'water' | 'symbols' | 'brushes' | 'cavern' | 'diagnostic' | 'neural' | 'multiscale' | 'painted-map';
@@ -216,6 +223,8 @@ type PaperPaint = Readonly<{
   hatch?: Readonly<{ amount: number; ink: Rgb }> | null;
   symbols?: Readonly<{ fill: Rgb; ink: Rgb; wash: Rgb; washOpacity: number; density: number; leaf: number; autumn: number; snow: number; spring: number; conifer: number; palm: number; larch: number; drawing?: WoodDrawing | null }> | null;
   cavern?: Readonly<{ color: Rgb; minerals: PaperCavern['minerals'] }> | null;
+  /** The winter sheet: seasonPalette.ts snowTerms of the date, the calendar's low-ground snow and the hatching ink. */
+  winter?: Readonly<{ terms: readonly [number, number, number, number]; low: number; ink: Rgb }> | null;
 }>;
 
 /** Wire recipe accepted by terrain/src/material/recipe.rs. World height encoding is sent separately. */
@@ -223,7 +232,7 @@ export type MaterialRecipe =
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'physical'; seed: number; climate: ClimateRecipe; water: WaterRecipe; terrain?: PhysicalTerrain | null; appearance?: PhysicalAppearance | null; forest?: ForestAppearance | null }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'flat'; albedo: Rgb; height: number }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'illustration'; seed: number; paper: Rgb; wash?: Readonly<{ atlas: 'color' | 'ink'; climate: Omit<ClimateRecipe, 'date'> }> | null }>
-  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: Readonly<{ seed: number; climate: ClimateRecipe; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }>; params?: GroundParamOverrides | null }>
+  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: Readonly<{ seed: number; climate: ClimateRecipe; terrain?: PhysicalTerrain | null; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }>; params?: GroundParamOverrides | null }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paper'; paper: PaperPaint; params?: GroundParamOverrides | null }>;
 
 export type MaterialWorldInputs =
@@ -239,12 +248,12 @@ export type MaterialWorldInputs =
 
 type PassInputs = {
   ground: { lighting: GroundComponent['lighting']; moonlight: boolean };
-  water: { sea: boolean; freshwater: boolean; lakes: boolean; oxbows: boolean; look: ResolvedComposition['networks']['water']['look']; ramp: WaterStyle; river: string; ink?: RiverInkSpec; climateTint: number; moonlight: boolean };
+  water: { sea: boolean; freshwater: boolean; lakes: boolean; oxbows: boolean; look: ResolvedComposition['networks']['water']['look']; ramp: WaterStyle; river: string; ink?: RiverInkSpec; simpleRivers?: true; climateTint: number; moonlight: boolean };
   landuse: { visible: boolean; semantic: ResolvedComposition['landuse']; forestTone: ResolvedComposition['vegetation']['forestTone']; woods: boolean; forestOnly: boolean; simple: boolean; rural: CartographyComponent['rural'] };
   overlay: { roads: ResolvedComposition['networks']['roads']; simpleRoads: boolean; night: boolean; contours: { visible: boolean; detail: ContourDetail; sparse: boolean; opacity: number }; hideInstallations: boolean };
   stamps: { atlas: 'color' | 'ink'; options: Readonly<Pick<VegetationComponent['fantasy'], 'density' | 'size' | 'spacing' | 'followLanduse' | 'forests' | 'forestsOnly' | 'lod'>> };
   city: { look: Readonly<CityComponent>; night: boolean; urbanLanduse: SemanticLook; townMaterial?: TerrainStyle; farSilhouette: boolean };
-  buildings: ResolvedComposition['buildings'] & { style: CityComponent['buildingStyle']; colors?: RenderColors; lighting: GroundComponent['lighting']; season: number; night: boolean; lamps: boolean };
+  buildings: ResolvedComposition['buildings'] & { style: CityComponent['buildingStyle']; colors?: RenderColors; houseShadows?: PresetSpec['houseShadows']; lighting: GroundComponent['lighting']; season: number; night: boolean; lamps: boolean };
   trees: { enabled: boolean; distance: number; forest: VegetationComponent['forestSettings']; crownDetail: ResolvedComposition['vegetation']['crownDetail'] };
   banks: { enabled: boolean; distance: number };
   cave: { visible: boolean; lamps: boolean; settings: NonNullable<AppearanceInput['composition']>['effects']['underdark'] };

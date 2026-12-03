@@ -17,13 +17,14 @@ void main() {
   vec4 layer = vec4(0.0, 0.0, 0.0, 1.0);
   float bump = 0.0;
   if (inside) {
-    float mottle = paintMottle(at, fp), bloom = paintBloom(at, fp);
+    float bloom = paintBloom(at, fp), mottle = paintMottle(at, bloom, fp);
     float grain = uPaintShape.x * paintGrain(at, fp);
+    float snow = uintBitsToFloat(b.z);
     if (beach < 0.98 && uPaintRows.z > 0.0 && mHasForestField() && beach < 0.66) {
       uvec4 c = tPcover0();
-      paintTrees(m, layer, bump, at, fp, mottle, edge, vec3(uintBitsToFloat(c.x), uintBitsToFloat(c.y), uintBitsToFloat(c.z)), (c.w >> 18 & 1u) != 0u, c.w & 0x3ffffu);
+      paintTrees(m, layer, bump, at, fp, mottle, snow, edge, vec3(uintBitsToFloat(c.x), uintBitsToFloat(c.y), uintBitsToFloat(c.z)), (c.w >> 18 & 1u) != 0u, c.w & 0x3ffffu);
     }
-    m.albedo = prmix(m.albedo, uPaintSand + (grain + 0.025 * bloom), beach);
+    m.albedo = prmix(m.albedo, prmix(uPaintSand, PAINT_SNOW, 0.8 * snow) + (grain + 0.025 * bloom), beach);
   }
   // Keep the full fresh-water coverage here because painted-compose lays the crowns over it.
   LandSite s = LandSite(at, inside, fp, height, gradient, temperature(), 0.0, 0.0, 0.0, uPaintSand, beach, 0.0, 0.0, 0.0);

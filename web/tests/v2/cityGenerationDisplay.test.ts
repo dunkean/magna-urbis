@@ -504,7 +504,8 @@ describe('V2 city generation and display', () => {
 
   it('uses the same unoutlined roof appearance for volume recipes in plan, tilt and export', () => {
     for (const style of ['satellite', 'satellite-2', 'parchment', 'atlas', 'cadastre', 'topographic', 'white', 'minimal'] as const) {
-      const smooth = !['cadastre', 'topographic', 'white', 'minimal'].includes(style);
+      // Atlas roofs are bordered like Painted map.
+      const smooth = !['cadastre', 'topographic', 'white', 'minimal', 'atlas'].includes(style);
       for (const target of ['view2d', 'view3d', 'export'] as const) {
         const r = resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, target);
         expect(cityBuildingAppearance(r).smoothRoofs, `${style} ${target}`).toBe(smooth);

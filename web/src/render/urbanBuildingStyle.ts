@@ -23,6 +23,8 @@ export interface UrbanBuildingAppearance {
   nightInk?: boolean;
   colors?: RenderColors;
   stoneWall?: CityPaletteLook['stoneWall'];
+  /** The style's cast house shadows by day (PresetSpec.houseShadows); the volumes fall back to the palette's. */
+  houseShadows?: CityPaletteLook['houseShadows'];
   style: UrbanBuildingStyle;
   diagnostic: UrbanBuildingDiagnostic;
   /** Physical satellite ground driving roof snow, including season cache invalidation. */ roofSnow?: GroundSnowSettings;

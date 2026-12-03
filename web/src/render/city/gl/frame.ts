@@ -30,6 +30,9 @@ import { FillPack, FillPages, StrokePack } from './packs';
 import type { TownDiagnostics } from './diagnostics';
 import { TERRACE_PAVING, TERRACE_WALL } from '../../cityMassing';
 
+/** Depth bands of the street classes (strokes `union`): the crossings by rank, then the streets by rank. */
+const UNION_SLOTS = 32;
+const unionRuns: number[] = [];
 const materialExtents = new Float32Array(32).fill(2);
 const materialMeans = new Float32Array(32).fill(0.5);
 MATERIALS.layers.forEach((layer, i) => {
@@ -241,7 +244,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1i(u.uTownStreet, 0);
     gl.uniform1i(u.uStreetDetail, 0);
     gl.uniform2f(u.uFeatureDash, 0, 0);
-    gl.uniform1i(u.uSingle, 0);
+    gl.uniform2f(u.uUnion, 0, 0);
     gl.uniform1i(u.uRoadFeather, 0);
     gl.uniform1i(u.uBridgeDeck, 0);
     for (const page of pages.pages) {
@@ -314,7 +317,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
         o.houseShadows(o.viewport);
         gl.useProgram(fillP.program);
         gl.uniform4fv(fillP.u.uView, view);
-      } else if (o.houseShadows !== 'none' && built.counts.shadows?.triangles) {
+      } else if (o.houseShadows === undefined && built.counts.shadows?.triangles) {
         gl.uniform4fv(fillP.u.uTint, castShadowTint(palette, undefined, snowAltitude, true));
         fills(built, 'shadows', false);
         gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
@@ -397,8 +400,15 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1f(u.uTreads, 0);
     gl.uniform1i(u.uRoadBeds, 7);
     gl.uniform3f(u.uRoadOriginInvSize, 0, 0, 0);
+    gl.uniform2f(u.uUnion, 0, 0);
   };
-  const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }, single = false): void => {
+  /** Draws the strokes of `pack` from `first`. `union`: the town streets, each class (a rank, then the crossings) as one
+   * coverage: a depth pass keeps at each sample the piece it lies deepest in (the least signed distance, shaders.ts
+   * uUnion), then the class paints only there, once per sample (stencil), so a textured or translucent paint and its soft
+   * edges never show the stacked segments and caps at joins and junctions. Later classes take lower depth bands (the
+   * fills below every casing): a major street covers the minor ones under it as before. Without a depth buffer (the
+   * plan canvas) the stencil alone keeps the first piece. */
+  const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }, union = false): void => {
     if (!pack || pack.strokes.count - first <= 0) return;
     const ranges = pack.strokes.chunks ? visibleRanges(pack.strokes.chunks, v, c => ({ start: c.first, count: c.count }), 8 * mpp, first) : [[first, pack.strokes.count - first]];
     if (!ranges.length) return;
@@ -409,10 +419,9 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1f(u.uMinPxScale, p.minPx);
     gl.uniform1i(u.uMaxRank, p.maxRank);
     gl.uniform1i(u.uCrossings, p.crossings ? 1 : 0);
-    gl.uniform1i(u.uSingle, single ? 1 : 0);
     // Streets stay off the drawn water up to their crossings (sorted last), which run over it.
     const wetFrom = wet && pack === streets ? streetCrossings : -1;
-    if (!single) {
+    if (!union) {
       for (const [start, count] of ranges) {
         const end = start + count,
           split = wetFrom < 0 ? start : Math.max(start, Math.min(end, wetFrom));
@@ -433,38 +442,70 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       }
       return;
     }
-    // Translucent streets: each rank class covers a sample once (stencil ref rises with the
-    // class, minor → major), a major still laid over a minor as before.
     const bounds = pack.strokes.firstWithRank;
     const rankOf = (i: number): number => {
       let r = 0;
       while (r < 15 && bounds[r] > i) r++;
       return r;
     };
-    // Over the drawn water the rank bits are cleared, the water bit kept: a sample marked water (≥ WATER_BIT)
-    // never passes GREATER against a rank reference, except for the crossings, which compare the rank bits only.
+    // Over the drawn water the rank bits are cleared, the water bit kept: a sample marked water (≥ WATER_BIT) never
+    // passes GREATER against a class reference, except for the crossings, which compare the class bits only.
     gl.enable(gl.STENCIL_TEST);
+    gl.enable(gl.DEPTH_TEST);
     gl.clearStencil(0);
     gl.stencilMask(wet ? WATER_BIT - 1 : 0xff);
     gl.clear(gl.STENCIL_BUFFER_BIT);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    // The class runs in view (start, count, rank, crossing), each class's runs consecutive: a class is one coverage even
+    // when the chunks in view split it.
+    const runs = unionRuns;
+    runs.length = 0;
     for (const [start, count] of ranges) {
       for (let i = start, end = start + count; i < end;) {
         const r = rankOf(i),
           stop = Math.min(end, r > 0 ? bounds[r - 1] : end);
         let next = stop > i ? stop : end;
         if (wetFrom >= 0 && i < wetFrom && next > wetFrom) next = wetFrom;
-        gl.stencilFunc(gl.GREATER, 16 - r, wetFrom >= 0 && i >= wetFrom ? WATER_BIT - 1 : 0xff);
-        pack.bind(i);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, next - i);
-        frame.drawCalls++;
-        frame.instances += next - i;
+        runs.push(i, next - i, r, wetFrom >= 0 && i >= wetFrom ? 1 : 0);
         i = next;
       }
     }
+    const draw = (from: number, to: number): void => {
+      for (let k = from; k < to; k += 4) {
+        pack.bind(runs[k]);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, runs[k + 1]);
+        frame.drawCalls++;
+        frame.instances += runs[k + 1];
+      }
+    };
+    for (let k = 0; k < runs.length;) {
+      const r = runs[k + 2],
+        crossing = runs[k + 3] === 1;
+      let to = k + 4;
+      while (to < runs.length && runs[to + 2] === r && runs[to + 3] === runs[k + 3]) to += 4;
+      // Bands: casings above fills; within each, the crossings (drawn last) lowest, then the major ranks.
+      const slot = crossing ? r : 16 + r;
+      gl.uniform2f(u.uUnion, (pass === 0 ? 0.5 : 0) + (slot * 0.5) / UNION_SLOTS, (0.5 / UNION_SLOTS) * 0.999);
+      gl.stencilFunc(gl.GREATER, crossing ? 32 - r : 16 - r, crossing ? WATER_BIT - 1 : 0xff);
+      // The class's least distance at every sample, then its paint where it holds it.
+      gl.colorMask(false, false, false, false);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
+      gl.stencilMask(0);
+      draw(k, to);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(false);
+      gl.depthFunc(gl.EQUAL);
+      gl.stencilMask(wet ? WATER_BIT - 1 : 0xff);
+      draw(k, to);
+      k = to;
+    }
+    gl.uniform2f(u.uUnion, 0, 0);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.disable(gl.DEPTH_TEST);
     gl.stencilMask(0xff);
     gl.disable(gl.STENCIL_TEST);
-    gl.uniform1i(u.uSingle, 0);
   };
   useStroke(strokeP);
   // Readable gardens over the plan, under the streets (as the Canvas town): metric widths, butt ends.
@@ -497,10 +538,13 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     const street = paletteLook.street;
     const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street);
     const s = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings };
-    const unified = modern ? detail && (mode !== 'ink' || ink < 1) : softStreets && streetSurface;
+    // The depth of the union passes, from and back to the cleared state the other layers of a shared target expect.
+    gl.depthMask(true);
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
     if (d.streetCasing) {
       if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, street.casingFeatherPx);
-      strokes(streets, first, 0, s, unified);
+      strokes(streets, first, 0, s, true);
       if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, 0);
     }
     if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
@@ -513,7 +557,8 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1i(u.uBridgeDeck, (o.bridgeDeck ?? !o.live) ? 1 : 0);
     gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' && !o.live.night && (lod === 'near' || lod === 'close') ? 1 : 0);
     if (street?.grain) gl.uniform1f(u.uStreetGrain, street.grain);
-    strokes(streets, first, 1, s, unified);
+    strokes(streets, first, 1, s, true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
     if (street?.grain) gl.uniform1f(u.uStreetGrain, 0);
     gl.uniform1i(u.uRoadFeather, 0);
     gl.uniform1i(u.uBridgeDeck, 0);
@@ -570,7 +615,6 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1f(u.uMinPxScale, 1);
     gl.uniform1i(u.uMaxRank, maxRank);
     gl.uniform1i(u.uCrossings, 0);
-    gl.uniform1i(u.uSingle, 0);
     buildingMarks.pack.bind(first);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     frame.drawCalls++;
@@ -596,7 +640,23 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       fills(built, 'terraces', true);
       gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
     }
-    if (pans && o.houseShadows === undefined) {
+    const cast = typeof o.houseShadows === 'object' ? o.houseShadows : undefined;
+    if (cast) {
+      // The style's own shadows: the bodies shifted south-east (metres, a floor on screen), each sample darkened once.
+      const { dx, dy } = paintedGroundShadow(mpp);
+      gl.uniform4fv(fillP.u.uView, [view[0], view[1], view[2] + dx * cast.lengthScale * view[0], view[3] + dy * cast.lengthScale * view[1]]);
+      gl.uniform4f(fillP.u.uTint, 0, 0, 0, cast.opacity); // straight RGBA: FILL_FS premultiplies
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilMask(0xff);
+      gl.clearStencil(0);
+      gl.clear(gl.STENCIL_BUFFER_BIT);
+      gl.stencilFunc(gl.EQUAL, 0, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      fills(built, buildingLayer, false);
+      gl.disable(gl.STENCIL_TEST);
+      gl.uniform4fv(fillP.u.uView, view);
+      gl.uniform4f(fillP.u.uTint, 0, 0, 0, 0);
+    } else if (pans && o.houseShadows === undefined) {
       // Massing shadows: each piece's outline swept by its own height (cityMassing.ts).
       gl.uniform4fv(fillP.u.uTint, castShadowTint(palette, planPath, snowAltitude, o.live?.farTown));
       // Live look: each sample shaded once, as the Canvas fills one path per building (its pieces' shadows overlap).

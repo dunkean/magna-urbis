@@ -4,7 +4,7 @@ void main() {
   float land = uintBitsToFloat(tPaper1().w);
   vec2 world = bakeWorld();
   float fp = bakeFootprint();
-  float visible = paperMarkVisibility(fp);
+  float visible = paperScallopVisibility(fp);
   if (land > 0.0 && visible > 0.0) {
     Occupation o = occAt(world);
     if (paperWooded(o, fp) && o.woods > 0.0) color = paperScallops(color, world, fp, visible);

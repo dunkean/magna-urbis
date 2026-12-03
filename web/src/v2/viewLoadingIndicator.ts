@@ -1,4 +1,4 @@
-/** The spinner left of the view selector (#map-style): shown while the displayed view is not completely drawn. */
+/** The map viewport spinner, shown while the displayed view is not completely drawn. */
 import { insertHTML, registerMessages } from './i18n';
 import { ViewLoadingTracker, type ViewJob } from './viewLoading';
 
@@ -8,8 +8,9 @@ registerMessages({ [LABEL]: { en: LABEL, fr: 'Chargement des textures et de la v
 const SHOW_DELAY_MS = 150;
 
 export function mountViewLoadingIndicator(select: HTMLElement): ViewLoadingTracker {
-  insertHTML(select, 'beforebegin', `<span class="view-loading-slot"><span id="view-loading" class="view-loading" role="status" aria-live="polite" aria-busy="false" aria-label="${LABEL}" title="${LABEL}" style="display:none"></span></span>`);
-  const element = select.previousElementSibling!.querySelector<HTMLElement>('#view-loading')!;
+  const map = select.ownerDocument.getElementById('map')!;
+  insertHTML(map, 'beforeend', `<span id="view-loading" class="view-loading" role="status" aria-live="polite" aria-busy="false" aria-label="${LABEL}" style="display:none"></span>`);
+  const element = map.querySelector<HTMLElement>('#view-loading')!;
   let showTimer: ReturnType<typeof setTimeout> | undefined;
   // Shown and hidden at every gesture: an inline display restyles the spinner alone, where toggling `hidden` makes the
   // page's `[hidden]` :has() rules restyle the whole page (about 2 ms on the frame that starts or ends a pan).

@@ -4,6 +4,7 @@ import type { DrapeCanvas, DrapeSource } from '../../world/contract';
 import type { ResolvedAppearance } from '../../appearanceRecipe';
 import type { ExportLayers } from '../../exportLayers';
 import type { Box, CityLod, CityScene } from '../model/contract';
+import type { Rect4 } from '../../view';
 import type { BuildingSet } from '../gl/buildingSet';
 import { selectCityLod } from '../levels';
 import { runSteps } from '../../cityGlBuild';
@@ -35,7 +36,6 @@ import { GpuStageError, type GpuStage } from '../../gpu/submission';
 import { contextGeneration, gpuContext } from '../../gpu/context';
 import { createRenderbuffer, framebufferComplete } from '../../gpu/targets';
 import type { Allocation } from '../../gpu/allocation';
-import { crownFreeWanted } from '../../live/crownMode';
 import { layerDiagnosticsEnabled } from '../../live/layerDiagnostics';
 
 interface Look {
@@ -91,6 +91,37 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
   };
 }
 
+/** Metres the town's paint reaches beyond its blocks, streets and walls (moat banks, glacis, lamp pools). */
+const TOWN_PAINT_REACH = 150;
+const townBoxes = new WeakMap<CityScene, readonly Rect4[]>();
+/** The world boxes a town plan paints into the map drape: each town's blocks, quays and streets, each wall and each
+ * activity ground, padded. A change of the town's picture repaints the drape tiles over them only, never the roads,
+ * rivers and land of the rest of the map. */
+function townPaintBoxes(plan: CityScene): readonly Rect4[] {
+  let boxes = townBoxes.get(plan);
+  if (boxes) return boxes;
+  const byLayout: Rect4[] = [],
+    out: Rect4[] = [];
+  const grow = (box: Rect4, points: readonly { x: number; y: number }[]): void => {
+    for (const p of points) {
+      if (p.x < box.minX) box.minX = p.x;
+      if (p.y < box.minY) box.minY = p.y;
+      if (p.x > box.maxX) box.maxX = p.x;
+      if (p.y > box.maxY) box.maxY = p.y;
+    }
+  };
+  const empty = (): Rect4 => ({ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+  const of = (layout: number): Rect4 => (byLayout[layout] ??= empty());
+  for (const block of plan.blocks) grow(of(block.layout), block.shape.outer);
+  for (const street of plan.streets) grow(of(street.layout), street.street.path);
+  for (const wall of plan.walls) for (const piece of wall.pieces) grow((out[out.length] = empty()), piece);
+  for (const ground of plan.activityGround ?? []) grow((out[out.length] = empty()), ground.shape.outer);
+  for (const quay of plan.quays ?? []) grow((out[out.length] = empty()), quay.shape.outer);
+  boxes = [...byLayout, ...out].filter(b => b && b.maxX >= b.minX).map(b => ({ minX: b.minX - TOWN_PAINT_REACH, minY: b.minY - TOWN_PAINT_REACH, maxX: b.maxX + TOWN_PAINT_REACH, maxY: b.maxY + TOWN_PAINT_REACH }));
+  townBoxes.set(plan, boxes);
+  return boxes;
+}
+
 /** What of the shadow mode a painted picture depends on: its kind and, for the sun's pass, the light. */
 const shadowKey = (mode: HouseShadowMode): string => (mode.kind === 'solar' ? JSON.stringify(mode.light) : mode.kind);
 
@@ -140,6 +171,11 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     houseShadows = new LiveHouseShadows(gl);
   /** The yard trees of the towns for a scale, and their steps while they are derived (in work, at rest). */
   let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
+  /** The modelled trees' coverage, when they stand the yard trees themselves. */
+  const yardCoverage = () => {
+    const coverage = env.treeCoverage?.();
+    return coverage?.standsYards() ? coverage : undefined;
+  };
   const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
   const treeValue = (l: Look): number => cityPaletteLook(l.base.palette ?? 'parchment').buildingValue ?? 1;
   const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), towns.canopies(), towns.biome(), treeValue(l));
@@ -313,6 +349,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
    * reads the look's current sun and the viewport of the draw that calls it. */
   const withShadows = <T extends CityGlDrawOptions>(o: T, l: Look): T => {
     if (l.shadows.kind === 'none') o.houseShadows = 'none';
+    else if (l.shadows.kind === 'cast') o.houseShadows = l.shadows;
     else if (l.shadows.kind === 'solar')
       o.houseShadows = (viewport: Box) => {
         const mode = l.shadows;
@@ -596,20 +633,23 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     tileClip.set([sx, 0, 0, 0, sy, 0, -minX * sx - 1, 1 - minY * sy, 1]);
     return tileClip;
   };
-  /** The drape leaves the town trees to the modelled tree layer: the ground's rule (live/crownMode.ts), with its pitch
-   * margin and tree-opacity band, held from one key to the next. */
-  let drapeVolumeTrees = false;
-  const volumeTrees = (pitch: number): boolean => !!env.volumeTrees?.() && crownFreeWanted(pitch, env.treeOpacity?.() ?? 1, drapeVolumeTrees);
+  /** The plans the drape keys named, newest last, each with the revision it became current at (`drape.revision`): a
+   * key change repaints the boxes of the plan shown then and of every later one. */
+  const drapePlans: { revision: number; plan: CityScene }[] = [];
+  let drapePlanRevision = 0;
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
   const drape: DrapeSource = {
-    key(pitch) {
+    key() {
       if (failed) throw failed;
       const l = lookNow();
-      drapeVolumeTrees = !!l.trees && volumeTrees(pitch);
       drapeYardsAsMeshes = env.volumeYards?.() ?? false;
       drapeDugMoats = env.dugMoats?.() ?? false;
       if (l.opacity <= 0 && !l.lamps) return ['city'];
       if (!resident || stale || coming || renderer?.pendingUpload) return;
+      if (drapePlans[drapePlans.length - 1]?.plan !== resident.plan) {
+        drapePlans.push({ revision: ++drapePlanRevision, plan: resident.plan });
+        if (drapePlans.length > 4) drapePlans.shift();
+      }
       return [
         'city',
         resident.plan,
@@ -620,11 +660,18 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         l.shadows.kind === 'solar' && shadowsUsable(),
         drapeYardsAsMeshes,
         drapeDugMoats,
-        drapeVolumeTrees,
-        l.trees && !drapeVolumeTrees ? yardsOf(l) : undefined,
+        l.trees ? yardsOf(l) : undefined,
+        // The yard stamps leave the tiles the 3D trees cover once those stand (paint): repaint when they are all in.
+        l.trees ? yardCoverage()?.coverageReady() : undefined,
         l.lamps ? towns.houses() : undefined,
         ...(yardsFor ?? []),
       ];
+    },
+    revision: () => drapePlanRevision,
+    contentChanges(since) {
+      // The plan shown at `since` was forgotten: the drape repaints every tile.
+      if (since > 0 && !drapePlans.some(p => p.revision === since)) return undefined;
+      return drapePlans.filter(p => p.revision >= since).flatMap(p => townPaintBoxes(p.plan));
     },
     ready(tile: DrapeCanvas): boolean {
       if (failed) throw failed;
@@ -634,7 +681,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // The drape keeps its old tiles while the new plan or flat roofs are still being prepared.
       if (!renderer?.ready || !resident || stale || coming || renderer.pendingUpload || (l.base.buildingsVisible && !renderer.buildingsReady)) return false;
       if (l.lamps && !lamps.ready(requested, towns.houses())) return false;
-      if (!grainReady(l) || (!drapeVolumeTrees && (!treesReady(l) || (l.trees && !stamps.linked)))) return false;
+      if (!grainReady(l) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
       // Prepare missing tables in the drape's slice so this job cannot keep the overhead presentation pending.
@@ -664,7 +711,10 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         // `ready` saw the tables kept; a state that changed since is completed here, once.
         if (renderer.check(options)) renderer.prepare(options);
         renderer.draw(options);
-        if (l.trees && !drapeVolumeTrees) stamps.draw(tileMatrix(tile.rect), l.trees, !!l.base.live?.night, true);
+        // Only the yard, park and square crowns: the town's own trees stand in 3D (the volume grove). The modelled tree
+        // layer stands these in the Painted map; their stamps leave only the tiles it covers (TreeCoverageQuery).
+        const r = tile.rect;
+        if (l.trees && !yardCoverage()?.covers(r.minX, r.minY, r.maxX, r.maxY)) stamps.draw(tileMatrix(tile.rect), l.trees, !!l.base.live?.night, true);
         tile.putGroup(l.opacity);
         if (l.opacity < 1 && renderer.hasWaterways) {
           const waterTarget = tile.group();
@@ -986,8 +1036,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             warmedLods.clear();
             return true;
           }
-          // Keep the top-view stamps ready once built; a volume view has no use for preparing them.
-          if (l.trees && !(tilted && drapeVolumeTrees) && !treesReady(l)) {
+          // Keep the stamps ready once built: the top view and the drape (its yard crowns) draw them.
+          if (l.trees && !treesReady(l)) {
             const scale = l.trees.yardScale;
             const groves = yardsOf(l);
             if (!groves) {

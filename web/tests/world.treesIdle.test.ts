@@ -117,11 +117,16 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
     expect(layer.pendingPresentation()).toBe(false);
     expect(hadSolidCrowns).toBe(true); // Triangle pressure cannot force every close tree to a card.
     expect(repacks).toBe(0);
-    // Rings around the view centre and around the eye's ground point, nearest first (treesLayer.ts plan).
+    // Rings around the view centre and around the eye's ground point, nearest first (treesLayer.ts plan); then, at rest,
+    // the prefetch ring just outside the frustum, nearest the target first.
     const ring = (bx: number, by: number, x: number, y: number) => ((bx + 0.5) * TREES_BLOCK - x) ** 2 + ((by + 0.5) * TREES_BLOCK - y) ** 2;
     const radii = attempts.map(([bx, by]) => Math.min(ring(bx, by, view.cx, view.cy), ring(bx, by, camera.eye[0], camera.eye[1])));
-    expect(radii.length).toBeGreaterThan(4);
-    expect(radii).toEqual([...radii].sort((a, b) => a - b));
+    const split = radii.findIndex((r, i) => i > 0 && r < radii[i - 1]),
+      shown = split < 0 ? radii : radii.slice(0, split),
+      around = split < 0 ? [] : attempts.slice(split).map(([bx, by]) => ring(bx, by, view.cx, view.cy));
+    expect(shown.length).toBeGreaterThan(4);
+    expect(shown).toEqual([...shown].sort((a, b) => a - b));
+    expect(around).toEqual([...around].sort((a, b) => a - b));
     const stable = JSON.stringify([...ranges]);
     for (let i = 0; i < 1200; i++) {
       ranges.clear();
@@ -131,6 +136,10 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
       if (layer.pendingPresentation()) throw new Error('Warm idle forest still marked pending');
       clock += 32;
     }
+    // The ground may drop its flat crowns under the installed stand, and only within the modelled range (TREES-api.md).
+    expect(layer.coverage.coverageReady()).toBe(true);
+    expect(layer.coverage.covers(view.cx - 1, view.cy - 1, view.cx + 1, view.cy + 1)).toBe(true);
+    expect(layer.coverage.covers(view.cx + 5000, view.cy + 5000, view.cx + 5001, view.cy + 5001)).toBe(false);
 
     // Visit a second stand, repaint it, then turn back before another streaming slice.
     const firstStand = new Set(ranges.keys());

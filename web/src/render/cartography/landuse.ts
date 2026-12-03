@@ -13,7 +13,8 @@ import { isUnderdarkBiome } from '../../gen/biomes';
 import { forestLandPaint, getLanduseForestTone } from '../landuseForestTone';
 import { CANVAS_MAP_STROKES as MAP_STROKES, mapStrokeWidth } from '../strokes';
 import { literalPalette } from './bandRecording';
-import { LAND_ORDER } from '../scene';
+import { LAND_ORDER, type PolyLayer } from '../scene';
+import type { LandKind } from '../../gen/types';
 import type { Palette } from '../styles';
 import type { CartographyContext } from './context';
 import type { FrameBase, LandPainters, VectorFrame } from './frame';
@@ -33,9 +34,11 @@ export function paintContours(c: CartographyContext, f: VectorFrame): void {
 
 export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = c.ink): Generator<void> {
   const { pal, brushes, polyL, timedRec } = c;
-  const { ctx, sc, lod, rect, lw, strokePolys, brushFill, luOn, fillLandSteps, multiply } = f;
+  const { ctx, sc, lod, rect, lw, strokePolys, brushFill, luOn, fillLandSteps, flushWashes, multiply } = f;
   for (const kind of LAND_ORDER) {
     if (!luOn) break;
+    // The open classes come first in LAND_ORDER: their shared fringe lands before the woods and the cultivated land.
+    if (!OPEN_LAND.has(kind)) flushWashes();
     if (!c.activeLight && c.deps.fullLanduse && !c.deps.fullLanduse(kind)) continue;
     const name = 'lu-' + kind;
     if (!polyL(name)) continue;
@@ -55,7 +58,9 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
     if (kind === 'forest' && !c.activeLight) ctx.restore();
     yield;
   }
+  flushWashes();
 }
+const OPEN_LAND = new Set<LandKind>(['meadow', 'marsh', 'pasture', 'commons']);
 
 export function paintLandMask(c: CartographyContext, f: VectorFrame): void {
   const { deps, S } = c;
@@ -137,43 +142,62 @@ export function landPainters(c: CartographyContext, f: FrameBase): LandPainters 
       if (wash) {
         const clip = visibleClip(layer!, rect);
         if (!clip) return;
-        ctx.save();
-        ctx.clip(clip, 'nonzero');
-        setMapInk(ctx, 'fillStyle', landFill('forest'));
-        // Parchment: one narrow engraved rim instead of the stepped halo (the steps read as contour rings).
-        if (!mapDrawing(pal).engravedVegetation)
-          for (const level of wash.fringe) {
-            ctx.globalAlpha = landAlpha('forest') * 0.06;
-            for (const path of polyPaths(level)) ctx.fill(path, 'evenodd');
-          }
-        else {
-          // The 14 m band stamped at small offsets: a smooth gradient, dark on the shadow side (south-east), faintly lit north-west.
-          const stamp = (dx: number, dy: number, color: MapInk, alpha: number, op: GlobalCompositeOperation): void => {
-            ctx.save();
-            ctx.globalCompositeOperation = op;
-            ctx.translate(dx, dy);
-            setMapInk(ctx, 'fillStyle', color);
-            ctx.globalAlpha = alpha;
-            for (const path of polyPaths(wash.fringe[0])) ctx.fill(path, 'evenodd');
-            ctx.restore();
-          };
-          if (wash.fringe[0]) {
-            for (let k = 1; k <= 3; k++) stamp(-3.5 * k, -4 * k, ink('paper'), 0.05, 'source-over');
-            for (let k = 0; k <= 6; k++) stamp(1.8 * k, 2.1 * k, ink('treeInk'), 0.042, 'multiply');
-          }
-        }
-        ctx.restore();
-        ctx.globalAlpha = 1;
+        // Deferred: the open-land classes share one fringe, stamped once inside all their outlines (flushWashes).
+        const stamped = !!mapDrawing(pal).engravedVegetation,
+          key = `${ctx.globalCompositeOperation}|${stamped}`;
+        const held = washes.find(w => w.ink === ink && w.key === key);
+        if (held) held.clips.push(clip);
+        else washes.push({ ink, key, composite: ctx.globalCompositeOperation, stamped, fringe: wash.fringe, clips: [clip] });
       }
+    }
+  };
+  /** Washes waiting for the last open-land class: each offset stamp of the fringe was one full-map draw per class. */
+  const washes: { ink: CartographyContext['ink']; key: string; composite: GlobalCompositeOperation; stamped: boolean; fringe: PolyLayer[]; clips: Path2D[] }[] = [];
+  const flushWashes = (): void => {
+    for (const { ink, composite, stamped, fringe, clips } of washes.splice(0)) {
+      let clip = clips[0];
+      if (clips.length > 1) {
+        clip = new c.recordedP();
+        for (const part of clips) clip.addPath(part);
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = composite;
+      ctx.clip(clip, 'nonzero');
+      setMapInk(ctx, 'fillStyle', ink(getLanduseForestTone() === 'ground' ? 'groundForest' : 'markedForest'));
+      // Parchment: one narrow engraved rim instead of the stepped halo (the steps read as contour rings).
+      if (!stamped)
+        for (const level of fringe) {
+          ctx.globalAlpha = landAlpha('forest') * 0.06;
+          for (const path of polyPaths(level)) ctx.fill(path, 'evenodd');
+        }
+      else {
+        // The 14 m band stamped at small offsets: a smooth gradient, dark on the shadow side (south-east), faintly lit north-west.
+        const stamp = (dx: number, dy: number, color: MapInk, alpha: number, op: GlobalCompositeOperation): void => {
+          ctx.save();
+          ctx.globalCompositeOperation = op;
+          ctx.translate(dx, dy);
+          setMapInk(ctx, 'fillStyle', color);
+          ctx.globalAlpha = alpha;
+          for (const path of polyPaths(fringe[0])) ctx.fill(path, 'evenodd');
+          ctx.restore();
+        };
+        if (fringe[0]) {
+          for (let k = 1; k <= 3; k++) stamp(-3.5 * k, -4 * k, ink('paper'), 0.05, 'source-over');
+          for (let k = 0; k <= 6; k++) stamp(1.8 * k, 2.1 * k, ink('treeInk'), 0.042, 'multiply');
+        }
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
     }
   };
   const fillLand = (name: string, kind: keyof Palette['land']): void => {
     for (const _ of fillLandSteps(name, kind)) {
       /* Synchronous painter. */
     }
+    flushWashes();
   };
   const multiply = (on: boolean): void => {
     ctx.globalCompositeOperation = on && pal.landBlend === 'multiply' ? 'multiply' : 'source-over';
   };
-  return { brushFill, brushTrees, luOn, fillLand, fillLandSteps, multiply };
+  return { brushFill, brushTrees, luOn, fillLand, fillLandSteps, flushWashes, multiply };
 }

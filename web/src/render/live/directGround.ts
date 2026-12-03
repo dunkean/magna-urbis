@@ -380,7 +380,6 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     name: 'ground',
     tilts: true,
     covers: tilted => (tilted ? baked.covers(true) : !!current()?.flat || drawable() || standIn() || baked.covers(false)),
-    crownFree: () => baked.crownFree(),
     eraseTownCanopy: (viewport, town, width, height) => baked.eraseTownCanopy(viewport, town, width, height),
     materialLight: () => baked.materialLight?.(),
 

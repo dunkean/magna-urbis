@@ -180,6 +180,14 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
     const id = /^url\(#([^)]*)\)$/.exec(attr(node, name))?.[1];
     return id ? document.getElementById(id) : null;
   };
+  // One width function per constant width, so the strokes of every river of a class stay one draw (recorder interleave).
+  const constantWidths = new Map<number, () => number>();
+  const constantWidth = (width: number): (() => number) => {
+    let at = constantWidths.get(width);
+    if (!at) constantWidths.set(width, (at = () => width));
+    return at;
+  };
+  let sections: number[] | undefined;
   const inherited: Style = { fill: 'black', stroke: 'none', alpha: 1, fillAlpha: 1, strokeAlpha: 1, width: 1, rule: 'nonzero', cap: 'butt', join: 'miter', constantWidth: false };
   function compile(node: Element, parent: Style): Paint | undefined {
     const name = node.localName;
@@ -223,6 +231,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       );
     }
     return (ctx, scale) => {
+      if (sections && (path || name === 'image')) sections.push((ctx as unknown as RecordingContext).opCount());
       ctx.save();
       if (transform) ctx.transform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
       if (name === 'svg' && w > 0 && h > 0) {
@@ -248,7 +257,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
         ctx.lineWidth = style.width / (style.constantWidth ? scale : 1);
         ctx.lineCap = style.cap;
         ctx.lineJoin = style.join;
-        if (style.constantWidth && ctx instanceof RecordingContext) ctx.stroke(path, () => style.width);
+        if (style.constantWidth && ctx instanceof RecordingContext) ctx.stroke(path, constantWidth(style.width));
         else ctx.stroke(path);
       }
       if (image) {
@@ -262,5 +271,18 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
   }
   const paint = compile(document.documentElement, inherited)!;
   await Promise.all(loadImages.values());
-  return { paint };
+  return {
+    paint(ctx, scale) {
+      if (!(ctx instanceof RecordingContext)) return paint(ctx, scale);
+      // Each shape records its own ops; regrouped by kind, the rivers of one ink become one fill and one stroke instead
+      // of a pair of draws per river (and one erase op for the overlay's water cut).
+      sections = [];
+      try {
+        paint(ctx, scale);
+        ctx.interleave(sections);
+      } finally {
+        sections = undefined;
+      }
+    },
+  };
 }

@@ -14,6 +14,7 @@ import {
   type ContourTint,
   type DisplayList,
   type DrawOp,
+  type FillOp,
   type FillRule,
   type ImageSource,
   type LineCap,
@@ -405,6 +406,39 @@ export class RecordingContext {
       this.last = null;
     }
   }
+  /** Ops recorded so far: a producer marks where its sections start (`interleave`). */
+  opCount(): number {
+    return this.ops.length;
+  }
+  /** Reorders the sections that start at `starts` (ascending, the last one running to the end) step by step: sections
+   * with the same sequence of op types (one road class at several widths) give their first ops, then their second
+   * ones, and so on. Every layer's verge then lies under every bed, and equal consecutive strokes share one coverage
+   * in the replay instead of doubling where the layers meet. Consecutive ops that now share their state merge into
+   * one, so a run of same-ink sections (every river of a class) becomes one draw. */
+  interleave(starts: readonly number[]): void {
+    if (starts.length < 2) return;
+    const end = this.ops.length,
+      groups = new Map<string, DrawOp[][]>();
+    for (let k = 0; k < starts.length; k++) {
+      const section = this.ops.slice(starts[k], k + 1 < starts.length ? starts[k + 1] : end);
+      if (!section.length) continue;
+      const shape = section.map(op => op.type).join();
+      const group = groups.get(shape);
+      if (group) group.push(section);
+      else groups.set(shape, [section]);
+    }
+    this.ops.length = starts[0];
+    for (const sections of groups.values())
+      for (let i = 0; i < sections[0].length; i++)
+        for (const section of sections) {
+          const op = section[i],
+            last = this.ops.length > starts[0] ? this.ops[this.ops.length - 1] : undefined;
+          if (last && mergeable(last, op)) (last as { paths: readonly RecordedPath[] } as { paths: RecordedPath[] }).paths = [...(last as FillOp | StrokeOp).paths, ...(op as FillOp | StrokeOp).paths];
+          else this.ops.push(op);
+        }
+    this.last = null;
+  }
+
   appendSection(section: RecordedSection): void {
     for (const op of section.ops) this.ops.push(op);
     this.last = null;
@@ -1281,6 +1315,16 @@ export class RecordingContext {
     this.fail('isPointInStroke');
     return false;
   }
+}
+
+/** Two ops draw as one: the same state, or the same alpha when erasing (destination-out ignores the colour). */
+function mergeable(a: DrawOp, b: DrawOp): boolean {
+  if ((a.type !== 'fill' && a.type !== 'stroke') || a.type !== b.type || a.composite === 'destination-in' || a.composite !== b.composite || a.alpha !== b.alpha || a.clip !== b.clip || !matEq(a.transform, b.transform)) return false;
+  const paint = a.composite === 'destination-out' && a.paint.kind === 'color' && b.paint.kind === 'color' ? a.paint.rgba[3] === b.paint.rgba[3] : samePaint(a.paint, b.paint);
+  if (!paint) return false;
+  if (a.type === 'fill') return a.rule === (b as FillOp).rule;
+  const s = b as StrokeOp;
+  return a.width === s.width && a.widthAt === s.widthAt && a.opacityAt === s.opacityAt && a.sharedCoverage === s.sharedCoverage && a.cap === s.cap && a.join === s.join && a.miterLimit === s.miterLimit && a.dashOffset === s.dashOffset && sameDash(a.dash, s.dash);
 }
 
 const sameDash = (a: readonly number[], b: readonly number[]): boolean => {

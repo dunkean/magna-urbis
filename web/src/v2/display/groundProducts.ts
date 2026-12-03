@@ -25,6 +25,7 @@ import { materialCaveRaster, materialConfiguration, materialSource, materialTerr
 import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
 import type { RenderMilestone } from '../../render/live/contract';
 import { GpuStageError } from '../../render/gpu/submission';
+import { hexToRgb } from '../../render/styles';
 
 function prepareGroundOccupation(world: World, region?: Parameters<typeof withBuildingOccupationAsync>[2]) {
   const parts = v2ForestOccupationParts(world);
@@ -220,7 +221,9 @@ export class GroundProducts implements Ground {
     const cavern = material.recipe.kind === 'physical' && material.recipe.terrain?.kind === 'cavern';
     const mode = style.kind === 'physical' && style.relief && !style.diagnostic && !cavern ? (style.land === 'neural' ? 'hillshade' : 'physical') : stack.modules.includes('hillshade') ? 'hillshade' : 'unlit';
     const townGlow = cavern ? underdarkSceneLook(world.options.biome, r.composition.ambience, world.settlements).townGlow : undefined;
-    const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span });
+    // Painted satellite is Satellite's material washed with its paper at lighting time (materialLight.ts paperMaterial).
+    const paper = style.kind === 'physical' && style.paper && !cavern ? (hexToRgb(style.paper.color).map(channel => channel / 255) as [number, number, number]) : undefined;
+    const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span, paper });
     this.materialRivers = material.rivers;
     const terrainSource = materialTerrainSource(terrain, world.terrain);
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;

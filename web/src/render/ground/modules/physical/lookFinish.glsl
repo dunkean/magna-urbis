@@ -1,5 +1,4 @@
-// The Neural, brushed Multiscale and PaperWash finishes (neural.rs finish_land / blend_forest, multiscale.rs finish_brushes,
-// paper_wash.rs apply). Not yet in a pass: land-cover is at its size budget, so they need a land-finish pass (B-report.md).
+// The Neural and brushed Multiscale finishes (neural.rs finish_land / blend_forest, multiscale.rs finish_brushes). Not yet in a pass: land-cover is at its size budget, so they need a land-finish pass (B-report.md).
 
 // LandClassCover::sample: (open, clearing) shares of the retained occupation at this footprint.
 vec2 lookLandClass(Occupation o, float fp) {
@@ -37,28 +36,4 @@ void lookBlendNeural(Material ground, inout Material forest, float fp) {
   forest.normal = normalize(mix(ground.normal, forest.normal, cover));
   forest.height = mix(ground.height, forest.height, cover);
   forest.roughness = mix(ground.roughness, forest.roughness, cover);
-}
-
-// paper_wash.rs apply. ctx = PaperContext (woods_far, woods_near, commons, tended), with bare_ink apart.
-void lookPaperWash(LandSite site, vec4 ctx, float bareInk, inout Material m) {
-  vec3 color = m.albedo;
-  float lightness = dot(color, vec3(0.30, 0.59, 0.11));
-  float wood = (1.0 - sm(0.19, 0.31, lightness)) * (1.0 - sm(0.0, 0.07, color.r - color.g));
-  vec3 open = mix(vec3(0.60, 0.55, 0.38), vec3(0.80, 0.74, 0.57), sm(0.25, 0.60, lightness));
-  open *= mix(vec3(1.0), clamp(color / max(lightness, 0.05), 0.75, 1.25), 0.25);
-  vec3 forest = mix(vec3(0.16, 0.18, 0.05), vec3(0.31, 0.33, 0.12), sm(0.06, 0.30, lightness));
-  float share = sm(0.40, 0.74, ctx.x);
-  float shade = mix(share, sm(0.40, 0.74, ctx.y), 0.5) * (1.0 - 0.85 * ctx.w);
-  open = mix(open, vec3(0.47, 0.45, 0.27), 0.6 * ctx.z);
-  open = mix(open, vec3(0.33, 0.34, 0.16), shade * 0.9);
-  forest = mix(mix(forest, vec3(0.40, 0.39, 0.20), 0.75), forest, sm(0.15, 0.9, share));
-  vec3 pigment = mix(open, forest, wood);
-  // A little more ink settles where the temperate woodland washes overlap (no zone counts as temperate).
-  if (zone() <= 0) pigment *= 1.0 - 0.025 * shade * (1.0 - m.snow);
-  vec3 wash = mix(pigment, vec3(0.26, 0.235, 0.21), bareInk);
-  float grain = uPhysicalLookPaper.w;
-  float fibre = grain > 0.0 ? 1.0 + grain * noise3(vec3(site.world / max(site.footprint * 2.3, 0.4), 0.0), landSeed() + 1151u) : 1.0;
-  wash = wash * (uPhysicalLookPaper.rgb / (vec3(238.0, 226.0, 195.0) / 255.0)) * fibre;
-  vec3 hue = color * dot(wash, vec3(0.2126, 0.7152, 0.0722)) / max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.02);
-  m.albedo = mix(wash, hue, max(-sin(6.2831855 * uClimateSeason.x), 0.0) * m.canopy);
 }

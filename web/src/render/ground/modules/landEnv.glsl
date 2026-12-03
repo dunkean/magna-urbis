@@ -91,7 +91,9 @@ Environment environment(Site site, float temperature, float rainfall, uint seed,
   if (soilArt.x != 0.0 || soilArt.y != 0.0 || forms != vec4(0.0) || treelineShift != 0.0) {
     e.sand = clamp(e.sand + soilArt.y * (1.0 - sm(0.1, 0.5, slope)) * (1.0 - wet) + 0.5 * e.units.sand, 0.0, 1.0);
     float knob = sm(0.0, 0.08, tpi) * sm(-0.1, 0.5, e.mottle) * sm(0.05, 0.2, slope);
-    float exposed = clamp(soilArt.x * max(sm(0.05, 0.35, slope), 0.75 * knob) * (1.0 - wet) + 0.6 * e.units.pavement, -e.rock, 1.0 - e.rock);
+    // Woods hold their soil: the zone's slope exposure only bares open ground. Unmasked, it raised `bare` on every wooded
+    // mountain slope and forest.glsl took the stand away there (flat forest symbols vanished on slopes).
+    float exposed = clamp(soilArt.x * max(sm(0.05, 0.35, slope), 0.75 * knob) * (1.0 - wet) * (1.0 - sm(0.15, 0.5, woody)) + 0.6 * e.units.pavement, -e.rock, 1.0 - e.rock);
     e.bare = clamp(max(exposed, 0.0) + e.bare + e.units.sand + e.units.pan, 0.0, 1.0);
     if (treelineShift > 0.0) {
       float above = 1.0 - sm(6.0 + treelineShift, 8.0 + treelineShift, warm);

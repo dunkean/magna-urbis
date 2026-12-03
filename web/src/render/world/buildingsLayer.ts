@@ -957,9 +957,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                   stats.triangles += counts[i] / 3;
                 }
               };
-              const houseShadows = paletteLook.houseShadows;
-              if (houseShadows && !night && !cave && roofSun?.strength) {
-                const shadow = houseShadows.opacity * Math.min(1, 0.62 + 0.38 * roofSun.strength) * Math.min(1, frame.view.scale / 0.9);
+              // A style's house shadows show by day whether or not its ground is lit (Minimal has no relief light).
+              const houseShadows = appearance?.houseShadows ?? paletteLook.houseShadows;
+              if (houseShadows && !night && !cave && roofSun) {
+                const shadow = houseShadows.opacity * (roofSun.strength ? Math.min(1, 0.62 + 0.38 * roofSun.strength) : 1) * Math.min(1, frame.view.scale / 0.9);
                 const [sx, sy] = roofSun.direction;
                 const norm = Math.hypot(sx, sy) || 1;
                 const offsets = frame.view.scale >= 0.9 ? [0.83, 1.19, 1.55] : [1.19];

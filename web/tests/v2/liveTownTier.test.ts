@@ -436,8 +436,9 @@ describe('live town layer across styles', () => {
     // Switched off, the Satellite shadows do not fall back to the fixed ones.
     appearance = { ...appearance, city: { ...appearance.city, painted: false } };
     expect(await shadowsOfDraw()).toBe('none');
+    // Parchment houses cast the style's fixed shadow.
     appearance = resolved('parchment');
-    expect(await shadowsOfDraw()).toBeUndefined();
+    expect(await shadowsOfDraw()).toMatchObject({ kind: 'cast' });
     layer.dispose();
   });
   it('keeps replaying the shown look through a gesture while the new look waits for its tree brushes', async () => {

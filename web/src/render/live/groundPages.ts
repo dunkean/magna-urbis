@@ -99,11 +99,11 @@ export class GroundPages {
     return (this.lit[page] = target.handle);
   }
 
-  /** One more fine page and its free slots, if the ledger has room. */
-  addPage(): TargetFailure | undefined {
+  /** One more fine page and its free slots: if the ledger has room, or past its limit when `required`. */
+  addPage(priority: 'required' | 'optional' = 'optional'): TargetFailure | undefined {
     const page = this.textures.length,
       first = page * LAYERS,
-      refused = this.add(page, { owner: 'ground:page', priority: 'optional', width: TILE_SIDE, layers: 3 * LAYERS });
+      refused = this.add(page, { owner: 'ground:page', priority, width: TILE_SIDE, layers: 3 * LAYERS });
     if (refused) return refused;
     for (let slot = first + LAYERS - 1; slot >= first; slot--) this.free.push(slot);
     return undefined;

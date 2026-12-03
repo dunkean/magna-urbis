@@ -6,8 +6,10 @@ uniform uint uPaperSeed;
 // 0 no wood symbols, 1 plain marks, 2 scalloped marks (WoodDrawing::Scalloped). 0 without an occupation raster: Rust's
 // ForestField::occupation then answers its default (woods -1000) and the symbols never paint.
 uniform int uPaperSymbols;
-// Wood marks are invisible from this footprint on (symbols.rs: 1 - smooth(3.125, 4, fp)); the mark passes skip there.
-const float PAPER_MARK_FOOTPRINT = 4.0;
+// Plain wood marks keep a legible size at every zoom (paperMarks' density LOD) and stop only from this footprint on;
+// scalloped marks keep symbols.rs' true size and vanish from PAPER_SCALLOP_FOOTPRINT on. The mark passes skip there.
+const float PAPER_MARK_FOOTPRINT = 128.0;
+const float PAPER_SCALLOP_FOOTPRINT = 4.0;
 
 // sampling.rs mix_color (a + (b - a) * t per channel; GLSL mix may round differently).
 vec3 paperMix(vec3 a, vec3 b, float t) {

@@ -12,6 +12,7 @@
     "surface": {
       "styles": {
         "satellite": { "variant": "render-v2", "family": "physical", "recipe": { "kind": "physical" } },
+        "satellite-2": { "variant": "parchment-render", "family": "physical", "recipe": { "kind": "physical" } },
         "satellite/render3d": { "variant": "render3d", "family": "physical-looks", "recipe": { "kind": "physical", "appearance": { "kind": "multiscale" } } },
         "painted-map": { "variant": "painted-map", "family": "painted-map", "recipe": { "kind": "paintedMap" } },
         "parchment": { "variant": "parchment", "family": "paper", "recipe": { "kind": "paper" } },

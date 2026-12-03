@@ -11,7 +11,9 @@ import { roofSnowShare } from '../src/render/roofSnow';
 import { gpuContext } from '../src/render/gpu/context';
 import { groundBaker } from '../src/render/ground/baker';
 import { GroundStorageError } from '../src/render/ground/storage';
-import { PREWARM_FAMILY } from '../src/render/ground/registry';
+import { PREWARM_FAMILIES } from '../src/render/ground/registry';
+
+const PREWARM_FAMILY = PREWARM_FAMILIES[0];
 import { noteGenerationRun } from '../src/render/generationActivity';
 import { MaterialTiles } from '../src/v2/display/materialTiles';
 
@@ -341,7 +343,7 @@ describe('live material ground', () => {
     expect(rootBaked).toHaveBeenCalledTimes(2);
   });
 
-  it('charges coarse pages as required coverage and sheds only fine pages under pressure', () => {
+  it('charges coarse pages and the pages its view needs as required coverage, and sheds only the other fine pages under pressure', () => {
     const { frame, gl, layer, work } = fixture();
     // A tier above the pinned cover, with more visible tiles than one fine page holds.
     const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 8 }, worldToPixel: [8, 8, -2596, -2596], cssW: 3000, cssH: 3000, width: 3000, height: 3000 };
@@ -349,23 +351,25 @@ describe('live material ground', () => {
       pages = () => ledger.stats().owners['ground:page']?.count ?? 0;
     ledger.limit = 1;
     for (let i = 0; i < 4; i++) work(near);
-    expect(pages()).toBe(0);
+    const need = layer.stats!().viewPages;
+    expect(need).toBeGreaterThan(1);
+    expect(pages()).toBeGreaterThan(0);
+    expect(pages()).toBeLessThanOrEqual(need);
     expect(ledger.stats().owners['ground:cover'].count).toBe(2);
-    expect(layer.stats!().pressurePages).toBe(0);
     expect(layer.ready(near)).toBe(true);
     ledger.limit = 2 ** 40;
-    for (let i = 0; i < 4; i++) work(near);
+    for (let i = 0; i < 12; i++) work(near);
     expect(pages()).toBeGreaterThan(1);
-    // The draw shifts to retained pages before the previous coverage is released.
+    // Under pressure the pages past the view's need go, the draw shifting to retained pages first.
     ledger.limit = 1;
     layer.draw(near);
     for (let i = 0; i < 12; i++) {
       layer.work!(100, near);
       layer.draw(near);
     }
-    expect(pages()).toBe(0);
+    expect(pages()).toBeLessThanOrEqual(need);
     const owners = ledger.stats().owners;
-    expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:cover'].bytes);
+    expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:cover'].bytes + (owners['ground:page']?.bytes ?? 0));
   });
 
   it('pins a complete tier 3 on a small full-quality map and prepares both zoom-out rings after visible work', () => {
@@ -569,11 +573,11 @@ describe('live material ground', () => {
     }
   });
 
-  it('draws the rest tier during a gesture, bakes only the rounded tier, and fades detail in at rest', () => {
+  it('draws the rest tier during a zoom, bakes only the rounded tier, and fades detail in at rest; a pan bakes the view tier', () => {
     const { frame, layer, work } = fixture();
     const at = (cx: number, cy: number, scale: number, moving = false): LiveFrame => ({ ...frame, moving, view: { cx, cy, scale }, worldToPixel: [scale, scale, 300 - cx * scale, 300 - cy * scale] });
-    work(at(800, 800, 18));
-    // log2(18 / 0.5) = 5.17: the view draws tier 6 moving or not; a gesture bakes tier 5, which stands in as ancestors.
+    work(at(800, 800, 17));
+    // log2(18 / 0.5) = 5.17: the view draws tier 6 moving or not; a zoom bakes tier 5, which stands in as ancestors.
     const moving = at(200, 200, 18, true);
     layer.draw(moving);
     expect(layer.stats!().tier).toBe(6);
@@ -592,6 +596,11 @@ describe('live material ground', () => {
     expect(layer.stats!().fading).toBeGreaterThan(0);
     layer.draw({ ...at(200, 200, 18), now: now + 100 });
     expect(layer.stats!().fading).toBe(0);
+    // A pan at that scale bakes tier 6 at once: nothing refines when it stops.
+    work(at(500, 500, 18, true));
+    work(at(500, 500, 18));
+    layer.draw({ ...at(500, 500, 18), now: now + 200 });
+    expect(layer.stats!()).toMatchObject({ tier: 6, pending: 0, fading: 0 });
   });
 
   it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {

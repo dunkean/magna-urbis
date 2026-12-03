@@ -185,7 +185,8 @@ void main() {
     }
     vLocal = vec2(0.0); vLen = vAlong = 0.0; vHalf = vec2(0.0); vMeta = meta;
 #if VARIANT == 3
-    vMat = vec2(-1.0, 0.0);
+    // The street's own material in world metres, so that a junction's corner pieces carry the texture of its streets.
+    vMat = vec2(texelFetch(uMats, tableTexel(uMats, f), 0).r * 255.0 - 1.0, 0.0);
 #endif
     bool shown = visible && uStreetDetail == 1 && (uPass == 1 || (uEdgePx > 0.0 && (meta & 4096u) == 0u)) && ((meta & 65536u) == 0u || uTownStreet >= 3);
     gl_Position = shown ? vec4(vRoadWorld * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
@@ -252,7 +253,10 @@ uniform highp sampler2DArray uAlbedo;
 uniform float uExt[32];
 #endif
 uniform float uMpp, uDevPx, uFade, uCasingFeather, uStreetGrain;
-uniform int uPass, uBridgeDeck, uSingle, uRoadFeather, uTownStreet, uStreetDetail;
+uniform int uPass, uBridgeDeck, uRoadFeather, uTownStreet, uStreetDetail;
+// Union coverage of a street class (frame.ts): depth = uUnion.x + uUnion.y * the fragment's signed distance to its piece,
+// so each sample keeps the piece it lies deepest in. uUnion.y = 0: off.
+uniform vec2 uUnion;
 uniform float uTreads;
 uniform vec3 uRailInk;
 uniform highp sampler2DArray uRoadBeds;
@@ -282,11 +286,6 @@ void main() {
   }
   // A palette's street grain: a faint world-fixed mottle (about 1.2 m and 0.5 m) on the bed, zero-mean, as on its roofs.
   if (uPass == 1 && uStreetGrain > 0.0) color *= 1.0 + uStreetGrain * (vnoise(vRoadWorld * 0.8) + 0.6 * vnoise(vRoadWorld * 2.1) - 0.8);
-  if (joined) {
-    outColor = vec4(color, 1.0) * (vColor.a * uFade);
-    return;
-  }
-  float cover = 1.0;
   // Textured streets: the road layer of the street's role sampled in world metres (planks follow the street),
   // darkened toward the edge so the casing stays readable. Sampled outside any branch (derivatives).
 #if VARIANT == 3
@@ -297,6 +296,13 @@ void main() {
     if ((vMeta & 16u) == 0u && vMat.x >= 0.0) color = tex * (1.0 - 0.3 * smoothstep(0.8, 1.0, t / max(hw, 1e-3)));
   }
 #endif
+  if (joined) {
+    // A junction's corner piece lies inside the union: it keeps its samples.
+    gl_FragDepth = uUnion.y > 0.0 ? uUnion.x : gl_FragCoord.z;
+    outColor = vec4(color, 1.0) * (vColor.a * uFade);
+    return;
+  }
+  float cover = 1.0;
   // Stone bridge deck: light parapets, a dark kerb line inside them, a deck a
   // shade darker with transverse joints once they are at least 3 px apart.
   if (uBridgeDeck == 1 && uPass == 1 && (vMeta & 400u) == 272u) {
@@ -341,12 +347,12 @@ void main() {
   if (s < 0.0) d = (vMeta & 32u) != 0u ? max(t - hw, -s) : length(vec2(s, t)) - hw;
   else if (s > vLen) d = (vMeta & 64u) != 0u ? max(t - hw, s - vLen) : length(vec2(s - vLen, t)) - hw;
   else d = t - hw;
+  // The class's signed distance is the least over its pieces: the paint, soft edges and antialiasing below are those of
+  // the union, whichever pieces overlap (4096 device pixels either side of the edge).
+  gl_FragDepth = uUnion.y > 0.0 ? uUnion.x + uUnion.y * clamp(0.5 + d / (4096.0 * uDevPx), 0.0, 1.0) : gl_FragCoord.z;
   float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
   if (uPass == 0 && (uTownStreet == 2 || natural)) a *= 1.0 - smoothstep(-max(0.5 * uMpp, 0.25), 0.5 * uDevPx, d);
   if (uPass == 0 && uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
-  // Single coverage (translucent streets under a stencil): a fragment claims its samples
-  // whole, so overlapping segments of one class never blend twice; MSAA smooths the edge.
-  if (uSingle == 1) a = a < 0.5 ? 0.0 : 1.0;
   if (uRoadFeather == 1 && (vMeta & 272u) == 0u && hw > uMpp && !paved) {
     float loose = float((vMeta & 15u) >= 3u);
     float fringe = min(mix(1.6, 1.2, loose), hw * mix(0.26, 0.5, loose)) * smoothstep(1.0, 2.0, hw / uMpp);

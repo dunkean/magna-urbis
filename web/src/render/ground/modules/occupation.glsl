@@ -136,7 +136,7 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, world);
   float detailed = w[1] + w[4] + w[5];
   if (detail && detailed > 0.0 && w[7] + w[8] < 0.001) {
-    float share = holdingCoverage(detailed, edgeDistance(world), fp);
+    float share = holdingCoverage(world, edgeDistance(world), fp);
     float rest = 1.0 - detailed;
     float other = rest > 0.001 ? (1.0 - share) / rest : 0.0;
     hard *= other;

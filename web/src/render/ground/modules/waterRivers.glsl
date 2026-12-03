@@ -66,13 +66,8 @@ float riverAlpha(float radius, float distance, float fp) {
   return clamp(0.5 + (radius - distance) / fp, 0.0, 1.0);
 }
 
-float riverReach(float fp) {
-  return clamp(7.0, 1.5 * fp, 6.0 * fp);
-}
-
-float riverFit(float fp) {
-  return sm(4.0, 5.5, fp) * (1.0 - sm(8.0, 16.0, fp));
-}
+// Reach of a running channel's wet bank, in metres at every footprint: refinement only sharpens it.
+const float RIVER_REACH = 7.0;
 
 float riverHash(ivec2 c) {
   uvec2 v = uvec2(c);

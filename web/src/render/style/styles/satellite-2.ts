@@ -6,7 +6,6 @@ export const preset = {
   farTownSilhouette: true,
   label: ['Painted satellite', 'Satellite peint'],
   variants: ['parchment-render'],
-  contours: true,
   vegetation: 'procedural-canopy',
   roads: 'rendered',
   water: 'natural',

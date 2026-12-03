@@ -5,7 +5,7 @@
  * planes. Intermediates hold f32 bits (rgba32ui) so the finish resumes Rust's arithmetic exactly.
  */
 import { words, type GroundFamily, type GroundPass } from '../assemble';
-import { PAPER_MARK_FOOTPRINT, PAPER_PASS_MAINS, paperSymbolMode, type PaperRecipeJson } from '../modules/paper/paper';
+import { PAPER_MARK_FOOTPRINT, PAPER_PASS_MAINS, PAPER_SCALLOP_FOOTPRINT, paperSymbolMode, type PaperRecipeJson } from '../modules/paper/paper';
 import type { GroundBakeContext } from '../module';
 import { GROUND_MODULES } from '../moduleRegistry';
 
@@ -16,7 +16,7 @@ const GROUND = words('paper', 2);
 const marksOff =
   (mode: 1 | 2): GroundPass['skip'] =>
   (context, metres) =>
-    context.recipe.kind !== 'paper' || paperSymbolMode(context as GroundBakeContext<PaperRecipeJson>) !== mode || metres >= PAPER_MARK_FOOTPRINT;
+    context.recipe.kind !== 'paper' || paperSymbolMode(context as GroundBakeContext<PaperRecipeJson>) !== mode || metres >= (mode === 1 ? PAPER_MARK_FOOTPRINT : PAPER_SCALLOP_FOOTPRINT);
 
 export const PAPER_FAMILY: GroundFamily = {
   name: 'paper',

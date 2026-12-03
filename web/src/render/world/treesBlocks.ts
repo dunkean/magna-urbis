@@ -3,6 +3,7 @@
 import { buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../terrain3dTrees';
 import type { TreeBuildings } from './treesBuildings';
 import type { TreeSamples } from './treesContent';
+import type { TreeYards } from './paintedTrees3d';
 
 /** Side of a block of trees (m): a multiple of the builder's own block. About 600 trees in a dense stand. */
 import { TREE_VOLUME_BLOCK as TREES_BLOCK } from '../../../../rust/bridge/treeOwnership';
@@ -18,7 +19,7 @@ export interface TreeBlock {
 }
 
 /** The instances of the block (bx, by). One step per 24 m of the block. */
-export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings): Generator<void, TreeBlock> {
+export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, yards?: TreeYards): Generator<void, TreeBlock> {
   const minX = bx * TREES_BLOCK,
     minY = by * TREES_BLOCK;
   const water: number[] = [],
@@ -40,7 +41,7 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
   };
   // The Painted map stands its woods as atlas sprites on the painted ground's stamps.
   const painted = inputs.painted;
-  const trees = painted ? painted.block(observed, minX, minY, TREES_BLOCK) : yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREES_BLOCK, maxY: minY + TREES_BLOCK } });
+  const trees = painted ? painted.block(observed, minX, minY, TREES_BLOCK, yards) : yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREES_BLOCK, maxY: minY + TREES_BLOCK } });
   let count = 0;
   for (let i = 0; i < trees.length; i += TREE_STRIDE) {
     if (buildings && !buildings.keeps(trees[i], trees[i + 1], trees[i + 3])) continue;

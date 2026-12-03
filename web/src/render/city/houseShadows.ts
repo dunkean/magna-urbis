@@ -9,6 +9,7 @@ import { pieceVolumes, readMassing } from '../cityMassing';
 import { terrainLights } from '../terrainLighting';
 import type { ResolvedAppearance } from '../appearanceRecipe';
 import { castShadowTint } from './buildingLook';
+import { STYLE_SPECS } from '../style';
 import type { Box } from './model/contract';
 
 /** A low sun could otherwise send the shadow of a landmark across several unrelated blocks (metres). */
@@ -23,16 +24,22 @@ export interface HouseShadowLight {
 }
 
 /** How a look shades the ground beside its houses. `fixed`: the plan styles' massing shadows, swept from a fixed
- * north-west sun into the town meshes (cityMassing.ts). `solar`: the Satellite looks by day, every wall swept along the
- * scene sun on the GPU (live/houseShadows.ts). `none`: a Satellite look without a sun to cast them (night, lighting or
- * cast shadows switched off, a sun overhead) or without drawn houses; the fixed shadows must not come back there. */
-export type HouseShadowMode = { kind: 'fixed' } | { kind: 'solar'; light: HouseShadowLight } | { kind: 'none' };
+ * north-west sun into the town meshes (cityMassing.ts). `cast`: the style's own house shadows (PresetSpec.houseShadows),
+ * any style by day: the flat town lays its bodies, shifted south-east, once per sample in black at `opacity`, the
+ * volumes theirs (world/buildingsLayer.ts). `solar`: the Satellite looks by day, every wall swept along the scene sun on
+ * the GPU (live/houseShadows.ts). `none`: a Satellite look without a sun to cast them (night, lighting or cast shadows
+ * switched off, a sun overhead) or without drawn houses; the fixed shadows must not come back there. */
+export type HouseShadowMode = { kind: 'fixed' } | { kind: 'cast'; opacity: number; lengthScale: number } | { kind: 'solar'; light: HouseShadowLight } | { kind: 'none' };
 const FIXED: HouseShadowMode = { kind: 'fixed' },
   NONE: HouseShadowMode = { kind: 'none' };
 
 export function houseShadowMode(r: ResolvedAppearance): HouseShadowMode {
   const look = r.composition.recipe.ground.look;
-  if (look !== 'satellite' && look !== 'satellite-2') return FIXED;
+  if (look !== 'satellite' && look !== 'satellite-2') {
+    const cast = STYLE_SPECS[look].houseShadows;
+    if (!cast) return FIXED;
+    return r.composition.ambience === 'day' && !r.underdark && r.city.visible && r.composition.buildings.visible && r.city.diagnostic === 'none' ? { kind: 'cast', ...cast } : NONE;
+  }
   const lighting = r.ground.lighting;
   if (
     !lighting.enabled ||

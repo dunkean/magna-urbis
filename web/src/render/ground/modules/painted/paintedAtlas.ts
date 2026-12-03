@@ -208,7 +208,7 @@ function table(biome: Biome, setting: Setting, needle: boolean): Table {
 
 const GROUND_TINTS: Record<string, string> = { spruce: '#539667', birch: '#A0EB91' };
 const DECIDUOUS = new Set(['broadleaf-large', 'broadleaf-medium', 'birch', 'willow', 'fruit-orchard']);
-const FAMILY_NAMES = Object.keys(atlasJson.families).sort();
+export const FAMILY_NAMES = Object.keys(atlasJson.families).sort();
 export const FAMILY_ROW = BIOMES.length * SETTINGS.length * 2;
 export const familyId = (name: string): number => {
   const id = FAMILY_NAMES.indexOf(name);

@@ -24,7 +24,9 @@ export interface CityPaletteLook {
   roofWash?: number;
   roofRelief?: number;
   roofShadeFloor?: number;
-  roofPigments?: readonly [string, ...string[]];
+  /** Roofs painted from their culture's material colour (cityBuildingPalette.ts paintedRoof): its saturation raised by
+   * `saturation`, a share of `glaze` laid over it, each lot's value and hue varied within `jitter`. */
+  roofPaint?: Readonly<{ saturation: number; glaze: string; glazeShare: number; jitter: number }>;
   roofGrain?: number;
   roofInk?: Readonly<{ color: string; alpha: number; widthPx: number; innerWidthPx?: number; outerWidthPx?: number }>;
   buildingValue?: number;
@@ -63,7 +65,7 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     roofRelief: 0.85,
   },
   terrain: { ...DEFAULT, naturalMaterials: true, snowBreakup: 1, streetPalette: 'parchment' },
-  atlas: { ...DEFAULT, quarterColors: atlasTownQuarters, roofWash: 0.12 },
+  atlas: { ...DEFAULT, quarterColors: atlasTownQuarters, roofInk: paintedMap.roofInk },
   growth: { ...DEFAULT, roofWash: 0.06 },
   'painted-map': paintedMap,
 };

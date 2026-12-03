@@ -48,7 +48,9 @@ describe('ground family selection', () => {
       return recipe && gpuFamilyFor(recipe)?.name;
     };
     for (const variant of ['render-v2', 'render-v2-substrate', 'render-v2-moisture', 'render-v2-vegetation', 'render-v2-snow'] as const) expect(familyOf(variant), variant).toBe('physical');
-    for (const variant of ['render', 'render3d', 'render3d-brush', 'parchment-render'] as const) expect(familyOf(variant), variant).toBe('physical-looks');
+    for (const variant of ['render', 'render3d', 'render3d-brush'] as const) expect(familyOf(variant), variant).toBe('physical-looks');
+    // Painted satellite is Satellite washed with its paper when lit: same family, same tiles.
+    expect(familyOf('parchment-render')).toBe('physical');
   });
 
   it('gives every non-cavern Physical recipe the fast path refuses to physical-looks', () => {

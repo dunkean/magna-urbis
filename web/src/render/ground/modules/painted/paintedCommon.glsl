@@ -11,10 +11,13 @@ uniform vec4 uPaintBiomesA; // Flora cumulative biome edges 0..3
 uniform vec3 uPaintBiomesB; // edges 4..6
 uniform vec2 uPaintSeed; // u32 as two 16-bit halves
 uniform bool uPaintModelledTrees;
+uniform vec3 uPaintHerb; // the season's herb colour over its summer colour (climate.ts)
 uniform highp sampler2D uPaintedAtlas;
 uniform highp sampler2D uPaintedFlora;
 
 const float PAINT_SHADOW = 0.66;
+// Painted snow: a warm paper white, never blue.
+const vec3 PAINT_SNOW = vec3(0.925, 0.93, 0.915);
 const vec2 PAINT_SHADE_SIDE = vec2(0.6, 0.8) * 0.8; // SHADE_SIDE * SHADOW_REACH
 const int PAINT_FAMILY_ROW = 70;
 
@@ -41,19 +44,23 @@ float paintWash(vec2 p, uint seed) {
   return rmix(rmix(h00, h10, u.x), rmix(h01, h11, u.x), u.y);
 }
 
-// Painter::pigment
+// Painter::pigment, its lattice turned by an angle of its salt: unturned, the mottle, bloom and grain lattices all lined up
+// with the map axes and the wash read as a regular grid.
 float paintPigment(vec2 at, vec2 size, uint salt, float fp) {
   float fade = 1.0 - sm(0.22, 0.64, fp / min(size.x, size.y));
-  return fade == 0.0 ? 0.0 : paintWash(at / size, paintSeed() + salt) * fade;
+  if (fade == 0.0) return 0.0;
+  float turn = float((salt * 0x9e3779b9u) >> 24) * 0.0245437;
+  return paintWash(rot(at, vec2(cos(turn), sin(turn))) / size, paintSeed() + salt) * fade;
 }
 
 // The three ground pigment noises of a pixel (Painter::pigment at the mottle, bloom and grain scales; painted.params.ts).
-float paintMottle(vec2 at, float fp) {
-  return paintPigment(at, vec2(uPaintedPigment_mottleWavelength), uPaintedPigment_mottleSalt, fp);
-}
-
 float paintBloom(vec2 at, float fp) {
   return paintPigment(at, vec2(uPaintedPigment_bloomWavelength), uPaintedPigment_bloomSalt, fp);
+}
+
+// The mottle in coordinates warped by the bloom, so its patches meander instead of repeating as round blots.
+float paintMottle(vec2 at, float bloom, float fp) {
+  return paintPigment(at + vec2(0.7, -0.45) * (0.5 * uPaintedPigment_mottleWavelength * bloom), vec2(uPaintedPigment_mottleWavelength), uPaintedPigment_mottleSalt, fp);
 }
 
 float paintGrain(vec2 at, float fp) {
@@ -72,11 +79,14 @@ vec3 paintWaterWash(vec2 at, float distance, float shelf, float fp) {
   float pigment = pattern(at, uPaintedWash_pigmentWavelength * scale, fp, seed + uPaintedWash_pigmentSalt);
   float shallow = sm(0.0, shelf * 0.96, distance + 22.0 * scale * bloom);
   float deep = sm(shelf * 0.52, shelf * 4.1, distance + scale * (84.0 * broad + 23.0 * bloom));
-  vec3 wash = prmix(prmix(uPaintSeaShallow, uPaintSeaMiddle, shallow), uPaintSeaDeep, deep) + (0.039 * broad + 0.025 * bloom + (0.005 + 0.45 * uPaintShape.x) * pigment);
+  // Broad soft washes carry the variation; the fine pigment stays faint so open water reads calm, not speckled.
+  vec3 wash = prmix(prmix(uPaintSeaShallow, uPaintSeaMiddle, shallow), uPaintSeaDeep, deep) + (0.042 * broad + 0.02 * bloom + (0.003 + 0.25 * uPaintShape.x) * pigment);
   float aa = max(0.66 * fp, 0.5 * scale), stroke = sqrt(scale), ink = 0.0;
   for (int k = 0; k < 4 + uLoopZero; k++) {
-    float edge = k == 0 ? 4.0 * stroke : shelf * (k == 1 ? 0.24 : k == 2 ? 0.55 : 1.03);
-    float width = stroke * (k == 0 ? 1.8 : k == 1 ? 1.55 : k == 2 ? 1.4 : 1.25);
+    // The offshore lines wander with the washes and thin out in places, as a hand keeps them only roughly parallel.
+    float wander = float(k) * scale * (7.0 * broad + 3.5 * bloom);
+    float edge = (k == 0 ? 4.0 * stroke : shelf * (k == 1 ? 0.24 : k == 2 ? 0.55 : 1.03)) + wander;
+    float width = stroke * (k == 0 ? 1.8 : k == 1 ? 1.55 : k == 2 ? 1.4 : 1.25) * (k == 0 ? 1.0 : 0.75 + 0.5 * sm(-0.4, 0.4, bloom + 0.5 * broad));
     ink += (k == 0 ? 0.72 : k == 1 ? 0.52 : k == 2 ? 0.43 : 0.36) * paintLine(distance - edge, max(width, aa * 0.25), aa);
   }
   return prmix(wash, uPaintWaterLine, min(ink * uPaintRows.y, 1.0));

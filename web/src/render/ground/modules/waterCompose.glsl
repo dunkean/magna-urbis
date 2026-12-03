@@ -102,8 +102,6 @@ Material waterCompose(LandSite site, Material base, WaterFresh w, vec4 sheet, ve
         color = waterSediment(color, shallow, amount, world, fp, seed);
         if (j == 1) color += vec3(0.74, 0.91, 1.0) * 0.15 * f.foam * stream;
       }
-      // Recover the dark running ribbon where the texel mixes clear water, wet banks and the land light response.
-      color *= 1.0 - vec3(0.11, 0.08, 0.105) * f.fitRiver * stream;
     }
     m.albedo = color;
   }

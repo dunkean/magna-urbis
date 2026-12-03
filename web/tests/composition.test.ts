@@ -28,7 +28,7 @@ describe('render composition', () => {
     expect(c.effects.relief).toBe(false);
     expect(c.vegetation.look).toBe('none');
     expect(c.landuse).toMatchObject({ rural: 'off', urban: 'off' });
-    expect(c.buildings).toMatchObject({ visible: true, look: 'footprints' });
+    expect(c.buildings).toMatchObject({ visible: true, look: 'simple-volumes' });
     expect(resolve(c).city.layers.parcels).toBe(false);
     expect(c.annotations).toEqual({ legend: false, cartouche: false });
     expect(
@@ -62,7 +62,7 @@ describe('render composition', () => {
       const c = presetComposition(id);
       expect(() => validateComposition(c), id).not.toThrow();
       expect(groundVariants(c.ground.look)).toContain(c.ground.variant);
-      expect(!!c.buildings.edges, id).toBe(id === 'painted-map');
+      expect(!!c.buildings.edges, id).toBe(id === 'atlas' || id === 'painted-map');
     }
   });
   it.each(ROOF_MODES)('resolves the %s building detail from the browser in both views, low at Light quality', roof => {

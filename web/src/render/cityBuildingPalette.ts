@@ -30,6 +30,17 @@ function mapTint(c: PaletteRgb, palette: CityPalette): string {
   const wash = look.roofWash ?? 0;
   return hex(c.map((v, i) => v * (1 - wash) + [0.95, 0.92, 0.85][i] * wash) as PaletteRgb);
 }
+/** A painted map's roof: the culture's material colour (thatch straw, ichu grass, adobe ochre, terracotta, slate grey...)
+ * laid as paint, livelier and under a warm glaze, each lot its own mix of the pigment (value and a touch of hue): the
+ * town keeps its culture's roofscape instead of one fixed palette. */
+function paintedRoof(c: PaletteRgb, paint: NonNullable<ReturnType<typeof cityPaletteLook>['roofPaint']>, hash: number): string {
+  const grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11,
+    glaze = [1, 3, 5].map(i => parseInt(paint.glaze.slice(i, i + 2), 16) / 255),
+    value = 1 + paint.jitter * ((hash & 255) / 255 - 0.5),
+    hue = 0.3 * paint.jitter * (((hash >>> 8) & 255) / 255 - 0.5),
+    warm = [1 + hue, 1, 1 - hue];
+  return hex(c.map((v, i) => ((grey + (v - grey) * paint.saturation) * (1 - paint.glazeShare) + glaze[i] * paint.glazeShare) * value * warm[i]) as PaletteRgb);
+}
 export function planBuildingColors(b: CityBuilding, palette: CityPalette, cover = b.material?.cover ?? '', wall = b.material?.wall ?? '', tone = b.material?.tone ?? 0.5): { wall: string; roof: string } {
   const role = `${b.role ?? ''} ${b.family}${b.landmark || wall === 'stone' ? ' monument' : ''}`;
   const key = `${palette}|${cover}|${wall}|${tone}|${role}`;
@@ -39,8 +50,8 @@ export function planBuildingColors(b: CityBuilding, palette: CityPalette, cover 
   if (cached) return cached;
   const colors = buildingTint(b.material?.culture ?? b.building.culture?.culture ?? '', wall, cover, tone, role);
   const look = cityPaletteLook(palette);
-  const pigments = !b.landmark && look.roofPigments;
-  let roof = pigments ? pigments[buildingPaintHash(b.id) % pigments.length] : mapTint(colors.roof, palette);
+  const paint = !b.landmark && look.roofPaint;
+  let roof = paint ? paintedRoof(colors.roof, paint, buildingPaintHash(b.id)) : mapTint(colors.roof, palette);
   if (look.naturalMaterials && turfCover(cover, wall)) {
     const rgb = [1, 3, 5].map(i => parseInt(roof.slice(i, i + 2), 16) / 255) as Rgb01;
     roof = hex(turfRoof(rgb));

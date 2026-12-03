@@ -29,7 +29,8 @@ export const city = {
   buildingValue: value,
   roofRelief: 1.9,
   roofShadeFloor: -0.22,
-  roofPigments: ['#b86840', '#ca8857', '#aa6543', '#d39964', '#b77551', '#9c6246', '#c67c49', '#a96a49', '#ca8d64', '#975f45'],
+  // The culture's own covers (thatch, ichu, adobe, tile, slate...) as paint: livelier, under a warm light glaze.
+  roofPaint: { saturation: 1.2, glaze: '#ead9b4', glazeShare: 0.12, jitter: 0.16 },
   // The strongest authored grain: weaker, the cover's weathering vanishes at the owner's 2.4 px/m.
   roofGrain: 1,
   roofInk: { color: shade('#211c18'), alpha: 0.84, widthPx: 0.75, innerWidthPx: 0.66, outerWidthPx: 0.84 },

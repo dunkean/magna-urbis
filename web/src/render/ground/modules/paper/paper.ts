@@ -18,22 +18,27 @@ import scallops from './paperScallops.glsl?raw';
 import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
 import { PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
+import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushAtlas } from './paperBrushes';
 
 export type PaperRecipeJson = Extract<MaterialRecipe, { kind: 'paper' }>;
 type Context = GroundBakeContext<PaperRecipeJson>;
 
 export const PAPER_PASS_MAINS = { ground: groundPass, marks: marksPass, scallops: scallopsPass, finish: finishPass } as const;
 
-/** Wood marks are invisible from this footprint on (symbols.rs `1 - smooth(3.125, 4, fp)`); PAPER_MARK_FOOTPRINT in GLSL. */
-export const PAPER_MARK_FOOTPRINT = 4;
+/** Plain wood marks (density LOD) and scalloped marks (true size, symbols.rs `1 - smooth(3.125, 4, fp)`) are invisible from
+ * these footprints on; PAPER_MARK_FOOTPRINT and PAPER_SCALLOP_FOOTPRINT in GLSL. */
+export const PAPER_MARK_FOOTPRINT = 128;
+export const PAPER_SCALLOP_FOOTPRINT = 4;
 
 const f = Math.fround;
 
-/** 0 no symbols, 1 plain marks, 2 scalloped. Without an occupation raster Rust's ForestField::occupation answers woods
- * -1000, so neither wash nor marks ever paint. */
-export function paperSymbolMode(context: Context): 0 | 1 | 2 {
+/** 0 no symbols, 1 plain marks, 2 scalloped, 3 the wood wash without marks (the crown-free tile under the modelled trees,
+ * GroundBakeContext.modelledTrees). Without an occupation raster Rust's ForestField::occupation answers woods -1000, so
+ * neither wash nor marks ever paint. */
+export function paperSymbolMode(context: Context): 0 | 1 | 2 | 3 {
   const symbols = context.recipe.paper.symbols;
   if (!symbols || !context.source.occupation) return 0;
+  if (context.modelledTrees) return 3;
   return symbols.drawing === 'scalloped' ? 2 : 1;
 }
 
@@ -52,6 +57,48 @@ function heightRange(data: Float32Array): readonly [number, number] {
     ranges.set(data, range);
   }
   return range;
+}
+
+// The median land height reaches this point of the ramp (the lowland greens end around 0.2 on the atlas plate).
+const MEDIAN_AT = 0.3;
+const curves = new WeakMap<Float32Array, Map<string, number>>();
+
+/** The k of the ramp compression log(1 + k t) / log(1 + k) that puts the median land height (above `lo`) at MEDIAN_AT: one
+ * tall peak no longer flattens every lowland into the first stop. 0 when the median is already that high. */
+function hypsoCurve(data: Float32Array, lo: number, hi: number): number {
+  const key = `${lo}:${hi}`;
+  let byRange = curves.get(data);
+  const known = byRange?.get(key);
+  if (known !== undefined) return known;
+  const bins = new Uint32Array(1024),
+    span = Math.max(hi - lo, 1);
+  let land = 0;
+  for (const v of data) {
+    if (!(v > lo)) continue;
+    bins[Math.min(1023, Math.floor(((v - lo) / span) * 1024))]++;
+    land++;
+  }
+  let median = 1;
+  for (let i = 0, seen = 0; i < 1024 && land; i++) {
+    seen += bins[i];
+    if (seen * 2 >= land) {
+      median = (i + 0.5) / 1024;
+      break;
+    }
+  }
+  let k = 0;
+  if (median < MEDIAN_AT) {
+    let a = 1e-3,
+      b = 1e5;
+    for (let i = 0; i < 60; i++) {
+      k = Math.sqrt(a * b);
+      if (Math.log1p(k * median) / Math.log1p(k) < MEDIAN_AT) a = k;
+      else b = k;
+    }
+  }
+  if (!byRange) curves.set(data, (byRange = new Map()));
+  byRange.set(key, k);
+  return k;
 }
 
 const hatchOf = (recipe: PaperRecipeJson) => (recipe.paper.hatch && recipe.paper.hatch.amount > 0 ? recipe.paper.hatch : undefined);
@@ -91,11 +138,13 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
       at[i] = position;
       colors.splice(i * 3, 3, ...color);
     });
+    const range = paper.ramp.length && paper.heightRange ? paper.heightRange : heightRange(source.height.data);
     return {
       uPaperRampCount: paper.ramp.length,
       uPaperRampAt: at,
       uPaperRampColor: colors,
-      uPaperRange: paper.ramp.length && paper.heightRange ? paper.heightRange : heightRange(source.height.data),
+      uPaperRange: range,
+      uPaperCurve: paper.ramp.length && !paper.elevation ? hypsoCurve(source.height.data, Math.max(range[0], 0), range[1]) : 0,
       uPaperElevation: Number(paper.elevation),
       uPaperCoast: Number(!!source.coast && !paper.cavern),
       uPaperRelief: Number(paper.shade > 0 || !!hatch),
@@ -103,6 +152,8 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
       uPaperGrain: [paper.grain, Math.max(f(width / 1024), 0.4)],
       uPaperHatch: hatch ? [...hatch.ink, hatch.amount] : [0, 0, 0, 0],
       uPaperPeriod: Math.max(f(width / 250), 5),
+      uPaperWinter: paper.winter ? paper.winter.terms : [0, 0, 0, 0],
+      uPaperWinterInk: paper.winter ? [...paper.winter.ink, paper.winter.low] : [0, 0, 0, -1],
     };
   },
 };
@@ -110,7 +161,17 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
 // forest.rs PATCH_CDF
 const PATCH_CDF = [0.0, 0.0, 0.0001, 0.001, 0.0085, 0.0401, 0.1202, 0.2729, 0.5009, 0.7274, 0.8801, 0.9598, 0.9914, 0.999, 0.9999, 1.0, 1.0];
 
-export const paperMarks: GroundModule<PaperRecipeJson> = { name: 'paperMarks', glsl: PAPER_MARKS.declarations + marks, requires: ['paperWoods'], inputs: [], uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, ...PAPER_MARKS.uniforms(recipe.params) }) };
+// paperMarks.glsl uPaperBrushFamily order.
+const MARK_FAMILIES = (['broadleaf', 'conifer', 'dead', 'palm', 'shrub', 'clump'] as const).flatMap(name => [PAPER_BRUSH_FAMILIES[name].first, PAPER_BRUSH_FAMILIES[name].count]);
+
+export const paperMarks: GroundModule<PaperRecipeJson> = {
+  name: 'paperMarks',
+  glsl: PAPER_MARKS.declarations + marks,
+  requires: ['paperWoods'],
+  inputs: [],
+  uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: MARK_FAMILIES, uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),
+  textures: () => [paperBrushAtlas()],
+};
 
 // scalloped.rs field_hash (f64 value h / 2^32).
 function fieldHash(x: number, y: number, salt: number): number {

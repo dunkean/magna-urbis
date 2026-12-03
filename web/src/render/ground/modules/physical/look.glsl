@@ -1,9 +1,9 @@
 // variants/mod.rs Appearance of the Physical recipe as uniforms: one pass graph serves Satellite and its looks, and a look
-// change re-binds uniforms. Kind: 0 none (Satellite), 1 Diagnostic, 2 Neural, 3 Multiscale, 4 PaperWash.
+// change re-binds uniforms. Kind: 0 none (Satellite), 1 Diagnostic, 2 Neural, 3 Multiscale. Painted satellite is Satellite
+// washed with its paper at lighting time (materialLight.ts); only the cavern bakes a paper, in its own family.
 uniform int uPhysicalLookKind;
 uniform int uPhysicalLookChannel; // Diagnostic: 0 substrate, 1 moisture, 2 vegetation, 3 snow
 uniform int uPhysicalLookBrushes; // Multiscale forest brushes
-uniform vec4 uPhysicalLookPaper; // PaperWash paper rgb and grain
 
 // Neural and Multiscale replace the substrate and skip the occupation paint (land.rs variant_substrate).
 bool lookVariantSubstrate() {
@@ -15,10 +15,9 @@ bool lookWoodland() {
   return uLandForest.x > 0.0 && (uPhysicalLookKind == 2 || (uPhysicalLookKind == 3 && uPhysicalLookBrushes != 0));
 }
 
-// land.rs physical_canopy: Satellite, or the paper wash over Nordic and Tropical forest floors.
+// land.rs physical_canopy: Satellite.
 bool lookPhysicalCanopy() {
-  int z = zone();
-  return uLandForest.x > 0.0 && (uPhysicalLookKind == 0 || (uPhysicalLookKind == 4 && (z == 3 || z == 9)));
+  return uLandForest.x > 0.0 && uPhysicalLookKind == 0;
 }
 
 

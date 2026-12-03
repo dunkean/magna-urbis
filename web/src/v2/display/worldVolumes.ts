@@ -32,6 +32,7 @@ import { city3dStairs, stairColors, STAIR_RISER, STAIR_TREAD } from '../../rende
 import { moatMeshInputs, MOAT_WATER_DEFAULT, MOAT_WATER_MATERIAL, type MoatWaterPaint } from '../../render/city3dMoat';
 import { moatWaterColour, type MoatFill } from '../../render/moatModel';
 import { mixHex } from '../../render/cartography/geometry';
+import { hexToRgb } from '../../render/styles';
 import { stairStreetColor, type StairPaintOptions } from '../../render/city/streetLook';
 import { roadGroundKey } from '../../render/roadStyle';
 import { cityRegionalStreets } from '../../render/cityContract';
@@ -74,7 +75,7 @@ import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
-import { PaintedTreePlacement, type PaintedTreePalette } from '../../render/world/paintedTrees3d';
+import { PaintedTreePlacement, TreeYards, paintedTreePalette, paperTreePalette, type PaintedTreePalette, type PaintedTreeSource } from '../../render/world/paintedTrees3d';
 import { styleStack } from '../../render/style/spec';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
@@ -131,8 +132,15 @@ const treeMaterial = (resolved: ResolvedAppearance) => {
   if (resolved.underdark) return;
   const material = styleStack(resolved)?.material;
   if (material?.kind === 'paintedMap' && material.forest) return material;
+  if (material?.kind === 'paper' && material.symbols && !material.cavern) return material;
   if (material?.kind === 'physical' && material.forest.crowns && !material.diagnostic && !material.cavern) return material;
 };
+/** The Parchment draws its woods as symbols, not as the procedural canopy, so the display forest skips its field; its
+ * brushed trees stand on the same land cover as the Painted map's and ask for that field all the same. */
+const woodsLook = (resolved: ResolvedAppearance): ResolvedAppearance =>
+  resolved.composition.vegetation.procedural ? resolved : { ...resolved, composition: { ...resolved.composition, vegetation: { ...resolved.composition.vegetation, procedural: true } } };
+/** The Parchment's woods take the Painted map's crown spacing (painted-map.ts paint.crownSpacing). */
+const PAPER_CROWN_SPACING = 20;
 const volumeGround = (resolved: ResolvedAppearance): CityGround => (resolved.traits.ground3d || treeMaterial(resolved) ? ((GROUND_STYLES[resolved.styleId]?.townMaterial ?? resolved.styleId) as CityGround) : 'map');
 /** Whether the look of the map has modelled trees: the page offers the "3D trees" switch only then. */
 export function worldTreesAvailable(world: World | undefined, settings: V2Settings | undefined): boolean {
@@ -172,6 +180,8 @@ export class WorldVolumes {
   private treesOn = false;
   private night = false;
   private yardMeshes = false;
+  /** The towns' yard trees for the tree layer (composeTown). */
+  private yardTrees?: TreeYards;
   /** The ground shaped for the town digs its moats (composeTown: a town shown in volume, out of the Underdark, on a relief that is not flattened). */
   private moatCuts = false;
   private readonly yardReuse = new SeatedMeshes();
@@ -269,6 +279,7 @@ export class WorldVolumes {
       terrainSource: () => map.world?.terrain,
       // The town's footprints: no modelled tree stands on a building.
       buildings: () => this.display,
+      yardTrees: () => this.yardTrees,
       distance: () => this.distance,
       shown: () => {
         this.refreshTreeSource();
@@ -635,6 +646,10 @@ export class WorldVolumes {
       meshes!.grove = { canopy, geometry: yield* city3dCanopySteps(canopy, heightAt) };
     }
     const grove = buildingsOnly ? undefined : meshes!.grove?.geometry;
+    // The yard, court, park and square trees of a look that stamps them (the Painted map): the tree layer stands them in 3D.
+    const townTrees = buildingsOnly || !city ? undefined : cityPaletteLook(r.city.palette).townTrees;
+    const groves = townTrees ? yield* city!.yardTreeSteps(townTrees.yardScale) : undefined;
+    if (groves !== this.yardTrees?.groves) this.yardTrees = groves && new TreeYards(groves);
     yield;
     const ornaments = buildingsOnly ? [] : city3dUnderdarkOrnaments(underdarkOrnaments(layouts, source?.buildings), heightAt, display?.buildings);
     yield;
@@ -653,27 +668,34 @@ export class WorldVolumes {
     this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.distance = clampTreeDistance(r.city.treeDistance);
     const material = treeMaterial(resolved),
-      field = ground && !ground.underdark && material ? v2DisplayForest(world, this.map.settings!, resolved, this.forestReady) : undefined;
+      field = ground && !ground.underdark && material ? v2DisplayForest(world, this.map.settings!, woodsLook(resolved), this.forestReady) : undefined;
     if (!ground || !field || !(Number.isInteger(field.n) && field.n > 0 && Number.isFinite(field.width) && field.width > 0 && field.rgba instanceof Uint8Array && field.rgba.length === field.n ** 2 * 4)) {
       this.treeSource = undefined;
       this.paintedTreePalette = undefined;
       return;
     }
-    const painted = material?.kind === 'paintedMap' ? material : undefined;
+    const unit = (hex: string) => hexToRgb(hex).map(v => v / 255);
+    // The brushed trees: the Painted map's own, or its placement drawn with the parchment's engraved brushes.
+    const look: Omit<PaintedTreeSource, 'seed' | 'climate'> & { date: number } | undefined =
+      material?.kind === 'paintedMap'
+        ? { spacing: material.paint.crownSpacing, palette: paintedTreePalette(material.paint), atlas: 'painted', date: material.season.date, forest: material.forest, treeVolume: material.treeVolume }
+        : material?.kind === 'paper' && material.symbols
+          ? { spacing: PAPER_CROWN_SPACING, palette: paperTreePalette(unit(material.symbols.fill), unit(material.symbols.ink)), atlas: 'paper', date: material.symbols.season.date, forest: true }
+          : undefined;
     const next: TreeSource = {
       field,
       occupation: v2ForestOccupation(world, this.forestReady),
       seed: ground.seed >>> 0,
       climate: ground.climate,
       // The physical looks share the Satellite tree placement and seasonal shading.
-      renderV2: painted ? 0 : 1,
+      renderV2: look ? 0 : 1,
       zone: renderV2ZoneUniform(ground.climateZone),
       season: ground.v2Season ?? 0.5,
       crownSnow: ground.v2Calendar?.crownSnow,
       climateZone: ground.climateZone,
       calendar: ground.v2Calendar,
       water: this.waterAt(world),
-      painted: painted && new PaintedTreePlacement({ paint: painted.paint, seed: ground.seed >>> 0, climate: { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation, date: painted.season.date }, forest: painted.forest }),
+      painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate: { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation, date: look.date } }),
     };
     this.paintedTreePalette = next.painted?.palette;
     // Another style with the same trees keeps the inputs object: the trees layer keeps its blocks without checking them.

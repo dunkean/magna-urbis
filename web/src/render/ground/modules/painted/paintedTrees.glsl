@@ -67,12 +67,12 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
     if (k == 18) {
       clearing = place.clearing;
       pixel = vec3(place.open, place.woods, env.x);
-      if (uPaintModelledTrees) return pixel;
-      // paintTrees' conditions for laying woods stamps and hedges at this pixel.
+      // paintTrees' conditions for laying woods stamps and hedges at this pixel. Under modelled trees the woods stand in 3D,
+      // the hedges (which have no 3D form) stay flat.
       bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
       float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
       hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
-      woods = !open && sm(uPaintShape.w * 0.2, uPaintShape.w * 0.86, fp) < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
+      woods = !uPaintModelledTrees && !open && sm(uPaintShape.w * 0.2, uPaintShape.w * 0.86, fp) < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
     } else if (paintStampAllowed(hedge, h, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q)) bits |= 1u << k;
   }
   return pixel;
@@ -87,7 +87,7 @@ void paintLayerMix(inout vec4 layer, vec3 y, float t) {
 }
 
 // Painter::trees: the stand tint and canopy go into the material; the shadow and crowns into `layer` (rgb c, w k) and `bump`.
-void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float fp, float mottle, float edge, vec3 pixel, bool clearing, uint bits) {
+void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float fp, float mottle, float snow, float edge, vec3 pixel, bool clearing, uint bits) {
   layer = vec4(0.0, 0.0, 0.0, 1.0);
   bump = 0.0;
   bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
@@ -96,10 +96,11 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   if (open && !hedges) return;
   float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
   float coarse = sm(gap * 0.2, gap * 0.86, fp);
-  m.albedo = prmix(m.albedo, uPaintWood, cover * (0.25 + 0.55 * coarse));
+  // Snowed woods keep a grey wood tone between their white crowns.
+  m.albedo = prmix(m.albedo, prmix(uPaintWood, PAINT_SNOW * 0.78, 0.45 * snow), cover * (0.25 + 0.55 * coarse));
   m.canopy = cover * coarse * 0.75;
-  if (uPaintModelledTrees) return;
-  bool woods = !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
+  if (uPaintModelledTrees && !hedges) return;
+  bool woods = !uPaintModelledTrees && !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
   float north[6];
   vec4 texel[6];
@@ -139,7 +140,8 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     } else count++;
     north[slot] = root.y;
     texel[slot] = t;
-    leaf[slot] = paintLeafColor(brush, int((h >> 21) & 3u), env.y);
+    // Snow loads the crowns by the calendar's crown snow; the brush shade keeps the lit side whiter than the shaded one.
+    leaf[slot] = prmix(paintLeafColor(brush, int((h >> 21) & 3u), env.y), PAINT_SNOW, 0.75 * snow * uClimateWorld.x);
     bumps[slot] = radius * (0.9 + t.w) * t.w;
   }
   float detail = 1.0 - coarse;

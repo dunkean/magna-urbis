@@ -175,7 +175,8 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
   return {
     recipe,
     heightEncoding: { min: Math.fround(min), span: Math.fround(Math.max(0, t.globalMaxHeight) + Math.max(64, roof) - min) },
-    waterGeometryKey: water ? JSON.stringify([r.ground.style, water.lakes, water.oxbows, water.width, effective.hydrology?.riverMode, drawnWaterKey(season), moats]) : '',
+    // Not the ground style: material river paths do not depend on it, and Satellite and painted satellite share their tiles.
+    waterGeometryKey: water ? JSON.stringify([water.lakes, water.oxbows, water.width, effective.hydrology?.riverMode, drawnWaterKey(season), moats]) : '',
     riverRegime: !!t.water,
     cartographicRivers: water?.width === 'cartographic',
     rivers,

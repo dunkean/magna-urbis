@@ -13,7 +13,10 @@ export const preset = {
   variants: ['minimal'],
   contours: true,
   relief: false,
-  building: 'footprints',
+  building: 'simple-volumes',
+  buildingDetail: 'minimal',
+  houseShadows: { opacity: 0.32, lengthScale: 1 },
+  simpleRivers: true,
   text: { look: 'sans' },
   textGroups: ['places'],
   blocks: true,
@@ -54,7 +57,7 @@ const palette = derivePalette(parchment, 'minimal', 'Minimal', {
   roadFill: '#ffffff',
   roadEdge: '#cfc8bb',
   trackFill: '#c9c1b3',
-  urban: { street: '#ffffff', streetEdge: '#cfc8bb', yard: '#eee6d8', mass: '#cdb99b', massEdge: '#725c47', landmark: '#b28755', landmarkEdge: '#624b35', wall: '#6f655b', wallFill: '#6f655b', shadow: null, lit: null },
+  urban: { street: '#ffffff', streetEdge: '#cfc8bb', yard: '#eee6d8', mass: '#ffffff', massEdge: '#000000', landmark: '#ffffff', landmarkEdge: '#000000', wall: '#6f655b', wallFill: '#6f655b', shadow: { color: '#000000', alpha: 0.32, dx: 1.9, dy: 2.3, hatch: false }, lit: null },
   lab: { town: '#4a443d', halo: '#f4f1ea', water: '#4a443d', wood: '#4a443d' },
 });
 

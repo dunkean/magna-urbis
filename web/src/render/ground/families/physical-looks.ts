@@ -1,6 +1,6 @@
 /**
  * Every non-cavern Physical recipe the fast path (physical.ts) does not take: the land-finish looks (Neural Earth `render`,
- * Multiscale `render3d` and `render3d-brush`, PaperWash `parchment-render`), the authored water looks, screen-width rivers.
+ * Multiscale `render3d` and `render3d-brush`), the authored water looks, screen-width rivers.
  * The Physical graph with all its variant hooks on: the land finish (a pass-through for no or a diagnostic appearance),
  * the water look stage (skipped without an authored look) and the brushed crowns (their brushes uniform is off unless the
  * recipe asks for them).

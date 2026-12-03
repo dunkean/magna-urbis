@@ -108,6 +108,10 @@ export class GroundBaker {
   private disposed = false;
   private binding: object = {};
   private prepared?: { context: AnyGroundBakeContext; view: AnyGroundBakeContext; programs: FamilyPrograms };
+  /** The crown-free bake of the prepared revision (`modelledTrees`): only the module uniforms that differ, set over the
+   * prepared ones per draw, so both crown modes bake from one preparation. A second preparation re-uploaded the inputs
+   * and lost a slice whenever a frame's tiles mixed the two modes. */
+  private crownFree?: { source: AnyGroundBakeContext; base: object; view: AnyGroundBakeContext; binding: object; values: Record<string, GroundUniformValue> };
   private submitted = 0;
   private readonly boundTextures: (WebGLTexture | null | undefined)[] = [];
   private nextReclaim = 0;
@@ -282,7 +286,10 @@ export class GroundBaker {
     this.boundTextures.length = 0;
   }
 
-  bake(context: AnyGroundBakeContext, family: GroundFamily, target: BakeTarget, address: BakeAddress): void {
+  /** `crownFree`: the tile for the modelled trees, without flat crowns (GroundBakeContext.modelledTrees). `visible`: the
+   * view shows this tile, so its scratch is charged past the ledger's limit like the root's (the view's own pages may
+   * fill the ledger, gpu/allocation.ts). */
+  bake(context: AnyGroundBakeContext, family: GroundFamily, target: BakeTarget, address: BakeAddress, crownFree = false, visible = false): void {
     const ready = this.prepared;
     if (this.lost || ready?.context !== context || ready.programs.family !== family) throw new GpuStageError('bake', 'bake:tile', `Ground family '${family.name}' is not prepared`, this.generation);
     const { programs, view } = ready;
@@ -291,7 +298,8 @@ export class GroundBaker {
     const metres = Math.fround(context.source.height.width / (2 ** level * pixels));
     const pixel = [x * pixels - gutter, y * pixels - gutter] as const;
     const root = level === 0 && pixels === MATERIAL_ROOT_PIXELS;
-    const plan = this.tilePlan(programs, view, metres, side, root);
+    const variant = crownFree ? this.crownFreeVariant(programs, view) : undefined;
+    const plan = this.tilePlan(programs, variant?.view ?? view, metres, side, root || visible);
     const sample = this.timer.beginTile(family.name, { level, x, y });
     const world = this.worlds.get(programs.worldLayout);
     let complete = false;
@@ -300,12 +308,22 @@ export class GroundBaker {
       for (const { program, frame, reads } of plan.draws) {
         if (frame) this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, frame);
         else this.targets.bindPage(target.page, target.layer, target.stride);
-        this.draw(program, metres, pixel, reads, world);
+        this.draw(program, metres, pixel, reads, world, false, variant);
       }
       complete = true;
     } finally {
       this.timer.endTile(sample, complete);
     }
+  }
+
+  private crownFreeVariant(programs: FamilyPrograms, view: AnyGroundBakeContext): NonNullable<GroundBaker['crownFree']> {
+    const held = this.crownFree;
+    if (held?.source === view && held.base === this.binding) return held;
+    const variant = { ...view, modelledTrees: true },
+      prepared = this.inputs.uniforms(),
+      values: Record<string, GroundUniformValue> = {};
+    for (const module of programs.modules) for (const [name, value] of Object.entries(module.uniforms(variant))) if (JSON.stringify(value) !== JSON.stringify(prepared[name])) values[name] = value;
+    return (this.crownFree = { source: view, base: this.binding, view: variant, binding: {}, values });
   }
 
   private tilePlan(programs: FamilyPrograms, context: AnyGroundBakeContext, metres: number, side: number, required: boolean): TilePlan {
@@ -366,7 +384,7 @@ export class GroundBaker {
     gl.bindVertexArray(null);
   }
 
-  private draw(entry: PassProgram, metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world?: WorldFields, warm = false): void {
+  private draw(entry: PassProgram, metres: number, pixel: readonly [number, number], reads: ReadonlyMap<string, WebGLTexture>, world?: WorldFields, warm = false, variant?: GroundBaker['crownFree']): void {
     const gl = this.gl;
     const { pass, linked, samplers } = entry;
     gl.useProgram(linked.handle);
@@ -374,12 +392,14 @@ export class GroundBaker {
       for (const { unit, location } of samplers!) gl.uniform1i(location, unit);
       linked.samplers = samplers;
     }
-    if (warm || linked.bound !== this.binding) {
+    const binding = variant?.binding ?? this.binding;
+    if (warm || linked.bound !== binding) {
       if (!warm) {
         for (const [name, value] of Object.entries(this.inputs.uniforms())) setGroundUniform(gl, linked, name, value);
         if (world) for (const [name, value] of Object.entries(world.uniforms)) setGroundUniform(gl, linked, name, value);
+        if (variant) for (const [name, value] of Object.entries(variant.values)) setGroundUniform(gl, linked, name, value);
       }
-      linked.bound = warm ? undefined : this.binding;
+      linked.bound = warm ? undefined : binding;
     }
     const metresAt = linked.uniforms.get('uBakeMetres');
     if (metresAt) gl.uniform1f(metresAt.location, metres);

@@ -68,6 +68,8 @@ export interface LandPainters {
   readonly luOn: boolean;
   readonly fillLand: (name: string, kind: keyof Palette['land']) => void;
   readonly fillLandSteps: (name: string, kind: keyof Palette['land'], ink?: CartographyContext['ink']) => Generator<void>;
+  /** Paints the fringe washes fillLandSteps held back, once for all the classes that asked for them. */
+  readonly flushWashes: () => void;
   readonly multiply: (on: boolean) => void;
 }
 

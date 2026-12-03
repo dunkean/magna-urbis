@@ -35,6 +35,8 @@ interface ContourChunk {
   d: string;
   path?: Path2D;
   recorded?: Path2D;
+  /** Decimated recordings by vertex spacing: the full-detail list reuses the far levels' uploaded geometry. */
+  spaced?: Map<number, Path2D>;
 }
 type ContourSet = { thin: string; index: string };
 /** The chunks of each set, kept as long as its cached strings. */
@@ -160,11 +162,18 @@ function contourChunks(set: ContourSet, kind: 'thin' | 'index', size: number): C
   flush(d.length);
   return (held[kind] = [...squares.values()].map(({ parts, ...box }) => ({ ...box, d: parts.join('') })));
 }
+const spacedPath = (chunk: ContourChunk, spacing: number): Path2D => {
+  let path = (chunk.spaced ??= new Map()).get(spacing);
+  if (!path) chunk.spaced.set(spacing, (path = recordedContourPath(chunk.d, spacing)));
+  return path;
+};
 const chunkPath = (chunk: ContourChunk, recording: boolean): Path2D => {
   if (recording) return (chunk.recorded ??= recordedContourPath(chunk.d));
   return (chunk.path ??= new Path2D(chunk.d));
 };
 
+/** The view scale (CSS px per metre) from which survey contours prepare their full-detail level, ahead of its 0.3 start. */
+const SURVEY_DETAIL_SOON = 0.2;
 type ContourLevel = { paths: ContourSet; min: number; max: number; spacing?: number };
 
 function recordContourInk(levels: readonly ContourLevel[], size: number, topographic: boolean) {
@@ -179,7 +188,7 @@ function recordContourInk(levels: readonly ContourLevel[], size: number, topogra
       ctx.globalAlpha = kind === 'thin' ? CONTOUR_THIN_OPACITY : 1;
       const widthAt = (scale: number): number => (scale >= min && scale < max ? contourWidths(width, scale, topographic)[kind] * scale : 0);
       ctx.strokePaths(
-        contourChunks(paths, kind, size).map(chunk => (spacing ? recordedContourPath(chunk.d, spacing) : chunkPath(chunk, true))),
+        contourChunks(paths, kind, size).map(chunk => (spacing ? spacedPath(chunk, spacing) : chunkPath(chunk, true))),
         widthAt,
       );
     }
@@ -192,8 +201,10 @@ export class ContourInk implements Contours {
   private contourWaiters = new Map<TerrainData, Set<() => void>>();
   private liveInks = new Map<WebGL2RenderingContext, OverlayInk>();
   private landform?: { revision: number; settings: MapState['settings']; size: number; look: { landform: string } | undefined };
-  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource; tint?: ContourTint; thin?: number; index?: number };
+  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { contours: number; source?: ContourInkSource; tint?: ContourTint; thin?: number; index?: number; coarse?: boolean };
   private liveLists = new WeakMap<ContourSet, ReturnType<typeof recordContourInk>>();
+  /** Survey sets whose full-detail level a near view asked for: from then on their list carries it. */
+  private fullLists = new WeakMap<ContourSet, ReturnType<typeof recordContourInk>>();
   private platePaint?: { resolved: MapState['resolved']; tint: ContourTint };
 
   createLiveInk(gl: WebGL2RenderingContext): OverlayInk | undefined {
@@ -201,7 +212,7 @@ export class ContourInk implements Contours {
     if (!ink) {
       ink = createContourInk(
         gl,
-        () => this.liveSource(),
+        scale => this.liveSource(scale),
         () => this.map.invalidate(),
       );
       if (ink) this.liveInks.set(gl, ink);
@@ -212,10 +223,11 @@ export class ContourInk implements Contours {
     this.liveInks.get(gl)?.dispose();
     this.liveInks.delete(gl);
   }
-  private liveSource(): ContourInkSource | null | undefined {
+  private liveSource(scale: number): ContourInkSource | null | undefined {
     const previous = this.liveAppearance;
     if (
       previous &&
+      !(previous.coarse && scale >= SURVEY_DETAIL_SOON) &&
       previous.townContent === this.map.townContent &&
       previous.contours === this.revision &&
       previous.native === this.map.native &&
@@ -243,7 +255,11 @@ export class ContourInk implements Contours {
     }
     const pal = terrainStyle(r.ground.style, r.palette.colors).palette;
     const paths = sets[0];
-    let ink = this.liveLists.get(paths);
+    // Large survey maps upload the full-detail level only once a view nears its scale; until it is ready the
+    // 2 m-spaced level keeps drawing (the overlay ink shows its last list until the next one is prepared).
+    const full = topographic && (this.fullLists.has(paths) || scale >= SURVEY_DETAIL_SOON),
+      lists = full ? this.fullLists : this.liveLists;
+    let ink = lists.get(paths);
     if (!ink) {
       const levels: ContourLevel[] = !fixed
         ? [
@@ -252,14 +268,20 @@ export class ContourInk implements Contours {
             { paths: sets[2], min: 0.5, max: Infinity },
           ]
         : topographic
-          ? [
-              { paths, min: 0, max: 0.3, spacing: 1.5 },
-              { paths, min: 0.3, max: 0.9, spacing: 0.5 },
-              { paths, min: 0.9, max: Infinity },
+          ? // Survey contours are dense: a far level keeps about one vertex per 0.6 px of its finest scale, so the map-wide
+            // view neither uploads nor strokes every survey vertex (each level is retained geometry of its own).
+            [
+              { paths, min: 0, max: 0.075, spacing: 8 },
+              ...(full
+                ? [
+                    { paths, min: 0.075, max: 0.3, spacing: 2 },
+                    { paths, min: 0.3, max: Infinity },
+                  ]
+                : [{ paths, min: 0.075, max: Infinity, spacing: 2 }]),
             ]
           : [{ paths, min: 0, max: Infinity }];
       ink = recordContourInk(levels, terrain.width, topographic);
-      this.liveLists.set(paths, ink);
+      lists.set(paths, ink);
     }
     const binding = ink,
       tint = this.tint(pal, mode.opacity),
@@ -276,7 +298,7 @@ export class ContourInk implements Contours {
               binding.width.contourIndexW = index;
             },
           };
-    this.liveAppearance = { ...appearance, source, tint, thin, index };
+    this.liveAppearance = { ...appearance, source, tint, thin, index, coarse: topographic && !full };
     return source;
   }
   private tint(palette: Parameters<typeof contourTint>[0], opacity: number): ContourTint {
@@ -288,6 +310,7 @@ export class ContourInk implements Contours {
     this.liveInks.clear();
     this.liveAppearance = undefined;
     this.liveLists = new WeakMap();
+    this.fullLists = new WeakMap();
   }
 
   constructor(private readonly map: MapState) {}

@@ -10,6 +10,8 @@ const BUILD_CHUNK = 8;
 /** GPU bytes retained by building levels; levels used by the last draw cannot be evicted. */
 const BUDGET_BYTES = 96 * 1024 * 1024;
 const CELLS = BLOCK_CELLS * BLOCK_CELLS;
+/** Unfinished jobs kept for a block that left the view (a pan sweeping past): its next visit resumes them. */
+const SUSPENDED_JOBS = 8;
 /** GroundShape shares unchanged tiles by identity. A missing tile is natural ground; false marks a job
  * which sampled two revisions of one tile in different work slices. */
 type GroundTiles = Map<number, Float32Array | undefined> | false;
@@ -70,6 +72,9 @@ interface BuildingJob {
   indexBytes: 0 | 2 | 4;
   buffer?: WebGLBuffer;
   indexBuffer?: WebGLBuffer;
+  /** The inputs its parts were meshed with: a resumed job continues only with the same ones. */
+  paint?: BuildingPaint;
+  seat?: BuildingSeat;
 }
 export class BuildingBlockCache {
   slots: BuildingSlot[] = [];
@@ -81,6 +86,9 @@ export class BuildingBlockCache {
   private buildingMs = 0.25;
   /** Parts never straddle a cell. A finished mesh is uploaded part by part to bound dense levels' work slices. */
   private pending: BuildingJob | undefined;
+  /** Jobs set aside when their block left the view before its level was built, newest last. A 2D pan that crossed a
+   * block used to throw its meshed parts away and mesh the whole block again on the way back. */
+  private suspended: BuildingJob[] = [];
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly budgetBytes: () => number | undefined,
@@ -104,13 +112,15 @@ export class BuildingBlockCache {
     if (!tiles.has(key)) tiles.set(key, tile);
     else if (tiles.get(key) !== tile) job.groundTiles = false;
   };
-  private sameGround(level: BuildingLevel): boolean {
-    if (level.groundTiles === false) return false;
+  private sameGround({ groundTiles }: { groundTiles?: GroundTiles }): boolean {
+    if (groundTiles === false) return false;
     const shape = this.terrain?.shape;
-    if (level.groundTiles) for (const [key, tile] of level.groundTiles) if (shape?.ground[shape.index[key]] !== tile) return false;
+    if (groundTiles) for (const [key, tile] of groundTiles) if (shape?.ground[shape.index[key]] !== tile) return false;
     return true;
   }
   setBlocks(blocks: BuildingBlock[]): void {
+    for (const job of this.suspended) this.releaseJob(job);
+    this.suspended.length = 0;
     this.overviewCursor = 0;
     this.blocks = blocks;
     this.slots = blocks.map(block => ({ block, levels: new Array<BuildingLevel | undefined>(block.levels).fill(undefined), need: 0, depth: Infinity, seen: -1, yardLevel: 0 }));
@@ -159,15 +169,30 @@ export class BuildingBlockCache {
     this.cancelPending();
   }
   cancelPending(): void {
-    if (this.pending?.buffer) this.gl.deleteBuffer(this.pending.buffer);
-    if (this.pending?.indexBuffer) this.gl.deleteBuffer(this.pending.indexBuffer);
+    if (this.pending) this.releaseJob(this.pending);
     this.pending = undefined;
+    for (const job of this.suspended) this.releaseJob(job);
+    this.suspended.length = 0;
+  }
+  private releaseJob(job: BuildingJob): void {
+    if (job.buffer) this.gl.deleteBuffer(job.buffer);
+    if (job.indexBuffer) this.gl.deleteBuffer(job.indexBuffer);
+  }
+  /** The job of the block at this level set aside earlier, if its inputs and ground still hold. */
+  private resumed(slot: BuildingSlot, level: number, paint: BuildingPaint, seat: BuildingSeat): BuildingJob | undefined {
+    const i = this.suspended.findIndex(job => job.slot === slot && job.level === level);
+    if (i < 0) return undefined;
+    const [job] = this.suspended.splice(i, 1);
+    if (job.paint === paint && job.seat === seat && this.sameGround(job)) return job;
+    this.releaseJob(job);
+    return undefined;
   }
   contextLost(): void {
     for (const slot of this.slots) slot.levels.fill(undefined);
     this.bytes = 0;
     this.overviewCursor = 0;
     this.pending = undefined;
+    this.suspended.length = 0;
   }
   private readonly startJob = (slot: BuildingSlot, level: number): BuildingJob => ({
     slot,
@@ -311,7 +336,11 @@ export class BuildingBlockCache {
 
   work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void, prepareOverview = true): boolean {
     const active = this.pending;
-    if (!prepareOverview && active && (active.slot.seen !== tick || !(active.slot.need & (1 << active.level)))) this.cancelPending();
+    if (!prepareOverview && active && (active.slot.seen !== tick || !(active.slot.need & (1 << active.level)))) {
+      this.pending = undefined;
+      this.suspended.push(active);
+      if (this.suspended.length > SUSPENDED_JOBS) this.releaseJob(this.suspended.shift()!);
+    }
     let built = false;
     // Visibility and demand are fixed for this work slice. Once all requested levels are ready, the remaining jobs
     // are background overviews in slot order.
@@ -336,8 +365,9 @@ export class BuildingBlockCache {
           requestsComplete = !next;
         }
         if (next) {
-          this.pending = this.startJob(next, level);
-          countWork('volumes.blockLevel');
+          const held = this.resumed(next, level, paint, seat);
+          this.pending = held ?? this.startJob(next, level);
+          countWork(held ? 'volumes.blockLevelResumed' : 'volumes.blockLevel');
         } else if (prepareOverview && !this.spilled) {
           // Not once the budget has spilled: an overview built then evicts another, which is bare again, without end.
           while (this.overviewCursor < this.slots.length && this.slots[this.overviewCursor].levels.some(Boolean)) this.overviewCursor++;
@@ -346,8 +376,10 @@ export class BuildingBlockCache {
         }
         if (!this.pending) break;
       }
-      const job = this.pending!,
-        cells = job.slot.block.cells,
+      const job = this.pending!;
+      job.paint ??= paint;
+      job.seat ??= seat;
+      const cells = job.slot.block.cells,
         count = job.slot.block.buildings.length;
       while (job.next < count) {
         while (job.cell < CELLS && job.next >= cells[job.cell + 1]) job.cellFirst[++job.cell] = job.vertices;

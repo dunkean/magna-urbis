@@ -188,13 +188,16 @@ float mLakeLand(vec2 world) {
   return bilinearMix(float(texelFetch(uLakeCoverage, c.xy, 0).r) / 255.0, float(texelFetch(uLakeCoverage, c.zy, 0).r) / 255.0, float(texelFetch(uLakeCoverage, c.xw, 0).r) / 255.0, float(texelFetch(uLakeCoverage, c.zw, 0).r) / 255.0, f);
 }
 
-// WaterGrid::nearest, zero outside like unwrap_or_default; bytes / 255.
-vec4 mLakePaint(vec2 world) {
+// Painted inland water, zero outside. The coverage is the box-filtered lake outline, so its bilinear 0.5 level is the shore
+// to a fraction of a cell; the alpha is that level antialiased over the pixel footprint. Read nearest, every grid cell drew a
+// square step along the shore at close zoom.
+vec4 mLakePaint(vec2 world, float footprint) {
   int n = textureSize(uLakeCoverage, 0).x;
-  vec2 p = (world - uLakeCoverageRect.xy) / (uLakeCoverageRect.z / float(n));
+  float cell = uLakeCoverageRect.z / float(n);
+  vec2 p = (world - uLakeCoverageRect.xy) / cell;
   if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(float(n))))) return vec4(0.0);
-  float a = float(texelFetch(uLakeCoverage, ivec2(p), 0).r);
-  return vec4(0.0, floor(a * 0.30 + 0.5), floor(a * 0.36 + 0.5), a) / 255.0;
+  float a = clamp((mLakeLand(world) - 0.5) * cell / max(footprint, 1e-3) + 0.5, 0.0, 1.0);
+  return vec4(0.0, 0.30 * a, 0.36 * a, a);
 }
 
 // @input bytes

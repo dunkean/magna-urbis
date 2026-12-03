@@ -4,21 +4,14 @@ import { resolveStyle } from '../src/render/style/resolve';
 import { presetComposition } from '../src/render/composition';
 import { city3dPlanOptions } from '../src/render/cityDrawOptions';
 import { planFrame, footprintOps, blockOps, parcelOps } from '../src/render/city/look';
-import { ContourInk } from '../src/v2/display/contours';
 
 describe('Atlas display', () => {
-  it('keeps the first terrain colours without requesting contour paths, including retained recipes', () => {
+  it('shows contour lines by default in 2D, 3D and exports', () => {
     const composition = presetComposition('atlas');
-    expect(composition.ground.contours).toBe(false);
-    composition.ground.contours = true;
+    expect(composition.ground.contours).toBe(true);
     for (const target of ['view2d', 'view3d', 'export'] as const) {
       const appearance = resolveStyle({ style: 'atlas', composition, contours: true }, { mapStyle: 'atlas', contours: true }, { nativeCities: true }, target);
-      expect(appearance.ground.contours).toBe(false);
-      const map = { resolved: appearance, native: {}, world: {}, exportLayers: {} };
-      const contours = new ContourInk(map as never);
-      expect(contours.contourLook()).toBeUndefined();
-      expect(contours.paintContours({} as never, { minX: 0, minY: 0, maxX: 100, maxY: 100 }, 1)).toBe(false);
-      contours.dispose();
+      expect(appearance.ground.contours).toBe(true);
     }
   });
 

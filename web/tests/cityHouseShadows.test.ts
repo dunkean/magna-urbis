@@ -25,5 +25,5 @@ it('casts the Satellite house shadows away from the scene sun, longer as the sun
   // A Satellite look without a sun casts nothing, not the fixed shadows of the plan styles.
   expect(houseShadowMode({ ...satellite, composition: { ...satellite.composition, ambience: 'night' } })).toEqual({ kind: 'none' });
   expect(houseShadowMode({ ...satellite, city: { ...satellite.city, painted: false } })).toEqual({ kind: 'none' });
-  expect(houseShadowMode(look('parchment'))).toEqual({ kind: 'fixed' });
+  expect(houseShadowMode(look('parchment'))).toMatchObject({ kind: 'cast' });
 });

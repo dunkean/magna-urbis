@@ -20,8 +20,8 @@ export const preset = {
 /** Sea ice belongs to the water recipe. These controls affect the land planes. */
 export const SURFACE_CALENDAR_FIELDS = SEASON_CALENDAR_FIELDS.filter(({ key }) => !key.startsWith('seaIce'));
 
-export function prepareSatelliteTerrain(style: Extract<StyleMaterialRecipe, { kind: 'physical' }>, world: Extract<MaterialWorldInputs, { kind: 'physical' }>): NonNullable<Extract<MaterialRecipe, { kind: 'physical' }>['terrain']> | undefined {
-  if (style.cavern) return { kind: 'cavern', ...(world.cave ?? UNDERDARK_CAVERN_DEFAULTS) };
+export function prepareSatelliteTerrain(style: Extract<StyleMaterialRecipe, { kind: 'physical' | 'paintedMap' }>, world: Extract<MaterialWorldInputs, { kind: 'physical' }>): NonNullable<Extract<MaterialRecipe, { kind: 'physical' }>['terrain']> | undefined {
+  if (style.kind === 'physical' && style.cavern) return { kind: 'cavern', ...(world.cave ?? UNDERDARK_CAVERN_DEFAULTS) };
   const { zone } = world.climate;
   const calendar = Object.fromEntries(
     SURFACE_CALENDAR_FIELDS.flatMap(({ key, min, max }) => {

@@ -330,6 +330,20 @@ export interface MaterialGroundTiles {
   milestone?(event: RenderMilestone): void;
 }
 
+/** Where the modelled trees stand drawn at the last planned pose, so the ground removes flat crowns only under them. */
+export interface TreeCoverageQuery {
+  /** Bumped whenever an answer may change (a block installed or dropped, a new plan, a new publication). */
+  revision(): number;
+  /** Map metres. True when the trees draw over the whole rectangle: shown and linked, within the modelled range, and every
+   * block of it the view wants (in the frustum, large enough) installed for the current content. */
+  covers(minX: number, minY: number, maxX: number, maxY: number): boolean;
+  /** Every block the current view wants is installed: the whole screen's crowns may go. */
+  coverageReady(): boolean;
+  /** The installed blocks include the towns' yard, court, park and square trees: the town drape may hide those stamps
+   * where covers() is true (only the Painted map stands them). */
+  standsYards(): boolean;
+}
+
 export interface LiveGroundOptions {
   renderer(): MaterialGroundTiles | undefined;
   /** Side of the map in metres. */
@@ -346,6 +360,8 @@ export interface LiveGroundOptions {
   modelledTrees?(): boolean;
   /** Coverage of the modelled trees in the last tilted frame (0: faded out past their distance, 1: full). */
   treeOpacity?(): number;
+  /** Where the modelled trees are drawn (render/world/treesLayer.ts): crowns may leave only the tiles it covers. */
+  treeCoverage?(): TreeCoverageQuery | undefined;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
   townCanopy?(): boolean;
@@ -394,6 +410,8 @@ export interface LiveCityEnv {
   /** Coverage of the modelled trees in the last tilted frame (0: faded out past their distance, 1: full): the town drape
    * leaves its tree stamps to them by the ground's rule (live/crownMode.ts). */
   treeOpacity?(): number;
+  /** Where the modelled trees are drawn: the drape leaves the yard stamps of a covered tile to them (standsYards). */
+  treeCoverage?(): TreeCoverageQuery | undefined;
   /** The relief of the tilted view digs the moats (ui/urbanGroundCuts.ts): the map drape paints their bed and banks without
    * hachures or near-view detail. */
   dugMoats?(): boolean;

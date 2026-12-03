@@ -14,9 +14,12 @@ export interface MaterialLight extends RoofSun {
   mode?: 'physical' | 'hillshade' | 'unlit';
   /** World x, y and radius triples for the live top-view cavern lamps. */
   townGlow?: Float32Array;
+  /** Painted satellite: the paper (0..1 RGB) its land and water are washed with over Satellite's planes. A switch between
+   * the two re-resolves the lit tiles and bakes nothing. */
+  paper?: readonly [number, number, number];
 }
 
-export function materialLight(lighting: TerrainLighting, presentation: Pick<MaterialLight, 'mode' | 'night' | 'townGlow' | 'heightMin' | 'heightSpan'>): MaterialLight {
+export function materialLight(lighting: TerrainLighting, presentation: Pick<MaterialLight, 'mode' | 'night' | 'townGlow' | 'heightMin' | 'heightSpan' | 'paper'>): MaterialLight {
   return { ...roofSceneSun(lighting), ...presentation, exaggeration: lighting.exaggeration };
 }
 
@@ -29,7 +32,21 @@ uniform int uMaterialMode;
 uniform vec3 uMaterialRelief;
 uniform int uMaterialSteps;
 uniform bool uMaterialNight;
+// Painted satellite paper (rgb) and whether it applies (a).
+uniform vec4 uMaterialPaper;
 ${MOONLIGHT_GLSL}
+// paper_wash.rs pigments from the albedo alone (no occupation context, grain or autumn hue): open land in sepia by its
+// lightness, dark green woods in olive inks, water desaturated; all tinted by the paper against parchment's own.
+vec3 paperMaterial(vec3 rgb, float liquid) {
+  if (uMaterialPaper.a == 0.) return rgb;
+  vec3 tint = uMaterialPaper.rgb * (255. / vec3(238., 226., 195.));
+  float lightness = dot(rgb, vec3(.30, .59, .11));
+  float wood = (1. - smoothstep(.19, .31, lightness)) * (1. - smoothstep(0., .07, rgb.r - rgb.g));
+  vec3 open = mix(vec3(.60, .55, .38), vec3(.80, .74, .57), smoothstep(.25, .60, lightness)) * mix(vec3(1.), clamp(rgb / max(lightness, .05), .75, 1.25), .25);
+  vec3 forest = mix(mix(vec3(.16, .18, .05), vec3(.31, .33, .12), smoothstep(.06, .30, lightness)), vec3(.40, .39, .20), .75);
+  vec3 water = mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, .6);
+  return mix(mix(open, forest, wood), water, liquid) * tint;
+}
 vec3 gradeMaterial(vec3 rgb) {
   return uMaterialNight ? moonlight(rgb) : rgb;
 }
@@ -88,6 +105,7 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
     return gradeMaterial(rgb);
   }
   vec4 masks = materialPlane(p, layers, 2, vec2(0.));
+  surface.rgb = paperMaterial(surface.rgb, masks.r);
   float height = materialHeight(relief), shadow = 0.;
   float footprint = 1. / (px * uvPerMetre);
   float stepMetres = 1.4 * footprint;
@@ -164,7 +182,7 @@ type MaterialQuality = 'full' | 'light';
 
 /** The ground cache owns the tile generation and the light key independently. The top view adds lamps after sampling. */
 export function materialLightKey(light: MaterialLight, quality: MaterialQuality): string {
-  return [light.mode ?? 'physical', ...light.direction, light.strength, ...light.fill, light.heightMin, light.heightSpan, light.exaggeration, Number(light.night), quality].join(',');
+  return [light.mode ?? 'physical', ...light.direction, light.strength, ...light.fill, light.heightMin, light.heightSpan, light.exaggeration, Number(light.night), ...(light.paper ?? []), quality].join(',');
 }
 
 export interface MaterialResolveTile {
@@ -264,6 +282,7 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     relief = gl.getUniformLocation(program, 'uMaterialRelief'),
     steps = gl.getUniformLocation(program, 'uMaterialSteps'),
     night = gl.getUniformLocation(program, 'uMaterialNight'),
+    paper = gl.getUniformLocation(program, 'uMaterialPaper'),
     lampCount = gl.getUniformLocation(program, 'uMaterialLampCount'),
     lamps = gl.getUniformLocation(program, 'uMaterialLamps[0]');
   return (light: MaterialLight, quality: MaterialQuality): void => {
@@ -273,6 +292,7 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     gl.uniform1i(mode, light.mode === 'unlit' ? 0 : light.mode === 'hillshade' ? 1 : 2);
     gl.uniform1i(steps, light.strength > 0 ? (quality === 'light' ? 4 : 8) : 0);
     gl.uniform1i(night, Number(light.night));
+    gl.uniform4f(paper, ...(light.paper ?? [0, 0, 0]), light.paper ? 1 : 0);
     if (lampCount) {
       gl.uniform1i(lampCount, (light.townGlow?.length ?? 0) / 3);
       if (light.townGlow?.length) gl.uniform3fv(lamps, light.townGlow);

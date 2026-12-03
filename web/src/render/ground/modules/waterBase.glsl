@@ -49,7 +49,7 @@ float freshIceCoverage(FreshIce s) {
 struct Fresh {
   float wet, depth, transmission, light, foam, inlet;
   FreshIce ice;
-  float bank, fitRiver;
+  float bank;
 };
 
 // The fresh-water stage's result, carried from the water-fresh pass to the later passes.
@@ -65,7 +65,7 @@ struct WaterFresh {
 // Three RGBA32UI words: halves throughout (depths and distances in metres keep three significant digits), flags as bits.
 void waterFreshPack(WaterFresh w, out uvec4 a, out uvec4 b, out uvec4 c) {
   Fresh f = w.f;
-  a = uvec4(packHalf2x16(vec2(f.wet, f.depth)), packHalf2x16(vec2(f.transmission, f.light)), packHalf2x16(vec2(f.foam, f.inlet)), packHalf2x16(vec2(f.bank, f.fitRiver)));
+  a = uvec4(packHalf2x16(vec2(f.wet, f.depth)), packHalf2x16(vec2(f.transmission, f.light)), packHalf2x16(vec2(f.foam, f.inlet)), packHalf2x16(vec2(f.bank, 0.0)));
   b = uvec4(packHalf2x16(vec2(f.ice.freeze, f.ice.channel)), packHalf2x16(vec2(f.ice.still, f.ice.shore)), packHalf2x16(vec2(f.ice.edge, w.channelLiquid)), uint(w.touched) | uint(w.interior) << 1);
   c = uvec4(packHalf2x16(w.inland.rg), packHalf2x16(vec2(w.inland.b, w.lakeDistance)), 0u, 0u);
 }
@@ -73,7 +73,7 @@ void waterFreshPack(WaterFresh w, out uvec4 a, out uvec4 b, out uvec4 c) {
 WaterFresh waterFreshUnpack(uvec4 a, uvec4 b, uvec4 c) {
   vec2 a0 = unpackHalf2x16(a.x), a1 = unpackHalf2x16(a.y), a2 = unpackHalf2x16(a.z), a3 = unpackHalf2x16(a.w);
   vec2 b0 = unpackHalf2x16(b.x), b1 = unpackHalf2x16(b.y), b2 = unpackHalf2x16(b.z), c1 = unpackHalf2x16(c.y);
-  Fresh f = Fresh(a0.x, a0.y, a1.x, a1.y, a2.x, a2.y, FreshIce(b0.x, b0.y, b1.x, b1.y, b2.x), a3.x, a3.y);
+  Fresh f = Fresh(a0.x, a0.y, a1.x, a1.y, a2.x, a2.y, FreshIce(b0.x, b0.y, b1.x, b1.y, b2.x), a3.x);
   return WaterFresh((b.w & 1u) != 0u, (b.w & 2u) != 0u, f, vec3(unpackHalf2x16(c.x), c1.x), c1.y, b2.y);
 }
 

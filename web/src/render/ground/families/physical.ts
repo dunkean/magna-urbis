@@ -43,7 +43,7 @@ export interface PhysicalVariant {
   /** crownStyle / crownShadeStyle (plain) or their brushed variants (render3d-brush). */
   crownStyle: string;
   crownShadeStyle: string;
-  /** land-cover writes cover0..1 and land-finish (the Neural, brushed Multiscale and PaperWash finishes) the water-site words. */
+  /** land-cover writes cover0..1 and land-finish (the Neural and brushed Multiscale finishes) the water-site words. */
   finish: boolean;
   /** 'read': the authored water looks (water-look pass, look-reading water-ice and water-compose). */
   look: 'none' | 'read';

@@ -68,7 +68,7 @@ const smooth = (a: number, b: number, x: number): number => {
  * the precipitation. The paper ground's shader reads them as `uLandSnow` (treeSymbolsGlsl.ts landSeason). */
 export type SnowTerms = readonly [date: number, warm: number, divisor: number, precipitation: number];
 const NO_SNOW: SnowTerms = [0, 0, 0, 0];
-function snowTerms(settings?: GroundSnowSettings): SnowTerms {
+export function snowTerms(settings?: GroundSnowSettings): SnowTerms {
   const snowZone = settings?.climateZone ?? zone;
   if (!snowZone) return NO_SNOW;
   const c = settings?.climate ?? climate ?? CLIMATE_ZONE_VALUES[snowZone],

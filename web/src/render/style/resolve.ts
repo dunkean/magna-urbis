@@ -41,7 +41,7 @@ import {
 import { applyRenderColors, type RenderColors } from '../customColors';
 import type { DiagnosticId } from '../displayDiagnostics';
 import { forestLandPaint } from '../landuseForestTone';
-import { seasonPaint } from '../seasonPalette';
+import { seasonPaint, snowTerms } from '../seasonPalette';
 import { hexToRgb, isMapStyle } from '../styles';
 import { DEFAULT_TERRAIN_LIGHTING, DEFAULT_TERRAIN_LAYERS } from '../terrainLighting';
 import { styleTraits, type StyleTraits, type TerrainStyle } from '../terrainStyle';
@@ -89,7 +89,7 @@ export function applyComposition(a: AppearanceInput, c: CompositionRecipe, under
     ...groundVegetation,
     style: isMapStyle(variant) ? variant : !underdark && c.effects.ambience === 'night' ? 'night' : traits.paperMap ? 'parchment' : a.style,
     terrainStyle: variant,
-    contours: look.town !== 'roads-only' && c.ground.contours,
+    contours: c.ground.contours,
     terrainLayers: { ...DEFAULT_TERRAIN_LAYERS, ...a.terrainLayers, relief: c.effects.relief, water: true },
     // The land-use painter is the physical look of the fields on a map ground: the semantic layer never switches it off.
     landuse: !ground.suppressPhysicalLanduse,
@@ -204,7 +204,7 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     season: effects?.season ?? PRESET_DEFAULTS.season,
     calendar: { ...effects?.calendar },
     layers: { ...DEFAULT_TERRAIN_LAYERS, ...a?.terrainLayers, water: a?.terrainLayers?.water ?? true },
-    contours: !roadsOnly && (a?.contours ?? base.contours ?? true),
+    contours: a?.contours ?? base.contours ?? true,
     lakes: a?.lakes ?? true,
     oxbows: a?.oxbows ?? true,
   };
@@ -212,7 +212,8 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
   const symbols = a?.vegetation ?? (!unified && target === 'view2d' && !appearance?.composition && a?.terrainStyle === undefined && traits.family === 'map' && !capabilities.nativeCities ? 'classic' : 'canopy');
   const forest = { ...a?.forest };
   const quality = qualityOf(target, flags),
-    roof = quality === 'light' ? 'minimal' : (flags.buildingDetail ?? DEFAULT_ROOF_MODE);
+    preset = STYLE_SPECS[look ?? lookOfVariant(styleId)],
+    roof = quality === 'light' ? 'minimal' : (flags.buildingDetail ?? preset.buildingDetail ?? DEFAULT_ROOF_MODE);
   const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark, roof);
   const vegetation: VegetationComponent = {
     representation: composition.vegetation.procedural ? 'material' : symbols,
@@ -446,7 +447,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
   const groundParams = mergedGroundParams(spec.groundParams, configured?.groundParams);
   let material: StyleMaterialRecipe;
   if (spec.paintedMap) {
-    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', groundParams) }) });
+    material = Object.freeze({ kind: 'paintedMap', paint: spec.paintedMap, forest: forestVisible, relief, season: styleSeason, water: materialWater, ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paintedMap', groundParams) }), ...(spec.treeVolume && { treeVolume: spec.treeVolume }) });
   } else if (traits.family === 'material') {
     material = Object.freeze({
       kind: 'physical',
@@ -496,6 +497,8 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
           }),
         }),
       ...(cavern && { cavern }),
+      // The sheets that draw their woods in the ground also draw their winter there.
+      ...(spec.paperSymbols && !underdark && { winter: Object.freeze({ season: styleSeason, ink: sheet.ink }) }),
       ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paper', groundParams) }),
     });
   }
@@ -512,6 +515,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
       ramp: groundPalette.water,
       river: groundPalette.riverFill,
       ink: spec.riverInk,
+      ...(preset.simpleRivers && { simpleRivers: true }),
       climateTint: spec.climateWaterTint ?? 0,
       moonlight,
     },
@@ -552,6 +556,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
         meshes: boxes ? 'simple' : c.buildings.meshes,
         style: boxes ? 'geometric' : city.buildingStyle,
         colors: buildings,
+        ...(!night && preset.houseShadows && { houseShadows: preset.houseShadows }),
         lighting: ground.lighting,
         season: ground.season,
         night,
@@ -591,10 +596,11 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
 export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: MaterialWorldInputs): MaterialRecipe | undefined {
   if (style.kind === 'paintedMap' && world.kind === 'physical') {
     const { temperature, rainfall } = world.climate;
+    const terrain = prepareSatelliteTerrain(style, world);
     return {
       schemaVersion: MATERIAL_RECIPE_VERSION,
       kind: 'paintedMap',
-      paintedMap: { seed: world.seed >>> 0, climate: { temperature, rainfall, date: style.season.date }, water: prepareMaterialWater(style, world.water), forest: style.forest, paint: style.paint },
+      paintedMap: { seed: world.seed >>> 0, climate: { temperature, rainfall, date: style.season.date }, ...(terrain && { terrain }), water: prepareMaterialWater(style, world.water), forest: style.forest, paint: style.paint },
       ...(style.params && { params: style.params }),
     };
   }
@@ -632,9 +638,16 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
   const paper = style.kind === 'paper' ? style.paper : { color: style.ramp[0]?.[1] ?? '#000000', ramp: style.ramp, shade: 0, grain: 0, hatch: 0 };
   const symbols = style.kind === 'paper' ? style.symbols : undefined;
   const cavern = style.kind === 'paper' ? style.cavern : undefined;
+  const zoneOf = (biome: string | undefined) => world.climate.zone ?? climateZoneOf(biome) ?? (biome === 'forest' ? 'nordic' : biome === 'tundra' ? 'arctic' : 'temperate');
+  const prepareWinter = ({ season: { biome, calendar, date }, ink }: NonNullable<Extract<typeof style, { kind: 'paper' }>['winter']>) => {
+    const zone = zoneOf(biome);
+    const terms = snowTerms({ season: date, climateZone: zone, climate: { temperature: world.climate.temperature, precipitation: world.climate.rainfall }, calendar });
+    return { terms, low: seasonPaint(date, zone, calendar).snow, ink: rgb(ink) };
+  };
+  const winter = style.kind === 'paper' && style.winter ? prepareWinter(style.winter) : undefined;
   const prepareSymbols = ({ fill, ink, wash, washOpacity, density, seasonal, season, drawing }: NonNullable<typeof symbols>) => {
     const { biome, calendar, date } = season;
-    const zone = world.climate.zone ?? climateZoneOf(biome) ?? (biome === 'forest' ? 'nordic' : biome === 'tundra' ? 'arctic' : 'temperate');
+    const zone = zoneOf(biome);
     const paint = seasonPaint(date, zone, calendar);
     return {
       fill: rgb(fill),
@@ -664,6 +677,7 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
       ...(style.kind === 'paper' && paper.hatch && style.hatchInk ? { hatch: { amount: paper.hatch, ink: rgb(style.hatchInk) } } : {}),
       ...(symbols && { symbols: prepareSymbols(symbols) }),
       ...(cavern && { cavern: { color: rgb(cavern.color), minerals: cavern.minerals } }),
+      ...(winter && { winter }),
     },
     ...(style.kind === 'paper' && style.params && { params: style.params }),
   };
@@ -671,7 +685,8 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
 
 function preparePhysicalAppearance(style: Extract<StyleMaterialRecipe, { kind: 'physical' }>): Extract<MaterialRecipe, { kind: 'physical' }>['appearance'] {
   if (style.diagnostic) return { kind: 'diagnostic', channel: style.diagnostic };
-  if (style.paper) {
+  // Only the cavern bakes the paper (cavern.ts): on the surface, painted satellite is Satellite washed at lighting time.
+  if (style.paper && style.cavern) {
     const [r, g, b] = hexToRgb(style.paper.color);
     return { kind: 'paperWash', paper: [r / 255, g / 255, b / 255], grain: style.paper.grain };
   }
@@ -686,7 +701,8 @@ export function prepareMaterialWater(style: Extract<StyleMaterialRecipe, { kind:
   if (!water) return base;
   const ownership = { ...(!water.sea ? { seaInMaterial: false } : {}), ...(water.width !== 'physical' ? { riverWidth: water.width } : {}) };
   if (style.kind === 'physical' && style.cavern) return { ...base, ...ownership, look: { kind: 'cave' } };
-  if (style.kind === 'physical' && !style.paper && style.land === 'zoned') return { ...base, ...ownership };
+  // Painted satellite keeps Satellite's water: its paper washes the lit planes (materialLight.ts), not the bake.
+  if (style.kind === 'physical' && style.land === 'zoned') return { ...base, ...ownership };
   const rgb = (color: string) => {
     const [r, g, b] = hexToRgb(color);
     return [r / 255, g / 255, b / 255] as const;
@@ -694,7 +710,7 @@ export function prepareMaterialWater(style: Extract<StyleMaterialRecipe, { kind:
   const ramp = { bandFraction: water.ramp.bandFraction, stops: water.ramp.stops.map(([at, color]) => [at, rgb(color)] as const) };
   const { dry, bed, ice, iceLine } = water.ink ?? DEFAULT_RIVER_INK;
   const ink = { dry: rgb(dry), bed: rgb(bed), ice: rgb(ice), iceLine: rgb(iceLine) };
-  if (style.kind === 'paintedMap' || style.paper) return { ...base, ...ownership, look: { kind: 'painted', ramp, river: rgb(water.river ?? water.ramp.stops[0][1]), ink } };
+  if (style.kind === 'paintedMap') return { ...base, ...ownership, look: { kind: 'painted', ramp, river: rgb(water.river ?? water.ramp.stops[0][1]), ink } };
   return { ...base, ...ownership, look: { kind: 'multiscale', ramp, ink, ...(water.lakes && lakeIce !== undefined ? { lakeIce } : {}) } };
 }
 

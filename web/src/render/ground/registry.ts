@@ -15,5 +15,6 @@ export function gpuFamilyFor(recipe: MaterialRecipe): GroundFamily | undefined {
   return GROUND_FAMILIES.find(family => family.matches(recipe));
 }
 
-/** Satellite is the default look: its family links and warms while another look is shown, so switching finds it ready. */
-export const PREWARM_FAMILY: GroundFamily | undefined = GROUND_FAMILIES.find(family => family.name === 'physical');
+/** The families the style menu reaches, the default look's first (Satellite and painted satellite: physical; Painted
+ * map; the paper looks' tilt): each links and warms while another look is shown, so a switch finds it ready. */
+export const PREWARM_FAMILIES: readonly GroundFamily[] = ['physical', 'painted-map', 'paper'].map(name => GROUND_FAMILIES.find(family => family.name === name)!);

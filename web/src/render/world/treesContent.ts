@@ -4,6 +4,7 @@
 import type { TreeInputs } from '../terrain3dTrees';
 import type { ForestCorridor } from '../forestRoom';
 import type { TreeBuildings } from './treesBuildings';
+import type { TreeYards } from './paintedTrees3d';
 import { TREES_BLOCK } from './treesBlocks';
 
 type Point = { x: number; y: number };
@@ -91,6 +92,7 @@ export class TreeContent {
   constructor(
     private readonly inputs: TreeInputs,
     private readonly buildings?: TreeBuildings,
+    private readonly yards?: TreeYards,
   ) {
     this.geometry = geometryOf(inputs);
     this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.season, inputs.crownSnow, inputs.climateZone, inputs.calendar, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.painted?.key]);
@@ -112,6 +114,7 @@ export class TreeContent {
     raster(hash, occupation?.detail, occupation?.detail?.rgba, 4, x, y);
     this.geometry.key(bx, by, hash);
     hash.add(String(this.buildings?.blockKey(bx, by) || ''));
+    hash.add(this.yards?.blockKey(bx, by) ?? '');
     const key = hash.value();
     this.keys.set(block, key);
     return key;

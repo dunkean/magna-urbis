@@ -8,7 +8,7 @@ export const landFinishPass = pass;
 /** Main of "land-cover" when land-finish follows: writes oCover0..1 in the water-site layout. */
 export const landCoverWordsPass = coverPass;
 
-// physical.rs finish_land of the Neural, brushed Multiscale and PaperWash looks.
+// physical.rs finish_land of the Neural and brushed Multiscale looks.
 export const landFinish: GroundModule = {
   name: 'landFinish',
   glsl,

@@ -9,3 +9,22 @@ export const TREE_MAX_BLOCKS = Math.ceil((2 * Math.PI * (TREE_DISTANCE_MAX + TRE
 export const treeTriangleBudget = (metres: number): number => Math.min(2100000, 250000 * (clampTreeDistance(metres) / 600) ** 2);
 /** One 48-byte instance per tree. Keep the previous number of blocks in half the GPU memory. */
 export const treeMemoryBudget = (metres: number): number => Math.min(256, 16 * (clampTreeDistance(metres) / 600) ** 2) * 1024 * 1024;
+
+/** Tree detail tiers, one per building detail level (roofMode.ts: minimal, flat, v2, crafted = low, medium, high, extra).
+ * `budget` scales the triangle budget; `solid` and `close` scale the projected size at which a tree is upgraded from the
+ * 6-triangle impostor to the 36-triangle crown and then to the 130-triangle close mesh (0: never); `floor` and `max` bound
+ * the frame-time factor (detailBudget.ts), which multiplies both. Medium is production's fixed factor of 1; high may
+ * gain half again on a machine that keeps pace; extra the full threefold; every tier degrades below 1 when frames lag. */
+export interface TreeTier {
+  budget: number;
+  solid: number;
+  close: number;
+  floor: number;
+  max: number;
+}
+export const TREE_TIERS: Readonly<Record<'minimal' | 'flat' | 'v2' | 'crafted', TreeTier>> = {
+  minimal: { budget: 0.4, solid: 0.5, close: 0, floor: 0.5, max: 1 },
+  flat: { budget: 1, solid: 1, close: 1, floor: 0.6, max: 1 },
+  v2: { budget: 1, solid: 1, close: 1, floor: 0.6, max: 1.5 },
+  crafted: { budget: 1, solid: 1.25, close: 1.25, floor: 0.75, max: 3 },
+};
