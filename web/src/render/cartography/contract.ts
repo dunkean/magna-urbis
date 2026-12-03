@@ -18,7 +18,7 @@ import type { Label } from '../labels';
 import type { PlacedMapLabel } from '../mapLabels';
 import type { MapInformation, SemanticLegendEntry } from '../legend';
 import type { ResolvedDisplayQuality } from '../displayQuality';
-import type { LiveLayer, LiveTextPlacement } from '../live/contract';
+import type { LiveLayer, LiveTextPlacement, TreeCoverageQuery } from '../live/contract';
 import type { OverlayInk } from '../live/contourInk';
 import type { LandTint } from '../gpu/contract';
 
@@ -174,8 +174,9 @@ export interface CanvasRenderer {
   lastStats(): FrameStats;
   /** The cartography overlay as a layer of the live compositor (render/live/contract.ts): the retained lists are
    * replayed in `gl`, the compositor's context, with their area prefix baked once per region. Undefined when this
-   * renderer cannot record (no raster path, no invalidation hook, no WebGL2 state). The caller disposes the layer. */
-  createLiveLayer(gl: WebGL2RenderingContext): LiveLayer | undefined;
+   * renderer cannot record (no raster path, no invalidation hook, no WebGL2 state). The caller disposes the layer.
+   * `grass`: where the Parchment's 3D grass stands, so the tilted drape leaves the flat pen tufts there. */
+  createLiveLayer(gl: WebGL2RenderingContext, grass?: () => TreeCoverageQuery | undefined): LiveLayer | undefined;
   /** Frame, cartouche, legend and scale bar alone (screen space) on `target`, cleared first: a canvas of `cssW` x
    * `cssH` CSS pixels at any pixel ratio. What a live frame draws over the overlay layer. */
   drawFurniture(target: CanvasRenderingContext2D, view: View, cssW: number, cssH: number, tile?: { x: number; y: number }): void;

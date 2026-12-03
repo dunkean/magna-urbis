@@ -11,6 +11,11 @@ import type { CityLayers, CityPalette } from '../model/contract';
 import type { Point } from '../../../../../rust/bridge/urban';
 import type { CityLod } from '../model/contract';
 import { visibleFillRanges, visibleRanges } from '../../cityGlBuild';
+import { MID_SCALE, MINOR_ROAD_SCALE, roadDetailShare } from '../../lod';
+import { lookRoadWidth } from '../../roadStyle';
+import { regionalRoadEdge, regionalRoadFill } from '../../roadSurfaces';
+import { BLEND_ROAD_PX } from '../../groundBlend';
+import { CITY_LOD_LIMITS, CITY_LOD_OFF } from '../levels';
 import { rgba01, type CityGlDraws } from './styleTables';
 import { ENCLOSURE_MID_WIDTH, enclosureFade, enclosureJambRank } from '../planLook';
 import { MILL_MARKS, castShadowTint } from '../buildingLook';
@@ -23,7 +28,7 @@ import { RUIN_INK, RUIN_PAPER } from '../../cityRuins';
 import { MATERIALS } from '../../buildingMaterials';
 import { type CityGlWalls } from '../../cityWalls';
 // walls hook (cityWalls.ts)
-import { CityGlDrawOptions, CityGlFrame } from './contract';
+import { streetUsesAlbedo, CityGlDrawOptions, CityGlFrame } from './contract';
 import { WATER_BIT } from './shaders';
 import { Program } from './programs';
 import { FillPack, FillPages, StrokePack } from './packs';
@@ -31,9 +36,6 @@ import type { TownDiagnostics } from './diagnostics';
 import { TERRACE_PAVING, TERRACE_WALL } from '../../cityMassing';
 import { vectorDrawTiming } from '../../style/trace';
 
-/** Depth bands of the street classes (strokes `union`): the crossings by rank, then the streets by rank. */
-const UNION_SLOTS = 32;
-const unionRuns: number[] = [];
 const materialExtents = new Float32Array(32).fill(2);
 const materialMeans = new Float32Array(32).fill(0.5);
 MATERIALS.layers.forEach((layer, i) => {
@@ -67,7 +69,7 @@ export interface GpuTown {
   /** First street stroke that is a crossing. */ streetCrossings: number;
   /** The street strokes are the road surface (square covered ends), not round-capped strokes. */ streetSurface: boolean;
   albedoTex: WebGLTexture | undefined;
-  roadBeds?: { texture: WebGLTexture; inverseSize: number };
+  roadBeds?: { texture: WebGLTexture; inverseSize: number; layers: Int32Array };
   buildingMarks?: { pack: StrokePack; shadows: number; ridges: number };
   diagnostic?: TownDiagnostics;
   towerColors: [string, string];
@@ -127,7 +129,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.enable(gl.STENCIL_TEST);
     gl.stencilMask(0xff);
     gl.clearStencil(0);
-    gl.clear(gl.STENCIL_BUFFER_BIT);
+    if (!target?.freshGroup) gl.clear(gl.STENCIL_BUFFER_BIT);
     gl.stencilFunc(gl.ALWAYS, WATER_BIT, WATER_BIT);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
     gl.stencilMask(WATER_BIT);
@@ -405,12 +407,14 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform3f(u.uRoadOriginInvSize, 0, 0, 0);
     gl.uniform2f(u.uUnion, 0, 0);
   };
-  /** Town streets first select one rank and its deepest interior segment per sample. Stencil then admits one blend
-   * into the casing or fill, including at a junction of several translucent roads. */
-  const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }, union = false): void => {
-    if (!pack || pack.strokes.count - first <= 0) return;
-    const ranges = pack.strokes.chunks ? visibleRanges(pack.strokes.chunks, v, c => ({ start: c.first, count: c.count }), 8 * mpp, first) : [[first, pack.strokes.count - first]];
-    if (!ranges.length) return;
+  const rangesOf = (pack: StrokePack, first: number): [number, number][] => (pack.strokes.chunks ? visibleRanges(pack.strokes.chunks, v, c => ({ start: c.first, count: c.count }), 8 * mpp, first) : [[first, pack.strokes.count - first]]);
+  const drawRange = (pack: StrokePack, start: number, count: number): void => {
+    pack.bind(start);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    frame.drawCalls++;
+    frame.instances += count;
+  };
+  const strokePaint = (pack: StrokePack, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }): void => {
     gl.bindTexture(gl.TEXTURE_2D, pass === 1 ? pack.inner : pack.outer);
     gl.uniform1i(u.uPass, pass);
     gl.uniform1f(u.uEdgePx, p.edgePx);
@@ -418,117 +422,42 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     gl.uniform1f(u.uMinPxScale, p.minPx);
     gl.uniform1i(u.uMaxRank, p.maxRank);
     gl.uniform1i(u.uCrossings, p.crossings ? 1 : 0);
-    // Streets stay off the drawn water up to their crossings (sorted last), which run over it.
-    const crossingFrom = pack === streets ? streetCrossings : -1;
-    if (!union) {
-      for (const [start, count] of ranges) {
-        const end = start + count,
-          split = !wet || crossingFrom < 0 ? start : Math.max(start, Math.min(end, crossingFrom));
-        if (split > start) {
-          dry(true);
-          pack.bind(start);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, split - start);
-          frame.drawCalls++;
-          frame.instances += split - start;
-          dry(false);
-        }
-        if (end > split) {
-          pack.bind(split);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, end - split);
-          frame.drawCalls++;
-          frame.instances += end - split;
-        }
-      }
-      return;
-    }
-    const bounds = pack.strokes.firstWithRank;
-    const rankOf = (i: number): number => {
-      let r = 0;
-      while (r < 15 && bounds[r] > i) r++;
-      return r;
-    };
-    // Over the drawn water the rank bits are cleared, the water bit kept: a sample marked water (≥ WATER_BIT) never
-    // passes GREATER against a class reference, except for the crossings, which compare the class bits only.
-    gl.enable(gl.STENCIL_TEST);
-    gl.enable(gl.DEPTH_TEST);
-    gl.clearStencil(0);
-    gl.stencilMask(wet ? WATER_BIT - 1 : 0xff);
-    gl.clear(gl.STENCIL_BUFFER_BIT);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-    // The class runs in view (start, count, rank, crossing), each class's runs consecutive: a class is one coverage even
-    // when the chunks in view split it.
-    const runs = unionRuns;
-    runs.length = 0;
-    for (const [start, count] of ranges) {
-      for (let i = start, end = start + count; i < end;) {
-        const r = rankOf(i),
-          stop = Math.min(end, r > 0 ? bounds[r - 1] : end);
-        let next = stop > i ? stop : end;
-        if (crossingFrom >= 0 && i < crossingFrom && next > crossingFrom) next = crossingFrom;
-        runs.push(i, next - i, r, crossingFrom >= 0 && i >= crossingFrom ? 1 : 0);
-        i = next;
-      }
-    }
-    const draw = (from: number, to: number): void => {
-      for (let k = from; k < to; k += 4) {
-        pack.bind(runs[k]);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, runs[k + 1]);
-        frame.drawCalls++;
-        frame.instances += runs[k + 1];
-      }
-    };
-    // Choose the winning street across every rank before blending any ink. Painting one rank at a time
-    // leaves its translucent wash underneath the next rank at a junction.
-    for (const paint of [false, true]) {
-      gl.colorMask(paint, paint, paint, paint);
-      gl.depthMask(!paint);
-      gl.depthFunc(paint ? gl.EQUAL : gl.LESS);
-      gl.stencilMask(paint ? (wet ? WATER_BIT - 1 : 0xff) : 0);
-      for (let k = 0; k < runs.length;) {
-        const r = runs[k + 2],
-          crossing = runs[k + 3] === 1;
-        let to = k + 4;
-        while (to < runs.length && runs[to + 2] === r && runs[to + 3] === runs[k + 3]) to += 4;
-        const slot = crossing ? r : 16 + r;
-        const band = (pass === 0 ? 0.5 : 0) + (slot * 0.5) / UNION_SLOTS,
-          span = (0.5 / UNION_SLOTS) * 0.999;
-        gl.uniform2f(u.uUnion, band, paint ? span : -span);
-        gl.stencilFunc(gl.GREATER, crossing ? 32 - r : 16 - r, crossing ? WATER_BIT - 1 : 0xff);
-        draw(k, to);
-        k = to;
-      }
-    }
-    gl.uniform2f(u.uUnion, 0, 0);
-    gl.depthFunc(gl.LESS);
-    gl.depthMask(true);
-    gl.disable(gl.DEPTH_TEST);
-    gl.stencilMask(0xff);
-    gl.disable(gl.STENCIL_TEST);
+  };
+  const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: Parameters<typeof strokePaint>[2]): void => {
+    if (!pack || pack.strokes.count <= first) return;
+    strokePaint(pack, pass, p);
+    for (const [start, count] of rangesOf(pack, first)) drawRange(pack, start, count);
   };
   useStroke(strokeP);
   // Readable gardens over the plan, under the streets (as the Canvas town): metric widths, butt ends.
   if (gardens) strokes(gardens, 0, 1, { edgePx: 0, inner: 1, minPx: 0, maxRank: 15, crossings: false });
-  if (d.streets && streets) {
+  const maxRank = streetMaxRank(lod);
+  const roadRanges = d.streets && streets?.strokes.count ? rangesOf(streets, streets.strokes.firstWithRank[maxRank]) : undefined;
+  if (streets && roadRanges?.length) {
     const timing = vectorDrawTiming.begin?.(gl, 'Town streets');
-    const maxRank = streetMaxRank(lod),
-      crossings = true;
-    const first = Math.min(streets.strokes.firstWithRank[maxRank], crossings ? streets.strokes.firstWithRank[0] : Infinity);
     // Casing, soft edge or shoulder width of the frame's street paint (the look's streetEdgePx; none far).
     const mode: StreetMode = !o.live ? 'ink' : groundRoadLook(o.live.roadLook) ? 'natural' : softStreets && !o.live.night && o.live.roadLook !== 'ink' ? 'soft' : 'ink';
-    const modern = !!o.live && palette !== 'painted-map';
+    const modern = !!o.live;
     const detail = modern && streetSurface && (lod === 'near' || lod === 'close');
     const ink = o.live?.emphasis ?? 1;
     const configureStreet = (): void => {
       if (!modern) return;
       gl.uniform1i(u.uTownStreet, mode === 'ink' ? 1 : mode === 'soft' ? 2 : o.live!.roadLook === 'rendered' ? 4 : 3);
       gl.uniform1i(u.uStreetDetail, detail ? 1 : 0);
-      gl.uniform1f(u.uTreads, lod === 'close' ? Math.min(1, Math.max(0, (0.55 - mpp) / 0.16)) : 0);
+      if (mode === 'soft') gl.uniform4f(u.uRegional, BLEND_ROAD_PX.highway * mpp, BLEND_ROAD_PX.local * mpp, 0.8 * mpp, 0.8 * mpp);
+      else if (mode === 'ink') gl.uniform4f(u.uRegional, regionalRoadFill(true, 1 / mpp, 0), regionalRoadFill(false, 1 / mpp, 0), regionalRoadEdge(true, 1 / mpp) * Math.max(1, ink), regionalRoadEdge(false, 1 / mpp) * Math.max(1, ink));
+      else if (o.live!.roadLook === 'natural') gl.uniform4f(u.uRegional, lookRoadWidth('natural', 'major', 0, 1 / mpp), lookRoadWidth('natural', 'minor', 0, 1 / mpp), lookRoadWidth('natural', 'major', 1e9, 1 / mpp), lookRoadWidth('natural', 'minor', 1e9, 1 / mpp));
+      // Fade a newly admitted class inside its hysteresis band. Crossings keep their own ink at every scale.
+      const admission = (limit: number) => (CITY_LOD_OFF ? 1 : Math.max(0, Math.min(1, (0.85 - mpp / limit) / 0.15)));
+      gl.uniform4f(u.uRankAlpha, admission(CITY_LOD_LIMITS[2]), admission(CITY_LOD_LIMITS[1]), roadDetailShare(1 / mpp, MINOR_ROAD_SCALE), roadDetailShare(1 / mpp, MID_SCALE));
+      gl.uniform1f(u.uTreads, detail ? Math.min(1, Math.max(0, (0.55 - mpp) / 0.16)) : 0);
       const rail = o.colors?.roadEdge ?? (o.live?.night ? '#172538' : streetInk('bridge', 0, palette).casing);
       gl.uniform3fv(u.uRailInk, rgba01(rail).slice(0, 3));
       if (mode === 'natural' && roadBeds) {
         gl.activeTexture(gl.TEXTURE7);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, roadBeds.texture);
         gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1iv(u['uBedLayers[0]'], roadBeds.layers);
         gl.uniform3f(u.uRoadOriginInvSize, origin.x, origin.y, roadBeds.inverseSize);
         gl.uniform1i(u.uRoadCustom, Number(!!o.colors?.road) | (Number(!!o.colors?.track) << 1));
       }
@@ -536,17 +465,54 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     configureStreet();
     const street = paletteLook.street;
     const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street);
-    const s = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings };
-    // The depth of the union passes, from and back to the cleared state the other layers of a shared target expect.
+    const paint = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings: true };
+    // Each pass uses one stencil bit. The river pass already cleared them both on a wet target.
+    gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (!wet) {
+      gl.clearStencil(0);
+      gl.stencilMask(0xff);
+    }
+    if (!target?.freshGroup) gl.clear(wet ? gl.DEPTH_BUFFER_BIT : gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    const streetPass = (pass: 0 | 1): void => {
+      strokePaint(streets, pass, paint);
+      // The shader derives the priority from the instance. Only water exclusion needs a split.
+      gl.colorMask(false, false, false, false);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
+      gl.uniform2f(u.uUnion, pass === 0 ? 0.5 : 0, -1);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      for (const [start, count] of roadRanges) {
+        const dryCount = wet ? Math.max(0, Math.min(count, streetCrossings - start)) : 0;
+        if (dryCount > 0) {
+          dry(true);
+          drawRange(streets, start, dryCount);
+        }
+        if (dryCount < count) {
+          gl.disable(gl.STENCIL_TEST);
+          drawRange(streets, start + dryCount, count - dryCount);
+        }
+      }
+      // Equal depths can occur at adjoining triangles or collinear segments. Blend each sample once.
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(false);
+      gl.depthFunc(gl.EQUAL);
+      gl.enable(gl.STENCIL_TEST);
+      const bit = 1 << pass;
+      gl.stencilMask(bit);
+      gl.stencilFunc(gl.NOTEQUAL, bit, bit);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      gl.uniform2f(u.uUnion, pass === 0 ? 0.5 : 0, 1);
+      for (const [start, count] of roadRanges) drawRange(streets, start, count);
+      gl.uniform2f(u.uUnion, 0, 0);
+    };
     if (d.streetCasing) {
       if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, street.casingFeatherPx);
-      strokes(streets, first, 0, s, true);
+      streetPass(0);
       if (street?.casingFeatherPx) gl.uniform1f(u.uCasingFeather, 0);
     }
-    if (textured && streets.mats && !paletteLook.monochrome && !o.colors?.road) {
+    if (textured && streets.mats && streetUsesAlbedo(o)) {
       useStroke(texturedP);
       useTextured(texturedP, streets.mats, false);
       u = texturedP.u;
@@ -555,10 +521,21 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     // The exact-frame plan normally shades the stone bridge deck.
     gl.uniform1i(u.uBridgeDeck, (o.bridgeDeck ?? !o.live) ? 1 : 0);
     gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' && !o.live.night && (lod === 'near' || lod === 'close') ? 1 : 0);
-    if (street?.grain) gl.uniform1f(u.uStreetGrain, street.grain);
-    strokes(streets, first, 1, s, true);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    if (street?.grain) gl.uniform1f(u.uStreetGrain, 0);
+    if (street?.grain && streets.grain) {
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, streets.grain);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uPaperGrain, 6);
+      gl.uniform1f(u.uStreetGrain, 1.6 * street.grain);
+    }
+    streetPass(1);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.disable(gl.DEPTH_TEST);
+    gl.stencilMask(0xff);
+    gl.disable(gl.STENCIL_TEST);
+    if (!target?.freshGroup) gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (street?.grain && streets.grain) gl.uniform1f(u.uStreetGrain, 0);
     gl.uniform1i(u.uRoadFeather, 0);
     gl.uniform1i(u.uBridgeDeck, 0);
     if (timing) vectorDrawTiming.end?.();

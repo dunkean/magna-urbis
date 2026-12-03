@@ -64,6 +64,8 @@ export type LiveLayerName = 'ground' | 'water' | 'overlay' | 'stamps' | 'city' |
 export const LIVE_LAYER_ORDER: readonly LiveLayerName[] = ['ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'trees', 'banks', 'cave', 'text'];
 
 export interface LiveFrame {
+  /** The layer owns freshly cleared depth and stencil. Only its colour is consumed at the end of the draw. */
+  freshGroup?: boolean;
   readonly gl: WebGL2RenderingContext;
   /** Clamped view of this frame; `scale` is CSS pixels per metre. */
   readonly view: View;
@@ -335,7 +337,7 @@ export interface MaterialGroundTiles {
 /** Where the modelled trees stand drawn at the last planned pose, so the ground removes flat crowns only under them. */
 export interface TreeCoverageQuery {
   /** Bumped whenever an answer may change (a block installed or dropped, a new plan, a new publication). */
-  revision(): number;
+  revision(frame?: LiveFrame): number;
   /** Map metres. True when the trees draw over the whole rectangle: shown and linked, within the modelled range, and every
    * block of it the view wants (in the frustum, large enough) installed for the current content. */
   covers(minX: number, minY: number, maxX: number, maxY: number): boolean;
@@ -344,6 +346,11 @@ export interface TreeCoverageQuery {
   /** The installed blocks include the towns' yard, court, park and square trees: the town drape may hide those stamps
    * where covers() is true (only the Painted map stands them). */
   standsYards(): boolean;
+  /** The square around the planned target and eye within which the Parchment's 3D grass tufts stand (paintedTrees3d.ts
+   * grass), once every block of it the view wants is installed; undefined otherwise or without 3D grass. */
+  grassArea(): Rect4 | undefined;
+  /** Map metres. True when the 3D grass stands over the whole rectangle: the map drape leaves its flat pen tufts there. */
+  coversGrass(minX: number, minY: number, maxX: number, maxY: number): boolean;
 }
 
 export interface LiveGroundOptions {

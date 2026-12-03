@@ -7,7 +7,7 @@ import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { buildCityBuildings, buildCityScene } from '../src/render/cityCanvas';
 import { createCityGlRenderer, createCityGlRendererOn } from '../src/render/city/gl/renderer';
 import type { CityGlDrawOptions } from '../src/render/city/gl/contract';
-import { FillPack, tableLayout, tableRows, tableTexel } from '../src/render/city/gl/packs';
+import { FillPack, StrokePack, tableLayout, tableRows, tableTexel } from '../src/render/city/gl/packs';
 import { compile, deletePending, startProgram } from '../src/render/city/gl/programs';
 import { FarRasters, type FarTown } from '../src/render/city/live/farRasters';
 import { gpuContext } from '../src/render/gpu/context';
@@ -24,7 +24,9 @@ function context() {
     createProgram: vi.fn(() => ({ resource: ++resource })),
     createShader: () => ({ resource: ++resource }),
     createBuffer: () => ({ resource: ++resource }),
-    createVertexArray: () => ({ resource: ++resource }),
+    createVertexArray: vi.fn(() => ({ resource: ++resource })),
+    deleteVertexArray: vi.fn(),
+    vertexAttribPointer: vi.fn(),
     createTexture: vi.fn(() => ({ resource: ++resource })),
     createFramebuffer: () => ({ resource: ++resource }),
     createRenderbuffer: () => ({ resource: ++resource }),
@@ -228,6 +230,16 @@ it('compacts removed instances without leaving holes and copies resident records
   expect(operations.bufferSubData.mock.calls[0][1]).toBe(12);
   expect(ranges.count).toBe(31);
   ranges.dispose();
+});
+
+it('reuses street range bindings on each depth and paint pass and releases them with their buffer', () => {
+  const { canvas, operations } = context();
+  const pack = new StrokePack(canvas.getContext(), { data: new ArrayBuffer(160), count: 4, firstWithRank: [], streetSlots: [] });
+  for (const start of [1, 2, 0, 1, 2, 0]) pack.bind(start);
+  expect(operations.createVertexArray).toHaveBeenCalledTimes(3);
+  expect(operations.vertexAttribPointer).toHaveBeenCalledTimes(9);
+  pack.dispose();
+  expect(operations.deleteVertexArray).toHaveBeenCalledTimes(3);
 });
 
 it('addresses feature tables in rows the context can hold, identically on upload and in the shader', () => {

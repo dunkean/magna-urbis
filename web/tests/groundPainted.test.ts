@@ -41,7 +41,7 @@ describe('painted map on the GPU', () => {
     const ids = Object.values(VEGETATION_FAMILIES).flatMap(({ first, count }) => Array.from({ length: count }, (_, variant) => first + variant));
     expect(ids).toEqual(Array.from({ length: VEGETATION_COUNT }, (_, id) => id));
     const source = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-trees')!.source;
-    expect(source).toContain('int rows = textureSize(uPaintedAtlas, 0).y / 124;');
+    expect(source).toContain('vegMasks(uVegetationMasks, level, brush.index, 0,');
     for (const [atlas, firstCell] of [
       [await loadPaintedAtlas(), 4],
       [paperBrushAtlas(), 8],
@@ -110,7 +110,7 @@ describe('painted map on the GPU', () => {
   });
 
   it('stands firs in the Alps, flat-topped trees in an open savanna', () => {
-    const families = (zone: Parameters<typeof vegetationPick>[0], needle: number) => new Set(Array.from({ length: 64 }, (_, i) => vegetationPick(zone, 0, needle, 1, (i * 0x9e3779b9) >>> 0).family));
+    const families = (zone: Parameters<typeof vegetationPick>[0], needle: number) => new Set(Array.from({ length: 64 }, (_, i) => vegetationPick(zone, 0, needle, (i * 0x9e3779b9) >>> 0).family));
     expect(families('alpine', 1)).toEqual(new Set(['conifer']));
     expect([...families('savanna', 0)].every(f => f === 'savanna' || f === 'dead')).toBe(true);
     expect(vegetationMix('savanna')[1]).toBeLessThan(0.5);

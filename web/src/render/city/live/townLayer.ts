@@ -9,8 +9,9 @@ import type { BuildingSet } from '../gl/buildingSet';
 import { selectCityLod } from '../levels';
 import { runSteps } from '../../cityGlBuild';
 import { roofsGrained } from '../buildingLook';
-import { mapLandSnowKey, roofSeasonKey } from '../../seasonPalette';
-import { roadGroundKey } from '../../roadStyle';
+import { climatePalette } from '../../biomes';
+import { mapLandSnowKey, roofSeasonKey, seasonalPalette } from '../../seasonPalette';
+import { roadGroundKey, roadInkOf } from '../../roadStyle';
 import { FAR_TOWN_FADE, farTownAlpha, usesSatelliteTown } from '../farTown';
 import { townOpacity } from '../look';
 import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
@@ -59,7 +60,6 @@ interface Look {
   planOnly: boolean;
   paintStamp: string;
   canopyClearance: boolean;
-  surveyMotion: boolean;
 }
 const finite = (value: number | undefined, fallback: number, min: number, max: number): number => (value !== undefined && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback);
 
@@ -252,6 +252,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       canopyClearance = !!appearance.composition.vegetation.procedural && city.palette !== 'painted-map';
     // Flat satellite towns fade into a mipmapped roofscape as individual roofs become subpixel.
     const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
+    const roadPalette = roads.look === 'ink' || roads.look === 'wash' ? seasonalPalette(climatePalette(appearance.palette.mapStyle, towns.biome())) : undefined;
     const next: Look = {
       appearance,
       visibility,
@@ -259,20 +260,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       planOnly: planOnlyLook,
       paintStamp,
       canopyClearance,
-      surveyMotion:
-        appearance.target === 'view2d' &&
-        survey &&
-        !night &&
-        !canopyClearance &&
-        buildingAppearance.diagnostic === 'none' &&
-        city.view === 'buildings' &&
-        !layers.fronts &&
-        !layers.axes &&
-        !layers.access &&
-        !layers.reserve &&
-        !layers.allocated &&
-        !layers.quarters &&
-        !layers.centers,
       opacity: townOpacity(city.opacity),
       farTown,
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
@@ -297,6 +284,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         readableGardens: city.readableGardens,
         live: {
           roadLook: roads.look,
+          regionalInk: roadPalette && roadInkOf(roadPalette, appearance.palette.colors),
           night,
           cave,
           urban,
@@ -312,7 +300,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         },
       },
     };
-    if (!next.base.refusedParcels) next.key = JSON.stringify([paintStamp, next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.shadows.kind, next.canopyClearance, next.surveyMotion, next.base]);
+    if (!next.base.refusedParcels) next.key = JSON.stringify([paintStamp, next.opacity, next.farTown, next.canopy, next.trees, next.lamps, next.shadows.kind, next.canopyClearance, next.base]);
     if (look?.key && look.key === next.key) {
       look.appearance = appearance;
       look.visibility = visibility;
@@ -426,6 +414,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   const retarget = (o: CityGlDrawOptions, frame: LiveFrame): CityGlDrawOptions => {
     const t = o.target!;
     t.framebuffer = frame.target;
+    t.freshGroup = frame.freshGroup;
     t.width = frame.width;
     t.height = frame.height;
     return o;
@@ -515,26 +504,23 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   };
   /** Link only programs this look draws. On hosts without parallel compile link one per call. */
   function programsStep(l: Look): boolean {
-    const usesRasters = l.farTown || l.surveyMotion;
-    const farLinked = !usesRasters || far.linked;
+    const farLinked = !l.farTown || far.linked;
     if (!farLinked) far.link(parallelLink);
     if (l.canopy && (parallelLink || farLinked)) canopy.link(parallelLink);
     if (l.trees && (parallelLink || canopy.linked)) stamps.link(parallelLink);
-    return (usesRasters && !far.linked) || (l.canopy && !canopy.linked) || (!!l.trees && !stamps.linked);
+    return (l.farTown && !far.linked) || (l.canopy && !canopy.linked) || (!!l.trees && !stamps.linked);
   }
   /** The town and any canopy drawn above it, from retained data. Warm-up draws every eligible pass. */
-  function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean, cached = false): void {
+  function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean): void {
     const roofs = l.farTown && resident && (warmup || mpp > FAR_TOWN_FADE[0]) ? resident.towns.farTowns() : undefined;
     const rasterKey = roofs && farKey(l, options);
     const rasterReady = !!roofs && !!rasterKey && !far.missingIn(roofs, rasterKey, options.viewport);
-    if (!cached) {
-      // The exact vectors cover the view until every visible roof raster belongs to this paint.
-      const f = renderer!.draw(roofs && !rasterReady ? { ...options, hideOverviewRoofs: false } : options);
-      stats.drawCalls = f.drawCalls + shadowCalls;
-      shadowCalls = 0;
-      stats.triangles = f.triangles;
-      stats.instances = f.instances;
-    }
+    // The exact vectors cover the view until every visible roof raster belongs to this paint.
+    const f = renderer!.draw(roofs && !rasterReady ? { ...options, hideOverviewRoofs: false } : options);
+    stats.drawCalls = f.drawCalls + shadowCalls;
+    shadowCalls = 0;
+    stats.triangles = f.triangles;
+    stats.instances = f.instances;
     // Every raster of this paint is drawn, whether or not another town in view still owes one (that town keeps its vector
     // roofs under them): a town entering the view during a gesture does not flip the others between raster and vectors.
     const alpha = rasterKey ? (warmup ? 1 : farTownAlpha(mpp)) : 0;
@@ -557,7 +543,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       stamps.draw(frame.worldToClip, l.trees, !!l.base.live?.night, false, stats);
     } else if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
   }
-  const surveyKey = (level: CityLod): string => [drapeRevision, level, roofSeasonKey()].join('|');
   const farKey = (l: Look, options: CityGlDrawOptions): string => JSON.stringify([renderer!.roofPaintKey(options), shadowKey(l.shadows), l.shadows.kind === 'solar' && shadowsUsable()]);
   /** One level of detail drawn into a small offscreen target of the group's format (RGBA8 + depth24/stencil8,
    * multisampled), over the whole town so every chunk kind is drawn: the driver builds the shader variants now, in
@@ -620,7 +605,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         water: env.water?.(),
         // The tiles lie on the 3D ground: where it digs the moats, their scarps are relief, not hachures.
         dugMoats: drapeDugMoats,
-        target: { framebuffer: target ?? null, width: tile.pixels, height: tile.pixels },
+        target: { framebuffer: target ?? null, width: tile.pixels, height: tile.pixels, freshGroup: true },
       },
       l,
     );
@@ -888,8 +873,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // options it checked still name the canvas (drawing there skipped the group and its opacity: an opaque town).
       if (renderer && c && c.look.opacity > 0) {
         const l = c.look;
-        const cached = c.replacement && frame.moving && l.surveyMotion && !c.options.selectedId && far.drawPlan(frame, surveyKey(c.level), c.options.viewport, stats);
-        paint(frame, l, retarget(c.options, frame), 1 / frame.view.scale, false, cached);
+        paint(frame, l, retarget(c.options, frame), 1 / frame.view.scale, false);
         if (l.lamps) lamps.draw(viewportOf(frame), frame.view.scale);
         if (l.opacity < 1 && renderer.hasWaterways) overOptions = c.options;
         if (c.replacement && frame.exportBackground === undefined) {
@@ -1124,14 +1108,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           if (baked) {
             submitted = true;
             stats.farTextures = far.count;
-            stats.gpuBytes = bytes();
-            return true;
-          }
-        }
-        if (!moving && l.surveyMotion && far.linked && !renderer.hasWaterways && !env.selectedBuilding?.()) {
-          if (far.preparePlan(frame, surveyKey(own), options.viewport, (viewport, target) => renderer!.draw({ ...options, viewport, target }))) {
-            countWork('town.bakeSurvey');
-            submitted = true;
             stats.gpuBytes = bytes();
             return true;
           }

@@ -3,6 +3,7 @@
  * (`CityGlRenderer`: exact-frame plans) and on a context it does not own
  * (`CityGlSharedRenderer`: the live compositor's town layer), their statistics.
  */
+import { cityPaletteLook } from '../../style/cityPalette';
 import type { Point } from '../../../../../rust/bridge/urban';
 import type { BuildingSet } from './buildingSet';
 import type { Box, CityLayers, CityLod, CityPalette, CityPick, CityScene, CityView } from '../model/contract';
@@ -10,6 +11,9 @@ import { type CityGlLiveLook } from './styleTables';
 import type { RoofMode } from '../../roofMode';
 import type { YardBoundary } from '../../cityLotEnclosures';
 // walls hook (cityWalls.ts)
+
+/** Explicit network paint owns the carriageway even when roofs and plazas use the albedo atlas. */
+export const streetUsesAlbedo = (o: CityGlDrawOptions): boolean => !o.live && o.layers?.streets !== false && !o.colors?.road && !cityPaletteLook(o.palette ?? 'growth').monochrome;
 
 export interface CityGlDrawOptions {
   roofEdges?: boolean;
@@ -54,7 +58,7 @@ export interface CityGlDrawOptions {
   dugMoats?: boolean;
   /** Shared context (live compositor): the framebuffer and its size in device pixels. The draw binds it, sets every
    * state it relies on and clears nothing; without it the draw clears and fills the renderer's own canvas. */
-  target?: { framebuffer: WebGLFramebuffer | null; width: number; height: number };
+  target?: { framebuffer: WebGLFramebuffer | null; width: number; height: number; freshGroup?: boolean };
   /** Redraw the canal ribbons and their bridges after group opacity is applied. */
   waterwaysOnly?: boolean;
   /** Bake the flat roofscape of an overview tile from the current retained building pages. */

@@ -1,7 +1,7 @@
 import { GROUND_STYLES } from '../render/style';
 import type { ExportRect } from '../ui/exportCropGeometry';
 import { TREE_BLOCK, TREE_STRIDE, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, type TreeInputs } from '../render/terrain3dTrees';
-import { TREE_MESHES, PAINTED_TREES, SATELLITE_TREES } from '../render/world/treesShader';
+import { TREE_MESHES, PAINTED_TRUNK, SATELLITE_TREES } from '../render/world/treesShader';
 import { treeBuildings } from '../render/world/treesBuildings';
 import type { Building3dScene, BuildingVector } from '../render/urbanBuildingGeometry';
 import { bareMiddleMesh } from '../../../rust/bridge/bareTree';
@@ -88,7 +88,7 @@ export function* exportTreeParts(inputs: TreeInputs, area: ExportRect, buildings
   }
   const parts = new Map<string, { positions: number[]; normals: number[] }>();
   const count = Math.min(MAX_TREES, kept.length);
-  const palette = inputs.paperMap ? PAINTED_TREES : SATELLITE_TREES,
+  const bark = inputs.paperMap ? PAINTED_TRUNK : SATELLITE_TREES.trunk,
     season = treeSeasonUniforms(inputs);
   for (let j = 0; j < count; j++) {
     const i = kept[Math.floor((j * kept.length) / count)];
@@ -100,7 +100,7 @@ export function* exportTreeParts(inputs: TreeInputs, area: ExportRect, buildings
     const bottom = clamp(h - depth, 0.02 * h, 0.75 * h);
     const stem = Math.max(conifer ? h / 90 : h / 64, r / (conifer ? 8 : 12), 0.17);
     const snow = clamp(seasoned.snow / 0.45, 0, 0.95);
-    const trunk = treeColor(palette.trunk, bare ? snow * 0.25 : 0),
+    const trunk = treeColor(bark, bare ? snow * 0.25 : 0),
       crown = treeColor(seasoned.rgb, snow);
     const source = bare ? bareMiddleMesh : TREE_MESHES[1];
     const profile = profiles[parasol ? 2 : conifer ? 1 : 0];

@@ -3,9 +3,30 @@ import { ROAD_GRID, roadTerrain } from '../src/render/roadTerrain';
 import { streetTraffic } from '../src/render/city/streetTraffic';
 import { streetFrame, streetLook } from '../src/render/city/streetLook';
 import type { CityStreet } from '../src/render/city/model/contract';
-import { roadFeather } from '../src/render/roadStyle';
+import { MID_SCALE, roadDetailShare } from '../src/render/lod';
+import { paintedStreetGrain, streetBedClass, roadFeather } from '../src/render/roadStyle';
+import { rangesOverlap, rangeTrees, type DrawRange } from '../src/render/gpu/drawRanges';
+import type { Slice } from '../src/render/gpu/resources';
 
 describe('satellite road materials', () => {
+  it('skips the space between regional strokes while keeping a cap or join at the viewport edge', () => {
+    const slice = {} as Slice;
+    const part = (x: number, offset: number): DrawRange => ({ box: [x, 0, x + 5, 5], slice, offset, floats: 4 });
+    const strips = rangeTrees([part(0, 0), part(90, 16)]);
+    expect(rangesOverlap([strips, [], []], [40, 0, 50, 5])).toBe(false);
+    expect(rangesOverlap([strips, [], [part(50, 32)]], [40, 0, 50, 5])).toBe(true);
+    expect(rangesOverlap([strips, [], []], [94, 0, 100, 5])).toBe(true);
+  });
+  it('retains the Painted map street pigment and keeps it neutral on average', () => {
+    const grain = paintedStreetGrain();
+    expect(paintedStreetGrain()).toBe(grain);
+    expect(grain.length).toBe(128 * 128);
+    const mean = grain.reduce((sum, v) => sum + v, 0) / grain.length;
+    expect(mean).toBeGreaterThan(122);
+    expect(mean).toBeLessThan(133);
+    expect(grain.some(v => v < 70)).toBe(true);
+    expect(grain.some(v => v > 185)).toBe(true);
+  });
   it('darkens a low bank, dries above a cliff and exposes stone on its face', () => {
     const n = 64,
       width = 640,
@@ -47,6 +68,18 @@ describe('satellite road materials', () => {
     expect(streetTraffic({ ...lane, rank: 1 }, 'earth', 3000)).toBe('stone');
     expect(streetTraffic(lane, 'asphalt')).toBeUndefined();
     expect(streetTraffic({ ...lane, role: 'bridge' })).toBeUndefined();
+  });
+
+  it('keeps urban cobbles inside town and selects the regional soil or paving for its approaches', () => {
+    const approach = { role: 'approach', rank: 1, width: 8 };
+    expect(streetTraffic(approach, 'earth', 10000)).toBeUndefined();
+    expect(streetBedClass('regional', 1, false)).toBe(4);
+    expect(streetBedClass('approach', 2, true)).toBe(7);
+    expect(streetBedClass('regional', 3, false)).toBe(9);
+    expect(streetBedClass('lane', 3, true)).toBe(8);
+    expect(roadDetailShare(MID_SCALE, MID_SCALE)).toBe(0);
+    expect(roadDetailShare(MID_SCALE * 1.1, MID_SCALE)).toBeCloseTo(0.5);
+    expect(roadDetailShare(MID_SCALE * 1.25, MID_SCALE)).toBe(1);
   });
 
   it('reserves a continuous core and only opens the verge when its width resolves', () => {

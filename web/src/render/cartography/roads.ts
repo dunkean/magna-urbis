@@ -6,10 +6,10 @@
  */
 import { groundRoadLook } from '../composition';
 import { RecordingContext, setMapInk } from '../gpu/recorder';
-import { MID_SCALE } from '../lod';
+import { MID_SCALE, MINOR_ROAD_SCALE, roadDetailShare } from '../lod';
 import { literalPalette } from './bandRecording';
 import { type Palette, ruralInk } from '../styles';
-import { regionalRoadSurface } from '../roadSurfaces';
+import { regionalRoadFill, regionalRoadEdge } from '../roadSurfaces';
 import { BLEND_ROAD_ALPHA, BLEND_ROAD_PX, softStreet } from '../groundBlend';
 import { CANOPY_LEVELS, ROAD_CANOPY_REACH, canopyRuns, emphasisAlpha, hasRoadCanopy, lookRoadWidth, regionalRank, roadCanopyChanges, roadCanopyLineChanged, roadCanopyOpacity, roadCanopyRevision, strokeNaturalRoad, trackInk, type RoadStyle } from '../roadStyle';
 import type { LineLayer } from '../scene';
@@ -150,7 +150,7 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
     return path;
   };
   const canopyMerged = (ls: LineLayer[]): (Path2D | undefined)[] => canopyPaths(ls).map(combine);
-  const minimumScale = (rank: Parameters<typeof strokeNaturalRoad>[2]): number => (rank === 'track' || rank === 'path' ? MID_SCALE : rank === 'minor' ? 0.02 : 0);
+  const minimumScale = (rank: Parameters<typeof strokeNaturalRoad>[2]): number => (rank === 'track' || rank === 'path' ? MID_SCALE : rank === 'minor' ? MINOR_ROAD_SCALE : 0);
   const strokeEarthRoads = (ls: LineLayer[], rank: Parameters<typeof strokeNaturalRoad>[2], metres: number): void => {
     if (deps.regionalRoadsOnGround?.()) return;
     const width = lookRoadWidth(roadStyle.look, rank, metres, sc);
@@ -193,7 +193,7 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
     // Drawn maps keep their inks: a paved trunk road is a firmer cased road with a centre line, once wide enough to hold it.
     const pavedCentre = (width: (l: LineLayer, scale: number) => number): void => {
       const ls = roads.filter(l => l.pavement === 'asphalt' && l.kind === 'major' && (f.worldSpace || width(l, sc) * sc >= 4.5));
-      if (ls.length) strokeLines(ls, c.ink('roadEdge'), (l, scale) => (width(l, scale) * scale >= 4.5 ? 0.8 / scale : 0), Math.min(1, 0.7 * inkAlpha));
+      if (ls.length) strokeLines(ls, c.ink('roadEdge'), (l, scale) => (0.8 / scale) * roadDetailShare(width(l, scale) * scale, 4.5), Math.min(1, 0.7 * inkAlpha));
     };
     if (roadStyle.look === 'wash') {
       // Pale translucent bands with a faint edge.
@@ -210,18 +210,17 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
       strokeCoveredTracks(tracks);
       return;
     }
-    const surface = (l: LineLayer, scale: number) => regionalRoadSurface(l.kind === 'major' ? 'major' : 'minor', scale, l.width);
+    const fill = (l: LineLayer, scale: number) => regionalRoadFill(l.kind === 'major', scale, l.width);
     strokeLines(
       roads,
       c.ink('roadEdge'),
       (l, scale) => {
-        const r = surface(l, scale);
-        return r.fill + (r.casing - r.fill) * Math.max(1, roadStyle.emphasis) * (l.pavement === 'asphalt' ? 1.5 : 1);
+        return fill(l, scale) + 2 * regionalRoadEdge(l.kind === 'major', scale) * Math.max(1, roadStyle.emphasis) * (l.pavement === 'asphalt' ? 1.5 : 1);
       },
       Math.min(1, inkAlpha),
     );
-    strokeLines(roads, c.ink('roadFill'), (l, scale) => surface(l, scale).fill);
-    pavedCentre((l, scale) => surface(l, scale).fill);
+    strokeLines(roads, c.ink('roadFill'), fill);
+    pavedCentre(fill);
     strokeCoveredTracks(tracks);
   };
   const strokeCoveredTracks = (tracks: LineLayer[]): void => {
@@ -232,7 +231,7 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
       ctx.globalAlpha = Math.min(1, 0.8 * pal.rural.track * inkAlpha) * roadCanopyOpacity('track', level / (CANOPY_LEVELS - 1));
       ctx.lineCap = 'butt';
       ctx.lineJoin = 'round';
-      if (f.worldSpace && ctx instanceof RecordingContext) ctx.strokePaths(paths, scale => (scale >= MID_SCALE ? Math.min(Math.max(1.1 * scale, 0.75), 1.8) : 0));
+      if (f.worldSpace && ctx instanceof RecordingContext) ctx.strokePaths(paths, scale => Math.min(Math.max(1.1 * scale, 0.75), 1.8) * roadDetailShare(scale, MID_SCALE));
       else ctx.stroke(combine(paths));
     });
     ctx.globalAlpha = 1;

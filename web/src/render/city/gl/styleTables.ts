@@ -17,7 +17,8 @@ import type { CityGlFillMesh } from '../../cityGlBuild';
 import type { RenderColors } from '../../customColors';
 import { MATERIALS, coverLayer, placeLayer, streetLayer } from '../../buildingMaterials';
 import { mapGroundSnow } from '../../seasonPalette';
-import { roadToneAt, roadVergeTone } from '../../roadStyle';
+import { regionalStreetKind } from '../../roadSurfaces';
+import { emphasisAlpha, roadToneAt, roadVergeTone, type RoadInk } from '../../roadStyle';
 import type { RoadLook, SemanticLook } from '../../composition';
 import { urbanSemanticPaint } from '../../semanticLayer';
 import { caveRoof, nightRoof } from '../../cityNight';
@@ -53,6 +54,7 @@ export interface TownStyleState {
 export interface CityGlLiveLook {
   roofSun?: import('../../roofPlaneLight').RoofSun;
   roadLook: RoadLook;
+  regionalInk?: RoadInk;
   night?: boolean;
   cave?: boolean;
   urban?: { look: SemanticLook; opacity: number };
@@ -412,6 +414,15 @@ export function* streetColorsSteps(scene: CityScene, palette: CityPalette, blend
       layout = scene.layouts[s.layout],
       path = s.street.path,
       mid = path[path.length >> 1] ?? { x: 0, y: 0 };
+    const region = regionalStreetKind(s.role, s.rank);
+    if (region && live?.regionalInk && (live.roadLook === 'ink' || region === 'track')) {
+      if (region === 'track') put(inner, i, live.regionalInk.track, 0.8 * live.regionalInk.trackAlpha * emphasisAlpha(live.emphasis));
+      else {
+        put(outer, i, live.regionalInk.edge, Math.min(1, emphasisAlpha(live.emphasis)));
+        put(inner, i, live.regionalInk.fill);
+      }
+      continue;
+    }
     const base = streetBase(streetLook(frame, s, { pavement: layoutStreetPavements(layout)?.[s.index], population: layout?.programme?.population }));
     put(outer, i, base.casing && flatStreetPaint(base.casing.paint, mid), base.casing?.alpha ?? 1);
     put(inner, i, base.fill && flatStreetPaint(base.fill.paint, mid), base.fill?.alpha ?? 1);

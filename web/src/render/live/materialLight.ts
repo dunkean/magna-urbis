@@ -23,6 +23,28 @@ export function materialLight(lighting: TerrainLighting, presentation: Pick<Mate
   return { ...roofSceneSun(lighting), ...presentation, exaggeration: lighting.exaggeration };
 }
 
+/** Painted satellite's wash of Satellite colours, shared by its lit ground tiles (paperMaterial) and its 3D trees and bank plants
+ * (world/treesShader.ts, bankPlantsLayer.ts), so a crown keeps its colour when the 2D ground hands it over to a 3D tree. */
+export const PAPER_WASH_GLSL = `// paper_wash.rs pigments from the albedo (no occupation context or grain): open land in sepia by its lightness, woods in olive
+// inks, water desaturated; all tinted by the paper against parchment's own. Woods are dark green or canopy cover: under 3D
+// trees the tile holds the stand cover over a crown-free colour that alone reads as open land. Woods keep half of their
+// light/shade ramp and a quarter of their hue (autumn), so a crown stays apart from its shadow and turns with the season.
+vec3 paperWash(vec3 rgb, float liquid, float canopy, vec3 paper) {
+  vec3 tint = paper * (255. / vec3(238., 226., 195.));
+  float lightness = dot(rgb, vec3(.30, .59, .11));
+  vec3 hue = mix(vec3(1.), clamp(rgb / max(lightness, .05), .75, 1.25), .25);
+  float wood = max((1. - smoothstep(.19, .31, lightness)) * (1. - smoothstep(0., .07, rgb.r - rgb.g)), smoothstep(.2, .55, canopy));
+  vec3 open = mix(vec3(.60, .55, .38), vec3(.80, .74, .57), smoothstep(.25, .60, lightness)) * hue;
+  vec3 forest = mix(mix(vec3(.16, .18, .05), vec3(.31, .33, .12), smoothstep(.06, .30, lightness)), vec3(.40, .39, .20), .5) * hue;
+  vec3 water = mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, .6);
+  // Snow (bright, colourless) stays a softened warm white, the town roofs' (cityPalette.ts parchment roofSnow): as open land
+  // it turned to sepia cream. A half-snowed crown is already lighter than any leaf: it whitens from there, not in a step
+  // from olive to white that drew a ring round each snowed crown.
+  float snow = smoothstep(mix(.62, .34, wood), .86, lightness) * (1. - smoothstep(.07, .18, max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b))));
+  vec3 land = mix(mix(open, forest, wood) * tint, vec3(.951, .936, .893) * min(lightness / .9, 1.06), snow);
+  return mix(land, water * tint, liquid);
+}`;
+
 /** Both camera projections address the same texture planes. UVs are relative to the interior. */
 export const MATERIAL_LIGHT_GLSL = `// Presentation of material planes
 uniform vec4 uMaterialSun;
@@ -35,22 +57,9 @@ uniform bool uMaterialNight;
 // Painted satellite paper (rgb) and whether it applies (a).
 uniform vec4 uMaterialPaper;
 ${MOONLIGHT_GLSL}
-// paper_wash.rs pigments from the albedo (no occupation context, grain or autumn hue): open land in sepia by its lightness,
-// woods in olive inks, water desaturated; all tinted by the paper against parchment's own. Woods are dark green or canopy
-// cover: under 3D trees the tile holds the stand cover over a crown-free colour that alone reads as open land.
+${PAPER_WASH_GLSL}
 vec3 paperMaterial(vec3 rgb, float liquid, float canopy) {
-  if (uMaterialPaper.a == 0.) return rgb;
-  vec3 tint = uMaterialPaper.rgb * (255. / vec3(238., 226., 195.));
-  float lightness = dot(rgb, vec3(.30, .59, .11));
-  float wood = max((1. - smoothstep(.19, .31, lightness)) * (1. - smoothstep(0., .07, rgb.r - rgb.g)), smoothstep(.2, .55, canopy));
-  vec3 open = mix(vec3(.60, .55, .38), vec3(.80, .74, .57), smoothstep(.25, .60, lightness)) * mix(vec3(1.), clamp(rgb / max(lightness, .05), .75, 1.25), .25);
-  vec3 forest = mix(mix(vec3(.16, .18, .05), vec3(.31, .33, .12), smoothstep(.06, .30, lightness)), vec3(.40, .39, .20), .75);
-  vec3 water = mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, .6);
-  // Snow (bright, colourless) stays a softened warm white, the town roofs' (cityPalette.ts parchment roofSnow): as open land
-  // it turned to sepia cream. Snowed crowns lighten toward it in proportion.
-  float snow = smoothstep(.62, .86, lightness) * (1. - smoothstep(.07, .18, max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b))));
-  vec3 land = mix(mix(open, forest, wood) * tint, vec3(.951, .936, .893) * min(lightness / .9, 1.06), snow);
-  return mix(land, water * tint, liquid);
+  return uMaterialPaper.a == 0. ? rgb : paperWash(rgb, liquid, canopy, uMaterialPaper.rgb);
 }
 vec3 gradeMaterial(vec3 rgb) {
   return uMaterialNight ? moonlight(rgb) : rgb;

@@ -2,14 +2,23 @@
 import type { PolyH, UrbanLayer } from '../gen/types';
 import { orientPos } from '../gen/geo/poly';
 
+/** Road-network class retained by a street crossing the town boundary. */
+export const regionalStreetKind = (role: string, rank: number): 'major' | 'minor' | 'track' | undefined => (role === 'approach' || role === 'regional' ? (rank <= 1 ? 'major' : rank === 2 ? 'minor' : 'track') : undefined);
+
+export const regionalRoadFill = (major: boolean, scale: number, width: number): number => Math.max(width, (major ? 1.6 : 0.8) / scale);
+export const regionalRoadEdge = (major: boolean, scale: number): number => Math.max(0.5, 0.9 / scale) * (major ? 1 : 0.6);
+
 export function regionalRoadSurface(kind: 'major' | 'minor', scale: number, width = kind === 'major' ? 8 : 3.6): { fill: number; casing: number } {
-  const fill = Math.max(width, (kind === 'major' ? 1.6 : 0.8) / scale);
-  const edge = Math.max(0.5, 0.9 / scale) * (kind === 'major' ? 1 : 0.6);
+  const fill = regionalRoadFill(kind === 'major', scale, width);
+  const edge = regionalRoadEdge(kind === 'major', scale);
   return { fill, casing: fill + 2 * edge };
 }
 
+export const regionalBridgeDeck = (width: number, scale: number): number => Math.max(width + 1, 2 / scale);
+export const regionalBridgeRail = (scale: number): number => Math.max(1.1, 1 / scale);
+
 export function regionalBridgeSurface(width: number, scale: number): { deck: number; pad: number; rail: number } {
-  return { deck: Math.max(width + 1, 2 / scale), pad: 1.5, rail: Math.max(1.1, 1 / scale) };
+  return { deck: regionalBridgeDeck(width, scale), pad: 1.5, rail: regionalBridgeRail(scale) };
 }
 
 /** Visibility strokes may enlarge existing streets, but must not pave the countryside. */

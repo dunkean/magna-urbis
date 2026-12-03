@@ -14,7 +14,7 @@
  * canvas: exact tiles, captures, the 3D drape) and liveRasterizer.ts (the live compositor's context).
  */
 import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite, type DisplayList, type DrawOp, type FillOp, type FillRule, type Mat, type Paint, type RecordedPath, type SpriteOp, type Stripe, type StrokeOp, type ReplayStats } from './contract';
-import { addRanges, rangeTrees, strokeRunTree, visibleRanges, visibleStrokeRuns, type DrawRange, type StrokeRun } from './drawRanges';
+import { addRanges, rangeTrees, rangesOverlap, strokeRunTree, visibleRanges, visibleStrokeRuns, type DrawRange, type StrokeRun } from './drawRanges';
 import { CONTOUR_STRIDE, DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE } from './tessellate';
 import { compose, intersect, inverse, overlaps, scale, transformedBox, union, type Box } from './transforms';
 import { GpuResources, strokeKey, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule, type VectorCommands } from './resources';
@@ -193,9 +193,9 @@ export abstract class ListReplayer {
     const strokes = strokeRunTree(leaves);
     this.preparedRanges.set(op, { revision: this.resources.geometryRevision, box, ranges: strokes?.ranges ?? ranges.map(rangeTrees), strokes, singleSegments });
   }
-  private userClip(m: Mat, pad: number): Box {
-    const inv = inverse(m),
-      b = this.clipBox;
+  private userClip(m: Mat, pad: number, b = this.clipBox): Box {
+    if (m[1] === 0 && m[2] === 0 && m[0] > 0 && m[3] > 0) return [(b[0] - pad - m[4]) / m[0], (b[1] - pad - m[5]) / m[3], (b[2] + pad - m[4]) / m[0], (b[3] + pad - m[5]) / m[3]];
+    const inv = inverse(m);
     return inv ? transformedBox([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], inv) : [-Infinity, -Infinity, Infinity, Infinity];
   }
   /** The cover of a draw-once stroke coverage still open: the next ops of the same paint add their instances to the
@@ -1018,7 +1018,12 @@ export abstract class ListReplayer {
       // Separate Canvas strokes may overlap each other. Each of these paths contains just one quad, so it cannot paint itself twice.
       if (shape && hasRanges && prepared.singleSegments) shape.direct = true;
       if (op.type === 'stroke' && !shape && op.composite !== 'destination-in') continue;
-      if (op.type === 'stroke' && shape && hasRanges && !overlaps(transformedBox(prepared.box, m, strokePad(op, shape.deviceWidth)), this.viewport)) continue;
+      if (op.type === 'stroke' && shape && hasRanges) {
+        const pad = strokePad(op, shape.deviceWidth);
+        if (!overlaps(transformedBox(prepared.box, m, pad), this.viewport)) continue;
+        // A regional network can surround the camera without a single visible segment. Skip its stencil clear and shader setup.
+        if (op.sharedCoverage && op.composite !== 'destination-in' && !rangesOverlap(prepared.ranges, this.userClip(m, pad, this.viewport))) continue;
+      }
       if (hasFills && !overlaps(transformedBox(fills.box, m, 1), this.viewport)) continue;
       const plain = !op.clip && (op.type === 'clear' || (op.type === 'sprites' && (op.composite !== 'multiply' || this.multiplyGroup)) || (hasFills && !fills.stencil) || !!shape?.direct);
       replayOpProbe.begin?.(op);

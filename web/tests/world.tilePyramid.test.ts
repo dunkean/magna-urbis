@@ -164,6 +164,9 @@ describe('tile pyramid of the map drape', () => {
     pyramid.resolve(5, 26, 13, 4, 1, out);
     expect(out.layer).toBe(1);
     pyramid.begin();
+    pyramid.resolve(5, 26, 13, 1, 1, out);
+    expect(out).toMatchObject({ layer: 1, u0: 0, v0: 0.5, span: 0.5 });
+    pyramid.begin();
     pyramid.begin();
     pyramid.resolve(5, 26, 13, 1, 1, out);
     expect(out).toMatchObject({ layer: 2, u0: 2 / 8, v0: 5 / 8, span: 1 / 8 });

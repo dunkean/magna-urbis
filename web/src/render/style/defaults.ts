@@ -130,4 +130,4 @@ export const DEFAULT_CITY = {
 } as const;
 
 // Dry beds: blue-grey stone banks over pale gravel, never the brown and sand of tracks.
-export const DEFAULT_RIVER_INK: RiverInkSpec = { dry: '#6f8188', bed: '#dbd8ca', ice: '#d4e2eb', iceLine: '#8fb0c6' };
+export const DEFAULT_RIVER_INK: RiverInkSpec = { dry: '#6f8188', bed: '#d2d7d6', ice: '#d4e2eb', iceLine: '#8fb0c6' };

@@ -7,7 +7,8 @@ import type { MaterialRecipe } from '../../../style/spec';
 import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipeJson } from '../../module';
 import { ochreHerb, season } from '../climate';
 import { vegetationFloraTexture, vegetationMix, vegetationZone } from '../vegetationMix';
-import { loadPaintedAtlas } from './paintedAtlas';
+import { vegetationMaskTexture } from '../vegetationAtlas';
+import { PAINTED_AUTUMN, PAINTED_SPRING, VEGETATION_SHADE_GLSL, vegetationSeasonTone } from '../vegetationShade';
 import commonGlsl from './paintedCommon.glsl?raw';
 import composeGlsl from './paintedCompose.glsl?raw';
 import composePass from './paintedCompose.pass.glsl?raw';
@@ -32,11 +33,11 @@ export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): Ground
 
 const TAU = 2 * Math.PI;
 
-let paintedTextures: Promise<readonly GroundTextureData[]> | undefined;
+let paintedTextures: readonly GroundTextureData[] | undefined;
 
 export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedCommon',
-  glsl: PAINTED_PIGMENT.declarations + PAINTED_WASH.declarations + commonGlsl,
+  glsl: PAINTED_PIGMENT.declarations + PAINTED_WASH.declarations + VEGETATION_SHADE_GLSL + commonGlsl,
   requires: ['noise', 'climate'],
   inputs: ['occupation', 'landDetail'],
   uniforms: context => {
@@ -71,20 +72,15 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
       uPaintModelledTrees: Number(!!modelledTrees),
       uPaintHerb: ochreHerb(year.herb.map((v, i) => v / year.summerHerb[i])),
+      uPaintAutumn: [...PAINTED_AUTUMN],
+      uPaintSpring: [...PAINTED_SPRING],
+      uPaintSeasonTone: vegetationSeasonTone(climate.date),
       ...PAINTED_PIGMENT.uniforms(recipe.params),
       ...PAINTED_WASH.uniforms(recipe.params),
     };
   },
-  // The atlas PNGs are fetched: the family stays not ready, its stand-ins showing, until they decode. One promise for every
-  // context, so a recipe change after the first load costs no extra frame.
-  textures: () => {
-    if (!paintedTextures) {
-      paintedTextures = loadPaintedAtlas().then(atlas => [atlas, vegetationFloraTexture()] as const);
-      // A failed load must not stick: the next context retries.
-      paintedTextures.catch(() => (paintedTextures = undefined));
-    }
-    return paintedTextures;
-  },
+  // The vegetation masks the 3D trees read too (vegetationShade.ts), decoded once.
+  textures: () => (paintedTextures ??= [vegetationMaskTexture('uVegetationMasks', 'painted'), vegetationFloraTexture()]),
 };
 
 const none = () => ({});

@@ -55,7 +55,7 @@ import type { WorldTreesOptions } from '../../render/world/treesLayer';
 import type { WorldCave } from '../../render/world/cave';
 import { UNDERDARK_CAVERN_DEFAULTS, type CavernField } from '../../render/underdarkCavern';
 import { riverCover } from '../../render/world/treesWater';
-import { PAINTED_TREES, SATELLITE_TREES, type TreePalette } from '../../render/world/treesShader';
+import { paintedTrees, SATELLITE_TREES, type TreePalette } from '../../render/world/treesShader';
 import { treeInputsKey } from '../../render/world/treesBlocks';
 import type { CityGround } from '../../render/cityGroundModes';
 import { UrbanGroundCuts } from '../../ui/urbanGroundCuts';
@@ -66,7 +66,7 @@ import { renderV2ZoneUniform } from '../../../../rust/bridge/terrainRenderV2Zone
 import { activityScene } from '../activitySites';
 import { resolveSettingsAppearance } from '../appearance';
 import type { V2Settings } from '../contracts';
-import { v2DisplayForest, v2ForestOccupation } from '../displayForest';
+import { v2DisplayForest, v2DisplayForestBuilding, v2ForestOccupation } from '../displayForest';
 import { rustSettlementRaster, townRoadStreets, type RustTownSnapshot } from '../rustUrban';
 import { combineV2NativeScenes, sameV2NativeInputs, v2NativeCities, v2Resolved3d, v2Terrain3dGround, withV2ActivityScene } from '../urban3d';
 import type { DisplayParts } from './contract';
@@ -365,7 +365,9 @@ export class WorldVolumes {
     // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
     this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.night = ambienceLook(r.composition.ambience).moonlight;
-    this.palette = ground?.paperMap ? PAINTED_TREES : SATELLITE_TREES;
+    // Painted satellite washes its trees with the paper its ground tiles are washed with (groundProducts.ts materialLight).
+    const washed = ground?.paperMap ? treeMaterial(resolved) : undefined;
+    this.palette = washed?.kind === 'physical' && washed.paper ? paintedTrees(hexToRgb(washed.paper.color).map(v => v / 255) as [number, number, number]) : SATELLITE_TREES;
     const section = ground?.underdark && !ground.paperMap ? this.section() : undefined;
     this.caveOf = section && {
       field: section.field,
@@ -673,6 +675,9 @@ export class WorldVolumes {
     this.distance = clampTreeDistance(r.city.treeDistance);
     const material = treeMaterial(resolved),
       field = ground && !ground.underdark && material ? v2DisplayForest(world, this.map.settings!, woodsLook(resolved), this.forestReady) : undefined;
+    // A new field still building (another display biome's woods) keeps the trees on screen until it lands (forestReady):
+    // the trees layer then replaces their blocks as a biome change, the old ones drawn until the new ones stand.
+    if (ground && !ground.underdark && material && !field && this.treeSource && v2DisplayForestBuilding(world)) return;
     if (!ground || !field || !(Number.isInteger(field.n) && field.n > 0 && Number.isFinite(field.width) && field.width > 0 && field.rgba instanceof Uint8Array && field.rgba.length === field.n ** 2 * 4)) {
       this.treeSource = undefined;
       this.paintedTreePalette = undefined;
@@ -682,13 +687,13 @@ export class WorldVolumes {
     // The billboard trees: the Painted map's woods, or the parchment's wood marks. Their season is the palette's (draw uniforms).
     const scene = (this.tuftScene = this.parts.cartography.renderer?.scene),
       climate = { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation },
-      paper = material?.kind === 'paper' && material.symbols ? prepareMaterialRecipe(material, { kind: 'physical', seed: ground.seed >>> 0, climate: { ...climate, zone: ground.climateZone }, water: {} as never }) : undefined,
-      symbols = paper?.kind === 'paper' ? paper.paper.symbols : undefined;
+      prepared = material && (material.kind === 'paintedMap' || (material.kind === 'paper' && material.symbols)) ? prepareMaterialRecipe(material, { kind: 'physical', seed: ground.seed >>> 0, climate: { ...climate, zone: ground.climateZone }, water: {} as never }) : undefined,
+      symbols = prepared?.kind === 'paper' ? prepared.paper.symbols : undefined;
     const look: Omit<PaintedTreeSource, 'seed' | 'climate' | 'zone'> | undefined =
-      material?.kind === 'paintedMap'
+      material?.kind === 'paintedMap' && prepared?.kind === 'paintedMap'
         ? {
             spacing: material.paint.crownSpacing,
-            palette: paintedTreePalette(material.paint, { ...climate, date: material.season.date }, ground.climateZone, groundSnowAtAltitude({ season: material.season.date, climate: ground.climate, climateZone: ground.climateZone, calendar: ground.v2Calendar })),
+            palette: paintedTreePalette(material.paint, prepared.paintedMap, groundSnowAtAltitude({ season: material.season.date, climate: ground.climate, climateZone: ground.climateZone, calendar: ground.v2Calendar })),
             atlas: 'painted',
             forest: material.forest,
           }

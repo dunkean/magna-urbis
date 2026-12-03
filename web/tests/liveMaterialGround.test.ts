@@ -589,6 +589,8 @@ describe('live material ground', () => {
     work(moving);
     layer.draw(moving);
     expect(layer.stats!()).toMatchObject({ tier: 6, pending: missing });
+    // The whole map's coarse pyramid bakes first (groundLayer nextRequest): a second slice finishes the view.
+    work(at(200, 200, 18));
     work(at(200, 200, 18));
     const now = performance.now() + 5;
     layer.draw({ ...at(200, 200, 18), now });

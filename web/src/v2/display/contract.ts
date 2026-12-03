@@ -23,7 +23,6 @@ import type { WaterInk } from '../../render/live/waterInk';
 import type { StampProduct } from '../../render/live/stampProducts';
 import type { MaterialGroundTiles } from '../../render/live/contract';
 import type { OverlayInk } from '../../render/live/contourInk';
-import type { Rect } from '../../render/tileindex';
 import type { View } from '../../render/view';
 import type { NativeCityMap } from '../nativeCityMap';
 import type { ResourceCache } from '../passes/pass';
@@ -90,8 +89,6 @@ export interface Contours {
   pendingAt(mpp: number): boolean;
   /** The landform the contours are drawn for; undefined when the look has none. */
   contourLook(): { landform: string } | undefined;
-  /** Resolves once the paths of this scale and box are computed. */
-  contoursAt(scale: number, box: Rect): Promise<void>;
   paintContours(ctx: CanvasRenderingContext2D, viewport: WorldBox, mpp: number, light?: boolean): boolean;
 }
 

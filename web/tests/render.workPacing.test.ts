@@ -277,16 +277,17 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   f.compositor.draw(view, 8, 8, 1, false);
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(3);
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
+  // The town is a vector layer: its group keeps four samples even when wide, so it resolves once and composes unfiltered.
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(3);
   // The trailing false: this layer declares no multiply group, so the composite keeps plain source-over.
-  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0, 0, 0.5, 0.5, true, false);
+  expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0, 0, 0.5, 0.5, false, false);
   expect(city.drawOver).toHaveBeenCalledOnce();
 
   f.compositor.setLayer('city', { ...city, contributes: () => true, opacity: () => 0 });
   f.compositor.draw(view, 8, 8, 1, false);
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(4);
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(3);
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(4);
   expect(city.drawOver).toHaveBeenCalledTimes(2);
 });
 
@@ -313,7 +314,8 @@ it('allocates and resolves cropped multisample storage while retaining scene pix
 it.each([true, false])('keeps wide private blends antialiased without a second full-size four-sample clear (2× supported: %s)', twoSamples => {
   const f = fixture('full', twoSamples ? [4, 2] : [4]);
   f.compositor.setPaused(true);
-  f.compositor.setLayer('city', { name: 'city', isolated: true, ready: () => true, draw() {}, dispose() {} });
+  // A non-vector layer: the town and map ('city', 'overlay') deliberately keep a four-sample group when wide.
+  f.compositor.setLayer('buildings', { name: 'buildings', isolated: true, ready: () => true, draw() {}, dispose() {} });
   f.compositor.draw(view, 512, 400, 1, false);
   expect(f.calls.renderbufferStorageMultisample.mock.calls.filter(call => call[1] === 4)).toHaveLength(2); // Only the scene's colour and depth.
   expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(twoSamples ? 2 : 1);
@@ -381,10 +383,11 @@ it('charges live, capture and capture resolve storage through their overlap', ()
   f.compositor.draw(view, 8, 8, 1, false);
   expect(f.compositor.readTile(tile, new Uint8Array(256), { background: true, groundOnly: false })).toBe(true);
   const { ledger } = gpuContext(f.gl);
-  expect(ledger.stats()).toMatchObject({ used: (36 + 8 + 8 + 36) * 64, peak: (36 + 8 + 8 + 36) * 64 });
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(2);
+  // The live town group is a four-sample vector group (36 bytes per pixel, like the scene), no longer a single-sample one (8).
+  expect(ledger.stats()).toMatchObject({ used: (36 + 36 + 8 + 36) * 64, peak: (36 + 36 + 8 + 36) * 64 });
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(3); // Scene, live town group and capture town group resolves.
   f.compositor.finishReadback();
-  expect(ledger.used()).toBe((36 + 8) * 64);
+  expect(ledger.used()).toBe((36 + 36) * 64);
 });
 
 it('gives coarse tilted coverage initial priority and reports a mandatory atlas refusal', () => {

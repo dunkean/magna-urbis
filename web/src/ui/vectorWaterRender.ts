@@ -310,6 +310,8 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
       const id = groupKey(symbol, kind, geo.points[start * 2], geo.points[start * 2 + 1]),
         group = groups.get(id) ?? { symbol, kind, banks: '', inner: '', axes: '' };
       group.banks += riverBank(packed, start, end + 1, bare);
+      // Stroke the open banks separately so the filled ribbon has no ink bar across a reach boundary.
+      if (bare) group.inner += riverBank(packed, start, end + 1);
       // Round terminal caps and incident bank joins, like the GPU capsules. A headwater source has none:
       // its bank closes on a point and the hairline axis below is the pen's first touch.
       const caps = (start === 0 && geo.reach > 0 ? [end] : [start, end]).filter(k => !bare || k < geo.sea - 1 || geo.sea === widths.length);
@@ -1119,7 +1121,7 @@ function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
         svg += `<path d="${inner}" fill="${ink.ice}" stroke="none"/>`;
         svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="0.6" stroke-opacity="0.3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       } else {
-        svg += `<path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        svg += `<path d="${inner}" fill="${ink.bed}" stroke="none"/><path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       }
     }
   } else {

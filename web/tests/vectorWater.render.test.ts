@@ -267,6 +267,9 @@ describe('continuous vector water', () => {
       for (let i = 0; i < segments.length; i += 9) if (segments[i + 6] === 0) values.push(segments[i + 8] * (segments[i + 4] + segments[i + 5]) / (2 * .45));
       return values;
     };
+    const svg = vectorWaterSvg(water, { ...display, season: { zone: 'desert', season: .5 } });
+    // The closed gravel ribbon precedes two separately stroked banks, without a crossbar at either end.
+    expect(svg).toMatch(/<path d="M[^"]+Z" fill="#[0-9a-f]{6}" stroke="none"\/><path d="M[^"Z]+M[^"Z]+" fill="none" stroke="#5e6e74"/i);
     const rains = retention('savanna', .5);
     expect(Math.min(...rains)).toBeLessThan(.97);
     expect(Math.max(...rains)).toBeGreaterThan(1.14);

@@ -57,6 +57,7 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
     }
     multiply(true);
     yield* fillLandSteps(name, kind, ink);
+    if (kind === 'field' && mapDrawing(pal).engravedVegetation) tintFields(c, f, polyL(name)!, ink);
     multiply(false);
     if (kind === 'field') paintFieldTexture(c, f, kind, ink);
     if (!c.activeLight && brushes && lod.textures && (kind === 'field' || (kind === 'garden' && brushTextureOn(kind, pal, c.world.options.biome)))) brushFill(name, kind, sc);
@@ -67,6 +68,41 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
   flushWashes();
 }
 const OPEN_LAND = new Set<LandKind>(['meadow', 'marsh', 'pasture', 'commons']);
+
+/** Parchment fields: a hand-tinted map washes each field a little apart, greener, deeper or paler (fb5 P1). A field keeps one
+ * of these washes over the class tint, picked by a hash of its first vertex so it holds across frames and rebuilds; a
+ * quarter keep the plain tint. Seasonal palettes tint them all alike. */
+const FIELD_TINTS: readonly [kind: keyof Palette['land'], alpha: number][] = [
+  ['meadow', 0.32],
+  ['field', 0.5],
+  ['pasture', 0.36],
+];
+const fieldTints = new WeakMap<PolyLayer, { polys: PolyLayer['polys']; keys: PolyLayer['tileKeys']; layers: PolyLayer[] }>();
+function fieldTint(v: { x: number; y: number }): number {
+  let h = Math.imul(Math.round(v.x * 4) ^ Math.imul(Math.round(v.y * 4), 0x27d4eb2d), 0x165667b1);
+  h ^= h >>> 15;
+  return (h >>> 0) % (FIELD_TINTS.length + 1);
+}
+/** One layer per wash with the same index, its other fields emptied (polyPath skips them). */
+function fieldTintLayers(l: PolyLayer): PolyLayer[] {
+  const held = fieldTints.get(l);
+  if (held && held.polys === l.polys && held.keys === l.tileKeys && held.layers[0].polys.length === l.polys.length) return held.layers;
+  const tint = l.polys.map(p => (p.length ? fieldTint(p[0]) : 0));
+  const layers = FIELD_TINTS.map((_, t) => ({ ...l, name: `${l.name}-tint${t}`, polys: l.polys.map((p, i) => (tint[i] === t + 1 ? p : [])), holes: l.holes?.map((h, i) => (tint[i] === t + 1 ? h : undefined)) }));
+  fieldTints.set(l, { polys: l.polys, keys: l.tileKeys, layers });
+  return layers;
+}
+function tintFields(c: CartographyContext, f: VectorFrame, l: PolyLayer, ink: CartographyContext['ink']): void {
+  const { ctx, polyPaths } = f;
+  const layers = fieldTintLayers(l);
+  for (let t = 0; t < layers.length; t++) {
+    const [kind, alpha] = FIELD_TINTS[t];
+    setMapInk(ctx, 'fillStyle', ink(kind));
+    ctx.globalAlpha = c.pal.landOpacity * alpha;
+    for (const path of polyPaths(layers[t])) ctx.fill(path, 'evenodd');
+  }
+  ctx.globalAlpha = 1;
+}
 
 export function paintLandMask(c: CartographyContext, f: VectorFrame): void {
   const { deps, S } = c;

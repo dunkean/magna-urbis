@@ -1,4 +1,3 @@
-import type { ContourTiles } from './cartography/contourTiles';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import type { Relief } from '../gen/options';
 import type { World } from '../gen/types';
@@ -9,7 +8,6 @@ import { chaikin, simplify, polylineLength } from '../gen/core/geom';
 import { countWork } from './workCount';
 
 export interface CityContourPaths {
-  tiles?: ContourTiles;
   step: number;
   thin: string;
   index: string;
@@ -179,7 +177,6 @@ function contourKey(entry: Entry, scale: number, topographic = false, detail: Co
 export type ContourView = { minX: number; minY: number; maxX: number; maxY: number };
 /** UTF-8 encoded canonical SVG path commands; no point-object graph crosses the worker boundary. */
 interface TypedContourPaths {
-  tiles?: ContourTiles;
   step: number;
   thin: Uint8Array;
   index: Uint8Array;
@@ -240,7 +237,7 @@ function ensureWarmer(): void {
     warming.delete(data.id);
     job.entry.pending.delete(job.key);
     if (data.paths) {
-      const paths = { step: data.paths.step, tiles: data.paths.tiles, thin: decode.decode(data.paths.thin), index: decode.decode(data.paths.index) };
+      const paths = { step: data.paths.step, thin: decode.decode(data.paths.thin), index: decode.decode(data.paths.index) };
       job.entry.paths.set(job.key, paths);
       // A fixed set is the only one of its map: no zoom band to prewarm, and it is not the fallback of the zoom bands.
       if (!job.background && job.detail === 'zoom') {
@@ -317,9 +314,7 @@ export function cityContourPaths(terrain: TerrainData, landform: string, scale: 
     warmNeighbours(entry, scale, topographic);
     return retained;
   }
-  // Ordinary contours of the live view stay synchronous (tens of milliseconds, often already prepared by the neighbour
-  // prewarm below): an asynchronous level landing later bumped the overlay's contour revision, which keys every raster
-  // tile, so each zoom redrew the whole map twice. Topographic levels and callers that wait (onReady) use the worker.
+  // Interactive Canvas clients request paths asynchronously. Standalone vector exports can trace synchronously.
   if (canQueue() && (topographic || onReady)) {
     queueContours(entry, scale, key, topographic, onReady);
     return entry.last?.get(topographic) ?? { step, thin: '', index: '' };
@@ -349,16 +344,6 @@ function fixedContourPaths(entry: Entry, terrain: TerrainData, topographic: bool
   const paths = { step, thin: pathData(contours.thin), index: pathData(contours.index) };
   entry.paths.set(key, paths);
   return paths;
-}
-
-/** Async captures wait for the same retained paths as the live overlay. */
-export function cityContourPathsReady(terrain: TerrainData, landform: string, scale: number, topographic = true, detail: ContourDetail = 'zoom', sparse = false): Promise<CityContourPaths> {
-  return new Promise(resolve => {
-    const ready = () => resolve(cityContourPaths(terrain, landform, scale, topographic, undefined, detail, sparse));
-    const paths = cityContourPaths(terrain, landform, scale, topographic, ready, detail, sparse),
-      entry = cache.get(terrain);
-    if (!entry || !entry.pending.has(contourKey(entry, scale, topographic, detail, sparse).key)) resolve(paths);
-  });
 }
 
 /** Grid samples per side of a fine block (about 280 m on a 6 km map at 1024 samples). */

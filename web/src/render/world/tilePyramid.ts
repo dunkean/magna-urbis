@@ -167,10 +167,6 @@ export class TilePyramid {
     this.wantedCount = 0;
   }
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
-  /** The tier `pick` wants, for the two predicates below (no closure per square). */
-  private wantedTierOf = 0;
-  private readonly wantedFresh = (tile: Tile): boolean => tile.tier === this.wantedTierOf && tile.generation === this.generation;
-  private readonly finerShown = (tile: Tile): boolean => tile.tier === this.wantedTierOf + 1 && this.recentlyShown(tile);
   private readonly drawable = (tile: Tile): boolean => tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile);
 
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
@@ -178,14 +174,19 @@ export class TilePyramid {
     return !!this.pick(squareTier, sx, sy, tier, out);
   }
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): Tile | undefined {
-    // The wanted tier once baked with the current content; until then the picture one tier sharper already on screen
-    // stands in (a square whose tier dropped keeps its resolution while the wanted tile bakes, never more than one
-    // tier of excess texels), then any drawable tile, nearest tier first.
-    this.wantedTierOf = tier;
-    const tile =
-      findTile(this.tiles, squareTier, sx, sy, tier, out, this.wantedFresh, tier) ??
-      (squareTier > tier ? findTile(this.tiles, squareTier, sx, sy, tier + 1, out, this.finerShown, tier + 1) : undefined) ??
-      findTile(this.tiles, squareTier, sx, sy, tier, out, this.drawable);
+    const shift = squareTier - tier;
+    const exact = this.tiles.get(tileKey(tier, sx >> shift, sy >> shift));
+    let tile: Tile | undefined;
+    if (exact?.generation === this.generation) {
+      const span = 1 / 2 ** shift;
+      out.u0 = (sx - (exact.ix << shift)) * span;
+      out.v0 = (sy - (exact.iy << shift)) * span;
+      out.span = span;
+      tile = exact;
+    } else {
+      // A burst can cross several tiers. Reproject the sharpest recently presented cover until the requested tile arrives.
+      tile = findTile(this.tiles, squareTier, sx, sy, squareTier, out, this.recentlyShown) ?? findTile(this.tiles, squareTier, sx, sy, tier, out, this.drawable);
+    }
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;

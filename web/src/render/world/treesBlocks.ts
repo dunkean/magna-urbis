@@ -1,5 +1,6 @@
 /** Modelled world trees in view-independent blocks. Every distance draws ranges of the same shuffled array.
  * Detail and thinning follow the projected size of a stand tree in CSS pixels. */
+import { forestHash } from '../../../../rust/bridge/terrainForest';
 import { buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../terrain3dTrees';
 import type { TreeBuildings } from './treesBuildings';
 import type { TreeSamples } from './treesContent';
@@ -51,8 +52,9 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
     trees[to] -= minX;
     trees[to + 1] -= minY;
   }
-  // Tall crowns acquire visible relief first. Preserve the lattice order for equal heights.
-  const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => trees[b * TREE_STRIDE + 4] - trees[a * TREE_STRIDE + 4]);
+  // Every prefix samples the whole block, including plantations of equal-height trees. Grass fills the tail.
+  const rank = Uint32Array.from({ length: count }, (_, i) => forestHash(Math.round(trees[i * TREE_STRIDE] * 16), Math.round(trees[i * TREE_STRIDE + 1] * 16), bx, by));
+  const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Number(trees[a * TREE_STRIDE + 7] < 0) - Number(trees[b * TREE_STRIDE + 7] < 0) || rank[a] - rank[b]);
   const ids = Uint32Array.from(order, i => emitted[i]);
   const data = new Float32Array(count * TREE_STRIDE);
   order.forEach((from, to) => data.set(trees.subarray(from * TREE_STRIDE, (from + 1) * TREE_STRIDE), to * TREE_STRIDE));

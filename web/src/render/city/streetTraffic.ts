@@ -1,11 +1,12 @@
 import type { Point } from '../../../../rust/bridge/urban';
+import { regionalStreetKind } from '../roadSurfaces';
 import { STRUCTURE_ROLES } from '../groundBlend';
 import { pavedRank, streetRank } from '../roadStyle';
 import type { RoadPavement } from '../roadPavement';
 
 /** Physical material of a travelled town street; reused by the exact plan and the live mesh. */
 export function streetTraffic(s: { role: string; rank: number; width: number }, pavement?: RoadPavement, population = 0): 'stone' | 'cart' | 'foot' | undefined {
-  if (STRUCTURE_ROLES.has(s.role) || ['stairs', 'mole', 'landing', 'square', 'plaza'].includes(s.role) || pavedRank(streetRank(s.role, s.rank), pavement)) return undefined;
+  if (regionalStreetKind(s.role, s.rank) || STRUCTURE_ROLES.has(s.role) || ['stairs', 'mole', 'landing', 'square', 'plaza'].includes(s.role) || pavedRank(streetRank(s.role, s.rank), pavement)) return undefined;
   if (s.rank <= 1 && s.role !== 'track' && population >= 2000) return 'stone';
   return s.width >= 2.65 ? 'cart' : 'foot';
 }

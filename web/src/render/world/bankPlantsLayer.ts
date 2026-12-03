@@ -13,6 +13,7 @@ import type { TerrainHeights } from './heights';
 import { treeBuildings } from './treesBuildings';
 import type { WorldTreesOptions } from './treesLayer';
 import { SATELLITE_TREES } from './treesShader';
+import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';
 
 /** What the trees read of the map and its look: the plants follow the same. */
@@ -61,10 +62,9 @@ uniform vec3 uPixel;    // CSS pixels per metre at a depth of one metre, pixels 
 uniform vec3 uEye;
 uniform float uFog;
 uniform int uNight;
-uniform int uRepaint;
-uniform vec4 uRepaintLow;
-uniform vec4 uRepaintHigh;
+uniform vec4 uPaper; // painted satellite's paper (rgb) and whether it applies (a)
 out vec3 colour;
+${PAPER_WASH_GLSL}
 void main(){
   vec2 place=uBlock.xy+plant.xy;
   float ground=plant.z*uRelief.x+uBlock.z;
@@ -82,9 +82,9 @@ void main(){
   float y=h*(t-.1*t*t);
   vec3 pos=vec3(place+local*stand,ground+(y-.08)*stand*uRelief.y);
   gl_Position=stand<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
-  vec3 base=tint.rgb;
-  if(uRepaint==1)base=mix(uRepaintLow.rgb,uRepaintHigh.rgb,smoothstep(uRepaintLow.w,uRepaintHigh.w,dot(base,vec3(.30,.59,.11))));
-  colour=mix(base*mix(.55,1.12,t)*mix(.88,1.1,v),vec3(.84,.88,.90),tint.a*t);
+  colour=mix(tint.rgb*mix(.55,1.12,t)*mix(.88,1.1,v),vec3(.84,.88,.90),tint.a*t);
+  // Painted satellite: its ground's wash by colour alone, as the 2D bank plants under it take it (materialLight.ts paperMaterial).
+  if(uPaper.a>0.)colour=paperWash(colour,0.,0.,uPaper.rgb);
   if(uNight==1)colour*=vec3(.149,.196,.31);
   vec3 d=(pos-uEye)/uFog;
   colour=mix(colour,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),min(.62,1.-exp(-dot(d,d)*.11)));
@@ -94,7 +94,7 @@ precision mediump float;
 in vec3 colour;
 out vec4 color;
 void main(){color=vec4(colour,1.);}`;
-const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uRepaint', 'uRepaintLow', 'uRepaintHigh'] as const;
+const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; vertices: WebGLBuffer; indices: WebGLBuffer };
 interface Slot {
   revision: number;
@@ -227,8 +227,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       u = p.u,
       tx = camera.target[0],
       ty = camera.target[1],
-      palette = options.palette?.() ?? SATELLITE_TREES,
-      repaint = palette.repaint;
+      paper = (options.palette?.() ?? SATELLITE_TREES).paper;
     gl.useProgram(p.program);
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
     gl.uniform2f(u.uRelief, relief.exaggeration * camera.rise, camera.rise);
@@ -237,11 +236,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - camera.target[2]);
     gl.uniform1f(u.uFog, hazeDistance(camera));
     gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
-    gl.uniform1i(u.uRepaint, repaint ? 1 : 0);
-    if (repaint) {
-      gl.uniform4f(u.uRepaintLow, repaint.low[0], repaint.low[1], repaint.low[2], repaint.from);
-      gl.uniform4f(u.uRepaintHigh, repaint.high[0], repaint.high[1], repaint.high[2], repaint.to);
-    }
+    gl.uniform4f(u.uPaper, paper?.[0] ?? 0, paper?.[1] ?? 0, paper?.[2] ?? 0, paper ? 1 : 0);
   };
 
   return {

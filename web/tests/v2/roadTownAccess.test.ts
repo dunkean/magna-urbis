@@ -72,6 +72,16 @@ describe('town updates after a road edit', () => {
     expect(result.terrain).toBe(before.terrain);
     expect(before).toEqual(original);
   });
+  it('joins a minor road at its own width and rank while preserving the gate width', async () => {
+    const w = fixture();
+    w.roads![0] = { ...w.roads![0], kind: 'minor', width: 3 };
+    const result = await rebuildTownRoadAccesses(w, defaultSettings(), ['main'], async (_w, _s, ends) => [ends[0], p(450, 200), ends[1]]);
+    const snapshot = (result.debug!.v2RustCities as Record<string, { layouts: Layout[] }>).main;
+    const approach = snapshot.layouts[0].streets.find(s => s.role === 'approach')!;
+    expect(approach.rank).toBe(2);
+    expect(approach.widths).toEqual([5, 4, 3]);
+  });
+
   it('removes the external approach when its network is deleted, without inventing an access', async () => {
     const w = fixture(),
       result = await rebuildTownRoadAccesses({ ...w, roads: [] }, defaultSettings(), ['main'], async () => {

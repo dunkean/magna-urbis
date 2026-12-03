@@ -14,10 +14,11 @@ import type { CityLayers, CityLod, CityPalette, CityStreet } from './model/contr
 import type { Point } from '../../../../rust/bridge/urban';
 import type { RenderColors } from '../customColors';
 import { groundRoadLook, type RoadLook } from '../composition';
+import { regionalStreetKind, regionalRoadSurface } from '../roadSurfaces';
 import { isBoardwalk } from '../cityGround';
-import { STRUCTURE_ROLES, blendTone, isBlended, softStreet, type BlendTone } from '../groundBlend';
+import { BLEND_ROAD_PX, STRUCTURE_ROLES, blendTone, isBlended, softStreet, type BlendTone } from '../groundBlend';
 import type { SurfaceEnd } from '../roadSurface';
-import { STREET_MIN_PX, cobbleTone, emphasisAlpha, naturalMarks, pavedMarks, pavedRank, roadFeather, quayFill, roadToneAt, sidewalkTone, streetRank, type RoadRank, type RoadStyle } from '../roadStyle';
+import { STREET_MIN_PX, cobbleTone, emphasisAlpha, lookRoadWidth, naturalMarks, pavedMarks, pavedRank, roadFeather, quayFill, roadToneAt, sidewalkTone, streetRank, type RoadRank, type RoadStyle } from '../roadStyle';
 import { streetTraffic } from './streetTraffic';
 import type { RoadPavement } from '../roadPavement';
 import { streetLayer } from '../buildingMaterials';
@@ -74,8 +75,6 @@ export const streetOrder = (s: Pick<CityStreet, 'rank' | 'role'>): number => (CR
 export const streetMinPx = (role: string, rank: number, planPath = false): number => (isBoardwalk(role) ? 0.8 : role === 'mole' ? 3.4 : (planPath ? PLAN_PATH_STREET_MIN_PX : STREET_MIN_PX)[Math.min(4, Math.max(0, rank))]);
 /** The plan path's own floors (planPath.ts): ranks 2 to 4 a tenth of a pixel narrower. */
 const PLAN_PATH_STREET_MIN_PX: readonly number[] = [3, 2.4, 1.6, 1.1, 0.8];
-/** Natural grounds: on-screen width a street narrower than the pixel thins to (it then fades with its true share). */
-const NATURAL_STREET_FLOOR_PX = 1.1;
 /** How streets are painted in a frame: a tone of the ground, a translucent wash, or the ink of the plan. */
 export type StreetMode = 'natural' | 'soft' | 'ink';
 /** Width of the casing (ink), soft edge (wash) or shoulder (natural, before its 9 % of the street width) on each side, CSS px. */
@@ -188,34 +187,38 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
     ink.fill = cityPaletteLook(f.palette).nightStreet;
     ink.casing = '#172538';
   }
-  const custom = s.role === 'track' ? f.colors?.track : f.colors?.road;
+  const region = regionalStreetKind(s.role, s.rank);
+  const custom = s.role === 'track' || region === 'track' ? f.colors?.track : f.colors?.road;
   ink.fill = custom ?? ink.fill;
   ink.casing = f.colors?.roadEdge ?? ink.casing;
-  let w = Math.max(s.width, px(streetMinPx(s.role, s.rank))),
+  const surface = region && region !== 'track' && f.roadLook === 'ink' ? regionalRoadSurface(region, 1 / mpp, s.width) : undefined;
+  const wash = region && region !== 'track' && f.roadLook === 'wash';
+  let w = surface?.fill ?? Math.max(s.width, px(wash ? BLEND_ROAD_PX[region === 'major' ? 'highway' : 'local'] : streetMinPx(s.role, s.rank))),
     w2 = quarter(w);
   const structure = STRUCTURE_ROLES.has(s.role);
   if (f.natural && !structure) {
     // The snow of the land the street crosses (at its middle): its slush, ruts and banks are never whiter than that ground.
     const mid = s.street.path[s.street.path.length >> 1],
-      land = mid ? mapLandSnow(mid.x, mid.y, URBAN_SNOW) : 0,
-      roadStyle: RoadStyle = { ...f.roadStyle, snow: land },
-      pavedStyle: RoadStyle = { ...f.pavedStyle, snow: land };
+      land = mid ? mapLandSnow(mid.x, mid.y, region ? 0 : URBAN_SNOW) : 0,
+      roadStyle: RoadStyle = { ...f.roadStyle, snow: land, urban: !region },
+      pavedStyle: RoadStyle = { ...f.pavedStyle, snow: land, urban: !region };
     // Natural grounds: a street narrower than the pixel is not inflated to a plan stroke. It thins to about one
     // pixel and fades with its true share of that pixel, so a town seen from afar is its ground and its roofs,
     // not a street diagram laid over the land.
-    const floor = px(NATURAL_STREET_FLOOR_PX),
-      thin = Math.max(0.35, Math.min(1, s.width / floor));
-    if (s.width < w) {
-      w = Math.max(s.width, floor);
+    const rendered = f.roadLook === 'rendered';
+    const floor = region && !rendered ? lookRoadWidth('natural', region, 0, 1 / mpp) : px(rendered ? 1 : 1.1),
+      thin = Math.max(rendered ? 0.1 : 0.35, Math.min(1, s.width / floor));
+    if (region || s.width < w) {
+      w = region ? lookRoadWidth(f.roadStyle.look, region, s.width, 1 / mpp) : Math.max(s.width, floor);
       w2 = quarter(w);
     }
-    const rank = streetRank(s.role, s.rank);
+    const rank = region ?? streetRank(s.role, s.rank);
     if (pavedRank(rank, town.pavement)) {
       // Paved town street (roadPavement.ts): an asphalt carriageway, pale kerb and sidewalk strips inside the street
       // space of the wider streets, a centre line on the main ones; lanes and alleys are plain. Squares keep their paving.
-      const paintRoad: StreetPaint = { road: rank, style: f.pavedStyle },
+      const paintRoad: StreetPaint = { road: rank, style: pavedStyle },
         snow = f.pavedStyle.night ? 0 : land;
-      const walk = s.rank <= 2 && w >= 9 ? Math.min(3, Math.max(1.4, w * 0.16)) : 0,
+      const walk = !region && s.rank <= 2 && w >= 9 ? Math.min(3, Math.max(1.4, w * 0.16)) : 0,
         road = quarter(w - 2 * walk);
       const paved = pavedMarks(rank, road, 1 / mpp, pavedStyle, s.rank <= 1 && road >= 7, false);
       paved.bed *= thin;
@@ -240,7 +243,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
       bedAlpha = (traffic ? Math.min(1, 0.91 * emphasisAlpha(f.emphasis)) : marks.bed.alpha) * thin,
       edge = Math.max(px(streetEdgePx('natural', lod)), w * 0.09),
       shoulder = marks.shadow && { ...marks.shadow, alpha: marks.shadow.alpha * 0.8 };
-    const paintRoad: StreetPaint = { road: rank, style: f.roadStyle };
+    const paintRoad: StreetPaint = { road: rank, style: roadStyle };
     const snow = f.roadStyle.night ? 0 : land;
     // Rendered surface: the main streets of a town centre are cobbled (weathered setts), lanes stay packed earth.
     const stone = traffic === 'stone' && !f.paintColors?.road;
@@ -275,10 +278,14 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
   }
   if (!night && f.soft && !structure) {
     // Blended: earth wash at rank-decaying opacity and a faint soft edge instead of the dark casing.
-    const soft = softStreet(s.role, s.rank, f.tone);
+    const soft = softStreet(s.role, wash && region === 'major' ? 0 : s.rank, f.tone);
+    if (wash) {
+      soft.alpha = Math.min(1, soft.alpha * emphasisAlpha(f.emphasis));
+      soft.edgeAlpha *= emphasisAlpha(f.emphasis);
+    }
     soft.fill = custom ?? soft.fill;
     soft.edge = f.colors?.roadEdge ?? soft.edge;
-    const edge = px(streetEdgePx('soft', lod));
+    const edge = px(wash ? 0.8 : streetEdgePx('soft', lod));
     if (surfaceOk()) return { mode: 'soft', strokes, surface: { w, edge, casing: lod !== 'far' ? { paint: soft.edge, alpha: soft.edgeAlpha } : undefined, fill: { paint: soft.fill, alpha: soft.alpha } } };
     if (lod !== 'far') add('casing', soft.edge, w2 + 2 * edge, soft.edgeAlpha, 'butt');
     add(body, soft.fill, w2, soft.alpha, 'butt');
@@ -286,7 +293,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
   }
   const street = cityPaletteLook(f.streetPalette ?? f.palette).street;
   const deck = s.role === 'bridge' || s.role === 'mole',
-    edge = deck ? deckEdge(mpp) : px(streetEdgePx('ink', lod, street)),
+    edge = deck ? deckEdge(mpp) : surface ? (surface.casing - surface.fill) / 2 : px(streetEdgePx('ink', lod, street)),
     cap = 'butt' as const;
   const bodyPaint: StreetPaint = !custom && f.roadLook !== 'ink' && f.textured ? { material: streetLayer(s.role, s.rank), fallback: ink.fill } : ink.fill;
   const inkEdge = edge * Math.max(1, f.emphasis),

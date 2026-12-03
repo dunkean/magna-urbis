@@ -135,12 +135,13 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   // Cliffs are bare rock, as for the crowns (crowns.glsl): no stand patches on them either.
   float available = beachAvailable * (1.0 - base.water) * (1.0 - base.bare) * (1.0 - sm(0.9, 1.5, length(base.gradient)));
   vec3 guide = seasonalGuide(base.closed, local.needle, leaf, base.temperature);
-  vec3 snowedGuide = mix(woodMean(guide, leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(local.needle));
+  // Snow rests on foliage (conifers, evergreens): bare deciduous crowns are dark twigs over the snowed floor (fb5 T1).
+  vec3 snowedGuide = mix(woodMean(guide, leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(local.needle) * leaf);
   if (occ.cls == 4 && !occ.clearing) {
     float share = base.paint.on ? base.paint.orchard : 1.0;
     float cover = 0.31 * crownShow(uClimateSeason.y) * sm(2.0, 6.0, local.height) * share;
     vec3 palette = mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
-    vec3 crown = snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0));
+    vec3 crown = snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0) * uClimateSeason.y);
     vec3 current = mix(toLinear(material.albedo), lfloor(base.occupiedOpen, base.floor), share);
     ForestStand orchard = standState(-2.0);
     orchard.albedo = toDisplay(mix(current, toLinear(crown), cover));
@@ -159,7 +160,7 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
     else meanBroad = b;
   }
   vec3 crownNeedle = crownTurn(st, baseNeedle, baseBroad, st.needle);
-  vec3 close = toLinear(snowed(woodMean(crownNeedle, leaf), crownSnow * snowLoad(st.needle)));
+  vec3 close = toLinear(snowed(woodMean(crownNeedle, leaf), crownSnow * snowLoad(st.needle) * leaf));
   vec3 galleryColor = woodMean(crownTurn(st, baseBroad, baseBroad, 0.0) * vec3(1.06, 1.08, 0.96), uClimateSeason.y);
   float galleryShow = galleryArea * show * beachAvailable;
   vec3 open = lfloor(base.occupiedOpen, base.floor);
@@ -169,7 +170,7 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   if (!mHasOccupation() && galleryArea < 0.001) {
     float meanCanopy = mean.cover * show * available;
     float meanStand = max(mean.cover / max(standDensity(mean), 1e-3) * available * sm(0.12, 0.45, mean.cover), meanCanopy);
-    vec3 meanCrown = snowed(woodMean(crownTurn(mean, meanNeedle, meanBroad, mean.needle), leaf), crownSnow * snowLoad(mean.needle));
+    vec3 meanCrown = snowed(woodMean(crownTurn(mean, meanNeedle, meanBroad, mean.needle), leaf), crownSnow * snowLoad(mean.needle) * leaf);
     meanColor = standColor(open, lfloor(forestFloor(base.occupiedOpen, mean, snow), base.floor), toLinear(meanCrown), meanCanopy, meanStand);
     meanCover = meanCanopy;
   } else {

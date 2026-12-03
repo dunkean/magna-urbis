@@ -28,10 +28,9 @@ export interface RetainedRegime {
   width: number;
   /** Regime code over the whole map, opaque: r running water (1 − dry), g open water (1 − ice), b 0 (regimeRgb). */
   code: HTMLCanvasElement;
-  /** Alpha masks over the whole map: water kept as running water, wadi bed, intermittent course, ice. */
+  /** Alpha masks over the whole map: running water, exposed bed (including intermittent reaches), ice. */
   wet: HTMLCanvasElement;
   dry: HTMLCanvasElement;
-  intermittent: HTMLCanvasElement;
   ice: HTMLCanvasElement;
   frozen: boolean;
   drying: boolean;
@@ -209,9 +208,8 @@ function computeRegime(paths: readonly RetainedWaterPath[], width: number, clima
     code = canvas(m),
     wet = canvas(m),
     dry = canvas(m),
-    intermittent = canvas(m),
     ice = canvas(m);
-  const images = [code, wet, dry, intermittent, ice].map(c => c.getContext('2d')!.createImageData(m, m));
+  const images = [code, wet, dry, ice].map(c => c.getContext('2d')!.createImageData(m, m));
   let frozen = false,
     drying = false;
   for (let y = 0; y < m; y++)
@@ -233,12 +231,12 @@ function computeRegime(paths: readonly RetainedWaterPath[], width: number, clima
         if (frost > 0.01) frozen = true;
         if (wadi + inter > 0.01) drying = true;
       }
-      const values = [0, (1 - Math.max(wadi, 0.65 * inter)) * (1 - frost), wadi, inter, frost];
+      const values = [0, (1 - Math.max(wadi, 0.65 * inter)) * (1 - frost), 1 - (1 - wadi) * (1 - inter), frost];
       images[0].data.set([Math.round(255 * (1 - d)), Math.round(255 * (1 - c)), 0, 255], o);
-      for (let k = 1; k < 5; k++) images[k].data.set([255, 255, 255, Math.round(255 * values[k])], o);
+      for (let k = 1; k < images.length; k++) images[k].data.set([255, 255, 255, Math.round(255 * values[k])], o);
     }
-  [code, wet, dry, intermittent, ice].forEach((c, k) => c.getContext('2d')!.putImageData(images[k], 0, 0));
-  return { climate, width, code, wet, dry, intermittent, ice, frozen, drying };
+  [code, wet, dry, ice].forEach((c, k) => c.getContext('2d')!.putImageData(images[k], 0, 0));
+  return { climate, width, code, wet, dry, ice, frozen, drying };
 }
 
 let scratch: HTMLCanvasElement | undefined;
@@ -308,24 +306,29 @@ function paintRetainedRegime(ctx: CanvasRenderingContext2D, paths: readonly Reta
   }
   const t = ctx.getTransform(),
     px = 1 / Math.max(1e-9, Math.hypot(t.a, t.b));
+  const ink = regimeInk(style, fill);
+  if (regime.drying) {
+    masked(ctx, regime.dry, width, c => {
+      c.fillStyle = ink.bed;
+      fillAll(c, paths);
+    });
+  }
   masked(ctx, regime.wet, width, c => {
     c.fillStyle = fill;
     fillAll(c, paths);
   });
-  const ink = regimeInk(style, fill);
   if (regime.drying) {
-    for (const field of [regime.intermittent, regime.dry])
-      masked(ctx, field, width, c => {
-        // Clip the continuous edge to the bed so adjoining land stays untouched.
-        c.save();
-        const clip = new Path2D();
-        for (const item of paths) clip.addPath(item.path);
-        c.clip(clip);
-        c.strokeStyle = ink.dry;
-        c.lineWidth = 1.2 * px;
-        strokeAll(c, paths);
-        c.restore();
-      });
+    masked(ctx, regime.dry, width, c => {
+      // Clip the continuous edge to the bed so adjoining land stays untouched.
+      c.save();
+      const clip = new Path2D();
+      for (const item of paths) clip.addPath(item.path);
+      c.clip(clip);
+      c.strokeStyle = ink.dry;
+      c.lineWidth = 1.2 * px;
+      strokeAll(c, paths);
+      c.restore();
+    });
   }
   if (regime.frozen)
     masked(ctx, regime.ice, width, c => {

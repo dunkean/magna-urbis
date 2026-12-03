@@ -48,7 +48,7 @@ export class DrapeAtlas {
       if (previous && !pyramid.resize(layers, slots => this.copy(previous, next!, slots))) return false;
       if (!previous) pyramid.reset(layers);
       if (reserve) this.reserve = undefined;
-      else if (previous?.layers === this.coarseLayers) this.reserve = previous;
+      if (previous?.layers === this.coarseLayers) this.reserve = previous;
       else if (previous) releaseWorldTexture(gl, previous);
       this.current = next;
       return true;

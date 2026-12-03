@@ -8,7 +8,8 @@ import { RecordingContext, profileVectorFeature, setMapInk, type MapInk } from '
 import { cavernWallFill, CAVERN_RIM } from '../caverns';
 import { drawCaveTunnels } from '../caveTunnels';
 import { bridgeShapes, isKinded, type BridgeShapes } from '../townbridges';
-import { regionalBridgeSurface } from '../roadSurfaces';
+import { roadDetailShare } from '../lod';
+import { regionalBridgeDeck, regionalBridgeRail, regionalBridgeSurface } from '../roadSurfaces';
 import type { World, Vec2 } from '../../gen/types';
 import type { Rect4 } from '../view';
 import { TAU } from './geometry';
@@ -115,7 +116,7 @@ function drawTownBridge(ctx: CanvasRenderingContext2D, sh: BridgeShapes, ink: Ca
     ctx.globalAlpha = 0.3;
     ctx.lineWidth = sh.seams.w;
     const width = sh.seams.w;
-    if (ctx instanceof RecordingContext) ctx.stroke(undefined, scale => (scale > 2 ? width * scale : 0));
+    if (ctx instanceof RecordingContext) ctx.stroke(undefined, scale => width * scale * roadDetailShare(scale, 2));
     else ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -129,19 +130,26 @@ function drawTownBridge(ctx: CanvasRenderingContext2D, sh: BridgeShapes, ink: Ca
   if (sh.stones.length) {
     setMapInk(ctx, 'fillStyle', ink('bridgeDeck'));
     ctx.lineWidth = Math.max(0.15, 0.6 / sc);
+    // A recorded ford is reprojected. Keep the stones at their true radius and only give the outline a screen floor.
+    ctx.beginPath();
     for (const st of sh.stones) {
-      ctx.beginPath();
-      ctx.arc(st.c.x, st.c.y, Math.max(st.r, 0.8 / sc), 0, TAU);
-      ctx.fill();
-      ctx.stroke();
+      const r = ctx instanceof RecordingContext ? st.r : Math.max(st.r, 0.8 / sc);
+      ctx.moveTo(st.c.x + r, st.c.y);
+      ctx.arc(st.c.x, st.c.y, r, 0, TAU);
+      ctx.closePath();
     }
+    ctx.fill();
+    if (ctx instanceof RecordingContext) ctx.stroke(undefined, scale => Math.max(0.15 * scale, 0.6));
+    else ctx.stroke();
   }
   ctx.lineCap = 'round';
 }
 
 function drawBridges(ctx: CanvasRenderingContext2D, world: World, ink: CartographyContext['ink'], rect: Rect4, sc: number): void {
   for (const b of world.bridges ?? []) {
-    if (Math.max(b.a.x, b.b.x) < rect.minX || Math.min(b.a.x, b.b.x) > rect.maxX || Math.max(b.a.y, b.b.y) < rect.minY || Math.min(b.a.y, b.b.y) > rect.maxY) continue;
+    // The deck, abutments and rail can enter the view before the centreline does.
+    const margin = 1.5 + Math.max(b.width, 3 / sc);
+    if (Math.max(b.a.x, b.b.x) < rect.minX - margin || Math.min(b.a.x, b.b.x) > rect.maxX + margin || Math.max(b.a.y, b.b.y) < rect.minY - margin || Math.min(b.a.y, b.b.y) > rect.maxY + margin) continue;
     // small town bridges (footbridges, arches, fords) at true size, by kind
     if (isKinded(b)) {
       drawTownBridge(ctx, bridgeShapes(b), ink, sc);
@@ -168,15 +176,9 @@ function drawBridges(ctx: CanvasRenderingContext2D, world: World, ink: Cartograp
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
       setMapInk(ctx, 'strokeStyle', ink('bridgeInk'));
-      ctx.stroke(undefined, scale => {
-        const { deck, rail } = regionalBridgeSurface(b.width, scale);
-        return (deck + rail) * scale;
-      });
+      ctx.stroke(undefined, scale => (regionalBridgeDeck(b.width, scale) + regionalBridgeRail(scale)) * scale);
       setMapInk(ctx, 'strokeStyle', ink('bridgeDeck'));
-      ctx.stroke(undefined, scale => {
-        const { deck, rail } = regionalBridgeSurface(b.width, scale);
-        return (deck - rail) * scale;
-      });
+      ctx.stroke(undefined, scale => (regionalBridgeDeck(b.width, scale) - regionalBridgeRail(scale)) * scale);
       ctx.lineCap = 'round';
       continue;
     }

@@ -31,7 +31,7 @@ import { isBlended } from '../../groundBlend';
 import { mapLandSnowKey, roofSeasonKey } from '../../seasonPalette';
 import { loadMaterialImages, uploadMaterialArrays } from '../../buildingMaterials';
 import { cityWallDetails, cityWallColors, cityWallStrokes, createCityGlWalls, type CityGlWalls } from '../../cityWalls'; // walls hook (cityWalls.ts)
-import { CityGlDrawOptions, CityGlFrame, CityGlBuildStats, CityGlRenderer, CityGlSharedRenderer, CityGlCreateOptions } from './contract';
+import { streetUsesAlbedo, CityGlDrawOptions, CityGlFrame, CityGlBuildStats, CityGlRenderer, CityGlSharedRenderer, CityGlCreateOptions } from './contract';
 import { FILL_VS, FILL_FS, PAVED_VS, PAVED_FS, STROKE_VS, STROKE_FS, TFILL_VS, TFILL_FS, DISC_VS, DISC_FS, WATER_VS, WATER_FS, strokeVariant } from './shaders';
 import { Program, PendingProgram, startProgram, programLinked, finishProgram, compile, deletePending } from './programs';
 import { tableRows, replaceBufferParts, FillPack, FillPages, StrokePack, crossingStart, type CellColors, type CellPaint, type FillPage } from './packs';
@@ -84,7 +84,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
   let diagnostics = new TownDiagnostics(gl),
     drapeDiagnostics = new TownDiagnostics(gl);
   const diagnosticsOf = (o: CityGlDrawOptions): TownDiagnostics => (o.drapeTile ? drapeDiagnostics : diagnostics);
-  const streetLook = (o: CityGlDrawOptions) => (o.layers?.streets !== false && o.palette !== 'painted-map' ? o.live : undefined);
+  const streetLook = (o: CityGlDrawOptions) => (o.layers?.streets !== false ? o.live : undefined);
   let waterInput: { scene: CityScene; rivers: Float32Array } | undefined;
   let water: { source: Float32Array; vbo: WebGLBuffer; vao: WebGLVertexArrayObject; count: number } | undefined,
     streetCrossings = 0;
@@ -393,6 +393,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     yardSources = undefined;
     gardens = undefined;
     uploadedStreets = uploadedWalls = undefined;
+    streetBeds = new StreetBeds(gl);
     water = undefined;
     waterInput = undefined;
     albedoTex = undefined;
@@ -472,12 +473,12 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         live && [live.roadLook, live.waterColor, live.lineWidth, live.farTown, live.night, live.urban, live.survey, live.activityGround],
         cityPaletteLook(palette).engravedPlan ? seasonKey : '',
       ]);
-    const softStreets = !!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome),
-      sKey = JSON.stringify([palette, softStreets, o.colors?.road, o.colors?.roadEdge, o.colors?.track, live?.roadLook, live?.emphasis, live?.night, roadKey]);
+    const softStreets = live?.roadLook === 'wash' || (!!style.blended && !(o.textured && !cityPaletteLook(palette).monochrome)),
+      sKey = JSON.stringify([palette, softStreets, o.colors?.road, o.colors?.roadEdge, o.colors?.track, live?.roadLook, live?.regionalInk, live?.emphasis, live?.night, roadKey]);
     // Both the vector tables and the overview raster use these roof fills. Only the vectors use ink and grain.
     const roofFillKey = JSON.stringify([o.view, palette, style.diagnostic, o.buildingStyle, o.roof, painted, o.colors?.building, seasonKey, live && [live.roadLook === 'rendered', live.night, live.cave], roofSunKey(live?.roofSun)]);
     const bKey = JSON.stringify([roofFillKey, o.colors?.buildingEdge, live?.grain]);
-    return { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey, roofFillKey, bedKey: streetBeds.keyFor(streetLook(o)), wallPaintKey: `${palette}|${Number(!!o.live?.night)}` };
+    return { palette, layers, footprint, painted, style, key, softStreets, sKey, bKey, roofFillKey, bedMask: streetData?.bedMask ?? 0, bedKey: streetBeds.keyFor(streetLook(o), streetData?.bedMask ?? 0), wallPaintKey: `${palette}|${Number(!!o.live?.night)}` };
   }
   const styleStates = new WeakMap<object, Map<string, ReturnType<typeof buildStyleState>>>();
   function stateOf(o: CityGlDrawOptions, lod: CityLod) {
@@ -485,7 +486,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     let states = o.lookIdentity && styleStates.get(o.lookIdentity);
     const held = states?.get(key);
     // The layer assigns a fresh identity when season or road pigments change. A replay still uses its prepared tables.
-    if (held) return held;
+    if (held && held.bedMask === (streetData?.bedMask ?? 0)) return held;
     const season = roofSeasonKey();
     const roads = o.live?.roadLook === 'rendered' || o.live?.roadLook === 'natural' ? roadGroundKey() + '|' + mapLandSnowKey() : '';
     const state = buildStyleState(o, lod, season, roads);
@@ -496,6 +497,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     return state;
   }
   function* prepareStreets(s: CityScene, st: ReturnType<typeof stateOf>, o: CityGlDrawOptions) {
+    if (st.layers.streets && cityPaletteLook(st.palette).street?.grain) streets?.prepareGrain();
     if (streetKey !== st.sKey || streetPaintDirty.size) {
       const changed = streetKey === st.sKey ? [...streetPaintDirty].filter(i => i < s.streets.length).sort((a, b) => a - b) : undefined;
       const sc = yield* streetColorsSteps(s, st.palette, st.softStreets, o.colors, o.live, changed);
@@ -605,7 +607,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         for (const page of pl.pages) page.pack.materials('plan', page.geometry, (p, m) => planMaterialTable(p.plan, m));
         planMaterialsReady = true;
       }
-      if (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)) {
+      if (streets && streetUsesAlbedo(o) && (streetMatKey !== 'on' || streetMaterialDirty.size)) {
         if (streetMatKey !== 'on') streets.materials(streetMaterialTable(s));
         else for (const i of streetMaterialDirty) if (i < s.streets.length) streets.patchMaterials(i, streetMaterialTable(s, [i]));
         streetMaterialDirty.clear();
@@ -727,7 +729,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod),
         st = stateOf(o, lod),
         buildings = st.style.buildingsVisible ? built : undefined;
-      if (o.textured && albedoTex && (!planMaterialsReady || (buildings && builtMatKey !== st.bKey) || (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
+      if (o.textured && albedoTex && (!planMaterialsReady || (buildings && builtMatKey !== st.bKey) || (streets && streetUsesAlbedo(o) && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
       if ((st.layers.roadSurface !== false) !== streetSurface) return 'street surface';
       if (st.key !== styleKey && !plan!.has(st.key)) return 'plan tables';
       if (outlinesNeeded(o, lod) && [plan, buildings].some(pages => pages?.pages.some(p => p.pack.mesh.lines.length && !p.pack.outlines))) return 'outline strokes';
@@ -772,7 +774,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       if (!renderer.ready) return;
       runSteps(prepareOutlines(o, o.lod ?? selectCityLod(o.metresPerPixel, lastLod)));
       if (o.textured) requestAlbedo();
-      runSteps(streetBeds.prepare(streetLook(o)));
+      runSteps(streetBeds.prepare(streetLook(o), streetData?.bedMask ?? 0));
       const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod);
       const style = styleFrame(o, lod);
       runSteps(diagnosticsOf(o).prepare(scene!, origin, diagnosticsFor(o, lod, style.layers)));
@@ -813,7 +815,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         }
         if (!streetBeds.ready(st.bedKey)) {
           nextBeds = new StreetBeds(gl);
-          yield* nextBeds.prepare(streetLook(o));
+          yield* nextBeds.prepare(streetLook(o), st.bedMask);
           if (!nextBeds.ready(st.bedKey)) return;
         }
         if (scene !== s) return;
@@ -1126,7 +1128,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         walls: wallData?.count ?? 0,
         towers: towers?.count ?? 0,
         gpuBytes:
-          streetBeds.bytes + diagnostics.bytes + drapeDiagnostics.bytes + (buildingMarks?.pack.bytes ?? 0) + (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
+          streetBeds.bytes + diagnostics.bytes + drapeDiagnostics.bytes + (buildingMarks?.pack.bytes ?? 0) + (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (streets?.grainBytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
         build: buildStats,
         buildingsBuild: buildingStats,
         frame: lastFrame,

@@ -25,7 +25,6 @@ import { setMapClimateZone, setMapSeason, setMapSnowRelief, snowReliefOf } from 
 import { terrainStyle } from '../../render/terrainStyle';
 import { cityBuildingAppearance } from '../../render/cityDrawOptions';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
-import { effectiveTerrainSettings } from '../terrainSettings';
 import { renderScene, revisionOf } from '../renderScene';
 import { activityScene } from '../activitySites';
 import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
@@ -96,8 +95,8 @@ export class AppearancePasses {
         r.composition.networks.roads.look === 'rendered' ? world.terrain : undefined,
       );
       const effectiveKey = JSON.stringify([effective.climate, effective.climateValues, effective.climateZone, effective.hydrology?.riverMode]);
-      // The forest field grows from the generation climate (displayForest.ts): a display biome only repaints it.
-      const forestKey = JSON.stringify([effective.forest, effectiveTerrainSettings(settings, world.mapSize).climateValues]);
+      // The forest field grows from the displayed climate (displayForest.ts): a display biome lays out its own woods.
+      const forestKey = JSON.stringify([effective.forest, effective.climateValues]);
       const worldSig = JSON.stringify([world.mapSize, world.seed, world.options.biome, getLanguage(), getDistanceUnit(), settings.naming?.mode, settings.naming?.mapLanguage, settings.naming?.script]);
       // The moats of the towns cut the streams they take in (waterProducts.ts): the water pass follows their runs only.
       const moats = nativeCitiesOf(world)

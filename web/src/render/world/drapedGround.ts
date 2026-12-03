@@ -9,9 +9,7 @@
  * drape one texture array, and the only data sent while the camera moves is the list of the squares to draw, a few
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
-import { contextGeneration } from '../gpu/context';
-import { GpuStageError } from '../gpu/submission';
-import { checkedRun, createTexture } from '../gpu/targets';
+import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
@@ -35,38 +33,12 @@ const MAX_PAGES = 64;
 /** First of the three texture units of the shaped ground (GroundShapeTexture.bind). */
 const SHAPE_UNIT = 3;
 
-/** Half floats would introduce visible terraces on high relief. The spline uses texelFetch and needs no filtering. */
-function createHeightTexture(gl: WebGL2RenderingContext, heights?: TerrainHeights): WorldTexture {
-  const side = heights?.n ?? 1;
-  const texture = createTexture(gl, { owner: 'world:fields', priority: 'required', format: 'R32F', width: side, height: side, filter: 'nearest' });
-  if (!texture.ok) throw new GpuStageError('allocate', 'world:fields', `Could not allocate the ${side}×${side} terrain height texture (${texture.reason}).`, contextGeneration(gl), undefined, texture.code);
-  if (!heights) return texture;
-  try {
-    const code = checkedRun(gl, () => {
-      gl.bindTexture(gl.TEXTURE_2D, texture.handle);
-      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RED, gl.FLOAT, heights.data);
-    });
-    if (code !== gl.NO_ERROR || gl.isContextLost()) throw new GpuStageError('upload', 'world:fields', 'Could not upload the terrain height grid.', contextGeneration(gl), undefined, code);
-    return texture;
-  } catch (error) {
-    releaseWorldTexture(gl, texture);
-    throw error;
-  } finally {
-    gl.bindTexture(gl.TEXTURE_2D, null);
-  }
-}
-
 export class DrapedGround {
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
   private presented = false;
   private mesh?: TerrainMesh;
   /** The height texture and the grid it holds; `flat` stands in for a map without relief. */
-  private heightField?: { texture: WorldTexture; data: Float32Array; side: number };
+  private readonly heights: HeightTextureSlot;
   private flat?: WorldTexture;
   private readonly shape: GroundShapeTexture;
   private readonly patches = new PatchList();
@@ -106,6 +78,7 @@ export class DrapedGround {
     private readonly tiles: DrapeTiles,
   ) {
     this.shape = new GroundShapeTexture(gl);
+    this.heights = new HeightTextureSlot(gl);
   }
 
   get ready(): boolean {
@@ -118,25 +91,12 @@ export class DrapedGround {
     this.mesh ??= new TerrainMesh(gl);
     if (!this.mesh.prepare()) return false;
     this.flat ??= createHeightTexture(gl);
-    if (this.heightMatches(heights)) {
-      this.shape.prepare(heights?.shape);
-      return true;
-    }
-    const next = heights && { texture: createHeightTexture(gl, heights), data: heights.data, side: heights.n };
-    try {
-      this.shape.prepare(heights?.shape);
-    } catch (error) {
-      if (next) releaseWorldTexture(gl, next.texture);
-      throw error;
-    }
-    const previous = this.heightField;
-    this.heightField = next;
-    if (previous) releaseWorldTexture(gl, previous.texture);
-    return true;
+    this.shape.prepare(heights?.shape);
+    return this.heights.prepare(heights?.data, heights?.n);
   }
 
   private heightMatches(heights: TerrainHeights | undefined): boolean {
-    return this.heightField?.data === heights?.data && this.heightField?.side === heights?.n;
+    return this.heights.current?.data === heights?.data && this.heights.current?.side === heights?.n;
   }
 
   /** The frame was selected for these very values: its squares are in the instance buffer. */
@@ -353,7 +313,7 @@ export class DrapedGround {
     const ranges = this.ranges,
       drape = this.draped && frame.drape && frame.drape.pageCount() > 0 ? frame.drape.page(0) : undefined;
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, (heights ? this.heightField!.texture : this.flat!).handle);
+    gl.bindTexture(gl.TEXTURE_2D, (heights ? this.heights.current!.texture : this.flat!).handle);
     // Without a drape no square reads it (its layer is negative): a page of ground tiles keeps the sampler complete.
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, drape ?? this.tiles.page(ranges[0]));
@@ -397,8 +357,8 @@ export class DrapedGround {
   }
 
   private releaseHeights(lost: boolean): void {
-    if (this.heightField) releaseWorldTexture(this.gl, this.heightField.texture, lost);
+    this.heights.dispose(lost);
     if (this.flat) releaseWorldTexture(this.gl, this.flat, lost);
-    this.heightField = this.flat = undefined;
+    this.flat = undefined;
   }
 }

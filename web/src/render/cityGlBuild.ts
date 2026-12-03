@@ -1,5 +1,6 @@
+import { regionalStreetKind } from './roadSurfaces';
 import { roadSurface } from './roadSurface';
-import { pavedRank, streetRank } from './roadStyle';
+import { pavedRank, streetBedClass, streetRank } from './roadStyle';
 import { STRUCTURE_ROLES } from './groundBlend';
 /** City GPU renderer — geometry, built once per plan (no DOM, no WebGL: runs in a worker,
  * in Node tests or on the main thread).
@@ -281,7 +282,7 @@ export const grow4 = (c: CityGlBox4, b: CityGlBox4): void => {
   if (b[2] > c[2]) c[2] = b[2];
   if (b[3] > c[3]) c[3] = b[3];
 };
-const cellKey = (b: CityGlBox4): number => (Number.isFinite(b[0]) ? (Math.floor((b[1] + b[3]) / 2 / CITY_GL_CELL) + 32768) * 65536 + Math.floor((b[0] + b[2]) / 2 / CITY_GL_CELL) + 32768 : -1);
+const cellKey = (b: CityGlBox4, cellSize = CITY_GL_CELL): number => (Number.isFinite(b[0]) ? (Math.floor((b[1] + b[3]) / 2 / cellSize) + 32768) * 65536 + Math.floor((b[0] + b[2]) / 2 / cellSize) + 32768 : -1);
 /** Items packed between two pauses of the resumable packers (about a millisecond of work). */
 const PACK_STEP = 256;
 /** Runs a resumable packer to its end (the synchronous packers are their steps run at once: same output). */
@@ -465,9 +466,9 @@ export function meshFeatureAt(mesh: CityGlFillMesh, layer: string, point: Point)
 
 // ---------------------------------------------------------------- stroke and point instances
 /** Stroke instance: ax, ay, bx, by, width (m), min width (CSS px), along (m from the
- * polyline start), feature id (u32), meta (u32), end width and overview width (m). */
-export const STROKE_STRIDE = 11;
-export const META = { rank: 0xf, crossing: 1 << 4, buttStart: 1 << 5, buttEnd: 1 << 6, solidEdge: 1 << 8, stairs: 1 << 11, paved: 1 << 12, ground: 1 << 13, track: 1 << 14, join: 1 << 15, loose: 1 << 16, dashed: 1 << 17, pixelSegment: 1 << 18 } as const;
+ * polyline start), feature id (u32), meta (u32), end width (m). Curb triangles reuse the width fields for their third point and centre. */
+export const STROKE_STRIDE = 10;
+export const META = { rank: 0xf, crossing: 1 << 4, buttStart: 1 << 5, buttEnd: 1 << 6, solidEdge: 1 << 8, stairs: 1 << 11, paved: 1 << 12, ground: 1 << 13, track: 1 << 14, join: 1 << 15, loose: 1 << 16, dashed: 1 << 17, pixelSegment: 1 << 18, regional: 1 << 19 } as const;
 export interface CityGlStrokes {
   /** Independently retained records in draw order (lot boundaries). */
   parts?: readonly ArrayBuffer[];
@@ -477,14 +478,15 @@ export interface CityGlStrokes {
   chunks?: Array<{ box: CityGlBox4; first: number; count: number }>;
   /** firstWithRank[k]: first instance whose sort key ≤ k (instances are sorted minor → major, crossings last). */
   firstWithRank: number[];
+  bedMask?: number;
   changedStreetGeometry?: ReadonlySet<number>;
   /** Retained street geometry keyed by its feature index in the source scene. */
-  streets?: readonly { data: ArrayBuffer; rank: number; cell: number; box: CityGlBox4; junctions?: readonly StreetJoin[] }[];
+  streets?: readonly { data: ArrayBuffer; rank: number; cell: number; box: CityGlBox4; bedMask: number; junctions?: readonly StreetJoin[] }[];
   /** Source feature to sorted instance record. Shared while ranks, cells and segment counts stay fixed. */
   streetSlots?: { part: number; offset: number; chunk: number }[];
   crossingStart?: number;
 }
-export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Array; buffer: ArrayBuffer; n: number; put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number, endWidth?: number, overviewWidth?: number): void } {
+export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Array; buffer: ArrayBuffer; n: number; put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number, endWidth?: number): void } {
   const buffer = new ArrayBuffer(Math.max(1, segments) * STROKE_STRIDE * 4),
     f = new Float32Array(buffer),
     u = new Uint32Array(buffer);
@@ -493,7 +495,7 @@ export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Arra
     u,
     buffer,
     n: 0,
-    put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number, endWidth?: number, overviewWidth?: number): void {
+    put(a: Point, b: Point, o: Point, width: number, minPx: number, along: number, feature: number, meta: number, endWidth?: number): void {
       const i = w.n++ * STROKE_STRIDE;
       f[i] = a.x - o.x;
       f[i + 1] = a.y - o.y;
@@ -505,7 +507,6 @@ export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Arra
       u[i + 7] = feature;
       u[i + 8] = meta;
       f[i + 9] = endWidth ?? width;
-      f[i + 10] = overviewWidth ?? width;
     },
   };
   return w;
@@ -513,7 +514,7 @@ export function strokeWriter(segments: number): { f: Float32Array; u: Uint32Arra
 /** Polyline → segment instances; butt flags on the two ends only (joins stay round). */
 /** `width`: one width, or the per-vertex widths (each segment takes the mean of its two, so tapers show).
  * `butt`: both ends square, or [start, end]. */
-export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly Point[], o: Point, width: number | readonly number[], minPx: number, feature: number, meta: number, butt: boolean | readonly [boolean, boolean], overviewWidth?: number): void {
+export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly Point[], o: Point, width: number | readonly number[], minPx: number, feature: number, meta: number, butt: boolean | readonly [boolean, boolean]): void {
   let along = 0,
     first = -1,
     last = -1;
@@ -525,7 +526,7 @@ export function putPolyline(w: ReturnType<typeof strokeWriter>, path: readonly P
     if (!(len > 1e-4)) continue;
     if (first < 0) first = w.n;
     last = w.n;
-    w.put(a, b, o, at(k - 1), minPx, along, feature, meta, at(k), overviewWidth);
+    w.put(a, b, o, at(k - 1), minPx, along, feature, meta, at(k));
     along += len;
   }
   const [start, end] = typeof butt === 'boolean' ? [butt, butt] : butt;
@@ -540,14 +541,18 @@ function writeStreet(w: ReturnType<typeof strokeWriter>, scene: CityScene, i: nu
     traffic = streetTraffic(s, pavement, layout?.programme?.population),
     wear = traffic === 'cart' ? 1 : traffic === 'foot' ? 2 : traffic === 'stone' ? 3 : 0;
   let meta = (wear << 9) | rank;
+  const region = regionalStreetKind(s.role, s.rank);
+  if (region) meta |= META.regional;
   if (CROSSINGS.has(s.role)) meta |= META.crossing;
   if (s.role === 'bridge' || s.role === 'mole') meta |= META.solidEdge;
   if (s.role === 'stairs' || s.role === 'port-stairs') meta |= META.stairs;
   if (!STRUCTURE_ROLES.has(s.role)) meta |= META.ground;
-  if (pavedRank(streetRank(s.role, s.rank), pavement)) meta |= META.paved;
-  if (s.role === 'track') meta |= META.track;
+  const paved = pavedRank(region ?? streetRank(s.role, s.rank), pavement);
+  if (paved) meta |= META.paved;
+  meta |= streetBedClass(s.role, s.rank, paved) << 20;
+  if (s.role === 'track' || region === 'track') meta |= META.track;
   const widths = !surface || isBoardwalk(s.role) || !s.joined.widths.length ? s.width : s.joined.widths.map(x => (Number.isFinite(x) && x > 0 ? x : s.width));
-  putPolyline(w, s.joined.stroke, origin, widths, streetMinPx(s.role, s.rank, planPath), i, meta, true, Math.round(s.width * 4) / 4);
+  putPolyline(w, s.joined.stroke, origin, widths, streetMinPx(s.role, s.rank, planPath), i, meta, true);
 }
 
 type StreetJoin = { ring: readonly Point[]; loose: boolean };
@@ -622,29 +627,56 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
   const make = (i: number) => {
     const s = scene.streets[i],
       held = previous?.streets?.[i];
-    const b = shapesBox([{ outer: s.street.path, holes: [] }]),
-      box: CityGlBox4 = [b[0] - s.width, b[1] - s.width, b[2] + s.width, b[3] + s.width],
+    const box: CityGlBox4 = [Infinity, Infinity, -Infinity, -Infinity],
       joins = junctions?.get(i) ?? [],
-      w = strokeWriter(s.joined.stroke.length + joins.reduce((n, piece) => n + piece.ring.length - 2, 0));
+      w = strokeWriter(Math.max(0, s.joined.stroke.length - 1) + joins.reduce((n, piece) => n + piece.ring.length - 2, 0));
+    const include = (p: Point, reach: number): void => {
+      box[0] = Math.min(box[0], p.x - reach);
+      box[1] = Math.min(box[1], p.y - reach);
+      box[2] = Math.max(box[2], p.x + reach);
+      box[3] = Math.max(box[3], p.y + reach);
+    };
+    for (let k = 0; k < s.joined.stroke.length; k++) include(s.joined.stroke[k], Math.max(s.width, s.joined.widths[k] || 0));
     writeStreet(w, scene, i, origin, surface, planPath);
     const streetMeta = w.u[8] & ~(META.buttStart | META.buttEnd);
     for (const { ring, loose } of joins) {
       // Curb pieces can be concave. Use the same triangulator as the fill mesh.
-      const indices = earcut(ring.flatMap(p => [p.x, p.y]));
-      const cx = ring.reduce((x, p) => x + p.x / ring.length, 0) - origin.x;
-      const cy = ring.reduce((y, p) => y + p.y / ring.length, 0) - origin.y;
+      const coords: number[] = [];
+      let cx = 0,
+        cy = 0;
+      for (const p of ring) {
+        coords.push(p.x, p.y);
+        cx += p.x;
+        cy += p.y;
+        include(p, 0);
+      }
+      const indices = earcut(coords);
+      cx = cx / ring.length - origin.x;
+      cy = cy / ring.length - origin.y;
       for (let k = 0; k < indices.length; k += 3) {
         const c = ring[indices[k + 2]];
-        w.put(ring[indices[k]], ring[indices[k + 1]], origin, c.x - origin.x, c.y - origin.y, 0, i, streetMeta | META.join | (loose ? META.loose : 0), cx, cy);
+        w.put(ring[indices[k]], ring[indices[k + 1]], origin, c.x - origin.x, c.y - origin.y, cx, i, streetMeta | META.join | (loose ? META.loose : 0), cy);
       }
     }
+    // Only three non-crossing LOD groups are ever selected. Within each one, adjacent
+    // streets share a spatial run regardless of which rank wins their intersections.
+    const rank = Math.min(15, Math.max(0, s.rank));
+    const lodRank = streetMeta & META.regional || rank <= 1 ? 1 : rank === 2 ? 2 : rank <= 9 ? 3 : 15;
     const bytes = w.n * STROKE_STRIDE * 4,
       prior = held && new Uint8Array(held.data),
       data = new Uint8Array(w.buffer, 0, bytes);
-    return { data: prior?.length === bytes && data.every((v, k) => v === prior[k]) ? held!.data : w.buffer.slice(0, bytes), rank: CROSSINGS.has(s.role) ? -1 : Math.min(15, Math.max(0, s.rank)), box, cell: cellKey(box), junctions: junctions?.get(i) };
+    return {
+      data: prior?.length === bytes && data.every((v, k) => v === prior[k]) ? held!.data : bytes === w.buffer.byteLength ? w.buffer : w.buffer.slice(0, bytes),
+      rank: CROSSINGS.has(s.role) ? -1 : planPath ? rank : lodRank,
+      box,
+      cell: cellKey(box, 256),
+      bedMask: streetMeta & META.ground ? 1 << (streetMeta >>> 20) : 0,
+      junctions: junctions?.get(i),
+    };
   };
   const records = previous?.streets && changed ? previous.streets.slice(0, scene.streets.length) : scene.streets.map((_, i) => make(i));
   if (previous?.streets && changed) for (const i of changed) records[i] = make(i);
+  const bedMask = records.reduce((mask, record) => mask | record.bedMask, 0);
   if (
     previous?.streetSlots &&
     previous.parts &&
@@ -671,6 +703,7 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
       for (const [i, slot] of previous.streetSlots.entries()) if (dirtyChunks.has(slot.chunk)) grow4(chunks[slot.chunk].box, records[i].box);
     }
     const strokes = orderedStrokes(parts, previous.count * STROKE_STRIDE * 4);
+    strokes.bedMask = bedMask;
     strokes.streets = records;
     strokes.changedStreetGeometry = changed;
     strokes.chunks = chunks;
@@ -707,6 +740,7 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
   strokes.streetSlots = slots;
   strokes.streets = records;
   strokes.crossingStart = crossing;
+  strokes.bedMask = bedMask;
   strokes.firstWithRank = firstWithRank;
   strokes.chunks = chunks;
   return strokes;

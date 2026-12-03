@@ -77,7 +77,8 @@ vec3 resolvedColor(Stand st, Hit hit, float leaf, float snow, float fp, float cl
   float cap = sm(0.06, 0.66, 0.75 * (1.0 - rel) + 0.3 * (bough - 0.5) + 0.3 * (fract(tone * 9.71) - 0.5));
   float thin = mix(0.395, 0.12, needle);
   float load = (thin + (snowLoad(needle) - thin) / 0.54 * cap) * (1.0 + 0.3 * (fract(tone * 4.37) - 0.5));
-  return snowed(color, clamp(snow * load * mix(0.4, 1.0, leaf) * (uClimateWorld.x / 0.7), 0.0, 0.97));
+  // Snow loads foliage only: a bare deciduous crown stays dark brown-grey twigs (fb5 T1).
+  return snowed(color, clamp(snow * load * leaf * (uClimateWorld.x / 0.7), 0.0, 0.97));
 }
 
 CrownShade crownShade(vec2 world, LandGround g) {

@@ -119,8 +119,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   bool woods = !uPaintModelledTrees && !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
   float north[6];
-  vec4 texel[6];
-  vec3 leaf[6];
+  vec4 crown[6];
   float bumps[6];
   int count = 0;
   float shadow = 0.0;
@@ -135,18 +134,27 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     int cls = hedge ? 0 : occAt(root).cls;
     vec3 env = hedge ? vec3(0.0, uClimateSeason.y, 0.0) : forestEnvironment(root);
     float f16 = float((h >> 16) & 255u) / 255.0;
-    float radius = hedge ? rmix(1.02, 1.55, f16) : gap * 0.6 * rmix(0.46, 0.72, f16);
+    uint pick = hedge ? h : fhash(ivec3(cell, 1), paintSeed() + uPaintedStamps_brushSalt);
+    Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, pick);
+    // Woods crowns at their family's real size (vegetationShade.ts vegetationRadius), as their 3D trees.
+    float radius = hedge ? rmix(1.02, 1.55, f16) : paintRadius(brush, f16);
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8) continue;
-    Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + uPaintedStamps_brushSalt));
     int level = paintLevel(brush, radius, fp);
-    // The southeast shadow (one level coarser, offset away from the sun), then the crown texel: one atlas call site.
-    vec4 t = vec4(0.0);
+    // Its foliage by its leaf-fall draw (vegRetained) against the season's broadleaf foliage, not the stand's needle-mixed one:
+    // the brush already chose conifer or broadleaf, and the 3D tree (paintedTreesShader.ts) reads the same value and draw.
+    float retained = vegRetained(brush.sheds, paintFraction(pick, 24), uClimateSeason.y);
+    // The southeast shadow (one level coarser, offset away from the sun), then the crown: one mask call site.
+    vec4 main = vec4(0.0), detail = vec4(0.0);
+    bool hit = false;
     for (int j = 0; j < 2 + uLoopZero; j++) {
-      t = paintAtlas(j == 0 ? max(level - 1, 0) : level, brush, j == 0 ? p - PAINT_SHADE_SIDE : p);
-      if (j == 0) shadow = max(shadow, PAINT_SHADOW * t.w);
+      hit = paintMasks(j == 0 ? max(level - 1, 0) : level, brush, j == 0 ? p - PAINT_SHADE_SIDE : p, radius, main, detail);
+      if (j == 0) shadow = max(shadow, PAINT_SHADOW * paintCoverage(main, detail, retained));
     }
-    if (t.w <= 0.0) continue;
+    if (!hit) continue;
+    // Snow loads the crowns by the calendar's crown snow, on their lit foliage (vegShade).
+    vec4 c = paintCrownColour(brush, int((h >> 21) & 3u), retained, 0.75 * snow * uClimateWorld.x, main, detail);
+    if (c.a <= 0.0) continue;
     int slot = count;
     if (count == 6) {
       slot = 0;
@@ -155,10 +163,8 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
       if (north[slot] >= root.y) continue;
     } else count++;
     north[slot] = root.y;
-    texel[slot] = t;
-    // Snow loads the crowns by the calendar's crown snow; the brush shade keeps the lit side whiter than the shaded one.
-    leaf[slot] = prmix(paintLeafColor(brush, int((h >> 21) & 3u), env.y), PAINT_SNOW, 0.75 * snow * uClimateWorld.x);
-    bumps[slot] = radius * (0.9 + t.w) * t.w;
+    crown[slot] = c;
+    bumps[slot] = radius * (0.9 + c.a) * c.a;
   }
   float detail = 1.0 - coarse;
   paintLayerMix(layer, uPaintCrownInk, shadow * detail);
@@ -168,11 +174,10 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     int next = 0;
     for (int j = 1; j < 6 + uLoopZero; j++)
       if (j < count && north[j] < north[next]) next = j;
-    // Painter::crown: the tinted shade by coverage, then the ink (paintLay as a layer).
-    vec4 t = texel[next];
-    paintLayerMix(layer, (leaf[next] + mottle * 0.026) * t.x, t.w * detail);
-    paintLayerMix(layer, uPaintCrownInk * 0.5, min(1.3 * t.y, t.w) * detail);
-    m.canopy = max(m.canopy, texel[next].w * detail);
+    // Painter::crown: the shaded and inked crown (paintLay as a layer).
+    vec4 c = crown[next];
+    paintLayerMix(layer, c.rgb / max(c.a, 1e-4) + mottle * 0.026, c.a * detail);
+    m.canopy = max(m.canopy, c.a * detail);
     bump = max(bump, bumps[next]);
     north[next] = 1e30;
   }

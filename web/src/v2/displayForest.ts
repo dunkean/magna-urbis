@@ -11,7 +11,7 @@ import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { buildForestField, type ForestField, type ForestOccupation, type LandDetail } from '../../../rust/bridge/terrainForest';
 import type { LandUseLayer, World } from '../gen/types';
 import type { V2Settings } from './contracts';
-import { effectiveTerrainSettings } from './terrainSettings';
+import { displayClimateOverride, displayTerrainSettings } from './displayBiome';
 import { buildingOccupationShapes, forestOccupation, forestOccupationRegion, packOccupationShapes, withOccupationShapes, withOccupationShapesRegion, occupationMergeSlot } from '../ui/forestOccupation';
 import { localEditRegions, type EditRect } from './localEditRegion';
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
@@ -259,12 +259,14 @@ const pending = new WeakMap<object, Map<string, Promise<ForestField | undefined>
 function displayForestRequest(world: World, settings: V2Settings, resolved: ResolvedAppearance): { key: string; build: () => Promise<ForestField> } | ForestField | undefined {
   retainTerrainDisplayPreparation(world);
   if (!resolved.composition.vegetation.procedural) return;
-  const configuration = effectiveTerrainSettings(settings, world.mapSize),
+  // The display biome grows its own woods (density, stand heights, conifer share), not only their colours: the field of the
+  // generation biome under a repainted one laid the new trees out as the old biome's (fb5 OPEN biome change).
+  const configuration = displayTerrainSettings(settings, world.mapSize),
     overrides = resolved.vegetation.forest;
   const { enabled: _enabled, ...parameters } = overrides,
     forest = { ...configuration.forest, ...parameters, enabled: true };
   const decor = retainedDecorOf(world.terrain);
-  const retained = !decor && !Object.keys(parameters).length ? nativeTerrainLayer(world)?.v2ForestField : undefined;
+  const retained = !decor && !Object.keys(parameters).length && !displayClimateOverride(settings, world) ? nativeTerrainLayer(world)?.v2ForestField : undefined;
   if (retained && builtWithRivers(retained)) return retained;
   const vectorRivers = decor ? undefined : forestDisplayRivers(nativeTerrainOf(world)?.water, configuration.climateZone);
   // A retained field built without the displayed rivers (older projects) is rebuilt with them.
@@ -324,6 +326,8 @@ export async function v2DisplayForestAsync(world: World, settings: V2Settings, r
   }
   return job;
 }
+/** A display forest field of this world is being built (a new display biome's woods). */
+export const v2DisplayForestBuilding = (world: World): boolean => !!pending.get(world.terrain)?.size;
 /** Cached field for render callbacks that cannot wait: on a miss it starts the build and calls `onReady` once it is cached. */
 export function v2DisplayForest(world: World, settings: V2Settings, resolved: ResolvedAppearance, onReady?: () => void): ForestField | undefined {
   const request = displayForestRequest(world, settings, resolved);

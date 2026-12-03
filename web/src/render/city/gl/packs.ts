@@ -7,6 +7,7 @@ import { META, STROKE_STRIDE, type CityGlFillMesh, type CityGlStrokes } from '..
 import type { CellPageMesh, MeshReindex, MeshUpload } from './cellMesh';
 import { type CityGlDraws } from './styleTables';
 import { gpuContext } from '../../gpu/context';
+import { paintedStreetGrain } from '../../roadStyle';
 import type { Allocation } from '../../gpu/allocation';
 
 /** Feature colour tables are RGBA8 rows of `width` texels: feature `f` sits at (f & (width - 1), f >> shift). The width
@@ -359,6 +360,32 @@ export function replaceBufferParts(gl: WebGL2RenderingContext, vbo: WebGLBuffer,
 }
 /** Segment instances on the GPU, with outer/inner colour tables. */
 export class StrokePack {
+  grain?: WebGLTexture;
+  private grainCharge?: Allocation;
+  get grainBytes(): number {
+    return this.grainCharge?.bytes ?? 0;
+  }
+  prepareGrain(): void {
+    if (this.grain) return;
+    const gl = this.gl;
+    const pixels = paintedStreetGrain(), side = Math.sqrt(pixels.length), levels = Math.log2(side) + 1;
+    const charge = gpuContext(gl).ledger.charge({ owner: 'town:street-grain', priority: 'optional', format: 'R8', width: side, height: side, levels });
+    if (!charge) return;
+    const texture = gl.createTexture();
+    if (!texture) {
+      charge.release();
+      return;
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.R8, side, side);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RED, gl.UNSIGNED_BYTE, pixels);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    this.grainCharge = charge;
+    this.grain = texture;
+  }
   vbo: WebGLBuffer;
   vao: WebGLVertexArrayObject;
   outer: WebGLTexture;
@@ -367,6 +394,9 @@ export class StrokePack {
   /** Capacity of the instance buffer (replaceBufferParts); the colour tables are charged to the ledger apart. */
   bytes: number;
   readonly layout: TableLayout;
+  private boundFirst = -1;
+  /** A town repeatedly draws the same visible chunk starts for depth, paint and consecutive frames. */
+  private readonly rangeVaos?: Map<number, WebGLVertexArrayObject>;
   /** The ledger's charge of the outer, inner and material tables, once uploaded. */
   private readonly charges: { outer?: Allocation; inner?: Allocation; mats?: Allocation } = {};
   constructor(
@@ -379,7 +409,9 @@ export class StrokePack {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, strokes.data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     this.vao = gl.createVertexArray()!;
+    if (strokes.streetSlots) this.rangeVaos = new Map();
     this.bind(0);
+    this.enableAttributes();
     this.outer = gl.createTexture()!;
     this.inner = gl.createTexture()!;
     this.bytes = strokes.data.byteLength;
@@ -400,30 +432,67 @@ export class StrokePack {
     const updated = replaceBufferParts(this.gl, this.vbo, this.bytes, this.strokes.parts!, next.parts!);
     if (updated.vbo !== this.vbo) {
       this.vbo = updated.vbo;
+      this.clearRangeVaos();
+      this.boundFirst = -1;
       this.bind(0);
     }
     this.bytes = updated.bytes;
     this.strokes = next;
   }
+  private enableAttributes(): void {
+    for (let index = 0; index < 4; index++) {
+      this.gl.enableVertexAttribArray(index);
+      this.gl.vertexAttribDivisor(index, 1);
+    }
+  }
+  private clearRangeVaos(): void {
+    if (!this.rangeVaos) return;
+    for (const vao of this.rangeVaos.values()) this.gl.deleteVertexArray(vao);
+    this.rangeVaos.clear();
+  }
   /** Attribute pointers from instance `first` (WebGL2 has no base instance). */
   bind(first: number): void {
     const gl = this.gl,
+      ranges = this.rangeVaos;
+    if (first && ranges) {
+      let vao = ranges.get(first);
+      if (vao) {
+        gl.bindVertexArray(vao);
+        return;
+      }
+      // A long navigation must not retain one object for every street chunk visited.
+      if (ranges.size >= 64) {
+        const oldest = ranges.keys().next().value!;
+        vao = ranges.get(oldest)!;
+        ranges.delete(oldest);
+        gl.bindVertexArray(vao);
+      } else {
+        vao = gl.createVertexArray() ?? undefined;
+        if (vao) {
+          gl.bindVertexArray(vao);
+          this.enableAttributes();
+        }
+      }
+      if (vao) {
+        ranges.set(first, vao);
+        this.pointAt(first);
+        return;
+      }
+    }
+    gl.bindVertexArray(this.vao);
+    if (this.boundFirst === first) return;
+    this.boundFirst = first;
+    this.pointAt(first);
+  }
+  private pointAt(first: number): void {
+    const gl = this.gl,
       stride = STROKE_STRIDE * 4,
       o = first * stride;
-    gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, o);
-    gl.vertexAttribDivisor(0, 1);
-    gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, o + 16);
-    gl.vertexAttribDivisor(1, 1);
-    gl.enableVertexAttribArray(2);
     gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_INT, stride, o + 28);
-    gl.vertexAttribDivisor(2, 1);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 2, gl.FLOAT, false, stride, o + 36);
-    gl.vertexAttribDivisor(3, 1);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, o + 36);
   }
   colors(outer: Uint8Array, inner: Uint8Array): void {
     this.charges.outer = uploadTable(this.gl, this.layout, this.outer, outer, this.charges.outer);
@@ -442,6 +511,9 @@ export class StrokePack {
   dispose(): void {
     const gl = this.gl;
     if (this.mats) gl.deleteTexture(this.mats);
+    if (this.grain) gl.deleteTexture(this.grain);
+    this.grainCharge?.release();
+    this.clearRangeVaos();
     gl.deleteBuffer(this.vbo);
     gl.deleteVertexArray(this.vao);
     gl.deleteTexture(this.outer);

@@ -118,6 +118,8 @@ interface MapDrapeOptions {
   mapSize(): number;
   /** Asks for a new frame (a tile arrived). */
   invalidate(): void;
+  /** Tilt uses its own tile-sized paint target. The compositor can return the unused overhead targets under pressure. */
+  releaseFlatTargets?(): void;
 }
 
 /** The tile being baked, across slices: its key, the layer it goes into, the source it has reached and how many times
@@ -417,9 +419,14 @@ export class MapDrape {
     }
     if (!atlas.current && !atlas.resize(COARSE_LAYERS, s.layer, pyramid)) return false;
     const finest = Math.min(this.finestTier(frame.dpr), tilted ? MAX_TIER : DRAPE_COARSE_TIERS - 1);
-    const limit = tilted ? drapeLayers(frame.quality) : COARSE_LAYERS;
     const layers = atlas.current!.layers;
+    const cacheLimit = tilted ? drapeLayers(frame.quality) : COARSE_LAYERS;
+    // At high DPR a single visible footprint can exceed the historical tile cache. Count distinct requests only under pressure.
+    const demand = tilted && layers >= cacheLimit && pyramid.size >= layers - 1 ? pyramid.requestedCapacity(finest) : 0;
+    const limit = Math.min(gpuContext(gl).limits().maxArrayLayers, Math.max(cacheLimit, demand));
     const ledger = gpuContext(gl).ledger;
+    const growTo = stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking ? Math.min(limit, Math.max(layers * 2, pyramid.requestedCapacity(finest))) : 0;
+    if (tilted && (growTo * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
     const target = excess ? Math.max(COARSE_LAYERS, pyramid.presentedCapacity(), layers - excess) : layers;
     if (layers > target && now >= this.retryLayersAt) {
@@ -427,8 +434,8 @@ export class MapDrape {
       if (atlas.resize(target, s.layer, pyramid)) {
         if (tilted) this.options.invalidate();
       } else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
-    } else if (stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking) {
-      const desired = Math.min(limit, Math.floor(ledger.available() / TILE_BYTES), Math.max(layers * 2, pyramid.requestedCapacity(finest)));
+    } else if (growTo) {
+      const desired = Math.min(growTo, Math.floor(ledger.available() / TILE_BYTES));
       const smaller = Math.floor((desired + layers) / 2);
       if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     }
@@ -482,7 +489,7 @@ export class MapDrape {
     if (now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
     else {
       const deadline = performance.now() + budgetMs;
-      const canGrow = stats.capacity + 1 < limit && now >= this.retryLayersAt;
+      const canGrow = !frame.moving && stats.capacity + 1 < limit && now >= this.retryLayersAt;
       const next = tilted ? () => (atlas.current!.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
       stats.full = 0;
       try {

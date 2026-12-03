@@ -1,9 +1,11 @@
 import { unzlibSync } from 'fflate';
 import paintedBillboards from '../../assets/vegetation/painted-billboards.png?inline';
+import paintedMasks from '../../assets/vegetation/painted-masks.png?inline';
 import paperBillboards from '../../assets/vegetation/paper-billboards.png?inline';
+import paperMasks from '../../assets/vegetation/paper-masks.png?inline';
 import type { GroundTextureData } from '../module';
 
-/** A brush ID selects the plan and elevation of the same specimen in either style. */
+/** A brush ID selects the same specimen in both styles at every elevation. */
 export const VEGETATION_FAMILIES = {
   broadleaf: { first: 0, count: 4 },
   conifer: { first: 4, count: 4 },
@@ -18,6 +20,38 @@ export const VEGETATION_FAMILIES = {
 
 export type VegetationFamily = keyof typeof VEGETATION_FAMILIES;
 export type VegetationStyle = 'painted' | 'paper';
+
+export const VEGETATION_DIMENSIONS = {
+  broadleaf: { crownDiameterM: 12, heightM: 16 },
+  conifer: { crownDiameterM: 8, heightM: 18 },
+  palm: { crownDiameterM: 7, heightM: 12 },
+  savanna: { crownDiameterM: 12, heightM: 8 },
+  dead: { crownDiameterM: 5, heightM: 12 },
+  leafless: { crownDiameterM: 12, heightM: 16 },
+  shrub: { crownDiameterM: 3, heightM: 2 },
+  orchard: { crownDiameterM: 6, heightM: 5 },
+  grass: { crownDiameterM: 0.8, heightM: 0.5 },
+} as const satisfies Record<VegetationFamily, { crownDiameterM: number; heightM: number }>;
+
+export const VEGETATION_MASK_WIDTH = 2048;
+export const VEGETATION_MASK_HEIGHT = 1728;
+export const VEGETATION_MASK_COLUMNS = 8;
+export const VEGETATION_MASK_ROWS_PER_VIEW = 3;
+export const VEGETATION_MASK_LEVELS = [
+  { cell: 128, x: 0, y: 0 },
+  { cell: 64, x: 0, y: 1152 },
+  { cell: 32, x: 1024, y: 1152 },
+  { cell: 16, x: 1536, y: 1152 },
+  { cell: 8, x: 1792, y: 1152 },
+] as const;
+/** Positions in the largest cell, from the top left edge, in top/mid/side order. */
+export const VEGETATION_MASK_ANCHORS = [
+  [64, 64],
+  [64, 92],
+  [64, 120],
+] as const;
+/** Base-level texels per longer nominal family dimension, shared by all three views. */
+export const VEGETATION_MASK_SPAN = 96;
 
 export const VEGETATION_COUNT = 24;
 export const VEGETATION_CROWN_COLUMNS = 16;
@@ -87,6 +121,19 @@ function decodeVegetationAtlas(url: string, width: number, height: number): Atla
     }
   }
   return { width, height, data };
+}
+
+const masks: Partial<Record<VegetationStyle, AtlasPixels>> = {};
+
+/** PNG values are coverage-weighted mask data so both planes can be filtered together.
+ * The right plane stores wood coverage and the two ink masks. Its alpha is reserved.
+ */
+export function loadVegetationMasks(style: VegetationStyle): AtlasPixels {
+  return (masks[style] ??= decodeVegetationAtlas(style === 'painted' ? paintedMasks : paperMasks, VEGETATION_MASK_WIDTH, VEGETATION_MASK_HEIGHT));
+}
+
+export function vegetationMaskTexture(name: string, style: VegetationStyle): GroundTextureData {
+  return { name, ...loadVegetationMasks(style), format: 'rgba8', filter: 'nearest' };
 }
 
 /** The PNG holds straight RGB. This descriptor holds premultiplied bytes, suitable for GL mip generation and ONE blending. */

@@ -9,7 +9,7 @@
  * Reads: everything the layers read. Writes: recordingNow, layerTilesFit (unless a tile of a larger request),
  * stats (the frame's FrameStats).
  */
-import { selectLod, lineWidth, BAND_MIN_EDGE, type Lod } from '../lod';
+import { MINOR_ROAD_SCALE, roadDetailShare, selectLod, lineWidth, BAND_MIN_EDGE, type Lod } from '../lod';
 import { viewRect, type Rect4, type View } from '../view';
 import { RecordingContext, profileVectorFeature, setMapInk, type MapInk } from '../gpu/recorder';
 import { CRISP_MARK } from '../gpu/contract';
@@ -301,8 +301,10 @@ function frameBase(c: CartographyContext, ctx: CanvasRenderingContext2D, view: V
     for (const l of ls) {
       ctx.lineWidth = widthOf(l, sc);
       const paths = linePaths(l);
-      if (worldSpace && ctx instanceof RecordingContext) ctx.strokePaths(paths, scale => (l.role === 'road' && l.kind === 'minor' && scale < 0.02 ? 0 : widthOf(l, scale) * scale));
-      else for (const path of paths) ctx.stroke(path);
+      if (worldSpace && ctx instanceof RecordingContext) {
+        const minor = l.role === 'road' && l.kind === 'minor';
+        ctx.strokePaths(paths, minor ? scale => (scale <= MINOR_ROAD_SCALE ? 0 : widthOf(l, scale) * scale * roadDetailShare(scale, MINOR_ROAD_SCALE)) : scale => widthOf(l, scale) * scale);
+      } else for (const path of paths) ctx.stroke(path);
     }
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);

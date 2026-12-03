@@ -72,6 +72,13 @@ export function visibleStrokeRuns(node: StrokeRun, view: Box, diameter: number, 
   }
 }
 
+/** A network's overall bounds can contain empty land between its stored runs. Caps and joins have their own bounds. */
+export function rangesOverlap(groups: DrawRange[][], view: Box): boolean {
+  const hit = (r: DrawRange): boolean => overlaps(view, r.box) && (!r.children || hit(r.children[0]) || hit(r.children[1]));
+  for (const roots of groups) for (const root of roots) if (hit(root)) return true;
+  return false;
+}
+
 /** A fully visible page is one draw. At the viewport edge only the intersected parts need visiting. */
 export function visibleRanges(roots: readonly DrawRange[], view: Box, emit: (slice: Slice, offset: number, floats: number) => void): void {
   let first: DrawRange | undefined,

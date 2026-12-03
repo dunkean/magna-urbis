@@ -1,5 +1,7 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
+import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PROFILE_GLSL } from '../terrain3dTrees';
+import { TREE_FADE_FS, TREE_FADE_VS } from './treesFade';
 
 interface TreeMesh {
   segments: number;
@@ -68,18 +70,19 @@ export const TREE_MESHES: readonly TreeMesh[] = [
 
 type Rgb = readonly [number, number, number];
 /** The colours of the trees in a look, uniforms of the vertex shader: the instances carry the satellite's crown colours,
- * the season's uniforms add autumn hues, leaf fall and snow, and a look that repaints its painted crowns repaints the trees the same way. */
+ * the season's uniforms add autumn hues, leaf fall and snow, and a look that washes its ground with a paper washes the trees the same way. */
 export interface TreePalette {
   readonly trunk: Rgb;
-  /** Crowns and trunk repainted by luminance (display RGB, weights .30 .59 .11) on a ramp from `low` to `high` between
-   * luminances `from` and `to`; absent, the colours stay as they are. */
-  readonly repaint?: { readonly low: Rgb; readonly high: Rgb; readonly from: number; readonly to: number };
+  /** Painted satellite's paper (0..1 RGB): the seasoned, snowed crowns go through its ground's wash (materialLight.ts
+   * PAPER_WASH_GLSL), so a tree has its 2D crown's colour. Absent, the colours stay as they are. */
+  readonly paper?: Rgb;
 }
 /** Satellite: the crown colours of the instances and the 3D view's bark. */
 export const SATELLITE_TREES: TreePalette = { trunk: [0.24, 0.19, 0.14] };
-/** Painted satellite: the woods of its ink and wash ground (applyPaperMap, rust/bridge/terrainMaterialOccupation.ts),
- * olive by luminance; the trunk a darker bark, so it reads under the crown. */
-export const PAINTED_TREES: TreePalette = { trunk: [0.12, 0.1, 0.07], repaint: { low: [0.16, 0.18, 0.05], high: [0.31, 0.33, 0.12], from: 0.06, to: 0.3 } };
+/** Painted satellite's bark: darker than its olive crowns, so it reads under them (the 2D ground shows no trunk to match). */
+export const PAINTED_TRUNK: Rgb = [0.12, 0.1, 0.07];
+/** Painted satellite: Satellite's trees washed with its paper. */
+export const paintedTrees = (paper: Rgb): TreePalette => ({ trunk: PAINTED_TRUNK, paper });
 
 export const WORLD_TREE_VS = `#version 300 es
 precision highp float;
@@ -88,20 +91,17 @@ layout(location=1) in vec4 treeShape;
 layout(location=2) in vec4 treeColor;
 layout(location=3) in vec4 meshVertex; // profile ring, bough parity, unit cross-section direction
 uniform mat4 uProjection;
-uniform vec4 uBlock; // origin relative to target, terrain height offset, unused
+uniform vec4 uBlock; // origin relative to target, terrain height offset, streaming fade
 uniform vec2 uRelief;
 
 uniform highp int uSegments;
 uniform vec3 uFacing; // screen-right direction on the ground (xy), vertical component toward the eye (z)
 uniform vec3 uTreeUp;
 uniform vec3 uTrunk;
-uniform vec4 uRepaintLow;
-uniform vec4 uRepaintHigh;
-uniform int uRepaint;
+uniform vec4 uPaper; // painted satellite's paper (rgb) and whether it applies (a)
 uniform vec3 eye;
 uniform vec3 treeLight;
 uniform float fogDistance;
-uniform float uFar; // modelled tree range (m); 0: no edge ramp
 uniform int uNight;
 // The season (terrain3dTrees.ts treeSeasonUniforms); the instances carry season-independent colours and flags.
 uniform vec4 uSeasonColour; // crown leaf, broadleaf autumn, larch gold, fruit summer
@@ -117,6 +117,8 @@ flat out vec4 crownAxes; // xyz radii, w marks a distant fir
 flat out float crownPhase;
 
 ${TREE_PROFILE_GLSL}
+${TREE_FADE_VS}
+${PAPER_WASH_GLSL}
 const float WORLD_NEEDLE_R[6]=float[6](1.,.69,.86,.51,.61,0.);
 // Larch gold, broadleaf autumn hues, fruit trees through the year and leaf fall, as the instances once baked them.
 vec3 seasonColour(vec3 c,int flags,float tint){
@@ -145,11 +147,9 @@ void main(){
   vec2 place=uBlock.xy+treeBase.xy;
   int id=int(meshVertex.x),form=int(treeShape.z+.5);
   bool spire=form==1,parasol=form>=2,needle=form==1||form==3;
-  // Trees grow in over the last fifth of the modelled range (from the target or the eye's ground point, as the CPU
-  // cut): a camera that moves the range's edge makes the trees there shrink and grow instead of popping.
-  float edge=uFar>0.?min(length(place),length(place-eye.xy)):0.;
-  float grow=uFar>0.?mix(.2,1.,smoothstep(uFar,uFar*.78,edge)):1.;
-  float h=treeShape.x*grow,r=treeBase.w*grow,bottom=clamp(h-treeShape.y*grow,.02*h,.75*h);
+  vTreeAlpha=treeAlpha(vec3(place,treeBase.z*uRelief.x+uBlock.z),treeShape.x,treeShape.w);
+  if(vTreeAlpha<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float h=treeShape.x,r=treeBase.w,bottom=clamp(h-treeShape.y,.02*h,.75*h);
   float stem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17);
   float u=0.,width=stem,y=0.;
   vec3 contour=vec3(0.);
@@ -221,21 +221,24 @@ void main(){
   int flags=int(treeColor.w+.5);
   vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853);
   if(uSegments<0)tint=vec3(.26,.235,.21)*(uSegments==-1?meshVertex.w:1.);
-  // The painted ground draws bare crowns as limbs too (crownShade.glsl bareCrown), in its repainted wood: so do the branches.
-  if(uRepaint==1)tint=mix(uRepaintLow.rgb,uRepaintHigh.rgb,smoothstep(uRepaintLow.w,uRepaintHigh.w,dot(tint,vec3(.30,.59,.11))));
+  bool paper=uPaper.a>0.;
   // Diffuse skylight on satellite foliage matches the lifted dark colours of the
-  // terrain material. Paper foliage already carries the ink-and-wash ramp.
+  // terrain material. Paper foliage takes the wash of its ground instead.
   vec3 sky=vec3(.77,.85,.88);
-  if(!trunk&&uRepaint==0)tint=mix(tint,sky,.065);
+  if(!trunk&&!paper)tint=mix(tint,sky,.065);
   float load=snowLoad(treeBase.z,flags);
-  float snow=uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
+  float snow=solidCrown?min(load/.45,.95):uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
   float lit=(.9+.4*max(dot(normal,treeLight),0.))/(.9+.4*max(treeLight.z,0.));
-  // Painted satellite: the painted ground's warm paper snow (paintedCommon.glsl PAINT_SNOW), laid softly: the snowy part of
-  // a crown keeps half of its relief shading, as a wash does, instead of the satellite's bright, cold, fully lit snow.
-  vec3 white=uRepaint==1?vec3(.925,.93,.915):vec3(.84,.88,.90);
-  if(uRepaint==1)lit=mix(lit,1.,.5*snow);
-  colour=mix(tint,white,snow)*lit*mix(.84,1.,u);
-  if(solidCrown)colour=mix(tint,white,min(load/.45,.95));
+  // Painted satellite: the seasoned, snowed Satellite colour through the ground's paper wash, as the 2D crown it replaces
+  // (materialLight.ts paperMaterial over crownShade.glsl): the same olive by lightness, autumn hue and warm snow. Crowns are
+  // canopy; bare limbs are washed by their colour alone, as the ground's thin bareCrown limbs are; the stem keeps its bark.
+  // The snowy part of a crown keeps half of its relief shading, as a wash does.
+  vec3 albedo=mix(tint,vec3(.84,.88,.90),snow);
+  if(paper&&(!trunk||uSegments<0)){
+    albedo=paperWash(albedo,0.,uSegments<0?0.:1.,uPaper.rgb);
+    lit=mix(lit,1.,.5*snow);
+  }
+  colour=solidCrown?albedo:albedo*lit*mix(.84,1.,u);
   if(uNight==1)colour*=vec3(.149,.196,.31);
   vec3 d=((solidCrown?crownCentre:pos)-eye)/fogDistance;
   float fog=min(.62,1.-exp(-dot(d,d)*.11));
@@ -257,7 +260,7 @@ uniform vec3 eye;
 uniform vec3 treeLight;
 uniform mat4 uProjection;
 uniform highp int uSegments;
-uniform float uAppear; // a newly installed block's share of its 250 ms fade-in, 1 once shown
+${TREE_FADE_FS}
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -282,12 +285,7 @@ const vec3 broadFaces[6]=vec3[6](
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
   vec3(.85065,0.,.52573),vec3(-.85065,0.,.52573));
 void main(){
-  // The fade-in trades pixels on a 4 x 4 ordered dither, never blends: the trees stay opaque and depth-sorted.
-  if(uAppear<1.){
-    ivec2 q=ivec2(gl_FragCoord.xy)&3;
-    const float B[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
-    if((B[(q.y<<2)|q.x]+.5)/16.>=uAppear)discard;
-  }
+  fadeTree();
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
   if(crownAxes.x>0.){

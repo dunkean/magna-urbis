@@ -36,6 +36,14 @@ describe('tree ground coverage', () => {
     for (let i = 1; i < fades.length; i++) expect(fades[i]).toBeGreaterThanOrEqual(fades[i - 1]);
   });
 
+  it('hands a whole small map back to the ground even when the depth slider covers its entire extent', () => {
+    const terrain = new TerrainHeights(new Float32Array(16).fill(20), 4, 600, 0, 1);
+    const camera = createFrameCamera(),
+      view = { cx: 300, cy: 300, scale: 0.035, pitch: 0.9, yaw: 0 };
+    frameCamera(camera, view, 2560, 1440, 3840, 2160, 1.5, terrain);
+    expect(new TreeCoverage().opacity({ camera, view, cssW: 2560, cssH: 1440, dpr: 1.5 } as unknown as LiveFrame, terrain, 5000)).toBe(0);
+  });
+
   it('uses the selected radius and the frame camera, independent of device pixels and heading on flat ground', () => {
     const coverage = new TreeCoverage(),
       opacity = coverage.opacity(frame(2), relief, 600);

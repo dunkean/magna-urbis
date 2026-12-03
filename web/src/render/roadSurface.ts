@@ -182,26 +182,29 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
   });
   if (options.ends && !options.junctionsOnly) taperContinuations(paths);
   // Nodes: shared vertices, plus loose ends lying on another street's segment.
-  const nodes = new Map<string, { at: Point; arms: Arm[]; ends: number }>();
+  const nodes = new Map<string, { at: Point; arms: Arm[] }>();
   const node = (p: Point) => {
     const k = keyOf(p);
     let n = nodes.get(k);
-    if (!n) nodes.set(k, (n = { at: p, arms: [], ends: 0 }));
+    if (!n) nodes.set(k, (n = { at: p, arms: [] }));
     return n;
   };
   paths.forEach(({ pts, ws }, si) => {
     if (pts.length < 2) return;
-    const s = streets[si],
-      sharp = SHARP.has(s.role);
-    pts.forEach((p, i) => {
-      const n = node(p);
-      for (const step of [-1, 1] as const) {
-        const j = i + step;
-        if (j < 0 || j >= pts.length) continue;
-        n.arms.push({ street: si, dir: unit(sub(pts[j], p)), half: ws[i] / 2, base: ws[i], rank: s.rank, length: len(sub(pts[j], p)), sharp });
-      }
-      if (i === 0 || i === pts.length - 1) n.ends++;
-    });
+    const { rank, role } = streets[si],
+      sharp = SHARP.has(role);
+    let from = node(pts[0]);
+    for (let i = 1; i < pts.length; i++) {
+      const to = node(pts[i]),
+        dx = pts[i].x - pts[i - 1].x,
+        dy = pts[i].y - pts[i - 1].y;
+      const length = Math.hypot(dx, dy),
+        x = dx / length,
+        y = dy / length;
+      from.arms.push({ street: si, dir: { x, y }, half: ws[i - 1] / 2, base: ws[i - 1], rank, length, sharp });
+      to.arms.push({ street: si, dir: { x: -x, y: -y }, half: ws[i] / 2, base: ws[i], rank, length, sharp });
+      from = to;
+    }
   });
   // T without a shared vertex: a loose end on another street's segment interior.
   const CELL = 16,
@@ -239,10 +242,7 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
       break;
     }
   }
-  const junction = (p: Point): boolean => {
-    const n = nodes.get(keyOf(p));
-    return !!n && n.arms.length >= 2 && new Set(n.arms.map(a => a.street)).size + (n.arms.length > 2 ? 1 : 0) >= 2;
-  };
+  const junction = (arms: Arm[]): boolean => arms.length > 2 || (arms.length === 2 && arms[0].street !== arms[1].street);
   // Ribbons: quads, round joins, loose-end finishes.
   paths.forEach(({ pts, ws }, si) => {
     if (pts.length < 2) return;
@@ -277,7 +277,7 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
       [0, 1],
       [pts.length - 1, pts.length - 2],
     ]) {
-      if (junction(pts[i]) || BUTT.has(s.role) || end === 'butt') continue;
+      if (end === 'butt' || BUTT.has(s.role) || junction(nodes.get(keyOf(pts[i]))!.arms)) continue;
       const d = unit(sub(pts[i], pts[j])),
         n = left(d),
         p = pts[i],
@@ -292,7 +292,7 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
   });
   // Junctions: the corners between consecutive arms, rounded by curb returns.
   for (const n of nodes.values()) {
-    if (n.arms.length < 2 || !junction(n.at)) continue;
+    if (!junction(n.arms)) continue;
     // Every decision (corner or bevel, curb return and its centre) is taken on the
     // bare widths, so the casing (`extra`) runs parallel to the fill whatever it adds.
     const arms = n.arms.map(a => ({ ...a, grown: a.half + extraOf(a.street), angle: Math.atan2(a.dir.y, a.dir.x) })).sort((a, b) => a.angle - b.angle);
@@ -442,7 +442,8 @@ export function joinStreets(streets: readonly SurfaceStreet[]): JoinedStreet[] {
       const p = pts[i],
         back = sub(pts[j], p);
       let best: { at: Point; d: number } | undefined;
-      for (const [sj, k] of near(p)) {
+      const nearby = near(p);
+      for (const [sj, k] of nearby) {
         if (sj === si) continue;
         const o = paths[sj],
           a = o[k - 1],
@@ -466,7 +467,7 @@ export function joinStreets(streets: readonly SurfaceStreet[]): JoinedStreet[] {
         continue;
       }
       const out = unit(sub(p, pts[j]));
-      for (const [sj, k] of near(p))
+      for (const [sj, k] of nearby)
         for (const e of [k - 1, k]) {
           const o = paths[sj];
           if (sj === si || !isEnd(sj, e) || BUTT.has(streets[sj].role) || BUTT.has(streets[si].role)) continue;

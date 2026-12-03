@@ -409,9 +409,9 @@ it('reuses y-sorted world-space pen instances across pan, zoom and pigment chang
   const a = record(1, 0);
   pal = { ...pal, grass: '#ff00ff' };
   const b = record(2, -32);
-  // One 512 m pen block now covers the 253 m meadow (blocks were 128 m before).
-  expect(a).toHaveLength(1);
-  expect(b).toHaveLength(1);
+  // One 512 m pen block covers the 253 m meadow: its heath and gorse, then its grass tufts (the 3D grass stands those).
+  expect(a).toHaveLength(2);
+  expect(b).toHaveLength(2);
   const gl = { createBuffer: () => ({}), bindBuffer: vi.fn(), bufferData: vi.fn() };
   const gpu = new GpuResources(gl as unknown as WebGL2RenderingContext, RECORDED_TOLERANCE);
   a.forEach((op, i) => {
@@ -432,5 +432,5 @@ it('reuses y-sorted world-space pen instances across pan, zoom and pigment chang
     gpu.uploadSprites(op);
     gpu.uploadSprites(b[i]);
   });
-  expect(gl.bufferData).toHaveBeenCalledTimes(1);
+  expect(gl.bufferData).toHaveBeenCalledTimes(2);
 });

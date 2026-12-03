@@ -385,7 +385,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
   };
   // --- the map drape of the tilted frames ----------------------------------------------------------------------------
-  const drape = new MapDrape(gl, { mapSize: options.mapSize, invalidate: options.invalidate });
+  const drape = new MapDrape(gl, { mapSize: options.mapSize, invalidate: options.invalidate, releaseFlatTargets: dropLiveGroups });
   stats.drape = drape.stats;
   const presentedDrape: DrapeFrame = { camera: { tilted: false, pitch: 0 }, view: { cx: 0, cy: 0 }, dpr: 1, width: 0, height: 0, moving: false, quality: 'full' };
   /** The sources of the flat layers shown, bottom first: refilled at each slice. */
@@ -639,8 +639,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       if (clippedClear) gl.disable(gl.SCISSOR_TEST);
       if (clearing) opProbe!.endGroup();
+      frame.freshGroup = !clippedClear;
       layer.draw(frame, multiplyGroup);
     } finally {
+      frame.freshGroup = false;
       if (live) setLiveTargetOrigin(gl);
       frame.target = target;
     }
@@ -652,7 +654,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     const composing = opProbe?.group('group composite');
     resetLiveState(gl, target, width, height);
-    quad!.draw(texture, (left * 2) / width - 1, (bottom * 2) / height - 1, (right * 2) / width - 1, (top * 2) / height - 1, opacity, local[0] / g.width, local[1] / g.height, local[2] / g.width, local[3] / g.height, live && samples === 1, multiplyGroup);
+    quad!.draw(texture, (left * 2) / width - 1, (bottom * 2) / height - 1, (right * 2) / width - 1, (top * 2) / height - 1, opacity, local[0] / g.width, local[1] / g.height, local[2] / g.width, local[3] / g.height, live && samples === 1 && layer.name !== 'city' && layer.name !== 'overlay', multiplyGroup);
     if (composing) opProbe!.endGroup();
     return true;
   };
@@ -739,8 +741,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         const wide = wideLayers.has(layer.name) ? share > WIDE_LEAVE : share > WIDE_ENTER;
         if (wide) wideLayers.add(layer.name);
         else wideLayers.delete(layer.name);
-        // A wide group never repeats the four-sample scene clear. If two samples are unavailable, smooth the resolved edge on composition.
-        if (samples > 1 && !wide) g = liveGroup(boundedGroup, frame, cropWidth, cropHeight, samples, width * height * WIDE_ENTER);
+        // Vector edges keep the same sample pattern when the map or town crosses the wide-group threshold.
+        const vector = layer.name === 'city' || layer.name === 'overlay';
+        if (samples > 1 && (!wide || vector)) g = liveGroup(boundedGroup, frame, cropWidth, cropHeight, samples, vector ? width * height : width * height * WIDE_ENTER);
         if (!g && samples > 1 && twoSamples) g = liveGroup(wideGroup, frame, cropWidth, cropHeight, 2);
         g ??= liveGroup(group, frame, cropWidth, cropHeight, 1);
       } else g = isolation.ensure(width, height, samples) ?? (samples > 1 ? isolation.ensure(width, height) : undefined);
@@ -1061,10 +1064,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       canvas.style.width = cssW + 'px';
       canvas.style.height = cssH + 'px';
     }
-    // The high-density overhead view draws its ink at native framebuffer resolution during a gesture. Contours and town ink filter their own edges.
-    // Its stationary frame and exact readback keep multisampling for the hard polygon boundaries.
-    const nativeInk = moving && !readback && !frame.camera.tilted && dpr > 1;
-    const samples = frame.refineAtRest === false || (frame.quality === 'light' && moving) || nativeInk ? 1 : maxSamples;
+    // Keep street edges at the same sample pattern throughout an overhead gesture and its release.
+    const samples = frame.refineAtRest === false || (frame.camera.tilted && frame.quality === 'light' && moving) ? 1 : maxSamples;
     const { camera } = frame;
     const tilted = camera.tilted,
       scene = samples > 1 ? sceneGroup.ensure(width, height, samples) : undefined;

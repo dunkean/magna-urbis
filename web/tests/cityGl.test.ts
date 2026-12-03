@@ -146,6 +146,20 @@ describe('cityGl scene, picking and styles', () => {
     expect(Array.from(buildingColors(buildings, { ...state, diagnostic: 'uses' }).fill.slice(0, 3))).not.toEqual([0xaa, 0xbb, 0xcc]);
   });
 
+  it('keeps minor approaches connected beyond the town LOD with the regional ink and terrain pigment', () => {
+    const approach = { ...scene.streets[0], role: 'approach', rank: 2 };
+    const plan = { ...scene, streets: [approach] };
+    const mesh = buildStreetStrokes(plan, { x: 1000, y: 1000 });
+    const flags = new Uint32Array(mesh.data)[8];
+    expect(mesh.firstWithRank[1]).toBe(0);
+    expect(flags & META.rank).toBe(2);
+    expect(flags & META.regional).toBe(META.regional);
+    expect(mesh.bedMask).toBe(1 << 5);
+    const colors = streetColors(plan, 'growth', false, undefined, { roadLook: 'ink', emphasis: 1, regionalInk: { fill: '#8faf64', edge: '#41685b', track: '#777777', trackAlpha: 1 } });
+    expect([...colors.inner]).toEqual([143, 175, 100, 255]);
+    expect([...colors.outer]).toEqual([65, 104, 91, 255]);
+  });
+
   it('sorts street segments minor first, crossings last, with butt ends on bridges', () => {
     const s = buildStreetStrokes(scene, { x: 1000, y: 1000 }, true, true),
       u = new Uint32Array(s.data),
@@ -192,7 +206,7 @@ describe('cityGl scene, picking and styles', () => {
     const main = new Float32Array(packed.streets![0].data);
     expect(main[4]).toBe(4);
     expect(main[9]).toBe(8);
-    expect(main[10]).toBe(6);
+    expect(packed.data.byteLength).toBe(packed.count * 40);
     const bits = new Uint32Array(packed.data);
     const meta = Array.from({ length: packed.count }, (_, i) => bits[i * STROKE_STRIDE + 8]);
     expect(meta.some(flags => flags & META.stairs)).toBe(true);

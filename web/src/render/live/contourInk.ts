@@ -1,162 +1,177 @@
-/** Replays fixed contours in world coordinates between land and the rest of the overlay. */
-import type { DisplayList, GeometryPreparationStep, LivePart } from '../gpu/contract';
-import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
-import type { Rect4 } from '../view';
-import type { LiveFrame, LiveLayerStats } from './contract';
+/** Contour coverage over the land wash and below water and roads, also used when baking the map drape. */
+import { CONTOUR_THIN_OPACITY, type Rgba } from '../gpu/contract';
+import { CANVAS_MAP_STROKES, mapStrokeWidth } from '../strokes';
+import { HeightTextureSlot } from '../world/heightTexture';
+import { startVolumeProgram, uniformsOf, volumeProgramLinked } from '../world/volumes';
+import { resetLiveState, type LiveFrame, type LiveLayerStats } from './contract';
 
 export interface ContourInkSource {
-  list: DisplayList;
-  applyLook?(scale?: number, overhead?: boolean): void;
-  refine?(rect: Rect4, current: DisplayList): { list: DisplayList; areas?: readonly Rect4[] } | undefined;
+  data: Float32Array;
+  side: number;
+  size: number;
+  intervals: readonly [number, number, number];
+  rgba: Rgba;
+  thin: number;
+  index: number;
 }
-type InkFrame = Pick<LiveFrame, 'view' | 'quality' | 'worldToPixel' | 'target' | 'width' | 'height'> & Partial<Pick<LiveFrame, 'dpr'>> & { drapeTile?: boolean };
-
+type InkFrame = Pick<LiveFrame, 'view' | 'worldToPixel' | 'target' | 'width' | 'height' | 'dpr'> & { drapeTile?: boolean };
 export interface OverlayInk {
   visible(): boolean;
   content(): ContourInkSource | undefined;
   revision(): number;
-  changes?(): readonly Rect4[] | undefined;
-  presentable?(): boolean;
   ready(): boolean;
   work(budgetMs: number, frame: LiveFrame): boolean;
-  submittedWork?(): boolean;
+  submittedWork(): boolean;
   draw(frame: InkFrame): void;
   stats(): LiveLayerStats;
-  invalidate(): void;
   contextLost(): void;
   dispose(): void;
 }
 
-export function createContourInk(gl: WebGL2RenderingContext, source: (scale: number) => ContourInkSource | null | undefined, wake?: () => void): OverlayInk | undefined {
-  const raster = createLiveRasterizer(gl);
-  if (!raster) return undefined;
-  let retained: DisplayList | undefined;
-  let shown: ContourInkSource | undefined;
-  let upload: { list: DisplayList; steps: Generator<GeometryPreparationStep> } | undefined;
-  let failed: DisplayList | undefined;
-  let revision = 0;
-  let areas: readonly Rect4[] | undefined;
-  let detailed = false;
-  let pending = false;
-  let restoring = false;
-  let sameSource = false;
-  let beforeWork = 0;
-  const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
-  const scissor: [number, number, number, number] = [0, 0, 0, 0];
-  const parts: LivePart[] = [];
-  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, late: 0, bytes: 0, clips: 0, ops: 0, fanTriangles: 0, strokeTriangles: 0, spriteTriangles: 0 };
-  const cancel = (): void => {
-    upload?.steps.return(undefined);
-    upload = undefined;
-  };
+const VERTEX = `#version 300 es
+uniform vec4 uMap;
+out vec2 vUv;
+void main() {
+  vUv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  gl_Position = vec4(uMap.xy + vUv * uMap.zw, 0.0, 1.0);
+}`;
+const fragment = (linear: boolean) => `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uHeight;
+uniform float uContourInterval;
+uniform vec2 uWidths;
+uniform vec4 uInk;
+in vec2 vUv;
+out vec4 color;
+vec4 weights(float t) {
+  float t2 = t*t, t3 = t2*t, s = 1.0-t;
+  return vec4(s*s*s, 3.0*t3-6.0*t2+4.0, -3.0*t3+3.0*t2+3.0*t+1.0, t3)/6.0;
+}
+float elevation() {
+  vec2 size = vec2(textureSize(uHeight, 0));
+  vec2 p = vUv * size - 0.5;
+  vec4 x = weights(fract(p.x)), y = weights(fract(p.y));
+  ${
+    linear
+      ? `// Pair spline weights into four hardware bilinear samples of the same sixteen control points.
+  vec2 sx = vec2(x.x+x.y,x.z+x.w), sy = vec2(y.x+y.y,y.z+y.w);
+  vec2 lo = (floor(p)-0.5+vec2(x.y/sx.x,y.y/sy.x))/size;
+  vec2 hi = (floor(p)+1.5+vec2(x.w/sx.y,y.w/sy.y))/size;
+  return dot(sy,vec2(dot(sx,vec2(texture(uHeight,lo).r,texture(uHeight,vec2(hi.x,lo.y)).r)),
+                     dot(sx,vec2(texture(uHeight,vec2(lo.x,hi.y)).r,texture(uHeight,hi).r))));`
+      : `
+  ivec2 first = ivec2(floor(p))-1, last = ivec2(size)-1;
+  float h=0.0;
+  for(int j=0;j<4;j++) for(int i=0;i<4;i++) h+=x[i]*y[j]*texelFetch(uHeight,clamp(first+ivec2(i,j),ivec2(0),last),0).r;
+  return h;`
+  }
+}
+float contour(float h, float grad, float stepM, float widthPx) {
+  // A plateau at an exact contour height has no crossing. Zero and submerged levels carry no ink.
+  float level = max(1.0,floor(h/stepM+0.5))*stepM;
+  float distancePx = abs(h-level)/max(grad,0.000001);
+  float coverage = clamp(0.5*(widthPx+1.0)-distancePx,0.0,min(widthPx,1.0));
+  // Suppress unresolved repetitions before they alias. Index lines retain five times the spacing.
+  return coverage * (1.0-smoothstep(0.28,0.55,grad/stepM)) * smoothstep(0.000001,0.00001,grad);
+}
+void main() {
+  float h = elevation(), grad = length(vec2(dFdx(h),dFdy(h)));
+  float minor = contour(h,grad,uContourInterval,uWidths.x);
+  float major = contour(h,grad,5.0*uContourInterval,uWidths.y);
+  float a = uInk.a*max(${CONTOUR_THIN_OPACITY}*minor,major);
+  color = vec4(uInk.rgb*a,a);
+}`;
 
+const BAND_EDGES = [0, 0.125, 0.5, Infinity] as const;
+const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uWidths', 'uInk'] as const;
+
+export function createContourInk(gl: WebGL2RenderingContext, source: () => ContourInkSource | undefined): OverlayInk {
+  let program: WebGLProgram | undefined, locations: ReturnType<typeof uniformsOf<(typeof UNIFORMS)[number]>> | undefined;
+  const heights = new HeightTextureSlot(gl);
+  let shown: ContourInkSource | undefined;
+  let revision = 0,
+    pending = false,
+    submitted = false,
+    band: number | undefined;
+  let requested: ContourInkSource | undefined,
+    requestedAt = 0;
+  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, bytes: 0 };
+  const drop = (lost: boolean) => {
+    heights.dispose(lost);
+    if (!lost && program) gl.deleteProgram(program);
+    program = locations = shown = requested = undefined;
+    stats.bytes = 0;
+  };
   return {
-    visible: () => !restoring && !!shown && !!retained?.ops.length,
+    visible: () => !!shown,
     content: () => shown,
     revision: () => revision,
-    changes: () => areas,
-    ready: () => !pending && !failed,
-    presentable: () => !restoring && ((!pending && !failed) || (sameSource && !!shown && !!retained)),
-    submittedWork: () => vectorSubmission(gl) !== beforeWork,
-    work(budgetMs, frame) {
-      beforeWork = vectorSubmission(gl);
-      const next = restoring ? shown : source(frame.view.scale);
-      sameSource = next === shown;
-      if (next === null) {
-        cancel();
-        return (pending = true);
+    ready: () => !pending,
+    submittedWork: () => submitted,
+    work() {
+      submitted = false;
+      const next = source();
+      if (requested !== next) {
+        requested = next;
+        requestedAt = performance.now();
       }
-      // Request fine tiles before their drawing band. A zoom near the boundary keeps its request.
-      if (frame.view.scale >= 0.24) detailed = true;
-      else if (frame.view.scale < 0.18) detailed = false;
-      const refinement = next && next === shown && retained && detailed && !restoring ? next.refine?.(frame.rect, retained) : undefined;
-      const target = refinement?.list ?? (next && shown?.list === next.list && retained ? retained : next?.list);
-      if (upload && upload.list !== target) cancel();
-      if (failed && failed === target) return (pending = false);
-      failed = undefined;
-      const changed = !!target && target !== retained;
-      if (target && changed) {
-        try {
-          if (!raster.warm()) return (pending = true);
-          upload ??= { list: target, steps: raster.prepareSteps(target, wake) };
-          const deadline = performance.now() + budgetMs;
-          do {
-            const step = upload.steps.next();
-            if (step.done) {
-              retained = upload.list;
-              upload = undefined;
-              break;
-            }
-            if (step.value === 'worker') break;
-          } while (performance.now() < deadline);
-        } catch (error) {
-          cancel();
-          if (restoring) {
-            shown = undefined;
-            restoring = false;
-            wake?.();
-          }
-          failed = target;
-          console.warn('Could not prepare contour ink', error);
-          return (pending = false);
+      if (next === shown && !pending) return false;
+      if (next) {
+        if (!program) {
+          program = startVolumeProgram(gl, VERTEX, fragment(!!gl.getExtension('OES_texture_float_linear')));
+          submitted = true;
         }
-      }
-      stats.bytes = raster.bytes();
-      if (upload) return (pending = true);
-      if (restoring || changed || next !== shown) {
-        areas = next === shown && !restoring ? refinement?.areas : undefined;
-        shown = next;
-        sameSource = true;
-        revision++;
-      }
-      pending = restoring || (!!next?.refine && changed && detailed);
-      restoring = false;
-      return pending;
+        if (!locations) {
+          if (!volumeProgramLinked(gl, program, 'Contour ink')) return (pending = true);
+          locations = uniformsOf(gl, program, UNIFORMS);
+        }
+        submitted ||= heights.current?.data !== next.data;
+        if (!heights.prepare(next.data, next.side)) return (pending = true);
+        stats.bytes = heights.current!.texture.allocation.bytes;
+      } else if (heights.current) {
+        // Cancel a different terrain which is still loading without discarding the reusable display grid.
+        heights.prepare(heights.current.data, heights.current.side);
+      } else heights.prepare();
+      band = undefined;
+      shown = next;
+      if (shown) performance.measure('displayprep:contour-height-ready', { start: requestedAt });
+      revision++;
+      return (pending = false);
     },
     draw(frame) {
-      stats.drawCalls = stats.triangles = stats.ms = stats.late = 0;
-      stats.clips = stats.ops = stats.fanTriangles = stats.strokeTriangles = stats.spriteTriangles = 0;
-      const list = retained;
-      if (restoring || !shown || !list?.ops.length) return;
-      shown?.applyLook?.(frame.view.scale, !frame.drapeTile);
-      const [sx, sy, tx, ty] = frame.worldToPixel;
-      post[0] = sx;
-      post[3] = sy;
-      post[4] = tx;
-      post[5] = ty;
-      scissor[2] = frame.width;
-      scissor[3] = frame.height;
-      const part = (parts[0] ??= { list, post, scissor });
-      part.list = list;
-      part.dpr = frame.dpr;
-      raster.replayLive(parts, frame.target, frame.width, frame.height);
-      const drawn = raster.lastStats(),
-        tally = raster.liveTally();
-      stats.drawCalls = drawn.drawCalls;
-      stats.triangles = drawn.triangles;
-      stats.ms = drawn.ms;
-      stats.clips = drawn.clips;
-      stats.ops = drawn.ops;
-      stats.late = tally.late;
-      stats.fanTriangles = tally.fan;
-      stats.strokeTriangles = tally.stroke;
-      stats.spriteTriangles = tally.sprite;
+      stats.drawCalls = stats.triangles = 0;
+      const field = heights.current;
+      if (!field || !shown || !locations || !program) return;
+      const scale = frame.view.scale,
+        [sx, sy, tx, ty] = frame.worldToPixel;
+      const desired = scale < 0.125 ? 0 : scale < 0.5 ? 1 : 2;
+      if (!frame.drapeTile && (band === undefined || scale < BAND_EDGES[band] * 0.9 || scale >= BAND_EDGES[band + 1] * 1.1)) band = desired;
+      const started = performance.now();
+      const [r, g, b, a] = shown.rgba;
+      resetLiveState(gl, frame.target, frame.width, frame.height);
+      gl.useProgram(program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, field.texture.handle);
+      gl.uniform1i(locations.uHeight, 0);
+      gl.uniform4f(locations.uMap, (2 * tx) / frame.width - 1, 1 - (2 * ty) / frame.height, (2 * sx * shown.size) / frame.width, (-2 * sy * shown.size) / frame.height);
+      gl.uniform1f(locations.uContourInterval, shown.intervals[frame.drapeTile ? desired : (band ?? desired)]);
+      gl.uniform2f(locations.uWidths, sx * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), sx * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index));
+      gl.uniform4f(locations.uInk, r, g, b, a);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      stats.ms = performance.now() - started;
+      stats.drawCalls = 1;
+      stats.triangles = 2;
     },
     stats: () => stats,
-    invalidate() {
-      failed = undefined;
-    },
     contextLost() {
-      cancel();
-      raster.dropContext();
-      retained = undefined;
-      failed = undefined;
-      pending = restoring = !!shown;
-      stats.bytes = 0;
+      drop(true);
+      pending = true;
     },
     dispose() {
-      cancel();
-      raster.dispose();
+      drop(gl.isContextLost());
     },
   };
 }

@@ -8,6 +8,8 @@
  * strokes, only once a road is wide enough on screen to show them. */
 import type { LandKind, LandUseLayer } from '../gen/types';
 import type { ResolvedAppearance } from './appearanceRecipe';
+import { roadDetailShare } from './lod';
+import { regionalStreetKind } from './roadSurfaces';
 import { climatePalette } from './biomes';
 import type { RenderColors } from './customColors';
 import type { Palette } from './styles';
@@ -362,28 +364,42 @@ function roadBedPixels(rank: RoadRank | 'bare', emphasis: number, paved: boolean
     // The snow of the land under each texel: a way is never whiter than the ground it crosses.
     snowGrid = night || rank === 'bare' ? undefined : mapLandSnowGrid(GRID, ground.size, urban ? URBAN_SNOW : 0);
   const lut = new Map<number, Rgb>();
-  for (let j = 0; j < GRID; j++)
+  let lastId = NaN,
+    lastTone: Rgb = ground.base;
+  for (let j = 0; j < GRID; j++) {
+    let patch = 0,
+      pair = 0;
     for (let i = 0; i < GRID; i++) {
-      const k = (j * GRID + i) * 4;
-      let c: Rgb = [d[k], d[k + 1], d[k + 2]];
-      // The rendered surface reads the biome's open ground where no land-use class is drawn (the grid base).
-      if (soil && !night && c[0] === ground.base[0] && c[1] === ground.base[1] && c[2] === ground.base[2]) c = soil.ground;
-      if (rank !== 'bare') {
-        const level = snowGrid ? Math.round(snowGrid[j * GRID + i] * 32) : 0,
-          snow = level / 32,
-          exposure = soil ? (ground.exposure?.[j * GRID + i] ?? 0) : 0,
-          id = (((c[0] << 16) | (c[1] << 8) | c[2]) * 64 + level) * 33 + exposure;
-        let t = lut.get(id);
-        if (!t) lut.set(id, (t = terrainRoadTone(c, rank, emphasis, night, snow, paved, soil, exposure, urban)));
-        c = t;
+      const index = j * GRID + i,
+        k = index * 4;
+      const r = d[k],
+        g = d[k + 1],
+        b = d[k + 2],
+        snow = snowGrid?.[index] ?? 0;
+      const level = Math.round(snow * 32),
+        exposure = soil ? (ground.exposure?.[index] ?? 0) : 0;
+      const id = (((r << 16) | (g << 8) | b) * 64 + level) * 33 + exposure;
+      if (id !== lastId) {
+        let tone = lut.get(id);
+        if (!tone) {
+          const base = soil && !night && r === ground.base[0] && g === ground.base[1] && b === ground.base[2] ? soil.ground : ([r, g, b] as const);
+          tone = rank === 'bare' ? base : terrainRoadTone(base, rank, emphasis, night, level / 32, paved, soil, exposure, urban);
+          lut.set(id, tone);
+        }
+        lastId = id;
+        lastTone = tone;
       }
-      // A rolled surface is more even than trodden earth: resurfaced lengths, under half the mottling.
-      const m = paved ? 1 + 0.03 * stain(i >> 1, j >> 1) + 0.012 * stain(i, j) : soil ? 1 + 0.045 * stain(i >> 3, j >> 3) + 0.035 * stain(i >> 1, j >> 1) + 0.02 * stain(i, j) : 1 + 0.05 * stain(i >> 1, j >> 1) + 0.03 * stain(i, j);
-      o[k] = c[0] * m;
-      o[k + 1] = c[1] * m;
-      o[k + 2] = c[2] * m;
-      o[k + 3] = snowInAlpha ? 255 * (snowGrid?.[j * GRID + i] ?? 0) : 255;
+      // Adjacent texels share the same coarse stain. The fine aggregate stays independent.
+      if ((i & 1) === 0) pair = stain(i >> 1, j >> 1);
+      if (soil && !paved && (i & 7) === 0) patch = stain(i >> 3, j >> 3);
+      const fine = stain(i, j);
+      const m = paved ? 1 + 0.03 * pair + 0.012 * fine : soil ? 1 + 0.045 * patch + 0.035 * pair + 0.02 * fine : 1 + 0.05 * pair + 0.03 * fine;
+      o[k] = lastTone[0] * m;
+      o[k + 1] = lastTone[1] * m;
+      o[k + 2] = lastTone[2] * m;
+      o[k + 3] = snowInAlpha ? 255 * snow : 255;
     }
+  }
   return o;
 }
 
@@ -404,11 +420,19 @@ function texture(rank: RoadRank | 'bare', emphasis: number, paved = false, rende
   return surface;
 }
 /** One GPU atlas layer per town road class. Alpha carries local snow for the slush pass. */
-export const TOWN_ROAD_BEDS = ['street', 'lane', 'track', 'asphalt'] as const;
+export const TOWN_ROAD_BEDS = ['street', 'lane', 'track', 'asphalt', 'major', 'minor', 'paved-major', 'paved-minor', 'paved-lane', 'regional-track'] as const;
+export function streetBedClass(role: string, rank: number, paved: boolean): number {
+  const approach = regionalStreetKind(role, rank);
+  if (approach === 'track') return 9;
+  if (role === 'track') return 2;
+  if (approach) return (paved ? 6 : 4) + Number(approach === 'minor');
+  return paved ? (rank <= 2 ? 3 : 8) : Number(rank > 2);
+}
 export const townRoadBedKey = (emphasis: number, rendered: boolean, cave: boolean): string => (ground?.data.length ? `${ground.key}|${emphasis}|${rendered}|${cave}|${mapLandSnowKey()}` : '');
 export const townRoadBedExtent = (): number => ground?.size ?? 0;
 export function townRoadBedPixels(layer: (typeof TOWN_ROAD_BEDS)[number], emphasis: number, rendered: boolean, cave: boolean): Uint8ClampedArray<ArrayBuffer> | undefined {
-  return roadBedPixels(layer === 'asphalt' ? 'street' : layer, emphasis, layer === 'asphalt', rendered, true, true, cave);
+  const rank = layer === 'asphalt' ? 'street' : layer === 'paved-major' ? 'major' : layer === 'paved-minor' ? 'minor' : layer === 'paved-lane' ? 'lane' : layer === 'regional-track' ? 'track' : layer;
+  return roadBedPixels(rank, emphasis, layer === 'asphalt' || layer.startsWith('paved-'), rendered, rank !== 'major' && rank !== 'minor' && layer !== 'regional-track', true, cave);
 }
 
 const patterns = new WeakMap<CanvasRenderingContext2D, WeakMap<Surface, CanvasPattern>>();
@@ -523,6 +547,19 @@ function patchNoise(x: number, y: number, step: number): number {
   return a + (b - a) * fy;
 }
 const trafficTiles = new Map<string, Surface>();
+let streetGrain: Uint8Array<ArrayBuffer> | undefined;
+/** Two scales of paper mottle in a repeating 40 m square. Towns share the same world-fixed pigment. */
+export function paintedStreetGrain(): Uint8Array<ArrayBuffer> {
+  if (streetGrain) return streetGrain;
+  const pixels = new Uint8Array(GRAIN * GRAIN);
+  for (let y = 0; y < GRAIN; y++) {
+    for (let x = 0; x < GRAIN; x++) {
+      const mottle = patchNoise(x, y, 4) + 0.6 * patchNoise((x + 37) % GRAIN, (y + 59) % GRAIN, 2);
+      pixels[y * GRAIN + x] = Math.round(127.5 + (127.5 / 1.6) * mottle);
+    }
+  }
+  return (streetGrain = pixels);
+}
 /** Patches of fine road dust or exposed damp earth. Both wheels sample the ground in world metres. */
 export function trafficPaint(ctx: CanvasRenderingContext2D, kind: 'dust' | 'rut' | 'setts'): CanvasPattern | undefined {
   let tile = trafficTiles.get(kind);
@@ -849,7 +886,7 @@ const roadStroke = (ctx: CanvasRenderingContext2D, path: RoadPath, rank: RoadRan
       scale => {
         if (scale < minimumScale) return 0;
         const pixels = lookRoadWidth(style.look, rank, metres, scale) * scale;
-        return pixels < detailPx ? 0 : ratio * pixels;
+        return ratio * pixels * roadDetailShare(pixels, detailPx) * roadDetailShare(scale, minimumScale);
       },
       opacity,
     );

@@ -36,7 +36,6 @@ void main() { outColor = texture(uTex, vUv) * uAlpha; }`;
 type TownBake = (rect: Box, target: { framebuffer: WebGLFramebuffer; width: number; height: number }) => void;
 interface FarTexture {
   key: string;
-  /** The town it shows; undefined for the survey plan. */
   owed?: Owed;
   texture: WebGLTexture;
   allocation: Allocation;
@@ -66,8 +65,6 @@ export class FarRasters {
   private pending: PendingProgram | undefined;
   private vao: WebGLVertexArrayObject | undefined;
   private readonly textures = new Map<CityBuildings, FarTexture>();
-  private plan?: FarTexture & { scale: number; dpr: number };
-  private planRejected = '';
   /** Buildings bounds, computed once per building set. */
   private bounds = new WeakMap<CityBuildings, Box | null>();
   /** The towns the queue was made for, its key, the towns still owed and the towns kept as vectors for this key. */
@@ -81,7 +78,7 @@ export class FarRasters {
     return !!this.program;
   }
   get bytes(): number {
-    let bytes = this.plan?.allocation.bytes ?? 0;
+    let bytes = 0;
     for (const t of this.textures.values()) bytes += t.allocation.bytes;
     return bytes;
   }
@@ -140,7 +137,7 @@ export class FarRasters {
   /** Bakes `rect` into a new mipmapped texture through a multisampled target; undefined when the storage is refused
    * (after evicting what `evict` allows) or the target is incomplete. Everything temporary is released before it
    * returns, so the ledger's peak holds the raster and its bake target together. */
-  private bake(rect: Box, width: number, height: number, key: string, owner: string, stencil: boolean, draw: TownBake, evict: () => boolean): FarTexture | undefined {
+  private bake(rect: Box, width: number, height: number, key: string, draw: TownBake, evict: () => boolean): FarTexture | undefined {
     const { gl } = this;
     const samples = Math.max(1, Math.min(4, gpuContext(gl).limits().maxSamples || 1));
     const made = <T>(create: () => { ok: true; handle: T; allocation: Allocation } | { ok: false; reason: string }): { handle: T; allocation: Allocation } | undefined => {
@@ -150,29 +147,24 @@ export class FarRasters {
         if (r.reason !== 'budget' || !evict()) return undefined;
       }
     };
-    const texture = made(() => createTexture(gl, { owner, priority: 'optional', format: 'RGBA8', width, height, levels: fullMipLevels(width, height), filter: 'mipmap' }));
+    const texture = made(() => createTexture(gl, { owner: 'town:far-roof', priority: 'optional', format: 'RGBA8', width, height, levels: fullMipLevels(width, height), filter: 'mipmap' }));
     if (!texture) return undefined;
     const color = made(() => createRenderbuffer(gl, { owner: 'town:bake', priority: 'optional', format: 'RGBA8', width, height, samples }));
-    const depth = stencil && color ? made(() => createRenderbuffer(gl, { owner: 'town:bake', priority: 'optional', format: 'DEPTH24_STENCIL8', width, height, samples })) : undefined;
     const output = gl.createFramebuffer(),
       source = gl.createFramebuffer();
     let complete = false;
     try {
-      if (!color || (stencil && !depth) || !output || !source) return undefined;
+      if (!color || !output || !source) return undefined;
       gl.bindFramebuffer(gl.FRAMEBUFFER, output);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
       if (!framebufferComplete(gl, output)) return undefined;
       gl.bindFramebuffer(gl.FRAMEBUFFER, source);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color.handle);
-      if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth.handle);
       if (!framebufferComplete(gl, source)) return undefined;
       gl.disable(gl.SCISSOR_TEST);
       gl.colorMask(true, true, true, true);
-      gl.stencilMask(0xff);
       gl.clearColor(0, 0, 0, 0);
-      gl.clearDepth(1);
-      gl.clearStencil(0);
-      gl.clear(gl.COLOR_BUFFER_BIT | (depth ? gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT : 0));
+      gl.clear(gl.COLOR_BUFFER_BIT);
       draw(rect, { framebuffer: source, width, height });
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, output);
@@ -184,10 +176,9 @@ export class FarRasters {
     } finally {
       gl.deleteFramebuffer(output);
       gl.deleteFramebuffer(source);
-      for (const target of [color, depth]) {
-        if (!target) continue;
-        gl.deleteRenderbuffer(target.handle);
-        target.allocation.release();
+      if (color) {
+        gl.deleteRenderbuffer(color.handle);
+        color.allocation.release();
       }
       if (!complete) {
         gl.deleteTexture(texture.handle);
@@ -244,7 +235,7 @@ export class FarRasters {
     const rect = { minX: b.minX, minY: b.minY, maxX: b.minX + width * cell, maxY: b.minY + height * cell };
     const old = this.textures.get(owed.town.buildings);
     // The previous look's raster stays drawn until its replacement is baked; out of view nothing is evicted for it.
-    const tile = this.bake(rect, width, height, key, 'town:far-roof', false, draw, () => bestVisible && this.evictOne(view));
+    const tile = this.bake(rect, width, height, key, draw, () => bestVisible && this.evictOne(view));
     if (tile) {
       if (old) this.deleteTile(old);
       tile.owed = owed;
@@ -270,43 +261,6 @@ export class FarRasters {
     for (const o of this.owed) if (overlaps(rect, o.bounds)) return true;
     for (const o of this.vector) if (overlaps(rect, o.bounds)) return true;
     return false;
-  }
-  private planFits(frame: LiveFrame, key: string, rect: Box): boolean {
-    const page = this.plan;
-    if (!page || page.key !== key || page.dpr !== frame.dpr || frame.view.scale !== page.scale) return false;
-    const [x0, y0, x1, y1] = page.rect;
-    return rect.minX >= x0 && rect.minY >= y0 && rect.maxX <= x1 && rect.maxY <= y1;
-  }
-  /** A survey has dense flat ink. Cache its retained GL replay with a margin so short gestures can reuse it. */
-  preparePlan(frame: LiveFrame, key: string, rect: Box, draw: TownBake): boolean {
-    if (this.planFits(frame, key, rect)) return false;
-    const dx = (rect.maxX - rect.minX) / frame.width,
-      dy = (rect.maxY - rect.minY) / frame.height,
-      padX = Math.ceil(frame.width / 8),
-      padY = Math.ceil(frame.height / 8),
-      width = frame.width + 2 * padX,
-      height = frame.height + 2 * padY;
-    if (width > MAX_SIDE || height > MAX_SIDE) return false;
-    const candidate = key + '|' + width + '|' + height;
-    if (this.planRejected === candidate) return false;
-    const range = { minX: rect.minX - dx * padX, minY: rect.minY - dy * padY, maxX: rect.maxX + dx * padX, maxY: rect.maxY + dy * padY };
-    // The cached plan is only a shortcut for moving frames: it never evicts a roof raster.
-    this.clearPlan();
-    const next = this.bake(range, width, height, key, 'town:survey', true, draw, () => false);
-    if (next) this.plan = { ...next, scale: frame.view.scale, dpr: frame.dpr };
-    else this.planRejected = candidate;
-    return !!next;
-  }
-  clearPlan(): void {
-    if (this.plan) this.deleteTile(this.plan);
-    this.plan = undefined;
-    this.planRejected = '';
-  }
-  drawPlan(frame: LiveFrame, key: string, rect: Box, stats: LiveLayerStats): boolean {
-    if (!this.planFits(frame, key, rect) || !this.bind(frame, 1)) return false;
-    this.drawTile(this.plan!, frame.now, stats);
-    this.gl.bindVertexArray(null);
-    return true;
   }
   private bind(frame: LiveFrame, alpha: number): boolean {
     const gl = this.gl,
@@ -344,15 +298,12 @@ export class FarRasters {
   /** Forgets everything; `deleteHandles` false when the context is lost (the handles are dead, the ledger forgot them). */
   drop(deleteHandles: boolean): void {
     if (deleteHandles) {
-      this.clearPlan();
       for (const t of this.textures.values()) this.deleteTile(t);
       if (this.program) this.gl.deleteProgram(this.program.program);
       if (this.pending) deletePending(this.gl, this.pending);
       if (this.vao) this.gl.deleteVertexArray(this.vao);
     }
     this.textures.clear();
-    this.plan = undefined;
-    this.planRejected = '';
     this.queued = undefined;
     this.owed = [];
     this.vector.length = 0;

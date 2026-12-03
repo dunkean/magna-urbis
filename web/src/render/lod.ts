@@ -1,6 +1,10 @@
 /** Level-of-detail selection: pure functions of screen scale (pixels per meter). */
 export type Band = 0 | 1 | 2; // 0 far, 1 mid, 2 near
 
+export const MINOR_ROAD_SCALE = 0.02;
+/** Newly legible roads and their painted details reach full strength over the next fifth of their scale band. */
+export const roadDetailShare = (value: number, threshold: number): number => (threshold <= 0 || value >= 1.2 * threshold ? 1 : value <= threshold ? 0 : (value / threshold - 1) * 5);
+
 export const MID_SCALE = 0.06;
 export const NEAR_SCALE = 0.3;
 export const TEXTURE_SCALE = 0.7;
@@ -53,7 +57,7 @@ export function selectLod(scale: number): Lod {
   return {
     band,
     minEdge: BAND_MIN_EDGE[band],
-    minorRoads: scale >= 0.02,
+    minorRoads: scale >= MINOR_ROAD_SCALE,
     streets: band >= 1,
     alleys: band >= 2,
     blocks: band >= 1,

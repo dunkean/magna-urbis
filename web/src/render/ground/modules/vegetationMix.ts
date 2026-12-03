@@ -10,7 +10,7 @@
 import { CLIMATE_ZONES, type ClimateZone } from '../../../../../rust/bridge/terrainClimate';
 import { forestHash } from '../../../../../rust/bridge/terrainForest';
 import type { GroundTextureData } from '../module';
-import { VEGETATION_FAMILIES, type VegetationFamily } from './vegetationAtlas';
+import { VEGETATION_DIMENSIONS, VEGETATION_FAMILIES, type VegetationFamily } from './vegetationAtlas';
 
 type Table = readonly (readonly [VegetationFamily, number])[];
 /** The rows of a zone: broadleaf woods, scrub (heath), marsh, orchard, hedge, needle woods. Setting ids 0..4 as Flora::pick. */
@@ -23,7 +23,7 @@ interface ZoneMix {
   needle: Table;
   /** Share of the stand's crowns a wood keeps (1 closed forest, savanna 0.42: scattered crowns over grass). */
   open: number;
-  /** Deciduous families stand leafless out of the leaf season (temperate and cold zones). */
+  /** Deciduous families shed their leaves out of the leaf season (temperate and cold zones). */
   winterBare: boolean;
 }
 
@@ -54,8 +54,6 @@ export const vegetationFamilyId = (name: VegetationFamily): number => VEGETATION
 const DECIDUOUS: ReadonlySet<VegetationFamily> = new Set(['broadleaf', 'orchard']);
 /** The leaf tint of each family, laid over the brush's shade (the palette's crown colours vary it per tree). */
 const TINTS: Readonly<Record<VegetationFamily, string>> = { broadleaf: '#86c878', conifer: '#4c8a63', palm: '#93b866', savanna: '#a3a35c', dead: '#b5a68d', leafless: '#b5a68d', shrub: '#93b274', orchard: '#80a65d', grass: '#a2b56e' };
-/** Crown radius to brush uv: every family's crown spans the same share of its cell (58 of 64 px). */
-export const VEGETATION_BRUSH_SCALE = 0.42578125;
 
 /** The map's zone: the terrain's, else the nearest from its mean temperature (°C) and rainfall (mm). */
 export function vegetationZone(zone: ClimateZone | null | undefined, temperature: number, rainfall: number): ClimateZone {
@@ -68,11 +66,11 @@ export function vegetationZone(zone: ClimateZone | null | undefined, temperature
   return temperature < 8 ? 'continental' : 'temperate';
 }
 
-/** Map-wide composition uniforms (uPaintMix): the zone's first table row, its woods' openness, whether its deciduous trees go
- * leafless, and the leafless family id. */
+/** Map-wide composition uniforms (uPaintMix): the zone's first table row, its woods' openness, whether its deciduous trees shed
+ * their leaves, and 0. */
 export function vegetationMix(zone: ClimateZone): [number, number, number, number] {
   const mix = ZONES[zone];
-  return [CLIMATE_ZONES.indexOf(zone) * VEGETATION_ROWS_PER_ZONE, mix.open, +mix.winterBare, vegetationFamilyId('leafless')];
+  return [CLIMATE_ZONES.indexOf(zone) * VEGETATION_ROWS_PER_ZONE, mix.open, +mix.winterBare, 0];
 }
 
 const hex = (text: string): number[] => {
@@ -83,8 +81,8 @@ const hex = (text: string): number[] => {
 let flora: GroundTextureData | undefined;
 /**
  * uPaintedFlora (RGBA32F, 5 texels wide). Row zone * 6 + r (r: woods, scrub, marsh, orchard, hedge, needle woods): texels 0..3
- * (family id, weight), texel 4 (entry count, total weight). Row VEGETATION_FAMILY_ROW + id: texel 0 (first brush, count, radius
- * scale, deciduous), texel 1 tint rgb. Static: the zone is a uniform, so one texture serves every map.
+ * (family id, weight), texel 4 (entry count, total weight). Row VEGETATION_FAMILY_ROW + id: texel 0 (first specimen, count, crown
+ * diameter m, deciduous), texel 1 (tint rgb, height m). Static: the zone is a uniform, so one texture serves every map.
  */
 export function vegetationFloraTexture(name = 'uPaintedFlora'): GroundTextureData {
   if (flora && flora.name === name) return flora;
@@ -101,8 +99,9 @@ export function vegetationFloraTexture(name = 'uPaintedFlora'): GroundTextureDat
   );
   VEGETATION_FAMILY_NAMES.forEach((family, id) => {
     const { first, count } = VEGETATION_FAMILIES[family];
-    data.set([first, count, VEGETATION_BRUSH_SCALE, DECIDUOUS.has(family) ? 1 : 0], (VEGETATION_FAMILY_ROW + id) * 5 * 4);
-    data.set([...hex(TINTS[family]), 0], ((VEGETATION_FAMILY_ROW + id) * 5 + 1) * 4);
+    const { crownDiameterM, heightM } = VEGETATION_DIMENSIONS[family];
+    data.set([first, count, crownDiameterM, DECIDUOUS.has(family) ? 1 : 0], (VEGETATION_FAMILY_ROW + id) * 5 * 4);
+    data.set([...hex(TINTS[family]), heightM], ((VEGETATION_FAMILY_ROW + id) * 5 + 1) * 4);
   });
   return (flora = { name, width: 5, height: rows, format: 'rgba32f', data, filter: 'nearest' });
 }
@@ -111,20 +110,22 @@ export interface VegetationBrush {
   /** Brush id in the shared vegetation atlas (2D crown and 3D billboard) and its family. */
   index: number;
   family: VegetationFamily;
-  /** Turn (rad) and mirror of the brush, its tint, and whether it is a leafless brush. */
+  /** Turn (rad) and mirror of the brush, its family tint, whether it sheds its leaves out of season (the same specimen then
+   * shows its bare wood) and its autumn hue (0 gold, 1 rust, 2 red). */
   turn: number;
   mirror: boolean;
   tint: readonly [number, number, number];
-  bare: boolean;
+  sheds: boolean;
+  hue: number;
 }
 
 const fraction = (bits: number, shift: number): number => ((bits >>> shift) & 255) / 256;
 
 /**
- * paintedCommon.glsl paintPick: the brush of a tree. setting 0 woods, 1 scrub, 2 marsh, 3 orchard, 4 hedge; needle and leaf the
- * stand's needle share and foliage (stand.glsl forestEnvironment), hash the tree's brush hash.
+ * paintedCommon.glsl paintPick: the specimen of a tree. setting 0 woods, 1 scrub, 2 marsh, 3 orchard, 4 hedge; needle the stand's
+ * needle share (stand.glsl forestEnvironment), hash the tree's brush hash. Its leaf fall draw is hash byte 3 (vegRetained).
  */
-export function vegetationPick(zone: ClimateZone, setting: number, needle: number, leaf: number, hash: number): VegetationBrush {
+export function vegetationPick(zone: ClimateZone, setting: number, needle: number, hash: number): VegetationBrush {
   const mix = ZONES[zone];
   const more = forestHash(hash | 0, 7, 0, 0x7ee5);
   const entries = mix[ROWS[setting === 0 && fraction(hash, 8) < needle ? 5 : setting]];
@@ -137,10 +138,9 @@ export function vegetationPick(zone: ClimateZone, setting: number, needle: numbe
     }
     choice -= weight;
   }
-  if (DECIDUOUS.has(family) && mix.winterBare && fraction(hash, 24) >= leaf) family = 'leafless';
   const { first, count } = VEGETATION_FAMILIES[family];
   const tint = hex(TINTS[family]);
-  return { index: first + (more % count), family, turn: (fraction(more, 8) - 0.5) * 0.6, mirror: (more & 65536) !== 0, tint: [tint[0], tint[1], tint[2]], bare: family === 'leafless' };
+  return { index: first + (more % count), family, turn: (fraction(more, 8) - 0.5) * 0.6, mirror: (more & 65536) !== 0, tint: [tint[0], tint[1], tint[2]], sheds: DECIDUOUS.has(family) && mix.winterBare, hue: ((more >>> 20) & 255) % 3 };
 }
 
 /**

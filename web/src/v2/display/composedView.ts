@@ -14,7 +14,7 @@ import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveGroundOptions, type LiveLa
 import type { GpuStageError } from '../../render/gpu/submission';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
-import { viewRect, type View } from '../../render/view';
+import type { View } from '../../render/view';
 import { clampPitch, createCameraPose, groundHit, isFreeEye, isTilted, pixelRay, poseCamera, riseAt } from '../../render/world/camera';
 import { createWorldBuildingsLayer, type WorldBuildingsLayer } from '../../render/world/buildingsLayer';
 import type { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
@@ -368,7 +368,7 @@ export class ComposedView {
     }
     if (owners.cartography !== cartography.renderer) {
       owners.cartography = cartography.renderer;
-      live.setLayer('overlay', cartography.renderer?.createLiveLayer(gl));
+      live.setLayer('overlay', cartography.renderer?.createLiveLayer(gl, () => this.trees?.coverage));
       live.invalidateLayer('text');
     }
     const volumeBuildings = !map.planarTown && !!map.native && machineDecision().tier === 'capable' && volumeTownBuildings(map.resolved);
@@ -662,7 +662,7 @@ export class ComposedView {
   /** Prepare one common label layout and replay bounded regions in the existing compositor context. */
   async exportMap(frame: ExportFrame, groundOnly: boolean): Promise<Blob> {
     const { view, width, height } = frame;
-    const { ground, cartography, contours } = this.parts;
+    const { ground, cartography } = this.parts;
     const layers = this.map.exportLayers;
     await ground.materialReady();
     const blocked = this.blocked(view, Math.min(width, 1024), Math.min(height, 1024), 1);
@@ -684,9 +684,6 @@ export class ComposedView {
     const ctx = furniture?.getContext('2d');
     try {
       return await exportTiledPng(frame, async (tile, pixels) => {
-        if (!groundOnly) {
-          await contours.contoursAt(tile.view.scale, viewRect(tile.view, tile.width, tile.height));
-        }
         if (furniture && ctx && renderer) {
           furniture.width = tile.width;
           furniture.height = tile.height;

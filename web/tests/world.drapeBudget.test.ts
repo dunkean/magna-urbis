@@ -232,6 +232,23 @@ describe('resident map drape', () => {
     drape.dispose();
   });
 
+  it('reclaims the unused overhead target before settling a tilted road patch on a coarse ancestor', () => {
+    const { gl } = drapeGl();
+    const ledger = gpuContext(gl).ledger;
+    ledger.limit = 64 * 1024 ** 2;
+    const overhead = ledger.charge({ owner: 'compositor:isolated-bounds', priority: 'required', bytes: 55 * 1024 ** 2 })!;
+    const releaseFlatTargets = vi.fn(() => overhead.release());
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {}, releaseFlatTargets });
+    const { frame } = requests(center, 2560, 1440, 1.5, 'full');
+    const scene = { frame, tiles: [{ tier: 4, x: 7, y: 7, wanted: 4, priority: 1 }] };
+    drape.work(100, frame, [source]);
+    settleDrape(drape, scene, source);
+    expect(releaseFlatTargets).toHaveBeenCalledOnce();
+    expect(out.span).toBe(1);
+    expect(ledger.stats().over).toBe(0);
+    drape.dispose();
+  });
+
   it('keeps visited tiles across alternating views while there is atlas room', () => {
     const { gl } = drapeGl();
     const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {} });
@@ -289,6 +306,7 @@ describe('resident map drape', () => {
     mapSize = MAP / 2;
     drape.work(100, light.frame, [source]);
     expect(drape.tiles.mapSize()).toBe(MAP / 2);
+    expect(ledger.stats().owners['drape:layers'].bytes).toBe(drape.stats.bytes);
     for (let cycle = 0; cycle < 2; cycle++) {
       const deleted = state.deleteTexture.mock.calls.length;
       lose();
@@ -302,6 +320,21 @@ describe('resident map drape', () => {
     drape.dispose();
     drape.dispose();
     expect(ledger.used()).toBe(0);
+  });
+
+  it('reaches the exact requested vector tile in every visible patch after a high-DPR zoom burst and its reversal', () => {
+    const { gl } = drapeGl();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    const sceneAt = (scale: number) => requests({ ...center, scale }, 2560, 1440, 1.5, 'full');
+    drape.work(100, sceneAt(center.scale).frame, [source]);
+    for (const scale of [center.scale, center.scale * 3.8, center.scale]) {
+      const scene = sceneAt(scale);
+      drawDrape(drape, scene);
+      drape.work(100, { ...scene.frame, moving: true }, [source]);
+      settleDrape(drape, scene);
+      expect(drawDrape(drape, scene)).toEqual(scene.tiles.map(({ tier, wanted }) => 2 ** (wanted - tier)));
+    }
+    drape.dispose();
   });
 
   it('keeps the previous texture and charge when a larger framebuffer is incomplete', () => {

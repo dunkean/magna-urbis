@@ -63,7 +63,9 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
     if (cs.has) {
       resolvedCrown = shown * crownVis * reveal;
       vec3 crownNormal = normalize(vec3(-g.groundGradient - cs.slope, 1.0));
-      albedo = mix(albedo, mix(lfloor(mix(occupiedOpen, litter, cs.nearFade * cs.crownLeaf), g.flr), toLinear(cs.color), shown), crownVis);
+      // The floor between a crown's branches is the stand's floor around it: a bare crown showed the open ground's full
+      // snow, a white disc round each winter tree in a stand whose floor holds less (fb5 T1).
+      albedo = mix(albedo, mix(lfloor(mix(occupiedOpen, litter, cs.nearFade * max(leaf, cs.crownLeaf)), g.flr), toLinear(cs.color), shown), crownVis);
       normal = mix(standNormal, mix(originalNormal, crownNormal, shown), crownVis);
       crownHeight = mix(crownHeight, cs.top, crownVis);
     } else {
@@ -78,7 +80,7 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   bool nordic = physicalCanopy && z == 3;
   float snowMean = s.snowMean;
   if (snowMean > 0.0) {
-    vec3 snowedGuide = mix(woodMean(seasonalGuide(g.closed, s.localNeedle, leaf, g.temperature), leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(s.localNeedle));
+    vec3 snowedGuide = mix(woodMean(seasonalGuide(g.closed, s.localNeedle, leaf, g.temperature), leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(s.localNeedle) * leaf);
     appearance = mix(appearance, toLinear(nordic ? snowedGuide * vec3(0.96, 0.93, 0.98) : snowedGuide), snowMean);
   }
   // The diffuse share of the stand's self-occlusion, averaged by the footprint before the live sun models crowns.

@@ -152,7 +152,7 @@ export async function rebuildTownRoadAccesses(source: World, settings: V2Setting
       const region = (source.roads ?? [])
         .filter(r => !r.urban)
         .flatMap(r =>
-          splitStreet({ path: r.path, widths: r.path.map(() => r.width), rank: 1, role: 'regional' }, shapes)
+          splitStreet({ path: r.path, widths: r.path.map(() => r.width), rank: r.kind === 'major' ? 1 : r.kind === 'minor' ? 2 : 3, role: 'regional' }, shapes)
             .filter(p => !p.inside)
             .map(p => p.street),
         );
@@ -193,7 +193,7 @@ export async function rebuildTownRoadAccesses(source: World, settings: V2Setting
               near = distance(path[0], town.center) <= distance(path.at(-1)!, town.center) ? path[0] : path.at(-1)!,
               far = near === path[0] ? path.at(-1)! : path[0];
             const attached = layout.streets.some(s => !isAccess(s) && nearestOnPolyline(s.path, near).distance < 2) || shapes.some(s => nearestOnPolyline([...s.outer, s.outer[0]], near).distance < 2);
-            if (attached && distance(near, far) > 2) tasks.push({ layout: index, anchor: near, far, width: part.street.widths[0] ?? 4, oldPath: part.street.path });
+            if (attached && distance(near, far) > 2) tasks.push({ layout: index, anchor: near, far, width: (near === path[0] ? part.street.widths[0] : part.street.widths.at(-1)) ?? 4, oldPath: part.street.path });
             else retained[index].push(part.street);
           }
         }
@@ -216,19 +216,33 @@ export async function rebuildTownRoadAccesses(source: World, settings: V2Setting
           for (let x = Math.max(0, Math.floor(gate.x / cell) - 1); x <= Math.min(grid.w - 1, Math.floor(gate.x / cell) + 1); x++) terrain.water[y * grid.w + x] = source.terrain.water[y * grid.w + x];
       const routingSettings = { ...settings, region: { ...settings.region, resolution: Math.max(64, Math.min(1024, grid.w)) } };
       for (const task of tasks) {
-        const candidates = region.map(r => nearestOnPolyline(r.path, task.far)).sort((a, b) => a.distance - b.distance);
-        const target = candidates[0]?.point;
-        if (!target || distance(task.anchor, target) < 1) continue;
+        let nearest: { street: Street; hit: ReturnType<typeof nearestOnPolyline> } | undefined;
+        for (const street of region) {
+          const hit = nearestOnPolyline(street.path, task.far);
+          if (!nearest || hit.distance < nearest.hit.distance) nearest = { street, hit };
+        }
+        if (!nearest || distance(task.anchor, nearest.hit.point) < 1) continue;
+        const target = nearest.hit.point,
+          rank = nearest.street.rank,
+          targetWidth = nearest.street.widths[nearest.hit.segment] ?? task.width;
         try {
           const result = await run(routedWorld, routingSettings, [task.anchor, target]),
             path = Array.isArray(result) ? result : result.path;
           // Never silently send a new access through the retained town after raster rounding.
-          if (splitStreet({ path, widths: path.map(() => task.width), role: 'approach', rank: 1 }, shapes).some(p => p.inside && p.street.path.some(q => distance(q, task.anchor) > cell * 2))) throw new Error('Access crosses retained town');
-          retained[task.layout].push({ path, widths: path.map(() => task.width), role: 'approach', rank: 1 });
+          let length = 0;
+          const along = path.map((p, i) => (length += i ? distance(p, path[i - 1]) : 0));
+          const widths = along.map(s => task.width + (targetWidth - task.width) * (s / (length || 1)));
+          const approach = { path, widths, role: 'approach', rank };
+          if (splitStreet(approach, shapes).some(p => p.inside && p.street.path.some(q => distance(q, task.anchor) > cell * 2))) throw new Error('Access crosses retained town');
+          retained[task.layout].push(approach);
           for (const crossing of Array.isArray(result) ? [] : result.crossings)
             if (crossing.path.length >= 2) {
-              retained[task.layout].push({ path: crossing.path, widths: crossing.path.map(() => task.width), role: crossing.kind, rank: 1 });
-              if (crossing.kind === 'bridge') townBridges[key] = [...(townBridges[key] ?? []), { a: crossing.path[0], b: crossing.path.at(-1)!, width: task.width }];
+              const deckWidths = crossing.path.map(p => {
+                const { segment, t } = nearestOnPolyline(path, p);
+                return widths[segment] + ((widths[segment + 1] ?? widths[segment]) - widths[segment]) * t;
+              });
+              retained[task.layout].push({ path: crossing.path, widths: deckWidths, role: crossing.kind, rank });
+              if (crossing.kind === 'bridge') townBridges[key] = [...(townBridges[key] ?? []), { a: crossing.path[0], b: crossing.path.at(-1)!, width: (deckWidths[0] + deckWidths.at(-1)!) / 2 }];
             }
         } catch {
           warnings.push(key);

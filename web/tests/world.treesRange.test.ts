@@ -5,6 +5,7 @@ import { TerrainHeights } from '../src/render/world/heights';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { TREE_MAX_BLOCKS, treeMemoryBudget, treeTriangleBudget } from '../src/render/world/treesRange';
 import { TREE_DISTANCE_DEFAULT, TREE_DISTANCE_MAX, clampTreeDistance, type TreeInputs } from '../src/render/terrain3dTrees';
+import type { RoofMode } from '../src/render/roofMode';
 
 function glMock(): WebGL2RenderingContext {
   return new Proxy({} as WebGL2RenderingContext, {
@@ -16,6 +17,57 @@ function glMock(): WebGL2RenderingContext {
 }
 
 describe('world tree range', () => {
+  it('changes silhouette complexity at fixed depth, reuses instance buffers on orbit and releases crown ownership on the first zoom-out frame', () => {
+    const gl = glMock(),
+      terrain = new TerrainHeights(new Float32Array(16).fill(20), 4, 2400, 0, 1),
+      inputs: TreeInputs = { field: { x: 0, y: 0, width: 2400, n: 1, rgba: new Uint8Array([235, 110, 80, 255]), key: 'forest' }, seed: 5, climate: { temperature: 10, precipitation: 900 }, renderV2: 1, zone: 0, season: 0.5, water: () => 0, height: () => 20 };
+    vi.mocked(gl.getUniformLocation).mockImplementation((_, key) => key as unknown as WebGLUniformLocation);
+    let detail: RoofMode = 'v2',
+      distance = 600;
+    const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, detail: () => detail, distance: () => distance, shown: () => true, invalidate: () => {} });
+    const frame = (scale: number, now: number, yaw = 0.3) => {
+      const camera = createFrameCamera(),
+        view = { cx: 1200, cy: 1200, scale, pitch: 1.05, yaw };
+      frameCamera(camera, view, 1600, 900, 1600, 900, 1, terrain);
+      return { gl, camera, view, now, cssW: 1600, cssH: 900, width: 1600, height: 900, dpr: 1 } as unknown as LiveFrame;
+    };
+    const range = () =>
+      vi
+        .mocked(gl.uniform4f)
+        .mock.calls.filter(([name]) => String(name) === 'uTreeFade')
+        .at(-1)
+        ?.slice(1, 3);
+    const centre = () => layer.coverage.covers(1199, 1199, 1201, 1201);
+    try {
+      const cold = frame(8, 0);
+      layer.draw(cold);
+      while (layer.work!(8, cold));
+      layer.draw(cold);
+      expect(centre()).toBe(false);
+      const warm = frame(8, 1000);
+      layer.draw(warm);
+      expect(centre()).toBe(true);
+      expect(layer.coverage.covers(1200, 1200, 1800, 1201)).toBe(false);
+      let highTriangles = 0;
+      for (const tier of ['crafted', 'v2', 'flat', 'minimal'] as const) {
+        detail = tier;
+        layer.draw(warm);
+        expect(range()).toEqual([400, 600]);
+        if (tier === 'crafted') highTriangles = layer.stats!().triangles;
+      }
+      expect(layer.stats!().triangles).toBeLessThan(highTriangles);
+      layer.draw(frame(8, 1050, 0.7));
+      expect(gl.bufferSubData).not.toHaveBeenCalled();
+      distance = 900;
+      layer.draw(warm);
+      expect(range()).toEqual([600, 900]);
+      layer.coverage.revision(frame(0.25, 1100));
+      expect(centre()).toBe(false);
+    } finally {
+      layer.dispose();
+    }
+  });
+
   it('preserves the default and scales triangles, blocks and GPU memory for the extended range', () => {
     expect(TREE_DISTANCE_DEFAULT).toBe(600);
     expect(TREE_DISTANCE_MAX).toBeGreaterThan(1500);

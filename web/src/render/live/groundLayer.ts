@@ -321,7 +321,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     // The rule the town drape and the trees share (crownMode.ts): both switches hold the current mode across a band.
     const view = !!options.modelledTrees?.() && paintsCrowns(gpu) && crownFreeWanted(frame.camera.pitch, options.treeOpacity?.() ?? 1, bareView);
     const query = view ? options.treeCoverage?.() : undefined,
-      revision = query?.revision() ?? -1;
+      revision = query?.revision(frame) ?? -1;
     if (view === bareView && query === coverage && revision === coverageRevision) return;
     bareView = view;
     coverage = query;
@@ -383,17 +383,21 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   /** The ledger's pressure never takes the pages the view needs (`viewPages`). */
   const pressureLimit = (): number => Math.max(pressureCap, viewNeed);
   /** Fine pages the view of `frame` needs, whatever else holds the context's memory: in the top view, the tiles at
-   * the rest tier where they are drawn smallest (half their side), a ring of pan margin and the coarser cover (a
-   * quarter); in a tilted view the tilted cap, twice with the crown-free tiles. A fixed cap (the ledger filling at 14
-   * pages) left a 1440p or 4K view short of its own tiles: they evicted each other on every pan (fb3 PM3/PS1). Bounded
-   * by `viewPageBytes`. */
+   * the rest tier where they are drawn smallest (half their side), a ring of pan margin, and half as many again for
+   * what a gesture keeps drawn meanwhile (the ancestors a zoom in draws, a quarter, the coarse cover and the finer
+   * stand-ins of a zoom out until their parents land); in a tilted view the tilted cap, twice with the crown-free
+   * tiles. A fixed cap (the ledger filling at 14 pages) left a 1440p or 4K view short of its own tiles: they evicted
+   * each other on every pan (fb3 PM3/PS1). With only a quarter for the stand-ins, a 1440p view at DPR 1.5 filled every
+   * slot with tiles drawn in the frame before the plan reached its edges: `slotsFull` then held the whole view a tier
+   * coarser, its centre sharp from finer stand-ins and its edges blurred until the next move (fb5 V2). Bounded by
+   * `viewPageBytes`. */
   function viewPages(frame: LiveFrame): number {
     const ceiling = Math.floor(viewPageBytes(gpuContext(gl).renderer()) / ((pages.pageBytes * 4) / 3));
     if (frame.camera.tilted) return Math.min(ceiling, PAGE_CAP.tilted * (bareView ? 2 : 1));
     const columns = Math.ceil((2 * frame.width) / TILE) + 2,
       rows = Math.ceil((2 * frame.height) / TILE) + 2,
       tiles = columns * rows;
-    return Math.min(ceiling, Math.ceil((tiles + Math.ceil(tiles / 4)) / LAYERS));
+    return Math.min(ceiling, Math.ceil((tiles + Math.ceil(tiles / 2)) / LAYERS));
   }
   const drawable = (tile: Tile): boolean => pages.admits(tile.slot, residentLimit()) && (wideCover || !isWideSlot(tile.slot));
 
@@ -914,8 +918,12 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       { cx, cy } = frame.view,
       tier = bakeTier(frame, viewTier(frame));
     foundBare = false;
-    const live = frame.exportBackground === undefined,
-      projected = live && speculate && frame.moving ? projectedView(frame) : undefined,
+    // The whole map's coarse pyramid (the pinned tiers, resident) comes right after the root, before the view's own
+    // tiles: the first zoom-out of a look then always lands on a baked ancestor, never on a 128 px root or the paper
+    // (fb5 Painted map first zoom-out).
+    const live = frame.exportBackground === undefined;
+    if (live) for (let coarse = 1; coarse <= Math.min(tier - 1, PINNED_TIER); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, cx, cy, 0)) return 'visible';
+    const projected = live && speculate && frame.moving ? projectedView(frame) : undefined,
       landingTier = projected ? Math.max(1, Math.min(finestTier(frame.dpr), Math.ceil(viewLevel(projected.scale, frame)))) : 0,
       landing = projected && viewRect(projected, frame.cssW, frame.cssH),
       zoomingOut = !!projected && projected.scale < frame.view.scale;

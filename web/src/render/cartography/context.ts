@@ -40,7 +40,7 @@ import type { ForestRoom } from '../forestRoom';
 import { addRing, polyPath } from './geometry';
 import type { CanvasLike, CanvasRendererDeps, FrameStats, LandBackdrop, Overlays } from './contract';
 import type { ForestWash } from './forest';
-import type { PenMark } from './symbols';
+import type { PenBlock, PenMark } from './symbols';
 
 /** Paths kept per (layer, LOD band, index tile) before the oldest quarter is dropped. */
 const CACHE_MAX = 8000;
@@ -169,7 +169,7 @@ export class CartographyContext {
   /** GPU recording: canopy sprite data per index tile and atlas resolution (woods.ts recordTreeSprites). */
   readonly treeSprites = new Map<TextureLayer, Map<string, { data: Float32Array; marks: Mark[] }>>();
   readonly penMarks = new Map<string, PenMark[]>();
-  readonly penBlocks = new RasterTileCache<Float32Array | null>(24 * 1024 * 1024);
+  readonly penBlocks = new RasterTileCache<PenBlock | null>(24 * 1024 * 1024);
   penMask?: ParchmentSymbols;
   penCoverage?: ParchmentSymbols;
   readonly penSheets = new Map<string, ParchmentSymbols>();

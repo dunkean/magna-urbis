@@ -10,12 +10,12 @@ import { isUnderdarkBiome } from '../../gen/biomes';
 import { ParchmentSymbols, SYMBOL_CELLS } from '../parchmentSymbols';
 import { CANOPY_MARGIN } from '../canopy';
 import { brushTextureOn, isBrushKind } from '../brushes';
-import type { SpriteTint } from '../gpu/contract';
 import { orientPos } from '../../gen/geo/poly';
 import { TextureLayer, textureMarks, type Mark } from '../scene';
 import { Rect4 } from '../view';
 import { appendUnderdarkMark, fungalBedLook, underdarkTextureSpec } from '../underdark';
 import { RecordingContext, setMapInk, markDatedDrawing, nativeTileInks } from '../gpu/recorder';
+import { TUFT_MARK, type SpriteTint } from '../gpu/contract';
 import type { CartographyContext } from './context';
 import type { VectorFrame } from './frame';
 import { growRect, TAU, frac, clumpNoise, smooth01, addRing } from './geometry';
@@ -219,6 +219,11 @@ function penMarkList(c: CartographyContext, tl: TextureLayer, tiles: number[], a
   }
   return list;
 }
+/** The sprite instances of a pen block: its grass tufts apart from its other symbols. */
+export interface PenBlock {
+  tufts?: Float32Array;
+  other?: Float32Array;
+}
 /** Fixed world blocks share the same instance buffer at every zoom. A block includes the overhang
  * of neighbouring stamps and clips at its edge, preserving their global y order on the seam. */
 function recordPenBlocks(c: CartographyContext, ctx: RecordingContext, tl: TextureLayer, rect: Rect4): void {
@@ -235,13 +240,21 @@ function recordPenBlocks(c: CartographyContext, ctx: RecordingContext, tl: Textu
       if (block === undefined) {
         const reach = growRect(bounds, LAYER_TILE_REACH);
         const marks = penMarkList(c, tl, tl.index.tilesInRect(reach), reach).filter(m => m.x + m.size / 2 > bounds.minX && m.x - m.size / 2 < bounds.maxX && m.y + m.size / 2 > bounds.minY && m.y - m.size / 2 < bounds.maxY);
-        block = marks.length ? sheet.instances(marks, bounds) : null;
-        c.penBlocks.put(key, { value: block, bounds, bytes: 128 + (block?.byteLength ?? 0), release() {} });
+        // The tufts in a batch of their own: the 3D grass stands them where it is drawn (paintedTrees3d.ts sheetTufts).
+        const tufts = marks.filter(m => (SYMBOL_CELLS.tuft as readonly number[]).includes(m.cell)),
+          other = marks.filter(m => !(SYMBOL_CELLS.tuft as readonly number[]).includes(m.cell));
+        block = marks.length ? { tufts: tufts.length ? sheet.instances(tufts, bounds) : undefined, other: other.length ? sheet.instances(other, bounds) : undefined } : null;
+        c.penBlocks.put(key, { value: block, bounds, bytes: 128 + (block?.tufts?.byteLength ?? 0) + (block?.other?.byteLength ?? 0), release() {} });
       }
       if (block) {
+        const box = [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY] as const;
         ctx.save();
         ctx.imageSmoothingEnabled = true;
-        ctx.drawWorldSprites(image, block, tint, [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY]);
+        if (block.other) ctx.drawWorldSprites(image, block.other, tint, box);
+        if (block.tufts) {
+          ctx.mark(TUFT_MARK);
+          ctx.drawWorldSprites(image, block.tufts, tint, box);
+        }
         ctx.restore();
       }
     }

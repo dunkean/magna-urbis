@@ -100,7 +100,7 @@ export const ground = {
   buildingInk: { buildingEdge: shade('#503b2c') },
   roadInk: { road: palette.roadFill, roadEdge: palette.roadEdge, track: palette.trackFill },
   // Dry beds: pale grey gravel inside blue-grey stone banks, so a wadi never reads as a sandy track.
-  riverInk: { ...DEFAULT_RIVER_INK, dry: '#71858c', bed: '#d2d1c4' },
+  riverInk: { ...DEFAULT_RIVER_INK, dry: '#71858c', bed: '#ced4d2' },
   suppressPhysicalLanduse: true,
   suppressTownFills: true,
   suppressLotEnclosures: true,

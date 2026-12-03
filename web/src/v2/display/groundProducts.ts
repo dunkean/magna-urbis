@@ -47,7 +47,7 @@ function warmMaterialFields(world: World, terrain: TerrainData, parts = () => pr
 
 export class GroundProducts implements Ground {
   private tiles?: MaterialTiles;
-  private materialInput?: { terrain: TerrainData; key: string; source: MaterialSource; occupation?: ForestOccupation };
+  private materialInput?: { terrain: TerrainData; key: string; forest: string; source: MaterialSource; occupation?: ForestOccupation };
   private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; woods: boolean; key: string; configuration?: MaterialConfiguration };
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
@@ -229,7 +229,8 @@ export class GroundProducts implements Ground {
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;
     const needsForest = !!stamps || stack.modules.some(module => module === 'forest' || module === 'symbols' || module === 'brushes');
     const needsOccupation = needsForest || stack.modules.includes('occupation');
-    const fieldKey = JSON.stringify([needsForest ? [world.seed, r.keys.forest, map.input().forestEffective] : null, this.occupationRevision()]);
+    const forestKey = JSON.stringify(needsForest ? [world.seed, r.keys.forest, map.input().forestEffective] : null),
+      fieldKey = JSON.stringify([forestKey, this.occupationRevision()]);
     const held = this.materialInput?.terrain === terrain ? this.materialInput : undefined;
     const matching = held?.key === fieldKey;
     const source = needsOccupation ? (held?.source ?? terrainSource) : terrainSource;
@@ -243,8 +244,12 @@ export class GroundProducts implements Ground {
     }
 
     // Keep the installed fields while roads, land use or towns prepare their replacement. Installing a bare root
-    // between complete field sets would displace the ground and discard the visible tile refinements twice.
-    if (held) tiles.configure(source, material, light);
+    // between complete field sets would displace the ground and discard the visible tile refinements twice. A new forest
+    // (a display biome) keeps the whole previous look until its field lands: the new colours over the old woods were
+    // baked once, then every visible tile again with the new woods (fb5 OPEN biome change).
+    // The first look of a world has nothing installed: its bare ground (no woods, no towns' occupation) bakes at once,
+    // or the paper showed through until the fields landed (fb5 Painted map first display).
+    if (held ? held.forest === forestKey : !this.materialInput) tiles.configure(source, material, light);
     const started = performance.now();
     const cancel = (this.materialPatchAbort = new AbortController());
     const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);
@@ -254,7 +259,7 @@ export class GroundProducts implements Ground {
         cancel.signal.throwIfAborted();
         setRoadCanopy(field, land);
         const source = materialSource(terrainSource, field, land);
-        this.materialInput = { terrain, key: fieldKey, source, occupation: land };
+        this.materialInput = { terrain, key: fieldKey, forest: forestKey, source, occupation: land };
         performance.measure('material:retained-inputs', { start: started });
         tiles.configure(source, material, light);
         this.prepareMaterial();

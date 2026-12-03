@@ -40,7 +40,7 @@ it('keeps unstreamed and over-budget crowns painted and restores retiring crowns
   expect(selection.image()).not.toBe(image);
 });
 
-it('keeps every emitted tropical crown with its lattice identity as large trees acquire relief first', () => {
+it('keeps every tropical crown with its lattice identity and spreads the budgeted prefix across the stand', () => {
   const rgba = new Uint8Array(16 * 16 * 4);
   for (let i = 0; i < rgba.length; i += 4) rgba.set([236, 180, 12, 126], i);
   const inputs = { field: { x: 0, y: 0, width: 512, n: 16, rgba, key: 'rainforest' }, seed: 81, climate: { temperature: 26, precipitation: 2300 }, zone: 10, renderV2: 1, season: 0.5, water: () => 0, height: () => 10 };
@@ -50,12 +50,14 @@ it('keeps every emitted tropical crown with its lattice identity as large trees 
   const { ids, data, count } = next.value;
   expect(count).toBeGreaterThan(10);
   expect(new Set(ids).size).toBe(count);
+  const quadrants = new Set<number>();
   for (let k = 0; k < count; k++) {
     const cell = ids![k],
       s = 2 * 2 ** ((cell >>> 16) * 0.5),
       at = k * TREE_STRIDE;
     expect(Math.floor((192 + data[at]) / s) & 255).toBe(cell & 255);
     expect(Math.floor((192 + data[at + 1]) / s) & 255).toBe((cell >>> 8) & 255);
-    if (k) expect(data[at + 4]).toBeLessThanOrEqual(data[at + 4 - TREE_STRIDE]);
+    if (k < count / 3) quadrants.add(Number(data[at] >= 48) + 2 * Number(data[at + 1] >= 48));
   }
+  expect(quadrants.size).toBe(4);
 });
