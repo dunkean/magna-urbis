@@ -206,7 +206,7 @@ fn on_ring(p: Point, r: &Region) -> bool {
         .chain(&r.holes)
         .any(|ring| line_dist(p, &closed(ring)) <= 0.01)
 }
-fn extend(a: &[Point], d: f64) -> Polygon {
+pub(super) fn extend(a: &[Point], d: f64) -> Polygon {
     let mut o = a.to_vec();
     let n = a.len();
     let push = |a: Point, b: Point| {

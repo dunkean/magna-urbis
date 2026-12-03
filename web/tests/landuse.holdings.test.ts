@@ -58,7 +58,8 @@ describe('compact agricultural holdings', () => {
   });
   it('conserves the complete flat agricultural area', () => {
     const total = flat.furlongs.reduce((sum, f) => sum + Math.abs(polygonArea(f.outer)), 0);
-    expect(total).toBeCloseTo(810000, 3);
+    // The native clipper snaps vertices to a 1 mm grid: a few thousandths of a square metre over 81 ha.
+    expect(total).toBeCloseTo(810000, 1);
   });
   it('uses straight quadrilaterals for compact plots below the agricultural size range', () => {
     const result = net();
@@ -79,7 +80,8 @@ describe('compact agricultural holdings', () => {
   });
   it('conserves the complete holed agricultural area without overlapping holdings', () => {
     const all = holedPieces();
-    expect.soft(mpArea(all)).toBeCloseTo(mpArea(unionS(all)), 3);
-    expect.soft(mpArea(all)).toBeCloseTo(810000 - 65 * 85, 3);
+    // Same 1 mm snapping tolerance as the flat holding area.
+    expect.soft(mpArea(all)).toBeCloseTo(mpArea(unionS(all)), 1);
+    expect.soft(mpArea(all)).toBeCloseTo(810000 - 65 * 85, 1);
   });
 });

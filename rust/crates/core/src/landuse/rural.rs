@@ -823,7 +823,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let prom = input.height[i] as f64 - hb[i] as f64;
             let mut k = if natural(near) { near } else { 3 };
             if sl > pasture_max || prom > prom_hi * 1.15 && sl > field_max {
-                k = 4;
+                // As in the surface classes above: steep ground carries wood only in a temperate climate.
+                k = if surface && climate != Climate::Temperate { 8 } else { 4 };
             } else if k == 7 && (hab >= 4.5 || dw >= 240.0) {
                 k = 2;
             }
@@ -1311,11 +1312,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             })
             .collect::<Polygon>()
     };
-    let cover_foot = if cover_reserve.is_some() {
-        cover_footprints
-    } else {
-        vec![]
-    };
+    // Planned tracks keep off the settlement footprints only around open towns (see protected_land below).
+    let cover_foot: &[Region] = if cover_reserve.is_some() { &cover_footprints } else { &[] };
     let mut road_cuts = vec![];
     for rd in &roads {
         for ab in simplify(&rd.path, 0.75).windows(2) {
@@ -1339,7 +1337,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let windows: Vec<_> = (0..10_u8).map(|k| class_window(&cls, n, n, k)).collect();
     // Box indexes: the operands near a region come in their slice order, as the linear filters did.
     let road_index = bo::cut_index(&road_cuts);
-    let foot_index = bo::cut_index(&cover_foot);
+    let foot_index = bo::cut_index(&cover_footprints);
     let ground_index = bo::cut_index(&cover_ground);
     let activity_index = bo::cut_index(&activity_reserve);
     // The drawn water, tiled over the land-use extent: every class is cut by it (fields never on a river or a lake).
@@ -1380,10 +1378,12 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 holes: r.holes.iter().map(&warp_ring).collect(),
             };
             let mut result = vec![warped.clone()];
-            if cover_reserve.is_some() {
+            // Every class is cut by the settlement footprints, whether or not the main town is open: the raster
+            // reserve around a village only covers the cells whose centres its footprint holds.
+            {
                 let box_ = bbox(&warped.outer);
                 let near: Vec<_> =
-                    foot_index.query(box_).into_iter().map(|i| cover_foot[i].clone()).collect();
+                    foot_index.query(box_).into_iter().map(|i| cover_footprints[i].clone()).collect();
                 if !near.is_empty() {
                     let clipped = bo::safe(&[warped.clone()], &near, Op::Difference);
                     if clipped.is_empty() {
@@ -1647,7 +1647,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         net.headlands.clear();
     }
     if planned && !net.ways.is_empty() {
-        let cuts: Vec<_> = net.ways.iter().map(|p| piece(ribbon(p, 4.4))).collect();
+        // One square-capped band per segment: a single ribbon folds over itself at a hairpin bend and leaves
+        // the field touching the way at the bend.
+        let cuts: Vec<_> = net
+            .ways
+            .iter()
+            .flat_map(|p| p.windows(2).map(|ab| piece(ribbon(&fields::extend(ab, 2.2), 4.4))))
+            .collect();
         let cut_index = bo::cut_index(&cuts);
         // Each holder is cut on its own (no random draw): in parallel, results kept in order.
         let cut_away = |region: Region| {
