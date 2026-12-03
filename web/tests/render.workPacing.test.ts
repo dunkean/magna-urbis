@@ -36,6 +36,7 @@ afterEach(() => {
 function fixture(quality: 'full' | 'light' = 'full', samples = [4]) {
   let now = 0,
     submitted = true,
+    restPending = true,
     visiblePending = false;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const mock = captureContext();
@@ -47,7 +48,7 @@ function fixture(quality: 'full' | 'light' = 'full', samples = [4]) {
   vi.stubGlobal('requestAnimationFrame', animation);
   vi.stubGlobal('cancelAnimationFrame', cancel);
   const invalidate = vi.fn();
-  const compositor = createLiveCompositor({ invalidate, quality: () => quality, relief: () => undefined, mapSize: () => 1000, restPending: () => true, visiblePending: () => visiblePending })!;
+  const compositor = createLiveCompositor({ invalidate, quality: () => quality, relief: () => undefined, mapSize: () => 1000, restPending: () => restPending, visiblePending: () => visiblePending })!;
   compositorDisposals.push(compositor.dispose);
   const work = vi.fn((_budgetMs: number) => {
     now += submitted ? 0.1 : 2;
@@ -72,6 +73,9 @@ function fixture(quality: 'full' | 'light' = 'full', samples = [4]) {
     startAppearance() {
       visiblePending = true;
     },
+    finishRest() {
+      restPending = false;
+    },
   };
 }
 
@@ -88,6 +92,26 @@ it('coalesces rest preparation onto animation frames and cancels it when paused'
   f.animation.mock.calls[1][0](16);
   expect(f.work).toHaveBeenCalledOnce();
   expect(f.animation).toHaveBeenCalledTimes(2);
+});
+
+it('prepares the overhead drape only in idle slices after the visible scene settles', () => {
+  const f = fixture();
+  f.cpuOnly();
+  f.compositor.setLayer('overlay', { ...f.overlay, drape: { ready: () => true, paint() {}, key: () => ['overlay'] } });
+  f.compositor.draw(view, 8, 8, 1, true);
+  f.animation.mock.calls.at(-1)?.[0](16);
+  f.compositor.draw(view, 8, 8, 1, false);
+  f.animation.mock.calls.at(-1)![0](32);
+  expect(drapeWork).not.toHaveBeenCalled();
+
+  f.finishRest();
+  f.compositor.draw(view, 8, 8, 1, false);
+  expect(drapeWork).not.toHaveBeenCalled();
+  f.invalidate.mockClear();
+  f.animation.mock.calls.at(-1)![0](48);
+  expect(drapeWork).toHaveBeenCalledOnce();
+  expect(drapeWork).toHaveBeenCalledWith(3, expect.objectContaining({ camera: { tilted: false, pitch: 0 }, view: { cx: view.cx, cy: view.cy }, moving: false }), expect.any(Array));
+  expect(f.invalidate).not.toHaveBeenCalled();
 });
 
 it('continues pending ground work between movement frames under the existing submission fence', () => {

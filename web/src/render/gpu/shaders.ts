@@ -1,6 +1,6 @@
 /**
  * GLSL sources of the WebGL2 vector rasterizer, one program per kind of draw (program.ts links them, replay.ts uses them).
- * One cohesive unit of shader text: the shared vertex helpers, fan (stencil winding), cover (paint), stroke (segment,
+ * One cohesive unit of shader text: the shared vertex helpers, fan (stencil winding), solid (fill triangles), cover (paint), stroke (segment,
  * disc and join instances), sprite (instanced images), clear and baked (a baked band texture of the live overlay).
  */
 import { CONTOUR_THIN_OPACITY } from './contract';
@@ -17,6 +17,13 @@ const FAN_VS = `#version 300 es
 ${COMMON_VS}
 layout(location=0) in vec2 aPoint;
 void main() { gl_Position = position(device(aPoint)); }
+`;
+// Solid fills (tessellate.ts fillMesh): path triangles painted directly; vUser is the path point itself.
+const SOLID_VS = `#version 300 es
+${COMMON_VS}
+layout(location=0) in vec2 aPoint;
+out vec2 vUser;
+void main() { vUser = aPoint; gl_Position = position(device(aPoint)); }
 `;
 const EMPTY_FS = `#version 300 es
 precision highp float;
@@ -285,9 +292,10 @@ void main() {
   outColor = vec4(uContourTint.rgb * alpha, alpha);
 }
 `;
-export type ProgramKind = 'fan' | 'cover' | 'stroke' | 'sprite' | 'pen' | 'land' | 'contour' | 'clear';
+export type ProgramKind = 'fan' | 'solid' | 'cover' | 'stroke' | 'sprite' | 'pen' | 'land' | 'contour' | 'clear';
 export const SHADERS: Record<ProgramKind, readonly [string, string]> = {
   fan: [FAN_VS, EMPTY_FS],
+  solid: [SOLID_VS, COVER_FS],
   cover: [COVER_VS, COVER_FS],
   stroke: [STROKE_VS, STROKE_FS],
   sprite: [SPRITE_VS, SPRITE_FS],

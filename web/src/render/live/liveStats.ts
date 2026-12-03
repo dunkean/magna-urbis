@@ -28,6 +28,12 @@ const stats: LiveStats = {
     stats.frameMs.length = 0;
     stats.gpuMs.length = 0;
     stats.slow!.length = 0;
+    for (const series of Object.values(stats.layerGpuMs ?? {})) series.length = 0;
+    if (stats.gpuMovingMs) stats.gpuMovingMs.length = 0;
+    if (stats.opGpu) {
+      stats.opGpu.frames = 0;
+      stats.opGpu.ops = {};
+    }
     for (const name of LIVE_LAYER_ORDER) {
       const series = stats.layerMs![name];
       if (series) series.length = 0;

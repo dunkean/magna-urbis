@@ -1,5 +1,5 @@
 import type { LineCap, LineJoin, PathGeometry } from './contract';
-import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, fillFans, strokeSegments } from './tessellate';
+import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, fillMesh, strokeSegments, type SolidRule } from './tessellate';
 import type { Box } from './transforms';
 
 export const GEOMETRY_BATCH_BYTES = 4 * 1024 * 1024;
@@ -11,13 +11,19 @@ export interface StrokeRange {
 interface Mesh {
   data: Float32Array;
   ranges?: StrokeRange[];
+  /** Fills: plain triangles drawn without the stencil (tessellate.ts fillMesh). */
+  solid?: SolidRule;
+  compact?: boolean;
 }
 export interface MeshBlock {
   data: Float32Array;
-  parts: { index: number; first: number; floats: number; ranges?: StrokeRange[] }[];
+  parts: { index: number; first: number; floats: number; ranges?: StrokeRange[]; solid?: SolidRule; compact?: boolean }[];
 }
 export interface MeshBatch {
-  fans: PathGeometry[];
+  /** `rules`: the fill rules asked for (tessellate.ts EVENODD | NONZERO bits). */
+  fans: { geometry: PathGeometry; rules: number }[];
+  /** Fills as solid triangles where exact (default), else stencil fans only. */
+  solid: boolean;
   strokes: { geometry: PathGeometry; cap: LineCap; join: LineJoin }[];
 }
 export type PackedMeshes = [MeshBlock[], MeshBlock[], MeshBlock[], MeshBlock[]];
@@ -72,10 +78,10 @@ function pack(meshes: Mesh[]): MeshBlock[] {
     parts = [];
     floats = 0;
   };
-  meshes.forEach(({ data, ranges }, index) => {
+  meshes.forEach(({ data, ranges, solid, compact }, index) => {
     if (!data.length) return;
     if ((floats + data.length) * 4 > GEOMETRY_BATCH_BYTES) flush();
-    parts.push({ index, ranges, first: floats, floats: data.length });
+    parts.push({ index, ranges, solid, compact, first: floats, floats: data.length });
     floats += data.length;
   });
   flush();
@@ -86,7 +92,7 @@ function pack(meshes: Mesh[]): MeshBlock[] {
 export function packMeshes(batch: MeshBatch): PackedMeshes {
   const strokes = batch.strokes.map(({ geometry, cap, join }) => strokeSegments(geometry, { width: 1, cap, join, miterLimit: 1 }, false));
   return [
-    pack(batch.fans.map(geometry => ({ data: fillFans(geometry) }))),
+    pack(batch.fans.map(({ geometry, rules }) => fillMesh(geometry, batch.solid, rules))),
     pack(strokes.map(mesh => spatialStroke(mesh.segments, SEGMENT_STRIDE, 0))),
     pack(strokes.map(mesh => spatialStroke(mesh.discs, DISC_STRIDE, 1))),
     pack(strokes.map(mesh => spatialStroke(mesh.joins, JOIN_STRIDE, 2))),
@@ -94,4 +100,4 @@ export function packMeshes(batch: MeshBatch): PackedMeshes {
 }
 
 export type MeshRequest = { id: number; batch: MeshBatch };
-export type MeshResponse = { id: number; meshes: PackedMeshes; error?: never } | { id: number; error: string; meshes?: never };
+export type MeshResponse = { id: number; meshes: PackedMeshes; error?: never; diagnostics?: Record<string, number> } | { id: number; error: string; meshes?: never; diagnostics?: never };

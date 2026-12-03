@@ -55,7 +55,13 @@ export class MaterialTiles implements MaterialGroundTiles {
     return 'gpu-material';
   }
 
-  /** Light can invalidate the display without changing the generation of any material tile. */
+  /**
+   * Three keys, each invalidating only its own work in the ground layer (render/live/groundLayer.ts):
+   * - geometry (terrain grids and height encoding, `groundGeometry`): a new revision whose root retires every tile;
+   * - appearance (recipe, land use, water channels): a new revision whose root keeps the tiles on screen as stand-ins
+   *   and rebakes them in place, centre first; tiles off screen are dropped, and a change of family drops them all;
+   * - light (sun, presentation mode, night, cavern lamps): no revision, the lit planes are resolved again.
+   */
   configure(source: MaterialSource, configuration: MaterialConfiguration, light: MaterialLight): void {
     const key = `${materialLightKey(light, 'full')}:${light.townGlow?.join(',') ?? ''}`;
     const lightChanged = key !== this.lightKey;

@@ -59,6 +59,8 @@ export interface CityGlDrawOptions {
   waterwaysOnly?: boolean;
   /** Bake the flat roofscape of an overview tile from the current retained building pages. */
   overviewTile?: boolean;
+  /** Bake the terrain's town plan while retaining the camera's prepared diagnostics and selection. */
+  drapeTile?: boolean;
   hideOverviewRoofs?: boolean;
   /** The house shadows of this draw (city/houseShadows.ts HouseShadowMode). Absent: the fixed-direction massing
    * shadows of the meshes. 'none': no shadow at all. A function: the sun's shadow pass, called with the draw's

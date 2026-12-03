@@ -1,6 +1,7 @@
 /** Trees for the tilted world view. A streamed block uploads one instance buffer, shared by all three indexed
  * silhouettes. Camera motion changes the lengths of its nested instance ranges. Each tree is drawn once.
  * Hidden views retain their cache. New map terrain retires all blocks before the next draw. */
+import { detailBudget } from './detailBudget';
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
 import { TREE_STRIDE, treeBiomeKey, treeLimits, type TreeInputs, type TreeLimits } from '../terrain3dTrees';
@@ -52,7 +53,7 @@ export interface WorldTreesLayer extends VolumeLayer {
   pendingPresentation(): boolean;
 }
 
-const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uRepaintLow', 'uRepaintHigh', 'uRepaint', 'eye', 'treeLight', 'fogDistance', 'uNight'] as const;
+const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uRepaintLow', 'uRepaintHigh', 'uRepaint', 'eye', 'treeLight', 'fogDistance', 'uNight', 'uFar'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer };
 // The Painted map's woods are atlas sprites (paintedTreesShader.ts) on the same blocks, ranges and budgets as the modelled trees.
 const SPRITE_UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFacing', 'eye', 'fogDistance', 'uAtlas', 'uInk', 'uCrownTints[0]', 'uWood', 'uNight'] as const;
@@ -258,6 +259,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0) };
   };
 
+  /** Roots that appeared and vanished in the frame's compaction (probes: trees that keep coming back). */
+  const churn = [0, 0];
   function compactRoots(slot: Slot, minX: number, minY: number, frame: LiveFrame, initial = false): Float32Array | undefined {
     if (slot.viewRevision === viewRevision) return undefined;
     slot.viewRevision = viewRevision;
@@ -289,8 +292,17 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         dx = rx + tx - gx,
         dy = ry + ty - gy;
       const pixelHeight = (data[j + 4] * reliefPixels) / Math.max(closest, volume.depth(rx, ry, rz + 0.5 * h));
-      const show = pixelHeight >= (slot.wasVisible[root] ? 2 : 4) && Math.min(rx * rx + ry * ry, dx * dx + dy * dy) <= range * range && volume.sees(rx, ry, rz + 0.5 * h, r + 0.5 * h);
-      slot.wasVisible[root] = Number(show);
+      // Bit 1: large and near enough last time (the size and range hysteresis, kept while off screen); bit 0: drawn.
+      // A tree drawn at the range's edge leaves 6 % farther than it enters.
+      const was = slot.wasVisible[root],
+        sized = was & 2,
+        reach = sized ? range * 1.06 : range,
+        large = pixelHeight >= (sized ? 2 : 4) && Math.min(rx * rx + ry * ry, dx * dx + dy * dy) <= reach * reach,
+        seen = volume.sees(rx, ry, rz + 0.5 * h, r + 0.5 * h),
+        show = large && seen;
+      // Probes count the trees that appear or vanish on screen (not those crossing the frustum's edge).
+      if (seen && large !== !!sized) churn[large ? 0 : 1]++;
+      slot.wasVisible[root] = (show ? 1 : 0) | (large ? 2 : 0);
       if (!show) continue;
       if (slot.roots[kept] !== root) changed = true;
       slot.roots[kept++] = root;
@@ -503,7 +515,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       focal = camera.focal / frame.dpr,
       closest = Math.max(camera.near, 0.5),
       nextDistance = options.distance();
-    const pose = [...camera.targetViewProjection, tx, ty, tz, gx, gy, gz, rise, focal, closest, camera.pitch, camera.distance, frame.cssW, frame.cssH, Number(Number.isFinite(frame.view.eye)), relief.exaggeration];
+    const detail = detailBudget.value;
+    const pose = [detail, ...camera.targetViewProjection, tx, ty, tz, gx, gy, gz, rise, focal, closest, camera.pitch, camera.distance, frame.cssW, frame.cssH, Number(Number.isFinite(frame.view.eye)), relief.exaggeration];
     if (plannedRelief === reliefRevision && distance === nextDistance && pose.every((v, i) => v === lastPose[i])) return;
     lastPose = pose;
     plannedRelief = reliefRevision;
@@ -515,7 +528,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       distance = nextDistance;
       limits = treeLimits(distance);
     }
-    opacity = coverage.opacity(frame, relief, distance);
+    opacity = coverage.opacity(frame, relief, distance, opacity > 0);
     if (!opacity && !overhead) return;
     volume.set(camera);
     // The target stays fixed on a tilt. A small ring of CPU placements can be ready before it starts.
@@ -549,7 +562,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           // camera is not left until the rings of a distant target reach it.
           const ex = centreX - gx,
             ey = centreY - gy;
-          candidates.push({ key, distance2: Math.min(x * x + y * y, ex * ex + ey * ey), depth, solidShare: treeSolidShare(pixels), closeShare: treeCloseShare(pixels) });
+          // A machine that keeps pace upgrades its trees to solid crowns and close meshes farther out (detailBudget.ts).
+          candidates.push({ key, distance2: Math.min(x * x + y * y, ex * ex + ey * ey), depth, solidShare: treeSolidShare(pixels * detail), closeShare: treeCloseShare(pixels * detail) });
         }
     };
     disc(tx, ty, false);
@@ -574,6 +588,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     wasStanding = standing;
     tick++;
     visibleCount = 0;
+    churn[0] = churn[1] = 0;
+    let cut = 0;
     stats.opacity = standing && relief && inputs ? opacity : 0;
     presentationPending = stats.opacity > 0 && !drawable();
     if (stats.opacity > 0 && relief && drawable()) {
@@ -599,7 +615,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         visibleCount++;
       }
       visible.length = visibleCount;
-      const budget = treeTriangleBudget(limits.far);
+      const budget = treeTriangleBudget(limits.far) * detailBudget.value;
       // Buy a silhouette throughout the visible range before spending triangles on close detail.
       // In an exceptionally dense stand reserve some distant coverage as well as a full foreground.
       const baseBudget = Math.floor(budget * 0.75);
@@ -662,6 +678,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           detailLeft -= detail;
           slot.range = range = { view: viewRevision, all, solid: n, close: c, demand: cheap, base, detail };
         }
+        cut += slot.eligible - range.all;
         visibleAll[i] = range.all;
         visibleSolid[i] = range.solid;
         visibleClose[i] = range.close;
@@ -679,6 +696,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       replacingBiome.delete(key);
     }
     lastDraw = tick;
+    stats.budgetCut = cut;
+    stats.appeared = churn[0];
+    stats.vanished = churn[1];
   }
 
   /** The Painted map's sprites: one instanced quad strip per visible block, over the same prefix ranges as the meshes. */
@@ -793,6 +813,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       if (drawFailure) return;
       try {
         const started = performance.now();
+        detailBudget.note(frame.now, !!frame.moving);
         prepare(frame);
         stats.drawCalls = stats.triangles = stats.instances = 0;
         if (options.groundCrownFree?.() === false) return;
@@ -817,6 +838,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               gl.uniform3f(u.eye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
               gl.uniform3f(u.treeLight, VOLUME_LIGHT[0], VOLUME_LIGHT[1], VOLUME_LIGHT[2]);
               gl.uniform1f(u.fogDistance, hazeDistance(camera));
+              gl.uniform1f(u.uFar, far);
               gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
               const palette = options.palette?.() ?? SATELLITE_TREES,
                 repaint = palette.repaint;

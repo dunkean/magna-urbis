@@ -25,6 +25,8 @@ export interface BuildingLevel {
   bytes: number;
   /** Draw tick it was last shown in. */
   used: number;
+  /** Its buffers were deleted: a held presentation (buildingsLayer.ts) no longer draws it. */
+  dropped?: boolean;
   groundTiles?: GroundTiles;
   low: number;
   high: number;
@@ -42,6 +44,12 @@ export interface BuildingSlot {
   yardLevel: number;
   /** Last published level per cell, with element zero for a level shared by the whole block. */
   shown?: Int8Array;
+  /** Level chosen per unit by the last published selection (element zero: the whole block, -1 when split in cells;
+   * `block.levels` for nothing), and its tick: the hysteresis of the next frame's choice. */
+  chosen?: Int8Array;
+  chosenTick?: number;
+  /** Tick of the last frame in which one of its wanted levels was not built: the block keeps its shown levels. */
+  unbuilt?: number;
 }
 
 interface BuildingJob {
@@ -69,6 +77,8 @@ export class BuildingBlockCache {
   bytes = 0;
   private spilled = false;
   private overviewCursor = 0;
+  /** Smoothed meshing time of one building (ms): a chunk takes only as many buildings as the slice has time left for. */
+  private buildingMs = 0.25;
   /** Parts never straddle a cell. A finished mesh is uploaded part by part to bound dense levels' work slices. */
   private pending: BuildingJob | undefined;
   constructor(
@@ -108,7 +118,9 @@ export class BuildingBlockCache {
   /** setBlocks for the blocks of a new scene of the same town, relief and geometry, taking the built levels of
    * `previous`'s blocks that hold the same buildings (same objects, same order): only the blocks a local edit changed
    * are built again. `previous` is cleared (what it keeps is not adopted). Returns the blocks kept. */
-  adoptBlocks(blocks: BuildingBlock[], previous: BuildingBlockCache, compatible: (block: BuildingBlock) => boolean): number {
+  /** `release` false: the levels not adopted stay alive in `previous` (a held presentation still draws them); the
+   * caller clears it. */
+  adoptBlocks(blocks: BuildingBlock[], previous: BuildingBlockCache, compatible: (block: BuildingBlock) => boolean, release = true): number {
     const held = new Map<string, BuildingSlot>();
     for (const slot of previous.slots) held.set(slot.block.key, slot);
     this.setBlocks(blocks);
@@ -135,7 +147,7 @@ export class BuildingBlockCache {
       slot.shown = was.shown;
       kept++;
     }
-    previous.clear();
+    if (release) previous.clear();
     countWork('volumes.retainedLevels', keptLevels);
     return kept;
   }
@@ -182,6 +194,7 @@ export class BuildingBlockCache {
     gl.deleteBuffer(level.buffer);
     if (level.indexBuffer) gl.deleteBuffer(level.indexBuffer);
     gl.deleteVertexArray(level.vao);
+    level.dropped = true;
     this.bytes -= level.bytes;
     slot.levels[index] = undefined;
   };
@@ -339,8 +352,13 @@ export class BuildingBlockCache {
         count = job.slot.block.buildings.length;
       while (job.next < count) {
         while (job.cell < CELLS && job.next >= cells[job.cell + 1]) job.cellFirst[++job.cell] = job.vertices;
-        const to = Math.min(count, job.next + BUILD_CHUNK, job.cell < CELLS ? cells[job.cell + 1] : count),
+        // A crafted house can take a millisecond to mesh: a fixed chunk of BUILD_CHUNK held a 3 ms pan slice for 5 to
+        // 12 ms. At least one building per slice, so a block always progresses.
+        const room = Math.max(1, Math.min(BUILD_CHUNK, Math.floor((deadline - performance.now()) / this.buildingMs))),
+          to = Math.min(count, job.next + room, job.cell < CELLS ? cells[job.cell + 1] : count),
+          chunkStart = performance.now(),
           part = blockPart(job.slot.block, job.level, paint, seat!, job.next, to);
+        this.buildingMs = Math.max(0.02, this.buildingMs * 0.7 + ((performance.now() - chunkStart) / (to - job.next)) * 0.3);
         countWork('volumes.meshBuildingVisits', to - job.next);
         const indexed = indexBuildingPart(part, job.unique);
         job.low = Math.min(job.low, indexed.low);

@@ -92,7 +92,7 @@ export class GroundProducts implements Ground {
       woods,
       moats,
     ]);
-    const prepared = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world.seed, cities, water, moats);
+    const prepared = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world, cities, water, moats);
     const configuration = !woods && prepared?.recipe.kind === 'paper' && prepared.recipe.paper.symbols ? { ...prepared, recipe: { ...prepared.recipe, paper: { ...prepared.recipe.paper, symbols: undefined } } } : prepared;
     this.materialLook = { appearance: r, terrain, world, settings, water, woods, key, configuration };
     return configuration;

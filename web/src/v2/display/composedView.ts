@@ -331,6 +331,7 @@ export class ComposedView {
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
         modelledTrees: this.volumes.trees.shown,
+        treeOpacity: () => this.trees?.stats?.().opacity ?? 0,
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
         invalidate: map.compose,
       };

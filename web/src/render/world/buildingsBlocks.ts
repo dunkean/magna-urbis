@@ -306,14 +306,33 @@ export function yardBlockLevel(block: BuildingBlock, pixels: number, previous = 
 }
 
 /** Level of buildings of a block whose mean building spans `pixels` CSS px (per metre for yards), `blockHidden` for
- * nothing. `boxed`: the buildings are boxes however near (a fast look); yards keep their levels. No hysteresis for buildings: the
- * frame's budget (buildingsLayer.ts) demotes units independently, and a level only ever changes over a whole cell.
+ * nothing. `boxed`: the buildings are boxes however near (a fast look); yards keep their levels. The layer adds hysteresis
+ * (blockLevelHeld) and keeps budget demotions until the frame has room again (buildingsLayer.ts select).
  * Depth extends the projected-size thresholds; at maximum every building remains at least a box. */
 export function blockLevel(block: BuildingBlock, pixels: number, boxed: boolean | 'overview' = false, depth = 1, keepFar = false): number {
   const hidden = blockHidden(block);
   if (block.yard) return yardBlockLevel(block, pixels, 0, Infinity, depth);
   for (let i = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0; i < LEVEL_PIXELS.length; i++) if (pixels * depth >= LEVEL_PIXELS[i]) return i;
   return keepFar || depth >= VIEW_DEPTH_MAX ? BOX_LEVEL : hidden;
+}
+/** Relative band around each LEVEL_PIXELS threshold inside which a block keeps the level it showed last frame. */
+export const LEVEL_HYSTERESIS = 0.2;
+/** blockLevel with hysteresis: `previous` (the level the unit showed last frame, `blockHidden` for nothing, -1 none) is
+ * kept while the size stays within LEVEL_HYSTERESIS of its band, so a gesture that hovers at a threshold does not swap
+ * meshes back and forth. */
+export function blockLevelHeld(block: BuildingBlock, pixels: number, previous: number, boxed: boolean | 'overview' = false, depth = 1, keepFar = false): number {
+  const raw = blockLevel(block, pixels, boxed, depth, keepFar);
+  if (previous < 0 || previous === raw || block.yard) return raw;
+  const size = pixels * depth,
+    hidden = blockHidden(block),
+    min = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0,
+    low = 1 - LEVEL_HYSTERESIS,
+    high = 1 + LEVEL_HYSTERESIS;
+  if (previous === hidden) return raw !== hidden && !keepFar && depth < VIEW_DEPTH_MAX && size < LEVEL_PIXELS[LEVEL_PIXELS.length - 1] * high ? hidden : raw;
+  if (previous < min || previous >= LEVEL_PIXELS.length) return raw;
+  const above = previous === min || size < LEVEL_PIXELS[previous - 1] * high,
+    below = size >= LEVEL_PIXELS[previous] * low || (previous === BOX_LEVEL && (keepFar || depth >= VIEW_DEPTH_MAX));
+  return above && below ? previous : raw;
 }
 /** blockLevel's `boxed` for a roof mode and a look: minimal roofs are always boxes; a fast look (`light`) draws boxes, or
  * overviews for the roofs a box would flatten (flat, crafted). It changes how buildings are drawn, never which:

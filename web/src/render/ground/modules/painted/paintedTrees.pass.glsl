@@ -25,7 +25,7 @@ void main() {
     }
     m.albedo = prmix(m.albedo, uPaintSand + (grain + 0.025 * bloom), beach);
   }
-  // LandSite of apply_with_freshwater_pigment: crown ink belongs on dry ground and cannot blot out a river or lake.
+  // Keep the full fresh-water coverage here because painted-compose lays the crowns over it.
   LandSite s = LandSite(at, inside, fp, height, gradient, temperature(), 0.0, 0.0, 0.0, uPaintSand, beach, 0.0, 0.0, 0.0);
   waterSitePack(s, m, oWater0, oWater1);
   oPcrown0 = uvec4(packHalf2x16(layer.rg), packHalf2x16(layer.ba), floatBitsToUint(bump), 0u);

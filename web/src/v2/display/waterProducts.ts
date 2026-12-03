@@ -13,7 +13,7 @@ import { decorWaterSvg } from '../../ui/decorWater';
 import { terrainStyle } from '../../render/terrainStyle';
 import { displayTerrainSettings } from '../displayBiome';
 import { drawnWaterKey } from '../../render/waterRegime';
-import { vectorWaterSvg, vectorRiversSvg, vectorOverlaySvg, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
+import { vectorWaterSvg, vectorOverlaySvg, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
 import { renderHydrology } from '../../../../rust/bridge/hydrologyRender';
 import type { HydrologyOverlay } from '../../../../rust/bridge/hydrology';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
@@ -21,7 +21,6 @@ import { isResourceDiagnostic } from '../../render/displayDiagnostics';
 import { resourceOverlayBody } from '../resourceLayer';
 import { nativeCitiesOf } from '../nativeProducts';
 import { MoatEnvelopes, moatEnvelopeKey } from '../../render/moatEnvelope';
-import { cavernPathD } from '../../render/caverns';
 import type { DisplayParts, Water } from './contract';
 import type { MapState } from './mapState';
 
@@ -73,23 +72,8 @@ export class WaterProducts implements Water {
     this.waterShownDue = visible && !!(t.water || t.hydrology || retainedDecorOf(this.map.world!.terrain));
     const materialWater = this.parts.ground.ownsMaterialWater;
     if (materialWater) this.cityWater = this.parts.ground.materialRivers;
-    const cities = nativeCitiesOf(this.map.world!);
-    const moats = new MoatEnvelopes(cities.flatMap(city => city.layouts));
-    const vectorDisplay: WaterDisplay = {
-      ...water,
-      style: ink ? r.palette.mapStyle : materialWater ? style : 'render3d',
-      material: !ink && materialWater,
-      cut: moats.empty ? undefined : points => moats.courseCut(points),
-      cutKey: moats.empty ? undefined : cities.map(city => moatEnvelopeKey(city.layouts)).join('|'),
-    };
-    const surfaceRivers = (body: string): string => {
-      if (!body) return '';
-      const cave = this.map.world!.terrain.caverns;
-      const land = cave ? cavernPathD(cave.floor) : t.globalMinHeight < 0 ? terrainLandClip(t) : '';
-      return land ? `<clipPath id="river-surface-land"><path d="${land}" clip-rule="evenodd"/></clipPath><g clip-path="url(#river-surface-land)">${body}</g>` : body;
-    };
     const decor = retainedDecorOf(this.map.world!.terrain);
-    let svg = decor && visible ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
+    let svg = decor && visible && !materialWater ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     const ownership = styleStack(r)?.passes.find(pass => pass.id === 'water')?.inputs;
     if (this.parts.ground.ownsMaterialGround && ownership?.sea && visible && t.globalMinHeight < 0 && !isUnderdarkBiome(this.map.world!.options.biome)) {
       const outline = `M0,0H${t.width}V${t.width}H0Z${terrainLandClip(t)}`;
@@ -102,17 +86,17 @@ export class WaterProducts implements Water {
       }
     }
     if (t.water && visible) {
-      svg += ink || !materialWater || isFantasyStyle(style) ? vectorWaterSvg(t.water, vectorDisplay, !ink) : surfaceRivers(vectorRiversSvg(t.water, vectorDisplay));
+      if (!materialWater) {
+        const cities = nativeCitiesOf(this.map.world!);
+        const moats = new MoatEnvelopes(cities.flatMap(city => city.layouts));
+        svg += vectorWaterSvg(t.water, { ...water, style: ink ? r.palette.mapStyle : 'render3d', cut: moats.empty ? undefined : points => moats.courseCut(points), cutKey: moats.empty ? undefined : cities.map(city => moatEnvelopeKey(city.layouts)).join('|') }, !ink);
+      }
       if (water.overlay !== 'none') svg += vectorOverlaySvg(t.water, water.overlay, t.conditioning?.delta ? { values: t.conditioning.delta, n: t.conditioning.n } : undefined);
     }
     if (t.hydrology) {
       const diagnostic = r.diagnostic !== 'none' && !r.diagnostic.startsWith('v-') && r.diagnostic !== 'elevation' && !isResourceDiagnostic(r.diagnostic) ? (r.diagnostic as HydrologyOverlay) : 'none';
       const hydrology = water.showLakes ? t.hydrology : { ...t.hydrology, lakeOffsets: t.hydrology.lakeOffsets.slice(0, 1), lakePoints: t.hydrology.lakePoints.slice(0, 0) };
-      if (materialWater && !ink && !t.water && visible) {
-        const riverOnly = { ...hydrology, lakeOffsets: hydrology.lakeOffsets.slice(0, 1), lakePoints: hydrology.lakePoints.subarray(0, 0) };
-        svg += surfaceRivers(renderHydrology(riverOnly, 'none', true, style, false, colors));
-      }
-      svg += renderHydrology(hydrology, diagnostic, (ink || !materialWater) && visible, ink ? r.palette.mapStyle : 'render3d', true, colors);
+      svg += renderHydrology(hydrology, diagnostic, !materialWater && visible, ink ? r.palette.mapStyle : 'render3d', true, colors);
     }
     if (isResourceDiagnostic(r.diagnostic)) {
       const resources = await resourceOverlayBody(this.map.world!, r, this.map.resourceSource);

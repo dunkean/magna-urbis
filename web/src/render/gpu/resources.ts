@@ -6,8 +6,8 @@
  * `counting`: set by the live rasterizer while a frame replays; everything created or uploaded then is counted in
  * `late` (it should have been made by `warm` or `prepare`, in the layer's `work`).
  */
-import { GpuRasterError, opaqueContourPlates, SPRITE_STRIDE, type ImageSource, type Mat, type PathGeometry, type RecordedPath, type SpriteOp, type StrokeOp } from './contract';
-import { fillFans, strokeSegments, type StrokeGeometry } from './tessellate';
+import { GpuRasterError, opaqueContourPlates, type FillRule, SPRITE_STRIDE, type ImageSource, type Mat, type PathGeometry, type RecordedPath, type SpriteOp, type StrokeOp } from './contract';
+import { fillMesh, ruleBit, strokeSegments, type SolidRule, type StrokeGeometry } from './tessellate';
 import { tolerance } from './transforms';
 import { GEOMETRY_BATCH_BYTES, type MeshBatch, type PackedMeshes, type StrokeRange } from './meshPacking';
 import { countWork } from '../workCount';
@@ -135,10 +135,19 @@ export interface GeometryData {
   geometry: PathGeometry;
   /** Uploaded on the first fill or clip (undefined: not yet; null: nothing to fill). */
   fan?: Slice | null;
+  /** The fan slice holds plain triangles covering the fill of this rule once (tessellate.ts fillMesh), drawn without
+   * the stencil; undefined: signed stencil fans, exact for any rule. */
+  solid?: SolidRule;
+  /** Fill rules the slice was made for (tessellate.ts EVENODD | NONZERO bits). */
+  rules?: number;
+  /** Stencil winding triangles that stay inside their rings: the cover draws them, not the bounding box. */
+  compact?: boolean;
   /** Stroke instances per cap/join, uploaded once and replayed from the arena (one draw per kind for many paths). */
   strokes: Map<string, StrokeSlices>;
   bytes: number;
 }
+/** The uploaded fill serves `rule`: a stencil fan serves every rule, a solid mesh its own. */
+const covers = (entry: GeometryData, rule: FillRule): boolean => entry.fan !== undefined && (!entry.fan || entry.solid === undefined || entry.solid === 'both' || entry.solid === rule);
 interface PendingStroke {
   entry: GeometryData;
   key: string;
@@ -147,7 +156,8 @@ interface PendingStroke {
 }
 
 export class GeometryBatch {
-  readonly fans = new Set<GeometryData>();
+  /** Fills to triangulate, with the rules asked for. */
+  readonly fans = new Map<GeometryData, number>();
   readonly strokes: PendingStroke[] = [];
   private strokeKeys = new Map<GeometryData, Set<string>>();
   private bytes = 0;
@@ -155,10 +165,11 @@ export class GeometryBatch {
   get full(): boolean {
     return this.bytes >= GEOMETRY_BATCH_BYTES;
   }
-  fan(entry: GeometryData): void {
-    if (entry.fan !== undefined || this.fans.has(entry)) return;
-    this.fans.add(entry);
-    this.bytes += entry.geometry.points.byteLength * 3;
+  fan(entry: GeometryData, rule: FillRule): void {
+    if (covers(entry, rule)) return;
+    const asked = this.fans.get(entry);
+    if (asked === undefined) this.bytes += entry.geometry.points.byteLength * 3;
+    this.fans.set(entry, (asked ?? entry.rules ?? 0) | ruleBit(rule));
   }
   stroke(entry: GeometryData, op: StrokeOp): void {
     const key = `${op.cap}/${op.join}`;
@@ -170,8 +181,8 @@ export class GeometryBatch {
     this.strokes.push({ entry, key, cap: op.cap, join: op.join });
     this.bytes += entry.geometry.points.byteLength * 7;
   }
-  request(): MeshBatch {
-    return { fans: [...this.fans].map(entry => entry.geometry), strokes: this.strokes.map(({ entry, cap, join }) => ({ geometry: entry.geometry, cap, join })) };
+  request(solid: boolean): MeshBatch {
+    return { solid, fans: [...this.fans].map(([entry, rules]) => ({ geometry: entry.geometry, rules })), strokes: this.strokes.map(({ entry, cap, join }) => ({ geometry: entry.geometry, cap, join })) };
   }
 }
 interface TextureImage {
@@ -260,6 +271,8 @@ export class GpuResources {
   private spriteCapacity = 0;
   /** Render counter: textures and sprite buffers used by the current render are never evicted. */
   epoch = 0;
+  /** Fills become solid triangles where exact (tessellate.ts fillMesh); false only under the test hook's `&fills=stencil`. */
+  solidFills = true;
   counting = false;
   late = 0;
 
@@ -319,23 +332,33 @@ export class GpuResources {
   uploadGeometry(batch: GeometryBatch, meshes: PackedMeshes): void {
     const fans = [...batch.fans],
       strokes = batch.strokes;
+    // A fill asked for under another rule replaces a solid mesh of one rule.
+    for (const [entry] of fans) this.releaseFan(entry);
     const filled: (Slice | null)[] = new Array(fans.length).fill(null),
+      solids: (SolidRule | undefined)[] = new Array(fans.length),
+      compacts: boolean[] = new Array(fans.length).fill(false),
       lined: StrokeSlices[] = strokes.map(() => [null, null, null]),
       allocations: Slice[] = [];
     try {
       for (let kind = 0; kind < meshes.length; kind++) {
         for (const { data, parts } of meshes[kind]) {
           const slice = this.arena.upload(data, this.evict)!;
-          for (const { index, first, floats, ranges } of parts) {
+          for (const { index, first, floats, ranges, solid, compact } of parts) {
             const part = { page: slice.page, offset: slice.offset + first * 4, bytes: floats * 4, floats, ranges };
             allocations.push(part);
-            if (kind === 0) filled[index] = part;
-            else lined[index][kind - 1] = part;
+            if (kind === 0) {
+              filled[index] = part;
+              solids[index] = solid;
+              compacts[index] = compact === true;
+            } else lined[index][kind - 1] = part;
           }
         }
       }
-      fans.forEach((entry, i) => {
+      fans.forEach(([entry, rules], i) => {
         entry.fan = filled[i];
+        entry.solid = solids[i];
+        entry.compact = compacts[i];
+        entry.rules = rules;
         entry.bytes += filled[i]?.bytes ?? 0;
       });
       strokes.forEach(({ entry, key }, i) => {
@@ -348,14 +371,20 @@ export class GpuResources {
       throw error;
     }
   }
-  /** The fill fan, uploaded on first use (strokes never need it). */
-  fanOf(entry: GeometryData): Slice | null {
-    if (entry.fan === undefined) {
+  /** The fill triangles (solid) or stencil fan, uploaded on first use (strokes never need it). */
+  fanOf(entry: GeometryData, rule: FillRule): Slice | null {
+    if (!covers(entry, rule)) {
       this.ensurePreparation();
       this.noteLate();
       this.pinned.add(entry);
       try {
-        entry.fan = this.arena.upload(fillFans(entry.geometry), this.evict);
+        const rules = (entry.rules ?? 0) | ruleBit(rule);
+        this.releaseFan(entry);
+        const mesh = fillMesh(entry.geometry, this.solidFills, rules);
+        entry.fan = this.arena.upload(mesh.data, this.evict);
+        entry.solid = mesh.solid;
+        entry.compact = mesh.compact === true;
+        entry.rules = rules;
         entry.bytes += entry.fan?.bytes ?? 0;
       } finally {
         this.pinned.delete(entry);
@@ -517,6 +546,12 @@ export class GpuResources {
     } else if (deleteHandle) this.gl.deleteTexture(t.texture);
     this.textures.delete(source);
     this.textureBytes -= t.bytes;
+  }
+  private releaseFan(entry: GeometryData): void {
+    if (!entry.fan) return;
+    this.arena.release(entry.fan);
+    entry.bytes -= entry.fan.bytes;
+    entry.fan = undefined;
   }
   private release(entry: GeometryData): void {
     this.arena.release(entry.fan ?? null);

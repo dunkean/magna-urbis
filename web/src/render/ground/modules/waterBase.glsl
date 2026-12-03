@@ -6,7 +6,7 @@ uniform vec4 uWaterFresh; // FreshWaterPalette seasonal rgb + weight
 uniform vec3 uWaterReach;
 uniform vec3 uWaterBed;
 uniform vec4 uWaterCoast; // swell direction turn (cos, sin), wavelength, strength (0 = no surf)
-uniform vec2 uWaterMap; // map width, dry bed through crowns
+uniform float uWaterMapWidth;
 uniform vec4 uWaterClimate; // Winter: warmest, coldest, rainfall, phase
 uniform vec4 uWaterIce; // thaw, sea ice potential (< 0 = none), coast snow, unused
 // Seed as two exact 16-bit halves: a float uniform cannot hold every u32.

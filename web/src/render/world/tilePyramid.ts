@@ -210,10 +210,17 @@ export class TilePyramid {
     return this.nextCoarse(finest);
   }
   /** The permanent coverage gets the first use of a coarse-only atlas. */
-  nextCoarse(finest: number): boolean {
+  nextCoarse(finest: number, x = 0, y = 0): boolean {
     for (let tier = 0; tier < this.coarseTiers && tier <= finest; tier++) {
-      const n = 2 ** tier;
-      for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) if (this.needs(tier, ix, iy)) return this.found(tier, ix, iy);
+      const n = 2 ** tier,
+        nearX = Math.max(0, Math.min(n - 1, Math.floor(x * n))),
+        nearY = Math.max(0, Math.min(n - 1, Math.floor(y * n)));
+      for (let dy = 0; dy < n; dy++)
+        for (let dx = 0; dx < n; dx++) {
+          const ix = (nearX + dx) % n,
+            iy = (nearY + dy) % n;
+          if (this.needs(tier, ix, iy)) return this.found(tier, ix, iy);
+        }
     }
     return false;
   }

@@ -1,7 +1,7 @@
 import type { View } from '../render/view';
 import { screenToWorld, worldToScreen } from '../render/view';
 import { sampleGrid, type Grid } from '../gen/core/grid';
-import { registerMessages, setText, numberLocale } from './i18n';
+import { registerMessages, setText, numberLocale, writeText } from './i18n';
 import { formatDistance, getDistanceUnit, onUnitsChange } from './units';
 import './measureTool.css';
 
@@ -277,33 +277,45 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
   const cells = { x: api.readout.querySelector('[data-axis="x"]')!, y: api.readout.querySelector('[data-axis="y"]')!, z: api.readout.querySelector('[data-axis="z"]')! };
   let last: Point | undefined;
   let pointer: Point | undefined,
+    client: { x: number; y: number } | undefined,
     readoutFrame = 0;
-  // A tilted view finds the ground along the pixel's ray: once per frame, however fast the pointer moves.
+  // A tilted view finds the ground along the pixel's ray: once per frame, however fast the pointer moves. The map's
+  // box is read there too, not in every pointer event of a pan.
   const readPointer = (): void => {
     readoutFrame = 0;
-    showReadout(pointer && api.groundAt(pointer.x, pointer.y));
+    if (!client) return;
+    const r = map.getBoundingClientRect();
+    pointer = { x: client.x - r.left, y: client.y - r.top };
+    showReadout(api.groundAt(pointer.x, pointer.y));
+  };
+  // The cells change at every frame of a pan: their formatters are made once per locale, and their text is written
+  // in place (writeText), which restyles nothing.
+  let formats: { locale: string; whole: Intl.NumberFormat; tenth: Intl.NumberFormat } | undefined;
+  const n = (metres: number, decimals = 0): string => {
+    const locale = numberLocale();
+    if (formats?.locale !== locale) formats = { locale, whole: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }), tenth: new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) };
+    return `${(decimals ? formats.tenth : formats.whole).format(metres)} m`;
   };
   function showReadout(p?: Point): void {
     last = p;
-    const n = (metres: number, decimals = 0): string => `${metres.toLocaleString(numberLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} m`;
     const height = api.getHeight();
     const ok = !!p && inside(p);
-    cells.x.textContent = ok ? n(p!.x) : '—';
-    cells.y.textContent = ok ? n(p!.y) : '—';
-    cells.z.textContent = ok && height ? n(sampleGrid(height, p!.x, p!.y), 1) : '—';
+    writeText(cells.x, ok ? n(p!.x) : '—');
+    writeText(cells.y, ok ? n(p!.y) : '—');
+    writeText(cells.z, ok && height ? n(sampleGrid(height, p!.x, p!.y), 1) : '—');
   }
   map.addEventListener('pointermove', e => {
-    pointer = local(e);
+    client = { x: e.clientX, y: e.clientY };
     if (!readoutFrame) readoutFrame = requestAnimationFrame(readPointer);
     // A second finger (a pinch) does not move the preview.
     if (active && e.isPrimary) {
-      const p = toWorld(pointer);
+      const p = toWorld((pointer = local(e)));
       cursor = (e.target as Element).closest('.measure-panel') ? undefined : p;
       if (drag || !(e.buttons & 1)) schedule();
     }
   });
   map.addEventListener('pointerleave', () => {
-    pointer = undefined;
+    pointer = client = undefined;
     showReadout(undefined);
     cursor = undefined;
     schedule();

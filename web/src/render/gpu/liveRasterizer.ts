@@ -22,6 +22,10 @@ const commandsFor = (gl: WebGL2RenderingContext): VectorCommands => {
 };
 export const vectorSubmission = (gl: WebGL2RenderingContext): number => contextCommands.get(gl)?.submitted ?? 0;
 
+/** Debug A/B under the test hook (`?test=1&fills=stencil`): every fill keeps its stencil fan, as before solid fills. */
+const STENCIL_FILLS = typeof location !== 'undefined' && /[?&]test=1\b/.test(location.search) && /[?&]fills=stencil\b/.test(location.search);
+
+const FILL_DIAGNOSTICS = typeof location !== 'undefined' && /[?&]test=1(&|$)/.test(location.search);
 let geometryWorker: Worker | undefined,
   meshId = 0;
 const requests = new Map<number, (reply: MeshResponse) => void>();
@@ -31,6 +35,10 @@ function workerForGeometry(): Worker {
   const worker = new Worker(new URL('./geometryWorker.ts', import.meta.url), { type: 'module' });
   geometryWorker = worker;
   worker.onmessage = ({ data }: MessageEvent<MeshResponse>) => {
+    if (FILL_DIAGNOSTICS && data.diagnostics) {
+      const total = ((globalThis as { __fillDiag?: Record<string, number> }).__fillDiag ??= {});
+      for (const [key, value] of Object.entries(data.diagnostics)) total[key] = (total[key] ?? 0) + value;
+    }
     const resolve = requests.get(data.id);
     requests.delete(data.id);
     resolve?.(data);
@@ -46,8 +54,8 @@ function workerForGeometry(): Worker {
   return worker;
 }
 
-function* prepareMeshes(batch: GeometryBatch, wake?: () => void): Generator<GeometryPreparationStep, PackedMeshes> {
-  const input = batch.request();
+function* prepareMeshes(batch: GeometryBatch, solid: boolean, wake?: () => void): Generator<GeometryPreparationStep, PackedMeshes> {
+  const input = batch.request(solid);
   if (!wake || typeof Worker === 'undefined') return packMeshes(input);
   let worker: Worker;
   try {
@@ -83,6 +91,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
     const commands = commandsFor(gl);
     super(gl, RECORDED_TOLERANCE, commands);
     this.commands = commands;
+    this.resources.solidFills = !STENCIL_FILLS;
   }
   /** A shared context: state the private one never leaves its default, and that the winding stencil depends on. */
   protected resetForeignState(): void {
@@ -92,7 +101,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
-  liveTally(): { readonly fan: number; readonly stroke: number; readonly sprite: number; readonly late: number } {
+  liveTally(): { readonly fan: number; readonly solid: number; readonly stroke: number; readonly sprite: number; readonly late: number } {
     return this.tally;
   }
   warm(): boolean {
@@ -135,7 +144,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
     let batch = new GeometryBatch(),
       complete = false;
     const upload = function* (): Generator<GeometryPreparationStep> {
-      resources.uploadGeometry(batch, yield* prepareMeshes(batch, wake));
+      resources.uploadGeometry(batch, yield* prepareMeshes(batch, resources.solidFills, wake));
       batch = new GeometryBatch();
     };
     resources.beginPreparation();
@@ -143,7 +152,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       for (const op of list.ops) {
         for (let n = op.clip; n && !clips.has(n); n = n.parent) {
           clips.add(n);
-          batch.fan(resources.geometry(n.path, n.transform));
+          batch.fan(resources.geometry(n.path, n.transform), n.rule);
           if (batch.full) yield* upload();
           yield;
         }
@@ -164,7 +173,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
         if (op.type === 'clear') continue;
         if (op.type === 'fill') {
           for (const path of op.paths) {
-            batch.fan(resources.geometry(path, op.transform));
+            batch.fan(resources.geometry(path, op.transform), op.rule);
             if (batch.full) yield* upload();
             yield;
           }
@@ -193,7 +202,7 @@ class LiveListRasterizer extends ListReplayer implements LiveRasterizer {
       resources = this.resources;
     stats.drawCalls = stats.triangles = stats.ms = stats.clips = stats.ops = 0;
     stats.synced = false;
-    tally.fan = tally.stroke = tally.sprite = tally.late = 0;
+    tally.fan = tally.solid = tally.stroke = tally.sprite = tally.late = 0;
     resources.late = 0;
     resources.counting = true;
     try {

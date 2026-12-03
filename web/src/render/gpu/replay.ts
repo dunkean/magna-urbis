@@ -1,8 +1,10 @@
 /**
  * The replay core of the WebGL2 vector rasterizers (design: web/out/vector-gpu-2026-11-12/DESIGN.md section 2): the
  * ops of a recorded display list (displayList.ts) drawn into the framebuffer in force, in order.
- * - Fills: stencil-then-cover. Triangle fans write the winding into the stencil (INVERT for evenodd, INCR/DECR_WRAP for
- *   nonzero), a cover quad over the bounds paints where the stencil says inside and resets it.
+ * - Fills: paths whose rings neither cross nor touch are triangulated once at preparation (tessellate.ts fillMesh) and
+ *   painted as plain triangles inside the clip. Other paths, and destination-in, stay stencil-then-cover: triangle fans
+ *   write the winding into the stencil (INVERT for evenodd, INCR/DECR_WRAP for nonzero), a cover quad over the bounds
+ *   paints where the stencil says inside and resets it. Clips write the winding of either kind of geometry.
  * - Strokes: segment, disc and join instances extruded in the vertex shader; a translucent stroke draws once per
  *   path through the stencil; sub-pixel strokes are modulated hairlines.
  * - Clips: bit 7 of the stencil holds the current clip chain.
@@ -34,6 +36,9 @@ export function stripeOfDevice(s: Stripe, m: Mat): readonly [gx: number, gy: num
   return [gx, gy, k - Math.floor(k / s.period) * s.period, Math.max(1e-9, Math.hypot(gx, gy))];
 }
 
+/** Debug probe around each replayed op (live/compositor.ts `&gpu=ops`): GPU time per op kind. */
+export const replayOpProbe: { begin?(op: DisplayList['ops'][number]): void; end?(): void } = {};
+
 export abstract class ListReplayer {
   protected resources: GpuResources;
   protected programs = new Map<ProgramKind, Program>();
@@ -43,18 +48,27 @@ export abstract class ListReplayer {
   protected height = 1;
   protected stats: ReplayStats = emptyStats();
   /** Triangles of the last live replay by what drew them: fill and clip fans, stroke instances, sprites
-   * (the rest of `stats.triangles` is cover quads). Tells which ops carry a heavy frame. */
-  protected tally = { fan: 0, stroke: 0, sprite: 0, late: 0 };
+   * (the rest of `stats.triangles` is cover quads); `solid`: fill triangles painted without the stencil. Tells which ops carry a heavy frame. */
+  protected tally = { fan: 0, solid: 0, stroke: 0, sprite: 0, late: 0 };
   /** The program in use and scratch arrays for uniforms: no allocation and no redundant program switch per draw. */
   protected bound: Program | null = null;
   private mat3Scratch = new Float32Array(9);
   private dashScratch = new Float32Array(16);
   private clipBox: Box = [0, 0, 1, 1];
   private currentClip: ClipNode | null | undefined;
+  /** Every stencil sample outside this box is 0 (outside the clip, zero winding); undefined when unknown (a new part).
+   * A clip rebuilt from the root then rewrites only this box and its own, not the whole target: one full-target
+   * stencil clear and cover per clip change cost ~10 ms per frame for 1200 clipped symbol ops at 2880×1620. */
+  private stencilBox: Box | undefined;
+  /** The last clip asked about by `clipShown`, and the answer, under the current `post`. */
+  private shownClip: ClipNode | undefined;
+  private shownClipVisible = false;
   private post: Mat = IDENTITY;
   /** Batch breaks per path list (see fills and strokes). */
   private fillRuns = new WeakMap<readonly RecordedPath[], Uint8Array>();
   private strokeRuns = new WeakMap<readonly RecordedPath[], Uint8Array>();
+  /** Union of the path bounds of an op (path coordinates): a whole-world list skips its off-target ops at once. */
+  private opBounds = new WeakMap<readonly RecordedPath[], Box>();
 
   constructor(
     protected gl: WebGL2RenderingContext,
@@ -221,14 +235,14 @@ export abstract class ListReplayer {
       gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.KEEP, gl.DECR_WRAP);
     }
   }
-  private fan(entry: GeometryData, m: Mat): void {
-    const slice = this.resources.fanOf(entry);
+  private fan(entry: GeometryData, m: Mat, rule: FillRule): void {
+    const slice = this.resources.fanOf(entry, rule);
     if (!slice) return;
     this.fanSlice(slice, m, slice.floats);
   }
-  private fanSlice(slice: Slice, m: Mat, floats: number): void {
+  private fanSlice(slice: Slice, m: Mat, floats: number, kind: 'fan' | 'solid' = 'fan'): void {
     const gl = this.gl,
-      p = this.program('fan');
+      p = this.program(kind);
     this.matrices(p, m);
     gl.bindBuffer(gl.ARRAY_BUFFER, slice.page.buffer);
     gl.enableVertexAttribArray(0);
@@ -241,7 +255,7 @@ export abstract class ListReplayer {
     gl.drawArrays(gl.TRIANGLES, 0, floats / 2);
     this.stats.drawCalls++;
     this.stats.triangles += floats / 6;
-    this.tally.fan += floats / 6;
+    this.tally[kind] += floats / 6;
   }
   private clip(node: ClipNode | null): void {
     if (node === this.currentClip) return;
@@ -250,19 +264,27 @@ export abstract class ListReplayer {
     this.stats.clips++;
     // A clip pushed on the current one (save, clip) intersects in place; anything else rebuilds from the root.
     if (node && this.currentClip !== undefined && node.parent === this.currentClip) chain.push(node);
-    else {
+    else if (!node) {
       gl.stencilMask(0xff);
       gl.clearStencil(0x80);
       gl.clear(gl.STENCIL_BUFFER_BIT);
-      this.clipBox = this.viewport;
-      for (let n = node; n; n = n.parent) chain.push(n);
+      this.clipBox = this.stencilBox = this.viewport;
+    } else {
+      for (let n: ClipNode | null = node; n; n = n.parent) chain.push(n);
       chain.reverse();
+      // Bit 7 (inside) only within the outermost path's box: zero what the previous clip left, then mark that box.
+      const root = chain[0],
+        first = intersect(transformedBox(root.path.bounds(), compose(this.post, root.transform), 1), this.viewport);
+      const left = this.stencilBox ?? this.viewport;
+      if (!(left[0] >= first[0] && left[1] >= first[1] && left[2] <= first[2] && left[3] <= first[3])) this.stencilFill(left, 0);
+      this.stencilFill(first, 0x80);
+      this.clipBox = this.stencilBox = first;
     }
     for (const n of chain) {
       const m = compose(this.post, n.transform),
         pathBox = intersect(transformedBox(n.path.bounds(), m, 1), this.viewport);
       this.windingState(n.rule);
-      this.fan(this.resources.geometry(n.path, m, n.transform), m);
+      this.fan(this.resources.geometry(n.path, m, n.transform), m, n.rule);
       const p = this.program('clear');
       // Compare against the old clip and zero winding; REPLACE uses the same reference 0x80,
       // so ZERO (equivalent to REPLACE ref 0) clears just bit 7 on matching samples. Bit 7 is only set inside clipBox.
@@ -276,6 +298,31 @@ export abstract class ListReplayer {
     }
     gl.colorMask(true, true, true, true);
     this.currentClip = node;
+  }
+  /** Sets every stencil sample of `box` (within the scissor in force) to `value`. */
+  private stencilFill(box: Box, value: number): void {
+    const gl = this.gl;
+    gl.stencilMask(0xff);
+    if (box[0] <= 0 && box[1] <= 0 && box[2] >= this.width && box[3] >= this.height) {
+      gl.clearStencil(value);
+      gl.clear(gl.STENCIL_BUFFER_BIT);
+      gl.clearStencil(0x80);
+      return;
+    }
+    const p = this.program('clear');
+    gl.colorMask(false, false, false, false);
+    gl.stencilFunc(gl.ALWAYS, value, 0xff);
+    gl.stencilOp(gl.REPLACE, gl.REPLACE, gl.REPLACE);
+    this.quad(box, p);
+    gl.colorMask(true, true, true, true);
+  }
+  /** False when the clip leaves nothing of the target: its ops draw nothing, and need no stencil. */
+  private clipShown(node: ClipNode): boolean {
+    if (node === this.shownClip) return this.shownClipVisible;
+    let box = this.viewport;
+    for (let n: ClipNode | null = node; n && box[2] > box[0] && box[3] > box[1]; n = n.parent) box = intersect(box, transformedBox(n.path.bounds(), compose(this.post, n.transform), 1));
+    this.shownClip = node;
+    return (this.shownClipVisible = box[2] > box[0] && box[3] > box[1]);
   }
   private blend(composite: Composite, pass = 0): void {
     const gl = this.gl;
@@ -318,60 +365,128 @@ export abstract class ListReplayer {
       this.reset(box);
     }
   }
+  /** Plain triangles of solid fills (resources fillMesh): painted in place inside the clip, no winding, no cover.
+   * Triangles of one path never overlap and paths stay in order, so source-over and destination-out match Canvas fills
+   * path after path; the two multiply passes see each sample once because a run holds no overlapping paths. */
+  private solid(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite): void {
+    const gl = this.gl,
+      p = this.program('solid');
+    this.matrices(p, m);
+    this.paint(p, paint, alpha, m);
+    gl.colorMask(true, true, true, true);
+    gl.stencilMask(0);
+    gl.stencilFunc(gl.EQUAL, 0x80, 0x80);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    for (let pass = 0; pass < (composite === 'multiply' ? 2 : 1); pass++) {
+      this.blend(composite, pass);
+      this.slices(slices, m, 'solid');
+    }
+  }
+  /** The cover of a stencil run drawn with its own winding triangles (source-over and destination-out only). */
+  private coverTriangles(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, rule: FillRule): void {
+    const gl = this.gl,
+      p = this.program('solid');
+    this.matrices(p, m);
+    this.paint(p, paint, alpha, m);
+    gl.colorMask(true, true, true, true);
+    gl.stencilFunc(gl.LESS, 0x80, rule === 'evenodd' ? 0x81 : 0xff);
+    gl.stencilMask(0x7f);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+    this.blend(composite);
+    this.slices(slices, m, 'solid');
+  }
+  /** One draw per run of contiguous arena slices. */
+  private slices(slices: readonly Slice[], m: Mat, kind: 'fan' | 'solid'): void {
+    let first: Slice | null = null,
+      floats = 0;
+    for (const slice of slices) {
+      if (first && (first.page !== slice.page || first.offset + floats * 4 !== slice.offset)) {
+        this.fanSlice(first, m, floats, kind);
+        first = null;
+        floats = 0;
+      }
+      first ??= slice;
+      floats += slice.floats;
+    }
+    if (first) this.fanSlice(first, m, floats, kind);
+  }
+  /** False when no path of the op reaches the clip box (padded by `pad` device pixels). */
+  private reaches(paths: readonly RecordedPath[], m: Mat, pad: number): boolean {
+    let bounds = this.opBounds.get(paths);
+    if (!bounds) {
+      bounds = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const path of paths) bounds = union(bounds, path.bounds());
+      this.opBounds.set(paths, bounds);
+    }
+    return bounds[2] >= bounds[0] && overlaps(transformedBox(bounds, m, pad), this.clipBox);
+  }
   private fills(paths: readonly RecordedPath[], rule: FillRule, m: Mat, paint: Paint, alpha: number, composite: Composite, recorded: Mat): void {
-    const pinned = this.resources.pinned;
-    let run: RecordedPath[] = [],
+    // Run breaks of every path are known after the first replay: an off-target op is then skipped whole.
+    if (composite !== 'destination-in' && this.fillRuns.has(paths) && !this.reaches(paths, m, 1)) return;
+    const pinned = this.resources.pinned,
+      held: GeometryData[] = [];
+    // destination-in clears the clip outside its source: it keeps the stencil cover (`cover`).
+    const direct = composite !== 'destination-in';
+    let pending: Slice[] = [],
+      count = 0,
+      solidRun = false,
+      compactRun = true,
       boxes: Box[] = [],
       box: Box = [Infinity, Infinity, -Infinity, -Infinity];
     const flush = (): void => {
-      if (!run.length) return;
-      this.windingState(rule);
-      let first: Slice | null = null,
-        floats = 0;
-      const held: GeometryData[] = [];
-      const draw = (): void => {
-        if (first) this.fanSlice(first, m, floats);
-        for (const entry of held) pinned.delete(entry);
-        held.length = 0;
-        first = null;
-        floats = 0;
-      };
-      try {
-        for (const path of run) {
-          const entry = this.resources.geometry(path, m, recorded),
-            slice = this.resources.fanOf(entry);
-          if (!slice) continue;
-          if (first && (first.page !== slice.page || first.offset + floats * 4 !== slice.offset)) draw();
-          pinned.add(entry);
-          held.push(entry);
-          first ??= slice;
-          floats += slice.floats;
-          if (floats * 4 >= 4 * 1024 * 1024) draw();
+      if (count) {
+        if (solidRun) this.solid(pending, m, paint, alpha, composite);
+        else {
+          this.windingState(rule);
+          this.slices(pending, m, 'fan');
+          // Winding triangles inside their rings cover less than the bounding box (a river network's box is the whole
+          // view): the first fragment of a sample paints it and zeroes its winding, so overlaps paint once. Multiply
+          // paints twice per sample and destination-in clears outside: they keep the box.
+          if (compactRun && (composite === 'source-over' || composite === 'destination-out')) this.coverTriangles(pending, m, paint, alpha, composite, rule);
+          else this.cover(box, m, paint, alpha, composite, rule);
         }
-        draw();
-      } finally {
-        for (const entry of held) pinned.delete(entry);
       }
-      this.cover(box, m, paint, alpha, composite, rule);
-      run = [];
-      boxes = [];
+      for (const entry of held) pinned.delete(entry);
+      held.length = 0;
+      pending = [];
+      count = 0;
+      compactRun = true;
       box = [Infinity, Infinity, -Infinity, -Infinity];
     };
-    // Run breaks depend only on which bounds overlap, invariant under the view (scale and translation): computed once per op.
+    // Run breaks depend only on which bounds overlap, invariant under the view (scale and translation): computed once per
+    // op. A stencil run holds no overlapping paths (one winding per sample); solid runs also flush where the kind changes.
     const known = this.fillRuns.get(paths),
       breaks = known ?? new Uint8Array(paths.length);
-    for (let i = 0; i < paths.length; i++) {
-      const b = transformedBox(paths[i].bounds(), m, 1);
-      // destination-in affects the whole clip per path, even for disjoint or empty paths.
-      if (!known && run.length && (composite === 'destination-in' || boxes.some(other => overlaps(other, b)))) breaks[i] = 1;
-      if (breaks[i]) flush();
-      if (known && composite !== 'destination-in' && !overlaps(b, this.clipBox)) continue;
-      run.push(paths[i]);
-      if (!known) boxes.push(b);
-      box = union(box, b);
+    try {
+      for (let i = 0; i < paths.length; i++) {
+        const b = transformedBox(paths[i].bounds(), m, 1);
+        // destination-in affects the whole clip per path, even for disjoint or empty paths.
+        if (!known && boxes.length && (composite === 'destination-in' || boxes.some(other => overlaps(other, b)))) breaks[i] = 1;
+        if (breaks[i]) {
+          flush();
+          boxes = [];
+        }
+        if (!known) boxes.push(b);
+        if (known && direct && !overlaps(b, this.clipBox)) continue;
+        const entry = this.resources.geometry(paths[i], m, recorded),
+          slice = this.resources.fanOf(entry, rule),
+          solid = direct && slice !== null && entry.solid !== undefined;
+        if (!slice && direct) continue;
+        if (count && solid !== solidRun) flush();
+        solidRun = solid;
+        count++;
+        box = union(box, b);
+        if (!slice) continue;
+        if (!entry.compact) compactRun = false;
+        pinned.add(entry);
+        held.push(entry);
+        pending.push(slice);
+      }
+      if (!known) this.fillRuns.set(paths, breaks);
+      flush();
+    } finally {
+      for (const entry of held) pinned.delete(entry);
     }
-    if (!known) this.fillRuns.set(paths, breaks);
-    flush();
   }
   private strokeInstances(meshes: readonly StrokeSlices[], op: StrokeOp, m: Mat, alpha: number, deviceWidth: number, pad: number, hair: boolean): void {
     const gl = this.gl,
@@ -469,6 +584,7 @@ export abstract class ListReplayer {
     };
     const known = direct || op.sharedCoverage ? undefined : this.strokeRuns.get(op.paths),
       breaks = direct || op.sharedCoverage || known ? undefined : new Uint8Array(op.paths.length);
+    if (!breaks && op.composite !== 'destination-in' && !this.reaches(op.paths, m, pad)) return;
     const key = `${op.cap}/${op.join}`;
     let index = 0;
     try {
@@ -610,12 +726,17 @@ export abstract class ListReplayer {
   protected replayList(list: DisplayList, post: Mat, continuing = false, dpr = 1): void {
     // Each part starts from the full clip (the stencil clear of the first clip change respects the scissor).
     this.post = post;
+    this.shownClip = undefined;
     if (!continuing) {
       this.currentClip = undefined;
+      this.stencilBox = undefined;
       this.clipBox = this.viewport;
     }
     this.stats.ops += list.ops.length;
     for (const op of list.ops) {
+      // Canvas clips every composite, destination-in included: under an off-target clip an op changes nothing.
+      if (op.clip && !this.clipShown(op.clip)) continue;
+      replayOpProbe.begin?.(op);
       this.clip(op.clip);
       if (op.type === 'sprites') this.sprites(op);
       else {
@@ -624,6 +745,7 @@ export abstract class ListReplayer {
         else if (op.type === 'fill') this.fills(op.paths, op.rule, m, op.paint, op.alpha, op.composite, op.transform);
         else this.strokes(op, m, dpr);
       }
+      replayOpProbe.end?.();
     }
   }
 }

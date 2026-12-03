@@ -11,7 +11,7 @@ uniform vec3 uWaterLookIceLine;
 
 // WaterRamp::sample over the map width.
 vec3 waterLookRamp(float distance) {
-  float position = max(distance, 0.0) / max(uWaterMap.x * uWaterLookRiver.w, 1e-30);
+  float position = max(distance, 0.0) / max(uWaterMapWidth * uWaterLookRiver.w, 1e-30);
   for (int i = 1; i < 8 + uLoopZero; i++) {
     if (i >= uWaterLookStops) break;
     vec4 a = uWaterLookRamp[i - 1], b = uWaterLookRamp[i];

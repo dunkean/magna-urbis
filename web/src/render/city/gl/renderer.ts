@@ -80,7 +80,9 @@ export function createCityGlRendererOn(gl: WebGL2RenderingContext, create: Pick<
 function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | OffscreenCanvas | undefined, create: CityGlCreateOptions, deferUpload: boolean): CityGlSharedRenderer {
   let fillP: Program, strokeP: Program, discP: Program, pavedP: Program, tfillP: Program, texturedP: Program, waterP: Program;
   let streetBeds = new StreetBeds(gl);
-  let diagnostics = new TownDiagnostics(gl);
+  let diagnostics = new TownDiagnostics(gl),
+    drapeDiagnostics = new TownDiagnostics(gl);
+  const diagnosticsOf = (o: CityGlDrawOptions): TownDiagnostics => (o.drapeTile ? drapeDiagnostics : diagnostics);
   const streetLook = (o: CityGlDrawOptions) => (o.layers?.streets !== false && o.palette !== 'painted-map' ? o.live : undefined);
   let water: { source: Float32Array; vbo: WebGLBuffer; vao: WebGLVertexArrayObject; count: number } | undefined,
     streetCrossings = 0;
@@ -88,7 +90,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
   let albedoTex: WebGLTexture | undefined,
     albedoLoading = false,
     albedoFailed = false,
-    planMatKey = '',
+    planMaterialsReady = false,
     streetMatKey = '',
     builtMatKey = '';
   // The fills as spatial pages (pages.ts): an edit packs, triangulates, colours and uploads only the pages it changed.
@@ -348,7 +350,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       }
     }
     uploadedWalls = wallData;
-    styleKey = selectionKey = planMatKey = '';
+    styleKey = selectionKey = '';
+    planMaterialsReady = false;
     selection?.dispose();
     selection = undefined;
     return performance.now() - t;
@@ -594,10 +597,10 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     if (!deferUpload && o.textured) requestAlbedo();
     const textured = !!o.textured && !!albedoTex;
     if (textured) {
-      const pk = `${styleKey}|${o.textured}`;
-      if (planMatKey !== pk) {
-        for (const page of pl.pages) page.pack.materials(pk, page.geometry, (p, m) => planMaterialTable(p.plan, m));
-        planMatKey = pk;
+      // Plaza materials belong to the plan geometry, so the drape and camera use the same tables at any LOD.
+      if (!planMaterialsReady) {
+        for (const page of pl.pages) page.pack.materials('plan', page.geometry, (p, m) => planMaterialTable(p.plan, m));
+        planMaterialsReady = true;
       }
       if (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)) {
         if (streetMatKey !== 'on') streets.materials(streetMaterialTable(s));
@@ -698,12 +701,12 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod),
         st = stateOf(o, lod),
         buildings = st.style.buildingsVisible ? built : undefined;
-      if (o.textured && albedoTex && (planMatKey !== `${st.key}|true` || (buildings && builtMatKey !== st.bKey) || (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
+      if (o.textured && albedoTex && (!planMaterialsReady || (buildings && builtMatKey !== st.bKey) || (streets && (streetMatKey !== 'on' || streetMaterialDirty.size)))) return 'material tables';
       if ((st.layers.roadSurface !== false) !== streetSurface) return 'street surface';
       if (st.key !== styleKey && !plan!.has(st.key)) return 'plan tables';
       if (outlinesNeeded(o, lod) && [plan, buildings].some(pages => pages?.pages.some(p => p.pack.mesh.lines.length && !p.pack.outlines))) return 'outline strokes';
-      if (!diagnostics.ready(scene!, diagnosticsFor(o, lod, st.layers))) return 'diagnostic geometry';
-      if (selectionOf(o) !== selectionKey) return 'selection outline';
+      if (!diagnosticsOf(o).ready(scene!, diagnosticsFor(o, lod, st.layers))) return 'diagnostic geometry';
+      if (!o.drapeTile && selectionOf(o) !== selectionKey) return 'selection outline';
       if (!streetBeds.ready(st.bedKey)) return 'road bed pigments';
       if (st.sKey !== streetKey || streetPaintDirty.size || wallKey !== st.wallPaintKey) return 'street tables';
       if (!wallGl.ready(lod, o.dugMoats, st.layers.enclosures)) return 'moat detail';
@@ -745,8 +748,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       runSteps(streetBeds.prepare(streetLook(o)));
       const lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod);
       const style = styleFrame(o, lod);
-      runSteps(diagnostics.prepare(scene!, origin, diagnosticsFor(o, lod, style.layers)));
-      prepareSelection(o);
+      runSteps(diagnosticsOf(o).prepare(scene!, origin, diagnosticsFor(o, lod, style.layers)));
+      if (!o.drapeTile) prepareSelection(o);
       gl.bindVertexArray(null);
     },
     *prepareSteps(o) {
@@ -777,7 +780,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       let nextDiagnostics: TownDiagnostics | undefined, nextBeds: StreetBeds | undefined;
       try {
         const key = diagnosticsFor(o, lod, st.layers);
-        if (!diagnostics.ready(s, key)) {
+        if (!diagnosticsOf(o).ready(s, key)) {
           nextDiagnostics = new TownDiagnostics(gl);
           yield* nextDiagnostics.prepare(s, origin, key);
         }
@@ -790,8 +793,9 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         yield* prepareStreets(s, st, o);
         if (scene !== s) return;
         if (nextDiagnostics) {
-          diagnostics.dispose();
-          diagnostics = nextDiagnostics;
+          diagnosticsOf(o).dispose();
+          if (o.drapeTile) drapeDiagnostics = nextDiagnostics;
+          else diagnostics = nextDiagnostics;
           nextDiagnostics = undefined;
         }
         if (nextBeds?.ready(st.bedKey)) {
@@ -799,7 +803,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
           streetBeds = nextBeds;
           nextBeds = undefined;
         }
-        prepareSelection(o);
+        if (!o.drapeTile) prepareSelection(o);
         styleFrame(o, lod);
         gl.bindVertexArray(null);
       } finally {
@@ -1022,12 +1026,12 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     draw(o) {
       const start = performance.now(),
         lod = o.lod ?? selectCityLod(o.metresPerPixel, lastLod);
-      if (!o.overviewTile) lastLod = lod;
+      if (!o.overviewTile && !o.drapeTile) lastLod = lod;
       const frame: CityGlFrame = { lod, drawCalls: 0, instances: 0, triangles: 0, cpuMs: 0 };
       if (renderer.ready && scene && plan) {
         const style = styleFrame(o, lod);
-        if (!deferUpload) prepareSelection(o);
-        const diagnostic = diagnosticsFor(o, lod, style.layers) ? diagnostics : undefined;
+        if (!deferUpload && !o.drapeTile) prepareSelection(o);
+        const diagnostic = diagnosticsFor(o, lod, style.layers) ? diagnosticsOf(o) : undefined;
         drawTownFrame(
           {
             gl,
@@ -1042,7 +1046,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
             built,
             streets,
             walls,
-            selection,
+            selection: o.drapeTile ? undefined : selection,
             yards,
             towers,
             water,
@@ -1065,7 +1069,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         );
       }
       frame.cpuMs = performance.now() - start;
-      if (!o.waterwaysOnly && !o.overviewTile) lastFrame = frame;
+      if (!o.waterwaysOnly && !o.overviewTile && !o.drapeTile) lastFrame = frame;
       return frame;
     },
     pick(point, o) {
@@ -1094,7 +1098,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         streets: streetData?.count ?? 0,
         walls: wallData?.count ?? 0,
         towers: towers?.count ?? 0,
-        gpuBytes: streetBeds.bytes + diagnostics.bytes + (buildingMarks?.pack.bytes ?? 0) + (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
+        gpuBytes:
+          streetBeds.bytes + diagnostics.bytes + drapeDiagnostics.bytes + (buildingMarks?.pack.bytes ?? 0) + (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
         build: buildStats,
         buildingsBuild: buildingStats,
         frame: lastFrame,
@@ -1130,6 +1135,7 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
       abortPacking(true);
       streetBeds.dispose();
       diagnostics.dispose();
+      drapeDiagnostics.dispose();
       buildingMarks?.pack.dispose();
       buildingMarks = markStrokes = undefined;
       if (yards) {

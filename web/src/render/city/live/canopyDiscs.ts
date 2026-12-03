@@ -216,16 +216,19 @@ export class CanopyDiscs {
     gl.uniform1i(d.u.uSprites, 0);
     gl.enable(gl.STENCIL_TEST);
     gl.stencilMask(0xff);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+    // One stencil clear for every pass: pass k paints samples below k and raises them to k, so each pass still
+    // covers a sample once (rising reference instead of a full-target clear per pass).
+    gl.clearStencil(0);
+    gl.clear(gl.STENCIL_BUFFER_BIT);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    let rank = 0;
     for (const pass of canopyPasses(palette, mpp)) {
       if (sprites && pass.discs !== 'shade') continue;
       const p = sets[pass.discs],
         c = premul(pass.color, pass.alpha);
       if (night && pass.discs !== 'shade') for (let i = 0; i < 3; i++) c[i] *= 0.43;
       if (!p.count || !(c[3] > 0)) continue;
-      gl.clearStencil(0);
-      gl.clear(gl.STENCIL_BUFFER_BIT);
-      gl.stencilFunc(gl.EQUAL, 0, 0xff);
+      gl.stencilFunc(gl.GREATER, ++rank, 0xff);
       gl.uniform4f(d.u.uColor, c[0], c[1], c[2], c[3]);
       gl.uniform1f(d.u.uGrow, pass.growPx * mpp);
       gl.bindVertexArray(p.vao);

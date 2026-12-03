@@ -147,11 +147,22 @@ describe('ground assembler', () => {
     expect(slots.get('uD')?.format).toBe('rg32ui');
   });
 
-  it('reduces plain Physical from 28 named targets to 13 storage slots', () => {
+  it('reduces plain Physical from 30 named targets to 13 storage slots', () => {
     const family = GROUND_FAMILIES.find(family => family.name === 'physical')!;
     const slots = [...scratchSlots(assembleFamily(family)).values()];
-    expect(slots).toHaveLength(28);
+    expect(slots).toHaveLength(30);
     expect(new Set(slots.map(({ format, index }) => `${format}:${index}`)).size).toBe(13);
+  });
+
+  it('passes natural channels through crown-aware fresh water in the material families', () => {
+    for (const family of GROUND_FAMILIES.filter(family => ['physical', 'physical-looks', 'painted-map', 'cavern'].includes(family.name))) {
+      const passes = assembleFamily(family),
+        channel = passes.find(pass => pass.pass === 'water-river')!,
+        fresh = passes.find(pass => pass.pass === 'water-fresh')!;
+      expect(channel.index).toBeLessThan(fresh.index);
+      expect(fresh.samplers).toEqual(expect.arrayContaining(['uRiver0', 'uRiver1']));
+      expect(fresh.source).toContain('waterChannel(ch, site, wet, waterCrown(site), coarse)');
+    }
   });
 
   it('splits inputs.glsl into named sections', () => {

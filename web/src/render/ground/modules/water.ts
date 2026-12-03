@@ -1,8 +1,8 @@
 /**
- * Ground water owns lake and sea material, including ice, coast surf and estuaries. The retained water layer owns
- * river surfaces so a camera move does not wait for a tile to paint the channel.
+ * The material owns natural rivers, lakes and sea. The channel feeds fresh water so the land's crown coverage
+ * can mask the water and its banks.
  * Families choose which water passes they use. Plain Physical omits the authored look stage. Physical Looks and Painted can
- * read authored look words, while Cavern composes its own water from the fresh and ice passes. Map-wide Rust
+ * read authored look words, while Cavern composes its own water from the channel, fresh and ice passes. Map-wide Rust
  * preparation remains the parity reference for these uniforms.
  */
 import { words, type GroundPass } from '../assemble';
@@ -14,6 +14,8 @@ import composePass from './waterCompose.pass.glsl?raw';
 import freshGlsl from './waterFresh.glsl?raw';
 import freshPass from './waterFresh.pass.glsl?raw';
 import icePass from './waterIce.pass.glsl?raw';
+import riverPass from './waterRiver.pass.glsl?raw';
+import riverStateGlsl from './waterRiverState.glsl?raw';
 import siteGlsl from './waterSite.glsl?raw';
 import surfGlsl from './waterSurf.glsl?raw';
 import surfPass from './waterSurf.pass.glsl?raw';
@@ -57,8 +59,6 @@ export function waterWinter(ctx: GroundBakeContext) {
   return { warmest, coldest, rainfall, phase, thaw: water.thaw, seaIce: water.seaIce ?? -1, coastSnow };
 }
 
-const DRY_BED_ZONES = new Set(['mediterranean', 'steppe', 'desert', 'savanna']);
-
 /** Every water uniform: the map-wide constants of WaterMaterial, Winter and Coast. */
 export const waterBase: GroundModule = {
   name: 'waterBase',
@@ -76,7 +76,6 @@ export const waterBase: GroundModule = {
     const hash = forestHash(7, 3, 1, (seed + 771) >>> 0);
     const turn = 0.6 * ((hash & 1023) / 1023 - 0.5);
     const strength = coastal && seaInMaterial && water.waves > 0 ? Math.min(2, Math.max(0, water.waves)) : 0;
-    const zone = recipe.terrain?.kind === 'surface' ? recipe.terrain.zone : undefined;
     return {
       uWaterSwitch: [+water.visible, +coastal, +seaInMaterial, +water.riverMouths],
       uWaterLakes: [+(water.lakes && !!source.lakeCoverage), +(water.lakes && !!source.lake), +water.proceduralLakeShore, water.lakeDrawdown],
@@ -84,7 +83,7 @@ export const waterBase: GroundModule = {
       uWaterReach: water.reach,
       uWaterBed: water.bed,
       uWaterCoast: [Math.cos(turn), Math.sin(turn), 95 + (60 * ((hash >>> 10) & 255)) / 255, strength],
-      uWaterMap: [source.height.width, +(!!zone && DRY_BED_ZONES.has(zone))],
+      uWaterMapWidth: source.height.width,
       uWaterClimate: [w.warmest, w.coldest, w.rainfall, w.phase],
       uWaterIce: [w.thaw, w.seaIce, w.coastSnow, 0],
       uWaterSeed: [seed & 0xffff, seed >>> 16],
@@ -96,7 +95,8 @@ const none = () => ({});
 
 /** Packing of the material and the LandSite fields water reads; the land-cover pass writes it (waterSitePack). */
 export const waterSite: GroundModule = { name: 'waterSite', glsl: siteGlsl, requires: ['land'], inputs: [], uniforms: none };
-export const waterFresh: GroundModule = { name: 'waterFresh', glsl: freshGlsl, requires: ['waterBase', 'waterSite', 'riverMouth', 'waterLook'], inputs: ['lake', 'lakeCoverage'], uniforms: none };
+export const riverState: GroundModule = { name: 'riverState', glsl: riverStateGlsl, requires: [], inputs: [], uniforms: none };
+export const waterFresh: GroundModule = { name: 'waterFresh', glsl: freshGlsl, requires: ['waterBase', 'waterSite', 'riverState', 'riverMouth', 'waterLook'], inputs: ['lake', 'lakeCoverage'], uniforms: none };
 export const waterWinterModule: GroundModule = { name: 'waterWinter', glsl: winterGlsl, requires: ['waterBase', 'waterSite'], inputs: [], uniforms: none };
 export const waterSurf: GroundModule = { name: 'waterSurf', glsl: surfGlsl, requires: ['waterBase', 'waterSite', 'riverMouth'], inputs: ['coast'], uniforms: none };
 export const waterCompose: GroundModule = { name: 'waterCompose', glsl: composeGlsl, requires: ['waterBase', 'waterSite'], inputs: [], uniforms: none };
@@ -120,7 +120,8 @@ export function waterPasses({ look }: { look: 'none' | 'read' }): GroundPass[] {
   const lookModule = look === 'read' ? 'waterLookRead' : 'waterLookNone';
   const lookReads = look === 'read' ? ['look0', 'look1'] : [];
   const passes: GroundPass[] = [
-    { name: 'water-fresh', kind: 'tile', modules: ['waterFresh'], main: freshPass, reads: ['water0', 'water1'], outputs: words('fresh', 3) },
+    { name: 'water-river', kind: 'tile', modules: ['riverChannel'], main: riverPass, outputs: words('river', 2) },
+    { name: 'water-fresh', kind: 'tile', modules: ['waterFresh'], main: freshPass, reads: ['water0', 'water1', 'river0', 'river1'], outputs: words('fresh', 3) },
     { name: 'water-ice', kind: 'tile', modules: [lookModule, 'waterWinter'], main: icePass, reads: [...SITE_FRESH, ...lookReads], outputs: words('ice', 1) },
     { name: 'water-surf', kind: 'tile', modules: ['waterSurf'], main: surfPass, reads: [...SITE_FRESH, 'ice0'], outputs: words('surf', 1) },
     { name: 'water-compose', kind: 'tile', modules: [lookModule, 'waterCompose', 'physicalLookDiagnostic'], main: composePass, reads: [...SITE_FRESH, 'ice0', 'surf0', ...lookReads] },
@@ -136,5 +137,5 @@ export function waterPasses({ look }: { look: 'none' | 'read' }): GroundPass[] {
     // Without an authored look (invisible water drops it) water-ice and water-compose never read the look words.
     skip: context => context.recipe.kind !== 'physical' || !context.recipe.water.visible || !(context.recipe.water.look?.kind === 'multiscale' || context.recipe.water.look?.kind === 'painted'),
   };
-  return [passes[0], waterLook, ...passes.slice(1)];
+  return [...passes.slice(0, 2), waterLook, ...passes.slice(2)];
 }

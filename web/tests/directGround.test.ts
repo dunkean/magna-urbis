@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createDirectGroundLayer, directPaperContext, directPaperProgram } from '../src/render/live/directGround';
+import { exposedRects, toroidalPieces } from '../src/render/live/directCache';
 import type { LiveFrame } from '../src/render/live/contract';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
 
@@ -79,5 +80,31 @@ describe('direct to baked hand-over', () => {
     layer.work!(8, frame);
     expect(baked.work).toHaveBeenCalledTimes(1);
     expect(baked.work.mock.calls[0][1]).toBeUndefined();
+  });
+});
+
+describe('direct paper cache cells', () => {
+  it('renders only the cells a pan exposes', () => {
+    expect(exposedRects(undefined, [0, 0, 10, 10])).toEqual([[0, 0, 10, 10]]);
+    expect(exposedRects([0, 0, 10, 10], [0, 0, 10, 10])).toEqual([]);
+    // East by 3, south by 2: a band below and a strip on the east side.
+    expect(exposedRects([0, 0, 10, 10], [3, 2, 13, 12])).toEqual([
+      [3, 10, 13, 12],
+      [10, 2, 13, 10],
+    ]);
+    // Disjoint: everything.
+    expect(exposedRects([0, 0, 10, 10], [20, 0, 30, 10])).toEqual([[20, 0, 30, 10]]);
+    const area = (rects: readonly (readonly number[])[]) => rects.reduce((sum, [x0, y0, x1, y1]) => sum + (x1 - x0) * (y1 - y0), 0);
+    expect(area(exposedRects([2, 2, 8, 8], [0, 0, 10, 10]))).toBe(100 - 36);
+  });
+
+  it('splits a cell rectangle at the texture wrap', () => {
+    expect(toroidalPieces([3, 4, 7, 6], 10, 10)).toEqual([[3, 4, 3, 4, 4, 2]]);
+    expect(toroidalPieces([8, -1, 12, 2], 10, 10)).toEqual([
+      [8, -1, 8, 9, 2, 1],
+      [8, 0, 8, 0, 2, 2],
+      [10, -1, 0, 9, 2, 1],
+      [10, 0, 0, 0, 2, 2],
+    ]);
   });
 });

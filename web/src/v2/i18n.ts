@@ -136,11 +136,20 @@ export function setHTML(element: Element, source: string): void {
 export function insertHTML(element: Element, position: InsertPosition, source: string): void {
   element.insertAdjacentHTML(position, localeHTML(source));
 }
+/** Writes an element's text through its single text node when it has one. Replacing the children (`textContent`) is a
+ * child-list change, which the page's `:has()` rules answer with a style recalculation of the whole page (about 2 ms);
+ * a text node's data change restyles nothing. */
+export function writeText(element: Element, text: string): void {
+  const node = element.firstChild;
+  if (node && node === element.lastChild && node.nodeType === Node.TEXT_NODE) {
+    if ((node as Text).data !== text) (node as Text).data = text;
+  } else element.textContent = text;
+}
 export function setText(element: Element, source: string): void {
   dynamicBindings.delete(element);
-  element.removeAttribute('data-l10n-keep');
-  element.setAttribute('data-i18n', source);
-  element.textContent = translate(source);
+  if (element.hasAttribute('data-l10n-keep')) element.removeAttribute('data-l10n-keep');
+  if (element.getAttribute('data-i18n') !== source) element.setAttribute('data-i18n', source);
+  writeText(element, translate(source));
 }
 export function setUserText(element: Element, value: string | undefined, fallback: string): void {
   dynamicBindings.delete(element);

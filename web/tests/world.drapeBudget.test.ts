@@ -165,6 +165,40 @@ function settleDrape(drape: MapDrape, scene: ReturnType<typeof requests>, paint 
 }
 
 describe('resident map drape', () => {
+  it('prepares only coarse coverage overhead and keeps it available on the first tilted frame', () => {
+    const { gl } = drapeGl();
+    const invalidate = vi.fn();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate });
+    const { frame } = requests(center, 1600, 1000, 1, 'full');
+    const overhead = { ...frame, camera: { tilted: false, pitch: 0 }, view: { cx: MAP * 0.75, cy: MAP * 0.75 } };
+    const painted: number[][] = [];
+    let prepared = false;
+    const paint: DrapeSource = {
+      ...source,
+      ready: () => prepared,
+      prepare: () => (prepared = true),
+      paint: ({ rect }) => {
+        painted.push([rect.minX, rect.minY, rect.maxX - rect.minX]);
+      },
+    };
+    expect(drape.work(100, { ...overhead, moving: true }, [paint])).toBe(false);
+    expect(drape.stats.baked).toBe(0);
+    for (let i = 0; i < 5; i++) expect(drape.work(100, overhead, [paint])).toBe(i < 4);
+    expect(painted).toHaveLength(5);
+    expect(painted.slice(0, 2)).toEqual([
+      [0, 0, MAP],
+      [MAP / 2, MAP / 2, MAP / 2],
+    ]);
+    expect(drape.stats.bytes).toBe(6 * MiB);
+    expect(invalidate).not.toHaveBeenCalled();
+
+    drape.tiles.begin();
+    expect(drape.tiles.resolve(6, 32, 12, 6, 0, out)).toBe(true);
+    drape.work(100, { ...frame, moving: true }, [paint]);
+    expect(drape.stats.baked).toBe(5);
+    drape.dispose();
+  });
+
   it('keeps painted tiles across DPR and quality changes and equivalent source replacement', () => {
     const { gl } = drapeGl();
     const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {} });

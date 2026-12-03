@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PALETTES } from '../src/render/styles';
 import { TERRAIN_STYLE_LIST, terrainStyle, waterShoreColor } from '../src/render/terrainStyle';
 import { waterSampler } from '../src/render/waterStyle';
@@ -8,6 +8,18 @@ import { diagnosticDefinition, diagnosticAvailable } from '../src/render/display
 import { decorWaterSvg } from '../src/ui/decorWater';
 import { cropTerrain, terrainFromDecor } from '../src/render/decorTerrainTransfer';
 import type { Decor } from '../src/ui/decor';
+import { defaultSettings } from '../src/v2/settings';
+import { displayTerrainSettings } from '../src/v2/displayBiome';
+import { GroundProducts } from '../src/v2/display/groundProducts';
+import { materialConfiguration, materialTerrainSource } from '../src/v2/display/materialInputs';
+import { WaterProducts } from '../src/v2/display/waterProducts';
+import type { MapState } from '../src/v2/display/mapState';
+import { compileWaterInk } from '../src/render/live/waterInk';
+import { resolveStyle } from '../src/render/style/resolve';
+import { presetComposition } from '../src/render/composition';
+import { fakeWorld } from '../scripts/fakeworld';
+
+vi.mock('../src/render/live/waterInk', () => ({ compileWaterInk: vi.fn(async () => undefined) }));
 
 function fixture(): Decor {
   const n = 8,
@@ -109,6 +121,42 @@ describe('shared water appearance and display semantics', () => {
     expect(decorWaterSvg(second, 'atlas')).toContain('viewBox="200 200 400 400"');
     expect(terrainFromDecor(second).waterSurface).toMatchObject({ width: 800, referenceWidth: 800, x: -200, y: -200 });
     expect(decodeWaterField(original.meta.waterMaterial!.field).length).toBe(64);
+  });
+
+  it('hands retained decor rivers and lakes to natural material and keeps the ink for paper', async () => {
+    const decor = fixture(),
+      native = terrainFromDecor(decor),
+      settings = { ...defaultSettings(), extent: decor.raster.width },
+      world = fakeWorld({ mapSize: decor.raster.width, buildings: 0, streets: 0, landAreas: 0 });
+    Object.assign(world.terrain, { v2Decor: decor, water: decor.raster.water, height: { w: 8, h: 8, cell: 100, data: decor.raster.height } });
+    world.terrain.rivers = [
+      {
+        path: [
+          { x: 0, y: 400 },
+          { x: 201, y: 400 },
+        ],
+        width: [10, 14],
+      },
+    ];
+    const effective = displayTerrainSettings(settings, world.mapSize);
+    expect(materialTerrainSource(native, world.terrain).lake?.n).toBe(8);
+    for (const preset of ['satellite', 'satellite-2', 'painted-map', 'topographic'] as const) {
+      const resolved = resolveStyle({ style: 'parchment', composition: presetComposition(preset) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+      const map = { native, settings, world, resolved, exportLayers: {}, layers: () => resolved.ground.layers } as unknown as MapState;
+      const ground = new GroundProducts(map),
+        water = new WaterProducts(map, { ground });
+      await water.waterPass();
+      await water.refreshStaleVectors();
+      const svg = vi.mocked(compileWaterInk).mock.calls.at(-2)?.[0];
+      if (preset === 'topographic') {
+        expect(ground.ownsMaterialWater).toBe(false);
+        expect(svg).toContain('M0,400H200');
+      } else {
+        expect(ground.ownsMaterialWater).toBe(true);
+        expect(svg).toBe('');
+        expect(Array.from(materialConfiguration(native, effective, resolved, world, [], true, '')?.rivers ?? []).slice(0, 6)).toEqual([0, 400, 201, 400, 10, 14]);
+      }
+    }
   });
 
   it('classifies elevation as a replacement diagnostic and restricts computed overlays to their data source', () => {

@@ -35,6 +35,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   if (!raster) return undefined;
   let shown: Drawing | undefined,
     shownKey: string | undefined,
+    shownLight = false,
     shownContent = -1,
     pending: Generator<GeometryPreparationStep, Drawing | undefined> | undefined,
     pendingKey: string | undefined,
@@ -44,7 +45,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     beforeWork = 0,
     inkSubmitted = false;
   const drapeRevision = new RegionalRevision();
-  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, fanTriangles: 0, strokeTriangles: 0, spriteTriangles: 0, late: 0, lateTotal: 0, bytes: 0, pending: 0, recorded: 0, recordMs: 0 };
+  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, fanTriangles: 0, solidTriangles: 0, strokeTriangles: 0, spriteTriangles: 0, late: 0, lateTotal: 0, bytes: 0, pending: 0, recorded: 0, recordMs: 0 };
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
   const scissor: [number, number, number, number] = [0, 0, 0, 0];
   const parts: LivePart[] = [];
@@ -80,10 +81,10 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
 
   type InkFrame = Pick<LiveFrame, 'view' | 'quality' | 'worldToPixel' | 'target' | 'width' | 'height' | 'dpr'>;
   const resetStats = (): void => {
-    stats.drawCalls = stats.triangles = stats.ms = stats.clips = stats.ops = stats.fanTriangles = stats.strokeTriangles = stats.spriteTriangles = stats.late = 0;
+    stats.drawCalls = stats.triangles = stats.ms = stats.clips = stats.ops = stats.fanTriangles = stats.solidTriangles = stats.strokeTriangles = stats.spriteTriangles = stats.late = 0;
   };
   const addStats = (part: LiveLayerStats): void => {
-    for (const key of ['drawCalls', 'triangles', 'ms', 'clips', 'ops', 'fanTriangles', 'strokeTriangles', 'spriteTriangles', 'late']) stats[key] += part[key] ?? 0;
+    for (const key of ['drawCalls', 'triangles', 'ms', 'clips', 'ops', 'fanTriangles', 'solidTriangles', 'strokeTriangles', 'spriteTriangles', 'late']) stats[key] += part[key] ?? 0;
   };
   const draw = (frame: InkFrame): void => {
     const [sx, sy, tx, ty] = frame.worldToPixel;
@@ -102,9 +103,9 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       part.list = list;
       part.dpr = frame.dpr;
       raster.replayLive(parts, frame.target, frame.width, frame.height);
-      const { fan, stroke, sprite, late } = raster.liveTally();
+      const { fan, solid, stroke, sprite, late } = raster.liveTally();
       const { drawCalls, triangles, ms, ops, clips } = raster.lastStats();
-      addStats({ drawCalls, triangles, ms, ops, clips, fanTriangles: fan, strokeTriangles: stroke, spriteTriangles: sprite, late });
+      addStats({ drawCalls, triangles, ms, ops, clips, fanTriangles: fan, solidTriangles: solid, strokeTriangles: stroke, spriteTriangles: sprite, late });
     };
     if (host.ink?.visible()) {
       if (shown?.below) replay(shown.below);
@@ -142,7 +143,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       ready: () => {
         const error = failure();
         if (error) throw error;
-        return !host.active() || (!!shown && shownKey === host.key(false) && shownContent === host.contentRevision() && (!host.ink || host.ink.ready()));
+        return !host.active() || (!!shown && shownKey === host.key(shownLight) && shownContent === host.contentRevision() && (!host.ink || host.ink.ready()));
       },
       paint(tile) {
         if (!drawable()) return;
@@ -203,6 +204,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
           }
           const boxes = shownKey === key ? host.contentChanges(shownContent) : undefined;
           shown = next.value;
+          shownLight = light;
           shownKey = key;
           shownContent = content;
           pending = undefined;

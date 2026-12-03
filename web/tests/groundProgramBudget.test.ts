@@ -23,7 +23,7 @@ describe('display ground program budget', () => {
 // Bytes only guard against regressions: the ceiling is the largest pass measured on 2026-12-02 (land-cover, 43.5 kB
 // stripped) plus 10 %. A program that grows past it, or a family that gains passes, gets measured again.
 const STRIPPED_CEILING = 47_800;
-const PHYSICAL_PASSES = 15;
+const PHYSICAL_PASSES = 16;
 
 describe('GPU ground bake programs', () => {
   const passes = GROUND_FAMILIES.flatMap(assembleFamily);
@@ -48,7 +48,7 @@ describe('GPU ground bake programs', () => {
 
   // E-report.md Phase 2b: cavern wall / ground / floor / rock / compose at 92 / 112 / 306 / 152 / 60 ms D3D11 cold, plus C's water passes.
   it('keeps the measured Cavern pass graph and routes cavern terrain to it', () => {
-    expect(CAVERN_FAMILY.passes.map(pass => pass.name)).toEqual(['cavern-wall', 'cavern-ground', 'cavern-floor', 'cavern-rock', 'water-fresh', 'water-ice', 'cavern-compose']);
+    expect(CAVERN_FAMILY.passes.map(pass => pass.name)).toEqual(['cavern-wall', 'cavern-ground', 'cavern-floor', 'cavern-rock', 'water-river', 'water-fresh', 'water-ice', 'cavern-compose']);
     const recipe = { schemaVersion: 1, kind: 'physical', seed: 1, climate: { temperature: 10, rainfall: 800, date: 0.5 }, water: {}, terrain: { kind: 'cavern', roof: 40, darkness: 0.45, fungi: 1 } } as unknown as Parameters<typeof gpuFamilyFor>[0];
     expect(gpuFamilyFor(recipe)).toBe(CAVERN_FAMILY);
   });

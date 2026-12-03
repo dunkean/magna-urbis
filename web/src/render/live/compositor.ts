@@ -13,7 +13,8 @@ import { SOFTWARE_GL } from '../softwareGl';
 import type { View } from '../view';
 import { createFrameCamera, frameCamera, isTilted, topViewMapping } from '../world/camera';
 import type { DrapeFrame, DrapeSource, WorldRelief } from '../world/contract';
-import { traceStyle } from '../style/trace';
+import { traceLayerGpu, traceOpGpu, traceStyle } from '../style/trace';
+import { installOpProbe } from './gpuOpProbe';
 import { MapDrape } from '../world/mapDrape';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
 import { readFramePixels, type ExportTile } from './readback';
@@ -26,7 +27,8 @@ const MIN_GROUND_WORK_MS = 0.5;
 
 const WORK_MOVING_MS = 3,
   WORK_REST_MS = 8,
-  WORK_VISIBLE_MS = 14;
+  WORK_VISIBLE_MS = 14,
+  WORK_DRAPE_WARM_MS = 3;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
 const GROUP_BUCKET = 64;
@@ -227,7 +229,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
   const captureGroup = createIsolatedGroup(gl, 'compositor:export');
   const captureIsolation = createIsolatedGroup(gl, 'compositor:export-isolated');
-  const timer = createGpuTimer(gl, ms => pushSample(stats.gpuMs, ms));
+  const timer = createGpuTimer(gl, (ms, moving) => {
+    pushSample(stats.gpuMs, ms);
+    if (moving) pushSample((stats.gpuMovingMs ??= []), ms);
+  });
+  const opProbe = traceOpGpu ? installOpProbe(gl, (stats.opGpu ??= { frames: 0, ops: {} })) : undefined;
+  const layerTimers = traceLayerGpu ? (Object.fromEntries((['clear', 'resolve', ...LIVE_LAYER_ORDER] as const).map(name => [name, createGpuTimer(gl, (ms, moving) => pushSample(((stats.layerGpuMs ??= {})[moving ? name : `${name}@rest`] ??= []), ms))])) as Record<'clear' | 'resolve' | LiveLayerName, ReturnType<typeof createGpuTimer>>) : undefined;
   let maxSamples = 1,
     twoSamples = false;
   let initFailure: GpuStageError | undefined;
@@ -354,7 +361,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   // --- the map drape of the tilted frames ----------------------------------------------------------------------------
   const drape = new MapDrape(gl, { mapSize: options.mapSize, invalidate: options.invalidate });
   stats.drape = drape.stats;
-  const presentedDrape: DrapeFrame = { camera: { tilted: false, pitch: 0 }, dpr: 1, width: 0, height: 0, moving: false, quality: 'full' };
+  const presentedDrape: DrapeFrame = { camera: { tilted: false, pitch: 0 }, view: { cx: 0, cy: 0 }, dpr: 1, width: 0, height: 0, moving: false, quality: 'full' };
   /** The sources of the flat layers shown, bottom first: refilled at each slice. */
   const drapeSources: DrapeSource[] = [],
     submittedDrapeLayers: LiveLayerName[] | undefined = traceStyle ? [] : undefined;
@@ -368,7 +375,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
    * layers with long preparation (a large town, the volumes) would otherwise keep it waiting for as long as it lasts. */
   const drapeWork = (left: number, refine: boolean): boolean => {
     const tilted = presentedDrape.camera.tilted;
-    if (!tilted) drapeFailure = undefined;
     if (drapeFailure) return false;
     // Behind the display's pace, as the ground: the tiles wait. Out of time: the drape goes first next time.
     if (tilted && (!refine || left <= 0.2)) {
@@ -378,42 +384,44 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     drapeWaited = false;
     drapeSources.length = 0;
     if (submittedDrapeLayers) submittedDrapeLayers.length = 0;
-    if (tilted)
-      for (const name of LIVE_LAYER_ORDER) {
-        const source = layers[name]?.drape;
-        if (source && shown[name]) {
-          drapeSources.push(source);
-          submittedDrapeLayers?.push(name);
-        }
+    for (const name of LIVE_LAYER_ORDER) {
+      const source = layers[name]?.drape;
+      if (source && shown[name]) {
+        drapeSources.push(source);
+        submittedDrapeLayers?.push(name);
       }
+    }
+    let pending = false;
     try {
       resetLiveState(gl, null, frame.width, frame.height);
       const unit = performance.now();
       const { baked } = drape.stats;
       const before = vectorSubmission(gl);
       try {
-        drapePending = drape.work(left, presentedDrape, drapeSources);
+        pending = drape.work(left, presentedDrape, drapeSources);
       } finally {
-        if (tilted && !submitted) submitted = drape.submittedWork() || vectorSubmission(gl) !== before;
+        if (!submitted) submitted = drape.submittedWork() || vectorSubmission(gl) !== before;
       }
-      if (tilted && drapeSources.length && !drapePending && !drape.tiles.pageCount() && options.mapSize() > 0) {
+      if (tilted && drapeSources.length && !pending && !drape.tiles.pageCount() && options.mapSize() > 0) {
         throw new GpuStageError('allocate', 'drape', 'Could not allocate coarse map-drape coverage.', gpu.generation);
       }
       if (submittedDrapeLayers && drape.stats.baked !== baked && (bakedDrapeLayers?.length !== submittedDrapeLayers.length || submittedDrapeLayers.some((name, index) => name !== bakedDrapeLayers?.[index]))) {
         bakedDrapeLayers = [...submittedDrapeLayers];
       }
-      if (tilted) noteLiveUnit('work:drape', unit);
+      noteLiveUnit('work:drape', unit);
     } catch (error) {
       restoreAfterFailure();
-      if (!gl.isContextLost()) {
+      if (!gl.isContextLost() && tilted) {
         drapeFailure = error instanceof GpuStageError ? error : new GpuStageError('bake', 'drape', String(error), gpu.generation, undefined, undefined, { cause: error });
         console.warn('Live compositor: the map drape failed.', error);
         options.invalidate();
       }
-      drapePending = false;
+      pending = false;
     }
-    return drapePending;
+    drapePending = tilted && pending;
+    return pending;
   };
+  const mayWarmDrape = (last: Frame): boolean => presentedDrape.width > 0 && !presentedDrape.camera.tilted && !presentedDrape.moving && last.refineAtRest !== false && options.mapSize() > 0 && LIVE_LAYER_ORDER.some(name => shown[name] && layers[name]?.drape);
 
   const clearGroundPresentation = (): void => {
     const ground = states.ground;
@@ -428,13 +436,13 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     states.ground.materialFailed = ground?.materialFailed ?? 0;
   };
 
-  const runWork = (budgetMs: number, refine = true): boolean => {
+  const runWork = (budgetMs: number, refine = true, idle = false): boolean => {
     const admission = admitWork();
     if (admission !== 'ready') return admission === 'pending';
     busy++;
     let pending = false;
     try {
-      pending = workSlice(budgetMs, refine);
+      pending = workSlice(budgetMs, refine, idle);
     } finally {
       busy--;
       fenceWork();
@@ -442,19 +450,21 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     return pending && !workFailure;
   };
   /** Behind the display's pace, leave a small ground slice while other layers continue their preparation. */
-  const workSlice = (budgetMs: number, refine: boolean): boolean => {
+  const workSlice = (budgetMs: number, refine: boolean, idle: boolean): boolean => {
     if (lost || disposed || !init()) return false;
     const started = performance.now(),
       last = frameValid ? frame : undefined;
     let pending = false,
       othersPending = false;
-    const coarseDrape = presentedDrape.camera.tilted && !drape.tiles.pageCount();
-    const drapeFirst = coarseDrape || drapeWaited;
+    const tilted = presentedDrape.camera.tilted;
+    const coarseDrape = tilted && !drape.tiles.pageCount();
+    const drapeFirst = tilted && (coarseDrape || drapeWaited);
     if (drapeFirst && drapeWork(budgetMs, refine || coarseDrape)) pending = true;
     for (let i = 1; i < LIVE_LAYER_ORDER.length; i++) othersPending ||= !!stats.pending[LIVE_LAYER_ORDER[i]];
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());
-    if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= !layers[name]?.tiltOnly && !!stats.pending[name];
+    if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= shown[name] && !layers[name]?.tiltOnly && !!stats.pending[name];
+    if (idle && last && !last.moving && !shownPending && mayWarmDrape(last) && drapeWork(Math.min(WORK_DRAPE_WARM_MS, budgetMs), true)) pending = true;
     const firstTrees = !!last?.camera.tilted && !stats.layers.trees?.instances;
     const groundAllowance = refine ? budgetMs * (othersPending || drapePending ? GROUND_SHARE : 1) : MIN_GROUND_WORK_MS;
     for (const name of firstTrees ? TILT_WORK_ORDER : LIVE_LAYER_ORDER) {
@@ -501,7 +511,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       stats.pending[name] = more;
       pending ||= more;
     }
-    if (!drapeFirst && drapeWork(budgetMs - (performance.now() - started), refine)) pending = true;
+    if (tilted && !drapeFirst && drapeWork(budgetMs - (performance.now() - started), refine)) pending = true;
     resetLiveState(gl, null, frame.width, frame.height);
     return pending;
   };
@@ -511,7 +521,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (lost || disposed || paused || workFailure) return;
     // Prepare between input frames even if the viewer did not request another draw.
     const moving = frameValid && frame.moving;
-    if (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk)) schedule();
+    if (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk, true)) schedule();
   };
   const schedule = (): void => {
     if (workFrame !== undefined || lost || disposed || paused || workFailure) return;
@@ -537,8 +547,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     captureGroup.contextLost();
     captureIsolation.contextLost();
     timer.contextLost();
+    if (layerTimers) for (const each of Object.values(layerTimers)) each.contextLost();
     drape.contextLost();
     presentedDrape.camera.tilted = false;
+    presentedDrape.width = 0;
     drapeFailure = undefined;
     bakedDrapeLayers = undefined;
     drapePending = drapeWaited = false;
@@ -864,6 +876,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         captureIsolation.drop();
         quad?.dispose();
         timer.dispose();
+        if (layerTimers) for (const each of Object.values(layerTimers)) each.dispose();
       }
       quad = undefined;
       canvas.remove();
@@ -965,20 +978,25 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     const tilted = camera.tilted,
       scene = samples > 1 ? sceneGroup.ensure(width, height, samples) : undefined;
     const target = scene?.fbo ?? null;
-    if (traceStyle) timer.begin();
+    if (traceStyle && !layerTimers && !opProbe) timer.begin(moving);
+    opProbe?.frame(moving);
     try {
       if (readback) submitted = true;
+      layerTimers?.clear.begin(moving);
       resetLiveState(gl, target, width, height);
       gl.clearColor(paperColor[0], paperColor[1], paperColor[2], 1);
       gl.clearDepth(1);
       gl.clearStencil(0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+      layerTimers?.clear.end();
       drawLayers(frame, target, tilted, scene?.samples ?? 1);
       if (scene) {
+        layerTimers?.resolve.begin(moving);
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
         resetLiveState(gl, null, width, height);
         gl.disable(gl.BLEND);
         quad!.draw(scene.texture, -1, -1, 1, 1, 1);
+        layerTimers?.resolve.end();
       }
     } finally {
       frame.target = null;
@@ -991,11 +1009,17 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     const presentation = presentedDrape;
     presentation.camera.tilted = camera.tilted;
     presentation.camera.pitch = camera.pitch;
+    presentation.view.cx = view.cx;
+    presentation.view.cy = view.cy;
     presentation.dpr = dpr;
     presentation.width = width;
     presentation.height = height;
     presentation.moving = moving;
     presentation.quality = frame.quality;
+    if (!tilted) {
+      drapeFailure = undefined;
+      drapePending = drapeWaited = false;
+    }
     stats.active = true;
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     if (!workFailure) delete stats.reason;
@@ -1021,7 +1045,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     wasMoving = moving;
     // A real frame already gets the current view's slice. Its continuation can use the next animation frame.
     cancelWork();
-    if (!paused && runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk)) schedule();
+    if (!paused && (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk) || mayWarmDrape(frame))) schedule();
     return !lost;
   }
 
@@ -1044,11 +1068,15 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (layer) {
         try {
           if (layerFailures[name]?.owner === 'compositor:isolated') delete layerFailures[name];
+          layerTimers?.[name].begin(frame.moving);
+          opProbe?.layer(name);
           drawn = submitLayer(frame, layer, target, samples, tilted ? undefined : group, t);
         } catch (error) {
           restoreAfterFailure();
           if (error instanceof GpuStageError && error.owner === 'compositor:isolated') layerFailures[name] = error;
           else fail(name, error, 'present');
+        } finally {
+          layerTimers?.[name].end();
         }
       }
       state.drawCalls = state.triangles = 0;

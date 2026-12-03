@@ -32,8 +32,8 @@ it('replays the same world drawing during a fling and on the terrain drape', () 
   let content = 0,
     style = 'style';
   const gl = new Proxy({}, { get: () => vi.fn() }) as WebGL2RenderingContext;
-  const layer = createOverlayLayer(gl, { size: 6000, active: () => true, key: () => style, drapeInputs: () => [style, content], contentRevision: () => content, contentChanges: () => undefined, record, invalidate() {}, now: () => 0 })!;
-  const before = { gl, view: { cx: 3000, cy: 3000, scale: 2 }, camera: { tilted: false }, quality: 'full', width: 1000, height: 800, dpr: 1, worldToPixel: [2, 2, -5500, -5600], target: null, moving: false } as unknown as LiveFrame;
+  const layer = createOverlayLayer(gl, { size: 6000, active: () => true, key: light => `${style}:${light}`, drapeInputs: () => [style, content], contentRevision: () => content, contentChanges: () => undefined, record, invalidate() {}, now: () => 0 })!;
+  const before = { gl, view: { cx: 3000, cy: 3000, scale: 2 }, camera: { tilted: false }, quality: 'light', width: 1000, height: 800, dpr: 1, worldToPixel: [2, 2, -5500, -5600], target: null, moving: false } as unknown as LiveFrame;
   expect(layer.work!(10, before)).toBe(false);
   expect(layer.ready(before)).toBe(true);
   expect(layer.requiresIsolation!(before)).toBe(false);

@@ -1,4 +1,5 @@
-import type { LineCap, LineJoin, PathGeometry } from './contract';
+import type { FillRule, LineCap, LineJoin, PathGeometry } from './contract';
+import { earcut } from '../cityGlEarcut';
 
 export const SEGMENT_STRIDE = 6; // ax, ay, bx, by, length at a, flags
 export const DISC_STRIDE = 4; // x, y, length, flags
@@ -58,6 +59,436 @@ export function fillFans(geometry: PathGeometry): Float32Array {
     }
   }
   return out;
+}
+
+/** Fill rules a mesh is asked for: bit 1 evenodd, bit 2 nonzero. */
+export const EVENODD = 1;
+export const NONZERO = 2;
+export const ruleBit = (rule: FillRule): number => (rule === 'evenodd' ? EVENODD : NONZERO);
+/** Rules plain triangles are exact for: both, or the one rule asked for when the two disagree. */
+export type SolidRule = FillRule | 'both';
+/**
+ * A fill as triangles.
+ * - `solid` set: plain triangles that cover every inside point of that rule exactly once, painted without the stencil
+ *   (replay.ts).
+ * - `solid` undefined: stencil winding triangles, exact for any rule. Each ring adds its own winding: earcut triangles
+ *   oriented like the ring when the ring is simple, its fan otherwise. Only the ring's inside is touched, where a fan
+ *   from one vertex of a long coastline sweeps the samples of its whole hull many times over.
+ */
+export interface FillMesh {
+  readonly data: Float32Array;
+  readonly solid?: SolidRule;
+  /** Winding triangles stay inside their rings (no fan): the cover can draw them instead of the bounding box. */
+  readonly compact?: boolean;
+}
+/** Debug tally (test hook, through the geometry worker): paths and rings by the mesh they got, vertices in brackets. */
+export const fillDiagnostics: Record<string, number> = {};
+const tally = (key: string, vertices: number): void => {
+  fillDiagnostics[key] = (fillDiagnostics[key] ?? 0) + 1;
+  fillDiagnostics[key + ' [vertices]'] = (fillDiagnostics[key + ' [vertices]'] ?? 0) + vertices;
+};
+
+/** Work beyond which a path keeps its plain fans (grid cells, segment pairs and containment tests: about 10 ms). */
+const FILL_WORK = 8_000_000;
+
+const orient = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+/** c lies on the closed segment ab, given orient(a, b, c) = 0. */
+const within = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): boolean => Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx) && Math.min(ay, by) <= cy && cy <= Math.max(ay, by);
+
+/**
+ * The triangles of a fill, made once at preparation (the geometry worker). `solid` false: the plain fans (`fillFans`).
+ * Rings that neither cross nor touch (other than at shared vertices) nest: the fill rule picks the faces between a ring and its direct children, and
+ * earcut triangulates each face with the children as holes (`solid`). Otherwise each ring gets its own winding
+ * triangles (see FillMesh). Every vertex is a path vertex and every edge a path edge, so coverage under MSAA matches
+ * the stencil fans sample for sample.
+ */
+export function fillMesh(geometry: PathGeometry, solid = true, rules = EVENODD | NONZERO): FillMesh {
+  if (!solid) return { data: fillFans(geometry) };
+  const { points: p, starts } = geometry;
+  // Rings: distinct consecutive vertices, the closing duplicate dropped. Fewer than three cover nothing.
+  const ringStart: number[] = [],
+    ids: number[] = [];
+  for (let s = 0; s + 1 < starts.length; s++) {
+    const from = ids.length;
+    for (let i = starts[s]; i < starts[s + 1]; i++) {
+      const last = ids.length > from ? ids[ids.length - 1] : -1;
+      if (last < 0 || p[i * 2] !== p[last * 2] || p[i * 2 + 1] !== p[last * 2 + 1]) ids.push(i);
+    }
+    if (ids.length - from > 1 && p[ids[from] * 2] === p[ids[ids.length - 1] * 2] && p[ids[from] * 2 + 1] === p[ids[ids.length - 1] * 2 + 1]) ids.pop();
+    if (ids.length - from < 3) ids.length = from;
+    else ringStart.push(from);
+  }
+  const rings = ringStart.length,
+    edges = ids.length;
+  if (!rings) return { data: new Float32Array(0), solid: 'both' };
+  ringStart.push(edges);
+  // Edge e joins ids[e] to ids[next[e]], the following vertex of its ring.
+  const next = new Uint32Array(edges),
+    ringOf = new Uint32Array(edges);
+  for (let r = 0; r < rings; r++)
+    for (let e = ringStart[r]; e < ringStart[r + 1]; e++) {
+      next[e] = e + 1 < ringStart[r + 1] ? e + 1 : ringStart[r];
+      ringOf[e] = r;
+    }
+  const contacts = edgeContacts(p, ids, next, ringOf, rings, geometry.bbox);
+  if (!contacts) {
+    tally('fans (budget)', edges);
+    return { data: fillFans(geometry) };
+  }
+  const { crossed, between, touches } = contacts;
+  // Signed area and box of each ring.
+  const area = new Float64Array(rings),
+    box = new Float64Array(rings * 4);
+  for (let r = 0; r < rings; r++) {
+    let sum = 0,
+      x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (let e = ringStart[r]; e < ringStart[r + 1]; e++) {
+      const a = ids[e] * 2,
+        b = ids[next[e]] * 2;
+      sum += p[a] * p[b + 1] - p[b] * p[a + 1];
+      x0 = Math.min(x0, p[a]);
+      y0 = Math.min(y0, p[a + 1]);
+      x1 = Math.max(x1, p[a]);
+      y1 = Math.max(y1, p[a + 1]);
+    }
+    area[r] = sum / 2;
+    box[r * 4] = x0;
+    box[r * 4 + 1] = y0;
+    box[r * 4 + 2] = x1;
+    box[r * 4 + 3] = y1;
+  }
+  if (between < 2 && !crossed.some(touch => touch > 1)) {
+    const faces = nestedFaces(p, ids, next, ringStart, area, box, rules, touches);
+    if (faces) {
+      tally(`solid ${faces.solid}`, edges);
+      return faces;
+    }
+  }
+  // Winding triangles ring by ring.
+  const out: number[] = [],
+    coords: number[] = [];
+  let compact = true;
+  for (let r = 0; r < rings; r++) {
+    const from = ringStart[r],
+      to = ringStart[r + 1],
+      sign = Math.sign(area[r]);
+    let done = false;
+    if (crossed[r] < 2 && sign) {
+      coords.length = 0;
+      for (let e = from; e < to; e++) coords.push(p[ids[e] * 2], p[ids[e] * 2 + 1]);
+      const t = triangulate(coords, []);
+      let sum = 0;
+      for (let i = 0; i < t.length; i += 6) sum += Math.abs(orient(t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5]));
+      if (Math.abs(sum / 2 - Math.abs(area[r])) <= 1e-6 * Math.abs(area[r])) {
+        for (let i = 0; i < t.length; i += 6) {
+          // Each triangle turns like its ring: INCR or DECR as the ring's fan would.
+          const flip = Math.sign(orient(t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5])) !== sign;
+          out.push(t[i], t[i + 1], flip ? t[i + 4] : t[i + 2], flip ? t[i + 5] : t[i + 3], flip ? t[i + 2] : t[i + 4], flip ? t[i + 3] : t[i + 5]);
+        }
+        done = true;
+      }
+    }
+    tally(done ? 'winding rings' : crossed[r] === 2 ? 'fan rings (self-crossing)' : 'fan rings (earcut)', to - from);
+    if (done) continue;
+    compact = false;
+    const a = ids[from] * 2;
+    for (let e = from + 1; e + 1 < to; e++) out.push(p[a], p[a + 1], p[ids[e] * 2], p[ids[e] * 2 + 1], p[ids[e + 1] * 2], p[ids[e + 1] * 2 + 1]);
+  }
+  return { data: new Float32Array(out), compact };
+}
+
+/**
+ * Earcut as flat x,y triangles, with the collinear ring vertices it drops put back. Earcut never cuts a zero-area ear, so
+ * it removes the vertices along a straight run of a ring; a neighbouring fill that keeps them would meet the long edge at
+ * T-junctions, where snapped rasterization flips samples along the shared line. Each triangle edge that skipped ring
+ * vertices is split at them again (fan from the opposite corner, or from the centroid when two edges need it).
+ */
+function triangulate(coords: number[], holes: number[]): number[] {
+  const tris = earcut(coords, holes),
+    n = coords.length / 2,
+    starts = [0, ...holes, n],
+    ringFrom = new Int32Array(n),
+    ringTo = new Int32Array(n);
+  for (let k = 0; k + 1 < starts.length; k++)
+    for (let i = starts[k]; i < starts[k + 1]; i++) {
+      ringFrom[i] = starts[k];
+      ringTo[i] = starts[k + 1];
+    }
+  const step = (i: number, d: number): number => (i + d >= ringTo[i] ? ringFrom[i] : i + d < ringFrom[i] ? ringTo[i] - 1 : i + d);
+  const onSegment = (u: number, v: number, w: number): boolean => {
+    const ux = coords[u * 2],
+      uy = coords[u * 2 + 1],
+      vx = coords[v * 2],
+      vy = coords[v * 2 + 1],
+      wx = coords[w * 2],
+      wy = coords[w * 2 + 1];
+    return orient(ux, uy, vx, vy, wx, wy) === 0 && (wx - ux) * (vx - wx) + (wy - uy) * (vy - wy) > 0;
+  };
+  // Ring vertices strictly inside the edge u-v, in order from u: the straight run the edge stands for, if any.
+  const skipped = (u: number, v: number): number[] => {
+    if (ringFrom[u] !== ringFrom[v]) return [];
+    for (const d of [1, -1]) {
+      const run: number[] = [];
+      let w = step(u, d);
+      for (; w !== v && onSegment(u, v, w) && run.length < n; w = step(w, d)) run.push(w);
+      if (w === v) return run;
+    }
+    return [];
+  };
+  const out: number[] = [];
+  const point = (i: number): void => void out.push(coords[i * 2], coords[i * 2 + 1]);
+  for (let t = 0; t < tris.length; t += 3) {
+    const corners = [tris[t], tris[t + 1], tris[t + 2]],
+      runs = corners.map((u, k) => skipped(u, corners[(k + 1) % 3])),
+      split = runs.filter(run => run.length).length;
+    if (!split) for (const i of corners) point(i);
+    else if (split === 1) {
+      const k = runs.findIndex(run => run.length),
+        chain = [corners[k], ...runs[k], corners[(k + 1) % 3]],
+        apex = corners[(k + 2) % 3];
+      for (let i = 0; i + 1 < chain.length; i++) {
+        point(chain[i]);
+        point(chain[i + 1]);
+        point(apex);
+      }
+    } else {
+      const chain = corners.flatMap((u, k) => [u, ...runs[k]]),
+        gx = (coords[corners[0] * 2] + coords[corners[1] * 2] + coords[corners[2] * 2]) / 3,
+        gy = (coords[corners[0] * 2 + 1] + coords[corners[1] * 2 + 1] + coords[corners[2] * 2 + 1]) / 3;
+      for (let i = 0; i < chain.length; i++) {
+        point(chain[i]);
+        point(chain[(i + 1) % chain.length]);
+        out.push(gx, gy);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Contacts between edges, found in a uniform grid of about one edge per cell: `crossed[r]` 1 when ring r touches itself
+ * at a vertex, 2 when its own edges cross or overlap; `between` the same between two rings. A touch at a shared vertex
+ * where the two boundaries pass through each other is a crossing. `touches`: the shared vertices ("x,y"). Null past
+ * the budget.
+ */
+function edgeContacts(p: Float32Array, ids: number[], next: Uint32Array, ringOf: Uint32Array, rings: number, bbox: PathGeometry['bbox']): { crossed: Uint8Array; between: number; touches: Set<string> } | null {
+  const edges = ids.length,
+    crossed = new Uint8Array(rings),
+    touches = new Set<string>(),
+    // Ring visits (ids positions) at each shared vertex.
+    visits = new Map<string, Set<number>>();
+  let between = 0,
+    work = 0;
+  // 0: none, 1: the edges share an end point, 2: any other contact; adjacent edges count only when they fold back.
+  const contact = (e: number, f: number): number => {
+    const a = ids[e] * 2,
+      b = ids[next[e]] * 2,
+      c = ids[f] * 2,
+      d = ids[next[f]] * 2;
+    const ax = p[a],
+      ay = p[a + 1],
+      bx = p[b],
+      by = p[b + 1],
+      cx = p[c],
+      cy = p[c + 1],
+      dx = p[d],
+      dy = p[d + 1];
+    if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx) || Math.max(ay, by) < Math.min(cy, dy) || Math.max(cy, dy) < Math.min(ay, by)) return 0;
+    const ef = next[e] === f,
+      fe = next[f] === e;
+    if (ef || fe) {
+      // Adjacent edges share one vertex (both ends in a triangle ring): only a fold back along the same line overlaps.
+      const fold = (ux: number, uy: number, vx: number, vy: number, wx: number, wy: number): boolean => orient(ux, uy, vx, vy, wx, wy) === 0 && (vx - ux) * (wx - vx) + (vy - uy) * (wy - vy) < 0;
+      return (ef && fold(ax, ay, bx, by, dx, dy)) || (fe && fold(cx, cy, dx, dy, bx, by)) ? 2 : 0;
+    }
+    const d1 = orient(cx, cy, dx, dy, ax, ay),
+      d2 = orient(cx, cy, dx, dy, bx, by),
+      d3 = orient(ax, ay, bx, by, cx, cy),
+      d4 = orient(ax, ay, bx, by, dx, dy);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 2;
+    const touch = (d1 === 0 && within(cx, cy, dx, dy, ax, ay)) || (d2 === 0 && within(cx, cy, dx, dy, bx, by)) || (d3 === 0 && within(ax, ay, bx, by, cx, cy)) || (d4 === 0 && within(ax, ay, bx, by, dx, dy));
+    if (!touch) return 0;
+    // A shared end point and nothing else is a vertex touch; collinear edges from it overlap when they leave it the same way.
+    const [vx, vy, ox, oy, qx, qy] = ax === cx && ay === cy ? [ax, ay, bx, by, dx, dy] : ax === dx && ay === dy ? [ax, ay, bx, by, cx, cy] : bx === cx && by === cy ? [bx, by, ax, ay, dx, dy] : bx === dx && by === dy ? [bx, by, ax, ay, cx, cy] : [NaN, NaN, 0, 0, 0, 0];
+    if (vx !== vx) return 2;
+    return d1 === 0 && d2 === 0 && (ox - vx) * (qx - vx) + (oy - vy) * (qy - vy) > 0 ? 2 : 1;
+  };
+  const [x0, y0, x1, y1] = bbox,
+    w = Math.max(x1 - x0, 1e-30),
+    h = Math.max(y1 - y0, 1e-30),
+    side = Math.sqrt((w * h) / edges) || 1,
+    nx = Math.max(1, Math.min(2048, Math.ceil(w / side))),
+    ny = Math.max(1, Math.min(2048, Math.ceil(h / side))),
+    sx = nx / w,
+    sy = ny / h;
+  const range = new Int32Array(4);
+  const cellRange = (e: number): void => {
+    const a = ids[e] * 2,
+      b = ids[next[e]] * 2;
+    range[0] = Math.min(nx - 1, Math.max(0, Math.floor((Math.min(p[a], p[b]) - x0) * sx)));
+    range[1] = Math.min(ny - 1, Math.max(0, Math.floor((Math.min(p[a + 1], p[b + 1]) - y0) * sy)));
+    range[2] = Math.min(nx - 1, Math.max(0, Math.floor((Math.max(p[a], p[b]) - x0) * sx)));
+    range[3] = Math.min(ny - 1, Math.max(0, Math.floor((Math.max(p[a + 1], p[b + 1]) - y0) * sy)));
+  };
+  const counts = new Uint32Array(nx * ny + 1);
+  for (let e = 0; e < edges; e++) {
+    cellRange(e);
+    work += (range[2] - range[0] + 1) * (range[3] - range[1] + 1);
+    if (work > FILL_WORK) return null;
+    for (let j = range[1]; j <= range[3]; j++) for (let i = range[0]; i <= range[2]; i++) counts[j * nx + i + 1]++;
+  }
+  for (let c = 1; c < counts.length; c++) counts[c] += counts[c - 1];
+  const cells = new Uint32Array(counts[nx * ny]),
+    fill = counts.slice(0, nx * ny);
+  for (let e = 0; e < edges; e++) {
+    cellRange(e);
+    for (let j = range[1]; j <= range[3]; j++) for (let i = range[0]; i <= range[2]; i++) cells[fill[j * nx + i]++] = e;
+  }
+  for (let c = 0; c < nx * ny; c++) {
+    const from = counts[c],
+      to = counts[c + 1];
+    work += ((to - from) * (to - from - 1)) / 2;
+    if (work > FILL_WORK) return null;
+    for (let i = from; i < to; i++)
+      for (let j = i + 1; j < to; j++) {
+        const e = cells[i],
+          f = cells[j],
+          r = ringOf[e];
+        if (r === ringOf[f] ? crossed[r] === 2 : between === 2) continue;
+        const kind = contact(e, f);
+        if (!kind) continue;
+        if (r === ringOf[f]) crossed[r] = Math.max(crossed[r], kind);
+        else between = Math.max(between, kind);
+        if (kind !== 1) continue;
+        // The shared end point and the visits of both rings there.
+        for (const g of [e, f])
+          for (const k of [g, next[g]])
+            for (const h of [e, f])
+              for (const l of [h, next[h]])
+                if (h !== g && p[ids[k] * 2] === p[ids[l] * 2] && p[ids[k] * 2 + 1] === p[ids[l] * 2 + 1]) {
+                  const key = p[ids[k] * 2] + ',' + p[ids[k] * 2 + 1];
+                  let set = visits.get(key);
+                  if (!set) visits.set(key, (set = new Set()));
+                  set.add(k);
+                }
+      }
+  }
+  // At a shared vertex, two visits whose edge sectors interleave pass through each other: a crossing.
+  const dir = (k: number, to: number): [number, number] => [p[ids[to] * 2] - p[ids[k] * 2], p[ids[to] * 2 + 1] - p[ids[k] * 2 + 1]];
+  const cross = (a: [number, number], b: [number, number]): number => a[0] * b[1] - a[1] * b[0];
+  const previous = (k: number): number => {
+    if (k > 0 && ringOf[k - 1] === ringOf[k]) return k - 1;
+    let last = k;
+    while (last + 1 < edges && ringOf[last + 1] === ringOf[k]) last++;
+    return last;
+  };
+  for (const [key, set] of visits) {
+    touches.add(key);
+    const list = [...set];
+    for (let i = 0; i < list.length; i++)
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i],
+          b = list[j],
+          u1 = dir(a, previous(a)),
+          u2 = dir(a, next[a]),
+          w1 = dir(b, previous(b)),
+          w2 = dir(b, next[b]);
+        // A shared direction is an overlap.
+        const same = (x: [number, number], y: [number, number]): boolean => cross(x, y) === 0 && x[0] * y[0] + x[1] * y[1] > 0;
+        let crossing = same(u1, w1) || same(u1, w2) || same(u2, w1) || same(u2, w2);
+        if (!crossing) {
+          const convex = cross(u1, u2) >= 0;
+          const inside = (w: [number, number]): boolean => (convex ? cross(u1, w) > 0 && cross(w, u2) > 0 : cross(u1, w) > 0 || cross(w, u2) > 0);
+          crossing = inside(w1) !== inside(w2);
+        }
+        if (!crossing) continue;
+        if (ringOf[a] === ringOf[b]) crossed[ringOf[a]] = 2;
+        else between = 2;
+      }
+  }
+  return { crossed, between, touches };
+}
+
+/** Exact faces of rings that neither cross nor touch except at shared vertices: they nest, and a ring's parent is the
+ * smallest larger ring around one of its vertices no other ring shares. Null when earcut loses area, when the rules asked for disagree, or past the budget. */
+function nestedFaces(p: Float32Array, ids: number[], next: Uint32Array, ringStart: number[], area: Float64Array, box: Float64Array, rules: number, touches: Set<string>): { data: Float32Array; solid: SolidRule } | null {
+  const rings = area.length;
+  let work = 0;
+  const order = Array.from({ length: rings }, (_, r) => r).sort((a, b) => Math.abs(area[a]) - Math.abs(area[b]));
+  const parent = new Int32Array(rings).fill(-1);
+  for (let k = 0; k < rings; k++) {
+    const r = order[k];
+    // A vertex no other ring shares lies strictly inside or outside every other ring.
+    let v = -1;
+    for (let e = ringStart[r]; e < ringStart[r + 1] && v < 0; e++) if (!touches.has(p[ids[e] * 2] + ',' + p[ids[e] * 2 + 1])) v = ids[e] * 2;
+    if (v < 0) return null;
+    const px = p[v],
+      py = p[v + 1];
+    for (let l = k + 1; l < rings; l++) {
+      const o = order[l];
+      work++;
+      if (px <= box[o * 4] || px >= box[o * 4 + 2] || py <= box[o * 4 + 1] || py >= box[o * 4 + 3]) continue;
+      let inside = false;
+      for (let e = ringStart[o]; e < ringStart[o + 1]; e++) {
+        const a = ids[e] * 2,
+          b = ids[next[e]] * 2;
+        if (p[a + 1] > py !== p[b + 1] > py && px < p[a] + ((py - p[a + 1]) * (p[b] - p[a])) / (p[b + 1] - p[a + 1])) inside = !inside;
+      }
+      work += ringStart[o + 1] - ringStart[o];
+      if (inside) {
+        parent[r] = o;
+        break;
+      }
+    }
+    if (work > FILL_WORK) return null;
+  }
+  // Depth and winding just inside each ring, parents first. Where the two rules disagree, the mesh serves the one asked.
+  const depth = new Int32Array(rings),
+    winding = new Int32Array(rings),
+    filled = new Uint8Array(rings),
+    children: number[][] = Array.from({ length: rings }, () => []);
+  let agree = true;
+  for (let k = rings - 1; k >= 0; k--) {
+    const r = order[k],
+      up = parent[r];
+    depth[r] = (up >= 0 ? depth[up] : 0) + 1;
+    winding[r] = (up >= 0 ? winding[up] : 0) + (area[r] > 0 ? 1 : -1);
+    const odd = (depth[r] & 1) === 1,
+      nonzero = winding[r] !== 0;
+    if (odd !== nonzero) agree = false;
+    filled[r] = (rules & EVENODD ? odd : nonzero) ? 1 : 0;
+    if (up >= 0) children[up].push(r);
+  }
+  if (!agree && rules === (EVENODD | NONZERO)) return null;
+  // Each filled face: its ring with its direct children as holes. The triangles must cover the face's area exactly.
+  const out: number[] = [],
+    coords: number[] = [],
+    holes: number[] = [];
+  for (let r = 0; r < rings; r++) {
+    if (!filled[r]) continue;
+    coords.length = holes.length = 0;
+    let expected = Math.abs(area[r]);
+    for (const ring of [r, ...children[r]]) {
+      if (ring !== r) {
+        holes.push(coords.length / 2);
+        expected -= Math.abs(area[ring]);
+      }
+      for (let e = ringStart[ring]; e < ringStart[ring + 1]; e++) {
+        coords.push(p[ids[e] * 2], p[ids[e] * 2 + 1]);
+      }
+    }
+    const t = triangulate(coords, holes);
+    let sum = 0;
+    for (let i = 0; i < t.length; i += 6) {
+      sum += Math.abs(orient(t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5])) / 2;
+      out.push(t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5]);
+    }
+    if (Math.abs(sum - expected) > 1e-6 * Math.abs(area[r])) return null;
+  }
+  return { data: new Float32Array(out), solid: agree ? 'both' : rules & EVENODD ? 'evenodd' : 'nonzero' };
 }
 
 export function strokeSegments(geometry: PathGeometry, options: StrokeOptions, paintTriangles = true): StrokeGeometry {

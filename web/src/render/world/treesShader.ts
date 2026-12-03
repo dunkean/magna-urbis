@@ -101,6 +101,7 @@ uniform int uRepaint;
 uniform vec3 eye;
 uniform vec3 treeLight;
 uniform float fogDistance;
+uniform float uFar; // modelled tree range (m); 0: no edge ramp
 uniform int uNight;
 out vec3 colour;
 out vec3 grain;
@@ -116,7 +117,11 @@ void main(){
   vec2 place=uBlock.xy+treeBase.xy;
   int id=int(meshVertex.x),form=int(treeShape.z+.5);
   bool spire=form==1,parasol=form>=2,needle=form==1||form==3;
-  float h=treeShape.x,r=treeBase.w,bottom=clamp(h-treeShape.y,.02*h,.75*h);
+  // Trees grow in over the last fifth of the modelled range (from the target or the eye's ground point, as the CPU
+  // cut): a camera that moves the range's edge makes the trees there shrink and grow instead of popping.
+  float edge=uFar>0.?min(length(place),length(place-eye.xy)):0.;
+  float grow=uFar>0.?mix(.2,1.,smoothstep(uFar,uFar*.78,edge)):1.;
+  float h=treeShape.x*grow,r=treeBase.w*grow,bottom=clamp(h-treeShape.y*grow,.02*h,.75*h);
   float stem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17);
   float u=0.,width=stem,y=0.;
   vec3 contour=vec3(0.);

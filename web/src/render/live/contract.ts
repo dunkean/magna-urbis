@@ -314,6 +314,7 @@ export interface RenderMilestone {
 
 /** The material revision the ground layer bakes on the GPU (render/ground/baker.ts), every tier including the root. */
 export interface MaterialGroundTiles {
+  /** Bumped by a geometry or appearance change, never by light (MaterialTiles.configure). */
   contentRevision(): number;
   lighting(): MaterialLight;
   /** The current revision's bake context and family; undefined while none is configured. */
@@ -343,6 +344,8 @@ export interface LiveGroundOptions {
   night?(): boolean;
   /** The tilted view can show modelled trees for the current ground look. */
   modelledTrees?(): boolean;
+  /** Coverage of the modelled trees in the last tilted frame (0: faded out past their distance, 1: full). */
+  treeOpacity?(): number;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
   townCanopy?(): boolean;
@@ -437,6 +440,13 @@ export interface LiveStats {
   drapeLayers?: readonly LiveLayerName[];
   /** CPU time of each layer in the last frames it was shown in, oldest first (at most 4000). */
   layerMs?: Partial<Record<LiveLayerName, number[]>>;
+  /** The `gpuMs` samples of moving frames. */
+  gpuMovingMs?: number[];
+  /** GPU time of each layer, and of the scene clear and resolve, with `&gpu=layers` (style/trace.ts traceLayerGpu):
+   * moving frames under the layer's name, frames at rest under `<name>@rest`. */
+  layerGpuMs?: Record<string, number[]>;
+  /** GPU time of the replayed vector ops of moving frames by layer and op kind, with `&gpu=ops` (live/gpuOpProbe.ts). */
+  opGpu?: import('./gpuOpProbe').OpGpuTotals;
   /** A layer whose `ready`, `draw` or `work` threw and was dropped by the compositor. */
   errors?: Partial<Record<LiveLayerName, string>>;
   /** The picture of the 2D view at rest (v2/display/composedView.ts): `picture` its state (due, live, awaiting,

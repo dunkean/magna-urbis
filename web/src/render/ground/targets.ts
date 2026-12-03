@@ -26,7 +26,10 @@ const warmByContext = new WeakMap<WebGL2RenderingContext, WarmStorage>();
 export class BakeTargets {
   private readonly scratch = new Map<number, Map<string, ScratchTarget>>();
   private readonly warm: WarmStorage;
-  private readonly verifiedPages = new WeakSet<WebGLTexture>();
+  /** Every page is RGBA8 from groundPages.ts, its three planes layers of one texture: completeness depends on that
+   * configuration only, so it is checked once. A per-page check stalled the first frame reaching new ground on a
+   * synchronous Finish (7.5–10 ms); an incomplete page would still surface in the idle error read. */
+  private pageVerified = false;
   private readonly frames = new Map<string, { handle: WebGLFramebuffer; outputs: readonly WebGLTexture[] }>();
   private readonly imageIds = new WeakMap<WebGLTexture, number>();
   private nextImageId = 0;
@@ -152,9 +155,9 @@ export class BakeTargets {
     this.attachedPage = page;
     this.attachedLayer = layer;
     for (let i = 0; i < 3; i++) gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, page, 0, layer + i * stride);
-    if (!this.verifiedPages.has(page)) {
+    if (!this.pageVerified) {
       this.check('bake:page');
-      this.verifiedPages.add(page);
+      this.pageVerified = true;
     }
   }
 

@@ -1,5 +1,12 @@
 ## Alpha 0.3.11
 
+- Panning Parchment costs about half the graphics time per frame: map symbols whose clip area is off screen are skipped, and each clip change only touches its own area. The first frame over new ground no longer waits for a framebuffer check, and paper styles reuse the ground already drawn while the view moves.
+- Large map fills (water, land use, washes, parcels) are triangulated once when the map is prepared. Most draw in a single pass, and the rest only touch their own area, which removes the long frames of fast pans in Parchment and lightens Atlas, Cadastre and Topographic.
+- Tree crowns overhang riverbanks again in Satellite and Painted map.
+- The town's 3D buildings no longer vanish for about a second at the start of the first tilt to 3D, and switching back to 2D draws the town at its current detail at once.
+- 3D houses and walls change detail with hysteresis and block by block, instead of flickering during large movements or all switching when the camera stops. Fast machines keep more houses and trees at full detail, and slower ones keep the previous level.
+- 3D trees grow in at the edge of their range instead of popping, and fade out over a wider zoom range.
+- Zooming and panning keep the sharp ground already on screen instead of switching to a coarser set during the gesture, tilting keeps the overhead ground cached, and 3D trees show in every tilted style.
 - Town and map-overlay edges stay smoother while zooming, and ground refinement keeps progressing during gestures on slower devices.
 - Tilted views keep the last settled terrain visible while a 3D tree toggle prepares the replacement ground.
 - The map prepares ground ahead of fast zoom-outs and sweeps, keeping a wider area sharp during the gesture.
@@ -13,6 +20,7 @@
 - Map labels keep their glyphs through colour changes, and tilted views skip terrain uploads when the visible geometry stays the same.
 - Tilted views keep more road and map detail ready when you revisit a view and do less terrain shading on each frame.
 - Tilted views keep their map detail through exports and display changes, and hold existing tiles while new colours and overlays are prepared.
+- Streets and parcels are visible from the first tilt after the 2D map settles.
 - Larger agricultural areas return, and Satellite and Painted map show clearer crop colours and smoother field edges.
 - Ground tiles stay visible through season and colour changes, reuse cached detail on zoom-out, and fill wide Parchment views evenly.
 - Roads, walls, rivers and contours stay drawn during fast pans and zooms in every map style. Cadastre stays sharp at close zoom.

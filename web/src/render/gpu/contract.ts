@@ -272,7 +272,7 @@ export interface LiveRasterizer {
   lastStats(): ReplayStats;
   /** Triangles of the last `replayLive` by kind (fans of fills and clips, stroke instances, sprites); the same
    * object at every call. */
-  liveTally(): { readonly fan: number; readonly stroke: number; readonly sprite: number; readonly late: number };
+  liveTally(): { readonly fan: number; readonly solid: number; readonly stroke: number; readonly sprite: number; readonly late: number };
   /** Creates what every replay needs besides the data of a list: the vertex array and all the programs,
    * compiled and linked without waiting (KHR_parallel_shader_compile; one program per call without it), their
    * uniform locations read once. Call it from `work` until it answers true, and only then replay: a frame

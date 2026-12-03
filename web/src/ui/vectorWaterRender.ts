@@ -1100,29 +1100,26 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
   return svg + '</g>';
 }
 
-/** Rivers use world ribbons and full course joins. The material ground still owns lakes and estuaries. */
-export function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
+/** Ink rivers keep their world ribbons and full course joins across zoom levels. */
+function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
   const { edge, colourOf } = waterInk(display),
-    ink = regimeInk(display.style, edge),
-    physical = display.material;
+    ink = regimeInk(display.style, edge);
   let svg = '';
   if ((display.riverMode === 'vector' || water.editedNetwork) && water.rivers) {
     for (const { kind, symbol, axes, banks, inner } of regimeGroups(water, display)) {
       const colour = colourOf(kind);
       if (symbol === 'water') {
-        if (!physical) svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
         svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
       } else if (symbol === 'ice') {
         // Frozen: the course keeps its water-ink banks as two darker bank lines; inside, a pale blue-grey sheet with
         // faint streaks along the flow. Hairline streams show as a blue-grey line, never a white band.
-        if (!physical) svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
         svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
         svg += `<path d="${inner}" fill="${ink.ice}" stroke="none"/>`;
         svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="0.6" stroke-opacity="0.3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       } else {
-        // The material sheet carries the exposed bed, while pen styles mark its banks.
-        if (physical) svg += `<path d="${banks}" fill="${ink.bed}" fill-opacity="0.85" stroke="none"/>`;
-        else svg += `<path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        svg += `<path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
       }
     }
   } else {
@@ -1135,7 +1132,7 @@ export function vectorRiversSvg(water: VectorWater, display: WaterDisplay): stri
       groups.set(width, (groups.get(width) ?? '') + d);
     }
     for (const [width, d] of groups) {
-      if (!physical) svg += `<path d="${d}" fill="none" stroke="${edge}" stroke-width="0.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+      svg += `<path d="${d}" fill="none" stroke="${edge}" stroke-width="0.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       svg += `<path d="${d}" fill="none" stroke="${edge}" stroke-width="${width}" stroke-linecap="round"/>`;
     }
   }

@@ -147,6 +147,7 @@ export interface DrapeCanvas {
 /** Only presented camera data travels into the between-frame drape work. */
 export interface DrapeFrame {
   camera: { tilted: boolean; pitch: number };
+  view: { cx: number; cy: number };
   dpr: number;
   width: number;
   height: number;
@@ -165,6 +166,8 @@ export interface DrapeSource {
   /** False while the source cannot paint this tile yet (programs linking, data not on the GPU): the tile is baked
    * later, and until then the drape bakes nothing. A source with nothing to show is ready and paints nothing. Cheap. */
   ready(canvas: DrapeCanvas): boolean;
+  /** Advances preparation requested by ready within the drape slice. True if it may have submitted GPU work. */
+  prepare?(budgetMs: number): boolean;
   /** Paints the source's picture of the tile, or a part of it: a source whose picture is long to make answers true
    * to be called again for the same tile (`canvas.step` counts its calls), in this work slice or a later one, before
    * the next source paints. Only called when every source answered `ready`, and never while the view moves. The state

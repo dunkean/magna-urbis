@@ -128,7 +128,8 @@ function fixture(script: Script = {}) {
   const rootBaked = vi.fn();
   const bakeFailed = vi.fn();
   const milestone = vi.fn();
-  const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family: FLAT_FAMILY }), rootBaked, bakeFailed, milestone };
+  let family = FLAT_FAMILY;
+  const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family }), rootBaked, bakeFailed, milestone };
   const layer = createLiveGroundLayer(gl, { renderer: () => renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
   // Flat family's single pass and bake; a third polls the miniature copy.
@@ -149,7 +150,12 @@ function fixture(script: Script = {}) {
     revision++;
     if (newEncoding) heightMin = revision * 5;
   };
-  return { gl, get, frame, layer, work, rootBaked, bakeFailed, milestone, script, bakedLayers, lose, change, resize: (size: number) => (mapSize = size) };
+  /** Another family baking the same planes. */
+  const changeFamily = () => {
+    family = { ...family, name: `${family.name}+` };
+    change(false);
+  };
+  return { gl, get, frame, layer, work, rootBaked, bakeFailed, milestone, script, bakedLayers, lose, change, changeFamily, resize: (size: number) => (mapSize = size) };
 }
 
 describe('live material ground', () => {
@@ -224,23 +230,30 @@ describe('live material ground', () => {
     ]);
   });
 
-  it('keeps visible refinement slots through a compatible material update', () => {
-    const { frame, layer, work, change, get } = fixture();
+  it('keeps the tiles on screen through a compatible material update and retires the rest of the old look', () => {
+    const { frame, layer, work, change, changeFamily, get } = fixture();
     for (let i = 0; i < 10; i++) work();
     layer.draw(frame);
     const { triangles, tiles, baked } = layer.stats!();
-    expect(tiles).toBeGreaterThan(1);
+    // The four tier-1 tiles of the view and the cover prefetched around it.
+    expect(triangles).toBe(8);
+    expect(tiles).toBeGreaterThan(5);
     const uploads = get('bufferData').mock.calls.length;
     change(false);
-    // The budget fits the new root, leaving refinement for later slices.
+    // The budget fits the new root, leaving refinement for later slices. Only the drawn tiles stand in for the new look.
     layer.work!(0, frame);
     layer.draw(frame);
-    expect(layer.stats!()).toMatchObject({ triangles, tiles, baked, presentedRevision: 2 });
+    layer.work!(0, frame);
+    expect(layer.stats!()).toMatchObject({ triangles, tiles: 5, baked, presentedRevision: 2 });
     expect(layer.stats!().pending).toBeGreaterThan(0);
     work();
     layer.draw(frame);
-    expect(layer.stats!()).toMatchObject({ triangles, tiles, pending: 0 });
+    expect(layer.stats!()).toMatchObject({ triangles, pending: 0 });
     expect(get('bufferData').mock.calls).toHaveLength(uploads);
+    // Another family's planes do not light as this one's: none of its tiles stays.
+    changeFamily();
+    layer.work!(0, frame);
+    expect(layer.stats!().tiles).toBe(1);
   });
 
   it('reports a family that cannot link instead of baking', () => {
@@ -423,6 +436,25 @@ describe('live material ground', () => {
     expect(baker.warm(PREWARM_FAMILY!)).toBe(true);
   });
 
+  it('keeps the pages a full-quality view made when the frames turn light, the cap limiting growth only', () => {
+    const { gl, frame, layer } = fixture();
+    const ledger = gpuContext(gl).ledger;
+    // Tier 4 over the whole map width: 128 tiles, eight pages.
+    const big: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 8 }, worldToPixel: [8, 8, 0, -2048], cssW: 8192, cssH: 4096, width: 8192, height: 4096 };
+    const pages = () => ledger.stats().owners['ground:page']?.count ?? 0;
+    for (let i = 0; i < 30; i++) {
+      layer.work!(100, big);
+      layer.draw(big);
+    }
+    const full = pages();
+    expect(full).toBeGreaterThan(5);
+    for (let i = 0; i < 10; i++) {
+      layer.work!(100, { ...big, quality: 'light' });
+      layer.draw({ ...big, quality: 'light' });
+    }
+    expect(pages()).toBe(full);
+  });
+
   it('converges under the context limit on a light demotion once the draw has moved to retained pages', () => {
     const { gl, frame, layer } = fixture();
     const ledger = gpuContext(gl).ledger,
@@ -537,18 +569,28 @@ describe('live material ground', () => {
     }
   });
 
-  it('chooses a coarser tier during a gesture and fades newly baked detail at rest', () => {
+  it('draws the rest tier during a gesture, bakes only the rounded tier, and fades detail in at rest', () => {
     const { frame, layer, work } = fixture();
-    const near: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale: 2.2 }, worldToPixel: [2.2, 2.2, -826.4, -826.4] };
-    work(frame);
-    layer.draw({ ...near, moving: true });
-    expect(layer.stats!().tier).toBe(2);
-    work(near);
+    const at = (cx: number, cy: number, scale: number, moving = false): LiveFrame => ({ ...frame, moving, view: { cx, cy, scale }, worldToPixel: [scale, scale, 300 - cx * scale, 300 - cy * scale] });
+    work(at(800, 800, 18));
+    // log2(18 / 0.5) = 5.17: the view draws tier 6 moving or not; a gesture bakes tier 5, which stands in as ancestors.
+    const moving = at(200, 200, 18, true);
+    layer.draw(moving);
+    expect(layer.stats!().tier).toBe(6);
+    const baked = layer.stats!().baked;
+    work(moving);
+    const missing = layer.stats!().pending;
+    expect(missing).toBeGreaterThan(0);
+    expect(layer.stats!().baked).toBeGreaterThan(baked);
+    work(moving);
+    layer.draw(moving);
+    expect(layer.stats!()).toMatchObject({ tier: 6, pending: missing });
+    work(at(200, 200, 18));
     const now = performance.now() + 5;
-    layer.draw({ ...near, now });
-    expect(layer.stats!().tier).toBe(3);
+    layer.draw({ ...at(200, 200, 18), now });
+    expect(layer.stats!()).toMatchObject({ tier: 6, pending: 0 });
     expect(layer.stats!().fading).toBeGreaterThan(0);
-    layer.draw({ ...near, now: now + 100 });
+    layer.draw({ ...at(200, 200, 18), now: now + 100 });
     expect(layer.stats!().fading).toBe(0);
   });
 
@@ -562,7 +604,9 @@ describe('live material ground', () => {
     work(at(2.2));
     // log2(2.2 / 0.5) = 2.14: tier 3.
     expect(tierAt(2.2)).toBe(3);
-    // 1.93: just under the boundary, tier 3 stays; 1.58: past the hold, tier 2.
+    // 1.93: just under the boundary, tier 3 stays, through the gesture and after it; 1.58: past the hold, tier 2.
+    layer.draw({ ...at(1.9), moving: true });
+    expect(layer.stats!().tier).toBe(3);
     expect(tierAt(1.9)).toBe(3);
     expect(tierAt(1.5)).toBe(2);
     // Zooming in switches at the boundary itself.

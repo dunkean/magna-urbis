@@ -60,7 +60,13 @@ export function materialTerrainSource(t: TerrainData, terrain?: World['terrain']
   const frame = { x: t.x, y: t.y, width: t.width },
     height = { ...frame, n: t.field?.n ?? t.resolution, data: t.field?.data ?? t.height };
   const coast = t.globalMinHeight < 0 ? seaDistanceSurface(t) : undefined;
-  const lake = t.water ? { data: t.water.lakeField.values, n: t.water.hydro.n } : t.hydrology ? { data: t.hydrology.waterField, n: t.hydrology.resolution } : undefined;
+  const lake = t.water
+    ? { data: t.water.lakeField.values, n: t.water.hydro.n }
+    : t.hydrology
+      ? { data: t.hydrology.waterField, n: t.hydrology.resolution }
+      : terrain?.water.includes(2)
+        ? { data: Float32Array.from(terrain.water, kind => (kind === 2 ? 1 : -1)), n: terrain.height.w }
+        : undefined;
   const packed = lake && lakeTextureData(lake.data, lake.n, t.width);
   const source: MaterialSource = {
     height,
@@ -109,38 +115,58 @@ export function prepareWorldMaterial(style: NonNullable<ReturnType<typeof styleS
   return prepareMaterialRecipe(style, { kind: 'flat', height: 0 }) ?? prepareMaterialRecipe(style, world);
 }
 
-export function materialConfiguration(t: TerrainData, effective: TerrainSettings, r: ResolvedAppearance, worldSeed: string, cities: ReturnType<typeof nativeCitiesOf>, waterVisible: boolean, moats: string): MaterialConfiguration | undefined {
+/** Saved terrain carries river paths and measured widths in its own local map coordinates. */
+function projectedRiverSegments(rivers: World['terrain']['rivers'], envelopes: MoatEnvelopes): Float32Array {
+  const segments: number[] = [];
+  for (const { path, width } of rivers) {
+    const cut = envelopes.empty ? undefined : envelopes.courseCut(path.flatMap(({ x, y }) => [x, y]));
+    const end = cut?.segment ?? path.length - 2;
+    for (let i = 0; i <= end; i++) {
+      const a = path[i],
+        b = path[i + 1],
+        endWidth = width[i + 1] ?? width[i] ?? 0,
+        startWidth = width[i] ?? endWidth,
+        t = i === cut?.segment ? cut.t : 1;
+      if (t <= 0) break;
+      segments.push(a.x, a.y, a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), startWidth, startWidth + t * (endWidth - startWidth), 40 / 255, 94 / 255, 98 / 255);
+    }
+  }
+  return Float32Array.from(segments);
+}
+
+export function materialConfiguration(t: TerrainData, effective: TerrainSettings, r: ResolvedAppearance, source: Pick<World, 'seed' | 'terrain'>, cities: ReturnType<typeof nativeCitiesOf>, waterVisible: boolean, moats: string): MaterialConfiguration | undefined {
   const stack = styleStack(r);
   if (!stack) return undefined;
   const material = stack.material;
   const style = (material.kind === 'physical' || material.kind === 'paintedMap') && !waterVisible ? { ...material, water: undefined } : material;
   const water = style.kind === 'physical' || style.kind === 'paintedMap' ? style.water : undefined;
-  const { world, season } = materialWorldInputs(effective, r, worldSeed, !!t.water, [t.globalMinHeight, t.globalMaxHeight]);
+  const { world, season } = materialWorldInputs(effective, r, source.seed, !!t.water, [t.globalMinHeight, t.globalMaxHeight]);
   const initiallyPrepared = prepareWorldMaterial(style, world);
   if (!initiallyPrepared) return undefined;
 
   const mouths: number[] = [];
   let rivers: Float32Array | undefined;
-  if (water && t.water) {
+  if (water) {
     const envelopes = new MoatEnvelopes(cities.flatMap(city => city.layouts));
-    rivers = riverSegments(
-      t.water,
-      {
-        style: r.ground.style,
-        showLakes: water.lakes,
-        showOxbows: water.oxbows,
-        riverArea: t.water.riverArea ?? 0.02,
-        riverMode: effective.hydrology?.riverMode ?? 'vector',
-        overlay: 'none',
-        season,
-        material: true,
-        thread: true,
-        cut: envelopes.empty ? undefined : points => envelopes.courseCut(points),
-      },
-      mouths,
-    );
-  } else if (water && t.hydrology) {
-    rivers = hydrologySegments(t.hydrology, '#285e62');
+    if (t.water) {
+      rivers = riverSegments(
+        t.water,
+        {
+          style: r.ground.style,
+          showLakes: water.lakes,
+          showOxbows: water.oxbows,
+          riverArea: t.water.riverArea ?? 0.02,
+          riverMode: effective.hydrology?.riverMode ?? 'vector',
+          overlay: 'none',
+          season,
+          material: true,
+          thread: true,
+          cut: envelopes.empty ? undefined : points => envelopes.courseCut(points),
+        },
+        mouths,
+      );
+    } else if (t.hydrology) rivers = hydrologySegments(t.hydrology, '#285e62');
+    else if (source.terrain.rivers.length) rivers = projectedRiverSegments(source.terrain.rivers, envelopes);
   }
   const recipe = mouths.length ? prepareMaterialRecipe(style, { ...world, water: { ...world.water, riverMouths: true } }) : initiallyPrepared;
   if (!recipe) return undefined;

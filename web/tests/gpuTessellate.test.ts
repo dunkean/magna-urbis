@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PathGeometry } from '../src/render/gpu/contract';
-import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, STROKE_CLOSED, STROKE_DOT, STROKE_END, STROKE_START, fillFans, strokeSegments, type StrokeOptions } from '../src/render/gpu/tessellate';
+import { DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE, STROKE_CLOSED, STROKE_DOT, STROKE_END, STROKE_START, EVENODD, NONZERO, fillFans, fillMesh, strokeSegments, type StrokeOptions } from '../src/render/gpu/tessellate';
 
 function geometry(points: number[], starts: number[], closed: number[]): PathGeometry {
   let x0 = Infinity,
@@ -35,6 +35,108 @@ describe('GPU stencil fans', () => {
   it('ignores subpaths with fewer than three points', () => {
     expect(fillFans(geometry([1, 2, 3, 4, 5, 6], [0, 0, 1, 3], [0, 0, 0])).length).toBe(0);
     expect(fillFans(geometry([], [0], [])).length).toBe(0);
+  });
+});
+
+/** Winding of the fans at (x, y), and how many solid triangles cover it. */
+function winding(fans: Float32Array, x: number, y: number): number {
+  let w = 0;
+  for (let i = 0; i < fans.length; i += 6) {
+    const s = Math.sign((fans[i + 2] - fans[i]) * (fans[i + 5] - fans[i + 1]) - (fans[i + 3] - fans[i + 1]) * (fans[i + 4] - fans[i]));
+    let inside = true;
+    for (let k = 0; k < 3; k++) {
+      const ax = fans[i + k * 2],
+        ay = fans[i + k * 2 + 1],
+        bx = fans[i + ((k + 1) % 3) * 2],
+        by = fans[i + ((k + 1) % 3) * 2 + 1];
+      if (s * ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) <= 0) inside = false;
+    }
+    if (inside) w += s;
+  }
+  return w;
+}
+const square = (x: number, y: number, size: number, clockwise = false): number[] => (clockwise ? [x, y, x, y + size, x + size, y + size, x + size, y] : [x, y, x + size, y, x + size, y + size, x, y + size]);
+
+describe('GPU solid fills', () => {
+  it('triangulates a lake with an island and a pond on the island, exactly as both fill rules', () => {
+    const g = geometry([...square(0, 0, 100), ...square(20, 20, 60, true), ...square(40, 40, 20)], [0, 4, 8, 12], [1, 1, 1]);
+    const mesh = fillMesh(g),
+      fans = fillFans(g);
+    expect(mesh.solid).toBe('both');
+    for (let y = 0.5; y < 100; y += 3.7)
+      for (let x = 0.5; x < 100; x += 3.3) {
+        const n = Math.abs(winding(mesh.data, x, y));
+        expect(n).toBeLessThanOrEqual(1);
+        expect(n).toBe(winding(fans, x, y) !== 0 ? 1 : 0);
+      }
+    expect(Math.abs(signedArea(mesh.data))).toBeCloseTo(100 * 100 - 60 * 60 + 20 * 20, 6);
+  });
+  it('fills disjoint rings and multipolygons, and ignores degenerate subpaths', () => {
+    const mesh = fillMesh(geometry([...square(0, 0, 10), ...square(20, 0, 10, true), 1, 1, 2, 2], [0, 4, 8, 10], [1, 1, 0]));
+    expect(mesh.solid).toBe('both');
+    expect(mesh.data.length).toBe(4 * 6);
+  });
+  it('fills rings that only share vertices: corner-to-corner siblings and an island touching its lake', () => {
+    const corners = fillMesh(geometry([...square(0, 0, 10), ...square(10, 10, 10)], [0, 4, 8], [1, 1]));
+    expect(corners.solid).toBe('both');
+    expect(Math.abs(signedArea(corners.data))).toBeCloseTo(200, 6);
+    const island = [10, 10, 7, 9, 5, 5, 9, 7];
+    const g = geometry([...square(0, 0, 10), ...island], [0, 4, 8], [1, 1]),
+      mesh = fillMesh(g, true, EVENODD),
+      fans = fillFans(g);
+    expect(mesh.solid).toBeDefined();
+    for (let y = 0.0371; y < 10; y += 0.4113)
+      for (let x = 0.0193; x < 10; x += 0.3917) {
+        const n = Math.abs(winding(mesh.data, x, y));
+        expect(n).toBeLessThanOrEqual(1);
+        expect(n).toBe(winding(fans, x, y) & 1);
+      }
+  });
+  it('keeps collinear ring vertices as triangle corners (no T-junctions against a neighbour)', () => {
+    const ring = [0, 0, 2.5, 0, 5, 0, 7.5, 0, 10, 0, 10, 4, 10, 10, 6, 10, 0, 10, 0, 5];
+    const mesh = fillMesh(geometry(ring, [0, 10], [1]));
+    expect(mesh.solid).toBe('both');
+    expect(Math.abs(signedArea(mesh.data))).toBeCloseTo(100, 6);
+    const corners = new Set<string>();
+    for (let i = 0; i < mesh.data.length; i += 2) corners.add(mesh.data[i] + ',' + mesh.data[i + 1]);
+    for (let i = 0; i < ring.length; i += 2) expect(corners.has(ring[i] + ',' + ring[i + 1])).toBe(true);
+    for (let y = 0.0371; y < 10; y += 0.4113) for (let x = 0.0193; x < 10; x += 0.3917) expect(Math.abs(winding(mesh.data, x, y))).toBe(1);
+  });
+  it('keeps the stencil fan for crossing, touching or same-orientation nested rings', () => {
+    // Bow tie.
+    expect(fillMesh(geometry([0, 0, 10, 10, 10, 0, 0, 10], [0, 4], [1])).solid).toBeUndefined();
+    // Two squares sharing an edge.
+    expect(fillMesh(geometry([...square(0, 0, 10), ...square(10, 0, 10)], [0, 4, 8], [1, 1])).solid).toBeUndefined();
+    // Nested in the same orientation: nonzero fills the inner square, evenodd does not.
+    expect(fillMesh(geometry([...square(0, 0, 10), ...square(2, 2, 4)], [0, 4, 8], [1, 1])).solid).toBeUndefined();
+    // ...but a mesh for one rule serves that rule.
+    const nested = geometry([...square(0, 0, 10), ...square(2, 2, 4)], [0, 4, 8], [1, 1]);
+    expect(fillMesh(nested, true, EVENODD).solid).toBe('evenodd');
+    expect(Math.abs(signedArea(fillMesh(nested, true, EVENODD).data))).toBeCloseTo(84, 6);
+    expect(fillMesh(nested, true, NONZERO).solid).toBe('nonzero');
+    expect(Math.abs(signedArea(fillMesh(nested, true, NONZERO).data))).toBeCloseTo(100, 6);
+    // Overlapping rings.
+    const crossing = geometry([...square(0, 0, 10), ...square(5, 5, 10)], [0, 4, 8], [1, 1]);
+    const mesh = fillMesh(crossing);
+    expect(mesh.solid).toBeUndefined();
+    expect(mesh.compact).toBe(true);
+    // Each ring then adds its own winding: the same winding as the fans at every point.
+    const fans = fillFans(crossing);
+    for (let y = -2.3; y < 17; y += 1.1) for (let x = -2.1; x < 17; x += 1.3) expect(winding(mesh.data, x, y)).toBe(winding(fans, x, y));
+  });
+  it('gives a concave ring crossing another the winding of the fans, touching only its inside', () => {
+    // A C-shaped ring (clockwise) crossed by a square, and a bow tie that keeps its fan.
+    const c = [0, 0, 0, 30, 30, 30, 30, 20, 10, 20, 10, 10, 30, 10, 30, 0];
+    const g = geometry([...c, ...square(20, -5, 20), 50, 0, 60, 10, 60, 0, 50, 10], [0, 8, 12, 16], [1, 1, 1]);
+    const mesh = fillMesh(g),
+      fans = fillFans(g);
+    expect(mesh.solid).toBeUndefined();
+    expect(mesh.compact).toBe(false);
+    for (let y = -6.2137; y < 32; y += 0.8731) for (let x = -1.0491; x < 62; x += 1.2917) expect(winding(mesh.data, x, y)).toBe(winding(fans, x, y));
+    // The C ring's earcut triangles stay within its 700 square units, where its fan sweeps the hull and back.
+    let ringArea = 0;
+    for (let i = 0; i < 6 * 6; i += 6) ringArea += Math.abs(signedArea(mesh.data.slice(i, i + 6)));
+    expect(ringArea).toBeCloseTo(700, 6);
   });
 });
 

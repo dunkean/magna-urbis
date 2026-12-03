@@ -148,7 +148,7 @@ it('drops unavailable frame queries across another owner’s disjoint and bounds
   calls.getQueryParameter.mockImplementation((_query, key) => (key === gl.QUERY_RESULT_AVAILABLE ? true : 3e6));
   timer.begin();
   timer.end();
-  expect(record.mock.calls).toEqual([[3], [3], [3], [3]]);
+  expect(record.mock.calls).toEqual([[3, false], [3, false], [3, false], [3, false]]);
   timer.dispose();
   expect(calls.deleteQuery).toHaveBeenCalledTimes(5);
 });

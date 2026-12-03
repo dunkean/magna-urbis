@@ -13,7 +13,8 @@
  *
  * The tiling is the ground's (512 pixel tiles, tier k = 2^k x 2^k tiles), so the terrain picks one tier per square for
  * both. One sampled array keeps the terrain to one draw per page of ground tiles. It starts with coarse coverage,
- * grows as visible tiles need room, and is freed after RELEASE_MS back in the top view.
+ * and grows as visible tiles need room. Idle overhead work prepares and retains only coarse coverage; the atlas
+ * can keep previously visited detail until the shared budget needs its memory.
  * A tilted view of 1600 x 1000 CSS pixels
  * over a 40 km map draws up to 59 distinct tiles at one device pixel per CSS pixel and 102 at two (41 and 75 at 55 degrees;
  * tests/world.drapeBudget.test.ts), in either quality, plus the 5 coarse tiles and the layer a bake goes into. A
@@ -59,8 +60,6 @@ const MAX_TIER = 20;
 const RETRY_MS = 50;
 /** Storage pressure can change as the other context owners release their candidates. */
 const ALLOCATION_RETRY_MS = 500;
-/** The tiles are freed once the view has been the top view this long. */
-const RELEASE_MS = 30000;
 /** Tiles baked to their end in one slice, when the slice has the time. */
 const TILES_PER_SLICE = 4;
 
@@ -151,7 +150,7 @@ export class MapDrape {
   private blockedUntil = 0;
   private retryLayersAt = 0;
   private painted = false;
-  private tiltedAt = 0;
+  private wasTilted = false;
   private baking?: Baking;
   /** The tile being baked, as the sources see it. */
   private readonly rect = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
@@ -218,12 +217,7 @@ export class MapDrape {
     }
   }
 
-  /** Frees the tiles and what bakes them; the next tilted frame starts again from tier 0. */
-  private releaseTimer?: ReturnType<typeof setTimeout>;
-
   private release(lost = this.gl.isContextLost()): void {
-    clearTimeout(this.releaseTimer);
-    this.releaseTimer = undefined;
     const gl = this.gl,
       s = this.state;
     if (!lost) {
@@ -241,6 +235,7 @@ export class MapDrape {
     this.baking = undefined;
     this.openedGroup = undefined;
     this.retryLayersAt = 0;
+    this.wasTilted = false;
     this.pyramid.reset(0);
     this.stats.tiles = this.stats.capacity = this.stats.bytes = this.stats.pending = this.stats.full = 0;
   }
@@ -311,17 +306,30 @@ export class MapDrape {
     this.baking = undefined;
   }
 
+  private sourceReady(source: DrapeSource, deadline: number): boolean {
+    if (source.ready(this.canvas)) return true;
+    if (!source.prepare) return false;
+    try {
+      if (!source.prepare(Math.max(0, deadline - performance.now()))) return false;
+    } catch (error) {
+      this.painted = true;
+      throw error;
+    }
+    this.painted = true;
+    return source.ready(this.canvas);
+  }
+
   /** One step of baking: starts the tile `next` of the pyramid names when none is under way, then lets the source it
    * has reached paint once. 'baked': the tile is complete; 'more': it goes on; 'none': nothing to bake; 'wait': a
    * source is not ready; 'full': no layer can be freed for the tile. */
-  private step(s: GlState, sources: readonly DrapeSource[], finest: number, canGrow: boolean): 'baked' | 'more' | 'none' | 'wait' | 'full' {
+  private step(s: GlState, sources: readonly DrapeSource[], next: () => boolean, canGrow: boolean, deadline: number): 'baked' | 'more' | 'none' | 'wait' | 'full' {
     const gl = this.gl,
       pyramid = this.pyramid,
       canvas = this.canvas,
       atlas = this.atlas.current!;
     let baking = this.baking;
     if (!baking) {
-      if (!(atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) && !pyramid.next(finest)) return 'none';
+      if (!next()) return 'none';
       const { tier, ix, iy } = pyramid,
         rect = this.rect,
         side = this.gridSize / 2 ** tier;
@@ -334,7 +342,7 @@ export class MapDrape {
       canvas.scale = TILE / DRAPE_LINE_SCALE / side;
       canvas.step = 0;
       // Asked first: a tile is baked with all its sources or not at all, and a refusal must not cost an eviction.
-      for (let i = 0; i < sources.length; i++) if (!sources[i].ready(canvas)) return 'wait';
+      for (let i = 0; i < sources.length; i++) if (!this.sourceReady(sources[i], deadline)) return 'wait';
       const slot = pyramid.spare(tier, ix, iy);
       if (slot < 0) return 'full';
       gl.bindFramebuffer(gl.FRAMEBUFFER, s.layer);
@@ -349,7 +357,7 @@ export class MapDrape {
       // A source that starts after another is asked again: the bake spans slices, and the source's own work between
       // them may have changed what it was ready with (the town's tables), which `paint` would then make in one go.
       canvas.step = baking.step;
-      if (baking.source > 0 && baking.step === 0 && !sources[baking.source].ready(canvas)) return 'wait';
+      if (baking.source > 0 && baking.step === 0 && !this.sourceReady(sources[baking.source], deadline)) return 'wait';
       resetLiveState(gl, s.layer, TILE, TILE);
       let more = false;
       try {
@@ -371,8 +379,8 @@ export class MapDrape {
   }
 
   /** One slice of baking for the last frame, with the sources of the flat layers in their order, bottom first. True
-   * while tiles are pending. Only a tilted frame at rest has tiles baked. A slice always makes one step, whatever
-   * time it is given: its units are indivisible, and a caller that has little time left must not starve the drape. */
+   * while tiles are pending. The compositor calls this between settled overhead frames for coarse coverage.
+   * A slice always makes one step so a small budget cannot starve the drape. */
   work(budgetMs: number, frame: DrapeFrame | undefined, sources: readonly DrapeSource[]): boolean {
     const gl = this.gl,
       now = performance.now(),
@@ -380,22 +388,19 @@ export class MapDrape {
       stats = this.stats;
     this.painted = this.atlas.submitted = false;
     if (gl.isContextLost()) return false;
-    if (!frame?.camera.tilted) {
-      if (this.program) {
-        const remaining = RELEASE_MS - (now - this.tiltedAt);
-        if (!pyramid.size || remaining <= 0) this.release();
-        else this.releaseTimer ??= setTimeout(() => this.release(), remaining);
-      }
-      return false;
+    if (!frame) return false;
+    const tilted = frame.camera.tilted;
+    if (!tilted && frame.moving) return false;
+    if (this.wasTilted && !tilted) {
+      pyramid.begin();
+      if (this.baking && this.baking.tier >= DRAPE_COARSE_TIERS) this.abandon();
     }
-    clearTimeout(this.releaseTimer);
-    this.releaseTimer = undefined;
-    this.tiltedAt = now;
+    this.wasTilted = tilted;
     const size = this.options.mapSize();
     if (!(size > 0) || !sources.length) {
       if (this.program) {
         this.release();
-        this.options.invalidate();
+        if (tilted) this.options.invalidate();
       }
       return false;
     }
@@ -411,16 +416,17 @@ export class MapDrape {
       if (atlas.current && atlas.current.layers > COARSE_LAYERS) atlas.resize(COARSE_LAYERS, s.layer, pyramid);
     }
     if (!atlas.current && !atlas.resize(COARSE_LAYERS, s.layer, pyramid)) return false;
-    const finest = this.finestTier(frame.dpr);
-    const limit = drapeLayers(frame.quality);
+    const finest = Math.min(this.finestTier(frame.dpr), tilted ? MAX_TIER : DRAPE_COARSE_TIERS - 1);
+    const limit = tilted ? drapeLayers(frame.quality) : COARSE_LAYERS;
     const layers = atlas.current!.layers;
     const ledger = gpuContext(gl).ledger;
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
     const target = excess ? Math.max(COARSE_LAYERS, pyramid.presentedCapacity(), layers - excess) : layers;
     if (layers > target && now >= this.retryLayersAt) {
       this.abandon();
-      if (atlas.resize(target, s.layer, pyramid)) this.options.invalidate();
-      else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
+      if (atlas.resize(target, s.layer, pyramid)) {
+        if (tilted) this.options.invalidate();
+      } else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     } else if (stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking) {
       const desired = Math.min(limit, Math.floor(ledger.available() / TILE_BYTES), Math.max(layers * 2, pyramid.requestedCapacity(finest)));
       const smaller = Math.floor((desired + layers) / 2);
@@ -473,18 +479,19 @@ export class MapDrape {
       baked = 0;
     if (frame.moving || now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
     else {
-      const started = performance.now();
+      const deadline = performance.now() + budgetMs;
       const canGrow = stats.capacity + 1 < limit && now >= this.retryLayersAt;
+      const next = tilted ? () => (atlas.current!.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
       stats.full = 0;
       try {
         for (let steps = 0; ; steps++) {
           const t = performance.now();
-          if (steps > 0 && (baked >= TILES_PER_SLICE || t - started >= budgetMs)) {
-            pending = !!this.baking || pyramid.next(finest);
+          if (steps > 0 && (baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
+            pending = !!this.baking || next();
             break;
           }
           const before = this.baking?.ms ?? 0,
-            result = this.step(s, sources, finest, canGrow);
+            result = this.step(s, sources, next, canGrow, deadline);
           if (result === 'none') break;
           if (result === 'wait') {
             this.blockedUntil = performance.now() + RETRY_MS;
@@ -515,7 +522,7 @@ export class MapDrape {
     }
     stats.tiles = pyramid.size;
     stats.pending = stats.full && !pending && !pyramid.needs(0, 0, 0) ? 0 : pyramid.pending(finest);
-    if (baked) this.options.invalidate();
+    if (baked && tilted) this.options.invalidate();
     return pending;
   }
 

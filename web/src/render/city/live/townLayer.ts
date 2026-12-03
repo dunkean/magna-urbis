@@ -174,7 +174,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   let drapeRevision = 0,
     drapeYardsAsMeshes = false,
     drapeDugMoats = false;
-  /** The colour tables of the plan as the drape draws it at a level of detail, being computed in slices by `work`. */
+  /** The pending table preparation of the tile currently being baked. */
   let drapePreparing: { level: CityLod; steps: Generator<void, void> } | undefined;
   const unprepare = (): void => {
     drapePreparing?.steps.return();
@@ -496,7 +496,10 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       stats.triangles = f.triangles;
       stats.instances = f.instances;
     }
-    const alpha = rasterReady ? (warmup ? 1 : farTownAlpha(mpp)) : 0;
+    // Every raster of this paint is drawn, whether or not another town in view still owes one (that town keeps its vector
+    // roofs under them): a town entering the view during a gesture does not flip the others between raster and vectors.
+    const alpha = rasterKey ? (warmup ? 1 : farTownAlpha(mpp)) : 0;
+    stats.farAlpha = rasterReady ? alpha : -alpha;
     const crowns = l.canopy && (canopy.bytes > 0 || !!l.trees);
     if (!(alpha > 0) && !crowns) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame.target);
@@ -568,6 +571,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       {
         ...l.base,
         lookIdentity: l,
+        drapeTile: true,
         hideOverviewRoofs: false,
         layers: drapeYardsAsMeshes ? { ...l.base.layers, lotEnclosureMeshes: true } : l.base.layers,
         live: liveOf(l),
@@ -629,13 +633,23 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (!grainReady(l) || (!drapeVolumeTrees && (!treesReady(l) || (l.trees && !stamps.linked)))) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
-      // Its tables at this level are not kept: `work` computes them in slices, one state of the renderer at a time.
+      // Prepare missing tables in the drape's slice so this job cannot keep the overhead presentation pending.
       const level = options.lod!;
       if (!preparing && drapePreparing?.level !== level) {
         drapePreparing?.steps.return();
         drapePreparing = { level, steps: renderer.prepareSteps(options) };
       }
       return false;
+    },
+    prepare(budgetMs) {
+      if (!drapePreparing || preparing) return false;
+      const job = drapePreparing,
+        start = performance.now();
+      advance(job.steps, start, budgetMs, () => {
+        drapePreparing = undefined;
+      });
+      stats.prepareMs = performance.now() - start;
+      return true;
     },
     paint(tile: DrapeCanvas): void {
       const l = lookNow();
@@ -803,6 +817,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // Only after `ready` answered true for this frame: its checked options, nothing to create.
       const c = checked?.frame === frame ? checked : undefined;
       stats.opacity = c?.look.opacity ?? 0;
+      // Read by the probes: the level drawn (0 close .. 3 far) and whether it replays the previous submission.
+      stats.level = c ? ['close', 'near', 'mid', 'far'].indexOf(c.level) : -1;
+      stats.replay = c && !c.replacement ? 1 : 0;
       overOptions = undefined;
       // The target is the frame's at draw time: `ready` runs before the compositor binds the isolated group, so the
       // options it checked still name the canvas (drawing there skipped the group and its opacity: an opaque town).
@@ -892,7 +909,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (coming || (flatTier && !renderer.buildingsReady && building)) return building > 0;
       // What only the top view shows waits for it: a tilted frame has the plan in the map drape and the buildings as volumes.
       const tilted = !!frame?.camera.tilted;
-      if (tilted && preparing) {
+      // A moving tilt leaves the renderer to the drape; at rest the top view's tables of this scale are prepared too.
+      if (tilted && preparing && moving) {
         preparing.steps.return();
         preparing = undefined;
       }
@@ -927,18 +945,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         unprepare();
         drapeRevision++;
         preparedWater = water;
-      }
-      // The tables the map drape waits for, in slices (never while the layer's own are half computed).
-      if (drapePreparing && !preparing) {
-        const job = drapePreparing,
-          t = performance.now();
-        // The prepared tables are patched into their textures.
-        submitted = true;
-        advance(job.steps, start, budgetMs, () => {
-          if (drapePreparing === job) drapePreparing = undefined;
-        });
-        stats.prepareMs = performance.now() - t;
-        return true;
       }
       try {
         const mpp = 1 / frame.view.scale;
@@ -990,9 +996,37 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             // Otherwise the atlas is loading: its arrival invalidates the layer.
           }
         }
-        // The sun's shadows come last, once the town shows: the walls of the drape's town too.
-        if (tilted) return shadowStep(l, moving, start, budgetMs) || building > 0;
         const own = selectCityLod(mpp, lod);
+        if (tilted) {
+          // The sun's shadows come first, once the town shows: the walls of the drape's town too. Then, at rest, the
+          // top view's tables and warm-up at this scale, so a switch back to 2D draws the town at once (not a replay
+          // of the last top view's level, nor nothing).
+          if (shadowStep(l, moving, start, budgetMs)) return true;
+          if (moving || drapePreparing) return building > 0;
+          const options = optionsFor(frame, l, own);
+          if (preparing || renderer.check(options)) {
+            if (preparing && preparing.level !== own) {
+              preparing.steps.return();
+              preparing = undefined;
+            }
+            preparing ??= { level: own, steps: renderer.prepareSteps(options) };
+            submitted = true;
+            const t = performance.now();
+            advance(preparing.steps, start, budgetMs, () => {
+              preparing = undefined;
+            });
+            stats.prepareMs = performance.now() - t;
+            return true;
+          }
+          if (shown && !warmedLods.has(own)) {
+            const t = performance.now();
+            submitted = true;
+            warmLevel(frame, l, own);
+            warmedLods.add(own);
+            stats.warmMs = performance.now() - t;
+          }
+          return building > 0;
+        }
         // Prepare the level that this camera draws. A later zoom can reuse a
         // previous level or prepare the new one on demand.
         if (preparing && preparing.level !== own) {

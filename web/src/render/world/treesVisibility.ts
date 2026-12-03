@@ -11,12 +11,17 @@ const smooth = (x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** Outward shift of the fade band while the trees are shown (relative to the modelled radius). */
+const HOLD = 0.1;
+
 export class TreeCoverage {
   private readonly pose = createCameraPose();
   private readonly hit: [number, number] = [0, 0];
   /** The distant horizon is deliberately excluded. These eight rays bound the ground
    * neighbourhood around the target (80% of the viewport width, 60% of its height), including its foreground. */
-  opacity(frame: LiveFrame, relief: WorldRelief, radius: number): number {
+  /** `shown`: the trees were drawn at the previous pose; the fade band then moves out by HOLD, so a zoom that hovers at
+   * its end does not make them appear and vanish in turn. */
+  opacity(frame: LiveFrame, relief: WorldRelief, radius: number, shown = false): number {
     radius = clampTreeDistance(radius);
     const camera = frame.camera,
       pose = this.pose;
@@ -47,8 +52,11 @@ export class TreeCoverage {
       }
     // Grazing rays can reach the horizon while the eye is among nearby trees. Keep that local forest visible;
     // the layer's per-tree distance fade still limits its range. A distant ray must never hide the whole layer.
-    const targetCoverage = 1 - smooth((extent / radius - 0.85) / 0.3),
-      eyeCoverage = 1 - smooth((pose.clearance / radius - 0.35) / 0.3);
-    return Math.max(targetCoverage, eyeCoverage);
+    // A wide band (several wheel notches) fades the trees out instead of popping them within one zoom step.
+    const hold = shown ? HOLD : 0,
+      targetCoverage = 1 - smooth((extent / radius - 0.85 - hold) / 0.55),
+      eyeCoverage = 1 - smooth((pose.clearance / radius - 0.35 - hold) / 0.45),
+      coverage = Math.max(targetCoverage, eyeCoverage);
+    return coverage;
   }
 }

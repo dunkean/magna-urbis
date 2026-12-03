@@ -28,6 +28,7 @@ import type { AnyGroundBakeContext, AnyGroundModule, GroundBakeContext, GroundIn
 import { canvasColor } from '../gpu/colors';
 import { contextGeneration } from '../gpu/context';
 import { GpuStageError } from '../gpu/submission';
+import { DirectCache } from './directCache';
 import { GroundMiniature } from './groundMiniature';
 import { ROOT_SIDE } from './groundPages';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type LiveFrame, type LiveGroundOptions, type LiveLayer, type LiveLayerStats } from './contract';
@@ -83,6 +84,8 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   const program = directPaperProgram();
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, direct: 1, pending: 0, fading: 0, tiles: 0, presentedRevision: -1, materialPending: 0 };
   const miniature = new GroundMiniature(gl);
+  /** The paper of a moving view: only the cells a pan or zoom exposes are rendered (directCache.ts). */
+  const cache = new DirectCache(gl);
   let programs: GroundPrograms | undefined;
   let linked: GroundProgram | undefined;
   let inputs: GroundInputs | undefined;
@@ -217,6 +220,16 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     gl.useProgram(null);
   }
 
+  /** A moving frame from the retained grid (directCache.ts), keyed by everything the pass reads besides the view. */
+  function cached(frame: LiveFrame): boolean {
+    const light = options.renderer()?.lighting(),
+      mapSize = options.mapSize();
+    const key = [shownContext, inputs!.uniforms(), mapSize, light?.mode, light?.night, light?.strength, ...(light?.direction ?? [])];
+    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true));
+    stats.cachedCells = cache.rendered;
+    return drawn;
+  }
+
   /** The bare albedo of the whole map at the root's size and gutter, copied for the overview without a stall. */
   function startMiniature(): void {
     if (!miniatureTarget) {
@@ -284,8 +297,9 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const now = current();
     const currentPaper = !!now && !now.flat && drawable() && now.context === shownContext;
     const flat = now?.flat ?? (!currentPaper && lastDrawn === 'flat' ? shownFlat : undefined);
+    stats.cachedCells = -1;
     if (flat) fill(frame, flat);
-    else pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
+    else if (!frame.moving || !cached(frame)) pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
     if (now?.flat) {
       shownFlat = now.flat;
       lastDrawn = 'flat';
@@ -400,6 +414,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     contextLost() {
       // Handles died with the context; its ledger forgot their charges.
       programs = linked = inputs = shownContext = miniatureTarget = lastDrawn = shownFlat = undefined;
+      cache.forget();
       shownRevision = familyReady = rootPresented = miniatureRevision = -1;
       failure = undefined;
       miniature.forget();
@@ -419,6 +434,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       inputs?.dispose();
       programs?.release(gl.isContextLost());
       releaseMiniature();
+      cache.dispose();
       programs = linked = inputs = shownContext = undefined;
       baked.dispose();
     },
