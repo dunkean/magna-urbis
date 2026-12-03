@@ -72,7 +72,7 @@ The last step opens a fresh Chrome profile with the shader disk cache disabled, 
 
 ### Interaction performance gate
 
-Run the [felt gate](../web/scripts/felt_check.mjs) against a production V2 build before qualifying renderer performance. The runner captures public production and then the candidate in fresh, headed Chrome sessions on the RTX 4090 with ANGLE D3D11. It uses the same fixture and UI actions on both and releases the shared GPU window between sessions. With no `--dist`, it expects the candidate to be serving at the given localhost URL already.
+Run the [felt gate](../web/scripts/felt_check.mjs) against a production V2 build before qualifying renderer performance. The runner captures the candidate in a fresh, headed Chrome session on the RTX 4090 with ANGLE D3D11 and compares it with the stored production reference in `web/out/perf-reference`. That reference was captured once with the same fixture and UI actions. See the [navigation performance protocol](NAVIGATION_PERF_PROTOCOL.md) for when to recapture it. With no `--dist`, the runner expects the candidate to be serving at the given localhost URL already.
 
 ```powershell
 $env:MAGNA_BUILD_REGISTER = 'D:/workspace/self/magna-urbis/BUILD_COORDINATION.md'
@@ -80,7 +80,7 @@ node web/scripts/felt_check.mjs --url http://127.0.0.1:5328/ --dist web/dist-v2
 node web/scripts/felt_check.mjs --url http://127.0.0.1:5328/ --dist web/dist-v2 --resolution 1440p --gpu-throttle
 ```
 
-The default viewport is 1920×1080 at DPR 1. `--resolution` also accepts `1440p` and `4k`. `--gpu-throttle` uses DPR 1.5 and 2× CDP CPU throttling on both sides. The extra pixels and slower CPU stress fill and submission budgets on the same physical GPU. Use that result as a stress check for lower-powered machines, including laptops and the RTX 3090.
+The default viewport is 1920×1080 at DPR 1.5. `--resolution` also accepts `1440p` and `4k`. `--gpu-throttle` adds 2× CDP CPU throttling, compared against a reference captured with the same profile. The extra pixels and slower CPU stress fill and submission budgets on the same physical GPU. Use that result as a stress check for lower-powered machines, including laptops and the RTX 3090.
 
 After generating and framing the town, the gate sends trusted CDP wheel and mouse events on a fixed clock. The map receives fast wheel bursts at varying intervals and drags that decelerate toward release. The pointer stays inside the viewport. The wide flings use three consecutive strokes with the mouse repositioned between strokes, like lifting it at the edge of a pad.
 
@@ -108,7 +108,7 @@ Coverage shares come from the candidate's frame-state hook. A coarser tile count
 
 The style and setup checks retain the input-to-settle limit of 1.2× production plus 100 ms and a slow-frame allowance of the ceiling of 1.2× production plus one. Their top-down stand-in and missing-vector limits are 55% and 10%. When Painted map is absent from public production, its candidate limits are 2 s and three slow frames. The gate exits with a nonzero status on failure. Allow up to six minutes per capture plus waits for shared hardware.
 
-The two raw captures and the verdict JSON are written under `web/out/fb2`. A missing settle sample fails the corresponding interaction, apart from the Painted map case above. Use `--url https://magna-urbis.org/` for a standalone production capture. Run `--gl-audit` on a local sourcemapped production build to record GL call sites, transfer bytes and layer rebuilds without applying the timing gate. Append `?debug=gl` to that local URL only when investigating GL error flags.
+The candidate capture and the verdict JSON are written under `web/out/fb2`. A missing settle sample fails the corresponding interaction, apart from the Painted map case above. Use `--capture-reference` to capture production into a new dated reference file. Run `--gl-audit` on a local sourcemapped production build to record GL call sites, transfer bytes and layer rebuilds without applying the timing gate. Append `?debug=gl` to that local URL only when investigating GL error flags.
 
 Run `--flicker` on a local production build to trace the same replay without the timing gate. It matches CDP screenshot regions that visibly change and return within one second with per-frame presenter and layer changes. The trace also records trusted input targets, pointer capture, and the viewer and presented camera positions. View the ranked sources and raw events together when several layers change on the same frame.
 

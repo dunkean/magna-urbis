@@ -261,7 +261,6 @@ export interface LiveRasterizer {
   prepare(list: DisplayList): void;
   /** Resumable uploads. A live caller that supplies a wake callback yields to the worker between packed batches. */
   prepareSteps(list: DisplayList, wake?: () => void): Generator<GeometryPreparationStep>;
-  /** Drop prepared paths, images and instance buffers. */
   /** Draws the parts into `target` (`width` x `height` device pixels) over what is there: no colour clear. The stencil
    * of the target is used and left cleared to the clip of the last part. GL errors are read by an idle timer only and
    * thrown by the next replay. */

@@ -160,8 +160,10 @@ it('evicts coverage under pressure and uploads it afresh after context loss and 
     const uploads = (probe: ReturnType<typeof glProbe>) => probe.calls.texStorage2D.mock.calls.filter(args => args[2] === probe.gl.RG8).length;
     expect(uploads(first)).toBe(1);
     expect(uploads(second)).toBe(1);
-    replay(raster, band()); // Advance past the plate's last use.
-    raster.prepare(band(undefined, image(6144)));
+    // The last completed preparation stays resident, so first replace it and advance past the plate's last use; then a
+    // texture that no longer fits beside the plate under the 256 MiB texture budget evicts it.
+    prepareAndReplay(raster, band());
+    raster.prepare(band(undefined, image(6656)));
     expect(first.calls.deleteTexture).toHaveBeenCalledTimes(1);
     raster.prepare(list);
     expect(uploads(first)).toBe(2);

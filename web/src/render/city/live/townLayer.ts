@@ -35,7 +35,8 @@ import { GpuStageError, type GpuStage } from '../../gpu/submission';
 import { contextGeneration, gpuContext } from '../../gpu/context';
 import { createRenderbuffer, framebufferComplete } from '../../gpu/targets';
 import type { Allocation } from '../../gpu/allocation';
-import { TREE_PLAN_ANGLE } from '../../../../../rust/bridge/treeOwnership';
+import { crownFreeWanted } from '../../live/crownMode';
+import { layerDiagnosticsEnabled } from '../../live/layerDiagnostics';
 
 interface Look {
   appearance: ResolvedAppearance;
@@ -95,6 +96,7 @@ const shadowKey = (mode: HouseShadowMode): string => (mode.kind === 'solar' ? JS
 
 export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, initial: LiveCityTowns): LiveCityLayer {
   countWork('town.liveLayer');
+  const probes = layerDiagnosticsEnabled();
   /** The towns drawn; `stale`: handed over by `retarget` and not merged yet (the previous scene stays drawn until the
    * new one is uploaded); `parked`: frozen towns, nothing new is merged. */
   let towns = initial,
@@ -594,8 +596,10 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     tileClip.set([sx, 0, 0, 0, sy, 0, -minX * sx - 1, 1 - minY * sy, 1]);
     return tileClip;
   };
+  /** The drape leaves the town trees to the modelled tree layer: the ground's rule (live/crownMode.ts), with its pitch
+   * margin and tree-opacity band, held from one key to the next. */
   let drapeVolumeTrees = false;
-  const volumeTrees = (pitch: number): boolean => pitch > TREE_PLAN_ANGLE && !!env.volumeTrees?.();
+  const volumeTrees = (pitch: number): boolean => !!env.volumeTrees?.() && crownFreeWanted(pitch, env.treeOpacity?.() ?? 1, drapeVolumeTrees);
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
   const drape: DrapeSource = {
     key(pitch) {
@@ -672,6 +676,15 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
   };
 
+  /** What a look draws besides the renderer's tables and is prepared at rest only (canopy sprites, tree brushes), or ''. */
+  const extrasMissing = (l: Look): string => {
+    if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
+    if (!treesReady(l)) return 'tree brushes';
+    return '';
+  };
+  /** Another look is wanted while its extras are not ready: its tables wait, because the renderer keeps one street
+   * state and preparing the new one would stop the replay of the shown look before the new one can draw. */
+  const holdsShown = (l: Look): boolean => !!shown && shown.look !== l && !!extrasMissing(l);
   /** Why this frame's replacement cannot draw yet ('' when it can). The previous submission may still be drawable. */
   const notReady = (frame: LiveFrame): string => {
     if (disposed) return 'disposed';
@@ -687,8 +700,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (l.lamps && !lamps.ready(requested, towns.houses())) return 'night lamps';
     // Wait until the retained grain tiles are resident.
     if (!grainReady(l)) return 'roof grain';
-    if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
-    if (!treesReady(l)) return 'tree brushes';
+    const extras = extrasMissing(l);
+    if (extras) return extras;
     const level = selectCityLod(1 / frame.view.scale, lod);
     const options = cameraOptions(frame, l, level),
       missing = renderer.check(options);
@@ -807,8 +820,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           if (!renderer.check(options)) checked = { ...shown, frame, options, replacement: false };
         }
       }
-      // Read by the probes to distinguish a replay from a completed replacement.
-      (globalThis as { __muLiveCityWhy?: string }).__muLiveCityWhy = why;
+      // Read by the probes (?test=1) to distinguish a replay from a completed replacement.
+      if (probes) (globalThis as { __muLiveCityWhy?: string }).__muLiveCityWhy = why;
       return !!checked;
     },
     draw(frame) {
@@ -974,7 +987,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             return true;
           }
           // Keep the top-view stamps ready once built; a volume view has no use for preparing them.
-          if (l.trees && !volumeTrees(frame?.camera.pitch ?? 0) && !treesReady(l)) {
+          if (l.trees && !(tilted && drapeVolumeTrees) && !treesReady(l)) {
             const scale = l.trees.yardScale;
             const groves = yardsOf(l);
             if (!groves) {
@@ -1002,7 +1015,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           // top view's tables and warm-up at this scale, so a switch back to 2D draws the town at once (not a replay
           // of the last top view's level, nor nothing).
           if (shadowStep(l, moving, start, budgetMs)) return true;
-          if (moving || drapePreparing) return building > 0;
+          if (moving || drapePreparing || holdsShown(l)) return building > 0;
           const options = optionsFor(frame, l, own);
           if (preparing || renderer.check(options)) {
             if (preparing && preparing.level !== own) {
@@ -1026,6 +1039,13 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             stats.warmMs = performance.now() - t;
           }
           return building > 0;
+        }
+        // A new look's tables wait for its extras (prepared at rest above): the shown look keeps replaying meanwhile,
+        // during a gesture too.
+        if (holdsShown(l)) {
+          preparing?.steps.return();
+          preparing = undefined;
+          return moving || building > 0;
         }
         // Prepare the level that this camera draws. A later zoom can reuse a
         // previous level or prepare the new one on demand.

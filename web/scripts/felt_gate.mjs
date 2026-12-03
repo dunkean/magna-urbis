@@ -1,8 +1,8 @@
 import { CACHE_GESTURES } from './felt_gestures.mjs';
 
-export const FELT_INTERACTIONS = ['Generate', 'Frame town', ...CACHE_GESTURES.slice(0, -1), 'Return to town', 'Painted map', 'Topographic', 'Satellite', 'Winter', 'Tilt', '3D trees off', '3D trees on', CACHE_GESTURES.at(-1)];
+export const FELT_INTERACTIONS = ['Generate', 'Frame town', ...CACHE_GESTURES.slice(0, -1), 'Return to town', 'Painted map', 'Topographic', 'Parchment', 'Cadastre', 'Satellite', 'Winter', 'Tilt', '3D trees off', '3D trees on', CACHE_GESTURES.at(-1), 'Back to 2D'];
 
-const topView = new Set(['Frame town', 'Return to town', 'Painted map', 'Topographic', 'Satellite', 'Winter']);
+const topView = new Set(['Frame town', 'Return to town', 'Painted map', 'Topographic', 'Parchment', 'Cadastre', 'Satellite', 'Winter']);
 const thresholds = {
   settleFactor: 1.2,
   settleSlackMs: 100,
@@ -51,11 +51,14 @@ function checkGestureCoverage(local, label, failures) {
   }
 }
 
-export function feltGate(production, candidate) {
-  const problems = [];
+// A stored production reference (docs/NAVIGATION_PERF_PROTOCOL.md) may predate a Chrome update: that is a warning, not a failure.
+export function feltGate(production, candidate, { storedReference = false } = {}) {
+  const problems = [],
+    warnings = [];
   if (production.fixtureHash !== candidate.fixtureHash || !candidate.fixtureHash) problems.push('Fixture hashes differ or are absent');
   if (!candidate.profile || JSON.stringify(production.profile) !== JSON.stringify(candidate.profile)) problems.push('Capture profiles differ or are absent');
-  if (production.renderer !== candidate.renderer || production.chrome !== candidate.chrome) problems.push('Renderer or Chrome version differs');
+  if (production.renderer !== candidate.renderer) problems.push('Renderer differs');
+  if (production.chrome !== candidate.chrome) (storedReference ? warnings : problems).push(`Chrome version differs (reference ${production.chrome}, candidate ${candidate.chrome})`);
   if (production.errors?.length || candidate.errors?.length) problems.push('A page reported JavaScript errors');
   const publicRows = new Map(production.interactions.map(row => [row.label, row]));
   const localRows = new Map(candidate.interactions.map(row => [row.label, row]));
@@ -114,5 +117,5 @@ export function feltGate(production, candidate) {
       failures,
     };
   });
-  return { pass: !problems.length && rows.every(row => row.verdict === 'PASS'), thresholds, problems, rows };
+  return { pass: !problems.length && rows.every(row => row.verdict === 'PASS'), thresholds, problems, warnings, rows };
 }

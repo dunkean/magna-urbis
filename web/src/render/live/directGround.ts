@@ -220,12 +220,15 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     gl.useProgram(null);
   }
 
-  /** A moving frame from the retained grid (directCache.ts), keyed by everything the pass reads besides the view. */
+  /** A frame from the retained grid (directCache.ts), keyed by everything the pass reads besides the view. At rest the
+   * grid is shown at its own footprint, so the frame that ends a pan is the same picture as the moving ones. Export
+   * frames draw the exact pass. */
   function cached(frame: LiveFrame): boolean {
+    if (frame.exportBackground !== undefined) return false;
     const light = options.renderer()?.lighting(),
       mapSize = options.mapSize();
     const key = [shownContext, inputs!.uniforms(), mapSize, light?.mode, light?.night, light?.strength, ...(light?.direction ?? [])];
-    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true));
+    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true), !frame.moving);
     stats.cachedCells = cache.rendered;
     return drawn;
   }
@@ -299,7 +302,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const flat = now?.flat ?? (!currentPaper && lastDrawn === 'flat' ? shownFlat : undefined);
     stats.cachedCells = -1;
     if (flat) fill(frame, flat);
-    else if (!frame.moving || !cached(frame)) pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
+    else if (!cached(frame)) pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
     if (now?.flat) {
       shownFlat = now.flat;
       lastDrawn = 'flat';

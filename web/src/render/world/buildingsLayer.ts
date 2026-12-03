@@ -229,8 +229,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   let drawTotal = 0;
   /** The last presentation of a scene being replaced (a new town mesh set, the yard meshes of a first tilt): its draws
    * and look table, drawn while the new scene groups, adopts the kept levels and builds the rest, until the new one
-   * draws a complete set. `cache` keeps the old levels it did not adopt alive meanwhile. */
-  let held: { table: BuildingLookTable; slots: Slot[]; levels: Level[]; first: Int32Array; count: Int32Array; total: number; cache?: BuildingBlockCache } | undefined;
+   * draws a complete set. `caches` keep the old levels they did not hand over alive meanwhile: one per scene change
+   * adopted under the same hold (quick successive edits), all cleared when the hold ends. */
+  let held: { table: BuildingLookTable; slots: Slot[]; levels: Level[]; first: Int32Array; count: Int32Array; total: number; caches: BuildingBlockCache[] } | undefined;
   /** A 1 x 1 target the program is drawn into once, with nothing visible, so the driver's first draw of it (ANGLE builds
    * its executable there) happens in a work slice, not in a frame. */
   let warmed = false;
@@ -310,8 +311,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       if (lost) held.table.lost();
       else held.table.dispose(gl);
     }
-    if (lost) held.cache?.contextLost();
-    else held.cache?.clear();
+    for (const c of held.caches) {
+      if (lost) c.contextLost();
+      else c.clear();
+    }
     held = undefined;
   };
   /** The grouping of a new scene into blocks, while it runs; the cache of the scene it replaces when its blocks take
@@ -362,7 +365,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       adopting = { cache, paint };
       // What the last frame drew, complete or not: a tilt that is still building its levels has its held set on screen.
       if (!held && shown?.texture && drawTotal)
-        held = { table: shown, slots: drawSlot.slice(0, drawTotal), levels: drawLevel.slice(0, drawTotal), first: drawFirst.slice(0, drawTotal), count: drawCount.slice(0, drawTotal), total: drawTotal };
+        held = { table: shown, slots: drawSlot.slice(0, drawTotal), levels: drawLevel.slice(0, drawTotal), first: drawFirst.slice(0, drawTotal), count: drawCount.slice(0, drawTotal), total: drawTotal, caches: [] };
     }
     if (held) for (const [key, t] of tables) if (t === held.table) tables.delete(key);
     if (!left) {
@@ -561,9 +564,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       order.subarray(0, unitCount).sort((p, q) => unitPixels[p] - unitPixels[q]);
     }
     if (triangles <= budget) {
-      // Room again: the nearest held demotions come back first, under the budget by a margin, a wider one while the
-      // camera moves.
-      const room = budget * (moving && detailBudget.value <= 1 ? 0.75 : 0.9);
+      // Room again: the nearest held demotions come back first. While the camera moves, under the budget by a margin
+      // (a wider one at the detail floor); at rest up to the whole budget, so that a still view does not depend on the
+      // path that reached it.
+      const room = moving ? budget * (detailBudget.value <= 1 ? 0.75 : 0.9) : budget;
       for (let k = unitCount - 1; demoted && k >= 0 && triangles < room; k--) {
         const i = order[k];
         while (unitLevel[i] > unitWanted[i]) {
@@ -801,7 +805,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           const materials = scene!.materials ?? [];
           const samePatterns = !crafted || (materials.length === previous.materials.length && materials.every((m, i) => m.id === previous.materials[i].id && m.pattern === previous.materials[i].pattern));
           cache.adoptBlocks(grouping.blocks, adopting.cache, () => samePatterns, !held);
-          if (held) held.cache = adopting.cache;
+          if (held) held.caches.push(adopting.cache);
           slots.retainBuildings(scene!.buildings);
         } else cache.setBlocks(grouping.blocks);
         adopting = undefined;

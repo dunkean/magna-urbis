@@ -81,9 +81,15 @@ export interface FillMesh {
   /** Winding triangles stay inside their rings (no fan): the cover can draw them instead of the bounding box. */
   readonly compact?: boolean;
 }
-/** Debug tally (test hook, through the geometry worker): paths and rings by the mesh they got, vertices in brackets. */
+/** Debug tally (test hook, through the geometry worker): paths and rings by the mesh they got, vertices in brackets.
+ * Off unless the request asks for it (setFillDiagnostics). */
 export const fillDiagnostics: Record<string, number> = {};
+let diagnosticsOn = false;
+export const setFillDiagnostics = (on: boolean): void => {
+  diagnosticsOn = on;
+};
 const tally = (key: string, vertices: number): void => {
+  if (!diagnosticsOn) return;
   fillDiagnostics[key] = (fillDiagnostics[key] ?? 0) + 1;
   fillDiagnostics[key + ' [vertices]'] = (fillDiagnostics[key + ' [vertices]'] ?? 0) + vertices;
 };
@@ -412,23 +418,57 @@ function edgeContacts(p: Float32Array, ids: number[], next: Uint32Array, ringOf:
   return { crossed, between, touches };
 }
 
+/** A ring whose box spans more grid cells than this is listed once, with the rings every query checks (nestedFaces). */
+const WIDE_RING_CELLS = 16;
+
 /** Exact faces of rings that neither cross nor touch except at shared vertices: they nest, and a ring's parent is the
- * smallest larger ring around one of its vertices no other ring shares. Null when earcut loses area, when the rules asked for disagree, or past the budget. */
+ * smallest larger ring around one of its vertices no other ring shares. Null when earcut loses area, when the rules asked for disagree, or past the budget.
+ * The parent search reads only the rings listed in the vertex's grid cell and the few wide ones, not every larger
+ * ring: thousands of rings stay near linear instead of quadratic. */
 function nestedFaces(p: Float32Array, ids: number[], next: Uint32Array, ringStart: number[], area: Float64Array, box: Float64Array, rules: number, touches: Set<string>): { data: Float32Array; solid: SolidRule } | null {
   const rings = area.length;
   let work = 0;
   const order = Array.from({ length: rings }, (_, r) => r).sort((a, b) => Math.abs(area[a]) - Math.abs(area[b]));
   const parent = new Int32Array(rings).fill(-1);
+  // Grid over the rings' boxes; each list holds ranks in `order`, ascending (rings are added smallest first).
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (let r = 0; r < rings; r++) {
+    minX = Math.min(minX, box[r * 4]);
+    minY = Math.min(minY, box[r * 4 + 1]);
+    maxX = Math.max(maxX, box[r * 4 + 2]);
+    maxY = Math.max(maxY, box[r * 4 + 3]);
+  }
+  const side = Math.max(1, Math.min(64, Math.ceil(Math.sqrt(rings)))),
+    cellW = (maxX - minX) / side || 1,
+    cellH = (maxY - minY) / side || 1;
+  const column = (x: number): number => Math.max(0, Math.min(side - 1, Math.floor((x - minX) / cellW))),
+    row = (y: number): number => Math.max(0, Math.min(side - 1, Math.floor((y - minY) / cellH)));
+  const cells: number[][] = Array.from({ length: side * side }, () => []),
+    wide: number[] = [];
   for (let k = 0; k < rings; k++) {
-    const r = order[k];
-    // A vertex no other ring shares lies strictly inside or outside every other ring.
-    let v = -1;
-    for (let e = ringStart[r]; e < ringStart[r + 1] && v < 0; e++) if (!touches.has(p[ids[e] * 2] + ',' + p[ids[e] * 2 + 1])) v = ids[e] * 2;
-    if (v < 0) return null;
-    const px = p[v],
-      py = p[v + 1];
-    for (let l = k + 1; l < rings; l++) {
-      const o = order[l];
+    const o = order[k],
+      x0 = column(box[o * 4]),
+      x1 = column(box[o * 4 + 2]),
+      y0 = row(box[o * 4 + 1]),
+      y1 = row(box[o * 4 + 3]);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > WIDE_RING_CELLS) wide.push(k);
+    else for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells[y * side + x].push(k);
+    work += 1 + (x1 - x0 + 1) * (y1 - y0 + 1);
+  }
+  /** The lowest rank above `k` and below `limit` of a ring of `list` strictly around (px, py); `limit` when none. */
+  const around = (list: number[], k: number, px: number, py: number, limit: number): number => {
+    let lo = 0,
+      hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid] <= k) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < list.length && list[i] < limit; i++) {
+      const o = order[list[i]];
       work++;
       if (px <= box[o * 4] || px >= box[o * 4 + 2] || py <= box[o * 4 + 1] || py >= box[o * 4 + 3]) continue;
       let inside = false;
@@ -438,11 +478,20 @@ function nestedFaces(p: Float32Array, ids: number[], next: Uint32Array, ringStar
         if (p[a + 1] > py !== p[b + 1] > py && px < p[a] + ((py - p[a + 1]) * (p[b] - p[a])) / (p[b + 1] - p[a + 1])) inside = !inside;
       }
       work += ringStart[o + 1] - ringStart[o];
-      if (inside) {
-        parent[r] = o;
-        break;
-      }
+      if (inside) return list[i];
     }
+    return limit;
+  };
+  for (let k = 0; k < rings; k++) {
+    const r = order[k];
+    // A vertex no other ring shares lies strictly inside or outside every other ring.
+    let v = -1;
+    for (let e = ringStart[r]; e < ringStart[r + 1] && v < 0; e++) if (!touches.has(p[ids[e] * 2] + ',' + p[ids[e] * 2 + 1])) v = ids[e] * 2;
+    if (v < 0) return null;
+    const px = p[v],
+      py = p[v + 1];
+    const nearest = around(wide, k, px, py, around(cells[row(py) * side + column(px)], k, px, py, rings));
+    if (nearest < rings) parent[r] = order[nearest];
     if (work > FILL_WORK) return null;
   }
   // Depth and winding just inside each ring, parents first. Where the two rules disagree, the mesh serves the one asked.

@@ -12,7 +12,7 @@ import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '.
 import { DrapedGround } from '../world/drapedGround';
 import type { TerrainHeights } from '../world/heights';
 import { findTile, tileKey } from '../world/tilePyramid';
-import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
+import { crownFreeWanted } from './crownMode';
 import { paintedCrownFootprint } from '../ground/families/painted-map';
 import { STAND_FOOTPRINT_LIMIT } from '../ground/modules/landCover';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
@@ -37,14 +37,6 @@ const TILE = MATERIAL_TILE_PIXELS;
  * growth only: pages already made stay (a tilt or a light frame does not delete the top view's tiles); only the
  * context's ledger takes them back (`pressureCap`). */
 const PAGE_CAP = { light: 5, full: 22, tilted: 9 } as const;
-/** Pitch past TREE_PLAN_ANGLE a tilt must reach before its ground drops the flat crowns for the modelled trees. It
- * leaves that mode at the angle itself, where the trees layer stops drawing: a pitch hovering on the boundary does
- * not swap the two tile sets back and forth. */
-const CROWN_FREE_MARGIN = (3 * Math.PI) / 180;
-/** Modelled-tree coverage (treesVisibility.ts) at which the crown-free ground is entered, and below which it is left.
- * Leaving while the fading trees still show a quarter of their stands swaps them for the flat crowns in one frame (the
- * trees layer draws only over a crown-free ground): a zoom out past the tree distance never shows a bare forest. */
-const CROWN_FREE_OPACITY = { enter: 0.5, leave: 0.25 } as const;
 const MAX_TIER = 20;
 const FADE_MS = 100;
 const DEFAULT_FRAME_MS = 1000 / 60;
@@ -294,6 +286,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     wantedY = new Int32Array(MAX_WANTED),
     wantedDepth = new Float32Array(MAX_WANTED);
   let wantedCount = 0;
+  /** Visible drape tiles of the other crown mode standing in during the current tilted frame (resolve): while any
+   * shows, the ground still carries the painted crowns the modelled trees would double (crownFree()). */
+  let alternateShown = 0;
   /** Bumped whenever a tile is baked, dropped or made stale (DrapeTiles.revision). */
   let tileRevision = 0;
   // Scan result of nextRequest.
@@ -307,8 +302,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
 
   function wantsCrownFree(frame: LiveFrame | undefined, gpu: GroundBakeRevision | undefined): boolean {
     if (!frame?.camera.tilted || !options.modelledTrees?.() || !paintsCrowns(gpu)) return false;
-    // Both switches hold the current mode across a band: the pitch and the trees' fade with the camera's distance.
-    return frame.camera.pitch > TREE_PLAN_ANGLE + (crownFree ? 0 : CROWN_FREE_MARGIN) && (options.treeOpacity?.() ?? 1) >= (crownFree ? CROWN_FREE_OPACITY.leave : CROWN_FREE_OPACITY.enter);
+    // The rule the town drape shares (crownMode.ts): both switches hold the current mode across a band.
+    return crownFreeWanted(frame.camera.pitch, options.treeOpacity?.() ?? 1, crownFree);
   }
 
   function swapCrownMode(): void {
@@ -317,6 +312,8 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     alternate = previous;
     crownFree = !crownFree;
     wantedCount = 0;
+    // Unknown until a tilted frame resolves its tiles in the new mode.
+    alternateShown = 1;
     drawnDrapeTiles.clear();
     scratchRefusal = slotsFull = undefined;
     tileRevision++;
@@ -1237,6 +1234,7 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
     revision: () => tileRevision,
     begin(): void {
       wantedCount = 0;
+      alternateShown = 0;
       drawnDrapeTiles.clear();
     },
     resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
@@ -1254,7 +1252,12 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
       }
       // The other crown mode's tile of this tier or finer stands in before any coarser ancestor: a tilt past the tree
       // angle, and back, keeps the resolution it had while the new mode's tiles bake.
-      const tile = findTile(tiles, squareTier, sx, sy, tier, out, drawable, tier) ?? (alternate.size > 1 ? findTile(alternate, squareTier, sx, sy, tier, out, drawable, tier) : undefined) ?? findTile(tiles, squareTier, sx, sy, tier, out, drawable);
+      let tile = findTile(tiles, squareTier, sx, sy, tier, out, drawable, tier);
+      if (!tile && alternate.size > 1) {
+        tile = findTile(alternate, squareTier, sx, sy, tier, out, drawable, tier);
+        if (tile && visible) alternateShown++;
+      }
+      tile ??= findTile(tiles, squareTier, sx, sy, tier, out, drawable);
       if (!tile) return false;
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
       if (visible) drawnDrapeTiles.add(tile);
@@ -1587,8 +1590,9 @@ export function createLiveGroundLayer(gl: WebGL2RenderingContext, options: LiveG
   return {
     name: 'ground',
     covers,
-    // The modelled trees draw over a ground without flat crowns: a look that never paints them, or the crown-free set.
-    crownFree: () => !paintsCrowns(options.renderer()?.groundBake()) || (crownFree && tiles.has(0)),
+    // The modelled trees draw over a ground without flat crowns: a look that never paints them, or the crown-free set
+    // once no tile of the crowned set stands in on screen (the ground draws before the trees in a frame).
+    crownFree: () => !paintsCrowns(options.renderer()?.groundBake()) || (crownFree && tiles.has(0) && alternateShown === 0),
     eraseTownCanopy,
     materialLight,
     tilts: true,

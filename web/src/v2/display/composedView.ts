@@ -147,6 +147,7 @@ export class ComposedView {
       volumeBuildings: () => this.volumeBuildings,
       volumeYards: () => this.volumes.yardsShown(),
       volumeTrees: () => this.volumes.trees.shown(),
+      treeOpacity: () => this.trees?.stats?.().opacity ?? 0,
       dugMoats: () => this.volumes.moatsDug(),
       selectedBuilding: () => this.highlighted,
       eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),

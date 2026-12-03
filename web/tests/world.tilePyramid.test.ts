@@ -87,9 +87,10 @@ describe('tile pyramid of the map drape', () => {
     pyramid.resolve(2, 0, 0, 2, 0, out);
     expect(out.layer).toBe(left);
     pyramid.begin();
-    pyramid.resolve(2, 0, 0, 0, 0, out);
+    // One tier coarser wanted: the sharper tile on screen stands in, and the wanted tier is asked for.
+    pyramid.resolve(2, 0, 0, 1, 0, out);
     expect(out.layer).toBe(left);
-    expect(pyramid.pending(0)).toBe(0);
+    expect(pyramid.pending(0)).toBe(1);
     pyramid.stale();
     expect(pyramid.read(2, 3, 0, 2, out)).toBe(true);
     const root = put(0, 0);

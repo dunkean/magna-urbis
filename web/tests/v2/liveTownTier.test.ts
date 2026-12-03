@@ -7,6 +7,8 @@ import { presetComposition } from '../../src/render/composition';
 import { createLiveCityLayer } from '../../src/render/city/live/townLayer';
 import { selectCityLod } from '../../src/render/city/levels';
 import type { CityGlDrawOptions } from '../../src/render/city/gl/contract';
+import { crownFreeWanted } from '../../src/render/live/crownMode';
+import { TREE_PLAN_ANGLE } from '../../../rust/bridge/treeOwnership';
 
 // The GPU town renderer and the layer's GL extras as fakes: the test counts what the layer builds, not pixels.
 const renderer = vi.hoisted(() => {
@@ -63,6 +65,8 @@ const renderer = vi.hoisted(() => {
   return fake;
 });
 vi.mock('../../src/render/city/gl/renderer', () => ({ createCityGlRendererOn: () => renderer }));
+/** The tree brushes' atlas, loading or loaded. */
+const extras = vi.hoisted(() => ({ stampsReady: true }));
 vi.mock('../../src/render/city/live/farRasters', () => ({
   FarRasters: class {
     linked = true;
@@ -89,7 +93,10 @@ vi.mock('../../src/render/city/live/treeStamps', () => ({
     linked = true;
     bytes = 0;
     ready() {
-      return true;
+      return extras.stampsReady;
+    }
+    set() {
+      return false;
     }
     link() {}
     draw() {}
@@ -154,6 +161,7 @@ vi.mock('../../src/render/world/buildingsGrain', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   renderer.reset();
+  extras.stampsReady = true;
 });
 
 /** A WebGL2 context that records nothing and answers every query; checked creation (gpu/targets.ts) sees no error and
@@ -431,5 +439,68 @@ describe('live town layer across styles', () => {
     appearance = resolved('parchment');
     expect(await shadowsOfDraw()).toBeUndefined();
     layer.dispose();
+  });
+  it('keeps replaying the shown look through a gesture while the new look waits for its tree brushes', async () => {
+    const plan = { layouts: [], blocks: [], parcels: [], streets: [], extent: { minX: 0, minY: 0, maxX: 100, maxY: 100 } } as unknown as CityScene,
+      buildings = { items: [] } as unknown as CityBuildings;
+    const towns: LiveCityTowns = {
+      *sceneSteps() {
+        return { plan, buildings };
+      },
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => [],
+      enclosures: () => [],
+      canopies: () => [],
+      *yardTreeSteps() {
+        return [];
+      },
+      biome: () => undefined,
+      refused: () => new Set(),
+    };
+    const resolved = (style: 'topographic' | 'painted-map') => resolveStyle({ style: 'parchment', composition: presetComposition(style) }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    let appearance = resolved('topographic');
+    const layer = createLiveCityLayer(gl, { appearance: () => appearance, visibility: () => undefined, invalidate: () => {} }, towns);
+    const frame = { view: { cx: 50, cy: 50, scale: 1 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: false }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
+    const settle = async (f: LiveFrame) => {
+      for (let i = 0; i < 32 && layer.work!(Infinity, f); i++) await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    await settle(frame);
+    expect(layer.ready(frame)).toBe(true);
+    layer.draw(frame);
+    const shownPalette = renderer.draw.mock.lastCall?.[0].palette;
+    // A look with town trees whose brushes are still loading, then a pan: its tables wait, the shown look replays.
+    extras.stampsReady = false;
+    appearance = resolved('painted-map');
+    const moving = { ...frame, moving: true } as LiveFrame;
+    const prepared = renderer.prepareSteps.mock.calls.length;
+    for (let i = 0; i < 8; i++) {
+      layer.work!(Infinity, moving);
+      expect(layer.ready(moving)).toBe(true);
+      layer.draw(moving);
+      expect(renderer.draw.mock.lastCall?.[0].palette).toBe(shownPalette);
+    }
+    expect(renderer.prepareSteps.mock.calls.length).toBe(prepared);
+    // The brushes arrive: the new look is prepared at rest and replaces the shown one.
+    extras.stampsReady = true;
+    await settle(frame);
+    expect(renderer.prepareSteps.mock.calls.length).toBeGreaterThan(prepared);
+    expect(layer.ready(frame)).toBe(true);
+    layer.draw(frame);
+    expect(renderer.draw.mock.lastCall?.[0].palette).not.toBe(shownPalette);
+    layer.dispose();
+  });
+});
+
+describe('crown mode of the tilted drapes', () => {
+  it('leaves the flat crowns past the plan angle plus a margin and at half the tree coverage, and holds the mode across both bands', () => {
+    const degree = Math.PI / 180;
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + degree, 1, false)).toBe(false);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + degree, 1, true)).toBe(true);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.4, false)).toBe(false);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.4, true)).toBe(true);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.6, false)).toBe(true);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.2, true)).toBe(false);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE, 1, true)).toBe(false);
   });
 });

@@ -2,8 +2,8 @@ import { gpuContext } from '../gpu/context';
 
 const TIMER_QUERIES = 4;
 
-/** A whole frame on the context's shared disjoint epoch. Only the next frame polls results, with no waiting. */
-/** `begin(moving)` tags the frame: `record` gets it back with the frame's time. */
+/** A whole frame on the context's shared disjoint epoch. Only the next frame polls results, with no waiting.
+ * `begin(moving)` tags the frame: `record` gets it back with the frame's time. */
 export function createGpuTimer(gl: WebGL2RenderingContext, record: (ms: number, moving: boolean) => void) {
   const clock = gpuContext(gl).timer;
   const pending: { query: WebGLQuery; epoch: number; moving: boolean }[] = [];

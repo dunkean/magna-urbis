@@ -1,7 +1,10 @@
-// Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit|--flicker]
+// Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--reference <production-json>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit|--flicker]
+//        node web/scripts/felt_check.mjs --capture-reference [--resolution ...] [--gpu-throttle]
+// Protocol: docs/NAVIGATION_PERF_PROTOCOL.md. Candidates compare against the stored production reference in web/out/perf-reference.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire, SourceMap } from 'node:module';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -24,9 +27,24 @@ const resolutions = new Map([
 const quietMs = 1800;
 const recoveryMs = 2000;
 const changedFraction = 0.0015;
-const { values } = parseArgs({ options: { url: { type: 'string' }, dist: { type: 'string' }, resolution: { type: 'string', default: '1080p' }, 'gpu-throttle': { type: 'boolean' }, 'gl-audit': { type: 'boolean' }, flicker: { type: 'boolean' } } });
+const { values } = parseArgs({
+  options: {
+    url: { type: 'string' },
+    dist: { type: 'string' },
+    reference: { type: 'string' },
+    'capture-reference': { type: 'boolean' },
+    resolution: { type: 'string', default: '1080p' },
+    'gpu-throttle': { type: 'boolean' },
+    'gl-audit': { type: 'boolean' },
+    flicker: { type: 'boolean' },
+  },
+});
 const epoch = () => performance.timeOrigin + performance.now();
 const round = value => Math.round(value * 10) / 10;
+const quantile = (list, p) => {
+  const sorted = [...list].sort((a, b) => a - b);
+  return sorted.length ? round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]) : null;
+};
 
 async function serve(dist, url) {
   if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.protocol !== 'http:') throw Error('--dist requires an http://localhost or http://127.0.0.1 URL');
@@ -197,7 +215,7 @@ function summarize(timing, visual, sources) {
   const axis = n => [Math.min(...cameras.map(view => view[n])), Math.max(...cameras.map(view => view[n]))].map(value => +value.toFixed(3));
   const input = summarizeInput(timing.inputs, start);
   const summary = {
-    rAF: { frames: gaps.length, over33: gaps.filter(gap => gap > 33).length, longestMs: round(Math.max(0, ...gaps)) },
+    rAF: { frames: gaps.length, over33: gaps.filter(gap => gap > 33).length, longestMs: round(Math.max(0, ...gaps)), p50Ms: quantile(gaps, 0.5), p95Ms: quantile(gaps, 0.95) },
     quietWindowLongestMs: round(Math.max(0, ...gapsFor(observed), timing.end - (observed.at(-1)?.at ?? timing.start))),
     coverage: coverage(frames),
     motion: window(start, released),
@@ -427,6 +445,8 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, r
       });
       await run('Painted map', () => chooseStyle(page, 'painted-map', 'Painted map'));
       await run('Topographic', () => chooseStyle(page, 'topographic', 'Topographic'));
+      await run('Parchment', () => chooseStyle(page, 'parchment', 'Parchment'));
+      await run('Cadastre', () => chooseStyle(page, 'cadastre', 'Cadastre'));
       await run('Satellite', () => chooseStyle(page, 'satellite', 'Satellite'));
       await run('Winter', async () => {
         const winter = page.getByRole('button', { name: 'Winter', exact: true });
@@ -453,6 +473,12 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, r
       }
       const orbit = CACHE_GESTURES.at(-1);
       await run(orbit, () => play(orbit));
+      await run('Back to 2D', async () => {
+        const tilt = page.locator('#view3d');
+        if ((await tilt.getAttribute('aria-pressed')) !== 'true') return 'View is not tilted';
+        await tilt.click();
+        await page.waitForFunction(() => document.getElementById('view3d')?.getAttribute('aria-pressed') === 'false', null, { timeout: 5000 });
+      });
     }
   } finally {
     await cast.close();
@@ -478,20 +504,69 @@ async function session(page, cdp, url, dist, fixture, renderer, pids, profile, r
   };
 }
 
+// The production build id is the SHA-256 of the served index; its hashed asset names say which bundle it loads.
+async function productionBuild() {
+  const response = await fetch(production, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw Error(`Production index returned ${response.status}`);
+  const html = await response.text();
+  const indexSha256 = createHash('sha256').update(html).digest('hex');
+  const assets = [...new Set([...html.matchAll(/(?:src|href)="\.?\/?(assets\/[^"]+)"/g)].map(match => match[1]))].sort();
+  return { id: indexSha256.slice(0, 16), indexSha256, assets, lastModified: response.headers.get('last-modified'), etag: response.headers.get('etag') };
+}
+
+const referenceDir = resolve(web, 'out/perf-reference');
+const profileSuffix = () => `${values.resolution === '1080p' ? '' : `-${values.resolution}`}${values['gpu-throttle'] ? '-throttled' : ''}`;
+
+async function latestReference() {
+  const pattern = new RegExp(`^production-\\d{4}-\\d{2}-\\d{2}${profileSuffix()}\\.json$`);
+  const names = (await readdir(referenceDir).catch(() => [])).filter(name => pattern.test(name)).sort();
+  if (!names.length) throw Error(`No stored production reference in ${referenceDir} for this profile. Run --capture-reference once (docs/NAVIGATION_PERF_PROTOCOL.md).`);
+  return join(referenceDir, names.at(-1));
+}
+
+function referenceSummary(result, path) {
+  const cell = value => (value === null || value === undefined ? '—' : value);
+  return [
+    `# Production navigation reference, ${result.capturedAt.slice(0, 10)}`,
+    '',
+    `Captured by \`web/scripts/felt_check.mjs --capture-reference\` following docs/NAVIGATION_PERF_PROTOCOL.md. Raw data: \`${basename(path)}\`.`,
+    '',
+    `- Production: ${production}, build id \`${result.build.id}\` (index SHA-256 \`${result.build.indexSha256}\`, Last-Modified ${result.build.lastModified ?? '—'})`,
+    `- Assets: ${result.build.assets.map(asset => `\`${asset}\``).join(', ')}`,
+    `- Renderer: ${result.renderer}`,
+    `- Chrome ${result.chrome}; viewport ${result.profile.viewport.width}×${result.profile.viewport.height}, DPR ${result.profile.dpr}, CPU ×${result.profile.cpuRate}`,
+    `- Fixture hash \`${result.fixtureHash}\`; page errors: ${result.errors.length}; capture ${Math.round(result.captureMs / 1000)} s`,
+    '',
+    'Settle runs from the action to the last visible change; sharp runs from input release to the last visible change. Frame times are requestAnimationFrame intervals up to visual quiet. Production has no frame-state hook, so coverage, blur and flicker are candidate-only.',
+    '',
+    '| Interaction | Status | Settle ms | Sharp ms | Frame p50 / p95 / max ms | Frames > 33 ms | Longest gap to quiet ms |',
+    '|---|---|---:|---:|---|---:|---:|',
+    ...result.interactions.map(row => {
+      const slow = CACHE_GESTURES.includes(row.label) ? row.motion.over33 + row.recovery.over33 : row.rAF.over33;
+      return `| ${row.label} | ${row.status}${row.error ? ` (${row.error.split('\n')[0]})` : ''} | ${cell(row.settledMs)} | ${cell(row.sharpMs)} | ${cell(row.rAF.p50Ms)} / ${cell(row.rAF.p95Ms)} / ${cell(row.rAF.longestMs)} | ${slow} | ${cell(row.quietWindowLongestMs)} |`;
+    }),
+    '',
+    'Frames > 33 ms count input plus the first 2 s for gestures, and the whole interaction otherwise.',
+    '',
+  ].join('\n');
+}
+
 async function main() {
-  if (!values.url) throw Error('Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit|--flicker]');
+  if (values['capture-reference']) values.url ??= production;
+  if (!values.url) throw Error('Usage: node web/scripts/felt_check.mjs --url <url> [--dist <dir>] [--reference <production-json>] [--resolution 1080p|1440p|4k] [--gpu-throttle] [--gl-audit|--flicker], or --capture-reference');
   const url = new URL(values.url);
   const dist = values.dist && resolve(values.dist);
   const isProduction = url.origin === new URL(production).origin && url.pathname === '/';
   const isLocal = ['localhost', '127.0.0.1'].includes(url.hostname) && url.protocol === 'http:';
-  if (!isProduction && !isLocal) throw Error('Use an HTTP localhost candidate URL or https://magna-urbis.org/ for a standalone production capture');
+  if (!isProduction && !isLocal) throw Error('Use an HTTP localhost candidate URL, or --capture-reference for the production reference');
+  if (values['capture-reference'] && (!isProduction || dist || values.reference || values['gl-audit'] || values.flicker)) throw Error('--capture-reference only captures https://magna-urbis.org/');
   if (dist && !isLocal) throw Error('--dist requires a localhost URL');
   if ((values['gl-audit'] || values.flicker) && !isLocal) throw Error('GL and flicker audits require a localhost URL');
   if (values['gl-audit'] && values.flicker) throw Error('Run the GL and flicker audits separately');
   if (!values['gl-audit'] && url.searchParams.getAll('debug').includes('gl')) throw Error('Run the felt gate with GL debug validation disabled');
   const viewport = resolutions.get(values.resolution);
   if (!viewport) throw Error('Resolution must be 1080p, 1440p or 4k');
-  const profile = { viewport, dpr: values['gpu-throttle'] ? 1.5 : 1, cpuRate: values['gpu-throttle'] ? 2 : 1 };
+  const profile = { viewport, dpr: 1.5, cpuRate: values['gpu-throttle'] ? 2 : 1 };
   const fixture = await loadInputs();
   const sharedRegister = resolve(web, '../../../magna-urbis/BUILD_COORDINATION.md');
   const register = await registerPath(
@@ -510,7 +585,7 @@ async function main() {
     await writeFile(output, JSON.stringify(data) + '\n');
     console.log(output);
   };
-  const capture = async (role, target, targetDist) => {
+  const capture = async (role, target, targetDist, keep = true) => {
     const result = await inGroundWindow({ register, purpose: 'felt gate', run: `${prefix} ${role} d3d11`, headed: true }, withPage =>
       withPage({ backend: 'd3d11', viewport, deviceScaleFactor: profile.dpr }, async (page, { renderer, pids }) => {
         const close = targetDist ? await serve(targetDist, target) : undefined;
@@ -528,15 +603,33 @@ async function main() {
         }
       }),
     );
-    await save(role, result);
+    if (keep) await save(role, result);
     return result;
   };
+  if (values['capture-reference']) {
+    const build = await productionBuild();
+    const result = await capture('production', url, undefined, false);
+    const after = await productionBuild();
+    if (after.indexSha256 !== build.indexSha256) throw Error('Production changed during the capture; capture again');
+    const capturedAt = new Date().toISOString();
+    const reference = { kind: 'production-reference', capturedAt, build, ...result };
+    await mkdir(referenceDir, { recursive: true });
+    const path = join(referenceDir, `production-${capturedAt.slice(0, 10)}${profileSuffix()}.json`);
+    await writeFile(path, JSON.stringify(reference) + '\n');
+    await writeFile(path.replace(/\.json$/, '.md'), referenceSummary(reference, path));
+    console.log(path);
+    console.log(path.replace(/\.json$/, '.md'));
+    if (result.errors.length || result.interactions.some(item => item.status === 'error')) process.exitCode = 1;
+    return;
+  }
   if (isProduction || values['gl-audit'] || values.flicker) {
     const result = await capture(isProduction ? 'production' : values.flicker ? 'flicker' : 'gl-audit', url, dist);
     console.table(
       result.interactions.map(({ label, status, settledMs, rAF, quietWindowLongestMs, rebuilds, flicker }) => ({
         interaction: label,
         settleMs: settledMs ?? status,
+        p50: rAF.p50Ms,
+        p95: rAF.p95Ms,
         over33: rAF.over33,
         longestMs: Math.max(rAF.longestMs, quietWindowLongestMs),
         rebuilt: rebuilds ? Object.keys(rebuilds).length : '—',
@@ -557,13 +650,20 @@ async function main() {
     if (result.errors.length || result.interactions.some(item => item.status === 'error')) process.exitCode = 1;
     return;
   }
-  const reference = await capture('production', new URL(production));
+  // Candidates read the stored production reference; production is only revisited by --capture-reference.
+  const referencePath = values.reference ? resolve(values.reference) : await latestReference();
+  const reference = JSON.parse(await readFile(referencePath, 'utf8'));
+  if (reference.kind !== 'production-reference') throw Error(`${referencePath} is not a stored production reference`);
+  console.log(`Reference ${referencePath} (production build ${reference.build.id}, captured ${reference.capturedAt})`);
+  const live = await productionBuild().catch(error => console.warn(`Production build id unavailable: ${error.message}`));
+  if (live && live.indexSha256 !== reference.build.indexSha256) console.warn(`Production has changed since the reference (now ${live.id}). Recapture with --capture-reference.`);
   const candidate = await capture('candidate', url, dist);
-  const gate = feltGate(reference, candidate);
-  await save('verdict', gate);
+  const gate = feltGate(reference, candidate, { storedReference: true });
+  await save('verdict', { reference: referencePath, referenceBuild: reference.build.id, ...gate });
   console.log('Timing columns show settle or release-to-sharp / frames over 33 ms / longest frame.');
   console.log('For fast gestures, frame counts cover input plus 2 s. Coverage shows blank / stand-in / blurry / missing vectors.');
   console.table(gate.rows.map(({ limits, failures, ...row }) => ({ ...row, failures: failures.join(', ') })));
+  for (const warning of gate.warnings) console.warn(warning);
   for (const problem of gate.problems) console.error(problem);
   console.log(gate.pass ? 'PASS' : 'FAIL');
   if (!gate.pass) process.exitCode = 1;

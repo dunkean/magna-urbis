@@ -147,8 +147,8 @@ export function writeText(element: Element, text: string): void {
 }
 export function setText(element: Element, source: string): void {
   dynamicBindings.delete(element);
-  if (element.hasAttribute('data-l10n-keep')) element.removeAttribute('data-l10n-keep');
-  if (element.getAttribute('data-i18n') !== source) element.setAttribute('data-i18n', source);
+  element.removeAttribute('data-l10n-keep');
+  element.setAttribute('data-i18n', source);
   writeText(element, translate(source));
 }
 export function setUserText(element: Element, value: string | undefined, fallback: string): void {

@@ -56,4 +56,33 @@ describe('adaptive 3D detail', () => {
     now = gesture(budget, now, 5, () => ((odd = !odd) ? 16.7 : 25));
     expect(budget.value).toBe(level);
   });
+  it('keeps raising on a 60 Hz display whose frame times jitter by 2 ms', () => {
+    const budget = new DetailBudget(1, 3);
+    let seed = 7;
+    const random = (): number => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    gesture(budget, 0, 20, () => 1000 / 60 + (random() * 2 - 1) * 2);
+    expect(budget.value).toBe(3);
+  });
+
+  it('does not lower the detail for a single hitch', () => {
+    const budget = new DetailBudget(1, 3);
+    let now = gesture(budget, 0, 20, 1000 / 60);
+    expect(budget.value).toBe(3);
+    // A late frame then an early one (their sum is two refreshes), later one long stall.
+    budget.note((now += 25), true);
+    budget.note((now += 8), true);
+    now = gesture(budget, now, 2, 1000 / 60);
+    budget.note((now += 100), true);
+    gesture(budget, now, 5, 1000 / 60);
+    expect(budget.value).toBe(3);
+  });
+
+  it('follows a 144 Hz display, and lowers the detail when the frames fall to half its rate', () => {
+    const budget = new DetailBudget(1, 3);
+    let flip = false;
+    const now = gesture(budget, 0, 20, () => 1000 / 144 + ((flip = !flip) ? 0.4 : -0.4));
+    expect(budget.value).toBe(3);
+    gesture(budget, now, 1.5, 2000 / 144);
+    expect(budget.value).toBeLessThan(3);
+  });
 });

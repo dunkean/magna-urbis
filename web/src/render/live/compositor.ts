@@ -6,7 +6,7 @@ import { vectorSubmission } from '../gpu/liveRasterizer';
 import { deleteFence, GpuStageError, insertFence, pollFence, type GpuFence } from '../gpu/submission';
 import { LIVE_CONTEXT_ATTRIBUTES, LIVE_LAYER_ORDER, forgetLiveState, resetLiveState, setLiveTargetOrigin, type LiveFrame, type LiveLayer, type LiveLayerName, type LiveLayerState, type LiveLayerStats } from './contract';
 import { createGpuTimer } from './gpuTimer';
-import { createIsolatedGroup, groupBounds, type GroupBounds, type GroupTarget } from './isolatedGroup';
+import { createIsolatedGroup, groupBounds, type GroupBounds, type GroupTarget, type IsolatedGroup } from './isolatedGroup';
 import { liveStats, noteLiveUnit, pushSample } from './liveStats';
 import { createRasterQuad, uploadFurniture, type RasterQuad } from './rasterQuad';
 import { SOFTWARE_GL } from '../softwareGl';
@@ -16,22 +16,37 @@ import type { DrapeFrame, DrapeSource, WorldRelief } from '../world/contract';
 import { traceLayerGpu, traceOpGpu, traceStyle } from '../style/trace';
 import { installOpProbe } from './gpuOpProbe';
 import { MapDrape } from '../world/mapDrape';
+import { DisplayPace } from '../world/detailBudget';
 import { noteDisplayFallback, noteDisplayLoss, noteDisplayRenderer } from '../displayReport';
 import { readFramePixels, type ExportTile } from './readback';
 import { parseColor } from '../gpu/colors';
 
 const PACE_MIN_GAP_MS = 4;
-const paceHolds = (gap: number, best: number): boolean => gap <= Math.max(best, PACE_MIN_GAP_MS) * 1.4 + 1;
+/** A moving view keeps pace while its mean frame interval stays within this ratio of the display's period (+1 ms). */
+const PACE_HOLDS = 1.4;
 /** Reserve enough CPU to submit a ground tile even when the frame is behind or another pass ran long. */
 const MIN_GROUND_WORK_MS = 0.5;
 
 const WORK_MOVING_MS = 3,
+  /** Behind pace, a moving slice shrinks with the lateness (every layer's share with it), down to this. */
+  WORK_BEHIND_MIN_MS = 1,
   WORK_REST_MS = 8,
   WORK_VISIBLE_MS = 14,
   WORK_DRAPE_WARM_MS = 3;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
 const GROUP_BUCKET = 64;
+/** A live group grows by this margin while the view moves, so a zoom does not reallocate at every bucket; at rest a
+ * group holding more than `GROUP_SHRINK` times the largest area its frame asked is reallocated to that area. */
+const GROUP_GROW = 1.25,
+  GROUP_SHRINK = 2;
+/** Share of the frame above which a layer's crop leaves the bounded multisampled group for the wide two-sample one,
+ * and below which it comes back: a band, so a crop near the threshold does not flip the sample count. */
+const WIDE_ENTER = 0.8,
+  WIDE_LEAVE = 0.65;
+/** Top-view warm-up slices of the drape in a row that may submit nothing (a source without a key, a blocked bake)
+ * before the work loop stops polling it; a presented frame or a layer change starts it again. */
+const WARM_IDLE_SLICES = 30;
 const TILT_WORK_ORDER: readonly LiveLayerName[] = ['trees', ...LIVE_LAYER_ORDER.filter(name => name !== 'trees')];
 /** Ignore presentation intervals that span a pause between gestures. */
 const GESTURE_MS = 120;
@@ -170,11 +185,15 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     wasMoving = false,
     styleW = 0,
     styleH = 0;
-  /** Pace of a moving view: the smoothed interval between its frames, and the best one seen (about the display's).
-   * Preparation shares the task of a moving frame. Behind pace the ground gets a small slice in either quality. */
-  let paceGap = 0,
-    paceBest = Infinity,
-    paceOk = true;
+  /** Pace of a moving view against the display's refresh (DisplayPace). Preparation shares the task of a moving
+   * frame. Behind pace the ground gets a small slice in either quality and every layer's slice shrinks. */
+  const pace = new DisplayPace();
+  let paceOk = true;
+  const movingWorkBudget = (): number => (paceOk ? WORK_MOVING_MS : Math.max(WORK_BEHIND_MIN_MS, (WORK_MOVING_MS * pace.period) / pace.mean()));
+  /** `presented` when a work frame last ran a moving view's slice: the next drawn frame then skips its own slice, so a
+   * displayed frame carries one slice while preparation goes on between camera frames. */
+  let workSliced = -1;
+  let warmIdle = 0;
   /** Refills the frame for a view. `frame.rect` is `viewRect(view, cssW, cssH)` (render/view.ts). */
   const fillFrame = (frame: Frame, view: View, cssW: number, cssH: number, dpr: number, moving: boolean, now: number): void => {
     const width = Math.max(1, Math.round(cssW * dpr)),
@@ -234,7 +253,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (moving) pushSample((stats.gpuMovingMs ??= []), ms);
   });
   const opProbe = traceOpGpu ? installOpProbe(gl, (stats.opGpu ??= { frames: 0, ops: {} })) : undefined;
-  const layerTimers = traceLayerGpu ? (Object.fromEntries((['clear', 'resolve', ...LIVE_LAYER_ORDER] as const).map(name => [name, createGpuTimer(gl, (ms, moving) => pushSample(((stats.layerGpuMs ??= {})[moving ? name : `${name}@rest`] ??= []), ms))])) as Record<'clear' | 'resolve' | LiveLayerName, ReturnType<typeof createGpuTimer>>) : undefined;
+  const layerTimers = traceLayerGpu
+    ? (Object.fromEntries((['clear', 'resolve', ...LIVE_LAYER_ORDER] as const).map(name => [name, createGpuTimer(gl, (ms, moving) => pushSample(((stats.layerGpuMs ??= {})[moving ? name : `${name}@rest`] ??= []), ms))])) as Record<
+        'clear' | 'resolve' | LiveLayerName,
+        ReturnType<typeof createGpuTimer>
+      >)
+    : undefined;
   let maxSamples = 1,
     twoSamples = false;
   let initFailure: GpuStageError | undefined;
@@ -464,7 +488,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());
     if (last && !last.camera.tilted) for (const name of LIVE_LAYER_ORDER) shownPending ||= shown[name] && !layers[name]?.tiltOnly && !!stats.pending[name];
-    if (idle && last && !last.moving && !shownPending && mayWarmDrape(last) && drapeWork(Math.min(WORK_DRAPE_WARM_MS, budgetMs), true)) pending = true;
+    if (idle && last && !last.moving && !shownPending && warmIdle < WARM_IDLE_SLICES && mayWarmDrape(last)) {
+      // A warm-up that submits nothing is waiting for a source: it polls a bounded number of times, not forever.
+      const warming = drapeWork(Math.min(WORK_DRAPE_WARM_MS, budgetMs), true);
+      warmIdle = warming && !drape.submittedWork() ? warmIdle + 1 : 0;
+      if (warming && warmIdle < WARM_IDLE_SLICES) pending = true;
+    }
     const firstTrees = !!last?.camera.tilted && !stats.layers.trees?.instances;
     const groundAllowance = refine ? budgetMs * (othersPending || drapePending ? GROUND_SHARE : 1) : MIN_GROUND_WORK_MS;
     for (const name of firstTrees ? TILT_WORK_ORDER : LIVE_LAYER_ORDER) {
@@ -521,7 +550,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (lost || disposed || paused || workFailure) return;
     // Prepare between input frames even if the viewer did not request another draw.
     const moving = frameValid && frame.moving;
-    if (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk, true)) schedule();
+    if (moving) workSliced = presented;
+    if (runWork(moving ? movingWorkBudget() : restWorkBudget(), !moving || paceOk, true)) schedule();
   };
   const schedule = (): void => {
     if (workFrame !== undefined || lost || disposed || paused || workFailure) return;
@@ -616,6 +646,47 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   // Water's clips use the scene stencil, and its paints are all source-over.
   const needsGroup = (frame: LiveFrame, layer: LiveLayer, opacity: number): boolean => opacity < 1 || (layer.requiresIsolation?.(frame) ?? layer.name !== 'water');
 
+  /** Layers whose crop uses the wide group (the WIDE_ENTER / WIDE_LEAVE band). */
+  const wideLayers = new Set<LiveLayerName>();
+  /** Largest area each live group was asked for in the current frame. */
+  const groupPeaks = new Map<IsolatedGroup, [width: number, height: number]>();
+  /** A live group covering the crop. It is reused whenever it covers it and otherwise only grows (by a margin while
+   * moving, without passing `maxArea`); shrinkLiveGroups shrinks it at rest. */
+  const liveGroup = (g: IsolatedGroup, frame: Frame, cropWidth: number, cropHeight: number, samples: number, maxArea = Infinity): GroupTarget | undefined => {
+    const { width, height } = frame;
+    const needWidth = Math.min(width, Math.ceil(cropWidth / GROUP_BUCKET) * GROUP_BUCKET),
+      needHeight = Math.min(height, Math.ceil(cropHeight / GROUP_BUCKET) * GROUP_BUCKET);
+    const peak = groupPeaks.get(g);
+    if (peak) {
+      peak[0] = Math.max(peak[0], needWidth);
+      peak[1] = Math.max(peak[1], needHeight);
+    } else groupPeaks.set(g, [needWidth, needHeight]);
+    const held = g.target();
+    const same = held?.samples === samples;
+    if (held && same && held.width >= needWidth && held.height >= needHeight) return held;
+    let storageWidth = Math.max(needWidth, held && same ? held.width : 0),
+      storageHeight = Math.max(needHeight, held && same ? held.height : 0);
+    if (frame.moving) {
+      const grownWidth = Math.min(width, Math.max(storageWidth, Math.ceil((needWidth * GROUP_GROW) / GROUP_BUCKET) * GROUP_BUCKET)),
+        grownHeight = Math.min(height, Math.max(storageHeight, Math.ceil((needHeight * GROUP_GROW) / GROUP_BUCKET) * GROUP_BUCKET));
+      if (grownWidth * grownHeight <= maxArea) {
+        storageWidth = grownWidth;
+        storageHeight = grownHeight;
+      }
+    }
+    return g.ensure(storageWidth, storageHeight, samples);
+  };
+  /** After a frame: at rest, a live group far larger than its frame needed is reallocated to that need. */
+  const shrinkLiveGroups = (moving: boolean): void => {
+    if (!moving) {
+      for (const [g, [width, height]] of groupPeaks) {
+        const held = g.target();
+        if (held && held.width * held.height > GROUP_SHRINK * width * height) g.ensure(width, height, held.samples);
+      }
+    }
+    groupPeaks.clear();
+  };
+
   const submitLayer = (frame: Frame, layer: LiveLayer, target: WebGLFramebuffer | null, samples: number, isolation: typeof group | undefined, started?: number): false | 'empty' | 'drawn' => {
     const { width, height } = frame;
     frame.target = target;
@@ -650,13 +721,14 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (cropWidth <= 0 || cropHeight <= 0) return 'empty';
       let g: GroupTarget | undefined;
       if (live) {
-        const storageWidth = Math.min(width, Math.ceil(cropWidth / GROUP_BUCKET) * GROUP_BUCKET),
-          storageHeight = Math.min(height, Math.ceil(cropHeight / GROUP_BUCKET) * GROUP_BUCKET);
+        const share = (Math.min(width, Math.ceil(cropWidth / GROUP_BUCKET) * GROUP_BUCKET) * Math.min(height, Math.ceil(cropHeight / GROUP_BUCKET) * GROUP_BUCKET)) / (width * height);
+        const wide = wideLayers.has(layer.name) ? share > WIDE_LEAVE : share > WIDE_ENTER;
+        if (wide) wideLayers.add(layer.name);
+        else wideLayers.delete(layer.name);
         // A wide group never repeats the four-sample scene clear. If two samples are unavailable, smooth the resolved edge on composition.
-        const bounded = storageWidth * storageHeight <= width * height * 0.75;
-        if (samples > 1 && bounded) g = boundedGroup.ensure(storageWidth, storageHeight, samples, true);
-        if (!g && samples > 1 && twoSamples) g = wideGroup.ensure(storageWidth, storageHeight, 2, true);
-        g ??= group.ensure(storageWidth, storageHeight, 1, true);
+        if (samples > 1 && !wide) g = liveGroup(boundedGroup, frame, cropWidth, cropHeight, samples, width * height * WIDE_ENTER);
+        if (!g && samples > 1 && twoSamples) g = liveGroup(wideGroup, frame, cropWidth, cropHeight, 2);
+        g ??= liveGroup(group, frame, cropWidth, cropHeight, 1);
       } else g = isolation.ensure(width, height, samples) ?? (samples > 1 ? isolation.ensure(width, height) : undefined);
       if (!g) throw new GpuStageError('allocate', 'compositor:isolated', `Could not allocate the ${width}×${height} isolated target for ${layer.name}.`, gpu.generation);
       if (started !== undefined) noteLiveUnit('group', started);
@@ -689,6 +761,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         clearGroundPresentation();
       }
       stats.pending[name] = !!layer?.work && !workFailure;
+      warmIdle = 0;
       if (stats.errors) delete stats.errors[name];
       try {
         previous?.dispose();
@@ -715,10 +788,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         fail(name, error, 'upload');
       }
       stats.pending[name] = !!layers[name]?.work && !workFailure;
+      warmIdle = 0;
       schedule();
     },
     lookChanged() {
       drapeFailure = undefined;
+      warmIdle = 0;
       for (const name of LIVE_LAYER_ORDER) {
         const layer = layers[name];
         if (!layer?.lookChanged) continue;
@@ -990,6 +1065,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       layerTimers?.clear.end();
       drawLayers(frame, target, tilted, scene?.samples ?? 1);
+      if (!readback) shrinkLiveGroups(moving);
       if (scene) {
         layerTimers?.resolve.begin(moving);
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
@@ -1032,20 +1108,22 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       // any display's.
       if (gap < GESTURE_MS && gap >= PACE_MIN_GAP_MS) {
         reportMachineFrame(gap);
-        paceGap = paceGap ? paceGap * 0.8 + gap * 0.2 : gap;
-        // The best interval creeps up so a display that slows down (another refresh rate, throttling) is followed.
-        paceBest = Math.min(paceBest * 1.002, gap);
-        paceOk = paceHolds(paceGap, paceBest);
+        pace.add(gap);
+        paceOk = !Number.isFinite(pace.period) || pace.mean() <= pace.period * PACE_HOLDS + 1;
       }
     } else if (!moving) {
-      paceGap = 0;
+      pace.clear();
       paceOk = true;
     }
     lastFrameAt = started;
     wasMoving = moving;
     // A real frame already gets the current view's slice. Its continuation can use the next animation frame.
     cancelWork();
-    if (!paused && (runWork(moving ? WORK_MOVING_MS : restWorkBudget(), !moving || paceOk) || mayWarmDrape(frame))) schedule();
+    warmIdle = 0;
+    // Moving: a work frame since the previous presentation already ran this refresh's slice; the next one continues.
+    if (moving && workSliced === presented - 1) {
+      if (!paused) schedule();
+    } else if (!paused && (runWork(moving ? movingWorkBudget() : restWorkBudget(), !moving || paceOk) || mayWarmDrape(frame))) schedule();
     return !lost;
   }
 

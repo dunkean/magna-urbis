@@ -117,17 +117,16 @@ export class BuildingBlockCache {
   }
   /** setBlocks for the blocks of a new scene of the same town, relief and geometry, taking the built levels of
    * `previous`'s blocks that hold the same buildings (same objects, same order): only the blocks a local edit changed
-   * are built again. `previous` is cleared (what it keeps is not adopted). Returns the blocks kept. */
-  /** `release` false: the levels not adopted stay alive in `previous` (a held presentation still draws them); the
-   * caller clears it. */
+   * are built again. Then `previous` is cleared, unless `release` is false: the levels it did not hand over stay alive
+   * there (a held presentation still draws them) and the caller clears it. Returns the blocks kept. */
   adoptBlocks(blocks: BuildingBlock[], previous: BuildingBlockCache, compatible: (block: BuildingBlock) => boolean, release = true): number {
-    const held = new Map<string, BuildingSlot>();
-    for (const slot of previous.slots) held.set(slot.block.key, slot);
+    const previousSlots = new Map<string, BuildingSlot>();
+    for (const slot of previous.slots) previousSlots.set(slot.block.key, slot);
     this.setBlocks(blocks);
     let kept = 0,
       keptLevels = 0;
     for (const slot of this.slots) {
-      const was = held.get(slot.block.key),
+      const was = previousSlots.get(slot.block.key),
         a = was?.block.buildings,
         b = slot.block.buildings;
       if (!was || !a || a.length !== b.length || was.levels.length !== slot.levels.length || a.some((building, i) => building !== b[i]) || !compatible(slot.block)) continue;

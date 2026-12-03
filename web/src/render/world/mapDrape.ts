@@ -441,7 +441,9 @@ export class MapDrape {
       const key = sources[i].key(frame.camera.pitch);
       if (!key) {
         stats.pending = Math.max(1, pyramid.pending(finest));
-        return true;
+        // Nothing can bake until the source is ready, and its own invalidate brings the next slice: the top view's
+        // warm-up does not keep a work frame per refresh (a failed overlay, a town waiting for an atlas).
+        return tilted;
       }
       keys[i] = key;
     }

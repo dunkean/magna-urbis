@@ -923,3 +923,43 @@ describe('building level cache', () => {
     expect(vi.mocked(gl.deleteBuffer).mock.calls.length).toBe(deletes);
   });
 });
+
+describe('world buildings hold', () => {
+  it('clears every cache a held presentation keeps when scene changes follow each other before a complete set', () => {
+    const heights = relief(4000),
+      gl = mockGl(),
+      scenes = [0, 1, 2].map(() => town(400, heights, 22));
+    let scene = scenes[0];
+    const adopt = vi.spyOn(BuildingBlockCache.prototype, 'adoptBlocks');
+    try {
+      const layer = createWorldBuildingsLayer(gl, { scene: () => scene, appearance: () => ({ style: 'cartographic', diagnostic: 'none' }), terrain: () => heights, invalidate: () => {} });
+      const tilted = frame(gl, { cx: 520, cy: 520, scale: 0.6, pitch: 1, yaw: 0.4 }, heights);
+      const settle = () => {
+        for (let pass = 0; pass < 6; pass++) {
+          layer.draw(tilted);
+          while (layer.work!(8, tilted));
+        }
+      };
+      settle();
+      expect(layer.stats!().drawCalls).toBeGreaterThan(0);
+      // Two local edits (new houses each time), the second adopted before the first has drawn a complete set.
+      for (const next of scenes.slice(1)) {
+        scene = next;
+        while (layer.work!(8, tilted));
+      }
+      const previous = adopt.mock.calls.map(call => call[1]);
+      // Both adoptions kept the levels they did not take for the held presentation.
+      expect(adopt.mock.calls.map(call => call[3])).toEqual([false, false]);
+      expect(previous[0].slots.length).toBeGreaterThan(0);
+      settle();
+      // The new scene drew a complete set: the hold ended and released both previous caches.
+      for (const cache of previous) {
+        expect(cache.slots).toHaveLength(0);
+        expect(cache.bytes).toBe(0);
+      }
+      layer.dispose();
+    } finally {
+      adopt.mockRestore();
+    }
+  });
+});

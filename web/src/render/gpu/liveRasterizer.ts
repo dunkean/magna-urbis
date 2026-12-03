@@ -71,7 +71,7 @@ function* prepareMeshes(batch: GeometryBatch, solid: boolean, wake?: () => void)
   });
   try {
     try {
-      worker.postMessage({ id, batch: input } satisfies MeshRequest);
+      worker.postMessage({ id, batch: input, diagnostics: FILL_DIAGNOSTICS } satisfies MeshRequest);
     } catch {
       return packMeshes(input);
     }

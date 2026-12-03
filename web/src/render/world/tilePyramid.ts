@@ -167,6 +167,10 @@ export class TilePyramid {
     this.wantedCount = 0;
   }
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
+  /** The tier `pick` wants, for the two predicates below (no closure per square). */
+  private wantedTierOf = 0;
+  private readonly wantedFresh = (tile: Tile): boolean => tile.tier === this.wantedTierOf && tile.generation === this.generation;
+  private readonly finerShown = (tile: Tile): boolean => tile.tier === this.wantedTierOf + 1 && this.recentlyShown(tile);
   private readonly drawable = (tile: Tile): boolean => tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile);
 
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
@@ -174,8 +178,14 @@ export class TilePyramid {
     return !!this.pick(squareTier, sx, sy, tier, out);
   }
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): Tile | undefined {
-    // A lower requested tier can reuse the sharper picture already on screen.
-    const tile = (squareTier > tier ? findTile(this.tiles, squareTier, sx, sy, squareTier, out, this.recentlyShown, tier + 1) : undefined) ?? findTile(this.tiles, squareTier, sx, sy, tier, out, this.drawable);
+    // The wanted tier once baked with the current content; until then the picture one tier sharper already on screen
+    // stands in (a square whose tier dropped keeps its resolution while the wanted tile bakes, never more than one
+    // tier of excess texels), then any drawable tile, nearest tier first.
+    this.wantedTierOf = tier;
+    const tile =
+      findTile(this.tiles, squareTier, sx, sy, tier, out, this.wantedFresh, tier) ??
+      (squareTier > tier ? findTile(this.tiles, squareTier, sx, sy, tier + 1, out, this.finerShown, tier + 1) : undefined) ??
+      findTile(this.tiles, squareTier, sx, sy, tier, out, this.drawable);
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;
@@ -184,7 +194,6 @@ export class TilePyramid {
   /** DrapeTiles.resolve, for a table of one page. */
   resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
     const tile = this.pick(squareTier, sx, sy, tier, out);
-    if (tile && tile.tier > tier && this.recentlyShown(tile)) tier = tile.tier;
     const shift = squareTier - tier,
       ix = sx >> shift,
       iy = sy >> shift;

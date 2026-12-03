@@ -357,6 +357,9 @@ export class RecordingContext {
 
   finish(): DisplayList {
     const ops = this.ops;
+    // Paths are appended only while recording (emitFill/emitStroke merge into `last`, reset here); replay caches its
+    // op bounds and batch runs by the paths array (replay.ts). Development builds freeze them to catch a mutation.
+    if (import.meta.env.DEV) for (const op of ops) if ('paths' in op) Object.freeze(op.paths);
     for (const op of ops)
       if (op.type === 'sprites') {
         const r = op as unknown as SpriteRec,

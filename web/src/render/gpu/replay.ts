@@ -296,6 +296,9 @@ export abstract class ListReplayer {
       this.reset(intersect(pathBox, this.clipBox));
       this.clipBox = intersect(this.clipBox, pathBox);
     }
+    // Bit 7 is now set only inside the clip box, and winding is only ever written where it is set: the next rebuild
+    // zeroes no more than that box.
+    if (node) this.stencilBox = this.clipBox;
     gl.colorMask(true, true, true, true);
     this.currentClip = node;
   }

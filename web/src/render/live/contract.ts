@@ -391,6 +391,9 @@ export interface LiveCityEnv {
   volumeYards?(): boolean;
   /** The tilted view can replace flat tree crowns with the world tree layer. */
   volumeTrees?(): boolean;
+  /** Coverage of the modelled trees in the last tilted frame (0: faded out past their distance, 1: full): the town drape
+   * leaves its tree stamps to them by the ground's rule (live/crownMode.ts). */
+  treeOpacity?(): number;
   /** The relief of the tilted view digs the moats (ui/urbanGroundCuts.ts): the map drape paints their bed and banks without
    * hachures or near-view detail. */
   dugMoats?(): boolean;

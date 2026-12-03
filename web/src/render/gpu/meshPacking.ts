@@ -99,5 +99,6 @@ export function packMeshes(batch: MeshBatch): PackedMeshes {
   ];
 }
 
-export type MeshRequest = { id: number; batch: MeshBatch };
+/** `diagnostics`: tally the fills (tessellate.ts fillDiagnostics), under the test hook only. */
+export type MeshRequest = { id: number; batch: MeshBatch; diagnostics?: boolean };
 export type MeshResponse = { id: number; meshes: PackedMeshes; error?: never; diagnostics?: Record<string, number> } | { id: number; error: string; meshes?: never; diagnostics?: never };

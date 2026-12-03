@@ -48,7 +48,10 @@ export function createWaterLayer(gl: WebGL2RenderingContext, content: () => Wate
     work(budget, frame) {
       beforeWork = vectorSubmission(gl);
       const current = restoring ? shown?.ink : content();
-      if (!frame || frame.moving) return restoring || current !== shown?.ink;
+      if (!frame) return restoring || current !== shown?.ink;
+      // A replacement waits for the end of a gesture (the shown water holds); a first drawing, or one lost with the
+      // context, prepares in the moving slices too.
+      if (frame.moving && shown && !restoring) return current !== shown.ink;
       if (preparing && preparing.drawing.ink !== current) cancel();
       if (failed && failed.ink === current) return false;
       failed = undefined;

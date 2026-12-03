@@ -186,6 +186,10 @@ function overlaps(w: World): { water: number; road: number; urban: number; n: nu
   for (const r of w.roads ?? []) roads.add(r.path, r.width / 2);
   const foots: { outer: Polygon; holes: Polygon[] }[] = [...(w.urban?.footprintH ?? [])];
   for (const st of w.settlements ?? []) foots.push(...(st.urban?.footprintH ?? []));
+  // Fields are clipped to the footprints, so their limits run along footprint edges: as for water, a point counts as
+  // urban only more than 0.5 m inside a footprint, not on its edge.
+  const footEdges = new SegIndex();
+  for (const f of foots) for (const r of [f.outer, ...f.holes]) footEdges.add(r, 0, true);
   // Water is the drawn water the land use is cut by (river ribbons at their widths, lakes, sea cells), not the coarse
   // river cells: field limits now lie on the drawn bank, which runs through river cells of the raster.
   const rivers = new SegIndex();
@@ -203,11 +207,12 @@ function overlaps(w: World): { water: number; road: number; urban: number; n: nu
       n++;
       if (wet(p)) water++;
       if (roads.near(p, 4) < 0) road++;
-      for (const f of foots)
-        if (polygonContains(f.outer, p) && !f.holes.some(h => polygonContains(h, p))) {
-          urban++;
-          break;
-        }
+      if (footEdges.near(p, 1) > 0.5)
+        for (const f of foots)
+          if (polygonContains(f.outer, p) && !f.holes.some(h => polygonContains(h, p))) {
+            urban++;
+            break;
+          }
     }
   }
   return { water, road, urban, n };

@@ -33,6 +33,8 @@ interface Group extends GroupTarget {
   image: Storage<WebGLTexture>;
 }
 
+export type IsolatedGroup = ReturnType<typeof createIsolatedGroup>;
+
 /** One reusable real-size target. Single-sample draws go straight into the texture that will be sampled or read back. */
 export function createIsolatedGroup(gl: WebGL2RenderingContext, owner: string) {
   let group: Group | undefined;
@@ -110,11 +112,9 @@ export function createIsolatedGroup(gl: WebGL2RenderingContext, owner: string) {
   }
 
   return {
-    ensure(width: number, height: number, samples = 1, reuseLarger = false): GroupTarget | undefined {
-      if (group?.samples === samples) {
-        if (group.width === width && group.height === height) return group;
-        if (reuseLarger && group.width >= width && group.height >= height) return group;
-      }
+    /** The target of exactly this size and sample count, allocated if needed (the previous one is released). */
+    ensure(width: number, height: number, samples = 1): GroupTarget | undefined {
+      if (group?.samples === samples && group.width === width && group.height === height) return group;
       if (width !== rejectedWidth || height !== rejectedHeight) {
         rejected.clear();
         rejectedWidth = width;
@@ -130,6 +130,10 @@ export function createIsolatedGroup(gl: WebGL2RenderingContext, owner: string) {
       if (group) release(group, false);
       group = next;
       return next;
+    },
+    /** The target held now, if any. */
+    target(): GroupTarget | undefined {
+      return group;
     },
     rejected(width: number, height: number, samples = 1): boolean {
       return width === rejectedWidth && height === rejectedHeight && rejected.has(samples);

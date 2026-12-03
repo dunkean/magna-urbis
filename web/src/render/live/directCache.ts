@@ -2,7 +2,9 @@
  * The direct paper ground of a moving view, retained (directGround.ts). The paper pass costs about 8 ms of GPU per
  * frame on an RTX 4090 at 2880×1620; in a pan almost all of it repeats the previous frame. While the view moves, the
  * pass renders into a texture on a world-aligned pixel grid and only the cells the motion exposes are rendered; the
- * frame shows the grid resampled to the view. At rest the layer draws the exact pass again.
+ * frame shows the grid resampled to the view. At the grid's own footprint (a pan) the grid is sampled nearest, one
+ * cell per pixel, at most half a pixel from the exact pass; the rest frame shows the same grid at that footprint
+ * (restarting it after a zoom), so a pan ends without a visible redraw.
  *
  * The grid has a fixed footprint `metres` per cell, cell (i, j) covering world [i, i + 1) × [j, j + 1) × metres,
  * stored toroidally at texel (i mod width, j mod height): a pan writes only the new strips and never moves texels, a
@@ -93,6 +95,8 @@ export class DirectCache {
   private valid: CellRect | undefined;
   private key: unknown[] = [];
   private failed = false;
+  /** Filter currently set on the texture. */
+  private nearest = false;
   /** Cells rendered by the last `draw`, for the layer stats. */
   rendered = 0;
 
@@ -106,8 +110,10 @@ export class DirectCache {
   }
 
   /** Shows the frame from the retained grid, rendering the cells it lacks. False when it cannot (no storage, a grid
-   * larger than the texture): the caller draws the pass directly. Leaves `target` bound with the frame's viewport. */
-  draw(frame: DirectCacheView, target: WebGLFramebuffer | null, key: unknown[], pass: DirectPass): boolean {
+   * larger than the texture): the caller draws the pass directly. Leaves `target` bound; restores the caller's viewport,
+   * scissor and clear colour. `exact`: the frame must show the grid at its own footprint (a frame at rest), so a grid
+   * of another footprint restarts. */
+  draw(frame: DirectCacheView, target: WebGLFramebuffer | null, key: unknown[], pass: DirectPass, exact = false): boolean {
     this.rendered = 0;
     if (this.failed) return false;
     const gl = this.gl;
@@ -116,7 +122,7 @@ export class DirectCache {
     if (!this.ensure(Math.ceil(frame.width * CACHE_OVERSIZE) + 4, Math.ceil(frame.height * CACHE_OVERSIZE) + 4)) return false;
     this.keyed(key);
     let ratio = footprint / this.metres;
-    if (!this.valid || !(ratio >= REUSE_MIN && ratio <= REUSE_MAX)) {
+    if (!this.valid || !(ratio >= REUSE_MIN && ratio <= REUSE_MAX) || (exact && ratio !== 1)) {
       this.metres = footprint;
       this.valid = undefined;
       ratio = 1;
@@ -137,10 +143,14 @@ export class DirectCache {
       // Zoomed out past the texture: restart the grid at the view's footprint.
       this.valid = undefined;
       this.metres = footprint;
-      return this.draw(frame, target, key, pass);
+      return this.draw(frame, target, key, pass, exact);
     }
     const exposed = exposedRects(this.valid, needed);
     if (exposed.length) {
+      const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array,
+        scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array,
+        scissored = gl.isEnabled(gl.SCISSOR_TEST),
+        clear = gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array;
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer!);
       gl.viewport(0, 0, this.width, this.height);
       gl.enable(gl.SCISSOR_TEST);
@@ -153,9 +163,11 @@ export class DirectCache {
           pass([(cx - x) * metres, (cy - y) * metres, metres, 0]);
           this.rendered += w * h;
         }
-      gl.disable(gl.SCISSOR_TEST);
+      if (!scissored) gl.disable(gl.SCISSOR_TEST);
+      gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+      gl.clearColor(clear[0], clear[1], clear[2], clear[3]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.viewport(0, 0, frame.width, frame.height);
+      gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     }
     this.valid = needed;
     // Target pixel (fx, fy up) -> cell: x = (fx - tx) / sx / metres, y = (height - fy - ty) / sy / metres.
@@ -166,6 +178,15 @@ export class DirectCache {
     gl.uniform2f(this.uniforms!.size, this.width, this.height);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture!);
+    // One cell per pixel: nearest keeps grain and hatching as sharp as the exact pass (bilinear between cells at a
+    // fractional offset would soften them); a zoom resamples.
+    const nearest = ratio === 1;
+    if (nearest !== this.nearest) {
+      const filter = nearest ? gl.NEAREST : gl.LINEAR;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      this.nearest = nearest;
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.useProgram(null);
@@ -219,6 +240,7 @@ export class DirectCache {
     this.texture = made.handle;
     this.allocation = made.allocation;
     this.framebuffer = framebuffer;
+    this.nearest = false;
     this.width = width;
     this.height = height;
     this.valid = undefined;

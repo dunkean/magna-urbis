@@ -30,6 +30,9 @@ interface Drawing {
   paint: readonly unknown[];
 }
 
+/** Re-preparations of the drawing after presentation errors before the failure is reported and sticks. */
+const PRESENT_RETRIES = 2;
+
 export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost): LiveLayer | undefined {
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
@@ -43,7 +46,10 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     failed: GpuStageError | undefined,
     failedKey: string | undefined,
     beforeWork = 0,
-    inkSubmitted = false;
+    inkSubmitted = false,
+    /** Re-preparations asked by presentation errors since the last frame that drew; one is in flight while `retrying`. */
+    presentRetries = 0,
+    retrying = false;
   const drapeRevision = new RegionalRevision();
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, fanTriangles: 0, solidTriangles: 0, strokeTriangles: 0, spriteTriangles: 0, late: 0, lateTotal: 0, bytes: 0, pending: 0, recorded: 0, recordMs: 0 };
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
@@ -115,11 +121,28 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     } else if (shown) replay(shown.whole);
     stats.lateTotal += stats.late;
   };
+  /** One presentation error keeps `shown` on screen and prepares the drawing again; only an error that survives
+   * PRESENT_RETRIES re-preparations is sticky (a transient state of the vector engine must not remove the layer). */
+  const presentFailed = (error: unknown): void => {
+    if (retrying) return;
+    if (presentRetries >= PRESENT_RETRIES) {
+      fail(error, 'present');
+      return;
+    }
+    presentRetries++;
+    retrying = true;
+    console.warn(`Live overlay: ${error instanceof Error ? error.message : String(error)} (preparing again)`);
+    cancel();
+    shownKey = undefined;
+    host.invalidate();
+  };
   const failure = (): GpuStageError | undefined => (failed?.stage === 'present' || (!shown && !host.ink?.visible()) ? failed : undefined);
   const drawable = (): boolean => !failure() && !raster.lost && host.active() && (!!shown || !!host.ink?.visible());
   const invalidate = (): void => {
     cancel();
     failed = undefined;
+    presentRetries = 0;
+    retrying = false;
     shownKey = undefined;
     host.ink?.invalidate();
   };
@@ -157,8 +180,9 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     draw(frame) {
       try {
         draw(frame);
+        if (!retrying) presentRetries = 0;
       } catch (error) {
-        fail(error, 'present');
+        presentFailed(error);
       } finally {
         resetLiveState(gl, frame.target, frame.width, frame.height);
       }
@@ -167,8 +191,9 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       beforeWork = vectorSubmission(gl);
       inkSubmitted = false;
       if (!frame || failed?.stage === 'present' || raster.lost || !host.active()) return false;
-      // The drawing already covers the world. Even an outstanding content update waits for the end of a gesture.
-      if (frame.moving) return !shown || !!pending || (host.ink !== undefined && !host.ink.ready());
+      // The drawing already covers the world. Even an outstanding content update waits for the end of a gesture; a
+      // first drawing (nothing shown yet) prepares in the moving slices too.
+      if (frame.moving && shown) return !!pending || (host.ink !== undefined && !host.ink.ready());
       const deadline = host.now() + budget;
       let key: string | undefined,
         content = -1,
@@ -208,6 +233,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
           shownKey = key;
           shownContent = content;
           pending = undefined;
+          retrying = false;
           drapeRevision.bump(boxes);
           host.invalidate();
           return inkWork;
@@ -216,6 +242,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       } catch (error) {
         failedKey = key;
         pendingContent = content;
+        retrying = false;
         fail(error, 'upload');
         return inkWork;
       } finally {
@@ -228,6 +255,8 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     invalidate,
     lookChanged() {
       failed = undefined;
+      presentRetries = 0;
+      retrying = false;
       host.ink?.invalidate();
     },
     contextLost() {
