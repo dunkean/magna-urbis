@@ -19,8 +19,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
 const preserved = new Set(['.git', 'gallery', 'scientific', ...Object.values(targets).map(({ folder }) => folder).filter(Boolean)]);
-/** Days a hashed asset of an earlier build stays published, for pages opened before a publication. */
-const ASSET_RETENTION_DAYS = 3;
+/** Days a hashed asset of an earlier build stays published, for pages opened before a publication. Preview folders (test, next) keep none: they are republished many times a day, and retained copies pushed the Pages artifact past its 1 GB limit. */
+const ASSET_RETENTION_DAYS = target.folder ? 0 : 3;
 function run(command, args, cwd = root, capture = false) {
   const result = spawnSync(command, args, {
     cwd,
@@ -111,7 +111,7 @@ try {
   for (const name of existsSync(join(site, 'assets')) ? readdirSync(join(site, 'assets')) : []) {
     if (builtAssets.has(name)) continue;
     const since = Number.isFinite(leftSince[name]) ? leftSince[name] : now;
-    if (now - since > ASSET_RETENTION_DAYS * 86400000) continue;
+    if (now - since >= ASSET_RETENTION_DAYS * 86400000) continue;
     retained[name] = since;
     renameSync(join(site, 'assets', name), join(retainedDir, name));
   }
