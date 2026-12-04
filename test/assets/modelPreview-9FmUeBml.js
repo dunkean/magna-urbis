@@ -1,4 +1,4 @@
-import{bf as k,p as _,bg as M,h as S,bh as C,bi as P,bj as z}from"./urbanPack-_v-Xfvil.js";import{$ as A}from"./studio-CIpB22Sh.js";import"./view-ChqXt92w.js";import"./i18n-BoMiasBz.js";import"./fmgNetworkRecipe-D_B126wf.js";import"./__vite-browser-external-Dbd99Djp.js";import"./housesContract-DVb4MNLl.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
+import{bf as k,p as _,bg as M,h as S,bh as C,bi as P,bj as z}from"./urbanPack-_v-Xfvil.js";import{$ as A}from"./studio-DfQaK2k5.js";import"./view-ChqXt92w.js";import"./i18n-BoMiasBz.js";import"./fmgNetworkRecipe-D_B126wf.js";import"./__vite-browser-external-Dbd99Djp.js";import"./housesContract-DVb4MNLl.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
