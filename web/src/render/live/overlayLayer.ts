@@ -202,7 +202,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     ready: frame => {
       if (frame?.exportBackground === undefined) return drawable();
       if (failed) throw failed;
-      const light = frame.quality === 'light' && !frame.camera.tilted;
+      const light = frame.quality === 'light';
       return drawable() && drawing.matches(host.key(light), host.contentRevision()) && host.ink?.ready() !== false;
     },
     contributes: () => !!(drawing.shown?.whole.ops.length || drawing.shown?.over?.ops.length || host.ink?.visible()),
@@ -268,7 +268,8 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
           drapeRevision.bump();
           host.invalidate();
         }
-        const light = frame.quality === 'light' && !frame.camera.tilted;
+        // The quality controls the recorded world ink. A camera turn keeps the same drawing and drape revision.
+        const light = frame.quality === 'light';
         content = host.contentRevision();
         if (frame.moving && drawing.current && !checkLook && content === drawing.version && light === shownLight) return inkWork;
         key = host.key(light);

@@ -338,6 +338,9 @@ export interface MaterialGroundTiles {
 export interface CoverageQuery {
   revision(frame?: LiveFrame): number;
   covers(minX: number, minY: number, maxX: number, maxY: number): boolean;
+  /** Where `covers` will answer true once the layer's content now fading in stands whole: what a consumer prepares ahead
+   * (the ground bakes those crown-free tiles without showing them), so the handover lands in a single frame. */
+  soon?(minX: number, minY: number, maxX: number, maxY: number): boolean;
 }
 
 export interface LiveGroundOptions {

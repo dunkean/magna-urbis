@@ -58,7 +58,9 @@ it('replays the same world drawing during a fling and on the terrain drape', () 
   expect(record).toHaveBeenCalledTimes(2);
   const tile = { rect: { minX: 1200, minY: 4000, maxX: 1456, maxY: 4256 }, scale: 0.75, pixels: 256, step: 0, group: () => ({}), putGroup: vi.fn(), put: vi.fn() };
   expect(layer.drape!.ready(tile)).toBe(true);
-  layer.work!(10, { ...fling, moving: false });
+  const drapeRevision = layer.drape!.revision!();
+  layer.work!(10, { ...fling, moving: false, camera: { ...fling.camera, tilted: true } });
+  expect(layer.drape!.revision!()).toBe(drapeRevision);
   expect(record).toHaveBeenCalledTimes(2);
   layer.drape!.paint(tile);
   expect(replayLive.mock.lastCall![0][0]).toMatchObject({ list, post: [1, 0, 0, 1, -1200, -4000], dpr: 4 / 3 });

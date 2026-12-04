@@ -745,6 +745,27 @@ describe('live material ground', () => {
     expect(layer.stats!()).toMatchObject({ tier: 6, pending: 0, fading: 0 });
   });
 
+  it('shows resident ground immediately when alternating between two sharp zoom levels', () => {
+    const { frame, layer, work } = fixture();
+    const at = (scale: number): LiveFrame => ({
+      ...frame,
+      view: { cx: 512, cy: 512, scale },
+      worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale],
+    });
+    const far = at(2.2);
+    const near = at(17);
+    for (let i = 0; i < 32; i++) work(far);
+    for (let i = 0; i < 32; i++) work(near);
+    const bakes = layer.stats!().baked;
+    const now = performance.now() + 200;
+    layer.draw({ ...near, now });
+    expect(layer.stats!()).toMatchObject({ tier: 6, farItems: 0, fading: 0 });
+    layer.draw({ ...far, now: now + 16, moving: true });
+    expect(layer.stats!()).toMatchObject({ tier: 3, farItems: 0, fading: 0 });
+    layer.draw({ ...near, now: now + 32, moving: true });
+    expect(layer.stats!()).toMatchObject({ tier: 6, farItems: 0, fading: 0, baked: bakes });
+  });
+
   it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {
     const { frame, layer, work } = fixture();
     const at = (scale: number): LiveFrame => ({ ...frame, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });

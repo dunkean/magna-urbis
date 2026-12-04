@@ -54,6 +54,28 @@ export function paintedWoodsRoot(cx: number, cy: number, seed: number, spacing: 
 /** The brush hash of a woods cell (vegetationPick's `hash`). */
 export const paintedWoodsBrushHash = (cx: number, cy: number, seed: number): number => forestHash(cx, cy, 1, (seed + PAINTED_WOODS.brushSalt) >>> 0);
 
+/** The z of the woods cell hash drawn against beach and cliff (paintedTrees.glsl PAINT_ROCK_DRAW): crowns.glsl forestCrown's
+ * (level * 2 + 37) at level 0, apart from the root (0) and brush (1) hashes of the cell. */
+export const PAINTED_ROCK_DRAW = 37;
+
+/** crowns.glsl forestCrown's cliff share: the rock a ground slope (m/m) carries, from 0.9 to all of it past 1.5. The woods
+ * roots of the Painted map and the Parchment marks are drawn against it (paintedWoodsRooted, paperWoods.glsl paperMarkRooted). */
+export function woodsCliffShare(slope: number): number {
+  const t = Math.min(1, Math.max(0, (slope - 0.9) / 0.6));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * paintedTrees.glsl paintWoodsRooted's draw (the stand height test is the caller's): crowns.glsl forestCrown's beach and
+ * cliff draw on a woods root. One draw of the cell (forestCommon.glsl draw) against the beach share there
+ * (terrain3dTrees.ts forestBeachAt) and the cliff share of the ground slope. The brushed woods then keep off sand and rock
+ * faces as the Satellite crowns do.
+ */
+export function paintedWoodsRooted(cx: number, cy: number, seed: number, beach: number, slope: number): boolean {
+  const rock = ((forestHash(cx, cy, PAINTED_ROCK_DRAW, (seed + PAINTED_WOODS.woodsSalt) >>> 0) & 255) + 0.5) / 256;
+  return rock >= Math.max(beach, woodsCliffShare(slope));
+}
+
 /** paintedCommon.glsl paintWash: smoothstep value noise in [-1, 1] over forestHash lattice values. */
 export function paintWash(px: number, py: number, seed: number): number {
   const ax = Math.floor(px),
@@ -70,11 +92,11 @@ export function paintWash(px: number, py: number, seed: number): number {
 
 /**
  * paintWoodsKeep: whether a woods root of hash `h` stands, given the stand cover there (max of the stand cover and the woods'
- * occupation term, as paintStampAllowed computes it) and the zone's openness (vegetationMix open). The cluster wash makes
- * groves and glades; open zones (savanna) keep fewer crowns.
+ * occupation term, as paintStampAllowed computes it). The cluster wash makes groves and glades. The stand cover is already the
+ * biome's (the forest field and the zone's art): no second openness factor thins open zones again.
  */
-export function paintedWoodsKeep(h: number, cover: number, x: number, y: number, seed: number, open: number): boolean {
+export function paintedWoodsKeep(h: number, cover: number, x: number, y: number, seed: number): boolean {
   if (cover < 0.018) return false;
   const cluster = paintWash(x / PAINTED_WOODS.clusterWavelength, y / PAINTED_WOODS.clusterWavelength, (seed + PAINTED_WOODS.clusterSalt) >>> 0);
-  return byte(h, 24) <= (0.13 + 0.94 * cover) * open * (1 + PAINTED_WOODS.clusterGain * cluster);
+  return byte(h, 24) <= (0.13 + 0.94 * cover) * (1 + PAINTED_WOODS.clusterGain * cluster);
 }

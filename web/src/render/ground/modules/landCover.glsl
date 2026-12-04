@@ -81,7 +81,10 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   float snowMean = s.snowMean;
   if (snowMean > 0.0) {
     vec3 snowedGuide = mix(woodMean(seasonalGuide(g.closed, s.localNeedle, leaf, g.temperature), leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(s.localNeedle) * leaf);
-    appearance = mix(appearance, toLinear(nordic ? snowedGuide * vec3(0.96, 0.93, 0.98) : snowedGuide), snowMean);
+    // The snowed stand's mean: its snowed crowns over their cover and the snowed floor between them (forestFloor's shade),
+    // the same average the resolved crowns give close up. The crown colour alone over the whole stand read dark grey.
+    vec3 snowedFloor = lfloor(occupiedOpen * mix(vec3(1.0), SNOW_FLOOR_SHADE, s.localNeedle), g.flr);
+    appearance = mix(appearance, mix(snowedFloor, toLinear(nordic ? snowedGuide * vec3(0.96, 0.93, 0.98) : snowedGuide), s.meanCover), snowMean);
   }
   // The diffuse share of the stand's self-occlusion, averaged by the footprint before the live sun models crowns.
   float occlusion = z == 0 ? s.post.x : 1.0;

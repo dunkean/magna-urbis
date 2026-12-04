@@ -21,24 +21,23 @@ interface ZoneMix {
   orchard: Table;
   hedge: Table;
   needle: Table;
-  /** Share of the stand's crowns a wood keeps (1 closed forest, savanna 0.42: scattered crowns over grass). */
-  open: number;
   /** Deciduous families shed their leaves out of the leaf season (temperate and cold zones). */
   winterBare: boolean;
 }
 
 const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
-  temperate: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 2], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], open: 1, winterBare: true },
-  continental: { woods: [['broadleaf', 4], ['conifer', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], open: 1, winterBare: true },
-  nordic: { woods: [['conifer', 2], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1], ['broadleaf', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.95, winterBare: true },
-  alpine: { woods: [['conifer', 3], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.95, winterBare: true },
-  arctic: { woods: [['conifer', 2], ['shrub', 2], ['dead', 0.3]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['grass', 1]], marsh: [['shrub', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.55, winterBare: true },
-  mediterranean: { woods: [['broadleaf', 3], ['orchard', 1], ['conifer', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['orchard', 0.5]], marsh: [['broadleaf', 1], ['conifer', 0.5]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['conifer', 1]], open: 0.8, winterBare: false },
-  steppe: { woods: [['broadleaf', 2], ['shrub', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.6, winterBare: true },
-  savanna: { woods: [['savanna', 6], ['dead', 0.25]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['savanna', 1], ['grass', 1]], marsh: [['palm', 1], ['broadleaf', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], open: 0.42, winterBare: false },
-  desert: { woods: [['savanna', 2], ['palm', 1], ['dead', 0.4]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['grass', 1], ['dead', 0.3]], marsh: [['palm', 1]], orchard: [['palm', 1]], hedge: [['shrub', 1]], open: 0.45, winterBare: false },
-  tropical: { woods: [['broadleaf', 5], ['palm', 1]], needle: [['broadleaf', 1]], scrub: [['shrub', 1], ['palm', 0.5]], marsh: [['broadleaf', 1], ['palm', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], open: 1, winterBare: false },
-  wetland: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], open: 0.85, winterBare: true },
+  temperate: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 2], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], winterBare: true },
+  continental: { woods: [['broadleaf', 4], ['conifer', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], winterBare: true },
+  nordic: { woods: [['conifer', 2], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1], ['broadleaf', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
+  alpine: { woods: [['conifer', 3], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
+  arctic: { woods: [['conifer', 2], ['shrub', 2], ['dead', 0.3]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['grass', 1]], marsh: [['shrub', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
+  // Holm oak and stone pine woods with olives, cypress windbreaks and olive groves: no boreal spruce under a southern sun.
+  mediterranean: { woods: [['holmOak', 3], ['stonePine', 2], ['olive', 0.7], ['broadleaf', 0.5]], needle: [['stonePine', 3], ['cypress', 1]], scrub: [['shrub', 3], ['olive', 0.7], ['holmOak', 0.5]], marsh: [['broadleaf', 2], ['cypress', 0.4]], orchard: [['olive', 3], ['orchard', 1]], hedge: [['shrub', 2], ['cypress', 1.2]], winterBare: false },
+  steppe: { woods: [['broadleaf', 2], ['shrub', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
+  savanna: { woods: [['savanna', 6], ['dead', 0.25]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['savanna', 1], ['grass', 1]], marsh: [['palm', 1], ['broadleaf', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], winterBare: false },
+  desert: { woods: [['savanna', 2], ['palm', 1], ['dead', 0.4]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['grass', 1], ['dead', 0.3]], marsh: [['palm', 1]], orchard: [['palm', 3], ['olive', 1]], hedge: [['shrub', 1]], winterBare: false },
+  tropical: { woods: [['broadleaf', 5], ['palm', 1]], needle: [['broadleaf', 1]], scrub: [['shrub', 1], ['palm', 0.5]], marsh: [['broadleaf', 1], ['palm', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], winterBare: false },
+  wetland: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
 };
 
 /** Row order of a zone's block in uPaintedFlora: setting 0..4 (woods, scrub, marsh, orchard, hedge), then 5 needle woods. */
@@ -53,9 +52,25 @@ export const vegetationFamilyId = (name: VegetationFamily): number => VEGETATION
 
 const DECIDUOUS: ReadonlySet<VegetationFamily> = new Set(['broadleaf', 'orchard']);
 /** The leaf tint of each family, laid over the brush's shade (the palette's crown colours vary it per tree). */
-const TINTS: Readonly<Record<VegetationFamily, string>> = { broadleaf: '#86c878', conifer: '#4c8a63', palm: '#93b866', savanna: '#a3a35c', dead: '#b5a68d', leafless: '#b5a68d', shrub: '#93b274', orchard: '#80a65d', grass: '#a2b56e' };
-/** Crown radius to brush uv: every family's crown spans the same share of its cell (58 of 64 px). The 3D sprite shares the
- * cell, so its side is the crown radius over this. */
+const TINTS: Readonly<Record<VegetationFamily, string>> = {
+  broadleaf: '#86c878',
+  conifer: '#4c8a63',
+  palm: '#93b866',
+  savanna: '#a3a35c',
+  dead: '#b5a68d',
+  leafless: '#b5a68d',
+  shrub: '#93b274',
+  orchard: '#80a65d',
+  grass: '#a2b56e',
+  // Stone pine a fresh blue-green, olive a silvery grey-green, holm oak a dark dull green, cypress the darkest.
+  stonePine: '#6c9c70',
+  olive: '#a6b08c',
+  holmOak: '#61804f',
+  cypress: '#3f6a4c',
+};
+/** Crown radius to brush uv: a crown of radius 1 spans 0.85 of its cell (54.5 of 64 px), the share the broad crowns are drawn
+ * to; a narrower family (cypress) draws its plan smaller in the same cell. The 3D sprite shares the cell, so its side is the
+ * crown radius over this, and vegetationAtlas.ts billboardScale matches its width to the plan as measured. */
 export const VEGETATION_BRUSH_SCALE = 0.42578125;
 
 /** The map's zone: the terrain's, else the nearest from its mean temperature (°C) and rainfall (mm). */
@@ -69,10 +84,10 @@ export function vegetationZone(zone: ClimateZone | null | undefined, temperature
   return temperature < 8 ? 'continental' : 'temperate';
 }
 
-/** Overhead brush uniforms: table row, openness, whether deciduous trees shed, and the bare brush family. */
-export function vegetationMix(zone: ClimateZone): [number, number, number, number] {
+/** Overhead brush uniforms: table row, whether deciduous trees shed, and the bare brush family. */
+export function vegetationMix(zone: ClimateZone): [number, number, number] {
   const mix = ZONES[zone];
-  return [CLIMATE_ZONES.indexOf(zone) * VEGETATION_ROWS_PER_ZONE, mix.open, +mix.winterBare, vegetationFamilyId('leafless')];
+  return [CLIMATE_ZONES.indexOf(zone) * VEGETATION_ROWS_PER_ZONE, +mix.winterBare, vegetationFamilyId('leafless')];
 }
 
 const hex = (text: string): number[] => {

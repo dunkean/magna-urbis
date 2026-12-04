@@ -175,8 +175,11 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
     meanCover = meanCanopy;
   } else {
     float snowStands = mean.cover * beachAvailable * snow;
-    float macroCover = max(mix(base.woods, max(base.woods, mean.cover * beachAvailable), snow) * show * (1.0 - base.bare), snowStands * show);
-    vec3 standFloor = mix(base.open, base.open * vec3(0.45, 0.48, 0.50) + vec3(0.03, 0.04, 0.03), snowStands * local.needle);
+    // Under snow the far mean takes its woods from the forest field's stands, as the resolved crowns and the stand mosaic
+    // close up do: the zone's macro woods (base.woods) filled the field's glades and treeless slopes with snowed crowns,
+    // so the whole-map view stayed grey where zooming in revealed open snow. Without snow the macro woods stay as they were.
+    float macroCover = max(mix(base.woods, mean.cover * beachAvailable, snow) * show * (1.0 - base.bare), snowStands * show);
+    vec3 standFloor = mix(base.open, base.open * SNOW_FLOOR_SHADE, snowStands * local.needle);
     vec3 macroCrown = toLinear(mix(snowedGuide, base.sediment * 0.9, base.flats * (1.0 - snow)));
     vec3 reference;
     float cover;

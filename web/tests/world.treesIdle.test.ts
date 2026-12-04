@@ -141,7 +141,7 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
     expect(layer.coverage.covers(view.cx - 1, view.cy - 1, view.cx + 1, view.cy + 1)).toBe(true);
     expect(layer.coverage.covers(view.cx + 5000, view.cy + 5000, view.cx + 5001, view.cy + 5001)).toBe(false);
 
-    // Visit a second stand, repaint it, then turn back before another streaming slice.
+    // Visit a second stand, then replace the biome without holding the previous trees over the new flat crowns.
     const firstStand = new Set(ranges.keys());
     view.cx = 300;
     view.cy = 300;
@@ -160,7 +160,7 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
     expect(secondStand.size).toBeGreaterThan(0);
     inputs.zone++;
     draw();
-    expect(new Set(ranges.keys())).toEqual(secondStand);
+    expect(ranges.size).toBe(0);
     for (let i = 0; i < 180; i++) {
       layer.work!(1, frame);
       draw();

@@ -1,5 +1,8 @@
 ## Alpha 0.3.11
 
+- Warm zooms and turns reuse sharp ground and map ink. A town awaiting an updated plan leaves regional tiles free to refine.
+- Painted map 2 appears first among painted styles. Acacias have round overhead crowns, leafless trees keep their branching shapes, and Mediterranean woods use stone pines, olives, holm oaks and cypresses.
+- Overhead tree crowns stay in place until their upright trees are ready. Switching the display biome removes the previous trees as the new stand loads. Painted and Parchment woods avoid cliffs, and Parchment trees cast shadows in both views.
 - Regional tiles and close city views skip vector drawing outside the map area they show. Terrain and map ink share the same refinement order in tilted views.
 - The terrain cache stays bounded on long flights. GPU memory planning includes building meshes, tree instances, label atlases, and vector buffers.
 - Building shadows draw only the triangles that can cast them. Nearby districts are prepared ahead of navigation while visible roofs keep getting sharper.
@@ -18,6 +21,7 @@
 - Parchment orchard rows and garden trees stand on their overhead locations. Visible roads, rivers and contour tiles keep refining at the edges of the screen.
 - Painted map and Painted map 2 give Elven tree dwellings, grove crowns and Myconid caps a fine outline in the top view and in 3D. Myconid dwellings use the same caps at every quality, with progressively simpler geometry and detail.
 - Topographic maps retain elevation contours at wide zoom levels.
+- Snowed woods keep the same brightness from the whole-map view down to the trees in Satellite: glades and the snow between crowns stay white from afar. In Painted map and Painted map 2, winter woods let their snow through in broad drifts instead of a fine speckle, and Parchment woods show the snow lying between their trees.
 - The overhead view refines from its centre. A tilted view refines its visible foreground before the distant ground. Town plans, roads, rivers and contours sharpen along the lower and side edges.
 - Zooming out or panning while towns are still settling keeps the sharpest ground and map tiles already prepared for the area. They are redrawn in place.
 - After a zoom-out the ground sharpens to the edges of the view at rest instead of waiting for the next gesture, and a fast zoom-out over a large view keeps its sharp centre instead of blurring the whole map. Topographic contours take less GPU work per frame.

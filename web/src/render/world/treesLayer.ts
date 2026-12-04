@@ -101,6 +101,9 @@ const SPRITE_UNIFORMS = [
   'uNight',
   'uTreeFade',
   'uSheet',
+  'uShadow',
+  'uShadowInk',
+  'uShadowLength',
 ] as const;
 type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlases: Map<TreeAtlas, WebGLTexture>; charges: (Allocation | undefined)[] };
 /** Stale empty blocks remembered at most (their metadata only), beyond what a view can want. */
@@ -149,6 +152,8 @@ interface Slot {
   trees: number;
   shortest: number;
   inView: boolean;
+  /** The view revision `inView` was measured at (locateStand). */
+  located?: number;
   fullSize: boolean;
   fullRange: boolean;
   /** Prefix counts of the roots that may stand bare (TREE_LEAFLESS), packed after the others: in a leafless season they
@@ -202,10 +207,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const meshSlots = new Map<number, Slot>(),
     spriteSlots = new Map<number, Slot>();
   let slots = meshSlots;
-  // On a biome change only the currently drawn stands can bridge the rebuild.
-  const replacingBiome = new Set<number>();
-  let biome = '',
-    lastDraw = -1;
+  let biome = '';
   // Plan scratch, reused by every pose: candidate and prefetch records come from pools, the known counts sort natively.
   const candidates: Candidate[] = [],
     candidatePool: Candidate[] = [],
@@ -226,7 +228,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   /** The plan the coverage answers for: its disc centres, and whether the flat crowns may leave under drawn trees. */
   let coverageRevision = 0,
     crownsAway = false;
-  const planned = { tx: 0, ty: 0, gx: 0, gy: 0, eye: false };
+  /** The plan's disc centres, and the camera height and rise its frustum test of a block uses (coverage: whether a block
+   * without drawn trees can show at all). */
+  const planned = { tx: 0, ty: 0, tz: 0, rise: 1, gx: 0, gy: 0, eye: false };
   // Counts are nested prefixes of one stable order: close trees, all solid trees, then all visible trees.
   const visible: Slot[] = [],
     visibleKey = new Float64Array(TREE_MAX_BLOCKS),
@@ -293,7 +297,6 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       for (const slot of cache.values()) drop(slot);
       cache.clear();
     }
-    replacingBiome.clear();
     building = undefined;
     cursor = visibleCount = 0;
     visible.length = 0;
@@ -318,7 +321,6 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const nextSlots = next ? (next.painted ? spriteSlots : meshSlots) : slots;
     if (nextSlots !== slots) {
       slots = nextSlots;
-      replacingBiome.clear();
       biome = '';
       plannedRelief = -1;
     }
@@ -327,15 +329,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     if (next === source && key === sourceKey && !reliefChanged && nextScene === scene && nextYards === yards) return;
     if (next) {
       const nextBiome = treeBiomeKey(next);
+      // A new biome changes every tree of the cache: its stands go at once. Kept as a bridge until each block was rebuilt,
+      // the old species stood for seconds over a ground already showing the new biome's flat crowns (they never covered
+      // it: a stale block does not). The ground's crowns stand in until each new block is built and has faded in over them.
       if (biome && nextBiome !== biome) {
-        for (const [block, slot] of slots) {
-          if (slot.drawn === lastDraw) replacingBiome.add(block);
-          else {
-            drop(slot);
-            slots.delete(block);
-            replacingBiome.delete(block);
-          }
-        }
+        for (const slot of slots.values()) drop(slot);
+        slots.clear();
       }
       biome = nextBiome;
     }
@@ -360,7 +359,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       return;
     }
     // Instance heights are stored in metres. Capture the shaped ground published for this build.
-    inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0), slope: next.renderV2 ? (x, y) => nextHeights.naturalSlopeAt(x, y) : undefined };
+    // The slope is the cliff test of the Satellite crowns and of the brushed woods alike (crowns.glsl forestCrown,
+    // paintedTrees.glsl paintWoodsRooted): without it the billboards stood on the rock faces the ground leaves bare.
+    inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0), slope: next.renderV2 || next.painted ? (x, y) => nextHeights.naturalSlopeAt(x, y) : undefined };
   };
 
   /** The GPU tests the fine size and radius of each root. Changes of view never repack a resident block. */
@@ -411,6 +412,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     // A billboard's side is the instance's times its specimen's size correction (vegetationAtlas.ts billboardScale).
     const reach = source?.painted ? 2 * VEGETATION_BILLBOARD_SCALE.max * slot.top : 1.5 * slot.radius + slot.top * rise;
     slot.inView = volume.sees(x, y, z, rootRadius + reach);
+    slot.located = viewRevision;
     slot.fullSize = slot.shortest * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels >= TREE_FULL_PIXELS * Math.max(0.5, volume.depth(x, y, z) + rootRadius);
     slot.fullRange = Math.min(farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, tx, ty), farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, gx, gy)) <= limits.near ** 2;
   }
@@ -479,7 +481,6 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     if (previous) drop(previous);
     sampleBytes += sampleBytesOf(slot.samples);
     slots.set(key, slot);
-    replacingBiome.delete(key);
     coverageRevision++;
     if (previous && count !== previous.count) plannedRelief = -1;
     const changed = wanted.has(key) && (!!count || !!previous?.range?.all);
@@ -621,6 +622,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const sameCentre = gx === tx && gy === ty;
     planned.tx = tx;
     planned.ty = ty;
+    planned.tz = tz;
+    planned.rise = rise;
     planned.gx = gx;
     planned.gy = gy;
     planned.eye = !overhead && !sameCentre;
@@ -811,18 +814,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         visibleClose[i] = range.close;
         if (!range.all) continue;
         slot.drawn = tick;
+        // A block built while off screen (the prefetch ring, a pan ahead) has faded in unseen by the time it enters the
+        // view: it stands whole at once, so the coverage does not hand its square back to the flat crowns for a frame.
+        if (slot.installed !== -Infinity && (frame.now ?? performance.now()) - slot.installed >= APPEAR_MS) {
+          slot.installed = -Infinity;
+          coverageRevision++;
+        }
       }
     } else visible.length = 0;
-    for (const key of replacingBiome) {
-      const slot = slots.get(key);
-      if (slot && slot.checked !== revision && slot.drawn === tick) continue;
-      if (slot && slot.checked !== revision) {
-        drop(slot);
-        slots.delete(key);
-      }
-      replacingBiome.delete(key);
-    }
-    lastDraw = tick;
     stats.budgetCut = cut;
   }
 
@@ -868,24 +867,34 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       gl.uniform1f(u.uSnowTop, SNOW_TOP);
       gl.uniform3fv(u.uSnowColor, palette.snowColor);
       gl.uniform3fv(u.uSheet, palette.sheet);
-      for (let i = 0; i < visibleCount; i++) {
-        const slot = visible[i],
-          key = visibleKey[i],
-          all = visibleAll[i];
-        if (!all) continue;
-        const appear = appearance(slot, frame);
-        if (appear < 1) fading = true;
-        gl.uniform4f(u.uBlock, (key % 65536) * TREES_BLOCK - tx, Math.floor(key / 65536) * TREES_BLOCK - ty, -tz, appear);
-        gl.bindVertexArray(slot.vao!);
-        if (slot.first !== 0) {
-          gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
-          for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, a * 16);
-          slot.first = 0;
+      gl.uniform4fv(u.uShadowInk, palette.shadow);
+      gl.uniform1f(u.uShadowLength, palette.shadowLength);
+      // Pass 0 lays the trees' cast shadows on the ground (blended, no depth write), pass 1 stands the trees on them.
+      for (let pass = palette.shadow[3] > 0 ? 0 : 1; pass < 2; pass++) {
+        const shadow = pass === 0;
+        gl.uniform1i(u.uShadow, shadow ? 1 : 0);
+        if (shadow) gl.enable(gl.BLEND);
+        else gl.disable(gl.BLEND);
+        gl.depthMask(!shadow);
+        for (let i = 0; i < visibleCount; i++) {
+          const slot = visible[i],
+            key = visibleKey[i],
+            all = visibleAll[i];
+          if (!all) continue;
+          const appear = appearance(slot, frame);
+          if (appear < 1) fading = true;
+          gl.uniform4f(u.uBlock, (key % 65536) * TREES_BLOCK - tx, Math.floor(key / 65536) * TREES_BLOCK - ty, -tz, appear);
+          gl.bindVertexArray(slot.vao!);
+          if (slot.first !== 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
+            for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, a * 16);
+            slot.first = 0;
+          }
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, all);
+          stats.drawCalls++;
+          if (!shadow) stats.instances += all;
+          stats.triangles += 2 * all;
         }
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, all);
-        stats.drawCalls++;
-        stats.instances += all;
-        stats.triangles += 2 * all;
       }
     } finally {
       gl.bindVertexArray(null);
@@ -907,28 +916,51 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     }
     return coverageRevision;
   };
-  const coverageFor = (grass: boolean): CoverageQuery => ({
+  /** Whether any of block (bx, by) can show at the planned pose: the bound of its drawn stand when it holds trees located
+   * at this pose (locateStand), else the plan's own test of a block's ground (`streamRadius`, which spans its trees too). */
+  const blockSeen = (slot: Slot | undefined, bx: number, by: number): boolean => {
+    if (slot?.count && slot.located === viewRevision) return slot.inView;
+    if (!heights) return true;
+    const x = (bx + 0.5) * TREES_BLOCK,
+      y = (by + 0.5) * TREES_BLOCK,
+      z = (slot?.centreRevision === reliefRevision ? slot.centreHeight : heights.heightAt(x, y)) * planned.rise - planned.tz;
+    return volume.sees(x - planned.tx, y - planned.ty, z, Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * planned.rise));
+  };
+  /** Where the flat crowns may leave (`covers`); with `ahead`, where they will once the blocks fading in stand whole and the
+   * crown mode leaves them to the trees: the ground bakes those crown-free tiles beforehand (groundLayer.ts bareSoon), so
+   * the crowns go in the very frame the trees stand whole, not a bake later.
+   * Every block a square touches must agree. A block is current when built for this publication, or still drawn while a
+   * publication revalidates it: the ground then stays crown-free under the trees that bridge it, rather than showing its
+   * crowns under them until the check reaches the block. A block that cannot show holds nothing back (neither its trees
+   * nor its ground are on screen): a square at the frame's edge or reaching off screen keeps no crowns under the trees in
+   * view. A block with no trees has no crowns to keep. */
+  const coverageFor = (grass: boolean, ahead = false): CoverageQuery => ({
     revision: queryRevision,
     covers(minX, minY, maxX, maxY) {
       const reach = grass ? grassReach() : limits.near;
-      if (!reach || !crownsAway || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return false;
+      if (!reach || !(crownsAway || (ahead && stats.opacity > 0 && drawable())) || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return false;
       for (let by = Math.floor(minY / TREES_BLOCK); by < Math.ceil(maxY / TREES_BLOCK); by++)
         for (let bx = Math.floor(minX / TREES_BLOCK); bx < Math.ceil(maxX / TREES_BLOCK); bx++) {
           const slot = slots.get(by * 65536 + bx);
-          if (!slot || slot.checked !== revision || !slot.inView) return false;
+          if (grass || !slot?.fullRange) {
+            const x0 = Math.max(minX, bx * TREES_BLOCK),
+              x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK),
+              y0 = Math.max(minY, by * TREES_BLOCK),
+              y1 = Math.min(maxY, (by + 1) * TREES_BLOCK);
+            if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach ** 2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach ** 2)) return false;
+          }
+          if (!slot || (slot.checked !== revision && slot.drawn !== tick)) {
+            if (blockSeen(slot, bx, by)) return false;
+            continue;
+          }
           const relevant = grass ? slot.count > slot.trees : slot.trees > 0;
-          if (relevant && (slot.drawn !== tick || slot.installed !== -Infinity || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return false;
-          if (!grass && slot.fullRange) continue;
-          const x0 = Math.max(minX, bx * TREES_BLOCK),
-            x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK),
-            y0 = Math.max(minY, by * TREES_BLOCK),
-            y1 = Math.min(maxY, (by + 1) * TREES_BLOCK);
-          if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach ** 2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach ** 2)) return false;
+          if (relevant && !blockSeen(slot, bx, by)) continue;
+          if (relevant && (slot.drawn !== tick || (!ahead && slot.installed !== -Infinity) || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return false;
         }
       return true;
     },
   });
-  const coverageQuery = coverageFor(false);
+  const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: coverageFor(false, true).covers };
   return {
     name: 'trees',
     coverage: coverageQuery,

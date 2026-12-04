@@ -54,6 +54,9 @@ const FINER_STAND_IN_TIERS = 2;
 const TIER_HOLD = 0.32;
 /** Time for a few fence-limited bake slices at the display's normal pace. */
 const AHEAD_MS = 140;
+/** Added to a drape square's priority (its depth, m) for the tile variant it does not show yet: ranked after every tile
+ * a tilted frame shows (drapedGround.ts drapePriority stays well below it). */
+const AHEAD_PRIORITY = 1e7;
 const WIDE_MAP_METRES = 40_000;
 /** Speculation can grow the atlas this far, leaving room for the visible working set. */
 const PREFETCH_PAGES = 10;
@@ -198,8 +201,6 @@ export function createLiveGroundLayer(
     miniature = new GroundMiniature(gl);
   /** The view tier of the last top-view frame on screen (viewTier's hysteresis); -1 before one. */
   let heldTier = -1;
-  /** When the top view last changed tier: for FADE_MS its tiles fade in over what the previous tier showed there. */
-  let tierSwitchAt = -Infinity;
   /** Refinement pages the device refused to create (storage, limits) in this context: no more are asked for. */
   let pageCeiling = Infinity;
   /** Refinement pages the context's limit leaves the ground (Infinity while it has room): lowered by one page per slice
@@ -284,6 +285,10 @@ export function createLiveGroundLayer(
   let interval = DEFAULT_FRAME_MS,
     lastFrame = -Infinity;
   const drawnDrapeTiles = new Set<Tile>();
+  /** Tiles a tilted frame keeps resident without drawing them (marked used, not shown): the crowned tile of a square that
+   * shows its crown-free one, the 2D the view returns to when the trees leave (a tilt back, a tree block going stale),
+   * and the crown-free tile baked ahead for a square the trees are about to cover. */
+  const heldDrapeTiles = new Set<Tile>();
   const drawnTopTiles = new Set<Tile>();
   let resolver: ReturnType<typeof createMaterialLightResolver> | undefined;
   let resolveFailed = false;
@@ -350,6 +355,8 @@ export function createLiveGroundLayer(
     coverageRevision = -1,
     bareFootprint = 0;
   const coveredTiles = new Map<number, boolean>();
+  /** `coverage.soon` per square for the same revision: the squares whose crown-free tile is baked ahead (bareSoon). */
+  const soonTiles = new Map<number, boolean>();
   /** Bumped whenever a tile is baked, dropped or made stale (DrapeTiles.revision). */
   let tileRevision = 0;
   // Scan result of nextRequest.
@@ -373,6 +380,7 @@ export function createLiveGroundLayer(
     coverage = query;
     coverageRevision = revision;
     coveredTiles.clear();
+    soonTiles.clear();
     bareFootprint = footprint;
     tileRevision++;
   }
@@ -388,6 +396,19 @@ export function createLiveGroundLayer(
       coveredTiles.set(key, (covered = coverage.covers(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
     }
     return covered;
+  }
+
+  /** A square the trees are about to cover (CoverageQuery.soon: their blocks still fade in, or the crown mode is about to
+   * leave the crowns to them): its crown-free tile is baked after every visible tile and kept, but not shown yet. */
+  function bareSoon(tier: number, square: number, ix: number, iy: number): boolean {
+    if (!coverage?.soon || tier === 0 || gridSize / (2 ** tier * TILE) >= bareFootprint) return false;
+    const key = tileKey(square, ix, iy);
+    let soon = soonTiles.get(key);
+    if (soon === undefined) {
+      const span = gridSize / 2 ** square;
+      soonTiles.set(key, (soon = coverage.soon(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
+    }
+    return soon;
   }
 
   /** A new content revision or producer starts a new generation, whose root replaces the old one. */
@@ -615,6 +636,7 @@ export function createLiveGroundLayer(
     tiles.clear();
     bare.clear();
     drawnDrapeTiles.clear();
+    heldDrapeTiles.clear();
     drawnTopTiles.clear();
   }
 
@@ -630,6 +652,7 @@ export function createLiveGroundLayer(
     tiles.clear();
     bare.clear();
     drawnDrapeTiles.clear();
+    heldDrapeTiles.clear();
     drawnTopTiles.clear();
     motion = undefined;
     tileRevision++;
@@ -1015,8 +1038,11 @@ export function createLiveGroundLayer(
   /** What the top view draws for a view tile: its tier, its four children's (tier + 1), or its nearest drawable
    * ancestor's; -1 for nothing. */
   function standInTier(tier: number, ix: number, iy: number): number {
-    const tile = tiles.get(tileKey(tier, ix, iy));
+    const key = tileKey(tier, ix, iy);
+    const tile = tiles.get(key);
     if (tile && drawable(tile)) return tier;
+    const alternate = bare.get(key);
+    if (alternate && exactTile(alternate)) return tier;
     if (coveredFiner(tier, ix, iy, FINER_STAND_IN_TIERS)) return tier + 1;
     return tier ? (findTile(tiles, tier, ix, iy, tier - 1, tileWindow, drawable, 0, tier - 1)?.tier ?? -1) : -1;
   }
@@ -1056,6 +1082,7 @@ export function createLiveGroundLayer(
    * the square's own tile was baked: the foreground, last in that order and largest on screen, stayed a blur. */
   function tiltCover(ranks: Uint16Array): boolean {
     for (const i of ranks) {
+      if (wanted.priorityAt(i) >= AHEAD_PRIORITY) break;
       const tier = wanted.tier[i],
         cover = tier - COVER_TIERS,
         ix = wanted.x[i],
@@ -1081,6 +1108,8 @@ export function createLiveGroundLayer(
       if (frame.exportBackground === undefined && tiltCover(ranks)) return 'visible';
       // The visible squares of the tilted frame, foreground first with the centre breaking depth ties.
       for (const i of ranks) {
+        const ahead = wanted.priorityAt(i) >= AHEAD_PRIORITY;
+        if (ahead && !speculate) break;
         const tier = wanted.tier[i],
           ix = wanted.x[i],
           iy = wanted.y[i],
@@ -1090,13 +1119,26 @@ export function createLiveGroundLayer(
         foundX = ix;
         foundY = iy;
         foundBare = useBare;
-        return 'visible';
+        return ahead ? 'ahead' : 'visible';
       }
       // A resting tilt bakes the pinned tiers as the top view does. Its squares only ask for their own tiers, so after
       // a revision met while tilted the first zoom-out or turn had nothing between those tiers and the root.
       if (speculate && !frame.moving && frame.exportBackground === undefined) {
         foundBare = false;
         for (let coarse = 1; coarse <= Math.min(wideCover ? WIDE_TIER : PINNED_TIER, finestTier(frame.dpr)); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, frame.view.cx, frame.view.cy, 0)) return 'prefetch';
+        // Keep a useful next zoom-out even where the current view had no reason to sample its parents.
+        // Use spare slots only so this cannot push out a previously visited view.
+        if (pages.free.length) for (const i of ranks) {
+          if (wanted.priorityAt(i) >= AHEAD_PRIORITY) break;
+          const tier = wanted.tier[i] - 1;
+          const ix = wanted.x[i] >> 1;
+          const iy = wanted.y[i] >> 1;
+          if (tier <= PINNED_TIER || !needs(tier, ix, iy)) continue;
+          foundTier = tier;
+          foundX = ix;
+          foundY = iy;
+          return 'prefetch';
+        }
       }
       return;
     }
@@ -1151,7 +1193,7 @@ export function createLiveGroundLayer(
     let count = Number(needs(0, 0, 0));
     if (!frame) return count;
     if (frame.camera.tilted) {
-      for (let i = 0; i < wanted.count; i++) if (wanted.tier[i] > 0 && needs(wanted.tier[i], wanted.x[i], wanted.y[i], wanted.variant[i] ? bare : tiles)) count++;
+      for (let i = 0; i < wanted.count; i++) if (wanted.priorityAt(i) < AHEAD_PRIORITY && wanted.tier[i] > 0 && needs(wanted.tier[i], wanted.x[i], wanted.y[i], wanted.variant[i] ? bare : tiles)) count++;
       return count;
     }
     const [sx, sy, tx, ty] = frame.worldToPixel,
@@ -1500,7 +1542,7 @@ export function createLiveGroundLayer(
   }
 
   /** The items of view tile (k, ix, iy): its own tile, else finer resident tiles (pushFiner), else its ancestor. */
-  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean): void {
+  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean, moving: boolean): void {
     // Edges in world metres, from the same expression for both neighbours: no gap, no overlap.
     const wx0 = ix * ts,
       wx1 = (ix + 1) * ts,
@@ -1509,15 +1551,23 @@ export function createLiveGroundLayer(
     const key = tileKey(k, ix, iy),
       tile = tiles.get(key);
     if (!tile || !drawable(tile)) {
+      const alternate = bare.get(key);
+      if (alternate && exactTile(alternate) && !coveredFiner(k, ix, iy, FINER_STAND_IN_TIERS)) {
+        // The sharp material from the last tilt can cover this square while its flat crowns are restored.
+        markDrawn(alternate);
+        addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, alternate);
+        return;
+      }
       diagnostics?.ancestor(key, now);
       if (!pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
       return;
     }
+    // Keep detail already drawn through a moving zoom-out. The exact coarser tile fills any branch it cannot cover.
+    if (moving && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) return;
     markDrawn(tile);
-    // A tile fades in over what was drawn there before: when it arrives, and when the view changes tier. A tier
-    // change swapped resident tiles at once, and two tiers draw rivers, banks and fields at their own footprint:
-    // every tier crossed in a zoom-out flickered (fb4 SA1). Under it, the stand-ins the frame drew without it.
-    const age = Math.min(now - (tile.bakedAt ?? -Infinity), now - tierSwitchAt);
+    // Blend in new material only. On a tier change a resident tile is already ready to draw; blending it over an
+    // unrelated ancestor would visibly drop detail even though the cache can cover the frame.
+    const age = now - (tile.bakedAt ?? -Infinity);
     if (fade && age >= 0 && age < FADE_MS && (pushFiner(k, ix, iy, wx0, wy0, wx1, wy1) || pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, 1))) addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, age / FADE_MS);
     else addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile);
   }
@@ -1528,7 +1578,7 @@ export function createLiveGroundLayer(
    * several tiers over a large view), the outer squares show their nearest resident ancestor until their tile is
    * baked: drawn all or nothing, one overflow sent every view tile to its ancestor, the root after a fast zoom-out,
    * while the tiles of the tier just left were resident. */
-  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean): void {
+  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean, moving: boolean): void {
     const n = 2 ** k,
       ts = gridSize / n;
     drawnTopTiles.clear();
@@ -1549,7 +1599,7 @@ export function createLiveGroundLayer(
       for (let iy = Math.max(y0, my - ring); iy <= Math.min(y1, my + ring); iy++) {
         // The top and bottom rows of the ring are whole; the rows between have its two end tiles.
         const step = Math.abs(iy - my) === ring ? 1 : 2 * ring;
-        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade);
+        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade, moving);
       }
   }
 
@@ -1563,6 +1613,7 @@ export function createLiveGroundLayer(
       wanted.clear();
       requestedBare = false;
       drawnDrapeTiles.clear();
+      heldDrapeTiles.clear();
     },
     resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
       tier = Math.max(tier > 0 ? 1 : 0, tier - (light ? 1 : 0) - drapeDemotion());
@@ -1570,14 +1621,24 @@ export function createLiveGroundLayer(
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
-      const crownFree = bareTile(tier, squareTier, sx, sy);
-      requestedBare ||= crownFree;
+      const crownFree = bareTile(tier, squareTier, sx, sy),
+        ahead = !crownFree && bareSoon(tier, squareTier, sx, sy);
+      requestedBare ||= crownFree || ahead;
       wanted.add(tier, ix, iy, priority, Number(crownFree));
+      // The other variant of the square, after every tile the frame shows (AHEAD_PRIORITY) and held resident: the crowned
+      // fallback stays for the moment the trees leave, and the crown-free tile is ready the moment they stand whole.
+      if (ahead) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
+      const other = crownFree ? tiles.get(tileKey(tier, ix, iy)) : ahead ? bare.get(tileKey(tier, ix, iy)) : undefined;
+      if (other) heldDrapeTiles.add(other);
       // Under drawn trees the crown-free tile of this tier or finer; until it is baked, and wherever the trees are not
       // drawn, the crowned tile, finer first, then its nearest ancestor (a crown-free ancestor could leave bare a block
       // the trees do not cover yet).
       let tile = crownFree ? selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTile, drawable, tier) : undefined;
       tile ??= selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, drawable);
+      if (!crownFree && (!tile || tile.tier < tier)) {
+        // Changing tree coverage must not discard the sharp terrain underneath.
+        tile = findTile(bare, squareTier, sx, sy, tier, out, exactTile, tier) ?? tile;
+      }
       if (!tile) return false;
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
       drawnDrapeTiles.add(tile);
@@ -1885,6 +1946,7 @@ export function createLiveGroundLayer(
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
         draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting);
+        for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;
         stats.drawCalls = draped.stats.drawCalls;
@@ -1909,10 +1971,7 @@ export function createLiveGroundLayer(
       const wanted = viewTier(frame);
       const live = frame.exportBackground === undefined;
       resolveEnabled = live && !!lighting && lighting.mode !== 'unlit';
-      if (live) {
-        if (heldTier >= 0 && wanted !== heldTier) tierSwitchAt = frame.now;
-        heldTier = wanted;
-      }
+      if (live) heldTier = wanted;
       const minX = -tx / sx,
         minY = -ty / sy,
         maxX = (frame.width - tx) / sx,
@@ -1921,7 +1980,7 @@ export function createLiveGroundLayer(
       // tiles than the list holds (a huge export): drawn again at coarser tiers, so the view is always covered whole.
       let k = wanted;
       for (;;) {
-        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live);
+        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live, live && frame.moving);
         if (!itemsOverflowed || k === 0) break;
         k--;
       }
@@ -2046,6 +2105,7 @@ export function createLiveGroundLayer(
       tiles.clear();
       bare.clear();
       drawnDrapeTiles.clear();
+      heldDrapeTiles.clear();
       drawnTopTiles.clear();
       resolver = undefined;
       resolveFailed = resolveEnabled = false;

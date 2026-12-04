@@ -36,8 +36,9 @@ const presets = {
   topographic: topographicPreset,
   satellite: satellitePreset,
   'satellite-2': satellite2Preset,
-  'painted-map': paintedMapPreset,
+  // Painted map 2 (the inked brushes) first: the owner's and the users' preferred painted look. Both ids stay valid.
   'painted-map-2': paintedMap2Preset,
+  'painted-map': paintedMapPreset,
   parchment: parchmentPreset,
   illustration: illustrationPreset,
 } as const satisfies Readonly<Record<string, PresetSpec>>;

@@ -45,7 +45,7 @@ import { createIsolatedGroup, type GroupTarget } from '../live/isolatedGroup';
 import { MAX_SCALE, type Rect4 } from '../view';
 import type { DrapeCanvas, DrapeFrame, DrapeKey, DrapeSource, DrapeTile, DrapeTiles } from './contract';
 import { DrapeAtlas } from './drapeAtlas';
-import { TilePyramid } from './tilePyramid';
+import { TilePyramid, tileKey } from './tilePyramid';
 import { startVolumeProgram, volumeProgramLinked } from './volumes';
 
 /** Device pixels of a tile: the ground's (groundLayer.ts), so both pyramids share their tiers. */
@@ -61,6 +61,12 @@ const MAX_TIER = 20;
 const RETRY_MS = 50;
 /** Storage pressure can change as the other context owners release their candidates. */
 const ALLOCATION_RETRY_MS = 500;
+/** Slices in a row that may retry a refused or capped atlas without a bake or a camera move in between: a device
+ * whose memory is really exhausted then stops asking (`stats.withheld` says what waits) instead of spinning. */
+const FULL_RETRIES = 4;
+/** Tiles a slice may pass over because a source cannot start them yet (a town plan under way): each costs one `ready`
+ * of every source. They are asked again after RETRY_MS, when the slice clears them. */
+const DEFERRALS_PER_SLICE = 8;
 /** Tiles baked to their end in one slice, when the slice has the time. */
 const TILES_PER_SLICE = 4;
 
@@ -104,6 +110,8 @@ export interface MapDrapeStats {
   pending: number;
   /** 1 when the last slice found no layer for a tile: the frame shows more tiles than the drape holds. */
   full: number;
+  /** Wanted tiles left unbaked because the atlas is full and gave up retrying (0 otherwise): the view is not settled. */
+  withheld: number;
   /** Tiles baked since the context was created, the main-thread time of the last one, and the longest step. */
   baked: number;
   /** Bakes that replaced a resident tile after its paint inputs changed. */
@@ -137,7 +145,7 @@ interface Baking {
 }
 
 export class MapDrape {
-  readonly stats: MapDrapeStats = { tiles: 0, capacity: 0, bytes: 0, pending: 0, full: 0, baked: 0, repainted: 0, bakeMs: 0, stepMs: 0 };
+  readonly stats: MapDrapeStats = { tiles: 0, capacity: 0, bytes: 0, pending: 0, full: 0, withheld: 0, baked: 0, repainted: 0, bakeMs: 0, stepMs: 0 };
   /** The tiles as the terrain of a tilted frame reads them. */
   readonly tiles: DrapeTiles;
   readonly captureTiles: DrapeTiles;
@@ -152,7 +160,11 @@ export class MapDrape {
   private readonly seen: { key: DrapeKey; source: DrapeSource; revision?: number }[] = [];
   private readonly keys: DrapeKey[] = [];
   private blockedUntil = 0;
+  /** When the tiles deferred for a source not ready are asked again (TilePyramid.deferred). */
+  private deferredUntil = 0;
   private retryLayersAt = 0;
+  /** Slices in a row that ended full without a bake, a resize or a moving frame (FULL_RETRIES). */
+  private fullRetries = 0;
   private painted = false;
   private wasTilted = false;
   private baking?: Baking;
@@ -223,11 +235,9 @@ export class MapDrape {
         this.queries[i] = undefined;
         coverageChanged = true;
       }
-    if (coverageChanged) {
-      pyramid.updateCoverage(this.maskFor);
-      const b = this.baking;
-      if (b && b.coverage !== this.maskFor(b.tier, b.ix, b.iy)) this.abandon();
-    }
+    // The bake under way goes on: a coverage that flips with the camera every frame abandoned it every frame, and the
+    // tile never landed. It lands with the coverage it was painted for and is baked again in place (TilePyramid).
+    if (coverageChanged) pyramid.updateCoverage(this.maskFor);
   }
 
   /** Finest tier baked at this pixel ratio: the ground's (the zoom limit of the 2D map). */
@@ -281,10 +291,10 @@ export class MapDrape {
     this.program = undefined;
     this.baking = undefined;
     this.openedGroup = undefined;
-    this.retryLayersAt = 0;
+    this.retryLayersAt = this.fullRetries = 0;
     this.wasTilted = false;
     this.pyramid.reset(0);
-    this.stats.tiles = this.stats.capacity = this.stats.bytes = this.stats.pending = this.stats.full = 0;
+    this.stats.tiles = this.stats.capacity = this.stats.bytes = this.stats.pending = this.stats.full = this.stats.withheld = 0;
   }
 
   // --- the tile being baked, as the sources paint it (DrapeCanvas) ---------------------------------------------------
@@ -484,13 +494,17 @@ export class MapDrape {
           ? Math.min(viewNeed, layers + maxLayers)
           : stats.full && layers < limit
             ? Math.min(limit, layers + maxLayers, Math.max(layers + 32, pyramid.requestedCapacity(finest)))
-            : 0;
+            : // Keep a small reserve once the active view has filled most of its refinement storage.
+              tilted && layers > COARSE_LAYERS && layers < cacheLimit && pyramid.size >= layers - 4 && ledger.available() >= 16 * TILE_BYTES
+              ? Math.min(cacheLimit, layers + Math.min(maxLayers, 16))
+              : 0;
     if (tilted && ((growTo - layers) * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
     const target = excess ? Math.max(COARSE_LAYERS, viewNeed, pyramid.presentedCapacity(), layers - excess) : layers;
     if (layers > target && now >= this.retryLayersAt) {
       this.abandon();
       if (atlas.resize(target, s.layer, pyramid)) {
+        this.fullRetries = 0;
         stats.capacity = atlas.layers - 1;
         stats.bytes = atlas.bytes;
         if (tilted) this.options.invalidate();
@@ -502,6 +516,7 @@ export class MapDrape {
         desired = required ? growTo : Math.min(growTo, layers + Math.floor(ledger.available() / TILE_BYTES));
       const smaller = Math.floor((desired + layers) / 2);
       if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid, required) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid, required)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
+      else this.fullRetries = 0;
     }
     stats.capacity = atlas.layers - 1;
     stats.bytes = atlas.bytes;
@@ -554,29 +569,54 @@ export class MapDrape {
       baked = 0;
     if (now < this.blockedUntil) pending = !!this.baking || pyramid.pending(finest) > 0;
     else {
+      // Deferred tiles are asked again once the retry delay has passed, not every slice.
+      if (pyramid.deferred.size && now >= this.deferredUntil) pyramid.deferred.clear();
+      let deferrals = 0;
       const deadline = performance.now() + budgetMs;
       const canGrow = !frame.moving && stats.capacity + 1 < limit && now >= this.retryLayersAt;
-      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
+      // At rest, the parents of the visible tiles go into free layers once the view is baked (a tilted zoom-out).
+      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) || (!frame.moving && pyramid.nextParent()) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
       stats.full = 0;
       try {
         for (let steps = 0; ; steps++) {
           const t = performance.now();
-          if (steps > 0 && (frame.moving || baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
-            pending = !!this.baking || next();
+          // A deferral is not a step: a moving frame still bakes (or starts) one tile per slice.
+          if (steps > deferrals && (frame.moving || baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
+            pending = !!this.baking || next() || pyramid.deferred.size > 0;
             break;
           }
           const before = this.baking?.ms ?? 0,
             result = this.step(s, sources, next, canGrow, deadline);
-          if (result === 'none') break;
+          if (result === 'none') {
+            // Only deferred tiles are left: asked again after the delay, not every slice.
+            if (pyramid.deferred.size) {
+              this.blockedUntil = this.deferredUntil;
+              pending = true;
+            }
+            break;
+          }
           if (result === 'wait') {
+            // A tile not started yet (no layer taken) waits alone: the next one is tried, a few per slice.
+            if (!this.baking && deferrals < DEFERRALS_PER_SLICE) {
+              deferrals++;
+              if (!pyramid.deferred.size) this.deferredUntil = performance.now() + RETRY_MS;
+              pyramid.deferred.add(tileKey(pyramid.tier, pyramid.ix, pyramid.iy));
+              continue;
+            }
             this.blockedUntil = performance.now() + RETRY_MS;
             pending = true;
             break;
           }
-          // No layer can be freed before the next frame marks what it still shows.
+          // No layer can be freed before the next frame marks what it still shows. At rest nothing else brings that
+          // frame: the slices go on (throttled to the allocation retry) while the atlas may still grow, a few times.
           if (result === 'full') {
             stats.full = 1;
-            pending = !frame.moving && canGrow;
+            if (frame.moving) this.fullRetries = 0;
+            else if (this.fullRetries < FULL_RETRIES && (canGrow || (now < this.retryLayersAt && stats.capacity + 1 < limit))) {
+              this.fullRetries++;
+              this.blockedUntil = Math.max(this.blockedUntil, this.retryLayersAt);
+              pending = true;
+            }
             break;
           }
           const ms = performance.now() - t;
@@ -586,6 +626,7 @@ export class MapDrape {
             stats.bakeMs = before + ms;
             stats.baked++;
             baked++;
+            this.fullRetries = 0;
           }
         }
       } catch (error) {
@@ -596,7 +637,10 @@ export class MapDrape {
       }
     }
     stats.tiles = pyramid.size;
-    stats.pending = stats.full && !pending && !pyramid.needs(0, 0, 0) ? 0 : pyramid.pending(finest);
+    // A full atlas that gave up retrying is not settled: what waits is reported as withheld, not as nothing pending.
+    const left = pyramid.pending(finest);
+    stats.withheld = stats.full && !pending && !pyramid.needs(0, 0, 0) ? left : 0;
+    stats.pending = stats.withheld ? 0 : left;
     if (baked && tilted) this.options.invalidate();
     return pending;
   }

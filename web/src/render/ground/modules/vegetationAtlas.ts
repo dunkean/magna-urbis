@@ -18,14 +18,25 @@ export const VEGETATION_FAMILIES = {
   shrub: { first: 17, count: 2 },
   orchard: { first: 19, count: 2 },
   grass: { first: 21, count: 3 },
+  // Mediterranean evergreens (crowns.py): umbrella stone pines, squat olives, dense holm oaks, columnar cypresses.
+  stonePine: { first: 24, count: 2 },
+  olive: { first: 26, count: 2 },
+  holmOak: { first: 28, count: 2 },
+  cypress: { first: 30, count: 2 },
 } as const;
 
 export type VegetationFamily = keyof typeof VEGETATION_FAMILIES;
+
+/** The family of a brush id. */
+export function vegetationFamilyOf(id: number): VegetationFamily {
+  for (const [name, { first, count }] of Object.entries(VEGETATION_FAMILIES)) if (id >= first && id < first + count) return name as VegetationFamily;
+  throw new Error(`No vegetation family holds brush ${id}`);
+}
 export type VegetationStyle = 'painted' | 'inked' | 'paper';
 const CROWNS: Record<VegetationStyle, string> = { painted: paintedCrowns, inked: inkedCrowns, paper: paperCrowns };
 const BILLBOARDS: Record<VegetationStyle, string> = { painted: paintedBillboards, inked: inkedBillboards, paper: paperBillboards };
 
-export const VEGETATION_COUNT = 24;
+export const VEGETATION_COUNT = 32;
 export const VEGETATION_CROWN_COLUMNS = 16;
 export const VEGETATION_CROWN_ROWS = Math.ceil(VEGETATION_COUNT / VEGETATION_CROWN_COLUMNS);
 export const VEGETATION_CROWN_CELL = 64;
@@ -37,21 +48,21 @@ const VEGETATION_BILLBOARD_MAX_MIP = 4;
 
 /**
  * The 3D tree sprites (render/world/paintedTreesShader.ts), built from the billboard PNG at load: per level, the authored side
- * views premultiplied (8 columns, 3 rows of 24 specimens), then beside them the bark plane (R: bark x coverage). The levels are
+ * views premultiplied (8 columns, 4 rows of 32 specimens), then beside them the bark plane (R: bark x coverage). The levels are
  * prefiltered here because the tree layer uploads one nearest-filtered level. Two meta rows hold per specimen the mean colour of
  * its foliage art, then the 2D crown's mean shade and ink weights (crownPlans), which tie the 3D foliage to the 2D crown colour,
  * and in blue the billboard's size correction (billboardScale x 128), which ties its width to the 2D crown's diameter.
  */
 export const VEGETATION_SPRITE_WIDTH = 2048;
-export const VEGETATION_SPRITE_HEIGHT = 576;
+export const VEGETATION_SPRITE_HEIGHT = 768;
 export const VEGETATION_SPRITE_LEVELS = [
   { cell: 128, x: 0, y: 0 },
-  { cell: 64, x: 0, y: 384 },
-  { cell: 32, x: 1024, y: 384 },
-  { cell: 16, x: 1536, y: 384 },
-  { cell: 8, x: 1792, y: 384 },
+  { cell: 64, x: 0, y: 512 },
+  { cell: 32, x: 1024, y: 512 },
+  { cell: 16, x: 1536, y: 512 },
+  { cell: 8, x: 1792, y: 512 },
 ] as const;
-export const VEGETATION_SPRITE_META = { x: 1920, y: 384 } as const;
+export const VEGETATION_SPRITE_META = { x: 1920, y: 512 } as const;
 
 interface AtlasPixels {
   width: number;
@@ -120,16 +131,13 @@ const smooth = (a: number, b: number, x: number): number => {
 /** The share of an authored pixel (straight RGB, 0..1) that is bark, fruit or blossom rather than foliage: warm or neutral
  * (red at least green) and not yellow-green (green well over blue). Dead and leafless specimens are all wood and twigs, grass
  * keeps its authored colour: both stay natural whole. */
-function barkShare(id: number, r: number, g: number, b: number): number {
-  const { dead, leafless, grass } = VEGETATION_FAMILIES;
-  if ((id >= dead.first && id < leafless.first + leafless.count) || id >= grass.first) return 1;
-  return smooth(0, 0.04, r - g - 0.35 * (g - b) + 0.03);
-}
+const WHOLE_ART: ReadonlySet<VegetationFamily> = new Set(['dead', 'leafless', 'grass']);
+const wholeArt = Array.from({ length: VEGETATION_COUNT }, (_, id) => WHOLE_ART.has(vegetationFamilyOf(id)));
 
 /** Coverage at which a texel counts towards a silhouette's width: the billboard's mean discard level (paintedTreesShader.ts). */
 const SILHOUETTE_ALPHA = 0.5;
-/** Bounds of the billboard size correction: a specimen whose two drawings disagree more keeps this much of its cell. */
-export const VEGETATION_BILLBOARD_SCALE = { min: 0.67, max: 1.75 } as const;
+/** Bounds of the billboard size correction. The upper bound is the largest scale encoded in one atlas byte. */
+export const VEGETATION_BILLBOARD_SCALE = { min: 0.67, max: 255 / 128 } as const;
 
 /** Width, height and area as shares of the sprite cell, using its visible silhouette. */
 function silhouette(data: Uint8Array, width: number, x0: number, y0: number, cell: number): { width: number; height: number; area: number } {
@@ -192,14 +200,17 @@ function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: 
   return { weights: out, diameter, area };
 }
 
-/** Match the drawn width. On Parchment the plan is a filled stamp and the upright art often has open branches, so also
- * match their visible area at the tilt of the transition. Bound the adjustment to keep natural proportions across specimens. */
+const BARE_FAMILIES: ReadonlySet<VegetationFamily> = new Set(['dead', 'leafless']);
+/** Match the drawn width: the side view's widest silhouette is the plan's diameter, both measured on the art. On Parchment
+ * the plan is a filled stamp and the upright art often has open branches, so also match their visible area at the tilt of
+ * the transition. Bound the adjustment to keep natural proportions across specimens. Grass keeps its symbol size. */
 function billboardScale(style: VegetationStyle, id: number, diameter: number, area: number, side: ReturnType<typeof silhouette>): number {
-  if (id >= VEGETATION_FAMILIES.grass.first || diameter <= 0 || side.width <= 0) return 1;
+  const family = vegetationFamilyOf(id);
+  if (family === 'grass' || diameter <= 0 || side.width <= 0) return 1;
   const width = diameter / side.width;
-  const paperCrown = style === 'paper' && (id < VEGETATION_FAMILIES.dead.first || id >= VEGETATION_FAMILIES.shrub.first);
+  const paperCrown = style === 'paper' && !BARE_FAMILIES.has(family);
   const fit = paperCrown ? Math.max(width, 1.08 * Math.sqrt(area / side.area)) : width;
-  return Math.min(paperCrown ? VEGETATION_BILLBOARD_SCALE.max : 1.5, Math.max(VEGETATION_BILLBOARD_SCALE.min, fit));
+  return Math.min(VEGETATION_BILLBOARD_SCALE.max, Math.max(VEGETATION_BILLBOARD_SCALE.min, fit));
 }
 
 const sprites: Partial<Record<VegetationStyle, AtlasPixels>> = {};
@@ -226,7 +237,7 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
         g = art.data[from + 1] / 255,
         b = art.data[from + 2] / 255,
         id = Math.floor(y / cell) * columns + Math.floor(x / cell),
-        bark = barkShare(id, r, g, b),
+        bark = wholeArt[id] ? 1 : smooth(0, 0.04, r - g - 0.35 * (g - b) + 0.03),
         to = (y * width + x) * 4,
         leaf = alpha * (1 - bark);
       data[to] = Math.round(255 * r * alpha);

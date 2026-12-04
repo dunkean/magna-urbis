@@ -70,13 +70,19 @@ vec3 lfloor(vec3 c, float f) {
   return toLinear(c * f);
 }
 
+// The snow on a conifer stand's floor, seen from above: shaded by the crowns but still snow. One value for the stand mean
+// (forest.glsl standFloor, the far tiers) and the floor between resolved crowns (forestFloor), so a snowed wood keeps one
+// brightness from the whole-map view to the trees. At 0.42 the far mean read as a dark grey-green over every snowed wood.
+const vec3 SNOW_FLOOR_SHADE = vec3(0.70, 0.73, 0.76);
+
 vec3 forestFloor(vec3 ground, Stand st, float snow) {
   Climate k = st.climate;
   vec3 litter = mix(vec3(0.26, 0.21, 0.15), vec3(0.24, 0.21, 0.15), st.needle);
   litter = mix(litter, vec3(0.15, 0.24, 0.10), k.kind.y);
   litter = mix(litter, vec3(0.6, 0.54, 0.42), k.kind.x + k.kind.z);
   litter = mix(litter, mix(vec3(0.27, 0.32, 0.18), vec3(0.58, 0.58, 0.48), 0.7 * k.dry), k.cold * st.needle);
-  ground *= mix(1.0, 0.42, snow * st.needle);
-  litter = mix(litter, ground, snow * (1.0 - 0.6 * st.needle));
+  ground *= mix(vec3(1.0), SNOW_FLOOR_SHADE, snow * st.needle);
+  // Lying snow buries the litter; the crowns intercept only part of it (a quarter under closed conifers).
+  litter = mix(litter, ground, snow * (1.0 - 0.25 * st.needle));
   return mix(ground, litter, 0.65 * (1.0 - 0.6 * k.dry));
 }

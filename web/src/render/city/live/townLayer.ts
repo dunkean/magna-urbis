@@ -611,7 +611,15 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     return tileClip;
   };
   const drapeChanges = new RegionalRevision();
-  let drapePicture: { key: DrapeKey; paint: readonly unknown[]; plan: CityScene; townRevision?: number } | undefined;
+  let drapePicture: { key: DrapeKey; paint: readonly unknown[]; plan: CityScene; boxes: readonly Rect4[]; townRevision?: number } | undefined;
+  /** A new plan or its upload is under way while the drape keeps the last published picture (`drapePicture`) with the
+   * same paint inputs: the key stays the old one, and the tiles outside the old picture's paint boxes, where the town
+   * draws nothing, still bake (with nothing from the town) instead of every source waiting for the plan. A tile inside
+   * them waits, and the drape bakes others meanwhile. When the plan lands, the key's regional revision repaints the
+   * boxes of both plans: a tile baked outside the old boxes but under a new town is repainted then.
+   * Limitation: before the first picture (no `drapePicture`) or with another look, the key stays undefined. */
+  let drapeDeferred = false;
+  const outsidePicture = ({ minX, minY, maxX, maxY }: Rect4): boolean => !drapePicture || drapePicture.boxes.every(b => b.maxX < minX || maxX < b.minX || b.maxY < minY || maxY < b.minY);
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
   const drape: DrapeSource = {
     coverage: [
@@ -622,28 +630,36 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (failed) throw failed;
       const l = lookNow();
       drapeDugMoats = env.dugMoats?.() ?? false;
+      drapeDeferred = false;
       if (l.opacity <= 0 && !l.lamps) {
         if (drapePicture) {
-          drapeChanges.bump(townPaintBoxes(drapePicture.plan));
+          drapeChanges.bump(drapePicture.boxes);
           drapePicture = undefined;
         }
         return ['city'];
       }
-      if (!resident || stale || coming || (l.base.buildingsVisible && renderer?.pendingUpload)) return;
       const paint = [l.key || l, env.water?.(), l.base.buildingsVisible ? shadowKey(l.shadows) : undefined, l.base.buildingsVisible && l.shadows.kind === 'solar' && shadowsUsable(), drapeDugMoats];
+      if (!resident || stale || coming || (l.base.buildingsVisible && renderer?.pendingUpload)) {
+        // The old key stands only for the picture it was made with: another look waits for the plan as before.
+        const kept = drapePicture;
+        if (!kept || kept.paint.length !== paint.length || !paint.every((value, i) => Object.is(value, kept.paint[i]))) return;
+        drapeDeferred = true;
+        return kept.key;
+      }
       const next: DrapeKey = ['city', resident.plan, l.base.buildingsVisible ? resident.buildings : undefined, ...paint, l.trees ? yardsOf(l) : undefined, l.lamps ? towns.houses() : undefined, ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : [])];
       const previous = drapePicture;
       if (previous && previous.key.length === next.length && next.every((value, i) => Object.is(value, previous.key[i]))) return previous.key;
       const publication = resident.towns.uploadOptions,
         edit = publication?.edit;
+      const currentBoxes = previous?.plan === resident.plan ? previous.boxes : townPaintBoxes(resident.plan);
       // The geometry and its dependent yard paint share the edit bounds already used to upload the town.
       // An appearance or water change still refreshes every affected town.
       const boxes =
         previous && edit && previous.townRevision === edit.previous && paint.every((value, i) => Object.is(value, previous.paint[i]))
           ? edit.rects.map(r => ({ minX: r.x0 - TOWN_PAINT_REACH, minY: r.y0 - TOWN_PAINT_REACH, maxX: r.x1 + TOWN_PAINT_REACH, maxY: r.y1 + TOWN_PAINT_REACH }))
-          : [...(previous && previous.plan !== resident.plan ? townPaintBoxes(previous.plan) : []), ...townPaintBoxes(resident.plan)];
+          : [...(previous && previous.plan !== resident.plan ? previous.boxes : []), ...currentBoxes];
       drapeChanges.bump(boxes);
-      drapePicture = { key: next, paint, plan: resident.plan, townRevision: publication?.revision };
+      drapePicture = { key: next, paint, plan: resident.plan, boxes: currentBoxes, townRevision: publication?.revision };
       return next;
     },
     revision: () => drapeChanges.value(),
@@ -651,6 +667,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     ready(tile: DrapeCanvas): boolean {
       if (failed) throw failed;
       if (disposed) return true;
+      // The old picture paints nothing outside its boxes: such a tile is ready without the plan under way.
+      if (drapeDeferred) return outsidePicture(tile.rect);
       const l = lookNow();
       if (l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
       // The drape keeps its old tiles while the new plan or flat roofs are still being prepared.
@@ -679,7 +697,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     paint(tile: DrapeCanvas): void {
       const l = lookNow();
-      if (disposed || failed || !renderer) return;
+      if (disposed || failed || !renderer || drapeDeferred) return;
       if (l.opacity > 0) {
         const target = tile.group();
         const options = drapeOptions(l, tile, target);

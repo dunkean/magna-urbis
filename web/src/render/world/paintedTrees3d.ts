@@ -12,15 +12,16 @@
  * Root dryness: the ground tests the trunk against the land water share and the drawn river capsules (landRootIsDry,
  * waterRiverRootIsDry); here it is the tree layer's `water` sampler, the drawn sea, lakes and river capsules, plus defined
  * height. Both keep trunks off the drawn water; a tree can differ from its ground crown only on a trunk within a texel of it.
+ * Both also hold a woods root against forestCrown's beach and cliff draw (paintWoodsRooted), the Satellite crowns' rule.
  */
 import { forestHash, type ForestField, type ForestOccupation, type LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
-import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
-import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationMix, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
+import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRoot, paintedWoodsRooted, woodsCliffShare } from '../ground/modules/painted/paintedPlacement';
+import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
 import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
-import type { TreeInputs } from '../terrain3dTrees';
+import { forestBeachAt, type TreeInputs } from '../terrain3dTrees';
 import { ORCHARD_SPACING, orchardTree, type OrchardTree } from '../orchardRows';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import type { CanopyTree, CityCanopy } from '../cityGrove';
@@ -88,7 +89,15 @@ export interface PaintedTreePalette {
   snowColor: Float32Array;
   /** Parchment's sheet colour, used to wash the foliage pigments. */
   sheet: Float32Array;
+  /** The cast shadow the billboards lay on the ground (paintedTreesShader.ts uShadow): ink rgb and strength (0: none), and
+   * its length per metre of drawn height. The 2D crowns' shadow, which the crown-free ground under the trees no longer shows. */
+  shadow: Float32Array;
+  shadowLength: number;
 }
+/** Painted map: the 2D crown shadow's ink and weight (paintedCommon.glsl PAINT_SHADOW, laid with uPaintCrownInk), a little
+ * lighter in 3D where it spreads under the whole side view; its reach (PAINT_SHADE_SIDE) over a crown about half as wide as tall. */
+const PAINT_SHADOW_3D = 0.42;
+const SHADOW_LENGTH = 0.5;
 /** Ground height (m) the crown snow table spans; higher trees take its last entry. */
 export const SNOW_TOP = 4500;
 const snowTable = (at: (metres: number) => number): Float32Array => Float32Array.from({ length: 16 }, (_, i) => Math.min(1, Math.max(0, at((i / 15) * SNOW_TOP))));
@@ -119,6 +128,8 @@ export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe
     snow: snowTable(z => 0.75 * snowAt(z) * year.crownSnow),
     snowColor: Float32Array.from(PAINT_SNOW),
     sheet: new Float32Array(3),
+    shadow: Float32Array.of(...paint.crownInk, PAINT_SHADOW_3D),
+    shadowLength: SHADOW_LENGTH,
   };
 }
 
@@ -139,6 +150,9 @@ export function paperTreePalette(fill: readonly number[], ink: readonly number[]
     snow: snowTable(() => 0.65 * symbols.snow),
     snowColor: Float32Array.from(rgb('snow')),
     sheet: Float32Array.from(sheet.color),
+    // paperMarkPaint's cast shadow: the ink at the marks' shadow weight, as long as their reach (0.42 crown radii by default).
+    shadow: Float32Array.of(...ink, marks[uniformName(PAPER_MARKS.group, 'shadow')] as number),
+    shadowLength: SHADOW_LENGTH * ((marks[uniformName(PAPER_MARKS.group, 'shadowReach')] as number) / 0.42),
   };
 }
 
@@ -223,6 +237,9 @@ const INKED_TOWN_TREE = 1 << 21;
 const packTurn = (bare: number, turn: number): number => bare + ((((turn / (2 * Math.PI)) % 1) + 1) % 1);
 /** The parchment marks' lattice (paperWoods.glsl PAPER_SPACING) and salt (paper.params.ts paperMarks.salt). */
 const PAPER_SPACING = 6;
+/** The z of a parchment mark cell's cliff draw (paperWoods.glsl PAPER_ROCK_DRAW), apart from its placement (1201), species
+ * (1202) and tone (1203) hashes. */
+const PAPER_ROCK_DRAW = 1237;
 /** Lattice rows placed between two work steps of a block (treeBlockSteps): 24 m of parchment marks, a like band of woods. */
 const ROW_BAND = 4;
 
@@ -316,7 +333,6 @@ const paperMarkless = (cls: number): boolean => cls === 4 || cls === 5 || cls ==
  * blocks (the season is the palette's). */
 export class PaintedTreePlacement {
   private readonly zone: ClimateZone;
-  private readonly open: number;
   private readonly art: readonly number[];
   /** Only placement and brush selection enter the block key. Pigments and season are draw uniforms. */
   readonly key: string;
@@ -328,7 +344,6 @@ export class PaintedTreePlacement {
     this.palette = source.palette;
     this.atlas = source.atlas;
     this.zone = vegetationZone(source.zone, source.climate.temperature, source.climate.rainfall);
-    this.open = vegetationMix(this.zone)[1];
     // The zone's needle art (season-free), as the painted ground's season() takes it from the painted terrain.
     this.art = season({ recipe: { climate: { ...source.climate, date: 0.5 }, terrain: { kind: 'surface', zone: this.zone } } } as never).art[0];
   }
@@ -377,9 +392,13 @@ export class PaintedTreePlacement {
           cls = place.cls;
         if (place.clearing || (place.open > 0 && place.woods < 0) || cls === 1 || cls === 4 || cls === 5 || (cls >= 7 && cls <= 9)) continue;
         const [standCover, needle] = this.environment(field, x, y);
-        if (!paintedWoodsKeep(h, Math.max(standCover, smooth(-6, 16, place.woods) * 0.97), x, y, seed, this.open)) continue;
+        // forestCrown's stand height: no tree above the treeline or outside the forest field, whatever the land use says.
+        if (!inside(field, x, y) || byteBilinear(field, x, y, 1) <= 0) continue;
+        if (!paintedWoodsKeep(h, Math.max(standCover, smooth(-6, 16, place.woods) * 0.97), x, y, seed)) continue;
         const ground = inputs.height(x, y);
         if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
+        // The 2D stamp's beach and cliff draw (paintWoodsRooted), forestCrown's: no brushed tree on sand or a rock face.
+        if (!paintedWoodsRooted(cx, cy, seed, forestBeachAt(field.beach, x, y), inputs.slope?.(x, y) ?? 0)) continue;
         this.paint(out, x, y, ground, radius, cls === 3 || cls === 6 ? 1 : cls === 10 ? 2 : 0, needle, paintedWoodsBrushHash(cx, cy, seed), (h >>> 21) & 3, byte(h, 24) * 2 * Math.PI);
       }
     }
@@ -439,6 +458,8 @@ export class PaintedTreePlacement {
         if (o.woods < radius * 1.2 || o.clearing || paperMarkless(o.cls)) continue;
         const [glade, threshold] = paperMosaic(x, y, seed);
         if (threshold >= mix(0.78, 0.95, smooth(0, 24, o.woods))) continue;
+        // paperWoods.glsl paperMarkRooted, the overhead mark's cliff draw: no engraved tree on a rock face.
+        if (byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0) < woodsCliffShare(inputs.slope?.(x, y) ?? 0)) continue;
         const ground = inputs.height(x, y);
         if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
         const pick = byte(species, 24),

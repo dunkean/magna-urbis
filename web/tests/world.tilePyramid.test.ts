@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DrapeTile } from '../src/render/world/contract';
-import { TilePyramid, TileRequests } from '../src/render/world/tilePyramid';
+import { TilePyramid, TileRequests, tileKey } from '../src/render/world/tilePyramid';
 
 const tile = (): DrapeTile => ({ page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
 /** Bakes whatever `next` names until nothing is left or no layer is free; returns the tiles baked, in order. */
@@ -163,12 +163,11 @@ describe('tile pyramid of the map drape', () => {
     expect(out.span).toBe(1 / 8);
   });
 
-  it('restores flat ink on an unready neighbour and preserves a displayed victim across a refused upload and reversal', () => {
+  it('keeps a tile whose coverage moved on screen and preserves a displayed victim across a refused upload and reversal', () => {
     const p = new TilePyramid(1),
       out = tile();
     p.reset(4);
-    const root = p.spare(0, 0, 0);
-    p.baked(0, 0, 0, root);
+    p.baked(0, 0, 0, p.spare(0, 0, 0));
     const yard = p.spare(3, 1, 1);
     p.baked(3, 1, 1, yard, 2);
     const adjacent = p.spare(3, 2, 1);
@@ -177,9 +176,12 @@ describe('tile pyramid of the map drape', () => {
     p.updateCoverage((_t, x) => (x === 1 ? 2 : 0));
     p.resolve(3, 1, 1, 3, 0, out);
     expect(out.layer).toBe(yard);
+    // The yard trees left the view: the tile still shows its roads (not the root) and is baked again in place.
     p.updateCoverage(() => 0);
     p.resolve(3, 1, 1, 3, 0, out);
-    expect(out.layer).toBe(root);
+    expect(out.layer).toBe(yard);
+    expect(out.span).toBe(1);
+    expect(p.needs(3, 1, 1)).toBe(true);
     const candidate = p.spare(3, 4, 1);
     expect(candidate).toBeGreaterThanOrEqual(0);
     p.discard(candidate);
@@ -193,6 +195,81 @@ describe('tile pyramid of the map drape', () => {
     expect(p.baked(3, 4, 1, inFlight)).toBeUndefined();
     expect(p.needs(3, 4, 1)).toBe(true);
     expect(p.needs(3, 2, 1)).toBe(false);
+  });
+
+  it('U1 lands a bake whose coverage moved during it, and keeps the camera coverage wanted', () => {
+    const p = new TilePyramid(1),
+      out = tile();
+    p.reset(8);
+    let standing = 2;
+    p.updateCoverage(t => (t ? standing : 0));
+    p.baked(0, 0, 0, p.spare(0, 0, 0));
+    const first = p.spare(3, 1, 1);
+    // Painted with the trees standing; they fell before the bake landed.
+    standing = 0;
+    p.updateCoverage(t => (t ? standing : 0));
+    p.baked(3, 1, 1, first, 2);
+    p.begin();
+    expect(p.resolve(3, 1, 1, 3, 0, out)).toBe(true);
+    expect(out.layer).toBe(first);
+    expect(p.needs(3, 1, 1)).toBe(true);
+    const again = p.spare(3, 1, 1);
+    p.baked(3, 1, 1, again, 0);
+    expect(p.needs(3, 1, 1)).toBe(false);
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(out.layer).toBe(again);
+  });
+
+  it('U4 bakes the parents of a settled view into free layers only, and gives them up first', () => {
+    const p = new TilePyramid(2),
+      out = tile();
+    p.reset(12);
+    bakeAll(p, 1);
+    p.begin();
+    // Tier 3 over coarse tiers 0 and 1: no cover two tiers up takes a layer.
+    for (let x = 0; x < 4; x++) p.resolve(3, x, 0, 3, x, out);
+    expect(bakeAll(p, 8)).toEqual(['3/0/0', '3/1/0', '3/2/0', '3/3/0']);
+    // Nearest first, until the 11 tiles of the table are there.
+    const parents: string[] = [];
+    while (p.nextParent()) {
+      p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
+      parents.push(`${p.tier}/${p.ix}/${p.iy}`);
+    }
+    expect(parents).toEqual(['2/0/0', '2/1/0']);
+    expect(p.nextParent()).toBe(false);
+    // A zoom-out finds its square baked.
+    p.begin();
+    expect(p.resolve(2, 1, 0, 2, 0, out)).toBe(true);
+    expect(out.span).toBe(1);
+    expect(p.needs(2, 1, 0)).toBe(false);
+    // A new exact tile takes the layer of the parent no square showed, not a visited tile.
+    p.begin();
+    p.resolve(3, 4, 0, 3, 0, out);
+    expect(p.next(8)).toBe(true);
+    expect([p.tier, p.ix, p.iy]).toEqual([3, 4, 0]);
+    expect(p.baked(3, 4, 0, p.spare(3, 4, 0))).toBe(false);
+    expect(p.needs(2, 0, 0)).toBe(true);
+    expect(p.needs(2, 1, 0)).toBe(false);
+    expect(p.needs(3, 0, 0)).toBe(false);
+  });
+
+  it('passes over a deferred tile without losing it, and names it again once cleared', () => {
+    const p = new TilePyramid(1),
+      out = tile();
+    p.reset(8);
+    bakeAll(p, 0);
+    p.begin();
+    p.resolve(2, 0, 0, 2, 0, out);
+    p.resolve(2, 1, 0, 2, 1, out);
+    p.deferred.add(tileKey(2, 0, 0));
+    expect(p.next(8)).toBe(true);
+    expect([p.tier, p.ix, p.iy]).toEqual([2, 1, 0]);
+    p.baked(2, 1, 0, p.spare(2, 1, 0));
+    expect(p.next(8)).toBe(false);
+    expect(p.pending(8)).toBe(1);
+    p.deferred.clear();
+    expect(p.next(8)).toBe(true);
+    expect([p.tier, p.ix, p.iy]).toEqual([2, 0, 0]);
   });
 
   it('keeps showing stale tiles and bakes them again in place', () => {

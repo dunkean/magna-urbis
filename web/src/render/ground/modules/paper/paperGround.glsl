@@ -101,9 +101,9 @@ float paperSnow(float height, float slope, vec2 world) {
 // A parchment winter: a warm white-grey wash that keeps the sheet's own hue, the relief still shading it, and ink hatching on
 // the slopes in proportion to their steepness, darker on the lee side, as an engraver marks snowfields. Greying the sheet toward
 // its luminance read blue against the yellow parchment around it.
-vec3 paperWinter(vec3 color, float height, vec2 gradient, vec2 world, float fp) {
+vec3 paperWinter(vec3 color, float height, vec2 gradient, vec2 world, float fp, out float snow) {
   float slope = length(gradient);
-  float snow = paperSnow(height, slope, world);
+  snow = paperSnow(height, slope, world);
   if (snow <= 0.0) return color;
   vec3 wash = paperMix(uPaperColor, vec3(0.955, 0.948, 0.925), 0.8);
   color = paperMix(color, wash, 0.88 * snow);
@@ -142,10 +142,16 @@ float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out fl
   // Intentionally differs from the old Rust bake_paper, which swapped world and gradient (no hatch where x + y > 0): parity on hatched styles differs here.
   if (uPaperHatch.w > 0.0) albedo = paperHatch(albedo, gradient, world, fp);
   // The woods' wash darkens the snow after it: winter woods read grey through the white.
-  if (uPaperWinterInk.w >= 0.0) albedo = paperWinter(albedo, height, surface.yz, world, fp);
+  float snow = 0.0;
+  if (uPaperWinterInk.w >= 0.0) albedo = paperWinter(albedo, height, surface.yz, world, fp, snow);
   if (uPaperSymbols > 0) {
     Occupation o = occAt(world);
-    if (paperWooded(o, fp)) albedo = paperWash(albedo, o, fp);
+    // The snow lying between the trees shows through the wash in proportion to its cover; the marks keep the woods legible.
+    // Deep winter woods were the wash's full dark green over a white sheet. Without snow the wash is unchanged.
+    if (paperWooded(o, fp)) {
+      vec3 washed = paperWash(albedo, o, fp);
+      albedo = snow > 0.0 ? paperMix(washed, albedo, 0.6 * snow) : washed;
+    }
   }
   return land;
 }

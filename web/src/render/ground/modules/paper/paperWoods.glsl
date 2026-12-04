@@ -33,6 +33,14 @@ bool paperWooded(Occupation o, float fp) {
   return !(o.woods <= -0.5 * fp || o.cls == 4 || o.clearing);
 }
 
+// crowns.glsl forestCrown's cliff draw on a wood mark (paperMarks.glsl paperMark, paperScallops.glsl paperScallopMark; the 3D
+// marks of paintedTrees3d.ts, paintedPlacement.ts woodsCliffShare): `rock`, a draw of the mark's cell in [0, 1), against the
+// rock share of the slope (from 0.9, all past 1.5 m/m). No mark on a cliff face, in plan as in the tilted view.
+const uint PAPER_ROCK_DRAW = 1237u;
+bool paperMarkRooted(float rock, vec2 centre) {
+  return rock >= sm(0.9, 1.5, length(mHeightSurface(centre, 0).yz));
+}
+
 // Occupation classes that never carry a wood mark: orchard, garden, building, lane, farmstead clearing, hard.
 bool paperMarkless(int cls) {
   return cls == 4 || cls == 5 || cls == 8 || cls == 9 || cls == 11 || cls == 12;

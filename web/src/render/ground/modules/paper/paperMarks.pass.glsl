@@ -7,7 +7,8 @@ void main() {
   float visible = paperMarkVisibility(fp);
   if (land > 0.0 && visible > 0.0) {
     Occupation o = occAt(world);
-    if (paperWooded(o, fp) && o.woods > 0.0) color = paperMarks(color, world, fp, visible);
+    // A little past the wood's edge: the shadows of its southeastern marks fall there.
+    if (paperWooded(o, fp + 6.0) && o.woods > -3.0) color = paperMarks(color, world, fp, visible);
   }
   oPaperMarks0 = uvec4(floatBitsToUint(color), 0u);
 }

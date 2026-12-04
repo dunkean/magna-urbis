@@ -99,7 +99,8 @@ export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
 export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedTrees',
   glsl: PAINTED_STAMPS.declarations + treesGlsl,
-  requires: ['paintedCommon', 'landUse', 'stand', 'relief', 'rivers', 'waterSite'],
+  // forestCommon: draw and beachAt, for the woods roots' beach and cliff draw (paintWoodsRooted).
+  requires: ['paintedCommon', 'landUse', 'stand', 'forestCommon', 'relief', 'rivers', 'waterSite'],
   inputs: ['forest'],
   uniforms: ({ recipe }) => PAINTED_STAMPS.uniforms(recipe.params),
 };

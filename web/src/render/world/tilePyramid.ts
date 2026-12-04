@@ -107,6 +107,10 @@ export class TileRequests {
   has(tier: number, x: number, y: number, variant = 0): boolean {
     return this.indices.has(2 * tileKey(tier, x, y) + variant);
   }
+
+  priorityAt(index: number): number {
+    return this.priority[index];
+  }
 }
 
 /** Sparse quadtree of resident addresses. A zoom-out can walk just the populated branches,
@@ -193,11 +197,18 @@ export class TilePyramid {
   /** The cover `next` named last, and whether the layer `spare` gave goes to it. */
   private coverKey = -1;
   private spareCover = false;
+  /** The parent `nextParent` named last, and whether the layer `spare` gave goes to it: a speculative tile, the first
+   * evicted until a square shows it. */
+  private parentKey = -1;
+  private spareParent = false;
   private rootGeneration = -1;
   /** Frame counter: the tiles the last frame showed (`used === stamp`) are never evicted. */
   private stamp = 0;
   private readonly wanted = new TileRequests();
   hasMissingRequests = false;
+  /** Tiles a source could not start yet (mapDrape.ts): `next`, `nextCoarse` and `nextParent` pass over them until the
+   * drape clears the set, so one tile waiting for a town plan does not hold every other tile of the view. */
+  readonly deferred = new Set<number>();
   private capacity = 0;
   /** `next` walks the ranked requests from these ranks: the ones before `nearestRank` need no bake, the ones before
    * `coverRank` no cover. Baking only ends needs and makes stand-ins drawable, so the ranks hold until the requests
@@ -214,6 +225,8 @@ export class TilePyramid {
   private cachedLayers = 0;
   /** Scratch keys of `requestedCapacity` and `missingCovers`, neither of which calls the other. */
   private readonly scratch = new Set<number>();
+  /** The coverage mask of the last `updateCoverage`, for the tiles baked after it. */
+  private mask?: (tier: number, x: number, y: number) => number;
 
   /** `coarseTiers`: tiers 0..coarseTiers-1 are baked whatever the view and never evicted. */
   constructor(private readonly coarseTiers: number) {}
@@ -227,6 +240,7 @@ export class TilePyramid {
     this.free.length = 0;
     for (let slot = capacity - 1; slot >= 0; slot--) this.free.push(slot);
     this.wanted.clear();
+    this.deferred.clear();
     this.hasMissingRequests = false;
     this.rescan();
     this.revision++;
@@ -316,7 +330,12 @@ export class TilePyramid {
       this.revision++;
     }
   }
+  /** The coverage of the tiles changes with the camera (trees standing near the target, enclosures drawn whole). A tile
+   * baked with another coverage stays drawable and is baked again in place, as a dirty one: dropping it made the
+   * square fall to an ancestor, often the root, and blurred the roads and streets sharing the tile for a tuft of trees
+   * or a fence. The price is a few frames of a tile without (or with doubled) flat crowns or fences. */
   updateCoverage(mask: (tier: number, x: number, y: number) => number): void {
+    this.mask = mask;
     let changed = false;
     for (const tile of this.tiles.values()) {
       const next = mask(tile.tier, tile.ix, tile.iy);
@@ -348,8 +367,8 @@ export class TilePyramid {
     this.hasMissingRequests = false;
   }
   private readonly current = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty && tile.coverage === tile.wantedCoverage;
-  private readonly recentlyShown = (tile: Tile): boolean => !(tile.coverage & ~tile.wantedCoverage) && tile.shown >= Math.max(0, this.stamp - 1);
-  private readonly drawable = (tile: Tile): boolean => !(tile.coverage & ~tile.wantedCoverage) && (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
+  private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
+  private readonly drawable = (tile: Tile): boolean => (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
 
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
   read(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): boolean {
@@ -381,7 +400,8 @@ export class TilePyramid {
    * frame wanted (`coverOf`), then what it wanted, lowest priority value first, then the other
    * coarse tiers up to `finest`. False: nothing. */
   next(finest: number): boolean {
-    if (this.needs(0, 0, 0)) return this.found(0, 0, 0);
+    const { deferred } = this;
+    if (this.needs(0, 0, 0) && !deferred.has(tileKey(0, 0, 0))) return this.found(0, 0, 0);
     const { wanted } = this,
       ranked = wanted.ranked();
     if (this.rankedFor !== wanted.revision) {
@@ -393,13 +413,23 @@ export class TilePyramid {
     let rank = this.nearestRank;
     while (rank < ranked.length && !this.needs(wanted.tier[ranked[rank]], wanted.x[ranked[rank]], wanted.y[ranked[rank]])) rank++;
     this.nearestRank = rank;
+    // The resumed ranks stop at a deferred tile (it is still missing); the search goes on past it.
+    while (rank < ranked.length && deferred.size && (!this.needs(wanted.tier[ranked[rank]], wanted.x[ranked[rank]], wanted.y[ranked[rank]]) || deferred.has(tileKey(wanted.tier[ranked[rank]], wanted.x[ranked[rank]], wanted.y[ranked[rank]])))) rank++;
     const nearest = rank < ranked.length ? ranked[rank] : -1;
-    for (rank = Math.max(rank, this.coverRank); rank < ranked.length; rank++) {
+    for (rank = Math.max(this.nearestRank, this.coverRank); rank < ranked.length; rank++) {
       const i = ranked[rank];
       if (this.needs(wanted.tier[i], wanted.x[i], wanted.y[i]) && this.coverOf(wanted.tier[i], wanted.x[i], wanted.y[i])) break;
     }
     this.coverRank = rank;
-    const cover = rank < ranked.length ? ranked[rank] : -1;
+    // Past a deferred cover without moving the resumed rank.
+    let cover = -1;
+    for (; rank < ranked.length; rank++) {
+      const i = ranked[rank];
+      if (this.needs(wanted.tier[i], wanted.x[i], wanted.y[i]) && this.coverOf(wanted.tier[i], wanted.x[i], wanted.y[i]) && !deferred.has(tileKey(wanted.tier[i] - COVER_TIERS, wanted.x[i] >> COVER_TIERS, wanted.y[i] >> COVER_TIERS))) {
+        cover = i;
+        break;
+      }
+    }
     this.coverKey = -1;
     if (cover >= 0 && this.coverRoom()) {
       const tier = wanted.tier[cover] - COVER_TIERS,
@@ -453,8 +483,29 @@ export class TilePyramid {
         for (let dx = 0; dx < n; dx++) {
           const ix = (nearX + dx) % n,
             iy = (nearY + dy) % n;
-          if (this.needs(tier, ix, iy)) return this.found(tier, ix, iy);
+          if (this.needs(tier, ix, iy) && !this.deferred.has(tileKey(tier, ix, iy))) return this.found(tier, ix, iy);
         }
+    }
+    return false;
+  }
+  /** At rest, once every wanted tile is current: the parent (one tier up) of a wanted tile, missing or stale, baked
+   * into a free layer only (no eviction), so that a tilted zoom-out finds its squares baked instead of falling to
+   * the coarse tiers and sharpening again. Nearest first. False: none, or no free layer. */
+  nextParent(): boolean {
+    if (this.tiles.size >= this.capacity - 1) return false;
+    const { wanted } = this,
+      ranked = wanted.ranked();
+    for (let rank = 0; rank < ranked.length; rank++) {
+      const i = ranked[rank],
+        tier = wanted.tier[i] - 1;
+      if (tier < this.coarseTiers) continue;
+      const ix = wanted.x[i] >> 1,
+        iy = wanted.y[i] >> 1;
+      if (this.needs(tier, ix, iy) && !this.deferred.has(tileKey(tier, ix, iy))) {
+        this.found(tier, ix, iy);
+        this.parentKey = tileKey(tier, ix, iy);
+        return true;
+      }
     }
     return false;
   }
@@ -463,6 +514,7 @@ export class TilePyramid {
     this.rankedFor = -1;
   }
   private found(tier: number, ix: number, iy: number): boolean {
+    this.parentKey = -1;
     this.tier = tier;
     this.ix = ix;
     this.iy = iy;
@@ -484,6 +536,7 @@ export class TilePyramid {
    * is on screen, an unrequested stand-in can give way to an exact requested tile. Coarse coverage stays resident. */
   spare(tier: number, ix: number, iy: number): number {
     this.spareCover = tileKey(tier, ix, iy) === this.coverKey;
+    this.spareParent = tileKey(tier, ix, iy) === this.parentKey;
     if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
     let victim: Tile | undefined,
       victimKey = 0;
@@ -492,8 +545,8 @@ export class TilePyramid {
       covers = exact ? this.missingCovers() : undefined;
     for (const [key, tile] of this.tiles) {
       if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
-      // A cover whose tiles have landed goes before a tile another view may come back to.
-      if (!victim || (tile.cover && !victim.cover) || (tile.cover === victim.cover && tile.used < victim.used)) {
+      // Least recently used first, covers included: a cover two tiers up is what a zoom-out comes back to.
+      if (!victim || tile.used < victim.used) {
         victim = tile;
         victimKey = key;
       }
@@ -525,9 +578,10 @@ export class TilePyramid {
       existing.slot = slot;
       existing.generation = this.generation;
       existing.dirty = false;
-      existing.coverage = existing.wantedCoverage = coverage;
+      // The wanted coverage is the camera's, not the bake's: a coverage that moved during the bake leaves it to bake again.
+      existing.coverage = coverage;
       existing.cover &&= this.spareCover;
-    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, dirty: false, used: this.stamp, shown: -1, cover: this.spareCover });
+    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: this.mask?.(tier, ix, iy) ?? coverage, generation: this.generation, dirty: false, used: this.spareParent ? -1 : this.stamp, shown: -1, cover: this.spareCover });
     // Another root generation leaves the tiles of the previous one undrawable: covers may be missing again.
     if (tier === 0 && this.rootGeneration !== this.generation) {
       this.rootGeneration = this.generation;

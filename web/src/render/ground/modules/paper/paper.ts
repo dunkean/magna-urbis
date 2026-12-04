@@ -117,7 +117,8 @@ export const paperWoods: GroundModule<PaperRecipeJson> = {
   name: 'paperWoods',
   glsl: woods,
   requires: ['paperCommon', 'landUse'],
-  inputs: ['occupation'],
+  // height: the marks' cliff draw (paperMarkRooted).
+  inputs: ['occupation', 'height'],
   uniforms: ({ recipe }): Record<string, GroundUniformValue> => {
     const s = recipe.paper.symbols;
     if (!s) return {};

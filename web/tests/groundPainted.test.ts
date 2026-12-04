@@ -15,7 +15,9 @@ import {
   VEGETATION_CROWN_COLUMNS,
   VEGETATION_CROWN_ROWS,
   VEGETATION_FAMILIES,
+  VEGETATION_SPRITE_META,
   loadVegetationBillboards,
+  loadVegetationSprites,
 } from '../src/render/ground/modules/vegetationAtlas';
 import { VEGETATION_FAMILY_ROW, vegetationFamilyId, vegetationFloraTexture, vegetationMarks, vegetationMix, vegetationPick, vegetationZone } from '../src/render/ground/modules/vegetationMix';
 import { ochreHerb } from '../src/render/ground/modules/climate';
@@ -35,6 +37,8 @@ vi.mock('../src/render/assets/vegetation/painted-crowns.png?inline', () => inlin
 vi.mock('../src/render/assets/vegetation/paper-crowns.png?inline', () => inlinePng('paper-crowns.png'));
 vi.mock('../src/render/assets/vegetation/painted-billboards.png?inline', () => inlinePng('painted-billboards.png'));
 vi.mock('../src/render/assets/vegetation/paper-billboards.png?inline', () => inlinePng('paper-billboards.png'));
+vi.mock('../src/render/assets/vegetation/painted-inked-crowns.png?inline', () => inlinePng('painted-inked-crowns.png'));
+vi.mock('../src/render/assets/vegetation/painted-inked-billboards.png?inline', () => inlinePng('painted-inked-billboards.png'));
 
 describe('painted map on the GPU', () => {
   it('keeps every paired crown addressable at each shader mip level', async () => {
@@ -44,6 +48,7 @@ describe('painted map on the GPU', () => {
     expect(source).toContain('texelFetch(uPaintedAtlas, a, 0)');
     for (const [atlas, firstCell] of [
       [await loadPaintedAtlas(), 4],
+      [await loadPaintedAtlas('inked'), 4],
       [paperBrushAtlas(), 8],
     ] as const) {
       expect([atlas.width, atlas.height]).toEqual([1024, 2 * (128 - firstCell)]);
@@ -67,6 +72,14 @@ describe('painted map on the GPU', () => {
           expect(maxColorOverAlpha).toBe(0);
         }
       }
+    }
+  });
+
+  it('encodes a nonzero billboard size for every overhead crown, including broad acacias', () => {
+    for (const style of ['painted', 'inked', 'paper'] as const) {
+      const { width, data } = loadVegetationSprites(style);
+      const meta = ((VEGETATION_SPRITE_META.y + 1) * width + VEGETATION_SPRITE_META.x) * 4;
+      for (let id = 0; id < VEGETATION_COUNT; id++) expect(data[meta + id * 4 + 2], `${style} cell ${id}`).toBeGreaterThan(0);
     }
   });
 
@@ -113,9 +126,14 @@ describe('painted map on the GPU', () => {
     const families = (zone: Parameters<typeof vegetationPick>[0], needle: number) => new Set(Array.from({ length: 64 }, (_, i) => vegetationPick(zone, 0, needle, (i * 0x9e3779b9) >>> 0).family));
     expect(families('alpine', 1)).toEqual(new Set(['conifer']));
     expect([...families('savanna', 0)].every(f => f === 'savanna' || f === 'dead')).toBe(true);
-    expect(vegetationMix('savanna')[1]).toBeLessThan(0.5);
+    expect(vegetationMix('savanna')[1]).toBe(0);
+    expect(vegetationMix('nordic')[1]).toBe(1);
     expect(vegetationMarks('alpine')[1]).toBe('conifer');
     expect(vegetationMarks('savanna')[0]).toBe('savanna');
+    // Mediterranean woods: holm oaks, stone pines, olives and cypresses, never boreal spruce.
+    expect(families('mediterranean', 0).has('conifer')).toBe(false);
+    expect(families('mediterranean', 1)).toEqual(new Set(['stonePine', 'cypress']));
+    expect(vegetationMarks('mediterranean').slice(0, 2)).toEqual(['holmOak', 'stonePine']);
     expect(vegetationZone(undefined, 26, 2600)).toBe('tropical');
   });
 
@@ -134,15 +152,15 @@ describe('painted map on the GPU', () => {
     const range = paintedWoodsCells(0, 0, 96, 96, 20);
     expect(range.x1 - range.x0).toBeGreaterThan(6);
     expect(PAINTED_WOODS.jitter).toBeGreaterThan(0.9);
-    // A sparse cover keeps fewer roots in an open zone.
-    let closed = 0,
-      open = 0;
+    // A sparse cover keeps fewer roots: the biome's openness is the stand cover's, never applied a second time.
+    let dense = 0,
+      sparse = 0;
     for (let i = 0; i < 400; i++) {
       const root = paintedWoodsRoot(i % 20, Math.floor(i / 20), 9, 20);
-      closed += +paintedWoodsKeep(root.h, 0.5, root.x, root.y, 9, 1);
-      open += +paintedWoodsKeep(root.h, 0.5, root.x, root.y, 9, vegetationMix('savanna')[1]);
+      dense += +paintedWoodsKeep(root.h, 0.8, root.x, root.y, 9);
+      sparse += +paintedWoodsKeep(root.h, 0.2, root.x, root.y, 9);
     }
-    expect(open).toBeLessThan(0.7 * closed);
+    expect(sparse).toBeLessThan(0.7 * dense);
   });
 
   it('keeps the dry-season savanna grass ochre, not pink', () => {

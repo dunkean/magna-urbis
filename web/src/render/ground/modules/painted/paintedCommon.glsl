@@ -7,7 +7,7 @@ uniform vec3 uPaintCrowns[4];
 uniform vec4 uPaintShape; // grain, beach width, shelf width, crown spacing
 uniform vec4 uPaintRows; // row spacing, sea lines, forest (0/1), summer
 uniform vec4 uPaintFlora; // water visible in w
-uniform vec4 uPaintMix; // vegetationMix.ts: the zone's first uPaintedFlora row, its woods' openness, deciduous leafless in winter (0/1), leafless family id
+uniform vec3 uPaintMix; // vegetationMix.ts: zone's first uPaintedFlora row, deciduous leafless in winter (0/1), leafless family id
 uniform vec2 uPaintSeed; // u32 as two 16-bit halves
 uniform bool uPaintModelledTrees;
 uniform vec3 uPaintHerb; // the season's herb colour over its summer colour (climate.ts)
@@ -17,6 +17,8 @@ uniform highp sampler2D uPaintedFlora;
 const float PAINT_SHADOW = 0.66;
 // Painted snow: a warm paper white, never blue.
 const vec3 PAINT_SNOW = vec3(0.925, 0.93, 0.915);
+// Wavelength (m) of the winter drifts that collect the snow of the woods into sheets (paintedTrees.glsl).
+const float PAINT_SNOW_DRIFT = 260.0;
 const vec2 PAINT_SHADE_SIDE = vec2(0.6, 0.8) * 0.8; // SHADE_SIDE * SHADOW_REACH
 const int PAINT_FAMILY_ROW = 66; // vegetationMix.ts VEGETATION_FAMILY_ROW
 
@@ -128,7 +130,7 @@ Brush paintPick(int setting, float needle, float leaf, uint hash) {
     }
     choice -= entry.y;
   }
-  if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && uPaintMix.z > 0.0 && paintFraction(hash, 24) >= leaf) family = int(uPaintMix.w);
+  if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && uPaintMix.y > 0.0 && paintFraction(hash, 24) >= leaf) family = int(uPaintMix.z);
   vec4 data = texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0);
   float angle = (paintFraction(more, 8) - 0.5) * 0.6;
   return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).rgb);

@@ -90,6 +90,21 @@ export interface TreeInputs {
   painted?: PaintedTreePlacement;
 }
 /** Global forest appearance; a local edit or a camera turn can reuse the other stands. */
+/** forestCommon.glsl beachAt on a forest field's crown-root beach grid (0..1, bilinear; 0 without a grid or outside it):
+ * the beach share forestCrown's root draw is held against, read by the Satellite trees and the brushed woods alike. */
+export function forestBeachAt(beach: ForestField['beach'], x: number, y: number): number {
+  if (!beach) return 0;
+  const n = beach.n,
+    u = ((x - beach.x) / beach.width) * n - 0.5,
+    v = ((y - beach.y) / beach.width) * n - 0.5;
+  if (u < -0.5 || v < -0.5 || u > n - 0.5 || v > n - 0.5) return 0;
+  const i = Math.floor(u),
+    j = Math.floor(v),
+    fx = u - i,
+    fy = v - j;
+  const at = (a: number, b: number): number => beach.data[clamp(b, 0, n - 1) * n + clamp(a, 0, n - 1)];
+  return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy) / 255;
+}
 export function treeBiomeKey(inputs: Pick<TreeInputs, 'zone' | 'climateZone' | 'climate'>): string {
   return [inputs.zone, inputs.climateZone, inputs.climate.temperature, inputs.climate.precipitation].join('|');
 }
@@ -603,20 +618,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     return [width - Math.max(Math.hypot(ox, oy), corners - bankSlack) * (bankRange / 127), width];
   };
   const gallery = ([margin, width]: [number, number]): number => (margin > 0 ? bankDens(width) * (1 - 0.6 * sstep(0.35, 1, 1 - margin / Math.max(width, 1))) : 0);
-  const beach = field.beach;
-  const beachAt = (x: number, y: number): number => {
-    if (!beach || inputs.renderV2 <= 0) return 0;
-    const u = ((x - beach.x) / beach.width) * beach.n - 0.5,
-      v = ((y - beach.y) / beach.width) * beach.n - 0.5;
-    if (u < -0.5 || v < -0.5 || u > beach.n - 0.5 || v > beach.n - 0.5) return 0;
-    const i = Math.floor(u),
-      j = Math.floor(v),
-      fx = u - i,
-      fy = v - j,
-      n = beach.n;
-    const at = (a: number, b: number): number => beach.data[clamp(b, 0, n - 1) * n + clamp(a, 0, n - 1)];
-    return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy) / 255;
-  };
+  const beachAt = (x: number, y: number): number => (inputs.renderV2 <= 0 ? 0 : forestBeachAt(field.beach, x, y));
   const kappaOf = (height: number, needle: number): number => climate.kappaBase * mix(0.55, 1, sstep(3, 10, height)) * mix(1, 0.85, needle);
   // forestCommon.glsl standDensity: the cover is first held at 0.985.
   const density = (cover: number, kappa: number): number => {

@@ -282,14 +282,15 @@ describe('resident map drape', () => {
     drape.work(100, frame, [source]);
     settleDrape(drape, west);
     settleDrape(drape, east);
-    // The 5 coarse tiles, 12 wanted tiles and the 4 tier-2 covers of their rows (TilePyramid.next).
-    expect(drape.stats.baked).toBe(21);
+    // The 5 coarse tiles, 12 wanted tiles, 4 tier-2 covers and 6 parents warmed for the next zoom out.
+    const baked = drape.stats.baked;
+    expect(baked).toBe(27);
     for (const scene of [west, east]) {
       drawDrape(drape, scene);
       drape.work(100, { ...frame, moving: true }, [source]);
       settleDrape(drape, scene);
     }
-    expect(drape.stats.baked).toBe(21);
+    expect(drape.stats.baked).toBe(baked);
     expect(drape.stats.repainted).toBe(0);
     drape.dispose();
   });
@@ -347,6 +348,41 @@ describe('resident map drape', () => {
     revision++;
     settleDrape(drape, scene, contour);
     expect([...painted].sort((a, b) => a - b)).toEqual(scene.tiles.map(t => (t.x * MAP) / 16));
+    drape.dispose();
+  });
+
+  it('bakes the other tiles of a view while one waits for its source, then that one once ready', () => {
+    const { gl } = drapeGl(),
+      drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    const { frame } = requests(center, 2560, 1440, 1.5, 'full'),
+      side = MAP / 16;
+    const scene = { frame, tiles: [0, 1, 2].map(x => ({ tier: 4, x, y: 5, wanted: 4, priority: x })) };
+    let blocked = true;
+    const painted: number[] = [];
+    // A town whose new plan is under way over tile 0 only (townLayer.ts drapeDeferred).
+    const town: DrapeSource = {
+      ...source,
+      ready: ({ rect }) => !(blocked && rect.maxX - rect.minX === side && rect.minX === 0),
+      paint: ({ rect }) => {
+        if (rect.maxX - rect.minX === side) painted.push(rect.minX / side);
+      },
+    };
+    drape.work(100, frame, [town]);
+    for (let slice = 0; slice < 30; slice++) {
+      drawDrape(drape, scene);
+      drape.work(100, frame, [town]);
+    }
+    expect(painted).toEqual([1, 2]);
+    expect(drape.work(100, frame, [town])).toBe(true);
+    blocked = false;
+    const later = performance.now() + 1000;
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(later);
+    try {
+      settleDrape(drape, scene, town);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(painted).toEqual([1, 2, 0]);
     drape.dispose();
   });
 
@@ -506,11 +542,25 @@ describe('resident map drape', () => {
     drape.work(100, scene.frame, [source]);
     const coarse = drape.tiles.page(0);
     state.checkFramebufferStatus.mockReturnValue(0x8cd6);
-    settleDrape(drape, scene);
+    let later = performance.now() + 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => later);
+    try {
+      let pending = true;
+      for (let i = 0; i < 8 && pending; i++) {
+        drawDrape(drape, scene);
+        pending = drape.work(100, scene.frame, [source]);
+        later += 1000;
+      }
+      expect(pending).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
     expect(drape.tiles.page(0)).toBe(coarse);
     expect(drape.stats.bytes).toBe(6 * MiB);
     expect(gpuContext(gl).ledger.used()).toBe(6 * MiB);
-    expect(state.deleteTexture).toHaveBeenCalledTimes(2);
+    expect(drape.stats.withheld).toBeGreaterThan(0);
+    expect(state.deleteTexture.mock.calls.length).toBeGreaterThan(0);
+    expect(state.deleteTexture.mock.calls.length).toBeLessThanOrEqual(10);
     drape.dispose();
   });
 

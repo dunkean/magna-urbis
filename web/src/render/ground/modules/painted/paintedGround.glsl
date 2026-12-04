@@ -199,7 +199,7 @@ PaintedGround paintedGround(vec2 at, float fp) {
   // Snow lies over the ground and the strips; the field limits stay inked through it, as on a winter sheet.
   g.snow = paintSnow(g.height, grade, mottle, bloom) * (1.0 - g.beach);
   if (g.snow > 0.0) {
-    g.albedo = prmix(g.albedo, PAINT_SNOW + (0.02 * bloom + 0.6 * grain), 0.94 * g.snow);
+    g.albedo = prmix(g.albedo, PAINT_SNOW + (0.016 * bloom + 0.24 * grain), 0.94 * g.snow);
     if (g.edge < 1e8) g.albedo = prmix(g.albedo, uPaintFieldInk, 0.45 * g.snow * paintLine(g.edge, 0.7, max(fp * 0.55, 0.26)) * (1.0 - sm(4.0, 8.0, fp)));
   }
   return g;

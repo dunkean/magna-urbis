@@ -1,6 +1,10 @@
 // symbols.rs plain wood marks (WoodSymbols::mark, Mark::paint) and forest.rs stand_mosaic.
 
-const float PAPER_MAX_TREE_REACH = 9.6;
+// The widest mark (7.8 m) over the brush span, with its cast shadow at the longest reach (paper.params.ts shadowReach <= 0.5).
+// It stays under the 12.9 m every mark of the 5 x 5 cells around a pixel is sure to cover (PAPER_SPACING 6).
+const float PAPER_MAX_TREE_REACH = 12.4;
+// Away from the northwest light, as the Painted map's crown shadow (paintedCommon.glsl PAINT_SHADE_SIDE).
+const vec2 PAPER_SHADE_SIDE = vec2(0.6, 0.8);
 // Density LOD: up to this footprint (a mean crown about 12 px wide) the marks keep their true size; beyond it the lattice and the crowns double per octave
 // of footprint, so a crown stays 6 to 12 px wide and the symbols thin out as on an engraved map.
 const float PAPER_MARK_TRUE = 1.0;
@@ -69,6 +73,7 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   if (o.woods < radius * 1.2 || o.clearing || paperMarkless(o.cls)) return paperNoMark();
   vec2 mosaic = paperMosaic(centre, uPaperSeed);
   if (mosaic.y >= rmix(0.78, 0.95, sm(0.0, 24.0 * scale, o.woods))) return paperNoMark();
+  if (!paperMarkRooted(paperByte(fhash(ivec3(cell, int(PAPER_ROCK_DRAW)), salt), 0u), centre)) return paperNoMark();
   float pick = paperByte(species, 24u);
   bool needle = uPaperTrees.x > 0.0 && paperByte(species, 8u) < clamp(uPaperTrees.x + 0.9 * mosaic.x, 0.0, 1.0);
   bool palm = !needle && pick < uPaperTrees.y;
@@ -105,13 +110,23 @@ vec2 paperBrush(int level, int brush, vec2 local) {
 // using the same leaf and ink pigments and paper wash as the profile.
 vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible) {
   vec2 local = (world - m.centre) / m.radius;
-  if (max(abs(local.x), abs(local.y)) > 1.0 / PAPER_BRUSH_SPAN + fp / m.radius) return color;
+  vec2 shadowOffset = PAPER_SHADE_SIDE * uPaperMarks_shadowReach;
+  float extent = 1.0 / PAPER_BRUSH_SPAN + fp / m.radius;
+  bool inCrown = max(abs(local.x), abs(local.y)) <= extent;
+  if (!inCrown && (uPaperMarks_shadow <= 0.0 || max(abs(local.x - shadowOffset.x), abs(local.y - shadowOffset.y)) > extent)) return color;
   int family = m.kind == PAPER_NEEDLE ? 1 : m.kind == PAPER_BARE ? 2 : m.kind == PAPER_PALM ? 3 : m.kind == PAPER_SHRUB ? 4 : fract(m.variant * 5.3) < 0.18 ? 5 : 0;
   vec2 range = uPaperBrushFamily[family];
   int brush = int(range.x) + int(fract(m.variant * 7.13) * range.y);
   float turn = fract(m.variant * 3.71) * 6.2831855;
   vec2 cs = vec2(cos(turn), sin(turn));
   int level = clamp(int(floor(log2(2.0 * m.radius / (PAPER_BRUSH_SPAN * fp) / 8.0) + 0.5)), 0, 3);
+  // The cast shadow first, under the crown: its silhouette one level softer, as a light wash of the ink.
+  if (uPaperMarks_shadow > 0.0) {
+    vec2 s = local - shadowOffset;
+    float shade = paperBrush(max(level - 1, 0), brush, vec2(cs.x * s.x + cs.y * s.y, cs.x * s.y - cs.y * s.x)).y;
+    color = paperMix(color, uPaperInk, visible * uPaperMarks_shadow * (m.kind == PAPER_BARE ? 0.6 : 1.0) * shade);
+  }
+  if (!inCrown) return color;
   vec2 b = paperBrush(level, brush, vec2(cs.x * local.x + cs.y * local.y, cs.x * local.y - cs.y * local.x));
   if (b.y <= 0.0) return color;
   if (m.kind == PAPER_BARE) return paperMix(color, uPaperInk, visible * b.y);

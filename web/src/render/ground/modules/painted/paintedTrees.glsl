@@ -7,6 +7,10 @@
 // Each pixel rebuilds its 18 neighbouring cells; the woods cells follow paintedPlacement.ts, which the 3D trees read too.
 
 
+// The z of the woods cell hash drawn against beach and cliff (paintedPlacement.ts PAINTED_ROCK_DRAW): forestCrown's own
+// (level * 2 + 37) at level 0, apart from the root (0) and brush (1) hashes of the cell.
+const int PAINT_ROCK_DRAW = 37;
+
 // The woods lattice turned off the map axes (paintedPlacement.ts, shared with the 3D trees): world to lattice and back.
 vec2 paintWoodsTurn() {
   return vec2(cos(uPaintedStamps_woodsTurn), sin(uPaintedStamps_woodsTurn));
@@ -47,12 +51,13 @@ bool paintRoot(ivec2 cell, bool hedge, out vec2 root, out uint h) {
   return true;
 }
 
-// paintedPlacement.ts paintedWoodsKeep: the stand's density, thinned by the zone's openness (a savanna keeps scattered crowns)
-// and swung by a cluster wash into groves and glades, never an even sprinkle.
+// paintedPlacement.ts paintedWoodsKeep: the stand's density, swung by a cluster wash into groves and glades, never an even
+// sprinkle. The zone's openness is not applied again: the stand cover is already the biome's (standAt0, uClimateArt), and the
+// second thinning made savanna and steppe woods far sparser than the Satellite crowns of the same field.
 bool paintWoodsKeep(uint h, float cover, vec2 root) {
   if (cover < 0.018) return false;
   float cluster = paintWash(root / uPaintedStamps_clusterWavelength, paintSeed() + uPaintedStamps_clusterSalt);
-  return float((h >> 24) & 255u) / 255.0 <= (0.13 + 0.94 * cover) * uPaintMix.y * (1.0 + uPaintedStamps_clusterGain * cluster);
+  return float((h >> 24) & 255u) / 255.0 <= (0.13 + 0.94 * cover) * (1.0 + uPaintedStamps_clusterGain * cluster);
 }
 
 // The stamp rules of Painter::stamp / Painter::hedge given the root's occupation and stand (cover, foliage, needle).
@@ -61,6 +66,16 @@ bool paintStampAllowed(bool hedge, uint h, vec2 root, Occupation place, vec3 env
   if (hedge) return !(cls >= 7 && cls <= 10);
   if (!mHasForestField() || place.clearing || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls >= 7 && cls <= 9)) return false;
   return paintWoodsKeep(h, max(env.x, sm(-6.0, 16.0, place.woods) * 0.97), root);
+}
+
+// crowns.glsl forestCrown's root rules on a woods root (paintedPlacement.ts paintedWoodsRooted, paintedTrees3d.ts woods):
+// a stand of zero height (above the treeline, outside the forest field) roots no tree, whatever the land use says; then one
+// draw of the cell against the beach share and the rock share of the slope (from 0.9, all past 1.5 m/m), so the brushed woods
+// keep off sand and rock faces where the Satellite crowns do.
+bool paintWoodsRooted(ivec2 cell, vec2 root) {
+  if (!rectContains(uForestRect, root) || standAt0(root).height <= 0.0) return false;
+  float rock = draw(fhash(ivec3(cell, PAINT_ROCK_DRAW), paintSeed() + uPaintedStamps_woodsSalt), 0);
+  return rock >= max(beachAt(root), sm(0.9, 1.5, length(mHeightSurface(root, 0).yz)));
 }
 
 // Pass painted-cover: the pixel's occupation and stand (query 18, first) and the existence of the stamps around it that
@@ -77,7 +92,8 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
     if (k < 18 && (hedge ? !hedges : !woods)) continue;
     vec2 q = at;
     uint h = 0u;
-    if (k < 18 && !paintRoot(paintCell(at, k), hedge, q, h)) continue;
+    ivec2 cell = paintCell(at, k);
+    if (k < 18 && !paintRoot(cell, hedge, q, h)) continue;
     Occupation place = occAt(q);
     vec3 env = forestEnvironment(q);
     if (k == 18) {
@@ -89,7 +105,7 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
       float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
       hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
       woods = !uPaintModelledTrees && !open && sm(uPaintShape.w * 0.2, uPaintShape.w * 0.86, fp) < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
-    } else if (paintStampAllowed(hedge, h, q, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q)) bits |= 1u << k;
+    } else if (paintStampAllowed(hedge, h, q, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q) && (hedge || paintWoodsRooted(cell, q))) bits |= 1u << k;
   }
   return pixel;
 }
@@ -111,10 +127,15 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   bool hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
   if (open && !hedges) return;
   float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
-  float coarse = sm(gap * 0.2, gap * 0.86, fp);
+  // Winter (snow > 0; without snow every term below is the summer one): the crowns hand over to the wood wash sooner, so a
+  // snowed wood reads as broad washes rather than a speckle of white dots, and the wash lets the ground's own snow through
+  // in proportion to it, collected in drifts by a broad wash: the white lies in sheets between greener stands.
+  float coarse = sm(gap * 0.2 * (1.0 - 0.5 * snow), gap * 0.86 * (1.0 - 0.35 * snow), fp);
+  float drift = snow > 0.0 ? sm(-0.45, 0.55, paintWash(at / PAINT_SNOW_DRIFT, paintSeed() + 0x5d1fu)) : 0.0;
+  float through = snow * mix(0.58, 0.95, drift);
   // Snowed woods keep a grey wood tone between their white crowns.
-  m.albedo = prmix(m.albedo, prmix(uPaintWood, PAINT_SNOW * 0.78, 0.45 * snow), cover * (0.25 + 0.55 * coarse));
-  m.canopy = cover * coarse * 0.75;
+  m.albedo = prmix(m.albedo, prmix(uPaintWood, PAINT_SNOW * 0.78, 0.45 * snow), cover * (0.25 + 0.55 * coarse) * (1.0 - through));
+  m.canopy = cover * coarse * 0.75 * (1.0 - 0.35 * through);
   if (uPaintModelledTrees && !hedges) return;
   bool woods = !uPaintModelledTrees && !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
@@ -157,7 +178,8 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     north[slot] = root.y;
     texel[slot] = t;
     // Snow loads the crowns by the calendar's crown snow; the brush shade keeps the lit side whiter than the shaded one.
-    leaf[slot] = prmix(paintLeafColor(brush, int((h >> 21) & 3u), env.y), PAINT_SNOW, 0.75 * snow * uClimateWorld.x);
+    // The drifts load the crowns too, so the crowns and the wash between them carry the same snow.
+    leaf[slot] = prmix(paintLeafColor(brush, int((h >> 21) & 3u), env.y), PAINT_SNOW, min(0.75 * snow * uClimateWorld.x * mix(0.75, 1.3, drift), 0.95));
     bumps[slot] = radius * (0.9 + t.w) * t.w;
   }
   float detail = 1.0 - coarse;
