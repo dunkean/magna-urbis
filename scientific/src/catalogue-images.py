@@ -1,4 +1,4 @@
-"""Convert the archived November 2026 captures to 720 px WebP for the styles catalogue.
+"""One-shot: convert the 10k-town captures to 720 px webp for the styles catalogue.
 Run: python -I docs/scientific/src/catalogue-images.py"""
 import json
 from pathlib import Path
