@@ -5,8 +5,8 @@ import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
 /** Pitch past the plan angle a tilt must reach before the flat crowns leave for the standing trees. The mode is left at
  * the angle itself, where the trees layer stops drawing: a pitch hovering on the boundary does not swap back and forth. */
 export const CROWN_FREE_MARGIN = (3 * Math.PI) / 180;
-/** Restore flat crowns as soon as the standing trees begin to fade out of the picture. */
-const CROWN_FREE_OPACITY = { enter: 0.995, leave: 0.96 } as const;
+/** Keep the standing mode through a small zoom reversal. The distant trees retain their individual size fade. */
+const CROWN_FREE_OPACITY = { enter: 0.995, leave: 0.82 } as const;
 
 /** Plan angle of the billboard trees (Painted map, Parchment). An upright sprite seen from near the top view is a sliver
  * squashed by the rising relief (camera.ts riseAt, full from 0.25 rad): the billboards wait for a really tilted view,

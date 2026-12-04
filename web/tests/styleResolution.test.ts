@@ -29,8 +29,8 @@ import { regimeInk } from '../src/ui/vectorWaterRender';
 
 const fixture = new URL('./fixtures/style-resolution.json', import.meta.url);
 // The stored digests cover the styles present at the checkpoint.
-const baselineTerrainStyles = TERRAIN_STYLE_LIST.map(style => style.id).filter(style => style !== 'painted-map' && style !== 'painted-map-2');
-const baselinePresets = PRESET_IDS.filter(preset => preset !== 'painted-map' && preset !== 'painted-map-2');
+const baselineTerrainStyles = TERRAIN_STYLE_LIST.map(style => style.id).filter(style => style !== 'painted-map');
+const baselinePresets = PRESET_IDS.filter(preset => preset !== 'painted-map');
 const base = { mapStyle: 'parchment' as const };
 const targets: RenderTarget[] = ['view2d', 'view3d', 'export'];
 

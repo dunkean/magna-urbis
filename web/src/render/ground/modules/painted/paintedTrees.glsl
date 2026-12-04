@@ -102,9 +102,10 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
       // paintTrees' conditions for laying woods stamps and hedges at this pixel. Under modelled trees the woods stand in 3D,
       // the hedges (which have no 3D form) stay flat.
       bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
-      float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
+      // Only a root needs forest ground. Sample crowns over nearby open pixels as well.
+      bool nearStand = pixel.y >= -1.2 * uPaintShape.w || pixel.x <= 1.2 * uPaintShape.w;
       hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
-      woods = !uPaintModelledTrees && !open && sm(uPaintShape.w * 0.2, uPaintShape.w * 0.86, fp) < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
+      woods = !uPaintModelledTrees && nearStand && fp < uPaintShape.w * 0.86 && (!open || pixel.z > 0.012 || pixel.y >= -1.2 * uPaintShape.w);
     } else if (paintStampAllowed(hedge, h, q, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q) && (hedge || paintWoodsRooted(cell, q))) bits |= 1u << k;
   }
   return pixel;
@@ -125,7 +126,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
   float gap = uPaintShape.w;
   bool hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
-  if (open && !hedges) return;
+  if (open && bits == 0u) return;
   float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
   // Winter (snow > 0; without snow every term below is the summer one): the crowns hand over to the wood wash sooner, so a
   // snowed wood reads as broad washes rather than a speckle of white dots, and the wash lets the ground's own snow through
@@ -135,9 +136,8 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   float through = snow * mix(0.58, 0.95, drift);
   // Snowed woods keep a grey wood tone between their white crowns.
   m.albedo = prmix(m.albedo, prmix(uPaintWood, PAINT_SNOW * 0.78, 0.45 * snow), cover * (0.25 + 0.55 * coarse) * (1.0 - through));
-  m.canopy = cover * coarse * 0.75 * (1.0 - 0.35 * through);
   if (uPaintModelledTrees && !hedges) return;
-  bool woods = !uPaintModelledTrees && !open && coarse < 1.0 && !(cover < 0.012 && pixel.x > 0.0);
+  bool woods = !uPaintModelledTrees && coarse < 1.0;
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
   float north[6];
   vec4 texel[6];

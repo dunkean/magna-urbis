@@ -82,6 +82,8 @@ interface LiveCompositorOptions {
   relief(): WorldRelief | undefined;
   /** Side of the map in metres (0: no map), for the tiles of the map drape. */
   mapSize(): number;
+  overlaysUnderCanopy?(frame: LiveFrame): boolean;
+  eraseOverlayCanopy?(frame: LiveFrame): void;
   /** The page is still making the picture at rest of the view (an exact paint in steps, a layer it waits for): the
    * work of the layers that only prepare a tilt (LiveLayer.tiltOnly) waits for it in a top-view frame. */
   restPending(): boolean;
@@ -716,7 +718,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     const local: GroupBounds = live ? [0, 0, right - left, top - bottom] : bounds;
     // Nothing samples the unused part of a live scratch target. A whole-attachment clear lets D3D clear metadata instead of drawing a scissored quad.
     const clippedClear = !live && (local[0] !== 0 || local[1] !== 0 || local[2] !== g.width || local[3] !== g.height);
-    const multiplyGroup = live && !!layer.multiplyGroup?.();
+    const crownMask = layer.name === 'overlay' && shown.ground && !!options.overlaysUnderCanopy?.(frame);
+    const multiplyGroup = live && !crownMask && !!layer.multiplyGroup?.();
     frame.target = fbo;
     try {
       const clearing = opProbe?.group('group clear');
@@ -735,6 +738,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (clearing) opProbe!.endGroup();
       frame.freshGroup = !clippedClear;
       layer.draw(frame, multiplyGroup);
+      if (crownMask) options.eraseOverlayCanopy?.(frame);
     } finally {
       frame.freshGroup = false;
       if (live) setLiveTargetOrigin(gl);
@@ -767,7 +771,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
 
   // Water's clips use the scene stencil, and its paints are all source-over.
-  const needsGroup = (frame: LiveFrame, layer: LiveLayer, opacity: number): boolean => opacity < 1 || (layer.requiresIsolation?.(frame) ?? layer.name !== 'water');
+  const needsGroup = (frame: LiveFrame, layer: LiveLayer, opacity: number): boolean => opacity < 1 || (layer.name === 'overlay' && shown.ground && !!options.overlaysUnderCanopy?.(frame)) || (layer.requiresIsolation?.(frame) ?? layer.name !== 'water');
 
   /** Layers whose crop uses the wide group (the WIDE_ENTER / WIDE_LEAVE band). */
   const wideLayers = new Set<LiveLayerName>();

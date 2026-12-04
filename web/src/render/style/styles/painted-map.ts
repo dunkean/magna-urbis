@@ -97,7 +97,7 @@ const paint = {
 export const ground = {
   definition: { id: 'painted-map', label: label[0], palette, traits: { ...V2_TRAITS, contours: false, waterAlwaysDrawn: false }, water },
   variantLabel: label,
-  paintedMap: paint,
+  paintedMap: { ...paint, crownAtlas: 'inked' },
   cityPalette: 'painted-map',
   buildingInk: { buildingEdge: shade('#503b2c') },
   roadInk: { road: palette.roadFill, roadEdge: palette.roadEdge, track: palette.trackFill },
@@ -106,13 +106,4 @@ export const ground = {
   suppressPhysicalLanduse: true,
   suppressTownFills: true,
   suppressLotEnclosures: true,
-} as const satisfies GroundSpec;
-
-const inkedLabel = ['Painted map 2', 'Carte peinte 2'] as const;
-export const inkedPreset = { ...preset, label: inkedLabel, variants: ['painted-map-2'] } as const satisfies PresetSpec;
-export const inkedGround = {
-  ...ground,
-  definition: { ...ground.definition, id: 'painted-map-2', label: inkedLabel[0] },
-  variantLabel: inkedLabel,
-  paintedMap: { ...paint, crownAtlas: 'inked' },
 } as const satisfies GroundSpec;

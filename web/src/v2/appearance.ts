@@ -49,6 +49,16 @@ export function validateAppearance(value: unknown, nested = false): asserts valu
     if (typeof value.base.name !== 'string' || !value.base.name.trim() || value.base.name.length > 80) throw new Error('appearance.base.name: expected a style name.');
     validateAppearance(value.base.appearance, true);
   }
+  // Existing projects and saved styles keep the inked recipe under its current name.
+  if (value.terrainStyle === 'painted-map-2') value.terrainStyle = 'painted-map';
+  if (record(value.composition)) {
+    if (value.composition.preset === 'painted-map-2') value.composition.preset = 'painted-map';
+    const ground = value.composition.ground;
+    if (record(ground)) {
+      if (ground.look === 'painted-map-2') ground.look = 'painted-map';
+      if (ground.variant === 'painted-map-2') ground.variant = 'painted-map';
+    }
+  }
   if (value.composition !== undefined) validateComposition(value.composition);
   if (!isMapStyle(value.style as string)) throw new Error('appearance.style: unknown map palette.');
   if (value.terrainStyle !== undefined && (typeof value.terrainStyle !== 'string' || !isTerrainStyle(value.terrainStyle))) throw new Error('appearance.terrainStyle: unknown terrain style.');

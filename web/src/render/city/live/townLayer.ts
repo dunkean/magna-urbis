@@ -246,7 +246,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       urban = vis.city !== false && vis.landuse !== false && landuse.urban !== 'off' ? { look: landuse.urban, opacity: landuse.opacity } : undefined,
       layers = towns.layers(appearance, vis),
       survey = appearance.composition.recipe.ground.look === 'cadastre',
-      canopyClearance = !!appearance.composition.vegetation.procedural && city.palette !== 'painted-map';
+      canopyClearance = !!appearance.composition.vegetation.procedural;
     // Flat satellite towns fade into a mipmapped roofscape as individual roofs become subpixel.
     const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
     const roadPalette = roads.look === 'ink' || roads.look === 'wash' ? seasonalPalette(climatePalette(appearance.palette.mapStyle, towns.biome())) : undefined;
@@ -261,7 +261,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       farTown,
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
       trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
-      treeArt: appearance.ground.style === 'painted-map-2' ? 'inked' : 'painted',
+      treeArt: appearance.ground.style === 'painted-map' ? 'inked' : 'painted',
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
       shadows: houseShadowMode(appearance),
       base: {

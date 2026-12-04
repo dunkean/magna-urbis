@@ -1,5 +1,7 @@
 ## Alpha 0.3.11
 
+- Painted Map uses the inked artwork throughout. Tree crowns overhang roads instead of being clipped at their edges.
+- Painted Satellite keeps overhead tiles consistent from edge to edge. Low orbits retain upright trees and keep the terrain and map ink steady while panning and reversing zoom, including in winter.
 - Low orbits draw foreground trees first and keep them dense as the camera descends. Woodland follows road edges smoothly in Satellite.
 - Mediterranean Satellite woods show umbrella pines. Painted map town trees follow the displayed climate in both views, and Parchment crowns stay sharper in close views.
 - Warm zooms and turns reuse sharp ground and map ink. A town awaiting an updated plan leaves regional tiles free to refine.

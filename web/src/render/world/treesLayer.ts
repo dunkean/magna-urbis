@@ -416,8 +416,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const reach = source?.painted ? 2 * VEGETATION_BILLBOARD_SCALE.max * slot.top : 1.5 * slot.radius + slot.top * rise;
     slot.inView = volume.sees(x, y, z, rootRadius + reach);
     slot.located = viewRevision;
-    slot.fullSize = slot.shortest * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels >= TREE_FULL_PIXELS * Math.max(0.5, volume.depth(x, y, z) + rootRadius);
-    slot.fullRange = Math.min(farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, tx, ty), farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, gx, gy)) <= limits.near ** 2;
+    // A stand that has already replaced the flat crowns holds its ownership across a small size or range reversal.
+    // The full-block draw uses those same flags, so holding coverage keeps the upright trees opaque at the boundary.
+    const retain = crownsAway && slot.drawn === tick;
+    const pixels = (slot.shortest * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels) / Math.max(0.5, volume.depth(x, y, z) + rootRadius);
+    slot.fullSize = pixels >= TREE_FULL_PIXELS * (retain && slot.fullSize ? 0.8 : 1);
+    const fullReach = limits.near + (retain && slot.fullRange ? 0.22 * (limits.far - limits.near) : 0);
+    slot.fullRange = Math.min(farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, tx, ty), farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, gx, gy)) <= fullReach ** 2;
   }
 
   const upload = (key: number, block: TreeBlock, signature: string, frame: LiveFrame): boolean => {

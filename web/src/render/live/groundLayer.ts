@@ -118,6 +118,19 @@ void main() {
   outColor = vec4(0.0, 0.0, 0.0, texture(uTiles, vec3(uv, float(uLayer))).a);
 }`;
 
+const OVERLAY_CANOPY_FS = `#version 300 es
+precision highp float;
+uniform highp sampler2DArray uTiles;
+in vec3 vUv;
+in float vAlpha;
+out vec4 outColor;
+void main() {
+  float side = float(textureSize(uTiles, 0).x);
+  vec2 uv = (vUv.xy * (side - ${MATERIAL_TILE_GUTTER * 2}.0) + ${MATERIAL_TILE_GUTTER}.0) / side;
+  float opacity = vAlpha > 1.0 ? vAlpha - 2.0 : vAlpha;
+  outColor = vec4(0.0, 0.0, 0.0, opacity * texture(uTiles, vec3(uv, vUv.z)).a);
+}`;
+
 interface Tile {
   tier: number;
   ix: number;
@@ -158,6 +171,7 @@ interface GlState {
   vao: WebGLVertexArrayObject;
   instances: WebGLBuffer;
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
+  overlayMask?: Pick<GlState, 'program' | 'uSize' | 'uOrigin' | 'uScale' | 'uTiles'>;
   canopyMask?: { program: WebGLProgram; box: WebGLUniformLocation | null; uv: WebGLUniformLocation | null; layer: WebGLUniformLocation | null };
 }
 
@@ -193,7 +207,7 @@ function compile(gl: WebGL2RenderingContext, name: string, vs: string, fs: strin
 export function createLiveGroundLayer(
   gl: WebGL2RenderingContext,
   options: LiveGroundOptions,
-): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; yieldTopView(requiredBytes?: number): void; work(budgetMs: number, frame: LiveFrame | undefined, directIdle?: boolean): boolean } {
+): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; overlaysUnderCanopy(frame: LiveFrame): boolean; eraseOverlayCanopy(frame: LiveFrame): void; yieldTopView(requiredBytes?: number): void; work(budgetMs: number, frame: LiveFrame | undefined, directIdle?: boolean): boolean } {
   let state: GlState | undefined;
   // Prewarm warm-ups held back by a running generation resume when it ends.
   const stopIdleWatch = onGenerationIdle(() => options.invalidate());
@@ -293,7 +307,8 @@ export function createLiveGroundLayer(
   let resolver: ReturnType<typeof createMaterialLightResolver> | undefined;
   let resolveFailed = false;
   let resolveRefused: { used: number; limit: number } | undefined;
-  let resolveEnabled = false;
+  let resolveKey: string | undefined;
+  let overlayCanopy = false, overlayMaskFailed = false, topDraws = 0;
   let paperCss = '',
     paper: [number, number, number] = [1, 1, 1];
   const opaqueItems = new Float32Array(MAX_ITEMS * FLOATS);
@@ -350,8 +365,7 @@ export function createLiveGroundLayer(
   /** The tilted frame being selected leaves flat crowns to the modelled trees where they cover a tile (crownMode.ts holds
    * this across a band of pitch and tree opacity); `coverage` answers where, `coveredTiles` caches it per tile for one
    * coverage revision. `bareFootprint`: metres per pixel from which both modes bake the same ground. */
-  let requestedBare = false,
-    coverage: CoverageQuery | undefined,
+  let coverage: CoverageQuery | undefined,
     coverageRevision = -1,
     bareFootprint = 0;
   const coveredTiles = new Map<number, boolean>();
@@ -466,7 +480,7 @@ export function createLiveGroundLayer(
    * `viewPageBytes`. */
   function viewPages(frame: LiveFrame): number {
     const ceiling = Math.floor(viewPageBytes(gpuContext(gl).renderer()) / ((pages.pageBytes * 4) / 3));
-    if (frame.camera.tilted) return Math.min(ceiling, PAGE_CAP.tilted * (requestedBare ? 2 : 1));
+    if (frame.camera.tilted) return Math.min(ceiling, PAGE_CAP.tilted * (coverage ? 2 : 1));
     const columns = Math.ceil((2 * frame.width) / TILE) + 2,
       rows = Math.ceil((2 * frame.height) / TILE) + 2,
       tiles = columns * rows;
@@ -474,8 +488,10 @@ export function createLiveGroundLayer(
   }
   const drawable = (tile: Tile): boolean => pages.admits(tile.slot, residentLimit()) && (wideCover || !isWideSlot(tile.slot));
 
-  const exactTile = (tile: Tile) => tile.generation === generation && drawable(tile);
-  const recentTile = (tile: Tile) => tile.shown !== undefined && tile.shown >= stamp - 1 && drawable(tile);
+  // Once a new look's root is installed, tiles of the previous look must no longer tint the edges of the frame.
+  const pictureTile = (tile: Tile): boolean => tile.look === tiles.get(0)?.look && drawable(tile);
+  const exactTile = (tile: Tile) => tile.generation === generation && pictureTile(tile);
+  const recentTile = (tile: Tile) => tile.shown !== undefined && tile.shown >= stamp - 1 && pictureTile(tile);
   const tileWindow: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
 
   function noteCoverQuality(frame: LiveFrame): void {
@@ -621,6 +637,7 @@ export function createLiveGroundLayer(
     if (state && !gl.isContextLost()) {
       gl.deleteProgram(state.program);
       if (state.canopyMask) gl.deleteProgram(state.canopyMask.program);
+      if (state.overlayMask) gl.deleteProgram(state.overlayMask.program);
       gl.deleteVertexArray(state.vao);
       gl.deleteBuffer(state.instances);
     }
@@ -1261,6 +1278,7 @@ export function createLiveGroundLayer(
   function publishRoot(renderer: MaterialGroundTiles, geometry: ReturnType<typeof groundGeometry>, slot: number): void {
     rootGeometry = geometry;
     root.promote(root.request(seenRevision, generation), { ...renderer.lighting() });
+    overlayCanopy = renderer.groundBake()?.context.recipe.kind === 'paintedMap';
     miniature.start(pages.textures[0]!, slot, ROOT_SIDE, seenRevision);
   }
 
@@ -1380,6 +1398,46 @@ export function createLiveGroundLayer(
     }
   }
 
+  const overlaysUnderCanopy = (frame: LiveFrame): boolean => overlayCanopy && !!state?.overlayMask && !frame.camera.tilted && topDraws > 0;
+  /** Reread the displayed plane's crown alpha on the isolated vector layer, using the exact same tile list. */
+  function eraseOverlayCanopy(frame: LiveFrame): void {
+    const s = state, mask = s?.overlayMask;
+    if (!s || !mask || !overlaysUnderCanopy(frame)) return;
+    gl.useProgram(mask.program);
+    topViewUniforms(mask, frame);
+    gl.uniform1i(mask.uTiles, 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(s.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, s.instances);
+    for (let d = 0; d < topDraws; d++) {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, pages.textures[ranges[d * 3]]!);
+      drawTopBatch(d);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  function topViewUniforms(s: Pick<GlState, 'uSize' | 'uOrigin' | 'uScale'>, frame: LiveFrame): void {
+    const [sx, sy, tx, ty] = frame.worldToPixel;
+    const originX = -tx / sx, originY = -ty / sy;
+    const nearX = Math.fround(originX), nearY = Math.fround(originY);
+    gl.uniform2f(s.uSize, frame.width, frame.height);
+    gl.uniform4f(s.uOrigin, nearX, nearY, originX - nearX, originY - nearY);
+    gl.uniform2f(s.uScale, sx, sy);
+  }
+
+  function drawTopBatch(batch: number): void {
+    const byte = ranges[batch * 3 + 1] * FLOATS * 4;
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, FLOATS * 4, byte);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, byte + 16);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, byte + 32);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ranges[batch * 3 + 2]);
+  }
+
   /** Destination-out with the same canopy coverage that the ground material renders.
    * Each rectangle reads a resident tile or its ancestor, with no transfer or readback. */
   function eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void {
@@ -1480,7 +1538,7 @@ export function createLiveGroundLayer(
   /** The nearest baked ancestor's sub-rectangle for tile (tier, ix, iy) as an opaque item; false if none. */
   function pushAncestor(tier: number, ix: number, iy: number, x0: number, y0: number, x1: number, y1: number, minTier = 0): boolean {
     if (!tier) return false;
-    const tile = findTile(tiles, tier, ix, iy, tier - 1, tileWindow, drawable, minTier, tier - 1);
+    const tile = findTile(tiles, tier, ix, iy, tier - 1, tileWindow, pictureTile, minTier, tier - 1);
     if (!tile) return false;
     markDrawn(tile);
     if (!tile.tier) stats.rootItems++;
@@ -1508,7 +1566,8 @@ export function createLiveGroundLayer(
   function addItem(x0: number, y0: number, x1: number, y1: number, u0: number, v0: number, u1: number, v1: number, tile: Tile, alpha = 1): void {
     drawnTopTiles.add(tile);
     // Both texture layouts use the same local layer. Keep its lighting choice with the instance and its opacity.
-    const colorOffset = resolveEnabled && tile.resolved?.page && tile.resolved.page === pages.lit[Math.floor(tile.slot / LAYERS)] ? 2 : 0;
+    const cached = tile.resolved;
+    const colorOffset = cached && cached.key === resolveKey && cached.generation === tile.generation && cached.page === pages.lit[Math.floor(tile.slot / LAYERS)] ? 2 : 0;
     if (alpha < 1 && fadeCount < MAX_ITEMS) pushItem(fadeItems, fadeCount++, x0, y0, x1, y1, u0, v0, u1, v1, tile.slot, alpha + colorOffset);
     else if (opaqueCount < MAX_ITEMS) pushItem(opaqueItems, opaqueCount++, x0, y0, x1, y1, u0, v0, u1, v1, tile.slot, 1 + colorOffset);
     else itemsOverflowed = true;
@@ -1533,7 +1592,7 @@ export function createLiveGroundLayer(
         qy1 = c >> 1 ? y1 : ym;
       const tile = tiles.get(tileKey(tier + 1, cx, cy));
       if (!(tile && recentTile(tile)) && pushFiner(tier + 1, cx, cy, qx0, qy0, qx1, qy1)) continue;
-      if (tile && drawable(tile)) {
+      if (tile && pictureTile(tile)) {
         markDrawn(tile);
         addItem(qx0, qy0, qx1, qy1, 0, 0, 1, 1, tile);
       } else pushAncestor(tier + 1, cx, cy, qx0, qy0, qx1, qy1);
@@ -1542,7 +1601,7 @@ export function createLiveGroundLayer(
   }
 
   /** The items of view tile (k, ix, iy): its own tile, else finer resident tiles (pushFiner), else its ancestor. */
-  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean, moving: boolean): void {
+  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean, zoomingOut: boolean): void {
     // Edges in world metres, from the same expression for both neighbours: no gap, no overlap.
     const wx0 = ix * ts,
       wx1 = (ix + 1) * ts,
@@ -1550,20 +1609,12 @@ export function createLiveGroundLayer(
       wy1 = (iy + 1) * ts;
     const key = tileKey(k, ix, iy),
       tile = tiles.get(key);
-    if (!tile || !drawable(tile)) {
-      const alternate = bare.get(key);
-      if (alternate && exactTile(alternate) && !coveredFiner(k, ix, iy, FINER_STAND_IN_TIERS)) {
-        // The sharp material from the last tilt can cover this square while its flat crowns are restored.
-        markDrawn(alternate);
-        addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, alternate);
-        return;
-      }
+    if (!tile || !pictureTile(tile)) {
       diagnostics?.ancestor(key, now);
       if (!pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
       return;
     }
-    // Keep detail already drawn through a moving zoom-out. The exact coarser tile fills any branch it cannot cover.
-    if (moving && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) return;
+    if (zoomingOut && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) return;
     markDrawn(tile);
     // Blend in new material only. On a tier change a resident tile is already ready to draw; blending it over an
     // unrelated ancestor would visibly drop detail even though the cache can cover the frame.
@@ -1578,7 +1629,7 @@ export function createLiveGroundLayer(
    * several tiers over a large view), the outer squares show their nearest resident ancestor until their tile is
    * baked: drawn all or nothing, one overflow sent every view tile to its ancestor, the root after a fast zoom-out,
    * while the tiles of the tier just left were resident. */
-  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean, moving: boolean): void {
+  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean, zoomingOut: boolean): void {
     const n = 2 ** k,
       ts = gridSize / n;
     drawnTopTiles.clear();
@@ -1599,7 +1650,7 @@ export function createLiveGroundLayer(
       for (let iy = Math.max(y0, my - ring); iy <= Math.min(y1, my + ring); iy++) {
         // The top and bottom rows of the ring are whole; the rows between have its two end tiles.
         const step = Math.abs(iy - my) === ring ? 1 : 2 * ring;
-        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade, moving);
+        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade, zoomingOut);
       }
   }
 
@@ -1611,7 +1662,6 @@ export function createLiveGroundLayer(
     revision: () => tileRevision,
     begin(): void {
       wanted.clear();
-      requestedBare = false;
       drawnDrapeTiles.clear();
       heldDrapeTiles.clear();
     },
@@ -1623,7 +1673,6 @@ export function createLiveGroundLayer(
         iy = sy >> shift;
       const crownFree = bareTile(tier, squareTier, sx, sy),
         ahead = !crownFree && bareSoon(tier, squareTier, sx, sy);
-      requestedBare ||= crownFree || ahead;
       wanted.add(tier, ix, iy, priority, Number(crownFree));
       // The other variant of the square, after every tile the frame shows (AHEAD_PRIORITY) and held resident: the crowned
       // fallback stays for the moment the trees leave, and the crown-free tile is ready the moment they stand whole.
@@ -1633,8 +1682,8 @@ export function createLiveGroundLayer(
       // Under drawn trees the crown-free tile of this tier or finer; until it is baked, and wherever the trees are not
       // drawn, the crowned tile, finer first, then its nearest ancestor (a crown-free ancestor could leave bare a block
       // the trees do not cover yet).
-      let tile = crownFree ? selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTile, drawable, tier) : undefined;
-      tile ??= selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, drawable);
+      let tile = crownFree ? selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTile, exactTile, Math.max(1, tier - 1)) : undefined;
+      tile ??= selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       if (!crownFree && (!tile || tile.tier < tier)) {
         // Changing tree coverage must not discard the sharp terrain underneath.
         tile = findTile(bare, squareTier, sx, sy, tier, out, exactTile, tier) ?? tile;
@@ -1778,6 +1827,22 @@ export function createLiveGroundLayer(
     }
     if (!s) return false;
     if (size !== gridSize) resetTiles(size);
+    if (!s.overlayMask && !overlayMaskFailed && renderer?.groundBake()?.context.recipe.kind === 'paintedMap') {
+      try {
+        const program = compile(gl, 'overlay canopy', GROUND_VS, OVERLAY_CANOPY_FS);
+        s.overlayMask = {
+          program,
+          uSize: gl.getUniformLocation(program, 'uSize'),
+          uOrigin: gl.getUniformLocation(program, 'uOrigin'),
+          uScale: gl.getUniformLocation(program, 'uScale'),
+          uTiles: gl.getUniformLocation(program, 'uTiles'),
+        };
+        options.invalidate();
+      } catch (error) {
+        overlayMaskFailed = true;
+        console.warn(error);
+      }
+    }
     if (!s.canopyMask && !canopyFailed && options.townCanopy?.()) {
       try {
         const program = compile(gl, 'canopy mask', CANOPY_MASK_VS, CANOPY_MASK_FS);
@@ -1917,6 +1982,8 @@ export function createLiveGroundLayer(
     name: 'ground',
     covers,
     eraseTownCanopy,
+    overlaysUnderCanopy,
+    eraseOverlayCanopy,
     yieldTopView,
     materialLight,
     tilts: true,
@@ -1926,6 +1993,7 @@ export function createLiveGroundLayer(
     },
 
     draw(frame: LiveFrame): void {
+      topDraws = 0;
       const s = state;
       if (!s) return;
       const started = performance.now();
@@ -1945,7 +2013,7 @@ export function createLiveGroundLayer(
       if (frame.camera.tilted) {
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
-        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting);
+        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy);
         for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;
@@ -1970,7 +2038,7 @@ export function createLiveGroundLayer(
         ty = frame.worldToPixel[3];
       const wanted = viewTier(frame);
       const live = frame.exportBackground === undefined;
-      resolveEnabled = live && !!lighting && lighting.mode !== 'unlit';
+      resolveKey = live && lighting && lighting.mode !== 'unlit' ? materialLightKey(lighting, frame.quality) : undefined;
       if (live) heldTier = wanted;
       const minX = -tx / sx,
         minY = -ty / sy,
@@ -1978,9 +2046,10 @@ export function createLiveGroundLayer(
         maxY = (frame.height - ty) / sy;
       // The view's tiles, each from its own tile, finer stand-ins or its ancestor, within one list of items. More view
       // tiles than the list holds (a huge export): drawn again at coarser tiers, so the view is always covered whole.
+      const zoomingOut = live && !!frame.moving && frame.view.scale < restScale;
       let k = wanted;
       for (;;) {
-        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live, live && frame.moving);
+        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live, zoomingOut);
         if (!itemsOverflowed || k === 0) break;
         k--;
       }
@@ -2012,17 +2081,12 @@ export function createLiveGroundLayer(
           }
         }
       }
+      topDraws = draws;
       if (draws) {
         const first = firstTopDraw ? performance.now() : 0;
         gl.useProgram(s.program);
         if (lighting) s.lightUniforms?.(lighting, frame.quality);
-        gl.uniform2f(s.uSize, frame.width, frame.height);
-        const originX = -tx / sx,
-          originY = -ty / sy,
-          nearX = Math.fround(originX),
-          nearY = Math.fround(originY);
-        gl.uniform4f(s.uOrigin, nearX, nearY, originX - nearX, originY - nearY);
-        gl.uniform2f(s.uScale, sx, sy);
+        topViewUniforms(s, frame);
         gl.uniform1i(s.uTiles, 0);
         gl.uniform1i(s.uLitTiles, 1);
         gl.bindVertexArray(s.vao);
@@ -2036,17 +2100,13 @@ export function createLiveGroundLayer(
           sentCount = used;
         }
         for (let d = 0; d < draws; d++) {
-          const first = ranges[d * 3 + 1],
-            page = ranges[d * 3],
+          const page = ranges[d * 3],
             source = pages.textures[page]!;
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, source);
           gl.activeTexture(gl.TEXTURE0 + 1);
-          gl.bindTexture(gl.TEXTURE_2D_ARRAY, (resolveEnabled && pages.lit[page]) || source);
-          gl.vertexAttribPointer(0, 4, gl.FLOAT, false, FLOATS * 4, first * FLOATS * 4);
-          gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, first * FLOATS * 4 + 16);
-          gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, first * FLOATS * 4 + 32);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ranges[d * 3 + 2]);
+          gl.bindTexture(gl.TEXTURE_2D_ARRAY, (resolveKey && pages.lit[page]) || source);
+          drawTopBatch(d);
         }
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
         gl.activeTexture(gl.TEXTURE0);
@@ -2108,7 +2168,9 @@ export function createLiveGroundLayer(
       heldDrapeTiles.clear();
       drawnTopTiles.clear();
       resolver = undefined;
-      resolveFailed = resolveEnabled = false;
+      resolveFailed = overlayMaskFailed = false;
+      resolveKey = undefined;
+      topDraws = 0;
       resolveRefused = undefined;
       lastMaterialLight = undefined;
       root.reset();

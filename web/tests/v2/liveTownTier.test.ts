@@ -501,7 +501,8 @@ describe('crown mode of the tilted drapes', () => {
     expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.98, false)).toBe(false);
     expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.98, true)).toBe(true);
     expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 1, false)).toBe(true);
-    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.95, true)).toBe(false);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.95, true)).toBe(true);
+    expect(crownFreeWanted(TREE_PLAN_ANGLE + 4 * degree, 0.8, true)).toBe(false);
     expect(crownFreeWanted(TREE_PLAN_ANGLE, 1, true)).toBe(false);
   });
 });

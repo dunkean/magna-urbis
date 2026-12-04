@@ -220,6 +220,24 @@ describe('tile pyramid of the map drape', () => {
     expect(out.layer).toBe(again);
   });
 
+  it('holds a yard coverage repaint during a gesture while preparing the newly visible road tiles', () => {
+    const p = new TilePyramid(1), out = tile();
+    p.reset(8);
+    bakeAll(p, 0);
+    const yard = p.spare(3, 1, 1);
+    p.baked(3, 1, 1, yard, 2);
+    p.updateCoverage(() => 0);
+    p.deferCoverage(true);
+    p.begin();
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(out.layer).toBe(yard);
+    p.resolve(3, 2, 1, 3, 10, out);
+    expect(bakeAll(p, 8)).toEqual(['1/0/0', '3/2/1']);
+    p.deferCoverage(false);
+    expect(p.next(8)).toBe(true);
+    expect([p.tier, p.ix, p.iy]).toEqual([3, 1, 1]);
+  });
+
   it('U4 bakes the parents of a settled view into free layers only, and gives them up first', () => {
     const p = new TilePyramid(2),
       out = tile();

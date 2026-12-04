@@ -235,6 +235,8 @@ export class ComposedView {
       refineAtRest: () => this.presentation.refineAtRest,
       relief: () => this.relief(),
       mapSize: () => map.world?.mapSize ?? 0,
+      overlaysUnderCanopy: frame => this.groundLayer?.overlaysUnderCanopy(frame) ?? false,
+      eraseOverlayCanopy: frame => this.groundLayer?.eraseOverlayCanopy(frame),
       restPending: () => this.motion.restOwed || this.rest === 'due' || !!this.awaited,
       visiblePending: () => !!map.request && !map.request.has('visible-complete'),
       backgroundWork: () => !handheldDevice(),

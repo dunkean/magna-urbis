@@ -264,7 +264,7 @@ export class DrapedGround {
 
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -314,6 +314,7 @@ export class DrapedGround {
     gl.uniform1i(u.uTiles, 0);
     gl.uniform1i(u.uHeights, 1);
     gl.uniform1i(u.uDrape, 2);
+    gl.uniform1i(u.uCanopyOverDrape, Number(canopyOverDrape));
     gl.uniform1i(u.uShape, SHAPE_UNIT);
     gl.uniform1i(u.uShapeIndex, SHAPE_UNIT + 1);
     gl.uniform1i(u.uShapeSide, this.shape.side);

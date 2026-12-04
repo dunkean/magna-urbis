@@ -25,7 +25,7 @@ import { ground as fantasyColorGround } from './styles/fantasy-color';
 import { ground as copernicusGround } from './styles/copernicus';
 import { preset as satellitePreset } from './styles/satellite';
 import { preset as satellite2Preset } from './styles/satellite-2';
-import { ground as paintedMapGround, inkedGround as paintedMap2Ground, inkedPreset as paintedMap2Preset, preset as paintedMapPreset } from './styles/painted-map';
+import { ground as paintedMapGround, preset as paintedMapPreset } from './styles/painted-map';
 import { preset as illustrationPreset } from './styles/illustration';
 
 // These orders are also used by the existing style selectors.
@@ -36,8 +36,6 @@ const presets = {
   topographic: topographicPreset,
   satellite: satellitePreset,
   'satellite-2': satellite2Preset,
-  // Painted map 2 (the inked brushes) first: the owner's and the users' preferred painted look. Both ids stay valid.
-  'painted-map-2': paintedMap2Preset,
   'painted-map': paintedMapPreset,
   parchment: parchmentPreset,
   illustration: illustrationPreset,
@@ -74,7 +72,6 @@ export const GROUND_STYLES: Readonly<Record<TerrainStyle, GroundSpec>> = {
   'render-v2-snow': renderV2SnowGround,
   'parchment-render': parchmentRenderGround,
   'painted-map': paintedMapGround,
-  'painted-map-2': paintedMap2Ground,
   'fantasy-ink': fantasyInkGround,
   'fantasy-color': fantasyColorGround,
   copernicus: copernicusGround,

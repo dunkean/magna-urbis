@@ -1,3 +1,4 @@
+import { MATERIAL_TILE_GUTTER } from '../live/contract';
 import { MATERIAL_LIGHT_GLSL } from '../live/materialLight';
 /**
  * GLSL of the terrain of the world view (contract.ts), linked by terrainMesh.ts.
@@ -105,6 +106,7 @@ export const TERRAIN_FS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
 uniform sampler2DArray uTiles;
 uniform sampler2DArray uDrape;
+uniform bool uCanopyOverDrape;
 // Distance of the haze (m) and its strength.
 uniform vec2 uAir;
 uniform vec3 uHaze;
@@ -154,6 +156,11 @@ void main() {
     vec4 drape;
     if (excess == 0.0) drape = textureLod(uDrape, vec3(drapeUv, vDrapeUv.z), 0.0);
     else drape = 0.25 * (textureLod(uDrape, vec3(drapeUv - 0.375 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv - 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.375 * drapeSpread, vDrapeUv.z), 0.0));
+    if (uCanopyOverDrape) {
+      float side = float(textureSize(uTiles, 0).x);
+      vec2 crownUv = (vUv.xy * (side - ${2 * MATERIAL_TILE_GUTTER}.) + ${MATERIAL_TILE_GUTTER}.) / side;
+      drape *= 1.0 - textureLod(uTiles, vec3(crownUv, vUv.z), 0.0).a;
+    }
     rgb = drape.rgb + rgb * (1.0 - drape.a);
   }
   if (uCave.x > 0.0) {

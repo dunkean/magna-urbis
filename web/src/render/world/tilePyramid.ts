@@ -366,7 +366,17 @@ export class TilePyramid {
     this.wanted.clear();
     this.hasMissingRequests = false;
   }
-  private readonly current = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty && tile.coverage === tile.wantedCoverage;
+  private coverageDeferred = false;
+
+  /** Camera-only changes wait for the end of a gesture. A new tile or real content edit is still baked immediately. */
+  deferCoverage(defer: boolean): void {
+    if (this.coverageDeferred === defer) return;
+    this.coverageDeferred = defer;
+    this.rescan();
+  }
+
+  private readonly painted = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty;
+  private readonly current = (tile: Tile): boolean => this.painted(tile) && (this.coverageDeferred || tile.coverage === tile.wantedCoverage);
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
   private readonly drawable = (tile: Tile): boolean => (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
 
@@ -375,7 +385,7 @@ export class TilePyramid {
     return !!this.pick(squareTier, sx, sy, tier, out);
   }
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): Tile | undefined {
-    const tile = selectTile(this.tiles, squareTier, sx, sy, tier, out, this.current, this.recentlyShown, this.drawable);
+    const tile = selectTile(this.tiles, squareTier, sx, sy, tier, out, this.painted, this.recentlyShown, this.drawable);
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;

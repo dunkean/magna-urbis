@@ -215,7 +215,9 @@ export class MapDrape {
   }
 
   private sources: readonly DrapeSource[] = [];
+  private coverageDeferred = false;
   private refreshCoverage(): void {
+    if (this.coverageDeferred) return;
     const sources = this.sources,
       pyramid = this.pyramid;
     let coverageChanged = false,
@@ -447,6 +449,8 @@ export class MapDrape {
     if (gl.isContextLost()) return false;
     if (!frame) return false;
     const tilted = frame.camera.tilted;
+    this.coverageDeferred = tilted && !!frame.moving;
+    pyramid.deferCoverage(this.coverageDeferred);
     if (!tilted && frame.moving) return false;
     if (this.wasTilted && !tilted) {
       pyramid.begin();

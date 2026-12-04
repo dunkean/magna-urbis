@@ -390,6 +390,8 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     tilts: true,
     covers: tilted => (tilted ? baked.covers(true) : !!current()?.flat || drawable() || standIn() || baked.covers(false)),
     eraseTownCanopy: (viewport, town, width, height) => baked.eraseTownCanopy(viewport, town, width, height),
+    overlaysUnderCanopy: frame => !directFrame(frame) && baked.overlaysUnderCanopy(frame),
+    eraseOverlayCanopy: frame => baked.eraseOverlayCanopy(frame),
     yieldTopView: baked.yieldTopView,
     materialLight: () => baked.materialLight?.(),
 
