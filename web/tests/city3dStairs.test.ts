@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { city3dStairs, stairPieces, stairRiser, STAIR_FLIGHT_RISERS, STAIR_LANDING_M, STAIR_RISER_M, STAIR_TOLERANCE_M, type StairPiece } from '../src/render/city3dStairs';
+import { city3dStairs, stairColors, stairPieces, stairRiser, STAIR_FLIGHT_RISERS, STAIR_LANDING_M, STAIR_RISER_M, STAIR_TOLERANCE_M, type StairPiece } from '../src/render/city3dStairs';
 import type { Layout } from '../../rust/bridge/urban';
 
 const level = (p: StairPiece): boolean => p.z0 === p.z1;
@@ -9,6 +9,11 @@ const risers = (pieces: StairPiece[]): number[] =>
     .slice(1)
     .map((p, i) => Math.abs(p.z0 - pieces[i].z1))
     .filter(d => d > 1e-6);
+
+it('uses the full Painted Map street colour for the stair tread', () => {
+  expect(stairColors('#e2d7bb')?.[0]).toBe('#e2d7bb');
+  expect(stairColors('#abc')?.[0]).toBe('#aabbcc');
+});
 
 describe('stairPieces', () => {
   it('climbs a straight grade on level treads with risers in range, joining both ends', () => {

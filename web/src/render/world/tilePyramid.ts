@@ -197,8 +197,7 @@ export class TilePyramid {
   /** The cover `next` named last, and whether the layer `spare` gave goes to it. */
   private coverKey = -1;
   private spareCover = false;
-  /** The parent `nextParent` named last, and whether the layer `spare` gave goes to it: a speculative tile, the first
-   * evicted until a square shows it. */
+  /** A parent prepared speculatively becomes hot once a tile in its view is drawn. */
   private parentKey = -1;
   private spareParent = false;
   private rootGeneration = -1;
@@ -226,7 +225,7 @@ export class TilePyramid {
   /** Scratch keys of `requestedCapacity` and `missingCovers`, neither of which calls the other. */
   private readonly scratch = new Set<number>();
   /** The coverage mask of the last `updateCoverage`, for the tiles baked after it. */
-  private mask?: (tier: number, x: number, y: number) => number;
+  private mask?: (tier: number, x: number, y: number, held: number) => number;
 
   /** `coarseTiers`: tiers 0..coarseTiers-1 are baked whatever the view and never evicted. */
   constructor(private readonly coarseTiers: number) {}
@@ -334,11 +333,11 @@ export class TilePyramid {
    * baked with another coverage stays drawable and is baked again in place, as a dirty one: dropping it made the
    * square fall to an ancestor, often the root, and blurred the roads and streets sharing the tile for a tuft of trees
    * or a fence. The price is a few frames of a tile without (or with doubled) flat crowns or fences. */
-  updateCoverage(mask: (tier: number, x: number, y: number) => number): void {
+  updateCoverage(mask: (tier: number, x: number, y: number, held: number) => number): void {
     this.mask = mask;
     let changed = false;
     for (const tile of this.tiles.values()) {
-      const next = mask(tile.tier, tile.ix, tile.iy);
+      const next = mask(tile.tier, tile.ix, tile.iy, tile.wantedCoverage);
       if (next !== tile.wantedCoverage) {
         tile.wantedCoverage = next;
         changed = true;
@@ -349,6 +348,12 @@ export class TilePyramid {
       this.revision++;
     }
   }
+  coverageFor(tier: number, ix: number, iy: number): number {
+    const tile = this.tiles.get(tileKey(tier, ix, iy));
+    if (this.coverageDeferred && tile) return tile.wantedCoverage;
+    return this.mask?.(tier, ix, iy, tile?.wantedCoverage ?? 0) ?? 0;
+  }
+
   /** The tile is missing or stale. */
   needs(tier: number, ix: number, iy: number): boolean {
     const tile = this.tiles.get(tileKey(tier, ix, iy));
@@ -400,6 +405,12 @@ export class TilePyramid {
     // A source can invalidate a currently exact tile between draws. Keep the whole footprint so
     // the work slice can schedule it even when no new camera frame has registered a miss.
     if (this.wanted.add(tier, ix, iy, priority)) this.hasMissingRequests ||= this.needs(tier, ix, iy);
+    // A neighbouring view may fill the atlas before the zoom-out reaches its parent levels. Touch those
+    // addresses with their child, while letting an exact visible request reclaim them under real pressure.
+    for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
+      const parent = this.tiles.get(tileKey(tier - up, ix >> up, iy >> up));
+      if (parent && parent.shown >= 0) parent.used = this.stamp;
+    }
     if (!tile) return false;
     tile.used = tile.shown = this.stamp;
     if (tile.tier === tier) tile.cover = false;
@@ -498,25 +509,21 @@ export class TilePyramid {
     }
     return false;
   }
-  /** At rest, once every wanted tile is current: the parent (one tier up) of a wanted tile, missing or stale, baked
-   * into a free layer only (no eviction), so that a tilted zoom-out finds its squares baked instead of falling to
-   * the coarse tiers and sharpening again. Nearest first. False: none, or no free layer. */
+  /** At rest, warm the two parent levels a zoom-out crosses, into spare layers only. */
   nextParent(): boolean {
     if (this.tiles.size >= this.capacity - 1) return false;
-    const { wanted } = this,
-      ranked = wanted.ranked();
-    for (let rank = 0; rank < ranked.length; rank++) {
-      const i = ranked[rank],
-        tier = wanted.tier[i] - 1;
-      if (tier < this.coarseTiers) continue;
-      const ix = wanted.x[i] >> 1,
-        iy = wanted.y[i] >> 1;
-      if (this.needs(tier, ix, iy) && !this.deferred.has(tileKey(tier, ix, iy))) {
-        this.found(tier, ix, iy);
-        this.parentKey = tileKey(tier, ix, iy);
-        return true;
+    const { wanted } = this, ranked = wanted.ranked();
+    for (let up = 1; up <= COVER_TIERS; up++)
+      for (const i of ranked) {
+        const tier = wanted.tier[i] - up;
+        if (tier < this.coarseTiers) continue;
+        const ix = wanted.x[i] >> up, iy = wanted.y[i] >> up;
+        if (this.needs(tier, ix, iy) && !this.deferred.has(tileKey(tier, ix, iy))) {
+          this.found(tier, ix, iy);
+          this.parentKey = tileKey(tier, ix, iy);
+          return true;
+        }
       }
-    }
     return false;
   }
   /** A table change may have brought back a need or a cover before the ranks `next` resumes from. */
@@ -545,8 +552,9 @@ export class TilePyramid {
   /** Reserves the spare layer, and when full selects an old tile to retire after the new paint arrives. If everything
    * is on screen, an unrequested stand-in can give way to an exact requested tile. Coarse coverage stays resident. */
   spare(tier: number, ix: number, iy: number): number {
-    this.spareCover = tileKey(tier, ix, iy) === this.coverKey;
-    this.spareParent = tileKey(tier, ix, iy) === this.parentKey;
+    const key = tileKey(tier, ix, iy);
+    this.spareCover = key === this.coverKey;
+    this.spareParent = key === this.parentKey;
     if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
     let victim: Tile | undefined,
       victimKey = 0;
@@ -555,8 +563,9 @@ export class TilePyramid {
       covers = exact ? this.missingCovers() : undefined;
     for (const [key, tile] of this.tiles) {
       if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
-      // Least recently used first, covers included: a cover two tiers up is what a zoom-out comes back to.
-      if (!victim || tile.used < victim.used) {
+      // Speculation yields before an exact view the user has seen. Compare age within the same class.
+      const speculative = tile.shown < 0;
+      if (!victim || (speculative === (victim.shown < 0) ? tile.used < victim.used : speculative)) {
         victim = tile;
         victimKey = key;
       }
@@ -591,7 +600,7 @@ export class TilePyramid {
       // The wanted coverage is the camera's, not the bake's: a coverage that moved during the bake leaves it to bake again.
       existing.coverage = coverage;
       existing.cover &&= this.spareCover;
-    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: this.mask?.(tier, ix, iy) ?? coverage, generation: this.generation, dirty: false, used: this.spareParent ? -1 : this.stamp, shown: -1, cover: this.spareCover });
+    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: this.mask ? this.coverageFor(tier, ix, iy) : coverage, generation: this.generation, dirty: false, used: this.spareParent ? -1 : this.stamp, shown: -1, cover: this.spareCover });
     // Another root generation leaves the tiles of the previous one undrawable: covers may be missing again.
     if (tier === 0 && this.rootGeneration !== this.generation) {
       this.rootGeneration = this.generation;

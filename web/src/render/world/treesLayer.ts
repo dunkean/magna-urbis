@@ -229,6 +229,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   /** The plan the coverage answers for: its disc centres, and whether the flat crowns may leave under drawn trees. */
   let coverageRevision = 0,
     crownsAway = false;
+  /** The crown mode is established: since crownsAway last turned on, its view once stood whole (`standsWhole`). From then
+   * on a block merely on its way (wanted and not built yet, or fading in) no longer hands its square back to the flat
+   * crowns (coverageFor): a zoom-out or a pan that brings new blocks into view keeps the stand wash under them until they
+   * stand. The first handover still waits for whole trees; a biome change, a new terrain or leaving the mode ends it. */
+  let established = false;
   /** The plan's disc centres, and the camera height and rise its frustum test of a block uses (coverage: whether a block
    * without drawn trees can show at all). */
   const planned = { tx: 0, ty: 0, tz: 0, rise: 1, gx: 0, gy: 0, eye: false };
@@ -296,6 +301,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     forgetSamples(slot);
   };
   const dropAll = (): void => {
+    established = false;
     for (const cache of [meshSlots, spriteSlots]) {
       for (const slot of cache.values()) drop(slot);
       cache.clear();
@@ -338,6 +344,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       if (biome && nextBiome !== biome) {
         for (const slot of slots.values()) drop(slot);
         slots.clear();
+        established = false;
       }
       biome = nextBiome;
     }
@@ -402,7 +409,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
 
   /** Bound the uploaded roots and their largest possible silhouette, including a billboard pulled towards
    * the eye. Use the same test on the first upload and on a replan so publication alone changes no draws. */
-  function locateStand(slot: Slot, minX: number, minY: number, frame: LiveFrame): void {
+  function locateStand(slot: Slot, minX: number, minY: number, frame: LiveFrame, retain = crownsAway && slot.drawn === tick): void {
     const camera = frame.camera,
       rise = camera.rise,
       [tx, ty, tz] = camera.target,
@@ -418,7 +425,6 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     slot.located = viewRevision;
     // A stand that has already replaced the flat crowns holds its ownership across a small size or range reversal.
     // The full-block draw uses those same flags, so holding coverage keeps the upright trees opaque at the boundary.
-    const retain = crownsAway && slot.drawn === tick;
     const pixels = (slot.shortest * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels) / Math.max(0.5, volume.depth(x, y, z) + rootRadius);
     slot.fullSize = pixels >= TREE_FULL_PIXELS * (retain && slot.fullSize ? 0.8 : 1);
     const fullReach = limits.near + (retain && slot.fullRange ? 0.22 * (limits.far - limits.near) : 0);
@@ -483,7 +489,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       }
       writeInstances(slot, ordered);
       slot.charge = gpuContext(gl).ledger.charge({ owner: 'trees:blocks', bytes: slot.bytes, priority: 'required' });
-      locateStand(slot, bx * TREES_BLOCK, by * TREES_BLOCK, frame);
+      // A block rebuilt in place (a publication it failed to revalidate) keeps the size and range hysteresis of the stand
+      // it replaces: judged afresh at the strict thresholds, a stand holding the crowns near the boundary handed them back.
+      const replaced = previous?.drawn === tick ? previous : undefined;
+      if (replaced) {
+        slot.fullSize = replaced.fullSize;
+        slot.fullRange = replaced.fullRange;
+      }
+      locateStand(slot, bx * TREES_BLOCK, by * TREES_BLOCK, frame, crownsAway && !!replaced);
       bytes += slot.bytes;
     }
     if (previous) drop(previous);
@@ -761,6 +774,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     prefetchOrdered = true;
   };
 
+  /** The view stands whole: every block it wants is built for this publication and every drawn one has faded in. */
+  const standsWhole = (): boolean => {
+    if (!visibleCount) return false;
+    for (const { key } of candidates) if (slots.get(key)?.checked !== revision) return false;
+    for (let i = 0; i < visibleCount; i++) if (visible[i].installed !== -Infinity) return false;
+    return true;
+  };
+
   /** Reuse the draw ranges until the view or its installed blocks change. */
   function prepare(frame: LiveFrame): void {
     const camera = frame.camera;
@@ -770,6 +791,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     if (standing && relief) {
       detail.note(frame.now, !!frame.moving);
       plan(frame, relief);
+    }
+    // Checked on every query: the last fade ends in a draw (appearance), which leaves the prepared ranges as they are.
+    if (crownsAway && !established && standsWhole()) {
+      established = true;
+      coverageRevision++;
     }
     if (prepared && standing === wasStanding) return;
     prepared = true;
@@ -783,6 +809,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity, crownsAway, planAngle());
     if (away !== crownsAway) {
       crownsAway = away;
+      established = false;
       coverageRevision++;
     }
     for (const { key } of prefetch) {
@@ -959,7 +986,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
    * publication revalidates it: the ground then stays crown-free under the trees that bridge it, rather than showing its
    * crowns under them until the check reaches the block. A block that cannot show holds nothing back (neither its trees
    * nor its ground are on screen): a square at the frame's edge or reaching off screen keeps no crowns under the trees in
-   * view. A block with no trees has no crowns to keep. */
+   * view. A block with no trees has no crowns to keep.
+   * Once the crown mode is established, a block on its way (wanted by this view, not built or still fading in) holds
+   * nothing back either. Vetoing, it handed its whole square back to the flat crowns at the end of each zoom-out or pan:
+   * the ground baked those crowned tiles at rest, before the new blocks stood, then dropped them again.
+   * Only real reasons bring the crowns back: trees too small or out of range, a budget cut, the mode left. */
   const coverageFor = (grass: boolean, ahead = false): CoverageQuery => ({
     revision: queryRevision,
     covers(minX, minY, maxX, maxY) {
@@ -967,7 +998,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       if (!reach || !(crownsAway || (ahead && stats.opacity > 0 && drawable())) || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return false;
       for (let by = Math.floor(minY / TREES_BLOCK); by < Math.ceil(maxY / TREES_BLOCK); by++)
         for (let bx = Math.floor(minX / TREES_BLOCK); bx < Math.ceil(maxX / TREES_BLOCK); bx++) {
-          const slot = slots.get(by * 65536 + bx);
+          const key = by * 65536 + bx,
+            slot = slots.get(key),
+            coming = established && !grass && wanted.has(key);
           if (grass || !slot?.fullRange) {
             const x0 = Math.max(minX, bx * TREES_BLOCK),
               x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK),
@@ -976,23 +1009,32 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach ** 2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach ** 2)) return false;
           }
           if (!slot || (slot.checked !== revision && slot.drawn !== tick)) {
-            if (blockSeen(slot, bx, by)) return false;
+            if (!coming && blockSeen(slot, bx, by)) return false;
             continue;
           }
           const relevant = grass ? slot.count > slot.trees : slot.trees > 0;
           if (relevant && !blockSeen(slot, bx, by)) continue;
-          if (relevant && (slot.drawn !== tick || (!ahead && slot.installed !== -Infinity) || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return false;
+          if (relevant && (slot.drawn !== tick || (!ahead && !coming && slot.installed !== -Infinity) || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return false;
         }
       return true;
     },
   });
-  const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: coverageFor(false, true).covers };
+  const standingSoon = coverageFor(false, true).covers;
+  const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: standingSoon };
   return {
     name: 'trees',
     coverage: coverageQuery,
-    yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y) },
+    yardCoverage: {
+      revision: queryRevision,
+      covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y),
+      soon: (x, y, X, Y) => !!yards && !!source?.painted && standingSoon(x, y, X, Y),
+    },
     grassCoverage: coverageFor(true),
-    sheetTreeCoverage: { revision: queryRevision, covers: (x, y, X, Y) => source?.painted?.atlas === 'paper' && coverageQuery.covers(x, y, X, Y) },
+    sheetTreeCoverage: {
+      revision: queryRevision,
+      covers: (x, y, X, Y) => source?.painted?.atlas === 'paper' && coverageQuery.covers(x, y, X, Y),
+      soon: (x, y, X, Y) => source?.painted?.atlas === 'paper' && standingSoon(x, y, X, Y),
+    },
     tilts: true,
     tiltOnly: true,
     ready: () => !drawFailure,
@@ -1188,7 +1230,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       } catch (error) {
         presentationPending = false;
         drawFailure = volumeFailure(gl, 'trees', error);
-        crownsAway = false;
+        crownsAway = established = false;
         coverageRevision++;
         queueMicrotask(options.invalidate);
       }
@@ -1209,7 +1251,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       for (const charge of sprites?.charges ?? []) charge?.release();
       bytes = sampleBytes = 0;
       gpuReclaimed = -1;
-      crownsAway = false;
+      crownsAway = established = false;
       coverageRevision++;
       program = linking = undefined;
       sprites = spriteLinking = undefined;

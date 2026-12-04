@@ -74,6 +74,15 @@ describe('tree handover between the flat ground and the standing trees', () => {
     expect(source).toContain('woodsCliffShare(inputs.slope?.(x, y) ?? 0)');
   });
 
+  it('keeps the stand mean, its snow and its finish under the modelled trees: only the flat crowns leave (landCover.glsl)', () => {
+    const glsl = readFileSync(new URL('../src/render/ground/modules/landCover.glsl', import.meta.url), 'utf8');
+    // The crown-free tile is the crowned one at reveal 0, not a bare mean colour returned before the snow and the zone finish.
+    expect(glsl).toContain('bool modelled = fp < uModelledTreeFootprint;');
+    expect(glsl).toMatch(/float reveal = modelled \? 0\.0 : /);
+    expect(glsl).toContain('if (crownVis > 0.0 && !modelled) {');
+    expect(glsl).not.toMatch(/if \(fp < uModelledTreeFootprint\) \{/);
+  });
+
   it('drops the stale stands of a new biome at once instead of drawing them until each block is rebuilt', () => {
     let inputs = stand();
     const heights = new TerrainHeights(new Float32Array(64 * 64).fill(20), 64, 2400, 0, 1),

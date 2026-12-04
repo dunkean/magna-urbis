@@ -1,5 +1,9 @@
 ## Alpha 0.3.11
 
+- Bridges keep their vector detail during zoom-outs. The town canopy mask follows the same tiles as the visible ground.
+- Lowering the camera in Satellite and Painted Satellite keeps the forest floor and snow colours when the trees stand up.
+- Close zoom-outs in Satellite, Painted Map and Parchment keep upright trees through the end of the gesture. Parchment keeps the painted ground under towns at wider zoom levels.
+- Steps in Painted Map use the same stone colour as the street they continue.
 - Painted Map uses the inked artwork throughout. Tree crowns overhang roads instead of being clipped at their edges.
 - Painted Satellite keeps overhead tiles consistent from edge to edge. Low orbits retain upright trees and keep the terrain and map ink steady while panning and reversing zoom, including in winter.
 - Low orbits draw foreground trees first and keep them dense as the camera descends. Woodland follows road edges smoothly in Satellite.

@@ -171,11 +171,16 @@ export class MapDrape {
   /** The tile being baked, as the sources see it. */
   private readonly queries: (CoverageQuery | undefined)[] = [];
   private readonly coverageRevisions: number[] = [];
-  private readonly maskFor = (tier: number, x: number, y: number): number => {
+  private readonly maskFor = (tier: number, x: number, y: number, held: number): number => {
     if (!tier) return 0; // The pinned root must always carry the full plan.
     const side = this.gridSize / 2 ** tier;
     let mask = 0;
-    for (let i = 0; i < this.queries.length; i++) if (this.queries[i]?.covers(x * side, y * side, (x + 1) * side, (y + 1) * side)) mask |= 1 << i;
+    const minX = x * side, minY = y * side, maxX = (x + 1) * side, maxY = (y + 1) * side;
+    for (let i = 0; i < this.queries.length; i++) {
+      const query = this.queries[i], bit = 1 << i;
+      // A prepared upright stand can bridge the end of a gesture without baking its flat marks back in.
+      if (query?.covers(minX, minY, maxX, maxY) || ((held & bit) && query?.soon?.(minX, minY, maxX, maxY))) mask |= bit;
+    }
     return mask;
   };
   private readonly rect = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
@@ -399,7 +404,7 @@ export class MapDrape {
       // The tile has its own raster scale. Screen DPR chooses the sampled tier.
       canvas.scale = TILE / DRAPE_LINE_SCALE / side;
       canvas.step = 0;
-      canvas.coverage = this.maskFor(tier, ix, iy);
+      canvas.coverage = this.pyramid.coverageFor(tier, ix, iy);
       // Asked first: a tile is baked with all its sources or not at all, and a refusal must not cost an eviction.
       for (let i = 0; i < sources.length; i++) if (!this.sourceReady(sources[i], deadline)) return 'wait';
       const slot = pyramid.spare(tier, ix, iy);
@@ -578,8 +583,9 @@ export class MapDrape {
       let deferrals = 0;
       const deadline = performance.now() + budgetMs;
       const canGrow = !frame.moving && stats.capacity + 1 < limit && now >= this.retryLayersAt;
-      // At rest, the parents of the visible tiles go into free layers once the view is baked (a tilted zoom-out).
-      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) || (!frame.moving && pyramid.nextParent()) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
+      // Warm parents into spare layers inside the normal cache. Capacity added to keep two visited views
+      // sharp belongs to their exact tiles, even if a layer happens to be free for a frame.
+      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) || (!frame.moving && atlas.layers <= cacheLimit && pyramid.nextParent()) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
       stats.full = 0;
       try {
         for (let steps = 0; ; steps++) {

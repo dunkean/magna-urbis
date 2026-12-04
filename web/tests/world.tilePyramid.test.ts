@@ -271,6 +271,24 @@ describe('tile pyramid of the map drape', () => {
     expect(p.needs(3, 0, 0)).toBe(false);
   });
 
+  it('prepares both tiers crossed by a warm zoom-out', () => {
+    const p = new TilePyramid(2), out = tile();
+    p.reset(12);
+    bakeAll(p, 1);
+    p.baked(5, 10, 4, p.spare(5, 10, 4));
+    p.begin();
+    p.resolve(5, 10, 4, 5, 0, out);
+    const parents: number[] = [];
+    while (p.nextParent()) {
+      parents.push(p.tier);
+      p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
+    }
+    expect(parents).toEqual([4, 3]);
+    p.begin();
+    expect(p.resolve(3, 2, 1, 3, 0, out)).toBe(true);
+    expect(out.span).toBe(1);
+  });
+
   it('passes over a deferred tile without losing it, and names it again once cleared', () => {
     const p = new TilePyramid(1),
       out = tile();

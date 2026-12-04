@@ -491,6 +491,58 @@ describe('live town layer across styles', () => {
     expect(renderer.draw.mock.lastCall?.[0].palette).not.toBe(shownPalette);
     layer.dispose();
   });
+  it('lets a tilted zoom-out mature the town tiles of each density in turn, ahead of the top view, and bakes the rest of the map at once', async () => {
+    const block = { layout: 0, shape: { outer: [{ x: 40, y: 40 }, { x: 60, y: 40 }, { x: 60, y: 60 }, { x: 40, y: 60 }] } };
+    const plan = { layouts: [], blocks: [block], parcels: [], streets: [], walls: [], extent: { minX: 40, minY: 40, maxX: 60, maxY: 60 } } as unknown as CityScene;
+    const towns: LiveCityTowns = {
+      *sceneSteps() {
+        return { plan };
+      },
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => [],
+      enclosures: () => [],
+      canopies: () => [],
+      *yardTreeSteps() {
+        return [];
+      },
+      biome: () => undefined,
+      refused: () => new Set(),
+    };
+    const appearance = resolveStyle({ style: 'parchment', composition: presetComposition('parchment') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const layer = createLiveCityLayer(gl, { appearance: () => appearance, visibility: () => undefined, volumeBuildings: () => true, invalidate: () => {} }, towns);
+    const tilted = { view: { cx: 50, cy: 50, scale: 1 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: true }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
+    for (let i = 0; i < 32 && layer.work!(Infinity, tilted); i++) await new Promise(resolve => setTimeout(resolve, 0));
+    renderer.prepareSteps.mockClear();
+    const lods = () => renderer.prepareSteps.mock.calls.map(([options]) => options.lod);
+    const tile = (rect: { minX: number; minY: number; maxX: number; maxY: number }, scale: number) => ({ rect, scale, pixels: 64, coverage: 0 }) as never;
+    expect(layer.drape!.key(0)).toBeDefined();
+    // Far from the town nothing of it is painted: the tile does not wait for the town's tables at its density.
+    const beyond = tile({ minX: 4000, minY: 4000, maxX: 4400, maxY: 4400 }, 1 / 4);
+    const draws = renderer.draw.mock.calls.length;
+    expect(layer.drape!.ready(beyond)).toBe(true);
+    layer.drape!.paint(beyond);
+    expect(renderer.draw.mock.calls.length).toBe(draws);
+    expect(lods()).toEqual([]);
+    // Under the town, two densities of a zoom-out: the second waits for the first instead of restarting it.
+    const town = { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+      mid = tile(town, 1 / 4),
+      far = tile(town, 1 / 16);
+    expect(layer.drape!.ready(mid)).toBe(false);
+    expect(layer.drape!.ready(far)).toBe(false);
+    expect(lods()).toEqual(['mid']);
+    expect(layer.drape!.prepare!(Infinity)).toBe(true);
+    expect(layer.drape!.ready(mid)).toBe(true);
+    expect(layer.drape!.ready(far)).toBe(false);
+    expect(lods()).toEqual(['mid', 'far']);
+    expect(layer.drape!.prepare!(Infinity)).toBe(true);
+    expect(layer.drape!.ready(far)).toBe(true);
+    // A tilted view at rest whose drape has just asked: the top view's own level waits for the drape's retry.
+    const closer = { ...tilted, view: { cx: 50, cy: 50, scale: 4 } } as LiveFrame;
+    expect(layer.work!(Infinity, closer)).toBe(true);
+    expect(lods()).toEqual(['mid', 'far']);
+    layer.dispose();
+  });
 });
 
 describe('crown mode of the tilted drapes', () => {

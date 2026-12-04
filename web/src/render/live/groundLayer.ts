@@ -98,27 +98,7 @@ void main() {
   outColor = vec4(lightCavernTowns(color, vWorld) * alpha, alpha);
 }`;
 
-const CANOPY_MASK_VS = `#version 300 es
-uniform vec4 uBox, uUv;
-out vec2 vUv;
-void main() {
-  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-  gl_Position = vec4(mix(uBox.xy, uBox.zw, corner), 0.0, 1.0);
-  vUv = mix(uUv.xy, uUv.zw, corner);
-}`;
-const CANOPY_MASK_FS = `#version 300 es
-precision highp float;
-uniform highp sampler2DArray uTiles;
-uniform int uLayer;
-in vec2 vUv;
-out vec4 outColor;
-void main() {
-  float side = float(textureSize(uTiles, 0).x);
-  vec2 uv = (vUv * (side - ${MATERIAL_TILE_GUTTER * 2}.0) + ${MATERIAL_TILE_GUTTER}.0) / side;
-  outColor = vec4(0.0, 0.0, 0.0, texture(uTiles, vec3(uv, float(uLayer))).a);
-}`;
-
-const OVERLAY_CANOPY_FS = `#version 300 es
+const TOP_CANOPY_FS = `#version 300 es
 precision highp float;
 uniform highp sampler2DArray uTiles;
 in vec3 vUv;
@@ -171,8 +151,7 @@ interface GlState {
   vao: WebGLVertexArrayObject;
   instances: WebGLBuffer;
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
-  overlayMask?: Pick<GlState, 'program' | 'uSize' | 'uOrigin' | 'uScale' | 'uTiles'>;
-  canopyMask?: { program: WebGLProgram; box: WebGLUniformLocation | null; uv: WebGLUniformLocation | null; layer: WebGLUniformLocation | null };
+  topMask?: Pick<GlState, 'program' | 'uSize' | 'uOrigin' | 'uScale' | 'uTiles'>;
 }
 
 /** CSS paper colour -> 0..1 RGB as written (no colour-space conversion, as the 2D canvas paints it); alpha is ignored
@@ -266,8 +245,6 @@ export function createLiveGroundLayer(
   let copyFrame: WebGLFramebuffer | null = null;
   /** Families whose warm-up draws are all done on this context. */
   let warmed = new WeakSet<GroundFamily>();
-  /** The canopy mask program does not link on this context: town canopies are not cut out of the ground. */
-  let canopyFailed = false;
   /** The baker refused a refinement's scratch targets (the context is full): refinement waits until the ledger has more
    * room or the view changes, and the view counts as complete at the coarser tiers it shows meanwhile. */
   let scratchRefusal: RefinementRoom | undefined;
@@ -308,7 +285,8 @@ export function createLiveGroundLayer(
   let resolveFailed = false;
   let resolveRefused: { used: number; limit: number } | undefined;
   let resolveKey: string | undefined;
-  let overlayCanopy = false, overlayMaskFailed = false, topDraws = 0;
+  let overlayCanopy = false, topMaskFailed = false, topDraws = 0;
+  let topFrame: LiveFrame | undefined;
   let paperCss = '',
     paper: [number, number, number] = [1, 1, 1];
   const opaqueItems = new Float32Array(MAX_ITEMS * FLOATS);
@@ -636,8 +614,7 @@ export function createLiveGroundLayer(
     copyFrame = null;
     if (state && !gl.isContextLost()) {
       gl.deleteProgram(state.program);
-      if (state.canopyMask) gl.deleteProgram(state.canopyMask.program);
-      if (state.overlayMask) gl.deleteProgram(state.overlayMask.program);
+      if (state.topMask) gl.deleteProgram(state.topMask.program);
       gl.deleteVertexArray(state.vao);
       gl.deleteBuffer(state.instances);
     }
@@ -1398,11 +1375,11 @@ export function createLiveGroundLayer(
     }
   }
 
-  const overlaysUnderCanopy = (frame: LiveFrame): boolean => overlayCanopy && !!state?.overlayMask && !frame.camera.tilted && topDraws > 0;
+  const overlaysUnderCanopy = (frame: LiveFrame): boolean => overlayCanopy && !!state?.topMask && !frame.camera.tilted && topDraws > 0;
   /** Reread the displayed plane's crown alpha on the isolated vector layer, using the exact same tile list. */
-  function eraseOverlayCanopy(frame: LiveFrame): void {
-    const s = state, mask = s?.overlayMask;
-    if (!s || !mask || !overlaysUnderCanopy(frame)) return;
+  function paintTopCanopy(frame: LiveFrame): void {
+    const s = state, mask = s?.topMask;
+    if (!s || !mask || !topDraws) return;
     gl.useProgram(mask.program);
     topViewUniforms(mask, frame);
     gl.uniform1i(mask.uTiles, 0);
@@ -1438,47 +1415,13 @@ export function createLiveGroundLayer(
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ranges[batch * 3 + 2]);
   }
 
-  /** Destination-out with the same canopy coverage that the ground material renders.
-   * Each rectangle reads a resident tile or its ancestor, with no transfer or readback. */
-  function eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void {
-    const s = state,
-      mask = s?.canopyMask;
-    if (!s || !mask || !(gridSize > 0) || !(width > 0 && height > 0)) return;
-    const minX = Math.max(0, viewport.minX, town.minX),
-      minY = Math.max(0, viewport.minY, town.minY);
-    const maxX = Math.min(gridSize, viewport.maxX, town.maxX),
-      maxY = Math.min(gridSize, viewport.maxY, town.maxY);
-    if (!(maxX > minX && maxY > minY)) return;
-    const density = width / (viewport.maxX - viewport.minX);
-    const tier = Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2(density / density0()))));
-    const span = gridSize / 2 ** tier,
-      sx = 2 / (viewport.maxX - viewport.minX),
-      sy = -2 / (viewport.maxY - viewport.minY);
-    let drawing = false;
-    for (let y = Math.floor(minY / span); y < Math.ceil(maxY / span); y++)
-      for (let x = Math.floor(minX / span); x < Math.ceil(maxX / span); x++) {
-        const tile = findTile(tiles, tier, x, y, tier, tileWindow, drawable);
-        if (!tile) continue;
-        const { tier: t, ix: px, iy: py } = tile;
-        if (!drawing) {
-          gl.useProgram(mask.program);
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindVertexArray(null);
-          gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-          drawing = true;
-        }
-        const srcSpan = gridSize / 2 ** t;
-        const x0 = Math.max(minX, x * span),
-          x1 = Math.min(maxX, (x + 1) * span);
-        const y0 = Math.max(minY, y * span),
-          y1 = Math.min(maxY, (y + 1) * span);
-        gl.uniform4f(mask.box, -1 + (x0 - viewport.minX) * sx, 1 + (y0 - viewport.minY) * sy, -1 + (x1 - viewport.minX) * sx, 1 + (y1 - viewport.minY) * sy);
-        gl.uniform4f(mask.uv, x0 / srcSpan - px, y0 / srcSpan - py, x1 / srcSpan - px, y1 / srcSpan - py);
-        gl.uniform1i(mask.layer, tile.slot % LAYERS);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, pages.textures[Math.floor(tile.slot / LAYERS)]!);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      }
-    if (drawing) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  /** The town uses the exact atlas addresses already painted under it, including fine zoom-out stand-ins. */
+  function eraseTownCanopy(viewport: Rect4, _town: Rect4, width: number, height: number): void {
+    const frame = topFrame;
+    if (!frame || frame.width !== width || frame.height !== height) return;
+    const [sx, sy, tx, ty] = frame.worldToPixel;
+    if (viewport.minX !== -tx / sx || viewport.minY !== -ty / sy || viewport.maxX !== (width - tx) / sx || viewport.maxY !== (height - ty) / sy) return;
+    paintTopCanopy(frame);
   }
 
   function noteMaterialFrame(frame: LiveFrame, draws: number): void {
@@ -1654,6 +1597,9 @@ export function createLiveGroundLayer(
       }
   }
 
+  const previousTreeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
+  const recentTreeTile = (tile: Tile): boolean => tile.shown !== undefined && tile.shown >= stamp - 1 && exactTile(tile);
+
   /** The tiles as the draped ground of a tilted frame reads them. */
   const drapeTiles: DrapeTiles = {
     tilePixels: TILE,
@@ -1671,22 +1617,33 @@ export function createLiveGroundLayer(
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
-      const crownFree = bareTile(tier, squareTier, sx, sy),
-        ahead = !crownFree && bareSoon(tier, squareTier, sx, sy);
+      const crownFree = bareTile(tier, squareTier, sx, sy);
+      const ahead = !crownFree && bareSoon(tier, squareTier, sx, sy);
+      const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
-      // The other variant of the square, after every tile the frame shows (AHEAD_PRIORITY) and held resident: the crowned
-      // fallback stays for the moment the trees leave, and the crown-free tile is ready the moment they stand whole.
       if (ahead) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
-      const other = crownFree ? tiles.get(tileKey(tier, ix, iy)) : ahead ? bare.get(tileKey(tier, ix, iy)) : undefined;
-      if (other) heldDrapeTiles.add(other);
-      // Under drawn trees the crown-free tile of this tier or finer; until it is baked, and wherever the trees are not
-      // drawn, the crowned tile, finer first, then its nearest ancestor (a crown-free ancestor could leave bare a block
-      // the trees do not cover yet).
-      let tile = crownFree ? selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTile, exactTile, Math.max(1, tier - 1)) : undefined;
-      tile ??= selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
-      if (!crownFree && (!tile || tile.tier < tier)) {
-        // Changing tree coverage must not discard the sharp terrain underneath.
-        tile = findTile(bare, squareTier, sx, sy, tier, out, exactTile, tier) ?? tile;
+      const counterpart = crownFree ? tiles.get(tileKey(tier, ix, iy)) : bare.get(tileKey(tier, ix, iy));
+      if (counterpart && pictureTile(counterpart) && (crownFree || ahead)) heldDrapeTiles.add(counterpart);
+
+      let tile = crowned;
+      if (crownFree) {
+        // A crown handover itself never changes terrain resolution. Replace the crowned address with its own
+        // crown-free variant, or keep the upright presentation that already covered this part of the view.
+        const standing = findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, (crowned?.tier ?? tier) - 1));
+        if (standing) {
+          tile = selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTreeTile, exactTile, Math.max(1, tier - 1));
+          if (!tile) {
+            Object.assign(out, previousTreeTile);
+            tile = standing;
+          }
+        } else if (crowned) {
+          const pair = bare.get(tileKey(crowned.tier, crowned.ix, crowned.iy));
+          if (pair && pair.generation === crowned.generation && pictureTile(pair)) tile = pair;
+          else if (crowned.tier > 0 && gridSize / (2 ** crowned.tier * TILE) < bareFootprint) wanted.add(crowned.tier, crowned.ix, crowned.iy, priority, 1);
+          // Keep the requested resolution advancing in both variants until a handover has landed.
+          if (crowned.tier !== tier || !exactTile(crowned)) wanted.add(tier, ix, iy, priority + (tile === crowned ? 0 : AHEAD_PRIORITY), 0);
+        }
+        if (crowned && tile !== crowned) heldDrapeTiles.add(crowned);
       }
       if (!tile) return false;
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
@@ -1827,10 +1784,10 @@ export function createLiveGroundLayer(
     }
     if (!s) return false;
     if (size !== gridSize) resetTiles(size);
-    if (!s.overlayMask && !overlayMaskFailed && renderer?.groundBake()?.context.recipe.kind === 'paintedMap') {
+    if (!s.topMask && !topMaskFailed && (options.townCanopy?.() || renderer?.groundBake()?.context.recipe.kind === 'paintedMap')) {
       try {
-        const program = compile(gl, 'overlay canopy', GROUND_VS, OVERLAY_CANOPY_FS);
-        s.overlayMask = {
+        const program = compile(gl, 'top-view canopy', GROUND_VS, TOP_CANOPY_FS);
+        s.topMask = {
           program,
           uSize: gl.getUniformLocation(program, 'uSize'),
           uOrigin: gl.getUniformLocation(program, 'uOrigin'),
@@ -1839,17 +1796,7 @@ export function createLiveGroundLayer(
         };
         options.invalidate();
       } catch (error) {
-        overlayMaskFailed = true;
-        console.warn(error);
-      }
-    }
-    if (!s.canopyMask && !canopyFailed && options.townCanopy?.()) {
-      try {
-        const program = compile(gl, 'canopy mask', CANOPY_MASK_VS, CANOPY_MASK_FS);
-        s.canopyMask = { program, box: gl.getUniformLocation(program, 'uBox'), uv: gl.getUniformLocation(program, 'uUv'), layer: gl.getUniformLocation(program, 'uLayer') };
-      } catch (error) {
-        // Only the towns' canopy cut-out needs it: the ground is still shown, the trees stay under the towns.
-        canopyFailed = true;
+        topMaskFailed = true;
         console.warn(error);
       }
     }
@@ -1983,7 +1930,7 @@ export function createLiveGroundLayer(
     covers,
     eraseTownCanopy,
     overlaysUnderCanopy,
-    eraseOverlayCanopy,
+    eraseOverlayCanopy: paintTopCanopy,
     yieldTopView,
     materialLight,
     tilts: true,
@@ -1994,6 +1941,7 @@ export function createLiveGroundLayer(
 
     draw(frame: LiveFrame): void {
       topDraws = 0;
+      topFrame = undefined;
       const s = state;
       if (!s) return;
       const started = performance.now();
@@ -2083,6 +2031,7 @@ export function createLiveGroundLayer(
       }
       topDraws = draws;
       if (draws) {
+        topFrame = frame;
         const first = firstTopDraw ? performance.now() : 0;
         gl.useProgram(s.program);
         if (lighting) s.lightUniforms?.(lighting, frame.quality);
@@ -2151,7 +2100,6 @@ export function createLiveGroundLayer(
       pageCeiling = pressureCap = Infinity;
       contextFailure = failure = undefined;
       bakeFailure = familyReadyRevision = rootPresentedRevision = -1;
-      canopyFailed = false;
       warmed = new WeakSet();
       scratchRefusal = slotsFull = forcedRoom = undefined;
       forced = 0;
@@ -2168,9 +2116,10 @@ export function createLiveGroundLayer(
       heldDrapeTiles.clear();
       drawnTopTiles.clear();
       resolver = undefined;
-      resolveFailed = overlayMaskFailed = false;
+      resolveFailed = topMaskFailed = false;
       resolveKey = undefined;
       topDraws = 0;
+      topFrame = undefined;
       resolveRefused = undefined;
       lastMaterialLight = undefined;
       root.reset();

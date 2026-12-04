@@ -205,7 +205,7 @@ const hex6 = (t: readonly number[]): string =>
 
 /** RGB of a CSS colour (`#rgb`, `#rrggbb`, `rgb()`, `rgba()`), or undefined. */
 function cssRgb(color: string): [number, number, number] | undefined {
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(color)?.[1];
+  const hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(color)?.[1];
   if (hex) {
     const full = hex.length === 3 ? [...hex].map(c => c + c).join('') : hex;
     return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];

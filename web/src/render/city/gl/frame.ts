@@ -350,7 +350,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     if (d.footprintLines) fills(plan, 'footprint', true);
     hatch('footprint');
   }
-  if (lod !== 'far' || o.live?.urban) {
+  if (lod !== 'far' || d.blocks || d.blockLines || d.parcels || d.parcelLines) {
     if (d.blocks && plan.pages.some(p => p.pack.feather)) outlineStrokes(plan, 'blocks', 2.2, true);
     if (d.blocks) fills(plan, 'blocks', false);
     if (d.blockLines) fills(plan, 'blocks', true);

@@ -69,6 +69,9 @@ const finite = (value: number | undefined, fallback: number, min: number, max: n
 
 /** Metres per pixel of each level of detail for the warm-up draw (inside each band of CITY_LOD_LIMITS). */
 const LEVEL_MPP: Record<CityLod, number> = { close: 0.4, near: 1.2, mid: 4, far: 16 };
+/** A tilted view at rest prepares the top view's tables only once the drape has asked for none for this long (it asks
+ * again every 50 ms while a town tile waits, mapDrape.ts RETRY_MS). */
+const DRAPE_FIRST_MS = 250;
 
 /** The towns as they stand when their map lets go of the layer: what work reads of them, fixed (nothing to re-derive). */
 function frozenTowns(t: LiveCityTowns): LiveCityTowns {
@@ -621,6 +624,14 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
    * Limitation: before the first picture (no `drapePicture`) or with another look, the key stays undefined. */
   let drapeDeferred = false;
   const outsidePicture = ({ minX, minY, maxX, maxY }: Rect4): boolean => !drapePicture || drapePicture.boxes.every(b => b.maxX < minX || maxX < b.minX || b.maxY < minY || maxY < b.minY);
+  /** A tile the published picture does not reach: the town paints nothing there, so it waits for none of its tables. */
+  const beyondTown = (tile: DrapeCanvas): boolean => !!drapePicture && outsidePicture(tile.rect);
+  /** The last frame given to `work` was tilted: the drape is the town on screen, the top view's tables are only ahead. */
+  let drapeOnScreen = false;
+  /** When the drape last refused a tile for want of tables at the tile's density. A tilted view at rest leaves the
+   * town's slices to the drape meanwhile: the top view's own level, prepared first, held every cold town tile of a
+   * zoom-out on the coarse tiers (a bare town ground) until it was done. */
+  let drapeAskedAt = -Infinity;
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
   const drape: DrapeSource = {
     coverage: [
@@ -672,18 +683,24 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (drapeDeferred) return outsidePicture(tile.rect);
       const l = lookNow();
       if (l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
+      if (beyondTown(tile)) return true;
       // The drape keeps its old tiles while the new plan or flat roofs are still being prepared.
       if (!renderer?.ready || !resident || stale || coming || (l.base.buildingsVisible && (renderer.pendingUpload || !renderer.buildingsReady))) return false;
       if (l.lamps && !lamps.ready(requested, towns.houses())) return false;
       if ((l.base.buildingsVisible && !grainReady(l)) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
-      // Prepare missing tables in the drape's slice so this job cannot keep the overhead presentation pending.
-      const level = options.lod!;
-      if (!preparing && drapePreparing?.level !== level) {
-        drapePreparing?.steps.return();
-        drapePreparing = { level, steps: renderer.prepareSteps(options) };
+      // Prepare missing tables in the drape's slice so this job cannot keep the overhead presentation pending. A
+      // preparation under way is finished first: a zoom-out asks for tiles of two densities in turn, and restarting it
+      // for each one dropped its progress, so the cold town tiles of neither level matured.
+      drapeAskedAt = performance.now();
+      if (drapePreparing) return false;
+      if (preparing) {
+        if (!drapeOnScreen) return false;
+        preparing.steps.return();
+        preparing = undefined;
       }
+      drapePreparing = { level: options.lod!, steps: renderer.prepareSteps(options) };
       return false;
     },
     prepare(budgetMs) {
@@ -698,7 +715,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     },
     paint(tile: DrapeCanvas): void {
       const l = lookNow();
-      if (disposed || failed || !renderer || drapeDeferred) return;
+      if (disposed || failed || !renderer || drapeDeferred || beyondTown(tile)) return;
       if (l.opacity > 0) {
         const target = tile.group();
         const options = drapeOptions(l, tile, target);
@@ -915,6 +932,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       const start = performance.now(),
         moving = !!frame?.moving,
         l = lookNow();
+      if (frame) drapeOnScreen = frame.camera.tilted;
       let linking: boolean;
       try {
         submitted = !renderer;
@@ -1056,6 +1074,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           // of the last top view's level, nor nothing).
           if (shadowStep(l, moving, start, budgetMs)) return true;
           if (moving || drapePreparing || holdsShown(l)) return building > 0;
+          // The drape still waits for tables at its tiles' densities: they come first, it asks again within its retry.
+          if (start - drapeAskedAt < DRAPE_FIRST_MS) return true;
           const options = optionsFor(frame, l, own);
           if (preparing || renderer.check(options)) {
             if (preparing && preparing.level !== own) {
