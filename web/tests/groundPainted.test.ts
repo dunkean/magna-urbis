@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { assembleFamily } from '../src/render/ground/assemble';
 import { ILLUSTRATION_FAMILY } from '../src/render/ground/families/illustration';
+import { PHYSICAL_FAMILY } from '../src/render/ground/families/physical';
 import { PAINTED_MAP_FAMILY } from '../src/render/ground/families/painted-map';
 import { illustrationWash, type IllustrationRecipe } from '../src/render/ground/modules/illustration/illustration';
 import { loadPaintedAtlas } from '../src/render/ground/modules/painted/paintedAtlas';
@@ -41,6 +42,13 @@ vi.mock('../src/render/assets/vegetation/painted-inked-crowns.png?inline', () =>
 vi.mock('../src/render/assets/vegetation/painted-inked-billboards.png?inline', () => inlinePng('painted-inked-billboards.png'));
 
 describe('painted map on the GPU', () => {
+  it('takes furrow direction from one plot in both physical and painted looks', () => {
+    const physical = assembleFamily(PHYSICAL_FAMILY).find(pass => pass.pass === 'land-holding')!.source;
+    const painted = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-ground')!.source;
+    for (const shader of [physical, painted]) expect(shader).toContain('texelFetch(uLandDetail, nearest, 0).gb');
+    expect(physical).toContain('vec2 across = holdingAcross(world, strip)');
+    expect(painted).toContain('holdingAcross(at, strip)');
+  });
   it('keeps every paired crown addressable at each shader mip level', async () => {
     const ids = Object.values(VEGETATION_FAMILIES).flatMap(({ first, count }) => Array.from({ length: count }, (_, variant) => first + variant));
     expect(ids).toEqual(Array.from({ length: VEGETATION_COUNT }, (_, id) => id));

@@ -116,10 +116,11 @@ interface TownGeometry {
   city?: NativeCityMap;
   roads: ReturnType<typeof townRoadStreets>;
   farms?: NonNullable<World['landuse']>['farmsteads'];
+  activities: ReturnType<typeof activityScene>;
   placeholders: ReturnType<typeof placeholderPlacedBuildings>;
   key: string;
 }
-const sameGroundInputs = (a: TownGeometry, b: TownGeometry): boolean => a.heights === b.heights && a.roads === b.roads && a.farms === b.farms && a.placeholders === b.placeholders;
+const sameGroundInputs = (a: TownGeometry, b: TownGeometry): boolean => a.heights === b.heights && a.roads === b.roads && a.farms === b.farms && a.activities === b.activities && a.placeholders === b.placeholders;
 const sameGeometry = (a: TownGeometry | undefined, b: TownGeometry): boolean =>
   !!a && sameGroundInputs(a, b) && a.city === b.city && a.key === b.key && sameV2NativeInputs(a.cities, b.cities, 'scene') && sameV2NativeInputs(a.cities, b.cities, 'layouts') && sameV2NativeInputs(a.cities, b.cities, 'partitions');
 /** Objects visited when the volumes of a new composition are compared with the previous ones (terrainIntern sameContent). */
@@ -411,7 +412,7 @@ export class WorldVolumes {
     this.paintGrove();
     this.updateStructurePaint(plan, source.layouts, r.composition.networks.water.look === 'ink');
     const key = JSON.stringify([shown, this.yardMeshes, buildingsOnly, r.underdark, r.city.terraces, r.city.groundShaping, !!regional.length, enclosures.filter(e => e.moat).map(e => moatMeshInputs(e).filter((_, i) => i !== 1))]);
-    const next = { cities, world, heights, city, roads, farms, placeholders, key };
+    const next = { cities, world, heights, city, roads, farms, activities: source.activities, placeholders, key };
     if (sameGeometry(this.requestedTown, next)) return;
     this.requestedTown = next;
     if (sameGeometry(this.townOf, next)) {
@@ -616,7 +617,7 @@ export class WorldVolumes {
       yield;
       let shape: GroundShape | undefined;
       // A local edit of the town on the same relief and ground options shapes the ground again only where it changed.
-      const held = meshes && meshes.inputs.heights === heights && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.roads === steepRoads ? meshes : undefined,
+      const held = meshes && meshes.inputs.heights === heights && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.roads === steepRoads && meshes.inputs.activities === next.activities ? meshes : undefined,
         region = held && !r.underdark ? localEditRegions(held.inputs.world, world) : undefined;
       if (held && region && !region.length) shape = held.shape;
       else if (!r.underdark) {

@@ -147,7 +147,7 @@ void main() {
   outColor = vec4(vColor * (1.0 - sett + 0.08 * wear), 1.0);
 }`;
 /** Segment instance → quad around the capsule; meta bits: 0-3 rank, 4 crossing,
- * 5/6 butt start/end, 8 solid edge (bridges, quays). */
+ * 5/6 butt start/end, 7 boardwalk, 8 solid edge (bridges, quays). */
 export const STROKE_VS = `#version 300 es
 layout(location = 0) in vec4 aSeg;
 layout(location = 1) in vec3 aShape;
@@ -187,7 +187,9 @@ void main() {
   float edgeWidth = uEdgePx * uMpp;
   if (approach) edgeWidth = (rank <= 1 ? uRegional.z : uRegional.w) * (uTownStreet == 1 && (meta & 4096u) != 0u ? 1.5 : 1.0);
   else if ((meta & 256u) != 0u) edgeWidth = max(1.2, 1.4 * uMpp);
-  bool visible = (uTownStreet == 0 || uPass != 0 || edgeWidth > 0.0) && vColor.a > 0.0 && (rank <= uMaxRank || regional || (crossing && uCrossings == 1));
+  // A tilted tile with a standing boardwalk leaves the water under the deck clear.
+  bool coveredDeck = (meta & 128u) != 0u && (uCrossings & 2) != 0;
+  bool visible = !coveredDeck && (uTownStreet == 0 || uPass != 0 || edgeWidth > 0.0) && vColor.a > 0.0 && (rank <= uMaxRank || regional || (crossing && (uCrossings & 1) != 0));
   if (!visible) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   if ((meta & 32768u) != 0u) {
     // Pre-triangulated curb returns and end pieces fit in the same instanced pass as the segment strips.

@@ -50,8 +50,7 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   float ridge = (1.0 - sm(2.4, 5.0, fp)) * (1.0 - sm(0.16, 0.24, crop)) * sm(0.35, 0.75, 0.5 + 0.5 * sin(cropByte * 97.0 + 0.4));
   float row = 1.0 - sm(0.35, 0.95, fp);
   if (ridge > 0.0 || row > 0.0) {
-    float angle = 0.5 * atan(t.b * 2.0 - 1.0, t.g * 2.0 - 1.0);
-    vec2 across = vec2(-sin(angle), cos(angle));
+    vec2 across = holdingAcross(world, strip);
     float u = dot(world, across);
     float phase = u * 6.2831855 / 10.0;
     color *= 1.0 + 0.018 * cos(phase) * ridge;

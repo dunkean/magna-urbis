@@ -101,6 +101,7 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
 /** Metres the town's paint reaches beyond its blocks, streets and walls (moat banks, glacis, lamp pools). */
 const TOWN_PAINT_REACH = 150;
 const townBoxes = new WeakMap<CityScene, readonly Rect4[]>();
+const NO_BOUNDS: readonly Rect4[] = [];
 /** The world boxes a town plan paints into the map drape: each town's blocks, quays and streets, each wall and each
  * activity ground, padded. A change of the town's picture repaints the drape tiles over them only, never the roads,
  * rivers and land of the rest of the map. */
@@ -590,6 +591,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         ...l.base,
         lookIdentity: l,
         drapeTile: true,
+        omitBoardwalks: !!((tile.coverage ?? 0) & (1 << DrapeCoverage.Boardwalks)),
         // The drape outlives the ground tile and its crown variant. Standing trees occlude the plan in depth.
         eraseCanopy: undefined,
         hideOverviewRoofs: false,
@@ -615,7 +617,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     return tileClip;
   };
   const drapeChanges = new RegionalRevision();
-  let drapePicture: { key: DrapeKey; paint: readonly unknown[]; plan: CityScene; boxes: readonly Rect4[]; townRevision?: number } | undefined;
+  let drapePicture: { key: DrapeKey; paint: readonly unknown[]; plan: CityScene; boxes: readonly Rect4[]; isolated: readonly Rect4[]; townRevision?: number } | undefined;
   /** A new plan or its upload is under way while the drape keeps the last published picture (`drapePicture`) with the
    * same paint inputs: the key stays the old one, and the tiles outside the old picture's paint boxes, where the town
    * draws nothing, still bake (with nothing from the town) instead of every source waiting for the plan. A tile inside
@@ -637,6 +639,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     coverage: [
       { channel: DrapeCoverage.YardTrees, query: () => (lookNow().trees ? env.yardTrees?.() : undefined) },
       { channel: DrapeCoverage.Enclosures, query: () => env.enclosures?.() },
+      { channel: DrapeCoverage.Boardwalks, query: () => env.boardwalks?.() },
     ],
     key() {
       if (failed) throw failed;
@@ -658,20 +661,24 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         drapeDeferred = true;
         return kept.key;
       }
-      const next: DrapeKey = ['city', resident.plan, l.base.buildingsVisible ? resident.buildings : undefined, ...paint, l.trees ? yardsOf(l) : undefined, l.lamps ? towns.houses() : undefined, ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : [])];
+      const isolated = l.base.buildingsVisible || l.lamps ? resident.towns.isolatedBounds?.() ?? NO_BOUNDS : NO_BOUNDS;
+      const next: DrapeKey = ['city', resident.plan, l.base.buildingsVisible ? resident.buildings : undefined, isolated, ...paint, l.trees ? yardsOf(l) : undefined, l.lamps ? towns.houses() : undefined, ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : [])];
       const previous = drapePicture;
       if (previous && previous.key.length === next.length && next.every((value, i) => Object.is(value, previous.key[i]))) return previous.key;
       const publication = resident.towns.uploadOptions,
         edit = publication?.edit;
-      const currentBoxes = previous?.plan === resident.plan ? previous.boxes : townPaintBoxes(resident.plan);
+      const sameBounds = previous?.plan === resident.plan && previous.isolated === isolated;
+      const currentBoxes = sameBounds
+        ? previous.boxes
+        : [...townPaintBoxes(resident.plan), ...isolated.map(b => ({ minX: b.minX - TOWN_PAINT_REACH, minY: b.minY - TOWN_PAINT_REACH, maxX: b.maxX + TOWN_PAINT_REACH, maxY: b.maxY + TOWN_PAINT_REACH }))];
       // The geometry and its dependent yard paint share the edit bounds already used to upload the town.
       // An appearance or water change still refreshes every affected town.
       const boxes =
-        previous && edit && previous.townRevision === edit.previous && paint.every((value, i) => Object.is(value, previous.paint[i]))
+        previous && edit && previous.isolated === isolated && previous.townRevision === edit.previous && paint.every((value, i) => Object.is(value, previous.paint[i]))
           ? edit.rects.map(r => ({ minX: r.x0 - TOWN_PAINT_REACH, minY: r.y0 - TOWN_PAINT_REACH, maxX: r.x1 + TOWN_PAINT_REACH, maxY: r.y1 + TOWN_PAINT_REACH }))
-          : [...(previous && previous.plan !== resident.plan ? previous.boxes : []), ...currentBoxes];
+          : [...(previous && !sameBounds ? previous.boxes : []), ...currentBoxes];
       drapeChanges.bump(boxes);
-      drapePicture = { key: next, paint, plan: resident.plan, boxes: currentBoxes, townRevision: publication?.revision };
+      drapePicture = { key: next, paint, plan: resident.plan, boxes: currentBoxes, isolated, townRevision: publication?.revision };
       return next;
     },
     revision: () => drapeChanges.value(),

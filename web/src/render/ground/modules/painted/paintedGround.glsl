@@ -102,23 +102,21 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   float crop = d.x;
   float orchard = cultivated >= 0.001 ? k[4] / cultivated : cultivatedAround(at).y;
   float summer = uPaintRows.w;
-  // Each strip its own shade of its crop (the crop byte carries the strip's jitter, landDetail.ts), smooth in the byte so a
-  // filtered seam between two strips blends their shades rather than flickering.
-  float shade = 0.5 + 0.5 * sin(crop * 157.0 + 1.3);
-  vec3 pigment = paintCropPigment(crop, summer) * (0.93 + 0.13 * shade);
+  // The crop byte already carries the strip's tint. Mixing crop values across a seam keeps the wash continuous.
+  vec3 pigment = paintCropPigment(crop, summer);
   vec3 fill = prmix(pigment, uPaintOrchard, orchard);
   // Wet in wet: a little of the grass wash under it, so the fields sit in the same paint as the meadows around them.
   fill = prmix(fill, albedo, 0.1);
   float spacingBase = uPaintRows.x;
-  float angle = 0.5 * atan(2.0 * d.z - 1.0, 2.0 * d.y - 1.0);
-  float s = sin(angle), c = cos(angle);
+  vec2 acrossRows = detail ? holdingAcross(at, strip) : vec2(-0.70710678, 0.70710678);
+  float s = -acrossRows.x, c = acrossRows.y;
   // Brush strokes laid along the rows, two widths fading in and out with the footprint: close up the strip reads as one
   // drag of a loaded brush, from afar as a slightly streaked band.
   for (int i = 0; i < 2 + uLoopZero; i++) {
     float width = spacingBase * (i == 0 ? 0.9 : 4.2);
     float seen = (i == 0 ? 1.0 : sm(0.04, 0.12, fp / width)) * (1.0 - sm(0.35, 0.8, fp / width));
     if (seen <= 0.0) continue;
-    vec2 local = vec2(dot(at, vec2(c, s)) / (width * 7.0), dot(at, vec2(-s, c)) / width + 0.35 * shade);
+    vec2 local = vec2(dot(at, vec2(c, s)) / (width * 7.0), dot(at, acrossRows) / width);
     float streak = paintWash(local, paintSeed() + uPaintedStrokes_plantSalt + uint(31 + 7 * i));
     fill *= 1.0 + seen * (1.0 - orchard) * (i == 0 ? 0.055 : 0.04) * streak;
   }
@@ -129,7 +127,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   if (uPaintModelledTrees && orchard > 0.0) plants = 0.0;
   if (fade > 0.0 && (plough > 0.0 || plants > 0.0)) {
     float spacing = spacingBase * rmix(0.58, 0.54, orchard);
-    float across = dot(at, vec2(-s, c)) / spacing;
+    float across = dot(at, acrossRows) / spacing;
     float row = across - pround(across);
     if (plough > 0.0) {
       // Each furrow a dry stroke of earth-dark paint along the row, broken where the brush lifts.

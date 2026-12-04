@@ -1,5 +1,9 @@
 ## Alpha 0.3.11
 
+- Stilt towns leave the water visible at every zoom. Standing boardwalks keep the same timber deck and cover the flat route.
+- Isolated buildings keep their own paint bounds and update when their full models arrive.
+- Low-orbit zoom-outs keep the detailed roads, walls, town edges and upright trees of the previous view while the new tiles are prepared. Tilted maps prepare those tiles ahead of new labels.
+- Satellite and Painted Map keep each plot's furrows aligned at field edges and across zoom levels.
 - Bridges keep their vector detail during zoom-outs. The town canopy mask follows the same tiles as the visible ground.
 - Lowering the camera in Satellite and Painted Satellite keeps the forest floor and snow colours when the trees stand up.
 - Close zoom-outs in Satellite, Painted Map and Parchment keep upright trees through the end of the gesture. Parchment keeps the painted ground under towns at wider zoom levels.

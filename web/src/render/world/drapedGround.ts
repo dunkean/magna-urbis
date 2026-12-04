@@ -12,7 +12,7 @@
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
-import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
+import { DrapeCoverage, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
@@ -32,6 +32,14 @@ const HAZE: readonly [number, number, number] = [0.77, 0.85, 0.88];
 const MAX_PAGES = 64;
 /** First of the three texture units of the shaped ground (GroundShapeTexture.bind). */
 const SHAPE_UNIT = 3;
+const CROWN_COVERAGE = (1 << DrapeCoverage.YardTrees) | (1 << DrapeCoverage.SheetTrees);
+
+function quadrantOf(out: DrapeTile, parent: DrapeTile, q: number): void {
+  Object.assign(out, parent);
+  out.span *= 0.5;
+  out.u0 += (q & 1) * out.span;
+  out.v0 += (q >> 1) * out.span;
+}
 
 export class DrapedGround {
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
@@ -48,6 +56,12 @@ export class DrapedGround {
   private readonly query: PatchQuery = { mapSize: 1, levels: 1, ratio: 3, low: 0, high: 0, tanX: 1, tanY: 1 };
   private readonly tile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   private readonly drapeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
+  private readonly quadrants = Array.from({ length: 4 }, () => ({
+    tile: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile,
+    drape: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile,
+    tier: 0,
+    ink: false,
+  }));
   /** The squares in the buffer name tiles of the map drape. */
   private draped = false;
   /** The squares in selection order with their pages, then grouped by page as the instance buffer holds them. */
@@ -71,6 +85,8 @@ export class DrapedGround {
    * the two maps swap at each selection. */
   private tierOf = new Map<number, number>();
   private tierBefore = new Map<number, number>();
+  private crownsOf = new Map<number, number>();
+  private crownsBefore = new Map<number, number>();
   /** Underdark: the fog range and the lanterns of the frame, refilled in place. */
   private readonly fog: [number, number] = [0, 1];
   private readonly lamps = new Float32Array(GROUND_LAMPS * 4);
@@ -177,11 +193,50 @@ export class DrapedGround {
       current = (this.tierOf = this.tierBefore);
     this.tierBefore = previous;
     current.clear();
+    const previousCrowns = this.crownsOf,
+      currentCrowns = (this.crownsOf = this.crownsBefore),
+      quadrants = this.quadrants;
+    this.crownsBefore = previousCrowns;
+    currentCrowns.clear();
+    const squareCrowns = (t: DrapeTile, ink: DrapeTile | undefined) => Number(!!t.crownFree) | ((ink?.coverage ?? 0) & CROWN_COVERAGE);
+    const add = (tier: number, x: number, y: number, wanted: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean): void => {
+      const o = count * SQUARE_FLOATS,
+        finer = 2 ** (tier - 1),
+        span = 2 ** (wanted - tier);
+      if (t.span < span) otherTier++;
+      if (ink && ink.span < span) drapeOtherTier++;
+      found[o] = x * LATTICE - anchorX * finer;
+      found[o + 1] = y * LATTICE - anchorY * finer;
+      found[o + 2] = coarsest / finer;
+      found[o + 3] = t.layer;
+      found[o + 4] = t.u0;
+      found[o + 5] = t.v0;
+      found[o + 6] = t.span;
+      found[o + 7] = ink?.u0 ?? 0;
+      found[o + 8] = ink?.v0 ?? 0;
+      found[o + 9] = ink?.span ?? 0;
+      found[o + 10] = ink?.layer ?? -1;
+      found[o + 11] = Number(split);
+      const inkPage = ink?.page ?? 0,
+        pages = t.page + MAX_PAGES * inkPage;
+      let batch = this.batches.get(pages);
+      if (batch === undefined) {
+        batch = this.batches.size;
+        this.batches.set(pages, batch);
+        this.ranges[4 * batch] = t.page;
+        this.ranges[4 * batch + 1] = inkPage;
+        this.ranges[4 * batch + 3] = 0;
+      }
+      this.ranges[4 * batch + 3]++;
+      pageOf[count++] = batch;
+      const key = tileKey(tier, x, y);
+      current.set(key, wanted);
+      currentCrowns.set(key, squareCrowns(t, ink));
+    };
     for (let i = 0; i < list.count; i++) {
       const tier = list.tier[i],
         ix = list.ix[i],
         iy = list.iy[i],
-        finer = 2 ** (tier - 1),
         key = tileKey(tier, ix, iy);
       // The square's tier follows its own box, not the ground at the target's height: a cliff beside a low view rises
       // towards the eye and faces it, and was draped as distant flat ground (fb4 SA2).
@@ -200,44 +255,53 @@ export class DrapedGround {
       }
       const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
       const priority = drapePriority(nearest, camera.distance, list.centreOffset[i]);
-      const old = previous.get(key) ?? (tier > 0 ? (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1) : -1);
+      let childTiers = -1, childCrowns = 0;
+      if (!previous.has(key) && previous.size)
+        for (let q = 0; q < 4; q++) {
+          const child = tileKey(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1));
+          childTiers = Math.max(childTiers, previous.get(child) ?? -1);
+          childCrowns |= previousCrowns.get(child) ?? 0;
+        }
+      const old = previous.get(key) ?? (childTiers >= 0 ? Math.min(childTiers, tier) : previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1);
       const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
-      current.set(key, shown);
       if (!tiles.resolve(tier, ix, iy, shown, priority, tile) || tile.page >= MAX_PAGES) continue;
-      // The part of the wanted tile under the square: another span means another tier stands in.
+      const ink = drape?.resolve(tier, ix, iy, shown, priority, drapeTile) ? drapeTile : undefined;
       const span = 2 ** (shown - tier),
-        o = count * SQUARE_FLOATS;
-      if (tile.span !== span) otherTier++;
-      found[o] = ix * LATTICE - anchorX * finer;
-      found[o + 1] = iy * LATTICE - anchorY * finer;
-      found[o + 2] = coarsest / finer;
-      // Texture arrays round the layer to the nearest integer; a quarter marks the companion planes.
-      found[o + 3] = tile.layer;
-      found[o + 4] = tile.u0;
-      found[o + 5] = tile.v0;
-      found[o + 6] = tile.span;
-      if (drape?.resolve(tier, ix, iy, shown, priority, drapeTile)) {
-        found[o + 7] = drapeTile.u0;
-        found[o + 8] = drapeTile.v0;
-        found[o + 9] = drapeTile.span;
-        found[o + 10] = drapeTile.layer;
-        if (drapeTile.span !== span) drapeOtherTier++;
-      } else {
-        found[o + 10] = -1;
-        drapeOtherTier++;
+        crowns = squareCrowns(tile, ink);
+      // A merge must not discard the four sharp submissions just because their shared parent is still baking.
+      // Keep at most one split level, within the original instance budget, and morph the geometry as the parent.
+      if (
+        childTiers >= 0 &&
+        count + list.count - i + 3 <= MAX_PATCHES &&
+        (tile.span < span || (drape && (!ink || ink.span < span)) || (childCrowns & ~crowns))
+      ) {
+        let improved = false;
+        for (let q = 0; q < 4; q++) {
+          const x = 2 * ix + (q & 1), y = 2 * iy + (q >> 1),
+            part = quadrants[q],
+            child = tileKey(tier + 1, x, y);
+          part.tier = Math.min(finest, Math.max(shown, previous.get(child) ?? shown));
+          if (!tiles.resolve(tier + 1, x, y, part.tier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5)
+            quadrantOf(part.tile, tile, q);
+          part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape);
+          if (ink && (!part.ink || part.drape.span < ink.span * 0.5)) {
+            quadrantOf(part.drape, ink, q);
+            part.ink = true;
+          }
+          improved ||= part.tile.span > tile.span * 0.5 ||
+            (part.ink && part.drape.span > (ink?.span ?? 0) * 0.5) ||
+            !!(squareCrowns(part.tile, part.ink ? part.drape : undefined) & ~crowns);
+        }
+        if (improved) {
+          for (let q = 0; q < 4; q++) {
+            const part = quadrants[q];
+            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), part.tier, part.tile, part.ink ? part.drape : undefined, true);
+          }
+          continue;
+        }
       }
-      const pages = tile.page + MAX_PAGES * (this.draped && found[o + 10] >= 0 ? drapeTile.page : 0);
-      let batch = this.batches.get(pages);
-      if (batch === undefined) {
-        batch = this.batches.size;
-        this.batches.set(pages, batch);
-        this.ranges[4 * batch] = tile.page;
-        this.ranges[4 * batch + 1] = Math.floor(pages / MAX_PAGES);
-        this.ranges[4 * batch + 3] = 0;
-      }
-      this.ranges[4 * batch + 3]++;
-      pageOf[count++] = batch;
+      add(tier, ix, iy, shown, tile, ink, false);
     }
     this.stats.otherTier = otherTier;
     this.stats.drapeOtherTier = drapeOtherTier;

@@ -201,6 +201,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
   });
   // Activity sites (mills, quarries…) outside the towns: their buildings only, no plan.
   const activities = activityScene(world);
+  let isolatedBounds: readonly Box[] = [];
   if (activities) {
     const roofs = !prepared?.deferRoofs,
       hit = preparedSites.get(activities),
@@ -212,6 +213,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       if (boxes.length) plan.extent = boxes.reduce((all, b) => ({ minX: Math.min(all.minX, b.minX), minY: Math.min(all.minY, b.minY), maxX: Math.max(all.maxX, b.maxX), maxY: Math.max(all.maxY, b.maxY) }));
     }
     preparedSites.set(activities, { roofs, plan, base: ready });
+    isolatedBounds = ready.bins.boxes;
     entries.push({ plan, canopyBuildings: activities.buildings, buildings: ready, large: prepared?.deferRoofs ? { base: ready } : undefined, housePlans: usesNativeHouseRenderer(activities), refused: new Set() });
   }
   const textScenes = entries.map(entry => entry.plan);
@@ -307,6 +309,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       const towns: LiveCityTowns = {
         uploadOptions: { revision: idOf(world) },
         sceneSteps: liveSceneSteps,
+        isolatedBounds: () => isolatedBounds,
         enclosures: () => entries.map(entry => entry.plan.lotEnclosures),
         canopies: () => {
           if (canopies) return canopies;

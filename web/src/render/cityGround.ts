@@ -1,4 +1,5 @@
 /** Display ground follows physical water, never the planner's dry stilt mask. */
+import catalogue from '../../../rust/crates/core/src/urban/catalogue.json';
 import type { Point, Shape } from '../../../rust/bridge/urban';
 import { cityCanals, clipCityGround, packClipShapes, unpackClippedGround } from '../../../rust/bridge/renderGeometry';
 import { GridIndex } from '../gen/geo/spatial';
@@ -18,6 +19,9 @@ export interface GroundClipTask {
   canals: Float64Array;
   subjects: Float64Array;
 }
+const cultures = catalogue.cultures as Record<string, { render?: { stilts?: boolean } }>;
+/** The native geography and the display read the same catalogue flag. */
+export const stiltCulture = (culture: string): boolean => cultures[culture]?.render?.stilts === true;
 export const isBoardwalk = (role: string): boolean => ['pier', 'boardwalk', 'walkway'].includes(role);
 export const boardwalkWidth = (width: number): number => (Number.isFinite(width) ? Math.max(1.2, Math.min(3, width)) : 2);
 const wet = (v: number): boolean => v > 0 && v < 4;

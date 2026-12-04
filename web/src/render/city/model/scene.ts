@@ -6,7 +6,7 @@
 import type { Layout, Partition, Point, Quay, Shape } from '../../../../../rust/bridge/urban';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
-import { cityGroundFor, boardwalkWidth, isBoardwalk, type CityGroundRaster } from '../../cityGround';
+import { cityGroundFor, boardwalkWidth, isBoardwalk, stiltCulture, type CityGroundRaster } from '../../cityGround';
 import { softenRuralGround } from '../../countryside';
 import { roleFamily } from '../look';
 import { CityDistrict, CityAllocation, CityBlock, CityParcel, CityStreet, CityWall, CityLandmark, CityScene } from './contract';
@@ -66,6 +66,7 @@ const retainedWalls = new WeakMap<NonNullable<Layout['enclosures']>[number], Cit
 export function cityGroundSubjects(layouts: readonly Layout[], partitions: readonly Partition[] = []): Shape[] {
   const shapes: Shape[] = [];
   for (const layout of layouts) {
+    if (stiltCulture(layout.culture)) continue;
     for (const block of layout.blocks) if (block.kind !== 'deleted') shapes.push(block.kind === 'reserve' ? softenRuralGround(block.shape) : block.shape);
     for (const shape of layout.structure?.allocated?.length ? layout.structure.allocated : layout.quarters.map(q => q.shape)) shapes.push(shape);
     for (const parcel of partitions.find(p => p.key === layout.key)?.parcels ?? []) shapes.push(parcel.use === 'reserve' ? softenRuralGround(parcel.shape) : parcel.shape);
@@ -88,6 +89,8 @@ export function buildCityScene(layouts: readonly Layout[], partitions: readonly 
   const pendingGround: { target: { ground?: Shape[] }; shape: Shape }[] = [],
     footprintSources: Shape[] = [];
   layouts.forEach((layout, li) => {
+    // Pilotis reserve space in the town plan, but the water between their posts has no town floor.
+    const stilts = stiltCulture(layout.culture);
     for (const q of layout.structure?.quays ?? []) {
       quays.push(q);
       grow(extent, q.shape.outer);
@@ -117,14 +120,14 @@ export function buildCityScene(layouts: readonly Layout[], partitions: readonly 
       const z = zoneOf(block.quarter, block.zone, block.phase),
         district = byQuarter.get(block.quarter);
       const shape = block.kind === 'reserve' ? softenRuralGround(block.shape) : block.shape;
-      const item: CityBlock = { layout: li, index: bi, shape, ground: undefined, kind: block.kind, zone: z.zone, phase: z.phase, quarter: block.quarter, district, peripheral: z.peripheral };
+      const item: CityBlock = { layout: li, index: bi, shape, ground: stilts ? [] : undefined, kind: block.kind, zone: z.zone, phase: z.phase, quarter: block.quarter, district, peripheral: z.peripheral };
       blocks.push(item);
-      if (ground) pendingGround.push({ target: item, shape });
+      if (ground && !stilts) pendingGround.push({ target: item, shape });
       if (district && !block.kind.startsWith('reserve')) districtShapes.get(district)!.push(block.shape);
       grow(extent, block.shape.outer);
     });
     for (const [district, shapes] of districtShapes) district.anchor = centroid(shapes);
-    footprintSources.push(...(layout.structure?.allocated?.length ? layout.structure.allocated : layout.quarters.map(q => q.shape)));
+    if (!stilts) footprintSources.push(...(layout.structure?.allocated?.length ? layout.structure.allocated : layout.quarters.map(q => q.shape)));
     const joined = retainedStreetJoins(layout.streets);
     layout.streets.forEach((street, si) => {
       const width = street.widths.length ? street.widths.reduce((s, w) => s + w, 0) / street.widths.length : 4;
@@ -161,9 +164,9 @@ export function buildCityScene(layouts: readonly Layout[], partitions: readonly 
       const allocation = parcel.id ? allocations.get(parcel.id) : undefined,
         index = parcels.length;
       const shape = parcel.use === 'reserve' ? softenRuralGround(parcel.shape) : parcel.shape;
-      const item: CityParcel = { layout: li, index: pi, shape, ground: undefined, use: parcel.use, block: parcel.block, zone: z.zone, id: parcel.id, allocation, district: block && byQuarter.get(block.quarter), peripheral: z.peripheral, source: parcel };
+      const item: CityParcel = { layout: li, index: pi, shape, ground: stilts ? [] : undefined, use: parcel.use, block: parcel.block, zone: z.zone, id: parcel.id, allocation, district: block && byQuarter.get(block.quarter), peripheral: z.peripheral, source: parcel };
       parcels.push(item);
-      if (ground) pendingGround.push({ target: item, shape });
+      if (ground && !stilts) pendingGround.push({ target: item, shape });
       if (parcel.id) parcelById.set(parcel.id, index);
       if (allocation?.landmark || parcel.use === 'market') {
         const point = centroid([parcel.shape]);

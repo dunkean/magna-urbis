@@ -6,7 +6,7 @@ import { ringContains } from '../src/render/ringRows';
 import { polygonContains } from '../src/gen/core/geom';
 import { buildCityScene, buildCityBuildings, cityGroundSubjects } from '../src/render/cityCanvas';
 import { cityGlPlanMesh } from '../src/render/city/gl/hostTools';
-import { meshFeatureAt, buildStreetStrokes, STROKE_STRIDE } from '../src/render/cityGlBuild';
+import { meshFeatureAt, buildStreetStrokes, META, STROKE_STRIDE } from '../src/render/cityGlBuild';
 import { buildingColors, DEFAULT_LAYERS } from '../src/render/city/gl/styleTables';
 import { streetInk } from '../src/render/city/look';
 import { city3dBoardwalks } from '../src/render/city3dBoardwalks';
@@ -66,6 +66,29 @@ describe('physical city ground', () => {
     expect(values[4]).toBe(3);
     expect(values[5]).toBeCloseTo(0.8, 6);
     expect(strokes.data.byteLength).toBeGreaterThanOrEqual(STROKE_STRIDE * 4);
+  });
+  it.each(['stilt-town', 'lizardfolk-swamp', 'merfolk-tidal'])('keeps the ground of %s empty even without a resolved water mask', culture => {
+    const shape = rect(10, 10, 20);
+    const layout = {
+      key: 'lagoon',
+      culture,
+      center: { x: 20, y: 20 },
+      quarters: [{ shape, phase: 0 }],
+      blocks: [{ shape, kind: 'block', quarter: 0 }],
+      streets: [{ path: [{ x: 10, y: 20 }, { x: 30, y: 20 }], widths: [2, 2], rank: 4, role: 'boardwalk' }],
+      warnings: [],
+    } as unknown as Layout;
+    const partition = { key: 'lagoon', parcels: [{ shape, id: 'raised-house', block: 0, use: 'plot' }] } as unknown as Partition;
+    const scene = buildCityScene([layout], [partition]);
+    expect(cityGroundSubjects([layout], [partition])).toEqual([]);
+    expect(scene.footprint).toEqual([]);
+    expect(scene.blocks[0].ground).toEqual([]);
+    expect(scene.parcels[0].ground).toEqual([]);
+    expect(scene.parcels[0].shape).toBe(shape);
+    const mesh = cityGlPlanMesh(scene);
+    expect(meshFeatureAt(mesh, 'blocks', { x: 20, y: 20 })).toBeUndefined();
+    const strokes = buildStreetStrokes(scene, mesh.origin);
+    expect(new Uint32Array(strokes.data)[8] & META.boardwalk).toBe(META.boardwalk);
   });
   it('keeps dry islands and rock while exposing lakes and rivers, including water holes', () => {
     const water = new Uint8Array(25).fill(2);

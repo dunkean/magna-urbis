@@ -541,6 +541,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     for (let at = 0; at < order.length; at++) {
       const name = order[at],
         layer = layers[name];
+      // The road and town texture is part of the tilted ground. Once its sources have had their slice,
+      // let it use the remaining upload time before the next placement of names.
+      if (name === 'text' && tilted && !drapeFirst && drapeWork(budgetMs + extended - (performance.now() - started), refine)) pending = true;
       if (!layer?.work || (last?.refineAtRest === false && !last.moving && !last.camera.tilted && layer.tiltOnly)) {
         stats.pending[name] = false;
         continue;
@@ -596,7 +599,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       stats.pending[name] = more;
       pending ||= more;
     }
-    if (tilted && !drapeFirst && drapeWork(budgetMs + extended - (performance.now() - started), refine)) pending = true;
     resetLiveState(gl, null, frame.width, frame.height);
     return pending;
   };

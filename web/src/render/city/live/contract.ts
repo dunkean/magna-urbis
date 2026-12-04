@@ -27,6 +27,8 @@ export interface LiveCityTowns {
   /** Each town's whole buildings (a tiered town's base), in entry order, for their night lights in the drape (also when
    * the buildings stand as volumes): the same array while the towns do not change. */
   houses(): readonly CityBuildings[];
+  /** Buildings at isolated sites can lie outside both the town plan and the site's painted ground. */
+  isolatedBounds?(): readonly Box[];
   /** Each town's retained lot enclosures, in entry order. */
   enclosures(): readonly (readonly YardBoundary[] | undefined)[];
   /** Each town's trees, dwellings and walkways, in entry order. */

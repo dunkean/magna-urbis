@@ -19,7 +19,7 @@ import type { Building3dScene } from '../urbanBuildingGeometry';
 import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { BUILDING_STRIDE, LOOK_TABLE_WIDTH, BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
-import { BLOCK_CELL, BLOCK_CELLS, BUILDING_BLOCK, BlockGrouping, YARD_HOUSE, blockHidden, blockLevelHeld, lookBoxing, meshKey, worldPaint, worldSeat, yardBlockLevel, yardRise } from './buildingsBlocks';
+import { BLOCK_CELL, BLOCK_CELLS, BUILDING_BLOCK, BlockGrouping, YARD_HOUSE, blockHidden, blockLevelHeld, lookBoxing, meshKey, worldPaint, worldSeat, yardBlockLevel, yardRise, type BuildingBlock } from './buildingsBlocks';
 import { BuildingLookTable } from './buildingsLookTable';
 import { WORLD_BUILDING_FS, WORLD_BUILDING_VS } from './buildingsShader';
 import type { TerrainHeights } from './heights';
@@ -70,6 +70,7 @@ export interface WorldBuildingsOptions {
 export interface WorldBuildingsLayer extends VolumeLayer {
   readonly coverage: CoverageQuery;
   readonly yardCoverage: CoverageQuery;
+  readonly boardwalkCoverage: CoverageQuery;
   /** Issues the link while the scene and other layers prepare. */
   prepareProgram(): void;
   presented(): boolean;
@@ -858,7 +859,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
 
   // Publish only whole block draws. A held scene, an unbuilt cell or a refused upload
   // leaves the flat representation of that part of the town in the drape.
-  const blockCoverage = (yards: boolean): CoverageQuery => {
+  const blockCoverage = (accept: (block: BuildingBlock) => boolean): CoverageQuery => {
     let checked = -1,
       revision = 0,
       publishedScene: typeof scene,
@@ -877,7 +878,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       checked = tick;
       if (indexed !== cache.slots) {
         indexed = cache.slots;
-        blocks = indexed.filter(slot => !!slot.block.yard === yards);
+        blocks = indexed.filter(slot => accept(slot.block));
         squares = new Map();
         wide = [];
         for (const slot of blocks) {
@@ -903,7 +904,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       if (current)
         for (let i = 0; i < drawTotal; i++) {
           const slot = drawSlot[i];
-          if (!!slot.block.yard === yards && slot.seen === tick && drawFirst[i] === 0 && drawCount[i] === drawLevel[i].vertices) next.add(slot);
+          if (accept(slot.block) && slot.seen === tick && drawFirst[i] === 0 && drawCount[i] === drawLevel[i].vertices) next.add(slot);
         }
       let changed = false;
       if (complete.size === next.size)
@@ -954,8 +955,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   };
   return {
     name: 'buildings',
-    coverage: blockCoverage(false),
-    yardCoverage: blockCoverage(true),
+    coverage: blockCoverage(block => !block.yard),
+    yardCoverage: blockCoverage(block => block.yard),
+    boardwalkCoverage: blockCoverage(block => !!block.boardwalk),
     tilts: true,
     get tiltOnly() {
       return !options.topView?.();

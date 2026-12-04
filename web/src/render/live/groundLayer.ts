@@ -377,10 +377,12 @@ export function createLiveGroundLayer(
     tileRevision++;
   }
 
+  const bareFits = (tier: number): boolean => tier > 0 && gridSize / (2 ** tier * TILE) < bareFootprint;
+
   /** One material tile can serve several terrain patches. Only the patches actually covered by standing trees
    * sample the bare version, so partial coverage at a visible edge cannot hide the entire tile's flat crowns. */
   function bareTile(tier: number, square: number, ix: number, iy: number): boolean {
-    if (!coverage || tier === 0 || gridSize / (2 ** tier * TILE) >= bareFootprint) return false;
+    if (!coverage || !bareFits(tier)) return false;
     const key = tileKey(square, ix, iy);
     let covered = coveredTiles.get(key);
     if (covered === undefined) {
@@ -393,7 +395,7 @@ export function createLiveGroundLayer(
   /** A square the trees are about to cover (CoverageQuery.soon: their blocks still fade in, or the crown mode is about to
    * leave the crowns to them): its crown-free tile is baked after every visible tile and kept, but not shown yet. */
   function bareSoon(tier: number, square: number, ix: number, iy: number): boolean {
-    if (!coverage?.soon || tier === 0 || gridSize / (2 ** tier * TILE) >= bareFootprint) return false;
+    if (!coverage?.soon || !bareFits(tier)) return false;
     const key = tileKey(square, ix, iy);
     let soon = soonTiles.get(key);
     if (soon === undefined) {
@@ -1083,11 +1085,14 @@ export function createLiveGroundLayer(
         iy = wanted.y[i],
         ax = ix >> COVER_TIERS,
         ay = iy >> COVER_TIERS;
-      if (cover < 1 || !needs(tier, ix, iy, wanted.variant[i] ? bare : tiles) || !needs(cover, ax, ay) || standInTier(tier, ix, iy) >= cover) continue;
+      const useBare = wanted.variant[i] === 1;
+      if (cover < 1 || (useBare && !bareFits(cover))) continue;
+      const cache = useBare ? bare : tiles;
+      if (!needs(tier, ix, iy, cache) || !needs(cover, ax, ay, cache) || (!useBare && standInTier(tier, ix, iy) >= cover)) continue;
       foundTier = cover;
       foundX = ax;
       foundY = ay;
-      foundBare = false;
+      foundBare = useBare;
       return true;
     }
     return false;
@@ -1127,10 +1132,12 @@ export function createLiveGroundLayer(
           const tier = wanted.tier[i] - 1;
           const ix = wanted.x[i] >> 1;
           const iy = wanted.y[i] >> 1;
-          if (tier <= PINNED_TIER || !needs(tier, ix, iy)) continue;
+          const useBare = wanted.variant[i] === 1;
+          if (useBare ? !bareFits(tier) || !needs(tier, ix, iy, bare) : tier <= PINNED_TIER || !needs(tier, ix, iy)) continue;
           foundTier = tier;
           foundX = ix;
           foundY = iy;
+          foundBare = useBare;
           return 'prefetch';
         }
       }
@@ -1617,8 +1624,12 @@ export function createLiveGroundLayer(
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
-      const crownFree = bareTile(tier, squareTier, sx, sy);
-      const ahead = !crownFree && bareSoon(tier, squareTier, sx, sy);
+      const covered = bareTile(tier, squareTier, sx, sy);
+      const ahead = !covered && bareSoon(tier, squareTier, sx, sy);
+      const standing = (covered || ahead)
+        ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1))
+        : undefined;
+      const crownFree = covered || !!standing;
       const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
       if (ahead) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
@@ -1629,7 +1640,6 @@ export function createLiveGroundLayer(
       if (crownFree) {
         // A crown handover itself never changes terrain resolution. Replace the crowned address with its own
         // crown-free variant, or keep the upright presentation that already covered this part of the view.
-        const standing = findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, (crowned?.tier ?? tier) - 1));
         if (standing) {
           tile = selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTreeTile, exactTile, Math.max(1, tier - 1));
           if (!tile) {
@@ -1639,7 +1649,7 @@ export function createLiveGroundLayer(
         } else if (crowned) {
           const pair = bare.get(tileKey(crowned.tier, crowned.ix, crowned.iy));
           if (pair && pair.generation === crowned.generation && pictureTile(pair)) tile = pair;
-          else if (crowned.tier > 0 && gridSize / (2 ** crowned.tier * TILE) < bareFootprint) wanted.add(crowned.tier, crowned.ix, crowned.iy, priority, 1);
+          else if (bareFits(crowned.tier)) wanted.add(crowned.tier, crowned.ix, crowned.iy, priority, 1);
           // Keep the requested resolution advancing in both variants until a handover has landed.
           if (crowned.tier !== tier || !exactTile(crowned)) wanted.add(tier, ix, iy, priority + (tile === crowned ? 0 : AHEAD_PRIORITY), 0);
         }
@@ -1648,6 +1658,7 @@ export function createLiveGroundLayer(
       if (!tile) return false;
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
       drawnDrapeTiles.add(tile);
+      out.crownFree = tile !== crowned;
       out.page = Math.floor(tile.slot / LAYERS);
       out.layer = tile.slot % LAYERS;
       return true;

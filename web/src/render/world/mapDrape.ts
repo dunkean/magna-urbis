@@ -583,15 +583,15 @@ export class MapDrape {
       let deferrals = 0;
       const deadline = performance.now() + budgetMs;
       const canGrow = !frame.moving && stats.capacity + 1 < limit && now >= this.retryLayersAt;
-      // Warm parents into spare layers inside the normal cache. Capacity added to keep two visited views
-      // sharp belongs to their exact tiles, even if a layer happens to be free for a frame.
-      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) || (!frame.moving && atlas.layers <= cacheLimit && pyramid.nextParent()) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
+      // Warm parents only into free layers already allocated for the view. Exact requests can reclaim them.
+      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) || (!frame.moving && pyramid.nextParent()) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
       stats.full = 0;
       try {
         for (let steps = 0; ; steps++) {
           const t = performance.now();
-          // A deferral is not a step: a moving frame still bakes (or starts) one tile per slice.
-          if (steps > deferrals && (frame.moving || baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
+          // During motion one complete tile can use the slice. Splitting every cheap source into its own frame
+          // kept roads and walls on the coarse picture for several frames even when their tile fit the budget.
+          if (steps > deferrals && (baked >= (tilted && !frame.moving ? TILES_PER_SLICE : 1) || t >= deadline)) {
             pending = !!this.baking || next() || pyramid.deferred.size > 0;
             break;
           }

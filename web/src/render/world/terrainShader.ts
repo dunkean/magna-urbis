@@ -33,6 +33,8 @@ layout(location=1) in vec4 aSquare;
 layout(location=2) in vec3 aTile;
 // The square inside its tile of the map drape: origin, side, layer (negative: no drape tile).
 layout(location=3) in vec4 aDrape;
+// A quadrant drawn with its own textures still uses the merged square's geometry.
+layout(location=4) in float aSplit;
 uniform mat4 uProjection;
 // Anchor of the cell grids, relative to the target (m).
 uniform vec2 uAnchor;
@@ -57,10 +59,11 @@ const float CELLS = ${LATTICE}.0;
 vec4 weights(float t) { float t2 = t * t, t3 = t2 * t, s = 1.0 - t; return vec4(s * s * s, 3.0 * t3 - 6.0 * t2 + 4.0, -3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0, t3) / 6.0; }
 vec4 slopes(float t) { float t2 = t * t, s = 1.0 - t; return vec4(-s * s, 3.0 * t2 - 4.0 * t, -3.0 * t2 + 2.0 * t + 1.0, t2) * 0.5; }
 void main() {
-  float cell = aSquare.z, range = uLevel.x * cell;
-  vec2 unmoved = (aSquare.xy + aLattice) * cell + uAnchor;
+  float cell = aSquare.z, geometryStep = 1.0 + aSplit, range = uLevel.x * cell * geometryStep;
+  vec2 grid = floor(aLattice / geometryStep);
+  vec2 unmoved = (aSquare.xy + grid * geometryStep) * cell + uAnchor;
   float morph = clamp((length(vec3(unmoved - uEye.xy, uLevel.z)) - uLevel.y * range) / ((1.0 - uLevel.y) * range), 0.0, 1.0);
-  vec2 lattice = aLattice - fract(aLattice * 0.5) * 2.0 * morph;
+  vec2 lattice = (grid - fract(grid * 0.5) * 2.0 * morph) * geometryStep;
   vec2 place = (aSquare.xy + lattice) * cell + uAnchor;
   vec2 g = clamp((uTarget.xy + place) * uGrid.x, vec2(0.0), vec2(uGrid.y)) - 0.5;
   vec2 b = floor(g), t = g - b;

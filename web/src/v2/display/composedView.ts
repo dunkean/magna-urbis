@@ -149,6 +149,7 @@ export class ComposedView {
       volumeBuildings: () => this.volumeBuildings,
       enclosures: () => (this.volumes.yardsShown() ? this.buildings?.yardCoverage : undefined),
       yardTrees: () => this.trees?.yardCoverage,
+      boardwalks: () => (this.shows('buildings') ? this.buildings?.boardwalkCoverage : undefined),
       dugMoats: () => this.volumes.moatsDug(),
       selectedBuilding: () => this.highlighted,
       eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),

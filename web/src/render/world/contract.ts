@@ -98,6 +98,10 @@ export interface DrapeTile {
   u0: number;
   v0: number;
   span: number;
+  /** Whether the terrain texture omits the flat crowns. */
+  crownFree?: boolean;
+  /** Which standing details the vector tile leaves out. */
+  coverage?: number;
 }
 
 /** A pyramid of baked tiles as the terrain of a tilted frame reads it: the ground tiles (render/live/groundLayer.ts)
@@ -127,6 +131,7 @@ export enum DrapeCoverage {
   YardTrees,
   Enclosures,
   SheetTrees,
+  Boardwalks,
 }
 
 /** One tile of the map drape while it is baked, as a `DrapeSource` paints it. The tile is premultiplied RGBA,

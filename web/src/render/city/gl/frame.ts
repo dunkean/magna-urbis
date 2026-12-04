@@ -414,14 +414,14 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     frame.drawCalls++;
     frame.instances += count;
   };
-  const strokePaint = (pack: StrokePack, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean }): void => {
+  const strokePaint = (pack: StrokePack, pass: 0 | 1, p: { edgePx: number; inner: number; minPx: number; maxRank: number; crossings: boolean; omitBoardwalks?: boolean }): void => {
     gl.bindTexture(gl.TEXTURE_2D, pass === 1 ? pack.inner : pack.outer);
     gl.uniform1i(u.uPass, pass);
     gl.uniform1f(u.uEdgePx, p.edgePx);
     gl.uniform1f(u.uInnerScale, p.inner);
     gl.uniform1f(u.uMinPxScale, p.minPx);
     gl.uniform1i(u.uMaxRank, p.maxRank);
-    gl.uniform1i(u.uCrossings, p.crossings ? 1 : 0);
+    gl.uniform1i(u.uCrossings, Number(p.crossings) | (p.omitBoardwalks ? 2 : 0));
   };
   const strokes = (pack: StrokePack | undefined, first: number, pass: 0 | 1, p: Parameters<typeof strokePaint>[2]): void => {
     if (!pack || pack.strokes.count <= first) return;
@@ -465,7 +465,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     configureStreet();
     const street = paletteLook.street;
     const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street, mpp);
-    const paint = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings: true };
+    const paint = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings: true, omitBoardwalks: o.omitBoardwalks };
     // Each pass uses one stencil bit. The river pass already cleared them both on a wet target.
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);

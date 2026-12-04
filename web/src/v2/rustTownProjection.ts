@@ -2,6 +2,7 @@
 // (rustUrban.ts) and the page, which rebuilds it from the transferred town packs (urbanPack.ts) instead of receiving a clone.
 import type { UrbanLayer, UrbanBuilding, UrbanZone, StreetRole } from '../gen/types';
 import type { RustTownSnapshot } from './rustUrban';
+import { stiltCulture } from '../render/cityGround';
 import { harbourPlatform } from '../render/harbourStyle';
 import { quarterEditKey, quarterEditSource } from '../../../rust/bridge/urbanQuarterEdits';
 
@@ -99,6 +100,7 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
     population,
     culture,
     cultures: [culture],
+    ...(stiltCulture(layout.culture) && { renderHints: { towerShape: 'round', stilts: true } }),
     archetype: population < 200 ? 'hamlet' : population < 1200 ? 'nucleated-village' : 'town',
     morphology: `rust:${layout.structure?.family ?? layout.culture}`,
     blocks: layout.blocks.map(b => (b.kind === 'deleted' ? [] : b.shape.outer)),

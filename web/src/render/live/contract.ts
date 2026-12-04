@@ -400,6 +400,7 @@ export interface LiveCityEnv {
   volumeBuildings?(): boolean;
   yardTrees?(): CoverageQuery | undefined;
   enclosures?(): CoverageQuery | undefined;
+  boardwalks?(): CoverageQuery | undefined;
   /** The relief of the tilted view digs the moats (ui/urbanGroundCuts.ts): the map drape paints their bed and banks without
    * hachures or near-view detail. */
   dugMoats?(): boolean;

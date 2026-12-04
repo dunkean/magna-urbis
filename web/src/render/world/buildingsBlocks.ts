@@ -38,6 +38,7 @@ export interface BuildingBlock {
   readonly buildings: Building3dVisual[];
   /** Lot boundaries only: three yard levels instead of detailed / overview. */
   readonly yard: boolean;
+  readonly boardwalk?: boolean;
   /** Mean of the smaller side of the buildings (m), weighted by the ground they cover: the rails of a pen or the jambs of a
    * gate do not shrink the farm they stand around. 1 for a yard block, whose pixels are then pixels per metre. */
   width: number;
@@ -116,7 +117,7 @@ export class BlockGrouping {
         key = `${origin}/${kind}`;
       let block = this.byKey.get(key);
       if (!block) {
-        this.byKey.set(key, (block = { key, origin, buildings: [], yard, width: 0, ground: 0, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, low: Infinity, high: -Infinity, levels: 3, cells: new Int32Array(BLOCK_CELLS * BLOCK_CELLS + 1), cellOf: [] }));
+        this.byKey.set(key, (block = { key, origin, buildings: [], yard, boardwalk: kind === 'boardwalk', width: 0, ground: 0, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, low: Infinity, high: -Infinity, levels: kind === 'boardwalk' ? 1 : 3, cells: new Int32Array(BLOCK_CELLS * BLOCK_CELLS + 1), cellOf: [] }));
         this.blocks.push(block);
       }
       block.buildings.push(building);
@@ -316,6 +317,7 @@ export function yardBlockLevel(block: BuildingBlock, pixels: number, previous = 
 export function blockLevel(block: BuildingBlock, pixels: number, boxed: boolean | 'overview' = false, depth = 1, keepFar = false): number {
   const hidden = blockHidden(block);
   if (block.yard) return yardBlockLevel(block, pixels, 0, Infinity, depth);
+  if (block.boardwalk) return keepFar || depth >= VIEW_DEPTH_MAX || pixels * depth >= 3 ? 0 : hidden;
   for (let i = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0; i < LEVEL_PIXELS.length; i++) if (pixels * depth >= LEVEL_PIXELS[i]) return i;
   return keepFar || depth >= VIEW_DEPTH_MAX ? BOX_LEVEL : hidden;
 }
@@ -327,6 +329,10 @@ export const LEVEL_HYSTERESIS = 0.2;
 export function blockLevelHeld(block: BuildingBlock, pixels: number, previous: number, boxed: boolean | 'overview' = false, depth = 1, keepFar = false): number {
   const raw = blockLevel(block, pixels, boxed, depth, keepFar);
   if (previous < 0 || previous === raw || block.yard) return raw;
+  if (block.boardwalk) {
+    const threshold = 3 * (previous === 0 ? 1 - LEVEL_HYSTERESIS : 1 + LEVEL_HYSTERESIS);
+    return keepFar || depth >= VIEW_DEPTH_MAX || pixels * depth >= threshold ? 0 : blockHidden(block);
+  }
   const size = pixels * depth,
     hidden = blockHidden(block),
     min = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0,

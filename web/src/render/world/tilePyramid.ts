@@ -394,6 +394,7 @@ export class TilePyramid {
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;
+    out.coverage = tile.coverage;
     return tile;
   }
   /** DrapeTiles.resolve, for a table of one page. */
@@ -409,7 +410,7 @@ export class TilePyramid {
     // addresses with their child, while letting an exact visible request reclaim them under real pressure.
     for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
       const parent = this.tiles.get(tileKey(tier - up, ix >> up, iy >> up));
-      if (parent && parent.shown >= 0) parent.used = this.stamp;
+      if (parent) parent.used = this.stamp;
     }
     if (!tile) return false;
     tile.used = tile.shown = this.stamp;

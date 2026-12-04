@@ -78,10 +78,24 @@ float holdingCoverage(vec2 world, float footprint, vec2 limit) {
 
 // The crop bytes of the pixel's own strip: the sample follows `inward` (holdingEdge) into the plot so adjacent rows and crop
 // tones meet at the edge.
+vec2 holdingSamplePoint(vec2 world, vec3 edge, float cell) {
+  return edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - edge.x);
+}
 vec4 holdingDetail(vec2 world, float footprint, vec3 edge) {
   float cell = byteCell(uLandDetail, uLandDetailRect);
-  if (edge.yz != vec2(0.0)) world += edge.yz * (cell * 1.2 - edge.x);
-  return mLandDetailSample(world, max(log2(footprint / cell), 0.0));
+  return mLandDetailSample(holdingSamplePoint(world, edge, cell), max(log2(footprint / cell), 0.0));
+}
+
+// A row belongs to one plot. Filtering its direction rotates world-space row coordinates by metres across one texel.
+vec2 holdingAcross(vec2 world, vec3 edge) {
+  int n = textureSize(uLandDetail, 0).x;
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  ivec4 c;
+  vec2 f = bilinearAt(holdingSamplePoint(world, edge, cell), uLandDetailRect, n, c);
+  ivec2 nearest = ivec2(f.x < 0.5 ? c.x : c.z, f.y < 0.5 ? c.y : c.w);
+  vec2 direction = vec2(texelFetch(uLandDetail, nearest, 0).gb) / 127.5 - 1.0;
+  float angle = 0.5 * atan(direction.y, direction.x);
+  return vec2(-sin(angle), cos(angle));
 }
 
 vec3 winterCrop(float crop) {
