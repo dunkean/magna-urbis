@@ -250,19 +250,27 @@ const CITY_SIZES = [
 ];
 
 const DIRECTIONS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const GRID_COAST_RETRIES = 6;
 
-/** A coast front or a connected peninsula plus distinct offshore islands. */
-function mixedCoast(forms, draw) {
+/** A coast or peninsula with offshore islands, or an archipelago with room for a town on its largest island. */
+function tracedGridCoast(forms, draw) {
   const n = 96;
   const mask = Buffer.alloc((n * n) / 8);
   const angle = (Math.floor(draw() * 4) * Math.PI) / 2;
   const phase = draw() * 2 * Math.PI;
+  const offshoreOnly = forms.length === 1;
   const peninsular = forms.includes('peninsula');
-  const islands = [
-    { x: 0.26, y: 0.76, radius: 0.09 },
-    { x: 0.55, y: 0.84, radius: 0.055 },
-    { x: 0.77, y: 0.72, radius: 0.068 },
-  ]
+  const islands = (offshoreOnly
+    ? [
+        { x: 0.43, y: 0.5, radius: 0.34 },
+        { x: 0.85, y: 0.16, radius: 0.09 },
+        { x: 0.85, y: 0.84, radius: 0.08 },
+      ]
+    : [
+        { x: 0.26, y: 0.76, radius: 0.09 },
+        { x: 0.55, y: 0.84, radius: 0.055 },
+        { x: 0.77, y: 0.72, radius: 0.068 },
+      ])
     .slice(0, forms.includes('archipelago') ? 3 : 1)
     .map(island => ({ ...island, x: island.x + (draw() - 0.5) * 0.06, radius: island.radius * (0.85 + draw() * 0.3) }));
   for (let i = 0; i < n * n; i++) {
@@ -270,16 +278,20 @@ function mixedCoast(forms, draw) {
     const v = (Math.floor(i / n) + 0.5) / n - 0.5;
     const x = 0.5 + u * Math.cos(angle) - v * Math.sin(angle);
     const y = 0.5 + u * Math.sin(angle) + v * Math.cos(angle);
-    const mainland = peninsular ? y < 0.08 || (y < 0.39 && Math.abs(x - 0.5) < 0.075) || Math.hypot((x - 0.51) * 0.9, y - 0.37) < 0.25 + 0.02 * Math.sin(14 * x + phase) : y < 0.47 + 0.07 * Math.sin(8 * x + phase);
+    const mainland =
+      !offshoreOnly &&
+      (peninsular ? y < 0.08 || (y < 0.39 && Math.abs(x - 0.5) < 0.075) || Math.hypot((x - 0.51) * 0.9, y - 0.37) < 0.25 + 0.02 * Math.sin(14 * x + phase) : y < 0.47 + 0.07 * Math.sin(8 * x + phase));
     if (!mainland && !islands.some(island => Math.hypot(x - island.x, y - island.y) < island.radius)) mask[i >> 3] |= 1 << (i & 7);
   }
   return `traced:${n}:${mask.toString('hex')}`;
 }
 
-function gridCoast(forms, draw) {
+function gridCoast(forms, draw, attempt) {
   if (!forms.length) return { id: 'inland', coasts: [] };
-  if (forms.length > 1) return { id: forms.join('+'), coasts: 'all', islands: mixedCoast(forms, draw) };
   const [form] = forms;
+  if (forms.length > 1 || (form === 'archipelago' && attempt >= GRID_COAST_RETRIES)) {
+    return { id: forms.join('+'), coasts: 'all', islands: tracedGridCoast(forms, draw) };
+  }
   if (form !== 'coast') return { id: form, coasts: 'all', islands: form };
   const direction = Math.floor(draw() * DIRECTIONS.length);
   const span = 1 + Math.floor(draw() * 3);
@@ -319,7 +331,7 @@ function cityVariation(i, attempt = 0, central = false) {
     width = size.width,
     centred = !coastal && attempt < 3 && !central;
   const draw = prng([...seed].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 0));
-  const coast = row ? gridCoast(row.coastForms, draw) : COASTS.find(c => c.id === env.coast);
+  const coast = row ? gridCoast(row.coastForms, draw, attempt) : COASTS.find(c => c.id === env.coast);
   const source = row?.source === 'procedural' ? 'procedural' : neuralSource,
     culture = row?.culture ?? env.culture;
   const relief = row?.relief ?? env.relief;
@@ -444,6 +456,7 @@ let done = 0,
 try {
   page = await newPage();
   for (let i = from; i < from + count; i++) {
+    const row = ROWS?.[i];
     const make = city ? cityVariation : variation;
     const first = make(i),
       file = `${first.id}.decor`;
@@ -479,9 +492,11 @@ try {
       save(best.bytes);
       console.log(`${v.id}: no seed gives a buildable site; keeping the best one (${(best.bf * 100).toFixed(0)} % buildable, slope ${best.slope.toFixed(2)}, seed ${best.seed})`);
     };
-    // City maps: seeds 3 and later place on the whole map.
-    const LAST = city ? 5 : 3;
-    for (let attempt = 0; attempt <= LAST; attempt++) {
+    // City maps use the whole map from seed 3 onwards. Grid rows can search
+    // further when the terrain hasn't accommodated the requested settlement.
+    const lastPreferredAttempt = city ? 5 : 3;
+    const lastAttempt = row ? 17 : lastPreferredAttempt;
+    for (let attempt = 0; attempt <= lastAttempt; attempt++) {
       const v = make(i, attempt, central),
         start = Date.now();
       try {
@@ -494,12 +509,11 @@ try {
         const bytes = readFileSync(await download.path());
         await download.delete();
         if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
-        const row = ROWS?.[i];
         const wanted = row?.settlementCount ?? (city ? 1 : 2);
         if (row && (entry.width !== row.mapSizeM || entry.settlements > wanted)) throw new Error('Decor does not match the planned map size and settlement count');
         const header = city && headerOf(bytes);
         if (row?.coastForms.length && (header.stats.minHeight >= 0 || entry.riverKm <= 0)) throw new Error('No sea or river in the generated coastal map');
-        if (entry.settlements < wanted && attempt < LAST) {
+        if (entry.settlements < wanted && attempt < (best ? lastPreferredAttempt : lastAttempt)) {
           console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
           central = false;
           continue;
@@ -511,6 +525,9 @@ try {
         if (entry.settlements < wanted) throw new Error(`Fewer than ${wanted} settlement(s) after all retries`);
         // A city map must start on buildable land: same terrain, best site of the central area.
         const site = header && header.settlements[0];
+        if (row && (site?.population !== row.population || site.culture !== row.culture)) {
+          throw new Error(`The terrain placed ${site?.population ?? 0}/${row.population} inhabitants for ${row.culture} (seed ${v.tags.seed})`);
+        }
         if (site) {
           const bf = site.scores.buildableFraction,
             slope = site.scores.slope ?? 0;
@@ -530,7 +547,7 @@ try {
               attempt--;
               continue;
             }
-            if (attempt < LAST) {
+            if (attempt < lastPreferredAttempt) {
               console.log(`${v.id}: central site ${(bf * 100).toFixed(0)} % buildable, slope ${slope.toFixed(2)} with seed ${v.tags.seed}, retrying`);
               central = false;
               continue;
@@ -548,8 +565,11 @@ try {
           await page.close().catch(() => {});
           page = await newPage();
         }
-        if (attempt === LAST && best) keepBest(v);
-        else if (attempt === LAST) failed++;
+        if (attempt >= lastPreferredAttempt && best) {
+          keepBest(v);
+          break;
+        }
+        if (attempt === lastAttempt) failed++;
       }
     }
   }
