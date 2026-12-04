@@ -108,18 +108,6 @@ async function prepareDecor(row, out, captureFlags) {
   return result;
 }
 
-async function coastCamera(page, far, town, mapSizeM) {
-  const dx = mapSizeM / 2 - far.cx;
-  const dy = mapSizeM / 2 - far.cy;
-  return page.evaluate(
-    ([far, radius, yaw]) => {
-      const height = document.querySelector('#map').clientHeight;
-      return { x: far.cx, y: far.cy, yaw, scale: Math.max(far.scale * 1.8, height / (0.83 * Math.max(1300, radius * 2.2))), pitch: Math.PI / 2 - 0.72, navigation: 'orbit' };
-    },
-    [far, town.radius, Math.hypot(dx, dy) > 200 ? Math.atan2(-dx, -dy) : 0],
-  );
-}
-
 async function captureViews(browser, row, views, out, decor, result, signal) {
   const page = await capturePage(browser);
   await openV2(page, BASE, { quality: 'full', source: 'procedural', profile: 'local', localServer: LOCAL });
@@ -133,6 +121,12 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
     if (/context lost|CONTEXT_LOST/i.test(message.text())) lost = true;
   });
   await page.addStyleTag({ content: MAP_ONLY_CSS });
+  await page.evaluate(async () => {
+    const api = window.__v2Test;
+    const settings = api.settings();
+    settings.appearance.city = { ...settings.appearance.city, trees3d: true };
+    await api.loadSettings(settings);
+  });
   const request = { decor: row.decorId, culture: row.culture, population: row.population, seed: decor.seed };
   await bounded(() => page.evaluate(request => window.__v2Test.prepare(request), request), 120000, 'V2 prepare', signal);
   await bounded(() => page.evaluate(() => window.__v2Test.run()), 600000, 'V2 town generation', signal);
@@ -144,22 +138,26 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
   }
 
   result.settlement = town;
-  const far = await bounded(() => page.evaluate(() => window.__v2Test.view('2d')), VIEW_MS, 'Initial 2D framing', signal);
   for (const shot of row.shots) {
     const { png, variant, camera } = await bounded(
       async () => {
-        const { camera } = views[shot.view];
+        const { camera, pairedWith } = views[shot.view];
         const variant = await bounded(() => page.evaluate(({ style, seasonValue, composition }) => window.__v2Test.setShotAppearance(style, seasonValue, composition), shot), 180000, `${shot.style} appearance`, signal);
-        if (camera === '3d') {
-          const view = await coastCamera(page, far, town, row.mapSizeM);
-          await page.evaluate(view => window.__v2Test.setCamera3d(view), view);
+        if (pairedWith) {
+          const pair = result.shots.find(previous => previous.view === pairedWith);
+          if (!pair) throw new Error(`Missing captured frame ${pairedWith} for ${shot.view}`);
+          const { x, y, scale } = pair.camera;
+          const dx = x - row.mapSizeM / 2;
+          const dy = y - row.mapSizeM / 2;
+          const yaw = row.context === 'coast' && Math.hypot(dx, dy) > 200 ? Math.atan2(dx, dy) : 0;
+          await page.evaluate(view => window.__v2Test.setCamera3d(view), { x, y, scale, yaw, pitch: Math.PI / 2 - 0.72, navigation: 'orbit' });
         } else {
           await page.evaluate(camera => window.__v2Test.view(camera), camera);
         }
         await page.evaluate(hideOverlays, MAP_AREA);
         const frame = await settleV2(page);
         const state = await page.evaluate(() => ({ camera: window.__v2Test.camera3d(), town: window.__v2Test.summary().town }));
-        if (navigated || lost || !frame?.compositor.active || !state.town || state.town.x !== town.x || state.town.y !== town.y || (camera === '3d' ? state.camera.pitch <= 0.3 : state.camera.pitch !== 0)) {
+        if (navigated || lost || !frame?.compositor.active || !state.town || state.town.x !== town.x || state.town.y !== town.y || (pairedWith ? state.camera.pitch <= 0.3 : state.camera.pitch !== 0)) {
           throw new Error(`The settled ${shot.view} frame lost its camera, renderer or settlement`);
         }
         await assertV2GroundVariant(page, variant);
@@ -222,6 +220,8 @@ export async function captureGrid(plan, out, values) {
   if (values['fresh-profile']) captureFlags.push('--fresh-profile');
   if (values['profile-worker']) captureFlags.push(`--profile-worker=${values['profile-worker']}`);
   const options = { backend, freshProfile: values['fresh-profile'], profileWorker: values['profile-worker'] };
+  const renderer = process.env.MAGNA_DEBUG_GRID_RENDER;
+  const captureCode = readFileSync(fileURLToPath(import.meta.url));
 
   const lock = join(WEB, 'out/debug-grid/.capture.lock');
   mkdirSync(dirname(lock), { recursive: true });
@@ -233,7 +233,7 @@ export async function captureGrid(plan, out, values) {
     let failed = 0;
     for (const [i, row] of rows.entries()) {
       const marker = join(out, 'state', `${row.key}.json`);
-      const fingerprint = createHash('sha256').update(JSON.stringify({ row, backend })).digest('hex');
+      const fingerprint = createHash('sha256').update(captureCode).update(JSON.stringify({ row, views: plan.rules.views, backend, renderer })).digest('hex');
       try {
         const previous = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined;
         const done = !values.redo && previous?.fingerprint === fingerprint && !previous.error && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));

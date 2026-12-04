@@ -72,12 +72,12 @@ export function debugGridRow(id: string) {
     river: 'auto',
     coastForms: [] as string[],
     settlementCount: 1,
-    shots: ['inland-far-2d', 'inland-close-2d'].map(view => ({ view, style: 'satellite', seasonValue: 0.5, image: `shots/${id}/${view}.png` })),
+    shots: ['inland-far-2d', 'inland-close-2d', 'inland-close-3d'].map(view => ({ view, style: 'satellite', seasonValue: 0.5, image: `shots/${id}/${view}.png` })),
   };
 }
 
 type Row = ReturnType<typeof debugGridRow>;
-const views = { 'inland-far-2d': { camera: '2d' }, 'inland-close-2d': { camera: '2d-core' } };
+const views = { 'inland-far-2d': { camera: '2d' }, 'inland-close-2d': { camera: '2d-core' }, 'inland-close-3d': { pairedWith: 'inland-close-2d' } };
 const drivers = import.meta.glob<{ captureGrid(plan: { contexts: Row[]; rules: { views: typeof views } }, out: string, values: object): Promise<void> }>('../../scripts/sheets/v2drive.mjs');
 
 export async function debugGridFixture() {
@@ -109,14 +109,20 @@ export async function debugGridFixture() {
   }
 
   function browser(row: Row) {
+    let camera = { x: 1, y: 2, scale: 0.5, pitch: 0 };
     const hook = {
+      settings: () => ({ appearance: { city: { treeDistance: 600, trees3d: false } } }),
+      loadSettings: vi.fn(async (_settings: unknown) => {}),
       prepare: vi.fn((_request: unknown) => {}),
       run: async () => {},
       summary: () => ({ town: { x: 1, y: 2, buildings: 10 }, decor: row.decorId, mapSize: row.mapSizeM }),
       world: () => ({ settlements: [{}] }),
       setShotAppearance: () => 'render-v2',
-      view: vi.fn((_camera: string): unknown => ({ cx: 1, cy: 2, scale: 0.5 })),
-      camera3d: () => ({ pitch: 0 }),
+      view: vi.fn((framing: string) => {
+        camera = { x: 1, y: 2, scale: framing === '2d-core' ? 1.4 : 0.5, pitch: 0 };
+      }),
+      setCamera3d: vi.fn((view: typeof camera) => (camera = view)),
+      camera3d: () => camera,
     };
     const querySelector = vi.fn((_selector: string) => null);
     const screenshot = vi.fn(async () => Buffer.from('mock PNG'));

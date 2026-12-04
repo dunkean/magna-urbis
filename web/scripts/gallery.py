@@ -34,6 +34,8 @@ select { background: var(--card); color: var(--text); border: 1px solid var(--bo
 section { border-bottom: 1px solid var(--border); padding-block: 20px; }
 h2 { margin: 0 0 10px; font-size: 24px; }
 .shots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.shots + .shots:has(figure:not([hidden])) { margin-top: 12px; }
+.shots:not(:has(figure:not([hidden]))) { display: none; }
 @media (max-width: 1150px) { .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .shots { grid-template-columns: 1fr; } }
@@ -93,9 +95,9 @@ def label(value):
     return value.replace("-", " ").replace("+", " + ").capitalize()
 
 
-def figure(row, shot, rules, target, out):
-    view = rules["views"][shot["view"]]["label"]
-    heading = f'{view} · {row["population"]:,}'
+def figure(row, shot, rules, dimension, target, out):
+    view = rules["views"][shot["view"]]
+    heading = f'{view["label"]} · {row["population"]:,}'
     style = rules["styles"][shot["style"]]["label"]
     variant = shot.get("composition", {}).get("ground", {}).get("variant")
     illustration_label = {"fantasy-color": "watercolour", "fantasy-ink": "ink"}
@@ -115,7 +117,7 @@ def figure(row, shot, rules, target, out):
     caption = "".join(f"<dt>{key}</dt><dd>{escape(value)}</dd>" for key, value in fields.items())
     attrs = ' '.join(
         f'data-{key}="{escape(value)}"'
-        for key, value in {"style": shot["style"], "season": shot["season"], "biome": row["biome"]}.items()
+        for key, value in {"view": dimension, "style": shot["style"], "season": shot["season"], "biome": row["biome"]}.items()
     )
     if target:
         path, width, height = target
@@ -135,7 +137,7 @@ def select(name, choices):
 def build(grid, out, preview=False):
     plan = json.loads((grid / "debug-grid-plan.json").read_text(encoding="utf-8"))
     rules = plan["rules"]
-    groups = {profile["id"]: [] for profile in plan["cultures"]}
+    groups = {profile["id"]: {"2d": [], "3d": []} for profile in plan["cultures"]}
     sources = {
         shot["image"]: grid / shot["image"]
         for row in plan["contexts"]
@@ -162,13 +164,19 @@ def build(grid, out, preview=False):
 
     for row in plan["contexts"]:
         for shot in row["shots"]:
-            groups[row["culture"]].append(figure(row, shot, rules, assets.get(shot["image"]), out))
+            dimension = "3d" if "pairedWith" in rules["views"][shot["view"]] else "2d"
+            groups[row["culture"]][dimension].append(figure(row, shot, rules, dimension, assets.get(shot["image"]), out))
+
+    def shot_group(cards):
+        return f'<div class="shots">{"".join(cards)}</div>'
 
     sections = "\n".join(
-        f'<section id="{escape(id)}" data-culture="{escape(id)}"><h2>{escape(label(id))}</h2><div class="shots">{"".join(cards)}</div></section>'
-        for id, cards in groups.items()
+        f'<section id="{escape(id)}" data-culture="{escape(id)}"><h2>{escape(label(id))}</h2>'
+        f'{shot_group(shots["2d"])}{shot_group(shots["3d"])}</section>'
+        for id, shots in groups.items()
     )
     filters = "".join((
+        select("view", [("2d", "2D"), ("3d", "3D")]),
         select("style", [(id, props["label"]) for id, props in rules["styles"].items()]),
         select("season", [(id, label(id)) for id in rules["seasons"]]),
         select("biome", [(id, label(id)) for id in sorted(rules["biomes"])]),

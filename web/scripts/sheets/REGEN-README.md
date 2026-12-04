@@ -14,14 +14,14 @@ It writes `web/out/debug-grid/debug-grid-plan.json` and `web/out/debug-grid/PLAN
 
 | Context per culture | Population | Map | Views |
 | --- | ---: | ---: | --- |
-| Inland village or tribe | 250 | 2.4 km | 2D |
-| Inland town | 15,000 or 50,000 | 6 km | 2D far, 2D close |
-| Coast and river town | 15,000 | 6 km | 2D far, 3D |
+| Inland village or tribe | 250 | 2.4 km | 2D and paired 3D |
+| Inland town | 15,000 or 50,000 | 6 km | 2D far, 2D close and paired close 3D |
+| Coast and river town | 15,000 | 6 km | 2D far, 2D close and paired far and close 3D |
 
 - The village or tribe follows the culture's Rust catalogue profile and small-settlement rules. Inland towns in the V2 Modern and Futuristic groups use 50,000 inhabitants. The Futuristic group includes the alien biopunk culture.
 - Every map has one planned settlement. The two inland contexts rotate through 12 biomes and all seven neural and ten procedural terrain families. The 12 biomes use the 11 V2 climate zones and the snowy custom profile in the decor exporter. Coast maps use neural plain, valley, mountains or mountains with a valley sketch. The coast forms include coasts, islands, archipelagos, peninsulas and combinations with offshore islands.
-- Satellite, Parchment, Illustration and Satellite Painted take about 90% of all views. Cadastre, Atlas and Topographic share the rest, all on the inland 2D far view. Illustration uses the qualification's custom Parchment ground look with the fantasy watercolour or ink variant.
-- The seeded season draw targets 20% winter, 20% spring, 30% summer and 30% autumn and gives every style all four seasons. Both views of a town share its terrain and settlement.
+- Satellite, Parchment, Illustration and Satellite Painted take about 90% of the 575 2D views. Cadastre, Atlas and Topographic share the rest, all on the inland 2D far view. Illustration uses the qualification's custom Parchment ground look with the fantasy watercolour or ink variant.
+- The seeded 2D season draw targets 20% winter, 20% spring, 30% summer and 30% autumn and gives every style all four seasons. Each of the 460 extra 3D views shares its 2D view's terrain, settlement, style, season and Illustration variant.
 
 ## Capture after supervisor approval
 
@@ -53,6 +53,6 @@ Build the gallery from the completed capture directory with Python and Pillow.
 python web/scripts/gallery.py
 ```
 
-The builder writes `web/out/debug-grid/gallery/index.html` and local JPEGs. Use `--grid <path>` for another capture directory and `--preview` to inspect the plan and captions with placeholders for pending captures. The static page groups the five views by culture and filters individual images by style, season, biome and culture.
+The builder writes `web/out/debug-grid/gallery/index.html` and local JPEGs. Use `--grid <path>` for another capture directory and `--preview` to inspect the plan and captions with placeholders for pending captures. The static page groups the five 2D and four 3D views by culture and filters individual images by dimension, style, season, biome and culture.
 
 The supervisor publishes the completed gallery using `web/scripts/deploy_gallery.sh`.

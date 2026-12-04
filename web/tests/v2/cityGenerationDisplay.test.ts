@@ -1088,7 +1088,7 @@ describe('retained city environment parity', () => {
     expect(read('../../src/v2/rustUrban.ts')).toContain('cityNamedSite(');
   });
 
-  it('uses the retained decor seed and map area when capturing V2', async () => {
+  it('uses the retained decor seed and pairs the 3D view with its close 2D camera', async () => {
     const fixture = await debugGridFixture();
     try {
       const row = debugGridRow('seed');
@@ -1099,8 +1099,10 @@ describe('retained city environment parity', () => {
       await fixture.capture([row]);
 
       expect(browser.hook.prepare.mock.calls).toEqual([[{ decor: row.decorId, culture: row.culture, population: row.population, seed: retrySeed }]]);
-      expect(browser.querySelector.mock.calls).toEqual([['.map-area'], ['.map-area']]);
-      expect(browser.page.locator.mock.calls).toEqual([['.map-area'], ['.map-area']]);
+      expect(browser.hook.loadSettings).toHaveBeenCalledWith({ appearance: { city: { treeDistance: 600, trees3d: true } } });
+      expect(browser.hook.setCamera3d.mock.calls).toEqual([[{ x: 1, y: 2, scale: 1.4, pitch: Math.PI / 2 - 0.72, yaw: 0, navigation: 'orbit' }]]);
+      expect(browser.querySelector.mock.calls).toEqual([['.map-area'], ['.map-area'], ['.map-area']]);
+      expect(browser.page.locator.mock.calls).toEqual([['.map-area'], ['.map-area'], ['.map-area']]);
       expect(fixture.report(row).terrainSeed).toBe(retrySeed);
       expect(fixture.spawn).not.toHaveBeenCalled();
     } finally {

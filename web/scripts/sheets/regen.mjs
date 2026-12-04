@@ -15,16 +15,20 @@ const RULES = {
   settlementsPerMap: 1,
   largeTownEras: { modern: 'modern', futuristic: 'futuristic', alien: 'futuristic' },
   contexts: {
-    village: { population: 250, mapSizeM: 2400, views: ['village-2d'] },
-    inland: { population: 15000, modernPopulation: 50000, mapSizeM: 6000, views: ['inland-far-2d', 'inland-close-2d'] },
-    coast: { population: 15000, mapSizeM: 6000, views: ['coast-far-2d', 'coast-3d'], river: 'major', site: 'estuary' },
+    village: { population: 250, mapSizeM: 2400, views: ['village-2d', 'village-3d'] },
+    inland: { population: 15000, modernPopulation: 50000, mapSizeM: 6000, views: ['inland-far-2d', 'inland-close-2d', 'inland-close-3d'] },
+    coast: { population: 15000, mapSizeM: 6000, views: ['coast-far-2d', 'coast-close-2d', 'coast-far-3d', 'coast-close-3d'], river: 'major', site: 'estuary' },
   },
   views: {
     'village-2d': { label: 'Village or tribe · 2D', camera: '2d' },
+    'village-3d': { label: 'Village or tribe · 3D', pairedWith: 'village-2d' },
     'inland-far-2d': { label: 'Inland · 2D far', camera: '2d' },
     'inland-close-2d': { label: 'Inland · 2D close', camera: '2d-core' },
+    'inland-close-3d': { label: 'Inland · 3D close', pairedWith: 'inland-close-2d' },
     'coast-far-2d': { label: 'Coast and river · 2D far', camera: '2d' },
-    'coast-3d': { label: 'Coast and river · 3D', camera: '3d' },
+    'coast-close-2d': { label: 'Coast and river · 2D close', camera: '2d-core' },
+    'coast-far-3d': { label: 'Coast and river · 3D far', pairedWith: 'coast-far-2d' },
+    'coast-close-3d': { label: 'Coast and river · 3D close', pairedWith: 'coast-close-2d' },
   },
   styles: {
     satellite: { label: 'Satellite' },
@@ -210,23 +214,34 @@ function buildPlan(generation) {
       };
     }),
   );
-  const shots = contexts.flatMap(row => row.shots);
-  chooseStyles(shots, draw);
-  chooseSeasons(shots, draw);
+  const baseShots = contexts.flatMap(row => row.shots.filter(shot => !RULES.views[shot.view].pairedWith));
+  chooseStyles(baseShots, draw);
+  chooseSeasons(baseShots, draw);
+  for (const row of contexts) {
+    for (const shot of row.shots) {
+      const { pairedWith } = RULES.views[shot.view];
+      if (!pairedWith) continue;
+      const pair = row.shots.find(candidate => candidate.view === pairedWith);
+      if (!pair?.style) throw new Error(`Missing 2D pair for ${row.key}/${shot.view}`);
+      const { style, season, seasonValue, composition } = pair;
+      Object.assign(shot, { style, season, seasonValue, ...(composition && { composition }) });
+    }
+  }
   const plan = { name: 'Debug grid', generation, rules: RULES, cultures: profiles, contexts };
   return { ...plan, summary: summarize(plan) };
 }
 
 function summarize({ cultures, contexts }) {
   const shots = contexts.flatMap(row => row.shots);
+  const baseShots = shots.filter(shot => !RULES.views[shot.view].pairedWith);
   const inland = contexts.filter(row => row.context !== 'coast');
   const coast = contexts.filter(row => row.context === 'coast');
   const byStyle = Object.fromEntries(
     Object.keys(RULES.styles).map(style => {
-      const matches = shots.filter(shot => shot.style === style);
+      const matches = baseShots.filter(shot => shot.style === style);
       const seasons = tally(matches.map(shot => shot.season));
       if (Object.keys(seasons).length !== Object.keys(RULES.seasons).length) throw new Error(`Missing season for ${style}`);
-      return [style, { count: matches.length, percent: percentage(matches.length, shots.length), seasons }];
+      return [style, { count: matches.length, percent: percentage(matches.length, baseShots.length), seasons }];
     }),
   );
   const restricted = Object.entries(byStyle)
@@ -245,9 +260,17 @@ function summarize({ cultures, contexts }) {
     cultureCount: cultures.length,
     contextCount: contexts.length,
     shotCount: shots.length,
-    styles: { main: shots.length - restricted, restricted, mainPercent: percentage(shots.length - restricted, shots.length), restrictedPercent: percentage(restricted, shots.length), byStyle },
-    seasons: tally(shots.map(shot => shot.season)),
-    illustrationVariants: tally(shots.filter(shot => shot.composition).map(shot => shot.composition.ground.variant)),
+    baseShotCount: baseShots.length,
+    extraShotCount: shots.length - baseShots.length,
+    styles: {
+      main: baseShots.length - restricted,
+      restricted,
+      mainPercent: percentage(baseShots.length - restricted, baseShots.length),
+      restrictedPercent: percentage(restricted, baseShots.length),
+      byStyle,
+    },
+    seasons: tally(baseShots.map(shot => shot.season)),
+    illustrationVariants: tally(baseShots.filter(shot => shot.composition).map(shot => shot.composition.ground.variant)),
     inland: { contexts: inland.length, uniquePairs: Object.keys(biomeTerrain).length, expectedPairs, biomeTerrain },
     coast: { contexts: coast.length, terrains: tally(coast.map(row => row.terrain)), forms: tally(coast.map(row => row.coastForms.join('+'))) },
     mapSizesM: tally(contexts.map(row => row.mapSizeM)),
@@ -276,23 +299,23 @@ function formatSummary(plan) {
     '',
     `Fixed draw seed ${RULES.seed}, terrain generation tag \`${plan.generation}\`.`,
     '',
-    `- ${s.cultureCount} cultures, ${s.contextCount} contexts and ${s.shotCount} shots. Each map has one planned settlement and its own terrain seed.`,
+    `- ${s.cultureCount} cultures, ${s.contextCount} contexts and ${s.shotCount} shots (${s.baseShotCount} in 2D and ${s.extraShotCount} in 3D). Each map has one planned settlement and its own terrain seed.`,
     `- ${s.mapSizesM[2400]} maps at 2.4 km and ${s.mapSizesM[6000]} at 6 km. The small contexts have ${s.smallSettlementKinds.village} village forms and ${s.smallSettlementKinds.tribe} tribal forms.`,
     `- ${s.populations[250]} settlements of 250, ${s.populations[15000]} of 15,000 and ${s.populations[50000]} of 50,000. The 50,000 population applies only to inland towns in the V2 Modern or Futuristic group.`,
     `- ${s.inland.uniquePairs}/${s.inland.expectedPairs} biome × terrain pairs across ${s.inland.contexts} inland maps. ${s.inland.contexts - s.inland.uniquePairs} pairs repeat with distinct seeds.`,
     `- ${s.styles.main} main-style shots (${s.styles.mainPercent}%) and ${s.styles.restricted} restricted-style shots (${s.styles.restrictedPercent}%). All restricted styles are on inland 2D far shots.`,
     `- Illustration uses the qualification ground look and custom preset, with ${s.illustrationVariants['fantasy-color']} watercolour and ${s.illustrationVariants['fantasy-ink']} ink shots.`,
     '',
-    '## Styles and seasons',
+    '## Styles and seasons of the 2D views',
     '',
     '| Style | Shots | Share | Winter | Spring | Summer | Autumn |',
     '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
     ...styles,
-    `| **All** | **${s.shotCount}** | **100%** | ${Object.keys(RULES.seasons)
-      .map(season => `${s.seasons[season]} (${percentage(s.seasons[season], s.shotCount)}%)`)
+    `| **All** | **${s.baseShotCount}** | **100%** | ${Object.keys(RULES.seasons)
+      .map(season => `${s.seasons[season]} (${percentage(s.seasons[season], s.baseShotCount)}%)`)
       .join(' | ')} |`,
     '',
-    'Both views of a town share its terrain and settlement. Style and season are assigned per shot.',
+    'Each 3D view shares its paired 2D view’s terrain, settlement, style, season and Illustration variant.',
     '',
     '## Inland biome × terrain rotation',
     '',
