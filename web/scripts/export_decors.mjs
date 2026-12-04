@@ -12,6 +12,7 @@
 //   node scripts/export_decors.mjs --set biome  ( 11 climate zones × coast/river × 2 sizes,
 //        ids city-<zone>-<coast|river>-<s|l>; --only takes a comma list of id prefixes)
 //   node scripts/export_decors.mjs --set biome --rows rows.json  (debug grid context objects from regen.mjs)
+//   MAGNA_DEBUG_GRID_REJECTED_SEEDS may name a JSON file of rejected seeds by grid context.
 //
 // Decors land in web/decors/ (ignored by git) with a catalogue index.
 // The variation list is deterministic: the same --count gives the same decors.
@@ -36,6 +37,8 @@ const set = option('set', 'urban'),
   city = set === 'city' || biome;
 const ROWS = option('rows', '') ? JSON.parse(readFileSync(option('rows', ''), 'utf8')) : null;
 if (ROWS && !biome) throw new Error('--rows needs --set biome');
+const rejectFile = process.env.MAGNA_DEBUG_GRID_REJECTED_SEEDS;
+const rejectedSeeds = ROWS && rejectFile ? JSON.parse(readFileSync(rejectFile, 'utf8')) : {};
 // AFFINITY (hex mask): pin this process before the browser starts, so Chrome inherits the budget.
 if (process.env.AFFINITY && process.platform === 'win32') (await import('node:child_process')).execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = ${process.env.AFFINITY}`]);
 const neural = option('neural', city ? 'http://127.0.0.1:8793' : 'http://127.0.0.1:8792').replace(/\/$/, '');
@@ -250,7 +253,7 @@ const CITY_SIZES = [
 ];
 
 const DIRECTIONS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-const GRID_COAST_RETRIES = 6;
+const STANDARD_CITY_SEEDS = 6;
 
 /** A coast or peninsula with offshore islands, or an archipelago with room for a town on its largest island. */
 function tracedGridCoast(forms, draw) {
@@ -258,8 +261,12 @@ function tracedGridCoast(forms, draw) {
   const mask = Buffer.alloc((n * n) / 8);
   const angle = (Math.floor(draw() * 4) * Math.PI) / 2;
   const phase = draw() * 2 * Math.PI;
-  const offshoreOnly = forms.length === 1;
+  const offshoreOnly = forms.length === 1 && forms[0] === 'archipelago';
   const peninsular = forms.includes('peninsula');
+  const peninsula = forms.length === 1
+    ? { base: 0.19, head: 0.46, neck: 0.12, radius: 0.31 }
+    : { base: 0.08, head: 0.37, neck: 0.075, radius: 0.25 };
+  const islandCount = forms.includes('archipelago') ? 3 : Number(forms.includes('island'));
   const islands = (offshoreOnly
     ? [
         { x: 0.43, y: 0.5, radius: 0.34 },
@@ -271,16 +278,18 @@ function tracedGridCoast(forms, draw) {
         { x: 0.55, y: 0.84, radius: 0.055 },
         { x: 0.77, y: 0.72, radius: 0.068 },
       ])
-    .slice(0, forms.includes('archipelago') ? 3 : 1)
+    .slice(0, islandCount)
     .map(island => ({ ...island, x: island.x + (draw() - 0.5) * 0.06, radius: island.radius * (0.85 + draw() * 0.3) }));
   for (let i = 0; i < n * n; i++) {
     const u = ((i % n) + 0.5) / n - 0.5;
     const v = (Math.floor(i / n) + 0.5) / n - 0.5;
     const x = 0.5 + u * Math.cos(angle) - v * Math.sin(angle);
     const y = 0.5 + u * Math.sin(angle) + v * Math.cos(angle);
-    const mainland =
-      !offshoreOnly &&
-      (peninsular ? y < 0.08 || (y < 0.39 && Math.abs(x - 0.5) < 0.075) || Math.hypot((x - 0.51) * 0.9, y - 0.37) < 0.25 + 0.02 * Math.sin(14 * x + phase) : y < 0.47 + 0.07 * Math.sin(8 * x + phase));
+    const mainland = !offshoreOnly && (peninsular
+      ? y < peninsula.base ||
+        (y < peninsula.head + 0.02 && Math.abs(x - 0.5) < peninsula.neck) ||
+        Math.hypot((x - 0.51) * 0.9, y - peninsula.head) < peninsula.radius + 0.02 * Math.sin(14 * x + phase)
+      : y < 0.47 + 0.07 * Math.sin(8 * x + phase));
     if (!mainland && !islands.some(island => Math.hypot(x - island.x, y - island.y) < island.radius)) mask[i >> 3] |= 1 << (i & 7);
   }
   return `traced:${n}:${mask.toString('hex')}`;
@@ -289,7 +298,7 @@ function tracedGridCoast(forms, draw) {
 function gridCoast(forms, draw, attempt) {
   if (!forms.length) return { id: 'inland', coasts: [] };
   const [form] = forms;
-  if (forms.length > 1 || (form === 'archipelago' && attempt >= GRID_COAST_RETRIES)) {
+  if (forms.length > 1 || (['archipelago', 'peninsula'].includes(form) && attempt >= STANDARD_CITY_SEEDS)) {
     return { id: forms.join('+'), coasts: 'all', islands: tracedGridCoast(forms, draw) };
   }
   if (form !== 'coast') return { id: form, coasts: 'all', islands: form };
@@ -378,10 +387,11 @@ function cityVariation(i, attempt = 0, central = false) {
   }
   const place = { key: 'city', name: row ? '' : env.label, population: size.population, culture, kind: 'settlement', siteType: row?.site ?? 'auto', sitePrefs: {}, ...(centred ? { position: { x: width / 2, y: width / 2 } } : {}) };
   // Without a position the site stays in the central 60 % of the map (edge margin 0.2, plus the city's own extent);
-  // the last retry accepts the best site of the whole map.
+  // Later trials accept sites across the map. A late trial for a 50,000-person grid city keeps room to frame the full site.
+  const broadSearch = coastal || centred || (attempt >= 3 && !(row?.population >= 50000 && attempt >= STANDARD_CITY_SEEDS));
   params.set(
     'settlements',
-    JSON.stringify({ config: { mode: 'list', list: [place], edgeMargin: coastal || centred || attempt >= 3 ? 0.03 : 0.2, counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 }, main: { population: size.population, culture } }, enabled: true, showPoints: true }),
+    JSON.stringify({ config: { mode: 'list', list: [place], edgeMargin: broadSearch ? 0.03 : 0.2, counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 }, main: { population: size.population, culture } }, enabled: true, showPoints: true }),
   );
   params.set('roads', JSON.stringify({ config: { level: env.level, culture: 'auto', density: 0.6, exits: size.exits }, enabled: true, show: true }));
   params.set('urban', JSON.stringify({ enabled: false, parcelEnabled: false }));
@@ -451,6 +461,17 @@ const newPage = async () => {
     throw error;
   }
 };
+async function downloadDecor(page, query, file, variant) {
+  const extra = { id: variant.id, label: variant.label, tags: variant.tags, ...(ROWS ? { planning: ROW_PLANNING } : {}) };
+  const [download, entry] = await Promise.all([
+    page.waitForEvent('download', { timeout: 300000 }),
+    page.evaluate(([query, file, extra]) => window.__v2Test.exportDecor(query, file, extra), [query.toString(), file, extra]),
+  ]);
+  const bytes = readFileSync(await download.path());
+  await download.delete();
+  return { bytes, entry, header: city && headerOf(bytes) };
+}
+
 let done = 0,
   failed = 0;
 try {
@@ -494,26 +515,39 @@ try {
     };
     // City maps use the whole map from seed 3 onwards. Grid rows can search
     // further when the terrain hasn't accommodated the requested settlement.
-    const lastPreferredAttempt = city ? 5 : 3;
-    const lastAttempt = row ? 17 : lastPreferredAttempt;
+    const excluded = new Set(row ? rejectedSeeds[row.key] ?? [] : []);
+    const preferredAttempt = city ? STANDARD_CITY_SEEDS - 1 : 3;
+    let lastAttempt = row ? 17 + excluded.size : preferredAttempt;
+    while (row && excluded.has(`${row.seed}-${lastAttempt}`)) lastAttempt++;
+    // A row whose previous terrain failed to build deserves the full search
+    // before accepting another site below the preferred thresholds.
+    const allowFallbackAt = excluded.size ? lastAttempt : preferredAttempt;
     for (let attempt = 0; attempt <= lastAttempt; attempt++) {
       const v = make(i, attempt, central),
         start = Date.now();
+      if (excluded.has(v.tags.seed)) continue;
       try {
         const query = new URLSearchParams(v.query);
         query.set('localServer', option('server', 'http://127.0.0.1:8791'));
-        const [download, entry] = await Promise.all([
-          page.waitForEvent('download', { timeout: 300000 }),
-          page.evaluate(([query, file, extra]) => window.__v2Test.exportDecor(query, file, extra), [query.toString(), file, { id: v.id, label: v.label, tags: v.tags, ...(ROWS ? { planning: ROW_PLANNING } : {}) }]),
-        ]);
-        const bytes = readFileSync(await download.path());
-        await download.delete();
+        let { bytes, entry, header } = await downloadDecor(page, query, file, v);
+        const autoSite = header && header.settlements[0];
+        // Fixed-size coastal towns and metropolises may outgrow the automatic
+        // land search. Evaluate the native candidate at the requested radius
+        // before keeping it as an explicitly located settlement.
+        const fixedFootprint = row && (row.population >= 50000 || row.coastForms.length);
+        const explicitSite = fixedFootprint &&
+          attempt >= STANDARD_CITY_SEEDS && autoSite?.culture === row.culture && autoSite.population < row.population;
+        if (explicitSite) {
+          const settlements = JSON.parse(query.get('settlements'));
+          settlements.config.list[0].position = { x: autoSite.center.x, y: autoSite.center.y };
+          query.set('settlements', JSON.stringify(settlements));
+          ({ bytes, entry, header } = await downloadDecor(page, query, file, v));
+        }
         if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
         const wanted = row?.settlementCount ?? (city ? 1 : 2);
         if (row && (entry.width !== row.mapSizeM || entry.settlements > wanted)) throw new Error('Decor does not match the planned map size and settlement count');
-        const header = city && headerOf(bytes);
         if (row?.coastForms.length && (header.stats.minHeight >= 0 || entry.riverKm <= 0)) throw new Error('No sea or river in the generated coastal map');
-        if (entry.settlements < wanted && attempt < (best ? lastPreferredAttempt : lastAttempt)) {
+        if (entry.settlements < wanted && attempt < (best ? allowFallbackAt : lastAttempt)) {
           console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
           central = false;
           continue;
@@ -536,22 +570,24 @@ try {
             edge = Math.min(c.x, c.y, header.width - c.x, header.width - c.y),
             inside = !ROWS || edge >= 1.25 * site.radius + 60;
           const good = inside && (row?.coastForms.length || central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
+          if (explicitSite && !good) throw new Error(`The full settlement site is too steep, wet or near the map edge (seed ${v.tags.seed})`);
           if (!good) {
             if (!inside) console.log(`${v.id}: site ${Math.round(edge)} m from the map edge (radius ${Math.round(site.radius)} m)`);
-            // A site with no buildable land gives an empty town: rank it below a site close to the edge.
+            const usable = !row || (bf >= 0.05 && slope < 1);
             const rank = bf - slope - (inside ? 0 : 1) - (bf < 0.05 ? 20 : 0);
-            if (!best || rank > best.rank) best = { bytes, bf, slope, rank, seed: v.tags.seed };
+            if (usable && (!best || rank > best.rank)) best = { bytes, bf, slope, rank, seed: v.tags.seed };
             if (!row?.coastForms.length && !central && attempt < 3) {
               console.log(`${v.id}: centre ${(bf * 100).toFixed(0)} % buildable, placing in the central area`);
               central = true;
               attempt--;
               continue;
             }
-            if (attempt < lastPreferredAttempt) {
+            if (attempt < (best ? allowFallbackAt : lastAttempt)) {
               console.log(`${v.id}: central site ${(bf * 100).toFixed(0)} % buildable, slope ${slope.toFixed(2)} with seed ${v.tags.seed}, retrying`);
               central = false;
               continue;
             }
+            if (!best) throw new Error(`No usable site for ${row.population} inhabitants after ${attempt + 1} seeds`);
             keepBest(v);
             break;
           }
@@ -565,7 +601,7 @@ try {
           await page.close().catch(() => {});
           page = await newPage();
         }
-        if (attempt >= lastPreferredAttempt && best) {
+        if (attempt >= allowFallbackAt && best) {
           keepBest(v);
           break;
         }
