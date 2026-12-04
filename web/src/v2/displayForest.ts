@@ -17,12 +17,15 @@ import { localEditRegions, type EditRect } from './localEditRegion';
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { landDetail, withLandDetail, worldLandCultures } from '../ui/landDetail';
 import { retainTerrainDisplayPreparation, runDisplayJob, registerDisplayLanduse, displayWorkerEpoch, type WorkerOccupation } from './displayPrep';
-import { productRevision } from '../render/displayProduct';
+import { productOwner, productRevision } from '../render/displayProduct';
 import { forestCorridors, streetCorridors, type ForestCorridor } from '../render/forestRoom';
 import { layoutStreetPavements } from '../render/roadPavement';
 import { nativeCitiesOf } from './nativeProducts';
 import { seedSubset } from '../../../rust/bridge/generationSeed';
 import { executionRuntime } from '../ui/executionProfile';
+import { activityScene } from './activitySites';
+import { rustSettlementRaster } from './rustUrban';
+import { riverCover } from '../render/world/treesWater';
 
 /** Displayed river geometry for the gallery envelope (vector water, hydraulic widths). Without it the forest field falls
  * back to one point per routing river cell, and the bank envelope became a chain of discs, one per 78 m cell: the
@@ -89,15 +92,18 @@ function galleryNoise(x: number, y: number): number {
   return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
 }
 /** Field key part of its river geometry (terrainForest key: …:water:segments:enabled:density:clearings:occupation…). */
-const builtWithRivers = (field: ForestField): boolean => field.key.split(':')[7] !== '-';
-/** Fields are terrain products: keyed by the terrain object (kept across town builds, see terrainIntern.ts), not the World. */
+const builtWithRivers = (field: ForestField): boolean => {
+  const rivers = field.key.split(':')[7];
+  return !!rivers && rivers !== '-';
+};
+/** Forest fields live with the retained height raster. The key distinguishes water, climate and forest settings. */
 const cache = new WeakMap<object, Map<string, ForestField>>();
 type OccupationParts = { occupation: Promise<ForestOccupation | undefined>; detail: Promise<LandDetail | undefined> };
 interface OccupationEntry {
+  cultureKey: string;
   whole?: ForestOccupation;
   complete?: boolean;
   parts?: OccupationParts;
-  listeners?: Set<() => void>;
 }
 const workerOccupations = new WeakMap<Uint8Array, WorkerOccupation>();
 const occupations = new WeakMap<LandUseLayer, Map<string, OccupationEntry>>();
@@ -117,11 +123,12 @@ function v2Corridors(world: World): ForestCorridor[] {
 const withWays = (occupation: ForestOccupation | undefined, ways: readonly ForestCorridor[]): ForestOccupation | undefined => occupation && { ...occupation, ways };
 function occupationEntry(world: World): OccupationEntry {
   retainTerrainDisplayPreparation(world);
-  const landuse = world.landuse ?? emptyLanduse;
+  const landuse = productOwner(world.landuse) ?? emptyLanduse;
   const region = world.debug?.v2RustRegion as { placement?: { activities?: object }; roads?: { nodes?: object } } | undefined;
+  const cultureKey = JSON.stringify(worldLandCultures(world));
   const key = `1:${productRevision(world.roads)}:${productRevision(region?.placement?.activities)}:${productRevision(region?.roads?.nodes)}:${nativeCitiesOf(world)
     .map(city => productRevision(city.layouts))
-    .join(',')}`;
+    .join(',')}:${cultureKey}`;
   let entries = occupations.get(landuse);
   if (!entries) {
     entries = new Map();
@@ -129,7 +136,7 @@ function occupationEntry(world: World): OccupationEntry {
   }
   let entry = entries.get(key);
   if (!entry) {
-    entry = {};
+    entry = { cultureKey };
     entries.set(key, entry);
     if (entries.size > 4) entries.delete(entries.keys().next().value!);
   }
@@ -145,7 +152,7 @@ function noteOccupation(world: World, entry: OccupationEntry): void {
 function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   const held = lastOccupation,
     previous = held?.entry.whole;
-  if (!held || !previous || held.world === world || held.world.landuse !== world.landuse) return false;
+  if (!held || !previous || held.entry.cultureKey !== entry.cultureKey || held.world === world || held.world.landuse !== world.landuse) return false;
   const rects = localEditRegions(held.world, world);
   if (!rects) return false;
   const ways = v2Corridors(world),
@@ -159,23 +166,8 @@ function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   return true;
 }
 /** Land-use/corridor revision, independent from presentation and visibility. Synchronous consumers reuse the async product. */
-export function v2ForestOccupation(world: World, onReady?: () => void): ForestOccupation | undefined {
+export function v2ForestOccupation(world: World): ForestOccupation | undefined {
   const entry = occupationEntry(world);
-  if (!entry.complete && onReady && typeof Worker !== 'undefined' && typeof document !== 'undefined') {
-    const parts = v2ForestOccupationParts(world);
-    if (entry.complete) return entry.whole;
-    if (!entry.listeners) {
-      entry.listeners = new Set();
-      const finish = (): void => {
-        const listeners = entry.listeners;
-        entry.listeners = undefined;
-        for (const listener of listeners ?? []) listener();
-      };
-      void Promise.all([parts.occupation, parts.detail]).then(finish, finish);
-    }
-    entry.listeners.add(onReady);
-    return undefined;
-  }
   if (!entry.complete && !regionalOccupation(world, entry)) {
     const ways = v2Corridors(world),
       landuse = world.landuse ?? emptyLanduse;
@@ -214,19 +206,19 @@ export function v2ForestOccupationParts(world: World): OccupationParts {
       .then(() => registered.ready)
       .then(() => runDisplayJob('detail', { landuseRevision: registered.revision, cultures }))
       .catch(() => landDetail(landuse, cultures));
-    entry.parts = { occupation, detail };
-    void Promise.all([occupation, detail]).then(([o, d]) => {
-      entry.whole = o && { ...o, detail: d };
-      entry.complete = true;
-      noteOccupation(world, entry);
-    });
+    const parts = (entry.parts = { occupation, detail });
+    void Promise.all([occupation, detail]).then(
+      ([o, d]) => {
+        entry.whole = o && { ...o, detail: d };
+        entry.complete = true;
+        noteOccupation(world, entry);
+      },
+      () => {
+        if (entry.parts === parts) entry.parts = undefined;
+      },
+    );
   }
   return entry.parts;
-}
-export async function v2ForestOccupationAsync(world: World): Promise<ForestOccupation | undefined> {
-  const parts = v2ForestOccupationParts(world),
-    [occupation, detail] = await Promise.all([parts.occupation, parts.detail]);
-  return occupation && { ...occupation, detail };
 }
 /** One merge per base-plane/accepted-footprint revision; 3D's sync consumer reads the same slot. `region`: the merge
  * of the world a local edit was made from and the boxes it changed (localEditRegion.ts): only those are merged again. */
@@ -255,8 +247,76 @@ export function withBuildingOccupationAsync(base: ForestOccupation | undefined, 
     });
   return slot.pending;
 }
+interface BuildingOccupation {
+  key: string;
+  read(): ForestOccupation | Promise<ForestOccupation | undefined> | undefined;
+}
+const buildingOccupationByTerrain = new WeakMap<object, Map<string, BuildingOccupation>>();
+const lastBuildingOccupation = new WeakMap<object, { world: World; entry: BuildingOccupation }>();
+/** Ground, standing trees and exported meshes share the retained occupation and its in-flight preparation. */
+export function v2BuildingOccupation(world: World): BuildingOccupation {
+  const buildings = [...nativeCitiesOf(world).map(city => city.scene?.buildings), activityScene(world)?.buildings];
+  const key = JSON.stringify([productRevision(occupationEntry(world)), buildings.map(productRevision)]);
+  const terrain = productOwner(world.terrain);
+  let entries = buildingOccupationByTerrain.get(terrain);
+  if (!entries) buildingOccupationByTerrain.set(terrain, (entries = new Map()));
+  let entry = entries.get(key);
+  if (!entry) {
+    const older = lastBuildingOccupation.get(terrain);
+    const previous = older?.entry.read();
+    const rects = older && previous && !(previous instanceof Promise) ? localEditRegions(older.world, world) : undefined;
+    const region = rects && previous && !(previous instanceof Promise) ? { previous, rects } : undefined;
+    const parts = v2ForestOccupationParts(world);
+    const coverage = parts.occupation.then(base => withBuildingOccupationAsync(base, { buildings: buildings.flatMap(list => list ?? []) }, region));
+    let value: ReturnType<BuildingOccupation['read']> = Promise.all([coverage, parts.occupation, parts.detail]).then(
+      ([occupation, base, detail]) => {
+        value = occupation && { ...occupation, detail: base ? detail : undefined };
+        for (const [otherKey, other] of entries) {
+          if (entries.size <= 4) break;
+          if (otherKey !== key && !(other.read() instanceof Promise)) entries.delete(otherKey);
+        }
+        return value;
+      },
+      error => {
+        if (entries.get(key) === entry) entries.delete(key);
+        if (lastBuildingOccupation.get(terrain)?.entry === entry) lastBuildingOccupation.delete(terrain);
+        throw error;
+      },
+    );
+    entry = { key, read: () => value };
+    entries.set(key, entry);
+  }
+  lastBuildingOccupation.set(terrain, { world, entry });
+  return entry;
+}
+
+const vegetationRasters = new WeakMap<World, ReturnType<typeof rustSettlementRaster>>();
+const vegetationWater = new WeakMap<ReturnType<typeof rustSettlementRaster>, Map<number, (x: number, y: number) => number>>();
+/** Keep trees off the planning raster's seas and lakes and the retained river geometry, even between raster cells. */
+export function v2VegetationWater(world: World, rivers?: Float32Array): (x: number, y: number) => number {
+  let raster = vegetationRasters.get(world);
+  if (!raster) vegetationRasters.set(world, (raster = rustSettlementRaster(world)));
+  let samplers = vegetationWater.get(raster);
+  if (!samplers) vegetationWater.set(raster, (samplers = new Map()));
+  const key = productRevision(rivers);
+  const found = samplers.get(key);
+  if (found) return found;
+  const { n, width, rock, water } = raster;
+  const cells = n / width;
+  const index = (distance: number): number => Math.max(0, Math.min(n - 1, Math.floor(distance * cells)));
+  const river = rivers?.length ? riverCover(rivers) : undefined;
+  const sample = (x: number, y: number): number => {
+    const i = index(y) * n + index(x);
+    const code = rock?.[i] ? 0 : water[i];
+    return code === 1 || code === 2 || (river ? river(x, y) : code === 3) ? 1 : 0;
+  };
+  samplers.set(key, sample);
+  if (samplers.size > 4) samplers.delete(samplers.keys().next().value!);
+  return sample;
+}
+
 const pending = new WeakMap<object, Map<string, Promise<ForestField | undefined>>>();
-function displayForestRequest(world: World, settings: V2Settings, resolved: ResolvedAppearance): { key: string; build: () => Promise<ForestField> } | ForestField | undefined {
+export function v2DisplayForest(world: World, settings: V2Settings, resolved: ResolvedAppearance): ForestField | Promise<ForestField | undefined> | undefined {
   retainTerrainDisplayPreparation(world);
   if (!resolved.composition.vegetation.procedural) return;
   // The display biome grows its own woods (density, stand heights, conifer share), not only their colours: the field of the
@@ -268,9 +328,9 @@ function displayForestRequest(world: World, settings: V2Settings, resolved: Reso
   const decor = retainedDecorOf(world.terrain);
   const retained = !decor && !Object.keys(parameters).length && !displayClimateOverride(settings, world) ? nativeTerrainLayer(world)?.v2ForestField : undefined;
   if (retained && builtWithRivers(retained)) return retained;
-  const vectorRivers = decor ? undefined : forestDisplayRivers(nativeTerrainOf(world)?.water, configuration.climateZone);
+  const water = decor ? undefined : nativeTerrainOf(world)?.water;
   // A retained field built without the displayed rivers (older projects) is rebuilt with them.
-  if (retained && !vectorRivers) return retained;
+  if (retained && !water?.rivers?.rivers.length) return retained;
   // Imported and older projects may have retained heights without a forest field.
   // Build the display product over those heights instead of silently losing all trees.
   const climate = configuration.climateValues!,
@@ -278,66 +338,35 @@ function displayForestRequest(world: World, settings: V2Settings, resolved: Reso
   // A town's own seed variations never move the woods of the whole map.
   const seed = seedSubset(world.seed, step => !step.startsWith('city/'));
   const raster = decor?.raster;
-  const key = JSON.stringify([
-    forest,
-    climate,
-    seed,
-    clearingProfile,
-    productRevision(raster?.height ?? world.terrain.height.data),
-    productRevision(raster?.water ?? world.terrain.water),
-    raster?.n ?? world.terrain.height.w,
-    raster?.width ?? world.mapSize,
-    vectorRivers?.length ?? 0,
-  ]);
-  const input = cityForestInput(seed, climate, raster ? { x: 0, y: 0, width: raster.width, n: raster.n, data: raster.height } : { x: 0, y: 0, width: world.mapSize, n: world.terrain.height.w, data: world.terrain.height.data }, raster?.water ?? world.terrain.water, {
-    clearingProfile,
-    ...(decor ? { riverSegments: forestRetainedRiverSegments(decor.meta.waterSvg, decor.raster.width) } : vectorRivers ? { riverSegments: vectorRivers } : {}),
-  });
-  return { key, build: () => (typeof Worker === 'undefined' || typeof document === 'undefined' ? buildForestField(input, forest) : runDisplayJob('forest', { input, settings: forest, runtime: executionRuntime }).catch(() => buildForestField(input, forest))) };
-}
-const isField = (v: unknown): v is ForestField => !!v && typeof (v as ForestField).rgba !== 'undefined';
-/** Repaint the forest over retained heights (Rust: native or WASM, hence async). Never call terrain or settlement generation. */
-export async function v2DisplayForestAsync(world: World, settings: V2Settings, resolved: ResolvedAppearance): Promise<ForestField | undefined> {
-  const request = displayForestRequest(world, settings, resolved);
-  if (!request || isField(request)) return request;
-  let fields = cache.get(world.terrain);
+  const height = raster?.height ?? world.terrain.height.data;
+  const waterMask = raster?.water ?? world.terrain.water;
+  const key = JSON.stringify([forest, climate, seed, clearingProfile, configuration.climateZone, productRevision(waterMask), raster?.n ?? world.terrain.height.w, raster?.width ?? world.mapSize, productRevision(water), productRevision(decor)]);
+  let fields = cache.get(height);
   if (!fields) {
     fields = new Map();
-    cache.set(world.terrain, fields);
+    cache.set(height, fields);
   }
-  const found = fields.get(request.key);
+  const found = fields.get(key);
   if (found) return found;
-  let jobs = pending.get(world.terrain);
+  let jobs = pending.get(height);
   if (!jobs) {
     jobs = new Map();
-    pending.set(world.terrain, jobs);
+    pending.set(height, jobs);
   }
-  let job = jobs.get(request.key);
-  if (!job) {
-    job = request
-      .build()
-      .then(field => {
-        fields!.set(request.key, field);
-        if (fields!.size > 3) fields!.delete(fields!.keys().next().value!);
-        return field;
-      })
-      .finally(() => jobs!.delete(request.key));
-    jobs.set(request.key, job);
-  }
+  const existing = jobs.get(key);
+  if (existing) return existing;
+  const riverSegments = decor ? forestRetainedRiverSegments(decor.meta.waterSvg, decor.raster.width) : forestDisplayRivers(water, configuration.climateZone);
+  const input = cityForestInput(seed, climate, { x: 0, y: 0, width: raster?.width ?? world.mapSize, n: raster?.n ?? world.terrain.height.w, data: height }, waterMask, { clearingProfile, riverSegments });
+  const build = () => buildForestField(input, forest);
+  const job = (typeof Worker === 'undefined' || typeof document === 'undefined' ? build() : runDisplayJob('forest', { input, settings: forest, runtime: executionRuntime }).catch(build))
+    .then(field => {
+      if (field) {
+        fields.set(key, field);
+        if (fields.size > 3) fields.delete(fields.keys().next().value!);
+      }
+      return field;
+    })
+    .finally(() => jobs.delete(key));
+  jobs.set(key, job);
   return job;
-}
-/** A display forest field of this world is being built (a new display biome's woods). */
-export const v2DisplayForestBuilding = (world: World): boolean => !!pending.get(world.terrain)?.size;
-/** Cached field for render callbacks that cannot wait: on a miss it starts the build and calls `onReady` once it is cached. */
-export function v2DisplayForest(world: World, settings: V2Settings, resolved: ResolvedAppearance, onReady?: () => void): ForestField | undefined {
-  const request = displayForestRequest(world, settings, resolved);
-  if (!request || isField(request)) return request;
-  const found = cache.get(world.terrain)?.get(request.key);
-  if (found) return found;
-  if (!pending.get(world.terrain)?.has(request.key))
-    void v2DisplayForestAsync(world, settings, resolved).then(
-      () => onReady?.(),
-      error => console.warn('Forest field failed:', error),
-    );
-  return undefined;
 }

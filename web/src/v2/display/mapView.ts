@@ -1,5 +1,5 @@
 /** Map presentation, camera motion, and compositor readback. */
-import { liveStats, noteFallbackFrame } from '../../render/live/liveStats';
+import { noteFallbackFrame } from '../../render/live/liveStats';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
 import { isTilted } from '../../render/world/camera';
@@ -19,6 +19,16 @@ import { sameFrame, ViewMotion } from './viewMotion';
 /** Which view presented the last frame. */
 type Presenter = 'none' | 'composed' | 'fallback';
 
+interface FrozenPicture {
+  element: HTMLDivElement;
+  vegetation?: string;
+  trees3d?: boolean;
+  standingTrees: boolean;
+  // Keep checking the replacement after a reversal: the hidden compositor may have drawn the intervening look.
+  groundChanged: boolean;
+  treesChanged: boolean;
+}
+
 export class MapView implements AppearanceListener, ViewStatus {
   /** The page element of the map: the canvases of the view in charge, the frozen picture and the capture frame. */
   readonly element = document.createElement('div');
@@ -27,8 +37,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   private fallback?: MinimalFallback;
   private presenter: Presenter = 'none';
   /** The last compositor frame stays at its original camera while the appearance passes run. */
-  private frozen?: HTMLDivElement;
-  private frozenTrees3d?: boolean;
+  private frozen?: FrozenPicture;
   /** The captured frame covers the view through late invalidations until the camera moves. */
   private captured?: ViewFrame;
   private exporting = false;
@@ -41,7 +50,7 @@ export class MapView implements AppearanceListener, ViewStatus {
 
   constructor(
     private readonly map: MapState,
-    parts: DisplayParts,
+    private readonly parts: DisplayParts,
     private readonly readiness: DisplayReadiness,
   ) {
     this.element.className = 'viewer-direct';
@@ -80,11 +89,15 @@ export class MapView implements AppearanceListener, ViewStatus {
       if (this.presenter === 'fallback') this.fallback?.leave();
       this.present('composed');
       this.composed.draw(view, w, h, dpr, moved, now);
-      if (this.frozen && !this.composed.townPresented(view)) return;
-      // Changing 3D trees can swap the material tiles under the same tilted camera. Keep the settled picture
-      // while its replacement is refining. Camera input must still reveal the responsive view immediately.
-      if (this.frozenTrees3d !== undefined && this.frozenTrees3d !== map.resolved?.city.trees3d && sameFrame(this.presented, view, w, h, dpr) && liveStats().pending.ground) {
-        map.stats.live = 'holding: replacement ground';
+      const frozen = this.frozen;
+      const frozenAtCamera = frozen && sameFrame(this.presented, view, w, h, dpr) ? frozen : undefined;
+      if (frozenAtCamera) {
+        frozenAtCamera.groundChanged ||= frozenAtCamera.vegetation !== this.parts.ground.vegetationRevision;
+        frozenAtCamera.treesChanged ||= frozenAtCamera.trees3d !== undefined && frozenAtCamera.trees3d !== map.resolved?.city.trees3d;
+      }
+      if (frozen && !this.composed.townPresented(view)) return;
+      if (frozenAtCamera && this.composed.vegetationHandoverPending(frozenAtCamera.groundChanged, frozenAtCamera.treesChanged, frozenAtCamera.standingTrees)) {
+        map.stats.live = 'holding: replacement vegetation';
         return;
       }
       this.releaseFrozen();
@@ -164,11 +177,16 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed.prepare();
     this.releaseCapture();
     this.motion.restDone();
-    const trees3d = this.presented && isTilted(this.presented.view) && !liveStats().pending.ground ? map.resolved?.city.trees3d : undefined;
     const sources = holdPicture && !this.frozen && this.presenter === 'composed' ? this.composed.frozenSources() : undefined;
     if (sources) {
-      this.frozen = this.freeze(sources);
-      this.frozenTrees3d = trees3d;
+      this.frozen = {
+        element: this.freeze(sources),
+        vegetation: this.parts.ground.vegetationRevision,
+        trees3d: this.presented && isTilted(this.presented.view) ? map.resolved?.city.trees3d : undefined,
+        standingTrees: this.composed.standingTreesDrawn(),
+        groundChanged: false,
+        treesChanged: false,
+      };
     }
     // The terrain renderer draws nothing by itself, and no tile is baked, while the passes change its state.
     map.preparing = true;
@@ -184,9 +202,8 @@ export class MapView implements AppearanceListener, ViewStatus {
     if (!map.disposed && map.world) map.repaint();
   }
   private releaseFrozen(): void {
-    this.frozen?.remove();
+    this.frozen?.element.remove();
     this.frozen = undefined;
-    this.frozenTrees3d = undefined;
   }
   contentChanged(before?: ResolvedAppearance): void {
     this.composed.contentChanged(before);

@@ -56,24 +56,42 @@ function* byteMipLevels(rgba: Uint8Array, size: number): Generator<Uint8Array | 
   for (let side = size; side >= 2; side = Math.floor(side / 2)) {
     const next = Math.floor(side / 2);
     const level = new Uint8Array(next * next * 4);
-    const coord = (i: number): [number, number, number] => {
+    const lo = new Int32Array(next);
+    const hi = new Int32Array(next);
+    const weight = new Float32Array(next);
+    let midpoints = side === next * 2;
+    for (let i = 0; i < next; i++) {
       const p = Math.min(Math.max(f(f(f(f(i + 0.5) / next) * side) - 0.5), 0), side - 1);
-      const lo = Math.trunc(p);
-      return [lo, Math.min(lo + 1, side - 1), f(p - lo)];
-    };
+      const base = Math.trunc(p);
+      lo[i] = base * 4;
+      hi[i] = Math.min(base + 1, side - 1) * 4;
+      weight[i] = p - base;
+      midpoints &&= p === 2 * i + 0.5;
+    }
     const mix = (a: number, b: number, t: number): number => f(a + f(f(b - a) * t));
-    const columns = Array.from({ length: next }, (_, x) => coord(x));
     const rows = Math.max(1, Math.floor(MIP_TEXELS / next));
+    const stride = side * 4;
+    let out = 0;
     for (let y = 0; y < next; y++) {
-      const [iy, jy, v] = coord(y);
-      for (let x = 0; x < next; x++) {
-        const [ix, jx, u] = columns[x];
-        for (let c = 0; c < 4; c++) {
-          const a = prev[(iy * side + ix) * 4 + c],
-            b = prev[(iy * side + jx) * 4 + c],
-            d = prev[(jy * side + ix) * 4 + c],
-            e = prev[(jy * side + jx) * 4 + c];
-          level[(y * next + x) * 4 + c] = Math.round(mix(mix(a, b, u), mix(d, e, u), v));
+      const top = lo[y] * side;
+      const bottom = hi[y] * side;
+      if (midpoints) {
+        // All byte interpolations are exact at halves and quarters in f32. Add two to round the sum / 4.
+        for (let left = top, end = top + stride; left < end; left += 8) {
+          const lower = left + stride;
+          for (let c = 0; c < 4; c++) level[out++] = (prev[left + c] + prev[left + c + 4] + prev[lower + c] + prev[lower + c + 4] + 2) >> 2;
+        }
+      } else {
+        const v = weight[y];
+        for (let x = 0; x < next; x++) {
+          const left = lo[x],
+            right = hi[x],
+            u = weight[x];
+          const a = top + left,
+            b = top + right,
+            d = bottom + left,
+            e = bottom + right;
+          for (let c = 0; c < 4; c++) level[out++] = Math.round(mix(mix(prev[a + c], prev[b + c], u), mix(prev[d + c], prev[e + c], u), v));
         }
       }
       if ((y + 1) % rows === 0) yield;

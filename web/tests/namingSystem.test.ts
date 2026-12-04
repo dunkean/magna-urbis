@@ -18,6 +18,8 @@ import { buildMapLabels, layoutGlyphs, type MapLabel } from '../src/render/mapLa
 import { validateSettings } from '../src/v2/project';
 import { presetComposition, validateComposition } from '../src/render/composition';
 import { latinReading } from '../src/gen/names/writing';
+import { productOwner, productRevision } from '../src/render/displayProduct';
+import { renderScene } from '../src/v2/renderScene';
 
 const box = (x: number, y: number) => [
   { x, y },
@@ -186,6 +188,20 @@ describe('unified names and durable edits', () => {
     const next = renameMap(first, s);
     expect(next.names!.entries.find(e => e.id === 'river:1')?.text).toBe('Retained');
     expect(first.names!.entries.find(e => e.id === 'river:1')?.text).not.toBe('Retained');
+  });
+  it('retains the physical render inputs when the names command copies their metadata', () => {
+    const before = fixture();
+    before.terrain.coastline = [];
+    before.terrain.filled = before.terrain.height.data;
+    const config = settings();
+    const after = renameMap(before, config);
+    expect(after.terrain).not.toBe(before.terrain);
+    expect(productOwner(after.terrain)).toBe(before.terrain);
+    expect(productRevision(after.terrain.rivers)).toBe(productRevision(before.terrain.rivers));
+    expect(productRevision(after.landuse)).toBe(productRevision(before.landuse));
+    expect(productRevision(after.settlements)).toBe(productRevision(before.settlements));
+    expect(renderScene(after, config).terrain).toBe(renderScene(before, config).terrain);
+    expect(after.names).not.toBe(before.names);
   });
   it('migrates known proper names from algorithm 2 while rebuilding generated descriptions', () => {
     const source = fixture(),

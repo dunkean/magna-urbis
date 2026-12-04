@@ -27,6 +27,34 @@ describe('tile pyramid of the map drape', () => {
     expect(pyramid.pending(8)).toBe(0);
   });
 
+  it('queues one tile for several patches while keeping their nearest priority and tie order', () => {
+    const pyramid = new TilePyramid(1);
+    pyramid.reset(8);
+    const out = tile();
+    bakeAll(pyramid, 0);
+    pyramid.begin();
+    // The patches at x=0, 1, 2 and 3 all request tile (2, 0, 0). Its best
+    // priority ties the right tile, which reached that priority earlier.
+    pyramid.resolve(4, 0, 0, 2, 5, out);
+    pyramid.resolve(4, 4, 0, 2, 1, out);
+    pyramid.resolve(4, 1, 0, 2, 1, out);
+    pyramid.resolve(4, 2, 0, 2, 4, out);
+    pyramid.resolve(4, 3, 0, 2, 5, out);
+    pyramid.resolve(4, 8, 0, 2, 2, out);
+    expect(pyramid.pending(0)).toBe(3);
+    expect(bakeAll(pyramid, 0)).toEqual(['2/1/0', '2/0/0', '2/2/0']);
+
+    pyramid.begin();
+    pyramid.resolve(4, 0, 0, 2, 1, out);
+    pyramid.resolve(4, 3, 0, 2, 2, out);
+    expect(pyramid.pending(0)).toBe(0);
+    // An exact tile touched by the current view must still get repainted
+    // if the source changes without a new camera frame.
+    pyramid.staleWhere((tier, x) => tier === 2 && x === 0);
+    expect(pyramid.pending(0)).toBe(1);
+    expect(bakeAll(pyramid, 0)).toEqual(['2/0/0']);
+  });
+
   it('shows a missing tile by the matching part of its nearest baked ancestor', () => {
     const pyramid = new TilePyramid(2);
     pyramid.reset(16);
@@ -40,6 +68,58 @@ describe('tile pyramid of the map drape', () => {
     // Elsewhere only tier 0 holds it.
     expect(pyramid.resolve(4, 2, 9, 4, 1, out)).toBe(true);
     expect(out).toMatchObject({ layer: 0, u0: 2 / 16, v0: 9 / 16, span: 1 / 16 });
+  });
+
+  it('B1 keeps sharp roads when the previous frame used the root in an adjacent square', () => {
+    const p = new TilePyramid(1),
+      out = tile();
+    p.reset(5);
+    const put = (t: number, x: number) => {
+      const layer = p.spare(t, x, 0);
+      p.baked(t, x, 0, layer);
+      return layer;
+    };
+    const root = put(0, 0),
+      road = put(3, 4);
+    p.begin();
+    p.resolve(6, 0, 0, 6, 0, out);
+    expect(out.layer).toBe(root);
+    p.begin();
+    p.resolve(6, 33, 0, 4, 0, out);
+    expect(out.layer).toBe(road);
+    expect(out.span).toBe(1 / 8);
+  });
+
+  it('restores flat ink on an unready neighbour and preserves a displayed victim across a refused upload and reversal', () => {
+    const p = new TilePyramid(1),
+      out = tile();
+    p.reset(4);
+    const root = p.spare(0, 0, 0);
+    p.baked(0, 0, 0, root);
+    const yard = p.spare(3, 1, 1);
+    p.baked(3, 1, 1, yard, 2);
+    const adjacent = p.spare(3, 2, 1);
+    p.baked(3, 2, 1, adjacent);
+    p.begin();
+    p.updateCoverage((_t, x) => (x === 1 ? 2 : 0));
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(out.layer).toBe(yard);
+    p.updateCoverage(() => 0);
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(out.layer).toBe(root);
+    const candidate = p.spare(3, 4, 1);
+    expect(candidate).toBeGreaterThanOrEqual(0);
+    p.discard(candidate);
+    p.begin();
+    const inFlight = p.spare(3, 4, 1);
+    p.resolve(3, 2, 1, 3, 0, out);
+    expect(out.layer).toBe(adjacent);
+    p.updateCoverage((_t, x) => (x === 1 ? 2 : 0));
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(out.layer).toBe(yard);
+    expect(p.baked(3, 4, 1, inFlight)).toBeUndefined();
+    expect(p.needs(3, 4, 1)).toBe(true);
+    expect(p.needs(3, 2, 1)).toBe(false);
   });
 
   it('keeps showing stale tiles and bakes them again in place', () => {

@@ -547,7 +547,7 @@ export abstract class ListReplayer {
   /** Plain triangles of solid fills (resources fillMesh): painted in place inside the clip, no winding, no cover.
    * Triangles of one path never overlap and paths stay in order, so source-over and destination-out match Canvas fills
    * path after path; the two multiply passes see each sample once because a run holds no overlapping paths. */
-  private solid(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, ranges?: DrawRange[]): void {
+  private solid(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, ranges?: readonly DrawRange[], view?: Box): void {
     const gl = this.gl;
     this.fillProgram(m, paint, alpha);
     gl.colorMask(true, true, true, true);
@@ -558,7 +558,7 @@ export abstract class ListReplayer {
     }
     for (let pass = 0; pass < (composite === 'multiply' && !this.multiplyGroup ? 2 : 1); pass++) {
       this.blend(composite, pass);
-      if (ranges) this.triangleRanges(ranges, this.userClip(m, 1), 'solid');
+      if (ranges && view) this.triangleRanges(ranges, view, 'solid');
       else this.slices(slices, m, 'solid');
     }
   }
@@ -596,7 +596,7 @@ export abstract class ListReplayer {
     flush();
   }
   /** The cover of a stencil run drawn with its own winding triangles (source-over and destination-out only). */
-  private coverTriangles(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, rule: FillRule, ranges?: DrawRange[]): void {
+  private coverTriangles(slices: readonly Slice[], m: Mat, paint: Paint, alpha: number, composite: Composite, rule: FillRule, ranges?: readonly DrawRange[], view?: Box): void {
     const gl = this.gl;
     this.fillProgram(m, paint, alpha);
     gl.colorMask(true, true, true, true);
@@ -604,7 +604,7 @@ export abstract class ListReplayer {
     gl.stencilMask(0x7f);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
     this.blend(composite);
-    if (ranges) this.triangleRanges(ranges, this.userClip(m, 1), 'solid');
+    if (ranges && view) this.triangleRanges(ranges, view, 'solid');
     else this.slices(slices, m, 'solid');
   }
   private drawFillRuns(runs: readonly FillRun[], op: FillOp, m: Mat): void {
@@ -612,13 +612,13 @@ export abstract class ListReplayer {
     for (const run of runs) {
       if (!overlaps(run.box, view)) continue;
       if (run.kind === 'solid') {
-        this.solid([], m, op.paint, op.alpha, op.composite, run.ranges);
+        this.solid([], m, op.paint, op.alpha, op.composite, run.ranges, view);
         continue;
       }
       this.windingState(op.rule);
       this.matrices(this.program('fan'), m);
       this.triangleRanges(run.ranges, view, 'fan');
-      if (run.kind === 'compact' && (op.composite === 'source-over' || op.composite === 'destination-out' || (op.composite === 'multiply' && this.multiplyGroup))) this.coverTriangles([], m, op.paint, op.alpha, op.composite, op.rule, run.ranges);
+      if (run.kind === 'compact' && (op.composite === 'source-over' || op.composite === 'destination-out' || (op.composite === 'multiply' && this.multiplyGroup))) this.coverTriangles([], m, op.paint, op.alpha, op.composite, op.rule, run.ranges, view);
       else this.cover(intersect(transformedBox(run.box, m, 1), this.clipBox), m, op.paint, op.alpha, op.composite, op.rule);
     }
   }

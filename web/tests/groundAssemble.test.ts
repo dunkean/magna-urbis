@@ -191,6 +191,41 @@ describe('ground input packing', () => {
     expect(byteLevels(new Uint8Array(3 * 3 * 4), 3).map(l => l.length)).toEqual([36, 4]);
   });
 
+  it.each([35, 300, 512])('preserves per-texel f32 interpolation and rounding for a %i-wide byte raster', size => {
+    let seed = 7;
+    const rgba = Uint8Array.from({ length: size * size * 4 }, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed >>> 24;
+    });
+    const levels = byteLevels(rgba, size);
+    const f = Math.fround;
+    const lerp = (a: number, b: number, t: number) => f(a + f(f(b - a) * t));
+    let prev = rgba;
+    for (let side = size, lod = 1; side > 1; side = Math.floor(side / 2), lod++) {
+      const next = Math.floor(side / 2);
+      const expected = new Uint8Array(next * next * 4);
+      const coord = (i: number) => Math.min(side - 1, Math.max(0, f(f(f(f(i + 0.5) / next) * side) - 0.5)));
+      for (let y = 0; y < next; y++) {
+        const py = coord(y),
+          y0 = Math.floor(py),
+          y1 = Math.min(y0 + 1, side - 1);
+        for (let x = 0; x < next; x++) {
+          const px = coord(x),
+            x0 = Math.floor(px),
+            x1 = Math.min(x0 + 1, side - 1);
+          for (let c = 0; c < 4; c++) {
+            const at = (col: number, row: number) => prev[(row * side + col) * 4 + c];
+            const top = lerp(at(x0, y0), at(x1, y0), f(px - x0));
+            const bottom = lerp(at(x0, y1), at(x1, y1), f(px - x0));
+            expected[(y * next + x) * 4 + c] = Math.round(lerp(top, bottom, f(py - y0)));
+          }
+        }
+      }
+      expect(Buffer.compare(levels[lod], expected)).toBe(0);
+      prev = expected;
+    }
+  });
+
   it('gives absent grids zero presence and the stand extent to a bank-less forest field', () => {
     const height = { x: -100, y: 50, width: 1000, n: 8, data: new Float32Array(64) };
     const occupation = { x: 0, y: 0, width: 500, n: 4, data: new Uint8Array(64) };

@@ -14,7 +14,7 @@ import { drawnWaterKey, waterClimate } from '../../render/waterRegime';
 import { lakeShores, riverSegments } from '../../ui/vectorWaterRender';
 import { MoatEnvelopes } from '../../render/moatEnvelope';
 import { underdarkCavernOf } from '../../render/underdarkCavern';
-import type { nativeCitiesOf } from '../nativeProducts';
+import { terrainWaterRevision, type nativeCitiesOf } from '../nativeProducts';
 import type { MaterialConfiguration, MaterialRaster, MaterialSource } from '../../render/ground/source';
 
 function lakeCoverage(t: TerrainData, packed: Float32Array | undefined): MaterialSource['lakeCoverage'] {
@@ -176,7 +176,7 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
     recipe,
     heightEncoding: { min: Math.fround(min), span: Math.fround(Math.max(0, t.globalMaxHeight) + Math.max(64, roof) - min) },
     // Not the ground style: material river paths do not depend on it, and Satellite and painted satellite share their tiles.
-    waterGeometryKey: water ? JSON.stringify([water.lakes, water.oxbows, water.width, effective.hydrology?.riverMode, drawnWaterKey(season), moats]) : '',
+    waterGeometryKey: water ? JSON.stringify([terrainWaterRevision(t, source.terrain), water.lakes, water.oxbows, water.width, effective.hydrology?.riverMode, drawnWaterKey(season), moats]) : '',
     riverRegime: !!t.water,
     cartographicRivers: water?.width === 'cartographic',
     rivers,

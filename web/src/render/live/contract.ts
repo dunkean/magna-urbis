@@ -322,7 +322,7 @@ export interface MaterialGroundTiles {
   contentRevision(): number;
   lighting(): MaterialLight;
   /** The current revision's bake context and family; undefined while none is configured. */
-  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily } | undefined;
+  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily; materialKey?: string } | undefined;
   /** The albedo plane of the root of `revision` (RGBA8 rows of `side`, gutter included), for the miniature. Arrives
    * after the root is presented, read back without stalling the frame; a copy for a revision already replaced is
    * dropped, so the last valid miniature stays until the next one lands. */
@@ -334,23 +334,10 @@ export interface MaterialGroundTiles {
   milestone?(event: RenderMilestone): void;
 }
 
-/** Where the modelled trees stand drawn at the last planned pose, so the ground removes flat crowns only under them. */
-export interface TreeCoverageQuery {
-  /** Bumped whenever an answer may change (a block installed or dropped, a new plan, a new publication). */
+/** The part of the map a world layer can fully draw at its published pose. */
+export interface CoverageQuery {
   revision(frame?: LiveFrame): number;
-  /** Map metres. True when the trees draw over the whole rectangle: shown and linked, within the modelled range, and every
-   * block of it the view wants (in the frustum, large enough) installed for the current content. */
   covers(minX: number, minY: number, maxX: number, maxY: number): boolean;
-  /** Every block the current view wants is installed: the whole screen's crowns may go. */
-  coverageReady(): boolean;
-  /** The installed blocks include the towns' yard, court, park and square trees: the town drape may hide those stamps
-   * where covers() is true (only the Painted map stands them). */
-  standsYards(): boolean;
-  /** The square around the planned target and eye within which the Parchment's 3D grass tufts stand (paintedTrees3d.ts
-   * grass), once every block of it the view wants is installed; undefined otherwise or without 3D grass. */
-  grassArea(): Rect4 | undefined;
-  /** Map metres. True when the 3D grass stands over the whole rectangle: the map drape leaves its flat pen tufts there. */
-  coversGrass(minX: number, minY: number, maxX: number, maxY: number): boolean;
 }
 
 export interface LiveGroundOptions {
@@ -365,12 +352,8 @@ export interface LiveGroundOptions {
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */
   night?(): boolean;
-  /** The tilted view can show modelled trees for the current ground look. */
-  modelledTrees?(): boolean;
-  /** Coverage of the modelled trees in the last tilted frame (0: faded out past their distance, 1: full). */
-  treeOpacity?(): number;
   /** Where the modelled trees are drawn (render/world/treesLayer.ts): crowns may leave only the tiles it covers. */
-  treeCoverage?(): TreeCoverageQuery | undefined;
+  treeCoverage?(): CoverageQuery | undefined;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
   townCanopy?(): boolean;
@@ -412,15 +395,8 @@ export interface LiveTextOptions {
 export interface LiveCityEnv {
   /** The compositor's building volumes own every house, including the plan camera and the far town. */
   volumeBuildings?(): boolean;
-  /** In the tilted view, the volume layer draws the lot boundaries instead of the terrain drape. */
-  volumeYards?(): boolean;
-  /** The tilted view can replace flat tree crowns with the world tree layer. */
-  volumeTrees?(): boolean;
-  /** Coverage of the modelled trees in the last tilted frame (0: faded out past their distance, 1: full): the town drape
-   * leaves its tree stamps to them by the ground's rule (live/crownMode.ts). */
-  treeOpacity?(): number;
-  /** Where the modelled trees are drawn: the drape leaves the yard stamps of a covered tile to them (standsYards). */
-  treeCoverage?(): TreeCoverageQuery | undefined;
+  yardTrees?(): CoverageQuery | undefined;
+  enclosures?(): CoverageQuery | undefined;
   /** The relief of the tilted view digs the moats (ui/urbanGroundCuts.ts): the map drape paints their bed and banks without
    * hachures or near-view detail. */
   dugMoats?(): boolean;

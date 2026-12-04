@@ -3,8 +3,9 @@ import { createLiveGroundLayer } from '../src/render/live/groundLayer';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, type LiveFrame, type MaterialGroundTiles } from '../src/render/live/contract';
 import { FLAT_FAMILY } from '../src/render/ground/families/flat';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
+import type { MaterialConfiguration } from '../src/render/ground/source';
 import type { MaterialRecipe } from '../src/render/style/spec';
-import { createFrameCamera } from '../src/render/world/camera';
+import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { roofPlaneLight, roofSceneSun } from '../src/render/roofPlaneLight';
 import { roofSnowShare } from '../src/render/roofSnow';
@@ -51,7 +52,7 @@ interface Script {
 }
 
 /** A WebGL2 mock that records calls, with scripted errors, handles and fences, and a canvas whose loss can be fired. */
-function fixture(script: Script = {}) {
+function fixture(script: Script = {}, material?: MaterialGroundTiles) {
   let programs = 0,
     drawn = false,
     lost = false;
@@ -132,7 +133,7 @@ function fixture(script: Script = {}) {
   const milestone = vi.fn();
   let family = FLAT_FAMILY;
   const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family }), rootBaked, bakeFailed, milestone };
-  const layer = createLiveGroundLayer(gl, { renderer: () => renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
+  const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
   // Flat family's single pass and bake; a third polls the miniature copy.
   const work = (view = frame) => {
@@ -161,6 +162,68 @@ function fixture(script: Script = {}) {
 }
 
 describe('live material ground', () => {
+  it.each(['unchanged', 'water', 'terrain', 'pinned overwrite', 'context loss'] as const)('returns from a direct look to the pinned overview after %s', change => {
+    const milestone = vi.fn();
+    const failed = vi.fn();
+    const material = new MaterialTiles({ invalidate: vi.fn(), failed, milestone });
+    const { frame, layer, lose } = fixture({}, material);
+    const source = { height: { x: 0, y: 0, width: 1024, n: 4, data: new Float32Array(16) } };
+    const encoding = { min: 0, span: 300 };
+    const first: MaterialConfiguration = { recipe: { schemaVersion: 1, kind: 'flat', albedo: [0.2, 0.3, 0.4], height: 0 }, heightEncoding: encoding, waterGeometryKey: 'before', riverRegime: false };
+    const direct: MaterialConfiguration = { ...first, recipe: { schemaVersion: 1, kind: 'flat', albedo: [0.8, 0.8, 0.8], height: 0 } };
+    // The test GL has no Paper atlas pipeline. Use the same one-pass shader for both roots,
+    // with distinct family objects so the direct bake still takes the incompatible-family path.
+    const directFamily = { ...FLAT_FAMILY, name: 'direct-fixture' };
+    const groundBake = material.groundBake.bind(material);
+    vi.spyOn(material, 'groundBake').mockImplementation(() => {
+      const bake = groundBake();
+      return bake && bake.context.recipe === direct.recipe ? { ...bake, family: directFamily } : bake;
+    });
+    const lighting = { ...roofSceneSun(DEFAULT_TERRAIN_LIGHTING), exaggeration: 2, night: false, heightMin: 0, heightSpan: 300 };
+    const view: LiveFrame = { ...frame, quality: 'light', view: { cx: 512, cy: 512, scale: 3.2 }, worldToPixel: [3.2, 3.2, 300 - 512 * 3.2, 300 - 512 * 3.2] };
+    const settle = () => {
+      for (let i = 0; i < 20; i++) {
+        layer.work(100, view);
+        layer.draw(view);
+      }
+    };
+    material.configure(source, first, lighting);
+    settle();
+    const initialRevision = material.contentRevision();
+    const baked = layer.stats!().baked;
+    expect(layer.stats!()).toMatchObject({ tier: 2, tiles: 21, pending: 0, presentedRevision: initialRevision });
+
+    material.configure(source, direct, lighting);
+    layer.yieldTopView();
+    for (let i = 0; i < 32; i++) {
+      layer.work(100, undefined, true);
+      if (layer.stats!().materialPending === 0) break;
+    }
+    expect(failed).not.toHaveBeenCalled();
+    expect(layer.stats!().materialPending).toBe(0);
+    expect(layer.stats!().tiles).toBe(1);
+    if (change === 'pinned overwrite') settle();
+    if (change === 'context loss') lose();
+    const beforeReturn = layer.stats!().baked;
+
+    const nextSource = change === 'terrain' ? { height: { ...source.height, data: new Float32Array(16).fill(1) } } : source;
+    material.configure(nextSource, change === 'water' ? { ...first, waterGeometryKey: 'after' } : first, lighting);
+    const revision = material.contentRevision();
+    expect(revision).toBeGreaterThan(initialRevision);
+    if (change === 'unchanged') {
+      layer.work(100, view);
+      layer.draw(view);
+      expect(layer.stats!()).toMatchObject({ tier: 2, tiles: 21, pending: 0, presentedRevision: revision, baked });
+      expect(milestone).toHaveBeenCalledWith(expect.objectContaining({ kind: 'root-presented', revision }));
+    } else {
+      settle();
+      expect(layer.stats!()).toMatchObject({ pending: 0, presentedRevision: revision });
+      expect(layer.stats!().baked).toBeGreaterThan(beforeReturn);
+    }
+    layer.dispose();
+    material.dispose();
+  });
+
   it('updates light without creating a material revision or changing shared raster geometry', () => {
     const invalidate = vi.fn();
     const producer = new MaterialTiles({ invalidate, failed: vi.fn(), milestone: vi.fn() });
@@ -370,6 +433,55 @@ describe('live material ground', () => {
     expect(pages()).toBeLessThanOrEqual(need);
     const owners = ledger.stats().owners;
     expect(layer.stats!().bytes).toBe(owners['ground:root'].bytes + owners['ground:cover'].bytes + (owners['ground:page']?.bytes ?? 0));
+  });
+
+  it('B4 yields one inactive tilted page to an overhead paper grid and retains the other zoom tiles', () => {
+    const { frame, gl, layer, work } = fixture();
+    const scale = 8,
+      centre = 512,
+      size = 3000;
+    const near: LiveFrame = { ...frame, view: { cx: centre, cy: centre, scale }, worldToPixel: [scale, scale, size / 2 - centre * scale, size / 2 - centre * scale], cssW: size, cssH: size, width: size, height: size };
+    for (let i = 0; i < 16; i++) work(near);
+    const camera = createFrameCamera();
+    const view = { ...near.view, pitch: 0.75 };
+    frameCamera(camera, view, size, size, size, size, 1);
+    layer.draw({ ...near, camera, view });
+    const ledger = gpuContext(gl).ledger,
+      fine = () => ledger.stats().owners['ground:page']!;
+    const before = fine().count;
+    expect(before).toBeGreaterThan(1);
+    layer.yieldTopView();
+    expect(fine().count).toBe(before);
+    ledger.limit = ledger.used();
+    layer.yieldTopView(1);
+    expect(fine().count).toBe(before - 1);
+    expect(ledger.fits(1)).toBe(true);
+    layer.dispose();
+  });
+
+  it('B1 reprojects the displayed road patch through a four-tier zoom-out before new tiles can bake', () => {
+    const { frame, layer, work, change, get } = fixture();
+    const at = (scale: number): LiveFrame => ({ ...frame, now: 10_000, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });
+    const near = at(24),
+      far = at(1.5);
+    for (let i = 0; i < 32; i++) work(near);
+    layer.draw(near);
+    const tierAtRoad = () => {
+      const upload = get('bufferData')
+        .mock.calls.filter(c => c[1] instanceof Float32Array && c[4] > 0)
+        .at(-1)!;
+      const data = upload[1] as Float32Array;
+      let finest = -1;
+      for (let i = 0; i < upload[4]; i += 10) if (data[i] <= 515 && data[i + 1] <= 515 && data[i + 2] > 515 && data[i + 3] > 515) finest = Math.max(finest, Math.round(Math.log2((1024 * (data[i + 6] - data[i + 4])) / (data[i + 2] - data[i]))));
+      return finest;
+    };
+    const displayed = tierAtRoad();
+    expect(displayed).toBeGreaterThanOrEqual(5);
+    // Keep only the material revision's displayed patches. Its root is ready before the requested intermediate tiers.
+    change(false);
+    layer.work!(0, near);
+    layer.draw({ ...far, now: 10_016, moving: true });
+    expect(tierAtRoad()).toBe(displayed);
   });
 
   it('pins a complete tier 3 on a small full-quality map and prepares both zoom-out rings after visible work', () => {

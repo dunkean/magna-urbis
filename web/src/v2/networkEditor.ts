@@ -44,6 +44,7 @@ import { handheldDevice } from '../../../rust/bridge/deviceClass';
 import { editableRuralRoads } from './ruralRoadEditing';
 import { editableUrbanRoads, syncUrbanRoadEdits, adoptUrbanRoad } from './urbanRoadEditing';
 import { identifyRoads, roadControlSegment, translatedRoadSegment, insertRoadControlGeometry, deleteRoadControlSegment } from './roadGestures';
+import { nativeTerrainLayer } from './nativeProducts';
 
 export type NetworkTool = 'off' | 'roads' | 'draw' | 'rivers';
 export interface NetworkEditorHost {
@@ -165,7 +166,10 @@ const T = {
   undone: copy('Road edit undone.', 'Modification de route annulée.'),
   redone: copy('Road edit restored.', 'Modification de route rétablie.'),
   // Phones and tablets have no keyboard: these hints name the touch gestures and the on-screen buttons instead.
-  touchAutoHint: copy('Tap to place waypoints. Tap the last point or Finish road to finish. Tap outside the map to finish at a regional entry.', 'Touchez pour poser les points de passage. Touchez le dernier point ou Terminer la route pour terminer. Touchez hors carte pour terminer sur une entrée régionale.'),
+  touchAutoHint: copy(
+    'Tap to place waypoints. Tap the last point or Finish road to finish. Tap outside the map to finish at a regional entry.',
+    'Touchez pour poser les points de passage. Touchez le dernier point ou Terminer la route pour terminer. Touchez hors carte pour terminer sur une entrée régionale.',
+  ),
   touchRoadsHint: copy(
     'Tap: select line or point. Double-tap: add a point, or select the line from a point. Hold: select a segment. Remove point and Delete road remove them.',
     'Toucher : ligne ou point. Double toucher : ajouter un point, ou revenir du point à la ligne. Appui long : segment. Retirer le point et Supprimer la route les retirent.',
@@ -965,7 +969,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       let next = deleteRiver(w, plan.plan.selected, { throughLakes }).world;
       const removed = plan.plan.rivers.length,
         settings = host.getSettings?.();
-      if (settings) {
+      if (settings && nativeTerrainLayer(w)?.v2ForestField) {
         working = true;
         status = T.forest;
         render();

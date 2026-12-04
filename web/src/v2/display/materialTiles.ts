@@ -12,7 +12,7 @@ import { gpuFamilyFor } from '../../render/ground/registry';
 import type { AnyGroundBakeContext } from '../../render/ground/module';
 import type { GroundFamily } from '../../render/ground/assemble';
 import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
-import { groundGeometry, groundGeometryChanged } from '../../render/ground/inputs';
+import { groundGeometry } from '../../render/ground/inputs';
 import { STAMP_GRIDS, type StampJob, type StampReply } from './stampProtocol';
 
 let nextRevision = 0;
@@ -23,9 +23,7 @@ export const latestGroundBake = (): MaterialRevision['gpu'] | undefined => lates
 interface MaterialRevision {
   id: number;
   configuration: MaterialConfiguration;
-  geometry: ReturnType<typeof groundGeometry>;
-  appearance: string;
-  gpu: { context: AnyGroundBakeContext; family: GroundFamily };
+  gpu: { context: AnyGroundBakeContext; family: GroundFamily; materialKey: string };
 }
 
 export class MaterialTiles implements MaterialGroundTiles {
@@ -72,16 +70,16 @@ export class MaterialTiles implements MaterialGroundTiles {
     const geometry = groundGeometry(context);
     // Prepared channels include seasonal flow, colour and drawn width. They change the baked appearance without
     // changing the terrain grids or the position of a tile.
-    const appearance = JSON.stringify([recipe, geometry.land, configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers, configuration.rivers?.length, configuration.estuaries?.length]);
+    const materialKey = JSON.stringify([geometry.terrain, recipe, geometry.land, configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers]);
     const current = this.current;
-    if (current && current.appearance === appearance && !groundGeometryChanged(current.geometry, geometry)) {
+    if (current?.gpu.materialKey === materialKey) {
       if (lightChanged) this.events.invalidate();
       return;
     }
     const family = gpuFamilyFor(recipe);
     if (!family) throw new Error(`No ground family bakes the '${configuration.recipe.kind}' material recipe`);
     const id = ++nextRevision;
-    this.current = { id, configuration, geometry, appearance, gpu: { family, context } };
+    this.current = { id, configuration, gpu: { family, context, materialKey } };
     latest = this.current.gpu;
     performance.mark('material:revision', { detail: { revision: id, recipe: configuration.recipe.kind, family: family.name } });
     this.events.invalidate();
@@ -95,7 +93,7 @@ export class MaterialTiles implements MaterialGroundTiles {
     return this.light;
   }
 
-  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily } | undefined {
+  groundBake(): MaterialRevision['gpu'] | undefined {
     return this.disposed ? undefined : this.current?.gpu;
   }
 

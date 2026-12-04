@@ -151,7 +151,17 @@ export class DisplayReadiness {
         active: stats.active,
         ...(stats.reason ? { reason: stats.reason } : {}),
         ...(stats.rest ? { rest: { ...stats.rest } } : {}),
-        ...(ground ? { ground: { ready: ground.ready, pending: Number(ground.pending ?? 0), fading: !!ground.fading, ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}), ...(ground.scratchRefused === 1 ? { coarse: true as const } : {}) } } : {}),
+        ...(ground
+          ? {
+              ground: {
+                ready: ground.ready,
+                pending: Math.max(Number(ground.materialPending ?? 0), Number(ground.pending ?? 0)),
+                fading: !!ground.fading,
+                ...(typeof ground.tier === 'number' ? { tier: ground.tier } : {}),
+                ...(ground.scratchRefused === 1 ? { coarse: true as const } : {}),
+              },
+            }
+          : {}),
         pending: Object.entries(stats.pending)
           .filter(([, pending]) => pending)
           .map(([name]) => name),

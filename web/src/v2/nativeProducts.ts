@@ -5,6 +5,7 @@ import type { RenderCapabilities } from '../render/appearanceRecipe';
 import type { RustTownSnapshot } from './rustUrban';
 import type { V2TerrainLayer } from './terrainProjection';
 import { nativeCityStageView } from './cityStageOutput';
+import { productRevision } from '../render/displayProduct';
 
 const NONE: readonly RustTownSnapshot[] = Object.freeze([]);
 const stageViews = new WeakMap<World, { source: Readonly<Record<string, RustTownSnapshot>>; stage: string; selection: string; cities: readonly RustTownSnapshot[] }>();
@@ -40,6 +41,10 @@ export function nativeTerrainLayer(world: World | undefined): V2TerrainLayer | u
 }
 export function nativeTerrainOf(world: World | undefined): TerrainData | undefined {
   return nativeTerrainLayer(world)?.v2NativeTerrain;
+}
+/** The geometry provider used by the material and vector water passes. */
+export function terrainWaterRevision(terrain: TerrainData | undefined, projected: World['terrain'] | undefined): number {
+  return productRevision(terrain?.water ?? terrain?.hydrology ?? projected?.rivers);
 }
 export function worldCapabilities(world: World | undefined): RenderCapabilities {
   const native = nativeTerrainOf(world),

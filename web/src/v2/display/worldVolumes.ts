@@ -40,7 +40,7 @@ import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '.
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
 import { groundSnowAtAltitude, mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
 import { prepareMaterialRecipe } from '../../render/style/resolve';
-import { revisionOf } from '../renderScene';
+import { productOwner, productRevision } from '../../render/displayProduct';
 import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
 import type { CityPalette } from '../../render/city/model/contract';
 import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
@@ -54,7 +54,6 @@ import { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
 import type { WorldTreesOptions } from '../../render/world/treesLayer';
 import type { WorldCave } from '../../render/world/cave';
 import { UNDERDARK_CAVERN_DEFAULTS, type CavernField } from '../../render/underdarkCavern';
-import { riverCover } from '../../render/world/treesWater';
 import { paintedTrees, SATELLITE_TREES, type TreePalette } from '../../render/world/treesShader';
 import { treeInputsKey } from '../../render/world/treesBlocks';
 import type { CityGround } from '../../render/cityGroundModes';
@@ -66,7 +65,7 @@ import { renderV2ZoneUniform } from '../../../../rust/bridge/terrainRenderV2Zone
 import { activityScene } from '../activitySites';
 import { resolveSettingsAppearance } from '../appearance';
 import type { V2Settings } from '../contracts';
-import { v2DisplayForest, v2DisplayForestBuilding, v2ForestOccupation } from '../displayForest';
+import { v2BuildingOccupation, v2DisplayForest, v2ForestOccupation, v2VegetationWater } from '../displayForest';
 import { rustSettlementRaster, townRoadStreets, type RustTownSnapshot } from '../rustUrban';
 import { combineV2NativeScenes, sameV2NativeInputs, v2NativeCities, v2Resolved3d, v2Terrain3dGround, withV2ActivityScene } from '../urban3d';
 import type { DisplayParts } from './contract';
@@ -127,8 +126,7 @@ const sameGeometry = (a: TownGeometry | undefined, b: TownGeometry): boolean =>
 const VOLUME_COMPARE_BUDGET = 16e6;
 /** Water codes of the planning raster (gen/types.ts). */
 const WATER_SEA = 1,
-  WATER_LAKE = 2,
-  WATER_RIVER = 3;
+  WATER_LAKE = 2;
 /** Only the material families with a matching volume layer can give up their flat crowns. */
 const treeMaterial = (resolved: ResolvedAppearance) => {
   if (resolved.underdark) return;
@@ -139,8 +137,7 @@ const treeMaterial = (resolved: ResolvedAppearance) => {
 };
 /** The Parchment draws its woods as symbols, not as the procedural canopy, so the display forest skips its field; its
  * brushed trees stand on the same land cover as the Painted map's and ask for that field all the same. */
-const woodsLook = (resolved: ResolvedAppearance): ResolvedAppearance =>
-  resolved.composition.vegetation.procedural ? resolved : { ...resolved, composition: { ...resolved.composition, vegetation: { ...resolved.composition.vegetation, procedural: true } } };
+const woodsLook = (resolved: ResolvedAppearance): ResolvedAppearance => (resolved.composition.vegetation.procedural ? resolved : { ...resolved, composition: { ...resolved.composition, vegetation: { ...resolved.composition.vegetation, procedural: true } } });
 /** The Parchment's woods take the Painted map's crown spacing (painted-map.ts paint.crownSpacing). */
 const PAPER_CROWN_SPACING = 20;
 const volumeGround = (resolved: ResolvedAppearance): CityGround => (resolved.traits.ground3d || treeMaterial(resolved) ? ((GROUND_STYLES[resolved.styleId]?.townMaterial ?? resolved.styleId) as CityGround) : 'map');
@@ -175,6 +172,8 @@ export class WorldVolumes {
   private structureLayouts?: RustTownSnapshot['layouts'];
   private grovePalette: CityPalette = 'terrain';
   private treeSource?: TreeSource;
+  private pendingVegetation?: { request: number; field: ReturnType<typeof v2DisplayForest>; occupation: ReturnType<ReturnType<typeof v2BuildingOccupation>['read']> };
+  private vegetationError?: unknown;
   private paintedTreePalette?: PaintedTreePalette;
   private updateTrees?: () => void;
   private treesDirty = false;
@@ -239,7 +238,6 @@ export class WorldVolumes {
     };
   }
   /** Displayed water cover of the map the trees keep off, one function per world (the trees compare it by identity). */
-  private waterOf?: { world: World; rivers?: Float32Array; at: (x: number, y: number) => number };
   /** The top view's town look the volumes take, and what it was made for (the town map, the look on screen, the
    * ground tones and the season its colours read, the roof frame input). */
   private lookOf?: { stamp: string; key: string; city: unknown; resolved?: ResolvedAppearance; look?: VolumeTownLook };
@@ -280,7 +278,7 @@ export class WorldVolumes {
         return this.treeSource;
       },
       terrain: relief,
-      terrainSource: () => map.world?.terrain,
+      terrainSource: () => productOwner(map.world?.terrain),
       // The town's footprints: no modelled tree stands on a building.
       buildings: () => this.display,
       yardTrees: () => this.yardTrees,
@@ -334,10 +332,12 @@ export class WorldVolumes {
       city = this.parts.town.city,
       made = this.madeFor,
       sameInputs = world === made.world && map.townContent === made.content && resolved === made.resolved && heights === made.heights && city === made.city,
-      tiltRequested = this.tilted !== false || (!!made.tiltRequested && world?.terrain === made.world?.terrain);
+      sameTerrain = productOwner(world?.terrain) === productOwner(made.world?.terrain),
+      tiltRequested = this.tilted !== false || (!!made.tiltRequested && sameTerrain);
     if (sameInputs && tiltRequested === made.tiltRequested) return;
     this.madeFor = { world, content: map.townContent, resolved, heights, city, tiltRequested };
-    if (world?.terrain !== made.world?.terrain) this.treeSource = undefined;
+    if (made.content !== map.townContent) this.vegetationError = undefined;
+    if (!sameTerrain) this.treeSource = undefined;
     if (!world || !settings || !resolved || !heights) {
       this.job = undefined;
       this.display = this.treeSource = undefined;
@@ -382,7 +382,7 @@ export class WorldVolumes {
       },
       seed: ground!.seed >>> 0,
       raw: (x, y) => section.raw.heightAt(x, y),
-      water: this.waterAt(world),
+      water: v2VegetationWater(world, this.parts.water.cityWater),
     };
     this.updateTrees = () => this.refreshTrees(world, r, resolved, ground);
     this.treesDirty = true;
@@ -673,11 +673,30 @@ export class WorldVolumes {
     // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
     this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.distance = clampTreeDistance(r.city.treeDistance);
-    const material = treeMaterial(resolved),
-      field = ground && !ground.underdark && material ? v2DisplayForest(world, this.map.settings!, woodsLook(resolved), this.forestReady) : undefined;
-    // A new field still building (another display biome's woods) keeps the trees on screen until it lands (forestReady):
-    // the trees layer then replaces their blocks as a biome change, the old ones drawn until the new ones stand.
-    if (ground && !ground.underdark && material && !field && this.treeSource && v2DisplayForestBuilding(world)) return;
+    const material = treeMaterial(resolved);
+    const woodland = ground && !ground.underdark && material;
+    const field = woodland ? v2DisplayForest(world, this.map.settings!, woodsLook(resolved)) : undefined;
+    const occupation = field ? v2BuildingOccupation(world).read() : undefined;
+    if (field instanceof Promise || occupation instanceof Promise) {
+      const request = this.map.townContent;
+      if (request !== this.pendingVegetation?.request || field !== this.pendingVegetation?.field || occupation !== this.pendingVegetation?.occupation) {
+        const pending = (this.pendingVegetation = { request, field, occupation });
+        void Promise.all([field, occupation]).then(
+          () => {
+            if (this.pendingVegetation === pending && this.map.townContent === request) this.forestReady();
+          },
+          error => {
+            if (this.pendingVegetation !== pending || this.map.townContent !== request) return;
+            this.pendingVegetation = undefined;
+            this.vegetationError = error;
+            this.map.compose();
+          },
+        );
+      }
+      // The visible trees stay in place until the field and the clearings for the requested view are ready.
+      return;
+    }
+    this.pendingVegetation = undefined;
     if (!ground || !field || !(Number.isInteger(field.n) && field.n > 0 && Number.isFinite(field.width) && field.width > 0 && field.rgba instanceof Uint8Array && field.rgba.length === field.n ** 2 * 4)) {
       this.treeSource = undefined;
       this.paintedTreePalette = undefined;
@@ -698,11 +717,18 @@ export class WorldVolumes {
             forest: material.forest,
           }
         : material?.kind === 'paper' && material.symbols && symbols
-          ? { spacing: PAPER_CROWN_SPACING, palette: paperTreePalette(unit(material.symbols.fill), unit(material.symbols.ink), symbols), atlas: 'paper', forest: true, paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone }, tufts: scene && { key: revisionOf(scene), at: sheetTufts(scene.textures, world.seed) } }
+          ? {
+              spacing: PAPER_CROWN_SPACING,
+              palette: paperTreePalette(unit(material.symbols.fill), unit(material.symbols.ink), symbols),
+              atlas: 'paper',
+              forest: true,
+              paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone },
+              tufts: scene && { key: productRevision(scene), at: sheetTufts(scene.textures, world.seed) },
+            }
           : undefined;
     const next: TreeSource = {
       field,
-      occupation: v2ForestOccupation(world, this.forestReady),
+      occupation,
       seed: ground.seed >>> 0,
       climate: ground.climate,
       // The physical looks share the Satellite tree placement and seasonal shading.
@@ -712,7 +738,7 @@ export class WorldVolumes {
       crownSnow: ground.v2Calendar?.crownSnow,
       climateZone: ground.climateZone,
       calendar: ground.v2Calendar,
-      water: this.waterAt(world),
+      water: v2VegetationWater(world, this.parts.water.cityWater),
       painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate, zone: ground.climateZone }),
     };
     this.paintedTreePalette = next.painted?.palette;
@@ -725,6 +751,12 @@ export class WorldVolumes {
       held.crownSnow = next.crownSnow;
       held.calendar = next.calendar;
     }
+  }
+  vegetationPending(): boolean {
+    return this.treesOn && this.pendingVegetation?.request === this.map.townContent;
+  }
+  vegetationFailure(): unknown {
+    return this.treesOn && this.madeFor.content === this.map.townContent ? this.vegetationError : undefined;
   }
   private refreshTreeSource(): void {
     this.refresh();
@@ -749,24 +781,5 @@ export class WorldVolumes {
         code = raster.rock?.[i] ? 0 : raster.water[i];
       return code === WATER_SEA || code === WATER_LAKE ? heightAt(x, y) : NaN;
     };
-  }
-  /** The water the trees keep off, as the painted crowns see it (render/world/treesWater.ts): sea and lakes from the
-   * planning raster (cave rock is not water), rivers from the segments the ground draws; the raster's river cells only
-   * when the ground draws no river segments. 1 on water. */
-  private waterAt(world: World): (x: number, y: number) => number {
-    const rivers = this.parts.water.cityWater;
-    if (this.waterOf?.world === world && this.waterOf.rivers === rivers) return this.waterOf.at;
-    const raster = rustSettlementRaster(world),
-      n = raster.n,
-      cells = n / raster.width,
-      river = rivers && riverCover(rivers),
-      at = (x: number, y: number): number => {
-        const i = Math.max(0, Math.min(n - 1, Math.floor(y * cells))) * n + Math.max(0, Math.min(n - 1, Math.floor(x * cells))),
-          code = raster.rock?.[i] ? 0 : raster.water[i];
-        if (code === WATER_SEA || code === WATER_LAKE) return 1;
-        return (river ? river(x, y) : code === WATER_RIVER) ? 1 : 0;
-      };
-    this.waterOf = { world, rivers, at };
-    return at;
   }
 }

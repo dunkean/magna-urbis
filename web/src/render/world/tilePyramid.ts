@@ -20,6 +20,8 @@ interface Tile {
   iy: number;
   slot: number;
   generation: number;
+  coverage: number;
+  wantedCoverage: number;
   /** `stamp` of the last frame that showed it. */
   used: number;
   shown: number;
@@ -28,6 +30,86 @@ interface Tile {
 /** Numeric key of a tile (tier <= 20, indices < 2^21): no string, no allocation. */
 export const tileKey = (tier: number, ix: number, iy: number): number => (tier * 2097152 + ix) * 2097152 + iy;
 
+/** A terrain mesh can request the same image tile for several patches. Keep its closest request
+ * and the order in which that priority was first reached. Variant 1 is the crown-free material. */
+export class TileRequests {
+  private readonly indices = new Map<number, number>();
+  private readonly priority = new Float32Array(MAX_WANTED);
+  private readonly order = new Uint16Array(MAX_WANTED);
+  readonly tier = new Uint8Array(MAX_WANTED);
+  readonly x = new Int32Array(MAX_WANTED);
+  readonly y = new Int32Array(MAX_WANTED);
+  readonly variant = new Uint8Array(MAX_WANTED);
+  count = 0;
+  private sequence = 0;
+
+  clear(): void {
+    this.indices.clear();
+    this.count = this.sequence = 0;
+  }
+
+  /** True when a new address was recorded. */
+  add(tier: number, x: number, y: number, priority: number, variant = 0): boolean {
+    const key = 2 * tileKey(tier, x, y) + variant;
+    const previous = this.indices.get(key);
+    const order = this.sequence++;
+    priority = Math.fround(priority);
+    if (previous !== undefined) {
+      if (priority < this.priority[previous]) {
+        this.priority[previous] = priority;
+        this.order[previous] = order;
+      }
+      return false;
+    }
+    if (this.count === MAX_WANTED) return false;
+    const i = this.count++;
+    this.indices.set(key, i);
+    this.tier[i] = tier;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.variant[i] = variant;
+    this.priority[i] = priority;
+    this.order[i] = order;
+    return true;
+  }
+
+  precedes(i: number, nearest: number): boolean {
+    return nearest < 0 || this.priority[i] < this.priority[nearest] || (this.priority[i] === this.priority[nearest] && this.order[i] < this.order[nearest]);
+  }
+}
+
+/** Sparse quadtree of resident addresses. A zoom-out can walk just the populated branches,
+ * even when a gesture jumps several tiers. Payloads and slot allocation belong to each renderer. */
+export class TileTable<T extends { tier: number; ix: number; iy: number }> extends Map<number, T> {
+  private branches = new Map<number, number>();
+  hasChildren(tier: number, x: number, y: number): boolean {
+    return this.branches.has(tileKey(tier, x, y));
+  }
+  private count(tile: T, delta: number): void {
+    let { tier, ix, iy } = tile;
+    while (tier > 0) {
+      const parent = tileKey(--tier, (ix >>= 1), (iy >>= 1));
+      const n = (this.branches.get(parent) ?? 0) + delta;
+      if (n) this.branches.set(parent, n);
+      else this.branches.delete(parent);
+    }
+  }
+  override set(key: number, tile: T): this {
+    if (!this.has(key)) this.count(tile, 1);
+    return super.set(key, tile);
+  }
+  override delete(key: number): boolean {
+    const tile = this.get(key);
+    if (!tile) return false;
+    this.count(tile, -1);
+    return super.delete(key);
+  }
+  override clear(): void {
+    super.clear();
+    this.branches.clear();
+  }
+}
+
 /** The baked tile that shows the square (squareTier, sx, sy) of a tilted frame, wanted at `tier` (<= squareTier):
  * that tile, else the nearest baked tier, a finer one first at each distance (it holds the square too), then a
  * coarser one. `out` gets the part of the tile under the square (its page and layer are the caller's).
@@ -35,11 +117,11 @@ export const tileKey = (tier: number, ix: number, iy: number): number => (tier *
  * shown by the finer tile: it keeps it rather than falling to a distant ancestor until the coarser tile is baked,
  * which made the map drape blink away and back as squares crossed tiers. A tile `accept` refuses (a tile of another
  * look) is passed over as if it were not baked. */
-export function findTile<T>(tiles: ReadonlyMap<number, T>, squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile, accept?: (tile: T) => boolean, minTier = 0): T | undefined {
-  for (let d = 0; tier + d <= squareTier || tier - d >= minTier; d++) {
+export function findTile<T>(tiles: ReadonlyMap<number, T>, squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile, accept?: (tile: T) => boolean, minTier = 0, maxTier = squareTier): T | undefined {
+  for (let d = 0; tier + d <= maxTier || tier - d >= minTier; d++) {
     for (let side = d ? 0 : 1; side < 2; side++) {
       const t = side ? tier - d : tier + d;
-      if (t < minTier || t > squareTier) continue;
+      if (t < minTier || t > maxTier) continue;
       const shift = squareTier - t,
         tx = sx >> shift,
         ty = sy >> shift,
@@ -55,6 +137,17 @@ export function findTile<T>(tiles: ReadonlyMap<number, T>, squareTier: number, s
   return undefined;
 }
 
+/** Resolve an address shared by the material and ink pages. A recently shown root must never mask
+ * a sharp resident ancestor on the other side of a tile boundary. */
+export function selectTile<T>(tiles: ReadonlyMap<number, T>, square: number, x: number, y: number, wanted: number, out: DrapeTile, exact: (tile: T) => boolean, recent: (tile: T) => boolean, drawable: (tile: T) => boolean, minTier = 0): T | undefined {
+  return (
+    findTile(tiles, square, x, y, wanted, out, exact, wanted, wanted) ??
+    findTile(tiles, square, x, y, square, out, recent, Math.max(1, wanted, minTier)) ??
+    findTile(tiles, square, x, y, wanted, out, drawable, Math.max(1, minTier)) ??
+    (minTier === 0 ? findTile(tiles, square, x, y, 0, out, drawable, 0, 0) : undefined)
+  );
+}
+
 export class TilePyramid {
   /** Bumped whenever `resolve` could answer differently: a tile baked, evicted or made stale. */
   revision = 0;
@@ -62,17 +155,15 @@ export class TilePyramid {
   tier = 0;
   ix = 0;
   iy = 0;
-  private readonly tiles = new Map<number, Tile>();
+  private readonly tiles = new TileTable<Tile>();
   private readonly free: number[] = [];
   private generation = 0;
+  private victim?: number;
   private rootGeneration = -1;
   /** Frame counter: the tiles the last frame showed (`used === stamp`) are never evicted. */
   private stamp = 0;
-  private readonly wantedTier = new Uint8Array(MAX_WANTED);
-  private readonly wantedX = new Int32Array(MAX_WANTED);
-  private readonly wantedY = new Int32Array(MAX_WANTED);
-  private readonly wantedPriority = new Float32Array(MAX_WANTED);
-  private wantedCount = 0;
+  private readonly wanted = new TileRequests();
+  hasMissingRequests = false;
   private capacity = 0;
 
   /** `coarseTiers`: tiers 0..coarseTiers-1 are baked whatever the view and never evicted. */
@@ -81,11 +172,13 @@ export class TilePyramid {
   /** Forgets every tile (and a bake under way); the table then has `capacity` layers. */
   reset(capacity: number): void {
     this.capacity = capacity;
+    this.victim = undefined;
     this.tiles.clear();
     this.rootGeneration = -1;
     this.free.length = 0;
     for (let slot = capacity - 1; slot >= 0; slot--) this.free.push(slot);
-    this.wantedCount = 0;
+    this.wanted.clear();
+    this.hasMissingRequests = false;
     this.revision++;
   }
   get size(): number {
@@ -94,41 +187,39 @@ export class TilePyramid {
 
   /** Resizes between bakes. The old locations stay published until the new storage has their contents. */
   resize(capacity: number, copy: (slots: readonly number[]) => boolean): boolean {
-    const shrinking = capacity < this.capacity;
-    const retained = [...this.tiles.values()];
-    if (shrinking) {
-      retained.sort((a, b) => Number(b.tier < this.coarseTiers) - Number(a.tier < this.coarseTiers) || b.shown - a.shown || b.used - a.used || a.tier - b.tier);
-      retained.length = Math.min(retained.length, capacity - 1);
+    if (capacity >= this.capacity) {
+      for (let slot = capacity - 1; slot >= this.capacity; slot--) this.free.push(slot);
+      this.capacity = capacity;
+      return true;
     }
-    // The array index is the new slot; a hole on growth keeps the old slot numbers intact.
-    const slots = new Array<number>(shrinking ? retained.length : this.capacity).fill(-1);
-    for (let i = 0; i < retained.length; i++) slots[shrinking ? i : retained[i].slot] = retained[i].slot;
-    if (!copy(slots)) return false;
+    const retained = [...this.tiles.values()];
+    retained.sort((a, b) => Number(b.tier < this.coarseTiers) - Number(a.tier < this.coarseTiers) || b.shown - a.shown || b.used - a.used || a.tier - b.tier);
+    retained.length = Math.min(retained.length, capacity - 1);
+    if (!copy(retained.map(tile => tile.slot))) return false;
     this.capacity = capacity;
     this.free.length = 0;
-    for (let slot = capacity - 1; slot >= 0; slot--) if ((slots[slot] ?? -1) < 0) this.free.push(slot);
-    if (shrinking) {
-      this.tiles.clear();
-      for (let i = 0; i < retained.length; i++) {
-        const tile = retained[i];
-        tile.slot = i;
-        this.tiles.set(tileKey(tile.tier, tile.ix, tile.iy), tile);
-      }
-      this.revision++;
+    for (let slot = capacity - 1; slot >= retained.length; slot--) this.free.push(slot);
+    this.tiles.clear();
+    for (let i = 0; i < retained.length; i++) {
+      const tile = retained[i];
+      tile.slot = i;
+      this.tiles.set(tileKey(tile.tier, tile.ix, tile.iy), tile);
     }
+    this.revision++;
     return true;
   }
 
   /** By the time the table fills, the coarsest tiles, visible stand-ins and distinct requests need room together. */
-  requestedCapacity(finest: number): number {
+  requestedCapacity(finest: number, cacheBudget = 0): number {
     const keys = new Set<number>();
     for (let tier = 0; tier < this.coarseTiers && tier <= finest; tier++) {
       const n = 2 ** tier;
       for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) keys.add(tileKey(tier, ix, iy));
     }
-    for (const [key, tile] of this.tiles) if (tile.used === this.stamp) keys.add(key);
-    for (let i = 0; i < this.wantedCount; i++) keys.add(tileKey(this.wantedTier[i], this.wantedX[i], this.wantedY[i]));
-    return keys.size + 1;
+    for (const [key, tile] of this.tiles) if (tile.used === this.stamp || (cacheBudget && tile.generation === this.generation)) keys.add(key);
+    const { wanted } = this;
+    for (let i = 0; i < wanted.count; i++) keys.add(tileKey(wanted.tier[i], wanted.x[i], wanted.y[i]));
+    return cacheBudget ? Math.min(keys.size + 1, 2 * Math.max(cacheBudget, this.requestedCapacity(finest))) : keys.size + 1;
   }
   /** Shrinking needs room for the visible picture even if the planning budget fell between frames. */
   presentedCapacity(): number {
@@ -151,9 +242,21 @@ export class TilePyramid {
       }
     if (any) this.revision++;
   }
+  updateCoverage(mask: (tier: number, x: number, y: number) => number): void {
+    let changed = false;
+    for (const tile of this.tiles.values()) {
+      const next = mask(tile.tier, tile.ix, tile.iy);
+      if (next !== tile.wantedCoverage) {
+        tile.wantedCoverage = next;
+        changed = true;
+      }
+    }
+    if (changed) this.revision++;
+  }
   /** The tile is missing or stale. */
   needs(tier: number, ix: number, iy: number): boolean {
-    return this.tiles.get(tileKey(tier, ix, iy))?.generation !== this.generation;
+    const tile = this.tiles.get(tileKey(tier, ix, iy));
+    return !tile || !this.current(tile);
   }
 
   /** Replacing a stale tile can use the spare layer without evicting another tile. */
@@ -164,29 +267,19 @@ export class TilePyramid {
   /** A frame is about to name the tiles it shows (DrapeTiles.begin). */
   begin(): void {
     this.stamp++;
-    this.wantedCount = 0;
+    this.wanted.clear();
+    this.hasMissingRequests = false;
   }
-  private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
-  private readonly drawable = (tile: Tile): boolean => tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile);
+  private readonly current = (tile: Tile): boolean => tile.generation === this.generation && tile.coverage === tile.wantedCoverage;
+  private readonly recentlyShown = (tile: Tile): boolean => !(tile.coverage & ~tile.wantedCoverage) && tile.shown >= Math.max(0, this.stamp - 1);
+  private readonly drawable = (tile: Tile): boolean => !(tile.coverage & ~tile.wantedCoverage) && (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
 
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
   read(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): boolean {
     return !!this.pick(squareTier, sx, sy, tier, out);
   }
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): Tile | undefined {
-    const shift = squareTier - tier;
-    const exact = this.tiles.get(tileKey(tier, sx >> shift, sy >> shift));
-    let tile: Tile | undefined;
-    if (exact?.generation === this.generation) {
-      const span = 1 / 2 ** shift;
-      out.u0 = (sx - (exact.ix << shift)) * span;
-      out.v0 = (sy - (exact.iy << shift)) * span;
-      out.span = span;
-      tile = exact;
-    } else {
-      // A burst can cross several tiers. Reproject the sharpest recently presented cover until the requested tile arrives.
-      tile = findTile(this.tiles, squareTier, sx, sy, squareTier, out, this.recentlyShown) ?? findTile(this.tiles, squareTier, sx, sy, tier, out, this.drawable);
-    }
+    const tile = selectTile(this.tiles, squareTier, sx, sy, tier, out, this.current, this.recentlyShown, this.drawable);
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;
@@ -198,13 +291,9 @@ export class TilePyramid {
     const shift = squareTier - tier,
       ix = sx >> shift,
       iy = sy >> shift;
-    if (this.wantedCount < MAX_WANTED && this.needs(tier, ix, iy)) {
-      const i = this.wantedCount++;
-      this.wantedTier[i] = tier;
-      this.wantedX[i] = ix;
-      this.wantedY[i] = iy;
-      this.wantedPriority[i] = priority;
-    }
+    // A source can invalidate a currently exact tile between draws. Keep the whole footprint so
+    // the work slice can schedule it even when no new camera frame has registered a miss.
+    if (this.wanted.add(tier, ix, iy, priority)) this.hasMissingRequests ||= this.needs(tier, ix, iy);
     if (!tile) return false;
     tile.used = tile.shown = this.stamp;
     return true;
@@ -215,8 +304,9 @@ export class TilePyramid {
   next(finest: number): boolean {
     if (this.needs(0, 0, 0)) return this.found(0, 0, 0);
     let nearest = -1;
-    for (let i = 0; i < this.wantedCount; i++) if ((nearest < 0 || this.wantedPriority[i] < this.wantedPriority[nearest]) && this.needs(this.wantedTier[i], this.wantedX[i], this.wantedY[i])) nearest = i;
-    if (nearest >= 0) return this.found(this.wantedTier[nearest], this.wantedX[nearest], this.wantedY[nearest]);
+    const { wanted } = this;
+    for (let i = 0; i < wanted.count; i++) if (wanted.precedes(i, nearest) && this.needs(wanted.tier[i], wanted.x[i], wanted.y[i])) nearest = i;
+    if (nearest >= 0) return this.found(wanted.tier[nearest], wanted.x[nearest], wanted.y[nearest]);
     return this.nextCoarse(finest);
   }
   /** The permanent coverage gets the first use of a coarse-only atlas. */
@@ -247,7 +337,8 @@ export class TilePyramid {
       const n = 2 ** tier;
       for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) if (this.needs(tier, ix, iy)) count++;
     }
-    for (let i = 0; i < this.wantedCount; i++) if (this.wantedTier[i] >= this.coarseTiers && this.needs(this.wantedTier[i], this.wantedX[i], this.wantedY[i])) count++;
+    const { wanted } = this;
+    for (let i = 0; i < wanted.count; i++) if (wanted.tier[i] >= this.coarseTiers && this.needs(wanted.tier[i], wanted.x[i], wanted.y[i])) count++;
     return count;
   }
 
@@ -266,26 +357,39 @@ export class TilePyramid {
       }
     }
     if (!victim) return -1;
-    this.tiles.delete(victimKey);
-    this.revision++;
-    return victim.slot;
+    const slot = this.free.pop();
+    if (slot === undefined) return -1;
+    this.victim = victimKey;
+    return slot;
   }
   /** The tile was baked into `slot` (from `spare`) with the current content: it is shown from there, and the layer
    * it was shown from is free. */
-  baked(tier: number, ix: number, iy: number, slot: number): boolean {
+  baked(tier: number, ix: number, iy: number, slot: number, coverage = 0): boolean | undefined {
+    if (this.victim !== undefined) {
+      const victim = this.tiles.get(this.victim)!;
+      if (victim.shown === this.stamp) {
+        this.discard(slot);
+        return undefined;
+      }
+      this.free.push(victim.slot);
+      this.tiles.delete(this.victim);
+      this.victim = undefined;
+    }
     const key = tileKey(tier, ix, iy),
       existing = this.tiles.get(key);
     if (existing) {
       this.free.push(existing.slot);
       existing.slot = slot;
       existing.generation = this.generation;
-    } else this.tiles.set(key, { tier, ix, iy, slot, generation: this.generation, used: this.stamp, shown: -1 });
+      existing.coverage = existing.wantedCoverage = coverage;
+    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, used: this.stamp, shown: -1 });
     if (tier === 0) this.rootGeneration = this.generation;
     this.revision++;
     return existing !== undefined;
   }
   /** The bake into `slot` (from `spare`) was given up: the layer is free again. */
   discard(slot: number): void {
+    this.victim = undefined;
     this.free.push(slot);
   }
 }

@@ -1,3 +1,4 @@
+import { Retained } from './retained';
 /**
  * The paper looks without the tile baker: Topographic, Atlas, Minimal, Cadastre, Parchment, Illuminated, the
  * elevation sheets and every other paper recipe without scalloped marks. A flat recipe (one colour) is a scissored
@@ -85,15 +86,14 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, direct: 1, pending: 0, fading: 0, tiles: 0, presentedRevision: -1, materialPending: 0 };
   const miniature = new GroundMiniature(gl);
   /** The paper of a moving view: only the cells a pan or zoom exposes are rendered (directCache.ts). */
-  const cache = new DirectCache(gl);
+  const cache = new DirectCache(gl, baked.yieldTopView);
   let programs: GroundPrograms | undefined;
   let linked: GroundProgram | undefined;
   let inputs: GroundInputs | undefined;
   let failure: GpuStageError | undefined;
   let submitted = false;
   /** The bake context whose inputs are on the GPU (the one drawn), its revision, and the milestones sent for it. */
-  let shownContext: AnyGroundBakeContext | undefined;
-  let shownRevision = -1;
+  const drawing = new Retained<number, AnyGroundBakeContext>();
   let familyReady = -1;
   let rootPresented = -1;
   let miniatureRevision = -1;
@@ -109,20 +109,28 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
 
   /** The revision and its direct context, when the current look is one the direct pass draws; `flat` is the albedo
    * of a flat recipe (a paper look without ramp, relief, grain or symbols), one colour. */
-  function current(): { revision: number; context: AnyGroundBakeContext; flat?: readonly number[] } | undefined {
+  type DirectLook = { revision: number; context: AnyGroundBakeContext; flat?: readonly number[] };
+  let lookupContext: AnyGroundBakeContext | undefined,
+    lookupRevision = -1,
+    directLook: DirectLook | undefined;
+  function current(): DirectLook | undefined {
     const renderer = options.renderer(),
-      bake = renderer?.groundBake();
-    if (!bake) return undefined;
-    const revision = renderer!.contentRevision(),
-      recipe = bake.context.recipe;
-    if (recipe.kind === 'flat') return { revision, context: bake.context, flat: recipe.albedo };
-    const context = failure ? undefined : directPaperContext(bake.context);
-    return context && { revision, context };
+      context = renderer?.groundBake()?.context;
+    if (!renderer || !context) return undefined;
+    const revision = renderer.contentRevision();
+    if (failure?.revision === revision) return undefined;
+    if (lookupContext !== context || lookupRevision !== revision) {
+      lookupContext = context;
+      lookupRevision = revision;
+      const paper = context.recipe.kind === 'flat' ? context : directPaperContext(context);
+      directLook = paper ? { revision, context: paper, flat: context.recipe.kind === 'flat' ? context.recipe.albedo : undefined } : undefined;
+    }
+    return directLook;
   }
 
   /** Inputs of some paper look are on the GPU and the program is linked: the pass can draw (the current look, or the
    * previous paper look while the current one uploads). */
-  const drawable = (): boolean => !!linked && !!shownContext && !failure;
+  const drawable = (): boolean => !!linked && !!drawing.shown;
 
   /** A flat look is the map square in one colour: a scissored clear, lit as the flat normal is (no hillshade gain). */
   function fill(frame: LiveFrame, albedo: readonly number[]): void {
@@ -157,6 +165,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
 
   /** Links the program (in parallel where the driver can), then uploads the grids of `context`. True once both are done. */
   function prepare(context: AnyGroundBakeContext, revision: number, deadline: number): boolean {
+    const ticket = drawing.request(revision, context);
     const generation = contextGeneration(gl);
     if (programs?.generation !== generation) {
       programs?.release(false);
@@ -181,9 +190,8 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const done = inputs.update(context, program.modules, program.required, deadline);
     if (inputs.submissionCount !== before) submitted = true;
     if (!done) return false;
-    if (shownContext !== context) {
-      shownContext = context;
-      shownRevision = revision;
+    if (!drawing.current) {
+      drawing.promote(ticket, context);
       // New uniforms: the program binds them on its next draw.
       linked.bound = undefined;
     }
@@ -227,7 +235,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     if (frame.exportBackground !== undefined) return false;
     const light = options.renderer()?.lighting(),
       mapSize = options.mapSize();
-    const key = [shownContext, inputs!.uniforms(), mapSize, light?.mode, light?.night, light?.strength, ...(light?.direction ?? [])];
+    const key = [drawing.shown, inputs!.uniforms(), mapSize, light?.mode, light?.night, light?.strength, ...(light?.direction ?? [])];
     const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true), !frame.moving);
     stats.cachedCells = cache.rendered;
     return drawn;
@@ -253,7 +261,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     pass([-MATERIAL_TILE_GUTTER * metres, -MATERIAL_TILE_GUTTER * metres, metres, 0], size, false);
-    miniature.start(miniatureTarget.texture.handle, 0, ROOT_SIDE, shownRevision);
+    miniature.start(miniatureTarget.texture.handle, 0, ROOT_SIDE, drawing.key!);
     submitted = true;
   }
 
@@ -272,9 +280,9 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   let bakedRevision = -1;
   /** The baker's root is the current revision's, not a root of an older look. */
   const bakedCurrent = (): boolean => bakedRevision === options.renderer()?.contentRevision() && baked.stats?.().materialPending === 0;
-  function bakedWork(budgetMs: number, frame: LiveFrame | undefined): boolean {
+  function bakedWork(budgetMs: number, frame: LiveFrame | undefined, directIdle = false): boolean {
     bakedRevision = options.renderer()?.contentRevision() ?? -1;
-    const more = baked.work?.(budgetMs, frame) ?? false;
+    const more = baked.work?.(budgetMs, frame, directIdle) ?? false;
     submitted ||= baked.submittedWork?.() ?? true;
     return more;
   }
@@ -298,7 +306,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
     const now = current();
-    const currentPaper = !!now && !now.flat && drawable() && now.context === shownContext;
+    const currentPaper = !!now && !now.flat && drawable() && drawing.matches(now.revision, now.context);
     const flat = now?.flat ?? (!currentPaper && lastDrawn === 'flat' ? shownFlat : undefined);
     stats.cachedCells = -1;
     if (flat) fill(frame, flat);
@@ -310,7 +318,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     stats.drawCalls = 1;
     stats.triangles = 2;
     stats.ms = performance.now() - started;
-    const presented = now && (now.flat || now.context === shownContext) ? now.revision : -1;
+    const presented = now && (now.flat || drawing.matches(now.revision, now.context)) ? now.revision : -1;
     stats.presentedRevision = presented;
     stats.materialPending = Number(presented < 0);
     if (presented >= 0 && rootPresented !== presented) {
@@ -325,7 +333,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const renderer = options.renderer();
     if (!renderer || gl.isContextLost()) return false;
     const copy = miniature.poll();
-    if (copy && copy.revision === shownRevision) renderer.rootBaked(copy.revision, copy.albedo, copy.side);
+    if (copy && copy.revision === drawing.key) renderer.rootBaked(copy.revision, copy.albedo, copy.side);
     const now = current();
     if (!now) return false;
     if (now.flat) {
@@ -347,6 +355,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       if (!prepare(now.context, now.revision, performance.now() + budgetMs)) return true;
     } catch (error) {
       // The baked layer draws this look from now on: the page shows it, only slower.
+      drawing.reject(drawing.request(now.revision, now.context));
       failure = error instanceof GpuStageError ? error : new GpuStageError('inputs', 'ground', String(error), contextGeneration(gl), now.revision, undefined, { cause: error });
       console.warn('Direct paper ground unavailable, the baked ground draws the paper looks.', error);
       options.invalidate();
@@ -381,7 +390,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     tilts: true,
     covers: tilted => (tilted ? baked.covers(true) : !!current()?.flat || drawable() || standIn() || baked.covers(false)),
     eraseTownCanopy: (viewport, town, width, height) => baked.eraseTownCanopy(viewport, town, width, height),
-    yieldTopView: () => baked.yieldTopView(),
+    yieldTopView: baked.yieldTopView,
     materialLight: () => baked.materialLight?.(),
 
     ready(frame) {
@@ -406,7 +415,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       // no view tile. Neither the view's readiness nor its frames wait for it; it asks for its own frames.
       if (direct && !pending && frame && !frame.moving && rootPresented === current()?.revision) {
         const left = budgetMs - (performance.now() - started);
-        if (left > 1) bakedWork(left, undefined);
+        if (left > 1) bakedWork(left, undefined, true);
       }
       stats.pending = Number(direct && pending);
       // The ground's memory includes what the baked layer holds for a tilt.
@@ -419,9 +428,10 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
 
     contextLost() {
       // Handles died with the context; its ledger forgot their charges.
-      programs = linked = inputs = shownContext = miniatureTarget = lastDrawn = shownFlat = undefined;
+      programs = linked = inputs = miniatureTarget = lastDrawn = shownFlat = undefined;
       cache.forget();
-      shownRevision = familyReady = rootPresented = miniatureRevision = -1;
+      drawing.reset();
+      familyReady = rootPresented = miniatureRevision = -1;
       failure = undefined;
       miniature.forget();
       stats.presentedRevision = -1;
@@ -441,7 +451,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       programs?.release(gl.isContextLost());
       releaseMiniature();
       cache.dispose();
-      programs = linked = inputs = shownContext = undefined;
+      programs = linked = inputs = undefined;
       baked.dispose();
     },
   };

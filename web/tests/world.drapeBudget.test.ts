@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DirectCache } from '../src/render/live/directCache';
 import { roofFrame } from '../src/render/city/buildingLook';
 import { city3dBuildings } from '../src/render/city3d/display';
 import type { GroveInstances } from '../src/render/city3d/groveInstances';
@@ -10,6 +11,8 @@ import { createWorldBuildingsLayer } from '../src/render/world/buildingsLayer';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import type { DrapeSource, DrapeTile, DrapeTiles } from '../src/render/world/contract';
 import { DrapedGround } from '../src/render/world/drapedGround';
+import { DrapeAtlas } from '../src/render/world/drapeAtlas';
+import { TilePyramid } from '../src/render/world/tilePyramid';
 import { drapeFootprintDepth, drapeLevels, drapeTier } from '../src/render/world/footprint';
 import { WorldGroveLayer } from '../src/render/world/groveLayer';
 import { TerrainHeights } from '../src/render/world/heights';
@@ -167,6 +170,22 @@ function settleDrape(drape: MapDrape, scene: ReturnType<typeof requests>, paint 
 }
 
 describe('resident map drape', () => {
+  it('can shrink a resident atlas whose post-shrink depth still needs multiple pages', () => {
+    const { gl, state } = drapeGl();
+    const atlas = new DrapeAtlas(gl, 32);
+    const pyramid = new TilePyramid(2);
+    const target = gl.createFramebuffer()!;
+    expect(atlas.resize(320, target, pyramid)).toBe(true);
+    const slot = pyramid.spare(0, 0, 0);
+    expect(pyramid.baked(0, 0, 0, slot)).toBeDefined();
+    expect(atlas.resize(280, target, pyramid)).toBe(true);
+    expect(atlas.layers).toBe(280);
+    expect(atlas.pageCount).toBe(2);
+    expect(state.texStorage3D.mock.calls.map(call => call.at(-1))).toEqual([256, 64, 256, 24]);
+    expect(pyramid.read(0, 0, 0, 0, out)).toBe(true);
+    atlas.release(false);
+    expect(gpuContext(gl).ledger.used()).toBe(0);
+  });
   it('prepares only coarse coverage overhead and keeps it available on the first tilted frame', () => {
     const { gl } = drapeGl();
     const invalidate = vi.fn();
@@ -270,6 +289,125 @@ describe('resident map drape', () => {
     drape.dispose();
   });
 
+  it('B2 refines every deep river patch when only the extra layers fit the GPU budget', () => {
+    const { gl, state } = drapeGl();
+    gpuContext(gl).ledger.limit = 94 * MiB;
+    const { frame } = requests({ ...center, scale: 8, pitch: 0.96 }, 2560, 1440, 1.5, 'full');
+    const scene = { frame, tiles: Array.from({ length: 88 }, (_, i) => ({ tier: 8, x: 100 + (i % 11), y: 92 + Math.floor(i / 11), wanted: 8, priority: i })) };
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    drape.work(100, frame, [source]);
+    settleDrape(drape, scene);
+    expect(drawDrape(drape, scene)).toEqual(scene.tiles.map(() => 1));
+    expect(drape.stats.pending).toBe(0);
+    expect(drape.stats.full).toBe(0);
+    expect(state.copyTexSubImage3D).not.toHaveBeenCalled();
+    drape.dispose();
+  });
+
+  it('B3 repaints every visible contour tile after a height revision with the same paint key', () => {
+    const { gl } = drapeGl();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    const { frame } = requests({ ...center, pitch: 0.83 }, 2560, 1440, 1.5, 'full');
+    let revision = 0;
+    const painted = new Set<number>();
+    const contour: DrapeSource = {
+      ...source,
+      key: () => ['contours'],
+      revision: () => revision,
+      paint: ({ rect }) => {
+        if (rect.maxX - rect.minX === MAP / 16) painted.add(rect.minX);
+      },
+    };
+    const scene = { frame, tiles: Array.from({ length: 8 }, (_, x) => ({ tier: 4, x, y: 5, wanted: 4, priority: x })) };
+    drape.work(100, frame, [contour]);
+    settleDrape(drape, scene, contour);
+    painted.clear();
+    revision++;
+    settleDrape(drape, scene, contour);
+    expect([...painted].sort((a, b) => a - b)).toEqual(scene.tiles.map(t => (t.x * MAP) / 16));
+    drape.dispose();
+  });
+
+  it('publishes the new field and garden and restores both on undo without repainting a neighbouring roof', () => {
+    const { gl } = drapeGl(),
+      drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    const { frame } = requests(center, 2560, 1440, 1.5, 'full'),
+      side = MAP / 16;
+    const scene = { frame, tiles: [0, 1, 7].map(x => ({ tier: 4, x, y: 5, wanted: 4, priority: x })) };
+    let edit = 0,
+      standing = true;
+    const records = new Map<number, string[]>();
+    const coverage = { revision: () => edit, covers: (x: number) => standing && x === 0 };
+    const ink: DrapeSource = {
+      ...source,
+      key: () => ['field and garden'],
+      revision: () => edit,
+      coverage: [{ channel: 0, query: () => coverage }],
+      contentChanges: () => [{ minX: side * 0.25, minY: 5.25 * side, maxX: 1.75 * side, maxY: 5.75 * side }],
+      paint: ({ rect, coverage }) => {
+        if (rect.maxX - rect.minX !== side) return;
+        const x = rect.minX / side,
+          seen = records.get(x) ?? [];
+        seen.push(x === 0 ? (coverage ? 'woodland' : 'field') : x === 1 ? (standing ? 'garden' : 'roof shadow') : 'neighbouring roof');
+        records.set(x, seen);
+      },
+    };
+    drape.work(100, frame, [ink]);
+    settleDrape(drape, scene, ink);
+    for (const present of [false, true]) {
+      standing = present;
+      edit++;
+      settleDrape(drape, scene, ink);
+    }
+    expect(records.get(0)).toEqual(['woodland', 'field', 'woodland']);
+    expect(records.get(1)).toEqual(['garden', 'roof shadow', 'garden']);
+    expect(records.get(7)).toEqual(['neighbouring roof']);
+    drape.dispose();
+  });
+
+  it('B4 makes room for the second paper footprint after a tilted look filled the ledger, and invalidates both on edit', () => {
+    const { gl } = drapeGl(),
+      ledger = gpuContext(gl).ledger,
+      gridBytes = (Math.ceil(80 * 1.15) + 4) * (Math.ceil(50 * 1.15) + 4) * 4;
+    ledger.limit = 2 * gridBytes;
+    const tilted = ledger.charge({ owner: 'ground:fine', priority: 'optional', bytes: gridBytes })!;
+    const yieldPages = vi.fn(() => tilted.release()),
+      cache = new DirectCache(gl, yieldPages),
+      pass = vi.fn();
+    const draw = (scale: number, key: string) => {
+      expect(cache.draw({ width: 80, height: 50, mapSize: 2048, worldToPixel: [scale, scale, -200, -200] }, null, [key], pass, true)).toBe(true);
+      return cache.rendered;
+    };
+    expect(draw(0.85, 'town')).toBeGreaterThan(0);
+    expect(yieldPages).not.toHaveBeenCalled();
+    expect(draw(4, 'town')).toBeGreaterThan(0);
+    expect(yieldPages.mock.calls).toEqual([[gridBytes]]);
+    expect(draw(0.85, 'town')).toBe(0);
+    expect(draw(4, 'town')).toBe(0);
+    expect(draw(4, 'edited')).toBeGreaterThan(0);
+    expect(draw(0.85, 'edited')).toBeGreaterThan(0);
+    cache.dispose();
+    expect(gpuContext(gl).ledger.used()).toBe(0);
+  });
+
+  it('B4 keeps both town zooms when their union exceeds the historical atlas target', () => {
+    const { gl } = drapeGl();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    const at = (tier: number, scale: number) => ({ frame: requests({ ...center, scale }, 2560, 1440, 1.5, 'full').frame, tiles: Array.from({ length: tier === 8 ? 128 : 80 }, (_, i) => ({ tier, x: i % 10, y: Math.floor(i / 10), wanted: tier, priority: i })) });
+    const near = at(8, 4),
+      far = at(6, 0.85);
+    drape.work(100, near.frame, [source]);
+    settleDrape(drape, near);
+    settleDrape(drape, far);
+    const baked = drape.stats.baked;
+    for (const scene of [near, far, near]) {
+      settleDrape(drape, scene);
+      expect(drawDrape(drape, scene)).toEqual(scene.tiles.map(() => 1));
+      expect(drape.stats.baked).toBe(baked);
+    }
+    drape.dispose();
+  });
+
   it('grows from coarse coverage and keeps it through pan, tilt, demotion, resize and restore', () => {
     const { gl, state, lose } = drapeGl();
     let mapSize = MAP;
@@ -280,7 +418,8 @@ describe('resident map drape', () => {
     settleDrape(drape, broad);
     expect(drape.stats.capacity).toBeGreaterThan(5);
     expect(drape.stats.pending).toBe(0);
-    expect(state.copyTexSubImage3D).toHaveBeenCalled();
+    expect(state.copyTexSubImage3D).not.toHaveBeenCalled();
+    expect(drape.tiles.pageCount()).toBeGreaterThan(1);
 
     const east = requests({ ...center, cx: 21000, yaw: 2.4 }, 1600, 1000, 2, 'full');
     const west = requests({ ...center, cx: 18000, yaw: 0, pitch: 0.96 }, 2560, 1440, 1, 'full');
@@ -299,6 +438,7 @@ describe('resident map drape', () => {
       baked = drape.stats.baked;
     drape.work(100, { ...light.frame, moving: true }, [source]);
     expect(drape.stats.bytes).toBeLessThan(fullBytes);
+    expect(state.copyTexSubImage3D).toHaveBeenCalled();
     expect(drawDrape(drape, light)).toEqual(presented);
     expect(drape.stats.baked).toBe(baked);
     filler.release();

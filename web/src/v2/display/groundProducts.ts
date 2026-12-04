@@ -3,18 +3,16 @@ import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { V2Settings } from '../contracts';
 import { setRoadCanopy } from '../../render/roadStyle';
-import { v2DisplayForestAsync, v2ForestOccupationParts, withBuildingOccupationAsync } from '../displayForest';
-import { localEditRegions } from '../localEditRegion';
+import { v2BuildingOccupation, v2DisplayForest } from '../displayForest';
 import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { brushClearance, brushOptions, type StampProduct } from '../../render/live/stampProducts';
 import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
-import { activityScene } from '../activitySites';
 import { displayTerrainSettings } from '../displayBiome';
 import { materialLight } from '../../render/live/materialLight';
 import { styleStack } from '../../render/style/spec';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
-import { nativeCitiesOf } from '../nativeProducts';
+import { nativeCitiesOf, terrainWaterRevision } from '../nativeProducts';
 import { retainTerrainDisplayPreparation } from '../displayPrep';
 import type { Ground } from './contract';
 import type { MapState } from './mapState';
@@ -27,22 +25,12 @@ import type { RenderMilestone } from '../../render/live/contract';
 import { GpuStageError } from '../../render/gpu/submission';
 import { hexToRgb } from '../../render/styles';
 
-function prepareGroundOccupation(world: World, region?: Parameters<typeof withBuildingOccupationAsync>[2]) {
-  const parts = v2ForestOccupationParts(world);
-  const coverage = parts.occupation.then(base => {
-    const buildings = [...nativeCitiesOf(world).flatMap(city => city.scene?.buildings ?? []), ...(activityScene(world)?.buildings ?? [])];
-    return withBuildingOccupationAsync(base, { buildings }, region);
-  });
-  const full = Promise.all([coverage, parts.occupation, parts.detail]).then(([occupation, base, detail]) => occupation && { ...occupation, detail: base ? detail : undefined });
-  return { coverage, full };
-}
-
 /** Prepare retained material inputs while the Minimal view is on screen. */
-function warmMaterialFields(world: World, terrain: TerrainData, parts = () => prepareGroundOccupation(world)): void {
+function warmMaterialFields(world: World, terrain: TerrainData): void {
   if (isUnderdarkBiome(world.options.biome)) return;
   retainTerrainDisplayPreparation(world);
   materialTerrainSource(terrain, world.terrain);
-  if (world.landuse || nativeCitiesOf(world).length) void parts().full.catch(() => {});
+  if (world.landuse || nativeCitiesOf(world).length) void Promise.resolve(v2BuildingOccupation(world).read()).catch(() => {});
 }
 
 export class GroundProducts implements Ground {
@@ -52,6 +40,7 @@ export class GroundProducts implements Ground {
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
   materialPresentedRevision?: number;
+  vegetationRevision?: string;
   materialRivers?: Float32Array;
   stampProduct?: StampProduct;
   private stampWork?: Promise<void>;
@@ -89,6 +78,7 @@ export class GroundProducts implements Ground {
       effective.climateZone,
       climateOf(effective),
       effective.hydrology?.riverMode,
+      terrainWaterRevision(terrain, world.terrain),
       water,
       woods,
       moats,
@@ -181,6 +171,7 @@ export class GroundProducts implements Ground {
   }
 
   beginAppearance(): void {
+    if (this.programError) this.map.passes.reset('terrainLook');
     this.programError = undefined;
     this.family = undefined;
   }
@@ -229,12 +220,14 @@ export class GroundProducts implements Ground {
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;
     const needsForest = !!stamps || stack.modules.some(module => module === 'forest' || module === 'symbols' || module === 'brushes');
     const needsOccupation = needsForest || stack.modules.includes('occupation');
-    const forestKey = JSON.stringify(needsForest ? [world.seed, r.keys.forest, map.input().forestEffective] : null),
-      fieldKey = JSON.stringify([forestKey, this.occupationRevision()]);
+    const occupation = needsOccupation && material.recipe.kind !== 'flat' ? v2BuildingOccupation(world) : undefined;
+    const forestKey = JSON.stringify(needsForest ? [world.seed, r.keys.forest, map.input().forestEffective, map.scene?.revisions.hydrology] : null),
+      fieldKey = JSON.stringify([forestKey, occupation?.key]);
+    this.vegetationRevision = needsForest ? fieldKey : undefined;
     const held = this.materialInput?.terrain === terrain ? this.materialInput : undefined;
     const matching = held?.key === fieldKey;
     const source = needsOccupation ? (held?.source ?? terrainSource) : terrainSource;
-    const patch = material.recipe.kind !== 'flat' && needsOccupation && !matching;
+    const patch = occupation && !matching;
     noteDisplayRenderer('ground', 'GPU ground bake + WebGL2 light');
     if (!stamps) this.clearStamps();
     if (!patch) {
@@ -252,9 +245,8 @@ export class GroundProducts implements Ground {
     if (held ? held.forest === forestKey : !this.materialInput) tiles.configure(source, material, light);
     const started = performance.now();
     const cancel = (this.materialPatchAbort = new AbortController());
-    const forest = needsForest ? v2DisplayForestAsync(world, settings, r) : Promise.resolve(undefined);
-    const occupation = this.groundOccupationProducts().full;
-    const work = (this.materialPatch = Promise.all([forest, occupation])
+    const forest = needsForest ? v2DisplayForest(world, settings, r) : undefined;
+    const work = (this.materialPatch = Promise.all([forest, occupation.read()])
       .then(([field, land]) => {
         cancel.signal.throwIfAborted();
         setRoadCanopy(field, land);
@@ -321,36 +313,10 @@ export class GroundProducts implements Ground {
     return material?.kind === 'paper' && !!material.paper.symbols;
   }
 
-  private occupationCache?: { world: World; revision: string; products: ReturnType<typeof prepareGroundOccupation>; merged?: ForestOccupation };
-  private occupationRevision(): string {
-    const { revisions: v } = this.map.scene!;
-    return JSON.stringify([v.terrain, v.roads, v.landuse, v.cities, v.settlements, this.map.input().activities]);
-  }
   /** Start the next shaded look's occupation work while the Minimal map is preparing. */
   warmMinimalMaterials(): void {
     const { world, native: terrain } = this.map;
-    if (world && terrain) warmMaterialFields(world, terrain, () => this.groundOccupationProducts());
-  }
-  private groundOccupationProducts(): ReturnType<typeof prepareGroundOccupation> {
-    const world = this.map.world!,
-      revision = this.occupationRevision();
-    if (this.occupationCache?.revision !== revision) {
-      // A local town edit merges the buildings again only where it changed them (localEditRegion.ts).
-      const held = this.occupationCache,
-        rects = held?.merged ? localEditRegions(held.world, world) : undefined,
-        region = rects && held?.merged ? { previous: held.merged, rects } : undefined;
-      const products = prepareGroundOccupation(world, region);
-      products.full.then(
-        merged => {
-          if (this.occupationCache?.products === products) this.occupationCache.merged = merged;
-        },
-        () => {
-          if (this.occupationCache?.products === products) this.occupationCache = undefined;
-        },
-      );
-      this.occupationCache = { world, revision, products };
-    }
-    return this.occupationCache.products;
+    if (world && terrain) warmMaterialFields(world, terrain);
   }
   get forestJob(): Promise<void> | undefined {
     return this.materialPatch ?? this.stampWork;

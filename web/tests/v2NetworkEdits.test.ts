@@ -5,6 +5,7 @@ import type { RiverLine, RiverNetwork } from '../src/ui/riverVectors';
 import type { RoadOutput, RoadSegment } from '../../rust/bridge/settlements';
 import { forCellsNearPolyline } from '../src/gen/core/field';
 import { addRoad, deleteRiver, deleteRoad, planRiverDeletion, roadAt, roadCrossings, setRoadClass, setRoadPath, translateRoad } from '../src/v2/networkEdits';
+import { decorRasterOf, retainedDecorOf } from '../src/v2/decorTerrain';
 import { editableRoadGeometry, roadBorderPoint, roadGeometry } from '../src/v2/roadControlModel';
 import { addRoadEntries, commitRoutedRoads, connectedRoadControls, cutRoadControl, deleteRoadEntry, entryForControl, insertRoadWaypoint, roadEntryDeletionPlan, roadExitReports, translatedRoadControls, withRoadExitReports } from '../src/v2/roadEditing';
 import { regionalExitResults } from '../src/v2/regionalExits';
@@ -442,6 +443,8 @@ describe('V2 river deletion', () => {
     const w = fixture(),
       trib = w.terrain.rivers.findIndex(r => r.id === 1 && r.host === 0),
       water = w.terrain.water.slice();
+    const oldForest = { key: 'forest beside the old river', rgba: new Uint8Array(4) };
+    Object.assign(w.terrain, { v2ForestField: oldForest, v2NaturalForest: new Float32Array(4) });
     const { world, plan } = deleteRiver(w, trib);
     const native = (world.terrain as unknown as { v2NativeTerrain: { water: { rivers: RiverNetwork } } }).v2NativeTerrain.water.rivers;
     expect(native.rivers.map(l => l.id)).toEqual([0, 3]);
@@ -457,6 +460,9 @@ describe('V2 river deletion', () => {
     expect(world.site!.fields.riverMask[cellAt(100, 150)]).toBe(2);
     expect(world.names!.entries.map(e => e.id)).toEqual(['r', 'main']);
     expect('v2CityGround' in world.terrain).toBe(false);
+    expect(world.terrain).not.toHaveProperty('v2ForestField');
+    expect(world.terrain).not.toHaveProperty('v2NaturalForest');
+    expect(w.terrain).toHaveProperty('v2ForestField', oldForest);
     expect(world.stats['v2.waterEditRevision']).toBe(1);
     expect(world.stats['v2.terrainKey']).toBe('k');
     expect(region(world).segments[0].crossings.length).toBe(1);
@@ -475,6 +481,32 @@ describe('V2 river deletion', () => {
     expect(world.bridges).toEqual([]);
     expect(world.debug!.v2TownBridges).toEqual({ main: [] });
     expect(world.names!.entries.map(e => e.id)).toEqual(['r']);
+  });
+  it('updates both water representations of a saved decor after deleting a river', () => {
+    const w = fixture();
+    const trib = w.terrain.rivers.findIndex(r => r.id === 1 && r.host === 0);
+    const raster = {
+      width: w.mapSize,
+      n: w.terrain.height.w,
+      height: w.terrain.height.data,
+      water: w.terrain.water.slice(),
+      waterLevel: new Float32Array(w.terrain.water.length).fill(10),
+      riverIds: new Int32Array(w.terrain.water.length).fill(1),
+      riverWidth: new Float32Array(w.terrain.water.length).fill(5),
+    };
+    const lake = '<path class="water-lakes" d="M1,1L2,1L2,2Z"/>';
+    Object.assign(w.terrain, { v2DecorRaster: raster, v2Decor: { raster, meta: { waterSvg: `${lake}<path id="deleted-bank" d="M1,3L2,3L2,4Z"/>` } } });
+    const { world } = deleteRiver(w, trib);
+    const next = decorRasterOf(world.terrain)!;
+    const removed = cellAt(40, 50);
+    expect(next.height).toBe(raster.height);
+    expect(next.water[removed]).toBe(0);
+    expect(next.riverIds[removed]).toBe(-1);
+    expect(raster.water[removed]).toBe(3);
+    const decor = retainedDecorOf(world.terrain)!;
+    expect(decor.raster).toBe(next);
+    expect(decor.meta.waterSvg).toContain(lake);
+    expect(decor.meta.waterSvg).not.toContain('deleted-bank');
   });
   it('filters the packed native hydrology by host', () => {
     const w = fixture({ native: 'hydrology' }),

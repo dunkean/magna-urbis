@@ -1,3 +1,4 @@
+import { Retained } from './retained';
 /** Contour coverage over the land wash and below water and roads, also used when baking the map drape. */
 import { CONTOUR_THIN_OPACITY, type Rgba } from '../gpu/contract';
 import { CANVAS_MAP_STROKES, mapStrokeWidth } from '../strokes';
@@ -89,9 +90,8 @@ const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uWidths', 'uInk'] as c
 export function createContourInk(gl: WebGL2RenderingContext, source: () => ContourInkSource | undefined): OverlayInk {
   let program: WebGLProgram | undefined, locations: ReturnType<typeof uniformsOf<(typeof UNIFORMS)[number]>> | undefined;
   const heights = new HeightTextureSlot(gl);
-  let shown: ContourInkSource | undefined;
+  const drawing = new Retained<ContourInkSource | undefined, ContourInkSource>();
   let revision = 0,
-    pending = false,
     submitted = false,
     band: number | undefined;
   let requested: ContourInkSource | undefined,
@@ -100,14 +100,15 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
   const drop = (lost: boolean) => {
     heights.dispose(lost);
     if (!lost && program) gl.deleteProgram(program);
-    program = locations = shown = requested = undefined;
+    program = locations = requested = undefined;
+    drawing.reset();
     stats.bytes = 0;
   };
   return {
-    visible: () => !!shown,
-    content: () => shown,
+    visible: () => !!drawing.shown,
+    content: () => drawing.shown,
     revision: () => revision,
-    ready: () => !pending,
+    ready: () => drawing.matches(source()),
     submittedWork: () => submitted,
     work() {
       submitted = false;
@@ -116,32 +117,38 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
         requested = next;
         requestedAt = performance.now();
       }
-      if (next === shown && !pending) return false;
+      const ticket = drawing.request(next);
+      if (drawing.current) {
+        // A reversal can leave rows of a superseded height grid in flight.
+        heights.prepare(heights.current?.data, heights.current?.side);
+        return false;
+      }
       if (next) {
         if (!program) {
           program = startVolumeProgram(gl, VERTEX, fragment(!!gl.getExtension('OES_texture_float_linear')));
           submitted = true;
         }
         if (!locations) {
-          if (!volumeProgramLinked(gl, program, 'Contour ink')) return (pending = true);
+          if (!volumeProgramLinked(gl, program, 'Contour ink')) return true;
           locations = uniformsOf(gl, program, UNIFORMS);
         }
         submitted ||= heights.current?.data !== next.data;
-        if (!heights.prepare(next.data, next.side)) return (pending = true);
+        if (!heights.prepare(next.data, next.side)) return true;
         stats.bytes = heights.current!.texture.allocation.bytes;
       } else if (heights.current) {
         // Cancel a different terrain which is still loading without discarding the reusable display grid.
         heights.prepare(heights.current.data, heights.current.side);
       } else heights.prepare();
       band = undefined;
-      shown = next;
-      if (shown) performance.measure('displayprep:contour-height-ready', { start: requestedAt });
+      drawing.promote(ticket, next);
+      if (next) performance.measure('displayprep:contour-height-ready', { start: requestedAt });
       revision++;
-      return (pending = false);
+      return false;
     },
     draw(frame) {
       stats.drawCalls = stats.triangles = 0;
-      const field = heights.current;
+      const field = heights.current,
+        shown = drawing.shown;
       if (!field || !shown || !locations || !program) return;
       const scale = frame.view.scale,
         [sx, sy, tx, ty] = frame.worldToPixel;
@@ -168,7 +175,6 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
     stats: () => stats,
     contextLost() {
       drop(true);
-      pending = true;
     },
     dispose() {
       drop(gl.isContextLost());

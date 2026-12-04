@@ -18,6 +18,7 @@ import { nativeCityRecords } from './nativeProducts';
 import { featureNameKey } from '../gen/names/identity';
 import { renameParts } from '../gen/names/rename';
 import { sameContent } from './terrainIntern';
+import { retainProductIdentity } from '../render/displayProduct';
 
 /** Detach only metadata that the names stage writes; physical geometry stays shared. */
 function namingUrban(source: UrbanLayer | undefined): UrbanLayer | undefined {
@@ -294,6 +295,11 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     }
   applyLabelEdits(world, settings.naming?.labels);
   applyRpgPins(world, settings.naming);
+  retainProductIdentity(world.terrain, source.terrain);
+  retainProductIdentity(world.terrain.rivers, source.terrain.rivers);
+  retainProductIdentity(world.landuse, source.landuse);
+  retainProductIdentity(world.roads, source.roads);
+  retainProductIdentity(world.settlements, source.settlements);
   return world;
 }
 

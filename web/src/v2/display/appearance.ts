@@ -25,7 +25,8 @@ import { setMapClimateZone, setMapSeason, setMapSnowRelief, snowReliefOf } from 
 import { terrainStyle } from '../../render/terrainStyle';
 import { cityBuildingAppearance } from '../../render/cityDrawOptions';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
-import { renderScene, revisionOf } from '../renderScene';
+import { renderScene } from '../renderScene';
+import { productRevision } from '../../render/displayProduct';
 import { activityScene } from '../activitySites';
 import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
@@ -59,7 +60,8 @@ export class AppearancePasses {
     ground.beginAppearance();
     const previous = { world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native };
     const holdTown = previous.world !== world || !previous.resolved || townPicture(previous.resolved) !== townPicture(r);
-    view.beginAppearanceChange(holdTown);
+    const holdVegetation = previous.settings?.appearance?.biome !== settings.appearance?.biome || previous.resolved?.keys.forest !== r.keys.forest;
+    view.beginAppearanceChange(holdTown || holdVegetation);
     try {
       map.townContent++;
       map.settings = settings;
@@ -96,14 +98,14 @@ export class AppearancePasses {
       );
       const effectiveKey = JSON.stringify([effective.climate, effective.climateValues, effective.climateZone, effective.hydrology?.riverMode]);
       // The forest field grows from the displayed climate (displayForest.ts): a display biome lays out its own woods.
-      const forestKey = JSON.stringify([effective.forest, effective.climateValues]);
+      const forestKey = JSON.stringify([effective.forest, effective.climateValues, effective.climateZone]);
       const worldSig = JSON.stringify([world.mapSize, world.seed, world.options.biome, getLanguage(), getDistanceUnit(), settings.naming?.mode, settings.naming?.mapLanguage, settings.naming?.script]);
       // The moats of the towns cut the streams they take in (waterProducts.ts): the water pass follows their runs only.
       const moats = nativeCitiesOf(world)
         .map(city => moatEnvelopeKey(city.layouts))
         .filter(Boolean)
         .join('|');
-      const activities = revisionOf(activityScene(world));
+      const activities = productRevision(activityScene(world));
       const cityPreview = world.stats['v2.cityOutput'] ? JSON.stringify([world.stats['v2.cityOutput'], world.stats['v2.cityOutputKeys']]) : undefined;
       map.input = () => ({ r, revisions: scene.revisions, layers, material: ground.materialPassKey, materialWater: ground.materialWaterKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats, activities, cityPreview });
       if (r.target === 'view2d' && r.ground.style === 'minimal' && world !== previous.world) ground.warmMinimalMaterials();

@@ -134,9 +134,12 @@
   inset: 0;
   z-index: 2;
   margin: auto;
-  width: 30px;
-  height: 30px;
-  border-width: 3px;
+  width: 46px;
+  height: 46px;
+  border: 5px solid #89939f;
+  border-top-color: #fff;
+  background: #18202b padding-box;
+  box-shadow: 0 0 0 2px #18202b, 0 2px 8px #0008;
   pointer-events: none;
 }
 .view-loading {

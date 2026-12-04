@@ -22,6 +22,7 @@
  * The names belong to the map seen from above: the whole layer, toponyms and labels, fades as the relief rises
  * (`tiltedNamesOpacity`) and is gone once it stands. A turned top view keeps them.
  */
+import { Retained } from './retained';
 import { fontString } from '../labelStyles';
 import type { GlyphPos, PlacedMapLabel } from '../mapLabels';
 import type { LiveFrame, LiveLayer, LiveLayerStats, LiveTextOptions, LiveTextPlacement } from './contract';
@@ -265,27 +266,15 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
   };
   let atlas = new GlyphAtlas(gl, noteSubmission);
   const counters: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, glyphs: 0, symbols: 0, instances: 0, atlasPages: 0, atlasSprites: 0, atlasBytes: 0, atlasUploads: 0, instanceUploads: 0, pendingLabels: 0, workMs: 0, errors: 0 };
-  let program: TextProgram | undefined,
-    textHandle: WebGLProgram | undefined,
-    batches: GpuBatch[] = [],
-    pending: TextWork | undefined;
+  let program: TextProgram | undefined, textHandle: WebGLProgram | undefined, pending: TextWork | undefined;
   /** The program of the tilted frames, made in the first work slice of a tilted frame. A failure only costs the names
    * of the tilted frames: the top view does not use it. */
   let tilted: TiltedProgram | undefined,
     tiltedHandle: WebGLProgram | undefined,
     tiltedFailed = false;
-  /** The relief the heights of the shown instances were read from, and the scale of their placement (CSS px / m). */
-  let relief: WorldRelief | undefined,
-    placedScale = 1;
-  let complete = false,
-    revision = -1,
-    density = -1,
-    family: string | undefined;
-  let originX = 0,
-    originY = 0;
-  let failedRevision: number | undefined,
-    failedDpr: number | undefined,
-    disposed = false;
+  const placement = new Retained<number, Pick<TextWork, 'source' | 'batches'>>();
+  let pendingTicket = -1;
+  let disposed = false;
 
   function dropBatches(list: GpuBatch[], deleteHandles: boolean): void {
     if (deleteHandles)
@@ -305,9 +294,9 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
   }
 
   function dropInstances(deleteHandles = true): void {
-    dropBatches(batches, deleteHandles);
+    if (placement.shown) dropBatches(placement.shown.batches, deleteHandles);
     dropPending(deleteHandles);
-    complete = false;
+    placement.reset();
     counters.glyphs = 0;
     counters.symbols = 0;
     counters.instances = 0;
@@ -380,6 +369,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
 
   /** The program of a tilted frame and its camera: the batches are then drawn as in the top view. */
   function useTilted(frame: LiveFrame, p: TiltedProgram): void {
+    const { cx: originX, cy: originY, scale: placedScale } = placement.shown!.source.view;
     const camera = frame.camera,
       target = camera.target;
     gl.useProgram(p.handle);
@@ -401,7 +391,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
     ready(frame): boolean {
       if (hidden(frame)) return true;
       if (frame.camera.tilted && !tilted) return false;
-      return !options.placement() || (!disposed && complete);
+      return !options.placement() || (!disposed && !!placement.shown);
     },
     work(budgetMs, frame): boolean {
       submitted = false;
@@ -409,8 +399,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       const source = options.placement();
       if (!source) {
         dropInstances();
-        failedRevision = undefined;
-        failedDpr = undefined;
+
         return false;
       }
       if (!frame) return true;
@@ -429,16 +418,17 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
         }
       }
       const ground = options.terrain();
-      if (complete && source.revision === revision && frame.dpr === density && ground === relief) return false;
-      if (failedRevision === source.revision && failedDpr === frame.dpr) return false;
+      const ticket = placement.request(source.revision, frame.dpr, ground);
+      if (ticket !== pendingTicket && pending) dropPending();
+      if (placement.current || placement.status === 'failed') return false;
       if (!(budgetMs > 0)) return true;
       const started = performance.now(),
         deadline = started + budgetMs;
       try {
-        if (!pending || pending.source.revision !== source.revision || pending.dpr !== frame.dpr || pending.relief !== ground) {
+        if (!pending) {
           // Glyph masks have no colour. Keep the atlas and the shown instances while preparing another palette.
-          dropPending();
-          const masks = complete && (source.family !== family || frame.dpr !== density) ? new GlyphAtlas(gl, noteSubmission) : atlas;
+          pendingTicket = ticket;
+          const masks = placement.shown && (source.family !== placement.shown.source.family || frame.dpr !== placement.version) ? new GlyphAtlas(gl, noteSubmission) : atlas;
           pending = { atlas: masks, source, relief: ground, dpr: frame.dpr, label: 0, passes: [new Map(), new Map(), new Map()], upload: 0, batches: [], glyphs: 0, symbols: 0 };
         }
         while (pending && performance.now() < deadline) {
@@ -461,25 +451,16 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
             state.batches.push(uploadBatch(gl, state.queue[state.upload++], noteSubmission));
             counters.instanceUploads++;
           } else {
-            dropBatches(batches, true);
+            if (placement.shown) dropBatches(placement.shown.batches, true);
             if (atlas !== state.atlas) atlas.dispose();
             atlas = state.atlas;
-            family = source.family;
-            batches = state.batches;
-            revision = state.source.revision;
-            density = state.dpr;
-            complete = true;
-            originX = state.source.view.cx;
-            originY = state.source.view.cy;
-            placedScale = state.source.view.scale;
-            relief = state.relief;
+            placement.promote(ticket, { source: state.source, batches: state.batches });
             counters.glyphs = state.glyphs;
             counters.symbols = state.symbols;
             counters.instances = 0;
-            for (const batch of batches) counters.instances += batch.count;
+            for (const batch of state.batches) counters.instances += batch.count;
             pending = undefined;
-            failedRevision = undefined;
-            failedDpr = undefined;
+
             options.invalidate();
           }
         }
@@ -490,8 +471,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
         }
         // The last ready placement and its atlas survive a failed replacement.
         dropPending();
-        failedRevision = source.revision;
-        failedDpr = frame.dpr;
+        placement.reject(ticket);
         counters.errors++;
       }
       counters.workMs = performance.now() - started;
@@ -502,7 +482,8 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       const started = performance.now();
       counters.drawCalls = 0;
       counters.triangles = 0;
-      if (disposed || !options.placement() || !complete || !program || batches.length === 0 || hidden(frame) || (frame.camera.tilted && !tilted)) {
+      const batches = placement.shown?.batches;
+      if (disposed || !options.placement() || !program || !batches?.length || hidden(frame) || (frame.camera.tilted && !tilted)) {
         counters.ms = performance.now() - started;
         return;
       }
@@ -521,7 +502,8 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       gl.bindSampler(0, null);
       if (frame.camera.tilted) useTilted(frame, tilted!);
       else {
-        const m = frame.worldToPixel;
+        const m = frame.worldToPixel,
+          { cx: originX, cy: originY } = placement.shown!.source.view;
         gl.useProgram(program.handle);
         gl.uniform4f(program.world, m[0], m[1], m[2] + originX * m[0], m[3] + originY * m[1]);
         gl.uniform2f(program.viewport, frame.width, frame.height);
@@ -540,10 +522,8 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       counters.ms = performance.now() - started;
     },
     invalidate(): void {
-      revision = -1;
+      placement.invalidate();
       dropPending();
-      failedRevision = undefined;
-      failedDpr = undefined;
     },
     contextLost(): void {
       dropInstances(false);
@@ -553,8 +533,6 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       tiltedFailed = false;
       atlas.reset(false);
       refreshAtlasStats();
-      failedRevision = undefined;
-      failedDpr = undefined;
     },
     stats(): LiveLayerStats {
       return counters;

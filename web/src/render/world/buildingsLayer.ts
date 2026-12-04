@@ -1,3 +1,5 @@
+import type { CoverageQuery } from '../live/contract';
+import { Retained } from '../live/retained';
 import { ambienceLook } from '../style/ambience';
 import { cityPaletteLook } from '../style/cityPalette';
 import { roofSnowGrade } from '../cityBuildingPalette';
@@ -63,6 +65,8 @@ export interface WorldBuildingsOptions {
 
 /** The buildings layer, and the building under a pixel of a tilted view (buildingsPick.ts), for the page's picking. */
 export interface WorldBuildingsLayer extends VolumeLayer {
+  readonly coverage: CoverageQuery;
+  readonly yardCoverage: CoverageQuery;
   /** Issues the link while the scene and other layers prepare. */
   prepareProgram(): void;
   presented(): boolean;
@@ -153,8 +157,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
    * and the one drawn: the previous look's until the new one is filled, so a switch never shows a face unpainted. */
   let slots = new BuildingColorSlots(),
     tables = new Map<string, BuildingLookTable>(),
-    table: BuildingLookTable | undefined,
-    shown: BuildingLookTable | undefined;
+    table: BuildingLookTable | undefined;
+  const lookTable = new Retained<BuildingLookTable, BuildingLookTable>();
   /** The mesh set of the other detail tier last shown, for a switch
    * back. The blocks (grouped) depend on the scene only. */
   let dormant: MeshSet | undefined;
@@ -188,9 +192,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     } else next = new BuildingLookTable(appearanceKey, paint);
     tables.set(appearanceKey, next);
     table = next;
+    lookTable.request(next);
     for (const [key, old] of tables) {
       if (tables.size <= LOOK_TABLES) break;
-      if (old === shown || old === table) continue;
+      if (old === lookTable.shown || old === table) continue;
       old.dispose(gl);
       tables.delete(key);
     }
@@ -205,14 +210,15 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         for (const t of tables.values()) t.invalidate(index);
         if (selected && maskSlots === slots) maskReused.add(index);
       }
+    const shown = lookTable.shown;
     if (shown && shown !== table && (reused || shown.filled < slots.length)) {
       shown.fill(slots, Infinity);
       shown.upload(gl, noteSubmission);
     }
     if (!table.fill(slots, shown === table ? Infinity : deadline)) return true;
     table.upload(gl, noteSubmission);
-    if (shown !== table) {
-      shown = table;
+    if (!lookTable.current) {
+      lookTable.promote(lookTable.request(table), table);
       countWork('volumes.lookTable');
       options.invalidate();
     }
@@ -307,7 +313,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   };
   const releaseHeld = (lost = false): void => {
     if (!held) return;
-    let kept = held.table === shown || held.table === table;
+    let kept = held.table === lookTable.shown || held.table === table;
     for (const t of tables.values()) kept ||= t === held.table;
     if (!kept) {
       if (lost) held.table.lost();
@@ -366,8 +372,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       cache.cancelPending();
       adopting = { cache, paint };
       // What the last frame drew, complete or not: a tilt that is still building its levels has its held set on screen.
-      if (!held && shown?.texture && drawTotal)
-        held = { table: shown, slots: drawSlot.slice(0, drawTotal), levels: drawLevel.slice(0, drawTotal), first: drawFirst.slice(0, drawTotal), count: drawCount.slice(0, drawTotal), total: drawTotal, caches: [] };
+      if (!held && lookTable.shown?.texture && drawTotal) held = { table: lookTable.shown, slots: drawSlot.slice(0, drawTotal), levels: drawLevel.slice(0, drawTotal), first: drawFirst.slice(0, drawTotal), count: drawCount.slice(0, drawTotal), total: drawTotal, caches: [] };
     }
     if (held) for (const [key, t] of tables) if (t === held.table) tables.delete(key);
     if (!left) {
@@ -394,7 +399,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       slots = back?.slots ?? new BuildingColorSlots();
       tables = back?.tables ?? new Map();
     }
-    table = shown = undefined;
+    table = undefined;
+    lookTable.reset();
     const blocks = back?.grouped ?? (sameTown ? grouped : undefined);
     if (scene && heights && blocks) {
       grouped = blocks;
@@ -634,8 +640,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         if (cell < 0) {
           if (held) record.set(held);
           else record.fill(-1);
-        }
-        else record[cell + 1] = held ? (held[0] >= 0 ? held[0] : held[cell + 1]) : -1;
+        } else record[cell + 1] = held ? (held[0] >= 0 ? held[0] : held[cell + 1]) : -1;
         if (!held) continue;
         if (cell >= 0 || held[0] >= 0) addDraw(slot, held[cell + 1], cell);
         else for (let c = 0; c < CELLS; c++) addDraw(slot, held[c + 1], c);
@@ -755,8 +760,66 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     select(tx, ty, focal, boxed, keepFar, flat, rise * Math.abs(camera.up[2]), publish, !!frame.moving);
   };
 
+  // Publish only whole block draws. A held scene, an unbuilt cell or a refused upload
+  // leaves the flat representation of that part of the town in the drape.
+  const blockCoverage = (yards: boolean): CoverageQuery => {
+    let checked = -1,
+      revision = 0,
+      publishedScene: typeof scene,
+      published = false;
+    let complete = new Set<Slot>(),
+      next = new Set<Slot>();
+    let indexed: Slot[] | undefined,
+      blocks: Slot[] = [];
+    const update = () => {
+      const current = !!scene && scene === options.scene() && !dirty && !drawFailure && !held && !grouping && !adopting && lookTable.current;
+      if (checked === tick && published === current && publishedScene === scene) return revision;
+      checked = tick;
+      if (indexed !== cache.slots) {
+        indexed = cache.slots;
+        blocks = indexed.filter(slot => !!slot.block.yard === yards);
+      }
+      next.clear();
+      if (current)
+        for (let i = 0; i < drawTotal; i++) {
+          const slot = drawSlot[i];
+          if (!!slot.block.yard === yards && slot.seen === tick && drawFirst[i] === 0 && drawCount[i] === drawLevel[i].vertices) next.add(slot);
+        }
+      let changed = false;
+      if (complete.size === next.size)
+        for (const slot of next)
+          if (!complete.has(slot)) {
+            changed = true;
+            break;
+          }
+      if (changed || publishedScene !== scene || current !== published || complete.size !== next.size) revision++;
+      published = current;
+      publishedScene = scene;
+      const previous = complete;
+      complete = next;
+      next = previous;
+      return revision;
+    };
+    return {
+      revision: update,
+      covers(x, y, X, Y) {
+        update();
+        if (!published || !complete.size || x >= X || y >= Y) return false;
+        let intersects = false;
+        for (const slot of blocks) {
+          const b = slot.block;
+          if (b.minX >= X || b.maxX <= x || b.minY >= Y || b.maxY <= y) continue;
+          if (!complete.has(slot)) return false;
+          intersects = true;
+        }
+        return intersects;
+      },
+    };
+  };
   return {
     name: 'buildings',
+    coverage: blockCoverage(false),
+    yardCoverage: blockCoverage(true),
     tilts: true,
     get tiltOnly() {
       return !options.topView?.();
@@ -823,7 +886,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       if (!cache.slots.length || !paint) return slice(started, grovePending || (topView && !linked));
       // A new look fills its table first (every mesh it paints is there); then the levels just built take their paint
       // before any frame draws them.
-      const switching = shown !== table && colour(deadline);
+      const switching = !lookTable.current && colour(deadline);
       const more =
         !switching &&
         cache.work(
@@ -864,13 +927,13 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         diagnostics?.frame();
         visibleCount = 0;
         if (drawn) {
-          const painted = !!program && warmed && !!shown?.texture;
+          const painted = !!program && warmed && !!lookTable.shown?.texture;
           selectFrame(frame, keepFar, painted);
           // The replaced scene's picture stays until the new one draws a complete set.
-          if (held && painted && !grouping && !adopting && !missingDraw && shown === table) releaseHeld();
+          if (held && painted && !grouping && !adopting && !missingDraw && lookTable.current) releaseHeld();
           const h = program && warmed ? held : undefined,
             total = h ? h.total : drawTotal,
-            pictured = h ? h.table : shown;
+            pictured = h ? h.table : lookTable.shown;
           if (h) missingDraw = true;
           if (total && program && pictured?.texture) {
             const u = program.u,
@@ -1013,7 +1076,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         }
         if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.())) missingDraw = true;
         const previousPresentation = presented;
-        presented = !drawn || (!grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (shown === table && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount()))));
+        presented = !drawn || (!grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (lookTable.current && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount()))));
         if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
         presentedScene = scene;
         stats.bytes = cache.bytes + (grove?.bytes ?? 0);
@@ -1049,6 +1112,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       releaseHeld(true);
       // The tables keep their slots' paint: the next work slice uploads the drawn one again.
       for (const t of tables.values()) t.lost();
+      lookTable.reset();
+      if (table) lookTable.request(table);
       dropDormant(true);
       program = linking = undefined;
       clearSelection();
@@ -1067,7 +1132,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       cache.clear();
       grove?.clear();
       dropTables(tables);
-      table = shown = undefined;
+      table = undefined;
+      lookTable.reset();
       dropDormant();
       clearSelection();
       if (program) gl.deleteProgram(program.program);

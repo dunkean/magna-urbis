@@ -654,7 +654,20 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     const composing = opProbe?.group('group composite');
     resetLiveState(gl, target, width, height);
-    quad!.draw(texture, (left * 2) / width - 1, (bottom * 2) / height - 1, (right * 2) / width - 1, (top * 2) / height - 1, opacity, local[0] / g.width, local[1] / g.height, local[2] / g.width, local[3] / g.height, live && samples === 1 && layer.name !== 'city' && layer.name !== 'overlay', multiplyGroup);
+    quad!.draw(
+      texture,
+      (left * 2) / width - 1,
+      (bottom * 2) / height - 1,
+      (right * 2) / width - 1,
+      (top * 2) / height - 1,
+      opacity,
+      local[0] / g.width,
+      local[1] / g.height,
+      local[2] / g.width,
+      local[3] / g.height,
+      live && samples === 1 && layer.name !== 'city' && layer.name !== 'overlay',
+      multiplyGroup,
+    );
     if (composing) opProbe!.endGroup();
     return true;
   };
@@ -996,7 +1009,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       pending = prepareLayer(layer, WORK_VISIBLE_MS, frame) || pending;
       const failure = layer.failure?.();
       if (failure) throw failure;
-      if ((name === 'water' || name === 'stamps') && !layer.ready(frame)) pending = true;
+      if ((name === 'water' || name === 'stamps' || name === 'overlay') && !layer.ready(frame)) pending = true;
     }
     const material = selected('ground') ? layers.ground?.stats?.() : undefined;
     if (material?.materialFailed) throw new Error('The export ground tile could not be baked.');

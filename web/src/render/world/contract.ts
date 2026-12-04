@@ -1,3 +1,4 @@
+import type { CoverageQuery } from '../live/contract';
 /**
  * Contract of the world view (render/world/): the map is the world seen from above, and one camera goes from that top
  * view to a tilted perspective of the relief, with no second engine.
@@ -121,9 +122,17 @@ export interface DrapeTiles {
   page(index: number): WebGLTexture;
 }
 
+export enum DrapeCoverage {
+  Grass,
+  YardTrees,
+  Enclosures,
+}
+
 /** One tile of the map drape while it is baked, as a `DrapeSource` paints it. The tile is premultiplied RGBA,
  * transparent where nothing is painted; the sources paint in the order of the layers, each over the previous ones. */
 export interface DrapeCanvas {
+  /** World layers covering this entire tile when its bake started. */
+  readonly coverage?: number;
   /** World square of the tile, in map metres. */
   readonly rect: Rect4;
   /** Device pixels of a tile side. */
@@ -158,6 +167,7 @@ export type DrapeKey = readonly [layer: string, ...inputs: unknown[]];
 
 /** What a layer that lies flat on the ground gives the map drape (LiveLayer.drape). Called between frames only. */
 export interface DrapeSource {
+  readonly coverage?: readonly { channel: DrapeCoverage; query(): CoverageQuery | undefined }[];
   /** The paint inputs, compared by value or retained product reference. Undefined until the source knows its inputs. */
   key(pitch: number): DrapeKey | undefined;
   /** Local history used to narrow a key change to world boxes when the source is retained. */

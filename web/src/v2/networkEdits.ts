@@ -15,7 +15,10 @@ import type { TerrainData } from '../../../rust/bridge/terrain';
 import type { HydrologyData } from '../../../rust/bridge/hydrology';
 import type { RiverLine, RiverNetwork } from '../ui/riverVectors';
 import type { V2Settings } from './contracts';
-import { dist, distToPolyline, polylineLength, resample } from '../gen/core/geom';
+import type { V2TerrainLayer } from './terrainProjection';
+import { landPath, waterRings } from '../../../rust/bridge/urbanGeography';
+import type { DecorTerrainLayer } from './decorTerrain';
+import { dist, distToPolyline, offsetRibbon, polylineLength, resample } from '../gen/core/geom';
 import { cellIndex, forCellsNearPolyline } from '../gen/core/field';
 import { sampleGrid } from '../gen/core/grid';
 import { regionalRoadCorridor } from '../render/forestRoom';
@@ -682,7 +685,7 @@ export interface RiverDeletionPlan {
 }
 const lineKey = (x0: number, y0: number, x1: number, y1: number, n: number): string => `${x0.toFixed(3)},${y0.toFixed(3)}|${x1.toFixed(3)},${y1.toFixed(3)}|${n}`;
 const reachKey = (cells: number[]): string => `reach:${cells.join(',')}`;
-const riverKey = (river: River): string => river.reachCells?.length ? reachKey(river.reachCells) : lineKey(river.path[0].x, river.path[0].y, river.path[river.path.length - 1].x, river.path[river.path.length - 1].y, river.path.length);
+const riverKey = (river: River): string => (river.reachCells?.length ? reachKey(river.reachCells) : lineKey(river.path[0].x, river.path[0].y, river.path[river.path.length - 1].x, river.path[river.path.length - 1].y, river.path.length));
 const vectorKey = (line: RiverLine): string => {
   if (line.reachCells?.length) return reachKey(line.reachCells);
   const p = line.points,
@@ -1030,8 +1033,28 @@ export function deleteRiver(world: World, index: number, options: RiverDeletionO
         }
       });
     }
-  const { v2CityGround: _ground, ...rest } = source;
-  const terrain: NativeTerrainLayer = { ...rest, rivers: kept, water, ...(source.v2NativeTerrain ? { v2NativeTerrain: nativeAfter(source.v2NativeTerrain, removal) } : {}) };
+  const { v2CityGround: _ground, v2ForestField: _forest, v2NaturalForest: _cover, v2Decor: decor, v2DecorRaster: raster, ...rest } = source as NativeTerrainLayer & DecorTerrainLayer;
+  const terrain: NativeTerrainLayer & DecorTerrainLayer = { ...rest, rivers: kept, water, ...(source.v2NativeTerrain ? { v2NativeTerrain: nativeAfter(source.v2NativeTerrain, removal) } : {}) };
+  if (raster) {
+    const updated = { ...raster, water: raster.water.slice(), waterLevel: raster.waterLevel.slice(), riverIds: raster.riverIds.slice(), riverWidth: raster.riverWidth.slice() };
+    for (let i = 0; i < cleared.length; i++) {
+      if (!cleared[i]) continue;
+      updated.water[i] = 0;
+      updated.waterLevel[i] = 0;
+      updated.riverIds[i] = -1;
+      updated.riverWidth[i] = 0;
+    }
+    terrain.v2DecorRaster = updated;
+    if (decor) {
+      // Keep the saved lake outlines, including nested crop transforms. Reconstruct the surviving river banks
+      // from the edited paths in local map coordinates.
+      const lakes = decor.meta.waterSvg.replace(/<path\b[^>]*\/>/g, path => (path.includes('class="water-lakes"') ? path : ''));
+      const rivers = kept.map(river => `<path class="water-river" fill="#285e62" d="${landPath([offsetRibbon(river.path, river.width)])}"/>`).join('');
+      const waterSvg = lakes + rivers;
+      if (updated.geometry) updated.geometry = { ...updated.geometry, water: waterRings(waterSvg) };
+      terrain.v2Decor = { ...decor, raster: updated, meta: { ...decor.meta, waterSvg } };
+    }
+  }
   const site = siteAfter(world.site, terrain, cleared);
   // Roads keep every crossing that still spans water; bridges over the deleted river go.
   const d = draft({ ...world, terrain });
@@ -1062,18 +1085,17 @@ export function deleteRiver(world: World, index: number, options: RiverDeletionO
 
 /**
  * Rebuild the natural forest field over an edited water mask (as the terrain stage does), so no tree-less strip
- * remains where a river was. Optional and asynchronous (native or WASM forest builder); returns the same world when
- * the terrain has no retained forest field.
+ * remains where a river was. Called for edited terrain that previously retained a forest field.
  */
 export async function refreshNaturalForest(world: World, settings: V2Settings): Promise<World> {
-  const terrain = world.terrain as TerrainLayer & { v2ForestField?: unknown; v2NaturalForest?: Float32Array };
-  if (!terrain.v2ForestField) return world;
-  const [{ buildForestField }, { effectiveTerrainSettings }, { seedHash }, { stepSeed }, { loopbackServer }] = await Promise.all([
+  const terrain = world.terrain as V2TerrainLayer;
+  const [{ buildForestField }, { effectiveTerrainSettings }, { seedHash }, { stepSeed }, { loopbackServer }, { forestDisplayRivers }] = await Promise.all([
     import('../../../rust/bridge/terrainForest'),
     import('./terrainSettings'),
     import('../../../rust/bridge/terrainAdjust'),
     import('../../../rust/bridge/generationSeed'),
     import('./platform'),
+    import('./displayForest'),
   ]);
   const configuration = effectiveTerrainSettings(settings, world.mapSize),
     climate = configuration.climateValues!;
@@ -1081,7 +1103,13 @@ export async function refreshNaturalForest(world: World, settings: V2Settings): 
   const grid = terrain.height,
     n = grid.w;
   const forest = await buildForestField(
-    { seed: seedHash(stepSeed(settings.options.seed, 'cover-climate')), climate: [climate.temperature, climate.precipitation], height: { x: 0, y: 0, width: world.mapSize, n, data: grid.data }, water: terrain.water },
+    {
+      seed: seedHash(stepSeed(settings.options.seed, 'cover-climate')),
+      climate: [climate.temperature, climate.precipitation],
+      height: { x: 0, y: 0, width: world.mapSize, n, data: grid.data },
+      water: terrain.water,
+      riverSegments: forestDisplayRivers(terrain.v2NativeTerrain?.water, configuration.climateZone),
+    },
     configuration.forest,
     runtime,
   );

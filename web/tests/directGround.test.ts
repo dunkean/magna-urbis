@@ -79,7 +79,7 @@ describe('direct to baked hand-over', () => {
     expect(baked.work).not.toHaveBeenCalled();
     layer.work!(8, frame);
     expect(baked.work).toHaveBeenCalledTimes(1);
-    expect(baked.work.mock.calls[0][1]).toBeUndefined();
+    expect(baked.work).toHaveBeenCalledWith(expect.any(Number), undefined, true);
   });
 });
 

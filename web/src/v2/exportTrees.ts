@@ -7,11 +7,12 @@ import type { Building3dScene, BuildingVector } from '../render/urbanBuildingGeo
 import { bareMiddleMesh } from '../../../rust/bridge/bareTree';
 import { renderV2ZoneUniform } from '../../../rust/bridge/terrainRenderV2Zones';
 import { seedHash } from '../../../rust/bridge/terrainAdjust';
-import { rustSettlementRaster } from './rustUrban';
-import { v2DisplayForestAsync, v2ForestOccupationAsync } from './displayForest';
+import { v2BuildingOccupation, v2DisplayForest, v2VegetationWater } from './displayForest';
 import { displayTerrainSettings } from './displayBiome';
 import { resolveSettingsAppearance } from './appearance';
-import { riverCover } from '../render/world/treesWater';
+import { nativeCitiesOf } from './nativeProducts';
+import { renderScene } from './renderScene';
+import { materialConfiguration } from './display/materialInputs';
 import type { MeshPart } from './mapMesh';
 import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
@@ -33,27 +34,15 @@ export async function exportTreeInputs(world: World, settings: V2Settings): Prom
   const forestLook = selected.composition.vegetation.procedural
     ? selected
     : resolveSettingsAppearance({ ...settings, appearance: { ...settings.appearance, style: settings.options.style, composition: { ...recipe, vegetation: { ...recipe.vegetation, look: 'procedural-canopy' } } } }, world, 'export');
-  const [field, occupation] = await Promise.all([v2DisplayForestAsync(world, settings, forestLook), v2ForestOccupationAsync(world)]);
+  const [field, occupation] = await Promise.all([v2DisplayForest(world, settings, forestLook), v2BuildingOccupation(world).read()]);
   if (!field) return;
-  const { climateValues, climateZone } = displayTerrainSettings(settings, world.mapSize);
+  const effective = displayTerrainSettings(settings, world.mapSize);
+  const { climateValues, climateZone } = effective;
   if (!climateValues) return;
-  const raster = rustSettlementRaster(world);
-  // A retained river can cross between raster cell centres. Use its drawn extent where it is available.
-  const segments = world.terrain.rivers.flatMap(river =>
-    river.path.slice(1).flatMap((b, i) => {
-      const a = river.path[i],
-        ra = river.width[i] ?? 0,
-        rb = river.width[i + 1] ?? ra;
-      return [a.x, a.y, b.x, b.y, ra, rb, 0, 0, 0];
-    }),
-  );
-  const riverAt = segments.length ? riverCover(Float32Array.from(segments)) : undefined;
-  const cells = raster.n / raster.width;
-  const water = (x: number, y: number): number => {
-    const i = clamp(Math.floor(y * cells), 0, raster.n - 1) * raster.n + clamp(Math.floor(x * cells), 0, raster.n - 1);
-    const code = raster.rock?.[i] ? 0 : raster.water[i];
-    return code === 1 || code === 2 || (riverAt ? riverAt(x, y) : code === 3) ? 1 : 0;
-  };
+  const terrain = renderScene(world, settings).terrain;
+  const towns = nativeCitiesOf(world);
+  const visibleWater = selected.ground.layers.water && selected.composition.networks.water.visible;
+  const rivers = materialConfiguration(terrain, effective, selected, world, towns, visibleWater, '')?.rivers;
   return {
     field,
     occupation,
@@ -65,7 +54,7 @@ export async function exportTreeInputs(world: World, settings: V2Settings): Prom
     calendar: selected.ground.calendar,
     renderV2: selected.traits.satelliteVariant || 1,
     paperMap: selected.traits.paperMap || !!GROUND_STYLES[selected.styleId].paperCanopy,
-    water,
+    water: v2VegetationWater(world, rivers),
   };
 }
 

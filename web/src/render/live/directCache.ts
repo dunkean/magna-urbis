@@ -13,6 +13,7 @@
  */
 import { createTexture } from '../gpu/targets';
 import type { Allocation } from '../gpu/allocation';
+import { gpuContext } from '../gpu/context';
 
 /** Grid cells [x0, x1) × [y0, y1). */
 export type CellRect = readonly [x0: number, y0: number, x1: number, y1: number];
@@ -49,7 +50,12 @@ export function toroidalPieces(rect: CellRect, width: number, height: number): [
   const spans = (from: number, to: number, side: number): [number, number, number][] => {
     const start = mod(from, side),
       length = to - from;
-    return start + length <= side ? [[from, start, length]] : [[from, start, side - start], [from + side - start, 0, length - (side - start)]];
+    return start + length <= side
+      ? [[from, start, length]]
+      : [
+          [from, start, side - start],
+          [from + side - start, 0, length - (side - start)],
+        ];
   };
   for (const [cx, tx, w] of spans(rect[0], rect[2], width)) for (const [cy, ty, h] of spans(rect[1], rect[3], height)) out.push([cx, cy, tx, ty, w, h]);
   return out;
@@ -83,30 +89,40 @@ export interface DirectCacheView {
 /** Draws `pass(view)` into the bound framebuffer with uDirectView `view`; the caller's pass sets everything else. */
 export type DirectPass = (view: readonly [number, number, number, number]) => void;
 
+/** One world-aligned grid. Keep the last settled zoom while a second footprint is filled. */
+class CacheGrid {
+  texture?: WebGLTexture;
+  allocation?: Allocation;
+  framebuffer?: WebGLFramebuffer;
+  width = 0;
+  height = 0;
+  metres = 0;
+  valid?: CellRect;
+  nearest = false;
+  settled = false;
+}
+
 export class DirectCache {
-  private texture: WebGLTexture | undefined;
-  private allocation: Allocation | undefined;
-  private framebuffer: WebGLFramebuffer | undefined;
-  private program: WebGLProgram | undefined;
-  private uniforms: { cell: WebGLUniformLocation | null; map: WebGLUniformLocation | null; size: WebGLUniformLocation | null } | undefined;
-  private width = 0;
-  private height = 0;
-  private metres = 0;
-  private valid: CellRect | undefined;
+  private grid = new CacheGrid();
+  private previous = new CacheGrid();
+  private program?: WebGLProgram;
+  private uniforms?: { cell: WebGLUniformLocation | null; map: WebGLUniformLocation | null; size: WebGLUniformLocation | null };
   private key: unknown[] = [];
   private failed = false;
-  /** Filter currently set on the texture. */
-  private nearest = false;
   /** Cells rendered by the last `draw`, for the layer stats. */
   rendered = 0;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {}
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly yieldGroundPages: (bytes: number) => void,
+  ) {}
 
   /** Retained content no longer matches `key` (inputs, uniforms, light): forget it. */
   private keyed(key: unknown[]): void {
     if (key.length === this.key.length && key.every((value, i) => value === this.key[i])) return;
     this.key = key;
-    this.valid = undefined;
+    this.grid.valid = this.previous.valid = undefined;
+    this.grid.settled = this.previous.settled = false;
   }
 
   /** Shows the frame from the retained grid, rendering the cells it lacks. False when it cannot (no storage, a grid
@@ -119,44 +135,56 @@ export class DirectCache {
     const gl = this.gl;
     const [sx, sy, tx, ty] = frame.worldToPixel;
     const footprint = 1 / sx;
-    if (!this.ensure(Math.ceil(frame.width * CACHE_OVERSIZE) + 4, Math.ceil(frame.height * CACHE_OVERSIZE) + 4)) return false;
     this.keyed(key);
-    let ratio = footprint / this.metres;
-    if (!this.valid || !(ratio >= REUSE_MIN && ratio <= REUSE_MAX) || (exact && ratio !== 1)) {
-      this.metres = footprint;
-      this.valid = undefined;
+    const ratioBefore = footprint / this.grid.metres;
+    const incompatible = !this.grid.valid || (exact ? ratioBefore !== 1 : ratioBefore < REUSE_MIN || ratioBefore > REUSE_MAX);
+    if (footprint !== this.grid.metres && ((this.previous.valid && footprint === this.previous.metres) || (incompatible && this.grid.settled))) {
+      const other = this.previous;
+      this.previous = this.grid;
+      this.grid = other;
+    }
+    const width = Math.ceil(frame.width * CACHE_OVERSIZE) + 4,
+      height = Math.ceil(frame.height * CACHE_OVERSIZE) + 4;
+    if (!this.ensure(width, height)) {
+      // The second grid is optional. Reuse its predecessor's storage on a smaller device.
+      if (!this.previous.texture) return false;
+      const active = this.grid;
+      this.grid = this.previous;
+      this.previous = active;
+      if (!this.ensure(width, height)) return false;
+    }
+    let ratio = footprint / this.grid.metres;
+    if (!this.grid.valid || !(ratio >= REUSE_MIN && ratio <= REUSE_MAX) || (exact && ratio !== 1)) {
+      this.grid.metres = footprint;
+      this.grid.settled = false;
+      this.grid.valid = undefined;
       ratio = 1;
     }
-    const metres = this.metres;
+    const metres = this.grid.metres;
     // Cells under the target, one more on each side for the bilinear footprint, clipped to the map and one cell out.
     const left = -tx / sx / metres,
       top = -ty / sy / metres;
     const mapCells = frame.mapSize / metres;
-    const needed: CellRect = [
-      Math.max(-1, Math.floor(left) - 1),
-      Math.max(-1, Math.floor(top) - 1),
-      Math.min(Math.ceil(mapCells) + 1, Math.ceil(left + frame.width * ratio) + 1),
-      Math.min(Math.ceil(mapCells) + 1, Math.ceil(top + frame.height * ratio) + 1),
-    ];
-    if (needed[2] - needed[0] > this.width || needed[3] - needed[1] > this.height) {
+    const needed: CellRect = [Math.max(-1, Math.floor(left) - 1), Math.max(-1, Math.floor(top) - 1), Math.min(Math.ceil(mapCells) + 1, Math.ceil(left + frame.width * ratio) + 1), Math.min(Math.ceil(mapCells) + 1, Math.ceil(top + frame.height * ratio) + 1)];
+    if (needed[2] - needed[0] > this.grid.width || needed[3] - needed[1] > this.grid.height) {
       if (ratio === 1) return false;
       // Zoomed out past the texture: restart the grid at the view's footprint.
-      this.valid = undefined;
-      this.metres = footprint;
+      this.grid.valid = undefined;
+      this.grid.metres = footprint;
       return this.draw(frame, target, key, pass, exact);
     }
-    const exposed = exposedRects(this.valid, needed);
+    const exposed = exposedRects(this.grid.valid, needed);
     if (exposed.length) {
       const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array,
         scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array,
         scissored = gl.isEnabled(gl.SCISSOR_TEST),
         clear = gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer!);
-      gl.viewport(0, 0, this.width, this.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.grid.framebuffer!);
+      gl.viewport(0, 0, this.grid.width, this.grid.height);
       gl.enable(gl.SCISSOR_TEST);
       gl.clearColor(0, 0, 0, 0);
       for (const rect of exposed)
-        for (const [cx, cy, x, y, w, h] of toroidalPieces(rect, this.width, this.height)) {
+        for (const [cx, cy, x, y, w, h] of toroidalPieces(rect, this.grid.width, this.grid.height)) {
           gl.scissor(x, y, w, h);
           gl.clear(gl.COLOR_BUFFER_BIT);
           // Texel (x, y) holds cell (cx, cy): uDirectView row mode (w = 0) reads row = gl_FragCoord.y.
@@ -169,23 +197,24 @@ export class DirectCache {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     }
-    this.valid = needed;
+    this.grid.valid = needed;
+    this.grid.settled ||= exact;
     // Target pixel (fx, fy up) -> cell: x = (fx - tx) / sx / metres, y = (height - fy - ty) / sy / metres.
     const k = ratio;
     gl.useProgram(this.program!);
     gl.uniform4f(this.uniforms!.cell, k, left, -k, top + frame.height * k);
     gl.uniform2f(this.uniforms!.map, mapCells, mapCells);
-    gl.uniform2f(this.uniforms!.size, this.width, this.height);
+    gl.uniform2f(this.uniforms!.size, this.grid.width, this.grid.height);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.texture!);
+    gl.bindTexture(gl.TEXTURE_2D, this.grid.texture!);
     // One cell per pixel: nearest keeps grain and hatching as sharp as the exact pass (bilinear between cells at a
     // fractional offset would soften them); a zoom resamples.
     const nearest = ratio === 1;
-    if (nearest !== this.nearest) {
+    if (nearest !== this.grid.nearest) {
       const filter = nearest ? gl.NEAREST : gl.LINEAR;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-      this.nearest = nearest;
+      this.grid.nearest = nearest;
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindTexture(gl.TEXTURE_2D, null);
@@ -220,8 +249,10 @@ export class DirectCache {
       gl.uniform1i(gl.getUniformLocation(program, 'uCache'), 0);
       gl.useProgram(null);
     }
-    if (this.texture && width <= this.width && height <= this.height && width >= this.width * 0.75 && height >= this.height * 0.75) return true;
+    if (this.grid.texture && width <= this.grid.width && height <= this.grid.height && width >= this.grid.width * 0.75 && height >= this.grid.height * 0.75) return true;
     this.releaseTexture();
+    const bytes = 4 * width * height;
+    if (!gpuContext(gl).ledger.fits(bytes)) this.yieldGroundPages(bytes);
     const made = createTexture(gl, { owner: 'ground:direct-cache', priority: 'optional', format: 'RGBA8', width, height, filter: 'linear' });
     if (!made.ok) return false;
     const framebuffer = gl.createFramebuffer();
@@ -237,37 +268,37 @@ export class DirectCache {
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     // An RGBA8 2D colour attachment is always complete in WebGL2: no status check (a synchronous round trip).
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made.handle, 0);
-    this.texture = made.handle;
-    this.allocation = made.allocation;
-    this.framebuffer = framebuffer;
-    this.nearest = false;
-    this.width = width;
-    this.height = height;
-    this.valid = undefined;
+    this.grid.texture = made.handle;
+    this.grid.allocation = made.allocation;
+    this.grid.framebuffer = framebuffer;
+    this.grid.nearest = false;
+    this.grid.width = width;
+    this.grid.height = height;
+    this.grid.valid = undefined;
     return true;
   }
 
-  private releaseTexture(): void {
-    if (!this.gl.isContextLost()) {
-      if (this.framebuffer) this.gl.deleteFramebuffer(this.framebuffer);
-      if (this.texture) this.gl.deleteTexture(this.texture);
+  private releaseTexture(grid = this.grid, lost = false): void {
+    if (!lost && !this.gl.isContextLost()) {
+      if (grid.framebuffer) this.gl.deleteFramebuffer(grid.framebuffer);
+      if (grid.texture) this.gl.deleteTexture(grid.texture);
     }
-    this.allocation?.release();
-    this.texture = this.framebuffer = this.allocation = undefined;
-    this.valid = undefined;
-    this.width = this.height = 0;
+    grid.allocation?.release();
+    grid.texture = grid.framebuffer = grid.allocation = grid.valid = undefined;
+    grid.width = grid.height = 0;
+    grid.settled = false;
   }
 
-  /** Handles died with the context. */
   forget(): void {
-    this.allocation?.release();
-    this.texture = this.framebuffer = this.allocation = this.program = this.uniforms = this.valid = undefined;
-    this.width = this.height = 0;
+    this.releaseTexture(this.grid, true);
+    this.releaseTexture(this.previous, true);
+    this.program = this.uniforms = undefined;
     this.failed = false;
   }
 
   dispose(): void {
     this.releaseTexture();
+    this.releaseTexture(this.previous);
     if (this.program && !this.gl.isContextLost()) this.gl.deleteProgram(this.program);
     this.program = this.uniforms = undefined;
   }

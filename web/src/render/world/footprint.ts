@@ -1,3 +1,4 @@
+import type { FrameCamera } from './contract';
 /**
  * Which tier of baked ground tiles a square of a tilted frame is draped with (contract.ts). Called by the draped
  * ground for each square it draws.
@@ -24,7 +25,7 @@ export function drapeTier(focal: number, depth: number, mapSize: number, tilePix
 /** Finest subdivision needed to carry a tilted view's textures, even on a coarse height grid.
  * Patch coordinates are unsigned 16-bit indices into each axis of the quadtree. */
 export function drapeLevels(focal: number, eyeHeight: number, mapSize: number, tilePixels: number, finestTier: number): number {
-  return drapeTier(focal, Math.max(.01, eyeHeight), mapSize, tilePixels, 16, finestTier);
+  return drapeTier(focal, Math.max(0.01, eyeHeight), mapSize, tilePixels, 16, finestTier);
 }
 
 /** Equivalent depth for a square's projected pixel area. A ground texel at grazing incidence covers eyeHeight / depth
@@ -94,4 +95,47 @@ export class SquareRanges {
     this.known.set(key, [range[0], range[1]]);
     return range;
   }
+}
+
+/** Clip w of the near plane the boxes of tilted squares are cut at (squareOnScreen). */
+const NEAR_W = 1e-3;
+/** The twelve edges of a box whose corner c has x = c & 1, y = c >> 1 & 1, z = c >> 2. */
+const BOX_EDGES = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7];
+
+/** Test the relief box once before either tile source records demand or protects storage. */
+export function squareOnScreen(camera: FrameCamera, sx: number, sy: number, span: number, low: number, high: number, clip: Float64Array): boolean {
+  const { target: t, targetViewProjection: m, rise } = camera;
+  const z0 = low * rise - t[2],
+    z1 = high * rise - t[2];
+  for (let c = 0; c < 8; c++) {
+    const x = (sx + (c & 1)) * span - t[0],
+      y = (sy + ((c >> 1) & 1)) * span - t[1],
+      z = c & 4 ? z1 : z0;
+    clip[c * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
+    clip[c * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+    clip[c * 3 + 2] = m[3] * x + m[7] * y + m[11] * z + m[15];
+  }
+  // The bounding rectangle on screen of the box clipped by the near plane w = NEAR_W: its corners in front, and the
+  // points where its edges cross that plane. A box wholly behind it is not on screen.
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  const add = (x: number, y: number, w: number): void => {
+    minX = Math.min(minX, x / w);
+    maxX = Math.max(maxX, x / w);
+    minY = Math.min(minY, y / w);
+    maxY = Math.max(maxY, y / w);
+  };
+  for (let c = 0; c < 8; c++) if (clip[c * 3 + 2] > NEAR_W) add(clip[c * 3], clip[c * 3 + 1], clip[c * 3 + 2]);
+  for (let e = 0; e < 24; e += 2) {
+    const a = BOX_EDGES[e] * 3,
+      b = BOX_EDGES[e + 1] * 3,
+      wa = clip[a + 2],
+      wb = clip[b + 2];
+    if (wa > NEAR_W === wb > NEAR_W) continue;
+    const k = (wa - NEAR_W) / (wa - wb);
+    add(clip[a] + (clip[b] - clip[a]) * k, clip[a + 1] + (clip[b + 1] - clip[a + 1]) * k, NEAR_W);
+  }
+  return maxX >= -1 && minX <= 1 && maxY >= -1 && minY <= 1;
 }

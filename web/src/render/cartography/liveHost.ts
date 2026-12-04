@@ -6,7 +6,7 @@ import { roadCanopyRevision, roadGroundKey, type RoadStyle } from '../roadStyle'
 import { LAND_ORDER } from '../scene';
 import { RegionalRevision } from '../regionalRevision';
 import type { Rect4 } from '../view';
-import type { LiveLayer, TreeCoverageQuery } from '../live/contract';
+import type { LiveLayer, CoverageQuery } from '../live/contract';
 import { createOverlayLayer } from '../live/overlayLayer';
 import { noteLiveUnit } from '../live/liveStats';
 import type { CanvasLike } from './contract';
@@ -75,7 +75,7 @@ export function createLiveHost(c: CartographyContext) {
     ]);
   };
 
-  function createLiveLayer(gl: WebGL2RenderingContext, grass?: () => TreeCoverageQuery | undefined): LiveLayer | undefined {
+  function createLiveLayer(gl: WebGL2RenderingContext, grass?: () => CoverageQuery | undefined): LiveLayer | undefined {
     if (deps.raster === false || !deps.invalidate) return undefined;
     const ink = deps.semantic?.createInk?.(gl);
     return createOverlayLayer(gl, {

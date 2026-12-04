@@ -1,5 +1,7 @@
+import { DrapeCoverage } from '../world/contract';
+import { Retained } from './retained';
 /** One prepared world drawing serves both the overhead map and the terrain drape. */
-import { resetLiveState, type LiveFrame, type LiveLayer, type LiveLayerStats, type TreeCoverageQuery } from './contract';
+import { resetLiveState, type LiveFrame, type LiveLayer, type LiveLayerStats, type CoverageQuery } from './contract';
 import { CRISP_MARK, TUFT_MARK, type DisplayList, type DrawOp, type GeometryPreparationStep, type LivePart } from '../gpu/contract';
 import { contextGeneration } from '../gpu/context';
 import { markIndex, splitList } from '../gpu/listTools';
@@ -21,7 +23,7 @@ export interface OverlayHost {
   invalidate(): void;
   now(): number;
   /** Where the Parchment's 3D grass stands (render/world/treesLayer.ts): the drape leaves the flat pen tufts there. */
-  grass?(): TreeCoverageQuery | undefined;
+  grass?(): CoverageQuery | undefined;
 }
 
 interface Drawing {
@@ -43,25 +45,16 @@ const PRESENT_RETRIES = 2;
 export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost): LiveLayer | undefined {
   const raster = createLiveRasterizer(gl);
   if (!raster) return undefined;
-  let shown: Drawing | undefined,
-    shownKey: string | undefined,
-    shownLight = false,
+  const drawing = new Retained<string, Drawing>();
+  let shownLight = false,
     checkLook = false,
-    shownContent = -1,
-    pending: Generator<GeometryPreparationStep, Drawing | undefined> | undefined,
-    pendingKey: string | undefined,
-    pendingContent = -1,
     failed: GpuStageError | undefined,
-    failedKey: string | undefined,
     beforeWork = 0,
     inkSubmitted = false,
     /** Re-preparations asked by presentation errors since the last frame that drew; one is in flight while `retrying`. */
     presentRetries = 0,
     retrying = false;
   const drapeRevision = new RegionalRevision();
-  /** The 3D grass area of the last drape key, and a stamp bumped with it: the tiles it enters or leaves are baked again. */
-  let grassArea: Rect4 | undefined,
-    grassStamp = 0;
   const tuftless = new WeakMap<DisplayList, DisplayList>();
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, fanTriangles: 0, solidTriangles: 0, strokeTriangles: 0, spriteTriangles: 0, late: 0, lateTotal: 0, bytes: 0, pending: 0, recorded: 0, recordMs: 0 };
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
@@ -96,16 +89,10 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     return { whole, above, below, over, isolated, multiplyGroup, directInk: isolated && lastComposite < split, paint, tufts };
   };
 
-  const cancel = (): void => {
-    pending?.return(undefined);
-    pending = undefined;
-    pendingKey = undefined;
-  };
-  const fail = (error: unknown, stage: 'upload' | 'present'): void => {
-    cancel();
+  const fail = (error: unknown, stage: 'upload' | 'present', content = host.contentRevision()): void => {
     if (raster.lost) return;
     const message = error instanceof Error ? error.message : String(error);
-    failed = new GpuStageError(stage, 'overlay', message, contextGeneration(gl), pendingContent, undefined, { cause: error });
+    failed = new GpuStageError(stage, 'overlay', message, contextGeneration(gl), content, undefined, { cause: error });
     console.warn(`Live overlay: ${message}`);
   };
 
@@ -125,14 +112,6 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     }
     return bare;
   };
-  /** A new 3D grass area: the drape tiles of the old and the new one show their tufts again or leave them. */
-  const noteGrass = (): void => {
-    const area = host.grass?.()?.grassArea();
-    if (area === grassArea || (area && grassArea && area.minX === grassArea.minX && area.minY === grassArea.minY && area.maxX === grassArea.maxX && area.maxY === grassArea.maxY)) return;
-    drapeRevision.bump([grassArea, area].filter((box): box is Rect4 => !!box));
-    grassArea = area;
-    grassStamp++;
-  };
   const draw = (frame: InkFrame, pass: 'group' | 'over' | 'drape', multiplyGroup = false, bareTufts = false): void => {
     const [sx, sy, tx, ty] = frame.worldToPixel;
     post[0] = sx;
@@ -145,7 +124,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     scissor[3] = sy * host.size + ty;
     if (pass !== 'over') resetStats();
     const replay = (whole: DisplayList): void => {
-      const list = bareTufts && shown?.tufts.size ? withoutTufts(whole, shown.tufts) : whole;
+      const list = bareTufts && drawing.shown?.tufts.size ? withoutTufts(whole, drawing.shown.tufts) : whole;
       if (!list.ops.length) return;
       const part = (parts[0] ??= { list, post, scissor });
       part.list = list;
@@ -157,24 +136,24 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     };
     if (pass === 'over') {
       const before = stats.late;
-      if (shown?.directInk && host.ink?.visible()) {
+      if (drawing.shown?.directInk && host.ink?.visible()) {
         host.ink.draw(frame);
         addStats(host.ink.stats());
       }
-      if (shown?.over) replay(shown.over);
+      if (drawing.shown?.over) replay(drawing.shown.over);
       stats.lateTotal += stats.late - before;
       return;
     }
-    if (host.ink?.visible() && !(pass === 'group' && shown?.directInk)) {
-      if (shown?.below) replay(shown.below);
+    if (host.ink?.visible() && !(pass === 'group' && drawing.shown?.directInk)) {
+      if (drawing.shown?.below) replay(drawing.shown.below);
       host.ink.draw(pass === 'drape' ? { ...frame, drapeTile: true } : frame);
       addStats(host.ink.stats());
-      if (shown) replay(shown.above);
-    } else if (shown) replay(shown.whole);
-    if (pass === 'drape' && shown?.over) replay(shown.over);
+      if (drawing.shown) replay(drawing.shown.above);
+    } else if (drawing.shown) replay(drawing.shown.whole);
+    if (pass === 'drape' && drawing.shown?.over) replay(drawing.shown.over);
     stats.lateTotal += stats.late;
   };
-  /** One presentation error keeps `shown` on screen and prepares the drawing again; only an error that survives
+  /** One presentation error keeps `drawing.shown` on screen and prepares the drawing again; only an error that survives
    * PRESENT_RETRIES re-preparations is sticky (a transient state of the vector engine must not remove the layer). */
   const presentFailed = (error: unknown): void => {
     if (retrying) return;
@@ -185,49 +164,52 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     presentRetries++;
     retrying = true;
     console.warn(`Live overlay: ${error instanceof Error ? error.message : String(error)} (preparing again)`);
-    cancel();
-    shownKey = undefined;
+    drawing.invalidate();
     host.invalidate();
   };
-  const failure = (): GpuStageError | undefined => (failed?.stage === 'present' || (!shown && !host.ink?.visible()) ? failed : undefined);
-  const drawable = (): boolean => !failure() && !raster.lost && host.active() && (!!shown || !!host.ink?.visible());
+  const failure = (): GpuStageError | undefined => (failed?.stage === 'present' || (!drawing.shown && !host.ink?.visible()) ? failed : undefined);
+  const drawable = (): boolean => !failure() && !raster.lost && host.active() && (!!drawing.shown || !!host.ink?.visible());
   const invalidate = (): void => {
-    cancel();
+    drawing.invalidate();
     failed = undefined;
     presentRetries = 0;
     retrying = false;
-    shownKey = undefined;
   };
 
   return {
     name: 'overlay',
     isolated: true,
-    requiresIsolation: () => !!shown?.isolated,
-    multiplyGroup: () => !!shown?.multiplyGroup,
+    requiresIsolation: () => !!drawing.shown?.isolated,
+    multiplyGroup: () => !!drawing.shown?.multiplyGroup,
     failure,
-    ready: drawable,
-    contributes: () => !!(shown?.whole.ops.length || shown?.over?.ops.length || host.ink?.visible()),
+    ready: frame => {
+      if (frame?.exportBackground === undefined) return drawable();
+      if (failed) throw failed;
+      const light = frame.quality === 'light' && !frame.camera.tilted;
+      return drawable() && drawing.matches(host.key(light), host.contentRevision()) && host.ink?.ready() !== false;
+    },
+    contributes: () => !!(drawing.shown?.whole.ops.length || drawing.shown?.over?.ops.length || host.ink?.visible()),
     submittedWork: () => inkSubmitted || vectorSubmission(gl) !== beforeWork,
     drape: {
+      coverage: [{ channel: DrapeCoverage.Grass, query: () => (drawing.shown?.tufts.size ? host.grass?.() : undefined) }],
       key: () => {
-        if (failed && !shown) throw failed;
+        if (failed && !drawing.shown) throw failed;
         if (!host.active()) return ['overlay'];
-        if (shown?.tufts.size) noteGrass();
-        if (shown && host.ink?.ready() !== false) return ['overlay', ...shown.paint, host.ink?.content(), host.ink?.revision(), grassStamp];
+        if (drawing.shown && host.ink?.ready() !== false) return ['overlay', ...drawing.shown.paint, host.ink?.content(), host.ink?.revision()];
       },
       revision: () => drapeRevision.value(),
       contentChanges: since => drapeRevision.changesSince(since),
       ready: () => {
         const error = failure();
         if (error) throw error;
-        return !host.active() || (!!shown && shownKey === host.key(shownLight) && shownContent === host.contentRevision() && (!host.ink || host.ink.ready()));
+        return !host.active() || (!!drawing.shown && drawing.matches(host.key(shownLight), host.contentRevision()) && (!host.ink || host.ink.ready()));
       },
       paint(tile) {
         if (!drawable()) return;
         const target = tile.group();
         const { rect, pixels, scale } = tile,
           s = pixels / (rect.maxX - rect.minX),
-          bareTufts = !!shown?.tufts.size && !!grassArea && !!host.grass?.()?.coversGrass(rect.minX, rect.minY, rect.maxX, rect.maxY);
+          bareTufts = !!((tile.coverage ?? 0) & (1 << DrapeCoverage.Grass));
         draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale }, 'drape', false, bareTufts);
         tile.putGroup(1);
       },
@@ -243,7 +225,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       }
     },
     drawOver(frame) {
-      if (!shown?.over && !shown?.directInk) return;
+      if (!drawing.shown?.over && !drawing.shown?.directInk) return;
       try {
         draw(frame, 'over');
       } catch (error) {
@@ -269,49 +251,30 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         }
         const light = frame.quality === 'light' && !frame.camera.tilted;
         content = host.contentRevision();
-        if (frame.moving && shownKey !== undefined && !pending && !checkLook && content === shownContent && light === shownLight) return inkWork;
+        if (frame.moving && drawing.current && !checkLook && content === drawing.version && light === shownLight) return inkWork;
         key = host.key(light);
         checkLook = false;
-        if (failed && failedKey === key && failed.revision === content) return inkWork;
+        const ticket = drawing.request(key, content);
+        if (drawing.status === 'failed') return inkWork;
         failed = undefined;
-        if (shownKey === key && shownContent === content) {
-          cancel();
-          return inkWork;
-        }
+        if (drawing.current) return inkWork;
         if (!raster.warm()) return true;
-        if (!pending || pendingKey !== key || pendingContent !== content) {
-          cancel();
-          pendingKey = key;
-          pendingContent = content;
-          pending = prepare(light);
-        }
-        do {
-          const next = pending.next();
-          if (!next.done) {
-            if (next.value === 'worker') return true;
-            continue;
-          }
-          const boxes = shownKey === key ? host.contentChanges(shownContent) : undefined;
-          shown = next.value;
-          shownLight = light;
-          shownKey = key;
-          shownContent = content;
-          pending = undefined;
-          retrying = false;
-          drapeRevision.bump(boxes);
-          host.invalidate();
-          return inkWork;
-        } while (host.now() < deadline);
-        return true;
-      } catch (error) {
-        failedKey = key;
-        pendingContent = content;
+        const previousContent = drawing.version,
+          previousKey = drawing.key;
+        if (drawing.advance(ticket, () => prepare(light), deadline, host.now)) return true;
+        shownLight = light;
         retrying = false;
-        fail(error, 'upload');
+        drapeRevision.bump(previousKey === key ? host.contentChanges(previousContent as number) : undefined);
+        host.invalidate();
+        return inkWork;
+      } catch (error) {
+        if (key !== undefined) drawing.reject(drawing.request(key, content));
+        retrying = false;
+        fail(error, 'upload', content);
         return inkWork;
       } finally {
         inkSubmitted = host.ink?.submittedWork?.() ?? false;
-        stats.pending = pending || !shown || inkWork ? 1 : 0;
+        stats.pending = Number((!drawing.current && drawing.status !== 'failed') || inkWork);
         stats.contourRevision = host.ink?.revision() ?? 0;
         stats.bytes = raster.bytes() + (host.ink?.stats().bytes ?? 0);
         if (inkSubmitted || vectorSubmission(gl) !== beforeWork) resetLiveState(gl, frame.target, frame.width, frame.height);
@@ -320,6 +283,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     invalidate,
     lookChanged() {
       checkLook = true;
+      if (drawing.status === 'failed') drawing.invalidate();
       failed = undefined;
       presentRetries = 0;
       retrying = false;
@@ -328,11 +292,11 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       invalidate();
       raster.dropContext();
       host.ink?.contextLost();
-      shown = undefined;
+      drawing.reset();
     },
     stats: () => stats,
     dispose() {
-      cancel();
+      drawing.invalidate();
       raster.dispose();
     },
   };

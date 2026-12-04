@@ -129,4 +129,18 @@ describe('render scene', () => {
     Object.assign((changed.terrain as V2TerrainLayer).v2NativeTerrain!, { width: 900 });
     expect(renderScene(internGenerationProducts(retained, changed)).terrain).not.toBe(before.terrain);
   });
+  it('revises hydrology when the same number of projected reaches move', () => {
+    const world = make();
+    const river = {
+      path: [
+        { x: 1, y: 20 },
+        { x: 5, y: 20 },
+      ],
+      width: [1, 1],
+    } as World['terrain']['rivers'][number];
+    const first = renderScene({ ...world, terrain: { ...world.terrain, rivers: [river] } });
+    const moved = renderScene({ ...world, terrain: { ...world.terrain, rivers: [{ ...river, path: river.path.map(point => ({ ...point, y: 30 })) }] } });
+    expect(moved.revisions.terrain).toBe(first.revisions.terrain);
+    expect(moved.revisions.hydrology).not.toBe(first.revisions.hydrology);
+  });
 });

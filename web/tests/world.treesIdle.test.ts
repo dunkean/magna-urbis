@@ -137,7 +137,7 @@ it('keeps the submitted trees and their detail as neighbours stream in, then dra
       clock += 32;
     }
     // The ground may drop its flat crowns under the installed stand, and only within the modelled range (TREES-api.md).
-    expect(layer.coverage.coverageReady()).toBe(true);
+    expect(layer.yardCoverage.covers(view.cx - 1, view.cy - 1, view.cx + 1, view.cy + 1)).toBe(false);
     expect(layer.coverage.covers(view.cx - 1, view.cy - 1, view.cx + 1, view.cy + 1)).toBe(true);
     expect(layer.coverage.covers(view.cx + 5000, view.cy + 5000, view.cx + 5001, view.cy + 5001)).toBe(false);
 

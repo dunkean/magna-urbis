@@ -21,7 +21,7 @@ export interface PassSpec {
 export const PASSES: Readonly<Record<PassName, PassSpec>> = {
   terrainLook: { inputs: ['resolved material and light', 'terrain and retained occupation revisions', 'forest settings'], owns: ['GPU material revision and Rust stamp plan'], invalidation: 'material recipe, lighting, terrain, canopy and occupation' },
   water: {
-    inputs: ['keys.water', 'revisions.terrain', 'layers.water', 'mode', 'drawn water regime (climateZone, season, calendar)', 'moat runs of the native towns'],
+    inputs: ['keys.water', 'revisions.terrain|hydrology', 'layers.water', 'mode', 'drawn water regime (climateZone, season, calendar)', 'moat runs of the native towns'],
     owns: ['GPU water/overlay textures', 'water vector SVG'],
     invalidation: 'water colours, lakes, oxbows, diagnostic overlay, the drawn regime of the date (a freeze, a step of rain in a dry zone; resource diagnostics also read revisions.settlements and the lazily fetched payload)',
   },
@@ -62,9 +62,9 @@ export function passKeys(i: PassInput): Record<PassName, string> {
     k = r.keys;
   const cartLayers = j(l.roads, l.landuse, l.city, l.streets, l.labels, l.decor, l.background, l.terrain, l.water, l.decor);
   return {
-    terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.roads, v.landuse, v.cities, v.settlements, i.activities, i.forestEffective),
+    terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.hydrology, v.roads, v.landuse, v.cities, v.settlements, i.activities, i.forestEffective),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
-    water: j(k.water, v.terrain, l.water, i.materialWater, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
+    water: j(k.water, v.terrain, v.hydrology, l.water, i.materialWater, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
     frame: !rel(i) && r.ground.layers.frame && l.decor !== false ? j(r.ground.style, v.terrain) : '',
     cartography: j(k.cartography, !!i.material, r.quality, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
     overlays: j(k.overlays, k.roads, l.labels, l.decor),

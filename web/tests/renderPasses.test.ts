@@ -4,7 +4,7 @@ import { type AppearanceInput } from '../src/render/appearanceRecipe';
 import { resolveStyle } from '../src/render/style/resolve';
 import { PASS_ORDER, PASSES, PassState, ResourceCache, passKeys, type PassName } from '../src/v2/passes/pass';
 
-const revisions = { terrain: 1, roads: 2, landuse: 3, settlements: 4, names: 5, cities: { main: 6 } };
+const revisions = { terrain: 1, hydrology: 1, roads: 2, landuse: 3, settlements: 4, names: 5, cities: { main: 6 } };
 const base = { mapStyle: 'parchment' as const };
 const keysOf = (a: AppearanceInput, v = revisions, layers = {}) => passKeys({ r: resolveStyle(a, base, { nativeCities: true }, 'view2d'), revisions: v, layers, effective: 'e', forestEffective: 'f', worldSig: 'w' });
 /** Passes a PassState would run when moving from appearance `a` to `b`. */
@@ -103,6 +103,9 @@ describe('render passes', () => {
       after = keysOf(v2, { ...revisions, roads: 90 });
     expect(before.terrainLook).not.toBe(after.terrainLook);
     expect(before.city).toBe(after.city);
+  });
+  it('refreshes the ground and water after geometry changes within the same terrain', async () => {
+    expect(await reruns(v2, v2, { ...revisions, hydrology: 90 })).toEqual(['terrainLook', 'water']);
   });
   it('keeps water and the native town through placement metadata and keeps all passes through a contour toggle', () => {
     const appearance: AppearanceInput = { style: 'parchment', composition: presetComposition('painted-map') };

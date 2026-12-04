@@ -115,7 +115,7 @@ it('keeps the V2 overlay renderer and scene through a change of road colours', a
 it('keeps the retained map passes when only the fixed contour pigment changes', () => {
   const keys = (contour: string) => {
     const r = resolveStyle({ style: 'topographic', composition: presetComposition('topographic'), colors: { contour } }, { mapStyle: 'topographic' }, { nativeCities: true }, 'view2d');
-    return passKeys({ r, material: JSON.stringify(r.stack.material), revisions: { terrain: 1, roads: 2, landuse: 3, settlements: 4, names: 5, cities: { town: 6 } }, layers: {}, effective: '', forestEffective: '', worldSig: '' });
+    return passKeys({ r, material: JSON.stringify(r.stack.material), revisions: { terrain: 1, hydrology: 1, roads: 2, landuse: 3, settlements: 4, names: 5, cities: { town: 6 } }, layers: {}, effective: '', forestEffective: '', worldSig: '' });
   };
   expect(keys('#725028')).toEqual(keys('#995523'));
 });

@@ -2,7 +2,7 @@
  * silhouettes. Camera motion changes the lengths of its nested instance ranges. Each tree is drawn once.
  * Hidden views retain their cache. New map terrain retires all blocks before the next draw. */
 import { DetailBudget } from './detailBudget';
-import type { LiveFrame, LiveLayerStats, TreeCoverageQuery } from '../live/contract';
+import type { LiveFrame, LiveLayerStats, CoverageQuery } from '../live/contract';
 import { crownFreeWanted } from '../live/crownMode';
 import type { RoofMode } from '../roofMode';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
@@ -55,8 +55,10 @@ export interface WorldTreesOptions {
 export interface WorldTreesLayer extends VolumeLayer {
   /** This view still owes a streamed block or the end of its on-screen fade. */
   pendingPresentation(): boolean;
-  /** Where the trees stand drawn: the ground removes its flat crowns only there (contract.ts TreeCoverageQuery). */
-  readonly coverage: TreeCoverageQuery;
+  /** Where the trees stand drawn: the ground removes its flat crowns only there (contract.ts CoverageQuery). */
+  readonly coverage: CoverageQuery;
+  readonly yardCoverage: CoverageQuery;
+  readonly grassCoverage: CoverageQuery;
 }
 
 const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uPaper', 'eye', 'treeLight', 'fogDistance', 'uNight', 'uSeasonColour', 'uFruitSnow', 'uSnowBand', 'uSnowLut[0]', 'uTreeFade'] as const;
@@ -179,9 +181,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     detail = new DetailBudget(tier.floor, tier.max, 1);
   /** The plan the coverage answers for: its disc centres, and whether the flat crowns may leave under drawn trees. */
   let coverageRevision = 0,
-    crownsAway = false,
-    readyRevision = -1,
-    readyValue = false;
+    crownsAway = false;
   const planned = { tx: 0, ty: 0, gx: 0, gy: 0, eye: false };
   // Counts are nested prefixes of one stable order: close trees, all solid trees, then all visible trees.
   const visible: Slot[] = [],
@@ -536,11 +536,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     cursor = prefetchCursor = 0;
     candidates.length = byDepth.length = prefetch.length = 0;
     wanted.clear();
+    const sameCentre = gx === tx && gy === ty;
     planned.tx = tx;
     planned.ty = ty;
     planned.gx = gx;
     planned.gy = gy;
-    planned.eye = !overhead && (gx !== tx || gy !== ty);
+    planned.eye = !overhead && !sameCentre;
     if (nextDistance !== distance) {
       distance = nextDistance;
       limits = treeLimits(distance);
@@ -575,7 +576,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             x = centreX - tx,
             y = centreY - ty,
             z = (slot?.centreRevision === reliefRevision ? slot.centreHeight : relief.heightAt(centreX, centreY)) * rise - tz;
-          const gapToDisc = Math.min(gap, gapSquared(minX, minY, gx, gy));
+          // The eye-only disc already excluded blocks nearer to the target.
+          const gapToDisc = atEye || sameCentre ? gap : Math.min(gap, gapSquared(minX, minY, gx, gy));
           if (slot?.count) locateStand(slot, minX, minY, frame);
           if (gapToDisc > far2 || (!slot?.inView && !volume.sees(x, y, z, streamRadius))) {
             if (opacity && volume.sees(x, y, z, streamRadius + PREFETCH_M)) prefetch.push({ key, distance2: x * x + y * y });
@@ -589,7 +591,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         }
     };
     disc(tx, ty, false);
-    if (!overhead && (gx !== tx || gy !== ty)) disc(gx, gy, true);
+    if (!overhead && !sameCentre) disc(gx, gy, true);
     candidates.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
     if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
     for (const { key } of candidates) wanted.add(key);
@@ -789,77 +791,42 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   /** Where the Parchment's 3D grass stands at full opacity around the planned target and eye (treesFade.ts: the grass band
    * starts fading at min(near, 2/3 of TREE_GRASS_RANGE)); 0 without grass, or when a Detail tier thins the billboards. */
   const grassReach = (): number => (crownsAway && !drawFailure && options.shown() && source?.painted?.atlas === 'paper' && tier.billboards >= 1 ? Math.min(limits.near, (TREE_GRASS_RANGE * 2) / 3) : 0);
-  const coverageQuery: TreeCoverageQuery = {
-    revision(frame) {
-      // Ground selects its drape before the trees draw. On a wheel jump the last pose can still claim a bare tile.
-      if (frame && !drawFailure) {
-        const start = performance.now();
-        prepare(frame);
-        coverageAt = frame.now;
-        stats.coverageMs = performance.now() - start;
-      }
-      return coverageRevision;
-    },
+  const queryRevision: CoverageQuery['revision'] = frame => {
+    if (frame && !drawFailure && coverageAt !== frame.now) {
+      const start = performance.now();
+      prepare(frame);
+      coverageAt = frame.now;
+      stats.coverageMs = performance.now() - start;
+    }
+    return coverageRevision;
+  };
+  const coverageFor = (grass: boolean): CoverageQuery => ({
+    revision: queryRevision,
     covers(minX, minY, maxX, maxY) {
-      if (!crownsAway || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return false;
-      const radius2 = limits.near ** 2;
+      const reach = grass ? grassReach() : limits.near;
+      if (!reach || !crownsAway || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return false;
       for (let by = Math.floor(minY / TREES_BLOCK); by < Math.ceil(maxY / TREES_BLOCK); by++)
         for (let bx = Math.floor(minX / TREES_BLOCK); bx < Math.ceil(maxX / TREES_BLOCK); bx++) {
-          const key = by * 65536 + bx,
-            slot = slots.get(key);
-          if (!slot?.trees || slot.checked !== revision || slot.drawn !== tick || slot.installed !== -Infinity || !slot.fullSize || (slot.range?.all ?? 0) < slot.trees) return false;
-          if (slot.fullRange) continue;
+          const slot = slots.get(by * 65536 + bx);
+          if (!slot || slot.checked !== revision || !slot.inView) return false;
+          const relevant = grass ? slot.count > slot.trees : slot.trees > 0;
+          if (relevant && (slot.drawn !== tick || slot.installed !== -Infinity || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return false;
+          if (!grass && slot.fullRange) continue;
           const x0 = Math.max(minX, bx * TREES_BLOCK),
-            x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK);
-          const y0 = Math.max(minY, by * TREES_BLOCK),
+            x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK),
+            y0 = Math.max(minY, by * TREES_BLOCK),
             y1 = Math.min(maxY, (by + 1) * TREES_BLOCK);
-          // All four corners of the intersection must fit inside the fully opaque part of one disc.
-          if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > radius2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= radius2)) return false;
+          if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach ** 2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach ** 2)) return false;
         }
       return true;
     },
-    standsYards: () => !!yards && !!source?.painted,
-    grassArea() {
-      const reach = grassReach(),
-        ex = planned.eye ? planned.gx : planned.tx,
-        ey = planned.eye ? planned.gy : planned.ty;
-      if (!reach) return undefined;
-      const area = { minX: Math.min(planned.tx, ex) - reach, minY: Math.min(planned.ty, ey) - reach, maxX: Math.max(planned.tx, ex) + reach, maxY: Math.max(planned.ty, ey) + reach };
-      // All or nothing: the flat tufts of the area stay until every wanted block of it stands its grass.
-      for (let by = Math.floor(area.minY / TREES_BLOCK); by < Math.ceil(area.maxY / TREES_BLOCK); by++)
-        for (let bx = Math.floor(area.minX / TREES_BLOCK); bx < Math.ceil(area.maxX / TREES_BLOCK); bx++) {
-          const key = by * 65536 + bx;
-          if (!wanted.has(key)) continue;
-          const slot = slots.get(key);
-          if (!slot || slot.checked !== revision || (slot.inView && slot.count > slot.trees && (slot.drawn !== tick || slot.installed !== -Infinity || slot.range?.all !== slot.count))) return undefined;
-        }
-      return area;
-    },
-    coversGrass(minX, minY, maxX, maxY) {
-      const area = coverageQuery.grassArea();
-      if (!area || minX < area.minX || minY < area.minY || maxX > area.maxX || maxY > area.maxY) return false;
-      const reach2 = grassReach() ** 2,
-        farthest = (x: number, y: number) => Math.max((minX - x) ** 2, (maxX - x) ** 2) + Math.max((minY - y) ** 2, (maxY - y) ** 2);
-      return farthest(planned.tx, planned.ty) <= reach2 || (planned.eye && farthest(planned.gx, planned.gy) <= reach2);
-    },
-    coverageReady() {
-      if (readyRevision === coverageRevision) return readyValue;
-      readyRevision = coverageRevision;
-      readyValue =
-        crownsAway &&
-        !drawFailure &&
-        options.shown() &&
-        candidates.every(({ key }) => {
-          const slot = slots.get(key);
-          return slot?.checked === revision && (!slot.inView || !slot.count || slot.installed === -Infinity);
-        });
-      return readyValue;
-    },
-  };
-
+  });
+  const coverageQuery = coverageFor(false);
   return {
     name: 'trees',
     coverage: coverageQuery,
+    yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y) },
+    grassCoverage: coverageFor(true),
     tilts: true,
     tiltOnly: true,
     ready: () => !drawFailure,

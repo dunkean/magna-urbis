@@ -12,7 +12,7 @@
  * memory is that of one pyramid. The price: a change of one source bakes the tiles again with all of them.
  *
  * The tiling is the ground's (512 pixel tiles, tier k = 2^k x 2^k tiles), so the terrain picks one tier per square for
- * both. One sampled array keeps the terrain to one draw per page of ground tiles. It starts with coarse coverage,
+ * both. Ground and drape pages are batched together. The atlas starts with coarse coverage,
  * and grows as visible tiles need room. Idle overhead work prepares and retains only coarse coverage; the atlas
  * can keep previously visited detail until the shared budget needs its memory.
  * A tilted view of 1600 x 1000 CSS pixels
@@ -39,7 +39,7 @@
  * the cartography (which roads, which fields) follows the distance.
  */
 import { gpuContext } from '../gpu/context';
-import { resetLiveState } from '../live/contract';
+import { resetLiveState, type CoverageQuery } from '../live/contract';
 import { createIsolatedGroup, type GroupTarget } from '../live/isolatedGroup';
 import { MAX_SCALE, type Rect4 } from '../view';
 import type { DrapeCanvas, DrapeFrame, DrapeKey, DrapeSource, DrapeTile, DrapeTiles } from './contract';
@@ -63,7 +63,7 @@ const ALLOCATION_RETRY_MS = 500;
 /** Tiles baked to their end in one slice, when the slice has the time. */
 const TILES_PER_SLICE = 4;
 
-/** Maximum sampled layers (1 MiB each), after setting aside the coarse atlas used during demotion. */
+/** Baseline cache size (one MiB per layer). Two visited footprints can grow past it within the context budget. */
 export const drapeLayers = (quality: 'full' | 'light'): number => (quality === 'light' ? 144 : 192) - COARSE_LAYERS;
 
 export const DRAPE_PUT_VS = `#version 300 es
@@ -97,7 +97,7 @@ export interface MapDrapeStats {
   /** Tiles baked (stale ones included) and tiles the drape can hold. */
   tiles: number;
   capacity: number;
-  /** GPU bytes of the sampled atlas and its coarse reserve. */
+  /** GPU bytes of the sampled atlas pages. */
   bytes: number;
   /** Tiles the last tilted frame wanted (and coarse tiles) still to bake. */
   pending: number;
@@ -129,6 +129,7 @@ interface Baking {
   ix: number;
   iy: number;
   slot: number;
+  coverage: number;
   source: number;
   step: number;
   ms: number;
@@ -155,29 +156,42 @@ export class MapDrape {
   private wasTilted = false;
   private baking?: Baking;
   /** The tile being baked, as the sources see it. */
+  private readonly queries: (CoverageQuery | undefined)[] = [];
+  private readonly coverageRevisions: number[] = [];
+  private readonly maskFor = (tier: number, x: number, y: number): number => {
+    if (!tier) return 0; // The pinned root must always carry the full plan.
+    const side = this.gridSize / 2 ** tier;
+    let mask = 0;
+    for (let i = 0; i < this.queries.length; i++) if (this.queries[i]?.covers(x * side, y * side, (x + 1) * side, (y + 1) * side)) mask |= 1 << i;
+    return mask;
+  };
   private readonly rect = { minX: 0, minY: 0, maxX: 1, maxY: 1 };
-  private readonly canvas: DrapeCanvas & { scale: number; step: number };
+  private readonly canvas: DrapeCanvas & { scale: number; step: number; coverage: number };
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly options: MapDrapeOptions,
   ) {
     this.group = createIsolatedGroup(gl, 'drape:group');
-    this.atlas = new DrapeAtlas(gl, TILE, COARSE_LAYERS);
+    this.atlas = new DrapeAtlas(gl, TILE);
     const pyramid = this.pyramid;
     this.tiles = {
       tilePixels: TILE,
       mapSize: () => this.gridSize,
       finestTier: dpr => this.finestTier(dpr),
-      revision: () => pyramid.revision,
+      revision: () => {
+        this.refreshCoverage();
+        return pyramid.revision;
+      },
       begin: () => pyramid.begin(),
-      resolve: (squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile) => pyramid.resolve(squareTier, sx, sy, tier, priority, out),
-      pageCount: () => (this.atlas.current ? 1 : 0),
-      page: () => this.atlas.current!.handle,
+      resolve: (squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile) => pyramid.resolve(squareTier, sx, sy, tier, priority, out) && this.atlas.location(out.layer, out),
+      pageCount: () => this.atlas.pageCount,
+      page: index => this.atlas.page(index),
     };
-    this.captureTiles = { ...this.tiles, begin() {}, resolve: (tier, x, y, wanted, _priority, out) => pyramid.read(tier, x, y, wanted, out) };
+    this.captureTiles = { ...this.tiles, begin() {}, resolve: (tier, x, y, wanted, _priority, out) => pyramid.read(tier, x, y, wanted, out) && this.atlas.location(out.layer, out) };
     this.canvas = {
       rect: this.rect,
+      coverage: 0,
       pixels: TILE,
       scale: 1,
       step: 0,
@@ -185,6 +199,34 @@ export class MapDrape {
       group: () => this.openGroup(),
       putGroup: opacity => this.putGroup(opacity),
     };
+  }
+
+  private sources: readonly DrapeSource[] = [];
+  private refreshCoverage(): void {
+    const sources = this.sources,
+      pyramid = this.pyramid;
+    let coverageChanged = false,
+      channels = 0;
+    for (const source of sources)
+      if (source.coverage)
+        for (const { channel, query } of source.coverage) {
+          channels |= 1 << channel;
+          const current = query(),
+            revision = current?.revision() ?? -1;
+          if (this.queries[channel] !== current || this.coverageRevisions[channel] !== revision) coverageChanged = true;
+          this.queries[channel] = current;
+          this.coverageRevisions[channel] = revision;
+        }
+    for (let i = 0; i < this.queries.length; i++)
+      if (!(channels & (1 << i)) && this.queries[i]) {
+        this.queries[i] = undefined;
+        coverageChanged = true;
+      }
+    if (coverageChanged) {
+      pyramid.updateCoverage(this.maskFor);
+      const b = this.baking;
+      if (b && b.coverage !== this.maskFor(b.tier, b.ix, b.iy)) this.abandon();
+    }
   }
 
   /** Finest tier baked at this pixel ratio: the ground's (the zoom limit of the 2D map). */
@@ -230,6 +272,8 @@ export class MapDrape {
       if (this.program) gl.deleteProgram(this.program);
     }
     this.atlas.release(lost);
+    this.sources = [];
+    this.queries.length = this.coverageRevisions.length = 0;
     if (lost) this.group.contextLost();
     else this.group.drop();
     this.state = undefined;
@@ -327,8 +371,7 @@ export class MapDrape {
   private step(s: GlState, sources: readonly DrapeSource[], next: () => boolean, canGrow: boolean, deadline: number): 'baked' | 'more' | 'none' | 'wait' | 'full' {
     const gl = this.gl,
       pyramid = this.pyramid,
-      canvas = this.canvas,
-      atlas = this.atlas.current!;
+      canvas = this.canvas;
     let baking = this.baking;
     if (!baking) {
       if (!next()) return 'none';
@@ -343,17 +386,17 @@ export class MapDrape {
       // The tile has its own raster scale. Screen DPR chooses the sampled tier.
       canvas.scale = TILE / DRAPE_LINE_SCALE / side;
       canvas.step = 0;
+      canvas.coverage = this.maskFor(tier, ix, iy);
       // Asked first: a tile is baked with all its sources or not at all, and a refusal must not cost an eviction.
       for (let i = 0; i < sources.length; i++) if (!this.sourceReady(sources[i], deadline)) return 'wait';
       const slot = pyramid.spare(tier, ix, iy);
       if (slot < 0) return 'full';
-      gl.bindFramebuffer(gl.FRAMEBUFFER, s.layer);
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, atlas.handle, 0, slot);
+      this.atlas.attach(s.layer, slot);
       resetLiveState(gl, s.layer, TILE, TILE);
       gl.clearColor(0, 0, 0, 0);
       this.painted = true;
       gl.clear(gl.COLOR_BUFFER_BIT);
-      baking = this.baking = { tier, ix, iy, slot, source: 0, step: 0, ms: 0 };
+      baking = this.baking = { tier, ix, iy, slot, coverage: canvas.coverage, source: 0, step: 0, ms: 0 };
     }
     if (baking.source < sources.length) {
       // A source that starts after another is asked again: the bake spans slices, and the source's own work between
@@ -375,9 +418,10 @@ export class MapDrape {
       }
       if (baking.source < sources.length) return 'more';
     }
-    if (pyramid.baked(baking.tier, baking.ix, baking.iy, baking.slot)) this.stats.repainted++;
+    const repaint = pyramid.baked(baking.tier, baking.ix, baking.iy, baking.slot, baking.coverage);
+    if (repaint) this.stats.repainted++;
     this.baking = undefined;
-    return 'baked';
+    return repaint === undefined ? 'full' : 'baked';
   }
 
   /** One slice of baking for the last frame, with the sources of the flat layers in their order, bottom first. True
@@ -412,21 +456,21 @@ export class MapDrape {
     if (size !== this.gridSize) {
       this.gridSize = size;
       this.abandon();
-      pyramid.reset(atlas.current?.layers ?? 0);
+      pyramid.reset(atlas.layers);
       stats.full = 0;
       this.retryLayersAt = 0;
-      if (atlas.current && atlas.current.layers > COARSE_LAYERS) atlas.resize(COARSE_LAYERS, s.layer, pyramid);
+      if (atlas.layers > COARSE_LAYERS) atlas.resize(COARSE_LAYERS, s.layer, pyramid);
     }
-    if (!atlas.current && !atlas.resize(COARSE_LAYERS, s.layer, pyramid)) return false;
+    if (!atlas.layers && !atlas.resize(COARSE_LAYERS, s.layer, pyramid)) return false;
     const finest = Math.min(this.finestTier(frame.dpr), tilted ? MAX_TIER : DRAPE_COARSE_TIERS - 1);
-    const layers = atlas.current!.layers;
+    const layers = atlas.layers;
     const cacheLimit = tilted ? drapeLayers(frame.quality) : COARSE_LAYERS;
     // At high DPR a single visible footprint can exceed the historical tile cache. Count distinct requests only under pressure.
-    const demand = tilted && layers >= cacheLimit && pyramid.size >= layers - 1 ? pyramid.requestedCapacity(finest) : 0;
-    const limit = Math.min(gpuContext(gl).limits().maxArrayLayers, Math.max(cacheLimit, demand));
+    const demand = tilted && pyramid.hasMissingRequests && layers >= cacheLimit && pyramid.size >= layers - 1 ? pyramid.requestedCapacity(finest, cacheLimit) : 0;
+    const limit = Math.max(cacheLimit, Math.ceil(demand / 16) * 16);
     const ledger = gpuContext(gl).ledger;
-    const growTo = stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking ? Math.min(limit, Math.max(layers * 2, pyramid.requestedCapacity(finest))) : 0;
-    if (tilted && (growTo * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
+    const growTo = stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking ? Math.min(limit, layers + gpuContext(gl).limits().maxArrayLayers, Math.max(layers + 32, pyramid.requestedCapacity(finest))) : 0;
+    if (tilted && ((growTo - layers) * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
     const target = excess ? Math.max(COARSE_LAYERS, pyramid.presentedCapacity(), layers - excess) : layers;
     if (layers > target && now >= this.retryLayersAt) {
@@ -435,11 +479,11 @@ export class MapDrape {
         if (tilted) this.options.invalidate();
       } else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     } else if (growTo) {
-      const desired = Math.min(growTo, Math.floor(ledger.available() / TILE_BYTES));
+      const desired = Math.min(growTo, layers + Math.floor(ledger.available() / TILE_BYTES));
       const smaller = Math.floor((desired + layers) / 2);
       if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     }
-    stats.capacity = atlas.current!.layers - 1;
+    stats.capacity = atlas.layers - 1;
     stats.bytes = atlas.bytes;
     const seen = this.seen,
       keys = this.keys;
@@ -454,6 +498,8 @@ export class MapDrape {
       }
       keys[i] = key;
     }
+    this.sources = sources;
+    this.refreshCoverage();
     let whole = seen.length !== sources.length ? 'layers' : undefined,
       changes: Rect4[] | undefined;
     for (let i = 0; i < sources.length; i++) {
@@ -461,9 +507,9 @@ export class MapDrape {
         key = keys[i],
         revision = source.revision?.(),
         previous = seen[i];
-      if (!whole && (previous.key.length !== key.length || key.some((input, j) => !Object.is(input, previous.key[j])))) {
+      if (!whole && ((previous.source === source && previous.revision !== revision) || previous.key.length !== key.length || key.some((input, j) => !Object.is(input, previous.key[j])))) {
         const boxes = previous.source === source && previous.revision !== undefined ? source.contentChanges?.(previous.revision) : undefined;
-        if (!boxes) whole = key[0];
+        if (!boxes || (!boxes.length && previous.revision === revision)) whole = key[0];
         else if (boxes.length) (changes ??= []).push(...boxes);
       }
       seen[i] = { key, source, revision };
@@ -490,7 +536,7 @@ export class MapDrape {
     else {
       const deadline = performance.now() + budgetMs;
       const canGrow = !frame.moving && stats.capacity + 1 < limit && now >= this.retryLayersAt;
-      const next = tilted ? () => (atlas.current!.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
+      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
       stats.full = 0;
       try {
         for (let steps = 0; ; steps++) {
@@ -510,7 +556,7 @@ export class MapDrape {
           // No layer can be freed before the next frame marks what it still shows.
           if (result === 'full') {
             stats.full = 1;
-            pending = canGrow;
+            pending = !frame.moving && canGrow;
             break;
           }
           const ms = performance.now() - t;

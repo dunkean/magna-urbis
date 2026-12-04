@@ -114,7 +114,7 @@ out vec3 ray;
 flat out vec3 crownAlbedo;
 flat out vec3 crownCentre;
 flat out vec4 crownAxes; // xyz radii, w marks a distant fir
-flat out float crownPhase;
+flat out vec3 crownRotation; // cosine, sine, grain offset
 
 ${TREE_PROFILE_GLSL}
 ${TREE_FADE_VS}
@@ -202,7 +202,7 @@ void main(){
   vec2 spread=firCard?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
   crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,float(firCard)):vec4(0.);
   crownCentre=vec3(place,treeBase.z*uRelief.x+uBlock.z+.5*(h+bottom)*uRelief.y);
-  crownPhase=treeShape.w;
+  crownRotation=vec3(phase,treeShape.w*13.);
   if(solidCrown){
     if(uSegments==0){
       float bound=length(vec2(r,crownAxes.z));
@@ -255,7 +255,7 @@ in vec3 ray;
 flat in vec3 crownAlbedo;
 flat in vec3 crownCentre;
 flat in vec4 crownAxes;
-flat in float crownPhase;
+flat in vec3 crownRotation;
 uniform vec3 eye;
 uniform vec3 treeLight;
 uniform mat4 uProjection;
@@ -296,8 +296,7 @@ void main(){
     float disc=(fir?2.:1.)-dot(closest,closest);
     if(disc<0.)discard;
     float invSpeed=inversesqrt(a),halfChord=sqrt(disc);
-    float cs=cos(crownPhase),sn=sin(crownPhase);
-    mat2 turn=mat2(cs,sn,-sn,cs);
+    mat2 turn=mat2(crownRotation.x,crownRotation.y,-crownRotation.y,crownRotation.x);
     vec3 v=vec3(turn*d.xy,d.z)*invSpeed,p0=vec3(turn*closest.xy,closest.z);
     vec2 span=vec2(-halfChord,halfChord);
     vec3 nearN=vec3(0.),farN=vec3(0.);
@@ -329,12 +328,16 @@ void main(){
     vec4 clip=uProjection*vec4(eye+t*ray,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
     // Clumps follow the surface in three dimensions, including when its silhouette is a few pixels wide.
-    vec3 p=vec3(turn*surface.xy,surface.z)*4.+crownPhase*13.;
-    float slice=floor(p.z),f=fract(p.z);
-    float noise=mix(grainNoise(p.xy+vec2(17.,37.)*slice),grainNoise(p.xy+vec2(17.,37.)*(slice+1.)),f*f*(3.-2.*f));
+    vec3 p=vec3(turn*surface.xy,surface.z)*4.+crownRotation.z;
     float detail=1.-smoothstep(.35,.9,max(length(dFdx(p)),length(dFdy(p))));
     float lit=(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*treeLight.z);
-    color=vec4(crownAlbedo*lit*(1.+(fir?.22:.48)*detail*noise),1.);
+    base=crownAlbedo*lit;
+    if(detail>0.){
+      float slice=floor(p.z),f=fract(p.z);
+      float noise=mix(grainNoise(p.xy+vec2(17.,37.)*slice),grainNoise(p.xy+vec2(17.,37.)*(slice+1.)),f*f*(3.-2.*f));
+      base*=1.+(fir?.22:.48)*detail*noise;
+    }
+    color=vec4(base,1.);
     return;
   }
   if(uSegments==0&&grain.z>.5){

@@ -11,7 +11,8 @@ import { createDirectGroundLayer } from '../../render/live/directGround';
 import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
 import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveGroundOptions, type LiveLayer, type LiveLayerName } from '../../render/live/contract';
-import type { GpuStageError } from '../../render/gpu/submission';
+import { GpuStageError } from '../../render/gpu/submission';
+import { contextGeneration } from '../../render/gpu/context';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { View } from '../../render/view';
@@ -145,10 +146,8 @@ export class ComposedView {
       visibility: () => town.shownLayers(),
       water: () => water.streetWater,
       volumeBuildings: () => this.volumeBuildings,
-      volumeYards: () => this.volumes.yardsShown(),
-      volumeTrees: () => this.volumes.trees.shown(),
-      treeOpacity: () => this.trees?.stats?.().opacity ?? 0,
-      treeCoverage: () => this.trees?.coverage,
+      enclosures: () => (this.volumes.yardsShown() ? this.buildings?.yardCoverage : undefined),
+      yardTrees: () => this.trees?.yardCoverage,
       dugMoats: () => this.volumes.moatsDug(),
       selectedBuilding: () => this.highlighted,
       eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),
@@ -332,9 +331,7 @@ export class ComposedView {
         terrain: () => this.relief(),
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
-        modelledTrees: this.volumes.trees.shown,
-        treeOpacity: () => this.trees?.stats?.().opacity ?? 0,
-        treeCoverage: () => this.trees?.coverage,
+        treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.coverage : undefined),
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
         invalidate: map.compose,
       };
@@ -351,7 +348,10 @@ export class ComposedView {
     // One text layer for the page: it reads the placement of whichever cartography is current.
     if (!owners.water) {
       owners.water = true;
-      live.setLayer('water', createWaterLayer(gl, () => (live.hasLayer('overlay') ? this.parts.water.standaloneInk : this.parts.water.ink), map.compose));
+      live.setLayer(
+        'water',
+        createWaterLayer(gl, () => (live.hasLayer('overlay') ? this.parts.water.standaloneInk : this.parts.water.ink), map.compose),
+      );
     }
     if (!owners.text) {
       owners.text = true;
@@ -368,7 +368,10 @@ export class ComposedView {
     }
     if (owners.cartography !== cartography.renderer) {
       owners.cartography = cartography.renderer;
-      live.setLayer('overlay', cartography.renderer?.createLiveLayer(gl, () => this.trees?.coverage));
+      live.setLayer(
+        'overlay',
+        cartography.renderer?.createLiveLayer(gl, () => this.trees?.grassCoverage),
+      );
       live.invalidateLayer('text');
     }
     const volumeBuildings = !map.planarTown && !!map.native && machineDecision().tier === 'capable' && volumeTownBuildings(map.resolved);
@@ -708,6 +711,8 @@ export class ComposedView {
   failure(): GpuStageError | undefined {
     const live = this.live;
     if (!live) return undefined;
+    const vegetation = this.vegetationFailure();
+    if (vegetation) return new GpuStageError('inputs', 'trees', vegetation instanceof Error ? vegetation.message : String(vegetation), contextGeneration(live.gl), undefined, undefined, { cause: vegetation });
     for (const name of LIVE_LAYER_ORDER) {
       if (!this.shows(name)) continue;
       const failure = live.failure(name);
@@ -735,11 +740,36 @@ export class ComposedView {
   tiltMoving(now = performance.now()): boolean {
     return now < this.tiltMovingUntil;
   }
+
+  standingTreesDrawn(): boolean {
+    return this.tilted && !!liveStats().layers.trees?.drawCalls;
+  }
+
+  /** A complete flat root can take over while its finer tiles bake. When standing trees share the same picture,
+   * the old fine ground tiles may still carry the previous vegetation, so wait for both representations. */
+  vegetationHandoverPending(groundChanged: boolean, treesChanged: boolean, hadStandingTrees: boolean): boolean {
+    if (!groundChanged && !treesChanged) return false;
+    const treeBlocksPending = this.tilted && !!this.trees?.pendingPresentation();
+    const paired = hadStandingTrees || this.standingTreesDrawn() || treeBlocksPending;
+    if (!groundChanged && !paired) return false;
+    const { ground } = this.parts;
+    const stats = liveStats();
+    const revision = ground.materialRevision;
+    if (ground.programError || ground.forestJob || (revision !== undefined && stats.layers.ground?.presentedRevision !== revision) || this.vegetationFailure()) return true;
+    return paired && (!!stats.pending.ground || treeBlocksPending || this.volumes.vegetationPending() || (!!this.live?.failure('trees') && this.volumes.trees.shown()));
+  }
+  private vegetationFailure(): unknown {
+    return this.tilted ? this.volumes.vegetationFailure() : undefined;
+  }
+
+  private treePresentationPending(): boolean {
+    return !!(this.tilted && this.live?.active() && (this.volumes.vegetationPending() || this.trees?.pendingPresentation()));
+  }
   /** Pending work that only concerns the view on screen: the picture at rest, a live layer preparing it, the town paint. */
   pendingViewOnly(): number {
     const visibleVolumes = !!this.volumeBuildings && this.map.exportLayers.city !== false;
     const volumes = Number((this.tilted || visibleVolumes) && this.volumes.pending()) + Number(this.tilted && !!this.live?.layerPending('buildings')) + Number(visibleVolumes && !this.buildings?.presented());
-    const forest = !!(this.tilted && this.live?.active() && this.trees?.pendingPresentation());
+    const forest = this.treePresentationPending();
     // A completed paint job still owes its final presentation frame. Tilted and fallback frames do not use `rest`.
     const picture = !this.tilted && this.live?.active() && this.rest === 'due';
     const stats = liveStats();

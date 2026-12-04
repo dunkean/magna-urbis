@@ -13,7 +13,7 @@ import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
-import { drapeFootprintDepth, drapeLevels, drapeTier, SquareRanges } from './footprint';
+import { drapeFootprintDepth, drapeLevels, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
 import type { TerrainHeights } from './heights';
@@ -44,6 +44,7 @@ export class DrapedGround {
   private readonly patches = new PatchList();
   /** The drawn heights over each square, for its depth and slope (`select`). */
   private readonly squareRanges = new SquareRanges();
+  private readonly boxClip = new Float64Array(24);
   private readonly query: PatchQuery = { mapSize: 1, levels: 1, ratio: 3, low: 0, high: 0, tanX: 1, tanY: 1 };
   private readonly tile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   private readonly drapeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
@@ -51,10 +52,11 @@ export class DrapedGround {
   private draped = false;
   /** The squares in selection order with their pages, then grouped by page as the instance buffer holds them. */
   private readonly found = new Float32Array(MAX_PATCHES * SQUARE_FLOATS);
-  private readonly pageOf = new Uint8Array(MAX_PATCHES);
+  private readonly pageOf = new Uint16Array(MAX_PATCHES);
+  private readonly batches = new Map<number, number>();
   private readonly squares = new Float32Array(MAX_PATCHES * SQUARE_FLOATS);
   /** Per draw call: page, first instance, count. */
-  private readonly ranges = new Int32Array(MAX_PAGES * 3);
+  private readonly ranges = new Int32Array(MAX_PATCHES * 4);
   private draws = 0;
   private count = 0;
   /** Anchor of the cell grids of the squares in the buffer, relative to their target (m). */
@@ -167,6 +169,7 @@ export class DrapedGround {
     let count = 0,
       otherTier = 0,
       drapeOtherTier = 0;
+    this.batches.clear();
     tiles.begin();
     drape?.begin();
     // The tier of each square in the last selection (or of its parent, for a square that has just split).
@@ -184,9 +187,11 @@ export class DrapedGround {
       // towards the eye and faces it, and was draped as distant flat ground (fb4 SA2).
       let nearest = list.depth[i],
         relief = 0;
-      if (heights) {
-        const span = mapSize / 2 ** tier,
-          range = this.squareRanges.of(heights, key, ix * span, iy * span, span),
+      const spanM = mapSize / 2 ** tier;
+      const range = heights ? this.squareRanges.of(heights, key, ix * spanM, iy * spanM, spanM) : undefined;
+      if (!squareOnScreen(camera, ix, iy, spanM, range?.[0] ?? 0, range?.[1] ?? 0, this.boxClip)) continue;
+      if (range) {
+        const span = spanM,
           { eye, forward } = camera;
         const along = (a: number, b: number, e: number, f: number): number => Math.min((a - e) * f, (b - e) * f);
         const box = along(ix * span, (ix + 1) * span, eye[0], forward[0]) + along(iy * span, (iy + 1) * span, eye[1], forward[1]) + along(range[0] * camera.rise, range[1] * camera.rise, eye[2], forward[2]);
@@ -221,30 +226,34 @@ export class DrapedGround {
         found[o + 10] = -1;
         drapeOtherTier++;
       }
-      pageOf[count++] = tile.page;
+      const pages = tile.page + MAX_PAGES * (this.draped && found[o + 10] >= 0 ? drapeTile.page : 0);
+      let batch = this.batches.get(pages);
+      if (batch === undefined) {
+        batch = this.batches.size;
+        this.batches.set(pages, batch);
+        this.ranges[4 * batch] = tile.page;
+        this.ranges[4 * batch + 1] = Math.floor(pages / MAX_PAGES);
+        this.ranges[4 * batch + 3] = 0;
+      }
+      this.ranges[4 * batch + 3]++;
+      pageOf[count++] = batch;
     }
     this.stats.otherTier = otherTier;
     this.stats.drapeOtherTier = drapeOtherTier;
     const squares = this.squares,
-      ranges = this.ranges,
-      pages = Math.min(MAX_PAGES, tiles.pageCount());
-    let used = 0,
-      draws = 0;
-    for (let page = 0; page < pages && used < count; page++) {
-      const first = used;
-      for (let i = 0; i < count; i++) {
-        if (pageOf[i] !== page) continue;
-        for (let c = 0; c < SQUARE_FLOATS; c++) squares[used * SQUARE_FLOATS + c] = found[i * SQUARE_FLOATS + c];
-        used++;
-      }
-      if (used === first) continue;
-      ranges[draws * 3] = page;
-      ranges[draws * 3 + 1] = first;
-      ranges[draws * 3 + 2] = used - first;
-      draws++;
+      ranges = this.ranges;
+    let used = 0;
+    this.draws = this.batches.size;
+    for (let i = 0; i < this.draws; i++) {
+      ranges[i * 4 + 2] = used;
+      used += ranges[i * 4 + 3];
     }
-    this.count = used;
-    this.draws = draws;
+    for (let i = 0; i < count; i++) {
+      const cursor = 4 * pageOf[i] + 2;
+      const dest = ranges[cursor]++ * SQUARE_FLOATS;
+      for (let c = 0; c < SQUARE_FLOATS; c++) squares[dest + c] = found[i * SQUARE_FLOATS + c];
+    }
+    this.count = count;
     if (this.mesh!.setSquares(squares, used)) this.stats.uploads++;
   }
 
@@ -310,18 +319,18 @@ export class DrapedGround {
     gl.uniform1i(u.uSqueeze, SHAPE_UNIT + 2);
     gl.uniform1i(u.uSqueezeSide, this.shape.squeezeSide);
     this.shape.bind(SHAPE_UNIT);
-    const ranges = this.ranges,
-      drape = this.draped && frame.drape && frame.drape.pageCount() > 0 ? frame.drape.page(0) : undefined;
+    const ranges = this.ranges;
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, (heights ? this.heights.current!.texture : this.flat!).handle);
-    // Without a drape no square reads it (its layer is negative): a page of ground tiles keeps the sampler complete.
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, drape ?? this.tiles.page(ranges[0]));
-    gl.activeTexture(gl.TEXTURE0);
     for (let d = 0; d < this.draws; d++) {
-      const page = ranges[d * 3];
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tiles.page(page));
-      mesh.drawSquares(ranges[d * 3 + 1], ranges[d * 3 + 2]);
+      const base = d * 4,
+        ground = this.tiles.page(ranges[base]),
+        count = ranges[base + 3];
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.draped ? frame.drape!.page(ranges[base + 1]) : ground);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, ground);
+      mesh.drawSquares(ranges[base + 2] - count, count);
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     this.shape.bind(SHAPE_UNIT, false);

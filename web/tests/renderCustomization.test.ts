@@ -9,7 +9,7 @@ import { parseProject, serializeProject, validateSettings } from '../src/v2/proj
 import { terrainCacheKey } from '../src/v2/engine';
 import { appearanceDisplayOptions, resolveSettingsAppearance, svgOptionsForDisplay } from '../src/v2/appearance';
 import { sameDisplay } from '../src/v2/displayState';
-import { v2DisplayForest, v2DisplayForestAsync } from '../src/v2/displayForest';
+import { v2DisplayForest } from '../src/v2/displayForest';
 import type { World } from '../src/gen/types';
 import { displayWorld } from '../src/render/displayWorld';
 import { presetComposition } from '../src/render/composition';
@@ -93,7 +93,7 @@ describe('shared render customization', () => {
     const satellite = presetComposition('satellite');
     settings.appearance = { style: 'atlas', composition: satellite, forest: { density: 0.3 } };
     // The field is built in Rust (native or WASM), hence asynchronously; the synchronous accessor then serves the cached one.
-    const field = await v2DisplayForestAsync(world, settings, resolveSettingsAppearance(settings, undefined, 'view2d'));
+    const field = await v2DisplayForest(world, settings, resolveSettingsAppearance(settings, undefined, 'view2d'));
     expect(field?.clearingProfile).toBe('progressive');
     expect(v2DisplayForest(world, settings, resolveSettingsAppearance(settings, undefined, 'view2d'))).toBe(field);
     // Switching the canopy off is a vegetation look of the composition.
