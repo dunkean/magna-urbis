@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { assertV2GroundVariant, capturePage, launchV2Chrome, openV2, require4090, settleV2 } from '../v2_browser_driver.mjs';
-import { hideOverlays } from './shot-frame.mjs';
+import { frameTown, hideOverlays } from './shot-frame.mjs';
 
 const WEB = fileURLToPath(new URL('../..', import.meta.url));
 const BASE = process.env.V2_BASE ?? 'http://127.0.0.1:5191';
@@ -138,11 +138,17 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
   }
 
   result.settlement = town;
+  let appearance;
   for (const shot of row.shots) {
-    const { png, variant, camera } = await bounded(
+    const { png, variant, camera, framing } = await bounded(
       async () => {
         const { camera, pairedWith } = views[shot.view];
-        const variant = await bounded(() => page.evaluate(({ style, seasonValue, composition }) => window.__v2Test.setShotAppearance(style, seasonValue, composition), shot), 180000, `${shot.style} appearance`, signal);
+        const appearanceKey = JSON.stringify([shot.style, shot.seasonValue, shot.composition]);
+        if (appearance?.key !== appearanceKey) {
+          const variant = await bounded(() => page.evaluate(({ style, seasonValue, composition }) => window.__v2Test.setShotAppearance(style, seasonValue, composition), shot), 180000, `${shot.style} appearance`, signal);
+          appearance = { key: appearanceKey, variant };
+        }
+        let framing;
         if (pairedWith) {
           const pair = result.shots.find(previous => previous.view === pairedWith);
           if (!pair) throw new Error(`Missing captured frame ${pairedWith} for ${shot.view}`);
@@ -152,7 +158,7 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
           const yaw = row.context === 'coast' && Math.hypot(dx, dy) > 200 ? Math.atan2(dx, dy) : 0;
           await page.evaluate(view => window.__v2Test.setCamera3d(view), { x, y, scale, yaw, pitch: Math.PI / 2 - 0.72, navigation: 'orbit' });
         } else {
-          await page.evaluate(camera => window.__v2Test.view(camera), camera);
+          framing = await page.evaluate(frameTown, { kind: camera, root: MAP_AREA });
         }
         await page.evaluate(hideOverlays, MAP_AREA);
         const frame = await settleV2(page);
@@ -160,10 +166,10 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
         if (navigated || lost || !frame?.compositor.active || !state.town || state.town.x !== town.x || state.town.y !== town.y || (pairedWith ? state.camera.pitch <= 0.3 : state.camera.pitch !== 0)) {
           throw new Error(`The settled ${shot.view} frame lost its camera, renderer or settlement`);
         }
-        await assertV2GroundVariant(page, variant);
+        await assertV2GroundVariant(page, appearance.variant);
         const png = await page.locator(MAP_AREA).screenshot({ type: 'png', timeout: 60000 });
         if (navigated || lost) throw new Error(`Lost display during ${shot.view}`);
-        return { png, variant, camera: state.camera };
+        return { png, variant: appearance.variant, camera: state.camera, framing };
       },
       VIEW_MS,
       `${shot.view} capture`,
@@ -177,7 +183,7 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
     const temporary = `${file}.tmp`;
     writeFileSync(temporary, png);
     renameSync(temporary, file);
-    result.shots.push({ ...shot, variant, camera });
+    result.shots.push({ ...shot, variant, camera, ...(framing && { framing }) });
   }
 }
 
@@ -222,6 +228,7 @@ export async function captureGrid(plan, out, values) {
   const options = { backend, freshProfile: values['fresh-profile'], profileWorker: values['profile-worker'] };
   const renderer = process.env.MAGNA_DEBUG_GRID_RENDER;
   const captureCode = readFileSync(fileURLToPath(import.meta.url));
+  const framingCode = readFileSync(new URL('./shot-frame.mjs', import.meta.url));
 
   const lock = join(WEB, 'out/debug-grid/.capture.lock');
   mkdirSync(dirname(lock), { recursive: true });
@@ -233,7 +240,7 @@ export async function captureGrid(plan, out, values) {
     let failed = 0;
     for (const [i, row] of rows.entries()) {
       const marker = join(out, 'state', `${row.key}.json`);
-      const fingerprint = createHash('sha256').update(captureCode).update(JSON.stringify({ row, views: plan.rules.views, backend, renderer })).digest('hex');
+      const fingerprint = createHash('sha256').update(captureCode).update(framingCode).update(JSON.stringify({ row, views: plan.rules.views, backend, renderer })).digest('hex');
       try {
         const previous = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined;
         const done = !values.redo && previous?.fingerprint === fingerprint && !previous.error && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));

@@ -38,3 +38,73 @@ export function hideOverlays(root = '.map-area') {
   }
   return hidden;
 }
+
+/** Frame a built town in the page. A close view follows the buildings when
+ * the whole-layout centre falls between separate parts of the settlement. */
+export async function frameTown({ kind, root }) {
+  const api = window.__v2Test;
+  const view = await api.view(kind);
+  const world = api.world();
+  const viewport = document.querySelector(root);
+  const halfWidth = viewport.clientWidth / (2 * view.scale);
+  const halfHeight = viewport.clientHeight / (2 * view.scale);
+  const clamp = (value, half) => 2 * half >= world.mapSize
+    ? world.mapSize / 2
+    : Math.max(half, Math.min(world.mapSize - half, value));
+
+  if (kind !== '2d-core') {
+    const cx = clamp(view.cx, halfWidth);
+    const cy = clamp(view.cy, halfHeight);
+    if (cx !== view.cx || cy !== view.cy) api.setView({ ...view, cx, cy });
+    return undefined;
+  }
+
+  const place = world.settlements[0];
+  const buildings = place.urban?.buildings ?? world.urban?.buildings ?? [];
+  const cellSize = Math.min(halfWidth, halfHeight) / 3;
+  const points = [];
+  const bins = new Map();
+  for (const { poly } of buildings) {
+    if (!poly?.length) continue;
+    let x = 0;
+    let y = 0;
+    for (const point of poly) {
+      x += point.x;
+      y += point.y;
+    }
+    x /= poly.length;
+    y /= poly.length;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    points.push({ x, y });
+    const key = `${Math.floor(x / cellSize)}:${Math.floor(y / cellSize)}`;
+    const bin = bins.get(key) ?? { x: 0, y: 0, count: 0 };
+    bin.x += x;
+    bin.y += y;
+    bin.count++;
+    bins.set(key, bin);
+  }
+
+  // Give buildings near the centre twice the weight of those at the edges.
+  const count = (cx, cy) => {
+    let total = 0;
+    for (const { x, y } of points) {
+      const dx = Math.abs(x - cx) / halfWidth;
+      const dy = Math.abs(y - cy) / halfHeight;
+      if (dx <= 1 && dy <= 1) total += dx <= 0.7 && dy <= 0.7 ? 2 : 1;
+    }
+    return total;
+  };
+  const before = count(view.cx, view.cy);
+  let best = { x: view.cx, y: view.cy, count: before };
+  const candidates = [place.core ?? place.center];
+  for (const bin of bins.values()) candidates.push({ x: bin.x / bin.count, y: bin.y / bin.count });
+  for (const candidate of candidates) {
+    const x = clamp(candidate.x, halfWidth);
+    const y = clamp(candidate.y, halfHeight);
+    const nearby = count(x, y);
+    if (nearby > best.count) best = { x, y, count: nearby };
+  }
+  if (best.count > before && best.count >= 1.6 * before) api.setView({ ...view, cx: best.x, cy: best.y });
+  const framed = api.getView();
+  return { before, after: count(framed.cx, framed.cy) };
+}
