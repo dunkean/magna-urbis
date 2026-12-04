@@ -2,7 +2,7 @@ import type { MapStyle } from '../styles';
 import type { TerrainStyle } from '../terrainStyle';
 import type { EmbedStyleSpec, GroundSpec, MapDrawingSpec, MapGroundSpec, PresetSpec } from './spec';
 import { ground as minimalGround, preset as minimalPreset } from './styles/minimal';
-import { ground as parchmentGround, inkPreset as parchmentInkPreset, preset as parchmentPreset } from './styles/parchment';
+import { ground as parchmentGround, preset as parchmentPreset } from './styles/parchment';
 import { ground as atlasGround, preset as atlasPreset } from './styles/atlas';
 import { ground as watabouGround } from './styles/watabou';
 import { ground as engravingGround } from './styles/engraving';
@@ -25,7 +25,7 @@ import { ground as fantasyColorGround } from './styles/fantasy-color';
 import { ground as copernicusGround } from './styles/copernicus';
 import { preset as satellitePreset } from './styles/satellite';
 import { preset as satellite2Preset } from './styles/satellite-2';
-import { ground as paintedMapGround, preset as paintedMapPreset } from './styles/painted-map';
+import { ground as paintedMapGround, inkedGround as paintedMap2Ground, inkedPreset as paintedMap2Preset, preset as paintedMapPreset } from './styles/painted-map';
 import { preset as illustrationPreset } from './styles/illustration';
 
 // These orders are also used by the existing style selectors.
@@ -37,8 +37,8 @@ const presets = {
   satellite: satellitePreset,
   'satellite-2': satellite2Preset,
   'painted-map': paintedMapPreset,
+  'painted-map-2': paintedMap2Preset,
   parchment: parchmentPreset,
-  'parchment-ink': parchmentInkPreset,
   illustration: illustrationPreset,
 } as const satisfies Readonly<Record<string, PresetSpec>>;
 
@@ -73,6 +73,7 @@ export const GROUND_STYLES: Readonly<Record<TerrainStyle, GroundSpec>> = {
   'render-v2-snow': renderV2SnowGround,
   'parchment-render': parchmentRenderGround,
   'painted-map': paintedMapGround,
+  'painted-map-2': paintedMap2Ground,
   'fantasy-ink': fantasyInkGround,
   'fantasy-color': fantasyColorGround,
   copernicus: copernicusGround,

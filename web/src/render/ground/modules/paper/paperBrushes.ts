@@ -1,4 +1,3 @@
-import crowns from '../../../assets/vegetation/paper-crowns.png?inline';
 import type { GroundTextureData } from '../../module';
 import { VEGETATION_CROWN_ROWS, vegetationCrownTexture } from '../vegetationAtlas';
 
@@ -11,5 +10,5 @@ let atlas: GroundTextureData | undefined;
 
 /** Levels from 8 to 64 px. R stores ink, G crown fill and A total coverage. */
 export function paperBrushAtlas(): GroundTextureData {
-  return (atlas ??= vegetationCrownTexture('uPaperBrushes', crowns, 8));
+  return (atlas ??= vegetationCrownTexture('uPaperBrushes', 'paper'));
 }

@@ -12,6 +12,7 @@ export interface ContourInkSource {
   size: number;
   intervals: readonly [number, number, number];
   survey?: boolean;
+  painted?: boolean;
   rgba: Rgba;
   thin: number;
   index: number;
@@ -44,6 +45,7 @@ uniform sampler2D uHeight;
 uniform float uContourInterval;
 uniform bool uSurvey;
 uniform vec2 uWidths;
+uniform vec3 uPaint; // feather radius and opacity of the two finer, nested intervals
 uniform vec4 uInk;
 in vec2 vUv;
 out vec4 color;
@@ -78,13 +80,17 @@ float reach(float h, float grad, float stepM) {
 }
 float ink(float distancePx, float grad, float stepM, float widthPx) {
   float coverage = clamp(0.5*(widthPx+1.0)-distancePx,0.0,min(widthPx,1.0));
+  if (uPaint.x > 0.0) {
+    float edge = 0.5 + uPaint.x;
+    coverage = min(widthPx,1.0)*(1.0-smoothstep(0.5*widthPx-edge,0.5*widthPx+edge,distancePx));
+  }
   // Suppress unresolved repetitions before they alias.
   float resolved = uSurvey ? 1.0-smoothstep(0.4,0.75,grad/stepM) : 1.0-smoothstep(0.28,0.55,grad/stepM);
   return coverage * resolved * smoothstep(0.000001,0.00001,grad);
 }
 void main() {
   float h = elevation(), grad = length(vec2(dFdx(h),dFdy(h)));
-  // Every sheet draws two intervals: a fine one and the index five times it. At low magnification a survey sheet keeps
+  // The main contours use a fine interval and the index five times it. At low magnification a survey sheet keeps
   // drawing the same elevations at coarser index intervals (5, 25, 125 times the base): each index line belongs to the
   // previous level, so no contour moves during the transition. Past each threshold the intervals below the fine one are
   // unresolved (their ink is exactly zero from 0.75 levels per pixel), so only these two can mark the pixel.
@@ -92,15 +98,23 @@ void main() {
   bool thin = fine == 1.0;
   float stepM = fine*uContourInterval, indexM = (5.0*fine)*uContourInterval;
   float distancePx = reach(h,grad,stepM);
-  // An index level is a level of the fine interval too: a pixel out of reach of the widest stroke around its nearest
-  // fine level gets no ink from either, and is left untouched (most of the sheet).
-  if (distancePx >= 0.5*(max(uWidths.x,uWidths.y)+1.0)) discard;
-  float a = uInk.a*max((thin ? ${CONTOUR_THIN_OPACITY} : 1.0)*ink(distancePx,grad,stepM,thin ? uWidths.x : uWidths.y), ink(reach(h,grad,indexM),grad,indexM,uWidths.y));
+  float firstM = stepM/5.0, secondM = stepM/25.0;
+  // The deepest active interval also contains all the original elevations. Pixels too far from it cannot receive ink.
+  float nearest = uPaint.z > 0.0 ? reach(h,grad,secondM) : uPaint.y > 0.0 ? reach(h,grad,firstM) : distancePx;
+  if (nearest >= 0.5*(max(uWidths.x,uWidths.y)+1.0)+uPaint.x) discard;
+  float a = max((thin ? ${CONTOUR_THIN_OPACITY} : 1.0)*ink(distancePx,grad,stepM,thin ? uWidths.x : uWidths.y), ink(reach(h,grad,indexM),grad,indexM,uWidths.y));
+  if (uPaint.y > 0.0) a = max(a,uPaint.y*ink(reach(h,grad,firstM),grad,firstM,0.9*uWidths.x));
+  if (uPaint.z > 0.0) a = max(a,uPaint.z*ink(nearest,grad,secondM,0.8*uWidths.x));
+  a *= uInk.a;
   color = vec4(uInk.rgb*a,a);
 }`;
 
 const BAND_EDGES = [0, 0.125, 0.5, Infinity] as const;
-const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uSurvey', 'uWidths', 'uInk'] as const;
+const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uSurvey', 'uWidths', 'uPaint', 'uInk'] as const;
+const ease = (lo: number, hi: number, value: number): number => {
+  const t = Math.max(0, Math.min(1, (value - lo) / (hi - lo)));
+  return t * t * (3 - 2 * t);
+};
 
 export function createContourInk(gl: WebGL2RenderingContext, source: () => ContourInkSource | undefined): OverlayInk {
   let program: WebGLProgram | undefined, locations: ReturnType<typeof uniformsOf<(typeof UNIFORMS)[number]>> | undefined;
@@ -180,6 +194,8 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       gl.uniform1f(locations.uContourInterval, shown.intervals[frame.drapeTile ? desired : (band ?? desired)]);
       gl.uniform1i(locations.uSurvey, shown.survey ? 1 : 0);
       gl.uniform2f(locations.uWidths, sx * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), sx * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index));
+      if (shown.painted) gl.uniform3f(locations.uPaint, 0.34 * frame.dpr, 0.62 * ease(0.8, 2.5, scale), 0.5 * ease(5, 14, scale));
+      else gl.uniform3f(locations.uPaint, 0, 0, 0);
       gl.uniform4f(locations.uInk, r, g, b, a);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

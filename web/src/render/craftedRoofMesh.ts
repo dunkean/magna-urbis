@@ -1,5 +1,6 @@
 import { fungalDwelling } from './craftedFungalDwelling';
-import type { ArchitectureVolume } from '../../../rust/bridge/urbanArchitecture';
+import { isMyconidCulture, type FungalDetail } from './fungalForm';
+import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import { RoofBuilder } from './city3d/roofGeometry';
 import { craftedElvenTree } from './craftedElvenTree';
@@ -142,17 +143,53 @@ function longhouse(volume: ArchitectureVolume): Mesh {
   return decoratedMesh(mesh, keep, out);
 }
 
+/** A myconid dwelling's dome or fungal cover is a fruiting body (craftedFungalDwelling.ts). */
+const isFungalCap = (volume: OverviewVolume, culture: string): boolean => isMyconidCulture(culture) && (volume.materials.cladding.startsWith('city3d:cover:fungal') || volume.displayRoofForm === 'dome');
+const fungalCache: Record<FungalDetail, WeakMap<ArchitectureVolume, Mesh>> = { extra: new WeakMap(), standard: new WeakMap(), overview: new WeakMap(), low: new WeakMap() };
+/** The fruiting bodies of a myconid volume at a building detail: Extra's model at every detail, coarser below Extra
+ * (fungalForm.ts). Undefined for any other volume, or when the volume keeps its own roof. */
+export function fungalRoofMesh(volume: OverviewVolume, culture: string, detail: FungalDetail): Mesh | undefined {
+  if (!volume.roof_mesh || !isFungalCap(volume, culture)) return undefined;
+  const cache = fungalCache[detail];
+  let mesh = cache.get(volume);
+  if (!mesh) cache.set(volume, (mesh = fungalDwelling(volume, detail)));
+  return mesh === volume.roof_mesh ? undefined : mesh;
+}
+
+const lowBuildings = new WeakMap<PlacedBuilding, PlacedBuilding | null>();
+/** A myconid building at the lowest building detail (Low, and the Light quality), instead of a box: each fruiting body
+ * or side cell as its light model (fungalForm.ts 'low': few contour points and rings, a plain stalk, no detail), drawn as
+ * the authored exterior of its volume. Undefined for any other building. */
+export function fungalLowBuilding<B extends PlacedBuilding>(building: B): B | undefined {
+  const culture = building.culture?.culture ?? '';
+  if (!isMyconidCulture(culture)) return undefined;
+  let low = lowBuildings.get(building);
+  if (low === undefined) {
+    let found = false;
+    const volumes = building.volumes.map((volume): OverviewVolume => {
+      const mesh = fungalRoofMesh(volume, culture, 'low');
+      if (!mesh) return volume;
+      found = true;
+      const faces: [number, number] = [0, mesh.faces.length];
+      return { ...volume, roof_mesh: mesh, authoredExterior: { model: 'fungal-low', near: faces, overview: faces, materials: volume.materials } };
+    });
+    lowBuildings.set(building, (low = found ? { ...building, volumes } : null));
+  }
+  return (low ?? undefined) as B | undefined;
+}
+
 /** Authored near-view roof, retaining the actual shell, native door meshes and material slots.
  * Other cultures and standard display modes keep the original roof mesh. */
 export function craftedRoofMesh(volume: OverviewVolume, culture: string): Mesh {
+  const fungal = fungalRoofMesh(volume, culture, 'extra');
+  if (fungal) return fungal;
   const raw = volume.materials.cladding;
-  const isCap = culture === 'myconid-colony' && (raw.startsWith('city3d:cover:fungal') || volume.displayRoofForm === 'dome');
   const isLonghouse = culture === 'native-iroquoian' && raw.startsWith('city3d:cover:bark');
   const tree = culture === 'elven' ? volume.displayTree : undefined;
-  if ((!isCap && !isLonghouse && !tree) || !volume.roof_mesh) return volume.roof_mesh;
+  if ((!isLonghouse && !tree) || !volume.roof_mesh) return volume.roof_mesh;
   let mesh = cache.get(volume);
   if (!mesh) {
-    mesh = tree ? craftedElvenTree(tree, volume.z_m) : isCap ? fungalDwelling(volume) : longhouse(volume);
+    mesh = tree ? craftedElvenTree(tree, volume.z_m) : longhouse(volume);
     cache.set(volume, mesh);
   }
   return mesh;

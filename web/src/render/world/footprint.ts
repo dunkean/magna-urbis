@@ -9,6 +9,11 @@ import type { TerrainHeights } from './heights';
  * moves a little, or a square that sits on a boundary, does not switch tiers back and forth. */
 const HYSTERESIS = 0.25;
 
+/** A visible tile's place in the tilted bake queue. Depth leads and the view centre breaks ties over a short depth band. */
+export function drapePriority(depth: number, focusDepth: number, centreOffset: number): number {
+  return depth + 0.125 * focusDepth * Math.min(1, centreOffset);
+}
+
 /** The tier of the tiles for a square whose nearest corner is `depth` metres along the view axis of a camera of focal
  * length `focal` (device pixels): the coarsest tier whose density is at least the density of the screen there, which
  * is the rule of the top view (tiles minified by less than 2 across the view axis, never magnified) and gives its tier

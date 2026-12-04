@@ -234,9 +234,12 @@ void main(){
   ivec2 address=ivec2(slot&1023,slot>>10);
   vec4 ink=texelFetch(uLook,address,0);
   if(ink.a<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // 16384 over the code: the look leaves this face's edges bare (buildingsMesh.ts BARE_EDGES).
+  bool bare=ink.a>=16384.;
+  if(bare)ink.a-=16384.;
   // Inspect the sign bits directly so zero channels can carry a negative zero. Crafted faces use the slot fraction.
   int inkSides=int(fract(packedSlot)*8.);
-  roofEdge=uRoofInkDpr<=0.?vec3(1.):swatch?vec3(equal(ivec3(inkSides)&ivec3(1,2,4),ivec3(0))):vec3(greaterThanEqual(floatBitsToInt(albedo),ivec3(0)));
+  roofEdge=uRoofInkDpr<=0.||bare?vec3(1.):swatch?vec3(equal(ivec3(inkSides)&ivec3(1,2,4),ivec3(0))):vec3(greaterThanEqual(floatBitsToInt(albedo),ivec3(0)));
   flatCoverDirection=swatch?0.:a.z;
   base=ink.rgb;
   // The selection's red (selectionOverlay.ts) over the faces of the selected building.

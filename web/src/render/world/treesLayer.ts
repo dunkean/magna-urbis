@@ -39,7 +39,7 @@ export interface WorldTreesOptions {
   distance(): number;
   /** The "3D trees" switch: off, nothing is drawn or built, and the blocks already built are kept for the next time. */
   shown(): boolean;
-  /** The building detail level (low … extra): the trees take the matching tier (treesRange.ts TREE_TIERS). */
+  /** The building detail level. Extra uses the High tree budget. */
   detail?(): RoofMode;
   /** Night ambience: the trees take the night tint. */
   night?(): boolean;
@@ -88,6 +88,7 @@ const SPRITE_UNIFORMS = [
   'uCrownTints[0]',
   'uWood',
   'uSeason',
+  'uTownSeason',
   'uFall[0]',
   'uSpring',
   'uSnow[0]',
@@ -96,7 +97,6 @@ const SPRITE_UNIFORMS = [
   'uNight',
   'uTreeFade',
   'uSheet',
-  'uSheetShadow',
 ] as const;
 type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlases: Map<TreeAtlas, WebGLTexture> };
 /** Stale empty blocks remembered at most (their metadata only), beyond what a view can want. */
@@ -542,7 +542,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       rise = camera.rise,
       focal = camera.focal / frame.dpr,
       closest = Math.max(camera.near, 0.5),
-      nextTier = options.detail?.() ?? 'v2';
+      detailMode = options.detail?.() ?? 'v2',
+      nextTier = detailMode === 'crafted' ? 'v2' : detailMode;
     if (nextTier !== tierName) {
       tierName = nextTier;
       tier = TREE_TIERS[nextTier];
@@ -780,13 +781,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       gl.uniform3fv(u['uCrownTints[0]'], palette.tints);
       gl.uniform3fv(u.uWood, palette.wood);
       gl.uniform4fv(u.uSeason, palette.season);
+      gl.uniform3fv(u.uTownSeason, palette.townSeason);
       gl.uniform3fv(u['uFall[0]'], palette.fall);
       gl.uniform3fv(u.uSpring, palette.spring);
       gl.uniform1fv(u['uSnow[0]'], palette.snow);
       gl.uniform1f(u.uSnowTop, SNOW_TOP);
       gl.uniform3fv(u.uSnowColor, palette.snowColor);
-      gl.uniform4fv(u.uSheet, palette.sheet);
-      gl.uniform1f(u.uSheetShadow, palette.sheetShadow);
+      gl.uniform3fv(u.uSheet, palette.sheet);
       for (let i = 0; i < visibleCount; i++) {
         const slot = visible[i],
           key = visibleKey[i],

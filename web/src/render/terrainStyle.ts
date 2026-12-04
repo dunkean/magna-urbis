@@ -5,7 +5,7 @@ import { MAP_TRAITS } from './style/defaults';
 import { applyRenderColors, type RenderColors } from './customColors';
 import { seasonalWaterPalette } from './seasonPalette';
 
-export type TerrainStyle = MapStyle | 'parchment-render' | 'painted-map' | 'render' | 'render3d' | 'render3d-brush' | 'fantasy-ink' | 'fantasy-color' | 'render-v2' | 'render-v2-substrate' | 'render-v2-moisture' | 'render-v2-vegetation' | 'render-v2-snow' | 'copernicus';
+export type TerrainStyle = MapStyle | 'parchment-render' | 'painted-map' | 'painted-map-2' | 'render' | 'render3d' | 'render3d-brush' | 'fantasy-ink' | 'fantasy-color' | 'render-v2' | 'render-v2-substrate' | 'render-v2-moisture' | 'render-v2-vegetation' | 'render-v2-snow' | 'copernicus';
 /**
  * Declared rendering properties of a style. Single source of truth: call sites read these instead of testing style ids.
  * Read them once per look change, never per pixel / segment.

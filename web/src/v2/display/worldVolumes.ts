@@ -247,6 +247,9 @@ export class WorldVolumes {
   private jobActiveMs = 0;
   private idle?: number;
   private timer?: ReturnType<typeof setTimeout>;
+  /** The posted task of a hidden page (schedule), and its port, opened at the first one. */
+  private posted = false;
+  private channel?: MessageChannel;
 
   constructor(
     private readonly map: MapState,
@@ -255,6 +258,8 @@ export class WorldVolumes {
     topView: () => boolean = () => false,
     private readonly section: () => CaveSection | undefined = () => undefined,
     private readonly visibleWork = () => false,
+    /** The page is hidden and its preparation may go on (a computer: ComposedView). */
+    private readonly backgroundWork = () => false,
   ) {
     this.buildings = {
       scene: () => {
@@ -495,11 +500,12 @@ export class WorldVolumes {
     this.display.grove = grove.painted.instances;
   }
 
-  /** Runs the composition in idle slices; a newer one replaces it. The layers are told when it is done. */
+  /** Runs the composition in slices; a newer one replaces it. The layers are told when it is done. */
   private schedule(): void {
-    if (this.idle !== undefined || this.timer !== undefined) return;
+    if (this.idle !== undefined || this.timer !== undefined || this.posted) return;
     const run = (): void => {
       this.idle = this.timer = undefined;
+      this.posted = false;
       if (this.map.disposed) {
         this.job = undefined;
         return;
@@ -507,7 +513,7 @@ export class WorldVolumes {
       const job = this.job;
       if (!job) return;
       const started = performance.now(),
-        budget = this.visibleWork() ? VISIBLE_SLICE_MS : SLICE_MS;
+        budget = this.visibleWork() || this.backgroundWork() ? VISIBLE_SLICE_MS : SLICE_MS;
       while (performance.now() - started < budget)
         if (job.next().done) {
           if (this.job === job) {
@@ -520,10 +526,18 @@ export class WorldVolumes {
       this.jobActiveMs += performance.now() - started;
       this.schedule();
     };
+    // A hidden page has no frame to protect, and its timers and idle periods are held to about one a second: the
+    // composition goes on in posted tasks, which are not.
+    if (this.backgroundWork() && typeof MessageChannel === 'function') {
+      this.channel ??= new MessageChannel();
+      this.channel.port1.onmessage = run;
+      this.posted = true;
+      this.channel.port2.postMessage(0);
+    }
     // Visible composition needs a slice even when the GPU and other display
     // jobs keep the browser's idle periods short. Yield between tasks for input
     // and painting, and return to idle scheduling as soon as the view moves.
-    if (this.visibleWork()) this.timer = setTimeout(run, 0);
+    else if (this.visibleWork()) this.timer = setTimeout(run, 0);
     else if (typeof requestIdleCallback === 'function') this.idle = requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
     else this.timer = setTimeout(run, 16);
   }
@@ -713,7 +727,8 @@ export class WorldVolumes {
         ? {
             spacing: material.paint.crownSpacing,
             palette: paintedTreePalette(material.paint, prepared.paintedMap, groundSnowAtAltitude({ season: material.season.date, climate: ground.climate, climateZone: ground.climateZone, calendar: ground.v2Calendar })),
-            atlas: 'painted',
+            atlas: material.paint.crownAtlas ?? 'painted',
+            ...(material.paint.crownAtlas === 'inked' && { biome: world.options.biome, townValue: cityPaletteLook('painted-map').buildingValue }),
             forest: material.forest,
           }
         : paper && symbols

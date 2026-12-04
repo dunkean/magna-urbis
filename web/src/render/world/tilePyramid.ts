@@ -16,6 +16,10 @@ import type { DrapeTile } from './contract';
 
 /** Tiles a tilted frame may ask for: one per square it draws at most. */
 const MAX_WANTED = 1024;
+/** A wanted tile with nothing drawable within this many tiers above it has its ancestor this many tiers up baked first
+ * (`next`): one bake shows 16 such tiles at a quarter of their density, where the coarse tiers of a tilt fresh from the
+ * top view had the lines of tier 0 or 1, or no town plan at all. The ground's layer keeps the same rule. */
+export const COVER_TIERS = 2;
 
 interface Tile {
   tier: number;
@@ -30,6 +34,9 @@ interface Tile {
   /** `stamp` of the last frame that showed it. */
   used: number;
   shown: number;
+  /** Baked as the cover of other tiles (`next`), not yet shown as a tile a square wants: the first to give its layer
+   * to another cover, and never taking the layer of a tile that is not one. */
+  cover: boolean;
 }
 
 /** Numeric key of a tile (tier <= 20, indices < 2^21): no string, no allocation. */
@@ -168,6 +175,9 @@ export class TilePyramid {
   private readonly free: number[] = [];
   private generation = 0;
   private victim?: number;
+  /** The cover `next` named last, and whether the layer `spare` gave goes to it. */
+  private coverKey = -1;
+  private spareCover = false;
   private rootGeneration = -1;
   /** Frame counter: the tiles the last frame showed (`used === stamp`) are never evicted. */
   private stamp = 0;
@@ -227,7 +237,11 @@ export class TilePyramid {
     }
     for (const [key, tile] of this.tiles) if (tile.used === this.stamp || (cacheBudget && tile.generation === this.generation && !tile.dirty)) keys.add(key);
     const { wanted } = this;
-    for (let i = 0; i < wanted.count; i++) keys.add(tileKey(wanted.tier[i], wanted.x[i], wanted.y[i]));
+    for (let i = 0; i < wanted.count; i++) {
+      keys.add(tileKey(wanted.tier[i], wanted.x[i], wanted.y[i]));
+      const cover = wanted.tier[i] - COVER_TIERS;
+      if (cover >= this.coarseTiers) keys.add(tileKey(cover, wanted.x[i] >> COVER_TIERS, wanted.y[i] >> COVER_TIERS));
+    }
     return cacheBudget ? Math.min(keys.size + 1, 2 * Math.max(cacheBudget, this.requestedCapacity(finest))) : keys.size + 1;
   }
   /** Shrinking needs room for the visible picture even if the planning budget fell between frames. */
@@ -307,18 +321,67 @@ export class TilePyramid {
     if (this.wanted.add(tier, ix, iy, priority)) this.hasMissingRequests ||= this.needs(tier, ix, iy);
     if (!tile) return false;
     tile.used = tile.shown = this.stamp;
+    if (tile.tier === tier) tile.cover = false;
     return true;
   }
 
-  /** The next tile to bake, into `tier`, `ix`, `iy`: tier 0 (one tile: no hole after it), what the last frame wanted,
-   * lowest priority value first (the square nearest the centre of the view), then the other coarse tiers up to `finest`. False: nothing. */
+  /** The next tile to bake, into `tier`, `ix`, `iy`: tier 0 (one tile: no hole after it), the cover of what the last
+   * frame wanted (`coverOf`), then what it wanted, lowest priority value first, then the other
+   * coarse tiers up to `finest`. False: nothing. */
   next(finest: number): boolean {
     if (this.needs(0, 0, 0)) return this.found(0, 0, 0);
-    let nearest = -1;
+    let nearest = -1,
+      cover = -1;
     const { wanted } = this;
-    for (let i = 0; i < wanted.count; i++) if (wanted.precedes(i, nearest) && this.needs(wanted.tier[i], wanted.x[i], wanted.y[i])) nearest = i;
+    for (let i = 0; i < wanted.count; i++) {
+      const tier = wanted.tier[i],
+        ix = wanted.x[i],
+        iy = wanted.y[i];
+      if (!this.needs(tier, ix, iy)) continue;
+      if (wanted.precedes(i, nearest)) nearest = i;
+      if (wanted.precedes(i, cover) && this.coverOf(tier, ix, iy)) cover = i;
+    }
+    this.coverKey = -1;
+    if (cover >= 0 && this.coverRoom()) {
+      const tier = wanted.tier[cover] - COVER_TIERS,
+        ix = wanted.x[cover] >> COVER_TIERS,
+        iy = wanted.y[cover] >> COVER_TIERS;
+      this.coverKey = tileKey(tier, ix, iy);
+      return this.found(tier, ix, iy);
+    }
     if (nearest >= 0) return this.found(wanted.tier[nearest], wanted.x[nearest], wanted.y[nearest]);
     return this.nextCoarse(finest);
+  }
+  /** The missing wanted tile (tier, ix, iy) has no drawable tile from its own tier up to its cover (COVER_TIERS up, above
+   * the coarse tiers, which are always baked), and the cover is not baked. */
+  private coverOf(tier: number, ix: number, iy: number): boolean {
+    const cover = tier - COVER_TIERS;
+    if (cover < this.coarseTiers || !this.needs(cover, ix >> COVER_TIERS, iy >> COVER_TIERS)) return false;
+    for (let t = tier; t >= cover; t--) {
+      const tile = this.tiles.get(tileKey(t, ix >> (tier - t), iy >> (tier - t)));
+      if (tile && this.drawable(tile)) return false;
+    }
+    return true;
+  }
+  /** A cover is asked for by no square: it takes a free layer or the layer of another cover the last frame did not
+   * show (`spare`), never a tile kept for another view (revisiting it would bake it again); when there is none, the
+   * wanted tile goes first and the atlas grows as before. */
+  private coverRoom(): boolean {
+    if (this.tiles.size < this.capacity - 1) return true;
+    for (const tile of this.tiles.values()) if (tile.cover && tile.used < this.stamp) return true;
+    return false;
+  }
+  /** The covers of the wanted tiles still missing: the stand-ins of their squares until they are baked, kept from an
+   * exact tile's eviction (`spare`), which otherwise gave the squares left the lines of tier 0 or 1 again. */
+  private missingCovers(): Set<number> {
+    const covers = new Set<number>(),
+      { wanted } = this;
+    for (let i = 0; i < wanted.count; i++) {
+      const tier = wanted.tier[i],
+        cover = tier - COVER_TIERS;
+      if (cover >= this.coarseTiers && this.needs(tier, wanted.x[i], wanted.y[i])) covers.add(tileKey(cover, wanted.x[i] >> COVER_TIERS, wanted.y[i] >> COVER_TIERS));
+    }
+    return covers;
   }
   /** The permanent coverage gets the first use of a coarse-only atlas. */
   nextCoarse(finest: number, x = 0, y = 0): boolean {
@@ -356,14 +419,17 @@ export class TilePyramid {
   /** Reserves the spare layer, and when full selects an old tile to retire after the new paint arrives. If everything
    * is on screen, an unrequested stand-in can give way to an exact requested tile. Coarse coverage stays resident. */
   spare(tier: number, ix: number, iy: number): number {
+    this.spareCover = tileKey(tier, ix, iy) === this.coverKey;
     if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
     let victim: Tile | undefined,
       victimKey = 0;
     const wanted = this.wanted;
-    const exact = wanted.has(tier, ix, iy);
+    const exact = wanted.has(tier, ix, iy),
+      covers = exact ? this.missingCovers() : undefined;
     for (const [key, tile] of this.tiles) {
-      if (tile.tier < this.coarseTiers || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy)))) continue;
-      if (!victim || tile.used < victim.used) {
+      if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
+      // A cover whose tiles have landed goes before a tile another view may come back to.
+      if (!victim || (tile.cover && !victim.cover) || (tile.cover === victim.cover && tile.used < victim.used)) {
         victim = tile;
         victimKey = key;
       }
@@ -395,7 +461,8 @@ export class TilePyramid {
       existing.generation = this.generation;
       existing.dirty = false;
       existing.coverage = existing.wantedCoverage = coverage;
-    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, dirty: false, used: this.stamp, shown: -1 });
+      existing.cover &&= this.spareCover;
+    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, dirty: false, used: this.stamp, shown: -1, cover: this.spareCover });
     if (tier === 0) this.rootGeneration = this.generation;
     this.revision++;
     return existing !== undefined;

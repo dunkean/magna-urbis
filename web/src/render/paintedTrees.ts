@@ -7,6 +7,9 @@
 import atlas from './assets/painted-trees/runtime/atlas.json';
 import { AUTUMN_LEAF, SPRING_LEAF } from './cityGrove';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
+import { VEGETATION_BRUSH_SCALE, vegetationPick } from './ground/modules/vegetationMix';
+import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
+import { forestHash } from '../../../rust/bridge/terrainForest';
 
 type Rgb = [number, number, number];
 /** Where a town tree stands. */
@@ -115,6 +118,28 @@ export interface TreeBrush {
   turn: number;
   mirror: boolean;
 }
+const TOWN_ZONES: Readonly<Record<string, ClimateZone>> = { forest: 'nordic', desert: 'desert', tropical: 'tropical', steppe: 'steppe', tundra: 'arctic' };
+
+/** One specimen for both the inked town stamp and its billboard. Brush and leaf-fall draw are stable across seasons. */
+export function inkedTownSpecimen(tree: { seed: number; site: TreeSite }, biome: string | undefined, value: number) {
+  const hash = forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 0;
+  const pick = vegetationPick(TOWN_ZONES[biome ?? ''] ?? 'temperate', tree.site === 'park' || tree.site === 'square' ? 0 : 3, 0, hash);
+  const shade = value * (0.92 + 0.16 * mix(tree.seed, 4));
+  return { ...pick, draw: (hash >>> 24) & 255, tint: pick.tint.map(c => Math.min(1, c * shade)) as Rgb };
+}
+
+export function inkedTownTreeBrush(tree: { seed: number; site: TreeSite }, biome: string | undefined, season: TreeSeason, value: number): TreeBrush {
+  const pick = inkedTownSpecimen(tree, biome, value);
+  const bare = pick.sheds && pick.draw / 256 >= season.leaf;
+  const tint = pick.sheds && !bare ? seasonalTint(pick.tint, season) : pick.tint;
+  return { brush: bare ? pick.bare : pick.index, half: 0.5 / VEGETATION_BRUSH_SCALE, tint, snow: season.snow, turn: pick.turn, mirror: pick.mirror };
+}
+
+function seasonalTint(tint: Readonly<Rgb>, season: TreeSeason): Rgb {
+  const k = 0.35 * season.autumn, j = 0.15 * season.spring;
+  return tint.map((c, i) => (c + (AUTUMN_LEAF[i] - c) * k) * (1 - j) + SPRING_LEAF[i] * j) as Rgb;
+}
+
 /** The brush and tint of a town tree. `value`: the palette's display-space value. */
 export function townTreeBrush(tree: { seed: number; culture: string; site: TreeSite }, biome: string | undefined, season: TreeSeason, value: number): TreeBrush {
   const list = candidates(biome ?? 'temperate', tree.culture, tree.site, season.spring >= 0.5);
@@ -123,12 +148,7 @@ export function townTreeBrush(tree: { seed: number; culture: string; site: TreeS
   // The leaves fall tree by tree, not all at one date.
   if (deciduous && mix(tree.seed, 2) >= season.leaf) f = BARE;
   const variant = Math.floor(mix(tree.seed, 3) * f.count);
-  let tint = f.tint;
-  if (deciduous && f !== BARE) {
-    const k = 0.35 * season.autumn,
-      j = 0.15 * season.spring;
-    tint = tint.map((c, i) => (c + (AUTUMN_LEAF[i] - c) * k) * (1 - j) + SPRING_LEAF[i] * j) as Rgb;
-  }
+  const tint = deciduous && f !== BARE ? seasonalTint(f.tint, season) : f.tint;
   // The per-tree colour variation of the woods: a little lighter or darker, never another hue.
   const shade = value * (0.92 + 0.16 * mix(tree.seed, 4));
   return { brush: f.first + variant, half: f.side / 2, tint: tint.map(c => Math.min(1, c * shade)) as Rgb, snow: season.snow * (deciduous ? 0.55 + 0.45 * season.leaf : 1), turn: (mix(tree.seed, 5) - 0.5) * 0.7, mirror: mix(tree.seed, 6) < 0.5 };

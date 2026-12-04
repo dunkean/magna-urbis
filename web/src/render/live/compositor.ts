@@ -35,6 +35,22 @@ const WORK_MOVING_MS = 3,
   WORK_DRAPE_WARM_MS = 3;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
+/** At rest, the building volumes the view shows may mesh until this long after their slice began, whatever the slice
+ * of the other layers: meshing is main-thread work that queues little for the graphics process, and the districts of a
+ * large town at the crafted detail took minutes at a few milliseconds a frame. The extension is theirs alone. */
+const WORK_BUILDINGS_REST_MS = 16;
+/** Share of what is left of a slice the buildings may take while a layer after them still has work: they mesh until
+ * their deadline, and the trees, the names of a tilted view and the drape waited for the whole town. */
+const BUILDINGS_SHARE = 0.65;
+/** A hidden page (another tab in front, a covered or minimised window) gets no animation frame. Where the page allows
+ * it (LiveCompositorOptions.backgroundWork), the preparation goes on in tasks of this length. A task that had nothing
+ * to do (a fence still in flight, a layer waiting for a worker) is tried again at once for BACKGROUND_SPIN_MS, then on
+ * a timer, which browsers hold to about one a second in a hidden page: the loop never spins on a wait. */
+const WORK_BACKGROUND_MS = 12,
+  BACKGROUND_SPIN_MS = 40,
+  BACKGROUND_POLL_MS = 50,
+  /** A background task shorter than this that queued nothing for the graphics process did no work. */
+  BACKGROUND_WORKED_MS = 1;
 const GROUP_BUCKET = 64;
 /** A live group grows by this margin while the view moves, so a zoom does not reallocate at every bucket; at rest a
  * group holding more than `GROUP_SHRINK` times the largest area its frame asked is reallocated to that area. */
@@ -71,6 +87,9 @@ interface LiveCompositorOptions {
   restPending(): boolean;
   /** The current appearance request still needs its first complete visible frame. */
   visiblePending(): boolean;
+  /** The preparation may go on while the page is hidden (default: it may). A page answers false where a hidden page
+   * means a dark screen or another app in front (a handheld device), and work there only drains the battery. */
+  backgroundWork?(): boolean;
   unavailable?(cause: 'unsupported' | 'refused' | 'software'): void;
 }
 export interface LiveCompositor {
@@ -315,11 +334,24 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
 
   // --- work ----------------------------------------------------------------------------------------------------------
-  let workFrame: number | undefined;
+  /** The next slice: an animation frame of a visible page; a posted task (its number), or a timer, of a hidden one. */
+  let workFrame: number | undefined,
+    workTask: number | undefined,
+    workTimer: ReturnType<typeof setTimeout> | undefined;
+  let tasksPosted = 0;
+  /** When the current run of background tasks with nothing to do began (-1: the last one worked). */
+  let idleSince = -1;
+  /** Made at the first background task: a page that is never hidden opens no port. */
+  let channel: MessageChannel | undefined;
   const cancelWork = (): void => {
     if (workFrame !== undefined) cancelAnimationFrame(workFrame);
     workFrame = undefined;
+    // A task already posted arrives under a number that is no longer awaited.
+    workTask = undefined;
+    clearTimeout(workTimer);
+    workTimer = undefined;
   };
+  const hiddenPage = (): boolean => document.hidden === true;
   /** Inside a frame or a work slice: a frame request raised now comes from a live layer (LiveCompositor.busy). */
   let busy = 0;
   /** Back-pressure of the preparation. A slice queues work for the graphics process (tile bakes with the terrain
@@ -334,7 +366,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   /** Frames presented, for the in-flight rule above. */
   let presented = 0;
   let workFailure: GpuStageError | undefined,
-    submitted = false;
+    submitted = false,
+    /** The last slice asked for was admitted (false: it waited behind a fence and ran nothing). */
+    admitted = false;
   const releaseFences = (): void => {
     for (const { fence } of fences) deleteFence(gl, fence);
     fences.length = 0;
@@ -464,7 +498,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
 
   const runWork = (budgetMs: number, refine = true, idle = false): boolean => {
     const admission = admitWork();
-    if (admission !== 'ready') return admission === 'pending';
+    admitted = admission === 'ready';
+    if (!admitted) return admission === 'pending';
     busy++;
     let pending = false;
     try {
@@ -498,8 +533,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     const firstTrees = !!last?.camera.tilted && !stats.layers.trees?.instances;
     const groundAllowance = refine ? budgetMs * (othersPending || drapePending ? GROUND_SHARE : 1) : MIN_GROUND_WORK_MS;
-    for (const name of firstTrees ? TILT_WORK_ORDER : tilted ? LIVE_LAYER_ORDER : TOP_WORK_ORDER) {
-      const layer = layers[name];
+    const order = firstTrees ? TILT_WORK_ORDER : tilted ? LIVE_LAYER_ORDER : TOP_WORK_ORDER;
+    /** Time the buildings were given past the slice (WORK_BUILDINGS_REST_MS): the layers after them do not pay for it. */
+    let extended = 0;
+    for (let at = 0; at < order.length; at++) {
+      const name = order[at],
+        layer = layers[name];
       if (!layer?.work || (last?.refineAtRest === false && !last.moving && !last.camera.tilted && layer.tiltOnly)) {
         stats.pending[name] = false;
         continue;
@@ -508,8 +547,20 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         pending ||= !!stats.pending[name];
         continue;
       }
-      let left = budgetMs - (performance.now() - started);
+      let left = budgetMs + extended - (performance.now() - started);
       if (name === 'ground') left = Math.max(MIN_GROUND_WORK_MS, Math.min(left, groundAllowance));
+      // The buildings mesh until their deadline: a bounded share while a later layer or the drape waits, and at rest,
+      // when the view shows them, an extension of their own.
+      let ownShare = Infinity,
+        extension = 0;
+      if (name === 'buildings') {
+        let laterPending = drapePending;
+        for (let later = at + 1; later < order.length && !laterPending; later++) laterPending = !!stats.pending[order[later]] && !!layers[order[later]]?.work;
+        if (laterPending) left = Math.max(0, left) * BUILDINGS_SHARE;
+        ownShare = Math.max(0, left);
+        if (refine && last && !last.moving && shown.buildings && (last.camera.tilted || !layer.tiltOnly)) extension = Math.max(0, WORK_BUILDINGS_REST_MS - budgetMs);
+        left = ownShare + extension;
+      }
       // Ground, drape and buildings can consume a tilt slice before the near forest gets its first upload.
       // Give it a bounded share of the same submission, leaving the two-fence admission policy in charge.
       if (firstTrees && name === 'trees') left = Math.min(left, budgetMs * 0.55);
@@ -525,6 +576,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         const unit = performance.now();
         more = prepareLayer(layer, left, last);
         noteLiveUnit(WORK_UNIT[name], unit);
+        if (extension > 0) extended += Math.min(extension, Math.max(0, performance.now() - unit - ownShare));
         if (name === 'ground') noteGroundWork(layer);
         const visible = !!last && shown[name] && (last.camera.tilted ? !!layer.tilts : !layer.tiltOnly);
         // A layer that was not ready for the last frame and now is: the frame is due (its `invalidate` may say so too).
@@ -542,7 +594,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       stats.pending[name] = more;
       pending ||= more;
     }
-    if (tilted && !drapeFirst && drapeWork(budgetMs - (performance.now() - started), refine)) pending = true;
+    if (tilted && !drapeFirst && drapeWork(budgetMs + extended - (performance.now() - started), refine)) pending = true;
     resetLiveState(gl, null, frame.width, frame.height);
     return pending;
   };
@@ -555,10 +607,52 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (moving) workSliced = presented;
     if (runWork(moving ? movingWorkBudget() : restWorkBudget(), !moving || paceOk, true)) schedule();
   };
-  const schedule = (): void => {
-    if (workFrame !== undefined || lost || disposed || paused || workFailure) return;
-    workFrame = requestAnimationFrame(onWorkFrame);
+  /** One slice of a hidden page: nothing is presented, so no frame is at stake and no gesture is under way. */
+  const onBackgroundWork = (): void => {
+    if (lost || disposed || paused || workFailure) return;
+    // The page was hidden during a gesture: its last frame would keep the layers in their moving mode for good.
+    if (frameValid) frame.moving = false;
+    const started = performance.now();
+    const pending = runWork(WORK_BACKGROUND_MS, true, true);
+    const worked = admitted && (submitted || performance.now() - started >= BACKGROUND_WORKED_MS);
+    idleSince = worked ? -1 : idleSince < 0 ? started : idleSince;
+    if (pending) schedule();
   };
+  const onBackgroundTask = (event: MessageEvent): void => {
+    if (event.data !== workTask) return;
+    workTask = undefined;
+    onBackgroundWork();
+  };
+  const onBackgroundTimer = (): void => {
+    workTimer = undefined;
+    onBackgroundWork();
+  };
+  const schedule = (): void => {
+    if (workFrame !== undefined || workTask !== undefined || workTimer !== undefined || lost || disposed || paused || workFailure) return;
+    if (!hiddenPage() || options.backgroundWork?.() === false) {
+      workFrame = requestAnimationFrame(onWorkFrame);
+      return;
+    }
+    // Timers of a hidden page are held to about one a second; a posted task is not.
+    if ((idleSince >= 0 && performance.now() - idleSince >= BACKGROUND_SPIN_MS) || typeof MessageChannel !== 'function') {
+      workTimer = setTimeout(onBackgroundTimer, BACKGROUND_POLL_MS);
+      return;
+    }
+    if (!channel) {
+      channel = new MessageChannel();
+      channel.port1.onmessage = onBackgroundTask;
+    }
+    workTask = ++tasksPosted;
+    channel.port2.postMessage(workTask);
+  };
+  /** The page was hidden or shown: the slice waiting on the other clock moves to the one that now runs. */
+  const onVisibility = (): void => {
+    if (workFrame === undefined && workTask === undefined && workTimer === undefined) return;
+    cancelWork();
+    idleSince = -1;
+    schedule();
+  };
+  document.addEventListener?.('visibilitychange', onVisibility);
 
   // --- context loss ----------------------------------------------------------------------------------------------------
   const onLost = (event: Event): void => {
@@ -960,6 +1054,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (disposed) return;
       disposed = true;
       cancelWork();
+      document.removeEventListener?.('visibilitychange', onVisibility);
+      channel?.port1.close();
+      channel = undefined;
       idleErrors.cancel();
       releaseFences();
       canvas.removeEventListener('webglcontextlost', onLost);

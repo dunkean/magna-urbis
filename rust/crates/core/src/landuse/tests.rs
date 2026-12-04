@@ -419,6 +419,51 @@ fn draining_lake_supports_a_compact_oasis() {
 }
 
 #[test]
+fn traced_shallow_limits_lose_their_cell_staircase() {
+    // A straight field limit 6 degrees off the grid, traced from the class raster as `vectorize` does on a large map:
+    // flat runs of about ten cells joined by one-cell steps. Straightened, it stays within a third of a cell of a
+    // straight line; the ring stays simple, keeps its area and moves no vertex beyond the 0.6-cell cap.
+    let (n, cell) = (160_usize, 25.0);
+    let (a, half_u, half_v) = (6.0_f64.to_radians(), 50.0 * cell, 18.0 * cell);
+    let (ca, sa, cx, cy) = (a.cos(), a.sin(), 80.3 * cell, 79.7 * cell);
+    let local = |q: Point| {
+        let (dx, dy) = (q.x - cx, q.y - cy);
+        (dx * ca + dy * sa, -dx * sa + dy * ca)
+    };
+    let mask: Vec<f32> = (0..n * n)
+        .map(|i| {
+            let (u, v) = local(p((i % n) as f64 * cell + 0.5 * cell, (i / n) as f64 * cell + 0.5 * cell));
+            if u.abs() < half_u && v.abs() < half_v { 1.0 } else { 0.0 }
+        })
+        .collect();
+    let win = Window { x0: 0, y0: 0, x1: n as isize - 1, y1: n as isize - 1 };
+    let traced = vectorize(&mask, n, n, cell, 1200.0, win);
+    assert_eq!(traced.len(), 1);
+    let ring = &traced[0].outer;
+    // Peak-to-peak distance, in cells, of the vertices along the middle of the lower long side to its true line.
+    let staircase = |ring: &[Point]| {
+        let d: Vec<f64> = ring
+            .iter()
+            .map(|&q| local(q))
+            .filter(|&(u, v)| u.abs() < 0.6 * half_u && v < 0.0)
+            .map(|(_, v)| (v + half_v) / cell)
+            .collect();
+        assert!(d.len() > 20, "too few vertices on the measured side: {}", d.len());
+        d.iter().cloned().fold(f64::MIN, f64::max) - d.iter().cloned().fold(f64::MAX, f64::min)
+    };
+    let straight = raster::straighten_traced(ring, cell, |_| 1.0);
+    let (before, after) = (staircase(ring), staircase(&straight));
+    assert!(before > 0.45, "the traced limit should show the cell staircase: {before:.2} cell");
+    assert!(after < 0.3, "straightened limit still stepped: {after:.2} cell (traced {before:.2})");
+    assert_eq!(straight.len(), ring.len());
+    assert!(!raster::crosses_itself(&straight, cell));
+    assert!((area(&straight).abs() / area(ring).abs() - 1.0).abs() < 0.01);
+    assert!(ring.iter().zip(&straight).all(|(a, b)| (a.x - b.x).hypot(a.y - b.y) <= 0.6 * cell + 1e-9));
+    // Without room (a raster water cell beside the limit) the traced ring stays as it is.
+    assert_eq!(raster::straighten_traced(ring, cell, |_| 0.0), *ring);
+}
+
+#[test]
 fn ts_rural_and_farm_fixture() {
     let f = fixture();
     let result = generate_rural(&input(&f)).unwrap();
@@ -428,13 +473,13 @@ fn ts_rural_and_farm_fixture() {
         .iter()
         .map(|a| area(&a.poly).abs() - a.holes.iter().map(|h| area(h).abs()).sum::<f64>())
         .sum();
-    assert!(
-        (total - num(&f["rural"]["area"])).abs() < 5.0,
-        "rural area {total}"
-    );
+    // Traced class limits are straightened (raster.rs straighten_traced, up to 0.6 cell): the total stays within 1 % of
+    // the TS reference, which still catches a lost or duplicated region.
+    let expected = num(&f["rural"]["area"]);
+    assert!((total - expected).abs() < 0.01 * expected, "rural area {total}, TS reference {expected}");
     // Round 22 (2026-11-12): field parcels are cut more irregularly than the TS
     // fixture (contour strips, merged slivers), so the same rural area now holds
-    // at least as many parcels; the area total above stays exact.
+    // at least as many parcels; the area total above stays within 1 %.
     assert!(result.layer.areas.len() >= num(&f["rural"]["count"]) as usize);
     assert!(result.stats["strips"] > 0.0);
     fn near(actual: &Value, expected: &Value) {

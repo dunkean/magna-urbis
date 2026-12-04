@@ -1,6 +1,8 @@
 import { unzlibSync } from 'fflate';
 import paintedBillboards from '../../assets/vegetation/painted-billboards.png?inline';
 import paintedCrowns from '../../assets/vegetation/painted-crowns.png?inline';
+import inkedBillboards from '../../assets/vegetation/painted-inked-billboards.png?inline';
+import inkedCrowns from '../../assets/vegetation/painted-inked-crowns.png?inline';
 import paperBillboards from '../../assets/vegetation/paper-billboards.png?inline';
 import paperCrowns from '../../assets/vegetation/paper-crowns.png?inline';
 import type { GroundTextureData } from '../module';
@@ -19,7 +21,9 @@ export const VEGETATION_FAMILIES = {
 } as const;
 
 export type VegetationFamily = keyof typeof VEGETATION_FAMILIES;
-export type VegetationStyle = 'painted' | 'paper';
+export type VegetationStyle = 'painted' | 'inked' | 'paper';
+const CROWNS: Record<VegetationStyle, string> = { painted: paintedCrowns, inked: inkedCrowns, paper: paperCrowns };
+const BILLBOARDS: Record<VegetationStyle, string> = { painted: paintedBillboards, inked: inkedBillboards, paper: paperBillboards };
 
 export const VEGETATION_COUNT = 24;
 export const VEGETATION_CROWN_COLUMNS = 16;
@@ -125,22 +129,21 @@ function barkShare(id: number, r: number, g: number, b: number): number {
 /** Coverage at which a texel counts towards a silhouette's width: the billboard's mean discard level (paintedTreesShader.ts). */
 const SILHOUETTE_ALPHA = 0.5;
 /** Bounds of the billboard size correction: a specimen whose two drawings disagree more keeps this much of its cell. */
-export const VEGETATION_BILLBOARD_SCALE = { min: 0.67, max: 1.5 } as const;
+export const VEGETATION_BILLBOARD_SCALE = { min: 0.67, max: 1.75 } as const;
 
-/** Share of a cell's side between the first and last columns (rows) holding coverage, of a square cell at (x0, y0). */
-function silhouetteExtent(data: Uint8Array, width: number, x0: number, y0: number, cell: number, axis: 0 | 1): number {
-  let lo = cell,
-    hi = -1;
-  for (let a = 0; a < cell; a++)
-    for (let b = 0; b < cell; b++) {
-      const x = x0 + (axis === 0 ? a : b),
-        y = y0 + (axis === 0 ? b : a);
-      if (data[(y * width + x) * 4 + 3] / 255 <= SILHOUETTE_ALPHA) continue;
-      lo = Math.min(lo, a);
-      hi = Math.max(hi, a);
-      break;
+/** Width, height and area as shares of the sprite cell, using its visible silhouette. */
+function silhouette(data: Uint8Array, width: number, x0: number, y0: number, cell: number): { width: number; height: number; area: number } {
+  let left = cell, top = cell, right = -1, bottom = -1, texels = 0;
+  for (let y = 0; y < cell; y++)
+    for (let x = 0; x < cell; x++) {
+      if (data[((y0 + y) * width + x0 + x) * 4 + 3] / 255 <= SILHOUETTE_ALPHA) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      texels++;
     }
-  return hi < lo ? 0 : (hi - lo + 1) / cell;
+  return { width: Math.max(0, right - left + 1) / cell, height: Math.max(0, bottom - top + 1) / cell, area: texels / (cell * cell) };
 }
 
 /**
@@ -149,18 +152,21 @@ function silhouetteExtent(data: Uint8Array, width: number, x0: number, y0: numbe
  * min(1.3 ink, coverage) of ink. Parchment (paperMarks.glsl paperMarkPaint): the fill under 0.9 ink of ink. `diameter`: the
  * plan's crown diameter as a share of its cell, the mean of its two axes (the ground turns the plan at random).
  */
-function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: Float32Array } {
-  const firstCell = style === 'painted' ? 4 : 8,
-    cell = VEGETATION_CROWN_CELL,
-    width = VEGETATION_CROWN_COLUMNS * cell,
-    crowns = decodeVegetationAtlas(style === 'painted' ? paintedCrowns : paperCrowns, width, VEGETATION_CROWN_ROWS * (2 * cell - firstCell)),
+function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: Float32Array; area: Float32Array } {
+  const cell = VEGETATION_CROWN_CELL,
+    crowns = crownAtlas(style),
+    width = crowns.width,
+    firstCell = style === 'paper' ? 8 : 4,
     top = VEGETATION_CROWN_ROWS * (cell - firstCell),
     out = new Float32Array(VEGETATION_COUNT * 2),
-    diameter = new Float32Array(VEGETATION_COUNT);
+    diameter = new Float32Array(VEGETATION_COUNT),
+    area = new Float32Array(VEGETATION_COUNT);
   for (let id = 0; id < VEGETATION_COUNT; id++) {
     const x0 = (id % VEGETATION_CROWN_COLUMNS) * cell,
       y0 = top + Math.floor(id / VEGETATION_CROWN_COLUMNS) * cell;
-    diameter[id] = 0.5 * (silhouetteExtent(crowns.data, width, x0, y0, cell, 0) + silhouetteExtent(crowns.data, width, x0, y0, cell, 1));
+    const shape = silhouette(crowns.data, width, x0, y0, cell);
+    diameter[id] = 0.5 * (shape.width + shape.height);
+    area[id] = shape.area;
     let coverage = 0,
       shade = 0,
       ink = 0;
@@ -170,7 +176,7 @@ function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: 
           alpha = crowns.data[at + 3] / 255;
         if (alpha <= 0) continue;
         coverage += alpha;
-        if (style === 'painted') {
+        if (style !== 'paper') {
           const k = Math.min(1.3 * (crowns.data[at + 1] / 255), alpha);
           shade += (crowns.data[at] / 255) * (1 - k);
           ink += k;
@@ -183,15 +189,17 @@ function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: 
     out[2 * id] = coverage > 0 ? shade / coverage : 0.6;
     out[2 * id + 1] = coverage > 0 ? ink / coverage : 0;
   }
-  return { weights: out, diameter };
+  return { weights: out, diameter, area };
 }
 
-/** Factor on a billboard's cell side so that its widest silhouette matches its plan's crown diameter: the plan and the side
- * view share a cell side (paintedTrees3d.ts), not a drawn width, and a side view narrower or wider than its plan stood as a
- * tree of another size at the 2D-3D handover. Grass keeps its symbol size (no plan of its own). Stored x 128 in the meta row. */
-function billboardScale(id: number, plan: number, side: number): number {
-  if (id >= VEGETATION_FAMILIES.grass.first || plan <= 0 || side <= 0) return 1;
-  return Math.min(VEGETATION_BILLBOARD_SCALE.max, Math.max(VEGETATION_BILLBOARD_SCALE.min, plan / side));
+/** Match the drawn width. On Parchment the plan is a filled stamp and the upright art often has open branches, so also
+ * match their visible area at the tilt of the transition. Bound the adjustment to keep natural proportions across specimens. */
+function billboardScale(style: VegetationStyle, id: number, diameter: number, area: number, side: ReturnType<typeof silhouette>): number {
+  if (id >= VEGETATION_FAMILIES.grass.first || diameter <= 0 || side.width <= 0) return 1;
+  const width = diameter / side.width;
+  const paperCrown = style === 'paper' && (id < VEGETATION_FAMILIES.dead.first || id >= VEGETATION_FAMILIES.shrub.first);
+  const fit = paperCrown ? Math.max(width, 1.08 * Math.sqrt(area / side.area)) : width;
+  return Math.min(paperCrown ? VEGETATION_BILLBOARD_SCALE.max : 1.5, Math.max(VEGETATION_BILLBOARD_SCALE.min, fit));
 }
 
 const sprites: Partial<Record<VegetationStyle, AtlasPixels>> = {};
@@ -201,7 +209,7 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
   const held = sprites[style];
   if (held) return held;
   const cell = VEGETATION_BILLBOARD_CELL,
-    art = decodeVegetationAtlas(style === 'painted' ? paintedBillboards : paperBillboards, VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell),
+    art = decodeVegetationAtlas(BILLBOARDS[style], VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell),
     width = VEGETATION_SPRITE_WIDTH,
     data = new Uint8Array(width * VEGETATION_SPRITE_HEIGHT * 4),
     columns = VEGETATION_BILLBOARD_COLUMNS,
@@ -246,7 +254,7 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
       }
   }
   // Meta rows: the foliage art's mean colour, then the 2D crown's shade and ink weights and the billboard's size correction.
-  const { weights, diameter } = crownPlans(style),
+  const { weights, diameter, area } = crownPlans(style),
     { x: mx, y: my } = VEGETATION_SPRITE_META;
   for (let id = 0; id < VEGETATION_COUNT; id++) {
     const leaf = mean[4 * id + 3],
@@ -256,7 +264,8 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
     data[top + 3] = 255;
     data[below] = Math.round(255 * weights[2 * id]);
     data[below + 1] = Math.round(255 * weights[2 * id + 1]);
-    data[below + 2] = Math.round(128 * billboardScale(id, diameter[id], silhouetteExtent(art.data, art.width, (id % columns) * cell, Math.floor(id / columns) * cell, cell, 0)));
+    const side = silhouette(art.data, art.width, (id % columns) * cell, Math.floor(id / columns) * cell, cell);
+    data[below + 2] = Math.round(128 * billboardScale(style, id, diameter[id], area[id], side));
     data[below + 3] = 255;
   }
   return (sprites[style] = { width, height: VEGETATION_SPRITE_HEIGHT, data });
@@ -271,7 +280,7 @@ const billboards: Partial<Record<VegetationStyle, Promise<VegetationBillboardAtl
 
 export function loadVegetationBillboards(style: VegetationStyle): Promise<VegetationBillboardAtlas> {
   return (billboards[style] ??= Promise.resolve().then(() => {
-    const atlas = decodeVegetationAtlas(style === 'painted' ? paintedBillboards : paperBillboards, VEGETATION_BILLBOARD_COLUMNS * VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_ROWS * VEGETATION_BILLBOARD_CELL);
+    const atlas = decodeVegetationAtlas(BILLBOARDS[style], VEGETATION_BILLBOARD_COLUMNS * VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_ROWS * VEGETATION_BILLBOARD_CELL);
     const { data } = atlas;
     for (let i = 0; i < data.length; i += 4) {
       const coverage = data[i + 3] / 255;
@@ -284,8 +293,21 @@ export function loadVegetationBillboards(style: VegetationStyle): Promise<Vegeta
 }
 
 /** Crown mips are individually packed so filtering never pulls in the neighbouring specimen. */
-export function vegetationCrownTexture(name: string, url: string, firstCell: 4 | 8): GroundTextureData {
+const crownAtlases: Partial<Record<VegetationStyle, AtlasPixels>> = {};
+function crownAtlas(style: VegetationStyle): AtlasPixels {
+  const firstCell = style === 'paper' ? 8 : 4;
   const width = VEGETATION_CROWN_COLUMNS * VEGETATION_CROWN_CELL;
   const height = VEGETATION_CROWN_ROWS * (2 * VEGETATION_CROWN_CELL - firstCell);
-  return { name, ...decodeVegetationAtlas(url, width, height), format: 'rgba8', filter: 'nearest' };
+  return (crownAtlases[style] ??= decodeVegetationAtlas(CROWNS[style], width, height));
+}
+
+export function vegetationCrownTexture(name: string, style: VegetationStyle): GroundTextureData {
+  return { name, ...crownAtlas(style), format: 'rgba8', filter: 'nearest' };
+}
+
+/** Level zero of the inked atlas, also used to stamp the gardens in the town's live plan and drape. */
+export function inkedTownCrownTexture(): AtlasPixels {
+  const { width, data } = crownAtlas('inked');
+  const height = VEGETATION_CROWN_ROWS * VEGETATION_CROWN_CELL;
+  return { width, height, data: data.subarray(data.length - width * height * 4) };
 }

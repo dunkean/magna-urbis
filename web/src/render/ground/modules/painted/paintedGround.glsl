@@ -91,13 +91,16 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   float aa = max(fp * 0.55, 0.26);
   float edge = distance < 1e8 ? paintStroke(distance, rmix(0.42, 0.75, outer), aa, at, 21u) * rmix(0.55, 1.0, outer) * (1.0 - sm(4.0, 8.0, fp)) : 0.0;
   float cultivated = k[1] + k[4] + k[5];
-  if (cultivated < 0.001) {
+  // Within reach of a holding texel the holding is painted to its polygon limit even where the class texels hold no
+  // cultivated class (a lane's cells), as on Satellite (occupation.glsl occPaint).
+  bool reached = detail && limit.y > -detailEdgeRange();
+  if (cultivated < 0.001 && !reached) {
     albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
     return distance;
   }
   vec4 d = detail ? holdingDetail(at, fp, strip) : vec4(0.38, 0.5, 1.0, 0.0);
   float crop = d.x;
-  float orchard = k[4] / cultivated;
+  float orchard = cultivated >= 0.001 ? k[4] / cultivated : cultivatedAround(at).y;
   float summer = uPaintRows.w;
   // Each strip its own shade of its crop (the crop byte carries the strip's jitter, landDetail.ts), smooth in the byte so a
   // filtered seam between two strips blends their shades rather than flickering.

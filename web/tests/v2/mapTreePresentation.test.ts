@@ -72,7 +72,7 @@ function fixture(vegetationRevision: string | undefined, trees3d: boolean, pitch
   const submissions = liveStats().layers;
   submissions.ground = { configured: true, ready: true, drawCalls: 1, triangles: 4, ms: 0, presentedRevision: 1 };
   submissions.trees = { configured: true, ready: true, drawCalls: Number(trees3d && pitch > 0), triangles: 0, ms: 0 };
-  const view = new MapView(map as unknown as MapState, { ground } as unknown as DisplayParts, { notePresented() {} } as DisplayReadiness);
+  const view = new MapView(map as unknown as MapState, { ground } as unknown as DisplayParts, { noteCovered() {}, notePresented() {} } as DisplayReadiness);
   const camera = { cx: 500, cy: 800, scale: 4, pitch };
   const draw = (pan = false) => view.draw(pan ? { ...camera, cx: 540 } : camera, 700, 500, 1);
   const switchTo = (id: number, vegetation: string | undefined, standing: boolean) => {

@@ -5,9 +5,12 @@ import { cityPaletteLook } from '../style/cityPalette';
 import { roofSnowGrade } from '../cityBuildingPalette';
 /**
  * Building volumes created by worldVolumes and drawn by the live compositor after the draped town, against its terrain depth.
- * Selects block/cell levels by screen size, protecting buildings over DETAILED_PIXELS from budget demotion. Unbuilt levels
- * keep the previous visible levels until the camera's requested set is ready. buildingsCache owns mesh jobs,
- * staged uploads and level eviction; buildingsGrain owns roof marks. Draws build and upload no geometry.
+ * Selects block/cell levels by screen size, protecting buildings over DETAILED_PIXELS from budget demotion. A block
+ * keeps the levels it shows until every level the camera asks of it is built, then switches on its own: a large town
+ * refines block by block, nearest first, never as one set. A block that shows nothing yet draws the nearest level it
+ * has in the meantime (its boxes, built first and ahead for the whole town), so a district in view is never empty
+ * while its detailed houses are meshed. buildingsCache owns mesh jobs, staged uploads and level eviction;
+ * buildingsGrain owns roof marks. Draws build and upload no geometry.
  */
 import { mapGroundLightness, roadGroundKey } from '../roadStyle';
 import { roofSunKey, type RoofSun } from '../roofPlaneLight';
@@ -34,7 +37,7 @@ import { BuildingDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagn
 import { buildingTriangleBudget, getViewDepth, VIEW_DEPTH_MAX } from './viewDepth';
 import { detailBudget } from './detailBudget';
 import { countWork } from '../workCount';
-import { WorldGroveLayer } from './groveLayer';
+import { WorldGroveLayer, groveInk } from './groveLayer';
 import { traceStyle } from '../style/trace';
 
 export interface WorldBuildingsOptions {
@@ -130,6 +133,11 @@ interface MeshSet {
   tables: Map<string, BuildingLookTable>;
 }
 
+/** The neighbourhood of the view whose blocks get their coarsest level before the frame's finer ones (noteReach):
+ * this many times the distance of the farthest block in view, and at least this far (metres). */
+const NEIGHBOURHOOD_SPAN = 2,
+  NEIGHBOURHOOD_MIN = 768;
+
 /** The view depth with the adaptive detail of the machine (detailBudget.ts): it moves the size thresholds, the far
  * cutoff and the triangle budget together. The viewer's maximum depth stays what it is. */
 const detailDepth = (): number => {
@@ -177,9 +185,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     dropTables(dormant.tables, lost);
     dormant = undefined;
   };
-  /** The other geometry's meshes never take the shown ones past their budget: they go as the shown ones grow. */
+  /** The other geometry's meshes never take the shown ones past their budget: they go as the shown ones grow, once
+   * no held picture draws them (the tier just left stays on screen until the new one covers it). */
   const trimDormant = (): void => {
-    if (dormant && cache.bytes + dormant.cache.bytes > cache.budget()) dropDormant();
+    if (dormant && !held && cache.bytes + dormant.cache.bytes > cache.budget()) dropDormant();
   };
   /** The table of the look on screen: kept, or made (filled in work slices); the oldest other tables go. */
   const takeLook = (): void => {
@@ -237,9 +246,28 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   let drawTotal = 0;
   /** The last presentation of a scene being replaced (a new town mesh set, the yard meshes of a first tilt): its draws
    * and look table, drawn while the new scene groups, adopts the kept levels and builds the rest, until the new one
-   * draws a complete set. `caches` keep the old levels they did not hand over alive meanwhile: one per scene change
-   * adopted under the same hold (quick successive edits), all cleared when the hold ends. */
-  let held: { table: BuildingLookTable; slots: Slot[]; levels: Level[]; first: Int32Array; count: Int32Array; total: number; caches: BuildingBlockCache[] } | undefined;
+   * draws every block the held picture shows (heldCovered). `caches` keep the old levels they did not hand over alive
+   * meanwhile: one per scene change adopted under the same hold (quick successive edits), all cleared when the hold
+   * ends. `keys`: the blocks it draws, made at the first check. */
+  let held: { table: BuildingLookTable; slots: Slot[]; levels: Level[]; first: Int32Array; count: Int32Array; total: number; caches: BuildingBlockCache[]; keys?: Set<string> } | undefined;
+  /** The slots of the cache on screen by block key, for heldCovered. */
+  let slotsByKey: { slots: Slot[]; byKey: Map<string, Slot> } | undefined;
+  /** The frame just selected draws something for every block of the held picture it still wants: the blocks the new
+   * scene kept (their levels were adopted, so they draw at once) and those it built again. The hold then ends, and the
+   * blocks the held picture never had (the lot boundaries of a first tilt, a district that came into view meanwhile)
+   * appear one by one as they are built. Waiting for the complete set of the new scene instead froze a large town on
+   * its previous draws for as long as its far districts took to mesh. */
+  const heldCovered = (): boolean => {
+    if (!held) return true;
+    if (!slotsByKey || slotsByKey.slots !== cache.slots) slotsByKey = { slots: cache.slots, byKey: new Map(cache.slots.map(slot => [slot.block.key, slot])) };
+    const byKey = slotsByKey.byKey;
+    held.keys ??= new Set(held.slots.map(slot => slot.block.key));
+    for (const key of held.keys) {
+      const now = byKey.get(key);
+      if (now && now.seen === tick && now.need && now.gap === tick) return false;
+    }
+    return true;
+  };
   /** A 1 x 1 target the program is drawn into once, with nothing visible, so the driver's first draw of it (ANGLE builds
    * its executable there) happens in a work slice, not in a frame. */
   let warmed = false;
@@ -324,6 +352,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       else c.clear();
     }
     held = undefined;
+    slotsByKey = undefined;
   };
   /** The grouping of a new scene into blocks, while it runs; the cache of the scene it replaces when its blocks take
    * the levels of the blocks it keeps (BuildingBlockCache.adoptBlocks). */
@@ -368,6 +397,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       releaseHeld();
       adopting?.cache.clear();
       adopting = undefined;
+      // Another detail tier of the same town starts with no mesh (its own cache and colour slots): the picture of the
+      // tier left, whose meshes wait in `dormant`, stays until the new tier draws its blocks (heldCovered).
+      if (left && lookTable.shown?.texture && drawTotal) held = { table: lookTable.shown, slots: drawSlot.slice(0, drawTotal), levels: drawLevel.slice(0, drawTotal), first: drawFirst.slice(0, drawTotal), count: drawCount.slice(0, drawTotal), total: drawTotal, caches: [] };
     } else if (!adopting && grouped && paint) {
       cache.cancelPending();
       adopting = { cache, paint };
@@ -445,10 +477,32 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     return true;
   };
 
-  /** Adds a draw of the cell `cell` (-1: the whole block) at a published level and joins contiguous ranges. */
+  /** The built level of the block nearest to `level`, a coarser one before a finer one; -1: it has none. */
+  const nearestBuilt = (slot: Slot, level: number): number => {
+    const levels = slot.levels;
+    for (let step = 0; step < levels.length; step++) {
+      if (levels[level + step]) return level + step;
+      if (step && level - step >= 0 && levels[level - step]) return level - step;
+    }
+    return -1;
+  };
+  /** Units of the frame drawn at another level than theirs while it is built (stats.standIns). */
+  let standIns = 0;
+  /** Adds a draw of the cell `cell` (-1: the whole block) at a level and joins contiguous ranges. A level that is not
+   * built (the one the frame asked for, of a block that shows nothing yet; a shown one that was evicted) is stood in
+   * for by the nearest built one, usually the boxes made first for every block: the unit is never left empty while a
+   * mesh of its block exists. The stand-in is not noted as shown: the block switches once its own levels are built. */
   const addDraw = (slot: Slot, level: number, cell: number): void => {
-    const built = slot.levels[level];
-    if (!built) return;
+    let built = slot.levels[level];
+    if (!built) {
+      const near = nearestBuilt(slot, level);
+      built = near < 0 ? undefined : slot.levels[near];
+      if (!built) {
+        slot.gap = tick;
+        return;
+      }
+      standIns++;
+    }
     built.used = tick;
     const first = cell < 0 ? 0 : built.cellFirst[cell],
       count = cell < 0 ? built.vertices : built.cellFirst[cell + 1] - first;
@@ -482,10 +536,17 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     visible.length = drawSlot.length = drawLevel.length = unitSlot.length = 0;
     visibleCount = drawTotal = unitCount = 0;
   };
-  /** Triangles a unit draws at a level: the level built, or the nearest built one shown meanwhile; 0 hidden. */
+  /** Triangles a unit draws at a level: the level built; else what the levels built so far say such a level weighs
+   * (BuildingBlockCache.expectedTriangles), so the budget settles the far units before their meshes are made rather than
+   * after; else the nearest built one, shown meanwhile; 0 hidden. */
   const costOf = (slot: Slot, level: number, cell: number): number => {
     if (level >= slot.block.levels) return 0;
     let built = slot.levels[level];
+    if (!built) {
+      const cells = slot.block.cells,
+        expected = cache.expectedTriangles(slot, level, cell < 0 ? slot.block.buildings.length : cells[cell + 1] - cells[cell]);
+      if (expected !== undefined) return expected;
+    }
     for (let step = 1; step < slot.block.levels && !built; step++) built = slot.levels[level + step] ?? slot.levels[level - step];
     if (!built) return 0;
     return (cell < 0 ? built.vertices : built.cellFirst[cell + 1] - built.cellFirst[cell]) / 3;
@@ -510,6 +571,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       wholeTown = keepFar || depthSetting >= VIEW_DEPTH_MAX;
     unitCount = 0;
     drawTotal = 0;
+    standIns = 0;
     diagnostics?.selection();
     for (let v = 0; v < visibleCount; v++) {
       const slot = visible[v],
@@ -603,10 +665,12 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           diagnostics?.demoted();
         }
     }
-    // Queue only the camera's chosen levels. A block switches once all of its units' levels are built, so it never
-    // exposes an intermediate set (boxes, then roof silhouettes); meanwhile it keeps the levels it shows. Shown blocks
-    // switch as they complete, not all together when the camera stops; a block with nothing shown yet appears with the
-    // complete set, so a first view is never published in parts.
+    // Queue only the camera's chosen levels. A block switches once all of its units' levels are built; meanwhile it
+    // keeps the levels it shows, so a block on screen never steps through an intermediate set (boxes, then roof
+    // silhouettes). Each block switches as it completes: neither all together when the camera stops, nor only once the
+    // whole view is built (a large town at the crafted detail kept its districts back for minutes, and for as long as
+    // the camera kept asking for new blocks). A block that shows nothing yet stands on the nearest level it has
+    // (addDraw): its boxes come first and are built ahead for the whole town, so no district in view is empty.
     let changes = 0;
     for (let i = 0; i < unitCount; i++) {
       const slot = unitSlot[i],
@@ -634,16 +698,16 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         else record[cell + 1] = level;
         continue;
       }
-      if (slot.unbuilt === tick || (missingDraw && !slot.shown)) {
+      if (slot.unbuilt === tick) {
         // Not switched yet: the next frame weighs its hysteresis against the levels it still shows.
         const held = slot.shown;
         if (cell < 0) {
           if (held) record.set(held);
           else record.fill(-1);
         } else record[cell + 1] = held ? (held[0] >= 0 ? held[0] : held[cell + 1]) : -1;
-        if (!held) continue;
-        if (cell >= 0 || held[0] >= 0) addDraw(slot, held[cell + 1], cell);
-        else for (let c = 0; c < CELLS; c++) addDraw(slot, held[c + 1], c);
+        if (!held) addDraw(slot, level, cell);
+        else if (cell >= 0 || held[0] >= 0) addDraw(slot, held[cell + 1] >= 0 ? held[cell + 1] : level, cell);
+        else for (let c = 0; c < CELLS; c++) addDraw(slot, held[c + 1] >= 0 ? held[c + 1] : level, c);
       } else {
         if (cell < 0) record.fill(level);
         else record[cell + 1] = level;
@@ -656,6 +720,22 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         addDraw(slot, level, cell);
       }
     }
+    stats.standIns = standIns;
+  };
+  /** How far each block lies from the point the camera looks at, seen or not, and the neighbourhood of the view:
+   * NEIGHBOURHOOD_SPAN times as far as its farthest block in view. The cache builds the coarsest level of the bare
+   * blocks there before the frame's finer levels, then of the rest of the town (BuildingBlockCache.work). */
+  const noteReach = (frame: LiveFrame): void => {
+    const [tx, ty] = frame.camera.target;
+    let far = 0;
+    for (const slot of cache.slots) {
+      const b = slot.block,
+        x = (b.minX + b.maxX) / 2 - tx,
+        y = (b.minY + b.maxY) / 2 - ty,
+        reach = (slot.reach = x * x + y * y);
+      if (slot.seen === tick && reach > far) far = reach;
+    }
+    cache.neighbourhood = Math.max(NEIGHBOURHOOD_MIN * NEIGHBOURHOOD_MIN, far * NEIGHBOURHOOD_SPAN * NEIGHBOURHOOD_SPAN);
   };
   /** Draws the program once into a 1 x 1 target, with nothing on it (three equal vertices). */
   const warm = (): void => {
@@ -750,6 +830,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       const drawnBefore = slot.chosenTick !== undefined && slot.chosenTick >= tick - 1 && slot.chosen![0] !== blockHidden(b);
       if (!keepFar && depthSetting < VIEW_DEPTH_MAX && depth > radius && (radius * focal * depthSetting) / depth < (drawnBefore ? 0.28 : 0.35)) continue;
       slot.depth = depth;
+      // Every block of a top view has the same depth: its meshes are made from the centre of the view outwards.
+      slot.priority = flat ? x * x + y * y : depth;
       slot.seen = tick;
       visibleZ[visibleCount] = z;
       visibleHalf[visibleCount] = (high - low) / 2;
@@ -878,8 +960,12 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         grouping = undefined;
         takeLook();
         if (traceStyle) performance.mark('v2work:building-blocks-ready', { detail: { blocks: cache.slots.length } });
-        if (!topView || !frame) return slice(started, true);
-        selectFrame(frame, true);
+        // The blocks of the new scene take the view's requests now, in a tilted view as in the top view. Left to the
+        // next frame, which nothing asked for, a tilt built the coarsest level of the whole town before any level of
+        // the view, and drew none of it meanwhile.
+        const keepFar = !!options.topView?.();
+        if (!frame || !(keepFar || volumesDrawn(frame.camera))) return slice(started, true);
+        selectFrame(frame, keepFar);
         options.invalidate();
         if (performance.now() >= deadline) return slice(started, true);
       }
@@ -887,18 +973,13 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       // A new look fills its table first (every mesh it paints is there); then the levels just built take their paint
       // before any frame draws them.
       const switching = !lookTable.current && colour(deadline);
+      if (frame && !switching) noteReach(frame);
+      // The coarsest level of every block is built ahead in the top view as well: a pan lands on buildings.
       const more =
         !switching &&
-        cache.work(
-          deadline,
-          tick,
-          paint,
-          seat!,
-          () => {
-            if (frame?.camera.tilted || topView) options.invalidate();
-          },
-          !topView,
-        );
+        cache.work(deadline, tick, paint, seat!, () => {
+          if (frame?.camera.tilted || topView) options.invalidate();
+        });
       const filling = switching || colour(deadline);
       trimDormant();
       if (showsCraftedHouses(appearance) && (houseSurfaces?.ready ?? 0) < houseSurfaceCount()) {
@@ -929,8 +1010,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         if (drawn) {
           const painted = !!program && warmed && !!lookTable.shown?.texture;
           selectFrame(frame, keepFar, painted);
-          // The replaced scene's picture stays until the new one draws a complete set.
-          if (held && painted && !grouping && !adopting && !missingDraw && lookTable.current) releaseHeld();
+          // The replaced scene's picture stays until the new one draws its blocks.
+          if (held && painted && !grouping && !adopting && lookTable.current && (!missingDraw || heldCovered())) releaseHeld();
           const h = program && warmed ? held : undefined,
             total = h ? h.total : drawTotal,
             pictured = h ? h.table : lookTable.shown;
@@ -1074,7 +1155,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
             }
           }
         }
-        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.())) missingDraw = true;
+        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.(), groveInk(look?.frame.palette, appearance?.edges, appearance?.diagnostic, frame.dpr))) missingDraw = true;
         const previousPresentation = presented;
         presented = !drawn || (!grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (lookTable.current && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount()))));
         if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });

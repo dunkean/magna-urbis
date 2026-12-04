@@ -19,6 +19,23 @@ float[13] occClasses(vec2 world) {
   return float[13](dot(w, vec4(equal(cls, ivec4(0)))), dot(w, vec4(equal(cls, ivec4(1)))), dot(w, vec4(equal(cls, ivec4(2)))), dot(w, vec4(equal(cls, ivec4(3)))), dot(w, vec4(equal(cls, ivec4(4)))), dot(w, vec4(equal(cls, ivec4(5)))), dot(w, vec4(equal(cls, ivec4(6)))), dot(w, vec4(equal(cls, ivec4(7)))), dot(w, vec4(equal(cls, ivec4(8)))), dot(w, vec4(equal(cls, ivec4(9)))), dot(w, vec4(equal(cls, ivec4(10)))), dot(w, vec4(equal(cls, ivec4(11)))), dot(w, vec4(equal(cls, ivec4(12)))));
 }
 
+// The kind of a holding where the class texels around it hold none: the field, orchard and garden shares of the 4 x 4
+// class texels around the point, field alone when none is cultivated. The holdings raster draws each holding to its polygon
+// limit, but the class grid is coarser and lanes overwrite every cell they cross, so a holding beside a lane reaches past
+// its last cultivated texel; gated on those texels, its limit followed their cells, a staircase along every lane.
+vec3 cultivatedAround(vec2 world) {
+  ivec4 q;
+  bilinearAt(world, uOccupationRect, textureSize(uOccupation, 0).x, q);
+  int last = textureSize(uOccupation, 0).x - 1;
+  vec3 kinds = vec3(0.0);
+  for (int k = 0; k < 16 + uLoopZero; k++) {
+    uint cls = texelFetch(uOccupation, clamp(q.xy + ivec2((k & 3) - 1, (k >> 2) - 1), 0, last), 0).b;
+    kinds += vec3(cls == 1u, cls == 4u, cls == 5u);
+  }
+  float total = kinds.x + kinds.y + kinds.z;
+  return total > 0.0 ? kinds / total : vec3(1.0, 0.0, 0.0);
+}
+
 float tendedShare(float c[13]) {
   return c[1] + c[4] + c[5] + c[7] + c[8] + c[9];
 }

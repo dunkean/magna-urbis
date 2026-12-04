@@ -159,10 +159,20 @@ export class ComposedView {
       () => this.relief(),
       () => this.volumeBuildings,
       () => this.caveSection(),
-      () => this.volumeBuildings && !document.hidden && this.motion.phase() === 'resting' && !this.tiltMoving() && !map.request?.has('visible-complete'),
+      // The volumes on screen wait for this composition: at rest it takes whole slices. It was left to the idle periods
+      // once the request had its first complete frame and in every tilted view of a style without top-view volumes,
+      // and the compositor's slices leave none: the town of a tilt was composed a few milliseconds every 300.
+      () => (this.volumeBuildings || this.tilted) && this.motion.phase() === 'resting' && !this.tiltMoving(),
+      () => this.backgroundWork(),
     );
   }
 
+  /** The page is hidden (another tab or window in front) on a computer: the preparation of the map goes on, off the
+   * animation frames a hidden page no longer gets. A handheld device stops instead (syncWork): hidden there is a dark
+   * screen or another app, and the work would only drain the battery. */
+  backgroundWork(): boolean {
+    return document.hidden && !handheldDevice();
+  }
   /** Inside a compositor frame or work slice: a frame request raised now comes from a live layer. */
   inCompositor(): boolean {
     return !!this.live?.busy();
@@ -226,6 +236,7 @@ export class ComposedView {
       mapSize: () => map.world?.mapSize ?? 0,
       restPending: () => this.motion.restOwed || this.rest === 'due' || !!this.awaited,
       visiblePending: () => !!map.request && !map.request.has('visible-complete'),
+      backgroundWork: () => !handheldDevice(),
       unavailable: cause => {
         refusal = cause;
       },
@@ -457,11 +468,13 @@ export class ComposedView {
     return { furniture: this.furnitureCanvas.style.visibility === 'visible', groundWoods: this.paintedGroundWoods };
   }
 
-  /** The next composite can replace the frozen picture once its visible town has been drawn. */
-  townPresented(view: View): boolean {
+  /** The next composite can replace the frozen picture once its visible town has been drawn. `volumesComplete` false
+   * no longer waits for the building volumes: they keep the replaced town's picture and take the new one block by
+   * block (render/world/buildingsLayer.ts). */
+  townPresented(view: View, volumesComplete = true): boolean {
     const tilted = isTilted(view),
       stats = liveStats();
-    if ((tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || !this.buildings?.presented())) return false;
+    if (volumesComplete && (tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || !this.buildings?.presented())) return false;
     if (!this.liveCity || !this.shows('city')) return true;
     return this.liveCity.presented(tilted) && (tilted ? !!stats.drape?.tiles && !stats.drape.pending : !!stats.layers.city?.ready);
   }

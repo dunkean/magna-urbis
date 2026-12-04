@@ -528,9 +528,11 @@ export class BuildingColorSlots {
 }
 /** The look table entries of slots `from` to `to` in `paint` (its appearance, season and town look), four floats each
  * at 4 x slot of `out`: the colour (a crafted face's under its snow tint), then the snow (fifteenths of a mantle the
- * shader lays) + 16 x the face code (faceCode: class and grain gain), which WORLD_BUILDING_VS reads. */
+ * shader lays) + 16 x the face code (faceCode: class and grain gain) + BARE_EDGES on a face left without edge ink,
+ * which WORLD_BUILDING_VS reads. */
 export function slotLooks(slots: BuildingColorSlots, from: number, to: number, paint: BuildingPaint, out: Float32Array, inset = false): void {
   let ink: BuildingInk | undefined;
+  const organicInk = !!cityPaletteLook(paint.look?.frame.palette).organicInk;
   for (let s = from; s < to; s++) {
     const slot = slots.list[s];
     if (!slot) continue;
@@ -561,9 +563,12 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
     out[at] = color[0];
     out[at + 1] = color[1];
     out[at + 2] = color[2];
-    out[at + 3] = (snow > 0 && !showSwatch ? snowExtra(snow) : 0) + 16 * faceCode(roofCode(paint, ink, slot.surface, look.cls), look.townRoof?.gain);
+    out[at + 3] = (snow > 0 && !showSwatch ? snowExtra(snow) : 0) + 16 * faceCode(roofCode(paint, ink, slot.surface, look.cls), look.townRoof?.gain) + (!organicInk && /^city3d:tree:/.test(slot.raw) ? BARE_EDGES : 0);
   }
 }
+/** Added to a look table entry whose face keeps no roof edge ink (WORLD_BUILDING_VS): the crowns and trunks of tree
+ * dwellings, outside the styles that outline living surfaces (CityPaletteLook.organicInk). */
+export const BARE_EDGES = 16384;
 
 const seatOut = new Float64Array(2);
 /** The vertex groups of `buildings` around `origin` (map metres), at one level of detail: `overview` (capped bodies),
@@ -776,7 +781,8 @@ export function buildingBatches(
     if (canInk) {
       const triangles: BuildingTriangle[] = [];
       eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house);
-      const masks = roofEdgeMasks(triangles, wall, !!slots && house);
+      // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
+      const masks = roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
       triangles.forEach((face, i) => paintTriangle(face, masks[i]));
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed);
     if (litWalls.length) lightWalls(litWalls, litOpenings, overview ? (h >>> 16) % 32 : undefined, !!craftedHouse, !!slots);

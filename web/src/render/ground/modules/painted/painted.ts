@@ -32,7 +32,7 @@ export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): Ground
 
 const TAU = 2 * Math.PI;
 
-let paintedTextures: Promise<readonly GroundTextureData[]> | undefined;
+const paintedTextures: Partial<Record<'painted' | 'inked', Promise<readonly GroundTextureData[]>>> = {};
 
 export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedCommon',
@@ -77,13 +77,14 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
   },
   // The atlas PNGs are fetched: the family stays not ready, its stand-ins showing, until they decode. One promise for every
   // context, so a recipe change after the first load costs no extra frame.
-  textures: () => {
-    if (!paintedTextures) {
-      paintedTextures = loadPaintedAtlas().then(atlas => [atlas, vegetationFloraTexture()] as const);
+  textures: ({ recipe }) => {
+    const art = recipe.painted.paint.crownAtlas ?? 'painted';
+    if (!paintedTextures[art]) {
+      paintedTextures[art] = loadPaintedAtlas(art).then(atlas => [atlas, vegetationFloraTexture()] as const);
       // A failed load must not stick: the next context retries.
-      paintedTextures.catch(() => (paintedTextures = undefined));
+      paintedTextures[art].catch(() => delete paintedTextures[art]);
     }
-    return paintedTextures;
+    return paintedTextures[art];
   },
 };
 

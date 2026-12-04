@@ -62,7 +62,7 @@ describe('render composition', () => {
       const c = presetComposition(id);
       expect(() => validateComposition(c), id).not.toThrow();
       expect(groundVariants(c.ground.look)).toContain(c.ground.variant);
-      expect(!!c.buildings.edges, id).toBe(id === 'atlas' || id === 'painted-map');
+      expect(!!c.buildings.edges, id).toBe(id === 'atlas' || id === 'painted-map' || id === 'painted-map-2');
     }
   });
   it.each(ROOF_MODES)('resolves the %s building detail from the browser in both views, low at Light quality', roof => {
@@ -166,10 +166,9 @@ describe('render composition', () => {
     expect(resolve(c).composition.recipe.effects.ambience).toBe('night');
   });
   it('lists the styles, a cadastre default variant and validated global effects', () => {
-    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'satellite', 'satellite-2', 'painted-map', 'parchment', 'parchment-ink', 'illustration']);
+    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'satellite', 'satellite-2', 'painted-map', 'painted-map-2', 'parchment', 'illustration']);
+    expect(resolve(presetComposition('painted-map-2')).stack.material).toMatchObject({ kind: 'paintedMap', paint: { crownAtlas: 'inked' } });
     expect(groundVariants('cadastre')[0]).toBe('cadastre');
-    expect(resolve(presetComposition('parchment')).stack.material).toMatchObject({ kind: 'paper', params: { paperMarks: { pastel: 0.5, shadow: 0 } } });
-    expect(resolve(presetComposition('parchment-ink')).stack.material).toMatchObject({ kind: 'paper', params: { paperMarks: { pastel: 0, shadow: 0.8 } } });
     expect(presetComposition('cadastre').ground.variant).toBe('cadastre');
     expect(presetComposition('atlas').effects).toMatchObject({ ambience: 'day', season: 0.5, relief: true });
     for (const bad of [

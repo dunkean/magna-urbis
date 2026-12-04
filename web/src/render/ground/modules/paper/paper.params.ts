@@ -2,13 +2,9 @@
  * Named parameters of the paper modules (params.ts). The sheet, ramp, hatch and symbol inks are the recipe's paper paint;
  * these are the colours and noises symbols.rs, scalloped.rs and paper.rs hard-coded, defaults equal to them.
  */
-import { defineParams, metres, rgb, salt, scalar } from '../../params';
+import { defineParams, metres, rgb, salt } from '../../params';
 
-/** Plain wood marks (symbols.rs WoodSymbols::mark, Mark::paint, forest.rs stand_mosaic). `pastel` and `shadow` are the
- * Parchment tree variants (the presets' groundParams), read alike by the 2D marks (paperMarks.glsl) and the 3D billboards
- * (paintedTreesShader.ts through paintedTrees3d.ts paperTreePalette), so a selection hands over from 2D to 3D without a
- * change of colour or shading: the crown fill lifted toward the sheet with a lighter ink, and the shaded half of each crown
- * toned and hatched in ink with its shadow cast south-east. Both 0 draw the plain marks. */
+/** Pigments and placement of the plain woodland marks. */
 export const PAPER_MARKS = defineParams('paperMarks', 'paper', {
   autumnGold: rgb(0.83, 0.64, 0.24),
   autumnRust: rgb(0.8, 0.48, 0.18),
@@ -18,8 +14,6 @@ export const PAPER_MARKS = defineParams('paperMarks', 'paper', {
   mosaicFineWavelength: metres(56),
   mosaicBroadWavelength: metres(210),
   salt: salt(0x51ed270b),
-  pastel: scalar(0, [0, 1]),
-  shadow: scalar(0, [0, 1]),
 });
 
 /** Scalloped wood marks (scalloped.rs Mark::paint_scalloped). */

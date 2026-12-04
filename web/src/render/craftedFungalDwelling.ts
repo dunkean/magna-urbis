@@ -1,5 +1,5 @@
 import type { ArchitectureVolume } from '../../../rust/bridge/urbanArchitecture';
-import { hash } from './city3d/massing';
+import { annexShell, fanPoint, fanShell, FAN_RIM, fungalForm, LOW_RING_POINTS, type FungalDetail, type FungalForm } from './fungalForm';
 import { buildHouseFront, type HouseFront } from './houseFrontKit';
 import type { BuildingVector } from './urbanBuildingGeometry';
 
@@ -57,20 +57,8 @@ function fungalWindows(g: HouseFront, ring: XY[], cx: number, cy: number, h: num
 
 /** Storage cells and attached living chambers grow a low, overlapping cuticle over their original footprint.
  * Each shell closes down over a raised, weathered rim; no spherical dome is left between these smaller shelters. */
-function annex(g: HouseFront, ring: XY[], cx: number, cy: number, h: number, rise: number, seed: number) {
-  const rot = ((seed % 797) * Math.PI * 2) / 797,
-    dx = Math.cos(rot),
-    dy = Math.sin(rot);
-  const radius = ring.reduce((sum, p) => sum + Math.hypot(p.x - cx, p.y - cy), 0) / ring.length;
-  const roofRise = Math.max(0.22, Math.min(rise * 0.6, radius * 0.47));
-  const row = (scale: number, drift: number, up: number) =>
-    ring.map((p): BuildingVector => {
-      const x = p.x - cx,
-        y = p.y - cy,
-        t = Math.atan2(y, x);
-      return [x * scale + dx * drift * radius, y * scale + dy * drift * radius, h + roofRise * (up + scale * (0.11 * Math.sin(t - rot) + 0.06 * Math.sin(3 * t + 0.8)))];
-    });
-  const bands = [row(0.97, 0, -0.16), row(1.055, 0, -0.12), row(1.075, 0, 0.09), row(0.82, -0.04, 0.29), row(0.79, -0.045, 0.23), row(0.64, -0.085, 0.47), row(0.27, -0.17, 0.66)];
+function annex(g: HouseFront, ring: XY[], form: FungalForm, detail: FungalDetail) {
+  const { rows, kept } = annexShell(form, ring, detail);
   const mats = ['city3d:cover:pores@99907b', paleLip, corkSkin, 'city3d:cover:cuticle@9e917b', 'city3d:cover:cuticle@807866', 'city3d:cover:cuticle@8e8772'];
   const clockwise =
     ring.reduce((tot, a, i) => {
@@ -78,34 +66,46 @@ function annex(g: HouseFront, ring: XY[], cx: number, cy: number, h: number, ris
       return tot + a.x * b.y - b.x * a.y;
     }, 0) < 0;
   const face = (pts: BuildingVector[], material: string) => g.face(clockwise ? pts.slice().reverse() : pts, material);
-  for (let j = 1; j < bands.length; j++)
+  for (let j = 1; j < rows.length; j++)
     for (let i = 0; i < ring.length; i++) {
       const k = (i + 1) % ring.length;
-      face([bands[j - 1][i], bands[j - 1][k], bands[j][k], bands[j][i]], mats[j - 1]);
+      face([rows[j - 1][i], rows[j - 1][k], rows[j][k], rows[j][i]], mats[kept[j - 1]]);
     }
-  face(bands[bands.length - 1], corkSkin);
+  face(rows[rows.length - 1], corkSkin);
+}
+
+/** At most `count` points of a ring, evenly picked: the lowest detail's outline of a side cell. */
+function sparseRing(ring: XY[], count: number): XY[] {
+  if (ring.length <= count) return ring;
+  return Array.from({ length: count }, (_, i) => ring[Math.floor((i * ring.length) / count)]);
+}
+/** A plain prism from the ground of the volume to its wall top, outward faces: the lowest detail's stalk or cell. */
+function plainBody(g: HouseFront, ring: XY[], cx: number, cy: number, h: number, material: string) {
+  const ccw = ring.reduce((tot, a, i) => tot + a.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * a.y, 0) > 0,
+    points = (ccw ? ring : [...ring].reverse()).map(p => [p.x - cx, p.y - cy] as const);
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay] = points[i],
+      [bx, by] = points[(i + 1) % points.length];
+    g.face([[ax, ay, 0], [bx, by, 0], [bx, by, h], [ax, ay, h]], material);
+  }
 }
 
 /** Layered fruiting bodies: sessile brackets carry a pale pore surface; oyster-like fans
- * have decurrent lamellae. Each lobe grows from inside the generated stem footprint. */
-export function fungalDwelling(volume: ArchitectureVolume) {
+ * have decurrent lamellae. Each lobe grows from inside the generated stem footprint.
+ * `detail`: Extra draws them whole; the standard detail takes fewer points round each fan and leaves out the lamellae and
+ * the glazed bays (the volume's own openings stay); the overview keeps the shells alone, on fewer rings; the lowest
+ * detail keeps a crown, a rim and an underside round each fan over a plain six-sided stalk, and stands for the whole
+ * volume (its walls are the stalk's faces, made walls: see fungalLowBuilding) (fungalForm.ts). */
+export function fungalDwelling(volume: ArchitectureVolume, detail: FungalDetail = 'extra') {
   const source = volume.roof_mesh,
     ring = volume.footprint[0]?.outer;
   if (!ring?.length) return source;
-  const seed = hash(volume.id) >>> 0,
-    turn = ((seed % 8191) * Math.PI * 2) / 8191;
-  const cx = ring.reduce((s, p) => s + p.x, 0) / ring.length,
-    cy = ring.reduce((s, p) => s + p.y, 0) / ring.length;
-  const r = ring.reduce((s, p) => s + Math.hypot(p.x - cx, p.y - cy), 0) / ring.length;
   const raw = volume.materials.cladding;
   // The main fruiting body has gills and secondary cap tints. A plain domed side cell has ordinary roof pans.
   const fruiting = source.faces.some(f => f.material.startsWith(raw + '@'));
   if (!fruiting && (!source.faces.some(f => f.material === raw) || ring.length < 5 || volume.footprint[0].holes.length)) return source;
-  const h = volume.wall_height_m,
-    rise = Math.max(volume.roof_height_m, r * 0.26);
-  const oyster = seed % 3 !== 0,
-    tiered = seed % 3 === 1,
-    phases = 3 + (seed % 3);
+  const form = fungalForm(volume.id, ring, volume.wall_height_m, volume.roof_height_m),
+    { cx, cy, r, h, rise, seed, oyster } = form;
   const palettes = oyster ? ['827666', '928272', '797a68', 'a39277'] : ['6a5946', '765f4b', '776f55', '715f52'];
   const base = palettes[(seed >>> 5) % palettes.length],
     cap = 'city3d:cover:cuticle@' + base;
@@ -114,36 +114,33 @@ export function fungalDwelling(volume: ArchitectureVolume) {
   const flesh = 'city3d:detail:lamella@a89982';
   const mesh = buildHouseFront({ x: cx, y: cy, z: volume.z_m, nx: 0, ny: 1 }, { width: r * 2, depth: r, height: h, floor: 0, wall: volume.materials.coating, cover: raw, seed }, g => {
     const stalk = volume.levels[0]?.footprint?.[0]?.outer;
-    if (stalk?.length) fungalWindows(g, stalk, cx, cy, h, seed);
+    if (detail === 'extra' && stalk?.length) fungalWindows(g, stalk, cx, cy, h, seed);
     if (!fruiting) {
-      annex(g, ring, cx, cy, h, rise, seed);
+      const outline = detail === 'low' ? sparseRing(ring, LOW_RING_POINTS) : ring;
+      if (detail === 'low') plainBody(g, outline, cx, cy, h, volume.materials.coating);
+      annex(g, outline, form, detail);
       return;
     }
-    const fan = (angle: number, size: number, level: number, main: boolean, idx: number) => {
-      const n = main ? 28 : 18,
-        lift = rise * (main ? 0.78 : 0.32),
-        shift = size * (main ? 0.24 : 0.72),
-        ex = Math.cos(angle),
-        ey = Math.sin(angle);
-      const pos = (a: number, rad: number, z: number): BuildingVector => {
-        const ct = Math.cos(a),
-          st = Math.sin(a),
-          edge = 1 + 0.065 * Math.sin(3 * a + turn) + 0.038 * Math.cos(5 * a - idx);
-        const x = rad * size * edge * ct + shift,
-          y = rad * size * edge * st * (main ? 0.75 : 0.63);
-        return [ex * x - ey * y, ey * x + ex * y, level + z + rad * size * (0.092 * ct + 0.055 * Math.sin(3 * a + turn)) + rad * rad * 0.045 * size * Math.sin(7 * a - idx)];
-      };
-      const points = (rad: number, z: number) => Array.from({ length: n }, (_, i) => pos((i * 2 * Math.PI) / n, rad, z));
-      const shell = [points(0.03, lift * 0.73), points(0.29, lift), points(0.64, lift * 0.65), points(0.91, lift * 0.22), points(1, 0), points(0.975, -0.075 * size), points(0.6, -0.1 * size), points(0.15, -0.18 * size)];
+    if (detail === 'low') {
+      const radius = stalk?.length ? stalk.reduce((sum, p) => sum + Math.hypot(p.x - cx, p.y - cy), 0) / stalk.length : r * 0.3;
+      plainBody(g, Array.from({ length: 6 }, (_, i) => ({ x: cx + radius * Math.cos((i * Math.PI) / 3), y: cy + radius * Math.sin((i * Math.PI) / 3) })), cx, cy, h, volume.materials.coating);
+    }
+    for (const fan of form.fans) {
+      const { rings: shell, kept } = fanShell(form, fan, detail),
+        n = shell[0].length,
+        size = fan.size;
       g.face(shell[0], cap);
       for (let band = 0; band < shell.length - 1; band++) {
-        const mat = band === 4 ? rim : band >= 5 ? under : band === 3 && !oyster ? 'city3d:cover:cuticle@a58c70' : cap;
+        // The pale lip is the band from the rim to the ring just under it; a coarser underside takes the under colour.
+        const k = kept[band],
+          mat = k === FAN_RIM && kept[band + 1] === FAN_RIM + 1 ? rim : k >= FAN_RIM ? under : k === 3 && !oyster ? 'city3d:cover:cuticle@a58c70' : cap;
         for (let i = 0; i < n; i++) {
           const j = (i + 1) % n;
           g.face([shell[band][i], shell[band + 1][i], shell[band + 1][j], shell[band][j]], mat);
         }
       }
-      if (oyster) {
+      if (oyster && detail === 'extra') {
+        const pos = (a: number, rad: number, z: number) => fanPoint(form, fan, a, rad, z);
         for (let i = 0; i < n; i++) {
           const a = (2 * Math.PI * (i + 0.38)) / n,
             b = a + 0.032;
@@ -153,16 +150,11 @@ export function fungalDwelling(volume: ArchitectureVolume) {
           g.face([inner, middle, edge, pos(b, 0.59, -0.096 * size)], flesh);
         }
       }
-    };
-    // Overlapping tiers share the same stem. Their high rims tilt in different directions.
-    for (let j = 0; j < (tiered ? 3 : 2); j++) {
-      const a = turn + ((j + 0.27) * 2 * Math.PI) / phases;
-      fan(a, r * (0.66 + ((seed >>> (j * 4)) & 3) * 0.046), h + rise * (-0.02 + j * 0.16), false, j);
     }
-    fan(turn, r * (oyster ? 0.86 : 0.92), h + rise * (tiered ? 0.55 : 0.4), true, 5);
+    if (detail === 'overview' || detail === 'low') return;
     // Four root-like pleats carry the off-centre shelves into the stalk. A gap stays clear at ground level.
     for (let k = 0; k < 4; k++) {
-      const a = turn + (k * Math.PI) / 2,
+      const a = form.turn + (k * Math.PI) / 2,
         s = Math.sin(a),
         c = Math.cos(a),
         width = r * 0.075;
@@ -171,7 +163,11 @@ export function fungalDwelling(volume: ArchitectureVolume) {
       g.face([pt(r * 0.36, 0, h * 0.42), pt(r * 0.3, width, h * 0.37), pt(r * 0.31, width, h + 0.14 * rise), pt(r * 0.56, 0, h + 0.1 * rise)], under);
     }
   });
-  // Retain windows, doors and structural fittings; discard the previous spotted cap, gills and collar together.
+  // The overview draws the bodies alone over the stalk; the lowest detail its whole volume, its plain stalk or cell walls
+  // made walls (an authored exterior draws a gable as a wall). The other details retain windows, doors and structural
+  // fittings, and discard the previous spotted cap, gills and collar together.
+  if (detail === 'overview') return mesh;
+  if (detail === 'low') return { ...mesh, faces: mesh.faces.map(f => (f.material === volume.materials.coating ? { ...f, kind: 'gable' as const } : f)) };
   const keep = source.faces.filter(f => (fruiting ? !f.material.startsWith(raw + '@') : f.material !== raw));
   if (!keep.length) return mesh;
   const offset = mesh.vertices.length;

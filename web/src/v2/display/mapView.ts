@@ -27,7 +27,17 @@ interface FrozenPicture {
   // Keep checking the replacement after a reversal: the hidden compositor may have drawn the intervening look.
   groundChanged: boolean;
   treesChanged: boolean;
+  /** When the first frame after the passes found the replacement town incomplete. */
+  townWaited?: number;
 }
+
+/** How long the frozen picture waits for the complete building volumes of the replacement town. A large town at the
+ * crafted detail meshes for much longer: past this the view shows the volumes as they are, the replaced ones first,
+ * then each block as it is built, and the districts appear without a camera move. */
+const TOWN_VOLUMES_HOLD_MS = 2500;
+/** The frame of a hidden page on a computer (frameRequested). Browsers hold the timers of a hidden page to about one
+ * a second: the frame only hands the compositor what arrived, its preparation runs in its own tasks. */
+const HIDDEN_FRAME_MS = 200;
 
 export class MapView implements AppearanceListener, ViewStatus {
   /** The page element of the map: the canvases of the view in charge, the frozen picture and the capture frame. */
@@ -47,6 +57,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   private presentedDepth = 0;
   private readonly captureCanvas = document.createElement('canvas');
   private readonly unlisten: () => void;
+  private hiddenFrame?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly map: MapState,
@@ -68,6 +79,19 @@ export class MapView implements AppearanceListener, ViewStatus {
       this.map.repaint();
     }
   };
+
+  /** The map asked for a frame (MapState's notify). A hidden page gets no animation frame, so on a computer the last
+   * camera is drawn again from a timer: what arrived since (a generated town, a composed scene, a baked tile) reaches
+   * the compositor and its layers select their work, as they would in front. Nothing is armed while the page shows,
+   * on a handheld device, or before a first frame. */
+  frameRequested(): void {
+    if (this.hiddenFrame !== undefined || !this.composed.backgroundWork() || !this.motion.frame) return;
+    this.hiddenFrame = setTimeout(() => {
+      this.hiddenFrame = undefined;
+      const frame = this.motion.frame;
+      if (frame && !this.map.disposed && this.composed.backgroundWork()) this.draw(frame.view, frame.w, frame.h, frame.dpr);
+    }, HIDDEN_FRAME_MS);
+  }
 
   draw(view: View, w: number, h: number, dpr: number): void {
     if (handheldDevice() && document.hidden) return;
@@ -96,7 +120,12 @@ export class MapView implements AppearanceListener, ViewStatus {
         frozenAtCamera.groundChanged ||= frozenAtCamera.vegetation !== this.parts.ground.vegetationRevision;
         frozenAtCamera.treesChanged ||= frozenAtCamera.trees3d !== undefined && frozenAtCamera.trees3d !== map.resolved?.city.trees3d;
       }
-      if (frozenAtCamera && !this.composed.townPresented(view)) {
+      if (frozenAtCamera && frozenAtCamera.townWaited === undefined) {
+        frozenAtCamera.townWaited = now;
+        // The frame that ends the wait, should no layer ask for one by then.
+        setTimeout(() => this.frozen === frozenAtCamera && map.compose(), TOWN_VOLUMES_HOLD_MS);
+      }
+      if (frozenAtCamera && !this.composed.townPresented(view, now - frozenAtCamera.townWaited! < TOWN_VOLUMES_HOLD_MS)) {
         map.stats.live = 'holding: replacement town';
         return;
       }
@@ -305,6 +334,8 @@ export class MapView implements AppearanceListener, ViewStatus {
 
   dispose(): void {
     this.unlisten();
+    clearTimeout(this.hiddenFrame);
+    this.hiddenFrame = undefined;
     this.motion.restDone();
     this.releaseCapture();
     this.releaseFrozen();

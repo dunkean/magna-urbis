@@ -13,7 +13,7 @@ import type { DrapeSource, DrapeTile, DrapeTiles } from '../src/render/world/con
 import { DrapedGround } from '../src/render/world/drapedGround';
 import { DrapeAtlas } from '../src/render/world/drapeAtlas';
 import { TilePyramid } from '../src/render/world/tilePyramid';
-import { drapeFootprintDepth, drapeLevels, drapeTier } from '../src/render/world/footprint';
+import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier } from '../src/render/world/footprint';
 import { WorldGroveLayer } from '../src/render/world/groveLayer';
 import { TerrainHeights } from '../src/render/world/heights';
 import { DRAPE_COARSE_TIERS, MapDrape, drapeLayers } from '../src/render/world/mapDrape';
@@ -43,7 +43,7 @@ function requests(view: View, cssW: number, cssH: number, dpr: number, quality: 
     },
     list = new PatchList();
   selectPatches(list, camera, query);
-  const tiles = Array.from({ length: list.count }, (_, i) => ({ tier: list.tier[i], x: list.ix[i], y: list.iy[i], wanted: drapeTier(camera.focal, drapeFootprintDepth(list.depth[i], lodEyeHeight(camera)), MAP, TILE, list.tier[i], finest), priority: list.centreOffset[i] }));
+  const tiles = Array.from({ length: list.count }, (_, i) => ({ tier: list.tier[i], x: list.ix[i], y: list.iy[i], wanted: drapeTier(camera.focal, drapeFootprintDepth(list.depth[i], lodEyeHeight(camera)), MAP, TILE, list.tier[i], finest), priority: drapePriority(list.depth[i], camera.distance, list.centreOffset[i]) }));
   return { frame: { camera, width, height, dpr, quality, moving: false, view } as unknown as LiveFrame, tiles };
 }
 function tilesWanted(view: View, cssW: number, cssH: number, dpr: number, quality: 'full' | 'light'): number {
@@ -59,6 +59,10 @@ function most(cssW: number, cssH: number, dpr: number, quality: 'full' | 'light'
 const room = (quality: 'full' | 'light'): number => drapeLayers(quality) - 1 - (4 ** DRAPE_COARSE_TIERS - 1) / 3;
 
 describe('budget of the map drape', () => {
+  it('refines the visible foreground first and favours the centre at equal depth', () => {
+    expect(drapePriority(100, 400, 1.4)).toBeLessThan(drapePriority(200, 400, 0));
+    expect(drapePriority(200, 400, 0)).toBeLessThan(drapePriority(200, 400, 0.8));
+  });
   it('resolves foreground water above the height-grid tier and spends fewer texels at the horizon', () => {
     expect(drapeLevels(1000, 100, MAP, TILE, 16)).toBeGreaterThan(patchLevels(256));
     expect(drapeFootprintDepth(100, 100)).toBe(100);
@@ -278,13 +282,14 @@ describe('resident map drape', () => {
     drape.work(100, frame, [source]);
     settleDrape(drape, west);
     settleDrape(drape, east);
-    expect(drape.stats.baked).toBe(17);
+    // The 5 coarse tiles, 12 wanted tiles and the 4 tier-2 covers of their rows (TilePyramid.next).
+    expect(drape.stats.baked).toBe(21);
     for (const scene of [west, east]) {
       drawDrape(drape, scene);
       drape.work(100, { ...frame, moving: true }, [source]);
       settleDrape(drape, scene);
     }
-    expect(drape.stats.baked).toBe(17);
+    expect(drape.stats.baked).toBe(21);
     expect(drape.stats.repainted).toBe(0);
     drape.dispose();
   });
@@ -301,6 +306,23 @@ describe('resident map drape', () => {
     expect(drape.stats.pending).toBe(0);
     expect(drape.stats.full).toBe(0);
     expect(state.copyTexSubImage3D).not.toHaveBeenCalled();
+    drape.dispose();
+  });
+
+  it('grows to the tiles a steep tilt needs even when the other owners left no optional room', () => {
+    const { gl } = drapeGl();
+    const ledger = gpuContext(gl).ledger;
+    ledger.limit = 96 * MiB;
+    const filler = ledger.charge({ owner: 'test:others', priority: 'required', bytes: 90 * MiB })!;
+    const { frame } = requests({ ...center, scale: 8, pitch: 1.2 }, 2794, 1296, 1, 'full');
+    const scene = { frame, tiles: Array.from({ length: 64 }, (_, i) => ({ tier: 8, x: 100 + (i % 8), y: 92 + Math.floor(i / 8), wanted: 8, priority: i })) };
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate() {} });
+    drape.work(100, frame, [source]);
+    settleDrape(drape, scene);
+    // Every square shows its own tile: none is left on a cover or the coarse tiers at the edge of the view.
+    expect(drawDrape(drape, scene)).toEqual(scene.tiles.map(() => 1));
+    expect(drape.stats.capacity).toBeGreaterThanOrEqual(64 + 5);
+    filler.release();
     drape.dispose();
   });
 

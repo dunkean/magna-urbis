@@ -11,7 +11,7 @@ import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialG
 import { clampView, MAX_SCALE, viewRect, type Rect4, type View } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
-import { findTile, selectTile, TileRequests, TileTable, tileKey } from '../world/tilePyramid';
+import { COVER_TIERS, findTile, selectTile, TileRequests, TileTable, tileKey } from '../world/tilePyramid';
 import { paintedCrownFootprint } from '../ground/families/painted-map';
 import { STAND_FOOTPRINT_LIMIT } from '../ground/modules/landCover';
 import { PAPER_MARK_FOOTPRINT } from '../ground/modules/paper/paper';
@@ -47,9 +47,6 @@ const DEFAULT_FRAME_MS = 1000 / 60;
 const MAX_ITEMS = 2048;
 /** Floats per item and per instance: destination rectangle (world metres), source rectangle (uv), layer, alpha. */
 const FLOATS = 10;
-/** Where a view tile's nearest drawable ancestor is more than this many tiers coarser, the ancestor this many tiers up
- * is baked first: one tile of it covers 16 view tiles for the price of one. */
-const COVER_TIERS = 2;
 /** A view tile not baked yet shows the resident tiles up to this many tiers finer (after a zoom out of up to two steps,
  * 4 x 4 of them) before any coarser ancestor. */
 const FINER_STAND_IN_TIERS = 2;
@@ -864,7 +861,8 @@ export function createLiveGroundLayer(
           continue;
         }
         const stale = tile.generation !== generation;
-        const rank = stale ? 0 : heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
+        // `heldTier` is the top view's: a tilt's foreground tiles are finer than it, and were evicted first by its rule.
+        const rank = stale ? 0 : !drewTilted && heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
         if (rank < victimRank || (rank === victimRank && (tile.used < victim!.used || (tile.used === victim!.used && tile.tier > victim!.tier)))) {
           victim = tile;
           victimCache = cache;
@@ -1052,12 +1050,35 @@ export function createLiveGroundLayer(
     return true;
   }
 
+  /** `scanCover` for a tilted frame: the ancestor COVER_TIERS up of the highest priority visible tile that needs a
+   * bake and shows nothing finer than that ancestor would. Without it, a tilt with no view tiles
+   * resident (after a direct paper look, which bakes none, or a new revision) drew the root under every square until
+   * the square's own tile was baked: the foreground, last in that order and largest on screen, stayed a blur. */
+  function tiltCover(): boolean {
+    let best = -1;
+    for (let i = 0; i < wanted.count; i++) {
+      const tier = wanted.tier[i],
+        cover = tier - COVER_TIERS,
+        ix = wanted.x[i],
+        iy = wanted.y[i];
+      if (cover < 1 || !wanted.precedes(i, best) || !needs(tier, ix, iy, wanted.variant[i] ? bare : tiles) || !needs(cover, ix >> COVER_TIERS, iy >> COVER_TIERS) || standInTier(tier, ix, iy) >= cover) continue;
+      best = i;
+    }
+    if (best < 0) return false;
+    foundTier = wanted.tier[best] - COVER_TIERS;
+    foundX = wanted.x[best] >> COVER_TIERS;
+    foundY = wanted.y[best] >> COVER_TIERS;
+    foundBare = false;
+    return true;
+  }
+
   /** A resting view sharpens its visible footprint first. During a zoom-out, the upcoming coarser tier can serve
    * many later ticks, so it gets time before the fine tier that is about to leave. */
   function nextRequest(frame: LiveFrame | undefined, speculate: boolean): TileRequest | undefined {
     if (!frame) return;
     if (frame.camera.tilted) {
-      // What the squares of the tilted frame asked for, from the centre of the view outwards (PatchList.centreOffset).
+      if (frame.exportBackground === undefined && tiltCover()) return 'visible';
+      // The visible squares of the tilted frame, foreground first with the centre breaking depth ties.
       let nearest = -1;
       for (let i = 0; i < wanted.count; i++) if (wanted.precedes(i, nearest) && needs(wanted.tier[i], wanted.x[i], wanted.y[i], wanted.variant[i] ? bare : tiles)) nearest = i;
       if (nearest >= 0) {

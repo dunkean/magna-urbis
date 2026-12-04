@@ -13,7 +13,7 @@ import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import type { DrapedGroundStats, DrapeTile, DrapeTiles } from './contract';
-import { drapeFootprintDepth, drapeLevels, drapeTier, SquareRanges, squareOnScreen } from './footprint';
+import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
 import type { TerrainHeights } from './heights';
@@ -199,11 +199,12 @@ export class DrapedGround {
         relief = ((range[1] - range[0]) * camera.rise) / span;
       }
       const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
+      const priority = drapePriority(nearest, camera.distance, list.centreOffset[i]);
       const old = previous.get(key) ?? (tier > 0 ? (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1) : -1);
       const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
       current.set(key, shown);
-      if (!tiles.resolve(tier, ix, iy, shown, list.centreOffset[i], tile) || tile.page >= MAX_PAGES) continue;
+      if (!tiles.resolve(tier, ix, iy, shown, priority, tile) || tile.page >= MAX_PAGES) continue;
       // The part of the wanted tile under the square: another span means another tier stands in.
       const span = 2 ** (shown - tier),
         o = count * SQUARE_FLOATS;
@@ -216,7 +217,7 @@ export class DrapedGround {
       found[o + 4] = tile.u0;
       found[o + 5] = tile.v0;
       found[o + 6] = tile.span;
-      if (drape?.resolve(tier, ix, iy, shown, list.centreOffset[i], drapeTile)) {
+      if (drape?.resolve(tier, ix, iy, shown, priority, drapeTile)) {
         found[o + 7] = drapeTile.u0;
         found[o + 8] = drapeTile.v0;
         found[o + 9] = drapeTile.span;

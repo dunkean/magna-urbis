@@ -88,6 +88,31 @@ describe('tile pyramid of the map drape', () => {
     expect(bakeAll(pyramid, 0)).toEqual(['2/1/1']);
   });
 
+  it('covers a tilt fresh from the top view two tiers up first, never with the layer of a tile kept for another view', () => {
+    const pyramid = new TilePyramid(2);
+    pyramid.reset(8);
+    const out = tile();
+    bakeAll(pyramid, 1);
+    // A tile of another view, kept, not shown now.
+    pyramid.baked(4, 0, 0, pyramid.spare(4, 0, 0));
+    pyramid.begin();
+    // Two foreground blocks of tier 5 with only the coarse tiers over them; the first block first.
+    for (const [x0, priority] of [
+      [16, 1],
+      [24, 2],
+    ])
+      for (let x = x0; x < x0 + 2; x++) for (let y = x0; y < x0 + 2; y++) pyramid.resolve(5, x, y, 5, priority, out);
+    expect(pyramid.next(8)).toBe(true);
+    expect([pyramid.tier, pyramid.ix, pyramid.iy]).toEqual([3, 4, 4]);
+    pyramid.baked(3, 4, 4, pyramid.spare(3, 4, 4));
+    // The table is full: the second block's cover would take the kept tile's layer, so the first wanted tile goes first.
+    expect(pyramid.next(8)).toBe(true);
+    expect([pyramid.tier, pyramid.ix, pyramid.iy]).toEqual([5, 16, 16]);
+    pyramid.begin();
+    expect(pyramid.resolve(5, 17, 17, 5, 1, out)).toBe(true);
+    expect(out.span).toBe(1 / 4);
+  });
+
   it('tells the crown-free request of an address from the crowned one', () => {
     const requests = new TileRequests();
     requests.add(4, 3, 2, 1, 1);
@@ -232,24 +257,25 @@ describe('tile pyramid of the map drape', () => {
     const pyramid = new TilePyramid(1);
     pyramid.reset(4);
     const out = tile();
-    // Frame 1 shows (3, 0, 0), frame 2 shows (3, 1, 0): the table is full with tier 0.
+    // Tier 2, one above the coarse tier: no cover (COVER_TIERS) takes a layer. Frame 1 shows (2, 0, 0), frame 2 shows
+    // (2, 1, 0): the table is full with tier 0.
     pyramid.begin();
-    pyramid.resolve(3, 0, 0, 3, 1, out);
+    pyramid.resolve(2, 0, 0, 2, 1, out);
     bakeAll(pyramid, 8);
     pyramid.begin();
-    pyramid.resolve(3, 1, 0, 3, 1, out);
+    pyramid.resolve(2, 1, 0, 2, 1, out);
     bakeAll(pyramid, 8);
     expect(pyramid.size).toBe(3);
-    // Frame 3 shows (3, 1, 0) and wants two more: one takes the layer of (3, 0, 0), the other finds none.
+    // Frame 3 shows (2, 1, 0) and wants two more: one takes the layer of (2, 0, 0), the other finds none.
     pyramid.begin();
-    pyramid.resolve(3, 1, 0, 3, 1, out);
-    pyramid.resolve(3, 2, 0, 3, 2, out);
-    pyramid.resolve(3, 3, 0, 3, 3, out);
-    expect(bakeAll(pyramid, 8)).toEqual(['3/2/0']);
-    expect(pyramid.needs(3, 0, 0)).toBe(true);
-    expect(pyramid.needs(3, 1, 0)).toBe(false);
+    pyramid.resolve(2, 1, 0, 2, 1, out);
+    pyramid.resolve(2, 2, 0, 2, 2, out);
+    pyramid.resolve(2, 3, 0, 2, 3, out);
+    expect(bakeAll(pyramid, 8)).toEqual(['2/2/0']);
+    expect(pyramid.needs(2, 0, 0)).toBe(true);
+    expect(pyramid.needs(2, 1, 0)).toBe(false);
     expect(pyramid.needs(0, 0, 0)).toBe(false);
-    expect(pyramid.spare(3, 3, 0)).toBe(-1);
+    expect(pyramid.spare(2, 3, 0)).toBe(-1);
   });
 
   it('shows a square whose wanted tier is missing by the nearest baked tier, finer first, and asks for the wanted one', () => {

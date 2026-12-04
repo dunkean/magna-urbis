@@ -13,7 +13,7 @@
  *
  * The tiling is the ground's (512 pixel tiles, tier k = 2^k x 2^k tiles), so the terrain picks one tier per square for
  * both. Ground and drape pages are batched together. The atlas starts with coarse coverage,
- * and grows as visible tiles need room. Idle overhead work prepares and retains only coarse coverage; the atlas
+ * and grows as visible tiles need room: up to the tilted view's own need as required storage, past it as optional cache. Idle overhead work prepares and retains only coarse coverage; the atlas
  * can keep previously visited detail until the shared budget needs its memory.
  * A tilted view of 1600 x 1000 CSS pixels
  * over a 40 km map draws up to 59 distinct tiles at one device pixel per CSS pixel and 102 at two (41 and 75 at 55 degrees;
@@ -22,7 +22,8 @@
  * the nearest tiles take priority and far squares use their ancestors (`stats.full`).
  *
  * Baking: `work` bakes what the squares of the last tilted frame asked for (tilePyramid.ts: tier 0 first, then the
- * square nearest the centre of the view first), and only while the view rests. A tile is baked by each source in turn painting its retained picture
+ * covers two tiers up of the tiles with nothing nearer, then the closest visible squares), one
+ * step per slice while the view moves. A tile is baked by each source in turn painting its retained picture
  * of the tile's square with its own GPU renderer in this context, into a layer no tile is shown from; a source whose
  * picture is long to make paints it in steps, and the bake then spans several slices (`baking`). A change to a source's
  * paint inputs queues new tiles while those already on screen keep showing. Least recently shown tiles are evicted; tiers 0
@@ -468,20 +469,39 @@ export class MapDrape {
     // At high DPR a single visible footprint can exceed the historical tile cache. Count distinct requests only under pressure.
     const demand = tilted && pyramid.hasMissingRequests && layers >= cacheLimit && pyramid.size >= layers - 1 ? pyramid.requestedCapacity(finest, cacheLimit) : 0;
     const limit = Math.max(cacheLimit, Math.ceil(demand / 16) * 16);
-    const ledger = gpuContext(gl).ledger;
-    const growTo = stats.full && !frame.moving && now >= this.retryLayersAt && layers < limit && !this.baking ? Math.min(limit, layers + gpuContext(gl).limits().maxArrayLayers, Math.max(layers + 32, pyramid.requestedCapacity(finest))) : 0;
+    const ledger = gpuContext(gl).ledger,
+      maxLayers = gpuContext(gl).limits().maxArrayLayers;
+    // The view's own need: what the last tilted frame shows and wants, with the covers of its tiles, the coarse tiers and
+    // the layer of a bake, charged as required like the ground's view pages (groundLayer.ts viewPages). Grown as optional
+    // storage, the atlas waited for room the other owners of the context did not give back: it stayed at a few dozen
+    // layers, filled from the centre of the view outwards, and the foreground at the edges of a steep 1440p tilt kept the
+    // coarse tiers, its town plan missing in tile-shaped holes.
+    const viewNeed = tilted ? Math.min(2 * drapeLayers(frame.quality), Math.ceil(pyramid.requestedCapacity(finest) / 16) * 16) : 0;
+    const growTo =
+      frame.moving || now < this.retryLayersAt || this.baking
+        ? 0
+        : layers < viewNeed && pyramid.hasMissingRequests
+          ? Math.min(viewNeed, layers + maxLayers)
+          : stats.full && layers < limit
+            ? Math.min(limit, layers + maxLayers, Math.max(layers + 32, pyramid.requestedCapacity(finest)))
+            : 0;
     if (tilted && ((growTo - layers) * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
-    const target = excess ? Math.max(COARSE_LAYERS, pyramid.presentedCapacity(), layers - excess) : layers;
+    const target = excess ? Math.max(COARSE_LAYERS, viewNeed, pyramid.presentedCapacity(), layers - excess) : layers;
     if (layers > target && now >= this.retryLayersAt) {
       this.abandon();
       if (atlas.resize(target, s.layer, pyramid)) {
+        stats.capacity = atlas.layers - 1;
+        stats.bytes = atlas.bytes;
         if (tilted) this.options.invalidate();
+        // Present the copied picture before spending another slice replacing any of its tiles.
+        return true;
       } else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     } else if (growTo) {
-      const desired = Math.min(growTo, layers + Math.floor(ledger.available() / TILE_BYTES));
+      const required = growTo <= viewNeed,
+        desired = required ? growTo : Math.min(growTo, layers + Math.floor(ledger.available() / TILE_BYTES));
       const smaller = Math.floor((desired + layers) / 2);
-      if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
+      if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid, required) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid, required)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     }
     stats.capacity = atlas.layers - 1;
     stats.bytes = atlas.bytes;

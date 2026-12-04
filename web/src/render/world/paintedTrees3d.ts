@@ -18,6 +18,7 @@ import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
 import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
 import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationMix, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
+import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
 import type { TreeInputs } from '../terrain3dTrees';
 import { ORCHARD_SPACING, orchardTree, type OrchardTree } from '../orchardRows';
@@ -77,16 +78,16 @@ export interface PaintedTreePalette {
   ink: Float32Array;
   /** Leaf (the deciduous foliage), larch share, autumn and spring weights (parchment). */
   season: Float32Array;
+  /** Leaf cover, autumn and spring of the inked town stamps. */
+  townSeason: Float32Array;
   /** Parchment autumn hues (gold, rust, red) and spring green. */
   fall: Float32Array;
   spring: Float32Array;
   /** Crown snow by ground height over [0, SNOW_TOP] m, and its colour. */
   snow: Float32Array;
   snowColor: Float32Array;
-  /** Parchment variants (paper.params.ts paperMarks): the sheet colour and the pastel share, then the drawn shadow share. Zero on
-   * the Painted map. */
+  /** Parchment's sheet colour, used to wash the foliage pigments. */
   sheet: Float32Array;
-  sheetShadow: number;
 }
 /** Ground height (m) the crown snow table spans; higher trees take its last entry. */
 export const SNOW_TOP = 4500;
@@ -106,41 +107,38 @@ export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe
     const lightness = luma(own) / Math.max(luma(mean), 0.02);
     return own.map((c, i) => lightness * (1 + (c / Math.max(mean[i] * lightness, 0.02) - 1) * 0.3));
   });
+  const town = paint.crownAtlas === 'inked' ? treeSeason(0) : undefined;
   return {
     tints: Float32Array.from(tints),
     wood: Float32Array.from(paint.wood),
     ink: Float32Array.from(paint.crownInk, v => v * 0.5),
     season: Float32Array.of(year.broadleaf, year.larch, 0, 0),
+    townSeason: Float32Array.of(town?.leaf ?? 0, town?.autumn ?? 0, town?.spring ?? 0),
     fall: new Float32Array(9),
     spring: new Float32Array(3),
     snow: snowTable(z => 0.75 * snowAt(z) * year.crownSnow),
     snowColor: Float32Array.from(PAINT_SNOW),
-    sheet: new Float32Array(4),
-    sheetShadow: 0,
+    sheet: new Float32Array(3),
   };
 }
 
-/** Parchment crowns (paperMarks.glsl paperMark, paperMarkPaint): the symbols' fill, toned towards the ink by each mark's tone, the
- * ink for the engraving, and the sheet's season (paper.ts paperWoods uPaperSeason). `sheet`: the prepared paper recipe's sheet
- * colour and parameter overrides (the mark colours, and the pastel and drawn-shadow variants the 2D marks read too); without
- * it the default colours and plain marks, which a selected variant would then show in 2D only. */
-export function paperTreePalette(fill: readonly number[], ink: readonly number[], symbols: { leaf: number; autumn: number; snow: number; spring: number }, sheet?: { color: readonly number[]; params?: GroundParamOverrides | null }): PaintedTreePalette {
+/** The symbols' leaf and ink pigments, seasonal colours and paper wash, shared with the overhead crown marks. */
+export function paperTreePalette(fill: readonly number[], ink: readonly number[], symbols: { leaf: number; autumn: number; snow: number; spring: number }, sheet: { color: readonly number[]; params?: GroundParamOverrides | null }): PaintedTreePalette {
   const toward = (t: number) => fill.map((c, i) => c + (ink[i] - c) * t);
-  const marks = PAPER_MARKS.uniforms(sheet?.params),
-    rgb = (member: string) => marks[uniformName(PAPER_MARKS.group, member)] as readonly number[],
-    share = (member: string) => (sheet ? (marks[uniformName(PAPER_MARKS.group, member)] as number) : 0);
+  const marks = PAPER_MARKS.uniforms(sheet.params),
+    rgb = (member: string) => marks[uniformName(PAPER_MARKS.group, member)] as readonly number[];
   return {
     tints: Float32Array.from([...fill, ...ink, 0, 0, 0, 0, 0, 0]),
     wood: Float32Array.from(toward(0.55)),
     ink: Float32Array.from(ink),
     season: Float32Array.of(symbols.leaf, 0, symbols.autumn, symbols.spring),
+    townSeason: new Float32Array(3),
     fall: Float32Array.from([...rgb('autumnGold'), ...rgb('autumnRust'), ...rgb('autumnRed')]),
     spring: Float32Array.from(rgb('spring')),
     // paperMarkPaint: snow * 0.65.
     snow: snowTable(() => 0.65 * symbols.snow),
     snowColor: Float32Array.from(rgb('snow')),
-    sheet: Float32Array.of(sheet?.color[0] ?? 0, sheet?.color[1] ?? 0, sheet?.color[2] ?? 0, share('pastel')),
-    sheetShadow: share('shadow'),
+    sheet: Float32Array.from(sheet.color),
   };
 }
 
@@ -151,6 +149,8 @@ export interface PaintedTreeSource {
   palette: PaintedTreePalette;
   /** The brush atlas: the Painted map's (paintedAtlas.ts) or the parchment's (paperBrushes.ts). */
   atlas: TreeAtlas;
+  biome?: string;
+  townValue?: number;
   seed: number;
   climate: { temperature: number; rainfall: number };
   /** The map's climate zone (the painted terrain's), which picks the brushes (vegetationMix.ts). */
@@ -164,7 +164,7 @@ export interface PaintedTreeSource {
   /** The parchment's mark rules (paper.ts paperWoods: uPaperDensity, uPaperTrees). */
   paper?: { density: number; conifer: number; palm: number; larch: number; zone: ClimateZone };
 }
-export type TreeAtlas = 'painted' | 'paper';
+export type TreeAtlas = 'painted' | 'inked' | 'paper';
 /** A grass tuft of the flat sheet: its point (m), its symbol size (m) and its variant (0..1). */
 export interface GrassTuft {
   x: number;
@@ -217,6 +217,8 @@ const TUFT_HEIGHT = 0.22;
  * that sheds its leaves, bits 3-10 its leaf-fall draw (bare when draw / 256 >= the season's foliage), bits 11-18 the needle
  * share (Painted map, x 255) or the tone byte (parchment), bits 19-20 the parchment autumn hue (gold, rust, red). */
 const packTree = (pigment: number, sheds: boolean, draw: number, high: number, hue: number): number => pigment | (sheds ? 4 : 0) | (draw << 3) | (high << 11) | (hue << 19);
+/** Look up foliage and tint the tree as its inked town stamp does. */
+const INKED_TOWN_TREE = 1 << 21;
 /** Instance float 6: the bare brush (integer part) and the brush turn as a share of a full turn. */
 const packTurn = (bare: number, turn: number): number => bare + ((((turn / (2 * Math.PI)) % 1) + 1) % 1);
 /** The parchment marks' lattice (paperWoods.glsl PAPER_SPACING) and salt (paper.params.ts paperMarks.salt). */
@@ -320,7 +322,7 @@ export class PaintedTreePlacement {
   readonly atlas: TreeAtlas;
 
   constructor(private readonly source: PaintedTreeSource) {
-    this.key = JSON.stringify([source.spacing, source.seed, source.climate, source.zone, source.forest, source.atlas, source.paper, source.tufts?.key, source.engravedTrees?.key]);
+    this.key = JSON.stringify([source.spacing, source.seed, source.climate, source.zone, source.forest, source.atlas, source.biome, source.townValue, source.paper, source.tufts?.key, source.engravedTrees?.key]);
     this.palette = source.palette;
     this.atlas = source.atlas;
     this.zone = vegetationZone(source.zone, source.climate.temperature, source.climate.rainfall);
@@ -455,6 +457,11 @@ export class PaintedTreePlacement {
     for (const tree of yards.in(Math.floor(minX / side), Math.floor(minY / side))) {
       const ground = inputs.height(tree.x, tree.y);
       if (ground === undefined || !Number.isFinite(ground)) continue;
+      if (this.atlas === 'inked') {
+        const pick = inkedTownSpecimen(tree, this.source.biome, this.source.townValue ?? 1);
+        out.push(tree.x, tree.y, ground, tree.r, tree.r / VEGETATION_BRUSH_SCALE, (pick.index + 1) * (pick.mirror ? -1 : 1), packTurn(pick.bare, pick.turn), (pick.draw / 256) * 2 * Math.PI, ...pick.tint, packTree(0, pick.sheds, pick.draw, 0, 0) | INKED_TOWN_TREE);
+        continue;
+      }
       const hash = forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 0;
       this.paint(out, tree.x, tree.y, ground, tree.r, tree.site === 'park' || tree.site === 'square' ? 0 : 3, 0, hash, (hash >>> 24) & 3, (((hash >>> 8) & 255) / 255) * 2 * Math.PI);
     }

@@ -75,8 +75,8 @@ export class PatchList {
   readonly iy = new Uint16Array(MAX_PATCHES);
   /** Depth along the view axis of the nearest corner of the square (metres): what its footprint on screen follows. */
   readonly depth = new Float32Array(MAX_PATCHES);
-  /** Distance on screen from the centre of the view to the square's centre (1: the edges of the view): the order
-   * in which its tiles are baked, so that the picture refines from the centre outwards, not in rows from the front. */
+  /** Screen offset (one at the view edges), evaluated at target depth for foreground squares whose centre can project
+   * outside the view. It breaks priority ties between visible squares at similar depths. */
   readonly centreOffset = new Float32Array(MAX_PATCHES);
 }
 
@@ -84,7 +84,8 @@ export class PatchList {
 let list: PatchList, pose: PatchCamera, query: PatchQuery;
 let top = 0,
   eyeHeight = 0,
-  nearDepth = 0;
+  nearDepth = 0,
+  viewDepth = 0;
 
 /** Distance from the eye to the nearest point of a square: horizontal, plus the height of the eye over the target. */
 function reach(x: number, y: number, size: number): number {
@@ -134,7 +135,7 @@ function emit(level: number, ix: number, iy: number): void {
   const dx = x + size / 2 - eye[0],
     dy = y + size / 2 - eye[1],
     dz = target[2] - eye[2];
-  list.centreOffset[i] = Math.hypot((dx * right[0] + dy * right[1] + dz * right[2]) / query.tanX, (dx * up[0] + dy * up[1] + dz * up[2]) / query.tanY) / Math.max(nearDepth, dx * forward[0] + dy * forward[1] + dz * forward[2]);
+  list.centreOffset[i] = Math.hypot((dx * right[0] + dy * right[1] + dz * right[2]) / query.tanX, (dx * up[0] + dy * up[1] + dz * up[2]) / query.tanY) / Math.max(viewDepth, dx * forward[0] + dy * forward[1] + dz * forward[2]);
 }
 
 /** Draws the node (level, ix, iy) or refines it. False: it is out of the range of its level, its parent draws it. */
@@ -165,7 +166,8 @@ export function selectPatches(into: PatchList, from: PatchCamera, given: PatchQu
   query = given;
   top = given.levels - 1;
   eyeHeight = lodEyeHeight(from);
-  nearDepth = Math.hypot(from.eye[0] - from.target[0], from.eye[1] - from.target[1], from.eye[2] - from.target[2]) * 0.05;
+  viewDepth = Math.hypot(from.eye[0] - from.target[0], from.eye[1] - from.target[1], from.eye[2] - from.target[2]);
+  nearDepth = viewDepth * 0.05;
   into.count = 0;
   into.overflow = false;
   visit(top, 0, 0);

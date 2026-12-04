@@ -19,6 +19,7 @@
  */
 import { building3dHeight, isBuildingProjection, isYardMesh, yardLod, type Building3dScene, type Building3dVisual, type FootedProjection } from '../urbanBuildingGeometry';
 import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
+import { fungalLowBuilding } from '../craftedRoofMesh';
 import { buildingBatches, buildingBounds, buildingGround, type BuildingBounds, type BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import type { WorldRelief } from './contract';
 import type { VolumeTownLook } from '../city/buildingLook';
@@ -265,6 +266,9 @@ export function buildingBox(building: Building3dVisual, minimal = false): Buildi
   const roof_footprint = minimal || !building.roof_footprint.length ? building.footprint : building.roof_footprint;
   if (isBuildingProjection(building)) return roof_footprint === building.roof_footprint ? building : { ...building, roof_footprint };
   if (!building.volumes.length) return building;
+  // The lowest detail keeps a myconid dwelling's fruiting bodies, simplified (craftedRoofMesh.ts fungalLowBuilding).
+  const fungal = minimal ? fungalLowBuilding(building) : undefined;
+  if (fungal) return fungal;
   const base_z_m = [...building.volumes.map(v => v.foundation), ...(building.structural_foundations ?? [])].reduce((low, f) => (f ? Math.min(low, f.z_min_m) : low), building.ground_z_m),
     footed: FootedProjection = { base_z_m };
   return {

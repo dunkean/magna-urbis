@@ -34,6 +34,8 @@ export const city = {
   // The strongest authored grain: weaker, the cover's weathering vanishes at the owner's 2.4 px/m.
   roofGrain: 1,
   roofInk: { color: shade('#211c18'), alpha: 0.84, widthPx: 0.75, innerWidthPx: 0.66, outerWidthPx: 0.84 },
+  // The same pen outlines the elven tree dwellings and the myconid caps (roofEdges.ts).
+  organicInk: true,
   houseInset: 0.34,
   houseShadows: { opacity: 0.53, lengthScale: 1.12 },
   roofFittings: { chimney: 1.1, skylight: 0.82 },
@@ -104,4 +106,13 @@ export const ground = {
   suppressPhysicalLanduse: true,
   suppressTownFills: true,
   suppressLotEnclosures: true,
+} as const satisfies GroundSpec;
+
+const inkedLabel = ['Painted map 2', 'Carte peinte 2'] as const;
+export const inkedPreset = { ...preset, label: inkedLabel, variants: ['painted-map-2'] } as const satisfies PresetSpec;
+export const inkedGround = {
+  ...ground,
+  definition: { ...ground.definition, id: 'painted-map-2', label: inkedLabel[0] },
+  variantLabel: inkedLabel,
+  paintedMap: { ...paint, crownAtlas: 'inked' },
 } as const satisfies GroundSpec;

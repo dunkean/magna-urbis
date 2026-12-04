@@ -1312,6 +1312,23 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             })
             .collect::<Polygon>()
     };
+    // Every traced class limit is straightened before the warp (raster.rs straighten_traced): on a large map the cell
+    // staircase drew field outlines as flat runs and steps. Roads, footprints, activities and the drawn water cut each
+    // class afterwards along their own geometry; a water cell of the raster alone has none, so a limit beside it stays.
+    let bare_water: Vec<bool> = (0..total).map(|i| wet[i] != 0 && drawn[i] == 0).collect();
+    let room = |q: Point| {
+        let i = idx(q, n, n, cell);
+        let (cx, cy) = ((i % n) as isize, (i / n) as isize);
+        let mut best = 2.0 * cell;
+        for yy in (cy - 2).max(0)..=(cy + 2).min(n as isize - 1) {
+            for xx in (cx - 2).max(0)..=(cx + 2).min(n as isize - 1) {
+                if bare_water[yy as usize * n + xx as usize] {
+                    best = best.min(((xx as f64 + 0.5) * cell - q.x).hypot((yy as f64 + 0.5) * cell - q.y));
+                }
+            }
+        }
+        smooth(best, 0.6 * cell, 1.6 * cell)
+    };
     // Planned tracks keep off the settlement footprints only around open towns (see protected_land below).
     let cover_foot: &[Region] = if cover_reserve.is_some() { &cover_footprints } else { &[] };
     let mut road_cuts = vec![];
@@ -1374,8 +1391,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let mut failures = 0.0;
             let mut clip_dropped = 0.0;
             let warped = Region {
-                outer: warp_ring(&r.outer),
-                holes: r.holes.iter().map(&warp_ring).collect(),
+                outer: warp_ring(&straighten_traced(&r.outer, cell, &room)),
+                holes: r.holes.iter().map(|h| warp_ring(&straighten_traced(h, cell, &room))).collect(),
             };
             let mut result = vec![warped.clone()];
             // Every class is cut by the settlement footprints, whether or not the main town is open: the raster

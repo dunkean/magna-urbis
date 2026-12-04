@@ -5,7 +5,8 @@
  * their crown artwork in the top view (canopyDiscs.ts) and stand as volumes in the tilted view.
  */
 import { SHADE, type CanopyTree, type CityCanopy } from '../../cityGrove';
-import { TREE_ATLAS, townTreeBrush, treeSeason } from '../../paintedTrees';
+import { TREE_ATLAS, inkedTownTreeBrush, townTreeBrush, treeSeason } from '../../paintedTrees';
+import { VEGETATION_CROWN_COLUMNS, VEGETATION_CROWN_ROWS, inkedTownCrownTexture } from '../../ground/modules/vegetationAtlas';
 import type { CityPaletteLook } from '../../style/cityPalette';
 import type { LiveLayerStats } from '../../live/contract';
 import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
@@ -50,7 +51,7 @@ uniform sampler2D uAtlas;
 uniform vec2 uGrid;
 uniform vec3 uInk;
 uniform float uInkWeight, uShadowAlpha, uDim;
-uniform int uShadow;
+uniform int uShadow, uInked;
 in vec2 vUv;
 flat in vec4 vTint;
 flat in vec2 vCell;
@@ -66,9 +67,10 @@ void main() {
     outColor = vec4(uInk, 1.) * a * uShadowAlpha;
     return;
   }
-  float shade = clamp(.6 + (t.r - .6) * (1.3 + .25 * level), 0., 1.);
+  float shade = uInked == 1 ? t.r / max(t.a, 1e-3) : clamp(.6 + (t.r - .6) * (1.3 + .25 * level), 0., 1.);
   vec3 c = mix(shade * vTint.rgb, vec3(.945, .953, .937), vTint.a * smoothstep(.45, .85, shade));
-  c = mix(c, uInk, min(1., t.g / max(t.a, 1e-3) * uInkWeight * (1. + .6 * level)));
+  float ink = t.g / max(t.a, 1e-3);
+  c = mix(c, uInked == 1 ? uInk * .5 : uInk, min(1., uInked == 1 ? 1.3 * ink : ink * uInkWeight * (1. + .6 * level)));
   outColor = vec4(c * uDim * a, a);
 }`;
 
@@ -86,20 +88,20 @@ const hexRgb = (hex: string): [number, number, number] => {
   return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 };
 const byHeight = (a: CanopyTree, b: CanopyTree): number => a.h + a.r * 0.6 - (b.h + b.r * 0.6);
+type TownTreeAtlas = 'painted' | 'inked';
 
 export class TreeStamps {
   private program?: Program;
   private pending?: PendingProgram;
-  private atlas?: WebGLTexture;
-  private atlasCharge?: Allocation;
+  private readonly atlases = new Map<TownTreeAtlas, { texture: WebGLTexture; charge: Allocation }>();
   private image?: ImageBitmap;
   private loading = false;
-  private failed = false;
+  private readonly failed = new Set<TownTreeAtlas>();
   private vao?: WebGLVertexArrayObject;
   private buffer?: WebGLBuffer;
   /** Stamps uploaded. */
   private count = 0;
-  private built?: { yards: readonly CityCanopy[]; biome?: string; value: number; key: string };
+  private built?: { yards: readonly CityCanopy[]; biome?: string; value: number; key: string; art: TownTreeAtlas };
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly invalidate: () => void,
@@ -108,7 +110,9 @@ export class TreeStamps {
     return !!this.program;
   }
   get bytes(): number {
-    return this.count * STRIDE * 4 + (this.atlasCharge?.bytes ?? 0);
+    let bytes = this.count * STRIDE * 4;
+    for (const { charge } of this.atlases.values()) bytes += charge.bytes;
+    return bytes;
   }
   /** Issues the program's link, or finishes it once linked (`parallel`: polled; else at once). */
   link(parallel: boolean): void {
@@ -125,16 +129,17 @@ export class TreeStamps {
     return yards.map(c => treeSeason(c.altitude).key).join(';');
   }
   /** Nothing left to build for these trees (an atlas that failed to load builds nothing). */
-  ready(yards: readonly CityCanopy[] | undefined, biome: string | undefined, value: number): boolean {
-    if (this.failed) return true;
+  ready(yards: readonly CityCanopy[] | undefined, biome: string | undefined, value: number, art: TownTreeAtlas = 'painted'): boolean {
+    if (this.failed.has(art)) return true;
     const b = this.built;
-    return !!yards && !!b && b.yards === yards && b.biome === biome && b.value === value && b.key === this.seasonKey(yards);
+    return !!yards && !!b && b.yards === yards && b.biome === biome && b.value === value && b.art === art && b.key === this.seasonKey(yards);
   }
   /** Loads the atlas, then builds and uploads the stamps of these trees; true when the stamps changed. */
-  set(yards: readonly CityCanopy[], biome: string | undefined, value: number): boolean {
-    if (this.ready(yards, biome, value) || !this.uploadAtlas()) return false;
+  set(yards: readonly CityCanopy[], biome: string | undefined, value: number, art: TownTreeAtlas = 'painted'): boolean {
+    if (this.ready(yards, biome, value, art) || !this.uploadAtlas(art)) return false;
     const gl = this.gl,
-      key = this.seasonKey(yards);
+      key = this.seasonKey(yards),
+      brushFor = art === 'inked' ? inkedTownTreeBrush : townTreeBrush;
     // The grove and the tree dwellings are not stamped: they keep their crown artwork (canopyDiscs.ts).
     const trees = yards.flatMap(c => c.trees.map(t => ({ t, altitude: c.altitude }))).sort((a, b) => byHeight(a.t, b.t));
     const data = new Float32Array(trees.length * STRIDE),
@@ -142,7 +147,7 @@ export class TreeStamps {
     trees.forEach(({ t, altitude }, i) => {
       let season = seasons.get(altitude);
       if (!season) seasons.set(altitude, (season = treeSeason(altitude)));
-      const b = townTreeBrush(t, biome, season, value);
+      const b = brushFor(t, biome, season, value);
       data.set([t.x, t.y, b.half * t.r, t.h + t.r * 0.6, ...b.tint, b.snow, b.brush, Math.cos(b.turn), Math.sin(b.turn), b.mirror ? 1 : 0], i * STRIDE);
     });
     if (!this.vao) {
@@ -161,13 +166,15 @@ export class TreeStamps {
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     this.count = trees.length;
-    this.built = { yards, biome, value, key };
+    this.built = { yards, biome, value, key, art };
     return true;
   }
   /** True once the atlas is on the GPU; starts its load on the first call. */
-  private uploadAtlas(): boolean {
-    if (this.atlas) return true;
-    if (!this.image) {
+  private uploadAtlas(art: TownTreeAtlas): boolean {
+    if (this.atlases.has(art)) return true;
+    const inked = art === 'inked' ? inkedTownCrownTexture() : undefined;
+    const source = inked ?? this.image;
+    if (!source) {
       if (!this.loading) {
         this.loading = true;
         loadAtlas().then(
@@ -177,7 +184,7 @@ export class TreeStamps {
           },
           error => {
             // Without the atlas the towns keep their trees out: the map still draws.
-            this.failed = true;
+            this.failed.add(art);
             console.warn('Painted tree atlas unavailable', error);
             this.invalidate();
           },
@@ -188,10 +195,10 @@ export class TreeStamps {
     const gl = this.gl;
     // The town look's trees: charged as required, like the style tables. Storage the device refuses keeps the trees
     // out, as a failed load does; a lost context waits for the restore.
-    const made = createTexture(gl, { owner: 'town:trees', priority: 'required', format: 'RGBA8', width: this.image.width, height: this.image.height, levels: LAST_MIP + 1, filter: 'mipmap' });
+    const made = createTexture(gl, { owner: 'town:trees', priority: 'required', format: 'RGBA8', width: source.width, height: source.height, levels: LAST_MIP + 1, filter: 'mipmap' });
     if (!made.ok) {
       if (made.reason !== 'lost') {
-        this.failed = true;
+        this.failed.add(art);
         console.warn(`Painted tree atlas storage refused (${made.reason})`);
       }
       return false;
@@ -199,21 +206,23 @@ export class TreeStamps {
     gl.bindTexture(gl.TEXTURE_2D, made.handle);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.image);
+    if (inked) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, inked.width, inked.height, gl.RGBA, gl.UNSIGNED_BYTE, inked.data);
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.image!);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    this.atlas = made.handle;
-    this.atlasCharge = made.allocation;
+    this.atlases.set(art, { texture: made.handle, charge: made.allocation });
     return true;
   }
   /** The shadows, then the crowns, into the bound target with `worldToClip`. */
-  draw(worldToClip: Float32Array, look: TownTrees, night: boolean, stats?: LiveLayerStats): void {
+  draw(worldToClip: Float32Array, look: TownTrees, night: boolean, stats?: LiveLayerStats, art: TownTreeAtlas = 'painted'): void {
     const gl = this.gl,
       p = this.program,
       n = this.count;
-    if (!p || !this.atlas || !this.vao || !n) return;
+    const atlas = this.atlases.get(art);
+    if (!p || !atlas || this.built?.art !== art || !this.vao || !n) return;
     const ink = hexRgb(look.ink);
+    const inked = art === 'inked';
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.STENCIL_TEST);
     gl.enable(gl.BLEND);
@@ -221,14 +230,15 @@ export class TreeStamps {
     gl.useProgram(p.program);
     gl.uniformMatrix3fv(p.u.uM, false, worldToClip);
     gl.uniform2f(p.u.uShade, SHADE.x * look.shadowLength, SHADE.y * look.shadowLength);
-    gl.uniform2f(p.u.uGrid, TREE_ATLAS.columns, TREE_ATLAS.rows);
+    gl.uniform2f(p.u.uGrid, inked ? VEGETATION_CROWN_COLUMNS : TREE_ATLAS.columns, inked ? VEGETATION_CROWN_ROWS : TREE_ATLAS.rows);
+    gl.uniform1i(p.u.uInked, Number(inked));
     gl.uniform3f(p.u.uInk, ink[0], ink[1], ink[2]);
     gl.uniform1f(p.u.uInkWeight, look.inkWeight);
     gl.uniform1f(p.u.uShadowAlpha, look.shadowAlpha * (night ? 0.5 : 1));
     gl.uniform1f(p.u.uDim, night ? 0.43 : 1);
     gl.uniform1i(p.u.uAtlas, 0);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+    gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
     gl.bindVertexArray(this.vao);
     for (const shadow of [1, 0]) {
       gl.uniform1i(p.u.uShadow, shadow);
@@ -246,14 +256,17 @@ export class TreeStamps {
   drop(deleteHandles: boolean): void {
     const gl = this.gl;
     if (deleteHandles) {
-      if (this.atlas) gl.deleteTexture(this.atlas);
-      this.atlasCharge?.release();
+      for (const { texture, charge } of this.atlases.values()) {
+        gl.deleteTexture(texture);
+        charge.release();
+      }
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.buffer) gl.deleteBuffer(this.buffer);
       if (this.program) gl.deleteProgram(this.program.program);
       if (this.pending) deletePending(gl, this.pending);
     }
-    this.atlas = this.atlasCharge = this.vao = this.buffer = this.program = this.pending = this.built = undefined;
+    this.atlases.clear();
+    this.vao = this.buffer = this.program = this.pending = this.built = undefined;
     this.count = 0;
   }
 }

@@ -369,6 +369,148 @@ pub fn vectorize(
     }
     out
 }
+/// Straightens the cell staircase of a ring traced from a class raster (`vectorize`). A straight limit at a shallow
+/// angle to the grid comes out of the 3 x 3 blur as flat runs of 1 / sin(angle) cells joined by one-cell steps, up to
+/// 0.8 cell peak to peak: every field drew its outline in the steps of the raster.
+///
+/// The ring goes through an arc-length smoothing G (triweight kernel over three deviations, as close to a Gaussian
+/// and without its exponentials) as 2 G - G^2, which removes the steps like G but keeps the slow bends, corners and
+/// area of the limit (G alone shrank a small region by up to half). The deviation follows the local
+/// step period, 0.5 / sin of the angle to the nearest axis over a chord of sixteen cells, so a shallow limit is averaged
+/// over a whole step and a diagonal one or a corner over two cells; it stays under half the ring's radius, and a
+/// ring shorter than that allows is kept as traced. Each vertex moves at most 0.6 cell times `room(vertex)` (0..1),
+/// within the raster's own uncertainty; with `room` 0 it stays. A limit between two classes traced from complementary
+/// masks has the same vertices on both sides and moves as one. A result that crosses itself is dropped for the trace.
+pub fn straighten_traced(ring: &[Point], cell: f64, room: impl Fn(Point) -> f64) -> Polygon {
+    const MIN_SIGMA: f64 = 2.0;
+    const MAX_SIGMA: f64 = 9.0;
+    const CHORD: f64 = 8.0;
+    let n = ring.len();
+    let edge: Vec<f64> = (0..n).map(|i| dist(ring[i], ring[(i + 1) % n])).collect();
+    let total: f64 = edge.iter().sum();
+    let widest = total / (4.0 * std::f64::consts::PI * cell);
+    if n < 8 || !(cell > 0.0) || !(widest >= MIN_SIGMA) {
+        return ring.to_vec();
+    }
+    // Each side of a vertex reaches less than half the ring, so no vertex counts twice.
+    let half = 0.45 * total;
+    let weight: Vec<f64> = (0..n)
+        .map(|i| 0.5 * (edge[i] + edge[(i + n - 1) % n]))
+        .collect();
+    let step = |j: usize, forward: bool| {
+        if forward {
+            ((j + 1) % n, edge[j])
+        } else {
+            ((j + n - 1) % n, edge[(j + n - 1) % n])
+        }
+    };
+    let sigma: Vec<f64> = (0..n)
+        .map(|i| {
+            let reach = |forward: bool| {
+                let (mut j, mut d) = (i, 0.0);
+                while d < CHORD * cell {
+                    let (next, length) = step(j, forward);
+                    if d + length > half {
+                        break;
+                    }
+                    d += length;
+                    j = next;
+                }
+                ring[j]
+            };
+            let (a, b) = (reach(false), reach(true));
+            let (dx, dy) = ((b.x - a.x).abs(), (b.y - a.y).abs());
+            let chord = dx.hypot(dy);
+            let period = if chord > 0.0 {
+                0.5 * chord / dx.min(dy).max(1e-3 * chord)
+            } else {
+                MIN_SIGMA
+            };
+            cell * period.clamp(MIN_SIGMA, MAX_SIGMA.min(widest))
+        })
+        .collect();
+    // One pass of G over `src`, on the arc lengths and vertex weights of the traced ring.
+    let blur = |src: &[Point]| -> Vec<Point> {
+        (0..n)
+            .map(|i| {
+                let span = (3.0 * sigma[i]).min(half);
+                let (mut sx, mut sy, mut sw) =
+                    (weight[i] * src[i].x, weight[i] * src[i].y, weight[i]);
+                for forward in [false, true] {
+                    let (mut j, mut d) = (i, 0.0);
+                    loop {
+                        let (next, length) = step(j, forward);
+                        d += length;
+                        if d > span {
+                            break;
+                        }
+                        j = next;
+                        let t = 1.0 - (d / span) * (d / span);
+                        let w = weight[j] * t * t * t;
+                        sx += w * src[j].x;
+                        sy += w * src[j].y;
+                        sw += w;
+                    }
+                }
+                if sw > 0.0 {
+                    p(sx / sw, sy / sw)
+                } else {
+                    src[i]
+                }
+            })
+            .collect()
+    };
+    let once = blur(ring);
+    let twice = blur(&once);
+    let out: Polygon = (0..n)
+        .map(|i| {
+            let (mut mx, mut my) = (
+                2.0 * once[i].x - twice[i].x - ring[i].x,
+                2.0 * once[i].y - twice[i].y - ring[i].y,
+            );
+            let (cap, moved) = (0.6 * cell * room(ring[i]).clamp(0.0, 1.0), mx.hypot(my));
+            if moved > cap {
+                let k = cap / moved;
+                mx *= k;
+                my *= k;
+            }
+            p(ring[i].x + mx, ring[i].y + my)
+        })
+        .collect();
+    if crosses_itself(&out, cell) || !((area(&out) / area(ring) - 1.0).abs() <= 0.1) {
+        return ring.to_vec();
+    }
+    out
+}
+
+/// Whether two non-adjacent edges of a closed ring cross (edges bucketed on a grid of `cell`).
+pub fn crosses_itself(ring: &[Point], cell: f64) -> bool {
+    let n = ring.len();
+    let cross = |a: Point, b: Point, c: Point, d: Point| {
+        let side =
+            |p: Point, q: Point, r: Point| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+        (side(c, d, a) > 0.0) != (side(c, d, b) > 0.0)
+            && (side(a, b, c) > 0.0) != (side(a, b, d) > 0.0)
+    };
+    let mut buckets: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        for y in (a.y.min(b.y) / cell).floor() as i64..=(a.y.max(b.y) / cell).floor() as i64 {
+            for x in (a.x.min(b.x) / cell).floor() as i64..=(a.x.max(b.x) / cell).floor() as i64 {
+                let list = buckets.entry((x, y)).or_default();
+                if list.iter().any(|&j| {
+                    (i + 1) % n != j && (j + 1) % n != i && cross(a, b, ring[j], ring[(j + 1) % n])
+                }) {
+                    return true;
+                }
+                list.push(i);
+            }
+        }
+    }
+    false
+}
+
 fn contours(f: &[f32], w: usize, h: usize, cell: f64, ox: f64, oy: f64) -> Vec<(Polygon, bool)> {
     let mut segs = vec![];
     // At most two segments meet at a grid edge. XOR their one-based IDs:

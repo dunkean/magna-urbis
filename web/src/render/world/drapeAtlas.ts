@@ -39,7 +39,8 @@ export class DrapeAtlas {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);
     gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.pages[this.pageOf[slot]].handle, 0, this.layerOf[slot]);
   }
-  resize(layers: number, target: WebGLFramebuffer, pyramid: TilePyramid): boolean {
+  /** `required`: the layers a tilted view needs for its own tiles (mapDrape.ts), charged even past the context's limit. */
+  resize(layers: number, target: WebGLFramebuffer, pyramid: TilePyramid, required = false): boolean {
     const gl = this.gl,
       shrinking = layers < this.layers;
     if (layers === this.layers) return true;
@@ -50,7 +51,7 @@ export class DrapeAtlas {
     try {
       for (let remaining = shrinking ? layers : layers - this.layers; remaining > 0; remaining -= maxLayers) {
         const count = Math.min(maxLayers, remaining);
-        const storage = createTexture(gl, { owner: 'drape:layers', priority: shrinking || !this.layers ? 'required' : 'optional', width: this.pixels, height: this.pixels, layers: count, format: 'RGBA8' });
+        const storage = createTexture(gl, { owner: 'drape:layers', priority: shrinking || required || !this.layers ? 'required' : 'optional', width: this.pixels, height: this.pixels, layers: count, format: 'RGBA8' });
         if (!storage.ok) {
           this.submitted ||= storage.reason === 'storage';
           return false;

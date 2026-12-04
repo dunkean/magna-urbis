@@ -11,7 +11,8 @@ const GROVE_TRUNK_LEVELS = [
   [0.85, 0.65],
   [0.6, 1.05],
 ] as const;
-const GROVE_LOBE_LEVELS = [
+/** Rings of a crown lobe (radius share, height share); ring 1 is the widest, its outline seen from above. */
+export const GROVE_LOBE_LEVELS = [
   [0.55, -0.25],
   [1, 0.12],
   [0.86, 0.55],

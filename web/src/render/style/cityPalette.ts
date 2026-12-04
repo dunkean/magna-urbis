@@ -29,6 +29,8 @@ export interface CityPaletteLook {
   roofPaint?: Readonly<{ saturation: number; glaze: string; glazeShare: number; jitter: number }>;
   roofGrain?: number;
   roofInk?: Readonly<{ color: string; alpha: number; widthPx: number; innerWidthPx?: number; outerWidthPx?: number }>;
+  /** The roof ink also outlines living surfaces in the volume views: the crowns and trunks of tree dwellings (roofEdges.ts). */
+  organicInk?: true;
   buildingValue?: number;
   houseInset?: number;
   houseShadows?: Readonly<{ opacity: number; lengthScale: number }>;

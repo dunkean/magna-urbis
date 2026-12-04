@@ -135,19 +135,23 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   float hard = w[0] + w[8] + w[12];
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, world);
   float detailed = w[1] + w[4] + w[5];
-  // Beside a town or a farmstead building the holdings keep their polygon limit too, under the built share: left to the
-  // occupation weights, every field near a farmstead drew its limit in the class grid's steps.
+  // The holdings raster alone decides where a holding lies: within reach of a holding texel its polygon share replaces the
+  // class grid's cultivated weights, also where those are nil (a lane's cells, landUse.glsl cultivatedAround), and beside a
+  // town or a farmstead building it stays under the built share. Left to the occupation weights, field limits followed the
+  // class grid's cells.
   float built = w[7] + w[8];
-  if (detail && detailed > 0.0 && built < 0.999) {
-    float share = min(holdingCoverage(world, fp, holdingLimit(world)), 1.0 - built);
+  bool holdings = detail && built < 0.999;
+  vec2 outer = holdings ? holdingLimit(world) : vec2(0.0);
+  if (holdings && (detailed > 0.0 || outer.y > -detailEdgeRange())) {
+    float share = min(holdingCoverage(world, fp, outer), 1.0 - built);
+    vec3 kinds = detailed > 0.0 ? vec3(w[1], w[4], w[5]) / detailed : cultivatedAround(world);
     float rest = 1.0 - detailed - built;
     float other = rest > 0.001 ? (1.0 - share - built) / rest : 0.0;
     hard = (hard - w[8]) * other + w[8];
     w[9] *= other;
-    float k = share / detailed;
-    w[1] *= k;
-    w[4] *= k;
-    w[5] *= k;
+    w[1] = share * kinds.x;
+    w[4] = share * kinds.y;
+    w[5] = share * kinds.z;
   }
   float tended = w[1] + w[4] + w[5] + w[7] + w[9];
   float wild = max(1.0 - tended - hard, 0.0);

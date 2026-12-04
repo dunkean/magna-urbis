@@ -1,19 +1,24 @@
 ## Alpha 0.3.11
 
+- Large towns prepare simple 3D volumes in and around the view before refining their roofs. Nearby districts are ready to display during pans, and detailed roofs load progressively at every quality.
+- Changing building quality keeps the previous volumes on screen until their replacements are drawable.
+- Desktop rendering keeps preparing building meshes and map tiles while the app is in the background. Handheld views pause in the background.
 - Map preparation shows a progress card when it holds the picture. The indicator below the zoom tools reports visible tiles or buildings still being prepared during navigation.
 - Nearby towns retain their building silhouettes while detailed roofs load, and short pans reuse the roofs already prepared for that area. Local town edits repaint their own area of the tilted map.
-- Parchment offers soft pastel woods and a separate inked preset with deeper crown shadows. Both use the same tree placement.
-- Painted map and Parchment trees rise later in the tilt and retain their overhead crown width. Satellite trees follow the same lake shoreline in both views.
+- Parchment gives overhead woods stronger branch shadows in the same palette as their upright profiles. Its elevation lines have softer painted edges and reveal finer intervals when zoomed in.
+- Painted map 2 pairs thin-ink forest, garden and orchard crowns with the same trees in upright view.
+- Painted map and Parchment trees rise between 32 and 38 degrees. Parchment billboards match the apparent size of the overhead crown more closely. Extra uses the High tree budget. Satellite trees follow the same lake shoreline in both views.
 - Streaming 3D trees stays in the background during navigation.
 - Painted map and Parchment restore their hand-painted overhead trees. Their tilted trees use the matching painted profiles, preserving the foliage shading and natural bark.
 - Satellite keeps overhead crowns until the matching area has drawn its 3D trees. Woodland no longer forms a stray band parallel to riverbanks.
 - Parchment orchard rows and garden trees stand on their overhead locations. Visible roads, rivers and contour tiles keep refining at the edges of the screen.
-- Painted map outlines the lobed crowns around Elven dwellings. Myconid caps keep their own colours at each detail setting.
+- Painted map and Painted map 2 give Elven tree dwellings, grove crowns and Myconid caps a fine outline in the top view and in 3D. Myconid dwellings use the same caps at every quality, with progressively simpler geometry and detail.
 - Topographic maps retain elevation contours at wide zoom levels.
+- The overhead view refines from its centre. A tilted view refines its visible foreground before the distant ground. Town plans, roads, rivers and contours sharpen along the lower and side edges.
 - Zooming out or panning while towns are still settling keeps the sharpest ground and map tiles already prepared for the area. They are redrawn in place.
 - After a zoom-out the ground sharpens to the edges of the view at rest instead of waiting for the next gesture, and a fast zoom-out over a large view keeps its sharp centre instead of blurring the whole map. Topographic contours take less GPU work per frame.
 - Satellite uses the same reconstructed field edges for crop detail and ground coverage, reducing stair steps along parcel boundaries.
-- Fields in Satellite, Painted satellite and Painted map no longer show regular patches of bare ground along the edges between strips, and field limits stay straight beside farmsteads and where strips end.
+- Fields in Satellite, Painted satellite and Painted map no longer show regular patches of bare ground along the edges between strips, and field limits stay straight beside farmsteads and where strips end. Beside country lanes, fields reach their own outline instead of stopping on the land-use grid. Field, meadow and pasture limits on large maps run straight or in gentle curves instead of square steps of the land-use grid.
 - Painted map fields are painted with brushed strokes along their rows: each strip has its own shade of its crop, crop colours follow the seasons as on Satellite, and field limits are inked with a hand-drawn line, lighter between strips. Parchment strips take the same crop mosaic as Satellite and Painted map.
 - Elven settlements with elevated walkways render correctly in WebGL2.
 - Returning from a paper view can reuse the previous ground tiles when the map and its styling match. Distant 3D crowns keep their shape and shading with less rendering work.

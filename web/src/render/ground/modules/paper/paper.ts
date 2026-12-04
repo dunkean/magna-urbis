@@ -17,6 +17,7 @@ import marksPass from './paperMarks.pass.glsl?raw';
 import scallops from './paperScallops.glsl?raw';
 import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
+import treeWash from './paperTreeWash.glsl?raw';
 import { PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
 import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushAtlas } from './paperBrushes';
 import { vegetationMarks } from '../vegetationMix';
@@ -167,7 +168,7 @@ const markFamilies = (recipe: PaperRecipeJson): number[] => vegetationMarks(reci
 
 export const paperMarks: GroundModule<PaperRecipeJson> = {
   name: 'paperMarks',
-  glsl: PAPER_MARKS.declarations + marks,
+  glsl: PAPER_MARKS.declarations + treeWash + marks,
   requires: ['paperWoods'],
   inputs: [],
   uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: markFamilies(recipe), uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),

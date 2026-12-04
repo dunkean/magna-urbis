@@ -459,6 +459,34 @@ describe('live material ground', () => {
     layer.dispose();
   });
 
+  it('covers a tilt two tiers up before baking its finest tiles, so the foreground never waits on the root', () => {
+    const flags = globalThis as { __muLayerDiagnostics?: boolean; __muGroundBakes?: { tier: number; ix: number; iy: number }[] };
+    flags.__muLayerDiagnostics = true;
+    try {
+      const { frame, layer, work } = fixture();
+      work(frame);
+      const camera = createFrameCamera(),
+        view = { cx: 512, cy: 512, scale: 8, pitch: 1 };
+      frameCamera(camera, view, 600, 600, 600, 600, 1);
+      const tilted: LiveFrame = { ...frame, camera, view };
+      const bakes: NonNullable<typeof flags.__muGroundBakes> = [];
+      flags.__muGroundBakes = bakes;
+      for (let i = 0; i < 400 && (i < 2 || layer.stats!().pending); i++) {
+        layer.draw(tilted);
+        layer.work(100, tilted);
+      }
+      expect(layer.stats!().pending).toBe(0);
+      const finest = Math.max(...bakes.map(bake => bake.tier));
+      const first = bakes.findIndex(bake => bake.tier === finest);
+      const { ix, iy } = bakes[first];
+      expect(bakes.slice(0, first).some(bake => bake.tier === finest - 2 && bake.ix === ix >> 2 && bake.iy === iy >> 2)).toBe(true);
+      layer.dispose();
+    } finally {
+      delete flags.__muLayerDiagnostics;
+      delete flags.__muGroundBakes;
+    }
+  });
+
   it('B1 reprojects the displayed road patch through a four-tier zoom-out before new tiles can bake', () => {
     const { frame, layer, work, change, get } = fixture();
     const at = (scale: number): LiveFrame => ({ ...frame, now: 10_000, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });

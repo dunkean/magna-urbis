@@ -1,4 +1,5 @@
-import { GROVE_INSTANCE_GLSL, type GroveInstances } from '../city3d/groveInstances';
+import { GROVE_INSTANCE_GLSL, GROVE_LOBE_LEVELS, type GroveInstances } from '../city3d/groveInstances';
+import { cityPaletteLook } from '../style/cityPalette';
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { WORLD_BUILDING_FS } from './buildingsShader';
 import { CAVE_DUSK, caveFogRange, type WorldCave } from './cave';
@@ -6,13 +7,33 @@ import { GroveBuffers } from './groveBuffers';
 import { NIGHT_HAZE, VOLUME_HAZE, ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeProgramLinked } from './volumes';
 import { VIEW_DEPTH_MAX, getViewDepth } from './viewDepth';
 
+/** A lobe's pen line runs round its widest ring: the distance to it in shares of the bands on either side, which
+ * WORLD_BUILDING_FS's roof ink turns into pixels (no other edge of the lobe is inked). */
+const [[, below], [, rim], [, above]] = GROVE_LOBE_LEVELS;
+const f = (v: number): string => v.toFixed(4);
+
+/** The roof ink a grove draw lays round its lobes: the styles that outline living surfaces (CityPaletteLook.organicInk,
+ * the Painted maps), lighter than their roofs' ink; undefined elsewhere. */
+export interface GroveInk {
+  dpr: number;
+  rgba: [number, number, number, number];
+  widthPx: number;
+}
+export function groveInk(palette: string | undefined, edges: boolean | undefined, diagnostic: string | undefined, dpr: number): GroveInk | undefined {
+  const look = cityPaletteLook(palette),
+    ink = look.roofInk;
+  if (!look.organicInk || !ink || !edges || diagnostic !== 'none') return undefined;
+  const pigment = parseInt(ink.color.slice(1), 16);
+  return { dpr, rgba: [(pigment >> 16) / 255, ((pigment >> 8) & 255) / 255, (pigment & 255) / 255, ink.alpha * 0.8], widthPx: ink.innerWidthPx ?? ink.widthPx };
+}
+
 export const WORLD_GROVE_VS = `#version 300 es
 precision highp float;
 precision highp int;
 ${GROVE_INSTANCE_GLSL}
 uniform mat4 uProjection;
 uniform vec3 uBlock,uEye;
-uniform float uRise,uExaggeration;
+uniform float uRise,uExaggeration,uRoofInkDpr;
 uniform bool uTop;
 out vec3 n,base,facadePosition,grainPosition,houseUv,roofEdge;
 out float vDistance;
@@ -29,12 +50,13 @@ void main(){
   vDistance=length(world-uEye);
   materialClass=townGain=houseLayer=planGrainFade=flatCoverDirection=0.;
   houseUv=extra=vec3(0.);roofEdge=vec3(1.);
+  if(uRoofInkDpr>0.&&abs(aRootColor.w-1.)>.5){float d=aPoint.w-${f(rim)};roofEdge.x=d>0.?d/${f(above - rim)}:-d/${f(rim - below)};}
   roofSeams=-1;
   gl_Position=uProjection*vec4(world,1.);
   if(uTop)gl_Position.z=clamp(-height*.00001,-.95,.95);
 }`;
 
-const UNIFORMS = ['uProjection', 'uBlock', 'uEye', 'uRise', 'uExaggeration', 'uTop', 'uAir', 'uHaze', 'uNight', 'uCave'] as const;
+const UNIFORMS = ['uProjection', 'uBlock', 'uEye', 'uRise', 'uExaggeration', 'uTop', 'uAir', 'uHaze', 'uNight', 'uCave', 'uRoofInkDpr', 'uRoofInk', 'uRoofInkWidth'] as const;
 
 export class WorldGroveLayer {
   private readonly buffers: GroveBuffers;
@@ -68,8 +90,8 @@ export class WorldGroveLayer {
     return this.buffers.pending || !this.u;
   }
 
-  /** False until the geometry in the current scene is ready to draw. */
-  draw(src: GroveInstances, frame: LiveFrame, exaggeration: number, night: number, stats: LiveLayerStats, cave?: WorldCave): boolean {
+  /** False until the geometry in the current scene is ready to draw. `ink`: the pen line round the lobes (groveInk). */
+  draw(src: GroveInstances, frame: LiveFrame, exaggeration: number, night: number, stats: LiveLayerStats, cave?: WorldCave, ink?: GroveInk): boolean {
     const gl = this.gl,
       u = this.u,
       camera = frame.camera;
@@ -92,6 +114,11 @@ export class WorldGroveLayer {
       gl.uniform2f(u.uAir, hazeDistance(camera), rise);
       gl.uniform3f(u.uHaze, haze[0], haze[1], haze[2]);
       gl.uniform1i(u.uNight, night);
+      gl.uniform1f(u.uRoofInkDpr, ink?.dpr ?? 0);
+      if (ink) {
+        gl.uniform4fv(u.uRoofInk, ink.rgba);
+        gl.uniform3f(u.uRoofInkWidth, ink.widthPx, ink.widthPx, ink.widthPx);
+      }
       if (cave) {
         const fog = caveFogRange(cave, camera, exaggeration, this.fog);
         gl.uniform4f(u.uCave, cave.lightsOn ? 1 : 2, cave.lightsOn ? 1.25 - 0.35 * cave.settings.darkness : 0.08, fog[0], fog[1]);

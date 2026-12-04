@@ -12,6 +12,7 @@ import { COVER_GRAINS, roofCourseDirection, roofGrain as roofGrainFamily } from 
 // walls hook (cityWalls.ts)
 import { loftRidges, massingFootprint, massingTerraces, planRoof, pieceShadows, pieceVolumes, readMassing, stiltDeck, stiltSupports, planFaceLight, pieceShadow, type PlanRoofFace, type ResolvedVolume } from '../../cityMassing';
 import { newellNormal } from '../../faceNormal';
+import { fungalPlan, isMyconidCulture } from '../../fungalForm';
 import { differenceS, unionS } from '../../../gen/geo/bool';
 import { polygonArea } from '../../../gen/core/geom';
 import { clipHalfPlaneConvex } from '../../../gen/geo/split';
@@ -118,6 +119,28 @@ export const cityBuildingBins = (items: readonly CityBuilding[]): SpatialBins =>
     items.map(b => surfaceBox([...b.surface, ...(b.footprint ?? [])])),
     64,
   );
+/** The plan of each fruiting body of a myconid building (fungalForm.ts fungalPlan): its faces as pans of its volume,
+ * and its outline as the building's surface. The volumes and seeds are those city3d/silhouette.ts stands in 3D: a
+ * mushroom form is a fruiting body, a fungal or domed volume a side cell's shell. */
+function fungalPlans(id: string, byPiece: readonly (readonly ResolvedVolume[])[]): Map<ResolvedVolume, { faces: PlanRoofFace[]; outline: Shape[] }> | undefined {
+  let out: Map<ResolvedVolume, { faces: PlanRoofFace[]; outline: Shape[] }> | undefined;
+  byPiece.forEach((volumes, i) =>
+    volumes.forEach((v, j) => {
+      const ring = v.shape.outer,
+        fruiting = v.detail?.form === 'mushroom';
+      if (!fruiting && (v.tree || !(v.cover === 'fungal' || v.roof === 'dome') || ring.length < 5 || v.shape.holes.length)) return;
+      const raised = v.base_m ?? 0,
+        plan = fungalPlan(`${id}:city3d:${i}:${j}`, ring, v.eave_m - raised, Math.max(0, v.rise_m), fruiting, (v.detail?.stilts_m ?? 0) + raised);
+      const faces = plan.faces.flatMap(({ points, lines }) => {
+        const normal = newellNormal(points);
+        return normal ? [{ points, lines, normal, piece: i, vol: j, cover: v.cover, wall: v.wall, tone: v.tone, ...(v.tint ? { tint: v.tint } : {}) }] : [];
+      });
+      const shapes = plan.outlines.map(r => ({ outer: r.map(({ x, y }) => ({ x, y })), holes: [] as Point[][] }));
+      (out ??= new Map()).set(v, { faces, outline: shapes.length > 1 ? unionS(shapes[0], ...shapes.slice(1)) : shapes });
+    }),
+  );
+  return out;
+}
 /** `cultures`: the material culture of each building of the batch, given by the caller (a worker chunk has no plan);
  * `rawRoofs`: the roof arrays are returned even when they hold no pan (a chunk's shadows stay aligned with its items). */
 export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | undefined, plan?: CityScene, options: { roofs?: boolean; cultures?: readonly string[]; rawRoofs?: boolean; native?: boolean } = {}): CityBuildings {
@@ -150,10 +173,14 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     const byPiece = massing && building.footprint.map((shape, i) => pieceVolumes(shape, massing[i])),
       volumes = byPiece?.flat(),
       first = volumes?.[0];
+    const culture = options.cultures ? options.cultures[bi] : cityBuildingCulture(building, plan);
+    // Myconid dwellings: the plan of the fruiting bodies their volumes stand in 3D (fungalForm.ts), outlined by their rims.
+    const fungal = byPiece && isMyconidCulture(culture) ? fungalPlans(building.id, byPiece) : undefined;
     if (volumes) {
-      if (volumes.some(v => v.detail?.stilts_m || ['tree', 'mushroom', 'yurt', 'igloo', 'tower'].includes(v.detail?.form ?? '')))
+      if (fungal || volumes.some(v => v.detail?.stilts_m || ['tree', 'mushroom', 'yurt', 'igloo', 'tower'].includes(v.detail?.form ?? '')))
         surface = volumes.flatMap(v =>
-          v.detail?.stilts_m
+          fungal?.get(v)?.outline ??
+          (v.detail?.stilts_m
             ? [
                 { ...v.shape, outer: stiltDeck(v.shape.outer) },
                 ...stiltSupports(v.shape.outer).map(p => ({
@@ -166,10 +193,9 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
                   holes: [],
                 })),
               ]
-            : [v.shape],
+            : [v.shape]),
         );
     }
-    const culture = options.cultures ? options.cultures[bi] : cityBuildingCulture(building, plan);
     byId.set(building.id, items.length);
     items.push({
       id: building.id,
@@ -204,8 +230,16 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     // lower courses of a dome, a cone or a tent keep an even patch (no bare rings), the crown opens like a smoke hole.
     // The corners of each patch move a little (a hash of the building and the face, the same amplitude everywhere),
     // so the bare rim is not ruler-drawn; the patch never reaches the edge of its face.
-    const planned = massing ? planRoof(building.footprint, massing) : nativePlanRoof(building, surface),
-      tops = new Map<number, number>();
+    let planned = massing ? planRoof(building.footprint, massing) : nativePlanRoof(building, surface);
+    if (fungal)
+      planned = [
+        ...planned.filter(face => {
+          const v = byPiece![face.piece]?.[face.vol];
+          return !v || !fungal.has(v);
+        }),
+        ...[...fungal.values()].flatMap(f => f.faces),
+      ];
+    const tops = new Map<number, number>();
     if (!massing && !planned.length) items[owner].roofRidges = buildingRoofRidges(building);
     for (const face of planned) {
       const key = face.piece * 4096 + face.vol;

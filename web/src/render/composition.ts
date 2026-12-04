@@ -121,7 +121,6 @@ export function presetComposition(id: PresetId): CompositionRecipe {
   const text = defaultText(groups ? { ...p.text, groups: Object.fromEntries(TEXT_GROUPS.map(g => [g, groups.includes(g)])) as Record<TextGroup, boolean> } : p.text);
   return {
     preset: id,
-    ...(p.groundParams && { groundParams: structuredClone(p.groundParams) }),
     ground: { look, variant: p.variants[0], contours: p.contours ?? defaults.contours },
     vegetation: { look: p.vegetation ?? defaults.vegetation, forestTone: 'marked' },
     landuse: { rural: p.rural ?? defaults.rural, urban: p.urban ?? defaults.urban, opacity: 0.4, depth: p.depth ?? defaults.depth, ...(p.fieldsOnly ? { classes: Object.fromEntries(LAND_KINDS.map(kind => [kind, kind === 'field'])) } : {}) },

@@ -53,7 +53,12 @@ export class MapRenderer {
   constructor(invalidate: () => void) {
     // The products tell the view what it retains of them (the events below); the view is built last, from the
     // complete set, so they reach it through `this`.
-    const map = (this.map = new MapState(invalidate, { cache: new ResourceCache() }, true, () => this.view.inCompositor()));
+    // The page draws on its animation frames; a hidden one gets none, and the view draws the frame itself (MapView.frameRequested).
+    const notify = (): void => {
+      invalidate();
+      this.view?.frameRequested();
+    };
+    const map = (this.map = new MapState(notify, { cache: new ResourceCache() }, true, () => this.view.inCompositor()));
     const contours = new ContourInk(map);
     const ground = new GroundProducts(map);
     const water = new WaterProducts(map, { ground });

@@ -8,7 +8,7 @@ import type { RoofMesh } from './city3d/types';
 import { boundaryOf, emitBoundary } from './craftedBoundaries';
 import { craftedYurt } from './craftedYurt';
 import { craftedArchitecture } from './craftedArchitecture';
-import { craftedRoofMesh } from './craftedRoofMesh';
+import { craftedRoofMesh, fungalRoofMesh } from './craftedRoofMesh';
 import { craftedMageCity } from './craftedMageCity';
 import { architectureUse } from './siteArchitecture';
 import { siteCrown } from './siteCrown';
@@ -498,7 +498,8 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
       if (crown?.volume === volume) emitRoofFaces(crown.mesh, volume.materials, out);
       if (front?.volume === volume) emitRoofFaces(front.mesh, volume.materials, out);
       if (crafted && craftedYurt(volume, building.culture?.culture ?? '', out)) continue;
-      if (mesh) emitRoofFaces(crafted ? craftedRoofMesh(volume, building.culture?.culture ?? '') : mesh, volume.materials, out);
+      // A myconid dwelling's bodies are Extra's at every detail, coarser below it (fungalForm.ts).
+      if (mesh) emitRoofFaces(crafted ? craftedRoofMesh(volume, building.culture?.culture ?? '') : (fungalRoofMesh(volume, building.culture?.culture ?? '', 'standard') ?? mesh), volume.materials, out);
       if (roofFittings && mesh && !crafted && !volume.displayTree) emitRoofFaces(compactRoofFittings(volume, building.culture?.culture ?? ''), volume.materials, out);
       if (crafted && mesh && !volume.displayTree) {
         const hasRoom = roofRoom?.volume === volume;
@@ -508,7 +509,9 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
       }
       continue;
     }
-    if (mesh && volume.overview_roof_faces) {
+    const fungal = mesh && fungalRoofMesh(volume, building.culture?.culture ?? '', 'overview');
+    if (fungal) emitRoofFaces(fungal, volume.materials, out);
+    else if (mesh && volume.overview_roof_faces) {
       emitRoofFaces(mesh, volume.materials, out, ...volume.overview_roof_faces);
       if (roofFittings && !crafted && !volume.displayTree) emitRoofFaces(compactRoofFittings(volume, building.culture?.culture ?? ''), volume.materials, out);
     } else {

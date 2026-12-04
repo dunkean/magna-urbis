@@ -29,6 +29,7 @@ function fixture() {
     uniform4f: vi.fn(),
     uniform1f: vi.fn(),
     uniform2f: vi.fn(),
+    uniform3f: vi.fn(),
     enable: vi.fn(),
     blendFunc: vi.fn(),
     drawArrays: vi.fn(),
@@ -100,6 +101,18 @@ it('waits for the program, replaces the grid on terrain change and reacquires it
   expect(f.ink.content()).toBe(next);
   f.ink.dispose();
   expect(f.mock.deleteTexture).toHaveBeenCalledTimes(2);
+});
+
+it('feathers the painted stroke and adds nested lines without moving its main interval', () => {
+  const f = fixture();
+  f.set({ ...f.initial, intervals: [20, 20, 20], painted: true });
+  f.paint(0.7);
+  expect(f.mock.uniform3f).toHaveBeenLastCalledWith('uPaint', 0.68, 0, 0);
+  f.paint(4);
+  expect(f.mock.uniform3f).toHaveBeenLastCalledWith('uPaint', 0.68, 0.62, 0);
+  f.paint(22);
+  expect(f.mock.uniform3f).toHaveBeenLastCalledWith('uPaint', 0.68, 0.62, 0.5);
+  expect(f.mock.uniform1f.mock.calls.map(call => call[1])).toEqual([20, 20, 20]);
 });
 
 it('streams a large replacement in bounded rows and shares the upload and lifetime with the tilted terrain', () => {
