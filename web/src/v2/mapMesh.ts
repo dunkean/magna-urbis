@@ -209,7 +209,7 @@ export async function mapMesh(world: World, area: ExportRect, resolution: number
     ['Waterfront', [...works.quays, ...works.boardwalks]],
   ] as const)
     parts.push(...(await finish(objectParts(models, area, name, materialColor, !!metadata))));
-  if (trees) parts.push(...(await finish(exportTreeParts({ ...trees, height: (x, y) => terrain.heightAt(x, y) }, area, materialScene))));
+  if (trees) parts.push(...(await finish(exportTreeParts({ ...trees, height: (x, y) => terrain.heightAt(x, y), slope: (x, y) => terrain.naturalSlopeAt(x, y) }, area, materialScene))));
   let lowestPoint = Infinity,
     highestPoint = -Infinity;
   for (const part of parts) {

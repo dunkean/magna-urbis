@@ -126,6 +126,7 @@ export enum DrapeCoverage {
   Grass,
   YardTrees,
   Enclosures,
+  SheetTrees,
 }
 
 /** One tile of the map drape while it is baked, as a `DrapeSource` paints it. The tile is premultiplied RGBA,

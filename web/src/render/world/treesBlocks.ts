@@ -24,8 +24,10 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
   const minX = bx * TREES_BLOCK,
     minY = by * TREES_BLOCK;
   const water: number[] = [],
-    height: number[] = [];
+    height: number[] = [],
+    slope: number[] = [];
   const emitted: number[] = [];
+  const slopeAt = inputs.slope;
   const observed: TreeInputs = {
     ...inputs,
     emittedId: (_id, cell) => emitted.push(cell),
@@ -39,6 +41,13 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
       height.push(x, y, value ?? NaN);
       return value;
     },
+    slope:
+      slopeAt &&
+      ((x, y) => {
+        const value = slopeAt(x, y);
+        slope.push(x, y, value);
+        return value;
+      }),
   };
   // The Painted map and the Parchment stand their 2D trees as billboards on the same roots (paintedTrees3d.ts).
   const painted = inputs.painted;
@@ -58,7 +67,7 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
   const ids = Uint32Array.from(order, i => emitted[i]);
   const data = new Float32Array(count * TREE_STRIDE);
   order.forEach((from, to) => data.set(trees.subarray(from * TREE_STRIDE, (from + 1) * TREE_STRIDE), to * TREE_STRIDE));
-  return { data, count, ids, samples: { water: Float64Array.from(water), height: Float64Array.from(height) } };
+  return { data, count, ids, samples: { water: Float64Array.from(water), height: Float64Array.from(height), slope: slopeAt && Float64Array.from(slope) } };
 }
 
 const transition = (pixels: number, start: number, end: number): number => {

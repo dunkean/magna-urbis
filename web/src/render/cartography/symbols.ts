@@ -15,7 +15,7 @@ import { TextureLayer, textureMarks, type Mark } from '../scene';
 import { Rect4 } from '../view';
 import { appendUnderdarkMark, fungalBedLook, underdarkTextureSpec } from '../underdark';
 import { RecordingContext, setMapInk, markDatedDrawing, nativeTileInks } from '../gpu/recorder';
-import { TUFT_MARK, type SpriteTint } from '../gpu/contract';
+import { SHEET_TREES_BEGIN, SHEET_TREES_END, TUFT_MARK, type SpriteTint } from '../gpu/contract';
 import type { CartographyContext } from './context';
 import type { VectorFrame } from './frame';
 import { growRect, TAU, frac, clumpNoise, smooth01, addRing } from './geometry';
@@ -132,6 +132,12 @@ const TEX: Record<string, TexSpec> = {
 };
 const PEN_NAMES = { treeInk: 'penTreeInk', treeFill: 'penTreeFill', reed: 'penReed', grass: 'penGrass', orchardDot: 'penOrchardDot' } as const;
 export const TEX_SALT: Record<string, number> = { forest: 11, orchard: 23, meadow: 37, pasture: 41, marsh: 53, commons: 67 };
+/** The orchard lattice and garden dots of the engraved sheet, also used to place their billboards. */
+export function sheetTreeMarks(layer: TextureLayer, tile: number, seed: string): Mark[] {
+  const spec = TEX[layer.kind];
+  const radius = layer.kind === 'orchard' ? 3.8 : spec.r;
+  return textureMarks(layer, tile, spec.sp, TEX_SALT[layer.kind] ?? 1, seed).map(mark => ({ ...mark, r: radius * mark.r }));
+}
 export function drawTexture(c: CartographyContext, ctx: CanvasRenderingContext2D, tl: TextureLayer, rect: Rect4, band: number, lw: (w: number, m: number) => number, budgetRect: Rect4 = rect): number {
   const steps = drawTextureSteps(c, ctx, tl, rect, band, lw, budgetRect);
   let step = steps.next();
@@ -139,6 +145,15 @@ export function drawTexture(c: CartographyContext, ctx: CanvasRenderingContext2D
   return step.value;
 }
 function* drawTextureSteps(c: CartographyContext, ctx: CanvasRenderingContext2D, tl: TextureLayer, rect: Rect4, band: number, lw: (w: number, m: number) => number, budgetRect: Rect4 = rect): Generator<void, number> {
+  const trees = ctx instanceof RecordingContext && (tl.kind === 'orchard' || tl.kind === 'garden') && !!c.deps.groundTrees?.() && !!mapDrawing(c.pal).engravedVegetation && !c.brushes && !isUnderdarkBiome(c.world.options.biome) ? ctx : undefined;
+  trees?.mark(SHEET_TREES_BEGIN);
+  try {
+    return yield* drawTextureContent(c, ctx, tl, rect, band, lw, budgetRect);
+  } finally {
+    trees?.mark(SHEET_TREES_END);
+  }
+}
+function* drawTextureContent(c: CartographyContext, ctx: CanvasRenderingContext2D, tl: TextureLayer, rect: Rect4, band: number, lw: (w: number, m: number) => number, budgetRect: Rect4): Generator<void, number> {
   const { canopy, brushes } = c;
   if (c.activeLight || (c.deps.fullLanduse && !c.deps.fullLanduse(tl.kind))) return 0;
   if ((canopy || brushes) && (tl.kind === 'forest' || tl.kind === 'orchard')) {

@@ -89,6 +89,7 @@ export class MapView implements AppearanceListener, ViewStatus {
       if (this.presenter === 'fallback') this.fallback?.leave();
       this.present('composed');
       this.composed.draw(view, w, h, dpr, moved, now);
+      this.readiness.noteCovered();
       const frozen = this.frozen;
       const frozenAtCamera = frozen && sameFrame(this.presented, view, w, h, dpr) ? frozen : undefined;
       if (frozenAtCamera) {
@@ -123,6 +124,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     (this.fallback ??= new MinimalFallback(this.element)).drawScene(map.scene, view, w, h, dpr);
     this.releaseFrozen();
     this.notePresented(now);
+    this.readiness.noteCovered();
     this.readiness.notePresented();
   }
   /** Notes the view in charge, and tells the viewer through the element whether it draws a tilted camera. */

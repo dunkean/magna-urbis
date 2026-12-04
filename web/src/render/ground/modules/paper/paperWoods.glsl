@@ -15,8 +15,6 @@ const int PAPER_NEEDLE = 1;
 const int PAPER_BARE = 2;
 const int PAPER_PALM = 3;
 
-// radius: the mark's footprint (its woods test); size (0..1) and scale (LOD) draw it at its family's real size; retained: the
-// foliage share its season leaves (vegRetained); fill: its leaf colour (vegLeaf).
 struct PaperMark {
   bool alive;
   vec2 centre;
@@ -24,13 +22,10 @@ struct PaperMark {
   int kind;
   vec3 fill;
   float variant;
-  float size;
-  float scale;
-  float retained;
 };
 
 PaperMark paperNoMark() {
-  return PaperMark(false, vec2(0.0), 1.0, PAPER_BROADLEAF, vec3(0.0), 0.0, 0.0, 1.0, 1.0);
+  return PaperMark(false, vec2(0.0), 1.0, PAPER_BROADLEAF, vec3(0.0), 0.0);
 }
 
 // WoodSymbols::paint early exit: outside the woods, orchards and clearings get neither wash nor marks.

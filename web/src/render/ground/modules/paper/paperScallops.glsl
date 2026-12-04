@@ -103,7 +103,7 @@ PaperMark paperScallopMark(ivec2 c) {
   uint tone = paperWide(brush, 12u).x;
   vec3 base = paperMix(uPaperFill, uPaperInk, 0.06 + float(tone % 4u) * 0.075);
   float radius = scale * (needle ? texelFetch(uPaperSilhouettes, ivec2(73, 24 + variant), 0).r : 6.1);
-  return PaperMark(true, point, radius, needle ? PAPER_NEEDLE : PAPER_BROADLEAF, needle ? paperMix(base, uPaperInk, 0.38) : base, float(variant), 0.0, scale, 1.0);
+  return PaperMark(true, point, radius, needle ? PAPER_NEEDLE : PAPER_BROADLEAF, needle ? paperMix(base, uPaperInk, 0.38) : base, float(variant));
 }
 
 // 1 - smooth(-edge, edge, |q - offset| - radius * scale): one lobe of the silhouette.

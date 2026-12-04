@@ -41,7 +41,7 @@ describe('painted map on the GPU', () => {
     const ids = Object.values(VEGETATION_FAMILIES).flatMap(({ first, count }) => Array.from({ length: count }, (_, variant) => first + variant));
     expect(ids).toEqual(Array.from({ length: VEGETATION_COUNT }, (_, id) => id));
     const source = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-trees')!.source;
-    expect(source).toContain('vegMasks(uVegetationMasks, level, brush.index, 0,');
+    expect(source).toContain('texelFetch(uPaintedAtlas, a, 0)');
     for (const [atlas, firstCell] of [
       [await loadPaintedAtlas(), 4],
       [paperBrushAtlas(), 8],

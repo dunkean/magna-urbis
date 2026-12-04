@@ -51,6 +51,8 @@ export interface Ground {
   readonly ownsMaterialStamps: boolean;
   readonly stampProduct?: StampProduct;
   readonly materialRevision?: number;
+  readonly materialPresentedRevision?: number;
+  readonly waitingForGroundFields?: boolean;
   readonly vegetationRevision?: string;
   readonly materialRivers?: Float32Array;
   readonly programWork?: Promise<void>;

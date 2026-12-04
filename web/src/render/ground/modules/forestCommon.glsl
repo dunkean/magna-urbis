@@ -26,12 +26,21 @@ float gallery(vec2 mw) {
   return (0.55 + 0.35 * sm(8.0, 36.0, mw.y)) * (1.0 - 0.6 * sm(0.35, 1.0, 1.0 - mw.x / max(mw.y, 1.0)));
 }
 
-// ForestField::bank_margin
+// ForestField::bank_margin. The texel offsets interpolate as vectors, exact along one reach. Where the four corners point
+// at different banks (between two channels, inside a meander, or at the envelope's outer edge, whose texels hold the
+// 255 fill) the interpolated vector collapses towards zero and drew a false gallery line far from any river (about the
+// 48 m + 3 cells envelope reach). The distance is held at the interpolated corner distances, less the half texel by which
+// the kink of a centreline or bank legitimately parts them. terrain3dTrees.ts bankAt is the CPU twin.
 vec2 bankMargin(vec2 world) {
   if (!bankHere(world)) return vec2(-1000.0, 0.0);
-  vec4 b = mBankLevel(world, 0);
-  float width = b.z * 255.0 / 2.0;
-  return vec2(width - length(b.xy * 255.0 - 128.0) * ((48.0 + 3.0 * standCell()) / 127.0), width);
+  ivec4 c;
+  vec2 f = bilinearAt(world, uBankRect, textureSize(uBank, 0).x, c);
+  vec4 a = vec4(texelFetch(uBank, c.xy, 0)), b = vec4(texelFetch(uBank, c.zy, 0)), d = vec4(texelFetch(uBank, c.xw, 0)), e = vec4(texelFetch(uBank, c.zw, 0));
+  vec4 m = bilinearMix4(a, b, d, e, f);
+  float cell = standCell(), metres = (48.0 + 3.0 * cell) / 127.0;
+  float corners = bilinearMix(length(a.xy - 128.0), length(b.xy - 128.0), length(d.xy - 128.0), length(e.xy - 128.0), f);
+  float width = m.z / 2.0;
+  return vec2(width - max(length(m.xy - 128.0), corners - 0.5 * cell / metres) * metres, width);
 }
 
 float beachAt(vec2 world) {

@@ -1,8 +1,8 @@
 /**
- * The painted town trees of the live town layer: one instanced stamp per crown from the painted tree atlas
- * (render/paintedTrees.ts), all cast shadows first. Built once per town content and tree season, never per frame. The
- * top view draws every crown; the map drape of the tilted view draws the yard, park and square crowns alone, flat on
- * the ground (the grove and the tree dwellings stand as volumes there).
+ * The painted town trees of the live town layer: one instanced stamp per yard, park and square crown from the painted
+ * tree atlas (render/paintedTrees.ts), all cast shadows first. Built once per town content and tree season, never per
+ * frame; drawn in the top view and flat on the map drape of the tilted view. The town grove and the tree dwellings keep
+ * their crown artwork in the top view (canopyDiscs.ts) and stand as volumes in the tilted view.
  */
 import { SHADE, type CanopyTree, type CityCanopy } from '../../cityGrove';
 import { TREE_ATLAS, townTreeBrush, treeSeason } from '../../paintedTrees';
@@ -97,10 +97,9 @@ export class TreeStamps {
   private failed = false;
   private vao?: WebGLVertexArrayObject;
   private buffer?: WebGLBuffer;
-  /** Stamps uploaded; the first `draped` are the crowns without a 3D tree. */
+  /** Stamps uploaded. */
   private count = 0;
-  private draped = 0;
-  private built?: { yards: readonly CityCanopy[]; canopies: readonly CityCanopy[]; biome?: string; value: number; key: string };
+  private built?: { yards: readonly CityCanopy[]; biome?: string; value: number; key: string };
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly invalidate: () => void,
@@ -122,24 +121,22 @@ export class TreeStamps {
     }
   }
   /** The tree season of each town, as a key: the stamps are built again when it changes. */
-  private seasonKey(yards: readonly CityCanopy[], canopies: readonly CityCanopy[]): string {
-    return [...yards.map(c => c.altitude), canopyAltitude(canopies)].map(a => treeSeason(a).key).join(';');
+  private seasonKey(yards: readonly CityCanopy[]): string {
+    return yards.map(c => treeSeason(c.altitude).key).join(';');
   }
   /** Nothing left to build for these trees (an atlas that failed to load builds nothing). */
-  ready(yards: readonly CityCanopy[] | undefined, canopies: readonly CityCanopy[], biome: string | undefined, value: number): boolean {
+  ready(yards: readonly CityCanopy[] | undefined, biome: string | undefined, value: number): boolean {
     if (this.failed) return true;
     const b = this.built;
-    return !!yards && !!b && b.yards === yards && b.canopies === canopies && b.biome === biome && b.value === value && b.key === this.seasonKey(yards, canopies);
+    return !!yards && !!b && b.yards === yards && b.biome === biome && b.value === value && b.key === this.seasonKey(yards);
   }
   /** Loads the atlas, then builds and uploads the stamps of these trees; true when the stamps changed. */
-  set(yards: readonly CityCanopy[], canopies: readonly CityCanopy[], biome: string | undefined, value: number): boolean {
-    if (this.ready(yards, canopies, biome, value) || !this.uploadAtlas()) return false;
+  set(yards: readonly CityCanopy[], biome: string | undefined, value: number): boolean {
+    if (this.ready(yards, biome, value) || !this.uploadAtlas()) return false;
     const gl = this.gl,
-      key = this.seasonKey(yards, canopies),
-      draped = yards.flatMap(c => c.trees.map(t => ({ t, altitude: c.altitude }))),
-      standing = canopies.flatMap(c => [...c.dwellings, ...c.trees]),
-      altitude = canopyAltitude(canopies);
-    const trees = [...draped.sort((a, b) => byHeight(a.t, b.t)), ...standing.sort(byHeight).map(t => ({ t, altitude }))];
+      key = this.seasonKey(yards);
+    // The grove and the tree dwellings are not stamped: they keep their crown artwork (canopyDiscs.ts).
+    const trees = yards.flatMap(c => c.trees.map(t => ({ t, altitude: c.altitude }))).sort((a, b) => byHeight(a.t, b.t));
     const data = new Float32Array(trees.length * STRIDE),
       seasons = new Map<number, ReturnType<typeof treeSeason>>();
     trees.forEach(({ t, altitude }, i) => {
@@ -164,8 +161,7 @@ export class TreeStamps {
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     this.count = trees.length;
-    this.draped = draped.length;
-    this.built = { yards, canopies, biome, value, key };
+    this.built = { yards, biome, value, key };
     return true;
   }
   /** True once the atlas is on the GPU; starts its load on the first call. */
@@ -211,11 +207,11 @@ export class TreeStamps {
     this.atlasCharge = made.allocation;
     return true;
   }
-  /** The shadows, then the crowns, into the bound target with `worldToClip`; `drapedOnly`: the crowns without a 3D tree. */
-  draw(worldToClip: Float32Array, look: TownTrees, night: boolean, drapedOnly: boolean, stats?: LiveLayerStats): void {
+  /** The shadows, then the crowns, into the bound target with `worldToClip`. */
+  draw(worldToClip: Float32Array, look: TownTrees, night: boolean, stats?: LiveLayerStats): void {
     const gl = this.gl,
       p = this.program,
-      n = drapedOnly ? this.draped : this.count;
+      n = this.count;
     if (!p || !this.atlas || !this.vao || !n) return;
     const ink = hexRgb(look.ink);
     gl.disable(gl.DEPTH_TEST);
@@ -258,8 +254,6 @@ export class TreeStamps {
       if (this.pending) deletePending(gl, this.pending);
     }
     this.atlas = this.atlasCharge = this.vao = this.buffer = this.program = this.pending = this.built = undefined;
-    this.count = this.draped = 0;
+    this.count = 0;
   }
 }
-/** The canopy cells carry no altitude; the town-wide platforms entry does (cityGrove.ts LiveCrownCells). */
-const canopyAltitude = (canopies: readonly CityCanopy[]): number => canopies.find(c => c.altitude)?.altitude ?? 0;

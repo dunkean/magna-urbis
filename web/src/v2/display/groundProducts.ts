@@ -40,6 +40,7 @@ export class GroundProducts implements Ground {
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
   materialPresentedRevision?: number;
+  waitingForGroundFields = false;
   vegetationRevision?: string;
   materialRivers?: Float32Array;
   stampProduct?: StampProduct;
@@ -128,6 +129,7 @@ export class GroundProducts implements Ground {
   cancelMaterialPatch(): void {
     this.materialPatchAbort?.abort();
     this.materialPatchAbort = this.materialPatch = undefined;
+    this.waitingForGroundFields = false;
   }
 
   /** The GPU family of the current revision while it links and warms on the compositor's context. */
@@ -242,7 +244,9 @@ export class GroundProducts implements Ground {
     // baked once, then every visible tile again with the new woods (fb5 OPEN biome change).
     // The first look of a world has nothing installed: its bare ground (no woods, no towns' occupation) bakes at once,
     // or the paper showed through until the fields landed (fb5 Painted map first display).
-    if (held ? held.forest === forestKey : !this.materialInput) tiles.configure(source, material, light);
+    const canReuseFields = held ? held.forest === forestKey : !this.materialInput;
+    this.waitingForGroundFields = !canReuseFields;
+    if (canReuseFields) tiles.configure(source, material, light);
     const started = performance.now();
     const cancel = (this.materialPatchAbort = new AbortController());
     const forest = needsForest ? v2DisplayForest(world, settings, r) : undefined;
@@ -254,6 +258,7 @@ export class GroundProducts implements Ground {
         this.materialInput = { terrain, key: fieldKey, forest: forestKey, source, occupation: land };
         performance.measure('material:retained-inputs', { start: started });
         tiles.configure(source, material, light);
+        this.waitingForGroundFields = false;
         this.prepareMaterial();
         if (stamps) this.planStamps(tiles, source, world, settings, r, land);
       })

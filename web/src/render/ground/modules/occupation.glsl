@@ -136,7 +136,7 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, world);
   float detailed = w[1] + w[4] + w[5];
   if (detail && detailed > 0.0 && w[7] + w[8] < 0.001) {
-    float share = holdingCoverage(world, edgeDistance(world), fp);
+    float share = holdingCoverage(world, hold.signedEdge, fp);
     float rest = 1.0 - detailed;
     float other = rest > 0.001 ? (1.0 - share) / rest : 0.0;
     hard *= other;
@@ -199,7 +199,7 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   float paintSnow = snow;
   if (field && hold.hasCrop && snow >= 0.0 && snow < 1.0) {
     float h = 0.5 + 0.5 * sin(hold.crop * 211.0 + 0.7);
-    float limit = 1.0 - sm(0.0, max(fp * 0.8, 1.5), hold.edge);
+    float limit = 1.0 - sm(0.0, max(fp * 0.8, 1.5), max(hold.signedEdge, 0.0));
     float own = clamp(snow + (h - 0.5) * 2.8 * snow * (1.0 - snow), 0.0, 1.0) * (1.0 - 0.3 * limit);
     paintSnow = mix(snow, own, fieldShare / covered);
   }

@@ -324,14 +324,14 @@ export function createLiveGroundLayer(
     tileRevision++;
   }
 
-  /** The tilted frame shows tile (tier, ix, iy) crown-free: its crowns differ from the bare ground at this footprint and
-   * the modelled trees are drawn over all of it. Elsewhere it keeps its flat crowns, even under a tilt. */
-  function bareTile(tier: number, ix: number, iy: number): boolean {
+  /** One material tile can serve several terrain patches. Only the patches actually covered by standing trees
+   * sample the bare version, so partial coverage at a visible edge cannot hide the entire tile's flat crowns. */
+  function bareTile(tier: number, square: number, ix: number, iy: number): boolean {
     if (!coverage || tier === 0 || gridSize / (2 ** tier * TILE) >= bareFootprint) return false;
-    const key = tileKey(tier, ix, iy);
+    const key = tileKey(square, ix, iy);
     let covered = coveredTiles.get(key);
     if (covered === undefined) {
-      const span = gridSize / 2 ** tier;
+      const span = gridSize / 2 ** square;
       coveredTiles.set(key, (covered = coverage.covers(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
     }
     return covered;
@@ -969,6 +969,8 @@ export function createLiveGroundLayer(
       existing.generation = generation;
       // Its lit colour was resolved from the planes just overwritten.
       existing.resolved = undefined;
+      // An exact tile can now replace a stand-in even when it reused its address in the atlas.
+      tileRevision++;
       return;
     }
     if (existing && isFineSlot(existing.slot)) pages.free.push(existing.slot);
@@ -1337,7 +1339,7 @@ export function createLiveGroundLayer(
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
-      const crownFree = bareTile(tier, ix, iy);
+      const crownFree = bareTile(tier, squareTier, sx, sy);
       requestedBare ||= crownFree;
       wanted.add(tier, ix, iy, priority, Number(crownFree));
       // Under drawn trees the crown-free tile of this tier or finer; until it is baked, and wherever the trees are not

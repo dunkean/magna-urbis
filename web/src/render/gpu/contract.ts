@@ -218,6 +218,8 @@ export const CRISP_MARK = 'crisp';
 /** Mark just before a sprite batch of the Parchment's grass tufts (cartography/symbols.ts recordPenBlocks): the tilted
  * drape leaves them out where the 3D grass stands (live/overlayLayer.ts). */
 export const TUFT_MARK = 'tufts';
+export const SHEET_TREES_BEGIN = 'sheet-trees-begin';
+export const SHEET_TREES_END = 'sheet-trees-end';
 
 /** The tile rasterizer of the exact outputs (gpu/tileRasterizer.ts, reached through vectorEngine.ts). */
 export interface GpuRasterizer {

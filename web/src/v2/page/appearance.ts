@@ -11,7 +11,7 @@ import { markStyleCustomized } from '../../ui/renderStyleCustomization';
 import type { CompositionRecipe } from '../../render/composition';
 import { savedStyles } from './savedStyles';
 import { MAP_GPU_LIGHTER_EVENT, MAP_GPU_LIGHTER_MESSAGE } from '../../ui/glContextRecovery';
-import { mountViewLoadingIndicator, watchDisplayPending } from '../viewLoadingIndicator';
+import { mountViewLoadingIndicator, watchInitialBake } from '../viewLoadingIndicator';
 import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 
@@ -78,8 +78,6 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
       ticket = ++wanted,
       appearanceStart = performance.now();
     let failed: unknown;
-    // Keyed: a newer refresh supersedes this job; ended in `finally` whatever the revision, so it can never stay stuck.
-    const viewJob = state.viewLoading.begin('appearance');
     state.renderControls.sync();
     const status = $('#render-status');
     delete status.dataset.error;
@@ -95,7 +93,6 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
       failed = error;
       if (revision === state.renderRevision) actions.reportAppearanceError(error);
     } finally {
-      viewJob.end();
       if (revision === state.renderRevision) {
         if (status.dataset.error !== 'true') status.hidden = true;
         performance.measure('v2:appearance', { start: appearanceStart });
@@ -142,10 +139,10 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
 }
 
 export function mountAppearanceControls(state: PageState, actions: PageActions): void {
-  /** Spinner left of the view selector: a counter of the view jobs (appearance, tiles) still owed to the map. */
+  /** Spinner for the appearance inputs and their first ground coverage. */
   state.viewLoading = mountViewLoadingIndicator($('#map-style'));
 
-  watchDisplayPending(state.viewLoading, state.canvas, () => state.client.displayPending());
+  watchInitialBake(state.viewLoading, state.canvas, () => state.client.initialBakePending());
 
   const change = (path?: string): void => {
     state.projectRevision++;

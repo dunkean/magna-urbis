@@ -90,12 +90,13 @@ export class ContourInk implements Contours {
       side: native.field?.n ?? native.resolution,
       size: native.width,
       intervals: [interval(0.0625), interval(0.25), interval(1)],
+      survey,
       rgba: contourTint(pal, mode.opacity).rgba,
       thin: (pal.contourThinW ?? 1) * weight,
       index: (pal.contourIndexW * weight) / 1.6,
     };
     const old = previous?.source;
-    const same = old && old.data === data && old.size === source.size && old.side === source.side && old.thin === source.thin && old.index === source.index && old.intervals.every((step, i) => step === source.intervals[i]) && old.rgba.every((c, i) => c === source.rgba[i]);
+    const same = old && old.data === data && old.size === source.size && old.side === source.side && old.survey === source.survey && old.thin === source.thin && old.index === source.index && old.intervals.every((step, i) => step === source.intervals[i]) && old.rgba.every((c, i) => c === source.rgba[i]);
     this.liveAppearance = { ...appearance, source: same ? old : source };
     return this.liveAppearance.source;
   }

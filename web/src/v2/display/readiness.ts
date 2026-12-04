@@ -1,8 +1,8 @@
 /**
  * Readiness of the display: what is still owed to the map on screen, and the marks of the render request.
  *
- * The page's spinner, the sheets and the render board wait on `pendingWork() === 0` and on `settled()` before they
- * capture; the marks (`first-useful-frame`, `visible-complete`) go to the RenderReadiness of the last `set()`
+ * The sheets and the render board wait on `pendingWork() === 0` and on `settled()` before they capture.
+ * The page's spinner only waits for the first coverage of the render request. The marks go to the last `set()`
  * (`fields-ready` and `programs-ready` come from the passes and the ground layer, groundProducts.ts).
  *
  * A failure (a ground program, a layer the view shows, the compositor) is terminal for the request: it is not pending
@@ -108,6 +108,22 @@ export class DisplayReadiness {
     private readonly parts: DisplayParts,
     private readonly view: () => ViewStatus,
   ) {}
+
+  /** Initial coverage of the requested look. Navigation and detail streaming cannot reopen this request. */
+  initialBakePending(): boolean {
+    const request = this.map.request;
+    const ground = this.parts.ground;
+    return !!request && !request.has('first-covered-frame') && !this.map.webglUnavailable && !ground.programError && this.groundBakePending();
+  }
+
+  private groundBakePending(): boolean {
+    const { waitingForGroundFields, materialRevision, materialPresentedRevision } = this.parts.ground;
+    return !!waitingForGroundFields || (materialRevision !== undefined && materialPresentedRevision !== materialRevision);
+  }
+
+  noteCovered(): void {
+    if (!this.map.preparing && (this.map.webglUnavailable || !this.groundBakePending())) this.map.request?.mark('first-covered-frame');
+  }
 
   /** Display work still owed to the map on screen; 0 once it is complete. */
   pendingWork(): number {

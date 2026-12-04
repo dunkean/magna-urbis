@@ -21,7 +21,7 @@ import { TREE_FULL_PIXELS, TREE_GRASS_RANGE } from './treesFade';
 import { TreeCoverage } from './treesVisibility';
 import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
-import { loadVegetationMasks } from '../ground/modules/vegetationAtlas';
+import { loadVegetationSprites } from '../ground/modules/vegetationAtlas';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 
 export interface WorldTreesOptions {
@@ -59,6 +59,7 @@ export interface WorldTreesLayer extends VolumeLayer {
   readonly coverage: CoverageQuery;
   readonly yardCoverage: CoverageQuery;
   readonly grassCoverage: CoverageQuery;
+  readonly sheetTreeCoverage: CoverageQuery;
 }
 
 const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uPaper', 'eye', 'treeLight', 'fogDistance', 'uNight', 'uSeasonColour', 'uFruitSnow', 'uSnowBand', 'uSnowLut[0]', 'uTreeFade'] as const;
@@ -74,7 +75,7 @@ function seasonOf(inputs: Omit<TreeInputs, 'height'>): TreeSeason {
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer };
 // The Painted map's and the Parchment's woods are billboard trees (paintedTreesShader.ts) on the same blocks, ranges and budgets
 // as the modelled trees: the side view of each tree's 2D specimen (drawSprites).
-const SPRITE_UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFacing', 'eye', 'fogDistance', 'uMasks', 'uFocal', 'uInk', 'uPaper', 'uCrownTints[0]', 'uWood', 'uSeason', 'uFall[0]', 'uSpring', 'uSnow[0]', 'uSnowTop', 'uSnowColor', 'uLeafMean', 'uNight', 'uTreeFade'] as const;
+const SPRITE_UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFacing', 'eye', 'fogDistance', 'uMasks', 'uFocal', 'uInk', 'uPaper', 'uCrownTints[0]', 'uWood', 'uSeason', 'uFall[0]', 'uSpring', 'uSnow[0]', 'uSnowTop', 'uSnowColor', 'uNight', 'uTreeFade'] as const;
 type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlases: Map<TreeAtlas, WebGLTexture> };
 /** Stale empty blocks remembered at most (their metadata only), beyond what a view can want. */
 const EMPTY_SLOTS_KEPT = 2 * TREE_MAX_BLOCKS;
@@ -305,7 +306,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       return;
     }
     // Instance heights are stored in metres. Capture the shaped ground published for this build.
-    inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0) };
+    inputs = {
+      ...next,
+      height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0),
+      slope: next.renderV2 ? (x, y) => nextHeights.naturalSlopeAt(x, y) : undefined,
+    };
   };
 
   /** The GPU tests the fine size and radius of each root. Changes of view never repack a resident block. */
@@ -478,13 +483,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     options.invalidate();
     return true;
   };
-  /** The billboard program and the look's vegetation masks (vegetationAtlas.ts, decoded once per look; the same texels as the
-   * 2D crowns), linked like the meshes. The masks carry their own prefiltered levels: no GPU mips, texel reads. */
+  /** The painted profiles carry their own prefiltered levels, with bark coverage and colour metadata. */
   const linkSprites = (kind: TreeAtlas): boolean => {
     if (sprites?.atlases.has(kind)) return true;
     if (!sprites) spriteLinking ??= startVolumeProgram(gl, PAINTED_TREE_VS, PAINTED_TREE_FS, noteSubmission);
     if (!sprites && !volumeProgramLinked(gl, spriteLinking!, 'Billboard trees')) return false;
-    const atlas = loadVegetationMasks(kind);
+    const atlas = loadVegetationSprites(kind);
     const texture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, atlas.width, atlas.height);
@@ -644,7 +648,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     stats.opacity = standing && relief && inputs ? opacity : 0;
     presentationPending = stats.opacity > 0 && !drawable();
     // The crown mode's band (crownMode.ts), held here so the ground's tiles switch with the town's stamps.
-    const away = stats.opacity >= (crownsAway ? 0.96 : 0.995) && drawable() && crownFreeWanted(camera.pitch, stats.opacity, crownsAway);
+    const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity, crownsAway);
     if (away !== crownsAway) {
       crownsAway = away;
       coverageRevision++;
@@ -660,7 +664,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         slot.used = tick;
         if (!slot.count || !slot.inView) continue;
         if (slot.checked !== revision && buildings && slot.town !== buildings.blockKey(key % 65536, Math.floor(key / 65536))) continue;
-        const all = Math.min(blockLimit, source?.painted ? Math.max(1, Math.round(slot.count * tier.billboards)) : slot.count);
+        const all = Math.min(blockLimit, slot.count);
         visible[visibleCount] = slot;
         visibleKey[visibleCount] = key;
         visibleAll[visibleCount] = all;
@@ -759,7 +763,6 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       gl.uniform1fv(u['uSnow[0]'], palette.snow);
       gl.uniform1f(u.uSnowTop, SNOW_TOP);
       gl.uniform3fv(u.uSnowColor, palette.snowColor);
-      gl.uniform3fv(u.uLeafMean, palette.leafMean);
       for (let i = 0; i < visibleCount; i++) {
         const slot = visible[i],
           key = visibleKey[i],
@@ -788,9 +791,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     return fading;
   }
 
-  /** Where the Parchment's 3D grass stands at full opacity around the planned target and eye (treesFade.ts: the grass band
-   * starts fading at min(near, 2/3 of TREE_GRASS_RANGE)); 0 without grass, or when a Detail tier thins the billboards. */
-  const grassReach = (): number => (crownsAway && !drawFailure && options.shown() && source?.painted?.atlas === 'paper' && tier.billboards >= 1 ? Math.min(limits.near, (TREE_GRASS_RANGE * 2) / 3) : 0);
+  /** Full-opacity range of Parchment grass around the planned target and eye. */
+  const grassReach = (): number => (crownsAway && !drawFailure && options.shown() && source?.painted?.atlas === 'paper' ? Math.min(limits.near, (TREE_GRASS_RANGE * 2) / 3) : 0);
   const queryRevision: CoverageQuery['revision'] = frame => {
     if (frame && !drawFailure && coverageAt !== frame.now) {
       const start = performance.now();
@@ -827,6 +829,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     coverage: coverageQuery,
     yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y) },
     grassCoverage: coverageFor(true),
+    sheetTreeCoverage: { revision: queryRevision, covers: (x, y, X, Y) => source?.painted?.atlas === 'paper' && coverageQuery.covers(x, y, X, Y) },
     tilts: true,
     tiltOnly: true,
     ready: () => !drawFailure,
@@ -1018,6 +1021,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       } catch (error) {
         presentationPending = false;
         drawFailure = volumeFailure(gl, 'trees', error);
+        crownsAway = false;
+        coverageRevision++;
+        queueMicrotask(options.invalidate);
       }
     },
     invalidate() {

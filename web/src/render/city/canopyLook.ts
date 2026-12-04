@@ -5,6 +5,7 @@
  * The disc inks share the crown geometry and palette with the recorded plan marks.
  */
 import { INKS, SHADE, type CityCanopy } from '../cityGrove';
+import { cityPaletteLook } from '../style/cityPalette';
 
 export type CanopyDiscSet = 'shade' | 'crowns' | 'rim' | 'dark' | 'mid' | 'light';
 /** Metres per pixel beyond which a crown is one disc instead of its lobes. */
@@ -36,20 +37,24 @@ interface CanopyPass {
 }
 const passes = new Map<string, readonly CanopyPass[]>();
 /** The passes of the canopy, bottom to top: shade, then whole crowns (far, and the flat inks) or the rim, dark, mid and
- * lit lobes. Each translucent pass covers a sample once. */
+ * lit lobes. Each translucent pass covers a sample once. A palette whose crown ink has no stroke but whose roofs carry
+ * an ink line (the painted map) borders the crowns with that roof ink, so the elven houses read as its other houses. */
 export function canopyPasses(palette: string, mpp: number): readonly CanopyPass[] {
   const ink = INKS[palette] ?? INKS.terrain,
     whole = !!ink.flat || mpp > CANOPY_WHOLE_CROWNS_MPP,
     key = `${palette}|${whole}`;
   let list = passes.get(key);
   if (!list) {
-    const made: CanopyPass[] = [];
+    const made: CanopyPass[] = [],
+      roofInk = ink.stroke ? undefined : cityPaletteLook(palette).roofInk,
+      stroke = ink.stroke ?? roofInk?.color,
+      strokeAlpha = roofInk?.alpha ?? 1;
     if (!ink.flat) made.push({ discs: 'shade', color: ink.shade, alpha: 1, growPx: 0 });
     if (whole) {
-      if (ink.stroke) made.push({ discs: 'crowns', color: ink.stroke, alpha: 1, growPx: (ink.flat ? 0.6 : 0.45) / 2 });
+      if (stroke) made.push({ discs: 'crowns', color: stroke, alpha: strokeAlpha, growPx: (roofInk?.widthPx ?? (ink.flat ? 0.6 : 0.45)) / 2 });
       made.push({ discs: 'crowns', color: ink.mid, alpha: 1, growPx: 0 });
     } else {
-      if (ink.stroke) made.push({ discs: 'rim', color: ink.stroke, alpha: 1, growPx: 0.45 });
+      if (stroke) made.push({ discs: 'rim', color: stroke, alpha: strokeAlpha, growPx: roofInk ? (roofInk.outerWidthPx ?? roofInk.widthPx) / 2 : 0.45 });
       made.push({ discs: 'dark', color: ink.dark, alpha: 1, growPx: 0 }, { discs: 'mid', color: ink.mid, alpha: 1, growPx: 0 }, { discs: 'light', color: ink.light, alpha: 0.85, growPx: 0 });
     }
     passes.set(key, (list = made));

@@ -118,4 +118,32 @@ export class TerrainHeights implements WorldRelief {
     }
     return Math.max(height, this.floor);
   }
+  /** Natural ground slope (metres per metre, before exaggeration): the gradient length of the plain spline, without the
+   * shore detail or a town's shaped ground. It is the gradient the 2D crown search reads (inputs.glsl mHeightSurface at
+   * level 0) for its cliff test, so the modelled trees leave the same rock faces bare (terrain3dTrees.ts TreeInputs.slope). */
+  naturalSlopeAt(x: number, y: number): number {
+    const n = this.n,
+      data = this.data,
+      gx = Math.max(0, Math.min(1, x / this.width)) * n - 0.5,
+      gy = Math.max(0, Math.min(1, y / this.width)) * n - 0.5;
+    const bx = Math.floor(gx),
+      by = Math.floor(gy);
+    splineWeights(gx - bx, wx);
+    splineWeights(gy - by, wy);
+    splineSlopes(gx - bx, dx);
+    splineSlopes(gy - by, dy);
+    for (let i = 0; i < 4; i++) {
+      columns[i] = Math.max(0, Math.min(n - 1, bx + i - 1));
+      rows[i] = Math.max(0, Math.min(n - 1, by + i - 1)) * n;
+    }
+    let sx = 0,
+      sy = 0;
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 4; i++) {
+        const h = data[rows[j] + columns[i]];
+        sx += h * dx[i] * wy[j];
+        sy += h * wx[i] * dy[j];
+      }
+    return Math.hypot(sx, sy) / (this.width / n);
+  }
 }

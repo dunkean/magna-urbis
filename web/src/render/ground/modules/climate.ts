@@ -1,4 +1,5 @@
 import type { GroundBakeContext, GroundModule } from '../module';
+import { FOREST_BIOMES, forestBiomeRow } from '../../../../../rust/bridge/terrainForestStature';
 import glsl from './climate.glsl?raw';
 
 // climate.rs ZONE_CLIMATES, in ClimateZone discriminant order. Art rows: forest, soil, sward, bare, canopy, wet, landforms, pavement, gravel, pan.
@@ -97,6 +98,7 @@ export const climate: GroundModule = {
   uniforms(ctx) {
     const s = season(ctx);
     const seed = ctx.recipe.seed >>> 0;
+    const biome = FOREST_BIOMES[forestBiomeRow(1, s.zone + 1)];
     return {
       uClimateSeason: [s.date, s.broadleaf, s.thaw, s.rain],
       uClimateYear: [s.winterCooling, s.larch, s.wet, s.snowPatches],
@@ -104,6 +106,8 @@ export const climate: GroundModule = {
       uClimateHerb: s.herb,
       uClimateSeed: [seed & 0xffff, seed >>> 16],
       uClimateArt: s.art.flat(),
+      uClimateCrown: [biome.broad, biome.needle, biome.young, biome.suppressed],
+      uClimateGiant: [biome.giant, biome.giantWiden],
     };
   },
 };

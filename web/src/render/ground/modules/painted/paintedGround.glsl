@@ -93,13 +93,11 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
         float metres = radius * spacing;
         vec2 acrossAlong = vec2(x * spacing, y * 0.78 * spacing);
         vec2 local = vec2(c * acrossAlong.y - s * acrossAlong.x, s * acrossAlong.y + c * acrossAlong.x) / metres;
-        Brush brush = paintPick(3, 0.0, seed);
+        float foliage = uClimateSeason.y;
+        Brush brush = paintPick(3, 0.0, foliage, seed);
         int level = paintLevel(brush, metres, fp);
-        float retained = vegRetained(brush.sheds, paintFraction(seed, 24), uClimateSeason.y);
-        vec4 main, detail;
-        paintMasks(max(level - 1, 0), brush, local - PAINT_SHADE_SIDE, metres, main, detail);
-        fill = prmix(fill, uPaintCrownInk, wash * PAINT_SHADOW * paintCoverage(main, detail, retained));
-        if (paintMasks(level, brush, local, metres, main, detail)) fill = paintLay(fill, paintCrownColour(brush, int((seed >> 24) & 3u), retained, 0.0, main, detail), wash);
+        fill = prmix(fill, uPaintCrownInk, wash * PAINT_SHADOW * paintAtlas(max(level - 1, 0), brush, local - PAINT_SHADE_SIDE).w);
+        fill = paintLay(fill, paintLeafColor(brush, int((seed >> 24) & 3u), foliage), paintAtlas(level, brush, local), wash);
       } else {
         // One soft dab of paint per plant, drawn out along its row so the rows read as brushed strokes; the shaded side a
         // little darker. Inked disks (shadow, outline, highlight) made every plant a small circle.

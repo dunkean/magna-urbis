@@ -290,6 +290,15 @@ export function v2BuildingOccupation(world: World): BuildingOccupation {
   return entry;
 }
 
+/** The river segments a crown root may not stand in, as the 2D crown search tests them (waterRivers.glsl
+ * waterRiverRootIsDry): channel records (blue >= 0) with running water (red > 0). The painted crowns stand in dry beds,
+ * so the modelled trees do too; testing every segment left those crowns without a tree. */
+function rootRivers(rivers: Float32Array): Float32Array {
+  const kept: number[] = [];
+  for (let k = 0; k + 9 <= rivers.length; k += 9) if (rivers[k + 6] > 0 && rivers[k + 8] >= 0) for (let i = 0; i < 9; i++) kept.push(rivers[k + i]);
+  return Float32Array.from(kept);
+}
+
 const vegetationRasters = new WeakMap<World, ReturnType<typeof rustSettlementRaster>>();
 const vegetationWater = new WeakMap<ReturnType<typeof rustSettlementRaster>, Map<number, (x: number, y: number) => number>>();
 /** Keep trees off the planning raster's seas and lakes and the retained river geometry, even between raster cells. */
@@ -304,7 +313,7 @@ export function v2VegetationWater(world: World, rivers?: Float32Array): (x: numb
   const { n, width, rock, water } = raster;
   const cells = n / width;
   const index = (distance: number): number => Math.max(0, Math.min(n - 1, Math.floor(distance * cells)));
-  const river = rivers?.length ? riverCover(rivers) : undefined;
+  const river = rivers?.length ? riverCover(rootRivers(rivers)) : undefined;
   const sample = (x: number, y: number): number => {
     const i = index(y) * n + index(x);
     const code = rock?.[i] ? 0 : water[i];

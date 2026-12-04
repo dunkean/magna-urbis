@@ -9,6 +9,8 @@ uniform vec3 uClimateHerb;
 uniform vec2 uClimateSeed;
 // ZoneArt rows: forest, soil, sward, bare, canopy, wet, landforms, pavement, gravel, pan.
 uniform vec4 uClimateArt[10];
+uniform vec4 uClimateCrown; // broadleaf and needle radius, young and suppressed shares
+uniform vec2 uClimateGiant; // share, crown widening
 
 uint landSeed() {
   return uint(uClimateSeed.x) | uint(uClimateSeed.y) << 16;

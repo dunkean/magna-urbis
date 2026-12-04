@@ -22,6 +22,45 @@ const request = (id = 1) => {
   return { id, marks, mark: vi.fn((phase: string) => marks.add(phase)), has: (phase: string) => marks.has(phase) };
 };
 
+it('waits once for the current ground coverage while later trees and navigation remain pending', () => {
+  const map = { preparing: true, request: request(), webglUnavailable: false };
+  const ground = { materialRevision: 4, materialPresentedRevision: 3, waitingForGroundFields: false };
+  const parts = { ground, contours: { pending: () => 0 } };
+  let pending = 0;
+  const view = { drawnFrame: () => true, pendingViewOnly: () => pending };
+  const readiness = new DisplayReadiness(map as never, parts as never, () => view as never);
+  readiness.noteCovered();
+  expect(readiness.initialBakePending()).toBe(true);
+  map.preparing = false;
+  readiness.noteCovered();
+  expect(readiness.initialBakePending()).toBe(true);
+  ground.materialPresentedRevision = 4;
+  pending = 8;
+  readiness.noteCovered();
+  expect(readiness.initialBakePending()).toBe(false);
+  expect(readiness.pendingWork()).toBe(8);
+  ground.materialRevision = 5;
+  pending = 12;
+  expect(readiness.initialBakePending()).toBe(false);
+  map.request = request(2);
+  expect(readiness.initialBakePending()).toBe(true);
+  ground.materialPresentedRevision = 5;
+  readiness.noteCovered();
+  expect(readiness.initialBakePending()).toBe(false);
+  map.request = request(3);
+  ground.waitingForGroundFields = true;
+  readiness.noteCovered();
+  expect(readiness.initialBakePending()).toBe(true);
+  ground.waitingForGroundFields = false;
+  ground.materialRevision = 6;
+  expect(readiness.initialBakePending()).toBe(true);
+  ground.materialPresentedRevision = 6;
+  readiness.noteCovered();
+  expect(readiness.initialBakePending()).toBe(false);
+  map.request = request(4);
+  expect(readiness.initialBakePending()).toBe(false);
+});
+
 it('rejects a request whose visible layer failed, never marks it complete, and leaves no pending work for it', async () => {
   const frames: (() => void)[] = [];
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));

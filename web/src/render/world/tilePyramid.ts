@@ -76,6 +76,10 @@ export class TileRequests {
   precedes(i: number, nearest: number): boolean {
     return nearest < 0 || this.priority[i] < this.priority[nearest] || (this.priority[i] === this.priority[nearest] && this.order[i] < this.order[nearest]);
   }
+
+  has(tier: number, x: number, y: number): boolean {
+    return this.indices.has(2 * tileKey(tier, x, y));
+  }
 }
 
 /** Sparse quadtree of resident addresses. A zoom-out can walk just the populated branches,
@@ -342,15 +346,16 @@ export class TilePyramid {
     return count;
   }
 
-  /** A layer to bake the tile into, which no tile is shown from: a free one, or, when the table is full and the tile
-   * is a new one, that of the least recently shown tile that is neither coarse nor shown by the last frame, which is
-   * evicted. -1: none. The caller then says `baked` or `discard`. */
+  /** Reserves the spare layer, and when full selects an old tile to retire after the new paint arrives. If everything
+   * is on screen, an unrequested stand-in can give way to an exact requested tile. Coarse coverage stays resident. */
   spare(tier: number, ix: number, iy: number): number {
     if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
     let victim: Tile | undefined,
       victimKey = 0;
+    const wanted = this.wanted;
+    const exact = wanted.has(tier, ix, iy);
     for (const [key, tile] of this.tiles) {
-      if (tile.tier < this.coarseTiers || tile.used >= this.stamp) continue;
+      if (tile.tier < this.coarseTiers || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy)))) continue;
       if (!victim || tile.used < victim.used) {
         victim = tile;
         victimKey = key;
@@ -367,7 +372,7 @@ export class TilePyramid {
   baked(tier: number, ix: number, iy: number, slot: number, coverage = 0): boolean | undefined {
     if (this.victim !== undefined) {
       const victim = this.tiles.get(this.victim)!;
-      if (victim.shown === this.stamp) {
+      if (victim.shown === this.stamp && (!this.wanted.has(tier, ix, iy) || this.wanted.has(victim.tier, victim.ix, victim.iy))) {
         this.discard(slot);
         return undefined;
       }

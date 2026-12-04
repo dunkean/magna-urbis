@@ -7,12 +7,13 @@ const float PAPER_MARK_TRUE = 1.0;
 
 // forest.rs PATCH_CDF as a uniform array: indexing it at run time then reads a constant buffer, not a D3D indexable temporary.
 uniform float uPaperPatchCdf[17];
-// The parchment's vegetation masks (vegetationAtlas.ts loadVegetationMasks('paper'), the 3D trees' too), the specimen range
-// (first, count) and the real size (crown diameter, height m) of each mark family, the zone's (vegetationMix.ts
-// vegetationMarks): 0 woods, 1 needle, 2 leafless, 3 palm, 4 shrub, 5 the woods' second family.
-uniform highp sampler2D uVegetationMasks;
+// The parchment brush atlas (paperBrushes.ts: R ink, G crown fill; four levels of 8..64 px cells, 16 columns) and the brush
+// range (first, count) of each mark family, the zone's (vegetationMix.ts vegetationMarks): 0 woods, 1 needle, 2 leafless, 3 palm,
+// 4 shrub, 5 the woods' second family.
+uniform highp sampler2D uPaperBrushes;
 uniform vec2 uPaperBrushFamily[6];
-uniform vec2 uPaperBrushSize[6];
+uniform int uPaperBrushRows;
+const float PAPER_BRUSH_SPAN = 0.92;
 const int PAPER_SHRUB = 4;
 
 // symbols.rs byte
@@ -73,34 +74,50 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   bool palm = !needle && pick < uPaperTrees.y;
   bool larch = needle && pick < uPaperTrees.z;
   bool deciduous = larch || (!needle && !palm);
-  // A deciduous mark keeps its specimen and sheds its foliage by its leaf-fall draw: bare wood in winter, as its 3D tree.
-  float retained = vegRetained(deciduous, paperByte(placement, 24u), uPaperSeason.x);
+  bool bare = deciduous && paperByte(placement, 24u) >= uPaperSeason.x;
   // Heath and the small crowns of a stand's edge are shrubs.
   bool shrub = !needle && !palm && (o.cls == 6 || (size < 0.12 && o.woods < 18.0 * scale));
-  int kind = needle ? PAPER_NEEDLE : palm ? PAPER_PALM : shrub ? PAPER_SHRUB : PAPER_BROADLEAF;
+  int kind = bare ? PAPER_BARE : needle ? PAPER_NEEDLE : palm ? PAPER_PALM : shrub ? PAPER_SHRUB : PAPER_BROADLEAF;
   float tone = paperByte(fhash(ivec3(cell, 1203), salt), 0u);
-  vec3 fall = larch || pick < 0.34 ? uPaperMarks_autumnGold : pick < 0.68 ? uPaperMarks_autumnRust : uPaperMarks_autumnRed;
-  vec3 fill = vegLeaf(paperMix(uPaperFill, uPaperInk, 0.06 + 0.32 * tone), vec3(1.0), vec3(1.0), deciduous, fall, uPaperMarks_spring, uPaperSeason.y, uPaperSeason.w);
-  return PaperMark(true, centre, radius, kind, fill, paperByte(species, 16u), size, scale, retained);
+  vec3 fill = paperMix(uPaperFill, uPaperInk, 0.06 + 0.32 * tone);
+  if (deciduous && !bare) {
+    vec3 fall = larch || pick < 0.34 ? uPaperMarks_autumnGold : pick < 0.68 ? uPaperMarks_autumnRust : uPaperMarks_autumnRed;
+    fill = paperMix(fill, fall, 0.6 * uPaperSeason.y);
+    fill = paperMix(fill, uPaperMarks_spring, 0.32 * uPaperSeason.w);
+  }
+  return PaperMark(true, centre, radius, kind, fill, paperByte(species, 16u));
 }
 
-// Mark::paint with the shared specimens: the family of the mark's kind (a woods mark now and then of the zone's second family), a
-// variant and a turn of its own, drawn at its family's real size and coloured as its 3D tree (vegetationShade.ts vegShade).
+// One brush of the atlas at crown-local coordinates (crown radius 1): (ink, fill), bilinear within its cell, zero outside.
+vec2 paperBrush(int level, int brush, vec2 local) {
+  vec2 uv = 0.5 + local * (0.5 * PAPER_BRUSH_SPAN);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec2(0.0);
+  int cell = 8 << level;
+  ivec2 origin = ivec2(brush % 16 * cell, brush / 16 * cell + uPaperBrushRows * 8 * ((1 << level) - 1));
+  vec2 g = uv * float(cell) - 0.5, g0 = floor(g), t = g - g0;
+  ivec2 a = origin + clamp(ivec2(g0), 0, cell - 1), b = origin + clamp(ivec2(g0) + 1, 0, cell - 1);
+  vec2 p = texelFetch(uPaperBrushes, a, 0).rg, q = texelFetch(uPaperBrushes, ivec2(b.x, a.y), 0).rg, r = texelFetch(uPaperBrushes, ivec2(a.x, b.y), 0).rg, u = texelFetch(uPaperBrushes, b, 0).rg;
+  return mix(mix(p, q, t.x), mix(r, u, t.x), t.y);
+}
+
+// Mark::paint with the parchment brushes: the family of the mark's kind (a woods mark now and then of the zone's second family), a
+// variant and a turn of its own, the crown fill shaded from the north-west and the engraved ink over it.
 vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible) {
-  int family = m.kind == PAPER_NEEDLE ? 1 : m.kind == PAPER_PALM ? 3 : m.kind == PAPER_SHRUB ? 4 : fract(m.variant * 5.3) < 0.18 ? 5 : 0;
-  vec2 dims = uPaperBrushSize[family];
-  float radius = 0.5 * dims.x * (m.size > 0.94 ? 1.3 : 0.8 + 0.4 * m.size * m.size) * m.scale;
-  vec2 offset = world - m.centre;
-  if (max(abs(offset.x), abs(offset.y)) > 1.15 * radius + fp) return color;
+  vec2 local = (world - m.centre) / m.radius;
+  if (max(abs(local.x), abs(local.y)) > 1.0 / PAPER_BRUSH_SPAN + fp / m.radius) return color;
+  int family = m.kind == PAPER_NEEDLE ? 1 : m.kind == PAPER_BARE ? 2 : m.kind == PAPER_PALM ? 3 : m.kind == PAPER_SHRUB ? 4 : fract(m.variant * 5.3) < 0.18 ? 5 : 0;
   vec2 range = uPaperBrushFamily[family];
   int brush = int(range.x) + int(fract(m.variant * 7.13) * range.y);
   float turn = fract(m.variant * 3.71) * 6.2831855;
   vec2 cs = vec2(cos(turn), sin(turn));
-  float side = 128.0 / 96.0 * max(dims.x, dims.y) * 2.0 * radius / dims.x;
-  vec4 main, detail;
-  if (!vegMasks(uVegetationMasks, vegLevel(side / fp), brush, 0, 0.5 + vec2(cs.x * offset.x + cs.y * offset.y, cs.x * offset.y - cs.y * offset.x) / side, main, detail)) return color;
-  vec4 c = vegShade(main, detail, m.fill, paperMix(uPaperFill, uPaperInk, 0.55), uPaperInk, m.retained, 0.65 * uPaperSeason.z, uPaperMarks_snow);
-  return c.a > 0.0 ? paperMix(color, c.rgb / c.a, 0.9 * visible * c.a) : color;
+  int level = clamp(int(floor(log2(2.0 * m.radius / (PAPER_BRUSH_SPAN * fp) / 8.0) + 0.5)), 0, 3);
+  vec2 b = paperBrush(level, brush, vec2(cs.x * local.x + cs.y * local.y, cs.x * local.y - cs.y * local.x));
+  if (b.x + b.y <= 0.0) return color;
+  float shade = sm(-0.75, 0.8, local.x + local.y);
+  float snow = uPaperSeason.z * (1.0 - shade) * 0.65;
+  vec3 fill = paperMix(paperMix(m.fill, uPaperInk, 0.4 * shade), uPaperMarks_snow, snow);
+  color = paperMix(color, fill, 0.9 * visible * b.y);
+  return paperMix(color, uPaperInk, 0.9 * visible * b.x);
 }
 
 // WoodSymbols::paint, plain drawing: the marks of the 5 x 5 cells around this pixel's cell, in the cache's push order

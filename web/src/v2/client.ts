@@ -436,14 +436,16 @@ export class StudioClient {
   }
   private mapStatsAt = 0;
   private mapStatsTimer?: ReturnType<typeof setTimeout>;
-  /** Diagnostics of the map renderer on the canvas (`data-*`, read by the loading spinner, the test scripts and the
-   * probes). The pending count is exact after every frame, written only when it changes. The others are serialized at
+  /** Diagnostics of the map renderer on the canvas (`data-*`). Readiness values are exact after every frame and
+   * written only when they change. The others are serialized at
    * most every MAP_STATS_MS, and once more after the last frame: written in every frame of a gesture, a dozen
    * attribute mutations (two of them JSON of the town and pass statistics) made the page recompute styles per frame. */
   private noteMapStats(renderer: MapRenderer): void {
     const data = this.canvas.dataset,
-      pending = String(renderer.pendingWork());
+      pending = String(renderer.pendingWork()),
+      bakePending = String(renderer.initialBakePending());
     if (data.renderPending !== pending) data.renderPending = pending;
+    if (data.viewBakePending !== bakePending) data.viewBakePending = bakePending;
     if (performance.now() - this.mapStatsAt >= MAP_STATS_MS) {
       this.writeMapStats(renderer);
       return;
@@ -466,6 +468,7 @@ export class StudioClient {
     set('renderRetainedBytes', String(renderer.retainedBytes()));
     set('cityRender', JSON.stringify(renderer.stats.city ?? {}));
     set('renderPending', String(renderer.pendingWork()));
+    set('viewBakePending', String(renderer.initialBakePending()));
     set('renderPasses', JSON.stringify(renderer.stats.passes ?? []));
   }
   /** Test API (`__v2Test.captureRequests`): the engine requests of the next runs are kept, the last run's here. */
@@ -506,9 +509,8 @@ export class StudioClient {
   displaySettled(signal?: AbortSignal): Promise<void> {
     return this.mapActive && this.map ? this.map.settled(signal) : Promise.resolve();
   }
-  /** Display work still owed to the map (tiles, textures, programs). */
-  displayPending(): number {
-    return this.mapActive && this.map ? this.map.pendingWork() : 0;
+  initialBakePending(): boolean {
+    return !!this.mapActive && !!this.map?.initialBakePending();
   }
   /** The settled map presentation as a picture. */
   async captureView(): Promise<HTMLCanvasElement | undefined> {

@@ -6,10 +6,8 @@ import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
  * at the angle itself, where the trees layer stops drawing: a pitch hovering on the boundary does not swap back and
  * forth. */
 export const CROWN_FREE_MARGIN = (3 * Math.PI) / 180;
-/** Modelled-tree coverage (treesVisibility.ts) at which the crown-free mode is entered, and below which it is left.
- * Leaving while the fading trees still show a quarter of their stands swaps them for the flat crowns in one frame: a
- * zoom out past the tree distance never shows a bare forest. */
-export const CROWN_FREE_OPACITY = { enter: 0.5, leave: 0.25 } as const;
+/** Restore flat crowns as soon as the standing trees begin to fade out of the picture. */
+const CROWN_FREE_OPACITY = { enter: 0.995, leave: 0.96 } as const;
 
 /** The crown-free mode a tilted frame wants, given the current one (both switches hold it across a band). The caller
  * checks that the frame is tilted and that modelled trees are shown at all. */

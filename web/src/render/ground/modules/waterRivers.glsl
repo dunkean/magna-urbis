@@ -1,7 +1,7 @@
 // River capsules: water/river.rs RiverTile over world-wide packed capsules (rivers.ts builds the textures).
 // Module 'rivers' (this file), for land and forest:
 //   float waterRiverCoverage(vec2 world, float footprint)    RiverTile::coverage (land.rs water share of `with_rivers`)
-//   bool waterRiverRootIsDry(vec2 world)                      RiverTile::root_is_dry at this tile's footprint (forest crown roots)
+//   bool waterRiverRootIsDry(vec2 world)                      fixed world-space test for forest crown roots
 // Module 'riverMouth' (waterRiverMouth.glsl): float riverMouth(vec2 world, float footprint, bool lake) = RiverTile::mouth.
 // uRiverCapsules: RGBA32F, 3 texels per capsule (512 capsules per row) = the 12 floats of the GPU instance record.
 // uRiverIndex: R32UI words, 2048 per row. Per footprint level k (fpRef = 0.5 m * 2^k): a 3-word header (table base, cells per side,
@@ -100,5 +100,13 @@ float waterRiverCoverage(vec2 world, float fp) {
 }
 
 bool waterRiverRootIsDry(vec2 world) {
-  return waterRiverCoverage(world, bakeFootprint()) < 0.05;
+  uvec2 s = riverSpan(world, 0.5);
+  int count = min(int(s.y - s.x), RIVER_CANDIDATES);
+  for (int i = 0; i < count; i++) {
+    RiverCapsule c = riverCapsule(riverWord(s.x + uint(i)));
+    if (c.marker < 0.0 || c.running <= 0.0) continue;
+    vec4 p = riverPoint(c, world);
+    if (p.z <= p.y) return false;
+  }
+  return true;
 }

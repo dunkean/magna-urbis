@@ -1,4 +1,4 @@
-/** The map viewport spinner, shown while the displayed view is not completely drawn. */
+/** The map viewport spinner while a new map or appearance is preparing its first ground coverage. */
 import { insertHTML, registerMessages } from './i18n';
 import { ViewLoadingTracker, type ViewJob } from './viewLoading';
 
@@ -12,8 +12,6 @@ export function mountViewLoadingIndicator(select: HTMLElement): ViewLoadingTrack
   insertHTML(map, 'beforeend', `<span id="view-loading" class="view-loading" role="status" aria-live="polite" aria-busy="false" aria-label="${LABEL}" style="display:none"></span>`);
   const element = map.querySelector<HTMLElement>('#view-loading')!;
   let showTimer: ReturnType<typeof setTimeout> | undefined;
-  // Shown and hidden at every gesture: an inline display restyles the spinner alone, where toggling `hidden` makes the
-  // page's `[hidden]` :has() rules restyle the whole page (about 2 ms on the frame that starts or ends a pan).
   const show = (shown: boolean): void => {
     element.style.display = shown ? '' : 'none';
   };
@@ -28,12 +26,8 @@ export function mountViewLoadingIndicator(select: HTMLElement): ViewLoadingTrack
   });
 }
 
-/**
- * 2D tiles and textures: the renderer writes its pending work on the canvas every frame (data-render-pending).
- * A non-zero value starts a 'tiles' job, polled until the renderer reports none. A job dropped by the safety
- * timeout is not restarted until a frame reports a complete view.
- */
-export function watchDisplayPending(tracker: ViewLoadingTracker, canvas: HTMLElement, pending: () => number, intervalMs = 200): void {
+/** Only the first ground coverage of a new request can start a job. */
+export function watchInitialBake(tracker: ViewLoadingTracker, canvas: HTMLElement, pending: () => boolean, intervalMs = 200): void {
   let job: ViewJob | undefined,
     poll: ReturnType<typeof setInterval> | undefined,
     stuck = false;
@@ -54,10 +48,10 @@ export function watchDisplayPending(tracker: ViewLoadingTracker, canvas: HTMLEle
       stop();
       return;
     }
-    if (pending() === 0) done();
+    if (!pending()) done();
   };
   new MutationObserver(() => {
-    if ((Number(canvas.dataset.renderPending) || 0) === 0) {
+    if (canvas.dataset.viewBakePending !== 'true') {
       done();
       return;
     }
@@ -65,5 +59,5 @@ export function watchDisplayPending(tracker: ViewLoadingTracker, canvas: HTMLEle
     job = tracker.begin('tiles');
     stop();
     poll = setInterval(check, intervalMs);
-  }).observe(canvas, { attributes: true, attributeFilter: ['data-render-pending'] });
+  }).observe(canvas, { attributes: true, attributeFilter: ['data-view-bake-pending'] });
 }

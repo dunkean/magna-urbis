@@ -7,14 +7,11 @@ uniform vec3 uPaintCrowns[4];
 uniform vec4 uPaintShape; // grain, beach width, shelf width, crown spacing
 uniform vec4 uPaintRows; // row spacing, sea lines, forest (0/1), summer
 uniform vec4 uPaintFlora; // water visible in w
-uniform vec4 uPaintMix; // vegetationMix.ts: the zone's first uPaintedFlora row, its woods' openness, deciduous trees shed their leaves (0/1)
+uniform vec4 uPaintMix; // vegetationMix.ts: the zone's first uPaintedFlora row, its woods' openness, deciduous leafless in winter (0/1), leafless family id
 uniform vec2 uPaintSeed; // u32 as two 16-bit halves
 uniform bool uPaintModelledTrees;
 uniform vec3 uPaintHerb; // the season's herb colour over its summer colour (climate.ts)
-uniform vec3 uPaintAutumn[3]; // vegetationShade.ts PAINTED_AUTUMN: gold, rust, red
-uniform vec3 uPaintSpring;
-uniform vec2 uPaintSeasonTone; // vegetationSeasonTone: autumn turn, spring flush
-uniform highp sampler2D uVegetationMasks; // vegetationAtlas.ts loadVegetationMasks('painted')
+uniform highp sampler2D uPaintedAtlas;
 uniform highp sampler2D uPaintedFlora;
 
 const float PAINT_SHADOW = 0.66;
@@ -105,20 +102,17 @@ struct Brush {
   int index;
   vec2 turn;
   bool mirror;
-  float crown; // the family's crown diameter and height (m), vegetationAtlas.ts VEGETATION_DIMENSIONS
-  float height;
+  float scale;
   vec3 tint;
-  bool sheds; // a deciduous specimen of a zone whose trees shed their leaves: out of season it shows its bare wood
-  int hue;    // its autumn hue
 };
 
 float paintFraction(uint bits, int shift) {
   return float((bits >> shift) & 255u) / 256.0;
 }
 
-// vegetationMix.ts vegetationPick: the family of the zone's table row, its specimen, turn, tint and season. setting: 0 woods,
-// 1 scrub, 2 marsh, 3 orchard, 4 hedge; a woods tree of needle share `needle` takes the zone's needle row (5).
-Brush paintPick(int setting, float needle, uint hash) {
+// vegetationMix.ts vegetationPick: the family of the zone's table row, its brush, turn and tint. setting: 0 woods, 1 scrub,
+// 2 marsh, 3 orchard, 4 hedge; a woods tree of needle share `needle` takes the zone's needle row (5).
+Brush paintPick(int setting, float needle, float leaf, uint hash) {
   uint more = fhash(ivec3(int(hash), 7, 0), 0x7ee5u);
   int row = int(uPaintMix.x) + (setting == 0 && paintFraction(hash, 8) < needle ? 5 : setting);
   vec2 head = texelFetch(uPaintedFlora, ivec2(4, row), 0).xy;
@@ -134,56 +128,49 @@ Brush paintPick(int setting, float needle, uint hash) {
     }
     choice -= entry.y;
   }
+  if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && uPaintMix.z > 0.0 && paintFraction(hash, 24) >= leaf) family = int(uPaintMix.w);
   vec4 data = texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0);
-  vec4 tint = texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0);
   float angle = (paintFraction(more, 8) - 0.5) * 0.6;
-  return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, tint.w, tint.rgb, data.w > 0.0 && uPaintMix.z > 0.0, int(((more >> 20) & 255u) % 3u));
+  return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).rgb);
 }
 
-// vegetationShade.ts vegetationRadius: a crown of the family's diameter, 80 % to 120 % by f.
-float paintRadius(Brush brush, float f) {
-  return 0.5 * brush.crown * (0.8 + 0.4 * f);
-}
-
-// vegetationShade.ts vegetationCellSide: the world side of the specimen's mask cell for a crown radius.
-float paintSide(Brush brush, float radius) {
-  return 128.0 / 96.0 * max(brush.crown, brush.height) * 2.0 * radius / brush.crown;
-}
-
-// The mask level whose cell fits the crown's pixel size.
+// Atlas::level: the level whose cell fits the crown's pixel size.
 int paintLevel(Brush brush, float radius, float fp) {
-  return vegLevel(paintSide(brush, radius) / fp);
+  return clamp(int(max(pround(log2(radius / (fp * brush.scale) / 4.0)), 0.0)), 0, 4);
 }
 
-// The top view's masks of a specimen at crown-local coordinates (crown radius 1), turned and mirrored like its 3D tree.
-bool paintMasks(int level, Brush brush, vec2 local, float radius, out vec4 main, out vec4 detail) {
-  vec2 turned = vec2(local.x * brush.turn.x + local.y * brush.turn.y, local.y * brush.turn.x - local.x * brush.turn.y) * radius / paintSide(brush, radius);
-  return vegMasks(uVegetationMasks, level, brush.index, 0, 0.5 + (brush.mirror ? turned.yx : turned), main, detail);
-}
-
-// The coverage a specimen keeps for its foliage share `retained` (vegShade's: foliage over wood over the bare crown's twigs).
-float paintCoverage(vec4 main, vec4 detail, float retained) {
-  float fc = main.b * retained, wood = detail.r + VEG_TWIGS * main.b * (1.0 - retained) * (1.0 - detail.r);
-  return fc + wood * (1.0 - fc);
+// Atlas::sample: (straight shade, ink, 0, coverage) of a brush at crown-local coordinates, bilinear within its cell. Levels are stacked
+// with `rows` brush rows each (the texture's height over 4 * (1 + 2 + 4 + 8 + 16) px), so the atlas layout is the texture's.
+vec4 paintAtlas(int level, Brush brush, vec2 local) {
+  vec2 turned = vec2(local.x * brush.turn.x + local.y * brush.turn.y, local.y * brush.turn.x - local.x * brush.turn.y);
+  vec2 uv = 0.5 + (brush.mirror ? turned.yx : turned) * brush.scale;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
+  int cell = 4 << level;
+  int rows = textureSize(uPaintedAtlas, 0).y / 124;
+  ivec2 origin = ivec2(brush.index % 16 * cell, brush.index / 16 * cell + rows * 4 * ((1 << level) - 1));
+  vec2 g = uv * float(cell) - 0.5, g0 = floor(g), t = g - g0;
+  ivec2 a = origin + clamp(ivec2(g0), 0, cell - 1), b = origin + clamp(ivec2(g0) + 1, 0, cell - 1);
+  vec4 p = texelFetch(uPaintedAtlas, a, 0), q = texelFetch(uPaintedAtlas, ivec2(b.x, a.y), 0), r = texelFetch(uPaintedAtlas, ivec2(a.x, b.y), 0), s = texelFetch(uPaintedAtlas, b, 0);
+  vec4 top = p + (q - p) * t.x, bottom = r + (s - r) * t.x, texel = top + (bottom - top) * t.y;
+  // The shade is stored weighted by coverage (vegetationAtlas.ts): straight shade for the laying.
+  texel.x /= max(texel.w, 1.0 / 255.0);
+  return texel;
 }
 
 vec3 paintCrown(int i) {
   return i == 0 ? uPaintCrowns[0] : i == 1 ? uPaintCrowns[1] : i == 2 ? uPaintCrowns[2] : uPaintCrowns[3];
 }
 
-// The tree's leaf colour (vegetationShade.ts vegLeaf, as its 3D tree): the family tint varied by the look's crown pigment `color`,
-// its autumn hue and spring green when it sheds its leaves.
-vec3 paintLeafColor(Brush brush, int color) {
-  return vegLeaf(brush.tint, paintCrown(color), uPaintCrownMean, brush.sheds, uPaintAutumn[brush.hue], uPaintSpring, uPaintSeasonTone.x, uPaintSeasonTone.y);
+// Painter::leaf_color: the family tint varied per tree by the palette's crown colours, toward wood as the leaves turn.
+vec3 paintLeafColor(Brush brush, int color, float foliage) {
+  vec3 own = paintCrown(color), luma = vec3(0.2126, 0.7152, 0.0722);
+  float lightness = dot(own, luma) / max(dot(uPaintCrownMean, luma), 0.02);
+  vec3 hue = own / max(uPaintCrownMean * lightness, 0.02);
+  return prmix(brush.tint * lightness * (1.0 + (hue - 1.0) * 0.3), uPaintWood, (1.0 - foliage) * 0.32);
 }
 
-// A specimen's pixel, premultiplied (vegShade, as its 3D tree): its foliage share by its leaf-fall draw against the foliage,
-// the bare wood under it, the look's wood and half its crown ink, snow on the lit foliage.
-vec4 paintCrownColour(Brush brush, int color, float retained, float snow, vec4 main, vec4 detail) {
-  return vegShade(main, detail, paintLeafColor(brush, color), uPaintWood, uPaintCrownInk * 0.5, retained, snow, PAINT_SNOW);
-}
-
-// A crown pixel (premultiplied) laid over a colour.
-vec3 paintLay(vec3 color, vec4 crown, float opacity) {
-  return prmix(color, crown.rgb / max(crown.a, 1e-4), crown.a * opacity);
+// Painter::crown: the tinted shade by coverage, then the ink (INK_WEIGHT 1.3; brushes drawn in black, the palette ink at half).
+vec3 paintLay(vec3 color, vec3 leaf, vec4 texel, float opacity) {
+  vec3 painted = prmix(color, leaf * texel.x, texel.w * opacity);
+  return prmix(painted, uPaintCrownInk * 0.5, min(1.3 * texel.y, texel.w) * opacity);
 }

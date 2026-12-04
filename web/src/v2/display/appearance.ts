@@ -56,9 +56,9 @@ export class AppearancePasses {
   async apply(world: World, settings: V2Settings, r: ResolvedAppearance, layers: Partial<ExportLayers>, request: RenderReadiness, view: AppearanceListener): Promise<void> {
     const map = this.map,
       { ground, water, cartography, town } = this.products;
+    const previous = { request: map.request, world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native };
     map.request = request;
     ground.beginAppearance();
-    const previous = { world: map.world, scene: map.scene, settings: map.settings, resolved: map.resolved, exportLayers: map.exportLayers, native: map.native };
     const holdTown = previous.world !== world || !previous.resolved || townPicture(previous.resolved) !== townPicture(r);
     const holdVegetation = previous.settings?.appearance?.biome !== settings.appearance?.biome || previous.resolved?.keys.forest !== r.keys.forest;
     view.beginAppearanceChange(holdTown || holdVegetation);

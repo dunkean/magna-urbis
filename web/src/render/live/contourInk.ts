@@ -11,6 +11,7 @@ export interface ContourInkSource {
   side: number;
   size: number;
   intervals: readonly [number, number, number];
+  survey?: boolean;
   rgba: Rgba;
   thin: number;
   index: number;
@@ -41,6 +42,7 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D uHeight;
 uniform float uContourInterval;
+uniform bool uSurvey;
 uniform vec2 uWidths;
 uniform vec4 uInk;
 in vec2 vUv;
@@ -73,19 +75,27 @@ float contour(float h, float grad, float stepM, float widthPx) {
   float level = max(1.0,floor(h/stepM+0.5))*stepM;
   float distancePx = abs(h-level)/max(grad,0.000001);
   float coverage = clamp(0.5*(widthPx+1.0)-distancePx,0.0,min(widthPx,1.0));
-  // Suppress unresolved repetitions before they alias. Index lines retain five times the spacing.
-  return coverage * (1.0-smoothstep(0.28,0.55,grad/stepM)) * smoothstep(0.000001,0.00001,grad);
+  // Suppress unresolved repetitions before they alias.
+  float resolved = uSurvey ? 1.0-smoothstep(0.4,0.75,grad/stepM) : 1.0-smoothstep(0.28,0.55,grad/stepM);
+  return coverage * resolved * smoothstep(0.000001,0.00001,grad);
 }
 void main() {
   float h = elevation(), grad = length(vec2(dFdx(h),dFdy(h)));
   float minor = contour(h,grad,uContourInterval,uWidths.x);
   float major = contour(h,grad,5.0*uContourInterval,uWidths.y);
+  if (uSurvey && grad > 2.0*uContourInterval) {
+    // At low magnification, keep drawing the same elevations at coarser index intervals.
+    // Each index line belongs to the previous level, so no contour moves during the transition.
+    major = max(major, contour(h,grad,25.0*uContourInterval,uWidths.y));
+    if (grad > 10.0*uContourInterval) major = max(major, contour(h,grad,125.0*uContourInterval,uWidths.y));
+    if (grad > 50.0*uContourInterval) major = max(major, contour(h,grad,625.0*uContourInterval,uWidths.y));
+  }
   float a = uInk.a*max(${CONTOUR_THIN_OPACITY}*minor,major);
   color = vec4(uInk.rgb*a,a);
 }`;
 
 const BAND_EDGES = [0, 0.125, 0.5, Infinity] as const;
-const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uWidths', 'uInk'] as const;
+const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uSurvey', 'uWidths', 'uInk'] as const;
 
 export function createContourInk(gl: WebGL2RenderingContext, source: () => ContourInkSource | undefined): OverlayInk {
   let program: WebGLProgram | undefined, locations: ReturnType<typeof uniformsOf<(typeof UNIFORMS)[number]>> | undefined;
@@ -163,6 +173,7 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       gl.uniform1i(locations.uHeight, 0);
       gl.uniform4f(locations.uMap, (2 * tx) / frame.width - 1, 1 - (2 * ty) / frame.height, (2 * sx * shown.size) / frame.width, (-2 * sy * shown.size) / frame.height);
       gl.uniform1f(locations.uContourInterval, shown.intervals[frame.drapeTile ? desired : (band ?? desired)]);
+      gl.uniform1i(locations.uSurvey, shown.survey ? 1 : 0);
       gl.uniform2f(locations.uWidths, sx * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), sx * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index));
       gl.uniform4f(locations.uInk, r, g, b, a);
       gl.enable(gl.BLEND);

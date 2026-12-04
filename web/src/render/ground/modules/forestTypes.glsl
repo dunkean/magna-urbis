@@ -30,7 +30,7 @@ float foliage(Stand st) {
 }
 
 float standRadius(Stand st) {
-  return mix((0.24 * st.height + 1.0) * (1.0 + 0.45 * st.climate.dry) * 0.95, (0.07 * st.height + 0.55) * 1.15, st.needle);
+  return mix((0.24 * st.height + 1.0) * (1.0 + 0.45 * st.climate.dry) * uClimateCrown.x, (0.07 * st.height + 0.55) * uClimateCrown.y, st.needle);
 }
 
 float krummholz(Stand st) {

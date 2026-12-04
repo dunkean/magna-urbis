@@ -33,7 +33,7 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   float sd = strip.x;
   float edge = max(sd, 0.0);
   vec4 t = holdingDetail(world, fp, strip);
-  Holding h = Holding(mix(bare, vec3(0.39, 0.36, 0.22), 0.5), 0.94, vec2(0.0), false, 0.0, edge);
+  Holding h = Holding(mix(bare, vec3(0.39, 0.36, 0.22), 0.5), 0.94, vec2(0.0), false, 0.0, sd);
   if (t.a <= 0.0) return h;
   float cropByte = t.r;
   h.hasCrop = true;

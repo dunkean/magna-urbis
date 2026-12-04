@@ -122,16 +122,20 @@ export class TreeContent {
   }
 }
 
-/** Recorded callbacks are triples (x, y, value); NaN represents an undefined height. */
+/** Recorded callbacks are triples (x, y, value); NaN represents an undefined height. `slope` is absent when the block
+ * was built without a slope callback (no cliff test), so a callback that appears or leaves rebuilds the block. */
 export interface TreeSamples {
   water: Float64Array;
   height: Float64Array;
+  slope?: Float64Array;
 }
 export function treeSamplesMatch(samples: TreeSamples, inputs: TreeInputs): boolean {
-  for (const kind of ['water', 'height'] as const) {
+  if (!samples.slope !== !inputs.slope) return false;
+  for (const kind of ['water', 'height', 'slope'] as const) {
     const values = samples[kind];
+    if (!values || !inputs[kind]) continue;
     for (let i = 0; i < values.length; i += 3) {
-      const value = inputs[kind](values[i], values[i + 1]);
+      const value = inputs[kind]!(values[i], values[i + 1]);
       if (!Object.is(value ?? NaN, values[i + 2])) return false;
     }
   }

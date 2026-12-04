@@ -370,7 +370,7 @@ export class ComposedView {
       owners.cartography = cartography.renderer;
       live.setLayer(
         'overlay',
-        cartography.renderer?.createLiveLayer(gl, () => this.trees?.grassCoverage),
+        cartography.renderer?.createLiveLayer(gl, () => this.trees?.grassCoverage, () => this.trees?.sheetTreeCoverage),
       );
       live.invalidateLayer('text');
     }

@@ -129,15 +129,19 @@ try {
   for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     if (existsSync(join(source, name))) cpSync(join(source, name), join(site, name));
   }
-  writeFileSync(join(clone, 'CNAME'), `${target.domain}\n`);
-  writeFileSync(join(clone, '.nojekyll'), '');
+  if (!target.folder) {
+    writeFileSync(join(clone, 'CNAME'), `${target.domain}\n`);
+    writeFileSync(join(clone, '.nojekyll'), '');
+  }
   writeFileSync(join(site, 'version.json'), `${JSON.stringify({ version, revision })}\n`);
   if (version === 'v2') {
     mkdirSync(join(site, 'v2'), { recursive: true });
     writeFileSync(join(site, 'v2/index.html'), '<!doctype html><meta charset="utf-8"><title>Magna Urbis V2</title><meta http-equiv="refresh" content="0;url=/"><script>location.replace("/"+location.search+location.hash)</script><a href="/">Magna Urbis V2</a>\n');
   }
   run('git', ['add', '-A'], clone);
-  if (run('git', ['diff', '--cached', '--name-only'], clone, true)) {
+  const changes = run('git', ['diff', '--cached', '--name-only', '-z'], clone, true).split('\0').filter(Boolean);
+  if (target.folder && changes.some(path => !path.startsWith(`${target.folder}/`))) throw new Error(`Preview publication would change files outside ${target.folder}/`);
+  if (changes.length) {
     run('git', ['commit', '-m', `Publish Magna Urbis ${version.toUpperCase()} (${revision.slice(0, 8)})`], clone);
     // A concurrent publication fails safely: no force push.
     run('git', ['push', 'origin', 'gh-pages'], clone);

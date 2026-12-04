@@ -130,6 +130,9 @@ export class MapRenderer {
   pendingWork(): number {
     return this.readiness.pendingWork();
   }
+  initialBakePending(): boolean {
+    return this.readiness.initialBakePending();
+  }
   /** Resolves once the progressive updates (woods after a town build) are on screen. */
   settled(signal?: AbortSignal): Promise<void> {
     return this.readiness.settled(signal);

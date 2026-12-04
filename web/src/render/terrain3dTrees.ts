@@ -83,6 +83,9 @@ export interface TreeInputs {
   /** Displayed water cover 0..1 at a point (tile water masks); undefined: dry. */
   water(x: number, y: number): number;
   height(x: number, y: number): number | undefined;
+  /** Natural ground slope (m/m) under a crown centre, before exaggeration and town shaping (TerrainHeights.naturalSlopeAt):
+   * the painted crowns' cliff test. Absent: no cliff test, and the modelled trees may stand on rock the 2D ground leaves bare. */
+  slope?(x: number, y: number): number;
   /** Painted map: the woods as atlas sprites on the painted ground's own stamps (world/paintedTrees3d.ts), not modelled trees. */
   painted?: PaintedTreePlacement;
 }
@@ -119,6 +122,8 @@ const V2_ZONE_FOREST: readonly (readonly [number, number, number])[] = [
   [1, 0, 1],
   [0.55, 0.08, 0.7],
 ];
+/** Altitude treeline shift of each V2 zone (°C): ZoneArt wet row .w of climate.ts, the 2D crowns' uClimateArt[5].w. */
+const V2_ZONE_TREELINE: readonly number[] = [0, 0, 0.5, 1, 3.5, 2, 0, 0, 0, 0, 0];
 const CROWN_CDF = [0, 0, 0, 0.0005, 0.0063, 0.0336, 0.1125, 0.2742, 0.4998, 0.7261, 0.8874, 0.9665, 0.9936, 0.9994, 1, 1, 1];
 const sstep = (a: number, b: number, v: number): number => {
   let t = (v - a) / (b - a);
@@ -470,6 +475,15 @@ class OrchardIndex {
   }
 }
 
+/** Whether a modelled crown of this width keeps off the room's parcels (eight probes at 1.22 times its width). */
+function crownClears(room: ForestRoom, x: number, y: number, width: number): boolean {
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4;
+    if (!room.keeps(x + 1.22 * width * Math.cos(a), y + 1.22 * width * Math.sin(a), 0)) return false;
+  }
+  return true;
+}
+
 function orchardIndexOf(orchards: Orchards): OrchardIndex {
   let index = orchardIndexes.get(orchards);
   if (!index) orchardIndexes.set(orchards, (index = new OrchardIndex(orchards)));
@@ -487,14 +501,20 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     T = inputs.climate.temperature,
     P = inputs.climate.precipitation;
   const { humid, trop, dry, kind } = treeClimateKind(T, P);
+  const v2 = inputs.renderV2 > 0;
   const climate: Climate = { trop, dry, humid, kind, kappaBase: mix(0.25, 0.78, sstep(0.9, 1.8, humid)) * (1 - 0.6 * trop) * (1 - 0.5 * kind[0]) * (1 - 0.85 * kind[2]) };
-  const zone = inputs.renderV2 > 0 && inputs.zone > 0 ? V2_ZONE_FOREST[clamp(inputs.zone - 1, 0, 10)] : undefined;
+  // A V2 map without a zone takes the temperate art, as the ground's climate module does (ZONES[max(0, zone)]).
+  const zone = v2 ? V2_ZONE_FOREST[clamp(inputs.zone - 1, 0, 10)] : undefined,
+    treelineShift = v2 ? V2_ZONE_TREELINE[clamp(inputs.zone - 1, 0, 10)] : 0;
+  // forestCrown's treeline: stand cover fades from 8 + shift to 6 + shift degrees of the lapsed warmth, warm = base - 0.0065 h.
+  const warmBase = T + 6 + 0.5 * Math.max(10 - T, 0);
   const px = new Float64Array(4),
     crownSeed = (seed ^ 0x2c1b3c6d) >>> 0;
   // Biome stature (terrainForestStature.ts): crown size and spacing, class shares, giants; the same row as forestBiome().
   const biomeRow = forestBiomeRow(inputs.renderV2, inputs.zone),
     biome = FOREST_BIOMES[biomeRow],
     tropicalCanopy = biomeRow === 9 ? 1 : kind[1];
+  const rootRadius = (height: number, needle: number): number => radiusOf(height, needle, dry, biome);
   const heightScale = 50 * (zone && inputs.zone === 6 ? 0.35 : 1);
   const fieldAt = (x: number, y: number): Stand | undefined => {
     if (!bilinear(field.rgba, field.n, field.x, field.y, field.width, x, y, px)) return undefined;
@@ -510,11 +530,11 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const occCell = occ ? occ.width / occ.n : 1;
   // Exact ways: no trunk stands on a road or a street, whatever the raster resolution (crowns may still overhang an earth way).
   const wayRoom = occ?.ways?.length ? wayRoomOf(occ.ways) : undefined;
-  const occAt = (x: number, y: number): [number, number, number] | undefined => {
-    if (!occ || !bilinear(occ.rgba, occ.n, occ.x, occ.y, occ.width, x, y, px, 2)) return undefined;
+  const occAt = (x: number, y: number): [number, number, number, boolean] | undefined => {
+    if (!occ || !bilinear(occ.rgba, occ.n, occ.x, occ.y, occ.width, x, y, px, v2 ? 4 : 2)) return undefined;
     const i = clamp(Math.floor(((x - occ.x) / occ.width) * occ.n), 0, occ.n - 1),
       j = clamp(Math.floor(((y - occ.y) / occ.width) * occ.n), 0, occ.n - 1);
-    return [((px[0] - 128) / 16) * occCell, ((px[1] - 128) / 16) * occCell, occ.rgba[(j * occ.n + i) * 4 + 2]];
+    return [((px[0] - 128) / 16) * occCell, ((px[1] - 128) / 16) * occCell, occ.rgba[(j * occ.n + i) * 4 + 2], v2 && px[3] <= 128];
   };
   // Field and commons shares of the classed texels of the 2x2 footprint, as the shader's forestOpenShares: wood and
   // unclassified texels do not count, so the rules follow the smooth open distance along a wood edge, not the class
@@ -548,13 +568,41 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     const c = 0.55 + 0.35 * sstep(8, 36, w);
     return 1 - Math.pow(1 - c, Math.max(bankDensity, 0));
   };
+  // forestCommon.glsl bankMargin: the bilinear offset, its distance held at the interpolated corner distances less half a
+  // texel, so corners pointing at different banks (two channels, a meander, the envelope's 255 fill) make no false gallery.
+  const bankCell = field.width / field.n,
+    bankSlack = (0.5 * bankCell * 127) / bankRange;
   const bankAt = (x: number, y: number): [number, number] => {
-    if (!field.bank || !bilinear(field.bank, field.n, field.x, field.y, field.width, x, y, px, 3)) return [-1e3, 0];
-    const w = px[2] / 2;
-    if (w <= 0) return [-1e3, 0];
-    return [w - Math.hypot(px[0] - 128, px[1] - 128) * (bankRange / 127), w];
+    const bank = field.bank,
+      n = field.n;
+    const u = (x - field.x) / field.width,
+      v = (y - field.y) / field.width;
+    if (!bank || u < 0 || v < 0 || u > 1 || v > 1) return [-1e3, 0];
+    const gx = u * n - 0.5,
+      gy = v * n - 0.5,
+      ix = Math.floor(gx),
+      iy = Math.floor(gy),
+      fx = gx - ix,
+      fy = gy - iy;
+    let ox = 0,
+      oy = 0,
+      reach = 0,
+      corners = 0;
+    for (let k = 0; k < 4; k++) {
+      const at = (clamp(iy + (k >> 1), 0, n - 1) * n + clamp(ix + (k & 1), 0, n - 1)) * 4,
+        w = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fy : 1 - fy),
+        dx = bank[at] - 128,
+        dy = bank[at + 1] - 128;
+      ox += w * dx;
+      oy += w * dy;
+      reach += w * bank[at + 2];
+      corners += w * Math.hypot(dx, dy);
+    }
+    const width = reach / 2;
+    if (width <= 0) return [-1e3, 0];
+    return [width - Math.max(Math.hypot(ox, oy), corners - bankSlack) * (bankRange / 127), width];
   };
-  const gallery = (b: [number, number]): number => (b[0] > 0 ? bankDens(b[1]) * (1 - 0.6 * sstep(0.35, 1, 1 - b[0] / Math.max(b[1], 1))) : 0);
+  const gallery = ([margin, width]: [number, number]): number => (margin > 0 ? bankDens(width) * (1 - 0.6 * sstep(0.35, 1, 1 - margin / Math.max(width, 1))) : 0);
   const beach = field.beach;
   const beachAt = (x: number, y: number): number => {
     if (!beach || inputs.renderV2 <= 0) return 0;
@@ -570,12 +618,15 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy) / 255;
   };
   const kappaOf = (height: number, needle: number): number => climate.kappaBase * mix(0.55, 1, sstep(3, 10, height)) * mix(1, 0.85, needle);
-  const density = (c: number, kappa: number): number => clamp(c + kappa * (1 - 0.5 * sstep(0.55, 0.9, c)) * (0.985 - c), c, 0.985);
+  // forestCommon.glsl standDensity: the cover is first held at 0.985.
+  const density = (cover: number, kappa: number): number => {
+    const c = Math.min(cover, 0.985);
+    return c + kappa * (1 - 0.5 * sstep(0.55, 0.9, c)) * (0.985 - c);
+  };
 
   // The season is not baked: instances carry their season-independent colour and flags (TREE_LEAFLESS …), and the draw
   // applies the date's autumn hues, leaf fall and snow (treeSeasonUniforms). Only the larch share decides a species here.
-  const v2 = inputs.renderV2 > 0,
-    larchShare = v2 && inputs.climateZone ? (calendarSeason(inputs.climateZone, inputs.calendar).larch ?? 0) : 0;
+  const larchShare = v2 && inputs.climateZone ? (calendarSeason(inputs.climateZone, inputs.calendar).larch ?? 0) : 0;
   const pigments = FOREST_CROWN_PIGMENTS;
   // Resolved satellite crowns use forestPalette directly. forestGrade and the zone canopy tint
   // belong to the unresolved stand, and applying them here turned conifers blue at the hand-off.
@@ -768,8 +819,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     if (bank) n0 *= 0.3;
     const h0 = (minHeight / 255) * heightScale,
       h1 = (maxHeight / 255) * heightScale;
-    const minRadius = Math.min(radiusOf(h0, n0, dry, biome), radiusOf(h0, n1, dry, biome));
-    const maxRadius = Math.max(radiusOf(h1, n0, dry, biome), radiusOf(h1, n1, dry, biome));
+    const minRadius = Math.min(rootRadius(h0, n0), rootRadius(h0, n1));
+    const maxRadius = Math.max(rootRadius(h1, n0), rootRadius(h1, n1));
     for (let level = 0; level <= 6; level++) {
       if ((level > 0 && maxRadius < 0.5 * CROWN_SPACING[level - 1]) || (level < 5 && minRadius > MAX_RHO * CROWN_SPACING[level + 1])) continue;
       const s = CROWN_SPACING[level];
@@ -815,15 +866,28 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             const cls = o[2];
             tilledPlot = cls === 5; // kitchen and market-garden plots root no crown
             town = cls === 7;
-            const [fieldShare, wildShare] = shares(cx, cy);
-            field = fieldShare > 0.5; // cultivated fields: edge hedge and lone field trees only (forestCrown)
+            if (v2) field = cls === 1;
+            else {
+              const [fieldShare, wildShare] = shares(cx, cy);
+              field = fieldShare > 0.5;
+              if (wildShare > 0.5) open = -1e3;
+            }
             allow = (cls === 6 ? 0.12 : cls === 3 ? 0.05 : cls === 2 ? 0.02 : cls === 7 ? 0.03 : 0) * heightGate(height);
             hedge = (cls >= 1 && cls <= 3 ? 0.6 : 0) * sstep(3, 8, height) * (1 - dry);
             if (field || cls === 7 || cls === 8 || cls === 9 || cls === 11) openGallery = 0;
-            occupied = cls === 4 || cls === 8 || cls === 9 || cls === 11 || cls === 12;
-            if (wildShare > 0.5) open = -1e3; // commons: the natural stand
+            occupied = cls === 4 || cls === 8 || cls === 9 || cls === 11 || cls === 12 || (v2 && (tilledPlot || o[3]));
           }
+          if (v2 && occupied) continue;
           if (forced > 0) cover = Math.max(cover, 0.25 * heightGate(height));
+          // forestCrown's altitude treeline (uClimateArt[5].w): above it the 2D crowns leave the stand, galleries excepted.
+          // The ground height read here is the root's, kept for the test below.
+          let ground: number | undefined,
+            grounded = false;
+          if (treelineShift > 0 && cover > 0) {
+            ground = inputs.height(cx, cy);
+            grounded = true;
+            cover *= sstep(6 + treelineShift, 8 + treelineShift, warmBase - 0.0065 * Math.max(ground ?? 0, 0));
+          }
           let kappa = kappaOf(height, needle);
           const gal = bank ? gallery(bankAt(cx, cy)) : 0;
           let riparian = false;
@@ -833,10 +897,12 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             kappa = 0;
             needle *= 0.3;
           }
+          // forestCrown: no crown without cover, nor on a stand of zero height unless a gallery roots it.
+          if (v2 && (cover <= 0 || (height <= 0 && !riparian))) continue;
           const dens = density(cover, kappa),
             share = cover / Math.max(dens, 1e-3),
-            radius = radiusOf(height, needle, dry, biome);
-          if (o && occ && open < 0 && open > -radius) {
+            radius = rootRadius(height, needle);
+          if (!v2 && o && occ && open < 0 && open > -radius) {
             const e = occCell,
               openAt = (x: number, y: number): number => occAt(x, y)?.[0] ?? -1e3;
             const gx = openAt(cx + e, cy) - openAt(cx - e, cy),
@@ -855,11 +921,12 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const krumm = (1 - sstep(3, 7, height)) * sstep(0.35, 0.7, needle);
           const beyond = open + (u8(Math.imul(h, 0x165667b1) >>> 0, 8) - 0.5) * radius;
           let alive: boolean, edge: number;
-          if (beyond > 0) {
+          const lone = beyond > 0 && (!v2 || o?.[2] !== 6);
+          if (lone) {
             const stray = field ? 0 : 0.18 * (1 - sstep(0, 4 * radius, open)) * Math.min(cover * 3, 1);
             alive = !tilledPlot && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 24) < Math.max(allow + (open < (field ? FOREST_FIELD.hedge : 5) ? hedge : 0) + stray, openGallery * gal);
             edge = 1;
-            if (field && !alive) alive = fieldTree(i, j, level, s, centreLevel, cover, height, crownSeed);
+            if (!v2 && field && !alive) alive = fieldTree(i, j, level, s, centreLevel, cover, height, crownSeed);
           } else {
             // The stand threshold (two Perlin lattices) only for the crowns the q draw keeps; edge only matters for live crowns.
             alive = u8(h, 16) < q;
@@ -870,27 +937,37 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
               edge = 1 - sstep(0, 0.1, share - threshold);
             }
           }
-          if (!alive || inputs.water(cx, cy) >= (inputs.renderV2 > 0 ? 0.05 : 0.5)) continue;
-          if (inputs.renderV2 > 0 && u8(forestHash(i, j, level * 2 + 37, crownSeed), 0) < beachAt(cx, cy)) continue;
+          if (!alive || inputs.water(cx, cy) >= (v2 ? 0.05 : 0.5)) continue;
+          // forestCrown's beach and cliff draw: one value against both (sand, and rock past ~42 degrees).
+          if (v2) {
+            const rock = u8(forestHash(i, j, level * 2 + 37, crownSeed), 0);
+            if (rock < beachAt(cx, cy) || (inputs.slope && rock < sstep(0.9, 1.5, inputs.slope(cx, cy)))) continue;
+          }
           const isNeedle = u8(h2, 8) < needle,
             larch = isNeedle && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 16) < larchShare;
           // Social class and giants, as forestCrown paints them (forestSocial, forestGiant): margins are stand gaps,
           // wood edges within 2.5 radii and bank galleries; giants grow in old-growth cores, landmark trees in meadows.
           const margin = Math.max(edge, open > -1e3 ? 1 - sstep(0, 2.5 * radius, -open) : 0, riparian ? 0.6 : 0),
             closure = sstep(0.55, 0.9, dens) * sstep(8, 18, height) * (1 - margin),
-            lone = beyond > 0,
             hedgeRow = town || open < (field ? FOREST_FIELD.hedge : 5);
           forestSocial(social, biomeRow, u8(h2, 16), u8(Math.imul(h2, 0x85ebca6b) >>> 0, 24), u8(h, 24), margin, closure, krumm, kind[1], lone);
           const giantGate = (1 - krumm) * sstep(4, 10, height);
           const giant = lone ? !field && !hedgeRow && u8(h2, 24) < Math.min(FOREST_LANDMARK * biome.giant, FOREST_LANDMARK_MAX) * giantGate : forestGiant(cx, cy, u8(h2, 24), biome.giant * giantGate, crownSeed, forestHash);
           const r = Math.min(rho * s * (0.8 + 0.4 * u8(h, 24)) * (giant ? biome.giantWiden : social.width) * (lone ? (hedgeRow ? FOREST_HEDGE_WIDEN : FOREST_LONE_WIDEN) : 1 + 0.2 * margin) * (1 + 0.3 * krumm), 1.14 * s);
-          if (clearingRoom && !clearingRoom.keeps(cx, cy, r)) continue;
+          // The tilted view hands every flat crown of a covered area to the modelled trees (treesLayer coverage): a root
+          // the 2D ground paints and 3D drops leaves a hole. A crown reaching into a fortification clearing narrows instead.
+          let fit = r;
+          if (clearingRoom && !clearingRoom.keeps(cx, cy, r)) {
+            fit = 0.5 * r;
+            if (!clearingRoom.keeps(cx, cy, fit)) continue;
+          }
           // The bank envelope can carry living shrubs even where background stand height is zero.
           // The ground draws their crowns from the lattice radius, so keep those exact roots in 3D.
+          // Low stand crowns (krummholz, scrub, young growth) are painted too: V2 keeps them as small trees.
           const lowCrown = height * (giant ? FOREST_GIANT_PAINTED : social.share) < 1.5;
           const bankShrub = gal > 0 && lowCrown;
-          if (gal <= 0 && (lowCrown || r < 0.4)) continue;
-          const z = inputs.height(cx, cy);
+          if (gal <= 0 && ((!v2 && lowCrown) || r < 0.4)) continue;
+          const z = grounded ? ground : inputs.height(cx, cy);
           if (z === undefined || z <= 0) continue;
           const hf = forestHash(i, j, level * 2 + 83, crownSeed);
           treeForm(form, social, biome, giant, isNeedle, margin, krumm, kind, softCap(height * biome.stature, biome.cap), u8(Math.imul(h2, 0x85ebca6b) >>> 0, 24), u8(hf, 16), u8(hf, 0));
@@ -904,7 +981,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // Same centre and radius as the painted crown it stands on. Height at the biome's real size next to the buildings
           // (3 m storeys): the stand top height saturates smoothly below the biome cap, then each tree takes its class
           // share of it, so the stand structure survives the cap; a giant's height comes from its class, not the field.
-          let width = r;
+          let width = fit;
           let tree = Math.min(softCap(height * biome.stature, biome.cap) * form.height, tallest(form.shape, tropicalCanopy) * (0.9 + 0.1 * tint));
           // Broaden slender crowns within their existing planting cell before reducing height.
           // Clearings still win: a constrained crown keeps its painted radius and a shorter stem.
@@ -920,19 +997,14 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             form.crown = .94;
             tree = clamp(1.35 * width, .6, 2.4);
           } else tree = Math.max(1.5, tree);
-          const crown = form.shape === FORM_SPIRE ? Math.max(form.crown * tree, tree - Math.min(3.5, 1.6 * width)) : form.crown * tree;
-          // Keep the whole modelled forest crown off planted parcels, including sub-texel boundary slivers.
-          if (orchardRoom && open > -1.5 * radius) {
-            let overlaps = false;
-            for (let k = 0; k < 8; k++) {
-              const a = (k * Math.PI) / 4;
-              if (!orchardRoom.keeps(cx + 1.22 * width * Math.cos(a), cy + 1.22 * width * Math.sin(a), 0)) {
-                overlaps = true;
-                break;
-              }
-            }
-            if (overlaps) continue;
+          // Keep the whole modelled forest crown off planted parcels, including sub-texel boundary slivers. A crown that
+          // would reach into one narrows to half its width rather than leave a hole where its flat crown stood.
+          if (orchardRoom && open > -1.5 * radius && !crownClears(orchardRoom, cx, cy, width)) {
+            width *= 0.5;
+            if (!crownClears(orchardRoom, cx, cy, width)) continue;
+            if (form.shape === FORM_SPIRE) tree = Math.max(1.5, Math.min(tree, 10.4 * width));
           }
+          const crown = form.shape === FORM_SPIRE ? Math.max(form.crown * tree, tree - Math.min(3.5, 1.6 * width)) : form.crown * tree;
           const cellId = (i & 255) | ((j & 255) << 8) | (level << 16);
           if (distributed && inputs.emittedId) blockIds.push(h2, cellId);
           else inputs.emittedId?.(h2, cellId);

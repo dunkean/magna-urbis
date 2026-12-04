@@ -1,5 +1,12 @@
 ## Alpha 0.3.11
 
+- The central spinner clears after the first ground render when opening a map or changing its appearance. Panning, zooming and streaming 3D trees run in the background.
+- Painted map and Parchment restore their hand-painted overhead trees. Their tilted trees use the matching painted profiles, preserving the foliage shading and natural bark.
+- Satellite keeps overhead crowns until the matching area has drawn its 3D trees. Woodland no longer forms a stray band parallel to riverbanks.
+- Parchment orchard rows and garden trees stand on their overhead locations. Visible roads, rivers and contour tiles keep refining at the edges of the screen.
+- Painted map outlines the lobed crowns around Elven dwellings. Myconid caps keep their own colours at each detail setting.
+- Topographic maps retain elevation contours at wide zoom levels.
+- Satellite uses the same reconstructed field edges for crop detail and ground coverage, reducing stair steps along parcel boundaries.
 - Elven settlements with elevated walkways render correctly in WebGL2.
 - Returning from a paper view can reuse the previous ground tiles when the map and its styling match. Distant 3D crowns keep their shape and shading with less rendering work.
 - Zooming out keeps sharp resident road tiles on screen. Tilted maps refine river and contour ink across the visible terrain, and returning to a town zoom can reuse its previous tiles.

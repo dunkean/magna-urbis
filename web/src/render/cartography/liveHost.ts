@@ -75,7 +75,7 @@ export function createLiveHost(c: CartographyContext) {
     ]);
   };
 
-  function createLiveLayer(gl: WebGL2RenderingContext, grass?: () => CoverageQuery | undefined): LiveLayer | undefined {
+  function createLiveLayer(gl: WebGL2RenderingContext, grass?: () => CoverageQuery | undefined, sheetTrees?: () => CoverageQuery | undefined): LiveLayer | undefined {
     if (deps.raster === false || !deps.invalidate) return undefined;
     const ink = deps.semantic?.createInk?.(gl);
     return createOverlayLayer(gl, {
@@ -140,6 +140,7 @@ export function createLiveHost(c: CartographyContext) {
       invalidate: deps.invalidate,
       now,
       grass,
+      sheetTrees,
     });
   }
 

@@ -1,11 +1,11 @@
 import { unzlibSync } from 'fflate';
 import paintedBillboards from '../../assets/vegetation/painted-billboards.png?inline';
-import paintedMasks from '../../assets/vegetation/painted-masks.png?inline';
+import paintedCrowns from '../../assets/vegetation/painted-crowns.png?inline';
 import paperBillboards from '../../assets/vegetation/paper-billboards.png?inline';
-import paperMasks from '../../assets/vegetation/paper-masks.png?inline';
+import paperCrowns from '../../assets/vegetation/paper-crowns.png?inline';
 import type { GroundTextureData } from '../module';
 
-/** A brush ID selects the same specimen in both styles at every elevation. */
+/** A brush ID selects the plan and elevation of the same specimen in either style. */
 export const VEGETATION_FAMILIES = {
   broadleaf: { first: 0, count: 4 },
   conifer: { first: 4, count: 4 },
@@ -21,38 +21,6 @@ export const VEGETATION_FAMILIES = {
 export type VegetationFamily = keyof typeof VEGETATION_FAMILIES;
 export type VegetationStyle = 'painted' | 'paper';
 
-export const VEGETATION_DIMENSIONS = {
-  broadleaf: { crownDiameterM: 12, heightM: 16 },
-  conifer: { crownDiameterM: 8, heightM: 18 },
-  palm: { crownDiameterM: 7, heightM: 12 },
-  savanna: { crownDiameterM: 12, heightM: 8 },
-  dead: { crownDiameterM: 5, heightM: 12 },
-  leafless: { crownDiameterM: 12, heightM: 16 },
-  shrub: { crownDiameterM: 3, heightM: 2 },
-  orchard: { crownDiameterM: 6, heightM: 5 },
-  grass: { crownDiameterM: 0.8, heightM: 0.5 },
-} as const satisfies Record<VegetationFamily, { crownDiameterM: number; heightM: number }>;
-
-export const VEGETATION_MASK_WIDTH = 2048;
-export const VEGETATION_MASK_HEIGHT = 1728;
-export const VEGETATION_MASK_COLUMNS = 8;
-export const VEGETATION_MASK_ROWS_PER_VIEW = 3;
-export const VEGETATION_MASK_LEVELS = [
-  { cell: 128, x: 0, y: 0 },
-  { cell: 64, x: 0, y: 1152 },
-  { cell: 32, x: 1024, y: 1152 },
-  { cell: 16, x: 1536, y: 1152 },
-  { cell: 8, x: 1792, y: 1152 },
-] as const;
-/** Positions in the largest cell, from the top left edge, in top/mid/side order. */
-export const VEGETATION_MASK_ANCHORS = [
-  [64, 64],
-  [64, 92],
-  [64, 120],
-] as const;
-/** Base-level texels per longer nominal family dimension, shared by all three views. */
-export const VEGETATION_MASK_SPAN = 96;
-
 export const VEGETATION_COUNT = 24;
 export const VEGETATION_CROWN_COLUMNS = 16;
 export const VEGETATION_CROWN_ROWS = Math.ceil(VEGETATION_COUNT / VEGETATION_CROWN_COLUMNS);
@@ -61,8 +29,24 @@ export const VEGETATION_BILLBOARD_COLUMNS = 8;
 export const VEGETATION_BILLBOARD_ROWS = 4;
 export const VEGETATION_BILLBOARD_CELL = 128;
 export const VEGETATION_BILLBOARD_BASE = 120;
-// Below 8 px per cell, the transparent gutter no longer isolates adjacent sprites for bilinear sampling.
-export const VEGETATION_BILLBOARD_MAX_MIP = 4;
+const VEGETATION_BILLBOARD_MAX_MIP = 4;
+
+/**
+ * The 3D tree sprites (render/world/paintedTreesShader.ts), built from the billboard PNG at load: per level, the authored side
+ * views premultiplied (8 columns, 3 rows of 24 specimens), then beside them the bark plane (R: bark x coverage). The levels are
+ * prefiltered here because the tree layer uploads one nearest-filtered level. Two meta rows hold per specimen the mean colour of
+ * its foliage art and the 2D crown's mean shade and ink weights (crownWeights), which tie the 3D foliage to the 2D crown colour.
+ */
+export const VEGETATION_SPRITE_WIDTH = 2048;
+export const VEGETATION_SPRITE_HEIGHT = 576;
+export const VEGETATION_SPRITE_LEVELS = [
+  { cell: 128, x: 0, y: 0 },
+  { cell: 64, x: 0, y: 384 },
+  { cell: 32, x: 1024, y: 384 },
+  { cell: 16, x: 1536, y: 384 },
+  { cell: 8, x: 1792, y: 384 },
+] as const;
+export const VEGETATION_SPRITE_META = { x: 1920, y: 384 } as const;
 
 interface AtlasPixels {
   width: number;
@@ -123,18 +107,127 @@ function decodeVegetationAtlas(url: string, width: number, height: number): Atla
   return { width, height, data };
 }
 
-const masks: Partial<Record<VegetationStyle, AtlasPixels>> = {};
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
-/** PNG values are coverage-weighted mask data so both planes can be filtered together.
- * The right plane stores wood coverage and the two ink masks. Its alpha is reserved.
+/** The share of an authored pixel (straight RGB, 0..1) that is bark, fruit or blossom rather than foliage: warm or neutral
+ * (red at least green) and not yellow-green (green well over blue). Dead and leafless specimens are all wood and twigs, grass
+ * keeps its authored colour: both stay natural whole. */
+function barkShare(id: number, r: number, g: number, b: number): number {
+  const { dead, leafless, grass } = VEGETATION_FAMILIES;
+  if ((id >= dead.first && id < leafless.first + leafless.count) || id >= grass.first) return 1;
+  return smooth(0, 0.04, r - g - 0.35 * (g - b) + 0.03);
+}
+
+/**
+ * Per specimen, how the 2D crown lays its plan (vegetationCrownTexture, 64 px level) as a mean over its coverage: `shade` the
+ * weight of the leaf colour, `ink` the weight of the ink. Painted map (paintedCommon.glsl paintLay): leaf x shade under
+ * min(1.3 ink, coverage) of ink. Parchment (paperMarks.glsl paperMarkPaint): the fill under 0.9 ink of ink.
  */
-export function loadVegetationMasks(style: VegetationStyle): AtlasPixels {
-  return (masks[style] ??= decodeVegetationAtlas(style === 'painted' ? paintedMasks : paperMasks, VEGETATION_MASK_WIDTH, VEGETATION_MASK_HEIGHT));
+function crownWeights(style: VegetationStyle): Float32Array {
+  const firstCell = style === 'painted' ? 4 : 8,
+    cell = VEGETATION_CROWN_CELL,
+    width = VEGETATION_CROWN_COLUMNS * cell,
+    crowns = decodeVegetationAtlas(style === 'painted' ? paintedCrowns : paperCrowns, width, VEGETATION_CROWN_ROWS * (2 * cell - firstCell)),
+    top = VEGETATION_CROWN_ROWS * (cell - firstCell),
+    out = new Float32Array(VEGETATION_COUNT * 2);
+  for (let id = 0; id < VEGETATION_COUNT; id++) {
+    const x0 = (id % VEGETATION_CROWN_COLUMNS) * cell,
+      y0 = top + Math.floor(id / VEGETATION_CROWN_COLUMNS) * cell;
+    let coverage = 0,
+      shade = 0,
+      ink = 0;
+    for (let y = y0; y < y0 + cell; y++)
+      for (let x = x0; x < x0 + cell; x++) {
+        const at = (y * width + x) * 4,
+          alpha = crowns.data[at + 3] / 255;
+        if (alpha <= 0) continue;
+        coverage += alpha;
+        if (style === 'painted') {
+          const k = Math.min(1.3 * (crowns.data[at + 1] / 255), alpha);
+          shade += (crowns.data[at] / 255) * (1 - k);
+          ink += k;
+        } else {
+          const k = 0.9 * (crowns.data[at] / 255);
+          shade += alpha * (1 - k);
+          ink += k;
+        }
+      }
+    out[2 * id] = coverage > 0 ? shade / coverage : 0.6;
+    out[2 * id + 1] = coverage > 0 ? ink / coverage : 0;
+  }
+  return out;
 }
 
-export function vegetationMaskTexture(name: string, style: VegetationStyle): GroundTextureData {
-  return { name, ...loadVegetationMasks(style), format: 'rgba8', filter: 'nearest' };
+const sprites: Partial<Record<VegetationStyle, AtlasPixels>> = {};
+
+/** The 3D tree sprites of a style (VEGETATION_SPRITE_LEVELS layout), built once from the billboard and crown PNGs. */
+export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
+  const held = sprites[style];
+  if (held) return held;
+  const cell = VEGETATION_BILLBOARD_CELL,
+    art = decodeVegetationAtlas(style === 'painted' ? paintedBillboards : paperBillboards, VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell),
+    width = VEGETATION_SPRITE_WIDTH,
+    data = new Uint8Array(width * VEGETATION_SPRITE_HEIGHT * 4),
+    columns = VEGETATION_BILLBOARD_COLUMNS,
+    rows = Math.ceil(VEGETATION_COUNT / columns),
+    plane = columns * cell,
+    mean = new Float64Array(VEGETATION_COUNT * 4);
+  // Level 0: the authored art premultiplied, its bark plane, and the foliage's mean colour per specimen.
+  for (let y = 0; y < rows * cell; y++)
+    for (let x = 0; x < plane; x++) {
+      const from = (y * art.width + x) * 4,
+        alpha = art.data[from + 3] / 255;
+      if (alpha <= 0) continue;
+      const r = art.data[from] / 255,
+        g = art.data[from + 1] / 255,
+        b = art.data[from + 2] / 255,
+        id = Math.floor(y / cell) * columns + Math.floor(x / cell),
+        bark = barkShare(id, r, g, b),
+        to = (y * width + x) * 4,
+        leaf = alpha * (1 - bark);
+      data[to] = Math.round(255 * r * alpha);
+      data[to + 1] = Math.round(255 * g * alpha);
+      data[to + 2] = Math.round(255 * b * alpha);
+      data[to + 3] = art.data[from + 3];
+      data[to + plane * 4] = Math.round(255 * bark * alpha);
+      data[to + plane * 4 + 3] = art.data[from + 3];
+      mean[4 * id] += r * leaf;
+      mean[4 * id + 1] += g * leaf;
+      mean[4 * id + 2] += b * leaf;
+      mean[4 * id + 3] += leaf;
+    }
+  // Coarser levels: 2 x 2 means of the premultiplied texels, cell by cell (cells halve with the level, so none bleeds).
+  for (let level = 1; level < VEGETATION_SPRITE_LEVELS.length; level++) {
+    const src = VEGETATION_SPRITE_LEVELS[level - 1],
+      dst = VEGETATION_SPRITE_LEVELS[level],
+      w = 2 * columns * dst.cell,
+      h = rows * dst.cell;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const a = ((src.y + 2 * y) * width + src.x + 2 * x) * 4,
+          to = ((dst.y + y) * width + dst.x + x) * 4;
+        for (let c = 0; c < 4; c++) data[to + c] = (data[a + c] + data[a + 4 + c] + data[a + width * 4 + c] + data[a + width * 4 + 4 + c] + 2) >> 2;
+      }
+  }
+  // Meta rows: the foliage art's mean colour, then the 2D crown's shade and ink weights.
+  const weights = crownWeights(style),
+    { x: mx, y: my } = VEGETATION_SPRITE_META;
+  for (let id = 0; id < VEGETATION_COUNT; id++) {
+    const leaf = mean[4 * id + 3],
+      top = (my * width + mx + id) * 4,
+      below = top + width * 4;
+    for (let c = 0; c < 3; c++) data[top + c] = leaf > 0 ? Math.round((255 * mean[4 * id + c]) / leaf) : 128;
+    data[top + 3] = 255;
+    data[below] = Math.round(255 * weights[2 * id]);
+    data[below + 1] = Math.round(255 * weights[2 * id + 1]);
+    data[below + 3] = 255;
+  }
+  return (sprites[style] = { width, height: VEGETATION_SPRITE_HEIGHT, data });
 }
+
 
 /** The PNG holds straight RGB. This descriptor holds premultiplied bytes, suitable for GL mip generation and ONE blending. */
 export interface VegetationBillboardAtlas extends AtlasPixels {

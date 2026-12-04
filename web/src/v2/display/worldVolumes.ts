@@ -76,7 +76,7 @@ import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
-import { PaintedTreePlacement, TreeYards, paintedTreePalette, paperTreePalette, sheetTufts, type PaintedTreePalette, type PaintedTreeSource } from '../../render/world/paintedTrees3d';
+import { PaintedTreePlacement, TreeYards, paintedTreePalette, paperTreePalette, parchmentTrees, sheetTufts, type PaintedTreePalette, type PaintedTreeSource } from '../../render/world/paintedTrees3d';
 import { styleStack } from '../../render/style/spec';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
@@ -382,7 +382,7 @@ export class WorldVolumes {
       },
       seed: ground!.seed >>> 0,
       raw: (x, y) => section.raw.heightAt(x, y),
-      water: v2VegetationWater(world, this.parts.water.cityWater),
+      water: v2VegetationWater(world, this.parts.water.streetWater),
     };
     this.updateTrees = () => this.refreshTrees(world, r, resolved, ground);
     this.treesDirty = true;
@@ -724,6 +724,7 @@ export class WorldVolumes {
               forest: true,
               paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone },
               tufts: scene && { key: productRevision(scene), at: sheetTufts(scene.textures, world.seed) },
+              engravedTrees: scene && { key: productRevision(scene), at: parchmentTrees(scene.textures, world.seed) },
             }
           : undefined;
     const next: TreeSource = {
@@ -738,7 +739,7 @@ export class WorldVolumes {
       crownSnow: ground.v2Calendar?.crownSnow,
       climateZone: ground.climateZone,
       calendar: ground.v2Calendar,
-      water: v2VegetationWater(world, this.parts.water.cityWater),
+      water: v2VegetationWater(world, this.parts.water.streetWater),
       painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate, zone: ground.climateZone }),
     };
     this.paintedTreePalette = next.painted?.palette;

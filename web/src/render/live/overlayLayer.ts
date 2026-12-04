@@ -2,7 +2,7 @@ import { DrapeCoverage } from '../world/contract';
 import { Retained } from './retained';
 /** One prepared world drawing serves both the overhead map and the terrain drape. */
 import { resetLiveState, type LiveFrame, type LiveLayer, type LiveLayerStats, type CoverageQuery } from './contract';
-import { CRISP_MARK, TUFT_MARK, type DisplayList, type DrawOp, type GeometryPreparationStep, type LivePart } from '../gpu/contract';
+import { CRISP_MARK, SHEET_TREES_BEGIN, SHEET_TREES_END, TUFT_MARK, type DisplayList, type DrawOp, type GeometryPreparationStep, type LivePart } from '../gpu/contract';
 import { contextGeneration } from '../gpu/context';
 import { markIndex, splitList } from '../gpu/listTools';
 import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
@@ -24,6 +24,7 @@ export interface OverlayHost {
   now(): number;
   /** Where the Parchment's 3D grass stands (render/world/treesLayer.ts): the drape leaves the flat pen tufts there. */
   grass?(): CoverageQuery | undefined;
+  sheetTrees?(): CoverageQuery | undefined;
 }
 
 interface Drawing {
@@ -35,8 +36,8 @@ interface Drawing {
   multiplyGroup: boolean;
   directInk: boolean;
   paint: readonly unknown[];
-  /** The grass tuft batches (TUFT_MARK), left out of the drape tiles the 3D grass covers. */
-  tufts: ReadonlySet<DrawOp>;
+  coveredOps: ReadonlyMap<DrawOp, number>;
+  coverageMask: number;
 }
 
 /** Re-preparations of the drawing after presentation errors before the failure is reported and sticks. */
@@ -55,7 +56,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     presentRetries = 0,
     retrying = false;
   const drapeRevision = new RegionalRevision();
-  const tuftless = new WeakMap<DisplayList, DisplayList>();
+  const coverageVariants = new WeakMap<DisplayList, Map<number, DisplayList>>();
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, clips: 0, ops: 0, fanTriangles: 0, solidTriangles: 0, strokeTriangles: 0, spriteTriangles: 0, late: 0, lateTotal: 0, bytes: 0, pending: 0, recorded: 0, recordMs: 0 };
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
   const scissor: [number, number, number, number] = [0, 0, 0, 0];
@@ -84,9 +85,20 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     const paint = host.drapeInputs(light);
     yield* raster.prepareSteps(list, host.invalidate);
     const multiplyGroup = isolated && whole.ops.every(op => op.type !== 'clear' && (op.composite === 'source-over' || op.composite === 'multiply'));
-    const tufts = new Set<DrawOp>();
-    for (const mark of list.marks ?? []) if (mark.name === TUFT_MARK && list.ops[mark.at]?.type === 'sprites') tufts.add(list.ops[mark.at]);
-    return { whole, above, below, over, isolated, multiplyGroup, directInk: isolated && lastComposite < split, paint, tufts };
+    const coveredOps = new Map<DrawOp, number>();
+    let coverageMask = 0;
+    let treeStart = 0;
+    for (const mark of list.marks ?? []) {
+      if (mark.name === TUFT_MARK && list.ops[mark.at]?.type === 'sprites') {
+        coverageMask |= 1 << DrapeCoverage.Grass;
+        coveredOps.set(list.ops[mark.at], 1 << DrapeCoverage.Grass);
+      } else if (mark.name === SHEET_TREES_BEGIN) treeStart = mark.at;
+      else if (mark.name === SHEET_TREES_END && treeStart < mark.at) {
+        coverageMask |= 1 << DrapeCoverage.SheetTrees;
+        for (let i = treeStart; i < mark.at; i++) coveredOps.set(list.ops[i], 1 << DrapeCoverage.SheetTrees);
+      }
+    }
+    return { whole, above, below, over, isolated, multiplyGroup, directInk: isolated && lastComposite < split, paint, coveredOps, coverageMask };
   };
 
   const fail = (error: unknown, stage: 'upload' | 'present', content = host.contentRevision()): void => {
@@ -103,16 +115,21 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
   const addStats = (part: LiveLayerStats): void => {
     for (const key of ['drawCalls', 'triangles', 'ms', 'clips', 'ops', 'fanTriangles', 'solidTriangles', 'strokeTriangles', 'spriteTriangles', 'late']) stats[key] += part[key] ?? 0;
   };
-  /** `list` without its grass tuft batches: the same ops, so their prepared geometry and instances serve it. */
-  const withoutTufts = (list: DisplayList, tufts: ReadonlySet<DrawOp>): DisplayList => {
-    let bare = tuftless.get(list);
-    if (!bare) {
-      const ops = list.ops.filter(op => !tufts.has(op));
-      tuftless.set(list, (bare = ops.length === list.ops.length ? list : { width: list.width, height: list.height, ops, stats: { ...list.stats, ops: ops.length } }));
+  /** Retain the same prepared ops, omitting symbols whose standing plants cover the drape tile. */
+  const withCoverage = (list: DisplayList, shown: Drawing, coverage: number): DisplayList => {
+    const mask = shown.coverageMask & coverage;
+    if (!mask) return list;
+    let variants = coverageVariants.get(list);
+    if (!variants) coverageVariants.set(list, (variants = new Map()));
+    let covered = variants.get(mask);
+    if (!covered) {
+      const ops = list.ops.filter(op => !((shown.coveredOps.get(op) ?? 0) & mask));
+      covered = ops.length === list.ops.length ? list : { width: list.width, height: list.height, ops, stats: { ...list.stats, ops: ops.length } };
+      variants.set(mask, covered);
     }
-    return bare;
+    return covered;
   };
-  const draw = (frame: InkFrame, pass: 'group' | 'over' | 'drape', multiplyGroup = false, bareTufts = false): void => {
+  const draw = (frame: InkFrame, pass: 'group' | 'over' | 'drape', multiplyGroup = false, coverage = 0): void => {
     const [sx, sy, tx, ty] = frame.worldToPixel;
     post[0] = sx;
     post[3] = sy;
@@ -124,7 +141,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     scissor[3] = sy * host.size + ty;
     if (pass !== 'over') resetStats();
     const replay = (whole: DisplayList): void => {
-      const list = bareTufts && drawing.shown?.tufts.size ? withoutTufts(whole, drawing.shown.tufts) : whole;
+      const list = coverage && drawing.shown ? withCoverage(whole, drawing.shown, coverage) : whole;
       if (!list.ops.length) return;
       const part = (parts[0] ??= { list, post, scissor });
       part.list = list;
@@ -191,7 +208,10 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     contributes: () => !!(drawing.shown?.whole.ops.length || drawing.shown?.over?.ops.length || host.ink?.visible()),
     submittedWork: () => inkSubmitted || vectorSubmission(gl) !== beforeWork,
     drape: {
-      coverage: [{ channel: DrapeCoverage.Grass, query: () => (drawing.shown?.tufts.size ? host.grass?.() : undefined) }],
+      coverage: [
+        { channel: DrapeCoverage.Grass, query: () => ((drawing.shown?.coverageMask ?? 0) & (1 << DrapeCoverage.Grass) ? host.grass?.() : undefined) },
+        { channel: DrapeCoverage.SheetTrees, query: () => ((drawing.shown?.coverageMask ?? 0) & (1 << DrapeCoverage.SheetTrees) ? host.sheetTrees?.() : undefined) },
+      ],
       key: () => {
         if (failed && !drawing.shown) throw failed;
         if (!host.active()) return ['overlay'];
@@ -208,9 +228,8 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         if (!drawable()) return;
         const target = tile.group();
         const { rect, pixels, scale } = tile,
-          s = pixels / (rect.maxX - rect.minX),
-          bareTufts = !!((tile.coverage ?? 0) & (1 << DrapeCoverage.Grass));
-        draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale }, 'drape', false, bareTufts);
+          s = pixels / (rect.maxX - rect.minX);
+        draw({ view: { cx: (rect.minX + rect.maxX) / 2, cy: (rect.minY + rect.maxY) / 2, scale }, quality: 'full', worldToPixel: [s, s, -rect.minX * s, -rect.minY * s], target, width: pixels, height: pixels, dpr: s / scale }, 'drape', false, tile.coverage);
         tile.putGroup(1);
       },
     },

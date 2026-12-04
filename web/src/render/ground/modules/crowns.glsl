@@ -21,8 +21,8 @@ vec2 social(float u, float v, float size, float margin, float closure, float kru
   if (lone) {
     hw = vec2(0.6 + 0.4 * v, 1.0);
   } else {
-    float young = 0.3 * margin + 0.06 * (1.0 - closure);
-    float suppressed = young + mix(0.16, 0.04, closure) + 0.12 * tropical;
+    float young = 0.3 * margin + (0.06 + uClimateCrown.z) * (1.0 - closure);
+    float suppressed = young + mix(0.16, 0.04, closure) + uClimateCrown.w + 0.12 * tropical;
     float intermediate = suppressed + 0.14;
     float codominant = intermediate + 0.3 - 0.1 * margin;
     float pick = clamp(u + 0.35 * (size - 0.5), 0.0, 0.999);
@@ -61,7 +61,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   if (search) {
     // Exact early rejections before the occupation, height and bank reads. The stand height never changes below, and the
     // weight test's centreLevel lies between these bounds: rho is in [0.5, 0.9], and the riparian needle (0.3x) widens the crown.
-    if (st.height <= 0.0) return none;
+    if (st.height <= 0.0 && !bankHere(centre)) return none;
     Stand wide = st;
     wide.needle *= 0.3;
     float lo = clamp(2.0 * log2(standRadius(st) / 0.9 / 2.0), 0.0, 5.999), hi = clamp(2.0 * log2(standRadius(wide) / 0.5 / 2.0), 0.0, 5.999);
@@ -86,7 +86,8 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
     st.cover = gal;
     st.needle *= 0.3;
   }
-  if (search && (st.cover <= 0.0 || st.height <= 0.0)) return none;
+  // A stand of zero height roots no crown; a gallery does (bank shrubs where the background field has no stand), as the 3D trees.
+  if (search && (st.cover <= 0.0 || (st.height <= 0.0 && !riparian))) return none;
   float density = riparian ? st.cover : standDensity(st);
   float share = st.cover / max(density, 1e-3);
   float radius = standRadius(st);
@@ -127,10 +128,11 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   float size = draw(h, 24);
   float v = draw(id * 0x85ebca6bu, 24);
   vec2 hw = social(draw(id, 16), v, size, margin, closure, krumm, st.climate.kind.y, lone);
-  float giantShare = 0.012 * (1.0 - krumm) * sm(4.0, 10.0, st.height);
-  bool giant = lone ? draw(id, 24) < giantShare * 10.0 : giantAt(centre, draw(id, 24), giantShare, seed);
-  float widening = lone ? (occ.open < 5.0 ? 0.825 : 1.4) : 1.0 + 0.2 * margin;
-  radius = min(rho(tau) * spacing * (0.8 + 0.4 * size) * (giant ? 1.7 : hw.y) * widening * (1.0 + 0.3 * krumm), 1.14 * spacing);
+  float giantGate = (1.0 - krumm) * sm(4.0, 10.0, st.height);
+  bool hedge = cls == 7 || occ.open < (cls == 1 ? 2.5 : 5.0);
+  bool giant = lone ? cls != 1 && !hedge && draw(id, 24) < min(10.0 * uClimateGiant.x, 0.25) * giantGate : giantAt(centre, draw(id, 24), uClimateGiant.x * giantGate, seed);
+  float widening = lone ? (hedge ? 0.825 : 1.4) : 1.0 + 0.2 * margin;
+  radius = min(rho(tau) * spacing * (0.8 + 0.4 * size) * (giant ? uClimateGiant.y : hw.y) * widening * (1.0 + 0.3 * krumm), 1.14 * spacing);
   float depth = radius * (needle ? mix(3.2, 1.1, krumm) : mix(0.55, 0.22, st.climate.kind.z));
   uint ph = id * 0x9e3779b9u;
   float a0 = draw(ph, 0) * 6.2831855, a1 = draw(ph, 8) * 6.2831855;

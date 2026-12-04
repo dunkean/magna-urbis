@@ -89,7 +89,7 @@ struct Holding {
   vec2 slope;
   bool hasCrop;
   float crop;
-  float edge;
+  float signedEdge;
 };
 
 // holding_position + holding

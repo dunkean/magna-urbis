@@ -18,9 +18,7 @@ import scallops from './paperScallops.glsl?raw';
 import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
 import { PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
-import { PAPER_BRUSH_FAMILIES } from './paperBrushes';
-import { VEGETATION_DIMENSIONS, vegetationMaskTexture } from '../vegetationAtlas';
-import { VEGETATION_SHADE_GLSL } from '../vegetationShade';
+import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushAtlas } from './paperBrushes';
 import { vegetationMarks } from '../vegetationMix';
 
 export type PaperRecipeJson = Extract<MaterialRecipe, { kind: 'paper' }>;
@@ -164,25 +162,16 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
 // forest.rs PATCH_CDF
 export const PATCH_CDF = [0.0, 0.0, 0.0001, 0.001, 0.0085, 0.0401, 0.1202, 0.2729, 0.5009, 0.7274, 0.8801, 0.9598, 0.9914, 0.999, 0.9999, 1.0, 1.0];
 
-// paperMarks.glsl uPaperBrushFamily, uPaperBrushSize: the zone's mark families (vegetationMix.ts), as specimen ranges of the
-// shared masks and their real sizes.
-const markFamilies = (recipe: PaperRecipeJson) => vegetationMarks(recipe.paper.symbols?.zone ?? 'temperate');
+// paperMarks.glsl uPaperBrushFamily: the zone's mark families (vegetationMix.ts), as brush ranges of the shared atlas.
+const markFamilies = (recipe: PaperRecipeJson): number[] => vegetationMarks(recipe.paper.symbols?.zone ?? 'temperate').flatMap(name => [PAPER_BRUSH_FAMILIES[name].first, PAPER_BRUSH_FAMILIES[name].count]);
 
 export const paperMarks: GroundModule<PaperRecipeJson> = {
   name: 'paperMarks',
-  glsl: PAPER_MARKS.declarations + VEGETATION_SHADE_GLSL + marks,
+  glsl: PAPER_MARKS.declarations + marks,
   requires: ['paperWoods'],
   inputs: [],
-  uniforms: ({ recipe }) => {
-    const families = markFamilies(recipe);
-    return {
-      uPaperPatchCdf: PATCH_CDF,
-      uPaperBrushFamily: families.flatMap(name => [PAPER_BRUSH_FAMILIES[name].first, PAPER_BRUSH_FAMILIES[name].count]),
-      uPaperBrushSize: families.flatMap(name => [VEGETATION_DIMENSIONS[name].crownDiameterM, VEGETATION_DIMENSIONS[name].heightM]),
-      ...PAPER_MARKS.uniforms(recipe.params),
-    };
-  },
-  textures: () => [vegetationMaskTexture('uVegetationMasks', 'paper')],
+  uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: markFamilies(recipe), uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),
+  textures: () => [paperBrushAtlas()],
 };
 
 // scalloped.rs field_hash (f64 value h / 2^32).
