@@ -405,6 +405,7 @@ export interface LiveCityEnv {
   dugMoats?(): boolean;
   /** The resolved appearance of the current frame. */
   appearance(): import('../appearanceRecipe').ResolvedAppearance;
+  treeZone?(): string | undefined;
   /** Layers switched off by the page. */
   visibility(): Partial<import('../exportLayers').ExportLayers> | undefined;
   /** The rivers the map draws under the towns (`riverSegments` layout). */

@@ -64,7 +64,7 @@ bool paintWoodsKeep(uint h, float cover, vec2 root) {
 bool paintStampAllowed(bool hedge, uint h, vec2 root, Occupation place, vec3 env) {
   int cls = place.cls;
   if (hedge) return !(cls >= 7 && cls <= 10);
-  if (!mHasForestField() || place.clearing || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls >= 7 && cls <= 9)) return false;
+  if (!mHasForestField() || place.rootless || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls == 7 || cls == 8)) return false;
   return paintWoodsKeep(h, max(env.x, sm(-6.0, 16.0, place.woods) * 0.97), root);
 }
 

@@ -1,5 +1,7 @@
 ## Alpha 0.3.11
 
+- Low orbits draw foreground trees first and keep them dense as the camera descends. Woodland follows road edges smoothly in Satellite.
+- Mediterranean Satellite woods show umbrella pines. Painted map town trees follow the displayed climate in both views, and Parchment crowns stay sharper in close views.
 - Warm zooms and turns reuse sharp ground and map ink. A town awaiting an updated plan leaves regional tiles free to refine.
 - Painted map 2 appears first among painted styles. Acacias have round overhead crowns, leafless trees keep their branching shapes, and Mediterranean woods use stone pines, olives, holm oaks and cypresses.
 - Overhead tree crowns stay in place until their upright trees are ready. Switching the display biome removes the previous trees as the new stand loads. Painted and Parchment woods avoid cliffs, and Parchment trees cast shadows in both views.

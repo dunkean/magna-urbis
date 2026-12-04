@@ -189,7 +189,9 @@ describe('near trees: biomes and giants', () => {
     expect(forms('tropical').every(f => f === 0)).toBe(true);
     expect(forms('savanna').filter(f => f === 2).length / forms('savanna').length).toBeGreaterThan(0.8);
     const med = buildNearTrees(stand(235, fieldByte(11.5), 200, 'mediterranean'), view);
-    expect(column(med, 6).filter(f => f === 3).length).toBeGreaterThan(0);
+    const medForms = column(med, 6);
+    expect(medForms).toContain(3);
+    expect(medForms).not.toContain(1);
   });
 
   it('keeps the lowest boughs of tall forest spires within six metres of the ground', () => {

@@ -73,6 +73,18 @@ describe('defensive forest clearing', () => {
     expect(merged.clearings).toBe(original.clearings);
   });
 
+  it.each([false, true])('preserves a diagonal crown exclusion through a building merge (covered: %s)', covered => {
+    const path = [{ x: 20, y: 40 }, { x: 380, y: 220 }];
+    const occupation = forestOccupation(landuse, 64, 2, [{ path, half: 13, covered }])!;
+    const merged = withOccupationShapes(occupation, [{ outer: rect(10, 300, 6), holes: [] }]);
+    for (const surface of [occupation, merged])
+      for (let x = 70; x < 340; x += 2.5) {
+        const y = 30 + x / 2;
+        expect(alphaDistance(surface, x, y + 13)).toBeGreaterThan(0);
+        expect(alphaDistance(surface, x, y + 16)).toBeLessThan(0);
+      }
+  });
+
   it('preserves holes and excludes crown overhang even on a sub-texel strip', () => {
     const ring = { outer: rect(0, 0, 100), holes: [rect(20, 20, 60)] };
     const room = new ForestClearingRoom([ring, { outer: rect(150, 0, 0.2, 100) }]);

@@ -317,17 +317,17 @@ function insideRing(ring: readonly { x: number; y: number }[], x: number, y: num
 
 const inside = (grid: { x: number; y: number; width: number }, wx: number, wy: number): boolean => wx >= grid.x && wy >= grid.y && wx <= grid.x + grid.width && wy <= grid.y + grid.width;
 
-/** landUse.glsl occAt: signed open / wood distances, nearest class, clearing flag. */
-function occupationAt(o: ForestOccupation | undefined, wx: number, wy: number): { open: number; woods: number; cls: number; clearing: boolean } {
-  if (!o || !inside(o, wx, wy)) return { open: -1000, woods: -1000, cls: 0, clearing: false };
+/** landUse.glsl occAt: signed open / wood distances, nearest class, signed root exclusion. */
+function occupationAt(o: ForestOccupation | undefined, wx: number, wy: number): { open: number; woods: number; cls: number; rootless: boolean } {
+  if (!o || !inside(o, wx, wy)) return { open: -1000, woods: -1000, cls: 0, rootless: false };
   const cell = o.width / o.n,
     tx = Math.min(Math.max(Math.floor((wx - o.x) / cell), 0), o.n - 1),
     ty = Math.min(Math.max(Math.floor((wy - o.y) / cell), 0), o.n - 1);
-  return { open: ((byteBilinear(o, wx, wy, 0) * 255 - 128) * cell) / 16, woods: ((byteBilinear(o, wx, wy, 1) * 255 - 128) * cell) / 16, cls: o.rgba[(ty * o.n + tx) * 4 + 2], clearing: byteBilinear(o, wx, wy, 3) * 255 <= 128 };
+  return { open: ((byteBilinear(o, wx, wy, 0) * 255 - 128) * cell) / 16, woods: ((byteBilinear(o, wx, wy, 1) * 255 - 128) * cell) / 16, cls: o.rgba[(ty * o.n + tx) * 4 + 2], rootless: byteBilinear(o, wx, wy, 3) * 255 <= 128 };
 }
 
-/** paperWoods.glsl paperMarkless: orchard, garden, building, lane, farmstead clearing, hard. */
-const paperMarkless = (cls: number): boolean => cls === 4 || cls === 5 || cls === 8 || cls === 9 || cls === 11 || cls === 12;
+/** paperWoods.glsl paperMarkless: orchard, garden and building. */
+const paperMarkless = (cls: number): boolean => cls === 4 || cls === 5 || cls === 8;
 
 /** The look's map-wide constants for placement and brush choice, prepared once per source. Season-free: a new date keeps the
  * blocks (the season is the palette's). */
@@ -390,7 +390,7 @@ export class PaintedTreePlacement {
         if (x < minX || y < minY || x >= minX + side || y >= minY + side) continue;
         const place = occupationAt(occupation, x, y),
           cls = place.cls;
-        if (place.clearing || (place.open > 0 && place.woods < 0) || cls === 1 || cls === 4 || cls === 5 || (cls >= 7 && cls <= 9)) continue;
+        if (place.rootless || (place.open > 0 && place.woods < 0) || cls === 1 || cls === 4 || cls === 5 || (cls === 7 || cls === 8)) continue;
         const [standCover, needle] = this.environment(field, x, y);
         // forestCrown's stand height: no tree above the treeline or outside the forest field, whatever the land use says.
         if (!inside(field, x, y) || byteBilinear(field, x, y, 1) <= 0) continue;
@@ -455,7 +455,7 @@ export class PaintedTreePlacement {
         const size = byte(placement, 16),
           radius = size > 0.94 ? 7.8 : 4.7 + 3.5 * size * size,
           o = occupationAt(inputs.occupation, x, y);
-        if (o.woods < radius * 1.2 || o.clearing || paperMarkless(o.cls)) continue;
+        if (o.woods < radius * 1.2 || o.rootless || paperMarkless(o.cls)) continue;
         const [glade, threshold] = paperMosaic(x, y, seed);
         if (threshold >= mix(0.78, 0.95, smooth(0, 24, o.woods))) continue;
         // paperWoods.glsl paperMarkRooted, the overhead mark's cliff draw: no engraved tree on a rock face.

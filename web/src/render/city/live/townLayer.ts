@@ -177,7 +177,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
   const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
   const treeValue = (l: Look): number => cityPaletteLook(l.base.palette ?? 'parchment').buildingValue ?? 1;
-  const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), towns.biome(), treeValue(l), l.treeArt);
+  const treeBiome = (l: Look): string | undefined => (l.treeArt === 'inked' ? env.treeZone?.() : undefined) ?? towns.biome();
+  const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), treeBiome(l), treeValue(l), l.treeArt);
   /** Share the authored cover and snow tiles across every building page. */
   const grainTiles = new CoverGrainTexture(gl, true);
   let grainTilesDone = false;
@@ -1039,7 +1040,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
               });
               return true;
             }
-            if (stamps.set(groves, towns.biome(), treeValue(l), l.treeArt)) {
+            if (stamps.set(groves, treeBiome(l), treeValue(l), l.treeArt)) {
               submitted = true;
               stats.gpuBytes = bytes();
               warmedLods.clear();

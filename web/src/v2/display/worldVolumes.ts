@@ -728,7 +728,7 @@ export class WorldVolumes {
             spacing: material.paint.crownSpacing,
             palette: paintedTreePalette(material.paint, prepared.paintedMap, groundSnowAtAltitude({ season: material.season.date, climate: ground.climate, climateZone: ground.climateZone, calendar: ground.v2Calendar })),
             atlas: material.paint.crownAtlas ?? 'painted',
-            ...(material.paint.crownAtlas === 'inked' && { biome: world.options.biome, townValue: cityPaletteLook('painted-map').buildingValue }),
+            ...(material.paint.crownAtlas === 'inked' && { biome: ground.climateZone ?? world.options.biome, townValue: cityPaletteLook('painted-map').buildingValue }),
             forest: material.forest,
           }
         : paper && symbols

@@ -4,6 +4,9 @@ export const TREE_GRASS_RANGE = 160;
 export const TREE_FADE_VS = `
 uniform vec4 uTreeFade; // full radius, outer radius, vertical relief in CSS pixels at unit depth, zoom opacity
 flat out float vTreeAlpha;
+float treeDepth(vec3 root){
+  return dot(vec4(root,1.),vec4(uProjection[0].w,uProjection[1].w,uProjection[2].w,uProjection[3].w));
+}
 float treeAlpha(vec3 root,float height,float phase){
   if(uBlock.w>1. && phase>=0.)return uTreeFade.w;
   float rank=fract(abs(phase)*.15915494);
@@ -11,7 +14,7 @@ float treeAlpha(vec3 root,float height,float phase){
   float distanceM=sqrt(min(dot(root.xy,root.xy),dot(root.xy-eye.xy,root.xy-eye.xy)));
   float edge=(distanceM-band.x)/(band.y-band.x);
   float range=1.-smoothstep(.45*rank,.55+.45*rank,edge);
-  float depth=dot(vec4(root,1.),vec4(uProjection[0].w,uProjection[1].w,uProjection[2].w,uProjection[3].w));
+  float depth=treeDepth(root);
   float pixels=height*uTreeFade.z/max(.5,depth);
   float size=smoothstep(.75+rank,2.+(${TREE_FULL_PIXELS}. - 2.)*rank,pixels);
   // Stagger the roots inside a new upload. An opaque replacement or a prefetched stand bypasses the stagger.

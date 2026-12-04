@@ -8,7 +8,7 @@ import atlas from './assets/painted-trees/runtime/atlas.json';
 import { AUTUMN_LEAF, SPRING_LEAF } from './cityGrove';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
 import { VEGETATION_BRUSH_SCALE, vegetationPick } from './ground/modules/vegetationMix';
-import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
+import { climateZoneOf, type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { forestHash } from '../../../rust/bridge/terrainForest';
 
 type Rgb = [number, number, number];
@@ -123,7 +123,7 @@ const TOWN_ZONES: Readonly<Record<string, ClimateZone>> = { forest: 'nordic', de
 /** One specimen for both the inked town stamp and its billboard. Brush and leaf-fall draw are stable across seasons. */
 export function inkedTownSpecimen(tree: { seed: number; site: TreeSite }, biome: string | undefined, value: number) {
   const hash = forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 0;
-  const pick = vegetationPick(TOWN_ZONES[biome ?? ''] ?? 'temperate', tree.site === 'park' || tree.site === 'square' ? 0 : 3, 0, hash);
+  const pick = vegetationPick(climateZoneOf(biome) ?? TOWN_ZONES[biome ?? ''] ?? 'temperate', tree.site === 'park' || tree.site === 'square' ? 0 : 3, 0, hash);
   const shade = value * (0.92 + 0.16 * mix(tree.seed, 4));
   return { ...pick, draw: (hash >>> 24) & 255, tint: pick.tint.map(c => Math.min(1, c * shade)) as Rgb };
 }

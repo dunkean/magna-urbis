@@ -82,7 +82,7 @@ PaperMark paperScallopMark(ivec2 c) {
   uint pickHash = paperFieldHash(c, salt + 29u);
   float pick = paperUnitHash(pickHash);
   float depth = sm(0.0, 7.5 * max(o.cell, 0.01), o.woods);
-  if (o.woods < 6.1 * scale || o.clearing || paperMarkless(o.cls) || pick >= uPaperDensity * (0.65 + 0.35 * depth)) return paperNoMark();
+  if (o.woods < 6.1 * scale || o.rootless || paperMarkless(o.cls) || pick >= uPaperDensity * (0.65 + 0.35 * depth)) return paperNoMark();
   if (!paperMarkRooted(paperUnitHash(paperFieldHash(c, salt + PAPER_ROCK_DRAW)), point)) return paperNoMark();
   // A higher-priority neighbour closer than 4.5 m suppresses this candidate.
   uint priority = paperFieldHash(c, salt + 17u);

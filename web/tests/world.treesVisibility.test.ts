@@ -27,6 +27,18 @@ describe('tree ground coverage', () => {
     expect(coverage.opacity({ camera, view, cssW: 1600, cssH: 900, dpr: 1 } as unknown as LiveFrame, relief, 600)).toBe(1);
   });
 
+  it('does not fade the foreground when the horizon enters an orbit', () => {
+    const coverage = new TreeCoverage();
+    for (const scale of [1.8, 2.4, 3]) {
+      let previous = 0;
+      for (let degrees = 35; degrees <= 89; degrees++) {
+        const opacity = coverage.opacity(frame(scale, (degrees * Math.PI) / 180), relief, 600);
+        expect(opacity).toBeGreaterThanOrEqual(previous - 1e-8);
+        previous = opacity;
+      }
+    }
+  });
+
   it('hands the zoomed-out forest to the painted crowns and fades over a short zoom interval', () => {
     const coverage = new TreeCoverage();
     expect(coverage.opacity(frame(8), relief, 600)).toBe(1);

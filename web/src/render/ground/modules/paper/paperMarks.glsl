@@ -70,7 +70,7 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   float size = paperByte(placement, 16u);
   float radius = (size > 0.94 ? 7.8 : 4.7 + 3.5 * size * size) * scale;
   Occupation o = occAt(centre);
-  if (o.woods < radius * 1.2 || o.clearing || paperMarkless(o.cls)) return paperNoMark();
+  if (o.woods < radius * 1.2 || o.rootless || paperMarkless(o.cls)) return paperNoMark();
   vec2 mosaic = paperMosaic(centre, uPaperSeed);
   if (mosaic.y >= rmix(0.78, 0.95, sm(0.0, 24.0 * scale, o.woods))) return paperNoMark();
   if (!paperMarkRooted(paperByte(fhash(ivec3(cell, int(PAPER_ROCK_DRAW)), salt), 0u), centre)) return paperNoMark();
@@ -119,7 +119,7 @@ vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible
   int brush = int(range.x) + int(fract(m.variant * 7.13) * range.y);
   float turn = fract(m.variant * 3.71) * 6.2831855;
   vec2 cs = vec2(cos(turn), sin(turn));
-  int level = clamp(int(floor(log2(2.0 * m.radius / (PAPER_BRUSH_SPAN * fp) / 8.0) + 0.5)), 0, 3);
+  int level = clamp(int(floor(log2(2.0 * m.radius / (PAPER_BRUSH_SPAN * fp) / 8.0) + 0.75)), 0, 3);
   // The cast shadow first, under the crown: its silhouette one level softer, as a light wash of the ink.
   if (uPaperMarks_shadow > 0.0) {
     vec2 s = local - shadowOffset;

@@ -138,7 +138,9 @@ function mergeGrid(source: ForestOccupation | undefined, shapes: readonly Occupa
 function mergeTexels(source: ForestOccupation | undefined, shapes: readonly OccupationShape[], x: number, y: number, cell: number, n: number): Uint8Array {
   const cls = new Uint8Array(n * n),
     dOpen = new Float32Array(n * n).fill(-RANGE),
-    dForest = new Float32Array(n * n).fill(-RANGE);
+    dForest = new Float32Array(n * n).fill(-RANGE),
+    rgba = new Uint8Array(n * n * 4);
+  for (let at = 3; at < rgba.length; at += 4) rgba[at] = 255;
   if (source) {
     // Reproject distances bilinearly, in metres. Thresholding them and running another cell distance transform
     // destroyed the polygon edge whenever accepted buildings caused the occupation grid to be resized.
@@ -175,6 +177,8 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
         const w10 = ((1 - fx) * fy * source.width) / sn / cell,
           w11 = (fx * fy * source.width) / sn / cell;
         dOpen[index] = f(f(f(f(((data[k00] - 128) / 16) * w00) + ((data[k01] - 128) / 16) * w01) + ((data[k10] - 128) / 16) * w10) + ((data[k11] - 128) / 16) * w11);
+        const rootDistance = (data[k00 + 3] - 128) * w00 + (data[k01 + 3] - 128) * w01 + (data[k10 + 3] - 128) * w10 + (data[k11 + 3] - 128) * w11;
+        rgba[index * 4 + 3] = Math.max(0, Math.min(255, Math.round(128 + rootDistance)));
         dForest[index] = f(f(f(f(((data[k00 + 1] - 128) / 16) * w00) + ((data[k01 + 1] - 128) / 16) * w01) + ((data[k10 + 1] - 128) / 16) * w10) + ((data[k11 + 1] - 128) / 16) * w11);
       }
     }
@@ -232,8 +236,7 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
   }
   const cleared = source?.clearings?.length ? forestClearingRaster(source.clearings, x, y, cell, n) : undefined;
   // Conservative class cells still exclude roots from thin walls; the visible ground follows actual polygons.
-  const built = forestClearingRaster(shapes, x, y, cell, n),
-    rgba = new Uint8Array(n * n * 4);
+  const built = forestClearingRaster(shapes, x, y, cell, n);
   for (let i = 0; i < n * n; i++) {
     const at = i * 4;
     dOpen[i] = Math.max(dOpen[i], built[i] / cell);
@@ -241,7 +244,7 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
     rgba[at] = Math.max(0, Math.min(255, Math.round(128 + 16 * dOpen[i])));
     rgba[at + 1] = Math.max(0, Math.min(255, Math.round(128 + 16 * dForest[i])));
     rgba[at + 2] = cls[i];
-    rgba[at + 3] = cleared ? Math.max(0, Math.min(255, Math.round(128 - (16 * cleared[i]) / cell))) : 255;
+    if (cleared) rgba[at + 3] = Math.min(rgba[at + 3], Math.max(0, Math.round(128 - (16 * cleared[i]) / cell)));
   }
   return rgba;
 }
@@ -478,7 +481,9 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
     fillRings([shape.outer, ...(shape.holes ?? [])], x, y, cell, n, (from, to) => {
       cls.fill(CLEARING, from, to);
     });
-  const cleared = clearings.length ? forestClearingRaster(clearings, x, y, cell, n) : undefined;
+  const rootless = [...clearings, ...farms.map(outer => ({ outer }))];
+  const cleared = rootless.length ? forestClearingRaster(rootless, x, y, cell, n) : undefined;
+  const lanes = corridorDistance((landuse.ways ?? []).map(path => ({ path, half: 6 })), x, y, cell, n);
   const dOpen = signedDistance(open, n),
     dForest = signedDistance(forest, n);
   const groundPolygons = [...landuse.reserve.map(outer => ({ outer })), ...clearings];
@@ -509,7 +514,9 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
     rgba[o] = enc(dOpen[i]);
     rgba[o + 1] = enc(dForest[i]);
     rgba[o + 2] = cls[i];
-    rgba[o + 3] = cleared ? Math.max(0, Math.min(255, Math.round(128 - (16 * cleared[i]) / cell))) : 255;
+    // Tree roots sample the signed exclusion distance. Retain the nearest class for land-use painting.
+    const exclusion = Math.max(cleared ? cleared[i] / cell : -RANGE, corridor?.[i] ?? -RANGE, covered?.[i] ?? -RANGE, lanes?.[i] ?? -RANGE);
+    rgba[o + 3] = enc(-exclusion);
   }
   return rgba;
 }

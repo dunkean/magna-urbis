@@ -89,8 +89,8 @@ void main(){
   float foliage=town?uTownSeason.x:uPaper==1?uSeason.x:mix(uSeason.x,1.,float(high)/255.*(1.-uSeason.y));
   bool bare=sheds&&draw>=foliage;
   int id=int((bare?floor(treeShape.z):abs(treeShape.y)-1.)+.5);
-  float pixels=side*uFocal/max(length(eye-root),1e-3);
-  vCell=ivec2(id,clamp(int(floor(log2(${CELL}./max(pixels,1.))+.5))+uShadow,0,${VEGETATION_SPRITE_LEVELS.length - 1}));
+  float pixels=side*uFocal/max(treeDepth(root),.5);
+  vCell=ivec2(id,clamp(int(floor(log2(${CELL}./max(pixels,1.))+(uPaper==1?.25:.5)))+uShadow,0,${VEGETATION_SPRITE_LEVELS.length - 1}));
   // Image rows run down; a mirrored brush mirrors its side view.
   vUv=vec2(treeShape.y<0.?1.-corner.x:corner.x,1.-corner.y);
   float h=clamp(treeBase.z/uSnowTop,0.,1.)*15.;

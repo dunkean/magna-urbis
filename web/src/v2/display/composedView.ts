@@ -143,6 +143,7 @@ export class ComposedView {
     const { water, town } = parts;
     this.cityEnv = {
       appearance: () => map.resolved!,
+      treeZone: () => this.displayedClimate,
       visibility: () => town.shownLayers(),
       water: () => water.streetWater,
       volumeBuildings: () => this.volumeBuildings,
@@ -413,11 +414,10 @@ export class ComposedView {
   contentChanged(before?: ResolvedAppearance): void {
     const live = this.live,
       r = this.map.resolved!;
-    if (!live) return;
     // Another map style: the old look leaves the screen as soon as the coarsest tiles of the new one are baked (the
     // first thing baked), and nothing of it is ever drawn with the new one.
     const climate = this.map.settings && this.map.world && displayTerrainSettings(this.map.settings, this.map.world.mapSize).climateZone;
-    if (before && (before.styleId !== r.styleId || (this.displayedClimate !== undefined && this.displayedClimate !== climate))) live.lookChanged();
+    if (before && (before.styleId !== r.styleId || (this.displayedClimate !== undefined && this.displayedClimate !== climate))) live?.lookChanged();
     this.displayedClimate = climate;
   }
 

@@ -69,7 +69,8 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   }
   Occupation occ = occAt(centre);
   int cls = occ.cls;
-  if (search && (occ.clearing || cls == 4 || cls == 5 || cls == 8 || cls == 9 || cls == 11 || cls == 12)) return none;
+  if (search && (occ.rootless || cls == 4 || cls == 5 || cls == 8)) return none;
+  if (cls == 9 || cls == 11 || cls == 12) cls = 0;
   if (occ.woods > 0.0) st.cover = max(st.cover, 0.25 * sm(2.0, 6.0, st.height));
   // One level-0 cubic surface for the treeline, the root test and the cliff test (each mHeightSurface is a 16-tap inlined body).
   float shift = uClimateArt[5].w;
@@ -134,7 +135,8 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   bool giant = lone ? cls != 1 && !hedge && draw(id, 24) < min(10.0 * uClimateGiant.x, 0.25) * giantGate : giantAt(centre, draw(id, 24), uClimateGiant.x * giantGate, seed);
   float widening = lone ? (hedge ? 0.825 : 1.4) : 1.0 + 0.2 * margin;
   radius = min(rho(tau) * spacing * (0.8 + 0.4 * size) * (giant ? uClimateGiant.y : hw.y) * widening * (1.0 + 0.3 * krumm), 1.14 * spacing);
-  float depth = radius * (needle ? mix(3.2, 1.1, krumm) : mix(0.55, 0.22, st.climate.kind.z));
+  bool stonePine = needle && zone() == 1;
+  float depth = radius * (stonePine ? 0.55 : needle ? mix(3.2, 1.1, krumm) : mix(0.55, 0.22, st.climate.kind.z));
   uint ph = id * 0x9e3779b9u;
   float a0 = draw(ph, 0) * 6.2831855, a1 = draw(ph, 8) * 6.2831855;
   return Crown(true, centre, radius, spacing, st.height * (giant ? 1.7 : hw.x), depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)));

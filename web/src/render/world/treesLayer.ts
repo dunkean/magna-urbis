@@ -197,6 +197,7 @@ interface Candidate {
 // Reserve the leafy cost even in winter. Both silhouettes then fit when a season change restores the leaves.
 const SOLID_UPGRADE = TRIANGLES[1] - TRIANGLES[2];
 const CLOSE_UPGRADE = TRIANGLES[0] - TRIANGLES[1];
+const FOREGROUND_TREE_PIXELS = 20;
 
 export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: WorldTreesOptions): WorldTreesLayer {
   let drawFailure: ReturnType<typeof volumeFailure> | undefined;
@@ -243,7 +244,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     opacity = 0,
     prepared = false,
     wasStanding = false;
-  let blockLimit = 0,
+  let foregroundLimit = 0,
+    backgroundLimit = 0,
+    foregroundFirst = false,
     reliefPixels = 0;
   let coverageChangedAfterDraw = false;
   let coverageAt = -Infinity;
@@ -695,7 +698,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     };
     disc(tx, ty, false);
     if (!overhead && !sameCentre) disc(gx, gy, true);
-    candidates.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
+    // A low orbit sees the camera-side blocks first. The overhead prewarm still follows the target.
+    foregroundFirst = opacity > 0 && camera.pitch >= Math.PI / 3;
+    candidates.sort((a, b) => (foregroundFirst ? Math.max(closest, a.depth) - Math.max(closest, b.depth) : 0) || a.distance2 - b.distance2 || a.key - b.key);
     if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
     for (const candidate of candidates) {
       wanted.add(candidate.key);
@@ -703,31 +708,47 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     }
     prefetchOrdered = prefetch.length < 2;
     byDepth.sort((a, b) => a.depth - b.depth || a.key - b.key);
-    // Reserve silhouettes for every candidate, including unknown blocks. Redistribute unused shares from
-    // known sparse blocks. Dense foreground never consumes the distant forest's last silhouettes.
-    let left = Math.floor((treeTriangleBudget(far) * 0.75) / (source?.painted ? 2 : TRIANGLES[2]));
-    let remaining = candidates.length,
+    // Keep silhouettes in every visible block. A large projected crown gets more of the budget, with unused
+    // shares from sparse blocks returned to the rest of the view.
+    const firstSmall = foregroundFirst ? byDepth.findIndex(candidate => candidate.pixels < FOREGROUND_TREE_PIXELS) : 0;
+    const foreground = firstSmall < 0 ? byDepth.length : firstSmall;
+    const limit = Math.floor((treeTriangleBudget(far) * 0.75) / (source?.painted ? 2 : TRIANGLES[2]));
+    const share = Math.floor((limit * 3 * foreground) / Math.max(1, byDepth.length + 2 * foreground));
+    const needed = (start: number, end: number): number => {
+      let count = 0;
+      for (let i = start; i < end; i++) {
+        const slot = slots.get(byDepth[i].key);
+        if (!slot || slot.checked !== revision) return Infinity;
+        count += slot.count;
+      }
+      return count;
+    };
+    const foregroundBudget = Math.min(needed(0, foreground), Math.max(share, limit - needed(foreground, byDepth.length)));
+    foregroundLimit = blockQuota(0, foreground, foregroundBudget);
+    backgroundLimit = blockQuota(foreground, byDepth.length, limit - foregroundBudget);
+    // The block being built is kept while the new view still wants it: a pose change does not throw its work away.
+    if (building && !wanted.has(building.key) && !buildingPrefetched) building = undefined;
+  }
+  function blockQuota(start: number, end: number, limit: number): number {
+    let remaining = end - start,
       demand = 0,
       known = 0;
-    for (const { key } of candidates) {
-      const slot = slots.get(key);
+    for (let i = start; i < end; i++) {
+      const slot = slots.get(byDepth[i].key);
       if (slot?.checked === revision) {
         knownCounts[known++] = slot.count;
         demand += slot.count;
       }
     }
-    blockLimit = Infinity;
-    if (known !== remaining || demand > left) {
-      for (const count of knownCounts.subarray(0, known).sort()) {
-        if (count > left / remaining) break;
-        left -= count;
-        remaining--;
-      }
-      blockLimit = Math.floor(left / remaining);
+    if (known === remaining && demand <= limit) return Infinity;
+    for (const count of knownCounts.subarray(0, known).sort()) {
+      if (count > limit / remaining) break;
+      limit -= count;
+      remaining--;
     }
-    // The block being built is kept while the new view still wants it: a pose change does not throw its work away.
-    if (building && !wanted.has(building.key) && !buildingPrefetched) building = undefined;
+    return Math.floor(limit / remaining);
   }
+
   /** The prefetch ring, nearest the target first, ordered when the visible stream first reaches it at this pose. */
   const orderPrefetch = (): void => {
     if (prefetchOrdered) return;
@@ -770,7 +791,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         slot.used = tick;
         if (!slot.count || !slot.inView) continue;
         if (slot.checked !== revision && buildings && slot.town !== buildings.blockKey(key % 65536, Math.floor(key / 65536))) continue;
-        const all = Math.min(blockLimit, slot.count);
+        const all = Math.min(foregroundFirst && pixels >= FOREGROUND_TREE_PIXELS ? foregroundLimit : backgroundLimit, slot.count);
         visible[visibleCount] = slot;
         visibleKey[visibleCount] = key;
         visibleAll[visibleCount] = all;

@@ -378,7 +378,7 @@ interface TreeForm {
 /** Giants keep a full crown on a stout stem: temperate veterans about 0.7 of their height, tropical emergents a clear bole
  * of about half their height, landmark trees in open land 0.85. Conifer spires retain low boughs.
  * Parasols (flat-topped crown in the upper third, on a bare bole): savanna acacias, the savanna share of broadleaves, and
- * Mediterranean umbrella pines, half of the conifers of a Mediterranean climate; `pick` (0..1) draws them. */
+ * Mediterranean umbrella pines. `pick` (0..1) draws the parasol broadleaves. */
 function treeForm(form: TreeForm, social: ForestSocial, biome: ForestBiome, giant: boolean, needle: boolean, margin: number, krumm: number, kind: readonly number[], top: number, v: number, w: number, pick: number): void {
   let crown: number;
   if (giant) {
@@ -393,11 +393,12 @@ function treeForm(form: TreeForm, social: ForestSocial, biome: ForestBiome, gian
     if (social.rank < 5) crown += margin * (needle ? 0.2 : 0.1);
   }
   const desert = biome === FOREST_BIOMES[7];
-  const parasol = krumm < 0.5 && pick < (needle ? 0.5 * kind[0] : desert ? 0.75 : kind[2]);
+  const stonePine = needle && biome === FOREST_BIOMES[1];
+  const parasol = stonePine || (krumm < 0.5 && pick < (needle ? 0.5 * kind[0] : desert ? 0.75 : kind[2]));
   if (parasol) crown = desert ? 0.45 + 0.12 * v : 0.38;
   form.shape = (needle ? FORM_SPIRE : FORM_BROAD) + (parasol ? FORM_PARASOL : 0);
   // Krummholz is branched to the ground.
-  crown = mix(crown, 0.95, krumm);
+  if (!stonePine) crown = mix(crown, 0.95, krumm);
   crown += (w - 0.5) * 0.12;
   // On a tall fir a fractional bole can be several storeys high. Anchor the first live boughs in metres.
   if (needle && !parasol) crown = Math.max(crown, 0.76, 1 - (3 + 3 * w) / Math.max(1.5, top * form.height));
@@ -628,7 +629,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
 
   // The season is not baked: instances carry their season-independent colour and flags (TREE_LEAFLESS …), and the draw
   // applies the date's autumn hues, leaf fall and snow (treeSeasonUniforms). Only the larch share decides a species here.
-  const larchShare = v2 && inputs.climateZone ? (calendarSeason(inputs.climateZone, inputs.calendar).larch ?? 0) : 0;
+  const larchShare = v2 && inputs.climateZone && biomeRow !== 1 ? (calendarSeason(inputs.climateZone, inputs.calendar).larch ?? 0) : 0;
   const pigments = FOREST_CROWN_PIGMENTS;
   // Resolved satellite crowns use forestPalette directly. forestGrade and the zone canopy tint
   // belong to the unresolved stand, and applying them here turned conifers blue at the hand-off.
@@ -865,7 +866,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           if (o) {
             open = o[0];
             forced = o[1];
-            const cls = o[2];
+            const cls = v2 && (o[2] === 9 || o[2] === 11 || o[2] === 12) ? 0 : o[2];
             tilledPlot = cls === 5; // kitchen and market-garden plots root no crown
             town = cls === 7;
             if (v2) field = cls === 1;
