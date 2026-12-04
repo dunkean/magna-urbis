@@ -28,6 +28,7 @@ import { buildingTriangleBudget, clampViewDepth, setViewDepth, VIEW_DEPTH_DEFAUL
 import { hazeDistance } from '../src/render/world/volumes';
 import type { View } from '../src/render/view';
 import { buildNearTrees, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+import { gpuContext } from '../src/render/gpu/context';
 
 beforeEach(() => vi.stubGlobal('__muLayerDiagnostics', true));
 afterEach(() => {
@@ -890,6 +891,100 @@ describe('building level cache', () => {
       }
       expect(new Uint32Array(expandBuildingPart(part).buffer)).toEqual(words);
     }
+  });
+
+  it('builds the finer level of a block in view between short runs of neighbourhood boxes', () => {
+    const heights = relief(2400),
+      scene = town(16, heights, 300),
+      gl = mockGl(),
+      cache = new BuildingBlockCache(gl, () => undefined),
+      paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
+      seat = worldSeat(heights, heights.exaggeration);
+    cache.setBlocks(grouped(scene, heights));
+    const [visible, ...around] = cache.slots;
+    expect(around.length).toBeGreaterThan(8);
+    visible.seen = 1;
+    visible.need = 1;
+    cache.requested([visible], 1, 1);
+    expect(cache.work(Infinity, 1, paint, seat, () => {})).toBe(false);
+    const made = vi.mocked(gl.createVertexArray).mock.results.map(result => result.value),
+      order = (slot: (typeof cache.slots)[number], level: number) => made.indexOf(slot.levels.at(level)!.vao);
+    const detail = order(visible, 0),
+      boxesFirst = around.filter(slot => order(slot, -1) < detail).length;
+    // The boxes of the block in view first, a few of its neighbours', its detail, then the rest of the neighbourhood.
+    expect(order(visible, -1)).toBeLessThan(detail);
+    expect(boxesFirst).toBeGreaterThan(0);
+    expect(boxesFirst).toBeLessThanOrEqual(4);
+    expect(around.every(slot => slot.levels.at(-1))).toBe(true);
+  });
+
+  it('submits to the house shadows every triangle with a vertex facing up, cell by cell, and no other', () => {
+    const heights = relief(2400),
+      scene = town(80, heights, 12),
+      block = grouped(scene, heights)[0],
+      gl = mockGl(),
+      cache = new BuildingBlockCache(gl, () => undefined),
+      paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
+      seat = worldSeat(heights, heights.exaggeration);
+    cache.setBlocks([block]);
+    cache.work(Infinity, 0, paint, seat, () => {});
+    const levelIndex = block.levels - 1,
+      level = cache.slots[0].levels[levelIndex]!,
+      shadow = level.shadow!;
+    expect(level.indexBytes).toBe(2);
+    // The level's indices as uploaded, and the shadow list (the one element array specified with its data).
+    const indices = new Uint16Array(level.vertices);
+    for (const [target, offset, source] of vi.mocked(gl.bufferSubData).mock.calls as unknown as [number, number, Uint16Array][]) if (target === gl.ELEMENT_ARRAY_BUFFER) indices.set(source, offset / 2);
+    const lists = vi.mocked(gl.bufferData).mock.calls.filter(([target, data]) => target === gl.ELEMENT_ARRAY_BUFFER && ArrayBuffer.isView(data));
+    expect(lists).toHaveLength(1);
+    const listed = Array.from(lists[0][1] as unknown as Uint16Array);
+    // Every triangle of the original order with a vertex normal up (the shader keeps those over 0.05), per cell.
+    const expected: number[] = [],
+      first = [0];
+    let refs = 0,
+      kept = 0;
+    for (let cell = 0; cell < block.cells.length - 1; cell++) {
+      for (let from = block.cells[cell]; from < block.cells[cell + 1]; from += 8) {
+        const data = blockPart(block, levelIndex, paint, seat, from, Math.min(from + 8, block.cells[cell + 1]));
+        const up = (v: number) => data[v * BUILDING_STRIDE + 4] / Math.hypot(data[v * BUILDING_STRIDE + 3], data[v * BUILDING_STRIDE + 4], data[v * BUILDING_STRIDE + 5]);
+        for (let t = 0; t < data.length / BUILDING_STRIDE; t += 3) {
+          const most = Math.max(up(t), up(t + 1), up(t + 2));
+          if (most > 0.05) kept++;
+          if (most > 0.04) expected.push(refs + t, refs + t + 1, refs + t + 2);
+        }
+        refs += data.length / BUILDING_STRIDE;
+      }
+      first.push(expected.length);
+    }
+    expect(refs).toBe(level.vertices);
+    expect(kept).toBeGreaterThan(0);
+    expect(expected.length).toBeGreaterThanOrEqual(kept * 3);
+    expect(expected.length).toBeLessThan(level.vertices);
+    expect(shadow.vertices).toBe(expected.length);
+    expect(Array.from(shadow.cellFirst)).toEqual(first);
+    expect(listed).toEqual(expected.map(ref => indices[ref]));
+  });
+
+  it('charges built geometry to the context ledger once, through adoption, until it is deleted', () => {
+    const heights = relief(2400),
+      scene = town(9, heights, 130),
+      blocks = grouped(scene, heights),
+      gl = mockGl(),
+      ledger = gpuContext(gl).ledger,
+      paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
+      seat = worldSeat(heights, heights.exaggeration),
+      cache = new BuildingBlockCache(gl, () => undefined);
+    const charged = (owner: string) => ledger.stats().owners[owner]?.bytes ?? 0;
+    cache.setBlocks(blocks);
+    expect(cache.work(Infinity, 0, paint, seat, () => {})).toBe(false);
+    expect(cache.bytes).toBeGreaterThan(0);
+    expect(charged('buildings:levels')).toBe(cache.bytes);
+    expect(charged('buildings:uploads')).toBe(0);
+    const next = new BuildingBlockCache(gl, () => undefined);
+    expect(next.adoptBlocks(blocks, cache, () => true)).toBe(blocks.length);
+    expect(charged('buildings:levels')).toBe(next.bytes);
+    next.clear();
+    expect(charged('buildings:levels')).toBe(0);
   });
 
   it('protects the current draw tick and stops background rebuilding after an eviction', () => {

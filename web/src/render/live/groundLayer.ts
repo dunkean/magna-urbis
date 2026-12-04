@@ -1054,22 +1054,22 @@ export function createLiveGroundLayer(
    * bake and shows nothing finer than that ancestor would. Without it, a tilt with no view tiles
    * resident (after a direct paper look, which bakes none, or a new revision) drew the root under every square until
    * the square's own tile was baked: the foreground, last in that order and largest on screen, stayed a blur. */
-  function tiltCover(): boolean {
-    let best = -1;
-    for (let i = 0; i < wanted.count; i++) {
+  function tiltCover(ranks: Uint16Array): boolean {
+    for (const i of ranks) {
       const tier = wanted.tier[i],
         cover = tier - COVER_TIERS,
         ix = wanted.x[i],
-        iy = wanted.y[i];
-      if (cover < 1 || !wanted.precedes(i, best) || !needs(tier, ix, iy, wanted.variant[i] ? bare : tiles) || !needs(cover, ix >> COVER_TIERS, iy >> COVER_TIERS) || standInTier(tier, ix, iy) >= cover) continue;
-      best = i;
+        iy = wanted.y[i],
+        ax = ix >> COVER_TIERS,
+        ay = iy >> COVER_TIERS;
+      if (cover < 1 || !needs(tier, ix, iy, wanted.variant[i] ? bare : tiles) || !needs(cover, ax, ay) || standInTier(tier, ix, iy) >= cover) continue;
+      foundTier = cover;
+      foundX = ax;
+      foundY = ay;
+      foundBare = false;
+      return true;
     }
-    if (best < 0) return false;
-    foundTier = wanted.tier[best] - COVER_TIERS;
-    foundX = wanted.x[best] >> COVER_TIERS;
-    foundY = wanted.y[best] >> COVER_TIERS;
-    foundBare = false;
-    return true;
+    return false;
   }
 
   /** A resting view sharpens its visible footprint first. During a zoom-out, the upcoming coarser tier can serve
@@ -1077,15 +1077,19 @@ export function createLiveGroundLayer(
   function nextRequest(frame: LiveFrame | undefined, speculate: boolean): TileRequest | undefined {
     if (!frame) return;
     if (frame.camera.tilted) {
-      if (frame.exportBackground === undefined && tiltCover()) return 'visible';
+      const ranks = wanted.ranked();
+      if (frame.exportBackground === undefined && tiltCover(ranks)) return 'visible';
       // The visible squares of the tilted frame, foreground first with the centre breaking depth ties.
-      let nearest = -1;
-      for (let i = 0; i < wanted.count; i++) if (wanted.precedes(i, nearest) && needs(wanted.tier[i], wanted.x[i], wanted.y[i], wanted.variant[i] ? bare : tiles)) nearest = i;
-      if (nearest >= 0) {
-        foundTier = wanted.tier[nearest];
-        foundX = wanted.x[nearest];
-        foundY = wanted.y[nearest];
-        foundBare = wanted.variant[nearest] === 1;
+      for (const i of ranks) {
+        const tier = wanted.tier[i],
+          ix = wanted.x[i],
+          iy = wanted.y[i],
+          useBare = wanted.variant[i] === 1;
+        if (!needs(tier, ix, iy, useBare ? bare : tiles)) continue;
+        foundTier = tier;
+        foundX = ix;
+        foundY = iy;
+        foundBare = useBare;
         return 'visible';
       }
       // A resting tilt bakes the pinned tiers as the top view does. Its squares only ask for their own tiers, so after

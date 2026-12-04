@@ -54,14 +54,21 @@ export class TileRequests {
   readonly variant = new Uint8Array(MAX_WANTED);
   count = 0;
   private sequence = 0;
+  /** Bumped by every `add` and `clear`, never reset: what is derived from the requests is kept until it moves. */
+  revision = 0;
+  private readonly ranks = new Uint16Array(MAX_WANTED);
+  private rankedView = this.ranks.subarray(0, 0);
+  private rankedRevision = -1;
 
   clear(): void {
     this.indices.clear();
     this.count = this.sequence = 0;
+    this.revision++;
   }
 
   /** True when a new address was recorded. */
   add(tier: number, x: number, y: number, priority: number, variant = 0): boolean {
+    this.revision++;
     const key = 2 * tileKey(tier, x, y) + variant;
     const previous = this.indices.get(key);
     const order = this.sequence++;
@@ -85,8 +92,16 @@ export class TileRequests {
     return true;
   }
 
-  precedes(i: number, nearest: number): boolean {
-    return nearest < 0 || this.priority[i] < this.priority[nearest] || (this.priority[i] === this.priority[nearest] && this.order[i] < this.order[nearest]);
+  /** Request indices from nearest to farthest. Ties preserve request order. Sorted once per change. */
+  ranked(): Uint16Array {
+    if (this.rankedRevision !== this.revision) {
+      const ranks = (this.rankedView = this.ranks.subarray(0, this.count)),
+        { priority, order } = this;
+      for (let i = 0; i < ranks.length; i++) ranks[i] = i;
+      ranks.sort((a, b) => priority[a] - priority[b] || order[a] - order[b] || a - b);
+      this.rankedRevision = this.revision;
+    }
+    return this.rankedView;
   }
 
   has(tier: number, x: number, y: number, variant = 0): boolean {
@@ -184,6 +199,21 @@ export class TilePyramid {
   private readonly wanted = new TileRequests();
   hasMissingRequests = false;
   private capacity = 0;
+  /** `next` walks the ranked requests from these ranks: the ones before `nearestRank` need no bake, the ones before
+   * `coverRank` no cover. Baking only ends needs and makes stand-ins drawable, so the ranks hold until the requests
+   * change (`rankedFor`) or a table change can bring a need or a cover back (`rescan`). */
+  private rankedFor = -1;
+  private nearestRank = 0;
+  private coverRank = 0;
+  /** `requestedCapacity` for the table and requests of (`measuredRevision`, `measuredRequests`, `measuredFinest`):
+   * the view's layers, and with the cached current tiles. */
+  private measuredRevision = -1;
+  private measuredRequests = -1;
+  private measuredFinest = -1;
+  private viewLayers = 0;
+  private cachedLayers = 0;
+  /** Scratch keys of `requestedCapacity` and `missingCovers`, neither of which calls the other. */
+  private readonly scratch = new Set<number>();
 
   /** `coarseTiers`: tiers 0..coarseTiers-1 are baked whatever the view and never evicted. */
   constructor(private readonly coarseTiers: number) {}
@@ -198,6 +228,7 @@ export class TilePyramid {
     for (let slot = capacity - 1; slot >= 0; slot--) this.free.push(slot);
     this.wanted.clear();
     this.hasMissingRequests = false;
+    this.rescan();
     this.revision++;
   }
   get size(): number {
@@ -224,25 +255,39 @@ export class TilePyramid {
       tile.slot = i;
       this.tiles.set(tileKey(tile.tier, tile.ix, tile.iy), tile);
     }
+    this.rescan();
     this.revision++;
     return true;
   }
 
-  /** By the time the table fills, the coarsest tiles, visible stand-ins and distinct requests need room together. */
+  /** By the time the table fills, the coarsest tiles, visible stand-ins and distinct requests need room together.
+   * With `cacheBudget`, the current tiles kept for other views too, up to twice the larger of that budget and the view's
+   * own need. Both counts come from one pass, kept while the table, the requests and `finest` stay the same: a tilted
+   * slice asks for them several times, and a still view every slice. */
   requestedCapacity(finest: number, cacheBudget = 0): number {
-    const keys = new Set<number>();
-    for (let tier = 0; tier < this.coarseTiers && tier <= finest; tier++) {
-      const n = 2 ** tier;
-      for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) keys.add(tileKey(tier, ix, iy));
-    }
-    for (const [key, tile] of this.tiles) if (tile.used === this.stamp || (cacheBudget && tile.generation === this.generation && !tile.dirty)) keys.add(key);
     const { wanted } = this;
-    for (let i = 0; i < wanted.count; i++) {
-      keys.add(tileKey(wanted.tier[i], wanted.x[i], wanted.y[i]));
-      const cover = wanted.tier[i] - COVER_TIERS;
-      if (cover >= this.coarseTiers) keys.add(tileKey(cover, wanted.x[i] >> COVER_TIERS, wanted.y[i] >> COVER_TIERS));
+    if (this.measuredRevision !== this.revision || this.measuredRequests !== wanted.revision || this.measuredFinest !== finest) {
+      const keys = this.scratch;
+      keys.clear();
+      for (let tier = 0; tier < this.coarseTiers && tier <= finest; tier++) {
+        const n = 2 ** tier;
+        for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) keys.add(tileKey(tier, ix, iy));
+      }
+      for (const [key, tile] of this.tiles) if (tile.used === this.stamp) keys.add(key);
+      for (let i = 0; i < wanted.count; i++) {
+        keys.add(tileKey(wanted.tier[i], wanted.x[i], wanted.y[i]));
+        const cover = wanted.tier[i] - COVER_TIERS;
+        if (cover >= this.coarseTiers) keys.add(tileKey(cover, wanted.x[i] >> COVER_TIERS, wanted.y[i] >> COVER_TIERS));
+      }
+      this.viewLayers = keys.size + 1;
+      for (const [key, tile] of this.tiles) if (tile.generation === this.generation && !tile.dirty) keys.add(key);
+      this.cachedLayers = keys.size + 1;
+      keys.clear();
+      this.measuredRevision = this.revision;
+      this.measuredRequests = wanted.revision;
+      this.measuredFinest = finest;
     }
-    return cacheBudget ? Math.min(keys.size + 1, 2 * Math.max(cacheBudget, this.requestedCapacity(finest))) : keys.size + 1;
+    return cacheBudget ? Math.min(this.cachedLayers, 2 * Math.max(cacheBudget, this.viewLayers)) : this.viewLayers;
   }
   /** Shrinking needs room for the visible picture even if the planning budget fell between frames. */
   presentedCapacity(): number {
@@ -253,6 +298,7 @@ export class TilePyramid {
   /** Every tile baked so far shows a previous content. */
   stale(): void {
     this.generation++;
+    this.rescan();
     this.revision++;
   }
   /** Invalidate only current squares whose paint bounds meet the changed regions. They stay drawable for any square:
@@ -265,7 +311,10 @@ export class TilePyramid {
         tile.dirty = true;
         any = true;
       }
-    if (any) this.revision++;
+    if (any) {
+      this.rescan();
+      this.revision++;
+    }
   }
   updateCoverage(mask: (tier: number, x: number, y: number) => number): void {
     let changed = false;
@@ -276,7 +325,10 @@ export class TilePyramid {
         changed = true;
       }
     }
-    if (changed) this.revision++;
+    if (changed) {
+      this.rescan();
+      this.revision++;
+    }
   }
   /** The tile is missing or stale. */
   needs(tier: number, ix: number, iy: number): boolean {
@@ -330,17 +382,24 @@ export class TilePyramid {
    * coarse tiers up to `finest`. False: nothing. */
   next(finest: number): boolean {
     if (this.needs(0, 0, 0)) return this.found(0, 0, 0);
-    let nearest = -1,
-      cover = -1;
-    const { wanted } = this;
-    for (let i = 0; i < wanted.count; i++) {
-      const tier = wanted.tier[i],
-        ix = wanted.x[i],
-        iy = wanted.y[i];
-      if (!this.needs(tier, ix, iy)) continue;
-      if (wanted.precedes(i, nearest)) nearest = i;
-      if (wanted.precedes(i, cover) && this.coverOf(tier, ix, iy)) cover = i;
+    const { wanted } = this,
+      ranked = wanted.ranked();
+    if (this.rankedFor !== wanted.revision) {
+      this.rankedFor = wanted.revision;
+      this.nearestRank = this.coverRank = 0;
     }
+    // The first ranked request still missing, and the first whose cover is missing too: what a scan of every request
+    // for the best of each would find, from where the last call stopped.
+    let rank = this.nearestRank;
+    while (rank < ranked.length && !this.needs(wanted.tier[ranked[rank]], wanted.x[ranked[rank]], wanted.y[ranked[rank]])) rank++;
+    this.nearestRank = rank;
+    const nearest = rank < ranked.length ? ranked[rank] : -1;
+    for (rank = Math.max(rank, this.coverRank); rank < ranked.length; rank++) {
+      const i = ranked[rank];
+      if (this.needs(wanted.tier[i], wanted.x[i], wanted.y[i]) && this.coverOf(wanted.tier[i], wanted.x[i], wanted.y[i])) break;
+    }
+    this.coverRank = rank;
+    const cover = rank < ranked.length ? ranked[rank] : -1;
     this.coverKey = -1;
     if (cover >= 0 && this.coverRoom()) {
       const tier = wanted.tier[cover] - COVER_TIERS,
@@ -374,8 +433,9 @@ export class TilePyramid {
   /** The covers of the wanted tiles still missing: the stand-ins of their squares until they are baked, kept from an
    * exact tile's eviction (`spare`), which otherwise gave the squares left the lines of tier 0 or 1 again. */
   private missingCovers(): Set<number> {
-    const covers = new Set<number>(),
+    const covers = this.scratch,
       { wanted } = this;
+    covers.clear();
     for (let i = 0; i < wanted.count; i++) {
       const tier = wanted.tier[i],
         cover = tier - COVER_TIERS;
@@ -397,6 +457,10 @@ export class TilePyramid {
         }
     }
     return false;
+  }
+  /** A table change may have brought back a need or a cover before the ranks `next` resumes from. */
+  private rescan(): void {
+    this.rankedFor = -1;
   }
   private found(tier: number, ix: number, iy: number): boolean {
     this.tier = tier;
@@ -452,6 +516,7 @@ export class TilePyramid {
       this.free.push(victim.slot);
       this.tiles.delete(this.victim);
       this.victim = undefined;
+      this.rescan();
     }
     const key = tileKey(tier, ix, iy),
       existing = this.tiles.get(key);
@@ -463,7 +528,11 @@ export class TilePyramid {
       existing.coverage = existing.wantedCoverage = coverage;
       existing.cover &&= this.spareCover;
     } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, dirty: false, used: this.stamp, shown: -1, cover: this.spareCover });
-    if (tier === 0) this.rootGeneration = this.generation;
+    // Another root generation leaves the tiles of the previous one undrawable: covers may be missing again.
+    if (tier === 0 && this.rootGeneration !== this.generation) {
+      this.rootGeneration = this.generation;
+      this.rescan();
+    }
     this.revision++;
     return existing !== undefined;
   }

@@ -1,5 +1,9 @@
 ## Alpha 0.3.11
 
+- Regional tiles and close city views skip vector drawing outside the map area they show. Terrain and map ink share the same refinement order in tilted views.
+- The terrain cache stays bounded on long flights. GPU memory planning includes building meshes, tree instances, label atlases, and vector buffers.
+- Building shadows draw only the triangles that can cast them. Nearby districts are prepared ahead of navigation while visible roofs keep getting sharper.
+- Painted orchards narrow tree placement to the parcels around each block and keep their trees in the same positions.
 - Large towns prepare simple 3D volumes in and around the view before refining their roofs. Nearby districts are ready to display during pans, and detailed roofs load progressively at every quality.
 - Changing building quality keeps the previous volumes on screen until their replacements are drawable.
 - Desktop rendering keeps preparing building meshes and map tiles while the app is in the background. Handheld views pause in the background.

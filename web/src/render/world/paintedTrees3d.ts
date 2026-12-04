@@ -13,7 +13,7 @@
  * waterRiverRootIsDry); here it is the tree layer's `water` sampler, the drawn sea, lakes and river capsules, plus defined
  * height. Both keep trunks off the drawn water; a tree can differ from its ground crown only on a trunk within a texel of it.
  */
-import { forestHash, type ForestField, type ForestOccupation } from '../../../../rust/bridge/terrainForest';
+import { forestHash, type ForestField, type ForestOccupation, type LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
 import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
@@ -223,6 +223,8 @@ const INKED_TOWN_TREE = 1 << 21;
 const packTurn = (bare: number, turn: number): number => bare + ((((turn / (2 * Math.PI)) % 1) + 1) % 1);
 /** The parchment marks' lattice (paperWoods.glsl PAPER_SPACING) and salt (paper.params.ts paperMarks.salt). */
 const PAPER_SPACING = 6;
+/** Lattice rows placed between two work steps of a block (treeBlockSteps): 24 m of parchment marks, a like band of woods. */
+const ROW_BAND = 4;
 
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -345,27 +347,29 @@ export class PaintedTreePlacement {
   }
 
   /** The trees whose root falls in [minX, minX + side) x [minY, minY + side), as tree-layer instances (world x, y:
-   * treeBlockSteps filters them by the town footprints and makes them block-local, as it does the modelled trees). */
-  block(inputs: TreeInputs, minX: number, minY: number, side: number, yards?: TreeYards): Float32Array {
+   * treeBlockSteps filters them by the town footprints and makes them block-local, as it does the modelled trees). Yields
+   * between lattice row bands and orchard parcels so that one block never takes a whole work slice. */
+  *blockSteps(inputs: TreeInputs, minX: number, minY: number, side: number, yards?: TreeYards): Generator<void, Float32Array> {
     const out: number[] = [];
     if (this.atlas === 'paper') {
-      this.marks(inputs, minX, minY, side, out);
+      yield* this.marks(inputs, minX, minY, side, out);
       this.sheetTrees(inputs, minX, minY, side, out);
       this.grass(inputs, minX, minY, side, out);
       return Float32Array.from(out);
     }
     this.yards(inputs, minX, minY, side, yards, out);
-    if (this.source.forest) this.woods(inputs, minX, minY, side, out);
-    this.orchards(inputs, minX, minY, side, out);
+    if (this.source.forest) yield* this.woods(inputs, minX, minY, side, out);
+    yield* this.orchards(inputs, minX, minY, side, out);
     return Float32Array.from(out);
   }
 
   /** The painted ground's woods stamps (paintedTrees.glsl paintRoot, paintStampAllowed through paintedPlacement.ts). */
-  private woods(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
+  private *woods(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): Generator<void> {
     const { seed, spacing } = this.source,
       { field, occupation } = inputs,
       { x0, x1, y0, y1 } = paintedWoodsCells(minX, minY, minX + side, minY + side, spacing);
-    for (let cy = y0; cy <= y1; cy++)
+    for (let cy = y0; cy <= y1; cy++) {
+      if (cy > y0 && (cy - y0) % ROW_BAND === 0) yield;
       for (let cx = x0; cx <= x1; cx++) {
         const { x, y, h, radius } = paintedWoodsRoot(cx, cy, seed, spacing);
         if (x < minX || y < minY || x >= minX + side || y >= minY + side) continue;
@@ -378,6 +382,7 @@ export class PaintedTreePlacement {
         if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
         this.paint(out, x, y, ground, radius, cls === 3 || cls === 6 ? 1 : cls === 10 ? 2 : 0, needle, paintedWoodsBrushHash(cx, cy, seed), (h >>> 21) & 3, byte(h, 24) * 2 * Math.PI);
       }
+    }
   }
 
   private sheetTrees(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
@@ -408,7 +413,7 @@ export class PaintedTreePlacement {
 
   /** The parchment's wood marks at true size (paperMarks.glsl paperMark at scale 1, paperMarkPaint's brush), so a mark of the
    * flat sheet stands as the same engraved tree. */
-  private marks(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
+  private *marks(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): Generator<void> {
     const rules = this.source.paper;
     if (!rules) return;
     const seed = this.source.seed >>> 0,
@@ -419,7 +424,8 @@ export class PaintedTreePlacement {
       x1 = Math.floor((minX + side) / PAPER_SPACING),
       y0 = Math.floor(minY / PAPER_SPACING) - 1,
       y1 = Math.floor((minY + side) / PAPER_SPACING);
-    for (let cy = y0; cy <= y1; cy++)
+    for (let cy = y0; cy <= y1; cy++) {
+      if (cy > y0 && (cy - y0) % ROW_BAND === 0) yield;
       for (let cx = x0; cx <= x1; cx++) {
         const placement = forestHash(cx, cy, 1201, salt),
           species = forestHash(cx, cy, 1202, salt);
@@ -449,6 +455,7 @@ export class PaintedTreePlacement {
           hue = larch || pick < 0.34 ? 0 : pick < 0.68 ? 1 : 2;
         out.push(x, y, ground, radius, (2 * radius) / PAPER_BRUSH_SPAN, brush(family) + 1, packTurn(brush(slots[2]), ((variant * 3.71) % 1) * 2 * Math.PI), byte(placement, 8) * 2 * Math.PI, 1, 1, 1, packTree(0, deciduous, (placement >>> 24) & 255, tone, hue));
       }
+    }
   }
 
   /** The town trees rooted in the block, with a garden brush for yards and courts and a woods brush for parks and squares. */
@@ -468,8 +475,10 @@ export class PaintedTreePlacement {
   }
 
   /** The orchard trees of the block: the one orchard lattice (orchardRows.ts) of every parcel, with the orchard brushes the
-   * ground lays (paintPick setting 3). The crown-free ground draws no orchard crowns, so without them the orchards were bare. */
-  private orchards(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
+   * ground lays (paintPick setting 3). The crown-free ground draws no orchard crowns, so without them the orchards were bare.
+   * Only the parcels whose bounds reach the block are visited, in list order, and each walks only the lattice cells that can
+   * root inside both its bounds and the block (orchardsReaching): the same trees in the same order, one parcel per step. */
+  private *orchards(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): Generator<void> {
     const occupation = inputs.occupation,
       patches = occupation?.detail?.orchards;
     if (!patches?.length) return;
@@ -477,21 +486,21 @@ export class PaintedTreePlacement {
       tree = {} as OrchardTree,
       maxX = minX + side,
       maxY = minY + side;
-    for (const patch of patches) {
-      let x0 = Infinity,
-        y0 = Infinity,
-        x1 = -Infinity,
-        y1 = -Infinity;
-      for (const p of patch.poly) {
-        x0 = Math.min(x0, p.x);
-        y0 = Math.min(y0, p.y);
-        x1 = Math.max(x1, p.x);
-        y1 = Math.max(y1, p.y);
-      }
+    let visited = false;
+    for (const { patch, x0, y0, x1, y1 } of orchardsReaching(patches, minX, minY, side)) {
       if (x1 < minX || y1 < minY || x0 >= maxX || y0 >= maxY) continue;
+      if (visited) yield;
+      visited = true;
+      // A root passes only inside the block and the ring, hence inside its bounds (padded for the crossing test's rounding).
+      // The lattice range of that smaller rectangle is a subset of the block's that still holds every such root (a root
+      // sits within 0.06 cells of its cell centre, the range keeps half a cell or more on each side).
+      const rx0 = Math.max(minX, x0 - 1),
+        rx1 = Math.min(maxX, x1 + 1),
+        ry0 = Math.max(minY, y0 - 1),
+        ry1 = Math.min(maxY, y1 + 1);
       const [ca, sa] = patch.along,
-        us = [minX * ca + minY * sa, maxX * ca + minY * sa, minX * ca + maxY * sa, maxX * ca + maxY * sa],
-        vs = [-minX * sa + minY * ca, -maxX * sa + minY * ca, -minX * sa + maxY * ca, -maxX * sa + maxY * ca];
+        us = [rx0 * ca + ry0 * sa, rx1 * ca + ry0 * sa, rx0 * ca + ry1 * sa, rx1 * ca + ry1 * sa],
+        vs = [-rx0 * sa + ry0 * ca, -rx1 * sa + ry0 * ca, -rx0 * sa + ry1 * ca, -rx1 * sa + ry1 * ca];
       const i0 = Math.floor(Math.min(...us) / ORCHARD_SPACING) - 1,
         i1 = Math.ceil(Math.max(...us) / ORCHARD_SPACING),
         j0 = Math.floor(Math.min(...vs) / ORCHARD_SPACING) - 1,
@@ -507,4 +516,52 @@ export class PaintedTreePlacement {
         }
     }
   }
+}
+
+type Orchard = NonNullable<LandDetail['orchards']>[number];
+interface OrchardBounds {
+  patch: Orchard;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+/** Orchard parcels by tree block, built once per published orchard list (the 3D view's blocks used to scan every parcel of
+ * the map and recompute its bounds). A parcel enters every block its bounds reach, padded by a metre so that rounding at a
+ * block edge never leaves one out; the exact bounds test stays with the caller. Parcels with non-finite vertices are left
+ * out, as the tree content key (treesContent.ts Geometry) leaves them out. */
+const orchardIndexes = new WeakMap<readonly Orchard[], { all: OrchardBounds[]; blocks: Map<number, OrchardBounds[]> }>();
+function orchardsReaching(patches: readonly Orchard[], minX: number, minY: number, side: number): readonly OrchardBounds[] {
+  let index = orchardIndexes.get(patches);
+  if (!index) {
+    index = { all: [], blocks: new Map() };
+    for (const patch of patches) {
+      let x0 = Infinity,
+        y0 = Infinity,
+        x1 = -Infinity,
+        y1 = -Infinity;
+      for (const p of patch.poly) {
+        x0 = Math.min(x0, p.x);
+        y0 = Math.min(y0, p.y);
+        x1 = Math.max(x1, p.x);
+        y1 = Math.max(y1, p.y);
+      }
+      if (![x0, y0, x1, y1].every(Number.isFinite)) continue;
+      const entry = { patch, x0, y0, x1, y1 };
+      index.all.push(entry);
+      for (let by = Math.floor((y0 - 1) / TREE_VOLUME_BLOCK); by <= Math.floor((y1 + 1) / TREE_VOLUME_BLOCK); by++)
+        for (let bx = Math.floor((x0 - 1) / TREE_VOLUME_BLOCK); bx <= Math.floor((x1 + 1) / TREE_VOLUME_BLOCK); bx++) {
+          const key = by * 65536 + bx,
+            cell = index.blocks.get(key);
+          if (cell) cell.push(entry);
+          else index.blocks.set(key, [entry]);
+        }
+    }
+    orchardIndexes.set(patches, index);
+  }
+  const bx = minX / TREE_VOLUME_BLOCK,
+    by = minY / TREE_VOLUME_BLOCK;
+  // Any other square (never asked by the tree layer) walks the whole list, still in order.
+  if (side !== TREE_VOLUME_BLOCK || !Number.isInteger(bx) || !Number.isInteger(by)) return index.all;
+  return index.blocks.get(by * 65536 + bx) ?? [];
 }

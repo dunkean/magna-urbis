@@ -1,4 +1,6 @@
 import { Retained } from './retained';
+import type { Allocation } from '../gpu/allocation';
+import { gpuContext } from '../gpu/context';
 import { checkedRun } from '../gpu/targets';
 import { brushFrame, stampHeight, type BrushFrame, type BrushLibrary } from '../../../../rust/bridge/fantasyPainting';
 import type { Rect4 } from '../view';
@@ -63,6 +65,8 @@ interface Cell {
 
 interface StampAtlas {
   texture: WebGLTexture;
+  /** The ledger's charge, once the storage exists. */
+  charge?: Allocation;
   cells: ReadonlyMap<string, Cell>;
   kind: StampProduct['atlas'];
   library: BrushLibrary;
@@ -216,7 +220,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
   let preparing: AtlasJob | undefined;
   let gpu: { program: WebGLProgram; vao: WebGLVertexArrayObject; uniforms: Record<string, WebGLUniformLocation | null> } | undefined;
   let atlasError: unknown;
-  let resident: { buffer: WebGLBuffer; holdings: WebGLTexture } | undefined;
+  let resident: { buffer: WebGLBuffer; holdings: WebGLTexture; charge: Allocation } | undefined;
   let spans: Pick<ReturnType<typeof instances>, 'full' | 'coarse'> | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instanceUploads: 0 };
   let submitted = false;
@@ -224,10 +228,23 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     submitted = true;
   };
 
+  /** Atlas and instance storage go back to the context ledger with their handles (a no-op after a loss). */
+  const dropAtlas = (dropped: StampAtlas): void => {
+    gl.deleteTexture(dropped.texture);
+    dropped.charge?.release();
+  };
+  const dropResident = (): void => {
+    if (!resident) return;
+    gl.deleteBuffer(resident.buffer);
+    gl.deleteTexture(resident.holdings);
+    resident.charge.release();
+    resident = undefined;
+  };
+
   const cancelAtlas = (): void => {
     if (!preparing) return;
     preparing.abort.abort();
-    if (preparing.atlas) gl.deleteTexture(preparing.atlas.texture);
+    if (preparing.atlas) dropAtlas(preparing.atlas);
     for (const { image } of preparing.bitmaps) image.close();
     preparing = undefined;
   };
@@ -283,6 +300,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
           job.atlas = { texture, cells: packed.cells, kind: job.kind, library: packed.library };
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
           gl.texStorage3D(gl.TEXTURE_2D_ARRAY, LAST_MIP + 1, gl.RGBA8, PAGE, PAGE, packed.pages);
+          job.atlas.charge = gpuContext(gl).ledger.charge({ owner: 'stamps:atlas', priority: 'required', format: 'RGBA8', width: PAGE, height: PAGE, layers: packed.pages, levels: LAST_MIP + 1 });
           gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, LAST_MIP);
           gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
           gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -365,13 +383,10 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
-    if (resident) {
-      gl.deleteBuffer(resident.buffer);
-      gl.deleteTexture(resident.holdings);
-    }
-    resident = { buffer, holdings: texture };
+    dropResident();
+    resident = { buffer, holdings: texture, charge: gpuContext(gl).ledger.charge({ owner: 'stamps:instances', priority: 'required', bytes: data.byteLength + n * n })! };
     spans = { full, coarse };
-    if (atlas && atlas !== nextAtlas) gl.deleteTexture(atlas.texture);
+    if (atlas && atlas !== nextAtlas) dropAtlas(atlas);
     atlas = nextAtlas;
     preparing = undefined;
     drawing.promote(drawing.request(product), product);
@@ -429,16 +444,13 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
 
   const dispose = (): void => {
     cancelAtlas();
-    if (atlas) gl.deleteTexture(atlas.texture);
+    if (atlas) dropAtlas(atlas);
     if (gpu) {
       gl.deleteProgram(gpu.program);
       gl.deleteVertexArray(gpu.vao);
     }
-    if (resident) {
-      gl.deleteBuffer(resident.buffer);
-      gl.deleteTexture(resident.holdings);
-    }
-    gpu = atlas = resident = undefined;
+    dropResident();
+    gpu = atlas = undefined;
     drawing.reset();
     spans = undefined;
   };
@@ -450,7 +462,7 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
     if (uploaded && product && uploaded.plan === product.plan && uploaded.atlas === product.atlas && uploaded.holdings === product.holdings) drawing.promote(ticket, product);
     if (product?.atlas !== preparing?.kind) cancelAtlas();
     if (atlas && !product) {
-      gl.deleteTexture(atlas.texture);
+      dropAtlas(atlas);
       atlas = undefined;
       drawing.reset();
     }

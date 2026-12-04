@@ -22,6 +22,8 @@ import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
 import { VEGETATION_BILLBOARD_SCALE, loadVegetationSprites } from '../ground/modules/vegetationAtlas';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
+import { gpuContext } from '../gpu/context';
+import type { Allocation } from '../gpu/allocation';
 
 export interface WorldTreesOptions {
   /** The inputs of the near trees of the satellite looks (render/terrain3dTrees.ts TreeInputs, made by v2/display/worldVolumes.ts),
@@ -48,6 +50,8 @@ export interface WorldTreesOptions {
   paintedPalette?(): PaintedTreePalette | undefined;
   /** GPU memory the blocks may use, in bytes. */
   budgetBytes?: number;
+  /** CPU memory the blocks' validation samples may use, in bytes (treeSampleBudget when absent). */
+  sampleBudgetBytes?: number;
   /** Asks for a frame (a wanted block was built). */
   invalidate(): void;
 }
@@ -71,7 +75,7 @@ function seasonOf(inputs: Omit<TreeInputs, 'height'>): TreeSeason {
   if (seasonHeld?.key !== key) seasonHeld = { key, season: treeSeasonUniforms(inputs) };
   return seasonHeld.season;
 }
-type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer };
+type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer; charge?: Allocation };
 // The Painted map's and the Parchment's woods are billboard trees (paintedTreesShader.ts) on the same blocks, ranges and budgets
 // as the modelled trees: the side view of each tree's 2D specimen (drawSprites).
 const SPRITE_UNIFORMS = [
@@ -98,9 +102,16 @@ const SPRITE_UNIFORMS = [
   'uTreeFade',
   'uSheet',
 ] as const;
-type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlases: Map<TreeAtlas, WebGLTexture> };
+type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlases: Map<TreeAtlas, WebGLTexture>; charges: (Allocation | undefined)[] };
 /** Stale empty blocks remembered at most (their metadata only), beyond what a view can want. */
 const EMPTY_SLOTS_KEPT = 2 * TREE_MAX_BLOCKS;
+/** Over a budget, reclaim down to this share of it: one ordering then serves the next uploads instead of one per block. */
+const LOW_WATER = 0.875;
+const MIB = 1024 * 1024;
+/** CPU bytes of the validation samples (TreeSamples) both caches keep, apart from the GPU instance budget: twice its scale
+ * (a dense block records about 2.5 times its instance bytes), 32 MiB at the default range, never past 256 MiB. */
+export const treeSampleBudget = (metres: number): number => Math.min(256 * MIB, 2 * treeMemoryBudget(metres));
+const sampleBytesOf = (samples: TreeSamples | undefined): number => (samples ? samples.water.byteLength + samples.height.byteLength + (samples.slope?.byteLength ?? 0) : 0);
 const BRANCH_LEVEL = TREE_MESHES.length;
 const meshes = [...TREE_MESHES, bareTreeMesh, bareMiddleMesh, bareDistantMesh];
 const MESH_VERTICES = Float32Array.from(meshes.flatMap(mesh => mesh.vertices));
@@ -127,7 +138,9 @@ interface Slot {
   checked: number;
   /** The footprints its trees keep off (TreeBuildings.blockKey). */
   town: number;
-  samples: TreeSamples;
+  /** The callback queries that validate the block against a new publication. Reclaimed over the sample budget: the block
+   * then rebuilds at the next publication instead of revalidating, and draws meanwhile as it is. */
+  samples?: TreeSamples;
   drawn?: number;
   range?: { view: number; all: number; solid: number; close: number; detail: number };
   /** Projected LOD measure at the last change outside the dead band. */
@@ -145,7 +158,10 @@ interface Slot {
   installed: number;
   vao?: WebGLVertexArrayObject;
   buffer?: WebGLBuffer;
+  /** The ledger's charge of `buffer` (render/gpu/allocation.ts). */
+  charge?: Allocation;
   count: number;
+  /** GPU bytes of `buffer`; the CPU-side bare prefix is metadata of that same resident block. */
   bytes: number;
   used: number;
   /** Ground height range of its trees (m, before exaggeration) and its tallest tree. */
@@ -190,14 +206,19 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const replacingBiome = new Set<number>();
   let biome = '',
     lastDraw = -1;
+  // Plan scratch, reused by every pose: candidate and prefetch records come from pools, the known counts sort natively.
   const candidates: Candidate[] = [],
+    candidatePool: Candidate[] = [],
     byDepth: Candidate[] = [],
-    knownCounts: number[] = [];
+    knownCounts = new Uint32Array(TREE_MAX_BLOCKS);
   let cursor = 0;
-  /** The visible stream and the lower-priority ring just beyond the frustum and range. */
+  /** The visible stream and the lower-priority ring just beyond the frustum and range. The ring is ordered only once the
+   * visible stream is done with (orderPrefetch): a moving camera replans long before it gets there. */
   const wanted = new Set<number>(),
-    prefetch: { key: number; distance2: number }[] = [];
-  let prefetchCursor = 0;
+    prefetch: { key: number; distance2: number }[] = [],
+    prefetchPool: { key: number; distance2: number }[] = [];
+  let prefetchCursor = 0,
+    prefetchOrdered = true;
   /** The detail tier of the building level, and the frame-time factor within its bounds. */
   let tierName: RoofMode | undefined,
     tier = TREE_TIERS.v2,
@@ -225,7 +246,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   let visibleCount = 0;
   let tick = 0,
     bytes = 0,
+    sampleBytes = 0,
     presentationPending = false;
+  /** The tick whose stale blocks were all reclaimed: until the next tick, no other block can go. */
+  let gpuReclaimed = -1;
   let program: Program | undefined;
   /** The program the driver is linking (startVolumeProgram), from the first work slice on. */
   let linking: WebGLProgram | undefined;
@@ -252,11 +276,17 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     submitted = true;
   };
 
+  const forgetSamples = (slot: Slot): void => {
+    sampleBytes -= sampleBytesOf(slot.samples);
+    slot.samples = undefined;
+  };
   const drop = (slot: Slot): void => {
     coverageRevision++;
     if (slot.buffer) gl.deleteBuffer(slot.buffer);
     if (slot.vao) gl.deleteVertexArray(slot.vao);
+    slot.charge?.release();
     bytes -= slot.bytes;
+    forgetSamples(slot);
   };
   const dropAll = (): void => {
     for (const cache of [meshSlots, spriteSlots]) {
@@ -440,13 +470,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           prefix[root + 1] = prefix[root] + Number(leafless);
           ordered.set(data.subarray(start, start + TREE_STRIDE), (leafless ? bareAt++ : leafAt++) * TREE_STRIDE);
         }
-        slot.bytes += prefix.byteLength;
       }
       writeInstances(slot, ordered);
+      slot.charge = gpuContext(gl).ledger.charge({ owner: 'trees:blocks', bytes: slot.bytes, priority: 'required' });
       locateStand(slot, bx * TREES_BLOCK, by * TREES_BLOCK, frame);
       bytes += slot.bytes;
     }
     if (previous) drop(previous);
+    sampleBytes += sampleBytesOf(slot.samples);
     slots.set(key, slot);
     replacingBiome.delete(key);
     coverageRevision++;
@@ -456,28 +487,47 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     return changed;
   };
 
-  /** Over budget: the blocks drawn least recently go, never one of the last frame. */
+  /** Over budget: the blocks drawn least recently go, never one of the last frame, down to the low-water mark. */
   const evict = (deadline: number): boolean => {
     // Empty blocks hold no GPU storage, only their metadata: beyond a bound the stale ones are forgotten too.
     for (const cache of [meshSlots, spriteSlots])
       if (cache.size > EMPTY_SLOTS_KEPT)
         for (const [key, slot] of cache)
           if (!slot.bytes && slot.used < tick) {
+            forgetSamples(slot);
             cache.delete(key);
             if (cache.size <= EMPTY_SLOTS_KEPT) break;
           }
+    reclaimSamples();
     const budget = options.budgetBytes ?? treeMemoryBudget(distance);
-    if (bytes <= budget) return false;
+    if (bytes <= budget || gpuReclaimed === tick) return false;
     // Large ranges can retain thousands of blocks. Order once instead of scanning the whole cache for every
     // eviction; lowering the distance must not turn reclamation into a quadratic, unbounded work slice.
     const stale = [meshSlots, spriteSlots].flatMap(cache => [...cache].filter(([, slot]) => slot.bytes && slot.used < tick).map(([key, slot]) => ({ cache, key, slot }))).sort((a, b) => a.slot.used - b.slot.used);
+    const target = budget * LOW_WATER;
     for (const { cache, key, slot } of stale) {
-      if (bytes <= budget) return false;
+      if (bytes <= target) return false;
       if (performance.now() >= deadline) return true;
       drop(slot);
       cache.delete(key);
     }
+    // Every block left was drawn last frame: none can go before the next one.
+    if (bytes > target) gpuReclaimed = tick;
     return false;
+  };
+  /** Over the CPU sample budget (both caches), the samples of the blocks used least recently go first, the last frame's
+   * last. Such a block keeps drawing; at the next publication it is rebuilt, never revalidated. A stale empty block keeps
+   * nothing else worth its entry and is forgotten. */
+  const reclaimSamples = (): void => {
+    const budget = options.sampleBudgetBytes ?? treeSampleBudget(distance);
+    if (sampleBytes <= budget) return;
+    const held = [meshSlots, spriteSlots].flatMap(cache => [...cache].filter(([, slot]) => slot.samples).map(([key, slot]) => ({ cache, key, slot }))).sort((a, b) => a.slot.used - b.slot.used);
+    const target = budget * LOW_WATER;
+    for (const { cache, key, slot } of held) {
+      if (sampleBytes <= target) return;
+      forgetSamples(slot);
+      if (!slot.bytes && slot.used < tick) cache.delete(key);
+    }
   };
 
   /** The program once the driver has linked it: started in the first visible work slice and polled in later ones;
@@ -497,7 +547,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, INDICES, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS), indices, vertices };
+    const charge = gpuContext(gl).ledger.charge({ owner: 'trees:meshes', bytes: MESH_VERTICES.byteLength + INDICES.byteLength, priority: 'required' });
+    program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS), indices, vertices, charge };
     linking = undefined;
     prepared = false;
     coverageRevision++;
@@ -519,8 +570,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindTexture(gl.TEXTURE_2D, null);
     submitted = true;
-    sprites ??= { program: spriteLinking!, u: uniformsOf(gl, spriteLinking!, SPRITE_UNIFORMS), atlases: new Map() };
+    sprites ??= { program: spriteLinking!, u: uniformsOf(gl, spriteLinking!, SPRITE_UNIFORMS), atlases: new Map(), charges: [] };
     sprites.atlases.set(kind, texture);
+    sprites.charges.push(gpuContext(gl).ledger.charge({ owner: 'trees:atlas', format: 'RGBA8', width: atlas.width, height: atlas.height, priority: 'required' }));
     spriteLinking = undefined;
     prepared = false;
     coverageRevision++;
@@ -561,7 +613,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     prepared = false;
     cursor = prefetchCursor = 0;
     candidates.length = byDepth.length = prefetch.length = 0;
+    prefetchOrdered = true;
     wanted.clear();
+    let pooled = 0,
+      prefetchPooled = 0,
+      buildingPrefetched = false;
     const sameCentre = gx === tx && gy === ty;
     planned.tx = tx;
     planned.ty = ty;
@@ -585,13 +641,19 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       streamRadius = Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * rise),
       last = Math.ceil(relief.width / TREES_BLOCK) - 1;
     // Enumerate the two independent discs in the block grid. A low camera can put kilometres between them.
+    // Each row walks only the columns its chord of the disc can reach (one block of slack each side); the exact test stays.
     const disc = (atX: number, atY: number, atEye: boolean): void => {
       const bx0 = Math.max(0, Math.floor((atX - streamFar) / TREES_BLOCK)),
         bx1 = Math.min(last, Math.floor((atX + streamFar) / TREES_BLOCK)),
         by0 = Math.max(0, Math.floor((atY - streamFar) / TREES_BLOCK)),
         by1 = Math.min(last, Math.floor((atY + streamFar) / TREES_BLOCK));
-      for (let by = by0; by <= by1; by++)
-        for (let bx = bx0; bx <= bx1; bx++) {
+      for (let by = by0; by <= by1; by++) {
+        const rowGap = Math.max(by * TREES_BLOCK - atY, 0, atY - by * TREES_BLOCK - TREES_BLOCK) ** 2;
+        if (rowGap > streamFar2) continue;
+        const chord = Math.sqrt(streamFar2 - rowGap),
+          rx0 = Math.max(bx0, Math.floor((atX - chord) / TREES_BLOCK) - 1),
+          rx1 = Math.min(bx1, Math.floor((atX + chord) / TREES_BLOCK) + 1);
+        for (let bx = rx0; bx <= rx1; bx++) {
           const minX = bx * TREES_BLOCK,
             minY = by * TREES_BLOCK;
           const gap = gapSquared(minX, minY, atX, atY);
@@ -607,41 +669,53 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           const gapToDisc = atEye || sameCentre ? gap : Math.min(gap, gapSquared(minX, minY, gx, gy));
           if (slot?.count) locateStand(slot, minX, minY, frame);
           if (gapToDisc > far2 || (!slot?.inView && !volume.sees(x, y, z, streamRadius))) {
-            if (opacity && volume.sees(x, y, z, streamRadius + PREFETCH_M)) prefetch.push({ key, distance2: x * x + y * y });
+            if (opacity && volume.sees(x, y, z, streamRadius + PREFETCH_M)) {
+              const ring = (prefetchPool[prefetchPooled++] ??= { key: 0, distance2: 0 });
+              ring.key = key;
+              ring.distance2 = x * x + y * y;
+              prefetch.push(ring);
+              if (key === building?.key) buildingPrefetched = true;
+            }
             continue;
           }
           const depth = volume.depth(x, y, z);
-          const pixels = (TREE_SIZE_M * focal) / Math.max(depth, closest);
           const ex = centreX - gx,
-            ey = centreY - gy;
-          candidates.push({ key, distance2: Math.min(x * x + y * y, ex * ex + ey * ey), depth, pixels });
+            ey = centreY - gy,
+            candidate = (candidatePool[pooled++] ??= { key: 0, distance2: 0, depth: 0, pixels: 0 });
+          candidate.key = key;
+          candidate.distance2 = Math.min(x * x + y * y, ex * ex + ey * ey);
+          candidate.depth = depth;
+          candidate.pixels = (TREE_SIZE_M * focal) / Math.max(depth, closest);
+          candidates.push(candidate);
         }
+      }
     };
     disc(tx, ty, false);
     if (!overhead && !sameCentre) disc(gx, gy, true);
     candidates.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
     if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
-    for (const { key } of candidates) wanted.add(key);
-    prefetch.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
-    byDepth.push(...candidates);
+    for (const candidate of candidates) {
+      wanted.add(candidate.key);
+      byDepth.push(candidate);
+    }
+    prefetchOrdered = prefetch.length < 2;
     byDepth.sort((a, b) => a.depth - b.depth || a.key - b.key);
     // Reserve silhouettes for every candidate, including unknown blocks. Redistribute unused shares from
     // known sparse blocks. Dense foreground never consumes the distant forest's last silhouettes.
     let left = Math.floor((treeTriangleBudget(far) * 0.75) / (source?.painted ? 2 : TRIANGLES[2]));
     let remaining = candidates.length,
-      demand = 0;
-    knownCounts.length = 0;
+      demand = 0,
+      known = 0;
     for (const { key } of candidates) {
       const slot = slots.get(key);
       if (slot?.checked === revision) {
-        knownCounts.push(slot.count);
+        knownCounts[known++] = slot.count;
         demand += slot.count;
       }
     }
     blockLimit = Infinity;
-    if (knownCounts.length !== remaining || demand > left) {
-      knownCounts.sort((a, b) => a - b);
-      for (const count of knownCounts) {
+    if (known !== remaining || demand > left) {
+      for (const count of knownCounts.subarray(0, known).sort()) {
         if (count > left / remaining) break;
         left -= count;
         remaining--;
@@ -649,8 +723,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       blockLimit = Math.floor(left / remaining);
     }
     // The block being built is kept while the new view still wants it: a pose change does not throw its work away.
-    if (building && !wanted.has(building.key) && !prefetch.some(({ key }) => key === building!.key)) building = undefined;
+    if (building && !wanted.has(building.key) && !buildingPrefetched) building = undefined;
   }
+  /** The prefetch ring, nearest the target first, ordered when the visible stream first reaches it at this pose. */
+  const orderPrefetch = (): void => {
+    if (prefetchOrdered) return;
+    prefetch.sort((a, b) => a.distance2 - b.distance2 || a.key - b.key);
+    prefetchOrdered = true;
+  };
 
   /** Reuse the draw ranges until the view or its installed blocks change. */
   function prepare(frame: LiveFrame): void {
@@ -882,7 +962,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         if (!building) {
           while (cursor < candidates.length && slots.get(candidates[cursor].key)?.checked === revision) cursor++;
           // A moving camera can use spare work time to prepare the next stand once its visible queue is empty.
-          if (cursor === candidates.length) while (prefetchCursor < prefetch.length && slots.get(prefetch[prefetchCursor].key)?.checked === revision) prefetchCursor++;
+          if (cursor === candidates.length) {
+            orderPrefetch();
+            while (prefetchCursor < prefetch.length && slots.get(prefetch[prefetchCursor].key)?.checked === revision) prefetchCursor++;
+          }
           if (cursor === candidates.length && prefetchCursor === prefetch.length) break;
           if (cursor === candidates.length && frame.moving && performance.now() - started > Math.min(0.5, budgetMs)) return slice(started, true, redraw);
           const key = cursor < candidates.length ? candidates[cursor++].key : prefetch[prefetchCursor++].key;
@@ -891,7 +974,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             by = Math.floor(key / 65536),
             signature = content.key(bx, by),
             slot = slots.get(key);
-          if (slot && slot.content === signature && treeSamplesMatch(slot.samples, inputs)) {
+          // A block whose samples were reclaimed cannot prove its roots unchanged: it is rebuilt.
+          if (slot?.samples && slot.content === signature && treeSamplesMatch(slot.samples, inputs)) {
             slot.checked = revision;
             coverageRevision++;
             if (slot.centreRevision !== reliefRevision) {
@@ -1057,10 +1141,16 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     },
     contextLost() {
       drawFailure = undefined;
-      // Every handle is dead: forget them without deleting (the block being built goes on).
-      meshSlots.clear();
-      spriteSlots.clear();
-      bytes = 0;
+      // Every handle is dead: forget them without deleting (the block being built goes on). Their charges go back to the
+      // ledger (nothing once it was cleared for the lost generation), and the samples go with their blocks.
+      for (const cache of [meshSlots, spriteSlots]) {
+        for (const slot of cache.values()) slot.charge?.release();
+        cache.clear();
+      }
+      program?.charge?.release();
+      for (const charge of sprites?.charges ?? []) charge?.release();
+      bytes = sampleBytes = 0;
+      gpuReclaimed = -1;
       crownsAway = false;
       coverageRevision++;
       program = linking = undefined;
@@ -1080,10 +1170,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         gl.deleteBuffer(program.indices);
         gl.deleteBuffer(program.vertices);
         gl.deleteProgram(program.program);
+        program.charge?.release();
       }
       if (linking) gl.deleteProgram(linking);
       if (sprites) {
         for (const texture of sprites.atlases.values()) gl.deleteTexture(texture);
+        for (const charge of sprites.charges) charge?.release();
         gl.deleteProgram(sprites.program);
       }
       if (spriteLinking) gl.deleteProgram(spriteLinking);

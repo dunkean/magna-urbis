@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
-import { drapeTier } from '../src/render/world/footprint';
+import { drapeTier, SquareRanges } from '../src/render/world/footprint';
 import { TerrainHeights } from '../src/render/world/heights';
 import { MAX_PATCHES, PatchList, lodEyeHeight, morphStart, patchLevels, patchRatio, selectPatches, type PatchQuery } from '../src/render/world/patches';
 import type { View } from '../src/render/view';
@@ -149,5 +149,22 @@ describe('terrain heights', () => {
     expect(drawn.high).toBe(2 * (-30 + 20 * 7 + 5 * 7));
     // Clamped at the map edge.
     expect(drawn.heightAt(-500, 420)).toBe(drawn.heightAt(0, 420));
+  });
+
+  it('keeps the square ranges of a long flight bounded, and gives a dropped square the same range again', () => {
+    const n = 64,
+      grid = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) grid[j * n + i] = 7 * i - 3 * j + ((i * j) % 5);
+    const heights = new TerrainHeights(grid, n, 6400, -Infinity, 1.5),
+      ranges = new SquareRanges(),
+      side = 64,
+      span = 6400 / side;
+    // Keys stand for squares (x, y) of a 64 x 64 grid; past 4096 they revisit the same squares.
+    const at = (cache: SquareRanges, k: number): number[] => Array.from(cache.of(heights, k, (k % side) * span, (Math.floor(k / side) % side) * span, span));
+    const first = at(ranges, 0);
+    for (let k = 1; k < 5 * 4096; k++) at(ranges, k);
+    expect(ranges.size).toBeLessThanOrEqual(2 * 4096);
+    expect(at(ranges, 0)).toEqual(first);
+    expect(at(ranges, 4097)).toEqual(at(new SquareRanges(), 4097));
   });
 });

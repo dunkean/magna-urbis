@@ -60,3 +60,27 @@ export function expandBuildingPart(part: BuildingPart): Float32Array {
   }
   return part.data;
 }
+
+/** Upward share of a vertex normal (y over its length) from which its triangle may cast a house shadow. The shadow
+ * pass (buildingsShader.ts, uHouseShadow) keeps a vertex whose normalised y exceeds 0.05 and moves every other one out
+ * of the clip volume: from 0.04, the margin dwarfs the GPU's rounding, so every triangle it rasterises is selected. */
+const SHADOW_UP = 0.04;
+const castsShadow = (data: Float32Array, vertex: number): boolean => {
+  const at = vertex * BUILDING_STRIDE + 3,
+    x = data[at],
+    y = data[at + 1],
+    z = data[at + 2];
+  return y > 0 && y > SHADOW_UP * Math.sqrt(x * x + y * y + z * z);
+};
+/** Writes into `out` from `at` the vertex references of the part's triangles that may cast a house shadow (one vertex
+ * normal pointing up), in their order: their level-wide indices, or `first` plus their position when the level is drawn
+ * without indices. `out` holds at least `at` + the part's references. Read before expandBuildingPart moves vertices.
+ * Returns the new end. */
+export function shadowReferences(part: BuildingPart, indexed: boolean, first: number, out: Uint32Array, at: number): number {
+  const { data, indices, base } = part;
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    if (!castsShadow(data, indices[t] - base) && !castsShadow(data, indices[t + 1] - base) && !castsShadow(data, indices[t + 2] - base)) continue;
+    for (let k = t; k < t + 3; k++) out[at++] = indexed ? indices[k] : first + k;
+  }
+  return at;
+}

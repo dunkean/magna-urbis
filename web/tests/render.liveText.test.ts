@@ -5,6 +5,7 @@ import type { View } from '../src/render/view';
 import { createLiveTextLayer, liveGlyphAnchor, liveSymbolAnchor, type LiveGlyphAnchor } from '../src/render/live/textLayer';
 import type { LiveFrame, LiveTextPlacement } from '../src/render/live/contract';
 import { GLYPH_ATLAS_SIZE, ShelfPacker, type ShelfRect } from '../src/render/live/glyphAtlas';
+import { gpuContext } from '../src/render/gpu/context';
 import { PALETTES } from '../src/render/styles';
 import { captureContext } from './render.compositorFixture';
 
@@ -68,10 +69,16 @@ describe('live text movement', () => {
       expect(layer.stats!().instanceUploads).toBeGreaterThan(batches);
       expect(uploadMask).toHaveBeenCalledTimes(masks);
       expect(calls.deleteTexture).not.toHaveBeenCalled();
+      // The atlas page and the instances of the shown placement are charged to the context, the replaced ones returned.
+      const owners = gpuContext(gl).ledger.stats().owners;
+      expect(owners['text:glyphs']).toMatchObject({ bytes: GLYPH_ATLAS_SIZE * GLYPH_ATLAS_SIZE * 4, count: 1 });
+      expect(owners['text:instances'].count).toBe(layer.stats!().instanceUploads - batches);
     } finally {
       layer.dispose();
       vi.unstubAllGlobals();
     }
+    const owners = gpuContext(gl).ledger.stats().owners;
+    expect(owners['text:glyphs'].bytes + owners['text:instances'].bytes).toBe(0);
   });
 
   it('only reads link status after the driver reports completion', () => {

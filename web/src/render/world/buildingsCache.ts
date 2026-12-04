@@ -1,23 +1,35 @@
-/** Building block/level cache owned by buildingsLayer. Builds bounded mesh parts, uploads them over work slices and evicts GPU levels without touching the last draw's resources. */
+/** Building block/level cache owned by buildingsLayer. Builds bounded mesh parts, uploads them over work slices and evicts GPU levels without touching the last draw's resources.
+ * Its geometry buffers are charged to the context's ledger (render/gpu/allocation.ts) from their allocation to their deletion: `buildings:uploads` while a level uploads, `buildings:levels` once built. */
 import { BUILDING_STRIDE, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import { BLOCK_CELLS, blockPart, type BuildingBlock } from './buildingsBlocks';
-import { expandBuildingPart, indexBuildingPart, type BuildingPart } from './buildingsIndex';
+import { expandBuildingPart, indexBuildingPart, shadowReferences, type BuildingPart } from './buildingsIndex';
 import { SHAPE_BLOCK } from './groundShape';
 import type { TerrainHeights } from './heights';
 import { countWork } from '../workCount';
+import { gpuContext } from '../gpu/context';
+import type { Allocation } from '../gpu/allocation';
 /** Buildings meshed between clock checks. */
 const BUILD_CHUNK = 8;
 /** GPU bytes retained by building levels; levels used by the last draw cannot be evicted. */
 const BUDGET_BYTES = 96 * 1024 * 1024;
 const CELLS = BLOCK_CELLS * BLOCK_CELLS;
-/** Unfinished jobs kept for a block that left the view (a pan sweeping past): its next visit resumes them. */
-const SUSPENDED_JOBS = 8;
+/** Unfinished jobs kept for a block that left the view (a pan sweeping past): its next visit resumes them, within
+ * this many jobs and bytes (meshed parts and allocated buffers; the newest is always kept). */
+const SUSPENDED_JOBS = 8,
+  SUSPENDED_BYTES = 64 * 1024 * 1024;
 /** Levels a block kind keeps a mean weight for (BuildingBlock.levels is three). */
 const WEIGHED_LEVELS = 4;
 /** Share of the budget the coarsest levels of the town may hold without being evicted: the boxes of every block, made
  * ahead and kept, so a district the camera reaches always has something to draw. They are a small part of a detailed
  * frame; past this share (a tiny explicit budget, a huge town) they are evicted like the others. */
 const OVERVIEW_SHARE = 0.25;
+/** Coarsest levels of bare blocks around the view built in a row while a block in view waits for a finer level: the
+ * neighbourhood fills first, but a wide one no longer holds the view's detail back until all of it is built. */
+const NEIGHBOUR_RUN = 4;
+/** The neighbourhood of the view whose blocks get their coarsest level before the frame's finer ones (aim): this many
+ * times the distance of the farthest block in view, and at least this far (metres). */
+const NEIGHBOURHOOD_SPAN = 2,
+  NEIGHBOURHOOD_MIN = 768;
 /** GroundShape shares unchanged tiles by identity. A missing tile is natural ground; false marks a job
  * which sampled two revisions of one tile in different work slices. */
 type GroundTiles = Map<number, Float32Array | undefined> | false;
@@ -38,9 +50,16 @@ export interface BuildingLevel {
   groundTiles?: GroundTiles;
   low: number;
   high: number;
+  /** The triangles that may cast a house shadow (shadowReferences), in their order: their own index buffer and vertex
+   * array (none when there is none), and the first reference of each cell. Absent: every triangle may. */
+  shadow?: { vao?: WebGLVertexArrayObject; buffer?: WebGLBuffer; indexBytes: 2 | 4; vertices: number; cellFirst: Int32Array };
+  /** Its ledger charge (`bytes`), handed over with the level. */
+  charge?: Allocation;
 }
 export interface BuildingSlot {
   block: BuildingBlock;
+  /** Its place in `BuildingBlockCache.slots`: equal requests go in slot order. */
+  index: number;
   planGround?: { key: string; lightness: number };
   levels: (BuildingLevel | undefined)[];
   /** The levels the last frame that saw the block wanted (bit per level). */
@@ -70,6 +89,101 @@ export interface BuildingSlot {
   reach?: number;
 }
 
+/** Blocks waiting for a level, lowest (rank, order, slot index) first: a binary heap whose entries are checked against
+ * their block when they reach the top (BuildingBlockCache.top). A block whose request changes is pushed again, not
+ * searched for; its outdated entries leave as they surface. */
+class JobQueue {
+  size = 0;
+  private slot = new Int32Array(64);
+  private rank = new Float32Array(64);
+  private order = new Float64Array(64);
+  private level = new Int8Array(64);
+  get headSlot(): number {
+    return this.slot[0];
+  }
+  get headRank(): number {
+    return this.rank[0];
+  }
+  get headOrder(): number {
+    return this.order[0];
+  }
+  get headLevel(): number {
+    return this.level[0];
+  }
+  /** Adds an entry; `sorted` false defers the order to `heapify` (a queue made at once). */
+  push(slot: number, rank: number, order: number, level: number, sorted = true): void {
+    if (this.size === this.slot.length) {
+      const n = this.size * 2,
+        slots = new Int32Array(n),
+        ranks = new Float32Array(n),
+        orders = new Float64Array(n),
+        levels = new Int8Array(n);
+      slots.set(this.slot);
+      ranks.set(this.rank);
+      orders.set(this.order);
+      levels.set(this.level);
+      this.slot = slots;
+      this.rank = ranks;
+      this.order = orders;
+      this.level = levels;
+    }
+    let i = this.size++;
+    this.slot[i] = slot;
+    this.rank[i] = rank;
+    this.order[i] = order;
+    this.level[i] = level;
+    while (sorted && i > 0) {
+      const parent = (i - 1) >> 1;
+      if (!this.before(i, parent)) break;
+      this.swap(i, parent);
+      i = parent;
+    }
+  }
+  heapify(): void {
+    for (let i = (this.size >> 1) - 1; i >= 0; i--) this.sink(i);
+  }
+  pop(): void {
+    if (!this.size) return;
+    this.size--;
+    if (this.size) {
+      this.swap(0, this.size);
+      this.sink(0);
+    }
+  }
+  private sink(i: number): void {
+    for (;;) {
+      const left = 2 * i + 1,
+        right = left + 1;
+      let first = i;
+      if (left < this.size && this.before(left, first)) first = left;
+      if (right < this.size && this.before(right, first)) first = right;
+      if (first === i) return;
+      this.swap(i, first);
+      i = first;
+    }
+  }
+  private before(a: number, b: number): boolean {
+    if (this.rank[a] !== this.rank[b]) return this.rank[a] < this.rank[b];
+    if (this.order[a] !== this.order[b]) return this.order[a] < this.order[b];
+    return this.slot[a] < this.slot[b];
+  }
+  private swap(a: number, b: number): void {
+    const slot = this.slot[a],
+      rank = this.rank[a],
+      order = this.order[a],
+      level = this.level[a];
+    this.slot[a] = this.slot[b];
+    this.rank[a] = this.rank[b];
+    this.order[a] = this.order[b];
+    this.level[a] = this.level[b];
+    this.slot[b] = slot;
+    this.rank[b] = rank;
+    this.order[b] = order;
+    this.level[b] = level;
+  }
+}
+const sameOrder = (a: number, b: number): boolean => a === b || (a !== a && b !== b);
+
 interface BuildingJob {
   slot: BuildingSlot;
   level: number;
@@ -92,10 +206,23 @@ interface BuildingJob {
   cover?: boolean;
   buffer?: WebGLBuffer;
   indexBuffer?: WebGLBuffer;
+  /** The ledger charge of `buffer` and `indexBuffer` while it uploads. */
+  charge?: Allocation;
+  /** Bytes of the meshed parts not uploaded yet. */
+  partBytes: number;
+  /** Vertex references uploaded so far. */
+  refs: number;
+  /** The references of the triangles that may cast a shadow (shadowReferences), their count, and their first one per
+   * cell up to `shadowCell`. */
+  shadow?: Uint32Array;
+  shadowCount: number;
+  shadowCell: number;
+  shadowFirst: Int32Array;
   /** The inputs its parts were meshed with: a resumed job continues only with the same ones. */
   paint?: BuildingPaint;
   seat?: BuildingSeat;
 }
+const jobBytes = (job: BuildingJob): number => job.partBytes + (job.shadow?.byteLength ?? 0) + (job.charge?.bytes ?? 0);
 export class BuildingBlockCache {
   slots: BuildingSlot[] = [];
   blocks: BuildingBlock[] = [];
@@ -117,6 +244,32 @@ export class BuildingBlockCache {
   /** Triangles and buildings of the levels installed so far, per block kind (houses, walls, yards…) and level: what a
    * level not built yet is expected to weigh in a frame's triangle budget. */
   private readonly weights = new Map<string, Float64Array>();
+  /** The blocks of the frame that want a level (`front`: ranks 0, 2 and 2.5 of `work`) and the bare blocks built ahead
+   * (`ahead`: ranks 1, 3 and 3.5), made again only when the frame's requests or the point aimed at change (`requested`,
+   * `aim`): a frame at a still camera after a level was built keeps them. A level built, set aside or evicted pushes its
+   * block again. */
+  private readonly front = new JobQueue();
+  private readonly ahead = new JobQueue();
+  private frontStale = true;
+  private aheadStale = true;
+  /** Neighbourhood levels built in a row while the frame waited for a finer level (NEIGHBOUR_RUN). */
+  private aheadRun = 0;
+  /** The blocks the last selection saw, with their requests (`need`) and order, its tick, and its revision. */
+  private request: BuildingSlot[] = [];
+  private requestNeed = new Int32Array(0);
+  private requestOrder = new Float64Array(0);
+  private requestCount = -1;
+  private requestTick = -1;
+  private requestRevision = 0;
+  /** The point `aim` last measured the reach from, with the request revision it saw. */
+  private aimX = NaN;
+  private aimY = NaN;
+  private aimRevision = -1;
+  /** The tick of the running `work` (the blocks it pushes again are weighed for it). */
+  private tick = -1;
+  /** Rank, level and order of the last `frontKey` / `aheadKey`. */
+  private keyLevel = 0;
+  private keyOrder = 0;
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly budgetBytes: () => number | undefined,
@@ -173,7 +326,60 @@ export class BuildingBlockCache {
     for (const job of this.suspended) this.releaseJob(job);
     this.suspended.length = 0;
     this.blocks = blocks;
-    this.slots = blocks.map(block => ({ block, levels: new Array<BuildingLevel | undefined>(block.levels).fill(undefined), need: 0, depth: Infinity, seen: -1, yardLevel: 0 }));
+    this.slots = blocks.map((block, index) => ({ block, index, levels: new Array<BuildingLevel | undefined>(block.levels).fill(undefined), need: 0, depth: Infinity, seen: -1, yardLevel: 0 }));
+    this.forgetRequests();
+  }
+  /** The slots, their levels or the pending job changed wholesale: the queues are made again, from the next request. */
+  private forgetRequests(): void {
+    this.frontStale = this.aheadStale = true;
+    this.front.size = this.ahead.size = 0;
+    this.request.length = 0;
+    this.requestCount = -1;
+    this.aimX = this.aimY = NaN;
+  }
+  /** The blocks the frame's selection saw (`seen` at `tick`), after it set their `need`, `priority` and `depth`. The
+   * queue of the frame's levels is made again only when they differ from the last selection's. */
+  requested(visible: readonly BuildingSlot[], count: number, tick: number): void {
+    this.requestTick = tick;
+    let same = count === this.requestCount;
+    for (let i = 0; same && i < count; i++) {
+      const slot = visible[i];
+      same = slot === this.request[i] && slot.need === this.requestNeed[i] && sameOrder(slot.priority ?? slot.depth, this.requestOrder[i]);
+    }
+    if (same) return;
+    if (this.requestNeed.length < count) {
+      this.requestNeed = new Int32Array(count * 2);
+      this.requestOrder = new Float64Array(count * 2);
+    }
+    this.request.length = count;
+    for (let i = 0; i < count; i++) {
+      const slot = visible[i];
+      this.request[i] = slot;
+      this.requestNeed[i] = slot.need;
+      this.requestOrder[i] = slot.priority ?? slot.depth;
+    }
+    this.requestCount = count;
+    this.requestRevision++;
+    this.frontStale = this.aheadStale = true;
+  }
+  /** How far each block lies from the point the camera looks at, seen or not, and the neighbourhood of the view:
+   * NEIGHBOURHOOD_SPAN times as far as its farthest block in view. Measured again only when that point or the frame's
+   * requests changed. */
+  aim(tx: number, ty: number, tick: number): void {
+    if (tx === this.aimX && ty === this.aimY && this.requestTick === tick && this.aimRevision === this.requestRevision) return;
+    let far = 0;
+    for (const slot of this.slots) {
+      const b = slot.block,
+        x = (b.minX + b.maxX) / 2 - tx,
+        y = (b.minY + b.maxY) / 2 - ty,
+        reach = (slot.reach = x * x + y * y);
+      if (slot.seen === tick && reach > far) far = reach;
+    }
+    this.neighbourhood = Math.max(NEIGHBOURHOOD_MIN * NEIGHBOURHOOD_MIN, far * NEIGHBOURHOOD_SPAN * NEIGHBOURHOOD_SPAN);
+    this.aimX = tx;
+    this.aimY = ty;
+    this.aimRevision = this.requestTick === tick ? this.requestRevision : -1;
+    this.aheadStale = true;
   }
   /** setBlocks for the blocks of a new scene of the same town, relief and geometry, taking the built levels of
    * `previous`'s blocks that hold the same buildings (same objects, same order): only the blocks a local edit changed
@@ -227,10 +433,16 @@ export class BuildingBlockCache {
     this.pending = undefined;
     for (const job of this.suspended) this.releaseJob(job);
     this.suspended.length = 0;
+    this.forgetRequests();
   }
   private releaseJob(job: BuildingJob): void {
     if (job.buffer) this.gl.deleteBuffer(job.buffer);
     if (job.indexBuffer) this.gl.deleteBuffer(job.indexBuffer);
+    job.charge?.release();
+    job.buffer = job.indexBuffer = job.charge = undefined;
+  }
+  private charge(owner: string, bytes: number): Allocation {
+    return gpuContext(this.gl).ledger.charge({ owner, bytes, priority: 'required' })!;
   }
   /** The job of the block at this level set aside earlier, if its inputs and ground still hold. */
   private resumed(slot: BuildingSlot, level: number, paint: BuildingPaint, seat: BuildingSeat): BuildingJob | undefined {
@@ -241,11 +453,19 @@ export class BuildingBlockCache {
     this.releaseJob(job);
     return undefined;
   }
+  /** Every handle is dead: forget them without deleting. Their charges went with the ledger's generation; a release
+   * still balances a ledger not told yet. */
   contextLost(): void {
-    for (const slot of this.slots) slot.levels.fill(undefined);
+    for (const slot of this.slots)
+      for (let i = 0; i < slot.levels.length; i++) {
+        slot.levels[i]?.charge?.release();
+        slot.levels[i] = undefined;
+      }
     this.bytes = this.coarseBytes = 0;
+    for (const job of [...this.suspended, ...(this.pending ? [this.pending] : [])]) job.charge?.release();
     this.pending = undefined;
     this.suspended.length = 0;
+    this.forgetRequests();
   }
   private readonly startJob = (slot: BuildingSlot, level: number): BuildingJob => ({
     slot,
@@ -262,6 +482,11 @@ export class BuildingBlockCache {
     vertexOffset: 0,
     indexOffset: 0,
     indexBytes: 0,
+    partBytes: 0,
+    refs: 0,
+    shadowCount: 0,
+    shadowCell: 0,
+    shadowFirst: new Int32Array(CELLS + 1),
   });
 
   private readonly dropLevel = (slot: BuildingSlot, index: number): void => {
@@ -271,13 +496,37 @@ export class BuildingBlockCache {
     gl.deleteBuffer(level.buffer);
     if (level.indexBuffer) gl.deleteBuffer(level.indexBuffer);
     gl.deleteVertexArray(level.vao);
+    if (level.shadow?.buffer) gl.deleteBuffer(level.shadow.buffer);
+    if (level.shadow?.vao) gl.deleteVertexArray(level.shadow.vao);
+    level.charge?.release();
     level.dropped = true;
     this.bytes -= level.bytes;
     if (index === slot.levels.length - 1) this.coarseBytes -= level.bytes;
     slot.levels[index] = undefined;
   };
-  /** Copies the parts of a finished job into its buffer until `deadline`; once all are in, the level is installed.
-   * True when the level is installed. */
+  /** A vertex array over a level's vertices, drawn through `indices` if any. */
+  private vertexArray(buffer: WebGLBuffer, indices: WebGLBuffer | undefined): WebGLVertexArrayObject {
+    const gl = this.gl,
+      stride = BUILDING_STRIDE * 4;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    if (indices) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 36);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    if (indices) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    return vao;
+  }
+  /** Copies the parts of a finished job into its buffer until `deadline`; once all are in, the level is installed with
+   * the index list of its triangles that may cast a house shadow. True when the level is installed. */
   private readonly uploadStep = (job: BuildingJob, deadline: number, tick: number): boolean => {
     const gl = this.gl;
     const stride = BUILDING_STRIDE * 4;
@@ -295,7 +544,9 @@ export class BuildingBlockCache {
       job.buffer = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, job.buffer);
       this.noteSubmission?.();
-      gl.bufferData(gl.ARRAY_BUFFER, Math.max(4, (job.indexBytes ? job.unique : job.vertices) * stride), gl.STATIC_DRAW);
+      const vertexBytes = Math.max(4, (job.indexBytes ? job.unique : job.vertices) * stride);
+      gl.bufferData(gl.ARRAY_BUFFER, vertexBytes, gl.STATIC_DRAW);
+      job.charge = this.charge('buildings:uploads', vertexBytes + job.vertices * job.indexBytes);
     } else {
       gl.bindBuffer(gl.ARRAY_BUFFER, job.buffer);
       if (job.indexBuffer) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, job.indexBuffer);
@@ -303,7 +554,18 @@ export class BuildingBlockCache {
     while (job.uploaded < job.parts.length) {
       const part = job.parts[job.uploaded]!;
       job.parts[job.uploaded++] = undefined;
+      job.partBytes -= part.data.byteLength + part.indices.byteLength;
+      // Parts never straddle a cell: the cells starting here start the part's shadow references too.
+      while (job.shadowCell <= CELLS && job.cellFirst[job.shadowCell] <= job.refs) job.shadowFirst[job.shadowCell++] = job.shadowCount;
       if (part.indices.length) {
+        const room = job.shadowCount + part.indices.length;
+        if (!job.shadow || job.shadow.length < room) {
+          const grown = new Uint32Array(Math.min(job.vertices, Math.max(room, 2 * (job.shadow?.length ?? 0))));
+          if (job.shadow) grown.set(job.shadow.subarray(0, job.shadowCount));
+          job.shadow = grown;
+        }
+        job.shadowCount = shadowReferences(part, !!job.indexBytes, job.refs, job.shadow, job.shadowCount);
+        job.refs += part.indices.length;
         if (job.indexBytes) {
           // Dense levels can cross the 16-bit boundary in a later slice.
           let indices = part.indices;
@@ -325,22 +587,30 @@ export class BuildingBlockCache {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     if (job.indexBuffer) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     if (job.uploaded < job.parts.length) return false;
-    const vao = gl.createVertexArray()!;
-    gl.bindVertexArray(vao);
-    if (job.indexBuffer) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, job.indexBuffer);
-    gl.bindBuffer(gl.ARRAY_BUFFER, job.buffer);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 36);
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    const bytes = job.vertexOffset + job.indexOffset;
-    job.slot.levels[job.level] = { vao, buffer: job.buffer, indexBuffer: job.indexBuffer, indexBytes: job.indexBytes, vertices: job.vertices, cellFirst: job.cellFirst, bytes, used: tick, groundTiles: job.groundTiles, low: job.low, high: job.high };
+    while (job.shadowCell <= CELLS) job.shadowFirst[job.shadowCell++] = job.shadowCount;
+    const vao = this.vertexArray(job.buffer, job.indexBuffer);
+    let bytes = job.vertexOffset + job.indexOffset,
+      shadow: BuildingLevel['shadow'];
+    // The shadow passes draw only the triangles that may cast one, through their own indices into the same vertices.
+    if (job.shadowCount < job.vertices) {
+      const indexBytes = (job.indexBytes ? job.unique : job.vertices) <= 65535 ? 2 : 4;
+      shadow = { indexBytes, vertices: job.shadowCount, cellFirst: job.shadowFirst };
+      if (job.shadowCount) {
+        const list = job.shadow!.subarray(0, job.shadowCount);
+        shadow.buffer = gl.createBuffer()!;
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, shadow.buffer);
+        this.noteSubmission?.();
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexBytes === 2 ? new Uint16Array(list) : list, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+        shadow.vao = this.vertexArray(job.buffer, shadow.buffer);
+        bytes += job.shadowCount * indexBytes;
+      }
+    }
+    job.shadow = undefined;
+    job.charge?.release();
+    job.charge = undefined;
+    job.slot.levels[job.level] = { vao, buffer: job.buffer, indexBuffer: job.indexBuffer, indexBytes: job.indexBytes, vertices: job.vertices, cellFirst: job.cellFirst, bytes, used: tick, groundTiles: job.groundTiles, low: job.low, high: job.high, shadow, charge: this.charge('buildings:levels', bytes) };
     this.bytes += bytes;
     if (job.level === job.slot.levels.length - 1) this.coarseBytes += bytes;
     this.weigh(job.slot, job.level, job.vertices);
@@ -375,6 +645,7 @@ export class BuildingBlockCache {
     }
     if (oldest) {
       this.dropLevel(oldest, oldestIndex);
+      this.requeue(oldest);
       if (this.bytes <= budget) return;
     }
     const share = budget * OVERVIEW_SHARE;
@@ -391,77 +662,135 @@ export class BuildingBlockCache {
     for (const { slot, index, coarse } of candidates) {
       if (this.bytes <= budget || (coarse && this.coarseBytes <= share)) break;
       this.dropLevel(slot, index);
+      this.requeue(slot);
       // Not once a coarsest level went: one built ahead then evicts another, which is bare again, without end.
       if (coarse) this.spilled = true;
     }
   };
 
-  /** A block the frame draws has no level at all. */
-  private uncovered(tick: number): boolean {
-    for (const slot of this.slots) if (slot.seen === tick && slot.need && !slot.levels.some(Boolean)) return true;
+  /** The rank of a block in view that wants a level (0: it has none; 2: its coarsest; 2.5: a finer one), with
+   * `keyLevel` and `keyOrder`; -1 when it wants none. */
+  private frontKey(slot: BuildingSlot, tick: number): number {
+    if (slot.seen !== tick || !slot.need) return -1;
+    const coarsest = slot.block.levels - 1;
+    this.keyOrder = slot.priority ?? slot.depth;
+    if (!slot.levels.some(Boolean)) {
+      this.keyLevel = coarsest;
+      return 0;
+    }
+    // The finest level it lacks among those the frame wanted.
+    for (let l = 0; l <= coarsest; l++)
+      if (slot.need & (1 << l) && !slot.levels[l]) {
+        this.keyLevel = l;
+        return l === coarsest ? 2 : 2.5;
+      }
+    return -1;
+  }
+  /** The rank of a bare block the frame does not ask for (1: in the neighbourhood; 3: farther; 3.5: lot boundaries),
+   * with `keyLevel` and `keyOrder`; -1 for any other block. */
+  private aheadKey(slot: BuildingSlot, tick: number): number {
+    if ((slot.seen === tick && slot.need) || slot.levels.some(Boolean)) return -1;
+    this.keyLevel = slot.block.levels - 1;
+    this.keyOrder = slot.reach ?? Infinity;
+    return slot.block.yard ? 3.5 : this.keyOrder <= this.neighbourhood ? 1 : 3;
+  }
+  /** A block's levels or job changed: its entry for what it wants now. */
+  private requeue(slot: BuildingSlot): void {
+    let rank = this.frontKey(slot, this.tick);
+    if (rank >= 0) this.front.push(slot.index, rank, this.keyOrder, this.keyLevel);
+    else if ((rank = this.aheadKey(slot, this.tick)) >= 0) this.ahead.push(slot.index, rank, this.keyOrder, this.keyLevel);
+  }
+  /** Makes the queues that are out of date: from the frame's request when it came for this tick, else from every block
+   * (a caller that reports no selection; slots set by hand). */
+  private refresh(tick: number): void {
+    this.tick = tick;
+    if (this.requestTick !== tick) {
+      this.requestCount = -1;
+      this.frontStale = this.aheadStale = true;
+    }
+    if (this.frontStale) {
+      const known = this.requestCount >= 0,
+        from = known ? this.request : this.slots,
+        count = known ? this.requestCount : this.slots.length;
+      this.front.size = 0;
+      for (let i = 0; i < count; i++) {
+        const slot = from[i],
+          rank = this.frontKey(slot, tick);
+        if (rank >= 0) this.front.push(slot.index, rank, this.keyOrder, this.keyLevel, false);
+      }
+      this.front.heapify();
+      this.frontStale = false;
+    }
+    if (this.aheadStale) {
+      this.ahead.size = 0;
+      for (const slot of this.slots) {
+        const rank = this.aheadKey(slot, tick);
+        if (rank >= 0) this.ahead.push(slot.index, rank, this.keyOrder, this.keyLevel, false);
+      }
+      this.ahead.heapify();
+      this.aheadStale = false;
+    }
+  }
+  /** Drops the entries at the top of a queue that no longer hold, pushing their block again with what it wants now.
+   * True when the top is a block that wants its level. */
+  private top(queue: JobQueue, front: boolean): boolean {
+    while (queue.size) {
+      const slot = this.slots[queue.headSlot],
+        rank = slot ? (front ? this.frontKey(slot, this.tick) : this.aheadKey(slot, this.tick)) : -1;
+      if (rank === queue.headRank && this.keyLevel === queue.headLevel && sameOrder(this.keyOrder, queue.headOrder)) return true;
+      queue.pop();
+      if (rank >= 0) queue.push(slot.index, rank, this.keyOrder, this.keyLevel);
+    }
     return false;
   }
   private setAside(job: BuildingJob): void {
     this.pending = undefined;
     this.suspended.push(job);
-    if (this.suspended.length > SUSPENDED_JOBS) this.releaseJob(this.suspended.shift()!);
+    let bytes = 0;
+    for (const held of this.suspended) bytes += jobBytes(held);
+    while (this.suspended.length > 1 && (this.suspended.length > SUSPENDED_JOBS || bytes > SUSPENDED_BYTES)) {
+      const old = this.suspended.shift()!;
+      bytes -= jobBytes(old);
+      this.releaseJob(old);
+    }
+    this.requeue(job.slot);
   }
 
   /** Builds levels until `deadline`, one block at a time, in this order:
    *  0. the coarsest level of a block the frame draws that has no level yet: it is drawn in place of the level the
    *     frame asked for until that one is built (buildingsLayer.ts), so no district in view stays empty;
    *  1. the coarsest level of the bare blocks around the view (`neighbourhood`), nearest first: the next pan or turn
-   *     lands on buildings;
+   *     lands on buildings; NEIGHBOUR_RUN of them at a time while 2 waits;
    *  2. the levels the frame asked for, the coarsest ones first, then the nearest block;
    *  3. the coarsest level of the rest of the town, nearest first, the lot boundaries last.
    * 1 and 3 are built ahead (`prepareOverview`), within OVERVIEW_SHARE of the budget. True while more is pending. */
   work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void, prepareOverview = true): boolean {
+    this.refresh(tick);
     const active = this.pending;
     // A level the frame no longer asks for (its block left the view, the budget chose another) is set aside for the
     // levels it does ask for. A level built ahead goes on in the views that prepare them. A finer level under way
     // yields to a block in view that has nothing to draw.
     if (active && (!prepareOverview || !active.overview) && (active.slot.seen !== tick || !(active.slot.need & (1 << active.level)))) this.setAside(active);
-    else if (active && !active.cover && this.uncovered(tick)) this.setAside(active);
+    else if (active && !active.cover && this.top(this.front, true) && this.front.headRank === 0) this.setAside(active);
     let built = false;
     for (;;) {
       if (!this.pending) {
-        let next: BuildingSlot | undefined,
-          level = 0,
-          tier = Infinity,
-          nextOrder = Infinity;
-        const ahead = prepareOverview && !this.spilled && this.coarseBytes < this.budget() * OVERVIEW_SHARE;
-        for (const slot of this.slots) {
-          const coarsest = slot.block.levels - 1,
-            bare = !slot.levels.some(Boolean);
-          let rank: number,
-            wanted = coarsest,
-            order: number;
-          if (slot.seen === tick && slot.need) {
-            order = slot.priority ?? slot.depth;
-            if (bare) rank = 0;
-            else {
-              // The finest level it lacks among those the frame wanted.
-              wanted = -1;
-              for (let l = 0; l <= coarsest; l++)
-                if (slot.need & (1 << l) && !slot.levels[l]) {
-                  wanted = l;
-                  break;
-                }
-              if (wanted < 0) continue;
-              rank = wanted === coarsest ? 2 : 2.5;
-            }
-          } else if (ahead && bare) {
-            order = slot.reach ?? Infinity;
-            rank = slot.block.yard ? 3.5 : order <= this.neighbourhood ? 1 : 3;
-          } else continue;
-          if (rank < tier || (rank === tier && order < nextOrder)) {
-            next = slot;
-            level = wanted;
-            tier = rank;
-            nextOrder = order;
-          }
-        }
-        if (!next) break;
+        const inView = this.top(this.front, true),
+          around = prepareOverview && !this.spilled && this.coarseBytes < this.budget() * OVERVIEW_SHARE && this.top(this.ahead, false);
+        let queue: JobQueue;
+        if (inView && this.front.headRank === 0) queue = this.front;
+        else if (around && this.ahead.headRank === 1 && (!inView || this.aheadRun < NEIGHBOUR_RUN)) {
+          queue = this.ahead;
+          if (inView) this.aheadRun++;
+        } else if (inView) {
+          queue = this.front;
+          this.aheadRun = 0;
+        } else if (around) queue = this.ahead;
+        else break;
+        const next = this.slots[queue.headSlot],
+          level = queue.headLevel,
+          tier = queue.headRank;
+        queue.pop();
         const held = this.resumed(next, level, paint, seat),
           job = (this.pending = held ?? this.startJob(next, level));
         job.overview = tier === 1 || tier >= 3;
@@ -489,6 +818,7 @@ export class BuildingBlockCache {
         if (indexed.low < job.slot.block.low) job.slot.block.low = indexed.low;
         if (indexed.high > job.slot.block.high) job.slot.block.high = indexed.high;
         job.parts.push(indexed);
+        job.partBytes += indexed.data.byteLength + indexed.indices.byteLength;
         job.unique += indexed.unique;
         job.vertices += indexed.indices.length;
         job.next = to;
@@ -499,6 +829,7 @@ export class BuildingBlockCache {
       }
       if (job.next >= count && performance.now() < deadline && this.uploadStep(job, deadline, tick)) {
         this.pending = undefined;
+        this.requeue(job.slot);
         // A frame is due only for a block the last frame saw; an overview built ahead shows nothing new.
         built ||= job.slot.seen === tick;
         // A long run of levels (a large town at the crafted detail) sheds the finer levels no frame draws as it goes.

@@ -49,12 +49,19 @@ const RANGE_CELLS = 48;
 /** The shore offset of a coastal relief (shoreDetail.ts) stays under the local slope times a cell times its reach and
  * amplitudes: twice the local control range bounds it. */
 const SHORE_MARGIN = 2;
+/** Squares whose ranges a generation of the cache holds: several selections of patches.ts (MAX_PATCHES squares at
+ * most), so a camera that moves keeps the squares it comes back to, while a long flight keeps two generations at most. */
+const RANGE_GENERATION = 4096;
 
 /** The lowest and highest drawn ground (metres, exaggerated, before the tilt's rise) over squares of the map, cached by
- * square key for one relief and shaped ground: an unmoved camera reselecting its squares does not scan the relief again. */
+ * square key for one relief and shaped ground: an unmoved camera reselecting its squares does not scan the relief again.
+ * Two generations of RANGE_GENERATION squares: a full one becomes the older, a square found there is carried into the
+ * newer, and the older is dropped at the next turn. A range depends only on its square and the relief, so a square
+ * dropped and asked again gets the same one. */
 export class SquareRanges {
   readonly range = new Float64Array(2);
-  private readonly known = new Map<number, [number, number]>();
+  private known = new Map<number, [number, number]>();
+  private older = new Map<number, [number, number]>();
   private heights?: TerrainHeights;
   private shape?: TerrainHeights['shape'];
 
@@ -65,10 +72,12 @@ export class SquareRanges {
     const range = this.range;
     if (this.heights !== heights || this.shape !== heights.shape) {
       this.known.clear();
+      this.older.clear();
       this.heights = heights;
       this.shape = heights.shape;
     }
-    const known = this.known.get(key);
+    let known = this.known.get(key);
+    if (!known && (known = this.older.get(key))) this.keep(key, known);
     if (known) {
       [range[0], range[1]] = known;
       return range;
@@ -97,8 +106,23 @@ export class SquareRanges {
     }
     range[0] = low + (heights.shape?.low ?? 0) * heights.exaggeration;
     range[1] = high + (heights.shape?.high ?? 0) * heights.exaggeration;
-    this.known.set(key, [range[0], range[1]]);
+    this.keep(key, [range[0], range[1]]);
     return range;
+  }
+
+  /** Number of squares held, both generations (tests). */
+  get size(): number {
+    return this.known.size + this.older.size;
+  }
+
+  private keep(key: number, value: [number, number]): void {
+    if (this.known.size >= RANGE_GENERATION) {
+      const dropped = this.older;
+      this.older = this.known;
+      this.known = dropped;
+      dropped.clear();
+    }
+    this.known.set(key, value);
   }
 }
 

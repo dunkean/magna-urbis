@@ -11,6 +11,8 @@ import { fillMesh, ruleBit, strokeSegments, type SolidRule, type StrokeGeometry 
 import { tolerance } from './transforms';
 import { GEOMETRY_BATCH_BYTES, type MeshBatch, type PackedMeshes, type StrokeRange } from './meshPacking';
 import { countWork } from '../workCount';
+import type { Allocation } from './allocation';
+import { gpuContext } from './context';
 
 const BUDGET = 256 * 1024 * 1024;
 /** Textures (patterns, sprite atlases, cut masks) beyond this are dropped least recently used first, never during the render that uses them. */
@@ -26,6 +28,8 @@ interface Page {
   capacity: number;
   free: Block[];
   used: number;
+  /** The page's bytes in the context ledger, returned when the page is deleted or its context lost. */
+  allocation: Allocation;
 }
 export interface VectorCommands {
   submitted: number;
@@ -93,7 +97,9 @@ class Arena {
       this.gl.bindBuffer(this.gl.ARRAY_BUFFER, buffer);
       this.gl.bufferData(this.gl.ARRAY_BUFFER, capacity, this.gl.STATIC_DRAW);
       if (this.commands) this.commands.submitted++;
-      this.pages.push({ buffer, capacity, free: [{ offset: 0, size: capacity }], used: 0 });
+      // Required: the arena keeps its own budget and evicts under it; the ledger shows the bytes to the context's other owners.
+      const allocation = gpuContext(this.gl).ledger.charge({ owner: 'vector:geometry', priority: 'required', bytes: capacity })!;
+      this.pages.push({ buffer, capacity, free: [{ offset: 0, size: capacity }], used: 0, allocation });
       this.capacity += capacity;
       this.nextSize = Math.min(4 * 1024 * 1024, this.nextSize * 2);
     }
@@ -104,6 +110,7 @@ class Arena {
     p.used -= slice.bytes;
     if (!p.used) {
       this.gl.deleteBuffer(p.buffer);
+      p.allocation.release();
       this.capacity -= p.capacity;
       this.pages.splice(this.pages.indexOf(p), 1);
       return;
@@ -121,6 +128,11 @@ class Arena {
   }
   dispose(): void {
     for (const p of this.pages) this.gl.deleteBuffer(p.buffer);
+    this.forget();
+  }
+  /** Context loss: the buffers died with it. Their charges are returned (a no-op once the ledger saw the loss). */
+  forget(): void {
+    for (const p of this.pages) p.allocation.release();
     this.pages.length = 0;
     this.capacity = 0;
     this.nextSize = 64 * 1024;
@@ -186,6 +198,12 @@ export class GeometryBatch {
   request(solid: boolean): MeshBatch {
     return { solid, fans: [...this.fans].map(([entry, rules]) => ({ geometry: entry.geometry, rules })), strokes: this.strokes.map(({ entry, cap, join, contourLine }) => ({ geometry: entry.geometry, cap, join, contourLine })) };
   }
+}
+interface SpriteBuffer {
+  buffer: WebGLBuffer;
+  bytes: number;
+  used: number;
+  allocation: Allocation;
 }
 interface TextureImage {
   texture: WebGLTexture;
@@ -269,7 +287,7 @@ export class GpuResources {
   private textures = new Map<ImageSource | ImageData, TextureData>();
   private textureBytes = 0;
   /** Sprite buffers per immutable instance array (LRU, never evicted during the render that uses them). */
-  private spriteBuffers = new Map<Float32Array, { buffer: WebGLBuffer; bytes: number; used: number }>();
+  private spriteBuffers = new Map<Float32Array, SpriteBuffer>();
   private spriteCapacity = 0;
   /** Render counter: textures and sprite buffers used by the current render are never evicted. */
   epoch = 0;
@@ -510,14 +528,15 @@ export class GpuResources {
     if (!this.counting) this.preparing?.sprites.add(op.instances);
     if (!this.spriteBuffers.has(op.instances)) this.makeSpriteBuffer(op);
   }
-  private makeSpriteBuffer(op: SpriteOp): { buffer: WebGLBuffer; bytes: number; used: number } {
+  private makeSpriteBuffer(op: SpriteOp): SpriteBuffer {
     const gl = this.gl,
       buffer = gl.createBuffer();
     if (!buffer) throw new GpuRasterError('Cannot allocate sprite buffer');
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, op.instances.subarray(0, op.count * SPRITE_STRIDE), gl.STATIC_DRAW);
     if (this.commands) this.commands.submitted++;
-    const held = { buffer, bytes: op.count * SPRITE_STRIDE * 4, used: this.epoch };
+    const bytes = op.count * SPRITE_STRIDE * 4;
+    const held = { buffer, bytes, used: this.epoch, allocation: gpuContext(gl).ledger.charge({ owner: 'vector:sprites', priority: 'required', bytes })! };
     this.spriteBuffers.set(op.instances, held);
     this.spriteCapacity += held.bytes;
     this.evictSprites();
@@ -529,6 +548,7 @@ export class GpuResources {
       if (this.spriteCapacity <= SPRITE_BUDGET) return;
       if (held.used === this.epoch || this.prepared.sprites.has(op) || this.preparing?.sprites.has(op)) continue;
       this.gl.deleteBuffer(held.buffer);
+      held.allocation.release();
       this.spriteBuffers.delete(op);
       this.spriteCapacity -= held.bytes;
     }
@@ -579,19 +599,24 @@ export class GpuResources {
     this.prepared = new PreparedInputs();
     this.preparing = undefined;
     for (const [source, t] of this.textures) this.dropTexture(source, t);
-    for (const held of this.spriteBuffers.values()) this.gl.deleteBuffer(held.buffer);
+    for (const held of this.spriteBuffers.values()) {
+      this.gl.deleteBuffer(held.buffer);
+      held.allocation.release();
+    }
     this.spriteBuffers.clear();
     this.spriteCapacity = 0;
   }
   /** The context was lost: every handle died with it; forget them without a GL call. */
   drop(): void {
     this.geometryRevision++;
+    this.arena.forget();
     this.arena = new Arena(this.gl, this.commands);
     this.cache.clear();
     this.pinned.clear();
     this.prepared = new PreparedInputs();
     this.preparing = undefined;
     for (const [source, t] of this.textures) this.dropTexture(source, t, false);
+    for (const held of this.spriteBuffers.values()) held.allocation.release();
     this.spriteBuffers.clear();
     this.spriteCapacity = 0;
   }

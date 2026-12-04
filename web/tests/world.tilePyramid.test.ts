@@ -113,6 +113,29 @@ describe('tile pyramid of the map drape', () => {
     expect(out.span).toBe(1 / 4);
   });
 
+  it('resumes the ranked requests only while bakes end needs, and recounts capacity when the table or requests move', () => {
+    const pyramid = new TilePyramid(1);
+    pyramid.reset(16);
+    const out = tile();
+    pyramid.begin();
+    pyramid.resolve(2, 0, 0, 2, 1, out);
+    pyramid.resolve(2, 1, 0, 2, 2, out);
+    // Tier 0 and the two requests, plus the layer of a bake.
+    expect(pyramid.requestedCapacity(8)).toBe(4);
+    expect(bakeAll(pyramid, 8)).toEqual(['0/0/0', '2/0/0', '2/1/0']);
+    // A redraw under the first request: `next` must find it again, before the ranks it had walked past.
+    pyramid.staleWhere((tier, x) => tier === 2 && x === 0);
+    expect(pyramid.next(8)).toBe(true);
+    expect([pyramid.tier, pyramid.ix, pyramid.iy]).toEqual([2, 0, 0]);
+    pyramid.resolve(2, 2, 0, 2, 3, out);
+    expect(pyramid.requestedCapacity(8)).toBe(5);
+    // A new frame wants one tile: the root stands in for it; the current tile kept from the last view counts as cache only.
+    pyramid.begin();
+    pyramid.resolve(2, 2, 0, 2, 1, out);
+    expect(pyramid.requestedCapacity(8)).toBe(3);
+    expect(pyramid.requestedCapacity(8, 1)).toBe(4);
+  });
+
   it('tells the crown-free request of an address from the crowned one', () => {
     const requests = new TileRequests();
     requests.add(4, 3, 2, 1, 1);

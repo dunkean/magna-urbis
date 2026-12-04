@@ -1,4 +1,7 @@
-/** Device-resolution white coverage; colours belong to instances, never to cached sprites. */
+/** Device-resolution white coverage; colours belong to instances, never to cached sprites. Pages stay RGBA8: Canvas
+ * uploads them straight from the raster, where an alpha-only format would need a CPU copy of every sprite. */
+import type { Allocation } from '../gpu/allocation';
+import { gpuContext } from '../gpu/context';
 import type { Symbol as LabelSymbol } from '../labelStyles';
 
 export const GLYPH_ATLAS_SIZE = 2048;
@@ -71,6 +74,8 @@ type RasterContext = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2
 export class GlyphAtlas {
   private packer = new ShelfPacker();
   private textures: WebGLTexture[] = [];
+  /** The context ledger's charge of each page, as required storage (the names on screen need it). */
+  private charges: Allocation[] = [];
   private sprites = new Map<string, readonly AtlasSprite[]>();
   private colours = new Map<string, TextColour>();
   private scratch: { canvas: RasterCanvas; ctx: RasterContext } | undefined;
@@ -223,6 +228,7 @@ export class GlyphAtlas {
       const texture = gl.createTexture();
       if (!texture) throw new Error('Cannot allocate a live glyph atlas page');
       this.textures[rect.page] = texture;
+      this.charges[rect.page] = gpuContext(gl).ledger.charge({ owner: 'text:glyphs', priority: 'required', format: 'RGBA8', width: GLYPH_ATLAS_SIZE, height: GLYPH_ATLAS_SIZE })!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
       this.noteSubmission();
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, GLYPH_ATLAS_SIZE, GLYPH_ATLAS_SIZE);
@@ -248,7 +254,10 @@ export class GlyphAtlas {
   /** Lost contexts cannot delete old handles. All metadata is discarded so a restored context uploads every sprite. */
   reset(deleteHandles = true): void {
     if (deleteHandles) for (const texture of this.textures) this.gl.deleteTexture(texture);
+    // After a loss the ledger has already forgotten them: the release is then a no-op.
+    for (const charge of this.charges) charge.release();
     this.textures = [];
+    this.charges = [];
     this.sprites.clear();
     this.colours.clear();
     this.packer = new ShelfPacker();

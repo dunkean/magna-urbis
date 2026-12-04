@@ -1,3 +1,5 @@
+import type { Allocation } from './gpu/allocation';
+import { gpuContext } from './gpu/context';
 import { houseWallStyle, paintHouseWall } from './houseWallArt';
 import { houseRoofStyle, paintHouseRoof, type RoofFaceForm } from './houseRoofArt';
 
@@ -86,6 +88,8 @@ export function houseSurfaceMips(layer: number, user?: object): readonly HTMLCan
 export class HouseSurfaceTexture {
   texture?: WebGLTexture;
   ready = 0;
+  /** The context ledger's charge of the whole array, as required storage of the detailed houses. */
+  private charge?: Allocation;
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
   step(noteSubmission?: () => void): boolean {
@@ -99,6 +103,7 @@ export class HouseSurfaceTexture {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
       noteSubmission?.();
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, HOUSE_TILE_SIZE, HOUSE_TILE_SIZE, HOUSE_TILE_LAYERS);
+      this.charge = gpuContext(gl).ledger.charge({ owner: 'houses:surfaces', priority: 'required', format: 'RGBA8', width: HOUSE_TILE_SIZE, height: HOUSE_TILE_SIZE, layers: HOUSE_TILE_LAYERS, levels });
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -113,7 +118,10 @@ export class HouseSurfaceTexture {
     return this.ready >= tiles.length;
   }
 
+  /** After a loss the ledger has already forgotten the charge: its release is then a no-op. */
   lost(): void {
+    this.charge?.release();
+    this.charge = undefined;
     this.texture = undefined;
     this.ready = 0;
   }

@@ -17,6 +17,7 @@ import { GpuRasterError, IDENTITY, SPRITE_STRIDE, type ClipNode, type Composite,
 import { addRanges, rangeTrees, rangesOverlap, strokeRunTree, visibleRanges, visibleStrokeRuns, type DrawRange, type StrokeRun } from './drawRanges';
 import { CONTOUR_STRIDE, DISC_STRIDE, JOIN_STRIDE, SEGMENT_STRIDE } from './tessellate';
 import { compose, intersect, inverse, overlaps, scale, transformedBox, union, type Box } from './transforms';
+import { visibleOps } from './opIndex';
 import { GpuResources, strokeKey, type GeometryData, type Slice, type StrokeSlices, type ToleranceRule, type VectorCommands } from './resources';
 import { Program } from './program';
 import type { ProgramKind } from './shaders';
@@ -999,8 +1000,17 @@ export abstract class ListReplayer {
       }
       return ++tag;
     };
-    for (let i = 0; i < ops.length; i++) {
+    // Broad phase: only ops whose bounds may reach the target, in order (opIndex.ts). An op it leaves out draws nothing
+    // in the target; with prepared ranges the checks below reject it before any state change.
+    const visible = visibleOps(list, post, dpr, this.viewport),
+      count = visible ? visible.length : ops.length;
+    let previous = -1;
+    for (let n = 0; n < count; n++) {
+      const i = visible ? visible[n] : n;
       const op = ops[i];
+      // Skipped ops end a held coverage and a shared tag, as an op rejected below does.
+      if (i !== previous + 1) continued = keepTag = false;
+      previous = i;
       const reuseTag = keepTag;
       keepTag = false;
       // A coverage left open for an op that does not continue it (skipped, or another kind) is painted first.

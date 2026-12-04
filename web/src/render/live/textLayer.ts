@@ -22,6 +22,8 @@
  * The names belong to the map seen from above: the whole layer, toponyms and labels, fades as the relief rises
  * (`tiltedNamesOpacity`) and is gone once it stands. A turned top view keeps them.
  */
+import type { Allocation } from '../gpu/allocation';
+import { gpuContext } from '../gpu/context';
 import { Retained } from './retained';
 import { fontString } from '../labelStyles';
 import type { GlyphPos, PlacedMapLabel } from '../mapLabels';
@@ -159,6 +161,7 @@ interface GpuBatch {
   count: number;
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
+  charge: Allocation;
 }
 interface LabelWork {
   placed: PlacedMapLabel;
@@ -223,7 +226,8 @@ function uploadBatch(gl: WebGL2RenderingContext, cpu: CpuBatch, noteSubmission: 
       offset += ATTRIBUTE_SIZES[attribute];
     }
     gl.bindVertexArray(null);
-    return { vao, buffer, page: cpu.page, count: cpu.values.length / INSTANCE_FLOATS };
+    const charge = gpuContext(gl).ledger.charge({ owner: 'text:instances', priority: 'required', bytes: data.byteLength })!;
+    return { vao, buffer, charge, page: cpu.page, count: cpu.values.length / INSTANCE_FLOATS };
   } catch (error) {
     gl.deleteVertexArray(vao);
     gl.deleteBuffer(buffer);
@@ -277,11 +281,13 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
   let disposed = false;
 
   function dropBatches(list: GpuBatch[], deleteHandles: boolean): void {
-    if (deleteHandles)
-      for (const batch of list) {
+    for (const batch of list) {
+      if (deleteHandles) {
         gl.deleteVertexArray(batch.vao);
         gl.deleteBuffer(batch.buffer);
       }
+      batch.charge.release();
+    }
     list.length = 0;
   }
 
