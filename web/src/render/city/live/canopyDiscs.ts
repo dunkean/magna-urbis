@@ -55,11 +55,14 @@ function premul(css: string, alpha = 1): [number, number, number, number] {
   return [(rgb[0] / 255) * a, (rgb[1] / 255) * a, (rgb[2] / 255) * a, a];
 }
 
+// Linked uniforms need the same precision in both shaders. The default integer precision differs by stage.
+const WALK_UNIFORMS = `uniform highp float uMpp, uPad;
+uniform highp int uNatural;`;
+
 const WALK_VS = `#version 300 es
 layout(location = 0) in vec4 aWay;
 uniform mat3 uM;
-uniform float uMpp, uPad;
-uniform int uNatural;
+${WALK_UNIFORMS}
 out vec2 vLocal;
 flat out float vWidth;
 void main() {
@@ -74,8 +77,7 @@ const WALK_FS = `#version 300 es
 precision highp float;
 in vec2 vLocal;
 flat in float vWidth;
-uniform float uMpp, uPad;
-uniform int uNatural;
+${WALK_UNIFORMS}
 uniform vec3 uWood, uRail;
 out vec4 outColor;
 void main() {

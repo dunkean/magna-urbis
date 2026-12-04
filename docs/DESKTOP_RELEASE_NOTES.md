@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- Elven settlements with elevated walkways render correctly in WebGL2.
 - Returning from a paper view can reuse the previous ground tiles when the map and its styling match. Distant 3D crowns keep their shape and shading with less rendering work.
 - Zooming out keeps sharp resident road tiles on screen. Tilted maps refine river and contour ink across the visible terrain, and returning to a town zoom can reuse its previous tiles.
 - Town streets keep their tapers and textured junctions as you zoom. Rebuilt approaches match the regional road at the gate, and tilted maps free unused overhead buffers so roads can sharpen to the edge of the view.
