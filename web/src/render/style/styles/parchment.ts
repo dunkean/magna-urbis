@@ -8,6 +8,7 @@ import type { PresetSpec } from '../spec';
 // Edit the recipe defaults here, or the paper and inks below. Night uses parchment-night.ts.
 export const preset = {
   label: ['Parchment', 'Parchemin'],
+  groundParams: { paperMarks: { pastel: 0.5, shadow: 0 } },
   variants: ['parchment', 'engraving', 'illuminated'],
   contours: true,
   fixedContours: true,
@@ -17,6 +18,8 @@ export const preset = {
   houseShadows: { opacity: 0.3, lengthScale: 1 },
   light: { groundSymbols: false, flatLanduse: true },
 } as const satisfies PresetSpec;
+
+export const inkPreset = { ...preset, label: ['Parchment inked', 'Parchemin encré'], groundParams: { paperMarks: { pastel: 0, shadow: 0.8 } } } as const satisfies PresetSpec;
 
 // Paper, terrain tints, water, vegetation, town ink and lettering.
 export const palette: Palette = {

@@ -179,6 +179,51 @@ function cultureResolver(landuse: LandUseLayer, cultures: LandCultures | undefin
     return culture;
   };
 }
+/** The crop positions of a holding and of each of its strips: the one decomposition the ground raster (Satellite, Painted
+ * satellite, Painted map) and the vector strip tints (scene.ts, Parchment) share. */
+export interface HoldingCrops {
+  tone: number;
+  strips: readonly number[];
+}
+const cropDecks = new WeakMap<LandUseLayer, Map<string, Map<LandArea, HoldingCrops>>>();
+
+/** Crop positions of the detailed holdings (fields, orchards, gardens) of a land use, by area. Cached per layer and cultures. */
+export function holdingCrops(landuse: LandUseLayer, cultures?: LandCultures): Map<LandArea, HoldingCrops> {
+  let decks = cropDecks.get(landuse);
+  if (!decks) cropDecks.set(landuse, (decks = new Map()));
+  const key = culturesKey(cultures),
+    known = decks.get(key);
+  if (known) return known;
+  const deck = new Map<LandArea, HoldingCrops>(),
+    cultureAt = cultureResolver(landuse, cultures);
+  landuse.areas
+    .filter(area => DETAILED.has(area.kind))
+    .forEach((area, index) => {
+      let cx = 0,
+        cy = 0;
+      for (const p of area.poly) {
+        cx += p.x;
+        cy += p.y;
+      }
+      const crops = cropsOf(cultureAt(cx / area.poly.length, cy / area.poly.length), cultures?.biome);
+      const [base, , spread] = pickCrop(crops, unit(index * 2 + 1));
+      // A garden's crop is jittered like a strip: with its direction it gives each plot its own identity in the shader.
+      const tone = area.kind === 'garden' ? Math.min(1, Math.max(0, base + (unit(index * 2 + 2) * 2 - 1) * spread)) : base;
+      const strips = (area.strips ?? []).map((_, k) => {
+        const salt = index * 8191 + k * 2 + 1;
+        return unit(salt) < STRAY_STRIP ? pickCrop(crops, unit(salt + 1))[0] : Math.min(1, Math.max(0, base + (unit(salt + 1) * 2 - 1) * spread));
+      });
+      deck.set(area, { tone, strips });
+    });
+  decks.set(key, deck);
+  if (decks.size > 4) decks.delete(decks.keys().next().value!);
+  return deck;
+}
+
+/** The colour band of a crop position, as the painted ground groups them (paintedGround.glsl): 0 turned soil, plough and
+ * fallow; 1 stubble, wheat and barley; 2 rapeseed, sunflower and rye; 3 oats, clover and beans. */
+export const cropBand = (crop: number): 0 | 1 | 2 | 3 => ((crop >= 0.19 ? 1 : 0) + (crop >= 0.48 ? 1 : 0) + (crop >= 0.71 ? 1 : 0)) as 0 | 1 | 2 | 3;
+
 /**
  * Rasterises the holdings of the rural land use for the satellite ground: the shader draws crops, furrows and
  * balks from it, so fields keep their real strips and directions without any vector overlay.
@@ -186,6 +231,8 @@ function cultureResolver(landuse: LandUseLayer, cultures: LandCultures | undefin
  * row direction, A exact signed distance to the nearest strip edge (.5 + d / 2 R, R = edgeRange(cell): above .5 inside a holding,
  * below outside, 0 beyond the range); unowned texels along a holding carry its R, G and B. A garden's R is a
  * plain crop position too, jittered like a strip: the shader hashes R, G and B into the plot's identity.
+ * The texels inside a holding next to one outside (the limit band) carry instead the distance to the holdings' outer limit:
+ * there the shader's coverage (crops.glsl holdingLimit) reads the limit straight even where a strip ends on it.
  * Deterministic: same layer and cultures, same bytes.
  */
 export function landDetail(landuse: LandUseLayer, cultures?: LandCultures, maxN = 3072, minCell = 1): LandDetail | undefined {
@@ -225,52 +272,52 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
     edge = new Float32Array(n * n).fill(R),
     crop: number[] = [0],
     angle: number[] = [0];
-  // Exact distance to a ring: per segment, refresh only the texels of its capsule of radius R (only
-  // d < R can lower `edge`). Row by row, the texel centres within R of the segment lie within R in x of
-  // the part of the segment whose y is within R of the row: a superset of the capsule, so the result is exact.
-  const stamp = (ring: Polygon): void => {
-    for (let k = 0; k < ring.length; k++) {
-      const a = ring[k],
-        b = ring[(k + 1) % ring.length],
-        dx = b.x - a.x,
-        dy = b.y - a.y,
-        length2 = dx * dx + dy * dy;
-      const j0 = Math.max(0, Math.floor((Math.min(a.y, b.y) - R - y) / cell - 0.5)),
-        j1 = Math.min(n - 1, Math.ceil((Math.max(a.y, b.y) + R - y) / cell - 0.5));
-      for (let j = j0; j <= j1; j++) {
-        const yc = y + (j + 0.5) * cell;
-        // Segment parameters with |a.y + t dy - yc| <= R.
-        let t0 = 0,
-          t1 = 1;
-        if (dy !== 0) {
-          const u = (yc - R - a.y) / dy,
-            v = (yc + R - a.y) / dy;
-          t0 = Math.max(0, Math.min(u, v));
-          t1 = Math.min(1, Math.max(u, v));
-          if (t0 > t1) continue;
-        } else if (Math.abs(a.y - yc) > R) continue;
-        const xa = a.x + t0 * dx,
-          xb = a.x + t1 * dx;
-        const i0 = Math.max(0, Math.floor((Math.min(xa, xb) - R - x) / cell - 0.5)),
-          i1 = Math.min(n - 1, Math.ceil((Math.max(xa, xb) + R - x) / cell - 0.5));
-        const py = yc - a.y,
-          row = j * n;
-        for (let i = i0; i <= i1; i++) {
-          const px = x + (i + 0.5) * cell - a.x,
-            t = length2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / length2)) : 0;
-          const qx = px - t * dx,
-            qy = py - t * dy,
-            d2 = qx * qx + qy * qy,
-            at = row + i,
-            e = edge[at];
-          if (d2 < e * e) edge[at] = Math.sqrt(d2);
-        }
+  // Exact distance to a segment: refresh only the texels of its capsule of radius `reach` (only d < reach can
+  // lower `target`). Row by row, the texel centres within reach of the segment lie within reach in x of the part of
+  // the segment whose y is within reach of the row: a superset of the capsule, so the result is exact.
+  const stampSegment: SegmentStamp = (target, a, b, reach) => {
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      length2 = dx * dx + dy * dy;
+    const j0 = Math.max(0, Math.floor((Math.min(a.y, b.y) - reach - y) / cell - 0.5)),
+      j1 = Math.min(n - 1, Math.ceil((Math.max(a.y, b.y) + reach - y) / cell - 0.5));
+    for (let j = j0; j <= j1; j++) {
+      const yc = y + (j + 0.5) * cell;
+      // Segment parameters with |a.y + t dy - yc| <= reach.
+      let t0 = 0,
+        t1 = 1;
+      if (dy !== 0) {
+        const u = (yc - reach - a.y) / dy,
+          v = (yc + reach - a.y) / dy;
+        t0 = Math.max(0, Math.min(u, v));
+        t1 = Math.min(1, Math.max(u, v));
+        if (t0 > t1) continue;
+      } else if (Math.abs(a.y - yc) > reach) continue;
+      const xa = a.x + t0 * dx,
+        xb = a.x + t1 * dx;
+      const i0 = Math.max(0, Math.floor((Math.min(xa, xb) - reach - x) / cell - 0.5)),
+        i1 = Math.min(n - 1, Math.ceil((Math.max(xa, xb) + reach - x) / cell - 0.5));
+      const py = yc - a.y,
+        row = j * n;
+      for (let i = i0; i <= i1; i++) {
+        const px = x + (i + 0.5) * cell - a.x,
+          t = length2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / length2)) : 0;
+        const qx = px - t * dx,
+          qy = py - t * dy,
+          d2 = qx * qx + qy * qy,
+          at = row + i,
+          e = target[at];
+        if (d2 < e * e) target[at] = Math.sqrt(d2);
       }
     }
+  };
+  const stamp = (ring: Polygon): void => {
+    for (let k = 0; k < ring.length; k++) stampSegment(edge, ring[k], ring[(k + 1) % ring.length], R);
   };
   let next = 1;
   // A holding under its strips only shows in the slivers between them: those take the neighbouring strip.
   const under = new Set<number>();
+  const painted: Polygon[] = [];
   const paint = (rings: Polygon[], tone: number, direction: number, hidden = false): void => {
     const id = next++;
     crop[id] = tone;
@@ -278,27 +325,16 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
     if (hidden) under.add(id);
     fillRings(rings, x, y, cell, n, (from, to) => owner.fill(id, from, to));
     rings.forEach(stamp);
+    painted.push(...rings);
   };
-  const cultureAt = cultureResolver(landuse, cultures);
-  areas.forEach((area, index) => {
-    let cx = 0,
-      cy = 0;
-    for (const p of area.poly) {
-      cx += p.x;
-      cy += p.y;
-    }
-    const crops = cropsOf(cultureAt(cx / area.poly.length, cy / area.poly.length), cultures?.biome);
-    const [base, , spread] = pickCrop(crops, unit(index * 2 + 1)),
+  const decks = holdingCrops(landuse, cultures);
+  for (const area of areas) {
+    const { tone, strips } = decks.get(area)!,
       direction = rowDirection(area);
-    // A garden's crop is jittered like a strip: with its direction it gives each plot its own identity in the shader.
-    const tone = area.kind === 'garden' ? Math.min(1, Math.max(0, base + (unit(index * 2 + 2) * 2 - 1) * spread)) : base;
     paint([area.poly, ...(area.holes ?? [])], tone, direction, !!area.strips?.length);
-    area.strips?.forEach((strip, k) => {
-      const salt = index * 8191 + k * 2 + 1,
-        stray = unit(salt) < STRAY_STRIP;
-      paint([strip], stray ? pickCrop(crops, unit(salt + 1))[0] : Math.min(1, Math.max(0, base + (unit(salt + 1) * 2 - 1) * spread)), direction);
-    });
-  });
+    area.strips?.forEach((strip, k) => paint([strip], strips[k], direction));
+  }
+  const limit = limitBand(owner, edge, painted, stampSegment, x, y, cell, n);
   const rgba = new Uint8Array(n * n * 4),
     scale = 127.5 / R;
   const cos2 = angle.map(a => rowBytes(a)[0]),
@@ -354,11 +390,72 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
     rgba[o] = !other ? tone[id] : under.has(id) ? tone[other] : Math.round(tone[id] + (under.has(other) ? 0 : (tone[other] - tone[id]) * 0.5 * (1 - edge[i] / cell)));
     rgba[o + 1] = cos2[id];
     rgba[o + 2] = sin2[id];
-    rgba[o + 3] = Math.max(128, Math.min(255, Math.round(127.5 + edge[i] * scale)));
-    hash = Math.imul(hash ^ id ^ i ^ (rgba[o] << 24) ^ (rgba[o + 1] << 8) ^ (rgba[o + 2] << 16), 0x01000193);
+    // In the limit band the distance to the outer limit (never below the strip-edge distance: it is to fewer edges).
+    rgba[o + 3] = Math.max(128, Math.min(255, Math.round(127.5 + Math.min(limit[i], R) * scale)));
+    hash = Math.imul(hash ^ id ^ i ^ (rgba[o] << 24) ^ (rgba[o + 1] << 8) ^ (rgba[o + 2] << 16) ^ rgba[o + 3], 0x01000193);
   }
   const orchards = areas.filter(a => a.kind === 'orchard').map(a => ({ poly: a.poly, holes: a.holes, along: orchardAxis(a) }));
   return { x, y, width: n * cell, n, rgba, orchards, key: `land:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
+}
+
+/** Lowers `target` to the distance of the segment a-b on the texels within `reach` of it. */
+type SegmentStamp = (target: Float32Array, a: Polygon[number], b: Polygon[number], reach: number) => void;
+
+/**
+ * The alpha distances with the limit band rewritten: every texel inside a holding with an 8-neighbour outside all of them
+ * takes its distance to the holdings' outer limit instead of to the nearest strip edge. A texel's alpha falls to zero on
+ * the edge between two strips; read as a limit by the coverage, those edges let the wild ground through the fields and
+ * notched the field limit wherever a strip ended on it.
+ * The limit is made of the ring pieces (at most a cell long) with a texel outside every holding three quarters of a
+ * cell away on either side; consecutive pieces are stamped as one run. A band texel lies within 1.5 cells of the limit
+ * (its outside neighbour is), so the runs are stamped over that reach; a texel no run reaches keeps its strip distance.
+ */
+function limitBand(owner: Uint32Array, edge: Float32Array, rings: readonly Polygon[], stampSegment: SegmentStamp, x: number, y: number, cell: number, n: number): Float32Array {
+  const outside = (px: number, py: number): boolean => {
+    const i = Math.floor((px - x) / cell),
+      j = Math.floor((py - y) / cell);
+    return i < 0 || j < 0 || i >= n || j >= n || !owner[j * n + i];
+  };
+  const reach = 1.5 * cell,
+    toLimit = new Float32Array(n * n).fill(Infinity),
+    side = 0.75 * cell;
+  for (const ring of rings)
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k],
+        b = ring[(k + 1) % ring.length],
+        dx = b.x - a.x,
+        dy = b.y - a.y,
+        length = Math.hypot(dx, dy);
+      if (!length) continue;
+      const pieces = Math.ceil(length / cell),
+        nx = (-dy / length) * side,
+        ny = (dx / length) * side;
+      let start = -1;
+      for (let p = 0; p <= pieces; p++) {
+        let outer = false;
+        if (p < pieces) {
+          const t = (p + 0.5) / pieces,
+            mx = a.x + t * dx,
+            my = a.y + t * dy;
+          outer = outside(mx + nx, my + ny) || outside(mx - nx, my - ny);
+        }
+        if (outer && start < 0) start = p;
+        else if (!outer && start >= 0) {
+          const t0 = start / pieces,
+            t1 = p / pieces;
+          stampSegment(toLimit, { x: a.x + t0 * dx, y: a.y + t0 * dy }, { x: a.x + t1 * dx, y: a.y + t1 * dy }, reach);
+          start = -1;
+        }
+      }
+    }
+  const limit = edge.slice();
+  for (let j = 1; j < n - 1; j++)
+    for (let i = 1; i < n - 1; i++) {
+      const c = j * n + i;
+      if (!owner[c] || toLimit[c] === Infinity) continue;
+      if (!owner[c - 1] || !owner[c + 1] || !owner[c - n] || !owner[c + n] || !owner[c - n - 1] || !owner[c - n + 1] || !owner[c + n - 1] || !owner[c + n + 1]) limit[c] = Math.max(edge[c], toLimit[c]);
+    }
+  return limit;
 }
 
 /** The occupation of a land use with its holdings attached. */

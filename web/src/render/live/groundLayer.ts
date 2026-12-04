@@ -60,6 +60,12 @@ const AHEAD_MS = 140;
 const WIDE_MAP_METRES = 40_000;
 /** Speculation can grow the atlas this far, leaving room for the visible working set. */
 const PREFETCH_PAGES = 10;
+/** A full atlas waits this long, without a tile baked, for the frames that release what they no longer draw (a fade
+ * lasts FADE_MS) before a tile on screen gives its slot. */
+const SLOT_WAIT_MS = 2.5 * FADE_MS;
+/** At rest and short of room, the ledger is read again after this long, then twice as long each time up to the maximum. */
+const ROOM_WATCH_MS = 250;
+const ROOM_WATCH_MAX_MS = 4000;
 export const GROUND_VS = `#version 300 es
 layout(location=0) in vec4 aDst;
 layout(location=1) in vec4 aSrc;
@@ -118,6 +124,8 @@ interface Tile {
   iy: number;
   slot: number;
   generation: number;
+  /** The look it was baked for (`look` of the layer). */
+  look: number;
   used: number;
   shown?: number;
   bakedAt?: number;
@@ -213,6 +221,12 @@ export function createLiveGroundLayer(
   let gridSize = 0;
   /** Content generation, one per revision. Compatible refinements keep their slots until re-baked. */
   let generation = 0;
+  /** The look the tiles are baked for: one per recipe (compared as text) and producer. An older generation of the same
+   * look differs only where the content changed (the land use around a town, a river's channel), so its tiles stand in
+   * wherever they are asked for; another look's only where they are still shown (retireStale). */
+  let look = 0,
+    lookRecipe: unknown,
+    lookKey = '';
   let rootGeometry: ReturnType<typeof groundGeometry> | undefined;
   /** The family of the root on screen: another family's planes do not light as this one's. */
   let rootFamily: GroundFamily | undefined;
@@ -245,8 +259,22 @@ export function createLiveGroundLayer(
   /** The baker refused a refinement's scratch targets (the context is full): refinement waits until the ledger has more
    * room or the view changes, and the view counts as complete at the coarser tiers it shows meanwhile. */
   let scratchRefusal: RefinementRoom | undefined;
-  /** Keep a feasible tier at rest when stand-ins occupied every slot of the finer plan. */
+  /** Every slot holds a tile the view asks for or an ancestor it still shows, and it asks for more: the view rests a
+   * tier coarser, which fits, until its room changes. Finer stand-ins never cause it (`standInSlot`), nor a frame that is
+   * behind the tiles (`slotWait`). */
   let slotsFull: (RefinementRoom & { tier: number }) | undefined;
+  /** `tileRevision` when the last frame chose its tiles: once it differs, the frame's marks of what is on screen
+   * (`Tile.used`) are behind the tiles, and the next frame releases what it no longer draws. */
+  let drawnRevision = -1;
+  /** A full atlas waiting for that next frame: since when, the last draw that waited and the slices that waited since. */
+  const slotWait = { since: 0, stamp: -Infinity, slices: 0 };
+  /** Finer stand-ins on screen given up for tiles of the plan (`standInSlot`) while the room stayed `forcedRoom`. */
+  let forced = 0,
+    forcedRoom: RefinementRoom | undefined;
+  /** The ledger as the last slice short of room saw it, and the timer that reads it again (`watchRoom`). */
+  const roomSeen = { used: 0, limit: 0 };
+  let roomWatch: ReturnType<typeof setTimeout> | undefined,
+    roomWatchMs = 0;
   let presentedMaterial = -1;
   let refinedMaterial = -1;
   let firstTopDraw = true;
@@ -271,6 +299,9 @@ export function createLiveGroundLayer(
   let opaqueCount = 0,
     fadeCount = 0,
     itemsOverflowed = false;
+  /** Opaque items the frame being built has left once every view tile has its own: a square shown from its four
+   * quarters (pushFiner) takes three of them. */
+  let spareItems = 0;
   const batches = [opaqueItems, fadeItems] as const;
   const instanceData = new Float32Array(2 * MAX_ITEMS * FLOATS);
   /** The instances the buffer holds (`sentCount` of them; -1: none): it is written again only when they change, that
@@ -282,8 +313,33 @@ export function createLiveGroundLayer(
   /** `patches`: squares of the terrain mesh in the last tilted frame; `patchUploads`: lists of squares sent to the GPU;
    * optional coarse-tile probes are owned by layerDiagnostics.ts. */
   /** `evicted`, `retired`: tiles dropped for a slot and stale tiles dropped (cumulative); `rootItems`, `farItems`: view
-   * tiles of the last top frame drawn from the root, or from an ancestor two tiers or more up (a visible loss of detail). */
-  const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, tiles: 0, bytes: 0, pending: 0, bakeMs: 0, baked: 0, tier: 0, patches: 0, patchUploads: 0, fading: 0, pagesRefused: 0, evicted: 0, retired: 0, relocated: 0, rootItems: 0, farItems: 0, pages: 0 };
+   * tiles of the last top frame drawn from the root, or from an ancestor two tiers or more up (a visible loss of detail).
+   * `standInsTaken`: finer stand-ins on screen that gave their slot to a tile of the plan (cumulative, in `evicted` too).
+   * `scratchRefused`, `slotsFull`: refinement is held (1); `withheld`: tiles the view lacks meanwhile, which `pending`
+   * does not count since nothing bakes them in this room. */
+  const stats: LiveLayerStats = {
+    drawCalls: 0,
+    triangles: 0,
+    ms: 0,
+    tiles: 0,
+    bytes: 0,
+    pending: 0,
+    bakeMs: 0,
+    baked: 0,
+    tier: 0,
+    patches: 0,
+    patchUploads: 0,
+    fading: 0,
+    pagesRefused: 0,
+    evicted: 0,
+    retired: 0,
+    relocated: 0,
+    rootItems: 0,
+    farItems: 0,
+    pages: 0,
+    standInsTaken: 0,
+    withheld: 0,
+  };
   const diagnostics = layerDiagnosticsEnabled() ? new GroundDiagnostics(stats) : undefined;
   /** Bakes refinements on the GPU when the producer hands over its revision (MaterialGroundTiles.groundBake). */
   let baker: GroundBaker | undefined;
@@ -341,10 +397,16 @@ export function createLiveGroundLayer(
   function noteRevision(renderer: MaterialGroundTiles): void {
     const revision = renderer.contentRevision();
     if (renderer === seenRenderer && revision === seenRevision) return;
+    const recipe = renderer.groundBake()?.context.recipe,
+      key = recipe === lookRecipe ? lookKey : recipe === undefined ? '' : JSON.stringify(recipe);
+    if (renderer !== seenRenderer || key !== lookKey) look++;
+    lookRecipe = recipe;
+    lookKey = key;
     seenRenderer = renderer;
     seenRevision = revision;
-    // Held refinement (scratch refused, slots full) was for the old content.
-    scratchRefusal = slotsFull = undefined;
+    // Held refinement (scratch refused, slots full) and the stand-ins given up were for the old content.
+    scratchRefusal = slotsFull = forcedRoom = undefined;
+    forced = 0;
     generation++;
     root.request(revision, generation);
   }
@@ -442,8 +504,9 @@ export function createLiveGroundLayer(
 
   /** The tier the top view draws, moving or not: the frame's density rounded up (tiles are never magnified), capped
    * so the atlas slots available can cover the entire view. Missing tiles show finer resident ones, then ancestors
-   * (buildTopItems), so the best resident tile of each area is what the view shows. */
-  const viewTier = (frame: LiveFrame): number => {
+   * (buildTopItems), so the best resident tile of each area is what the view shows. `held` false: the tier it would
+   * draw were its refinement not held (`slotsFull`). */
+  const viewTier = (frame: LiveFrame, held = true): number => {
     const max = frame.exportBackground === undefined ? finestTier(frame.dpr) : MAX_TIER;
     const density = frame.view.scale * frame.dpr * (frame.quality === 'light' ? 0.5 : 1);
     const level = viewLevel(frame.view.scale, frame);
@@ -456,7 +519,7 @@ export function createLiveGroundLayer(
     // Pages kept from another mode hold tiles too.
     const admitted = Math.max(pageLimit(), Math.min(pages.refinementPages, residentLimit()));
     if (frame.exportBackground === undefined) {
-      if (slotsFull && sameRoom(slotsFull, frame)) tier = Math.min(tier, slotsFull.tier);
+      if (held && slotsFull && sameRoom(slotsFull, frame)) tier = Math.min(tier, slotsFull.tier);
       while (tier > PINNED_TIER) {
         const available = admitted < maxPages ? (admitted * LAYERS) / 2 : admitted * LAYERS - 1;
         if (visibleTiles(frame, tier) <= available) break;
@@ -588,12 +651,16 @@ export function createLiveGroundLayer(
 
   /** Drops the tiles of an older look that the last two frames did not draw: shown again later, they would put that
    * look over the fresh root. Those still on screen stand in until they are rebaked in place, centre first, or leave
-   * the view. False once none is left. */
+   * the view. False once none is left.
+   * The tiles of an older content of the same look stay, on screen or not: a town that settles gives the ground a
+   * revision per step, and dropping at each one the parents and neighbours a view had left sent the next zoom-out or
+   * pan to the root, the pinned tiers included, while the tier just left was resident and one content behind. They are
+   * rebaked in place when a view asks for them, and are the first a new tile evicts (`allocate`). */
   function retireStale(): boolean {
     let held = false;
     for (const cache of [tiles, bare])
       for (const [key, tile] of cache) {
-        if (key === 0 || tile.generation === generation) continue;
+        if (key === 0 || tile.generation === generation || tile.look === look) continue;
         if (tile.used >= stamp - 1) {
           held = true;
           continue;
@@ -731,8 +798,20 @@ export function createLiveGroundLayer(
     return -1;
   }
 
+  /** The tile of an older content that the last two frames did not draw, least recently drawn first: the only tile
+   * speculative work may replace (retireStale keeps the stand-ins of the current look). */
+  function staleSpare(): { cache: TileTable<Tile>; key: number; tile: Tile } | undefined {
+    let spare: { cache: TileTable<Tile>; key: number; tile: Tile } | undefined;
+    for (const cache of [tiles, bare])
+      for (const [key, tile] of cache) {
+        if (!isFineSlot(tile.slot) || !drawable(tile) || tile.generation === generation || tile.used >= stamp - 1) continue;
+        if (!spare || tile.used < spare.tile.used) spare = { cache, key, tile };
+      }
+    return spare;
+  }
+
   /** A free refinement layer: a free slot, a new page within the caps and the context's ledger, or the least recently
-   * drawn evictable tile; -1 when none. */
+   * drawn evictable tile (for speculative work, a stand-in of an older content only); -1 when none. */
   function allocate(tier: number, ix: number, iy: number, request: TileRequest, crownFree: boolean): number {
     waitingForSlot = false;
     if (tier <= PINNED_TIER || (tier === WIDE_TIER && wideCover && !crownFree)) {
@@ -748,9 +827,9 @@ export function createLiveGroundLayer(
       if (request !== 'visible') return -1;
     }
     const free = freeFineSlot();
-    if (free >= 0 || request === 'prefetch') return free;
+    if (free >= 0) return free;
     const visible = request === 'visible';
-    if (pages.refinementPages < Math.min(pageLimit(), visible ? Infinity : PREFETCH_PAGES)) {
+    if (request !== 'prefetch' && pages.refinementPages < Math.min(pageLimit(), visible ? Infinity : PREFETCH_PAGES)) {
       const refused = pages.addPage(pages.refinementPages < viewNeed ? 'required' : 'optional');
       if (!refused) return freeFineSlot();
       stats.pagesRefused++;
@@ -763,7 +842,14 @@ export function createLiveGroundLayer(
         options.invalidate();
       } else setPressureCap(pages.refinementPages);
     }
-    if (!visible) return -1;
+    if (!visible) {
+      const spare = staleSpare();
+      if (!spare) return -1;
+      spare.cache.delete(spare.key);
+      stats.evicted++;
+      tileRevision++;
+      return spare.tile.slot;
+    }
     // Keep the coarse cover across zooms, even while it shows the previous look. Protect the current and previous draw
     // as well as work in this slice, so a finer stand-in survives between tier changes.
     let victim: Tile | undefined,
@@ -792,6 +878,90 @@ export function createLiveGroundLayer(
     tileRevision++;
     waitingForSlot = false;
     return victim.slot;
+  }
+
+  /** A tilted frame asks for a coarser tile over this one. */
+  function wantedAbove(tile: Tile): boolean {
+    for (let tier = tile.tier - 1, shift = 1; tier > 0; tier--, shift++) {
+      const ix = tile.ix >> shift,
+        iy = tile.iy >> shift;
+      if (wanted.has(tier, ix, iy) || wanted.has(tier, ix, iy, 1)) return true;
+    }
+    return false;
+  }
+
+  /** The slot of a finer stand-in, for a tile the view asks for (tier, ix, iy) when the frame on screen draws every
+   * slot: a tile finer than the one the view wants over it (the view tier of a top view, a coarser tile a tilted frame
+   * asks for), which it shows only until that one is baked. First those the next frame no longer needs: under the tile
+   * about to be baked, or under a view tile baked since (drawn below it while it fades in). With `shownToo`, then the
+   * farthest from the centre of a top view, which its plan reaches last, and the finest of a tilted frame, which covers
+   * the least ground. -1 when there is none.
+   * Held, these stand-ins kept a zoom-out or a turn from ever baking its own tiles: the view rested a tier coarser
+   * with the finer tiles hidden under it until the next gesture. No loop: the tiles a view asks for and their ancestors
+   * are never taken and nothing baked for a view is finer than what it asks, so a stand-in given up does not come
+   * back; `forced` bounds the count per room whatever happens. */
+  function standInSlot(frame: LiveFrame, tier: number, ix: number, iy: number, shownToo: boolean): number {
+    if (forced >= pages.refinementPages * LAYERS) return -1;
+    const tilted = frame.camera.tilted,
+      k = tilted ? 0 : viewTier(frame),
+      { cx, cy } = frame.view;
+    let victim: Tile | undefined,
+      victimCache = tiles,
+      victimKey = 0,
+      victimRank = -Infinity;
+    for (const cache of [tiles, bare])
+      for (const [key, tile] of cache) {
+        if (!isFineSlot(tile.slot) || !drawable(tile) || tile.used < stamp) continue;
+        if (tilted ? wanted.has(tile.tier, tile.ix, tile.iy, Number(cache === bare)) || !wantedAbove(tile) : tile.tier <= k) continue;
+        const shift = tile.tier - tier,
+          up = tile.tier - k,
+          over = tilted ? undefined : tiles.get(tileKey(k, tile.ix >> up, tile.iy >> up)),
+          span = gridSize / 2 ** tile.tier;
+        const replaced = (shift > 0 && tier >= k && tile.ix >> shift === ix && tile.iy >> shift === iy) || (!!over && drawable(over));
+        if (!replaced && !shownToo) continue;
+        const rank = replaced ? Infinity : tilted ? tile.tier : ((tile.ix + 0.5) * span - cx) ** 2 + ((tile.iy + 0.5) * span - cy) ** 2;
+        if (rank > victimRank) {
+          victim = tile;
+          victimCache = cache;
+          victimKey = key;
+          victimRank = rank;
+        }
+      }
+    if (!victim) return -1;
+    victimCache.delete(victimKey);
+    forcedRoom ??= refinementRoom(frame);
+    forced++;
+    stats.evicted++;
+    stats.standInsTaken++;
+    tileRevision++;
+    return victim.slot;
+  }
+
+  /** Short of room at rest (refinement held, pages capped by the ledger), no frame is drawn and no slice runs, so
+   * nothing would see the room come back before the next gesture: a timer reads the ledger again, further apart each
+   * time, and asks for a frame only when it has more room than the last slice saw. That frame's slice retries. */
+  function watchRoom(short: boolean): void {
+    if (!short) {
+      if (roomWatch !== undefined) clearTimeout(roomWatch);
+      roomWatch = undefined;
+      roomWatchMs = 0;
+      return;
+    }
+    const ledger = gpuContext(gl).ledger;
+    roomSeen.used = ledger.used();
+    roomSeen.limit = ledger.limit;
+    if (roomWatch !== undefined) return;
+    roomWatchMs = Math.min(ROOM_WATCH_MAX_MS, Math.max(ROOM_WATCH_MS, roomWatchMs * 2));
+    roomWatch = setTimeout(() => {
+      roomWatch = undefined;
+      if (gl.isContextLost()) return;
+      if (ledger.used() < roomSeen.used || ledger.limit > roomSeen.limit) {
+        roomWatchMs = 0;
+        options.invalidate();
+      } else watchRoom(true);
+    }, roomWatchMs);
+    // Never the reason a Node process (the tests) stays alive.
+    (roomWatch as unknown as { unref?: () => void }).unref?.();
   }
 
   const needs = (tier: number, ix: number, iy: number, cache = tiles): boolean => {
@@ -897,6 +1067,12 @@ export function createLiveGroundLayer(
         foundBare = wanted.variant[nearest] === 1;
         return 'visible';
       }
+      // A resting tilt bakes the pinned tiers as the top view does. Its squares only ask for their own tiers, so after
+      // a revision met while tilted the first zoom-out or turn had nothing between those tiers and the root.
+      if (speculate && !frame.moving && frame.exportBackground === undefined) {
+        foundBare = false;
+        for (let coarse = 1; coarse <= Math.min(wideCover ? WIDE_TIER : PINNED_TIER, finestTier(frame.dpr)); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, frame.view.cx, frame.view.cy, 0)) return 'prefetch';
+      }
       return;
     }
     const [sx, sy, tx, ty] = frame.worldToPixel,
@@ -941,11 +1117,12 @@ export function createLiveGroundLayer(
         if (scan(coarse, minX, minY, maxX, maxY, aim.cx, aim.cy, 1)) return 'ahead';
       }
     if (frame.moving) return;
-    if (tier > PINNED_TIER && pages.free.length && scan(tier, minX, minY, maxX, maxY, cx, cy, 1)) return 'prefetch';
+    if (tier > PINNED_TIER && (pages.free.length || staleSpare()) && scan(tier, minX, minY, maxX, maxY, cx, cy, 1)) return 'prefetch';
   }
 
-  /** Visible tiles of the wanted tier and coarse tiles still to bake (stats only). */
-  function countPending(frame: LiveFrame | undefined): number {
+  /** Visible tiles of the wanted tier and coarse tiles still to bake (stats only). `held` false: at the tier the view
+   * would draw were its refinement not held. */
+  function countPending(frame: LiveFrame | undefined, held = true): number {
     let count = Number(needs(0, 0, 0));
     if (!frame) return count;
     if (frame.camera.tilted) {
@@ -953,7 +1130,7 @@ export function createLiveGroundLayer(
       return count;
     }
     const [sx, sy, tx, ty] = frame.worldToPixel,
-      k = viewTier(frame),
+      k = viewTier(frame, held),
       n = 2 ** k,
       ts = gridSize / n;
     const x0 = Math.max(0, Math.floor(-tx / sx / ts)),
@@ -965,8 +1142,11 @@ export function createLiveGroundLayer(
   }
 
   function storeTile(cache: Map<number, Tile>, key: number, existing: Tile | undefined, tier: number, ix: number, iy: number, slot: number): void {
+    // A tile landed: a later wait for a slot starts its own clock.
+    slotWait.stamp = -Infinity;
     if (existing?.slot === slot) {
       existing.generation = generation;
+      existing.look = look;
       // Its lit colour was resolved from the planes just overwritten.
       existing.resolved = undefined;
       // An exact tile can now replace a stand-in even when it reused its address in the atlas.
@@ -974,7 +1154,7 @@ export function createLiveGroundLayer(
       return;
     }
     if (existing && isFineSlot(existing.slot)) pages.free.push(existing.slot);
-    cache.set(key, { tier, ix, iy, slot, generation, used: stamp, bakedAt: performance.now() });
+    cache.set(key, { tier, ix, iy, slot, generation, look, used: stamp, bakedAt: performance.now() });
     tileRevision++;
   }
 
@@ -998,7 +1178,7 @@ export function createLiveGroundLayer(
       parkedOverview = { material: tiledMaterial, tiles: overview };
     }
     tiledMaterial = !directIdle && gpu.materialKey !== undefined ? { renderer, key: gpu.materialKey } : undefined;
-    tiles.set(0, { tier: 0, ix: 0, iy: 0, slot, generation, used: stamp });
+    tiles.set(0, { tier: 0, ix: 0, iy: 0, slot, generation, look, used: stamp });
     tileRevision++;
     const geometry = groundGeometry(gpu.context);
     if ((rootGeometry && groundGeometryChanged(rootGeometry, geometry)) || (rootFamily && rootFamily !== gpu.family)) retireMaterialRefinements();
@@ -1025,6 +1205,7 @@ export function createLiveGroundLayer(
     retireMaterialRefinements();
     for (const tile of saved.tiles) {
       tile.generation = generation;
+      tile.look = look;
       tile.used = stamp;
       tile.shown = tile.bakedAt = undefined;
       tile.resolved = undefined;
@@ -1055,13 +1236,13 @@ export function createLiveGroundLayer(
         arrived = true;
       }
       if (staleHeld) staleHeld = retireStale();
+      if (forcedRoom && !sameRoom(forcedRoom, frame)) {
+        forcedRoom = undefined;
+        forced = 0;
+      }
       if (scratchRefusal && sameRoom(scratchRefusal, frame)) return { arrived, more: false };
       scratchRefusal = undefined;
-      stats.scratchRefused = 0;
-      if (slotsFull && !sameRoom(slotsFull, frame)) {
-        slotsFull = undefined;
-        stats.slotsFull = 0;
-      }
+      if (slotsFull && !sameRoom(slotsFull, frame)) slotsFull = undefined;
       if (slotsFull && frame?.camera.tilted) return { arrived, more: false };
       for (;;) {
         if (baked >= allowed || performance.now() - started >= budgetMs) return { arrived, more: true };
@@ -1071,20 +1252,36 @@ export function createLiveGroundLayer(
           crownFree = foundBare,
           cache = crownFree ? bare : tiles,
           key = tileKey(foundTier, foundX, foundY),
-          existing = cache.get(key),
-          slot = existing && drawable(existing) ? existing.slot : allocate(foundTier, foundX, foundY, request, crownFree);
+          existing = cache.get(key);
+        let slot = existing && drawable(existing) ? existing.slot : allocate(foundTier, foundX, foundY, request, crownFree);
+        if (slot < 0 && visible && frame && frame.exportBackground === undefined && foundTier > PINNED_TIER && !gl.isContextLost()) {
+          // Every slot is marked on screen. A finer stand-in the next frame no longer needs gives its own at once.
+          slot = standInSlot(frame, foundTier, foundX, foundY, false);
+          // Else the marks may be about to go: the frame drew last what it no longer draws (`waitingForSlot`), is
+          // behind the tiles (one landed or left since: the ancestor whose last quarter was just baked is still
+          // marked) or fades tiles in over their ancestors. The next frames release those slots; holding the view now
+          // rested it a tier coarser over the finer tiles it had just baked. Waited for while frames come (three
+          // slices without a draw: none will) and for SLOT_WAIT_MS at most.
+          if (slot < 0 && (waitingForSlot || tileRevision !== drawnRevision || stats.fading)) {
+            const now = performance.now();
+            if (stamp - slotWait.stamp > 2) slotWait.since = now;
+            slotWait.slices = stamp === slotWait.stamp ? slotWait.slices + 1 : 0;
+            slotWait.stamp = stamp;
+            if (slotWait.slices < 3 && now - slotWait.since < SLOT_WAIT_MS) {
+              options.invalidate();
+              return { arrived, more: true };
+            }
+          }
+          // Then a finer stand-in still on screen: its square shows an ancestor until its own tile is baked.
+          if (slot < 0) slot = standInSlot(frame, foundTier, foundX, foundY, true);
+        }
         if (slot < 0) {
           if (!visible) {
             speculate = false;
             continue;
           }
           if (frame?.exportBackground !== undefined) return { arrived, more: false };
-          if (waitingForSlot) {
-            options.invalidate();
-            return { arrived, more: true };
-          }
           slotsFull = { ...refinementRoom(frame), tier: frame ? Math.max(0, viewTier(frame) - 1) : 0 };
-          stats.slotsFull = 1;
           options.invalidate();
           return { arrived, more: !!frame && !frame.camera.tilted };
         }
@@ -1102,7 +1299,6 @@ export function createLiveGroundLayer(
             continue;
           }
           scratchRefusal = refinementRoom(frame);
-          stats.scratchRefused = 1;
           return { arrived, more: false };
         }
         storeTile(cache, key, existing, foundTier, foundX, foundY, slot);
@@ -1240,7 +1436,8 @@ export function createLiveGroundLayer(
     return true;
   }
   /** An opaque item of the top view; past MAX_ITEMS it is not kept and `itemsOverflowed` tells the frame to draw again
-   * with fewer items (the frame never leaves a part of the view blank). */
+   * a tier coarser (the frame never leaves a part of the view blank). Only a view of more tiles than MAX_ITEMS gets
+   * there: the finer stand-ins are counted before they are drawn (`spareItems`). */
   function addItem(x0: number, y0: number, x1: number, y1: number, u0: number, v0: number, u1: number, v1: number, tile: Tile, alpha = 1): void {
     drawnTopTiles.add(tile);
     // Both texture layouts use the same local layer. Keep its lighting choice with the instance and its opacity.
@@ -1253,9 +1450,11 @@ export function createLiveGroundLayer(
   /** Tile (tier, ix, iy) from populated branches of finer resident tiles (the view after a zoom out): each quarter
    * shows its own tile, else its finer ones, else the nearest ancestor of that quarter, so a quarter that is missing
    * does not make the whole square fall back to a much coarser ancestor. False when no finer tile under it is resident
-   * (the caller shows the ancestor). */
+   * or the frame has no items left for its quarters (the caller shows the square from one tile: its own, else its
+   * nearest resident ancestor). */
   function pushFiner(tier: number, ix: number, iy: number, x0: number, y0: number, x1: number, y1: number): boolean {
-    if (!tiles.hasChildren(tier, ix, iy)) return false;
+    if (spareItems < 3 || !tiles.hasChildren(tier, ix, iy)) return false;
+    spareItems -= 3;
     const xm = (x0 + x1) / 2,
       ym = (y0 + y1) / 2;
     for (let c = 0; c < 4; c++) {
@@ -1275,51 +1474,58 @@ export function createLiveGroundLayer(
     return true;
   }
 
-  /** The opaque items of a top view at tier k over the world rectangle (minX, minY, maxX, maxY); `finer`: missing tiles
-   * may show finer resident tiles (pushFiner), else their ancestor only. */
-  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, finer: boolean, now: number, fade: boolean): void {
+  /** The items of view tile (k, ix, iy): its own tile, else finer resident tiles (pushFiner), else its ancestor. */
+  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean): void {
+    // Edges in world metres, from the same expression for both neighbours: no gap, no overlap.
+    const wx0 = ix * ts,
+      wx1 = (ix + 1) * ts,
+      wy0 = iy * ts,
+      wy1 = (iy + 1) * ts;
+    const key = tileKey(k, ix, iy),
+      tile = tiles.get(key);
+    if (!tile || !drawable(tile)) {
+      diagnostics?.ancestor(key, now);
+      if (!pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
+      return;
+    }
+    markDrawn(tile);
+    // A tile fades in over what was drawn there before: when it arrives, and when the view changes tier. A tier
+    // change swapped resident tiles at once, and two tiers draw rivers, banks and fields at their own footprint:
+    // every tier crossed in a zoom-out flickered (fb4 SA1). Under it, the stand-ins the frame drew without it.
+    const age = Math.min(now - (tile.bakedAt ?? -Infinity), now - tierSwitchAt);
+    if (fade && age >= 0 && age < FADE_MS && (pushFiner(k, ix, iy, wx0, wy0, wx1, wy1) || pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, 1))) addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, age / FADE_MS);
+    else addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile);
+  }
+
+  /** The items of a top view at tier k over the world rectangle (minX, minY, maxX, maxY), in rings around the view tile
+   * under (cx, cy). Each view tile takes one opaque item; what the list has left (`spareItems`) goes to finer stand-ins,
+   * three items per square shown from its quarters, the centre of the view first. When they run out (a zoom-out of
+   * several tiers over a large view), the outer squares show their nearest resident ancestor until their tile is
+   * baked: drawn all or nothing, one overflow sent every view tile to its ancestor, the root after a fast zoom-out,
+   * while the tiles of the tier just left were resident. */
+  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean): void {
     const n = 2 ** k,
       ts = gridSize / n;
     drawnTopTiles.clear();
     opaqueCount = fadeCount = 0;
     stats.rootItems = stats.farItems = 0;
     itemsOverflowed = false;
-    if (maxX > 0 && maxY > 0 && minX < gridSize && minY < gridSize) {
-      const x0 = Math.max(0, Math.floor(minX / ts)),
-        x1 = Math.min(n - 1, Math.ceil(maxX / ts) - 1);
-      const y0 = Math.max(0, Math.floor(minY / ts)),
-        y1 = Math.min(n - 1, Math.ceil(maxY / ts) - 1);
-      for (let iy = y0; iy <= y1; iy++) {
-        // Edges in world metres, from the same expression for both neighbours: no gap, no overlap.
-        const wy0 = iy * ts,
-          wy1 = (iy + 1) * ts;
-        for (let ix = x0; ix <= x1; ix++) {
-          const wx0 = ix * ts,
-            wx1 = (ix + 1) * ts;
-          const key = tileKey(k, ix, iy),
-            tile = tiles.get(key);
-          if (!tile || !drawable(tile)) {
-            diagnostics?.ancestor(key, now);
-            if (!(finer && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1))) pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
-            continue;
-          }
-          markDrawn(tile);
-          // A tile fades in over what was drawn there before: when it arrives, and when the view changes tier. A tier
-          // change swapped resident tiles at once, and two tiers draw rivers, banks and fields at their own footprint:
-          // every tier crossed in a zoom-out flickered (fb4 SA1). Under it, the stand-ins the frame drew without it.
-          const age = Math.min(now - (tile.bakedAt ?? -Infinity), now - tierSwitchAt);
-          const fading = fade && age >= 0 && age < FADE_MS;
-          if (fading) {
-            const fromFiner = finer && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1);
-            if (fromFiner || pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, 1)) {
-              addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, age / FADE_MS);
-              continue;
-            }
-          }
-          addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile);
-        }
+    if (!(maxX > 0 && maxY > 0 && minX < gridSize && minY < gridSize)) return;
+    const x0 = Math.max(0, Math.floor(minX / ts)),
+      x1 = Math.min(n - 1, Math.ceil(maxX / ts) - 1);
+    const y0 = Math.max(0, Math.floor(minY / ts)),
+      y1 = Math.min(n - 1, Math.ceil(maxY / ts) - 1);
+    if (x1 < x0 || y1 < y0) return;
+    spareItems = MAX_ITEMS - (x1 - x0 + 1) * (y1 - y0 + 1);
+    const mx = Math.max(x0, Math.min(x1, Math.floor(cx / ts))),
+      my = Math.max(y0, Math.min(y1, Math.floor(cy / ts))),
+      rings = Math.max(mx - x0, x1 - mx, my - y0, y1 - my);
+    for (let ring = 0; ring <= rings; ring++)
+      for (let iy = Math.max(y0, my - ring); iy <= Math.min(y1, my + ring); iy++) {
+        // The top and bottom rows of the ring are whole; the rows between have its two end tiles.
+        const step = Math.abs(iy - my) === ring ? 1 : 2 * ring;
+        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade);
       }
-    }
   }
 
   /** The tiles as the draped ground of a tilted frame reads them. */
@@ -1596,7 +1802,13 @@ export function createLiveGroundLayer(
     stats.tiles = tiles.size;
     stats.pages = pages.refinementPages;
     stats.bytes = pages.bytes();
+    // Held refinement is reported, not waited on: the view counts as complete at the coarser tiers it shows, `withheld`
+    // says what it lacks, and at rest a timer watches for the room it needs (no frame, no slice until then).
+    stats.scratchRefused = Number(!!scratchRefusal);
+    stats.slotsFull = Number(!!slotsFull);
     stats.pending = scratchRefusal || (slotsFull && frame?.camera.tilted) ? Number(needs(0, 0, 0)) : countPending(frame);
+    stats.withheld = scratchRefusal || slotsFull ? countPending(frame, false) : 0;
+    watchRoom(!frame?.moving && (!!scratchRefusal || !!slotsFull || pressureCap !== Infinity));
     // Start tilt on a work slice once the root has landed. A compact linking check can poll in later slices.
     if (frame?.camera.tilted || (!frame?.moving && tiles.has(0))) {
       parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
@@ -1649,6 +1861,7 @@ export function createLiveGroundLayer(
         noteTreeCoverage(frame, options.renderer()?.groundBake());
         draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting);
         for (const tile of drawnDrapeTiles) markDrawn(tile);
+        drawnRevision = tileRevision;
         stats.drawCalls = draped.stats.drawCalls;
         noteMaterialFrame(frame, stats.drawCalls);
         stats.triangles = draped.stats.triangles;
@@ -1679,15 +1892,13 @@ export function createLiveGroundLayer(
         minY = -ty / sy,
         maxX = (frame.width - tx) / sx,
         maxY = (frame.height - ty) / sy;
-      // The view's tiles, each from its own tile, finer stand-ins or its ancestor. Too many items for one list (a huge
-      // viewport, many quarters of finer stand-ins): drawn again with one item per view tile (own tile or ancestor), then
-      // at coarser tiers, so the view is always covered whole.
+      // The view's tiles, each from its own tile, finer stand-ins or its ancestor, within one list of items. More view
+      // tiles than the list holds (a huge export): drawn again at coarser tiers, so the view is always covered whole.
       let k = wanted;
-      for (let finer = true; ;) {
-        buildTopItems(k, minX, minY, maxX, maxY, finer, frame.now, live);
+      for (;;) {
+        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live);
         if (!itemsOverflowed || k === 0) break;
-        if (finer) finer = false;
-        else k--;
+        k--;
       }
       // Group visible tile instances by texture page.
       let used = 0,
@@ -1763,6 +1974,7 @@ export function createLiveGroundLayer(
           performance.mark('material:first-draw-top', { detail: { cpuMs: performance.now() - first } });
         }
       }
+      drawnRevision = tileRevision;
       diagnostics?.topFrame(frame.now);
       noteMaterialFrame(frame, draws);
       stats.drawCalls = draws;
@@ -1797,7 +2009,9 @@ export function createLiveGroundLayer(
       bakeFailure = familyReadyRevision = rootPresentedRevision = -1;
       canopyFailed = false;
       warmed = new WeakSet();
-      scratchRefusal = slotsFull = undefined;
+      scratchRefusal = slotsFull = forcedRoom = undefined;
+      forced = 0;
+      watchRoom(false);
       sentCount = -1;
       firstTopDraw = true;
       parallelTiltLink = undefined;
@@ -1828,6 +2042,7 @@ export function createLiveGroundLayer(
 
     dispose(): void {
       stopIdleWatch();
+      watchRoom(false);
       if (!gl.isContextLost()) draped?.dispose();
       draped = undefined;
       release();

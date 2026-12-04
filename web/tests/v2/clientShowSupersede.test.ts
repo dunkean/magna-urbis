@@ -31,6 +31,7 @@ function makeClient() {
   const viewer = { setDirectSource: vi.fn(), contentChanged: vi.fn(), setRelief: vi.fn(), setWalkCollisions: vi.fn() };
   const client = Object.assign(Object.create(StudioClient.prototype), {
     viewer,
+    canvas: { dataset: {} },
     world: null,
     mapActive: false,
     mapPreparing: 0,
@@ -53,6 +54,7 @@ describe('StudioClient.show', () => {
     const { client, viewer, state } = makeClient();
     const satellite = client.show(world, true);
     await vi.waitFor(() => expect(bench.looks).toEqual(['satellite']));
+    expect(state.canvas).toMatchObject({ dataset: { viewActivity: 'drawing' } });
     state.appearanceSettings = { look: 'parchment' };
     const parchment = client.show(world, true);
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -65,5 +67,6 @@ describe('StudioClient.show', () => {
     await parchment;
     expect(viewer.setDirectSource).toHaveBeenCalledTimes(1);
     expect(state.mapActive).toBe(true);
+    expect(state.canvas).toMatchObject({ dataset: { viewActivity: 'idle' } });
   });
 });

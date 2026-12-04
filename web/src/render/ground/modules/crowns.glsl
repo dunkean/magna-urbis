@@ -112,7 +112,8 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
     float bank = cls == 1 || cls == 7 ? 0.0 : 0.5 * gal;
     survives = draw(id * 0x27d4eb2du, 24) < max(occTrees(occ, st.height, st.climate.dry) + stray, bank);
   }
-  // Rivers: C's RiverTile::root_is_dry (true where the tile has no rivers).
+  // Rivers: C's RiverTile::root_is_dry (true where the tile has no rivers). The modelled trees test the same water
+  // (terrain3dTrees.ts, displayForest.ts v2VegetationWater: landWaterAt's coast and lake coverage, the running capsules).
   if (search) {
     none.edge = !lone && share - threshold >= 0.11 ? 1.0 : 0.0;
     // Cliffs carry no crowns: the ground there is bare rock (landEnv rock), and the few stand or gallery crowns the coarse

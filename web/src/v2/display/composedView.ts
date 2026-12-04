@@ -15,7 +15,7 @@ import { GpuStageError } from '../../render/gpu/submission';
 import { contextGeneration } from '../../render/gpu/context';
 import type { LiveCartography } from '../../render/retainedCartography';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
-import type { View } from '../../render/view';
+import { viewRect, type View } from '../../render/view';
 import { clampPitch, createCameraPose, groundHit, isFreeEye, isTilted, pixelRay, poseCamera, riseAt } from '../../render/world/camera';
 import { createWorldBuildingsLayer, type WorldBuildingsLayer } from '../../render/world/buildingsLayer';
 import type { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
@@ -370,7 +370,11 @@ export class ComposedView {
       owners.cartography = cartography.renderer;
       live.setLayer(
         'overlay',
-        cartography.renderer?.createLiveLayer(gl, () => this.trees?.grassCoverage, () => this.trees?.sheetTreeCoverage),
+        cartography.renderer?.createLiveLayer(
+          gl,
+          () => this.trees?.grassCoverage,
+          () => this.trees?.sheetTreeCoverage,
+        ),
       );
       live.invalidateLayer('text');
     }
@@ -460,6 +464,26 @@ export class ComposedView {
     if ((tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || !this.buildings?.presented())) return false;
     if (!this.liveCity || !this.shows('city')) return true;
     return this.liveCity.presented(tilted) && (tilted ? !!stats.drape?.tiles && !stats.drape.pending : !!stats.layers.city?.ready);
+  }
+
+  visibleVectorPending(): boolean {
+    const stats = liveStats();
+    if (!this.live?.active() || this.motion.phase() !== 'resting') return false;
+    return (!!stats.pending.overlay && !stats.errors?.overlay) || (this.tilted && !stats.drape?.tiles && !!stats.drape?.pending);
+  }
+
+  /** Only work on towns in sight belongs to the navigation indicator. */
+  visibleTownPending(frame: { view: View; w: number; h: number }): boolean {
+    const map = this.map;
+    if (!map.resolved?.city.visible || map.exportLayers.city === false || !this.live?.active()) return false;
+    const { view, w, h } = frame;
+    const stats = liveStats();
+    if (stats.errors?.city || stats.errors?.buildings) return false;
+    const volume = (isTilted(view) || this.volumeBuildings) && this.shows('buildings');
+    const pending = volume ? this.volumes.pending() || !!this.live.layerPending('buildings') || !this.buildings?.presented() : !!this.liveCity && (!!this.live.layerPending('city') || !this.liveCity.presented(false));
+    if (!pending) return false;
+    const rect = viewRect(view, w, h, volume ? Math.max(w, h) / (2 * view.scale) : 0);
+    return !!this.parts.town.city?.scenes().some(({ extent }) => extent.minX < rect.maxX && extent.maxX > rect.minX && extent.minY < rect.maxY && extent.maxY > rect.minY);
   }
 
   // --- frames --------------------------------------------------------------------------------------------------------

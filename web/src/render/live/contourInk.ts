@@ -70,10 +70,13 @@ float elevation() {
   return h;`
   }
 }
-float contour(float h, float grad, float stepM, float widthPx) {
-  // A plateau at an exact contour height has no crossing. Zero and submerged levels carry no ink.
+// Pixels to the nearest level of an interval. A plateau at an exact contour height has no crossing. Zero and submerged
+// levels carry no ink.
+float reach(float h, float grad, float stepM) {
   float level = max(1.0,floor(h/stepM+0.5))*stepM;
-  float distancePx = abs(h-level)/max(grad,0.000001);
+  return abs(h-level)/max(grad,0.000001);
+}
+float ink(float distancePx, float grad, float stepM, float widthPx) {
   float coverage = clamp(0.5*(widthPx+1.0)-distancePx,0.0,min(widthPx,1.0));
   // Suppress unresolved repetitions before they alias.
   float resolved = uSurvey ? 1.0-smoothstep(0.4,0.75,grad/stepM) : 1.0-smoothstep(0.28,0.55,grad/stepM);
@@ -81,16 +84,18 @@ float contour(float h, float grad, float stepM, float widthPx) {
 }
 void main() {
   float h = elevation(), grad = length(vec2(dFdx(h),dFdy(h)));
-  float minor = contour(h,grad,uContourInterval,uWidths.x);
-  float major = contour(h,grad,5.0*uContourInterval,uWidths.y);
-  if (uSurvey && grad > 2.0*uContourInterval) {
-    // At low magnification, keep drawing the same elevations at coarser index intervals.
-    // Each index line belongs to the previous level, so no contour moves during the transition.
-    major = max(major, contour(h,grad,25.0*uContourInterval,uWidths.y));
-    if (grad > 10.0*uContourInterval) major = max(major, contour(h,grad,125.0*uContourInterval,uWidths.y));
-    if (grad > 50.0*uContourInterval) major = max(major, contour(h,grad,625.0*uContourInterval,uWidths.y));
-  }
-  float a = uInk.a*max(${CONTOUR_THIN_OPACITY}*minor,major);
+  // Every sheet draws two intervals: a fine one and the index five times it. At low magnification a survey sheet keeps
+  // drawing the same elevations at coarser index intervals (5, 25, 125 times the base): each index line belongs to the
+  // previous level, so no contour moves during the transition. Past each threshold the intervals below the fine one are
+  // unresolved (their ink is exactly zero from 0.75 levels per pixel), so only these two can mark the pixel.
+  float fine = !uSurvey || grad <= 2.0*uContourInterval ? 1.0 : grad <= 10.0*uContourInterval ? 5.0 : grad <= 50.0*uContourInterval ? 25.0 : 125.0;
+  bool thin = fine == 1.0;
+  float stepM = fine*uContourInterval, indexM = (5.0*fine)*uContourInterval;
+  float distancePx = reach(h,grad,stepM);
+  // An index level is a level of the fine interval too: a pixel out of reach of the widest stroke around its nearest
+  // fine level gets no ink from either, and is left untouched (most of the sheet).
+  if (distancePx >= 0.5*(max(uWidths.x,uWidths.y)+1.0)) discard;
+  float a = uInk.a*max((thin ? ${CONTOUR_THIN_OPACITY} : 1.0)*ink(distancePx,grad,stepM,thin ? uWidths.x : uWidths.y), ink(reach(h,grad,indexM),grad,indexM,uWidths.y));
   color = vec4(uInk.rgb*a,a);
 }`;
 

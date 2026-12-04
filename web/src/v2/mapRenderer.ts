@@ -133,6 +133,11 @@ export class MapRenderer {
   initialBakePending(): boolean {
     return this.readiness.initialBakePending();
   }
+  viewActivity(): 'drawing' | 'town' | 'view' | 'idle' {
+    if (this.map.preparing) return 'drawing';
+    const activity = this.view.viewportHeld() ? 'drawing' : this.view.visibleTownPending() ? 'town' : this.readiness.initialBakePending() || this.view.visibleVectorPending() ? 'view' : 'idle';
+    return activity !== 'idle' && this.readiness.failure() ? 'idle' : activity;
+  }
   /** Resolves once the progressive updates (woods after a town build) are on screen. */
   settled(signal?: AbortSignal): Promise<void> {
     return this.readiness.settled(signal);

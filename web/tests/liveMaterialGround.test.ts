@@ -295,7 +295,7 @@ describe('live material ground', () => {
     ]);
   });
 
-  it('keeps the tiles on screen through a compatible material update and retires the rest of the old look', () => {
+  it('keeps visible tiles and nearby levels through a content update with the same material recipe', () => {
     const { frame, layer, work, change, changeFamily, get } = fixture();
     for (let i = 0; i < 10; i++) work();
     layer.draw(frame);
@@ -305,11 +305,11 @@ describe('live material ground', () => {
     expect(tiles).toBeGreaterThan(5);
     const uploads = get('bufferData').mock.calls.length;
     change(false);
-    // The budget fits the new root, leaving refinement for later slices. Only the drawn tiles stand in for the new look.
+    // The budget fits the new root. Nearby resident tiles can stand in for the same look on the next pan or zoom.
     layer.work!(0, frame);
     layer.draw(frame);
     layer.work!(0, frame);
-    expect(layer.stats!()).toMatchObject({ triangles, tiles: 5, baked, presentedRevision: 2 });
+    expect(layer.stats!()).toMatchObject({ triangles, tiles, baked, presentedRevision: 2 });
     expect(layer.stats!().pending).toBeGreaterThan(0);
     work();
     layer.draw(frame);

@@ -702,12 +702,12 @@ export class WorldVolumes {
       this.paintedTreePalette = undefined;
       return;
     }
-    const unit = (hex: string) => hexToRgb(hex).map(v => v / 255);
     // The billboard trees: the Painted map's woods, or the parchment's wood marks. Their season is the palette's (draw uniforms).
     const scene = (this.tuftScene = this.parts.cartography.renderer?.scene),
       climate = { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation },
       prepared = material && (material.kind === 'paintedMap' || (material.kind === 'paper' && material.symbols)) ? prepareMaterialRecipe(material, { kind: 'physical', seed: ground.seed >>> 0, climate: { ...climate, zone: ground.climateZone }, water: {} as never }) : undefined,
-      symbols = prepared?.kind === 'paper' ? prepared.paper.symbols : undefined;
+      paper = prepared?.kind === 'paper' ? prepared : undefined,
+      symbols = paper?.paper.symbols;
     const look: Omit<PaintedTreeSource, 'seed' | 'climate' | 'zone'> | undefined =
       material?.kind === 'paintedMap' && prepared?.kind === 'paintedMap'
         ? {
@@ -716,10 +716,10 @@ export class WorldVolumes {
             atlas: 'painted',
             forest: material.forest,
           }
-        : material?.kind === 'paper' && material.symbols && symbols
+        : paper && symbols
           ? {
               spacing: PAPER_CROWN_SPACING,
-              palette: paperTreePalette(unit(material.symbols.fill), unit(material.symbols.ink), symbols),
+              palette: paperTreePalette(symbols.fill, symbols.ink, symbols, { color: paper.paper.color, params: paper.params }),
               atlas: 'paper',
               forest: true,
               paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone },

@@ -26,6 +26,8 @@ import { executionRuntime } from '../ui/executionProfile';
 import { activityScene } from './activitySites';
 import { rustSettlementRaster } from './rustUrban';
 import { riverCover } from '../render/world/treesWater';
+import { materialTerrainSource } from './display/materialInputs';
+import { isUnderdarkBiome } from '../gen/biomes';
 
 /** Displayed river geometry for the gallery envelope (vector water, hydraulic widths). Without it the forest field falls
  * back to one point per routing river cell, and the bank envelope became a chain of discs, one per 78 m cell: the
@@ -299,9 +301,47 @@ function rootRivers(rivers: Float32Array): Float32Array {
   return Float32Array.from(kept);
 }
 
+/** inputs.glsl bilinearAt + bilinearMix over a square grid: texel centres at origin + (i + .5) * width / n, clamped. */
+function gridBilinear(grid: { x: number; y: number; width: number; n: number; data: ArrayLike<number> }, x: number, y: number): number {
+  const n = grid.n,
+    px = Math.min(Math.max(((x - grid.x) / grid.width) * n - 0.5, 0), n - 1),
+    py = Math.min(Math.max(((y - grid.y) / grid.width) * n - 0.5, 0), n - 1),
+    i = Math.floor(px),
+    j = Math.floor(py),
+    i1 = Math.min(i + 1, n - 1),
+    j1 = Math.min(j + 1, n - 1),
+    fx = px - i,
+    fy = py - j,
+    d = grid.data;
+  const top = d[j * n + i] + (d[j * n + i1] - d[j * n + i]) * fx,
+    bottom = d[j1 * n + i] + (d[j1 * n + i1] - d[j1 * n + i]) * fx;
+  return top + (bottom - top) * fy;
+}
+
+/** The sea and lake share of a crown root exactly as the 2D crown search reads it (relief.glsl landWaterAt): the sea from
+ * the signed coast distance in cells plus half a cell, the lakes from the box-filtered lake coverage, both bilinear, on
+ * the rasters the ground tiles bake from (materialInputs.ts materialTerrainSource). The planning raster's nearest cell held
+ * another shore: around the lakes, modelled trees stood in water the 2D search had kept bare, and lost crowns it painted.
+ * `raster(x, y, code)` stands in, code 1 sea and 2 lake, for a raster the ground lacks (no sea, lakes without vector
+ * water) and without the displayed terrain (imported decor, workers). */
+function drawnStillWater(world: World, raster: (x: number, y: number, code: number) => number): (x: number, y: number) => number {
+  const terrain = typeof document === 'undefined' ? undefined : nativeTerrainOf(world);
+  const source = terrain && materialTerrainSource(terrain, world.terrain),
+    coast = source?.coast,
+    lakeCoverage = source?.lakeCoverage;
+  const coastCells = coast ? coast.n / coast.width : 0;
+  return (x, y) => {
+    const sea = coast ? Math.min(1, Math.max(0, gridBilinear(coast, x, y) * coastCells + 0.5)) : raster(x, y, 1);
+    const lake = lakeCoverage ? Math.min(1, Math.max(0, gridBilinear(lakeCoverage, x, y) / 255)) : raster(x, y, 2);
+    return Math.max(sea, lake);
+  };
+}
+
 const vegetationRasters = new WeakMap<World, ReturnType<typeof rustSettlementRaster>>();
 const vegetationWater = new WeakMap<ReturnType<typeof rustSettlementRaster>, Map<number, (x: number, y: number) => number>>();
-/** Keep trees off the planning raster's seas and lakes and the retained river geometry, even between raster cells. */
+/** Where trees may not root for water: the drawn sea and lakes as the 2D crowns test them (a share 0..1; the tree builders
+ * reject at 0.05, the crowns' threshold) and the retained river geometry, even between raster cells. The underdark keeps
+ * the planning raster, whose rock mask carves its lakes. */
 export function v2VegetationWater(world: World, rivers?: Float32Array): (x: number, y: number) => number {
   let raster = vegetationRasters.get(world);
   if (!raster) vegetationRasters.set(world, (raster = rustSettlementRaster(world)));
@@ -314,10 +354,17 @@ export function v2VegetationWater(world: World, rivers?: Float32Array): (x: numb
   const cells = n / width;
   const index = (distance: number): number => Math.max(0, Math.min(n - 1, Math.floor(distance * cells)));
   const river = rivers?.length ? riverCover(rootRivers(rivers)) : undefined;
-  const sample = (x: number, y: number): number => {
+  const codeAt = (x: number, y: number): number => {
     const i = index(y) * n + index(x);
-    const code = rock?.[i] ? 0 : water[i];
-    return code === 1 || code === 2 || (river ? river(x, y) : code === 3) ? 1 : 0;
+    return rock?.[i] ? 0 : water[i];
+  };
+  const still = isUnderdarkBiome(world.options.biome) ? undefined : drawnStillWater(world, (x, y, code) => (codeAt(x, y) === code ? 1 : 0));
+  const sample = (x: number, y: number): number => {
+    if (river?.(x, y)) return 1;
+    const code = codeAt(x, y);
+    if (!river && code === 3) return 1;
+    if (still) return still(x, y);
+    return code === 1 || code === 2 ? 1 : 0;
   };
   samplers.set(key, sample);
   if (samplers.size > 4) samplers.delete(samplers.keys().next().value!);

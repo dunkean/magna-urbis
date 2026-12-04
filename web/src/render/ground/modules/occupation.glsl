@@ -135,11 +135,14 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   float hard = w[0] + w[8] + w[12];
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, world);
   float detailed = w[1] + w[4] + w[5];
-  if (detail && detailed > 0.0 && w[7] + w[8] < 0.001) {
-    float share = holdingCoverage(world, hold.signedEdge, fp);
-    float rest = 1.0 - detailed;
-    float other = rest > 0.001 ? (1.0 - share) / rest : 0.0;
-    hard *= other;
+  // Beside a town or a farmstead building the holdings keep their polygon limit too, under the built share: left to the
+  // occupation weights, every field near a farmstead drew its limit in the class grid's steps.
+  float built = w[7] + w[8];
+  if (detail && detailed > 0.0 && built < 0.999) {
+    float share = min(holdingCoverage(world, fp, holdingLimit(world)), 1.0 - built);
+    float rest = 1.0 - detailed - built;
+    float other = rest > 0.001 ? (1.0 - share - built) / rest : 0.0;
+    hard = (hard - w[8]) * other + w[8];
     w[9] *= other;
     float k = share / detailed;
     w[1] *= k;

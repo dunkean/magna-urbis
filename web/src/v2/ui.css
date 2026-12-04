@@ -726,7 +726,7 @@ input[type='checkbox'] {
   padding: 0;
   line-height: 1;
 }
-.map-tools button:last-child {
+.map-tools button:last-of-type {
   font-size: 15px;
 }
 .map-bottom {

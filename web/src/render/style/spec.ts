@@ -49,6 +49,8 @@ export interface PresetSpec {
   parcels?: boolean;
   dayOnly?: true;
   hidden?: true;
+  /** Named ground-module values set when this preset is selected. */
+  groundParams?: GroundParamOverrides;
   /** What this style drops at Light quality, over LIGHT_DETAIL (resolve.ts). */
   light?: LightDetail;
 }

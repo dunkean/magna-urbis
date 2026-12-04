@@ -35,7 +35,8 @@ const VEGETATION_BILLBOARD_MAX_MIP = 4;
  * The 3D tree sprites (render/world/paintedTreesShader.ts), built from the billboard PNG at load: per level, the authored side
  * views premultiplied (8 columns, 3 rows of 24 specimens), then beside them the bark plane (R: bark x coverage). The levels are
  * prefiltered here because the tree layer uploads one nearest-filtered level. Two meta rows hold per specimen the mean colour of
- * its foliage art and the 2D crown's mean shade and ink weights (crownWeights), which tie the 3D foliage to the 2D crown colour.
+ * its foliage art, then the 2D crown's mean shade and ink weights (crownPlans), which tie the 3D foliage to the 2D crown colour,
+ * and in blue the billboard's size correction (billboardScale x 128), which ties its width to the 2D crown's diameter.
  */
 export const VEGETATION_SPRITE_WIDTH = 2048;
 export const VEGETATION_SPRITE_HEIGHT = 576;
@@ -121,21 +122,45 @@ function barkShare(id: number, r: number, g: number, b: number): number {
   return smooth(0, 0.04, r - g - 0.35 * (g - b) + 0.03);
 }
 
+/** Coverage at which a texel counts towards a silhouette's width: the billboard's mean discard level (paintedTreesShader.ts). */
+const SILHOUETTE_ALPHA = 0.5;
+/** Bounds of the billboard size correction: a specimen whose two drawings disagree more keeps this much of its cell. */
+export const VEGETATION_BILLBOARD_SCALE = { min: 0.67, max: 1.5 } as const;
+
+/** Share of a cell's side between the first and last columns (rows) holding coverage, of a square cell at (x0, y0). */
+function silhouetteExtent(data: Uint8Array, width: number, x0: number, y0: number, cell: number, axis: 0 | 1): number {
+  let lo = cell,
+    hi = -1;
+  for (let a = 0; a < cell; a++)
+    for (let b = 0; b < cell; b++) {
+      const x = x0 + (axis === 0 ? a : b),
+        y = y0 + (axis === 0 ? b : a);
+      if (data[(y * width + x) * 4 + 3] / 255 <= SILHOUETTE_ALPHA) continue;
+      lo = Math.min(lo, a);
+      hi = Math.max(hi, a);
+      break;
+    }
+  return hi < lo ? 0 : (hi - lo + 1) / cell;
+}
+
 /**
  * Per specimen, how the 2D crown lays its plan (vegetationCrownTexture, 64 px level) as a mean over its coverage: `shade` the
  * weight of the leaf colour, `ink` the weight of the ink. Painted map (paintedCommon.glsl paintLay): leaf x shade under
- * min(1.3 ink, coverage) of ink. Parchment (paperMarks.glsl paperMarkPaint): the fill under 0.9 ink of ink.
+ * min(1.3 ink, coverage) of ink. Parchment (paperMarks.glsl paperMarkPaint): the fill under 0.9 ink of ink. `diameter`: the
+ * plan's crown diameter as a share of its cell, the mean of its two axes (the ground turns the plan at random).
  */
-function crownWeights(style: VegetationStyle): Float32Array {
+function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: Float32Array } {
   const firstCell = style === 'painted' ? 4 : 8,
     cell = VEGETATION_CROWN_CELL,
     width = VEGETATION_CROWN_COLUMNS * cell,
     crowns = decodeVegetationAtlas(style === 'painted' ? paintedCrowns : paperCrowns, width, VEGETATION_CROWN_ROWS * (2 * cell - firstCell)),
     top = VEGETATION_CROWN_ROWS * (cell - firstCell),
-    out = new Float32Array(VEGETATION_COUNT * 2);
+    out = new Float32Array(VEGETATION_COUNT * 2),
+    diameter = new Float32Array(VEGETATION_COUNT);
   for (let id = 0; id < VEGETATION_COUNT; id++) {
     const x0 = (id % VEGETATION_CROWN_COLUMNS) * cell,
       y0 = top + Math.floor(id / VEGETATION_CROWN_COLUMNS) * cell;
+    diameter[id] = 0.5 * (silhouetteExtent(crowns.data, width, x0, y0, cell, 0) + silhouetteExtent(crowns.data, width, x0, y0, cell, 1));
     let coverage = 0,
       shade = 0,
       ink = 0;
@@ -158,7 +183,15 @@ function crownWeights(style: VegetationStyle): Float32Array {
     out[2 * id] = coverage > 0 ? shade / coverage : 0.6;
     out[2 * id + 1] = coverage > 0 ? ink / coverage : 0;
   }
-  return out;
+  return { weights: out, diameter };
+}
+
+/** Factor on a billboard's cell side so that its widest silhouette matches its plan's crown diameter: the plan and the side
+ * view share a cell side (paintedTrees3d.ts), not a drawn width, and a side view narrower or wider than its plan stood as a
+ * tree of another size at the 2D-3D handover. Grass keeps its symbol size (no plan of its own). Stored x 128 in the meta row. */
+function billboardScale(id: number, plan: number, side: number): number {
+  if (id >= VEGETATION_FAMILIES.grass.first || plan <= 0 || side <= 0) return 1;
+  return Math.min(VEGETATION_BILLBOARD_SCALE.max, Math.max(VEGETATION_BILLBOARD_SCALE.min, plan / side));
 }
 
 const sprites: Partial<Record<VegetationStyle, AtlasPixels>> = {};
@@ -212,8 +245,8 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
         for (let c = 0; c < 4; c++) data[to + c] = (data[a + c] + data[a + 4 + c] + data[a + width * 4 + c] + data[a + width * 4 + 4 + c] + 2) >> 2;
       }
   }
-  // Meta rows: the foliage art's mean colour, then the 2D crown's shade and ink weights.
-  const weights = crownWeights(style),
+  // Meta rows: the foliage art's mean colour, then the 2D crown's shade and ink weights and the billboard's size correction.
+  const { weights, diameter } = crownPlans(style),
     { x: mx, y: my } = VEGETATION_SPRITE_META;
   for (let id = 0; id < VEGETATION_COUNT; id++) {
     const leaf = mean[4 * id + 3],
@@ -223,11 +256,11 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
     data[top + 3] = 255;
     data[below] = Math.round(255 * weights[2 * id]);
     data[below + 1] = Math.round(255 * weights[2 * id + 1]);
+    data[below + 2] = Math.round(128 * billboardScale(id, diameter[id], silhouetteExtent(art.data, art.width, (id % columns) * cell, Math.floor(id / columns) * cell, cell, 0)));
     data[below + 3] = 255;
   }
   return (sprites[style] = { width, height: VEGETATION_SPRITE_HEIGHT, data });
 }
-
 
 /** The PNG holds straight RGB. This descriptor holds premultiplied bytes, suitable for GL mip generation and ONE blending. */
 export interface VegetationBillboardAtlas extends AtlasPixels {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DrapeTile } from '../src/render/world/contract';
-import { TilePyramid } from '../src/render/world/tilePyramid';
+import { TilePyramid, TileRequests } from '../src/render/world/tilePyramid';
 
 const tile = (): DrapeTile => ({ page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
 /** Bakes whatever `next` names until nothing is left or no layer is free; returns the tiles baked, in order. */
@@ -68,6 +68,31 @@ describe('tile pyramid of the map drape', () => {
     // Elsewhere only tier 0 holds it.
     expect(pyramid.resolve(4, 2, 9, 4, 1, out)).toBe(true);
     expect(out).toMatchObject({ layer: 0, u0: 2 / 16, v0: 9 / 16, span: 1 / 16 });
+  });
+
+  it('keeps a tile whose region changed as the stand-in of a square that had not shown it', () => {
+    const pyramid = new TilePyramid(1);
+    pyramid.reset(8);
+    const out = tile();
+    pyramid.baked(0, 0, 0, pyramid.spare(0, 0, 0));
+    pyramid.baked(2, 1, 1, pyramid.spare(2, 1, 1));
+    // Two selections pass without showing (2, 1, 1): a zoom-out or a pan comes back to it later.
+    pyramid.begin();
+    pyramid.begin();
+    pyramid.staleWhere(tier => tier === 2);
+    pyramid.begin();
+    // Square (3, 2, 2) is the north-west quarter of (2, 1, 1): the tile one redraw behind shows it, not tier 0.
+    expect(pyramid.resolve(3, 2, 2, 2, 1, out)).toBe(true);
+    expect(out).toMatchObject({ layer: 1, u0: 0, v0: 0, span: 0.5 });
+    expect(pyramid.pending(0)).toBe(1);
+    expect(bakeAll(pyramid, 0)).toEqual(['2/1/1']);
+  });
+
+  it('tells the crown-free request of an address from the crowned one', () => {
+    const requests = new TileRequests();
+    requests.add(4, 3, 2, 1, 1);
+    expect(requests.has(4, 3, 2)).toBe(false);
+    expect(requests.has(4, 3, 2, 1)).toBe(true);
   });
 
   it('B1 keeps sharp roads when the previous frame used the root in an adjacent square', () => {

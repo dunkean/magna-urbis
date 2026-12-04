@@ -1,63 +1,61 @@
-/** The map viewport spinner while a new map or appearance is preparing its first ground coverage. */
-import { insertHTML, registerMessages } from './i18n';
+/** Visible feedback follows the viewport's ability to present the camera. */
+import { insertHTML, registerMessages, setText } from './i18n';
 import { ViewLoadingTracker, type ViewJob } from './viewLoading';
 
-const LABEL = 'Loading textures and view…';
-registerMessages({ [LABEL]: { en: LABEL, fr: 'Chargement des textures et de la vue…' } });
-/** Short loads (a cached tile, a quick redraw) do not flash the spinner. */
+const VIEW = 'Loading textures and view…';
+const TOWN = 'Drawing buildings in view…';
+const DRAWING = 'Drawing the map…';
+registerMessages({ [VIEW]: { en: VIEW, fr: 'Chargement des textures et de la vue…' }, [TOWN]: { en: TOWN, fr: 'Dessin des bâtiments visibles…' }, [DRAWING]: { en: DRAWING, fr: 'Dessin de la carte…' } });
 const SHOW_DELAY_MS = 150;
 
-export function mountViewLoadingIndicator(select: HTMLElement): ViewLoadingTracker {
-  const map = select.ownerDocument.getElementById('map')!;
-  insertHTML(map, 'beforeend', `<span id="view-loading" class="view-loading" role="status" aria-live="polite" aria-busy="false" aria-label="${LABEL}" style="display:none"></span>`);
-  const element = map.querySelector<HTMLElement>('#view-loading')!;
+export function mountViewLoadingIndicator(canvas: HTMLElement): ViewLoadingTracker {
+  const parent = canvas.closest('.map-area')!;
+  const tools = parent.querySelector('.map-tools')!;
+  insertHTML(tools, 'beforeend', '<span id="view-loading" class="view-loading" role="status" aria-live="polite" aria-busy="false" hidden></span>');
+  insertHTML(
+    parent,
+    'beforeend',
+    '<div id="drawing-progress" class="glass progress-card" role="status" aria-live="polite" hidden><div class="row"><i class="spinner" aria-hidden="true"></i><strong class="grow small" id="drawing-progress-label"></strong></div><progress aria-labelledby="drawing-progress-label"></progress></div>',
+  );
+  const spinner = tools.querySelector<HTMLElement>('#view-loading')!;
+  const card = parent.querySelector<HTMLElement>('#drawing-progress')!;
+  const label = card.querySelector('strong')!;
+  setText(label, DRAWING);
+
   let showTimer: ReturnType<typeof setTimeout> | undefined;
-  const show = (shown: boolean): void => {
-    element.style.display = shown ? '' : 'none';
-  };
-  return new ViewLoadingTracker({
+  let job: ViewJob | undefined;
+  const tracker = new ViewLoadingTracker({
+    // The renderer owns completion. A slow visible town must keep its status until it presents or fails.
+    timeoutMs: Infinity,
     onChange: busy => {
-      element.setAttribute('aria-busy', String(busy));
+      spinner.setAttribute('aria-busy', String(busy));
       clearTimeout(showTimer);
-      showTimer = undefined;
-      if (busy) showTimer = setTimeout(() => show(true), SHOW_DELAY_MS);
-      else show(false);
+      if (busy) showTimer = setTimeout(() => (spinner.hidden = false), SHOW_DELAY_MS);
+      else spinner.hidden = true;
     },
   });
-}
-
-/** Only the first ground coverage of a new request can start a job. */
-export function watchInitialBake(tracker: ViewLoadingTracker, canvas: HTMLElement, pending: () => boolean, intervalMs = 200): void {
-  let job: ViewJob | undefined,
-    poll: ReturnType<typeof setInterval> | undefined,
-    stuck = false;
-  const stop = (): void => {
-    if (poll !== undefined) clearInterval(poll);
-    poll = undefined;
-  };
-  const done = (): void => {
-    stuck = false;
-    job?.end();
-    job = undefined;
-    stop();
-  };
-  const check = (): void => {
-    if (job && !job.active) {
-      stuck = true;
+  const sync = (): void => {
+    const activity = canvas.dataset.viewActivity;
+    card.hidden = activity !== 'drawing';
+    if (activity === 'town' || activity === 'view') {
+      setText(spinner, activity === 'town' ? TOWN : VIEW);
+      job ??= tracker.begin('viewport');
+    } else {
+      job?.end();
       job = undefined;
-      stop();
-      return;
     }
-    if (!pending()) done();
   };
-  new MutationObserver(() => {
-    if (canvas.dataset.viewBakePending !== 'true') {
-      done();
-      return;
-    }
-    if (stuck || job?.active) return;
-    job = tracker.begin('tiles');
-    stop();
-    poll = setInterval(check, intervalMs);
-  }).observe(canvas, { attributes: true, attributeFilter: ['data-view-bake-pending'] });
+  const observer = new MutationObserver(sync);
+  observer.observe(canvas, { attributes: true, attributeFilter: ['data-view-activity'] });
+  canvas.ownerDocument.defaultView?.addEventListener(
+    'beforeunload',
+    () => {
+      observer.disconnect();
+      clearTimeout(showTimer);
+      tracker.dispose();
+    },
+    { once: true },
+  );
+  sync();
+  return tracker;
 }

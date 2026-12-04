@@ -2,7 +2,8 @@ import { DrapeCoverage } from '../../world/contract';
 /** Retained town geometry shares the compositor context with the ground, its drape and the volume buildings. */
 import type { LiveCityEnv, LiveFrame, LiveLayer, LiveLayerStats } from '../../live/contract';
 import { Retained } from '../../live/retained';
-import type { DrapeCanvas, DrapeSource } from '../../world/contract';
+import { RegionalRevision } from '../../regionalRevision';
+import type { DrapeCanvas, DrapeKey, DrapeSource } from '../../world/contract';
 import type { ResolvedAppearance } from '../../appearanceRecipe';
 import type { ExportLayers } from '../../exportLayers';
 import type { Box, CityLod, CityScene } from '../model/contract';
@@ -205,10 +206,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   let overOptions: CityGlDrawOptions | undefined;
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instances: 0, gpuBytes: 0, uploadMs: 0, buildMs: 0, packMs: 0, prepareMs: 0, warmMs: 0, farTextures: 0 };
 
-  /** The map drape's tiles hold the town of this revision: bumped whenever what a tile shows changes (the look, the plan
-   * of a new scene, a building tier uploaded, the lot enclosures, the dug moats, the water). */
-  let drapeRevision = 0,
-    drapeDugMoats = false;
+  let drapeDugMoats = false;
   /** The pending table preparation of the tile currently being baked. */
   let drapePreparing: { level: CityLod; steps: Generator<void, void> } | undefined;
   const unprepare = (): void => {
@@ -303,16 +301,12 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       look.visibility = visibility;
       look.planOnly = planOnlyLook;
       // Another sun: the same look, its drape tiles and far rasters painted again with the new shadows.
-      if (shadowKey(next.shadows) !== shadowKey(look.shadows)) {
-        look.shadows = next.shadows;
-        drapeRevision++;
-      }
+      look.shadows = next.shadows;
       return look;
     }
     if (!look || look.farTown !== next.farTown || look.base.textured !== next.base.textured || look.trees !== next.trees) warmedLods.clear();
     look = next;
     unprepare();
-    drapeRevision++;
     checked = undefined;
     return look;
   }
@@ -353,7 +347,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     submitted = true;
     try {
       if (houseShadows.step(towns.houses(), towns.uploadOptions, parallelLink, Math.max(1, budgetMs - (performance.now() - start)))) {
-        drapeRevision++;
         stats.gpuBytes = bytes();
         env.invalidate();
         return false;
@@ -455,7 +448,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     yardsFor = undefined;
     unprepare();
     warmedLods.clear();
-    drapeRevision++;
     generation++;
     building = 0;
     meshBytes = 0;
@@ -616,10 +608,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     tileClip.set([sx, 0, 0, 0, sy, 0, -minX * sx - 1, 1 - minY * sy, 1]);
     return tileClip;
   };
-  /** The plans the drape keys named, newest last, each with the revision it became current at (`drape.revision`): a
-   * key change repaints the boxes of the plan shown then and of every later one. */
-  const drapePlans: { revision: number; plan: CityScene }[] = [];
-  let drapePlanRevision = 0;
+  const drapeChanges = new RegionalRevision();
+  let drapePicture: { key: DrapeKey; paint: readonly unknown[]; plan: CityScene; townRevision?: number } | undefined;
   /** The town of a tilted frame, for the map drape: the plan and the buildings as the top view draws them. */
   const drape: DrapeSource = {
     coverage: [
@@ -630,41 +620,41 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (failed) throw failed;
       const l = lookNow();
       drapeDugMoats = env.dugMoats?.() ?? false;
-      if (l.opacity <= 0 && !l.lamps) return ['city'];
-      if (!resident || stale || coming || renderer?.pendingUpload) return;
-      if (drapePlans[drapePlans.length - 1]?.plan !== resident.plan) {
-        drapePlans.push({ revision: ++drapePlanRevision, plan: resident.plan });
-        if (drapePlans.length > 4) drapePlans.shift();
+      if (l.opacity <= 0 && !l.lamps) {
+        if (drapePicture) {
+          drapeChanges.bump(townPaintBoxes(drapePicture.plan));
+          drapePicture = undefined;
+        }
+        return ['city'];
       }
-      return [
-        'city',
-        resident.plan,
-        l.base.buildingsVisible ? resident.buildings : undefined,
-        l.key || l,
-        env.water?.(),
-        shadowKey(l.shadows),
-        l.shadows.kind === 'solar' && shadowsUsable(),
-        drapeDugMoats,
-        l.trees ? yardsOf(l) : undefined,
-        l.lamps ? towns.houses() : undefined,
-        ...(yardsFor ?? []),
-      ];
+      if (!resident || stale || coming || (l.base.buildingsVisible && renderer?.pendingUpload)) return;
+      const paint = [l.key || l, env.water?.(), l.base.buildingsVisible ? shadowKey(l.shadows) : undefined, l.base.buildingsVisible && l.shadows.kind === 'solar' && shadowsUsable(), drapeDugMoats];
+      const next: DrapeKey = ['city', resident.plan, l.base.buildingsVisible ? resident.buildings : undefined, ...paint, l.trees ? yardsOf(l) : undefined, l.lamps ? towns.houses() : undefined, ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : [])];
+      const previous = drapePicture;
+      if (previous && previous.key.length === next.length && next.every((value, i) => Object.is(value, previous.key[i]))) return previous.key;
+      const publication = resident.towns.uploadOptions,
+        edit = publication?.edit;
+      // The geometry and its dependent yard paint share the edit bounds already used to upload the town.
+      // An appearance or water change still refreshes every affected town.
+      const boxes =
+        previous && edit && previous.townRevision === edit.previous && paint.every((value, i) => Object.is(value, previous.paint[i]))
+          ? edit.rects.map(r => ({ minX: r.x0 - TOWN_PAINT_REACH, minY: r.y0 - TOWN_PAINT_REACH, maxX: r.x1 + TOWN_PAINT_REACH, maxY: r.y1 + TOWN_PAINT_REACH }))
+          : [...(previous && previous.plan !== resident.plan ? townPaintBoxes(previous.plan) : []), ...townPaintBoxes(resident.plan)];
+      drapeChanges.bump(boxes);
+      drapePicture = { key: next, paint, plan: resident.plan, townRevision: publication?.revision };
+      return next;
     },
-    revision: () => drapePlanRevision,
-    contentChanges(since) {
-      // The plan shown at `since` was forgotten: the drape repaints every tile.
-      if (since > 0 && !drapePlans.some(p => p.revision === since)) return undefined;
-      return drapePlans.filter(p => p.revision >= since).flatMap(p => townPaintBoxes(p.plan));
-    },
+    revision: () => drapeChanges.value(),
+    contentChanges: since => drapeChanges.changesSince(since),
     ready(tile: DrapeCanvas): boolean {
       if (failed) throw failed;
       if (disposed) return true;
       const l = lookNow();
       if (l.opacity <= 0) return !l.lamps || lamps.ready(requested, towns.houses());
       // The drape keeps its old tiles while the new plan or flat roofs are still being prepared.
-      if (!renderer?.ready || !resident || stale || coming || renderer.pendingUpload || (l.base.buildingsVisible && !renderer.buildingsReady)) return false;
+      if (!renderer?.ready || !resident || stale || coming || (l.base.buildingsVisible && (renderer.pendingUpload || !renderer.buildingsReady))) return false;
       if (l.lamps && !lamps.ready(requested, towns.houses())) return false;
-      if (!grainReady(l) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
+      if ((l.base.buildingsVisible && !grainReady(l)) || !treesReady(l) || (l.trees && !stamps.linked)) return false;
       const options = drapeOptions(l, tile);
       if (!renderer.check(options)) return true;
       // Prepare missing tables in the drape's slice so this job cannot keep the overhead presentation pending.
@@ -784,7 +774,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     meshBytes = r.stats().gpuBytes;
     stats.gpuBytes = bytes();
     // The plan or a building tier: the drape shows both.
-    drapeRevision++;
     env.invalidate();
     return true;
   }
@@ -812,7 +801,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // towns hold besides their scene is read again from the new map. New towns are a new try after a failure.
       if (failed) {
         failed = undefined;
-        drapeRevision++;
       }
       towns = next;
       parked = false;
@@ -977,7 +965,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       if (l.lamps && !lamps.ready(requested, towns.houses())) {
         submitted = true;
         if (lamps.step(requested, towns.houses(), parallelLink, towns.uploadOptions)) {
-          drapeRevision++;
           env.invalidate();
         }
         return true;
@@ -991,7 +978,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       }
       if (preparedWater !== water) {
         unprepare();
-        drapeRevision++;
         preparedWater = water;
       }
       try {
@@ -1007,7 +993,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
               meshBytes = renderer.stats().gpuBytes;
               stats.gpuBytes = bytes();
               unprepare();
-              drapeRevision++;
             }
           }
           if (!tilted && l.canopy && canopy.set(towns.canopies())) {
@@ -1038,7 +1023,6 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
               submitted = true;
               stats.gpuBytes = bytes();
               warmedLods.clear();
-              drapeRevision++;
               return true;
             }
             // Otherwise the atlas is loading: its arrival invalidates the layer.

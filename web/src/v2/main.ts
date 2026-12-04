@@ -96,7 +96,7 @@ mountExports(state, actions);
 mountPageDisposal(state, actions);
 // Quality and Detail are browser choices: one redraw when the effective value changes, and the project stays clean.
 const unlistenQuality = onDisplayQualityChange(({ changed }) => {
-  if (changed && state.world) queueMicrotask(() => void actions.refreshAppearance());
+  if (changed && state.world) actions.scheduleAppearance(true);
 });
 window.addEventListener('beforeunload', unlistenQuality, { once: true });
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.

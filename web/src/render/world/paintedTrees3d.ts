@@ -25,6 +25,7 @@ import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import type { CanopyTree, CityCanopy } from '../cityGrove';
 import { PAPER_BRUSH_SPAN } from '../ground/modules/paper/paperBrushes';
 import { PAPER_MARKS } from '../ground/modules/paper/paper.params';
+import { uniformName, type GroundParamOverrides } from '../ground/params';
 import { PATCH_CDF } from '../ground/modules/paper/paper';
 import { VEGETATION_FAMILIES, type VegetationFamily } from '../ground/modules/vegetationAtlas';
 import { SYMBOL_CELLS } from '../parchmentSymbols';
@@ -53,7 +54,13 @@ export class TreeYards {
   blockKey(bx: number, by: number): string {
     const key = by * 65536 + bx;
     let held = this.keys.get(key);
-    if (held === undefined) this.keys.set(key, (held = this.in(bx, by).map(t => `${t.x},${t.y},${t.r},${t.h},${t.seed},${t.site}`).join(';')));
+    if (held === undefined)
+      this.keys.set(
+        key,
+        (held = this.in(bx, by)
+          .map(t => `${t.x},${t.y},${t.r},${t.h},${t.seed},${t.site}`)
+          .join(';')),
+      );
     return held;
   }
 }
@@ -76,6 +83,10 @@ export interface PaintedTreePalette {
   /** Crown snow by ground height over [0, SNOW_TOP] m, and its colour. */
   snow: Float32Array;
   snowColor: Float32Array;
+  /** Parchment variants (paper.params.ts paperMarks): the sheet colour and the pastel share, then the drawn shadow share. Zero on
+   * the Painted map. */
+  sheet: Float32Array;
+  sheetShadow: number;
 }
 /** Ground height (m) the crown snow table spans; higher trees take its last entry. */
 export const SNOW_TOP = 4500;
@@ -104,25 +115,32 @@ export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe
     spring: new Float32Array(3),
     snow: snowTable(z => 0.75 * snowAt(z) * year.crownSnow),
     snowColor: Float32Array.from(PAINT_SNOW),
+    sheet: new Float32Array(4),
+    sheetShadow: 0,
   };
 }
 
 /** Parchment crowns (paperMarks.glsl paperMark, paperMarkPaint): the symbols' fill, toned towards the ink by each mark's tone, the
- * ink for the engraving, and the sheet's season (paper.ts paperWoods uPaperSeason). */
-export function paperTreePalette(fill: readonly number[], ink: readonly number[], symbols: { leaf: number; autumn: number; snow: number; spring: number }): PaintedTreePalette {
+ * ink for the engraving, and the sheet's season (paper.ts paperWoods uPaperSeason). `sheet`: the prepared paper recipe's sheet
+ * colour and parameter overrides (the mark colours, and the pastel and drawn-shadow variants the 2D marks read too); without
+ * it the default colours and plain marks, which a selected variant would then show in 2D only. */
+export function paperTreePalette(fill: readonly number[], ink: readonly number[], symbols: { leaf: number; autumn: number; snow: number; spring: number }, sheet?: { color: readonly number[]; params?: GroundParamOverrides | null }): PaintedTreePalette {
   const toward = (t: number) => fill.map((c, i) => c + (ink[i] - c) * t);
-  const marks = PAPER_MARKS.members,
-    rgb = (c: unknown) => c as readonly number[];
+  const marks = PAPER_MARKS.uniforms(sheet?.params),
+    rgb = (member: string) => marks[uniformName(PAPER_MARKS.group, member)] as readonly number[],
+    share = (member: string) => (sheet ? (marks[uniformName(PAPER_MARKS.group, member)] as number) : 0);
   return {
     tints: Float32Array.from([...fill, ...ink, 0, 0, 0, 0, 0, 0]),
     wood: Float32Array.from(toward(0.55)),
     ink: Float32Array.from(ink),
     season: Float32Array.of(symbols.leaf, 0, symbols.autumn, symbols.spring),
-    fall: Float32Array.from([...rgb(marks.autumnGold.value), ...rgb(marks.autumnRust.value), ...rgb(marks.autumnRed.value)]),
-    spring: Float32Array.from(rgb(marks.spring.value)),
+    fall: Float32Array.from([...rgb('autumnGold'), ...rgb('autumnRust'), ...rgb('autumnRed')]),
+    spring: Float32Array.from(rgb('spring')),
     // paperMarkPaint: snow * 0.65.
     snow: snowTable(() => 0.65 * symbols.snow),
-    snowColor: Float32Array.from(rgb(marks.snow.value)),
+    snowColor: Float32Array.from(rgb('snow')),
+    sheet: Float32Array.of(sheet?.color[0] ?? 0, sheet?.color[1] ?? 0, sheet?.color[2] ?? 0, share('pastel')),
+    sheetShadow: share('shadow'),
   };
 }
 
@@ -186,10 +204,7 @@ export function parchmentTrees(textures: readonly TextureLayer[], seed: string):
   return (minX, minY, side) => {
     const rect = { minX, minY, maxX: minX + side, maxY: minY + side };
     const trees: SheetTree[] = [];
-    for (const layer of layers)
-      for (const tile of layer.index.tilesInRect(rect))
-        for (const mark of sheetTreeMarks(layer, tile, seed))
-          if (mark.x >= minX && mark.x < rect.maxX && mark.y >= minY && mark.y < rect.maxY) trees.push({ ...mark, orchard: layer.kind === 'orchard' });
+    for (const layer of layers) for (const tile of layer.index.tilesInRect(rect)) for (const mark of sheetTreeMarks(layer, tile, seed)) if (mark.x >= minX && mark.x < rect.maxX && mark.y >= minY && mark.y < rect.maxY) trees.push({ ...mark, orchard: layer.kind === 'orchard' });
     return trees;
   };
 }

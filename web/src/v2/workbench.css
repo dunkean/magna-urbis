@@ -131,16 +131,25 @@
 }
 #view-loading {
   position: absolute;
-  inset: 0;
-  z-index: 2;
-  margin: auto;
-  width: 46px;
-  height: 46px;
-  border: 5px solid #89939f;
+  top: calc(100% + 10px);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: 23px;
+  height: 23px;
+  border: 3px solid #89939f;
   border-top-color: #fff;
   background: #18202b padding-box;
-  box-shadow: 0 0 0 2px #18202b, 0 2px 8px #0008;
+  box-shadow:
+    0 0 0 2px #18202b,
+    0 2px 8px #0008;
+  overflow: hidden;
+  color: transparent;
+  white-space: nowrap;
   pointer-events: none;
+}
+#app[aria-busy='true'] #view-loading,
+#app[aria-busy='true'] #drawing-progress {
+  display: none;
 }
 .view-loading {
   display: block;

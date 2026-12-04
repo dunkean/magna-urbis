@@ -7,6 +7,13 @@
  * leaf colour, season, snow and ink weights as paintLay / paperMarkPaint); bark, fruit, blossom and bare wood keep their
  * authored colour (the sprites' bark plane). The season is a draw uniform: the instances hold what the season cannot change
  * (paintedTrees3d.ts packTree), so a new date recolours without a rebuild.
+ *
+ * Size: the cell side the instance carries is the 2D plan's; the meta row's size correction (vegetationAtlas.ts
+ * billboardScale) makes the side view's widest silhouette the 2D crown's diameter.
+ *
+ * Parchment variants (paper.params.ts paperMarks pastel, shadow; the 2D marks read the same two, paperMarks.glsl): the foliage
+ * lifted toward the sheet, and a drawn shadow, the half away from the north-west light toned and hatched in ink. The bark
+ * keeps its authored drawing.
  */
 import { VEGETATION_BILLBOARD_BASE, VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_COLUMNS, VEGETATION_SPRITE_LEVELS, VEGETATION_SPRITE_META } from '../ground/modules/vegetationAtlas';
 
@@ -17,6 +24,14 @@ const COLUMNS = VEGETATION_BILLBOARD_COLUMNS;
 /** The share of the cell under the root (the art's base row). */
 const BASE = ((CELL - VEGETATION_BILLBOARD_BASE) / CELL).toFixed(4);
 const ORIGINS = VEGETATION_SPRITE_LEVELS.map(({ x, y }) => `ivec2(${x},${y})`).join(',');
+/** The drawn shadow's ink lines: coverage of a line at hatch coordinate `s` (one line per unit, 0.34 of it inked), `w` the
+ * pixel's footprint in hatch units, antialiased and averaged to that share once the lines grow finer than a pixel.
+ * paperMarks.glsl paperHatch lays the same lines on the 2D marks. */
+const SHEET_HATCH_GLSL = `float sheetHatch(float s,float w){
+  w=max(w,1e-4);
+  float line=1.-smoothstep(.17-w,.17+w,abs(fract(s+.5)-.5));
+  return mix(line,.34,smoothstep(.25,.5,w));
+}`;
 
 export const PAINTED_TREE_VS = `#version 300 es
 precision highp float;
@@ -44,6 +59,7 @@ uniform vec3 uSnowColor;
 uniform int uPaper;
 out vec2 vUv;
 out float vFog;
+out float vShade;            // paperMarkPaint's shade coordinate (local.x + local.y) across the upright crown
 flat out ivec2 vCell;        // specimen id, sprite level
 flat out vec3 vCrown;        // the tree's 2D crown colour, as a mean over its crown
 flat out vec3 vArtMean;      // the specimen's foliage art, as a mean
@@ -54,12 +70,17 @@ void main(){
   int v=gl_VertexID;
   // Two triangles over the corners (0,0), (1,0), (0,1), (1,1) of the cell, its base row on the root.
   vec2 corner=vec2(v==1||v==4||v==5?1.:0.,v==2||v==3||v==5?1.:0.);
-  float side=treeShape.x;
+  // Grass keeps its symbol size. A tree's side is corrected so that its widest silhouette is its 2D crown's diameter; the
+  // leafy specimen's correction holds through the seasons, so a tree keeps its size when it stands bare.
+  int leafy=int(abs(treeShape.y)-.5);
+  float side=treeShape.x*(treeShape.w<0.?1.:texelFetch(uMasks,ivec2(${VEGETATION_SPRITE_META.x}+leafy,${VEGETATION_SPRITE_META.y + 1}),0).b*(255./128.));
   vec3 root=vec3(uBlock.xy+treeBase.xy,treeBase.z*uRelief.x+uBlock.z);
   vTreeAlpha=treeAlpha(root,side,treeShape.w);
   if(vTreeAlpha<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   vec2 right=normalize(uFacing.xy+vec2(1e-6,0.));
   vec3 pos=root+vec3(right*(corner.x-.5)*side,(corner.y-BASE)*side*uRelief.y);
+  // The plan's light comes from the north-west (shade rises along x + y); the crown's lower part stands in its own shade.
+  vShade=(right.x+right.y)*(corner.x-.5)*2.2+.6*(.45-corner.y);
   gl_Position=uProjection*vec4(pos,1.);
   int bits=int(treeColor.w+.5),pigment=bits&3,high=(bits>>11)&255,hue=(bits>>19)&3;
   bool sheds=(bits&4)!=0;
@@ -99,14 +120,19 @@ precision highp float;
 precision highp int;
 in vec2 vUv;
 in float vFog;
+in float vShade;
 flat in ivec2 vCell;
 flat in vec3 vCrown;
 flat in vec3 vArtMean;
 flat in float vSnow;
 uniform highp sampler2D uMasks;
 uniform vec3 uSnowColor;
+uniform vec3 uInk;
 uniform int uNight;
+uniform vec4 uSheet;         // Parchment: sheet rgb, pastel share; zero on the Painted map
+uniform float uSheetShadow;  // Parchment: drawn shadow share
 ${TREE_FADE_FS}
+${SHEET_HATCH_GLSL}
 out vec4 color;
 const ivec2 ORIGIN[${VEGETATION_SPRITE_LEVELS.length}]=ivec2[${VEGETATION_SPRITE_LEVELS.length}](${ORIGINS});
 // The specimen's art (premultiplied) and bark coverage at cell uv, bilinear within its cell of the level.
@@ -123,6 +149,8 @@ vec4 sprite(vec2 uv,out float bark){
   return art;
 }
 void main(){
+  // The hatch's derivatives before any discard.
+  float hatchAt=(vUv.x+vUv.y)*9.,hatchWidth=fwidth(hatchAt);
   fadeTree();
   float bark;
   vec4 t=sprite(vUv,bark);
@@ -132,6 +160,13 @@ void main(){
   bark=clamp(bark/t.a,0.,1.);
   // Foliage: the art's strokes and hues around the tree's 2D crown colour.
   vec3 leaf=vCrown*min(art/vArtMean,vec3(3.));
+  // Parchment variants, as paperMarkPaint lays them: the foliage lifted toward the sheet, then the shaded half toned and
+  // hatched in ink (one hatch line per 0.24 crown radius: 9 across the cell).
+  leaf=mix(leaf,mix(uSheet.rgb,leaf,.45),.6*uSheet.w);
+  if(uSheetShadow>0.){
+    float shade=smoothstep(-.75,.8,vShade);
+    leaf=mix(leaf,uInk,uSheetShadow*shade*(.15+.5*sheetHatch(hatchAt,hatchWidth)));
+  }
   // Bark, fruit and bare wood as painted, the snow resting lightly on their lit upper parts.
   float lum=dot(art,vec3(.2126,.7152,.0722));
   vec3 wood=mix(art,uSnowColor*(.8+.2*lum),.35*vSnow*smoothstep(.3,.7,1.-vUv.y)*smoothstep(.25,.55,lum));

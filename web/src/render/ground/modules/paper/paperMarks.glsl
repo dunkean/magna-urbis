@@ -100,24 +100,54 @@ vec2 paperBrush(int level, int brush, vec2 local) {
   return mix(mix(p, q, t.x), mix(r, u, t.x), t.y);
 }
 
+// The drawn shadow's cast, south-east of the crown, in crown radii (the light comes from the north-west).
+const float PAPER_SHADOW_CAST = 0.32;
+// The largest mark radius (paperMark), for the reach of a cast shadow.
+const float PAPER_MAX_MARK_RADIUS = 7.8;
+
+// The drawn shadow's ink lines (paintedTreesShader.ts sheetHatch): coverage of a line at hatch coordinate s (one line per
+// unit, 0.34 of it inked), w the pixel footprint in hatch units; averaged to that share once the lines are finer than a pixel.
+float paperShadowHatch(float s, float w) {
+  w = max(w, 1e-4);
+  float line = 1.0 - sm(0.17 - w, 0.17 + w, abs(fract(s + 0.5) - 0.5));
+  return mix(line, 0.34, sm(0.25, 0.5, w));
+}
+
 // Mark::paint with the parchment brushes: the family of the mark's kind (a woods mark now and then of the zone's second family), a
 // variant and a turn of its own, the crown fill shaded from the north-west and the engraved ink over it.
+// The Parchment variants (paper.params.ts pastel, shadow; the 3D billboards read the same two): the fill lifted toward the
+// sheet under a lighter ink, and a drawn shadow, the crown's shaded half toned and hatched in ink over its hatched cast.
 vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible) {
   vec2 local = (world - m.centre) / m.radius;
-  if (max(abs(local.x), abs(local.y)) > 1.0 / PAPER_BRUSH_SPAN + fp / m.radius) return color;
+  float shadowOffset = uPaperMarks_shadow > 0.0 ? PAPER_SHADOW_CAST : 0.0;
+  if (max(abs(local.x), abs(local.y)) > 1.0 / PAPER_BRUSH_SPAN + shadowOffset + fp / m.radius) return color;
   int family = m.kind == PAPER_NEEDLE ? 1 : m.kind == PAPER_BARE ? 2 : m.kind == PAPER_PALM ? 3 : m.kind == PAPER_SHRUB ? 4 : fract(m.variant * 5.3) < 0.18 ? 5 : 0;
   vec2 range = uPaperBrushFamily[family];
   int brush = int(range.x) + int(fract(m.variant * 7.13) * range.y);
   float turn = fract(m.variant * 3.71) * 6.2831855;
   vec2 cs = vec2(cos(turn), sin(turn));
   int level = clamp(int(floor(log2(2.0 * m.radius / (PAPER_BRUSH_SPAN * fp) / 8.0) + 0.5)), 0, 3);
-  vec2 b = paperBrush(level, brush, vec2(cs.x * local.x + cs.y * local.y, cs.x * local.y - cs.y * local.x));
+  // One atlas call site for the cast (j = 0, drawn shadow only) and the crown (j = 1).
+  vec2 b = vec2(0.0), shadow = vec2(0.0);
+  for (int j = 0; j < 2 + uLoopZero; j++) {
+    if (j == 0 && shadowOffset <= 0.0) continue;
+    vec2 s = j == 0 ? local - shadowOffset : local;
+    vec2 t = paperBrush(level, brush, vec2(cs.x * s.x + cs.y * s.y, cs.x * s.y - cs.y * s.x));
+    if (j == 0) shadow = t;
+    else b = t;
+  }
+  // One hatch line per 0.24 crown radius, as across a billboard's cell.
+  float period = 0.24 * m.radius;
+  float hatch = shadowOffset > 0.0 ? paperShadowHatch((world.x + world.y) / period, fp / period) : 0.0;
+  color = paperMix(color, uPaperInk, uPaperMarks_shadow * visible * min(shadow.x + shadow.y, 1.0) * (0.12 + 0.3 * hatch));
   if (b.x + b.y <= 0.0) return color;
   float shade = sm(-0.75, 0.8, local.x + local.y);
   float snow = uPaperSeason.z * (1.0 - shade) * 0.65;
   vec3 fill = paperMix(paperMix(m.fill, uPaperInk, 0.4 * shade), uPaperMarks_snow, snow);
+  fill = paperMix(fill, paperMix(uPaperColor, fill, 0.45), 0.6 * uPaperMarks_pastel);
+  fill = paperMix(fill, uPaperInk, uPaperMarks_shadow * shade * (0.15 + 0.5 * hatch));
   color = paperMix(color, fill, 0.9 * visible * b.y);
-  return paperMix(color, uPaperInk, 0.9 * visible * b.x);
+  return paperMix(color, uPaperInk, 0.9 * visible * b.x * (1.0 - 0.35 * uPaperMarks_pastel));
 }
 
 // WoodSymbols::paint, plain drawing: the marks of the 5 x 5 cells around this pixel's cell, in the cache's push order
@@ -135,7 +165,9 @@ vec3 paperMarks(vec3 color, vec2 world, float fp, float visible) {
     ivec2 cell = ivec2(floor(world / (PAPER_SPACING * scale)));
     int k = i - 25 * lv;
     // Mark::paint's reach in metres, with a margin so the exact test in paperMarkPaint decides.
-    PaperMark m = paperMark(cell + ivec2(k % 5 - 2, k / 5 - 2), world, PAPER_MAX_TREE_REACH * scale + fp + 0.01, scale);
+    // A drawn shadow reaches its cast further south-east.
+    float reach = (PAPER_MAX_TREE_REACH + (uPaperMarks_shadow > 0.0 ? PAPER_SHADOW_CAST * PAPER_MAX_MARK_RADIUS : 0.0)) * scale;
+    PaperMark m = paperMark(cell + ivec2(k % 5 - 2, k / 5 - 2), world, reach + fp + 0.01, scale);
     if (m.alive) color = paperMarkPaint(m, color, world, fp, visible * weight);
   }
   return color;

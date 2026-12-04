@@ -30,7 +30,7 @@ import { regimeInk } from '../src/ui/vectorWaterRender';
 const fixture = new URL('./fixtures/style-resolution.json', import.meta.url);
 // The stored digests cover the styles present at the checkpoint.
 const baselineTerrainStyles = TERRAIN_STYLE_LIST.map(style => style.id).filter(style => style !== 'painted-map');
-const baselinePresets = PRESET_IDS.filter(preset => preset !== 'painted-map');
+const baselinePresets = PRESET_IDS.filter(preset => preset !== 'painted-map' && preset !== 'parchment-ink');
 const base = { mapStyle: 'parchment' as const };
 const targets: RenderTarget[] = ['view2d', 'view3d', 'export'];
 
@@ -46,7 +46,11 @@ function* resolutionCases(): Generator<[string, unknown]> {
   for (const id of [...baselineTerrainStyles, 'copernicus'] as const) {
     if (id !== 'minimal') yield [`definition/${id}`, [lookOfVariant(id), terrainStyle(id)]];
   }
-  for (const preset of baselinePresets) yield [`preset/${preset}`, presetComposition(preset)];
+  for (const preset of baselinePresets) {
+    // Brush parameters are preset inputs added after this checkpoint and tested by composition.test.ts.
+    const { groundParams, ...recipe } = presetComposition(preset);
+    yield [`preset/${preset}`, recipe];
+  }
 }
 
 describe('style resolution against the pre-spec resolver', () => {
@@ -255,7 +259,9 @@ describe('backend style stack', () => {
     expect(prepareMaterialRecipe(stackFor('satellite-2').stack.material, world)?.kind).toBe('physical');
     const look = cityPaletteLook(top.city.palette);
     expect(streetInk('road', 1, top.city.palette)).toEqual({ fill: '#e2d7bb', casing: '#453b30' });
-    expect(streetEdgePx('ink', 'far', look.street)).toBe(2.65);
+    // The authored casing is the close one; from afar it narrows with the scale to an outline.
+    expect(streetEdgePx('ink', 'close', look.street, 0.42)).toBe(2.65);
+    expect(streetEdgePx('ink', 'far', look.street, 12)).toBeCloseTo(0.795);
     expect(wallLook('wall', top.city.palette, 'far', 6)).toMatchObject({ outer: '#454237', inner: { color: '#d7d2bf' }, tower: { fill: '#8d613f', stroke: '#3c3930' } });
     expect(look).toMatchObject({ townTrees: { yardScale: 1.7 }, buildingValue: 0.94, houseShadows: { opacity: 0.53, lengthScale: 1.12 }, roofFittings: { chimney: 1.1, skylight: 0.82 }, roofShadeFloor: -0.22, roofGrain: 1, stoneWall: { curtainWidth: 6.8, fineCrenels: true } });
     expect(top.palette.colors?.building).toBeUndefined();

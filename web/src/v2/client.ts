@@ -328,6 +328,7 @@ export class StudioClient {
     this.presentations = new WeakMap();
     this.resourceCache = undefined;
     this.mapActive = false;
+    this.canvas.dataset.viewActivity = 'idle';
     this.appearanceRevision++;
     this.map?.dispose();
     this.map = undefined;
@@ -381,13 +382,18 @@ export class StudioClient {
       if (superseded()) return;
     }
     this.mapPreparing++;
-    const setting = this.map.set(world, settings, resolved, {}, nextRequest);
+    this.noteViewActivity();
+    const renderer = this.map;
+    const setting = new Promise<void>(resolve => setTimeout(resolve, 0)).then(() => {
+      if (!superseded()) return renderer.set(world, settings, resolved, {}, nextRequest);
+    });
     this.mapSetting = setting;
     try {
       await setting;
     } finally {
       this.mapPreparing--;
       if (this.mapSetting === setting) this.mapSetting = undefined;
+      this.noteViewActivity();
     }
     // A newer show() already owns the map: never put this older one back.
     if (superseded()) return;
@@ -446,6 +452,7 @@ export class StudioClient {
       bakePending = String(renderer.initialBakePending());
     if (data.renderPending !== pending) data.renderPending = pending;
     if (data.viewBakePending !== bakePending) data.viewBakePending = bakePending;
+    this.noteViewActivity();
     if (performance.now() - this.mapStatsAt >= MAP_STATS_MS) {
       this.writeMapStats(renderer);
       return;
@@ -454,6 +461,11 @@ export class StudioClient {
       this.mapStatsTimer = undefined;
       if (this.mapActive && this.map) this.writeMapStats(this.map);
     }, MAP_STATS_MS);
+  }
+  private noteViewActivity(): void {
+    const data = this.canvas.dataset;
+    const activity = this.mapPreparing > 0 ? 'drawing' : this.mapActive ? (this.map?.viewActivity() ?? 'idle') : 'idle';
+    if (data.viewActivity !== activity) data.viewActivity = activity;
   }
   private writeMapStats(renderer: MapRenderer): void {
     this.mapStatsAt = performance.now();

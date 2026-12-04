@@ -45,8 +45,8 @@ interface Entry {
   housePlans: boolean;
   refused: ReadonlySet<string>;
   canopyBuildings?: readonly PlacedBuilding[];
-  /** Very large towns: `buildings` is the view's tier, the items without roofs (`base`) or the cached detail of the visible tiles. */
-  large?: { base: CityBuildings; detail: Map<string, CityBuildings> };
+  /** Roofless base silhouettes and the last prepared region of detailed roofs. */
+  large?: { base: CityBuildings; detail?: { region: Box; buildings: CityBuildings } };
 }
 /** Building count above which a town is prepared in two tiers: its items without roof pans, snow and shadows for the views
  * where they cannot show, and the full detail of the visible tiles only, built on demand. Smaller towns keep one tier. */
@@ -58,34 +58,27 @@ const DETAIL_TILE = 1024;
 function largeTownBuildings(entry: Entry, viewport: Box, mpp: number): CityBuildings {
   const large = entry.large!;
   if (mpp > DETAIL_MPP) return large.base;
+  const held = large.detail;
+  if (held && viewport.minX >= held.region.minX && viewport.maxX <= held.region.maxX && viewport.minY >= held.region.minY && viewport.maxY <= held.region.maxY) return held.buildings;
   const margin = Math.max(viewport.maxX - viewport.minX, viewport.maxY - viewport.minY) * 0.25,
     tile = (v: number, up: boolean) => (up ? Math.ceil : Math.floor)(v / DETAIL_TILE) * DETAIL_TILE;
   const region: Box = { minX: tile(viewport.minX - margin, false), minY: tile(viewport.minY - margin, false), maxX: tile(viewport.maxX + margin, true), maxY: tile(viewport.maxY + margin, true) };
-  const key = [region.minX, region.minY, region.maxX, region.maxY].join(',');
-  let detail = large.detail.get(key);
-  if (!detail) {
-    // In the town's own order, so overlapping buildings stack as in the one-tier drawing.
-    detail = buildCityBuildings(
-      {
-        buildings: large.base.bins
-          .query(region)
-          .sort((a, b) => a - b)
-          .map(i => large.base.items[i].building),
-      },
-      entry.plan,
-      { native: entry.housePlans },
-    );
-    // The snow line is the mean ground of the whole town, not of the visible subset.
-    for (const item of detail.items) {
-      const i = large.base.byId.get(item.id);
-      if (i !== undefined) item.snowAltitude = large.base.items[i].snowAltitude;
-    }
-    // Only the current region is kept: at mid zoom a region of a 1M town holds tens of thousands of roofed buildings.
-    large.detail.clear();
-    buildingTiers.set(detail, key);
-    large.detail.set(key, detail);
+  // Keep the coarse building silhouettes of other towns while the camera travels toward them.
+  // An empty detail region would replace their entire base and leave the town blank until the next upload.
+  const extent = entry.plan.extent;
+  if (region.minX >= extent.maxX || region.maxX <= extent.minX || region.minY >= extent.maxY || region.maxY <= extent.minY) return large.base;
+  const indices = large.base.bins.query(region);
+  if (!indices.length) return large.base;
+  // In the town's own order, so overlapping buildings stack as in the one-tier drawing.
+  const buildings = buildCityBuildings({ buildings: indices.sort((a, b) => a - b).map(i => large.base.items[i].building) }, entry.plan, { native: entry.housePlans });
+  // The snow line is the mean ground of the whole town, not of the visible subset.
+  for (const item of buildings.items) {
+    const i = large.base.byId.get(item.id);
+    if (i !== undefined) item.snowAltitude = large.base.items[i].snowAltitude;
   }
-  return detail;
+  buildingTiers.set(buildings, [region.minX, region.minY, region.maxX, region.maxY].join(','));
+  large.detail = { region, buildings };
+  return buildings;
 }
 const EMPTY_LAYERS = Object.fromEntries(Object.keys(DEFAULT_LAYERS).map(key => [key, false])) as unknown as CityLayers;
 
@@ -196,7 +189,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       plan = { ...plan, streets, bins: { ...plan.bins, streets: streetBins } };
     }
     const ready = prepared?.buildings[i];
-    const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false, native: usesNativeHouseRenderer(city.scene) }), detail: new Map<string, CityBuildings>() } : undefined;
+    const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false, native: usesNativeHouseRenderer(city.scene) }) } : undefined;
     return {
       plan,
       canopyBuildings: city.scene?.buildings,
@@ -219,7 +212,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       if (boxes.length) plan.extent = boxes.reduce((all, b) => ({ minX: Math.min(all.minX, b.minX), minY: Math.min(all.minY, b.minY), maxX: Math.max(all.maxX, b.maxX), maxY: Math.max(all.maxY, b.maxY) }));
     }
     preparedSites.set(activities, { roofs, plan, base: ready });
-    entries.push({ plan, canopyBuildings: activities.buildings, buildings: ready, large: prepared?.deferRoofs ? { base: ready, detail: new Map() } : undefined, housePlans: usesNativeHouseRenderer(activities), refused: new Set() });
+    entries.push({ plan, canopyBuildings: activities.buildings, buildings: ready, large: prepared?.deferRoofs ? { base: ready } : undefined, housePlans: usesNativeHouseRenderer(activities), refused: new Set() });
   }
   const textScenes = entries.map(entry => entry.plan);
   const townLayers = (appearance: ResolvedAppearance, visibility: Partial<ExportLayers>): CityLayers => {

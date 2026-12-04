@@ -24,10 +24,15 @@ import { offsetRibbon, polygonCentroid } from '../gen/core/geom';
 import { pointInRing, orientPos } from '../gen/geo/poly';
 import { TileIndex, boxesOf, chunkPolyline } from './tileindex';
 import { holdingTone } from './furrows';
+import { cropBand, holdingCrops, worldLandCultures } from '../ui/landDetail';
 import { edgeShareOf, latticeRange, orchardAxis, orchardClears, orchardTree, ringsDistance, type OrchardTree } from './orchardRows';
 import { pavementSites, splitByPavement, type RoadPavement } from './roadPavement';
 
 export const TILE_SIZE = 250;
+/** Strip tint layer (stripT0..3, cartography/fields.ts: A 0.5, B 0.75, A 0.3, B 0.9 of the palette's strip alphas) of each
+ * crop band (landDetail.ts cropBand): turned soil on the strongest B, stubble and grain on the palest A, rapeseed and rye
+ * on the middle B, green crops on the middle A. */
+const STRIP_TINT_OF_BAND = [3, 2, 1, 0] as const;
 
 export interface PolyLayer {
   name: string;
@@ -355,7 +360,10 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
       const toneHoles: (Polygon[] | undefined)[][] = [[], [], [], []];
       const open: Polygon[] = [],
         open_h: (Polygon[] | undefined)[] = [];
-      let fi = 0;
+      // Strip tints from the holdings' crops (the land detail raster's decomposition): the vector strips of a field read
+      // the same mosaic as on Satellite and the painted map, darker for turned soil, palest for stubble and grain.
+      const crops = world.landuse ? holdingCrops(world.landuse, worldLandCultures(world)) : undefined;
+      const stripTint = (crop: number | undefined, fallback: number): number => (crop === undefined ? fallback : STRIP_TINT_OF_BAND[cropBand(crop)]);
       const byKind = new Map<LandKind, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
       for (const a of lu.areas) {
         let l = byKind.get(a.kind);
@@ -368,17 +376,17 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
           }
           if (a.fieldLayout === 'parcel' && !a.strips?.length && a.stripAngle !== undefined) {
             furrowAreas.push({ poly: a.poly, holes: a.holes, strips: [a.poly], angle: a.stripAngle });
-            const tone = holdingTone(a.poly);
+            const tone = stripTint(crops?.get(a)?.tone, holdingTone(a.poly));
             tones[tone].push(a.poly);
             toneHoles[tone].push(a.holes);
           } else if (a.strips && a.stripAngle !== undefined) {
             if (a.strips.length && Number.isFinite(a.stripAngle)) furrowAreas.push({ poly: a.poly, holes: a.holes, strips: a.strips, angle: a.stripAngle });
+            const deck = crops?.get(a);
             a.strips.forEach((s, i) => {
-              const tone = (i * 5 + fi * 3 + (i >> 2)) & 3;
+              const tone = stripTint(deck?.strips[i], i & 3);
               tones[tone].push(s);
               toneHoles[tone].push(undefined);
             });
-            fi++;
           }
         }
       }

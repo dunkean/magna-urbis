@@ -3,7 +3,7 @@
  * Hidden views retain their cache. New map terrain retires all blocks before the next draw. */
 import { DetailBudget } from './detailBudget';
 import type { LiveFrame, LiveLayerStats, CoverageQuery } from '../live/contract';
-import { crownFreeWanted } from '../live/crownMode';
+import { billboardTilt, crownFreeWanted, treePlanAngle } from '../live/crownMode';
 import type { RoofMode } from '../roofMode';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
 import { TREE_LEAFLESS, TREE_STRIDE, clampTreeDistance, treeBiomeKey, treeLimits, treeSeasonUniforms, type TreeInputs, type TreeLimits, type TreeSeason } from '../terrain3dTrees';
@@ -14,14 +14,13 @@ import { treeBuildings, type TreeBuildings } from './treesBuildings';
 import { TreeContent, treeSamplesMatch, type TreeSamples } from './treesContent';
 import { TREES_BLOCK, TREE_SIZE_M, treeBlockSteps, treeCloseShare, treeInputsKey, treeSolidShare, type TreeBlock } from './treesBlocks';
 import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/bridge/bareTree';
-import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
 import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
 import { TREE_MAX_BLOCKS, TREE_TIERS, treeMemoryBudget, treeTriangleBudget } from './treesRange';
 import { TREE_FULL_PIXELS, TREE_GRASS_RANGE } from './treesFade';
 import { TreeCoverage } from './treesVisibility';
 import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
-import { loadVegetationSprites } from '../ground/modules/vegetationAtlas';
+import { VEGETATION_BILLBOARD_SCALE, loadVegetationSprites } from '../ground/modules/vegetationAtlas';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 
 export interface WorldTreesOptions {
@@ -75,7 +74,30 @@ function seasonOf(inputs: Omit<TreeInputs, 'height'>): TreeSeason {
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer };
 // The Painted map's and the Parchment's woods are billboard trees (paintedTreesShader.ts) on the same blocks, ranges and budgets
 // as the modelled trees: the side view of each tree's 2D specimen (drawSprites).
-const SPRITE_UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFacing', 'eye', 'fogDistance', 'uMasks', 'uFocal', 'uInk', 'uPaper', 'uCrownTints[0]', 'uWood', 'uSeason', 'uFall[0]', 'uSpring', 'uSnow[0]', 'uSnowTop', 'uSnowColor', 'uNight', 'uTreeFade'] as const;
+const SPRITE_UNIFORMS = [
+  'uProjection',
+  'uBlock',
+  'uRelief',
+  'uFacing',
+  'eye',
+  'fogDistance',
+  'uMasks',
+  'uFocal',
+  'uInk',
+  'uPaper',
+  'uCrownTints[0]',
+  'uWood',
+  'uSeason',
+  'uFall[0]',
+  'uSpring',
+  'uSnow[0]',
+  'uSnowTop',
+  'uSnowColor',
+  'uNight',
+  'uTreeFade',
+  'uSheet',
+  'uSheetShadow',
+] as const;
 type Sprites = { program: WebGLProgram; u: Record<(typeof SPRITE_UNIFORMS)[number], WebGLUniformLocation | null>; atlases: Map<TreeAtlas, WebGLTexture> };
 /** Stale empty blocks remembered at most (their metadata only), beyond what a view can want. */
 const EMPTY_SLOTS_KEPT = 2 * TREE_MAX_BLOCKS;
@@ -210,6 +232,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   let sprites: Sprites | undefined, spriteLinking: WebGLProgram | undefined;
   /** The program of the current source: sprites for the Painted map, the modelled meshes otherwise. */
   const drawable = (): boolean => (source?.painted ? !!sprites?.atlases.has(source.painted.atlas) : !!program);
+  /** Pitch at or below which this look's trees stay flat: later for the billboards (crownMode.ts BILLBOARD_PLAN_ANGLE). */
+  const planAngle = (): number => treePlanAngle(!!source?.painted);
   let source: Omit<TreeInputs, 'height'> | undefined,
     sourceKey = '',
     heights: TerrainHeights | undefined,
@@ -306,11 +330,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       return;
     }
     // Instance heights are stored in metres. Capture the shaped ground published for this build.
-    inputs = {
-      ...next,
-      height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0),
-      slope: next.renderV2 ? (x, y) => nextHeights.naturalSlopeAt(x, y) : undefined,
-    };
+    inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0), slope: next.renderV2 ? (x, y) => nextHeights.naturalSlopeAt(x, y) : undefined };
   };
 
   /** The GPU tests the fine size and radius of each root. Changes of view never repack a resident block. */
@@ -358,9 +378,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const x = minX + TREES_BLOCK / 2 - tx,
       y = minY + TREES_BLOCK / 2 - ty;
     const rootRadius = Math.hypot(TREES_BLOCK * 0.71, (slot.high - slot.low) * 0.5 * zScale);
-    const reach = source?.painted ? 2 * slot.top : 1.5 * slot.radius + slot.top * rise;
+    // A billboard's side is the instance's times its specimen's size correction (vegetationAtlas.ts billboardScale).
+    const reach = source?.painted ? 2 * VEGETATION_BILLBOARD_SCALE.max * slot.top : 1.5 * slot.radius + slot.top * rise;
     slot.inView = volume.sees(x, y, z, rootRadius + reach);
-    slot.fullSize = slot.shortest * reliefPixels >= TREE_FULL_PIXELS * Math.max(0.5, volume.depth(x, y, z) + rootRadius);
+    slot.fullSize = slot.shortest * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels >= TREE_FULL_PIXELS * Math.max(0.5, volume.depth(x, y, z) + rootRadius);
     slot.fullRange = Math.min(farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, tx, ty), farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, gx, gy)) <= limits.near ** 2;
   }
 
@@ -515,7 +536,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   /** The stream plan depends on the view and terrain. Installing a block only advances its cursor. */
   function plan(frame: LiveFrame, relief: TerrainHeights): void {
     const camera = frame.camera,
-      overhead = camera.pitch <= TREE_PLAN_ANGLE,
+      overhead = camera.pitch <= planAngle(),
       [tx, ty, tz] = camera.target,
       [gx, gy, gz] = camera.eye,
       rise = camera.rise,
@@ -550,7 +571,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       distance = nextDistance;
       limits = treeLimits(distance);
     }
-    opacity = coverage.opacity(frame, relief, distance);
+    // Billboards dissolve in with the tilt past their plan angle; the flat crowns leave only once they stand whole.
+    opacity = coverage.opacity(frame, relief, distance) * (source?.painted ? billboardTilt(camera.pitch) : 1);
     if (!opacity && !overhead && camera.distance > 1.6 * distance) return;
     volume.set(camera);
     reliefPixels = focal * rise * Math.abs(Math.sin(camera.pitch));
@@ -648,7 +670,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     stats.opacity = standing && relief && inputs ? opacity : 0;
     presentationPending = stats.opacity > 0 && !drawable();
     // The crown mode's band (crownMode.ts), held here so the ground's tiles switch with the town's stamps.
-    const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity, crownsAway);
+    const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity, crownsAway, planAngle());
     if (away !== crownsAway) {
       crownsAway = away;
       coverageRevision++;
@@ -763,6 +785,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       gl.uniform1fv(u['uSnow[0]'], palette.snow);
       gl.uniform1f(u.uSnowTop, SNOW_TOP);
       gl.uniform3fv(u.uSnowColor, palette.snowColor);
+      gl.uniform4fv(u.uSheet, palette.sheet);
+      gl.uniform1f(u.uSheetShadow, palette.sheetShadow);
       for (let i = 0; i < visibleCount; i++) {
         const slot = visible[i],
           key = visibleKey[i],
@@ -846,7 +870,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       if (!options.shown() || !frame || !terrain) return false;
       sync();
       if (!inputs) return false;
-      const overhead = frame.camera.pitch <= TREE_PLAN_ANGLE;
+      const overhead = frame.camera.pitch <= planAngle();
       if (overhead && frame.moving) return false;
       plan(frame, terrain);
       if (!candidates.length && !prefetch.length) return false;

@@ -937,6 +937,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
               edge = 1 - sstep(0, 0.1, share - threshold);
             }
           }
+          // forestCrown's dry root: `water` is the sea and lake share of landWaterAt on the ground's own rasters and the
+          // running river capsules (displayForest.ts v2VegetationWater), so a lake shore roots the same crowns in 2D and 3D.
           if (!alive || inputs.water(cx, cy) >= (v2 ? 0.05 : 0.5)) continue;
           // forestCrown's beach and cliff draw: one value against both (sand, and rock past ~42 degrees).
           if (v2) {

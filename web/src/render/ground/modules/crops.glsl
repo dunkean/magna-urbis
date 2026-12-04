@@ -48,19 +48,32 @@ vec3 holdingEdge(vec2 world, float footprint) {
   return vec3(min(sd, edgeDistance(world + inward * reach) - reach), inward);
 }
 
-// The holding share of a pixel: the antialiased signed edge distance, from the footprint's level of the raster once the
-// pixel spans cells. The clamped distance averages to R (2 f - 1) over a pixel much wider than its range R, so dividing by
-// min(footprint, R) gives the covered fraction f there and a pixel-wide ramp on a near edge: field limits stay the
-// polygons' straight lines at every zoom instead of the occupation grid's class steps.
-float holdingCoverage(vec2 world, float sd, float footprint) {
-  float cell = byteCell(uLandDetail, uLandDetailRect);
-  if (footprint < cell) {
-    float halfPixel = 0.5 * max(footprint, 0.25);
-    return sm(-halfPixel, halfPixel, sd);
-  }
+// The outer limit of the holdings around a pixel, from the four level-0 texels: x the bilinear share of texels inside a
+// holding (alpha >= 128), y the signed distance to the limit. Inside, alpha is the distance to the nearest strip edge, which
+// falls to zero between two strips; only the texels along the limit (landDetail.ts limitBand) carry the distance to the
+// limit itself, so y is the limit's signed distance wherever x < 1.
+vec2 holdingLimit(vec2 world) {
+  ivec4 c;
+  vec2 f = bilinearAt(world, uLandDetailRect, textureSize(uLandDetail, 0).x, c);
+  vec4 a = vec4(uvec4(texelFetch(uLandDetail, c.xy, 0).a, texelFetch(uLandDetail, c.zy, 0).a, texelFetch(uLandDetail, c.xw, 0).a, texelFetch(uLandDetail, c.zw, 0).a));
+  vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  return vec2(dot(w, step(127.5, a)), (2.0 * dot(w, a) / 255.0 - 1.0) * detailEdgeRange());
+}
+
+// The holding share of a pixel. Between four texels inside holdings it is whole: a shared strip edge is no field limit (read
+// as one, its zero distance let the wild ground through every strip edge, in spots following the texel grid). Elsewhere it
+// is the limit's distance antialiased over the pixel, and once the pixel spans cells, at least the filtered level of the
+// raster: the clamped distance averages to R (2 f - 1) over a pixel much wider than its range R, so dividing by
+// min(footprint, R) still gives the covered fraction of thin gaps. Field limits stay the polygons' straight lines.
+float holdingCoverage(vec2 world, float footprint, vec2 limit) {
+  if (limit.x > 0.9999) return 1.0;
   float range = detailEdgeRange();
+  float halfPixel = min(0.5 * max(footprint, 0.25), 0.5 * range);
+  float near = sm(-halfPixel, halfPixel, limit.y);
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  if (footprint < cell) return near;
   float filtered = (2.0 * mLandDetailSample(world, log2(footprint / cell)).a - 1.0) * range;
-  return clamp(0.5 + 0.5 * filtered / min(footprint, range), 0.0, 1.0);
+  return max(near, clamp(0.5 + 0.5 * filtered / min(footprint, range), 0.0, 1.0));
 }
 
 // The crop bytes of the pixel's own strip: the sample follows `inward` (holdingEdge) into the plot so adjacent rows and crop

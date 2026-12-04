@@ -2,7 +2,7 @@ import type { MapStyle } from '../styles';
 import type { TerrainStyle } from '../terrainStyle';
 import type { EmbedStyleSpec, GroundSpec, MapDrawingSpec, MapGroundSpec, PresetSpec } from './spec';
 import { ground as minimalGround, preset as minimalPreset } from './styles/minimal';
-import { ground as parchmentGround, preset as parchmentPreset } from './styles/parchment';
+import { ground as parchmentGround, inkPreset as parchmentInkPreset, preset as parchmentPreset } from './styles/parchment';
 import { ground as atlasGround, preset as atlasPreset } from './styles/atlas';
 import { ground as watabouGround } from './styles/watabou';
 import { ground as engravingGround } from './styles/engraving';
@@ -38,6 +38,7 @@ const presets = {
   'satellite-2': satellite2Preset,
   'painted-map': paintedMapPreset,
   parchment: parchmentPreset,
+  'parchment-ink': parchmentInkPreset,
   illustration: illustrationPreset,
 } as const satisfies Readonly<Record<string, PresetSpec>>;
 

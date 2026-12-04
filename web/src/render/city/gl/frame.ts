@@ -464,7 +464,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     };
     configureStreet();
     const street = paletteLook.street;
-    const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street);
+    const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street, mpp);
     const paint = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings: true };
     // Each pass uses one stencil bit. The river pass already cleared them both on a wet target.
     gl.enable(gl.DEPTH_TEST);
@@ -520,7 +520,9 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     }
     // The exact-frame plan normally shades the stone bridge deck.
     gl.uniform1i(u.uBridgeDeck, (o.bridgeDeck ?? !o.live) ? 1 : 0);
-    gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' && !o.live.night && (lod === 'near' || lod === 'close') ? 1 : 0);
+    // The shader fades the worn edge in with the street's width in pixels: no level gate, so neither a zoom limit nor a
+    // drape tier of another level switches it on or off at once.
+    gl.uniform1i(u.uRoadFeather, o.live?.roadLook === 'rendered' && !o.live.night ? 1 : 0);
     if (street?.grain && streets.grain) {
       gl.activeTexture(gl.TEXTURE6);
       gl.bindTexture(gl.TEXTURE_2D, streets.grain);

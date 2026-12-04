@@ -6,7 +6,10 @@
  * The tiling is the ground's (render/live/groundLayer.ts): tier k has 2^k x 2^k tiles over the map. A tile that is
  * not baked is shown by the nearest baked tile holding the square (`findTile`), and the coarse tiers are never evicted, so
  * once tier 0 is baked no square of the map is without a tile. A stale tile (baked for a previous content) keeps
- * showing until it is baked again. A bake may last several work slices: it never goes into the layer a tile is shown
+ * showing until it is baked again. Two kinds of stale: `stale` (every input may have changed, another look included)
+ * leaves the old tiles to the squares that showed them, and `staleWhere` (the same picture with a region redrawn, a
+ * town settling) leaves them to any square, since the nearest of them is closer to the new picture than the coarse
+ * tiers. A bake may last several work slices: it never goes into the layer a tile is shown
  * from, so one layer of the table is always kept free for it (`capacity` layers hold `capacity - 1` tiles).
  */
 import type { DrapeTile } from './contract';
@@ -20,6 +23,8 @@ interface Tile {
   iy: number;
   slot: number;
   generation: number;
+  /** A region under it changed since its bake (`staleWhere`): it is baked again, and stands in meanwhile. */
+  dirty: boolean;
   coverage: number;
   wantedCoverage: number;
   /** `stamp` of the last frame that showed it. */
@@ -77,8 +82,8 @@ export class TileRequests {
     return nearest < 0 || this.priority[i] < this.priority[nearest] || (this.priority[i] === this.priority[nearest] && this.order[i] < this.order[nearest]);
   }
 
-  has(tier: number, x: number, y: number): boolean {
-    return this.indices.has(2 * tileKey(tier, x, y));
+  has(tier: number, x: number, y: number, variant = 0): boolean {
+    return this.indices.has(2 * tileKey(tier, x, y) + variant);
   }
 }
 
@@ -220,7 +225,7 @@ export class TilePyramid {
       const n = 2 ** tier;
       for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) keys.add(tileKey(tier, ix, iy));
     }
-    for (const [key, tile] of this.tiles) if (tile.used === this.stamp || (cacheBudget && tile.generation === this.generation)) keys.add(key);
+    for (const [key, tile] of this.tiles) if (tile.used === this.stamp || (cacheBudget && tile.generation === this.generation && !tile.dirty)) keys.add(key);
     const { wanted } = this;
     for (let i = 0; i < wanted.count; i++) keys.add(tileKey(wanted.tier[i], wanted.x[i], wanted.y[i]));
     return cacheBudget ? Math.min(keys.size + 1, 2 * Math.max(cacheBudget, this.requestedCapacity(finest))) : keys.size + 1;
@@ -236,12 +241,14 @@ export class TilePyramid {
     this.generation++;
     this.revision++;
   }
-  /** Invalidate only current squares whose paint bounds meet the changed regions. */
+  /** Invalidate only current squares whose paint bounds meet the changed regions. They stay drawable for any square:
+   * dropped to "recently shown only", a zoom-out or a pan fell to tier 0 or 1 over every town while its parent tiles,
+   * resident and one redraw behind, waited for their turn after the whole wanted footprint. */
   staleWhere(changed: (tier: number, x: number, y: number) => boolean): void {
     let any = false;
     for (const tile of this.tiles.values())
-      if (tile.generation === this.generation && changed(tile.tier, tile.ix, tile.iy)) {
-        tile.generation = -1;
+      if (tile.generation === this.generation && !tile.dirty && changed(tile.tier, tile.ix, tile.iy)) {
+        tile.dirty = true;
         any = true;
       }
     if (any) this.revision++;
@@ -274,7 +281,7 @@ export class TilePyramid {
     this.wanted.clear();
     this.hasMissingRequests = false;
   }
-  private readonly current = (tile: Tile): boolean => tile.generation === this.generation && tile.coverage === tile.wantedCoverage;
+  private readonly current = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty && tile.coverage === tile.wantedCoverage;
   private readonly recentlyShown = (tile: Tile): boolean => !(tile.coverage & ~tile.wantedCoverage) && tile.shown >= Math.max(0, this.stamp - 1);
   private readonly drawable = (tile: Tile): boolean => !(tile.coverage & ~tile.wantedCoverage) && (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
 
@@ -386,8 +393,9 @@ export class TilePyramid {
       this.free.push(existing.slot);
       existing.slot = slot;
       existing.generation = this.generation;
+      existing.dirty = false;
       existing.coverage = existing.wantedCoverage = coverage;
-    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, used: this.stamp, shown: -1 });
+    } else this.tiles.set(key, { tier, ix, iy, slot, coverage, wantedCoverage: coverage, generation: this.generation, dirty: false, used: this.stamp, shown: -1 });
     if (tier === 0) this.rootGeneration = this.generation;
     this.revision++;
     return existing !== undefined;

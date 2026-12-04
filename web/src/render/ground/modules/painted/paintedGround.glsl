@@ -43,6 +43,36 @@ float paintGrassStrokes(vec2 at, float bloom, float mottle, float fp) {
   return pigment + 0.014 * paintPigment(vec2(at.x + at.y * 0.4, at.y - at.x * 0.4), uPaintedStrokes_fineWavelength, uPaintedStrokes_fineSalt, fp);
 }
 
+// The pigment of a crop position: the Satellite's crop ramp (landHolding.glsl fieldTone, landDetail.ts CROP_TONES) laid in
+// the palette's four crop pigments, turned soil, straw, gold and green. Continuous, so where filtering mixes two strips the
+// paint mixes their pigments instead of jumping to an unrelated band.
+vec3 paintCropPigment(float crop, float summer) {
+  vec3 soil = uPaintCrops[0], straw = uPaintCrops[1], gold = uPaintCrops[2], green = uPaintCrops[3];
+  vec3 c = prmix(soil, prmix(soil, straw, 0.42), sm(0.03, 0.16, crop)); // turned soil, plough, grey-brown fallow
+  c = prmix(c, prmix(straw, soil, 0.08), sm(0.16, 0.23, crop)); // stubble
+  c = prmix(c, prmix(straw, gold, 0.62), sm(0.27, 0.35, crop)); // wheat
+  c = prmix(c, prmix(straw, gold, 0.3), sm(0.38, 0.45, crop)); // barley, paler
+  c = prmix(c, gold, sm(0.48, 0.53, crop)); // rapeseed, sunflower
+  c = prmix(c, prmix(gold, green, 0.5), sm(0.64, 0.71, crop)); // rye
+  c = prmix(c, green, sm(0.74, 0.8, crop)); // oats
+  c = prmix(c, green * vec3(0.9, 0.95, 0.9), sm(0.86, 1.0, crop)); // clover and beans, deeper
+  // Out of the growing season the strips lie ploughed or in winter green (landHolding.glsl winterCrop).
+  vec3 winter = prmix(prmix(soil, straw, 0.18), prmix(green, soil, 0.35), sm(0.3, 0.8, crop));
+  return prmix(c, winter, 0.62 * (1.0 - summer));
+}
+
+// One painted stroke along a line at signed distance `distance`: the width swells and thins and the paint breaks as a
+// loaded brush runs dry, the line wanders a little as drawn by hand. `along` is the world point the stroke is laid through.
+float paintStroke(float distance, float width, float aa, vec2 along, uint salt) {
+  if (abs(distance) > 1.45 * width + aa) return 0.0;
+  uint seed = paintSeed() + uPaintedStrokes_plantSalt + salt;
+  float wander = paintWash(along / 9.0, seed);
+  float swell = paintWash(along / 3.1, seed + 1u);
+  float body = paintLine(distance + 0.28 * width * wander, width * (0.78 + 0.34 * swell), aa);
+  float dry = sm(-0.55, 0.2, paintWash(along / 1.35, seed + 2u) + 0.5 * swell);
+  return body * mix(1.0, 0.55 + 0.45 * dry, sm(0.25, 0.6, width / aa));
+}
+
 // Painter::holdings: town and meadow tints, crop fills with plough lines, plant rows or orchard brushes, the inked parcel edge.
 float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   if (!mHasOccupation() || !rectContains(uOccupationRect, at)) return 1e9;
@@ -52,9 +82,14 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   albedo = prmix(albedo, uPaintCrops[3] + 1.8 * texture, k[2] * 0.82);
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, at);
   vec3 strip = detail ? holdingEdge(at, fp) : vec3(-1e9, 0.0, 0.0);
+  vec2 limit = detail ? holdingLimit(at) : vec2(0.0);
   float sd = strip.x;
   float distance = detail && fp < 8.0 && abs(sd) < detailEdgeRange() ? sd : 1e9;
-  float edge = distance < 1e8 ? paintLine(distance, 0.7, max(fp * 0.55, 0.26)) * (1.0 - sm(4.0, 8.0, fp)) : 0.0;
+  // The holding's outer limit takes a full brush of ink, the edges between its strips a lighter one: the strips stay
+  // readable as bands of one field instead of a grid of equal boxes.
+  float outer = detail ? 1.0 - sm(0.55, 0.95, limit.x) : 1.0;
+  float aa = max(fp * 0.55, 0.26);
+  float edge = distance < 1e8 ? paintStroke(distance, rmix(0.42, 0.75, outer), aa, at, 21u) * rmix(0.55, 1.0, outer) * (1.0 - sm(4.0, 8.0, fp)) : 0.0;
   float cultivated = k[1] + k[4] + k[5];
   if (cultivated < 0.001) {
     albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
@@ -62,24 +97,43 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   }
   vec4 d = detail ? holdingDetail(at, fp, strip) : vec4(0.38, 0.5, 1.0, 0.0);
   float crop = d.x;
-  int index = int(step(0.19, crop) + step(0.48, crop) + step(0.71, crop));
   float orchard = k[4] / cultivated;
-  vec3 fill = prmix(index == 0 ? uPaintCrops[0] : index == 1 ? uPaintCrops[1] : index == 2 ? uPaintCrops[2] : uPaintCrops[3], uPaintOrchard, orchard);
-  // Out of the growing season the strips lie ploughed or in winter green: toward the turned soil and the green crop.
-  fill = prmix(fill, prmix(uPaintCrops[0], uPaintCrops[3], 0.35 + 0.3 * step(0.5, fract(crop * 13.7))), 0.55 * (1.0 - uPaintRows.w) * (1.0 - orchard));
+  float summer = uPaintRows.w;
+  // Each strip its own shade of its crop (the crop byte carries the strip's jitter, landDetail.ts), smooth in the byte so a
+  // filtered seam between two strips blends their shades rather than flickering.
+  float shade = 0.5 + 0.5 * sin(crop * 157.0 + 1.3);
+  vec3 pigment = paintCropPigment(crop, summer) * (0.93 + 0.13 * shade);
+  vec3 fill = prmix(pigment, uPaintOrchard, orchard);
+  // Wet in wet: a little of the grass wash under it, so the fields sit in the same paint as the meadows around them.
+  fill = prmix(fill, albedo, 0.1);
   float spacingBase = uPaintRows.x;
+  float angle = 0.5 * atan(2.0 * d.z - 1.0, 2.0 * d.y - 1.0);
+  float s = sin(angle), c = cos(angle);
+  // Brush strokes laid along the rows, two widths fading in and out with the footprint: close up the strip reads as one
+  // drag of a loaded brush, from afar as a slightly streaked band.
+  for (int i = 0; i < 2 + uLoopZero; i++) {
+    float width = spacingBase * (i == 0 ? 0.9 : 4.2);
+    float seen = (i == 0 ? 1.0 : sm(0.04, 0.12, fp / width)) * (1.0 - sm(0.35, 0.8, fp / width));
+    if (seen <= 0.0) continue;
+    vec2 local = vec2(dot(at, vec2(c, s)) / (width * 7.0), dot(at, vec2(-s, c)) / width + 0.35 * shade);
+    float streak = paintWash(local, paintSeed() + uPaintedStrokes_plantSalt + uint(31 + 7 * i));
+    fill *= 1.0 + seen * (1.0 - orchard) * (i == 0 ? 0.055 : 0.04) * streak;
+  }
   float fade = 1.0 - sm(0.18, 0.86, fp / spacingBase);
-  // The retained crop ramp groups wheat and barley with stubble in the light band: rows follow crop position, not colour index.
-  float plough = index == 0 ? 0.46 * (1.0 - orchard) : 0.0;
+  // Furrows on the turned soil, plough and fallow; plant rows from the stubble on (rows follow crop position, not pigment).
+  float plough = (1.0 - sm(0.17, 0.2, crop)) * 0.42 * (1.0 - orchard);
   float plants = orchard + (1.0 - orchard) * sm(0.25, 0.29, crop);
   if (uPaintModelledTrees && orchard > 0.0) plants = 0.0;
   if (fade > 0.0 && (plough > 0.0 || plants > 0.0)) {
-    float angle = 0.5 * atan(2.0 * d.z - 1.0, 2.0 * d.y - 1.0);
-    float s = sin(angle), c = cos(angle);
     float spacing = spacingBase * rmix(0.58, 0.54, orchard);
     float across = dot(at, vec2(-s, c)) / spacing;
     float row = across - pround(across);
-    fill = prmix(fill, uPaintFieldInk, plough * fade * (1.0 - sm(0.045, 0.15, abs(row))));
+    if (plough > 0.0) {
+      // Each furrow a dry stroke of earth-dark paint along the row, broken where the brush lifts.
+      vec2 along = vec2(dot(at, vec2(c, s)), pround(across) * 5.3);
+      float furrow = paintStroke(row * spacing, 0.1 * spacing, max(fp * 0.5, 0.02 * spacing), along, 47u);
+      fill = prmix(fill, prmix(uPaintFieldInk, uPaintCrops[0] * 0.62, 0.45), plough * fade * furrow);
+    }
     if (plants > 0.0) {
       float along = dot(at, vec2(c, s)) / (0.78 * spacing) + 0.5 * pround(across);
       uint seed = fhash(ivec3(int(pround(across)), int(pround(along)), 0), paintSeed() + uPaintedStrokes_plantSalt);
@@ -101,13 +155,15 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
       } else {
         // One soft dab of paint per plant, drawn out along its row so the rows read as brushed strokes; the shaded side a
         // little darker. Inked disks (shadow, outline, highlight) made every plant a small circle.
-        vec3 leaf = prmix(uPaintCrowns[0], uPaintCrowns[1], v.w * 0.74);
+        // Grain and yellow crops ripen in their own pigment; the green crops keep the leaf colours.
+        vec3 leaf = prmix(prmix(uPaintCrowns[0], uPaintCrowns[1], v.w * 0.74), pigment * 0.82, 0.6 * (1.0 - sm(0.62, 0.74, crop)) * summer);
         float dab = 1.0 - sm(max(1.0 - feather / radius, 0.0), 1.0 + feather / radius, length(vec2(x / radius, y / (radius * rmix(1.9, 2.6, v.z)))));
         fill = prmix(fill, leaf * rmix(0.8, 1.0, sm(-radius, radius, x + 0.4 * y)), wash * dab * 0.85);
       }
     }
   }
-  float cover = detail && town < 0.001 ? holdingCoverage(at, sd, fp) : cultivated;
+  // The polygon limit under the built share, as on Satellite (occupation.glsl occPaint): beside a farmstead too.
+  float cover = detail ? min(holdingCoverage(at, fp, limit), 1.0 - town) : cultivated;
   albedo = prmix(albedo, fill + texture, cover);
   albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
   return distance;

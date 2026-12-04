@@ -166,8 +166,10 @@ describe('render composition', () => {
     expect(resolve(c).composition.recipe.effects.ambience).toBe('night');
   });
   it('lists the styles, a cadastre default variant and validated global effects', () => {
-    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'satellite', 'satellite-2', 'painted-map', 'parchment', 'illustration']);
+    expect(STYLE_IDS).toEqual(['minimal', 'atlas', 'cadastre', 'topographic', 'satellite', 'satellite-2', 'painted-map', 'parchment', 'parchment-ink', 'illustration']);
     expect(groundVariants('cadastre')[0]).toBe('cadastre');
+    expect(resolve(presetComposition('parchment')).stack.material).toMatchObject({ kind: 'paper', params: { paperMarks: { pastel: 0.5, shadow: 0 } } });
+    expect(resolve(presetComposition('parchment-ink')).stack.material).toMatchObject({ kind: 'paper', params: { paperMarks: { pastel: 0, shadow: 0.8 } } });
     expect(presetComposition('cadastre').ground.variant).toBe('cadastre');
     expect(presetComposition('atlas').effects).toMatchObject({ ambience: 'day', season: 0.5, relief: true });
     for (const bad of [

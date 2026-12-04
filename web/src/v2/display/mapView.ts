@@ -96,7 +96,10 @@ export class MapView implements AppearanceListener, ViewStatus {
         frozenAtCamera.groundChanged ||= frozenAtCamera.vegetation !== this.parts.ground.vegetationRevision;
         frozenAtCamera.treesChanged ||= frozenAtCamera.trees3d !== undefined && frozenAtCamera.trees3d !== map.resolved?.city.trees3d;
       }
-      if (frozen && !this.composed.townPresented(view)) return;
+      if (frozenAtCamera && !this.composed.townPresented(view)) {
+        map.stats.live = 'holding: replacement town';
+        return;
+      }
       if (frozenAtCamera && this.composed.vegetationHandoverPending(frozenAtCamera.groundChanged, frozenAtCamera.treesChanged, frozenAtCamera.standingTrees)) {
         map.stats.live = 'holding: replacement vegetation';
         return;
@@ -143,6 +146,16 @@ export class MapView implements AppearanceListener, ViewStatus {
   }
   // --- what the rest of the display asks or tells the view -----------------------------------------------------------
 
+  viewportHeld(): boolean {
+    return !!this.frozen || (typeof this.map.stats.live === 'string' && this.map.stats.live.startsWith('holding:'));
+  }
+  visibleVectorPending(): boolean {
+    return this.presenter === 'composed' && this.composed.visibleVectorPending();
+  }
+  visibleTownPending(): boolean {
+    const frame = this.motion.frame;
+    return !!frame && this.composed.visibleTownPending(frame);
+  }
   busy(): boolean {
     return this.motion.restOwed || this.motion.phase() === 'moving';
   }

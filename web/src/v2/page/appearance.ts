@@ -11,7 +11,7 @@ import { markStyleCustomized } from '../../ui/renderStyleCustomization';
 import type { CompositionRecipe } from '../../render/composition';
 import { savedStyles } from './savedStyles';
 import { MAP_GPU_LIGHTER_EVENT, MAP_GPU_LIGHTER_MESSAGE } from '../../ui/glContextRecovery';
-import { mountViewLoadingIndicator, watchInitialBake } from '../viewLoadingIndicator';
+import { mountViewLoadingIndicator } from '../viewLoadingIndicator';
 import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 
@@ -133,16 +133,13 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   function writeRecipe(path: string, value: unknown): void {
     writeAppearanceControl(state.settings, `appearance.composition.${path}`, value);
     state.projectRevision++;
-    void actions.refreshAppearance();
+    scheduleAppearance(true);
   }
   return { refreshAppearance, scheduleAppearance, appearanceSettled, reportAppearanceError, syncDisplayWidgets, writeRecipe };
 }
 
 export function mountAppearanceControls(state: PageState, actions: PageActions): void {
-  /** Spinner for the appearance inputs and their first ground coverage. */
-  state.viewLoading = mountViewLoadingIndicator($('#map-style'));
-
-  watchInitialBake(state.viewLoading, state.canvas, () => state.client.initialBakePending());
+  state.viewLoading = mountViewLoadingIndicator(state.canvas);
 
   const change = (path?: string): void => {
     state.projectRevision++;

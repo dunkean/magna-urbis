@@ -15,7 +15,7 @@ export interface ViewJob {
 export interface ViewLoadingOptions {
   /** Called when the view switches between loading and complete. */
   onChange(busy: boolean): void;
-  /** Without any job completing for this long, every job is dropped and a warning is logged. */
+  /** Without any job completing for this long, every job is dropped. Infinity delegates expiry to the caller. */
   timeoutMs?: number;
   warn?(message: string): void;
 }
@@ -102,6 +102,7 @@ export class ViewLoadingTracker {
 
   private arm(): void {
     this.disarm();
+    if (!Number.isFinite(this.timeoutMs)) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       if (!this.jobs.size) return;
