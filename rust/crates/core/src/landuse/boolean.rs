@@ -302,9 +302,13 @@ pub fn cuts_touching(r: &Region, cuts: &[Region], index: &BoxIndex) -> Vec<Regio
         );
         (d1 > 0.0) != (d2 > 0.0) && (d3 > 0.0) != (d4 > 0.0) || [d1, d2, d3, d4].contains(&0.0)
     }
+    // `inside(r, p)` for every nearby cut scanned the whole outline of `r`, a field or wood mass of tens of thousands of
+    // vertices on a large map; the band index visits only the edges at the height of `p`, with the same parity test.
+    let outer = BandRing::new(&r.outer);
+    let holes: Vec<_> = r.holes.iter().map(|h| BandRing::new(h)).collect();
     near.into_iter()
         .filter(|c| {
-            if c.outer.first().is_some_and(|&p| inside(r, p)) {
+            if c.outer.first().is_some_and(|&p| outer.contains(p) && !holes.iter().any(|h| h.contains(p))) {
                 return true;
             }
             let bb = bbox(&c.outer);
@@ -332,6 +336,50 @@ pub fn cuts_touching(r: &Region, cuts: &[Region], index: &BoxIndex) -> Vec<Regio
         .cloned()
         .collect()
 }
+/// The edges of one ring by horizontal band, for repeated `geom::contains` tests: the even-odd rule only counts the edges
+/// that span the query height, and they are all in the band of that height. Each edge is tested with the very formula of
+/// `contains` (same operands, same order), so the answer is the same.
+struct BandRing {
+    base: i64,
+    bands: Vec<Vec<(Point, Point)>>,
+    /// Edges with a non-finite height, tested for every query as `contains` does.
+    always: Vec<(Point, Point)>,
+}
+impl BandRing {
+    const BAND: f64 = 32.0;
+    fn new(ring: &[Point]) -> Self {
+        let mut edges = vec![];
+        if !ring.is_empty() {
+            let mut j = ring.len() - 1;
+            for i in 0..ring.len() {
+                edges.push((ring[i], ring[j]));
+                j = i;
+            }
+        }
+        let band = |y: f64| (y / Self::BAND).floor() as i64;
+        let (finite, always): (Vec<_>, Vec<_>) = edges.into_iter().partition(|(a, b)| a.y.is_finite() && b.y.is_finite());
+        let base = finite.iter().map(|(a, b)| band(a.y.min(b.y))).min().unwrap_or(0);
+        let top = finite.iter().map(|(a, b)| band(a.y.max(b.y))).max().unwrap_or(-1);
+        let mut bands = vec![vec![]; (top - base + 1).max(0) as usize];
+        for (a, b) in finite {
+            for k in band(a.y.min(b.y))..=band(a.y.max(b.y)) {
+                bands[(k - base) as usize].push((a, b));
+            }
+        }
+        Self { base, bands, always }
+    }
+    fn contains(&self, q: Point) -> bool {
+        let k = if q.y.is_finite() { (q.y / Self::BAND).floor() as i64 - self.base } else { -1 };
+        let band = if k >= 0 && (k as usize) < self.bands.len() { self.bands[k as usize].as_slice() } else { &[] };
+        let mut inside = false;
+        for &(a, b) in band.iter().chain(&self.always) {
+            if (a.y > q.y) != (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+}
 /// `index` is `cut_index(cuts)`, built once for many calls.
 pub fn clear_roads(a: &[Region], cuts: &[Region], index: &BoxIndex, failures: &mut f64) -> Vec<Region> {
     a.iter()
@@ -347,4 +395,31 @@ pub fn clear_roads(a: &[Region], cuts: &[Region], index: &BoxIndex, failures: &m
             }
         })
         .collect()
+}
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+    #[test]
+    fn band_ring_contains_matches_contains() {
+        // A wavy ring with long and short edges, and query points on vertices, edges, band lines and outside.
+        let ring: Vec<Point> = (0..900)
+            .map(|k| {
+                let a = k as f64 * std::f64::consts::TAU / 900.0;
+                let r = 3000.0 + 700.0 * (7.0 * a).sin() + 64.0 * (53.0 * a).cos();
+                p(5000.0 + r * a.cos(), 4000.0 + r * a.sin())
+            })
+            .chain([p(5000.0, 4000.0), p(5000.0, 4000.0 + 32.0 * 40.0)])
+            .collect();
+        let band = BandRing::new(&ring);
+        let mut queries: Vec<Point> = ring.clone();
+        for y in (-200..9000).step_by(16) {
+            for x in (-200..10_400).step_by(37) {
+                queries.push(p(x as f64 + 0.25, y as f64));
+            }
+        }
+        queries.push(p(f64::NAN, 10.0));
+        for q in queries {
+            assert_eq!(band.contains(q), contains(&ring, q), "{q:?}");
+        }
+    }
 }

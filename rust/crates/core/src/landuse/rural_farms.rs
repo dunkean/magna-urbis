@@ -39,7 +39,6 @@ struct Builder<'a> {
     input: &'a Input,
     soil: &'a Soil<'a>,
     pays: Noise,
-    roads: &'a [Road],
     slope: &'a [f32],
     reserve: &'a [u8],
     u_dist: &'a [f32],
@@ -50,6 +49,112 @@ struct Builder<'a> {
     buckets: HashMap<i32, Vec<usize>>,
     bw: i32,
     access: FarmAccess,
+    road_grid: RoadGrid,
+    /// The settlements `culture_at` weighs (farmstead places excluded): centre, ring scale, culture.
+    cultures: Vec<(Point, f64, String)>,
+}
+/// The road segments of `nearest_road` in a uniform grid (CSR): the nearest segment without scanning every street of
+/// the map. Segments keep their scan order (road by road, then along each path) as ids, so ties go to the first one,
+/// as in the plain scan. Segments with a non-finite coordinate never measured a finite distance there and are left out.
+struct RoadGrid {
+    cell: f64,
+    x0: i64,
+    y0: i64,
+    w: i64,
+    h: i64,
+    starts: Vec<u32>,
+    items: Vec<u32>,
+    segments: Vec<(Point, Point, f64)>,
+}
+impl RoadGrid {
+    const CELL: f64 = 250.0;
+    fn new(roads: &[Road]) -> Self {
+        let cell = Self::CELL;
+        let mut segments = vec![];
+        for rd in roads {
+            for ab in rd.path.windows(2) {
+                segments.push((ab[0], ab[1], rd.width));
+            }
+        }
+        let finite = |(a, b, _): &(Point, Point, f64)| a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite();
+        let span = |&(a, b, _): &(Point, Point, f64)| {
+            let at = |v: f64| (v / cell).floor() as i64;
+            (at(a.x.min(b.x)), at(a.y.min(b.y)), at(a.x.max(b.x)), at(a.y.max(b.y)))
+        };
+        let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+        for sg in segments.iter().filter(|s| finite(s)) {
+            let (a, b, c, d) = span(sg);
+            (x0, y0, x1, y1) = (x0.min(a), y0.min(b), x1.max(c), y1.max(d));
+        }
+        if x0 > x1 {
+            return Self { cell, x0: 0, y0: 0, w: 0, h: 0, starts: vec![0], items: vec![], segments };
+        }
+        let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+        let mut counts = vec![0u32; (w * h) as usize + 1];
+        let cells = |sg: &(Point, Point, f64)| {
+            let (a, b, c, d) = span(sg);
+            (b..=d).flat_map(move |y| (a..=c).map(move |x| ((y - y0) * w + (x - x0)) as usize))
+        };
+        for sg in segments.iter().filter(|s| finite(s)) {
+            for k in cells(sg) {
+                counts[k + 1] += 1;
+            }
+        }
+        for k in 1..counts.len() {
+            counts[k] += counts[k - 1];
+        }
+        let mut fill = counts.clone();
+        let mut items = vec![0u32; *counts.last().unwrap() as usize];
+        for (id, sg) in segments.iter().enumerate().filter(|(_, s)| finite(s)) {
+            for k in cells(sg) {
+                items[fill[k] as usize] = id as u32;
+                fill[k] += 1;
+            }
+        }
+        Self { cell, x0, y0, w, h, starts: counts, items, segments }
+    }
+    /// Same answer as scanning every segment in order and keeping the first strictly nearer one.
+    fn nearest(&self, p: Point) -> Nearest {
+        let mut nr = Nearest { d: f64::INFINITY, bp: p, t: super::geom::p(1.0, 0.0), w: 3.0 };
+        if self.w == 0 || !p.x.is_finite() || !p.y.is_finite() {
+            return nr;
+        }
+        let (cx, cy) = ((p.x / self.cell).floor() as i64 - self.x0, (p.y / self.cell).floor() as i64 - self.y0);
+        let mut best = u32::MAX;
+        let measure = |id: u32| {
+            let (a, b, _) = self.segments[id as usize];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let l2 = dx * dx + dy * dy;
+            let l2 = if l2 == 0.0 { 1.0 } else { l2 };
+            let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0);
+            let q = lerp(a, b, t);
+            (dist(q, p), q, l2, dx, dy)
+        };
+        // Rings of cells around p: after ring r, any segment not yet seen is at least r cells away.
+        let first = 0.max(-cx).max(cx - (self.w - 1)).max(-cy).max(cy - (self.h - 1));
+        let last = (cx.max(self.w - 1 - cx)).max(cy.max(self.h - 1 - cy)).max(first);
+        for r in first..=last {
+            for y in (cy - r).max(0)..=(cy + r).min(self.h - 1) {
+                let edge = y == cy - r || y == cy + r;
+                let xs: Vec<i64> = if edge { ((cx - r).max(0)..=(cx + r).min(self.w - 1)).collect() } else { [cx - r, cx + r].into_iter().filter(|&x| x >= 0 && x < self.w).collect() };
+                for x in xs {
+                    let k = (y * self.w + x) as usize;
+                    for &id in &self.items[self.starts[k] as usize..self.starts[k + 1] as usize] {
+                        let (dd, q, l2, dx, dy) = measure(id);
+                        if dd < nr.d || (dd == nr.d && id < best) {
+                            best = id;
+                            nr = Nearest { d: dd, bp: q, t: super::geom::p(dx / l2.sqrt(), dy / l2.sqrt()), w: self.segments[id as usize].2 };
+                        }
+                    }
+                }
+            }
+            if nr.d < r as f64 * self.cell {
+                break;
+            }
+        }
+        nr
+    }
 }
 impl Builder<'_> {
     fn cell_at(&self, p: Point) -> usize {
@@ -58,15 +163,11 @@ impl Builder<'_> {
     fn culture_at(&self, p: Point) -> String {
         let mut best = s(&self.input.options["culture"]);
         let mut bd = f64::INFINITY;
-        for st in arr(&self.input.geometry["settlements"]) {
-            if s(&st["detail"]) == "farmstead" {
-                continue;
-            }
-            let c: Point = serde_json::from_value(st["center"].clone()).unwrap_or_default();
-            let d = dist(p, c) / ring_scale(num(&st["population"]));
+        for (c, scale, culture) in &self.cultures {
+            let d = dist(p, *c) / scale;
             if d < bd {
                 bd = d;
-                best = s(&st["culture"]);
+                best = culture.as_str();
             }
         }
         best.into()
@@ -117,33 +218,7 @@ impl Builder<'_> {
         }
     }
     fn nearest_road(&self, p: Point) -> Nearest {
-        let mut nr = Nearest {
-            d: f64::INFINITY,
-            bp: p,
-            t: super::geom::p(1.0, 0.0),
-            w: 3.0,
-        };
-        for rd in self.roads {
-            for ab in rd.path.windows(2) {
-                let (a, b) = (ab[0], ab[1]);
-                let dx = b.x - a.x;
-                let dy = b.y - a.y;
-                let l2 = dx * dx + dy * dy;
-                let l2 = if l2 == 0.0 { 1.0 } else { l2 };
-                let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0);
-                let q = lerp(a, b, t);
-                let dd = dist(q, p);
-                if dd < nr.d {
-                    nr = Nearest {
-                        d: dd,
-                        bp: q,
-                        t: super::geom::p(dx / l2.sqrt(), dy / l2.sqrt()),
-                        w: rd.width,
-                    };
-                }
-            }
-        }
-        nr
+        self.road_grid.nearest(p)
     }
     fn lot_ok(&self, o: Point, v: Point, w: f64, d: f64, gap: f64) -> bool {
         let input = self.input;
@@ -260,7 +335,8 @@ impl Builder<'_> {
         let key = format!("{},{}", (c.x + 0.5).floor(), (c.y + 0.5).floor());
         keep_outbuildings(&mut g, &input.seed, &key, plan(input)["outbuildings"].as_f64().unwrap_or(0.5));
         self.lots.push((c, 0.5 * pl.lf.w.hypot(pl.lf.d)));
-        farm_massing(&mut g, culture, &pl.lf.type_, pl.lf.size, &format!("{}:farm:{key}", input.seed));
+        // Raised for all the farms at once at the end (`raise_farms`): it reads nothing the placement changes.
+        g[MASSING] = serde_json::json!([culture, pl.lf.type_, pl.lf.size, format!("{}:farm:{key}", input.seed)]);
         let gate: Point = serde_json::from_value(g["gate"].clone()).unwrap_or_default();
         g["pos"] = serde_json::to_value(c).unwrap();
         g["buildings"] = Value::Array(arr(&g["parts"]).iter().map(|p| p["poly"].clone()).collect());
@@ -309,6 +385,17 @@ pub(super) fn keep_outbuildings(g: &mut Value, seed: &str, key: &str, share: f64
     };
 }
 
+/// Key of the massing a placed farm still waits for: culture, farm type, size and seed.
+const MASSING: &str = "pendingMassing";
+/// `farm_massing` of every placed farm, in parallel: each farm is raised from its own parts and seed.
+fn raise_farms(farms: &mut [Value]) {
+    par::for_each(farms, |_, g| {
+        let Some(m) = g.as_object_mut().and_then(|g| g.remove(MASSING)) else {
+            return;
+        };
+        farm_massing(g, s(&m[0]), s(&m[1]), m[2].as_u64().unwrap_or(0) as usize, s(&m[3]));
+    });
+}
 /// Gives every building of a placed farm its `massing`: the display contract of the town
 /// buildings (`volumes[]`, composed roofs, culture materials), raised by the code of the
 /// settlement farmsteads (urban/activities.rs `countryside_farm_massing`) for the farm's
@@ -354,7 +441,6 @@ fn new_builder<'a>(
         input,
         soil,
         pays: Noise::new(rr.fork("pays")),
-        roads,
         slope,
         reserve,
         u_dist,
@@ -365,6 +451,12 @@ fn new_builder<'a>(
         buckets: HashMap::default(),
         bw: (s_map / 200.0).ceil() as i32 + 1,
         access: FarmAccess::new(input.w, input.h, input.cell, roads.iter().map(|r| (r.path.as_slice(), r.width))),
+        road_grid: RoadGrid::new(roads),
+        cultures: arr(&input.geometry["settlements"])
+            .iter()
+            .filter(|st| s(&st["detail"]) != "farmstead")
+            .map(|st| (serde_json::from_value(st["center"].clone()).unwrap_or_default(), ring_scale(num(&st["population"])), s(&st["culture"]).to_string()))
+            .collect(),
     };
     let mut add = |a: Point, b: Point, pad: f64| {
         let id = build.segments.len();
@@ -454,6 +546,7 @@ pub(crate) fn add_for_demand<'a>(
         }
         built.push(build.farms.len() > before);
     }
+    raise_farms(&mut build.farms);
     (build.farms, built)
 }
 #[allow(clippy::too_many_arguments)]
@@ -844,5 +937,50 @@ pub(crate) fn generate<'a>(
             }
         }
     }
+    raise_farms(&mut build.farms);
     (build.farms, mask)
+}
+#[cfg(test)]
+mod road_grid_tests {
+    use super::*;
+    #[test]
+    fn road_grid_matches_the_plain_scan() {
+        let mut rng = Rng::new("road-grid");
+        let mut roads = vec![];
+        for k in 0..60 {
+            let mut path = vec![p(rng.float() * 20_000.0, rng.float() * 20_000.0)];
+            for _ in 0..(2 + k % 9) {
+                let last = *path.last().unwrap();
+                let step = if k % 5 == 0 { 2500.0 } else { 120.0 };
+                path.push(p(last.x + (rng.float() - 0.5) * step, last.y + (rng.float() - 0.5) * step));
+            }
+            if k == 7 {
+                path.push(*path.last().unwrap());
+            }
+            roads.push(Road { path, width: 2.0 + k as f64, kind: String::new() });
+        }
+        // A duplicated segment: ties go to the first one.
+        roads.push(roads[3].clone());
+        let grid = RoadGrid::new(&roads);
+        for i in 0..3000 {
+            let q = if i % 50 == 0 { p(-9000.0 + i as f64, 40_000.0) } else { p(rng.float() * 24_000.0 - 2000.0, rng.float() * 24_000.0 - 2000.0) };
+            let mut nr = Nearest { d: f64::INFINITY, bp: q, t: p(1.0, 0.0), w: 3.0 };
+            for rd in &roads {
+                for ab in rd.path.windows(2) {
+                    let (a, b) = (ab[0], ab[1]);
+                    let (dx, dy) = (b.x - a.x, b.y - a.y);
+                    let l2 = dx * dx + dy * dy;
+                    let l2 = if l2 == 0.0 { 1.0 } else { l2 };
+                    let t = (((q.x - a.x) * dx + (q.y - a.y) * dy) / l2).clamp(0.0, 1.0);
+                    let c = lerp(a, b, t);
+                    if dist(c, q) < nr.d {
+                        nr = Nearest { d: dist(c, q), bp: c, t: p(dx / l2.sqrt(), dy / l2.sqrt()), w: rd.width };
+                    }
+                }
+            }
+            let g = grid.nearest(q);
+            assert_eq!((g.d, g.bp.x, g.bp.y, g.t.x, g.t.y, g.w), (nr.d, nr.bp.x, nr.bp.y, nr.t.x, nr.t.y, nr.w), "{q:?}");
+        }
+        assert!(RoadGrid::new(&[]).nearest(p(1.0, 1.0)).d.is_infinite());
+    }
 }

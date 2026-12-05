@@ -647,3 +647,35 @@ fn numeric_planes_and_bad_river_widths_return_errors() {
         serde_json::json!([{ "main":false,"urban":{"blocks":[[{"x":null,"y":0}]]} }]);
     assert!(!urban_landscape_ground(&i, false).is_empty());
 }
+#[test]
+fn tile_water_halving_matches_tile_by_tile_cuts() {
+    // A wavy sea 12.4 x 6.7 km with an island: thousands of vertices over 13 x 8 tiles.
+    let n = 2000;
+    let mut outer: Vec<_> = (0..=n).map(|k| {
+        let x = 300.0 + 12_400.0 * k as f64 / n as f64;
+        p(x, 2_000.0 + 400.0 * (x / 170.0).sin())
+    }).collect();
+    outer.extend([p(12_700.0, 8_700.0), p(300.0, 8_700.0)]);
+    let island: Vec<_> = (0..40).map(|k| {
+        let a = k as f64 * std::f64::consts::TAU / 40.0;
+        p(6_100.0 + 900.0 * a.cos(), 5_300.0 + 700.0 * a.sin())
+    }).collect();
+    let sea = Region { outer, holes: vec![island] };
+    let focus = geom::bbox(&[p(0.0, 0.0), p(20_000.0, 20_000.0)]);
+    let tiled = ground::tile_water(&[sea.clone()], focus);
+    // Reference: the sea cut by each 1 km tile square, one after the other.
+    let mut expected = vec![];
+    for j in 1..9 {
+        for i in 0..13 {
+            let (x, y) = (i as f64 * 1000.0, j as f64 * 1000.0);
+            expected.extend(boolean::safe(&[sea.clone()], &[piece(vec![p(x, y), p(x + 1000.0, y), p(x + 1000.0, y + 1000.0), p(x, y + 1000.0)])], boolean::Op::Intersection));
+        }
+    }
+    assert_eq!(tiled.len(), expected.len());
+    let total = |v: &[Region]| v.iter().map(region_area).sum::<f64>();
+    assert!((total(&tiled) - total(&expected)).abs() < 1.0, "{} vs {}", total(&tiled), total(&expected));
+    assert!((total(&tiled) - region_area(&sea)).abs() < 1.0);
+    for (a, b) in tiled.iter().zip(&expected) {
+        assert!((region_area(a) - region_area(b)).abs() < 0.01);
+    }
+}

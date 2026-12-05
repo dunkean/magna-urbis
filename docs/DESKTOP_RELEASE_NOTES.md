@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- Land use on large maps is about seven times faster: a 200 km countryside of 450,000 people now takes under a minute instead of almost six. The sea and long rivers are cut into tiles by halves, and farms find their nearest road and town through indexes.
 - After turning the camera in a close, low orbit, Satellite, Painted Satellite, Painted Map and Parchment replace the flat crowns under the upright trees once those trees stand, without waiting for the next pan.
 - Satellite and Painted Satellite draw orchard trees again in the top view, on the same rows as their upright trees. Orchards end on their parcel limits, and neighbouring forest crowns overhang them instead of being cut at the orchard.
 - Parchment keeps its engraved woods at Light quality. At Light, the 3D trees switch stays visible, greyed, and explains that Full quality draws the modelled trees.

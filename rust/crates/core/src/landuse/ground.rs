@@ -433,27 +433,77 @@ pub(crate) fn tile_water(water: &[Region], focus: Box2) -> Vec<Region> {
         }
         let (x0, x1) = (b.x0.max(focus.x0), b.x1.min(focus.x1));
         let (y0, y1) = (b.y0.max(focus.y0), b.y1.min(focus.y1));
-        let mut pieces = vec![];
-        let mut ty = (y0 / WATER_TILE).floor() * WATER_TILE;
-        while ty < y1 {
-            let mut tx = (x0 / WATER_TILE).floor() * WATER_TILE;
-            while tx < x1 {
-                let square = piece(vec![
-                    p(tx, ty),
-                    p(tx + WATER_TILE, ty),
-                    p(tx + WATER_TILE, ty + WATER_TILE),
-                    p(tx, ty + WATER_TILE),
-                ]);
-                pieces.extend(bo::safe(&[(*r).clone()], &[square], Op::Intersection));
-                tx += WATER_TILE;
-            }
-            ty += WATER_TILE;
+        let cells = Cells {
+            i0: (x0 / WATER_TILE).floor() as i64,
+            i1: (x1 / WATER_TILE).ceil() as i64,
+            j0: (y0 / WATER_TILE).floor() as i64,
+            j1: (y1 / WATER_TILE).ceil() as i64,
+        };
+        if cells.i1 <= cells.i0 || cells.j1 <= cells.j0 {
+            return vec![];
         }
-        pieces
+        let region = [(*r).clone()];
+        let mut pieces = if cells.i1 - cells.i0 == 1 && cells.j1 - cells.j0 == 1 {
+            let clipped = bo::safe(&region, &[cells.square()], Op::Intersection);
+            clipped.into_iter().map(|r| (cells.j0, cells.i0, r)).collect()
+        } else {
+            split_cells(&region, cells)
+        };
+        // Row by row, then column by column, as the tiles were once cut one after the other.
+        pieces.sort_by_key(|&(j, i, _)| (j, i));
+        pieces.into_iter().map(|(_, _, r)| r).collect()
     })
     .into_iter()
     .flatten()
     .filter(|r| r.outer.len() >= 3)
+    .collect()
+}
+/// A block of water tiles, as tile indices: columns `i0..i1`, rows `j0..j1`.
+#[derive(Clone, Copy)]
+struct Cells {
+    i0: i64,
+    i1: i64,
+    j0: i64,
+    j1: i64,
+}
+impl Cells {
+    fn square(self) -> Region {
+        let (x0, x1) = (self.i0 as f64 * WATER_TILE, self.i1 as f64 * WATER_TILE);
+        let (y0, y1) = (self.j0 as f64 * WATER_TILE, self.j1 as f64 * WATER_TILE);
+        piece(vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1)])
+    }
+}
+/// `parts` cut into one piece set per tile of `cells`, tagged (row, column). The block is halved along tile lines and
+/// each half cut out of the parts of its parent: a sea or a long river is clipped about log2(tiles) times over its whole
+/// outline instead of once per tile (a 200 km coast spans thousands of tiles; cut tile by tile, it took minutes).
+/// The leaves are the very intersections of the region with each tile square.
+fn split_cells(parts: &[Region], cells: Cells) -> Vec<(i64, i64, Region)> {
+    if parts.is_empty() {
+        return vec![];
+    }
+    if cells.i1 - cells.i0 == 1 && cells.j1 - cells.j0 == 1 {
+        return parts.iter().cloned().map(|r| (cells.j0, cells.i0, r)).collect();
+    }
+    let halves = if cells.i1 - cells.i0 >= cells.j1 - cells.j0 {
+        let m = (cells.i0 + cells.i1) / 2;
+        [Cells { i1: m, ..cells }, Cells { i0: m, ..cells }]
+    } else {
+        let m = (cells.j0 + cells.j1) / 2;
+        [Cells { j1: m, ..cells }, Cells { j0: m, ..cells }]
+    };
+    par::map(&halves, |&half| match bo::checked(parts, &[half.square()], Op::Intersection, true, false) {
+        Ok(clipped) => {
+            let clipped: Vec<Region> = clipped.into_iter().filter(|r| r.outer.len() >= 3).collect();
+            split_cells(&clipped, half)
+        }
+        // A failed overlay of a whole half would drop all its water: cut that half tile by tile, as before.
+        Err(()) => (half.j0..half.j1)
+            .flat_map(|j| (half.i0..half.i1).map(move |i| Cells { i0: i, i1: i + 1, j0: j, j1: j + 1 }))
+            .flat_map(|tile| bo::safe(parts, &[tile.square()], Op::Intersection).into_iter().map(move |r| (tile.j0, tile.i0, r)))
+            .collect(),
+    })
+    .into_iter()
+    .flatten()
     .collect()
 }
 
