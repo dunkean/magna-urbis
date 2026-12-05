@@ -121,7 +121,7 @@ export interface DrapeTiles {
    * tile, else the nearest baked tile holding the square (tilePyramid.ts findTile; never a hole once tier 0 is
    * baked), `out` being the part of it under the square. False when nothing is baked. Marks what it returns as shown
    * and asks for the wanted tile when it is missing or stale, `priority` lowest first. */
-  resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean;
+  resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner?: boolean): boolean;
   pageCount(): number;
   page(index: number): WebGLTexture;
 }

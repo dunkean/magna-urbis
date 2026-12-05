@@ -155,20 +155,26 @@ describe('painted map on the GPU', () => {
     ]) {
       const root = paintedWoodsRoot(cx, cy, 303, 20);
       expect(paintedWoodsCell(root.x, root.y, 20)).toEqual([cx, cy]);
-      expect(root.radius).toBeGreaterThanOrEqual(paintedWoodsGap(20) * 0.46 - 1e-9);
+      expect(root.radius).toBeGreaterThanOrEqual(paintedWoodsGap(20) * 0.34 - 1e-9);
     }
     const range = paintedWoodsCells(0, 0, 96, 96, 20);
     expect(range.x1 - range.x0).toBeGreaterThan(6);
     expect(PAINTED_WOODS.jitter).toBeGreaterThan(0.9);
     // A sparse cover keeps fewer roots: the biome's openness is the stand cover's, never applied a second time.
     let dense = 0,
-      sparse = 0;
+      sparse = 0,
+      smallest = Infinity,
+      largest = 0;
     for (let i = 0; i < 400; i++) {
       const root = paintedWoodsRoot(i % 20, Math.floor(i / 20), 9, 20);
       dense += +paintedWoodsKeep(root.h, 0.8, root.x, root.y, 9);
       sparse += +paintedWoodsKeep(root.h, 0.2, root.x, root.y, 9);
+      smallest = Math.min(smallest, root.radius);
+      largest = Math.max(largest, root.radius);
     }
     expect(sparse).toBeLessThan(0.7 * dense);
+    expect(largest / smallest).toBeGreaterThan(2.3);
+    expect(glsl).toContain('rmix(0.34, 0.84, f16)');
   });
 
   it('keeps the dry-season savanna grass ochre, not pink', () => {

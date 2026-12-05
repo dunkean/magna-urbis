@@ -68,7 +68,7 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   vec2 centre = (vec2(cell) + 0.15 + 0.7 * vec2(paperByte(placement, 0u), paperByte(placement, 8u))) * PAPER_SPACING * scale;
   if (max(abs(world.x - centre.x), abs(world.y - centre.y)) > reach) return paperNoMark();
   float size = paperByte(placement, 16u);
-  float crownRadius = size > 0.94 ? 7.8 : 4.7 + 3.5 * size * size;
+  float crownRadius = size < 0.22 ? rmix(3.2, 5.6, size / 0.22) : rmix(5.6, 7.8, (size - 0.22) / 0.78);
   float radius = crownRadius * scale;
   Occupation o = occAt(centre);
   // Enlarged overview symbols represent a stand. The wood distance saturates at just under eight raster cells.

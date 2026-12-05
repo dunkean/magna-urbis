@@ -351,6 +351,7 @@ export interface LiveGroundOptions {
   paper(): string;
   /** The relief of the map, for the frames of a tilted camera; undefined: such a frame drapes the ground flat. */
   terrain(): TerrainHeights | undefined;
+  surveyContours?(): import('./contourInk').ContourInkSource | undefined;
   /** The Underdark of the map (render/world/cave.ts): a tilted frame shows its ground in the cave's darkness. */
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */

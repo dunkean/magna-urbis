@@ -70,6 +70,24 @@ describe('tile pyramid of the map drape', () => {
     expect(out).toMatchObject({ layer: 0, u0: 2 / 16, v0: 9 / 16, span: 1 / 16 });
   });
 
+  it('retains the shown ink through a moving one-tier retreat even when its parent is already baked', () => {
+    const pyramid = new TilePyramid(1), out = tile();
+    pyramid.reset(8);
+    const parent = pyramid.spare(2, 1, 1);
+    pyramid.baked(2, 1, 1, parent);
+    const child = pyramid.spare(3, 2, 2);
+    pyramid.baked(3, 2, 2, child);
+    pyramid.begin();
+    expect(pyramid.resolve(3, 2, 2, 3, 1, out)).toBe(true);
+    expect(out.layer).toBe(child);
+    pyramid.begin();
+    expect(pyramid.resolve(3, 2, 2, 2, 1, out, true)).toBe(true);
+    expect(out.layer).toBe(child);
+    pyramid.begin();
+    expect(pyramid.resolve(3, 2, 2, 2, 1, out)).toBe(true);
+    expect(out.layer).toBe(parent);
+  });
+
   it('keeps a tile whose region changed as the stand-in of a square that had not shown it', () => {
     const pyramid = new TilePyramid(1);
     pyramid.reset(8);

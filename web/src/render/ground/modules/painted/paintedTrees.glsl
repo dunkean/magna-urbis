@@ -168,7 +168,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     int cls = hedge ? 0 : occAt(root).cls;
     vec3 env = hedge ? vec3(0.0, uClimateSeason.y, 0.0) : forestEnvironment(root);
     float f16 = float((h >> 16) & 255u) / 255.0;
-    float radius = hedge ? rmix(1.02, 1.55, f16) : gap * 0.6 * rmix(0.46, 0.72, f16);
+    float radius = hedge ? rmix(1.02, 1.55, f16) : gap * 0.6 * rmix(0.34, 0.84, f16);
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8) continue;
     Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + uPaintedStamps_brushSalt));

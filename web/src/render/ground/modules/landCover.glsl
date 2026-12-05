@@ -15,12 +15,8 @@ void finishLightLand(LandSite site, inout Material m) {
 // mean / resolved blend and the zone finish. Returns the resolved crown cover that may overhang water.
 float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, inout Material material) {
   float fp = max(bakeFootprint(), 0.02);
-  // Under the modelled trees (the crown-free tile, GroundBakeContext.modelledTrees) only the flat crowns leave: the resolved
-  // crowns and the stand mosaic (reveal 0). The ground keeps the stand mean the crowned tile shows from afar, with its snow,
-  // self-occlusion, zone grade, landform normal, mean canopy height (the raking shadow of the stand's edge, which the meshes
-  // do not cast) and the orchards' wash, so the handover changes no pigment or light around and between the meshes. The
-  // bare mean colour dropped all of these: whole stands changed tone and lost their snow as the 3D trees took over. The
-  // canopy byte keeps the stand cover: the Painted satellite wash (materialLight.ts paperMaterial) inks woods by it.
+  // Both representations use the same local stand and forest floor. The crown-free tiles still read the crown search
+  // for litter and snow at the roots; only the pigment, relief and water mask of the crowns themselves are removed.
   bool modelled = fp < uModelledTreeFootprint;
   if (s.height < -1.5) {
     material.albedo = s.albedo;
@@ -40,7 +36,7 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   float patchDetail = sm(0.2, 0.7, radius / fp);
   float krumm = krummholz(st);
   float snowyMosaic = snow * (1.0 - sm(8.0, 20.0, fp)) * (1.0 - krumm);
-  float reveal = modelled ? 0.0 : max(tileReveal, snowyMosaic) * mix(0.06, 1.0, max(max(crownVis * crownVis, patchDetail * (1.0 - krumm)), snowyMosaic));
+  float reveal = max(tileReveal, snowyMosaic) * mix(0.06, 1.0, max(max(crownVis * crownVis, patchDetail * (1.0 - krumm)), snowyMosaic));
   float leaf = foliage(Stand(0.0, 0.0, s.localNeedle, 0.0, st.climate));
   bool physicalCanopy = lookPhysicalCanopy();
   vec3 albedo = s.albedo;
@@ -52,12 +48,11 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   vec3 normal = standNormal;
   float crownHeight = st.height * (1.0 - g.water) * (1.0 - g.beach) * canopy;
   float resolvedCrown = 0.0;
-  // The crown-free tile skips the crown passes (physical.ts noCrowns): nothing to resolve.
-  if (crownVis > 0.0 && !modelled) {
+  if (crownVis > 0.0) {
     // The resolved crown of this pixel, shaded by the land-crown-shade pass.
     vec3 litter = forestFloor(occupiedOpen, st, snow);
     CrownShade cs = crownShadeAt();
-    float shown = cs.shown;
+    float shown = modelled ? 0.0 : cs.shown;
     if (cs.has) {
       resolvedCrown = shown * crownVis * reveal;
       vec3 crownNormal = normalize(vec3(-g.groundGradient - cs.slope, 1.0));
@@ -65,7 +60,7 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
       // snow, a white disc round each winter tree in a stand whose floor holds less (fb5 T1).
       albedo = mix(albedo, mix(lfloor(mix(occupiedOpen, litter, cs.nearFade * max(leaf, cs.crownLeaf)), g.flr), toLinear(cs.color), shown), crownVis);
       normal = mix(standNormal, mix(originalNormal, crownNormal, shown), crownVis);
-      crownHeight = mix(crownHeight, cs.top, crownVis);
+      crownHeight = mix(crownHeight, cs.top * (modelled ? 0.0 : 1.0), crownVis);
     } else {
       albedo = mix(albedo, lfloor(mix(occupiedOpen, litter, cs.nearFade * leaf), g.flr), crownVis);
       normal = mix(standNormal, originalNormal, crownVis);

@@ -383,14 +383,18 @@ export class TilePyramid {
   private readonly painted = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty;
   private readonly current = (tile: Tile): boolean => this.painted(tile) && (this.coverageDeferred || tile.coverage === tile.wantedCoverage);
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
+  private readonly retained = (tile: Tile): boolean => this.painted(tile) && this.recentlyShown(tile) && tile.coverage === tile.wantedCoverage;
   private readonly drawable = (tile: Tile): boolean => (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
 
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
   read(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): boolean {
     return !!this.pick(squareTier, sx, sy, tier, out);
   }
-  private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): Tile | undefined {
-    const tile = selectTile(this.tiles, squareTier, sx, sy, tier, out, this.painted, this.recentlyShown, this.drawable);
+  private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile, retainFiner = false): Tile | undefined {
+    // Keep at most one finer tier visible through a moving camera's retreat. The requested tier still warms underneath,
+    // and a completed draw cannot jump to a different road texture just because it backed across a tier boundary.
+    const finer = retainFiner && tier < squareTier ? findTile(this.tiles, squareTier, sx, sy, tier + 1, out, this.retained, tier + 1, tier + 1) : undefined;
+    const tile = finer ?? selectTile(this.tiles, squareTier, sx, sy, tier, out, this.painted, this.recentlyShown, this.drawable);
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;
@@ -398,8 +402,8 @@ export class TilePyramid {
     return tile;
   }
   /** DrapeTiles.resolve, for a table of one page. */
-  resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
-    const tile = this.pick(squareTier, sx, sy, tier, out);
+  resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner = false): boolean {
+    const tile = this.pick(squareTier, sx, sy, tier, out, retainFiner);
     const shift = squareTier - tier,
       ix = sx >> shift,
       iy = sy >> shift;

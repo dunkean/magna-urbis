@@ -67,6 +67,10 @@ export class ContourInk implements Contours {
     this.liveInks.get(gl)?.dispose();
     this.liveInks.delete(gl);
   }
+  surveySource(): ContourInkSource | undefined {
+    const source = this.liveSource();
+    return source?.survey ? source : undefined;
+  }
   private liveSource(): ContourInkSource | undefined {
     const { native, townContent, settings, resolved, exportLayers, world } = this.map;
     const data = native?.field?.data ?? native?.height;

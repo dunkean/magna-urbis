@@ -202,7 +202,7 @@ export class MapDrape {
         return pyramid.revision;
       },
       begin: () => pyramid.begin(),
-      resolve: (squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile) => pyramid.resolve(squareTier, sx, sy, tier, priority, out) && this.atlas.location(out.layer, out),
+      resolve: (squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner?: boolean) => pyramid.resolve(squareTier, sx, sy, tier, priority, out, retainFiner) && this.atlas.location(out.layer, out),
       pageCount: () => this.atlas.pageCount,
       page: index => this.atlas.page(index),
     };

@@ -1,5 +1,6 @@
 import { MATERIAL_TILE_GUTTER } from '../live/contract';
 import { MATERIAL_LIGHT_GLSL } from '../live/materialLight';
+import { contourHeightGlsl, surveyContourGlsl } from '../live/contourInk';
 /**
  * GLSL of the terrain of the world view (contract.ts), linked by terrainMesh.ts.
  *
@@ -105,10 +106,13 @@ void main() {
   vWorld = vec3(uTarget.xy + place, height * uGrid.w);
 }`;
 
-export const TERRAIN_FS = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2DArray;
+export const terrainFragment = (linear: boolean) => `#version 300 es
+precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2D;
 uniform sampler2DArray uTiles;
 uniform sampler2DArray uDrape;
+uniform sampler2D uHeights;
+uniform vec3 uSurveyContour; // interval, thin and index widths
+uniform vec4 uSurveyInk;
 uniform bool uCanopyOverDrape;
 // Distance of the haze (m) and its strength.
 uniform vec2 uAir;
@@ -126,6 +130,8 @@ out vec4 outColor;
 uniform vec3 uEye;
 uniform vec3 uTarget;
 ${MATERIAL_LIGHT_GLSL}
+${contourHeightGlsl(linear)}
+${surveyContourGlsl}
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
 // walls, read along the wall and its height; a dim ambient; the lanterns as point lights above their town.
 vec3 caveGround(vec3 rgb, vec3 normal) {
@@ -147,14 +153,20 @@ void main() {
   // samples along that axis, spread by what the squeeze exceeds the other axis by. Unsqueezed, they are one sample.
   vec2 push = vec2(0.0);
   if (uSqueezeSide > 0) push = roadSqueeze(vWorld.xy, uGrid.w);
-  vec2 uv = vUv.xy + push * vPerMetre.x, drapeUv = vDrapeUv.xy + push * vPerMetre.y;
-  vec2 along = dFdy(uv);
-  float squeeze = length(along) / max(length(dFdx(uv)), 1e-9);
-  float excess = max(0.0, 1.0 - 1.0 / max(squeeze, 1e-9));
+  vec2 drapeUv = vDrapeUv.xy + push * vPerMetre.y;
   vec3 rgb = lightMaterial(vUv, vPerMetre.x, uEye + uTarget - vWorld);
-  // The map drape over the ground, with the same four samples: its tile is of the same tiling, so its coordinates
-  // are squeezed as the ground's. The level is explicit (the tiles have one) because the lookup is inside a branch.
-  vec2 drapeSpread = dFdy(drapeUv) * excess;
+  if (uSurveyContour.x > 0.0) {
+    float h = contourHeight(uHeights, vWorld.xy * (uGrid.x / uGrid.y));
+    float gradient = length(vec2(dFdx(h), dFdy(h)));
+    float alpha = uSurveyInk.a * surveyContour(h, gradient, uSurveyContour.x, uSurveyContour.yz);
+    rgb = mix(rgb, uSurveyInk.rgb, alpha);
+  }
+  // Filter the road and map ink over the actual projected texel footprint, including sideways in an orbit.
+  // At magnification one sample suffices. The tile has one level, so anisotropic minification needs explicit taps.
+  vec2 across = dFdx(drapeUv), along = dFdy(drapeUv);
+  vec2 major = dot(along, along) >= dot(across, across) ? along : across;
+  float excess = 1.0 - 1.0 / max(1.0, length(major) * float(textureSize(uDrape, 0).x));
+  vec2 drapeSpread = major * excess;
   if (vDrapeUv.z >= 0.0) {
     vec4 drape;
     if (excess == 0.0) drape = textureLod(uDrape, vec3(drapeUv, vDrapeUv.z), 0.0);
@@ -174,3 +186,5 @@ void main() {
   float haze = min(0.62, 1.0 - exp(-pow(vDistance / uAir.x, 2.0) * 0.11)) * uAir.y;
   outColor = vec4(mix(rgb, uHaze, haze), 1.0);
 }`;
+
+export const TERRAIN_FS = terrainFragment(true);

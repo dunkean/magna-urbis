@@ -36,7 +36,7 @@ const STAND = words('stand', 3);
 // No stand resolves a crown from this footprint on (crowns.ts), and none without crowns: land-cover then never reads the crown words.
 // The Diagnostic looks skip the occupation and forest stages altogether (land.rs skip_occupation).
 const noStands: GroundPass['skip'] = context => context.recipe.kind === 'physical' && (context.recipe.forest?.crowns === false || context.recipe.appearance?.kind === 'diagnostic');
-const noCrowns: GroundPass['skip'] = (context, metres) => context.modelledTrees === true || metres >= CROWN_FOOTPRINT_LIMIT || (context.recipe.kind === 'physical' && (context.recipe.forest?.crowns === false || context.recipe.appearance?.kind === 'diagnostic'));
+const noCrowns: GroundPass['skip'] = (context, metres) => metres >= CROWN_FOOTPRINT_LIMIT || noStands(context, metres);
 
 /** The variant hooks of the Physical graph: the crown outline and shading modules, the land finish, the water look. */
 export interface PhysicalVariant {

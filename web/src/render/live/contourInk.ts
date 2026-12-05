@@ -38,6 +38,55 @@ void main() {
   vUv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
   gl_Position = vec4(uMap.xy + vUv * uMap.zw, 0.0, 1.0);
 }`;
+/** The survey uses the same spline and nested elevations in plan and on the displaced terrain. */
+export const contourHeightGlsl = (linear: boolean) => `
+vec4 weights(float t) {
+  float t2 = t*t, t3 = t2*t, s = 1.0-t;
+  return vec4(s*s*s, 3.0*t3-6.0*t2+4.0, -3.0*t3+3.0*t2+3.0*t+1.0, t3)/6.0;
+}
+float contourHeight(sampler2D heights, vec2 uv) {
+  vec2 size = vec2(textureSize(heights, 0));
+  vec2 p = uv * size - 0.5;
+  vec4 x = weights(fract(p.x)), y = weights(fract(p.y));
+  ${
+    linear
+      ? `// Pair spline weights into four hardware bilinear samples of the same sixteen control points.
+  vec2 sx = vec2(x.x+x.y,x.z+x.w), sy = vec2(y.x+y.y,y.z+y.w);
+  vec2 lo = (floor(p)-0.5+vec2(x.y/sx.x,y.y/sy.x))/size;
+  vec2 hi = (floor(p)+1.5+vec2(x.w/sx.y,y.w/sy.y))/size;
+  return dot(sy,vec2(dot(sx,vec2(texture(heights,lo).r,texture(heights,vec2(hi.x,lo.y)).r)),
+                     dot(sx,vec2(texture(heights,vec2(lo.x,hi.y)).r,texture(heights,hi).r))));`
+      : `
+  ivec2 first = ivec2(floor(p))-1, last = ivec2(size)-1;
+  float h=0.0;
+  for(int j=0;j<4;j++) for(int i=0;i<4;i++) h+=x[i]*y[j]*texelFetch(heights,clamp(first+ivec2(i,j),ivec2(0),last),0).r;
+  return h;`
+  }
+}
+`;
+
+export const surveyContourGlsl = `
+// Pixels to the nearest level of an interval. A plateau at an exact contour height has no crossing. Zero and submerged
+// levels carry no ink.
+float contourReach(float h, float grad, float stepM) {
+  float level = max(1.0,floor(h/stepM+0.5))*stepM;
+  return abs(h-level)/max(grad,0.000001);
+}
+float contourCoverage(float distancePx, float widthPx) {
+  return clamp(0.5*(widthPx+1.0)-distancePx,0.0,min(widthPx,1.0));
+}
+float surveyLine(float h, float grad, float stepM, float widthPx) {
+  return contourCoverage(contourReach(h,grad,stepM),widthPx) * (1.0-smoothstep(0.4,0.75,grad/stepM));
+}
+// Each coarser step is a subset of the previous elevations. The step only changes once the dropped lines have faded.
+float surveyContour(float h, float grad, float interval, vec2 widths) {
+  float fine = grad <= 2.0*interval ? 1.0 : grad <= 10.0*interval ? 5.0 : grad <= 50.0*interval ? 25.0 : 125.0;
+  float stepM = fine*interval;
+  float low = (fine == 1.0 ? ${CONTOUR_THIN_OPACITY} : 1.0)*surveyLine(h,grad,stepM,fine == 1.0 ? widths.x : widths.y);
+  return max(low,surveyLine(h,grad,5.0*stepM,widths.y)) * smoothstep(0.000001,0.00001,grad);
+}
+`;
+
 const fragment = (linear: boolean) => `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -49,61 +98,33 @@ uniform vec3 uPaint; // feather radius and opacity of the two finer, nested inte
 uniform vec4 uInk;
 in vec2 vUv;
 out vec4 color;
-vec4 weights(float t) {
-  float t2 = t*t, t3 = t2*t, s = 1.0-t;
-  return vec4(s*s*s, 3.0*t3-6.0*t2+4.0, -3.0*t3+3.0*t2+3.0*t+1.0, t3)/6.0;
-}
-float elevation() {
-  vec2 size = vec2(textureSize(uHeight, 0));
-  vec2 p = vUv * size - 0.5;
-  vec4 x = weights(fract(p.x)), y = weights(fract(p.y));
-  ${
-    linear
-      ? `// Pair spline weights into four hardware bilinear samples of the same sixteen control points.
-  vec2 sx = vec2(x.x+x.y,x.z+x.w), sy = vec2(y.x+y.y,y.z+y.w);
-  vec2 lo = (floor(p)-0.5+vec2(x.y/sx.x,y.y/sy.x))/size;
-  vec2 hi = (floor(p)+1.5+vec2(x.w/sx.y,y.w/sy.y))/size;
-  return dot(sy,vec2(dot(sx,vec2(texture(uHeight,lo).r,texture(uHeight,vec2(hi.x,lo.y)).r)),
-                     dot(sx,vec2(texture(uHeight,vec2(lo.x,hi.y)).r,texture(uHeight,hi).r))));`
-      : `
-  ivec2 first = ivec2(floor(p))-1, last = ivec2(size)-1;
-  float h=0.0;
-  for(int j=0;j<4;j++) for(int i=0;i<4;i++) h+=x[i]*y[j]*texelFetch(uHeight,clamp(first+ivec2(i,j),ivec2(0),last),0).r;
-  return h;`
-  }
-}
-// Pixels to the nearest level of an interval. A plateau at an exact contour height has no crossing. Zero and submerged
-// levels carry no ink.
-float reach(float h, float grad, float stepM) {
-  float level = max(1.0,floor(h/stepM+0.5))*stepM;
-  return abs(h-level)/max(grad,0.000001);
-}
+${contourHeightGlsl(linear)}
+${surveyContourGlsl}
 float ink(float distancePx, float grad, float stepM, float widthPx) {
-  float coverage = clamp(0.5*(widthPx+1.0)-distancePx,0.0,min(widthPx,1.0));
+  float coverage = contourCoverage(distancePx,widthPx);
   if (uPaint.x > 0.0) {
     float edge = 0.5 + uPaint.x;
     coverage = min(widthPx,1.0)*(1.0-smoothstep(0.5*widthPx-edge,0.5*widthPx+edge,distancePx));
   }
   // Suppress unresolved repetitions before they alias.
-  float resolved = uSurvey ? 1.0-smoothstep(0.4,0.75,grad/stepM) : 1.0-smoothstep(0.28,0.55,grad/stepM);
+  float resolved = 1.0-smoothstep(0.28,0.55,grad/stepM);
   return coverage * resolved * smoothstep(0.000001,0.00001,grad);
 }
 void main() {
-  float h = elevation(), grad = length(vec2(dFdx(h),dFdy(h)));
-  // The main contours use a fine interval and the index five times it. At low magnification a survey sheet keeps
-  // drawing the same elevations at coarser index intervals (5, 25, 125 times the base): each index line belongs to the
-  // previous level, so no contour moves during the transition. Past each threshold the intervals below the fine one are
-  // unresolved (their ink is exactly zero from 0.75 levels per pixel), so only these two can mark the pixel.
-  float fine = !uSurvey || grad <= 2.0*uContourInterval ? 1.0 : grad <= 10.0*uContourInterval ? 5.0 : grad <= 50.0*uContourInterval ? 25.0 : 125.0;
-  bool thin = fine == 1.0;
-  float stepM = fine*uContourInterval, indexM = (5.0*fine)*uContourInterval;
-  float distancePx = reach(h,grad,stepM);
+  float h = contourHeight(uHeight,vUv), grad = length(vec2(dFdx(h),dFdy(h)));
+  if (uSurvey) {
+    float a = uInk.a*surveyContour(h,grad,uContourInterval,uWidths);
+    color = vec4(uInk.rgb*a,a);
+    return;
+  }
+  float stepM = uContourInterval, indexM = 5.0*stepM;
+  float distancePx = contourReach(h,grad,stepM);
   float firstM = stepM/5.0, secondM = stepM/25.0;
   // The deepest active interval also contains all the original elevations. Pixels too far from it cannot receive ink.
-  float nearest = uPaint.z > 0.0 ? reach(h,grad,secondM) : uPaint.y > 0.0 ? reach(h,grad,firstM) : distancePx;
+  float nearest = uPaint.z > 0.0 ? contourReach(h,grad,secondM) : uPaint.y > 0.0 ? contourReach(h,grad,firstM) : distancePx;
   if (nearest >= 0.5*(max(uWidths.x,uWidths.y)+1.0)+uPaint.x) discard;
-  float a = max((thin ? ${CONTOUR_THIN_OPACITY} : 1.0)*ink(distancePx,grad,stepM,thin ? uWidths.x : uWidths.y), ink(reach(h,grad,indexM),grad,indexM,uWidths.y));
-  if (uPaint.y > 0.0) a = max(a,uPaint.y*ink(reach(h,grad,firstM),grad,firstM,0.9*uWidths.x));
+  float a = max(${CONTOUR_THIN_OPACITY}*ink(distancePx,grad,stepM,uWidths.x), ink(contourReach(h,grad,indexM),grad,indexM,uWidths.y));
+  if (uPaint.y > 0.0) a = max(a,uPaint.y*ink(contourReach(h,grad,firstM),grad,firstM,0.9*uWidths.x));
   if (uPaint.z > 0.0) a = max(a,uPaint.z*ink(nearest,grad,secondM,0.8*uWidths.x));
   a *= uInk.a;
   color = vec4(uInk.rgb*a,a);
@@ -178,7 +199,7 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       stats.drawCalls = stats.triangles = 0;
       const field = heights.current,
         shown = drawing.shown;
-      if (!field || !shown || !locations || !program) return;
+      if (!field || !shown || !locations || !program || (shown.survey && frame.drapeTile)) return;
       const scale = frame.view.scale,
         [sx, sy, tx, ty] = frame.worldToPixel;
       const desired = scale < 0.125 ? 0 : scale < 0.5 ? 1 : 2;

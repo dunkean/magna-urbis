@@ -344,6 +344,7 @@ export class ComposedView {
         mapSize: () => map.world?.mapSize ?? 1,
         paper: () => map.groundPaper,
         terrain: () => this.relief(),
+        surveyContours: () => this.parts.contours.surveySource?.(),
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
         treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.coverage : undefined),

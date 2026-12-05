@@ -1,5 +1,8 @@
 ## Alpha 0.3.11
 
+- Satellite keeps the same close-up forest floor as trees stand up. Painted Map and Parchment restore flat crowns as their billboards fade and show a wider range of tree sizes.
+- Streets and their surface details stay steadier through fast overhead zoom-outs and low-orbit navigation.
+- Topographic contours use the terrain's projected scale in tilted views, so lines continue across terrain tile borders.
 - Painted Map and Parchment keep woodland visible when zoomed out over tropical islands and other large maps.
 - Stilt towns leave the water visible at every zoom. Standing boardwalks keep the same timber deck and cover the flat route.
 - Isolated buildings keep their own paint bounds and update when their full models arrive.

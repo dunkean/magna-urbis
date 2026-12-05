@@ -4,7 +4,7 @@
  * Built once per context by the draped ground (drapedGround.ts), which fills the instances and the uniforms.
  */
 import { LATTICE, MAX_PATCHES } from './patches';
-import { TERRAIN_FS, TERRAIN_VS } from './terrainShader';
+import { terrainFragment, TERRAIN_VS } from './terrainShader';
 import { noteMaterialLightLink, materialLightUniforms } from '../live/materialLight';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked } from './volumes';
 
@@ -13,7 +13,7 @@ export const SQUARE_FLOATS = 12;
 const INDICES = LATTICE * LATTICE * 6;
 export const SQUARE_TRIANGLES = LATTICE * LATTICE * 2;
 
-const UNIFORMS = ['uProjection', 'uAnchor', 'uTarget', 'uEye', 'uLevel', 'uGrid', 'uShore', 'uHeights', 'uTiles', 'uDrape', 'uCanopyOverDrape', 'uShape', 'uShapeIndex', 'uShapeSide', 'uSqueeze', 'uSqueezeSide', 'uAir', 'uHaze', 'uCave', 'uCaveLamps', 'uCaveLampCount'] as const;
+const UNIFORMS = ['uProjection', 'uAnchor', 'uTarget', 'uEye', 'uLevel', 'uGrid', 'uShore', 'uHeights', 'uTiles', 'uDrape', 'uSurveyContour', 'uSurveyInk', 'uCanopyOverDrape', 'uShape', 'uShapeIndex', 'uShapeSide', 'uSqueeze', 'uSqueezeSide', 'uAir', 'uHaze', 'uCave', 'uCaveLamps', 'uCaveLampCount'] as const;
 type UniformName = (typeof UNIFORMS)[number];
 
 export class TerrainMesh {
@@ -30,7 +30,7 @@ export class TerrainMesh {
   private readonly started: number;
 
   constructor(private readonly gl: WebGL2RenderingContext) {
-    this.fragment = TERRAIN_FS;
+    this.fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'));
     this.started = performance.now();
     this.program = startVolumeProgram(gl, TERRAIN_VS, this.fragment);
   }

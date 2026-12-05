@@ -1626,15 +1626,16 @@ export function createLiveGroundLayer(
         iy = sy >> shift;
       const covered = bareTile(tier, squareTier, sx, sy);
       const ahead = !covered && bareSoon(tier, squareTier, sx, sy);
-      const standing = (covered || ahead)
+      const standing = covered
         ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1))
         : undefined;
-      const crownFree = covered || !!standing;
+      const crownFree = covered;
       const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
       if (ahead) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
       const counterpart = crownFree ? tiles.get(tileKey(tier, ix, iy)) : bare.get(tileKey(tier, ix, iy));
       if (counterpart && pictureTile(counterpart) && (crownFree || ahead)) heldDrapeTiles.add(counterpart);
+      if (crownFree && (!counterpart || !exactTile(counterpart))) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 0);
 
       let tile = crowned;
       if (crownFree) {
@@ -1972,7 +1973,7 @@ export function createLiveGroundLayer(
       if (frame.camera.tilted) {
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
-        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy);
+        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.());
         for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;

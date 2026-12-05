@@ -375,13 +375,14 @@ void main() {
     }
     if (natural && paved && uStreetDetail == 1) {
       float walk = (vMeta & 524288u) == 0u && rank <= 2u && hw >= 4.5 ? clamp(0.32 * hw, 1.4, 3.0) : 0.0;
-      if (walk >= 1.5 * uMpp) {
+      if (walk > 0.0) {
         float kerb = abs(hw - t - walk);
         vec3 sidewalk = mix(color, vec3(0.68, 0.65, 0.58), 0.74);
-        float joints = 1.0 - smoothstep(0.02, 0.04 + uDevPx, abs(fract(vAlong / 1.2) - 0.5) * 1.2);
+        float readable = smoothstep(1.0, 3.0, walk / uMpp);
+        float joints = (1.0 - smoothstep(0.24, 0.6, uDevPx)) * (1.0 - smoothstep(0.02, 0.04 + uDevPx, abs(fract(vAlong / 1.2) - 0.5) * 1.2));
         sidewalk *= 1.0 - 0.19 * joints;
-        color = mix(color, sidewalk, smoothstep(-uDevPx, uDevPx, t + walk - hw));
-        color *= 1.0 - 0.27 * (1.0 - smoothstep(0.03, 0.15 + uDevPx, kerb));
+        color = mix(color, sidewalk, readable * smoothstep(-uDevPx, uDevPx, t + walk - hw));
+        color *= 1.0 - readable * 0.27 * (1.0 - smoothstep(0.03, 0.15 + uDevPx, kerb));
       }
       if (rank <= 1u && 2.0 * (hw - walk) >= 7.0 && snow < 0.6)
         color = mix(color, vec3(0.85, 0.81, 0.68), 0.65 * (1.0 - smoothstep(0.05, 0.09 + uDevPx, t)) * step(3.0, mod(vAlong, 6.0)));

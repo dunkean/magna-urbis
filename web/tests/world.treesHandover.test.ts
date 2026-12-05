@@ -74,12 +74,15 @@ describe('tree handover between the flat ground and the standing trees', () => {
     expect(source).toContain('woodsCliffShare(inputs.slope?.(x, y) ?? 0)');
   });
 
-  it('keeps the stand mean, its snow and its finish under the modelled trees: only the flat crowns leave (landCover.glsl)', () => {
+  it('keeps the local forest floor, its snow and its finish under both crown representations', () => {
     const glsl = readFileSync(new URL('../src/render/ground/modules/landCover.glsl', import.meta.url), 'utf8');
-    // The crown-free tile is the crowned one at reveal 0, not a bare mean colour returned before the snow and the zone finish.
+    const graph = readFileSync(new URL('../src/render/ground/families/physical.ts', import.meta.url), 'utf8');
     expect(glsl).toContain('bool modelled = fp < uModelledTreeFootprint;');
-    expect(glsl).toMatch(/float reveal = modelled \? 0\.0 : /);
-    expect(glsl).toContain('if (crownVis > 0.0 && !modelled) {');
+    expect(glsl).toContain('float reveal = max(tileReveal, snowyMosaic)');
+    expect(glsl).toContain('if (crownVis > 0.0) {');
+    expect(glsl).toContain('float shown = modelled ? 0.0 : cs.shown;');
+    expect(glsl).toContain('cs.nearFade * leaf');
+    expect(graph).not.toContain('context.modelledTrees === true || metres >= CROWN_FOOTPRINT_LIMIT');
     expect(glsl).not.toMatch(/if \(fp < uModelledTreeFootprint\) \{/);
   });
 

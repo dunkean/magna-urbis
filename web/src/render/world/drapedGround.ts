@@ -12,6 +12,7 @@
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
+import type { ContourInkSource } from '../live/contourInk';
 import { DrapeCoverage, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
@@ -77,7 +78,7 @@ export class DrapedGround {
   private anchorX = 0;
   private anchorY = 0;
   /** What the squares in the buffer were selected for: a frame with the same values draws them again as they are. */
-  private readonly selectedFor = new Float64Array(16 + 3 + 7).fill(NaN);
+  private readonly selectedFor = new Float64Array(16 + 3 + 8).fill(NaN);
   private selectedDrape?: DrapeTiles;
   private selectedHeights?: TerrainHeights;
   private selectedShape?: GroundShape;
@@ -137,6 +138,7 @@ export class DrapedGround {
     note(23, this.tiles.revision());
     note(24, this.tiles.mapSize());
     note(25, frame.drape ? frame.drape.revision() : -1);
+    note(26, Number(!!frame.moving));
     this.selectedDrape = frame.drape;
     this.selectedHeights = heights;
     this.selectedShape = heights?.shape;
@@ -266,7 +268,7 @@ export class DrapedGround {
       const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
       if (!tiles.resolve(tier, ix, iy, shown, priority, tile) || tile.page >= MAX_PAGES) continue;
-      const ink = drape?.resolve(tier, ix, iy, shown, priority, drapeTile) ? drapeTile : undefined;
+      const ink = drape?.resolve(tier, ix, iy, shown, priority, drapeTile, !!frame.moving) ? drapeTile : undefined;
       const span = 2 ** (shown - tier),
         crowns = squareCrowns(tile, ink);
       // A merge must not discard the four sharp submissions just because their shared parent is still baking.
@@ -274,7 +276,7 @@ export class DrapedGround {
       if (
         childTiers >= 0 &&
         count + list.count - i + 3 <= MAX_PATCHES &&
-        (tile.span < span || (drape && (!ink || ink.span < span)) || (childCrowns & ~crowns))
+        (tile.span < span || (drape && (!ink || ink.span < span || (frame.moving && childTiers > shown))) || (childCrowns & ~crowns))
       ) {
         let improved = false;
         for (let q = 0; q < 4; q++) {
@@ -284,7 +286,7 @@ export class DrapedGround {
           part.tier = Math.min(finest, Math.max(shown, previous.get(child) ?? shown));
           if (!tiles.resolve(tier + 1, x, y, part.tier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5)
             quadrantOf(part.tile, tile, q);
-          part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape);
+          part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape, !!frame.moving);
           if (ink && (!part.ink || part.drape.span < ink.span * 0.5)) {
             quadrantOf(part.drape, ink, q);
             part.ink = true;
@@ -328,7 +330,7 @@ export class DrapedGround {
 
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -378,6 +380,10 @@ export class DrapedGround {
     gl.uniform1i(u.uTiles, 0);
     gl.uniform1i(u.uHeights, 1);
     gl.uniform1i(u.uDrape, 2);
+    if (survey && survey.data === heights?.data) {
+      gl.uniform3f(u.uSurveyContour, survey.intervals[0], survey.thin * frame.dpr, survey.index * frame.dpr);
+      gl.uniform4f(u.uSurveyInk, ...survey.rgba);
+    } else gl.uniform3f(u.uSurveyContour, 0, 0, 0);
     gl.uniform1i(u.uCanopyOverDrape, Number(canopyOverDrape));
     gl.uniform1i(u.uShape, SHAPE_UNIT);
     gl.uniform1i(u.uShapeIndex, SHAPE_UNIT + 1);

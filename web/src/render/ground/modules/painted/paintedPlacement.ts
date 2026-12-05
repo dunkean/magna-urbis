@@ -48,7 +48,7 @@ export function paintedWoodsRoot(cx: number, cy: number, seed: number, spacing: 
     margin = 0.5 * (1 - PAINTED_WOODS.jitter),
     u = (cx + margin + PAINTED_WOODS.jitter * byte(h, 0)) * gap,
     v = (cy + margin + PAINTED_WOODS.jitter * byte(h, 8)) * gap;
-  return { x: u * cos - v * sin, y: u * sin + v * cos, h, radius: gap * (0.46 + (0.72 - 0.46) * byte(h, 16)) };
+  return { x: u * cos - v * sin, y: u * sin + v * cos, h, radius: gap * (0.34 + 0.5 * byte(h, 16)) };
 }
 
 /** The brush hash of a woods cell (vegetationPick's `hash`). */

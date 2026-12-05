@@ -431,7 +431,12 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   useStroke(strokeP);
   // Readable gardens over the plan, under the streets (as the Canvas town): metric widths, butt ends.
   if (gardens) strokes(gardens, 0, 1, { edgePx: 0, inner: 1, minPx: 0, maxRank: 15, crossings: false });
-  const maxRank = streetMaxRank(lod);
+  // Live streets use the same scale bands in the overhead frame and in a drape tile. Their geometry is already
+  // resident, even when the town's other tables are replayed from the previous LOD.
+  const admission = (limit: number) => (CITY_LOD_OFF ? 1 : Math.max(0, Math.min(1, (0.85 - mpp / limit) / 0.15)));
+  const minor = admission(CITY_LOD_LIMITS[1]),
+    local = admission(CITY_LOD_LIMITS[2]);
+  const maxRank = o.live ? (minor > 0 ? 9 : local > 0 ? 2 : 1) : streetMaxRank(lod);
   const roadRanges = d.streets && streets?.strokes.count ? rangesOf(streets, streets.strokes.firstWithRank[maxRank]) : undefined;
   if (streets && roadRanges?.length) {
     const timing = vectorDrawTiming.begin?.(gl, 'Town streets');
@@ -448,8 +453,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
       else if (mode === 'ink') gl.uniform4f(u.uRegional, regionalRoadFill(true, 1 / mpp, 0), regionalRoadFill(false, 1 / mpp, 0), regionalRoadEdge(true, 1 / mpp) * Math.max(1, ink), regionalRoadEdge(false, 1 / mpp) * Math.max(1, ink));
       else if (o.live!.roadLook === 'natural') gl.uniform4f(u.uRegional, lookRoadWidth('natural', 'major', 0, 1 / mpp), lookRoadWidth('natural', 'minor', 0, 1 / mpp), lookRoadWidth('natural', 'major', 1e9, 1 / mpp), lookRoadWidth('natural', 'minor', 1e9, 1 / mpp));
       // Fade a newly admitted class inside its hysteresis band. Crossings keep their own ink at every scale.
-      const admission = (limit: number) => (CITY_LOD_OFF ? 1 : Math.max(0, Math.min(1, (0.85 - mpp / limit) / 0.15)));
-      gl.uniform4f(u.uRankAlpha, admission(CITY_LOD_LIMITS[2]), admission(CITY_LOD_LIMITS[1]), roadDetailShare(1 / mpp, MINOR_ROAD_SCALE), roadDetailShare(1 / mpp, MID_SCALE));
+      gl.uniform4f(u.uRankAlpha, local, minor, roadDetailShare(1 / mpp, MINOR_ROAD_SCALE), roadDetailShare(1 / mpp, MID_SCALE));
       gl.uniform1f(u.uTreads, detail ? Math.min(1, Math.max(0, (0.55 - mpp) / 0.16)) : 0);
       const rail = o.colors?.roadEdge ?? (o.live?.night ? '#172538' : streetInk('bridge', 0, palette).casing);
       gl.uniform3fv(u.uRailInk, rgba01(rail).slice(0, 3));
@@ -464,7 +468,9 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     };
     configureStreet();
     const street = paletteLook.street;
-    const edgePx = lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street, mpp);
+    const edgePx = modern
+      ? streetEdgePx(mode, 'near', street, mpp) * ((mode === 'ink' && street?.casingPx !== undefined) ? 1 : local * (0.65 + 0.35 * minor))
+      : lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street, mpp);
     const paint = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings: true, omitBoardwalks: o.omitBoardwalks };
     // Each pass uses one stencil bit. The river pass already cleared them both on a wet target.
     gl.enable(gl.DEPTH_TEST);

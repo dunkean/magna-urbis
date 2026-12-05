@@ -453,7 +453,7 @@ export class PaintedTreePlacement {
           y = (cy + 0.15 + 0.7 * byte(placement, 8)) * PAPER_SPACING;
         if (x < minX || y < minY || x >= minX + side || y >= minY + side) continue;
         const size = byte(placement, 16),
-          radius = size > 0.94 ? 7.8 : 4.7 + 3.5 * size * size,
+          radius = size < 0.22 ? 3.2 + 2.4 * (size / 0.22) : 5.6 + 2.2 * ((size - 0.22) / 0.78),
           o = occupationAt(inputs.occupation, x, y);
         if (o.woods < radius * 1.2 || o.rootless || paperMarkless(o.cls)) continue;
         const [glade, threshold] = paperMosaic(x, y, seed);

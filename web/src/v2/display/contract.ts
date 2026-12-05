@@ -22,7 +22,7 @@ import type { GpuStageError } from '../../render/gpu/submission';
 import type { WaterInk } from '../../render/live/waterInk';
 import type { StampProduct } from '../../render/live/stampProducts';
 import type { MaterialGroundTiles } from '../../render/live/contract';
-import type { OverlayInk } from '../../render/live/contourInk';
+import type { ContourInkSource, OverlayInk } from '../../render/live/contourInk';
 import type { View } from '../../render/view';
 import type { NativeCityMap } from '../nativeCityMap';
 import type { ResourceCache } from '../passes/pass';
@@ -81,6 +81,7 @@ export interface Water {
 }
 
 export interface Contours {
+  surveySource?(): ContourInkSource | undefined;
   createLiveInk(gl: WebGL2RenderingContext): OverlayInk | undefined;
   releaseLiveInk(gl: WebGL2RenderingContext): void;
   dispose(): void;
