@@ -152,7 +152,8 @@ describe('backend style stack', () => {
     const direct = resolveStyle({ style: 'night' }, base, { nativeCities: true }, 'view2d');
     expect(day.stack.modules).toContain('symbols');
     expect(passById(day, 'landuse')).toMatchObject({ woods: false });
-    expect(light.stack.modules).not.toContain('symbols');
+    // Light keeps the engraved woods (the sheet's trees, and what the 3D trees stand on); it flattens the land use.
+    expect(light.stack.modules).toContain('symbols');
     expect(passById(light, 'landuse')).toMatchObject({ simple: true });
     expect(night.stack).toMatchObject({ look: 'parchment', effectiveVariant: 'night', material: { kind: 'paper', paper: { color: '#0c111f', grain: 0.12 } } });
     expect(direct.stack).toMatchObject({ look: 'atlas', requestedVariant: 'night', ambience: 'night', effectiveVariant: 'night' });

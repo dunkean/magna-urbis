@@ -19,10 +19,21 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   // for litter and snow at the roots; only the pigment, relief and water mask of the crowns themselves are removed.
   bool modelled = fp < uModelledTreeFootprint;
   if (s.height < -1.5) {
-    material.albedo = s.albedo;
-    material.canopy = s.canopy;
-    material.height += 7.0 * s.canopy;
-    material.roughness = mix(material.roughness, 0.9, s.canopy);
+    // An orchard (forest.glsl orchardStand): its floor and fruit crowns, the floor alone under modelled trees. The forest
+    // crowns that overhang it come over both, as over any open ground: cut at the orchard, they showed its class cells.
+    vec3 lin = toLinear(modelled ? s.meanColor : s.albedo);
+    float canopy = modelled ? 0.0 : s.canopy, top = 7.0 * canopy;
+    CrownShade cs = crownShadeAt();
+    if (cs.has && !modelled) {
+      float vis = sm(0.9, 2.0, 4.0 / fp);
+      lin = mix(lin, toLinear(cs.color), cs.shown * vis);
+      canopy = max(canopy, cs.shown * vis);
+      top = max(top, cs.top * vis);
+    }
+    material.albedo = toDisplay(lin);
+    material.canopy = canopy;
+    material.height += top;
+    material.roughness = mix(material.roughness, 0.9, canopy);
     return 0.0;
   }
   if (s.height < 0.0) return 0.0;

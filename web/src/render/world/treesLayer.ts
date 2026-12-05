@@ -812,6 +812,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       established = false;
       coverageRevision++;
     }
+    stats.crownsAway = crownsAway ? 1 : 0;
     for (const { key } of prefetch) {
       const slot = slots.get(key);
       if (slot) slot.used = tick;

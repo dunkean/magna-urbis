@@ -1,5 +1,10 @@
 ## Alpha 0.3.11
 
+- After turning the camera in a close, low orbit, Satellite, Painted Satellite, Painted Map and Parchment replace the flat crowns under the upright trees once those trees stand, without waiting for the next pan.
+- Satellite and Painted Satellite draw orchard trees again in the top view, on the same rows as their upright trees. Orchards end on their parcel limits, and neighbouring forest crowns overhang them instead of being cut at the orchard.
+- Parchment keeps its engraved woods at Light quality. At Light, the 3D trees switch stays visible, greyed, and explains that Full quality draws the modelled trees.
+- Topographic contours are lighter in both views.
+- The Studio V2 map settings show the style's effective definition: layer drawing order in the top view and in orbit, which layers are draped or stand up, and the 2D/3D transition rules with their thresholds and current state. A button beside the style settings opens it.
 - Satellite keeps the same close-up forest floor as trees stand up. Painted Map and Parchment restore flat crowns as their billboards fade and show a wider range of tree sizes.
 - Streets and their surface details stay steadier through fast overhead zoom-outs and low-orbit navigation.
 - Topographic contours use the terrain's projected scale in tilted views, so lines continue across terrain tile borders.

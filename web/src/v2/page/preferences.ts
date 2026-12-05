@@ -72,6 +72,7 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
   state.workbenchLayout = mountWorkbenchLayout({
     getSettings: () => state.settings,
     getWorld: () => state.world,
+    view: () => state.client?.viewer.getView(),
     changed: actions.touchRecipe,
     appearance: () => {
       state.projectRevision++;

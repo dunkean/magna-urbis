@@ -6,7 +6,7 @@ import { styleTraits } from '../render/terrainStyle';
 import { readSettingPath } from './parameterForm';
 import { bindTree, registerMessages, setText, translate, onLanguageChange } from './i18n';
 import { mountNameVisibilityControls } from './nameVisibilityControls';
-import { mountSectionIndex } from './sectionIndex';
+import { mountSectionIndex, type IndexedSection } from './sectionIndex';
 
 registerMessages({
   'Shaders & layers': { en: 'Shaders & layers', fr: 'Shaders et couches' },
@@ -72,7 +72,8 @@ registerMessages({
 });
 
 /** Settings-only UI: no frame listener, no generated geometry, no new graphics pass. */
-export function mountRenderPassControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void }) {
+/** `sections`: other cards of the panel the section index lists before the themes, in their place at the top of the grid (the style definition). */
+export function mountRenderPassControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; sections?: () => readonly IndexedSection[] }) {
   const grid = panel.querySelector<HTMLElement>(':scope > .advanced-grid')!;
   const introduction = document.createElement('div');
   introduction.className = 'render-pass-introduction';
@@ -229,7 +230,7 @@ export function mountRenderPassControls(panel: HTMLElement, api: { getSettings()
   const header = panel.querySelector<HTMLElement>(':scope > header')!;
   const index = mountSectionIndex(
     panel,
-    () => [...themes.values()],
+    () => [...(api.sections?.() ?? []), ...themes.values()],
     () => header.offsetHeight,
   );
   index.nav.classList.add('render-index');

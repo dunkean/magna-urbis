@@ -78,6 +78,60 @@ ForestStand standState(float state) {
   return ForestStand(vec3(0.0), 0.0, vec3(0.0), 0.0, state, 0.0, 0.0, 0.0, 0.0, 0.0, vec2(0.0));
 }
 
+// The fruit tree over this pixel, on the one orchard lattice (orchardRows.ts orchardTree, the 3D trees' and the 2D marks'):
+// the 8 m lattice of the holding's quantised row frame (land detail green and blue), the jitter and radius of hash 877,
+// a tree only where its centre's texel holds the same frame, clears the holding limit (alpha) and lies in an orchard
+// class, as terrain3dTrees.ts plants them. Returns (cover, crown surface 0..1, radius); zero cover outside every crown.
+vec3 orchardCrown(vec2 world, float fp) {
+  if (!mHasLandDetail() || !rectContains(uLandDetailRect, world)) return vec3(0.0);
+  int n = textureSize(uLandDetail, 0).x;
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  uvec4 here = texelFetch(uLandDetail, clamp(ivec2((world - uLandDetailRect.xy) / cell), 0, n - 1), 0);
+  float angle = 0.5 * atan(float(here.b) / 255.0 * 2.0 - 1.0, float(here.g) / 255.0 * 2.0 - 1.0);
+  vec2 axis = vec2(cos(angle), sin(angle));
+  vec2 uv = vec2(dot(world, axis), dot(world, vec2(-axis.y, axis.x))) / 8.0;
+  ivec2 c0 = ivec2(floor(uv));
+  vec3 best = vec3(0.0);
+  for (int k = 0; k < 9 + uLoopZero; k++) {
+    ivec2 c = c0 + ivec2(k % 3 - 1, k / 3 - 1);
+    uint h = fhash(ivec3(c, 877), landSeed());
+    vec2 lattice = (vec2(c) + 0.5 + (vec2(float(h & 255u), float((h >> 8) & 255u)) + 0.5) / 256.0 * 0.12 - 0.06) * 8.0;
+    vec2 centre = axis * lattice.x + vec2(-axis.y, axis.x) * lattice.y;
+    float radius = 2.3 + 0.4 * (float((h >> 16) & 255u) + 0.5) / 256.0;
+    float d = length(world - centre) / radius;
+    float edge = 0.5 * fp / radius;
+    if (d > 1.0 + edge) continue;
+    uvec4 at = texelFetch(uLandDetail, clamp(ivec2((centre - uLandDetailRect.xy) / cell), 0, n - 1), 0);
+    float a = 0.5 * atan(float(at.b) / 255.0 * 2.0 - 1.0, float(at.g) / 255.0 * 2.0 - 1.0);
+    if (cos(a - angle) <= 0.9999 || float(at.a) / 255.0 * 6.0 <= radius * 1.2 || occAt(centre).cls != 4) continue;
+    float cover = 1.0 - sm(1.0 - edge, 1.0 + edge, d);
+    if (cover > best.x) best = vec3(cover, sqrt(max(1.0 - d * d, 0.0)), radius);
+  }
+  return best;
+}
+
+// An orchard pixel (occupation class 4, a share of it at the holding limit): the orchard floor and its fruit crowns, the
+// floor alone in `meanColor` for the tiles under modelled trees. The share is occPaint's polygon share (Paint.orchard),
+// so the orchard ends on its holding's straight limit, not on the class grid's cells. land-cover lays the forest crowns
+// that overhang it on top, as over any open ground.
+ForestStand orchardStand(vec2 world, ForestMaterial base, Material material, float share, float crownSnow) {
+  float fp = max(bakeFootprint(), 0.02);
+  float leaf = crownShow(uClimateSeason.y);
+  vec3 palette = mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
+  vec3 crown = toLinear(snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0) * uClimateSeason.y));
+  vec3 under = toLinear(material.albedo);
+  vec3 ground = lfloor(base.occupiedOpen, base.floor);
+  // The crowns resolve from about two pixels across; farther out the floor takes their mean (a crown of 2.5 m every 8 m).
+  float resolved = sm(0.9, 2.0, 2.5 / fp);
+  vec3 tree = orchardCrown(world, fp);
+  vec3 lit = mix(mix(ground, crown, 0.31 * leaf), mix(ground, crown * mix(0.62, 1.08, tree.y), tree.x * leaf), resolved);
+  ForestStand orchard = standState(-2.0);
+  orchard.albedo = toDisplay(mix(under, lit, share));
+  orchard.meanColor = toDisplay(mix(under, ground, share));
+  orchard.canopy = share * leaf * mix(0.31, tree.x, resolved);
+  return orchard;
+}
+
 // ForestTile::apply up to the resolved crowns (land-stand): the stand mean, the stand mosaic and the weights of the zone finish.
 // land-cover's forestBlend applies the crowns and the finish from these words.
 ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
@@ -98,6 +152,8 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
     else local = s;
   }
   Occupation occ = base.occupation;
+  float orchardShare = occ.clearing ? 0.0 : base.paint.on ? base.paint.orchard : float(occ.cls == 4);
+  if (orchardShare > 0.0) return orchardStand(world, base, material, orchardShare, crownSnow);
   float beachAvailable = 1.0 - base.beach;
   float openWidth = max(fp, occ.cell * 0.5);
   float opened = clamp(occ.open / openWidth + 0.5, 0.0, 1.0);
@@ -137,17 +193,6 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   vec3 guide = seasonalGuide(base.closed, local.needle, leaf, base.temperature);
   // Snow rests on foliage (conifers, evergreens): bare deciduous crowns are dark twigs over the snowed floor (fb5 T1).
   vec3 snowedGuide = mix(woodMean(guide, leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(local.needle) * leaf);
-  if (occ.cls == 4 && !occ.clearing) {
-    float share = base.paint.on ? base.paint.orchard : 1.0;
-    float cover = 0.31 * crownShow(uClimateSeason.y) * sm(2.0, 6.0, local.height) * share;
-    vec3 palette = mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
-    vec3 crown = snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0) * uClimateSeason.y);
-    vec3 current = mix(toLinear(material.albedo), lfloor(base.occupiedOpen, base.floor), share);
-    ForestStand orchard = standState(-2.0);
-    orchard.albedo = toDisplay(mix(current, toLinear(crown), cover));
-    orchard.canopy = cover;
-    return orchard;
-  }
   // crown_base_color for (stand, needle share) and (stand, broadleaf), then the same for the plain-lod stand: one call site.
   vec3 baseNeedle, baseBroad, meanNeedle, meanBroad;
   for (int i = 0; i < 4 + uLoopZero; i++) {

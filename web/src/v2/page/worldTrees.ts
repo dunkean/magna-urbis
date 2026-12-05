@@ -12,7 +12,8 @@ import { machineDecision, onMachineDecision } from '../machineTier';
 import { machineViewDefaults } from '../machineView';
 import { resolveSettingsAppearance } from '../appearance';
 import { worldTreesAvailable } from '../display/worldVolumes';
-import { insertHTML, registerMessages } from '../i18n';
+import { insertHTML, registerMessages, translate } from '../i18n';
+import { getDisplayQuality, onDisplayQualityChange } from '../../render/displayQuality';
 import type { PageActions, PageState } from './contract';
 import { $ } from './dom';
 
@@ -20,6 +21,7 @@ registerMessages({
   '3D trees': { en: '3D trees', fr: 'Arbres 3D' },
   'Modelled trees near the camera': { en: 'Modelled trees near the camera', fr: 'Arbres modélisés près de la caméra' },
   'Display distance of the modelled trees (m)': { en: 'Display distance of the modelled trees (m)', fr: 'Distance d’affichage des arbres modélisés (m)' },
+  'Full quality draws the modelled trees (Quality in the toolbar)': { en: 'Full quality draws the modelled trees (Quality in the toolbar)', fr: 'La qualité complète dessine les arbres modélisés (Qualité dans la barre d’outils)' },
 });
 
 export function mountWorldTreeControls(state: PageState, actions: PageActions): void {
@@ -45,9 +47,14 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
       return;
     }
     const city = resolveSettingsAppearance(state.settings, state.world, 'view3d').city;
+    // Light draws no modelled trees: the switch stays in sight, greyed, and says why (it once vanished without a word).
+    const light = getDisplayQuality() === 'light';
+    on.disabled = light;
+    switchLabel.dataset.i18nTitle = light ? 'Full quality draws the modelled trees (Quality in the toolbar)' : 'Modelled trees near the camera';
+    switchLabel.title = translate(switchLabel.dataset.i18nTitle);
     on.checked = city.trees3d;
     distance.value = String(clampTreeDistance(city.treeDistance));
-    distanceLabel.hidden = !city.trees3d;
+    distanceLabel.hidden = !city.trees3d || light;
   };
   const write = (patch: AppearancePatch): void => {
     state.settings.appearance = applyAppearancePatch(state.settings.appearance, state.settings.options.style, patch);
@@ -70,6 +77,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
   // A look without modelled trees hides the switch at once. The select's own handler, which writes
   // the look, is set later (toolbar.ts) and so runs after this listener: the sync waits for it.
   $('#map-style').addEventListener('change', () => setTimeout(sync));
+  onDisplayQualityChange(() => sync());
   on.onchange = () => {
     distanceLabel.hidden = !on.checked;
     write({ city: { trees3d: on.checked } });

@@ -15,7 +15,9 @@ export const preset = {
   roads: 'wash',
   blocks: true,
   houseShadows: { opacity: 0.3, lengthScale: 1 },
-  light: { groundSymbols: false, flatLanduse: true },
+  // Light keeps the engraved woods: they are the sheet's trees, not a detail (a Light Parchment once showed bare forest
+  // washes, with no 3D trees switch, on devices whose performance level picks Light).
+  light: { flatLanduse: true },
 } as const satisfies PresetSpec;
 
 // Paper, terrain tints, water, vegetation, town ink and lettering.

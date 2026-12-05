@@ -13,6 +13,8 @@ import { bindTree, registerMessages, setText, translate, onLanguageChange } from
 import { currentComposition, writeAppearanceControl } from './renderControls';
 import { mountQualityControl } from './page/qualityControl';
 import { mountStyleStudio } from './page/styleStudio';
+import { mountStyleDefinition, styleDefinitionButton } from './page/styleDefinition';
+import type { View } from '../render/view';
 import { icon } from './page/dom';
 import './workbenchLayout.css';
 
@@ -60,7 +62,7 @@ export function groupCultureSelector(select: HTMLSelectElement): void {
   select.value = selected;
 }
 
-export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(): World | undefined; changed(): void; appearance(): void; syncForms(): void; toast(message: string, error?: boolean): void }) {
+export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(): World | undefined; view(): View | undefined; changed(): void; appearance(): void; syncForms(): void; toast(message: string, error?: boolean): void }) {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const settlements = $('#family-settlements'),
     cities = $('#family-cities'),
@@ -244,6 +246,20 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast, isOpen: () => mapAdvanced.panel.matches(':popover-open') });
   // A closed panel skips its syncs (they resolve the appearance): it catches up when it opens.
   mapAdvanced.panel.addEventListener('toggle', () => studio.sync());
+  // The layer order and 2D/3D transition rules of the style on screen, read from the renderer (style/definition.ts);
+  // the "Layers" button beside the gear opens the panel at that card.
+  const definition = mountStyleDefinition({ getSettings: api.getSettings, getWorld: api.getWorld, view: api.view, toast: api.toast, isOpen: () => mapAdvanced.panel.matches(':popover-open') });
+  mapAdvanced.panel.addEventListener('toggle', () => definition.sync());
+  mapAdvanced.button.after(
+    styleDefinitionButton(() => {
+      if (!mapAdvanced.panel.matches(':popover-open')) mapAdvanced.panel.showPopover();
+      definition.sync();
+      // Below the panel's sticky header (its title and section index), as the index itself scrolls.
+      const panel = mapAdvanced.panel,
+        header = panel.querySelector<HTMLElement>(':scope > header');
+      panel.scrollTo({ top: Math.max(0, definition.card.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop - (header?.offsetHeight ?? 0) - 8) });
+    }),
+  );
   // The diagnostic overlays join the Satellite data channels in one Dataviz card.
   const diagnostics = mapAdvanced.grid.querySelector<HTMLElement>('.stage-render-section[data-render-section="diagnostics"]');
   if (diagnostics) studio.dataviz.append(diagnostics);
@@ -287,7 +303,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   setText(cityRenderingTitle, 'City rendering');
   cityRendering.append(cityRenderingTitle, display);
   mapAdvanced.grid.prepend(cityRendering);
-  mapAdvanced.grid.prepend(...studio.cards, viewCard, studio.dataviz);
+  mapAdvanced.grid.prepend(...studio.cards, viewCard, definition.card, studio.dataviz);
   const editorTab = $('#family-tab-map .chain-family-label');
   setText(editorTab, 'Editor');
   setText($('#family-map h3'), 'Editor');
@@ -303,7 +319,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
     header.insertBefore(capture, header.lastElementChild);
   }
   strip.prepend(toolbar);
-  const passes = mountRenderPassControls(mapAdvanced.panel, { getSettings: api.getSettings, onChange: api.appearance });
+  const passes = mountRenderPassControls(mapAdvanced.panel, { getSettings: api.getSettings, onChange: api.appearance, sections: () => [{ section: definition.card, heading: definition.heading }] });
   bindTree(document.body);
   function sync(force = false): void {
     const s = api.getSettings(),

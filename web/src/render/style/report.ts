@@ -40,7 +40,7 @@ interface LayerRow {
   cost?: Record<string, number>;
 }
 
-const livePrograms: Readonly<Record<LiveLayerName, string>> = {
+export const livePrograms: Readonly<Record<LiveLayerName, string>> = {
   ground: 'live/groundLayer',
   water: 'live/waterLayer vector replay',
   overlay: 'gpu live rasterizer and contour ink',

@@ -887,7 +887,8 @@
   margin-inline-start: auto;
 }
 /* The gear of the style's advanced options, beside the style menu. */
-#app .style-control > .style-advanced-open {
+#app .style-control > .style-advanced-open,
+#app .style-control > .style-definition-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1330,4 +1331,40 @@
 }
 #inspector:not([data-scope='settlement']) > .name-origin-controls {
   display: none;
+}
+
+/* Layers and 2D/3D transitions (page/styleDefinition.ts): two columns of layer order, then the transition rules. */
+.style-definition-card {
+  grid-column: 1 / -1;
+}
+.style-definition-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+.style-definition-layers {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.4rem;
+}
+.style-definition-layers li {
+  margin: 0.2rem 0;
+}
+.style-definition-layers code,
+.style-definition-rules code,
+.style-definition-passes code {
+  font-size: 0.78em;
+  word-break: break-word;
+}
+.style-definition-off {
+  opacity: 0.55;
+}
+.style-definition-rules dt {
+  font-weight: 600;
+  margin-top: 0.5rem;
+}
+.style-definition-rules dd {
+  margin: 0.15rem 0 0 0.8rem;
+}
+.style-definition-now {
+  color: var(--accent, #c9a45c);
 }

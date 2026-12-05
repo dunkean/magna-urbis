@@ -136,6 +136,8 @@ interface RefinementRoom {
   quality?: LiveFrame['quality'];
   tilted?: boolean;
   moving?: boolean;
+  /** The trees' coverage revision the refusal was made under (noteTreeCoverage). */
+  coverage: number;
 }
 
 type TileRequest = 'visible' | 'ahead' | 'prefetch';
@@ -334,6 +336,9 @@ export function createLiveGroundLayer(
     pages: 0,
     standInsTaken: 0,
     withheld: 0,
+    // The last tilted selection: squares the modelled trees cover, and of those, squares still drawn with their crowns.
+    treeCovered: 0,
+    crownsUnderTrees: 0,
   };
   const diagnostics = layerDiagnosticsEnabled() ? new GroundDiagnostics(stats) : undefined;
   /** Bakes refinements on the GPU when the producer hands over its revision (MaterialGroundTiles.groundBake). */
@@ -777,10 +782,13 @@ export function createLiveGroundLayer(
 
   function refinementRoom(frame: LiveFrame | undefined): RefinementRoom {
     const ledger = gpuContext(gl).ledger;
-    return { used: ledger.used(), limit: ledger.limit, pages: pageLimit(), view: frame && { ...frame.view }, width: frame?.width, height: frame?.height, dpr: frame?.dpr, quality: frame?.quality, tilted: frame?.camera.tilted, moving: frame?.moving };
+    return { used: ledger.used(), limit: ledger.limit, pages: pageLimit(), view: frame && { ...frame.view }, width: frame?.width, height: frame?.height, dpr: frame?.dpr, quality: frame?.quality, tilted: frame?.camera.tilted, moving: frame?.moving, coverage: coverageRevision };
   }
 
-  /** A pan, gesture end, resize or more room can make a previously refused refinement possible. */
+  /** A pan, gesture end, resize or more room can make a previously refused refinement possible. So can a new tree
+   * coverage at rest: the upright trees finishing their fade after a turn of the camera ask for crown-free tiles and
+   * release the crowned ones they replace. Held across it, a refusal made just before kept those squares on their flat
+   * crowns under the trees until the next pan. */
   function sameRoom(held: RefinementRoom, frame: LiveFrame | undefined): boolean {
     const ledger = gpuContext(gl).ledger;
     const a = held.view,
@@ -795,6 +803,7 @@ export function createLiveGroundLayer(
       held.quality === frame?.quality &&
       held.tilted === frame?.camera.tilted &&
       held.moving === frame?.moving &&
+      held.coverage === coverageRevision &&
       a?.cx === b?.cx &&
       a?.cy === b?.cy &&
       a?.scale === b?.scale &&
@@ -1617,6 +1626,7 @@ export function createLiveGroundLayer(
       wanted.clear();
       drawnDrapeTiles.clear();
       heldDrapeTiles.clear();
+      stats.treeCovered = stats.crownsUnderTrees = 0;
     },
     resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
       tier = Math.max(tier > 0 ? 1 : 0, tier - (light ? 1 : 0) - drapeDemotion());
@@ -1660,6 +1670,10 @@ export function createLiveGroundLayer(
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
       drawnDrapeTiles.add(tile);
       out.crownFree = tile !== crowned;
+      if (crownFree) {
+        stats.treeCovered++;
+        if (!out.crownFree) stats.crownsUnderTrees++;
+      }
       out.page = Math.floor(tile.slot / LAYERS);
       out.layer = tile.slot % LAYERS;
       return true;

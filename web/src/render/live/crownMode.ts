@@ -6,14 +6,14 @@ import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
  * the angle itself, where the trees layer stops drawing: a pitch hovering on the boundary does not swap back and forth. */
 export const CROWN_FREE_MARGIN = (3 * Math.PI) / 180;
 /** Keep the standing mode through a small zoom reversal. The distant trees retain their individual size fade. */
-const CROWN_FREE_OPACITY = { enter: 0.995, leave: 0.82 } as const;
+export const CROWN_FREE_OPACITY = { enter: 0.995, leave: 0.82 } as const;
 
 /** Plan angle of the billboard trees (Painted map, Parchment). An upright sprite seen from near the top view is a sliver
  * squashed by the rising relief (camera.ts riseAt, full from 0.25 rad): the billboards wait for a really tilted view,
  * past the full rise, and dissolve in over BILLBOARD_FADE while the flat crowns stay. The modelled trees of the Satellite
  * looks keep TREE_PLAN_ANGLE. */
 export const BILLBOARD_PLAN_ANGLE = (32 * Math.PI) / 180;
-const BILLBOARD_FADE = (6 * Math.PI) / 180;
+export const BILLBOARD_FADE = (6 * Math.PI) / 180;
 
 /** Pitch at or below which the trees of a look stay flat (billboards: sprites of the Painted map and the Parchment). */
 export const treePlanAngle = (billboards: boolean): number => (billboards ? BILLBOARD_PLAN_ANGLE : TREE_PLAN_ANGLE);

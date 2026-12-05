@@ -22,8 +22,8 @@ const T = {
   autoFull: copy('Auto (full on this device)', 'Auto (complète sur cet appareil)'),
   autoLight: copy('Auto (light on this device)', 'Auto (légère sur cet appareil)'),
   qualityHelp: copy(
-    'Full draws the style in full. Light is a lighter display: each style drops its costliest detail (Satellite its baked tree crowns, Parchment its engraved woods), with simple roads, box buildings and no modelled trees. Auto follows this device’s performance level, set in Settings › Performance; it can change as the device measures its speed. Exports always use Full.',
-    'Complète dessine le style en entier. Légère est un affichage allégé : chaque style abandonne son détail le plus coûteux (Satellite les houppiers précalculés, Parchemin les bois gravés), avec des routes simples, des bâtiments en blocs et sans arbres modélisés. Auto suit le niveau de performance de l’appareil, réglé dans Réglages › Performance ; il peut changer quand l’appareil mesure sa vitesse. Les exports sont toujours en qualité complète.',
+    'Full draws the style in full. Light is a lighter display: each style drops its costliest detail (Satellite its baked tree crowns, Parchment its washes, keeping its engraved woods), with simple roads, box buildings and no modelled trees. Auto follows this device’s performance level, set in Settings › Performance; it can change as the device measures its speed. Exports always use Full.',
+    'Complète dessine le style en entier. Légère est un affichage allégé : chaque style abandonne son détail le plus coûteux (Satellite les houppiers précalculés, Parchemin ses lavis, en gardant ses bois gravés), avec des routes simples, des bâtiments en blocs et sans arbres modélisés. Auto suit le niveau de performance de l’appareil, réglé dans Réglages › Performance ; il peut changer quand l’appareil mesure sa vitesse. Les exports sont toujours en qualité complète.',
   ),
   detailHelp: copy(
     'Building detail at Full quality. Low: flat-topped blocks. Medium: roof slopes and shading on plain surfaces. High: 3D shading. Extra: regional entrances, roof details and materials, visible up close in 3D. Light quality always draws low.',

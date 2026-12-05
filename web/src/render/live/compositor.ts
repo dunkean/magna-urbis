@@ -1266,6 +1266,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       const name = LIVE_LAYER_ORDER[i],
         state = states[name];
       state.configured = shown[name] && !!layers[name];
+      // The layer's part in a tilted frame, as it declares it (style/definition.ts reads these).
+      state.draped = !!layers[name]?.drape;
+      state.tilts = !!layers[name]?.tilts;
+      state.tiltOnly = !!layers[name]?.tiltOnly;
       if (!state.configured) {
         state.ready = false;
         state.ms = 0;

@@ -37,9 +37,10 @@ const palette = derivePalette(parchment, 'topographic', 'Topographic', {
   rippleOpacity: [0.6, 0.45, 0.3, 0.15],
   riverFill: '#a9d9ef',
   riverEdge: '#3d9ac7',
-  // Brown contours are the topographic map's main read: heavier than the land-use outlines at every zoom.
+  // Brown contours are the topographic map's main read: heavier than the land-use outlines at every zoom. One opacity
+  // feeds the plan ink and the tilted survey uniform (contourTint), so both views lighten together.
   contour: '#9a5524',
-  contourOpacity: 0.9,
+  contourOpacity: 0.74,
   contourIndexW: 2.5,
   contourThinW: 1.35,
   frame: '#262626',
