@@ -78,6 +78,10 @@ bool paintWoodsRooted(ivec2 cell, vec2 root) {
   return rock >= max(beachAt(root), sm(0.9, 1.5, length(mHeightSurface(root, 0).yz)));
 }
 
+float paintWoodsOverview(float fp) {
+  return sm(uPaintShape.w * 0.6, uPaintShape.w * 1.7, fp);
+}
+
 // Pass painted-cover: the pixel's occupation and stand (query 18, first) and the existence of the stamps around it that
 // paintTrees lays at this pixel (queries 0..17: woods cells only where woods show, hedge cells only near a holding edge), with
 // one inlined copy of the occupation, stand and dry-root queries. Returns (open, woods, stand cover) and the bits.
@@ -97,6 +101,11 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
     Occupation place = occAt(q);
     vec3 env = forestEnvironment(q);
     if (k == 18) {
+      // The regional wash follows the averaged stand. Crown roots still read the exact stand at their own positions.
+      if (fp > uPaintShape.w * 0.6 && mHasForest() && rectContains(uForestRect, q)) {
+        float cell = standCell();
+        if (fp > cell) env.x = rmix(env.x, standAt(q, log2(fp / cell)).cover, paintWoodsOverview(fp));
+      }
       clearing = place.clearing;
       pixel = vec3(place.open, place.woods, env.x);
       // paintTrees' conditions for laying woods stamps and hedges at this pixel. Under modelled trees the woods stand in 3D,
@@ -134,8 +143,11 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   float coarse = sm(gap * 0.2 * (1.0 - 0.5 * snow), gap * 0.86 * (1.0 - 0.35 * snow), fp);
   float drift = snow > 0.0 ? sm(-0.45, 0.55, paintWash(at / PAINT_SNOW_DRIFT, paintSeed() + 0x5d1fu)) : 0.0;
   float through = snow * mix(0.58, 0.95, drift);
-  // Snowed woods keep a grey wood tone between their white crowns.
-  m.albedo = prmix(m.albedo, prmix(uPaintWood, PAINT_SNOW * 0.78, 0.45 * snow), cover * (0.25 + 0.55 * coarse) * (1.0 - through));
+  // When the individual crowns disappear, keep their pigment and the variation between clusters in the woods' wash.
+  float overview = paintWoodsOverview(fp);
+  vec3 canopy = prmix(uPaintWood, uPaintCrownMean, 0.75) * (0.91 + 0.18 * mottle);
+  vec3 wood = prmix(prmix(uPaintWood, canopy, overview), PAINT_SNOW * 0.78, 0.45 * snow);
+  m.albedo = prmix(m.albedo, wood, cover * (0.25 + 0.55 * coarse + 0.17 * overview) * (1.0 - through));
   if (uPaintModelledTrees && !hedges) return;
   bool woods = !uPaintModelledTrees && coarse < 1.0;
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).

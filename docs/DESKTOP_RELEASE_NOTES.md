@@ -1,5 +1,6 @@
 ## Alpha 0.3.11
 
+- Painted Map and Parchment keep woodland visible when zoomed out over tropical islands and other large maps.
 - Stilt towns leave the water visible at every zoom. Standing boardwalks keep the same timber deck and cover the flat route.
 - Isolated buildings keep their own paint bounds and update when their full models arrive.
 - Low-orbit zoom-outs keep the detailed roads, walls, town edges and upright trees of the previous view while the new tiles are prepared. Tilted maps prepare those tiles ahead of new labels.

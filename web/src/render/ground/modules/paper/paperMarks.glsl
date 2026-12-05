@@ -68,11 +68,15 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   vec2 centre = (vec2(cell) + 0.15 + 0.7 * vec2(paperByte(placement, 0u), paperByte(placement, 8u))) * PAPER_SPACING * scale;
   if (max(abs(world.x - centre.x), abs(world.y - centre.y)) > reach) return paperNoMark();
   float size = paperByte(placement, 16u);
-  float radius = (size > 0.94 ? 7.8 : 4.7 + 3.5 * size * size) * scale;
+  float crownRadius = size > 0.94 ? 7.8 : 4.7 + 3.5 * size * size;
+  float radius = crownRadius * scale;
   Occupation o = occAt(centre);
-  if (o.woods < radius * 1.2 || o.rootless || paperMarkless(o.cls)) return paperNoMark();
+  // Enlarged overview symbols represent a stand. The wood distance saturates at just under eight raster cells.
+  float edgeDepth = min(radius * 1.2, max(crownRadius * 1.2, 4.0 * o.cell));
+  if (o.woods < edgeDepth || o.rootless || paperMarkless(o.cls)) return paperNoMark();
   vec2 mosaic = paperMosaic(centre, uPaperSeed);
-  if (mosaic.y >= rmix(0.78, 0.95, sm(0.0, 24.0 * scale, o.woods))) return paperNoMark();
+  float standDepth = min(24.0 * scale, max(24.0, 7.5 * o.cell));
+  if (mosaic.y >= rmix(0.78, 0.95, sm(0.0, standDepth, o.woods))) return paperNoMark();
   if (!paperMarkRooted(paperByte(fhash(ivec3(cell, int(PAPER_ROCK_DRAW)), salt), 0u), centre)) return paperNoMark();
   float pick = paperByte(species, 24u);
   bool needle = uPaperTrees.x > 0.0 && paperByte(species, 8u) < clamp(uPaperTrees.x + 0.9 * mosaic.x, 0.0, 1.0);
