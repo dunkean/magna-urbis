@@ -132,13 +132,6 @@ jobs:
         run: |
           cargo test --locked --release --manifest-path crates/neural-native/Cargo.toml --target-dir target
           cargo test --locked --release --manifest-path desktop-v2/Cargo.toml
-      - name: Check portable archive creation and packaged Windows app
-        if: runner.os == 'Windows'
-        working-directory: web
-        shell: bash
-        run: |
-          node scripts/v2_portable_test.mjs
-          node scripts/v2_desktop_check.mjs
       - name: Recreate and verify neural model release assets
         if: runner.os == 'Linux'
         run: node web/scripts/v2_neural_release.mjs
@@ -149,6 +142,13 @@ jobs:
           name: desktop-v2-${{ matrix.platform }}
           path: release-v2/${{ matrix.platform }}/
           if-no-files-found: error
+      - name: Check portable archive creation and packaged Windows app
+        if: runner.os == 'Windows'
+        working-directory: web
+        shell: bash
+        run: |
+          node scripts/v2_portable_test.mjs
+          node scripts/v2_desktop_check.mjs --timeout=90000
       - name: Prepare verified neural weights for the macOS smoke test
         if: matrix.platform == 'macos-arm64'
         run: node web/scripts/v2_neural_release.mjs --output="${RUNNER_TEMP}/magna-macos-weights"

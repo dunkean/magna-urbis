@@ -71,27 +71,49 @@ const data = join(isolated, 'data'),
 const port = await freePort();
 const env = { ...process.env, MAGNA_RUNTIME_DATA: data, MAGNA_RUNTIME_CACHE: cache, WEBVIEW2_USER_DATA_FOLDER: join(isolated, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` };
 for (const key of ['MAGNA_LOCAL_BIN', 'MAGNA_NEURAL_PYTHON', 'MAGNA_ILLUSTRATION_PYTHON', 'MAGNA_NEURAL_EARTH']) delete env[key];
-let child, browser, page, nativeUrl, failure;
+let child, browser, page, nativeUrl, failure, lastTargets, lastPage;
+let processDiagnostics = '';
 const checks = {};
 try {
-  child = spawn(binary, [], { cwd: dirname(binary), env, windowsHide: true, stdio: 'ignore' });
+  child = spawn(binary, [], { cwd: dirname(binary), env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  child.stderr.setEncoding('utf8').on('data', chunk => { processDiagnostics = (processDiagnostics + chunk).slice(-4000); });
   const spawnError = new Promise((_, reject) => child.once('error', reject));
   await Promise.race([spawnError, waitForWindow(child.pid)]);
-  await Promise.race([
+  const debuggingUrl = new URL('http://127.0.0.1:' + port);
+  const localPage = value => {
+    try {
+      return new URL(value).searchParams.get('profile') === 'local';
+    } catch {
+      return false;
+    }
+  };
+  let targetId;
+  const observedPages = new WeakSet();
+  page = await Promise.race([
     spawnError,
-    waitFor('WebView2 debugging endpoint', async () => {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) });
-      return response.ok;
+    waitFor('desktop WebView2 target', async () => {
+      const response = await fetch(new URL('/json/list', debuggingUrl), { signal: AbortSignal.timeout(1000) });
+      if (!response.ok) return null;
+      const targets = await response.json();
+      lastTargets = targets.map(({ id, type, url }) => ({ id, type, url }));
+      const target = targets.find(candidate => candidate.type === 'page' && localPage(candidate.url));
+      if (!target) return null;
+      // The Vulkan probe can close its browser. Follow the active target on the same port.
+      if (targetId !== target.id || !browser?.isConnected()) {
+        browser = await chromium.connectOverCDP(debuggingUrl.href, { timeout: Math.min(timeout, 5000) });
+        targetId = target.id;
+      }
+      const candidate = browser.contexts().flatMap(context => context.pages()).find(item => localPage(item.url()));
+      if (!candidate) return null;
+      lastPage = candidate;
+      if (!observedPages.has(candidate)) {
+        candidate.on('pageerror', error => console.error('Desktop page error:', error.message));
+        candidate.on('requestfailed', request => console.error('Desktop request failed:', request.url(), request.failure()?.errorText));
+        observedPages.add(candidate);
+      }
+      return (await candidate.locator('#terrain-only').count()) ? candidate : null;
     }),
   ]);
-  browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout });
-  page = await waitFor('desktop page', async () => {
-    for (const context of browser.contexts())
-      for (const candidate of context.pages()) {
-        if (await candidate.locator('#terrain-only').count()) return candidate;
-      }
-    return null;
-  });
   page.setDefaultTimeout(timeout);
   await page.locator('#terrain-only').waitFor({ state: 'attached', timeout });
   await page.locator('#boot-splash').waitFor({ state: 'detached', timeout });
@@ -177,6 +199,12 @@ try {
   checks.desktop = { title: await page.title(), native: nativeStatus.backend, terrainHeights: 64 * 64, uv: status.uv, absentModules: true, probeRejected: true };
 } catch (error) {
   failure = error;
+  if (lastTargets) console.error('Last WebView2 targets:', JSON.stringify(lastTargets));
+  if (lastPage && !lastPage.isClosed()) {
+    const body = await lastPage.locator('body').innerText({ timeout: 1000 }).catch(() => undefined);
+    if (body) console.error('Last WebView2 page:', body.slice(0, 1000));
+  }
+  if (processDiagnostics) console.error('Desktop process output:', processDiagnostics.trim());
 } finally {
   // Close only this process's native window, as a user would. Closing the CDP
   // page directly can bypass the Tauri shutdown path that owns the Rust child.
