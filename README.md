@@ -13,7 +13,7 @@
   <a href="https://magna-urbis.org/"><b>Open the V2 alpha</b></a> ·
   <a href="https://magna-urbis.org/scientific/index.html">How it works?</a> ·
   <a href="https://github.com/dunkean/magna-urbis/releases">Desktop downloads</a> ·
-  <a href="https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.10/Magna.Urbis.V2_0.3.10_aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg">macOS (Apple Silicon)</a> ·
   <a href="https://magna-urbis.org/gallery/v2/">Gallery</a> ·
   <a href="https://github.com/dunkean/magna-urbis/discussions">Discussions</a> ·
   <a href="README_FR.md">Français</a>
@@ -31,7 +31,7 @@
 
 - **Web:** [magna-urbis.org](https://magna-urbis.org/). No account and no install. Generation runs in your browser (Rust compiled to WebAssembly, with WebGPU when available).
 - **Desktop.** Download Windows x64 (installer or portable ZIP) and Linux x64 (AppImage or DEB) from [GitHub Releases](https://github.com/dunkean/magna-urbis/releases). The app bundles the native Rust engine and native neural relief. It runs without a separate installation of Rust, Node.js or Python.
-- **macOS on Apple Silicon.** The experimental preview is available as a DMG starting with alpha 0.3.10. The DMG is ad hoc signed and distributed without Apple notarization. GPU inference on a physical Mac remains unverified. [Download the DMG](https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.10/Magna.Urbis.V2_0.3.10_aarch64.dmg)
+- **macOS on Apple Silicon.** The experimental preview is available as a DMG starting with alpha 0.3.10. The DMG is ad hoc signed and distributed without Apple notarization. GPU inference on a physical Mac remains unverified. [Download the DMG](https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg)
 - **V1:** the first version stays online at [v1.magna-urbis.org](https://v1.magna-urbis.org/).
 
 This is an alpha. Results, settings and saved projects may still change between versions. If something breaks, a report with the share code helps a lot.
