@@ -118,6 +118,11 @@ try {
   await page.locator('#terrain-only').waitFor({ state: 'attached', timeout });
   await page.locator('#boot-splash').waitFor({ state: 'detached', timeout });
   await page.locator('#hardware-open').waitFor({ state: 'visible', timeout });
+  const isolationWorker = await page.evaluate(async () => {
+    const workers = await navigator.serviceWorker?.getRegistrations();
+    return workers?.some(registration => registration.active?.scriptURL.endsWith('/coi-serviceworker.js')) ?? false;
+  });
+  assert.equal(isolationWorker, false, 'The desktop app must not register the web isolation worker');
   // Fetch the original embedded document even after boot removed the splash.
   const splashBytes = await page.evaluate(async () => {
     const documentResponse = await fetch(location.href);

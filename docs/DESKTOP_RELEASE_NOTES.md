@@ -1,9 +1,10 @@
-## Alpha 0.3.15
+## Alpha 0.3.16
 
 The desktop release packages the V2 rendering, map import, export and generation updates already available in the web alpha. It includes a Windows x64 installer and portable ZIP, Linux x64 DEB and AppImage, and an experimental Apple Silicon DMG.
 
 The Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. GitHub Actions tests the packaged app. Native neural GPU inference on a physical Mac remains unverified.
 
+- The Windows desktop app opens on WebView2 with its bundled map files and native engine.
 - Land use on large maps is about seven times faster: a 200 km countryside of 450,000 people now takes under a minute instead of almost six. The sea and long rivers are cut into tiles by halves, and farms find their nearest road and town through indexes.
 - After turning the camera in a close, low orbit, Satellite, Painted Satellite, Painted Map and Parchment replace the flat crowns under the upright trees once those trees stand, without waiting for the next pan.
 - Satellite and Painted Satellite draw orchard trees again in the top view, on the same rows as their upright trees. Orchards end on their parcel limits, and neighbouring forest crowns overhang them instead of being cut at the orchard.

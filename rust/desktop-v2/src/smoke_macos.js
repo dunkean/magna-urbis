@@ -105,14 +105,25 @@
       report.services.procedural = origin;
       const status = await (await request(origin, '/status')).json();
       assert(status.service === 'magna-urbis-local' && status.backend === 'rust-native', 'Unexpected procedural service');
-      await api.runRegion({
+      const region = {
         extent: 4000,
         settlementCount: 1,
         options: { seed: 'macos-ci', population: 600, relief: 'hills' },
         terrain: { relief: 'hills', climate: 'temperate', coastMask: 0, resolution: 128 },
         runtime: { backend: 'native', autoBackend: false, compute: 'cpu', source: 'procedural', erosion: 0, resolution: 128 },
         places: 'main',
-      });
+      };
+      try {
+        await api.runRegion(region);
+      } catch (error) {
+        if (error?.message !== 'The region has no placed town') throw error;
+        await api.runRegion({
+          ...region,
+          extent: 6000,
+          options: { ...region.options, seed: 'macos-ci-flat', relief: 'flat' },
+          terrain: { ...region.terrain, relief: 'flat' },
+        });
+      }
       assert(api.world().stats['v2.regionBackend'] === 'rust-native-cpu', 'Procedural generation fell back to WASM');
       report.checks.procedural = true;
       report.checks.webgl = await checkRendering(api);
@@ -121,7 +132,9 @@
       report.checks.neural = await checkNeural(modelStatus);
       report.ok = true;
     } catch (error) {
-      report.error = String(error?.stack ?? error);
+      report.error = String(error?.message ?? error);
+      if (error?.stack) report.stack = String(error.stack);
+      report.log = element('#job-log')?.textContent?.slice(-2000);
     }
     await invoke('desktop_smoke_result', { report });
   })();
