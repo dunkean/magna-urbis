@@ -1,4 +1,4 @@
-## Alpha 0.3.11
+## Alpha 0.3.12
 
 The desktop release packages the V2 rendering, map import, export and generation updates already available in the web alpha. It includes a Windows x64 installer and portable ZIP, Linux x64 DEB and AppImage, and an experimental Apple Silicon DMG.
 
