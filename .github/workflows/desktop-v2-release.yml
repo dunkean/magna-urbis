@@ -52,7 +52,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf fuse xvfb
       - name: Install Rust toolchain and wasm-pack
         working-directory: rust
-        run: cargo install wasm-pack --version 0.13.1 --locked
+        run: cargo install wasm-pack --version 0.15.0 --locked
       - name: Install web dependencies
         working-directory: web
         run: npm ci
