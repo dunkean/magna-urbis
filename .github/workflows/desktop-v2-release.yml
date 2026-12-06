@@ -87,6 +87,8 @@ jobs:
         run: npm run prepare:v2 -- --no-threads
       - name: Build desktop installers and both native engines
         if: matrix.platform != 'macos-arm64'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         working-directory: web
         run: npm run app:v2:build -- --bundles=${{ matrix.bundles }}
       - name: Build both Apple Silicon native engines and resources
@@ -109,7 +111,7 @@ jobs:
         if: matrix.platform == 'macos-arm64'
         timeout-minutes: 30
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
           MAGNA_LOCAL_BIN: ${{ github.workspace }}/rust/target/release/magna-urbis-local
         working-directory: web
         run: npm run app:v2:build -- --no-build --bundles=dmg --features=desktop-smoke --config='{"bundle":{"macOS":{"signingIdentity":"-"}}}'

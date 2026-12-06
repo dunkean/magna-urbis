@@ -1,5 +1,9 @@
 ## Alpha 0.3.11
 
+The desktop release packages the V2 rendering, map import, export and generation updates already available in the web alpha. It includes a Windows x64 installer and portable ZIP, Linux x64 DEB and AppImage, and an experimental Apple Silicon DMG.
+
+The Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. GitHub Actions tests the packaged app. Native neural GPU inference on a physical Mac remains unverified.
+
 - Land use on large maps is about seven times faster: a 200 km countryside of 450,000 people now takes under a minute instead of almost six. The sea and long rivers are cut into tiles by halves, and farms find their nearest road and town through indexes.
 - After turning the camera in a close, low orbit, Satellite, Painted Satellite, Painted Map and Parchment replace the flat crowns under the upright trees once those trees stand, without waiting for the next pan.
 - Satellite and Painted Satellite draw orchard trees again in the top view, on the same rows as their upright trees. Orchards end on their parcel limits, and neighbouring forest crowns overhang them instead of being cut at the orchard.
@@ -408,8 +412,6 @@
 - Town walls open the number of gates their size allows (about five at 10,000 inhabitants, eight for a large city) instead of one wherever a street or a bridge ramp reached them. At a gate the curtain turns square to its street, with its gatehouse; the other streets end at the wall, and a main road left without a gate goes round the moat to the nearest one.
 - Stepped streets also stand as flights of steps on the tilted map.
 - New 3D option in Advanced, "Built terraces in 3D" (on by default), shows or hides the stone terraces and retaining walls under the hillside houses of terracing cultures.
-
-The Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. GitHub Actions tests the packaged app. Native neural GPU inference on a physical Mac remains unverified.
 
 - Steep roads no longer raise stone or timber decks over dry ground. Stairs are short, join two streets and look like lanes from afar; their steps show close up.
 - Town walls no longer fold along small streams, and large towns keep at most two older rings on one bank. Moats end round and short of the shore.
