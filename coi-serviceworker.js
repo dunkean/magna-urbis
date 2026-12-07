@@ -28,12 +28,14 @@ SOFTWARE.
  *   credentials, no CORP needed). Safari has no credentialless: require-corp,
  *   the worker adds CORP to non-opaque responses, so cross-origin scripts must
  *   be CORS (the GoatCounter script is loaded with crossorigin="anonymous").
- * - ?threads=off|pool does not register the worker (no isolation needed).
+ * - Desktop webviews and ?threads=off|pool do not register the isolation worker.
  */
 if (typeof window !== 'undefined') {
   const setting = new URLSearchParams(window.location.search).get('threads');
+  const desktop = '__TAURI_INTERNALS__' in window || window.location.protocol === 'tauri:' || /(?:^|\.)tauri\.localhost$/i.test(window.location.hostname);
   window.coi = {
-    shouldRegister: () => setting !== 'off' && setting !== 'pool',
+    shouldRegister: () => !desktop && setting !== 'off' && setting !== 'pool',
+    shouldDeregister: () => desktop,
     coepCredentialless: () => !!(window.chrome || window.netscape),
     quiet: true,
     ...window.coi,
