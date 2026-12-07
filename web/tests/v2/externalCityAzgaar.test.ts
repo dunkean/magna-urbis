@@ -248,6 +248,15 @@ describe('parseAzgaarBurg', () => {
     expect(lines[1].kind.at(-1)).toBe(2);
   });
 
+  it('ends an imported river at its first ocean cell when the trace runs to the map edge', () => {
+    const sea = new Uint8Array(16);
+    for (let i = 2; i < sea.length; i += 4) sea[i] = 1;
+    const data = { width: 1200, resolution: 4, height: new Float32Array(16), water: { widthScale: 1, hydro: { n: 4, width: 1200, sea } } } as unknown as Parameters<typeof withImportedRiver>[0];
+    const line = withImportedRiver(data, { points: [[0, 0.5], [1, 0.5]], width: 38 }).water!.rivers!.rivers[0];
+    expect(line.outlet).toBe(10);
+    expect(line.points.slice(-2)).toEqual([600, 600]);
+  });
+
   it('places a measured FMG shore at its real distance for the map generated', () => {
     // A straight north shore; the burg is `km` south of it. Sample units of 2 km.
     const points = [[-1, 0], [-0.5, 0], [0, 0], [0.5, 0], [1, 0]];

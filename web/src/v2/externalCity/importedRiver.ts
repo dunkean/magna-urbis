@@ -11,6 +11,13 @@ export function withImportedRiver(data: TerrainData, trace: ImportedRiver): Terr
   const width = data.width,
     cell = width / data.resolution;
   const ground = { w: data.resolution, h: data.resolution, cell, data: data.height };
+  const hydro = water.hydro;
+  const oceanCell = (x: number, y: number): number | undefined => {
+    if (!hydro) return;
+    const index = (m: number) => Math.min(hydro.n - 1, Math.max(0, Math.floor((m / hydro.width) * hydro.n)));
+    const at = index(y) * hydro.n + index(x);
+    if (hydro.sea[at]) return at;
+  };
   let total = 0;
   // The main river is stream 1, branch k stream k + 2; a branch joins its host at its last vertex.
   const course = (river: Pick<ImportedRiver, 'points' | 'width' | 'headwater'>, id: number, joins: number): RiverLine => {
@@ -18,15 +25,21 @@ export function withImportedRiver(data: TerrainData, trace: ImportedRiver): Terr
       level: number[] = [],
       area: number[] = [];
     let length = 0;
+    let hasLand = false;
+    let outlet: number | undefined;
     const add = (x: number, y: number, distance: number) => {
       points.push(x, y);
       level.push(Math.max(0, sampleGrid(ground, x, y) + 0.02));
       const growth = river.headwater ? Math.min(1, distance / Math.min(300, width * 0.16)) : 1;
       area.push(channelArea(2 + (river.width - 2) * growth, water.widthScale ?? 1));
+      if (joins < 0 && hydro) {
+        outlet = oceanCell(x, y);
+        hasLand ||= outlet === undefined;
+      }
     };
     const [sx, sy] = river.points[0];
     add(sx * width, sy * width, 0);
-    for (let i = 1; i < river.points.length; i++) {
+    for (let i = 1; i < river.points.length && !(hasLand && outlet !== undefined); i++) {
       const a = river.points[i - 1],
         b = river.points[i],
         dx = (b[0] - a[0]) * width,
@@ -34,16 +47,23 @@ export function withImportedRiver(data: TerrainData, trace: ImportedRiver): Terr
       const metres = Math.hypot(dx, dy);
       if (!metres) continue;
       const count = Math.max(1, Math.ceil(metres / Math.min(cell, 25)));
-      for (let j = 1; j < count; j++) add(a[0] * width + (dx * j) / count, a[1] * width + (dy * j) / count, length + (metres * j) / count);
-      length += metres;
-      add(b[0] * width, b[1] * width, length);
+      for (let j = 1; j <= count; j++) {
+        const distance = (metres * j) / count;
+        const end = j === count;
+        add(end ? b[0] * width : a[0] * width + (dx * j) / count, end ? b[1] * width : a[1] * width + (dy * j) / count, length + distance);
+        // The vector renderer uses this terminal ocean cell to locate the visible shoreline and draw the mouth.
+        if ((hasLand && outlet !== undefined) || end) {
+          length += distance;
+          break;
+        }
+      }
     }
     total += length;
     // The imported course is authoritative: its surface only falls downstream, whatever the generated relief does.
     for (let i = 1; i < level.length; i++) level[i] = Math.min(level[i], level[i - 1]);
     const kind = level.map(() => 0);
     if (joins >= 0) kind[kind.length - 1] = 2;
-    return { id, joins, points, level, area, kind };
+    return { id, joins, ...(outlet !== undefined && { outlet }), points, level, area, kind };
   };
   const rivers = [course(trace, 1, -1), ...(trace.branches ?? []).map((branch, k) => course(branch, k + 2, branch.host === undefined ? -1 : branch.host + 1))];
   // A tributary meets its host's surface at the confluence and never falls below it upstream.

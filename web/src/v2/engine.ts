@@ -109,7 +109,7 @@ export function terrainCacheKey(settings: V2Settings): string {
   const compactTerrain = native
     ? {
         ...terrain,
-        ...(settings.terrain?.importedRiver ? { importedRiver: settings.terrain.importedRiver } : {}),
+        ...(settings.terrain?.importedRiver ? { importedRiver: settings.terrain.importedRiver, importedRiverVersion: 2 } : {}),
         ...(terrain.sketch ? { sketch: { ...terrain.sketch, heights: { fingerprint128: fingerprintNumbers(terrain.sketch.heights) } } } : {}),
         ...(terrain.modification ? { modification: { ...terrain.modification, delta: { fingerprint128: fingerprintNumbers(terrain.modification.delta) } } } : {}),
         ...(terrain.zones ? { zones: { ...terrain.zones, weights: { fingerprint128: fingerprintNumbers(terrain.zones.weights) } } } : {}),
