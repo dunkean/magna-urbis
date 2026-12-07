@@ -15,8 +15,9 @@ Push with the dunkean token: GitHub's built-in `GITHUB_TOKEN` cannot trigger a
 second workflow; a publisher using that token must explicitly dispatch this one.
 Repository Actions secrets are `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 The token needs Workers Scripts Write and Workers R2 Storage Write in the account.
-Production custom domains are configured separately, so a deploy cannot silently
-change the registrar's nameservers or route the public domain before validation.
+Production custom domains are explicit in both Wrangler configurations, so later
+deployments retain the site and `www` redirect bindings. The registrar's nameservers
+are separate and never changed by the deployment workflow.
 
 The workflow checks out the exact `gh-pages` push commit (or the current branch
 head on manual dispatch), verifies the full reconstructed models, chunk hashes
@@ -55,6 +56,12 @@ Staging never modifies the source publication checkout. Generated deployment
 manifests, assets, `.wrangler` state and node dependencies are ignored by Git.
 
 ## Domain migration and recovery
+
+Production switched on 2026-12-08: the active Cloudflare zone uses
+`elaine.ns.cloudflare.com` and `igor.ns.cloudflare.com`. The apex is attached to
+`magna-urbis`, and `www` to `magna-urbis-www`. The zone uses Full (strict) TLS and
+redirects HTTP to HTTPS. The registrar remains Namecheap; `v1` remains DNS-only
+on its separate GitHub Pages site.
 
 Before changing nameservers, save the existing Namecheap DNS records, check
 DNSSEC/DS, and copy every record to the Cloudflare zone with web records initially

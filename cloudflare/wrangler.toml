@@ -4,6 +4,10 @@ compatibility_date = "2026-12-07"
 workers_dev = true
 preview_urls = false
 
+[[routes]]
+pattern = "magna-urbis.org"
+custom_domain = true
+
 [assets]
 directory = "./site"
 binding = "ASSETS"
