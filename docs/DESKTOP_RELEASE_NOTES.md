@@ -16,6 +16,7 @@
 - Azgaar FMG burgs that are not ports no longer get a sea shore beside the town when FMG's coastline lies kilometres away: the shore is drawn at its real distance, and towns whose coast lies beyond the generated map are built inland.
 - Azgaar previews retain FMG river bends, names, tributaries and outlets. The burg keeps its riverbank, while other nearby courses retain their mapped positions. Channel widths follow FMG discharge where available.
 - The Azgaar plan and detailed view show FMG's main roads and trails across the visible map, including routes that bypass the burg.
+- If an imported Azgaar burg lands on unsuitable terrain, Magna Urbis finds another site for the full population and connects its centre to the existing FMG roads.
 
 ## Alpha 0.3.16
 

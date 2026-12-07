@@ -105,6 +105,9 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   if (extent < full) settings.region.farmlandShare = croppedFarmlandShare(extent / full);
   else delete settings.region.farmlandShare;
   if (hints.network) applyFmgNetwork(settings, hints.network, extent);
+  const fmgPosition = settings.region.placement?.list?.[0]?.position;
+  if (hints.source === 'azgaar-burg' && fmgPosition) settings.region.fmgAnchor = { ...fmgPosition };
+  else delete settings.region.fmgAnchor;
   // A town the source gives no river keeps none: the terrain engine adds no stream of its own.
   if (hints.river === 'none' && !settings.terrain?.importedRiver) settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
   // The receiver's engine choice is not part of the source: start on Automatic.

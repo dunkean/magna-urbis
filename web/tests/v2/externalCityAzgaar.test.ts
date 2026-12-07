@@ -13,6 +13,7 @@ import { rasterizeCoastTrace } from '../../src/v2/coastTrace';
 import { cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
+import { anchoredFmgBurg } from '../../src/v2/externalCity/fmgBurgSite';
 import { defaultSettings } from '../../src/v2/settings';
 import { withImportedRiver } from '../../src/v2/externalCity/importedRiver';
 import { effectiveRegion } from '../../src/v2/regionSettings';
@@ -40,10 +41,14 @@ describe('parseAzgaarBurg', () => {
     expect(riverPath.at(-1)![0]).toBe(1);
     expect(riverPath.find(([x]) => Math.abs(x - 0.5) < 0.02)![1]).toBeGreaterThan(0.54);
     const road = preview.roadOverrides!.routes!['draw:fmg-0'][0];
+    expect(preview.region?.fmgAnchor).toEqual({ x: 600, y: 600 });
     expect(road.path).toContainEqual({ x: 600, y: 600 });
     expect(road.path.some(p => p.y > 1093 && p.y < 1193 && Math.abs(p.x - 600) > 2)).toBe(true);
     expect(road.path.at(-1)).toMatchObject({ x: 600, y: 1200 });
     expect(preview.region?.roads?.exits).toEqual({ highway: 0, main: 0, local: 0, track: 0 });
+    expect(anchoredFmgBurg(preview, effectiveRegion(preview).placement)?.key).toBe('main');
+    const edited = { ...preview, local: { ...preview.local, main: { ...preview.local.main, center: { x: 550, y: 680 } } } };
+    expect(anchoredFmgBurg(edited, effectiveRegion(edited).placement)).toBeUndefined();
   });
   it('keeps a source near the town centre and a connected eastern trail', () => {
     const cells = { r: [63], area: [103], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 9, 2: 99 } } };

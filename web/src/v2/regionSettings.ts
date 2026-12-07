@@ -1,4 +1,4 @@
-import type { RoadConfig, SettlementConfig, SettlementSpec } from '../../../rust/bridge/settlements';
+import type { Point, RoadConfig, SettlementConfig, SettlementSpec } from '../../../rust/bridge/settlements';
 import type { V2Settings } from './contracts';
 import { CULTURES, SITE_ARCHETYPES, SIZE_SHORTCUT } from '../gen/options';
 import { TERRAIN_RELIEFS } from './terrainSettings';
@@ -8,6 +8,8 @@ import { effectiveRegionalExits, REGIONAL_EXIT_CLASSES } from './regionalExits';
 export interface V2RegionSettings {
   demography?: RegionalDemography;
   placement?: Partial<SettlementConfig>;
+  /** Position of the FMG burg on the imported map. Only this imported pin can move if its terrain is unsuitable. */
+  fmgAnchor?: Point;
   /** Places the user added or moved: fixed sites every placement keeps, the automatic places being drawn around them.
    * Each one has a position. A manual `placement.list` entry with the same key gives way to it. */
   customPlaces?: SettlementSpec[];
@@ -174,7 +176,14 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
     }
   };
   const region = object(value, 'regional settings');
-  fields(region, ['demography', 'placement', 'customPlaces', 'roads', 'resolution', 'cropSurplus', 'farmlandShare', 'autoBuildPopulation'], 'region');
+  fields(region, ['demography', 'placement', 'fmgAnchor', 'customPlaces', 'roads', 'resolution', 'cropSurplus', 'farmlandShare', 'autoBuildPopulation'], 'region');
+  if (region.fmgAnchor !== undefined) {
+    const anchor = object(region.fmgAnchor, 'FMG burg anchor');
+    fields(anchor, ['x', 'y'], 'FMG burg anchor');
+    number(anchor.x, 'FMG burg anchor X', 0, width);
+    number(anchor.y, 'FMG burg anchor Y', 0, width);
+    if ((anchor.x as number) >= width || (anchor.y as number) >= width) throw new Error('The FMG burg anchor must be inside the map.');
+  }
   if (region.customPlaces !== undefined) {
     if (!Array.isArray(region.customPlaces) || region.customPlaces.length > 1000) throw new Error('Invalid custom places.');
     const keys = new Set<string>();

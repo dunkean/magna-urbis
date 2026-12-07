@@ -19,6 +19,7 @@ import type { ResourcePayload, ResourceSoilPayload } from '../../../rust/bridge/
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
 import { captureRequest, capturingRequests } from './requestCapture';
+import { anchoredFmgBurg, connectFmgBurg, fmgBurgNeedsRelocation } from './externalCity/fmgBurgSite';
 
 export interface RustRegionSnapshot {
   placement: SettlementOutput;
@@ -153,6 +154,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     return world;
   }
   const runtime = runtimeOf(settings);
+  const fmgBurg = anchoredFmgBurg(settings, placement);
   onProgress?.({ stage: 'sites', label: roadsOnly ? 'Routing roads between retained sites…' : 'Rust · evaluating regional settlement sites…', completed: 0, total: 3 });
   if (roadsOnly && !world.settlements?.length) throw new Error('Place settlements before routing their roads.');
   const terrainKey = resourceTerrainKey(world, settings),
@@ -180,12 +182,23 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   if ('error' in response) throw failed(response.error);
   if (!roadsOnly) {
     if (response.soil) retainedSoil = { key: soilKey, payload: response.soil };
-    const placed = response.settlements;
+    let placed = response.settlements;
     if (!placed) throw new Error('Missing retained settlement placement.');
+    if (fmgBurg && fmgBurgNeedsRelocation(placed, fmgBurg)) {
+      const unpinned = { ...placement, list: placement.list.map(place => place === fmgBurg ? { ...place, position: undefined } : place) };
+      const retry = { seed: placeSeed, place: unpinned, roads: null };
+      captureRequest('sites', undefined, retry, captured);
+      const alternate = await engine.engine.run({ id: 2, ...retry, runtime });
+      if ('error' in alternate) throw failed(alternate.error);
+      if (!alternate.settlements?.settlements.some(s => s.key === fmgBurg.key && s.population === fmgBurg.population)) {
+        throw new Error('No site on this map can hold the FMG burg at its imported population.');
+      }
+      placed = alternate.settlements;
+    }
     placed.activities = chooseIsolatedSites(placed.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
     const routes = { seed: roadSeed, sites: roadSitesOf(placed), roads };
     captureRequest('roads', undefined, routes, captured);
-    const routed = await engine.engine.run({ id: 2, ...routes, runtime });
+    const routed = await engine.engine.run({ id: 3, ...routes, runtime });
     if ('error' in routed) throw failed(routed.error);
     response = { ...routed, settlements: placed };
   }
@@ -251,6 +264,22 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   world.bridges = (response.roads?.segments ?? []).flatMap(s => s.crossings.filter(c => c.kind === 'bridge').map(c => ({ a: c.path[0], b: c.path[c.path.length - 1], width: s.width })));
   world.debug = { ...world.debug, v2RustRegion: { placement: output, roads: response.roads } satisfies RustRegionSnapshot, v2BaseBridges: structuredClone(world.bridges), v2TownBridges: {} };
   if (edits) Object.assign(world, replayRegionalRoads(world, edits));
+  delete world.stats['fmg.burgRelocation'];
+  const main = fmgBurg && roadSitesOf(output).find(site => site.key === fmgBurg.key);
+  if (fmgBurg?.position && main && (main.center.x !== fmgBurg.position.x || main.center.y !== fmgBurg.position.y)) {
+    world.stats['fmg.burgRelocation'] = Math.hypot(main.center.x - fmgBurg.position.x, main.center.y - fmgBurg.position.y);
+    if (roads) {
+      const connector = { ...roads, exits: { highway: 0, main: 0, local: 0, track: 0 }, density: 0, activityAccess: false, networkNodes: false };
+      const connected = await connectFmgBurg(world, main, resolution, async sites => {
+        const request = { seed: roadSeed, sites, roads: connector };
+        captureRequest('roads', main.key, request, captured);
+        const routed = await engine.engine.run({ id: 4, ...request, runtime });
+        if ('error' in routed) throw failed(routed.error);
+        return routed.roads;
+      });
+      Object.assign(world, connected);
+    }
+  }
   // Dug road tunnels join the natural ones: the names and the 2D tunnel strokes read them there (replaced on every run).
   const caverns = world.terrain.caverns;
   if (caverns) {
