@@ -79,12 +79,14 @@ if BASE == 'https://magna-urbis.org':
 
     opener = urllib.request.build_opener(NoRedirect())
     try:
-        opener.open(urllib.request.Request('https://www.magna-urbis.org/next/embed.html?preview=1', method='HEAD'), timeout=30)
+        opener.open(urllib.request.Request('https://www.magna-urbis.org/next/embed.html?preview=1', method='HEAD',
+                    headers={'User-Agent': 'Magna-Urbis-deployment-check'}), timeout=30)
         raise AssertionError('www must redirect')
     except urllib.error.HTTPError as error:
-        assert error.code == 301, error.code
+        assert error.code == 301, (error.code, dict(error.headers), error.read().decode(errors='replace')[:1000])
         assert error.headers['Location'] == 'https://magna-urbis.org/next/embed.html?preview=1'
     print('PASS www redirect preserves path and query', flush=True)
-    with urllib.request.urlopen(urllib.request.Request('https://v1.magna-urbis.org/', method='HEAD'), timeout=30) as response:
+    with urllib.request.urlopen(urllib.request.Request('https://v1.magna-urbis.org/', method='HEAD',
+                                headers={'User-Agent': 'Magna-Urbis-deployment-check'}), timeout=30) as response:
         assert response.status == 200
     print('PASS separate V1 site', flush=True)
