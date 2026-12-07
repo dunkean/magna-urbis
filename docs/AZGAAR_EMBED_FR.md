@@ -57,11 +57,11 @@ Le bouton d’options (engrenage) du bandeau ouvre un petit panneau :
 Un changement de culture régénère l’aperçu et affiche d’abord le plan en couleurs. Le lien « Ouvrir dans Magna Urbis » garde la même ville et la même étendue. L’iframe détermine les options à partir des sources suivantes, de la plus forte à la plus faible :
 
 1. le choix qui vient d’être fait dans l’iframe (`muOptions=<objet JSON>` dans le fragment propre à l’iframe, `{}` pour les valeurs par défaut) ;
-2. le champ de charge utile `magnaUrbis`, que FMG enregistre dans son `.map` : `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide" } }` ;
+2. un champ facultatif `magnaUrbis` fourni par l’hôte dans la charge utile, par exemple `{ "culture": "hanseatic", "form": "spread-town", "size": "wide" }` ;
 3. le stockage local de l’iframe, indexé par la graine du bourg (graine de la carte FMG et identifiant du bourg) ; un stockage partitionné ou bloqué est toléré ;
 4. les valeurs par défaut.
 
-La forme suit la population du bourg. Les choix explicites de taille ou de forme déjà enregistrés restent appliqués. Une fois l’hôte identifié (la poignée de main `magna-urbis:frame-state`), un changement lui est aussi transmis :
+La forme suit la population du bourg. Les choix explicites de taille ou de forme déjà enregistrés restent appliqués. L’adaptateur FMG proposé utilise les messages pour l’aperçu flottant et confie la persistance des options à Magna Urbis. Un autre hôte peut recevoir les changements après le message `magna-urbis:frame-state`.
 
 | Direction | Message |
 | --- | --- |
@@ -176,10 +176,12 @@ taille, de routes et de fermes. Dans un adaptateur de générateur au sein de `B
 auprès de `createWatabouCityLinks`, **et non** de `getPreview`, qui bouclerait une fois Magna
 Urbis devenu le fournisseur sélectionné. La charge utile du fragment l’emporte sur les champs plats.
 
-Points d’intégration FMG (amont vérifié à `74136292b8012abe0d57a11ac7780ddc43d9433d`) :
+Points d’intégration FMG sur la base de l’amont `2f7c7742`.
 
-- `src/model/political/burgs-generator.ts` : ajouter un fournisseur `magna-urbis` à `getPreview` et une
-  méthode renvoyant la paire `{link, preview}` ci-dessus.
+- `src/model/political/burgs-generator.ts` sélectionne le fournisseur `magna-urbis`. L’adaptateur
+  échantillonne la géographie locale dans `src/model/political/magna-urbis/` à la demande de
+  l’éditeur de bourgs. Les opérations en lot, dont le CSV, utilisent le lien allégé avec les
+  données du bourg et de sa cellule.
 - `src/controllers/political/burgs/burg-group-editor.ts` : ajouter le fournisseur au sélecteur d’aperçu.
 - `src/controllers/political/burgs/burg-editor.ts` intègre déjà `preview` et ouvre `link`
   en externe. Pour le fournisseur Magna Urbis, laissez l’iframe gérer la navigation au pointeur
@@ -188,9 +190,30 @@ Points d’intégration FMG (amont vérifié à `74136292b8012abe0d57a11ac7780dd
   Conservez l’action d’ouverture propre à l’éditeur FMG comme autre moyen d’atteindre le studio.
   Les liens de bourg personnalisés restent prioritaires.
 
-Le fragment accepte au plus 65 536 caractères décodés. Les charges utiles invalides affichent une
-erreur dans l’iframe. Cette étape n’ajoute ni import de géométrie ni tracé de rivières contraint
-par le terrain.
+Le fragment accepte au plus 65 536 caractères décodés. L’adaptateur envoie la charge utile
+allégée si le relevé dépasse la limite. L’iframe signale les charges utiles invalides.
+
+## WASM multithread
+
+L’aperçu public tourne en monothread depuis une page FMG ordinaire. La même URL peut activer
+Rayon automatiquement lorsque l’origine de l’iframe et la page hôte fournissent l’isolation
+interorigine.
+
+- Côté Magna Urbis, servir `Cross-Origin-Embedder-Policy: require-corp` sur `/embed.html` et les
+  scripts de workers de même origine dans `/assets/`, et
+  `Cross-Origin-Resource-Policy: cross-origin` sur `/embed.html`. La configuration des en-têtes
+  demande un proxy HTTPS ou un hébergement compatible. GitHub Pages sert les fichiers actuels
+  sans offrir de configuration d’en-têtes personnalisés.
+- Côté FMG, servir `Cross-Origin-Opener-Policy: same-origin` et
+  `Cross-Origin-Embedder-Policy: require-corp` sur la page hôte isolée. L’iframe Magna Urbis
+  délègue `allow="cross-origin-isolated"`. Si la page impose une politique de permissions,
+  inclure `Permissions-Policy: cross-origin-isolated=(self "https://magna-urbis.org")`.
+- Dans une session navigateur neuve, vérifier dans l’iframe `crossOriginIsolated === true` et,
+  après génération, `document.documentElement.dataset.wasmMode === 'threads'`. Vérifier les
+  fournisseurs Watabou avant de modifier la COEP de la page FMG principale. Une politique
+  globale peut bloquer les fournisseurs dont les réponses ne portent pas les en-têtes requis.
+
+[Guide de l’isolation des iframes](https://web.dev/articles/coop-coep#isolation_in_iframes)
 
 ## Validation
 

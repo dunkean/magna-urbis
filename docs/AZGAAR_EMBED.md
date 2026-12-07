@@ -48,11 +48,11 @@ The rail's options button (gear) opens a small panel:
 A culture change regenerates the preview and shows the colored plan first. The Open in Magna Urbis link keeps the same town and extent. The frame resolves its options from, strongest first:
 
 1. the choice just made in the frame (`muOptions=<JSON object>` in the frame's own fragment, `{}` for the defaults);
-2. the payload field `magnaUrbis`, which FMG stores in its `.map`: `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide" } }`;
+2. an optional `magnaUrbis` field supplied by a host in the payload, for example `{ "culture": "hanseatic", "form": "spread-town", "size": "wide" }`;
 3. the frame's local storage, keyed by the burg's seed (FMG map seed and burg id); partitioned or blocked storage is tolerated;
 4. the defaults.
 
-Settlement form follows burg population. Explicit saved sizes and forms still apply. Once the host has identified itself (the `magna-urbis:frame-state` handshake), a change is also posted to it:
+Settlement form follows burg population. Explicit saved sizes and forms still apply. The proposed FMG adapter uses the handshake for floating previews and leaves option persistence to Magna Urbis. Other hosts can receive an option change after the `magna-urbis:frame-state` handshake:
 
 | Direction | Message |
 | --- | --- |
@@ -160,19 +160,40 @@ selected extent and retains their bends and endpoints. For rich payloads, an opt
 `Burgs`, obtain it from `createWatabouCityLinks`, **not** `getPreview`, which would recurse after
 Magna Urbis becomes the selected provider. The fragment payload takes precedence over flat fields.
 
-FMG integration points (upstream checked at `74136292b8012abe0d57a11ac7780ddc43d9433d`):
+FMG integration points based on upstream `2f7c7742`:
 
-- `src/model/political/burgs-generator.ts`: add a `magna-urbis` provider to `getPreview` and a
-  method returning the `{link, preview}` pair above.
+- `src/model/political/burgs-generator.ts` selects the `magna-urbis` provider. Its adapter keeps local
+  geographic sampling in `src/model/political/magna-urbis/`. The burg editor requests the local
+  survey. Bulk operations, including CSV, use the lightweight link with burg and cell metadata.
 - `src/controllers/political/burgs/burg-group-editor.ts`: add the provider to the preview selector.
 - `src/controllers/political/burgs/burg-editor.ts` already embeds `preview` and opens `link`
   externally. For the Magna Urbis provider, let the iframe handle pointer and wheel
   navigation and add `allow-popups allow-popups-to-escape-sandbox` to the existing sandbox
-  permissions so its editor link can open the full studio. Keep the FMG editor's own
-  open action as another way to reach the studio. Custom burg links retain priority.
+  permissions so its editor link can open the full studio. The host can also open the studio
+  from the burg editor. Custom burg links retain priority.
 
-The fragment supports at most 65,536 decoded characters. Invalid payloads display an error in
-the iframe. No geometry import or terrain-constrained river tracing is added in this step.
+The fragment supports at most 65,536 decoded characters. The FMG adapter sends the compact payload
+if the survey would exceed that limit. Invalid payloads display an error in the iframe.
+
+## Threaded WASM
+
+The public preview runs single-threaded on an ordinary FMG page. When the embed origin and host
+both provide cross-origin isolation, the same URL can use Rayon automatically.
+
+- Configure `Cross-Origin-Embedder-Policy: require-corp` on Magna Urbis's `/embed.html` and the
+  same-origin worker scripts under `/assets/`, plus `Cross-Origin-Resource-Policy: cross-origin`
+  on `/embed.html`. Use a header-capable HTTPS proxy or host. The current GitHub Pages origin
+  serves the files but does not expose a custom response-header configuration.
+- An isolated FMG page serves `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`. The Magna Urbis iframe delegates
+  `allow="cross-origin-isolated"`. If the host declares a permissions policy for this feature,
+  it includes `Permissions-Policy: cross-origin-isolated=(self "https://magna-urbis.org")`.
+- Qualify with a fresh browser session. Inside the frame, check `crossOriginIsolated === true`
+  and `document.documentElement.dataset.wasmMode === 'threads'` after generation. Check the
+  existing Watabou providers before changing the main FMG page's COEP. A site-wide policy can
+  block providers that do not return compatible headers.
+
+See the [browser isolation guide](https://web.dev/articles/coop-coep#isolation_in_iframes).
 
 ## Validation
 
