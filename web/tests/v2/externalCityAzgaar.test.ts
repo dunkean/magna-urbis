@@ -97,7 +97,7 @@ describe('parseAzgaarBurg', () => {
     expect(points(19)).toEqual([[400, 700], [800, 900]]);
     expect(cityEmbedSettings(hints, false, 'compact', { size: 'large' }).roadOverrides?.routes?.['draw:fmg-route-20']).toBeDefined();
   });
-  it('traces a multi-edge ocean shore with a dry burg and preserves its scale in the iframe', () => {
+  it('traces a multi-edge ocean shore with a dry port centre at both map sizes', () => {
     const p: [number, number][] = [[-5, -2], [-3, -1], [0, 0], [3, 1.3], [5, 2], [5, 6], [-5, 6]];
     const graph = {
       cells: { t: [1, -1], haven: [1, 0], f: [0, 1], area: [16, 16], p: [[0, 0.8], [1, -2]] as [number, number][] },
@@ -112,11 +112,13 @@ describe('parseAzgaarBurg', () => {
     const hints = parseAzgaarBurg(JSON.stringify(input))!;
     const studio = decodeCityCode(JSON.stringify(input)).settings, preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     expect(preview.region?.placement?.list?.[0]).toMatchObject({ population: 2500, position: { x: 600, y: 600 }, siteType: 'harbor' });
-    expect(studio.terrain?.coastTrace).toEqual(preview.terrain?.coastTrace);
-    const mask = rasterizeCoastTrace(preview.terrain!.coastTrace!, 40);
-    expect(mask[20 * 40 + 20]).toBe(0);
-    expect(mask[3 * 40 + 30]).toBe(1);
-    expect(mask[35 * 40 + 12]).toBe(0);
+    for (const settings of [studio, preview]) {
+      const mask = rasterizeCoastTrace(settings.terrain!.coastTrace!, 40);
+      expect(mask[20 * 40 + 20]).toBe(0);
+      expect(mask[16 * 40 + 20]).toBe(1);
+      expect(mask[3 * 40 + 30]).toBe(1);
+      expect(mask[35 * 40 + 12]).toBe(0);
+    }
     expect(effectiveTerrainSettings(preview, 1200).islandMode).toMatch(/^traced:/);
     graph.features[1].type = 'lake';
     expect(fmgOceanShore(graph, 0, 0, 0.8)).toBeUndefined();
@@ -295,16 +297,27 @@ describe('parseAzgaarBurg', () => {
     expect(far.shore).toBeUndefined();
     expect(cityEmbedSettings(far, false).terrain?.coastTrace).toBeUndefined();
 
-    // A port keeps its harbour and dry core whatever the distance.
+    // Sea distance from the world map does not separate a port from its shore.
     const port = parseAzgaarBurg(payload(4, true))!;
     expect(port).toMatchObject({ coast: 'N', port: true });
     const harbour = cityEmbedSettings(port, false);
     expect(harbour.terrain?.coastTrace).toBeDefined();
     expect(harbour.region?.placement?.list?.[0].siteType).toBe('harbor');
+    const nearPort = cityEmbedSettings(parseAzgaarBurg(payload(0.25, true))!, false);
+    expect(harbour.terrain?.coastTrace).toEqual(nearPort.terrain?.coastTrace);
+    expect([sea(harbour, 18), sea(harbour, 20)]).toEqual([1, 0]);
 
     // Older exports give no distance: only a port is coastal.
     expect(parseAzgaarBurg(payload(0.25, false, false))).toMatchObject({ coast: 'none' });
     expect(parseAzgaarBurg(payload(0.25, true, false))).toMatchObject({ coast: 'N', port: true });
+  });
+  it('starts a cold FMG grassland town in winter with a cold coast and a surface culture draw', () => {
+    const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 125, name: 'Zheli', population: 3545, port: true, temperature: 2, precipitation: 100, biome: { id: 4 }, culture: { base: 'Arachnid', type: 'Nomadic' } }))!;
+    expect(hints).toMatchObject({ climateZone: 'nordic', biome: 'steppe', season: 0 });
+    expect(FMG_BASE_CULTURES.Arachnid).not.toContain('myconid-colony');
+    const preview = cityEmbedSettings(hints, false);
+    expect(preview.appearance?.composition?.effects.season).toBe(0);
+    expect(applyExternalCity(hints, defaultSettings()).appearance?.composition?.effects.season).toBe(0);
   });
   it('reads an FMG Burgs overview CSV row and keeps the watabou link seed', () => {
     const hints = parseAzgaarBurg(`\ufeff${HEADER}\r\n${ROW}\r\n`);

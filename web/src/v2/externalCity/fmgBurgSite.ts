@@ -10,7 +10,8 @@ export function anchoredFmgBurg(settings: V2Settings, placement: SettlementConfi
 }
 
 export function fmgBurgNeedsRelocation(output: SettlementOutput, burg: SettlementSpec): boolean {
-  return !output.settlements.some(s => s.key === burg.key) || output.warnings.includes(`${burg.key}: pinned site kept — terrain constraints`);
+  const placed = output.settlements.find(s => s.key === burg.key);
+  return !placed || (burg.siteType === 'harbor' && placed.archetype !== 'harbor') || output.warnings.includes(`${burg.key}: pinned site kept — terrain constraints`);
 }
 
 /** Ask the regional router for an approach to a reachable point on the fixed FMG paths. */

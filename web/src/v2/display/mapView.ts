@@ -153,7 +153,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed.standBy(false);
     this.motion.restDone();
     noteFallbackFrame(blocked);
-    (this.fallback ??= new MinimalFallback(this.element)).drawScene(map.scene, view, w, h, dpr);
+    (this.fallback ??= new MinimalFallback(this.element)).drawScene(map.scene, view, w, h, dpr, map.settings!, map.resolved!.ground);
     this.releaseFrozen();
     this.notePresented(now);
     this.readiness.noteCovered();

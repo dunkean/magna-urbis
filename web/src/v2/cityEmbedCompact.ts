@@ -34,29 +34,33 @@ const luminance = (hex: string) => {
   return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
 };
 
-export function planPaper({ zone, temperature, precipitation, underdark }: CityPlanGround): string {
+export function planPaper({ zone, temperature, precipitation, underdark, snow = 0 }: CityPlanGround): string {
   if (underdark) return '#77716b';
   const base = ZONE_PAPER[zone] ?? ZONE_PAPER.temperate;
   const dry = mixHex(base, '#dcc89a', 0.4 * clamp01((450 - precipitation) / 400));
-  return mixHex(dry, '#e6e8e3', 0.45 * clamp01((1 - temperature) / 10));
+  return mixHex(dry, '#eeefe9', Math.max(snow, 0.45 * clamp01((1 - temperature) / 10)));
 }
 
 /** Town inks stay readable on every paper: blocks and casings move away from its lightness. */
 export function planInk(ground: CityPlanGround) {
   const paper = planPaper(ground),
-    pale = luminance(paper) > 0.78;
+    pale = luminance(paper) > 0.78,
+    blue = pale ? '#6d9fa6' : '#7fb0ad',
+    ice = '#d7e5e6',
+    water = mixHex(blue, ice, ground.freshIce ?? 0),
+    snow = 0.9 * (ground.snow ?? 0);
   return {
     paper,
-    water: pale ? '#6d9fa6' : '#7fb0ad',
-    // Sea, lakes and rivers share one fill: a river never shows inside the sea.
-    river: pale ? '#6d9fa6' : '#7fb0ad',
+    sea: mixHex(blue, ice, ground.seaIce ?? 0),
+    water,
+    river: water,
     block: pale ? mixHex(paper, '#8c8273', 0.16) : mixHex(paper, '#f1e6c8', 0.62),
     parcel: mixHex(painted.inkSoft, '#f1e6c8', 0.35),
     road: city.street.fill,
     roadEdge: pale ? city.street.casing : mixHex(city.street.casing, '#f1e6c8', 0.25),
-    roof: painted.farmRoof,
+    roof: mixHex(painted.farmRoof, '#ebeae6', snow),
     roofEdge: paintedGround.buildingInk.buildingEdge,
-    landmark: city.stoneWall.fill,
+    landmark: mixHex(city.stoneWall.fill, '#ebeae6', snow),
     landmarkEdge: city.stoneWall.dark,
     wall: city.stoneWall.edge,
     bridge: painted.bridgeDeck,
@@ -70,6 +74,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
   if (!live) {
     const fallback = new MinimalFallback(element);
+    fallback.setWeather(ground);
     fallback.setMap(size, (function* () {
       for (const feature of features) yield { ...feature, layer: feature.layer.split('#')[0] };
     })());
@@ -85,8 +90,9 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     return kind === 'landmark' ? { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.landmarkEdge, width: 1.2 } : { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.roofEdge, width: 0.8 };
   });
   const ink: { layers: string[]; fill?: string; stroke?: string; width?: number }[] = [
-    { layers: ['water'], fill: PLAN_INK.water },
     { layers: ['river'], fill: PLAN_INK.river },
+    { layers: ['water'], fill: PLAN_INK.water },
+    { layers: ['sea'], fill: PLAN_INK.sea },
     { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
     { layers: plan.parcels ? ['parcel'] : [], stroke: PLAN_INK.parcel, width: 0.6 },
     { layers: roads ? ['major', 'minor', 'path', 'streetMinor'] : [], stroke: PLAN_INK.roadEdge, width: 3.2 },

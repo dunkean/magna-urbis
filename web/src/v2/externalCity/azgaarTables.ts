@@ -256,7 +256,7 @@ export const FMG_BASE_CULTURES: Readonly<Record<FmgNameBase, readonly string[]>>
   Orc: ['orcish'],
   Giant: ['giant-hold'],
   Draconic: [],
-  Arachnid: ['drow-enclave', 'myconid-colony'],
+  Arachnid: ['drow-enclave'],
   Serpents: ['lizardfolk-swamp'],
 };
 /** Cultures suited to an FMG burg or culture type. Types only narrow the name base's list, except that a human

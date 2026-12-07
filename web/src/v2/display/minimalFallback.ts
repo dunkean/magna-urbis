@@ -5,6 +5,10 @@ import { minimalFeatures } from '../minimalFeatures';
 import type { RenderScene } from '../renderScene';
 import type { MinimalFeature, MinimalPoint } from '../../render/flatMapGeometry';
 import type { View } from '../../render/view';
+import type { V2Settings } from '../contracts';
+import type { ResolvedAppearance } from '../../render/appearanceRecipe';
+import { mixHex } from '../../render/cartography/geometry';
+import { mapWeather } from './mapWeather';
 
 const message = 'WebGL2 is unavailable. Showing the simplified Canvas 2D map.';
 registerMessages({ [message]: { en: message, fr: 'WebGL2 est indisponible. Affichage de la carte simplifiée en Canvas 2D.' } });
@@ -41,7 +45,7 @@ function createFallbackSurface(host: HTMLElement) {
   };
 }
 
-const styles = { water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' } } satisfies Record<string, { fill?: string; stroke?: string }>;
+const styles = { sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' } } satisfies Record<string, { fill?: string; stroke?: string }>;
 type Ink = keyof typeof styles;
 const inks = Object.keys(styles) as Ink[];
 
@@ -57,13 +61,28 @@ export class MinimalFallback {
   private places: { name: string; point: MinimalPoint }[] = [];
   private readonly surface: ReturnType<typeof createFallbackSurface>;
   private scene?: RenderScene;
-  private paths: Record<Ink, Path2D> = { water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
+  private ground?: ResolvedAppearance['ground'];
+  private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '' };
+  private paths: Record<Ink, Path2D> = { sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
 
   constructor(host: HTMLElement) {
     this.surface = createFallbackSurface(host);
   }
 
-  drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number): void {
+  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }): void {
+    this.colors = {
+      paper: mixHex('#e2e8d6', '#eeefe9', snow),
+      sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce),
+      water: mixHex(styles.water.fill, '#d7e5e6', freshIce),
+      roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '',
+    };
+  }
+
+  drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number, settings: V2Settings, ground: ResolvedAppearance['ground']): void {
+    if (this.scene !== scene || this.ground !== ground) {
+      this.ground = ground;
+      this.setWeather(mapWeather(scene.world, settings, ground.season, ground.calendar));
+    }
     if (this.scene !== scene) {
       this.scene = scene;
       const names = new Map(scene.names?.entries.map(name => [name.id, name.text]));
@@ -82,7 +101,7 @@ export class MinimalFallback {
     this.places = places;
     for (const key of inks) this.paths[key] = new Path2D();
     for (const { layer, points, holes, closed } of features) {
-      const ink = layer === 'water' || layer === 'river' ? layer : /^(major|minor|path|streetMajor|streetMinor)$/.test(layer) ? 'road' : layer === 'building' || layer === 'landmark' ? 'building' : undefined;
+      const ink = layer === 'sea' || layer === 'water' || layer === 'river' ? layer : /^(major|minor|path|streetMajor|streetMinor)$/.test(layer) ? 'road' : layer === 'building' || layer === 'landmark' ? 'building' : undefined;
       if (!ink) continue;
       trace(this.paths[ink], points, !!closed);
       for (const hole of holes ?? []) trace(this.paths[ink], hole, true);
@@ -101,15 +120,21 @@ export class MinimalFallback {
       ctx.beginPath();
       ctx.rect(0, 0, this.size, this.size);
       ctx.clip();
-      ctx.fillStyle = '#e2e8d6';
+      ctx.fillStyle = this.colors.paper;
       ctx.fillRect(0, 0, this.size, this.size);
-      ctx.fillStyle = styles.water.fill;
-      ctx.fill(this.paths.water, 'evenodd');
+      ctx.fillStyle = this.colors.water;
       ctx.fill(this.paths.river);
+      ctx.fill(this.paths.water, 'evenodd');
+      ctx.fillStyle = this.colors.sea;
+      ctx.fill(this.paths.sea, 'evenodd');
       ctx.lineWidth = 1.25 / scale;
       ctx.strokeStyle = styles.road.stroke;
       ctx.stroke(this.paths.road);
       ctx.lineWidth = 0.85 / scale;
+      if (this.colors.roof) {
+        ctx.fillStyle = this.colors.roof;
+        ctx.fill(this.paths.building, 'evenodd');
+      }
       ctx.strokeStyle = styles.building.stroke;
       ctx.stroke(this.paths.building);
       ctx.restore();

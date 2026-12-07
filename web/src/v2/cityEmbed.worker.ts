@@ -4,8 +4,6 @@
 import { finishSurroundings, generateTerrain, generateTowns, namesRenamedAfterActions, planRegion } from './engine';
 import { cityEmbedBounds, cityEmbedSettings } from './cityEmbedGeneration';
 import { defaultSettings } from './settings';
-import { effectiveTerrainSettings } from './terrainSettings';
-import { isUnderdarkBiome } from '../gen/biomes';
 import { landHeightRange, planRelief } from './cityEmbedRelief';
 import { nativeCityRecords, nativeCitiesOf } from './nativeProducts';
 import { retryNativeStage } from './runtimeChoices';
@@ -20,6 +18,7 @@ import { readCityLayout, readCityWorld, saveCityLayout } from './cityEmbedCache'
 import { generationValidityKeys } from './stageValidity';
 import type { V2Settings, ProgressCallback } from './contracts';
 import type { World } from '../gen/types';
+import { mapWeather } from './display/mapWeather';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 /** The studio's countryside: the forest the iframe skips for speed. Whatever shapes the town itself is unchanged, except the
@@ -145,13 +144,13 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     const plan = townPlanOf(recipe);
     const features = (roofs?: Map<string, string>) => packMinimalFeatures([...minimalFeatures({ ...world, landuse: undefined }, { cities, cityByKey }, plan.parcels, cityEmbedShowsStreet, roofs && (id => roofs.get(id)))]);
     const geometry = await timed('features', () => features());
-    const climate = effectiveTerrainSettings(settings, world.mapSize);
-    const ground = await timed('hillshade', () => ({ zone: climate.climateZone ?? 'temperate', temperature: climate.climateValues?.temperature ?? 12, precipitation: climate.climateValues?.precipitation ?? 800, underdark: isUnderdarkBiome(world.options.biome), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
+    const { season, calendar } = recipe.effects;
+    const ground = await timed('hillshade', () => ({ ...mapWeather(world, settings, season, calendar), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
     const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads: fmgRoadInk(world) };
     send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
     // The culture's roof colours come after the first paint: they read the buildings' materials (a separate module).
     if (buildings) {
-      const roofed = await timed('roofs', async () => features((await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture)));
+      const roofed = await timed('roofs', async () => features((await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, ground.snow)));
       send({ ...common, mode: 'compact', roofed: true, map: { ...map, geometry: roofed }, timing }, [roofed.rings.buffer, roofed.coords.buffer]);
     }
     // The first paint only waits for drawing vectors. Persist the resumable layout from this worker.

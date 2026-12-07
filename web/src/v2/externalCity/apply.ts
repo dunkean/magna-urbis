@@ -1,6 +1,7 @@
 import defaults from '../cityCodeDefaults.json';
 import type { V2Settings } from '../contracts';
 import { validateSettings } from '../project';
+import { settingsComposition } from '../appearance';
 import { sizeForPop } from '../../gen/options';
 import { TOPONYM_PROFILES } from '../../gen/names/profiles';
 import { writeGenerationSeed } from '../../../../rust/bridge/generationSeed';
@@ -31,6 +32,12 @@ export const croppedFarmlandShare = (ratio: number): number => Math.round(clamp(
 export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, crop = 1): V2Settings {
   const settings = structuredClone(base);
   const o = settings.options;
+  if (hints.season !== undefined) {
+    settings.appearance ??= { style: o.style };
+    settings.appearance.composition = settingsComposition(settings);
+    settings.appearance.composition.effects.season = hints.season;
+    delete settings.scene;
+  }
   o.seed = writeGenerationSeed({ base: hints.seed, variations: {} });
   if (hints.population !== undefined && Number.isFinite(hints.population) && hints.population > 0) {
     o.population = Math.round(clamp(hints.population, 1, 5e6));
@@ -96,7 +103,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   settings.region = {
     ...settings.region,
     placement: { ...settings.region?.placement, mode: 'list', farmDensity: 0, remotePlaces: 0, list: [{
-      key: 'main', name: name ?? '', population, culture: o.culture, siteType: coastTrace && hints.port ? 'harbor' : 'auto', sitePrefs: {},
+      key: 'main', name: name ?? '', population, culture: o.culture, siteType: hints.port && o.coast !== 'none' ? 'harbor' : 'auto', sitePrefs: {},
       ...(coastTrace ? { position: { x: extent / 2, y: extent / 2 } } : {}),
     }] },
     // An imported culture is the source's choice: the environment must not re-pick it.

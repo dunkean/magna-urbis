@@ -34,7 +34,12 @@ export async function openCityPreview(source: string, link: URLSearchParams, pro
         if (data.type === 'studio-city') {
           try {
             const settings = data.settings;
-            if (style === 'satellite') settings.appearance!.composition = presetComposition(style);
+            if (style === 'satellite') {
+              const composition = presetComposition(style);
+              const season = settings.appearance?.composition?.effects.season;
+              if (season !== undefined) composition.effects.season = season;
+              settings.appearance!.composition = composition;
+            }
             resolve({ settings, world: unpackWorldPartitions(unpackWorldLanduse(data.world)), mods: [] });
           } catch (error) {
             reject(error);

@@ -54,6 +54,9 @@ export interface CityPlanGround {
   temperature: number;
   precipitation: number;
   underdark: boolean;
+  snow?: number;
+  seaIce?: number;
+  freshIce?: number;
   /** Lowest and highest dry ground (m) the relief generated. */
   heightRange?: [number, number];
   /** The hillshade under the plan; absent on a flat map. */

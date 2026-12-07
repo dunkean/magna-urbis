@@ -30,11 +30,11 @@ export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode
   if (relief !== 'flat' && typeof settings.extent === 'number') settings.terrain.motifSize = embedMotifSize(settings.extent);
   if (hints.river === 'none' && !settings.terrain.importedRiver) settings.terrain.hydrology = { ...settings.terrain.hydrology, enabled: false };
   settings.region = { ...settings.region, resolution: 96, autoBuildPopulation: 0 };
-  const site = settings.region.placement?.list?.[0];
-  if (site && hints.port && hints.coast && hints.coast !== 'none') site.siteType = 'harbor';
   settings.runtime = { backend, autoBackend: false, source: 'procedural', compute: 'cpu' };
   settings.urban = { ...(settings.urban?.layout && { layout: settings.urban.layout }), backend, architecture: 'silhouette', through: mode === 'compact' && cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings' };
-  settings.appearance = { style: 'parchment', composition: presetComposition('minimal') };
+  const composition = presetComposition('minimal');
+  if (hints.season !== undefined) composition.effects.season = hints.season;
+  settings.appearance = { style: 'parchment', composition };
   return settings;
 }
 

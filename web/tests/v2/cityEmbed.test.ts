@@ -132,6 +132,12 @@ describe('city iframe contract', () => {
       expect(ink.block).not.toBe(ink.paper);
       expect(ink.roof).not.toBe(ink.paper);
     }
+    const summer = planInk(ground('nordic', 2, 100));
+    const winter = planInk({ ...ground('nordic', 2, 100), snow: 1, seaIce: 0.75 });
+    expect(winter.paper).not.toBe(summer.paper);
+    expect(winter.roof).not.toBe(summer.roof);
+    expect(winter.sea).not.toBe(summer.sea);
+    expect(winter.river).toBe(winter.water);
   });
   it('resolves the burg options from the frame, the payload or the storage, and carries them to the studio link', () => {
     const data = { format: 'fmg-burg-v1', i: 7, name: 'Skarholm', population: 2500, mfcgSeed: 'map0007', culture: { base: 'Nordic', type: 'Generic' } };

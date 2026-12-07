@@ -17,6 +17,8 @@
 - Azgaar previews retain FMG river bends, names, tributaries and outlets. The burg keeps its riverbank, while other nearby courses retain their mapped positions. Channel widths follow FMG discharge where available.
 - The Azgaar plan and detailed view show FMG's main roads and trails across the visible map, including routes that bypass the burg.
 - If an imported Azgaar burg lands on unsuitable terrain, Magna Urbis finds another site for the full population and connects its centre to the existing FMG roads.
+- Cold Azgaar burgs open in winter, with snow on the ground and roofs and sea ice where the climate permits it.
+- Azgaar ports build next to the shore regardless of the distance measured on the world map. Myconids are excluded from automatic culture selection for Azgaar burgs.
 
 ## Alpha 0.3.16
 

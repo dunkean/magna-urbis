@@ -459,10 +459,12 @@ function biomeFor(temperatureC: number | undefined, wet: boolean): BiomeName | u
   return undefined;
 }
 
+const NORDIC_TEMPERATURE_LIMIT = 4;
+
 /** Climate zone from the town's own annual mean (°C) and, when known, its rain (mm). */
 function zoneFromClimate(t: number, rain: number | undefined, wet: boolean): ClimateZone {
   if (t <= -1) return 'arctic';
-  if (t < 4) return 'nordic';
+  if (t < NORDIC_TEMPERATURE_LIMIT) return 'nordic';
   if (t < 8) return 'continental';
   if (rain !== undefined && rain < 250) return t >= 18 ? 'desert' : 'steppe';
   if (rain !== undefined && rain < 500) return t >= 22 ? 'savanna' : 'steppe';
@@ -488,6 +490,7 @@ function climateFor(b: BurgFields, wet: boolean): { biome?: BiomeName; zone?: Cl
   if (!zone && t !== undefined) zone = zoneFromClimate(t, rain, wet);
   if (!fmg) biome = biomeFor(t, wet);
   if (zone && ['temperate', 'continental', 'mediterranean'].includes(zone) && (b.elevationM ?? 0) >= 1500) zone = 'alpine';
+  if (t !== undefined && t < NORDIC_TEMPERATURE_LIMIT && zone !== 'alpine' && zone !== 'arctic') zone = zoneFromClimate(t, rain, wet);
   return { biome, zone };
 }
 
@@ -525,6 +528,7 @@ function toHints(b: BurgFields): ExternalCityHints {
     // FMG lowers temperature by 6.5 °C per km; Magna Urbis climate values are sea-level means.
     hints.temperature = Math.round((b.temperatureC + (6.5 * Math.max(0, b.elevationM ?? 0)) / 1000) * 10) / 10;
   }
+  if (b.temperatureC === undefined ? climate.zone === 'arctic' || climate.zone === 'nordic' : b.temperatureC < NORDIC_TEMPERATURE_LIMIT) hints.season = 0;
   if (b.precipitationMm !== undefined && b.precipitationMm >= 0) hints.precipitation = Math.round(b.precipitationMm);
   const nameBase = (b.cultureBase !== undefined ? fmgBaseOf(b.cultureBase) : undefined) ?? (b.cultureName ? fmgNameBase(b.cultureName) : undefined);
   // Several MU cultures can fit one name base: the culture type narrows them, the site prefers those whose habitat

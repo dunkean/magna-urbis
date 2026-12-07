@@ -11,7 +11,8 @@ const polygon = (layer: string, shape: Shape): MinimalFeature => ({ layer, point
 export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities' | 'cityByKey'>, parcels = false, showsStreet?: (street: Pick<Street, 'role'>) => boolean, roofOf?: (id: string) => string | undefined): Generator<MinimalFeature> {
   for (const area of world.landuse?.areas ?? []) yield { layer: area.kind, points: area.poly, holes: area.holes, closed: true };
   // These are the projection's retained coast/lake rings, already derived from native water at generation time.
-  yield* minimalWaterPolygons([...world.terrain.coastline, ...(world.terrain.islands ?? []), ...world.terrain.lakes]);
+  for (const sea of minimalWaterPolygons([...world.terrain.coastline, ...(world.terrain.islands ?? [])])) yield { ...sea, layer: 'sea' };
+  yield* minimalWaterPolygons(world.terrain.lakes);
   for (const river of world.terrain.rivers) {
     if (river.path.length < 2) continue;
     const widths = river.path.map((_, i) => Math.max(0.5, river.width[i] ?? 1));

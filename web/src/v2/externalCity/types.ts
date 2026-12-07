@@ -44,6 +44,8 @@ export interface ExternalCityHints {
   temperature?: number;
   /** Annual precipitation, mm. */
   precipitation?: number;
+  /** Initial display season, on the 0–1 annual cycle. */
+  season?: number;
   relief?: Relief;
   /** A Magna Urbis culture id from `cityCodeDefaults.json` `cultures`. */
   culture?: string;

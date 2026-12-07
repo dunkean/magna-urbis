@@ -49,9 +49,21 @@ export function fmgCoastTrace(shore: FmgShore, extent?: number, port = false): C
     line = arc.map(({ along }, i) => [along * unit, at(smooth(i))]);
     first = at(arc[0].across);
     last = at(arc[arc.length - 1].across);
+  } else if (port) {
+    // Keep a dry core a few terrain cells from the water. FMG's offset is measured on its world map.
+    const gap = Math.max(0.025, Math.min(0.06, 75 / (extent ?? 2500)));
+    const after = arc.findIndex(({ along }) => along >= 0);
+    let atCenter = smooth(after === -1 ? arc.length - 1 : Math.max(0, after - 1));
+    if (after > 0) {
+      const before = arc[after - 1].along;
+      atCenter += ((smooth(after) - atCenter) * -before) / (arc[after].along - before);
+    }
+    const bend = (offset: number) => Math.max(gap, gap + Math.min(0.11, (offset - atCenter) * 0.35));
+    line = arc.map(({ along }, i) => [along * 0.4, bend(smooth(i))]);
+    first = bend(arc[0].across);
+    last = bend(arc[arc.length - 1].across);
   } else {
-    // FMG has no city footprint and places port markers almost on the coast. Give the generated town a dry core;
-    // the distance from other burg markers still affects how far the shore sits beyond it.
+    // Older exports have no real scale. Use their relative distance from the burg.
     const gap = 0.12 + Math.min(0.15, shore.distance * 0.30);
     const bend = (offset: number) => Math.max(0.065, gap + Math.max(-0.11, Math.min(0.11, offset * 0.35)));
     line = arc.map(({ along }, i) => [along * 0.4, bend(smooth(i))]);

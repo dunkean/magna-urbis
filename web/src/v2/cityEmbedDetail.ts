@@ -41,6 +41,8 @@ export function detailedCityMap(packed: World, settings: V2Settings, invalidate:
         // A live embed hides map text in its recipe. An explicit export layer mask would
         // also rasterize the full world's SVG overlay before the first town-sized frame.
         const composition = presetComposition(preset);
+        const season = settings.appearance?.composition?.effects.season;
+        if (season !== undefined) composition.effects.season = season;
         composition.text.visible = false;
         // A town-sized map keeps little of its burg's relief in the light: the embed steepens and darkens its hillshade.
         if (settings.terrain?.relief && settings.terrain.relief !== 'flat') {
