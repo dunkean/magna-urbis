@@ -96,7 +96,6 @@ def stage(source, upload=True):
         headers.append(f'{prefix}/embed.html\n  Cross-Origin-Embedder-Policy: require-corp\n')
         headers.append(f'{prefix}/assets/*.js\n  Cross-Origin-Embedder-Policy: require-corp\n')
     (site / '_headers').write_text('\n'.join(headers))
-    (site / '_redirects').write_text('https://www.magna-urbis.org/* https://magna-urbis.org/:splat 301\n')
     (ROOT / 'large-assets.json').write_text(json.dumps(assets, indent=2) + '\n')
     report = {'source': json.loads((source / 'version.json').read_text()), 'modelManifests': len(manifests),
               'r2Paths': len(assets), 'r2Objects': len(uploaded), 'r2Bytes': sum(a['bytes'] for a in {a['key']: a for a in assets.values()}.values())}
