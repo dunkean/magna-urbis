@@ -1,0 +1,13 @@
+{
+  "name": "magna-urbis-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker.test.mjs",
+    "stage": "python stage.py",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.1"
+  }
+}

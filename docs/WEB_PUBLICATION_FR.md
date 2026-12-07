@@ -17,9 +17,15 @@ remplacent chacune leur propre dossier. Une publication V2 à la racine conserve
 Rust et ses paquets WASM. Elles ont aussi la même origine dans le navigateur,
 où elles partagent le cache des modèles neuronaux et le stockage local.
 
-`www.magna-urbis.org` redirige vers le domaine principal. Les domaines sont
-configurés dans Settings → Pages de chaque dépôt, avec HTTPS imposé.
-Les DNS restent chez Namecheap.
+`www.magna-urbis.org` redirige vers le domaine principal. Le domaine reste
+enregistré chez Namecheap. La migration Cloudflare conserve `gh-pages` comme
+branche de distribution : **Publish web to Cloudflare** publie automatiquement
+ses artefacts sur Workers Static Assets et tous les poids distillés sur R2,
+y compris les petits morceaux. Les URL restent sur la même origine et les
+SHA-256 du manifeste restent inchangés. `v1` conserve son GitHub Pages séparé.
+La configuration, les quotas, les contrôles et le retour arrière sont décrits
+dans [cloudflare/README.md](../cloudflare/README.md). La bascule des DNS et des
+domaines personnalisés est indépendante du workflow de déploiement.
 
 Depuis `web/`, après avoir committé les modifications à publier :
 

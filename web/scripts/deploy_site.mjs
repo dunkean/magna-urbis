@@ -138,9 +138,16 @@ try {
     mkdirSync(join(site, 'v2'), { recursive: true });
     writeFileSync(join(site, 'v2/index.html'), '<!doctype html><meta charset="utf-8"><title>Magna Urbis V2</title><meta http-equiv="refresh" content="0;url=/"><script>location.replace("/"+location.search+location.hash)</script><a href="/">Magna Urbis V2</a>\n');
   }
+  // GitHub loads push workflows from the branch receiving the push. Keep this
+  // workflow at the distribution root for V2 and both preview publications.
+  const cloudflareWorkflow = '.github/workflows/cloudflare-web.yml';
+  if (app === 'v2') {
+    mkdirSync(join(clone, '.github/workflows'), { recursive: true });
+    cpSync(join(source, cloudflareWorkflow), join(clone, cloudflareWorkflow));
+  }
   run('git', ['add', '-A'], clone);
   const changes = run('git', ['diff', '--cached', '--name-only', '-z'], clone, true).split('\0').filter(Boolean);
-  if (target.folder && changes.some(path => !path.startsWith(`${target.folder}/`))) throw new Error(`Preview publication would change files outside ${target.folder}/`);
+  if (target.folder && changes.some(path => !path.startsWith(`${target.folder}/`) && path !== cloudflareWorkflow)) throw new Error(`Preview publication would change files outside ${target.folder}/`);
   if (changes.length) {
     run('git', ['commit', '-m', `Publish Magna Urbis ${version.toUpperCase()} (${revision.slice(0, 8)})`], clone);
     // A concurrent publication fails safely: no force push.

@@ -1,0 +1,64 @@
+name: Publish web to Cloudflare
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gh-pages]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-web
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Check out deployment tools
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check out the published site
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'gh-pages' }}
+          path: published-site
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      - name: Install deployment dependencies
+        working-directory: cloudflare
+        run: npm ci
+      - name: Verify the Worker
+        working-directory: cloudflare
+        run: |
+          printf '{}\n' > large-assets.json
+          npm test
+      - name: Verify models and upload R2 assets
+        working-directory: cloudflare
+        run: python3 stage.py ../published-site
+      - name: Deploy Worker and static assets
+        working-directory: cloudflare
+        run: npx --no-install wrangler deploy
+      - name: Check the published site and R2 downloads
+        working-directory: cloudflare
+        run: python3 verify.py https://magna-urbis.magna-urbis-dunkean.workers.dev
+      - name: Record published revision
+        working-directory: cloudflare
+        run: |
+          echo '### Cloudflare publication' >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat publication.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          git -C ../published-site rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"

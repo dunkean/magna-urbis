@@ -1,0 +1,69 @@
+# Magna Urbis hosting
+
+GitHub remains the source and build system. Cloudflare Workers Static Assets serves
+the published V2 site; the private R2 Standard bucket `magna-urbis-web` holds every
+distilled model weight (including chunks below 25 MiB) and every other file over
+25 MiB. The Worker serves these files under their existing same-origin URLs.
+`v1.magna-urbis.org` remains on its separate GitHub Pages site.
+
+## Automatic publication
+
+The **Publish web to Cloudflare** workflow runs on a push to `gh-pages` or by manual
+dispatch from `main`. The existing `web/scripts/deploy_site.mjs` publication copies
+the workflow into the root of `gh-pages`, including for `next` and `test`.
+Push with the dunkean token: GitHub's built-in `GITHUB_TOKEN` cannot trigger a
+second workflow; a publisher using that token must explicitly dispatch this one.
+Repository Actions secrets are `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+The token needs Workers Scripts Write and Workers R2 Storage Write in the account.
+Production custom domains are configured separately, so a deploy cannot silently
+change the registrar's nameservers or route the public domain before validation.
+
+The workflow checks out the exact `gh-pages` push commit (or the current branch
+head on manual dispatch), verifies the full reconstructed models, chunk hashes
+and neural runtime hashes, uploads immutable content-addressed R2 objects, then
+publishes the new Worker version. It checks all R2 paths and downloads representative
+large WASM, small weight and large weight files to verify their SHA-256 after deploy.
+Static assets get isolation headers through `_headers`, so ordinary static
+requests do not invoke the Worker. Directory fallbacks and R2 responses are handled
+in the Worker. All existing model paths and manifest hashes stay intact.
+
+Do not delete R2 objects still referenced by retained Worker versions. Rollbacks
+restore the old Worker and static assets; their R2 objects must remain available.
+Current free quotas include unlimited static requests, 100,000 Worker requests/day,
+10 GB-month R2 storage, 1 million Class A and 10 million Class B operations/month.
+R2 egress has no data-transfer charge. This is not an unlimited request allowance.
+
+## Local checks and deployment
+
+```sh
+cd cloudflare
+npm ci
+printf '{}\n' > large-assets.json
+npm test
+python3 stage.py /path/to/gh-pages-checkout --no-upload
+# With CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in the environment:
+python3 stage.py /path/to/gh-pages-checkout
+npx --no-install wrangler deploy
+python3 verify.py https://magna-urbis.magna-urbis-dunkean.workers.dev
+```
+
+Staging never modifies the source publication checkout. Generated deployment
+manifests, assets, `.wrangler` state and node dependencies are ignored by Git.
+
+## Domain migration and recovery
+
+Before changing nameservers, save the existing Namecheap DNS records, check
+DNSSEC/DS, and copy every record to the Cloudflare zone with web records initially
+DNS-only. The registrar and renewal remain with Namecheap. Once the Cloudflare
+zone is active and the workers.dev checks pass, attach `magna-urbis.org` and `www`
+as custom domains on the Worker. `www` redirects to the apex preserving the path
+and query. Preserve `v1` as DNS-only to `dunkean.github.io`.
+
+Keep the GitHub Pages custom domain and HTTPS configuration during migration.
+To roll back hosting, detach the Worker custom domains and restore the saved
+GitHub A/CNAME records. The test/next preview folders remain part of the same
+deployment and same origin as the root studio.
+
+The parent FMG page must itself use COOP `same-origin` and COEP `require-corp`,
+and delegate `cross-origin-isolated` to the cross-origin iframe. These response
+headers allow isolation but cannot make an unisolated parent page isolated.

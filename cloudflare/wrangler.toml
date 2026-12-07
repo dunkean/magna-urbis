@@ -1,0 +1,14 @@
+name = "magna-urbis"
+main = "worker.mjs"
+compatibility_date = "2026-12-07"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./site"
+binding = "ASSETS"
+html_handling = "none"
+
+[[r2_buckets]]
+binding = "LARGE_ASSETS"
+bucket_name = "magna-urbis-web"
