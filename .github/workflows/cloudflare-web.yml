@@ -50,7 +50,9 @@ jobs:
         run: python3 stage.py ../published-site
       - name: Deploy Worker and static assets
         working-directory: cloudflare
-        run: npx --no-install wrangler deploy
+        run: |
+          npx --no-install wrangler deploy
+          npx --no-install wrangler deploy --config wrangler-www.toml
       - name: Check the published site and R2 downloads
         working-directory: cloudflare
         run: python3 verify.py https://magna-urbis.magna-urbis-dunkean.workers.dev
