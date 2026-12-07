@@ -18,6 +18,7 @@
 // fresh here, so the final crate is relinked whenever the building tree changes.
 //
 // MAGNA_WASM_OPT=1 runs wasm-opt -O3 (WASM_OPT=<path>, else web/node_modules/binaryen, else PATH).
+// MAGNA_WASM_KEEP_NAMES=1 keeps function names in release WASM for browser profiling.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
@@ -105,6 +106,39 @@ function claimFinalCrate(profileDir, pkg) {
   return () => writeFileSync(marker, rustDir);
 }
 
+/** Removes the optional function names used by debuggers, copying all other sections verbatim. */
+export function stripWasmNames(wasm) {
+  const headerSize = 8;
+  if (wasm.length < headerSize || wasm.readUInt32LE(0) !== 0x6d736100 || wasm.readUInt32LE(4) !== 1) throw new Error('Invalid WebAssembly header');
+  const sections = [wasm.subarray(0, headerSize)];
+  let cursor = headerSize;
+  const readLength = limit => {
+    let value = 0;
+    for (let shift = 0; shift < 35 && cursor < limit; shift += 7) {
+      const byte = wasm[cursor++];
+      value += (byte & 0x7f) * 2 ** shift;
+      if (byte < 0x80 && value <= 0xffffffff) return value;
+    }
+    throw new Error('Invalid WebAssembly section length');
+  };
+  while (cursor < wasm.length) {
+    const start = cursor;
+    const type = wasm[cursor++];
+    const length = readLength(wasm.length);
+    const end = cursor + length;
+    if (end > wasm.length) throw new Error('Truncated WebAssembly section');
+    let name;
+    if (type === 0) {
+      const nameLength = readLength(end);
+      if (cursor + nameLength > end) throw new Error('Truncated WebAssembly section name');
+      name = wasm.toString('utf8', cursor, cursor + nameLength);
+    }
+    if (name !== 'name') sections.push(wasm.subarray(start, end));
+    cursor = end;
+  }
+  return Buffer.concat(sections);
+}
+
 export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {}) {
   const variant = VARIANTS[name];
   const { pkg, out } = CRATES[crate];
@@ -131,7 +165,9 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {
   } else if (process.env.MAGNA_WASM_OPT === '1' && !dev) {
     console.warn('wasm-opt not found (npm i -D binaryen in web/, or WASM_OPT=<path>): module left as built.');
   }
-  console.log(`${out[name]} (${profile}): ${(before / 1048576).toFixed(1)} MiB${opt ? ` -> ${(statSync(wasm).size / 1048576).toFixed(1)} MiB after wasm-opt` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
+  if (!dev && process.env.MAGNA_WASM_KEEP_NAMES !== '1') writeFileSync(wasm, stripWasmNames(readFileSync(wasm)));
+  const after = statSync(wasm).size;
+  console.log(`${out[name]} (${profile}): ${(before / 1048576).toFixed(1)} MiB${after !== before ? ` -> ${(after / 1048576).toFixed(1)} MiB` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
 }
 
 /** Both browser variants. A failing threads build leaves the single package usable (auto falls back). */

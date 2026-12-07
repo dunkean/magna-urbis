@@ -1,6 +1,7 @@
 ## Alpha 0.3.17
 
 - The public gallery displays its capture date in English and removes internal review links.
+- The web studio and the Azgaar city preview download smaller WebAssembly files on first use.
 
 ## Alpha 0.3.16
 

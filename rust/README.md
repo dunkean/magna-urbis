@@ -28,6 +28,9 @@ cross-origin isolated (Vite sends COOP/COEP; on github.io `coi-serviceworker.js`
 does it), otherwise single thread; `pool` spreads independent urban work over
 several single-thread workers. `window.magnaWasmThreads` shows the mode in use.
 
+Release builds omit the WebAssembly function names to reduce the first download.
+Set `MAGNA_WASM_KEEP_NAMES=1` before building to retain named stacks in the browser profiler.
+
 Two execution profiles are available. The web profile uses WASM and browser graphics. The local
 profile connects V2 to the native Rust service. From `web/`, run `npm run dev:v2` for the browser
 or `npm run dev:v2:local` for the local profile. The [V2 setup guide](desktop-v2/README.md) covers
