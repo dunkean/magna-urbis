@@ -7,16 +7,28 @@ import { writeGenerationSeed } from '../../../../rust/bridge/generationSeed';
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateValues } from '../../../../rust/bridge/terrainClimate';
 import { climateZoneBiome, isUnderdarkBiome, type BiomeName } from '../../gen/biomes';
 import type { ExternalCityHints } from './types';
-import { fmgCoastTrace } from './fmgCoast';
-import { applyFmgNetwork } from './fmgNetworkRecipe';
+import { fmgCoastTrace, fmgShoreOffMap } from './fmgCoast';
+import { applyFmgNetwork, FMG_RIVERS_ONLY } from './fmgNetworkRecipe';
+import { fmgFormSettings } from './fmgSettlementForm';
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Map width for one imported town, kept tight around it: 3 km at 2,500 inhabitants, about 4 km at
  * 5,000, 6 km at 12,000, 11.5 km at 50,000; rounded to 500 m within 1.5–40 km. */
 export const importExtent = (population: number): number => clamp(Math.round((3000 * Math.pow(population / 2500, 0.45)) / 500) * 500, 1500, 40000);
 
-/** Turns external city hints into V2 settings: a modified clone of `base`, validated. Absent hints keep `base`. */
-export function applyExternalCity(hints: ExternalCityHints, base: V2Settings): V2Settings {
+/**
+ * `region.farmlandShare` of a map cropped to `ratio` of the import extent: the window's share of the full map's area
+ * (ratio², 0.16 at 0.4). The Rust land use scales the full map's field ceiling by it (landuse/rural.rs
+ * `farmland_share`), so a cropped preview keeps the full map's field density. A 1/r falloff (share = ratio) asks for
+ * more field than a 0.4 window holds and would change nothing; the fields a full map lays inside that window measure
+ * about ratio^1.8 of its total (2,389 inhabitants). The garden and orchard belt round the town is always kept.
+ * Rounded to the control's 0.01 step so share codes carry it exactly.
+ */
+export const croppedFarmlandShare = (ratio: number): number => Math.round(clamp(ratio * ratio, 0.05, 1) * 100) / 100;
+
+/** Turns external city hints into V2 settings: a modified clone of `base`, validated. Absent hints keep `base`.
+ * `crop` narrows the map to that fraction of the import extent (at least 1 km) before the FMG shore and network are laid. */
+export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, crop = 1): V2Settings {
   const settings = structuredClone(base);
   const o = settings.options;
   o.seed = writeGenerationSeed({ base: hints.seed, variations: {} });
@@ -43,6 +55,10 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings): V
   if (hints.culture && defaults.cultures.includes(hints.culture)) o.culture = hints.culture;
   if (hints.language && TOPONYM_PROFILES.some(p => p.id === hints.language)) o.language = hints.language;
   if (hints.sprawl !== undefined && Number.isFinite(hints.sprawl)) o.sprawl = clamp(hints.sprawl, 0.5, 2);
+  // FMG burgs: their own village and spread-town bands, or the form the user forced (fmgSettlementForm.ts).
+  const form = hints.source === 'azgaar-burg' ? fmgFormSettings(hints, hints.form) : undefined;
+  if (form?.sprawl !== undefined) o.sprawl = clamp(form.sprawl, 0.5, 2);
+  if (form?.kind) settings.urban = { ...settings.urban, layout: { ...settings.urban?.layout, settlementForm: form.kind } };
   if (hints.walls !== undefined) o.walls = hints.walls ? 'single' : 'none';
   if (hints.walls !== false && hints.palisade) o.wallStyle = 'palisade';
   if (hints.citadel || hints.urbanCastle) o.castle = 'yes';
@@ -68,8 +84,14 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings): V
   // Only the imported town for now: a one-place list fixes its population (the automatic plan would
   // derive the places from the map area), with no farmsteads or isolated buildings around it.
   const population = o.population > 0 ? o.population : 2500;
-  const extent = settings.extent = importExtent(population);
-  const coastTrace = hints.shore && fmgCoastTrace(hints.shore);
+  const full = importExtent(population);
+  // A cropped map keeps the extra room a looser form needs (a street village's ribbon, a spread town).
+  const room = crop === 1 ? 1 : Math.min(1, crop * (form?.room ?? 1)) / crop;
+  const extent = settings.extent = crop === 1 ? full : Math.max(1000, Math.round((full * crop * room) / 100) * 100);
+  // The shore is laid for the map actually generated. A measured shore beyond it leaves a town that is not a port inland.
+  const offMap = !!hints.shore && !hints.port && fmgShoreOffMap(hints.shore, extent);
+  if (offMap) o.coast = 'none';
+  const coastTrace = hints.shore && !offMap ? fmgCoastTrace(hints.shore, extent, !!hints.port) : undefined;
   if (coastTrace) settings.terrain = { ...settings.terrain, coastTrace, coastMask: 0, coastProfile: { ...settings.terrain?.coastProfile, variability: 0 } };
   settings.region = {
     ...settings.region,
@@ -80,7 +102,11 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings): V
     // An imported culture is the source's choice: the environment must not re-pick it.
     demography: { ...settings.region?.demography, isolatedCount: 0, ...(hints.culture && o.culture === hints.culture ? { followCulture: false } : {}) },
   };
+  if (extent < full) settings.region.farmlandShare = croppedFarmlandShare(extent / full);
+  else delete settings.region.farmlandShare;
   if (hints.network) applyFmgNetwork(settings, hints.network, extent);
+  // A town the source gives no river keeps none: the terrain engine adds no stream of its own.
+  if (hints.river === 'none' && !settings.terrain?.importedRiver) settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
   // The receiver's engine choice is not part of the source: start on Automatic.
   if (settings.runtime) settings.runtime.autoBackend = true;
   validateSettings(settings);

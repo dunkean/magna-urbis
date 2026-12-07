@@ -44,6 +44,26 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
   const biomeId = c.biome[cell];
   const biomeName = P.biomes && P.biomes[biomeId] ? P.biomes[biomeId].name
     : typeof biomesData !== 'undefined' ? biomesData.name[biomeId] : null;
+  // Kilometres per map unit; a custom distance unit counts as kilometres, as in FMG's Units editor.
+  const scaleInput = document.getElementById('distanceScaleInput'), unitInput = document.getElementById('distanceUnitInput');
+  const distance = units && units.distance ? units.distance : { scale: scaleInput ? +scaleInput.value : NaN, unit: unitInput ? unitInput.value : 'km' };
+  const km = (distance.scale || NaN) * ({ mi: 1.609344, lg: 4.828032, vr: 1.0668, nmi: 1.852, nlg: 5.556 }[distance.unit] || 1);
+  // Rivers reaching the largest map Magna Urbis may generate for this population (its import extent).
+  const people = Math.round((b.population || 0) * scale * rate);
+  const extentKm = Math.min(40, Math.max(1.5, Math.round(6 * (people / 2500) ** 0.45) / 2));
+  // Rivers as FMG draws them (its meandered course), when the page exposes FMG's river module.
+  const R = globalThis.Rivers;
+  const meander = R && R.addMeandering ? river => {
+    try {
+      const course = R.addMeandering(river.cells, river.points && river.points.length === river.cells.length ? river.points : null);
+      let flux = 0;
+      const widths = R.getOffset ? course.map((p, pointIndex) => {
+        flux = Math.max(flux, p[2] || 0);
+        return 2 * R.getOffset({ flux, pointIndex, widthFactor: river.widthFactor, startingWidth: river.sourceWidth });
+      }) : undefined;
+      return { points: course.map(p => [p[0], p[1]]), widths: widths && widths.every(Number.isFinite) ? widths : undefined };
+    } catch (e) { return undefined; }
+  } : undefined;
   // A short arc of the local shore, with the classic haven bearing for maps without that geometry.
   const haven = c.t[cell] === 1 && c.haven ? c.haven[cell] : undefined;
   let coast = null;
@@ -51,7 +71,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
     const [x1, y1] = c.p[cell], [x2, y2] = c.p[haven];
     const deg = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
     const feature = P.features[c.f[haven]];
-    coast = (P.vertices && (${fmgOceanShore.toString()})(P, cell, b.x, b.y))
+    coast = (P.vertices && (${fmgOceanShore.toString()})(P, cell, b.x, b.y, km))
       || { sea: Math.round((deg <= 0 ? -deg / 180 : 2 - deg / 180) * 100) / 100, water: feature ? feature.type : null };
   }
   const culture = P.cultures[b.culture || 0] || {};
@@ -69,7 +89,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
     precipitation: G.cells.prec[g] * 100,
     biome: { id: biomeId, name: biomeName },
     river: !!c.r[cell], confluence: !!(c.conf && c.conf[cell]), coast,
-    network: (${fmgCityNetwork.toString()})(P, cell, b.x, b.y),
+    network: (${fmgCityNetwork.toString()})(P, cell, b.x, b.y, km, extentKm * 0.55, meander),
     culture: { name: culture.name || null, base: bases && bases[culture.base] ? bases[culture.base].name : culture.base, type: culture.type || null },
     state: state && state.i ? state.name : null,
     mfcg, mfcgSeed: String(b.MFCG || mapSeed + String(b.i).padStart(4, '0')),

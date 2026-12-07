@@ -29,6 +29,9 @@ export interface RuralPlan {
   outbuildings?: number;
   /** Cultivated budget = settled people x base ha per head x (1 + cropSurplus); 0 = subsistence (Rust default 0.2). */
   cropSurplus?: number;
+  /** Share (0.05–1, Rust default 1) of the fields a full map would give the town that this map holds: scales the field
+   * ceiling (from the unclipped field rings) and budget; the garden and orchard belt stays whole. */
+  farmlandShare?: number;
   climate?: string;
   activityReserve?: Region[];
 }

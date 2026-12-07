@@ -2259,6 +2259,8 @@
   "Build small places automatically up to (inhabitants)": "소규모 장소 자동 생성 한도 (주민 수)",
   "Cultivated area = settled population × 0.7 ha per inhabitant × (1 + surplus).": "경작 면적 = 정주 인구 × 주민 1인당 0.7 ha × (1 + 잉여).",
   "Farmland surplus (0 = subsistence, 2 = export)": "농경지 잉여 (0 = 자급자족, 2 = 수출)",
+  "Cultivated land": "경작지",
+  "Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.": "전체 지도가 담을 농경지의 비율입니다. 더 넓은 시골 지역을 잘라 낸 지도에서는 낮추세요.",
   "Farmland": "농경지",
   "Next execution": "다음 실행",
   "Processes & engines": "프로세스 및 엔진",

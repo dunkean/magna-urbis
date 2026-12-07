@@ -3,9 +3,10 @@ import type { CoastOpt, Relief, RiverOpt } from '../../gen/options';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import type { ExternalCityHints } from './types';
 import { coastSide, parseWatabouUrl } from './watabou';
-import { parseFmgShore, type FmgShore } from './fmgCoast';
+import { fmgShoreOffMap, parseFmgShore, type FmgShore } from './fmgCoast';
+import { importExtent } from './apply';
 import { parseFmgNetwork, type FmgNetwork } from './fmgNetworkRecipe';
-import { FMG_BASE_TO_MU, FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, fmgBaseOf, fmgBiome, fmgNameBase, pickMuCulture } from './azgaarTables';
+import { FMG_BASE_TO_MU, FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, TRIBAL_CULTURES, fmgBaseOf, fmgBiome, fmgNameBase, isNomadic, pickMuCulture } from './azgaarTables';
 
 /**
  * Azgaar Fantasy Map Generator burg → city hints.
@@ -38,6 +39,8 @@ interface BurgFields {
   /** Measured geography (export script); overrides the watabou link and type keywords. */
   river?: RiverOpt;
   coast?: CoastOpt;
+  /** On a lake shore (export script). */
+  lake?: boolean;
   shore?: FmgShore;
   network?: FmgNetwork;
   elevationM?: number;
@@ -338,6 +341,14 @@ function parseFmgExport(d: Json): ExternalCityHints {
     biome = obj(d.biome);
   const coast = d.coast === null ? null : obj(d.coast);
   const sea = num(coast?.sea);
+  let side: CoastOpt | undefined = coast === null ? 'none' : coast.water === 'ocean' ? (sea !== undefined ? coastSide(sea) : 'random') : coast.water === 'lake' ? 'none' : undefined;
+  let shore = coast?.water === 'ocean' ? parseFmgShore(sea, coast.shore) : undefined;
+  // FMG marks every land cell beside the ocean as coastal, and its cells are kilometres wide. A town that is not a port
+  // is coastal only when FMG measured its shore within the imported map; older exports give no distance.
+  if (side && side !== 'none' && d.port !== true && (shore?.km === undefined || fmgShoreOffMap(shore, importExtent(num(d.population) ?? 2500)))) {
+    side = 'none';
+    shore = undefined;
+  }
   return toHints({
     id: String(d.i ?? '0'),
     name: str(d.name),
@@ -353,8 +364,9 @@ function parseFmgExport(d: Json): ExternalCityHints {
     biomeName: str(biome.name),
     river: typeof d.river === 'boolean' ? (d.river ? (d.confluence === true ? 'major' : 'river') : 'none') : undefined,
     // A lake shore is not a sea coast.
-    coast: coast === null ? 'none' : coast.water === 'ocean' ? (sea !== undefined ? coastSide(sea) : 'random') : coast.water === 'lake' ? 'none' : undefined,
-    shore: coast?.water === 'ocean' ? parseFmgShore(sea, coast.shore) : undefined,
+    coast: side,
+    lake: coast?.water === 'lake' || undefined,
+    shore,
     network: parseFmgNetwork(d.network),
     capital: bool(d.capital),
     port: bool(d.port),
@@ -515,9 +527,25 @@ function toHints(b: BurgFields): ExternalCityHints {
   }
   if (b.precipitationMm !== undefined && b.precipitationMm >= 0) hints.precipitation = Math.round(b.precipitationMm);
   const nameBase = (b.cultureBase !== undefined ? fmgBaseOf(b.cultureBase) : undefined) ?? (b.cultureName ? fmgNameBase(b.cultureName) : undefined);
-  // Several MU cultures can fit one name base: the culture type narrows them, the town's seed draws one.
-  const culture = pickMuCulture(nameBase, b.cultureType ?? b.type, seed);
+  // Several MU cultures can fit one name base: the culture type narrows them, the site prefers those whose habitat
+  // fits, the town's seed draws one.
+  const coastal = hints.port ? true : hints.coast === undefined ? undefined : hints.coast !== 'none';
+  const types = [b.type, b.cultureType];
+  const culture = pickMuCulture(nameBase, types, seed, {
+    zone: climate.zone,
+    relief,
+    coast: coastal,
+    lake: b.lake || keywords.has('lake'),
+    capital: hints.capital,
+    population: hints.population,
+  });
   if (culture) hints.culture = culture;
+  if (isNomadic(types) && culture && TRIBAL_CULTURES.has(culture)) {
+    // A camp has no stone curtain wall or citadel: at most a palisade where FMG gives walls.
+    if (hints.walls) hints.palisade = true;
+    if (hints.citadel) hints.citadel = false;
+    if (hints.urbanCastle) hints.urbanCastle = false;
+  }
   const language = nameBase ? FMG_BASE_TO_MU[nameBase].language : undefined;
   if (language) hints.language = language;
   return hints;

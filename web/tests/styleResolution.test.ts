@@ -143,6 +143,11 @@ describe('backend style stack', () => {
     expect(exportStyle.stack.quality).toEqual({ requested: 'light', effective: 'full' });
     expect(exportStyle.stack.material).toEqual(full.stack.material);
     expect(flat.stack.material).toEqual(tilted.stack.material);
+    // The FMG embed's satellite: Light ground, Full building detail.
+    const embed = stackFor('satellite', undefined, 'view2d', { effectiveQuality: 'light', fullTownAtLight: true, buildingDetail: 'crafted' });
+    expect(embed.stack.material).toEqual(flat.stack.material);
+    expect(passById(embed, 'buildings')).toMatchObject({ roof: 'crafted' });
+    expect(passById(embed, 'buildings')).not.toMatchObject({ meshes: 'simple' });
   });
 
   it('keeps light and night as parameters of paper looks', () => {

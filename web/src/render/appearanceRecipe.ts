@@ -108,6 +108,8 @@ export interface ResolveFlags {
   preview?: boolean;
   /** Physical environment, independent of the selected day/night period. */
   biome?: string;
+  /** Light quality keeps Full's building detail (the FMG embed's satellite: Light ground, detailed roofs). */
+  fullTownAtLight?: true;
 }
 
 export interface GroundComponent {

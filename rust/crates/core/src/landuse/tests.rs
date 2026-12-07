@@ -297,6 +297,45 @@ fn agricultural_overlap(layer: &Layer, sample: &Region) -> f64 {
 }
 
 #[test]
+fn farmland_share_scales_the_cultivated_area() {
+    let kind_area = |layer: &Layer, kind: &str| layer.areas.iter().filter(|a| a.kind == kind).map(|a| region_area(&a.region())).sum::<f64>();
+    let today = generate_rural(&rural_study()).unwrap();
+    let mut whole = rural_study();
+    whole.plan.as_mut().unwrap()["farmlandShare"] = serde_json::json!(1.0);
+    let explicit = generate_rural(&whole).unwrap();
+    assert_eq!(serde_json::to_value(&today.layer.areas).unwrap(), serde_json::to_value(&explicit.layer.areas).unwrap());
+    assert_eq!(serde_json::to_value(&today.layer.farmsteads).unwrap(), serde_json::to_value(&explicit.layer.farmsteads).unwrap());
+    assert_eq!(today.stats["field.selectedHa"], explicit.stats["field.selectedHa"]);
+    assert_eq!(today.stats["field.envelopeHa"], explicit.stats["field.envelopeHa"]);
+    assert_eq!(today.stats["field.budgetHa"], explicit.stats["field.budgetHa"]);
+
+    let mut cropped = rural_study();
+    cropped.plan.as_mut().unwrap()["farmlandShare"] = serde_json::json!(0.4);
+    let less = generate_rural(&cropped).unwrap();
+    assert_eq!(less.stats["field.farmlandShare"], 0.4);
+    assert!(less.stats["field.envelopeHa"] < today.stats["field.envelopeHa"]);
+    assert!(less.stats["field.budgetHa"] < today.stats["field.budgetHa"]);
+    let (fields, fewer) = (kind_area(&today.layer, "field"), kind_area(&less.layer, "field"));
+    assert!(today.stats["field.selectedHa"] > 0.0 && fields > 0.0);
+    assert!(less.stats["field.selectedHa"] < today.stats["field.selectedHa"], "{} ha vs {} ha selected", less.stats["field.selectedHa"], today.stats["field.selectedHa"]);
+    assert!(fewer < fields, "{fewer} m² of fields at 0.4 vs {fields} m² at 1");
+    // The town's garden belt is laid before the allocation and keeps its size.
+    let gardens = kind_area(&today.layer, "garden");
+    assert!(kind_area(&less.layer, "garden") >= 0.9 * gardens, "gardens {} m² vs {gardens} m²", kind_area(&less.layer, "garden"));
+}
+
+#[test]
+fn farmland_share_reads_the_plan_within_bounds() {
+    let share = |v: Value| rural::farmland_share(&serde_json::json!({ "farmlandShare": v }));
+    assert_eq!(rural::farmland_share(&Value::Null), 1.0);
+    assert_eq!(rural::farmland_share(&serde_json::json!({})), 1.0);
+    assert_eq!(share(serde_json::json!(0.4)), 0.4);
+    assert_eq!(share(serde_json::json!(0.0)), 0.05);
+    assert_eq!(share(serde_json::json!(3.0)), 1.0);
+    assert_eq!(share(serde_json::json!("half")), 1.0);
+}
+
+#[test]
 fn fertile_terrace_can_outweigh_settlement_distance() {
     let mut study = rural_study();
     for (i, soil) in study.soil.iter_mut().enumerate() {

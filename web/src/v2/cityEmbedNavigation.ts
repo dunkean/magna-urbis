@@ -3,12 +3,14 @@ import { panBy, zoomAt, type View } from '../render/view';
 
 const MAX_ZOOM = 36;
 
-export function mountCityEmbedNavigation(host: HTMLElement, draw: () => void, enabled: () => boolean) {
+/** `minZoom`: the smallest camera scale that still keeps the generated map around the view. */
+export function mountCityEmbedNavigation(host: HTMLElement, draw: () => void, enabled: () => boolean, minZoom: () => number = () => 0.5, clamp: (camera: View) => View = camera => camera) {
   let camera: View = { cx: 0, cy: 0, scale: 1 };
   const controller = new AbortController(),
     signal = controller.signal;
   const pointers = new Map<number, { x: number; y: number }>();
   const changed = () => {
+    camera = clamp(camera);
     host.dataset.zoom = String(camera.scale);
     host.dataset.panX = String(camera.cx);
     host.dataset.panY = String(camera.cy);
@@ -16,7 +18,7 @@ export function mountCityEmbedNavigation(host: HTMLElement, draw: () => void, en
   };
   const size = () => host.getBoundingClientRect();
   const zoom = (factor: number, x = host.clientWidth / 2, y = host.clientHeight / 2) => {
-    const scale = Math.min(MAX_ZOOM, Math.max(0.5, camera.scale * factor));
+    const scale = Math.min(MAX_ZOOM, Math.max(Math.min(camera.scale, minZoom()), camera.scale * factor));
     if (scale === camera.scale) return;
     camera = zoomAt(camera, scale / camera.scale, x, y, host.clientWidth, host.clientHeight);
     changed();

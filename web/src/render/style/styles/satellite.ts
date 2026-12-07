@@ -3,9 +3,8 @@ import { UNDERDARK_CAVERN_DEFAULTS } from '../../underdarkCavern';
 import type { MaterialRecipe, MaterialWorldInputs, PresetSpec, StyleMaterialRecipe } from '../spec';
 
 // Natural water and canopy are drawn in the ground material. The town has no plan ink. At Light quality the ground keeps
-// its material and water but drops baked crowns; the embed's fast satellite is this style at Light.
+// its material and water but drops baked crowns. The city embed draws this ground under the Painted map town.
 export const preset = {
-  embed: { button: 'detail', progress: 'Rendering fast satellite…', studio: true, sharedTown: { preset: 'satellite-2' }, quality: 'light' },
   farTownSilhouette: true,
   label: ['Satellite', 'Satellite'],
   variants: ['render-v2', 'render3d', 'render3d-brush', 'render', 'render-v2-substrate', 'render-v2-moisture', 'render-v2-vegetation', 'render-v2-snow'],

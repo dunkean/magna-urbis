@@ -1,10 +1,13 @@
-/** Mounted by the host page, which owns both the frame's layout and outside clicks. */
-export function mountCityEmbedOverlay(frame: HTMLIFrameElement) {
+type FrameMessageHandler = (data: Record<string, unknown>, reply: (message: object) => void) => void;
+
+/** Mounted by the host page, which owns both the frame's layout and outside clicks. Other verified messages go to `onMessage`. */
+export function mountCityEmbedOverlay(frame: HTMLIFrameElement, onMessage?: FrameMessageHandler) {
   const origin = new URL(frame.src, location.href).origin;
   const events = new AbortController();
   let slot: HTMLElement | undefined;
   let originalStyle: string | null = null;
-  const sendState = () => frame.contentWindow?.postMessage({ type: 'magna-urbis:frame-state', expanded: !!slot, lang: document.documentElement.lang }, origin);
+  const reply = (message: object) => frame.contentWindow?.postMessage(message, origin);
+  const sendState = () => reply({ type: 'magna-urbis:frame-state', expanded: !!slot, lang: document.documentElement.lang });
   function close() {
     if (!slot) return;
     if (frame.matches(':popover-open')) frame.hidePopover();
@@ -35,6 +38,8 @@ export function mountCityEmbedOverlay(frame: HTMLIFrameElement) {
       case 'magna-urbis:frame-ready': sendState(); break;
       case 'magna-urbis:frame-expand': open(); break;
       case 'magna-urbis:frame-close': close(); break;
+      default:
+        if (event.data && typeof event.data === 'object') onMessage?.(event.data, reply);
     }
   }, { signal: events.signal });
   document.addEventListener('pointerdown', event => {

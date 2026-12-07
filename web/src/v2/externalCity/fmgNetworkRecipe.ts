@@ -4,8 +4,31 @@ import { chaikin } from '../../gen/core/geom';
 import { rasterizeCoastTrace } from '../coastTrace';
 
 type Point = [number, number];
+/** A river near the burg at its real position: kilometres east and south of the burg, upstream to downstream. */
+export interface FmgRiver {
+  /** FMG river id. */
+  id: number;
+  name?: string;
+  /** FMG river type (River, Creek, Fork…). */
+  type?: string;
+  widthKm: number;
+  discharge?: number;
+  points: Point[];
+  /** Its FMG source lies within the sample. */
+  source?: boolean;
+  /** FMG id of the river it flows into, at its last point. */
+  joins?: number;
+  /** The river of the burg's own cell. */
+  town?: boolean;
+}
 export interface FmgNetwork {
   river?: { points: Point[]; widthKm: number; headwater?: boolean };
+  /** Every river within the largest import map, in kilometres (newer FMG exports). */
+  rivers?: FmgRiver[];
+  /** Kilometres of one local sample unit, about an FMG cell. */
+  unitKm?: number;
+  /** FMG land routes in kilometres east and south of the burg. Disjoint parts keep the same route id. */
+  landRoutes?: { id: number; trail?: boolean; points: Point[] }[];
   roads?: Point[][];
   trails?: Point[][];
 }
@@ -13,6 +36,8 @@ export interface ImportedRiver {
   points: Point[];
   width: number;
   headwater?: boolean;
+  /** Further rivers; `host` is the index of the river each one joins (0: the main river, k: branch k − 1). */
+  branches?: { points: Point[]; width: number; headwater?: boolean; host?: number }[];
 }
 
 function path(value: unknown, limit: number, min: number, max: number): value is Point[] {
@@ -21,16 +46,266 @@ function path(value: unknown, limit: number, min: number, max: number): value is
 
 export function validateImportedRiver(value: unknown): asserts value is ImportedRiver {
   const river = value as Partial<ImportedRiver> | null;
-  if (!river || !path(river.points, 48, 0, 1) || typeof river.width !== 'number' || !Number.isFinite(river.width) || river.width < 3 || river.width > 100 || (river.headwater !== undefined && typeof river.headwater !== 'boolean')) throw new Error('Invalid imported river.');
+  const course = (r: Partial<ImportedRiver> | null | undefined) => !!r && path(r.points, 160, 0, 1) && typeof r.width === 'number' && Number.isFinite(r.width) && r.width >= 3 && r.width <= 100 && (r.headwater === undefined || typeof r.headwater === 'boolean');
+  const branches = river?.branches;
+  const valid = course(river) && (branches === undefined || (Array.isArray(branches) && branches.length <= 5 && branches.every((b, i) => course(b) && (b.host === undefined || (Number.isInteger(b.host) && b.host >= 0 && b.host <= i)))));
+  if (!valid) throw new Error('Invalid imported river.');
+}
+
+function parseFmgRivers(value: unknown): FmgRiver[] | undefined {
+  if (!Array.isArray(value) || value.length > 6) return;
+  const text = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+  const id = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+  const rivers = value.flatMap((r): FmgRiver[] => {
+    if (!r || typeof r !== 'object') return [];
+    const { id: i, name, type, widthKm, discharge, points, source, joins, town } = r as Record<string, unknown>;
+    if (!id(i) || typeof widthKm !== 'number' || !Number.isFinite(widthKm) || widthKm < 0 || widthKm > 20 || !path(points, 64, -100, 100)) return [];
+    return [{ id: i, ...(text(name, 80) ? { name: text(name, 80) } : {}), ...(text(type, 40) ? { type: text(type, 40) } : {}), widthKm, ...(typeof discharge === 'number' && Number.isFinite(discharge) && discharge >= 0 ? { discharge } : {}), points, ...(source === true ? { source: true } : {}), ...(id(joins) && joins !== i ? { joins } : {}), ...(town === true ? { town: true } : {}) }];
+  });
+  return rivers;
 }
 
 export function parseFmgNetwork(value: unknown): FmgNetwork | undefined {
   if (!value || typeof value !== 'object') return;
-  const { river, roads, trails } = value as Partial<FmgNetwork>;
+  const { river, roads, trails, landRoutes } = value as Partial<FmgNetwork>;
   const water = river && path(river.points, 9, -2, 2) && Number.isFinite(river.widthKm) && river.widthKm >= 0 && river.widthKm <= 20 ? { points: river.points, widthKm: river.widthKm, ...(river.headwater === true ? { headwater: true } : {}) } : undefined;
+  const rivers = parseFmgRivers((value as Record<string, unknown>).rivers);
+  const unitKm = (value as Record<string, unknown>).unitKm;
+  const cell = typeof unitKm === 'number' && Number.isFinite(unitKm) && unitKm > 0 && unitKm <= 1e4 ? { unitKm } : {};
   const land = Array.isArray(roads) && roads.length <= 8 ? roads.filter(r => path(r, 9, -2, 2)) : [];
   const local = Array.isArray(trails) && trails.length <= 4 ? trails.filter(r => path(r, 9, -2, 2)) : [];
-  return water || land.length || local.length ? { river: water, roads: land.length ? land : undefined, ...(local.length ? { trails: local } : {}) } : undefined;
+  const measured = Array.isArray(landRoutes) && landRoutes.length <= 40
+    ? landRoutes.filter(route => route && Number.isInteger(route.id) && route.id >= 0 && path(route.points, 128, -100, 100))
+    : undefined;
+  return water || rivers || measured || land.length || local.length
+    ? { river: water, ...(rivers ? { rivers, ...cell } : {}), ...(measured ? { landRoutes: measured } : {}), roads: land.length ? land : undefined, ...(local.length ? { trails: local } : {}) }
+    : undefined;
+}
+
+/** A polyline clipped to the unit square: its pieces, whether each starts at the line's start and ends at its end. */
+function clipUnit(line: Vec2[]): { points: Vec2[]; first: boolean; last: boolean }[] {
+  const out: { points: Vec2[]; first: boolean; last: boolean }[] = [];
+  let current: Vec2[] | undefined,
+    first = false;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1],
+      b = line[i],
+      dx = b.x - a.x,
+      dy = b.y - a.y;
+    let t0 = 0,
+      t1 = 1,
+      inside = true;
+    for (const [p, q] of [[-dx, a.x], [dx, 1 - a.x], [-dy, a.y], [dy, 1 - a.y]]) {
+      if (!p) {
+        if (q < 0) inside = false;
+        continue;
+      }
+      const t = q / p;
+      if (p < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+    }
+    if (!inside || t0 > t1) {
+      if (current) out.push({ points: current, first, last: false });
+      current = undefined;
+      continue;
+    }
+    const edge = (v: number) => (v < 1e-9 ? 0 : v > 1 - 1e-9 ? 1 : v);
+    const at = (t: number) => ({ x: edge(bound(a.x + dx * t)), y: edge(bound(a.y + dy * t)) });
+    if (!current) {
+      current = [at(t0)];
+      first = i === 1 && t0 === 0;
+    }
+    current.push(at(t1));
+    if (t1 < 1) {
+      out.push({ points: current, first, last: false });
+      current = undefined;
+    }
+  }
+  if (current) out.push({ points: current, first, last: true });
+  return out.filter(piece => piece.points.length >= 2 && polylineSpan(piece.points) > 1e-4);
+}
+
+const polylineSpan = (line: Vec2[]) => line.slice(1).reduce((sum, p, i) => sum + distance(p, line[i]), 0);
+
+function nearestOn(line: Vec2[], p: Vec2): { point: Vec2; gap: number; normal: Vec2 } {
+  let best = { point: line[0], gap: Infinity, normal: { x: 0, y: 0 } };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1],
+      b = line[i],
+      dx = b.x - a.x,
+      dy = b.y - a.y,
+      length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (length * length)));
+    const q = { x: a.x + t * dx, y: a.y + t * dy },
+      gap = distance(p, q);
+    if (gap >= best.gap) continue;
+    const side = (p.x - a.x) * dy - (p.y - a.y) * dx < 0 ? 1 : -1;
+    best = { point: q, gap, normal: { x: (side * dy) / length, y: (-side * dx) / length } };
+  }
+  return best;
+}
+
+/** The vector water product carries only the imported FMG rivers: no generated river, stream or lake of the engine's own. */
+export const FMG_RIVERS_ONLY = { enabled: true, riverMode: 'vector', main: 'none', density: 0, coastalStreams: 0, lakes: 'none' } as const;
+
+const riverWidth = (widthKm: number) => Math.min(85, 8 + 1.8 * Math.sqrt(widthKm * 1000));
+
+const add = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x + b.x, y: a.y + b.y });
+const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
+const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
+function arcLengths(line: Vec2[]): number[] {
+  const out = [0];
+  for (let i = 1; i < line.length; i++) out.push(out[i - 1] + distance(line[i], line[i - 1]));
+  return out;
+}
+function pointAt(line: Vec2[], lengths: number[], s: number): Vec2 {
+  const i = Math.max(1, lengths.findIndex(l => l >= s));
+  const t = (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1);
+  return { x: line[i - 1].x + (line[i].x - line[i - 1].x) * t, y: line[i - 1].y + (line[i].y - line[i - 1].y) * t };
+}
+/** The point of `line` nearest `p`, its arc length and the unit direction of the line there. */
+function project(line: Vec2[], p: Vec2) {
+  const lengths = arcLengths(line);
+  let best = { point: line[0], s: 0, tangent: { x: 1, y: 0 }, segment: 0, t: 0 },
+    gap = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1],
+      d = sub(line[i], a),
+      length = Math.hypot(d.x, d.y);
+    if (!length) continue;
+    const t = clamp(((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (length * length), 0, 1);
+    const q = { x: a.x + d.x * t, y: a.y + d.y * t };
+    if (distance(p, q) >= gap) continue;
+    gap = distance(p, q);
+    best = { point: q, s: lengths[i - 1] + t * length, tangent: { x: d.x / length, y: d.y / length }, segment: i - 1, t };
+  }
+  return best;
+}
+/** Physical channel width (m) from the mean discharge (m³/s): hydraulic geometry w ≈ 2.5 √Q. */
+const dischargeWidth = (discharge: number) => clamp(2.5 * Math.sqrt(discharge), 4, 85);
+
+/**
+ * The town's FMG rivers. FMG positions are only as precise as its map pixel, often kilometres, so they set the topology
+ * and orientation, not the absolute position: the town's river follows FMG's course near the burg, moved so that it runs
+ * along the town's bank on FMG's side; a river joining it (or the river it joins) keeps FMG's angle and meets it within
+ * a short distance of the town. Other rivers are cropped at their measured positions. Widths are physical, from FMG's
+ * discharge (else the town river's usual imported width), in FMG's ratios; FMG's drawn width is cartographic.
+ */
+type PlacedRiver = { river: FmgRiver; line: Vec2[]; offset: Vec2; host?: number; measured?: true };
+const riverPathKm = (river: FmgRiver) => distinct(river.points.map(([x, y]) => ({ x, y })));
+
+function placeTownRivers(rivers: FmgRiver[], home: FmgRiver, homeWidth: number, extent: number, cellKm?: number): PlacedRiver[] {
+  const homePath = riverPathKm(home),
+    lengths = arcLengths(homePath),
+    origin = { x: 0, y: 0 };
+  if (homePath.length < 2) return [];
+  const near = project(homePath, origin);
+  // The side of the river the burg lies on in FMG; the town keeps a bank of its own on that side.
+  const toTown = sub(origin, near.point),
+    along = toTown.x * near.tangent.x + toTown.y * near.tangent.y,
+    across = { x: toTown.x - along * near.tangent.x, y: toTown.y - along * near.tangent.y },
+    acrossLength = Math.hypot(across.x, across.y);
+  const normal = acrossLength > 1e-9 ? { x: across.x / acrossLength, y: across.y / acrossLength } : { x: -near.tangent.y, y: near.tangent.x };
+  const bank = (0.045 * extent + homeWidth / 2) / 1000;
+  const shift = sub({ x: -normal.x * bank, y: -normal.y * bank }, near.point);
+  // Distances along the town's river within an FMG cell shrink to the town's surroundings, in FMG's order.
+  const reach = (0.15 * extent) / 1000,
+    scale = cellKm && cellKm > 0 ? cellKm : reach,
+    nearby = (ds: number) => Math.abs(ds) <= reach / 2 ? ds : Math.sign(ds) * (reach / 2 + reach / 2 * Math.tanh((Math.abs(ds) - reach / 2) / Math.max(scale, reach / 2))),
+    attached = (ds: number) => !cellKm || Math.abs(ds) <= 1.5 * cellKm;
+  const placed: PlacedRiver[] = [{ river: home, line: homePath, offset: shift }];
+  const known = new Set([home.id]);
+  // Follow the outlet first. A tributary must attach to a retained part of its host.
+  const downstream = rivers.find(river => river.id === home.joins);
+  const downstreamPath = downstream && riverPathKm(downstream);
+  const homeEnd = lengths[lengths.length - 1];
+  let retainedEnd = homeEnd;
+  if (downstream && downstreamPath && downstreamPath.length >= 2 && attached(homeEnd - near.s)) {
+    retainedEnd = Math.min(homeEnd, near.s + nearby(homeEnd - near.s));
+    const junction = pointAt(homePath, lengths, retainedEnd);
+    placed[0].line = [...homePath.filter((_, i) => lengths[i] < retainedEnd), junction];
+    placed[0].host = 1;
+    const meets = project(downstreamPath, homePath[homePath.length - 1]).point;
+    placed.push({ river: downstream, line: downstreamPath, offset: sub(add(junction, shift), meets) });
+    known.add(downstream.id);
+  }
+  for (let host = 0; host < placed.length; host++) {
+    const parent = placed[host];
+    for (const river of rivers) {
+      if (river.joins !== parent.river.id || known.has(river.id)) continue;
+      const line = riverPathKm(river);
+      if (line.length < 2) continue;
+      const mouth = line[line.length - 1];
+      const junction = project(host === 0 ? homePath : parent.line, mouth);
+      if (host === 0 && !attached(junction.s - near.s)) continue;
+      const target = host === 0 ? pointAt(homePath, lengths, clamp(near.s + nearby(junction.s - near.s), 0, retainedEnd)) : junction.point;
+      placed.push({ river, line, offset: sub(add(target, parent.offset), mouth), host });
+      known.add(river.id);
+    }
+  }
+  return placed;
+}
+
+function townRivers(rivers: FmgRiver[], extent: number, legacyTown: boolean, legacyWidthKm?: number, cellKm?: number): { trace: ImportedRiver; names: (string | undefined)[] } | undefined {
+  const home = rivers.find(r => r.town) ?? (legacyTown ? rivers[0] : undefined);
+  const homeWidth = home?.discharge !== undefined ? dischargeWidth(home.discharge) : riverWidth(legacyWidthKm ?? 0.05);
+  const widthOf = (river: FmgRiver) => {
+    if (river === home) return homeWidth;
+    if (river.discharge !== undefined) return dischargeWidth(river.discharge);
+    return home && home.widthKm > 0 ? clamp((homeWidth * river.widthKm) / home.widthKm, 3, 85) : riverWidth(river.widthKm);
+  };
+  const placed = home ? placeTownRivers(rivers, home, homeWidth, extent, cellKm) : [];
+  const known = new Set(placed.map(p => p.river.id));
+  for (const river of rivers) {
+    if (!known.has(river.id)) placed.push({ river, line: riverPathKm(river), offset: { x: 0, y: 0 }, measured: true });
+  }
+  const index = new Map(placed.map((p, i) => [p.river.id, i]));
+  for (const p of placed) if (p.measured) p.host = index.get(p.river.joins ?? 0);
+  // Open ends run on to the map edge along FMG's direction there; then every course is cut to the map.
+  const far = (2 * extent) / 1000;
+  const lines = placed.map(({ river, line, offset, host, measured }) => {
+    const out = distinct(line.map(p => add(p, offset)));
+    if (out.length < 2) return;
+    const extend = (p: Vec2, q: Vec2) => {
+      const d = sub(p, q),
+        l = Math.hypot(d.x, d.y) || 1;
+      return { x: p.x + (d.x / l) * far, y: p.y + (d.y / l) * far };
+    };
+    if (!measured && !river.source) out.unshift(extend(out[0], out[1]));
+    if (!measured && host === undefined) out.push(extend(out[out.length - 1], out[out.length - 2]));
+    const pieces = clipUnit(out.map(p => ({ x: 0.5 + (p.x * 1000) / extent, y: 0.5 + (p.y * 1000) / extent })));
+    if (!pieces.length) return undefined;
+    const center = { x: 0.5, y: 0.5 };
+    return (host !== undefined && pieces.find(p => p.last)) || pieces.reduce((best, piece) => (nearestOn(piece.points, center).gap < nearestOn(best.points, center).gap ? piece : best));
+  });
+  const hosts = placed.map(({ host, measured }, i) => {
+    const piece = lines[i];
+    if (host === undefined || !piece?.last || !lines[host]) return;
+    // A translated town river may have moved away from an unshifted surrounding course.
+    if (measured && nearestOn(lines[host]!.points, piece.points[piece.points.length - 1]).gap > 0.02) return;
+    return host;
+  });
+  // Each host precedes its tributaries: the first river joins no other one.
+  const order: number[] = [];
+  while (order.length < placed.length) {
+    const next = placed.findIndex((_, i) => !order.includes(i) && lines[i] && (hosts[i] === undefined || order.includes(hosts[i]!)));
+    if (next < 0) break;
+    order.push(next);
+  }
+  if (!order.length) return;
+  const finals = lines.map(piece => piece && distinct(piece.points));
+  for (const i of order) {
+    if (hosts[i] === undefined) continue;
+    const line = finals[i]!, host = finals[hosts[i]!]!;
+    const junction = project(host, line[line.length - 1]);
+    line[line.length - 1] = junction.point;
+    if (junction.t > 1e-7 && junction.t < 1 - 1e-7) host.splice(junction.segment + 1, 0, junction.point);
+  }
+  const course = (i: number) => ({ points: finals[i]!.map(({ x, y }) => [x, y] as Point), width: widthOf(placed[i].river), ...(placed[i].river.source && lines[i]!.first ? { headwater: true } : {}) });
+  const branches = order.slice(1).map(i => ({ ...course(i), ...(hosts[i] !== undefined ? { host: order.indexOf(hosts[i]!) } : {}) }));
+  const names = order.map(i => [placed[i].river.name, placed[i].river.type].filter(Boolean).join(' ') || undefined);
+  return { trace: { ...course(order[0]), ...(branches.length ? { branches } : {}) }, names };
 }
 
 function towardEdge(p: Vec2, neighbour: Vec2): Vec2 {
@@ -84,10 +359,20 @@ function riverBankOffset(points: Point[], width: number, extent: number): [numbe
 export function applyFmgNetwork(settings: V2Settings, network: FmgNetwork, extent: number): void {
   const town = settings.region?.placement?.list?.[0];
   if (town) town.position = { x: extent / 2, y: extent / 2 };
-  const coast = settings.terrain?.coastTrace;
-  const sea = coast && rasterizeCoastTrace(coast, 96);
-  const atSea = ({ x, y }: Vec2) => !!sea?.[Math.min(95, Math.floor(y * 96)) * 96 + Math.min(95, Math.floor(x * 96))];
-  if (network.river) {
+  const real = network.rivers && townRivers(network.rivers, extent, !network.landRoutes && !!network.river, network.river?.widthKm, network.unitKm);
+  if (network.rivers) {
+    // Measured rivers replace the local sample. None within this map means no imported river.
+    if (settings.terrain) delete settings.terrain.importedRiver;
+    if (settings.naming?.labels) for (const id of Object.keys(settings.naming.labels)) if (/^river:\d+$/.test(id)) delete settings.naming.labels[id];
+    // FMG's rivers are the only ones: the terrain engine draws none of its own, even when none crosses this map.
+    settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
+  }
+  if (real) {
+    settings.terrain = { ...settings.terrain, importedRiver: real.trace, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
+    // The imported network numbers its rivers from 1 in this order; their name labels follow FMG.
+    const labels = Object.fromEntries(real.names.flatMap((text, i) => (text ? [[`river:${i + 1}`, { text, mode: 'label' as const }]] : [])));
+    if (Object.keys(labels).length) settings.naming = { ...settings.naming, labels: { ...settings.naming?.labels, ...labels } };
+  } else if (network.river && (!network.rivers || !network.rivers.length)) {
     const { points, widthKm, headwater } = network.river,
       width = Math.min(85, 8 + 1.8 * Math.sqrt(widthKm * 1000));
     const line = scalePath(points, ...riverBankOffset(points, width, extent));
@@ -95,9 +380,24 @@ export function applyFmgNetwork(settings: V2Settings, network: FmgNetwork, exten
       last = line[line.length - 1];
     const upstream = headwater ? [] : [towardEdge(first, line[1])];
     const river = chaikin(distinct([...upstream, ...line, towardEdge(last, line[line.length - 2])]), 2);
-    if (river.length >= 2) settings.terrain = { ...settings.terrain, importedRiver: { points: river.map(({ x, y }) => [x, y]), width, ...(headwater ? { headwater } : {}) }, hydrology: { ...settings.terrain?.hydrology, enabled: true, riverMode: 'vector' } };
+    if (river.length >= 2) settings.terrain = { ...settings.terrain, importedRiver: { points: river.map(({ x, y }) => [x, y]), width, ...(headwater ? { headwater } : {}) }, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
   }
-  if ((network.roads?.length || network.trails?.length) && settings.region) {
+  if (network.landRoutes && settings.region) {
+    const routes: NonNullable<NonNullable<V2Settings['roadOverrides']>['routes']> = {};
+    for (const route of network.landRoutes) {
+      const key = `draw:fmg-route-${route.id}`;
+      const pieces = clipUnit(route.points.map(([x, y]) => ({ x: 0.5 + (x * 1000) / extent, y: 0.5 + (y * 1000) / extent })));
+      for (const piece of pieces) {
+        const path = distinct(piece.points).map(p => ({ x: p.x * extent, y: p.y * extent }));
+        (routes[key] ??= []).push({ path, width: route.trail ? 4 : 6, cls: route.trail ? 'local' : 'main' });
+      }
+    }
+    settings.region.roads = { ...settings.region.roads, exits: { highway: 0, main: 0, local: 0, track: 0 } };
+    if (Object.keys(routes).length) settings.roadOverrides = { ...settings.roadOverrides, routes };
+  } else if ((network.roads?.length || network.trails?.length) && settings.region) {
+    const coast = settings.terrain?.coastTrace;
+    const sea = coast && rasterizeCoastTrace(coast, 96);
+    const atSea = ({ x, y }: Vec2) => !!sea?.[Math.min(95, Math.floor(y * 96)) * 96 + Math.min(95, Math.floor(x * 96))];
     const land = [...(network.roads ?? []).map(points => ({ points, width: 6, cls: 'main' as const })), ...(network.trails ?? []).map(points => ({ points, width: 4, cls: 'local' as const }))];
     const routes = Object.fromEntries(
       land.flatMap(({ points, width, cls }, i) => {

@@ -142,6 +142,18 @@ export const regionControlFields: ParameterField[] = [
     0.05,
     copy('Cultivated area = settled population × 0.7 ha per inhabitant × (1 + surplus).', 'Surface cultivée = population sédentaire × 0,7 ha par habitant × (1 + surplus).'),
   ),
+  n(
+    'farmlandShare',
+    'Cultivated land',
+    'Part des terres cultivées',
+    0.05,
+    1,
+    0.01,
+    copy(
+      'Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.',
+      'Part des terres cultivées qu’une carte complète porterait. Baissez-la pour les cartes qui recadrent une campagne plus vaste.',
+    ),
+  ),
 ];
 copy('Placement and regional routes · Rust', 'Implantations et routes régionales · Rust');
 copy('Farmland', 'Terres cultivées');
@@ -203,7 +215,7 @@ export function mountRegionControls(
     ['Placement and demographics', regionControlFields.filter(f => f.path === 'autoBuildPopulation' || (f.path.startsWith('placement.') && !/Weight|spread|mainClear|clustering|edgeMargin|elevation/.test(f.path)))],
     ['Site scoring and spacing', regionControlFields.filter(f => f.path.startsWith('placement.') && /Weight|spread|mainClear|clustering|edgeMargin|elevation/.test(f.path))],
     ['Regional road generation', regionControlFields.filter(f => f.path.startsWith('roads.') || f.path === 'resolution')],
-    ['Farmland', regionControlFields.filter(f => f.path === 'cropSurplus')],
+    ['Farmland', regionControlFields.filter(f => f.path === 'cropSurplus' || f.path === 'farmlandShare')],
   ] as const) {
     const group = document.createElement('details');
     group.className = 'parameter-group';

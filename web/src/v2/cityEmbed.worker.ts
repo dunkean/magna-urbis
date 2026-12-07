@@ -1,7 +1,12 @@
 /// <reference lib="webworker" />
-/** The compact plan transfers drawing vectors. Detailed transfers the retained products for both studio looks. */
-import { generateTerrain, generateTowns, namesRenamedAfterActions, planRegion, updateLocalTown } from './engine';
+/** The compact plan transfers drawing vectors. Detailed transfers the retained world for the detailed view. The iframe
+ * never computes land use; a studio opening adds it before handing over the editable world. */
+import { finishSurroundings, generateTerrain, generateTowns, namesRenamedAfterActions, planRegion } from './engine';
 import { cityEmbedBounds, cityEmbedSettings } from './cityEmbedGeneration';
+import { defaultSettings } from './settings';
+import { effectiveTerrainSettings } from './terrainSettings';
+import { isUnderdarkBiome } from '../gen/biomes';
+import { landHeightRange, planRelief } from './cityEmbedRelief';
 import { nativeCityRecords, nativeCitiesOf } from './nativeProducts';
 import { retryNativeStage } from './runtimeChoices';
 import { townPlanOf } from '../render/composition';
@@ -12,35 +17,62 @@ import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { wasmThreadsInfo } from '../../../rust/bridge/wasmThreads';
 import { readCityLayout, readCityWorld, saveCityLayout } from './cityEmbedCache';
+import { generationValidityKeys } from './stageValidity';
 import type { V2Settings, ProgressCallback } from './contracts';
+import type { World } from '../gen/types';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
+/** The studio's countryside: the forest the iframe skips for speed. Whatever shapes the town itself is unchanged, except the
+ * terrain's erosion when the link asks for it (`erosion`: the studio's default amount). */
+function studioSettings(settings: V2Settings, erosion: boolean): V2Settings {
+  const { forest: _forest, erosion: iframeErosion, ...terrain } = settings.terrain ?? {};
+  const forest = defaultSettings().terrain?.forest;
+  return { ...settings, terrain: { ...terrain, ...(forest ? { forest } : {}), ...(erosion ? {} : { erosion: iframeErosion }) } };
+}
+
+/** Experiment (`previewErosion=1`): the same seed, relief, extent, resolution, placement and network, eroded, under the
+ * iframe's town products, which are kept as built. The recorded stage keys are refreshed for the new terrain, so the studio
+ * treats the town as current: it is not regenerated, though it was laid out on the uneroded heights. */
+async function erodeRetainedTerrain(world: World, settings: V2Settings, progress: ProgressCallback): Promise<World> {
+  const eroded = await generateTerrain(settings, progress, undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false });
+  world.terrain = eroded.terrain;
+  world.landuse = undefined;
+  world.stats['v2.terrainKey'] = eroded.stats['v2.terrainKey'];
+  for (const name of Object.keys(world.stats)) {
+    if (!name.startsWith('v2.valid:')) continue;
+    const id = name.slice('v2.valid:'.length),
+      split = id.indexOf(':'),
+      town = split < 0 ? undefined : id.slice(split + 1),
+      key = generationValidityKeys(settings, world, town).get(split < 0 ? id : id.slice(0, split));
+    if (key !== undefined) world.stats[name] = key;
+  }
+  return world;
+}
 // The iframe has no map labels. Skip the name pass that the studio applies after its generation.
 namesRenamedAfterActions();
-scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio } }: MessageEvent<CityPreviewRequest>) => {
+scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, options } }: MessageEvent<CityPreviewRequest>) => {
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);
   try {
-    let settings = cityEmbedSettings(hints, local, mode);
-    const detailed = mode !== 'compact';
-    const sendWorld = (world: NonNullable<CityPreviewRequest['base']>['world'], recipe: V2Settings = settings) => {
-      const cover = packWorldLanduse(world);
-      const packed = packWorldPartitions(cover.world);
-      send({ type: 'studio-city', world: packed.world, settings: recipe }, [...cover.transfer, ...packed.transfer]);
+    let settings = cityEmbedSettings(hints, local, mode, options);
+    const detailed = mode === 'detailed';
+    // Timings the frame shows in its dataset: each stage, and the engine's own progress stages between them.
+    const timing: Record<string, number> = {};
+    let current = { stage: '', at: performance.now() };
+    const lap = (next: string) => {
+      const now = performance.now();
+      if (current.stage) timing['stage-' + current.stage] = Math.round((timing['stage-' + current.stage] ?? 0) + now - current.at);
+      current = { stage: next, at: now };
     };
-    if (studio && layoutKey) {
-      if (detailed) {
-        const cached = await readCityWorld(layoutKey, mode);
-        if (cached) return sendWorld(unpackWorldPartitions(unpackWorldLanduse(cached.world)), cached.settings);
-      } else {
-        const cached = await readCityLayout(layoutKey);
-        if (cached) return sendWorld(unpackWorldPartitions(unpackWorldLanduse(cached)));
+    const timed = async <T>(name: string, run: () => Promise<T> | T): Promise<T> => {
+      const start = performance.now();
+      try {
+        return await run();
+      } finally {
+        timing[name] = Math.round((timing[name] ?? 0) + performance.now() - start);
       }
-    }
-    if (detailed && !base && layoutKey) {
-      const world = await readCityLayout(layoutKey);
-      if (world) base = { world, compact: true };
-    }
+    };
     const progress: ProgressCallback = value => {
+      if (value.stage !== current.stage) lap(value.stage);
       if (base && (value.stage === 'town' || (value.stage === 'urban-layout' && value.completed === 1))) return;
       send({ type: 'progress', progress: value });
     };
@@ -53,23 +85,43 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio }
         },
         'all',
       );
+    const sendStudio = async (world: World) => {
+      settings = studioSettings(settings, !!studio?.erosion);
+      if (studio?.erosion) world = await stage(effective => erodeRetainedTerrain(world, effective, progress));
+      const finished = await stage(effective => finishSurroundings(world, effective, progress));
+      const cover = packWorldLanduse(finished);
+      const packed = packWorldPartitions(cover.world);
+      send({ type: 'studio-city', world: packed.world, settings }, [...cover.transfer, ...packed.transfer]);
+    };
+    if (studio && layoutKey) {
+      if (detailed) {
+        const cached = await readCityWorld(layoutKey);
+        if (cached) {
+          settings = cached.settings;
+          return await sendStudio(unpackWorldPartitions(unpackWorldLanduse(cached.world)));
+        }
+      } else {
+        const cached = await readCityLayout(layoutKey);
+        if (cached) return await sendStudio(unpackWorldPartitions(unpackWorldLanduse(cached)));
+      }
+    }
+    if (detailed && !base && layoutKey) {
+      const world = await readCityLayout(layoutKey);
+      if (world) base = { world, compact: true };
+    }
     const retained = base && unpackWorldPartitions(unpackWorldLanduse(base.world));
-    let region = retained ?? await stage(async effective => {
-      const terrain = await generateTerrain(effective, progress, undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false });
-      return planRegion(terrain, effective, progress, true);
-    });
-    if (studio && detailed && !retained) {
-      const through = cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings';
-      region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, through, architecture: 'silhouette' } }, progress, undefined, through, false, false));
-    }
-    const fromDetailed = mode === 'houses' && (base?.compact === false || studio?.fromDetailed === true);
-    if (studio && fromDetailed && base?.compact !== false) {
-      region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, architecture: 'silhouette', through: 'buildings' } }, progress, undefined, 'buildings', false, true));
-    }
-    const world = fromDetailed
-      ? await stage(effective => updateLocalTown(region, effective, 'main', progress))
-      : await stage(effective => generateTowns(region, effective, progress, undefined, effective.urban?.through, false, detailed));
-    if (studio) return sendWorld(world);
+    let region =
+      retained ??
+      (await stage(async effective => {
+        const terrain = await timed('terrain', () => generateTerrain(effective, progress, undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false }));
+        return timed('region', () => planRegion(terrain, effective, progress, true));
+      }));
+    // Replay the iframe's blocks-then-buildings order so the studio receives the same town.
+    if (studio && detailed && !retained && cityEmbedStartsWithBlocks(hints.population)) region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, through: 'layout' } }, progress, undefined, 'layout', false, false));
+    // A detailed view below 20,000 inhabitants resumes a layout that already holds its buildings.
+    const world = detailed && retained && !cityEmbedStartsWithBlocks(hints.population) && !studio ? retained : await timed('towns', () => stage(effective => generateTowns(region, effective, progress, undefined, effective.urban?.through, false, false)));
+    lap('');
+    if (studio) return await sendStudio(world);
     const cities = nativeCitiesOf(world),
       cityByKey = nativeCityRecords(world) ?? {};
     if (retained) world.stats['fmg.keptLayout'] = Number(!!cityByKey.main && cityByKey.main.layouts === nativeCityRecords(retained)?.main?.layouts);
@@ -80,18 +132,30 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio }
     const common = { type: 'city-preview', runtime, wasm: runtime === 'wasm' ? wasmThreadsInfo() : undefined, town: { buildings, layouts: layouts.length, streets: layouts.reduce((sum, layout) => sum + layout.streets.length, 0) } } as const;
     const bounds = cityEmbedBounds(world);
     if (detailed) {
-      const cover = packWorldLanduse(world);
+      // The land use option: the studio's surroundings pass (natural cover, default forest, no erosion) on the retained town.
+      const finished = options?.landuse ? await timed('landuse', () => stage(effective => finishSurroundings(world, studioSettings(effective, false), progress))) : world;
+      lap('');
+      const cover = packWorldLanduse(finished);
       const packed = packWorldPartitions(cover.world);
-      send({ ...common, mode, world: packed.world, bounds, settings, fromDetailed }, [...cover.transfer, ...packed.transfer]);
+      send({ ...common, mode, world: packed.world, bounds, settings, timing }, [...cover.transfer, ...packed.transfer]);
       return;
     }
     const recipe = settings.appearance!.composition!;
     const plan = townPlanOf(recipe);
-    const geometry = packMinimalFeatures([...minimalFeatures({ ...world, landuse: undefined }, { cities, cityByKey }, plan.parcels, cityEmbedShowsStreet)]);
-    send({ ...common, mode: 'compact', map: { bounds, size: world.mapSize, recipe, plan, geometry } }, [geometry.rings.buffer, geometry.coords.buffer]);
+    const features = (roofs?: Map<string, string>) => packMinimalFeatures([...minimalFeatures({ ...world, landuse: undefined }, { cities, cityByKey }, plan.parcels, cityEmbedShowsStreet, roofs && (id => roofs.get(id)))]);
+    const geometry = await timed('features', () => features());
+    const climate = effectiveTerrainSettings(settings, world.mapSize);
+    const ground = await timed('hillshade', () => ({ zone: climate.climateZone ?? 'temperate', temperature: climate.climateValues?.temperature ?? 12, precipitation: climate.climateValues?.precipitation ?? 800, underdark: isUnderdarkBiome(world.options.biome), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
+    const map = { bounds, size: world.mapSize, recipe, plan, ground };
+    send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
+    // The culture's roof colours come after the first paint: they read the buildings' materials (a separate module).
+    if (buildings) {
+      const roofed = await timed('roofs', async () => features((await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture)));
+      send({ ...common, mode: 'compact', roofed: true, map: { ...map, geometry: roofed }, timing }, [roofed.rings.buffer, roofed.coords.buffer]);
+    }
     // The first paint only waits for drawing vectors. Persist the resumable layout from this worker.
     const packed = packWorldPartitions(world);
-    if (layoutKey && await saveCityLayout(layoutKey, packed.world)) send({ type: 'layout-ready' });
+    if (layoutKey && (await saveCityLayout(layoutKey, packed.world))) send({ type: 'layout-ready' });
     else send({ type: 'layout-ready', world: packed.world }, packed.transfer);
   } catch (error) {
     send({ type: 'error', error: error instanceof Error ? error.message : String(error) });

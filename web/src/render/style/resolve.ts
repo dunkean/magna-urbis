@@ -213,7 +213,7 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
   const forest = { ...a?.forest };
   const quality = qualityOf(target, flags),
     preset = STYLE_SPECS[look ?? lookOfVariant(styleId)],
-    roof = quality === 'light' ? 'minimal' : (flags.buildingDetail ?? preset.buildingDetail ?? DEFAULT_ROOF_MODE);
+    roof = quality === 'light' && !flags.fullTownAtLight ? 'minimal' : (flags.buildingDetail ?? preset.buildingDetail ?? DEFAULT_ROOF_MODE);
   const composition = resolveComposition(appearance?.composition, traits, target, capabilities, underdark, roof);
   const vegetation: VegetationComponent = {
     representation: composition.vegetation.procedural ? 'material' : symbols,
@@ -524,7 +524,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     trees = tilted && city.trees3d && vegetation.forestSettings.enabled && detail?.trees !== false,
     night = ambience === 'night' || underdark,
     lamps = underdark ? grade.caveLamps : grade.moonlight,
-    boxes = !!detail?.boxes && c.buildings.meshes !== 'none';
+    boxes = !!detail?.boxes && !flags.fullTownAtLight && c.buildings.meshes !== 'none';
   const town = preset.town === 'roads-only' ? { ...city, plan: false, layers: buildingsAndRoadsOnly(city.layers) } : city;
   const buildings = grade.buildingInk && !underdark ? { ...grade.buildingInk, ...r.palette.colors } : r.palette.colors;
   const passes: StylePass[] = [
@@ -618,7 +618,10 @@ export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: Materia
   const { floor, crowns } = style.forest;
   const appearance = preparePhysicalAppearance(style);
   const terrain = prepareSatelliteTerrain(style, world);
+  const trees = style.paintedTrees && prepareMaterialRecipe(style.paintedTrees, world);
+  const paintedTrees = trees?.kind === 'paintedMap' ? { paintedMap: trees.paintedMap, ...(trees.params && { params: trees.params }) } : undefined;
   return {
+    ...(paintedTrees && { paintedTrees }),
     schemaVersion: MATERIAL_RECIPE_VERSION,
     kind: 'physical',
     seed: world.seed,

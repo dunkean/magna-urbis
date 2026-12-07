@@ -8,7 +8,9 @@ export function fmgOceanShore(
   cell: number,
   x: number,
   y: number,
-): { water: 'ocean'; sea: number; shore: { distance: number; points: [number, number][] } } | undefined {
+  /** Kilometres per map unit. When given, the shore carries its real distance and sample scale. */
+  kmPerUnit?: number,
+): { water: 'ocean'; sea: number; shore: { distance: number; points: [number, number][]; km?: number; unitKm?: number } } | undefined {
   const { cells, features, vertices } = graph;
   if (cells.t[cell] !== 1) return;
   const haven = cells.haven[cell], ocean = cells.f[haven], water = cells.p[haven], land = cells.p[cell];
@@ -73,12 +75,15 @@ export function fmgOceanShore(
   const sea = (2 - Math.atan2(ny, nx) / Math.PI) % 2;
   const distance = Math.max(0, ((anchor[0] - x) * nx + (anchor[1] - y) * ny) / radius);
   const compact = (v: number) => Math.round(v * 10000) / 10000;
+  const real = kmPerUnit !== undefined && Number.isFinite(kmPerUnit) && kmPerUnit > 0;
   return {
     water: 'ocean',
     sea: compact(sea),
     shore: {
       distance: compact(distance),
       points: arc.map(([px, py]) => [compact((px - anchor[0]) / radius), compact((py - anchor[1]) / radius)]),
+      // The nearest ocean edge in kilometres, and the kilometres of one sample unit.
+      ...(real ? { km: compact(Math.sqrt(nearest) * kmPerUnit), unitKm: compact(radius * kmPerUnit) } : {}),
     },
   };
 }

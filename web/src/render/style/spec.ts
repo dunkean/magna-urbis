@@ -112,13 +112,14 @@ export interface MapGroundSpec extends GroundSpec {
 export type GroundChoices = Omit<GroundSpec, 'definition'>;
 
 export interface EmbedStyleSpec {
-  button: 'plan' | 'detail' | 'painted';
+  button: 'plan' | 'painted';
   progress: string;
-  studio?: true;
-  sharedTown?: { preset?: 'satellite-2' };
-  ground?: TerrainStyle;
-  /** The embed shows this style at Light quality (a cold iframe cannot afford the full ground compile). */
+  /** The embed draws this preset's ground (and everything but the town) under this style's town. */
+  ground?: 'satellite';
+  /** The embed shows this style at this display quality (a cold iframe cannot afford the full ground compile). */
   quality?: ResolvedDisplayQuality;
+  /** The town keeps Full's building detail at that quality. */
+  fullTown?: true;
 }
 
 export interface MapDrawingSpec {
@@ -168,11 +169,15 @@ export type StyleMaterialRecipe =
       paper?: Paper;
       water?: MaterialWater;
       cavern?: string;
+      /** The Painted map's tree passes over this ground (the FMG embed's detailed view): that style's own material recipe. */
+      paintedTrees?: PaintedMapStyleMaterial;
     }>
   | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; winter?: Readonly<{ season: MaterialSeason; ink: string }>; cavern?: PaperCavern; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'illustration'; paper: string; wash?: Readonly<{ atlas: 'color' | 'ink'; season: MaterialSeason }> }>
-  | Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides }>
+  | PaintedMapStyleMaterial
   | Readonly<{ kind: 'elevation'; ramp: ColorRamp }>;
+
+type PaintedMapStyleMaterial = Readonly<{ kind: 'paintedMap'; paint: PaintedMapPaint; forest: boolean; relief: boolean; season: MaterialSeason; water?: MaterialWater; params?: GroundParamOverrides }>;
 
 export type MaterialModule = 'relief' | 'hillshade' | 'hypsometry' | 'paper' | 'land' | 'climate' | 'occupation' | 'forest' | 'snow' | 'water' | 'symbols' | 'brushes' | 'cavern' | 'diagnostic' | 'neural' | 'multiscale' | 'painted-map';
 
@@ -224,12 +229,14 @@ type PaperPaint = Readonly<{
   winter?: Readonly<{ terms: readonly [number, number, number, number]; low: number; ink: Rgb }> | null;
 }>;
 
+type PaintedMapMaterial = Readonly<{ seed: number; climate: ClimateRecipe; terrain?: PhysicalTerrain | null; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }>;
+
 /** Wire recipe accepted by terrain/src/material/recipe.rs. World height encoding is sent separately. */
 export type MaterialRecipe =
-  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'physical'; seed: number; climate: ClimateRecipe; water: WaterRecipe; terrain?: PhysicalTerrain | null; appearance?: PhysicalAppearance | null; forest?: ForestAppearance | null }>
+  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'physical'; seed: number; climate: ClimateRecipe; water: WaterRecipe; terrain?: PhysicalTerrain | null; appearance?: PhysicalAppearance | null; forest?: ForestAppearance | null; paintedTrees?: Readonly<{ paintedMap: PaintedMapMaterial; params?: GroundParamOverrides | null }> | null }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'flat'; albedo: Rgb; height: number }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'illustration'; seed: number; paper: Rgb; wash?: Readonly<{ atlas: 'color' | 'ink'; climate: Omit<ClimateRecipe, 'date'> }> | null }>
-  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: Readonly<{ seed: number; climate: ClimateRecipe; terrain?: PhysicalTerrain | null; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }>; params?: GroundParamOverrides | null }>
+  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: PaintedMapMaterial; params?: GroundParamOverrides | null }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paper'; paper: PaperPaint; params?: GroundParamOverrides | null }>;
 
 export type MaterialWorldInputs =

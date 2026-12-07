@@ -152,6 +152,57 @@ export function resolveModelAssets(value: string | undefined, assetBase?: string
   }
 }
 
+/** Forest field and natural cover over retained heights. Mutates `terrain` (forest field, natural forest) and returns the cover. */
+async function naturalLandCover(terrain: TerrainLayer, settings: V2Settings, key: string, configuration: ReturnType<typeof effectiveTerrainSettings>, nativeEngine: boolean, mapSize: number, biome: Options['biome']): Promise<NonNullable<World['landuse']>> {
+  const retained = terrain as V2TerrainLayer;
+  if (nativeEngine) {
+    const forestKey = key + stableStringify(configuration.forest),
+      cachedForest = forestFields.get(forestKey);
+    if (cachedForest) {
+      retained.v2ForestField = structuredClone(cachedForest.field);
+      retained.v2NaturalForest = cachedForest.cover.slice();
+    } else {
+      const climate = configuration.climateValues!;
+      const forestRuntime = settings.runtime?.backend === 'native' ? { profile: 'local' as const, server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined;
+      const forest = await buildForestField(
+        {
+          seed: seedHash(stepSeed(settings.options.seed, 'cover-climate')),
+          climate: [climate.temperature, climate.precipitation],
+          height: { x: 0, y: 0, width: mapSize, n: terrain.height.w, data: terrain.height.data },
+          water: terrain.water,
+          // The displayed river geometry defines the riverside gallery (displayForest.ts forestDisplayRivers).
+          riverSegments: (await import('./displayForest')).forestDisplayRivers(retained.v2NativeTerrain?.water, configuration.climateZone),
+        },
+        configuration.forest,
+        forestRuntime,
+      );
+      retained.v2ForestField = forest;
+      const cover = new Float32Array(terrain.height.data.length),
+        n = terrain.height.w;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) cover[y * n + x] = forest.rgba[(Math.min(forest.n - 1, Math.floor(((y + 0.5) * forest.n) / n)) * forest.n + Math.min(forest.n - 1, Math.floor(((x + 0.5) * forest.n) / n))) * 4] / 255;
+      retained.v2NaturalForest = cover;
+      forestFields.set(forestKey, { field: structuredClone(forest), cover: cover.slice() });
+      if (forestFields.size > 3) forestFields.delete(forestFields.keys().next().value!);
+    }
+  }
+  const coverKey = key + stableStringify([biome, nativeEngine ? configuration.forest : null]);
+  const cachedCover = naturalCovers.get(coverKey);
+  const landuse = cachedCover
+    ? structuredClone(cachedCover)
+    : await generateNaturalCoverNative(
+        terrain,
+        biome,
+        new Rng('magna-urbis:' + stepSeed(settings.options.seed, 'cover-climate')),
+        retained.v2NaturalForest,
+        settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined,
+      );
+  if (!cachedCover) {
+    naturalCovers.set(coverKey, structuredClone(landuse));
+    if (naturalCovers.size > 3) naturalCovers.delete(naturalCovers.keys().next().value!);
+  }
+  return landuse;
+}
+
 export async function generateTerrain(settings: V2Settings, onProgress?: ProgressCallback, cache: TerrainCache = terrainCache, assetBase?: string, terrainStage?: string, { prepareDisplay = true, includeLandCover = true } = {}): Promise<World> {
   validateSettings(settings);
   if (settings.generation === 'neural' && !settings.options.importedHeight && (!settings.runtime || settings.runtime.source === 'procedural')) throw new Error('Le modèle neuronal doit d’abord fournir une heightmap. Aucun calcul procédural ne remplace silencieusement le modèle.');
@@ -321,53 +372,7 @@ export async function generateTerrain(settings: V2Settings, onProgress?: Progres
   // The compact city plan depends on heights, water and roads. Land cover is a display layer.
   if (includeLandCover) {
     report(onProgress, 'biome', 'Classifying the biome and natural cover…', 2, 3);
-    const retained = terrain as V2TerrainLayer;
-    if (nativeEngine) {
-      const forestKey = key + stableStringify(configuration.forest),
-        cachedForest = forestFields.get(forestKey);
-      if (cachedForest) {
-        retained.v2ForestField = structuredClone(cachedForest.field);
-        retained.v2NaturalForest = cachedForest.cover.slice();
-      } else {
-        const climate = configuration.climateValues!;
-        const forestRuntime = settings.runtime?.backend === 'native' ? { profile: 'local' as const, server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined;
-        const forest = await buildForestField(
-          {
-            seed: seedHash(stepSeed(settings.options.seed, 'cover-climate')),
-            climate: [climate.temperature, climate.precipitation],
-            height: { x: 0, y: 0, width: options.mapSize!, n: terrain.height.w, data: terrain.height.data },
-            water: terrain.water,
-            // The displayed river geometry defines the riverside gallery (displayForest.ts forestDisplayRivers).
-            riverSegments: (await import('./displayForest')).forestDisplayRivers(retained.v2NativeTerrain?.water, configuration.climateZone),
-          },
-          configuration.forest,
-          forestRuntime,
-        );
-        retained.v2ForestField = forest;
-        const cover = new Float32Array(terrain.height.data.length),
-          n = terrain.height.w;
-        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) cover[y * n + x] = forest.rgba[(Math.min(forest.n - 1, Math.floor(((y + 0.5) * forest.n) / n)) * forest.n + Math.min(forest.n - 1, Math.floor(((x + 0.5) * forest.n) / n))) * 4] / 255;
-        retained.v2NaturalForest = cover;
-        forestFields.set(forestKey, { field: structuredClone(forest), cover: cover.slice() });
-        if (forestFields.size > 3) forestFields.delete(forestFields.keys().next().value!);
-      }
-    }
-    const biome = options.biome;
-    const coverKey = key + stableStringify([biome, nativeEngine ? configuration.forest : null]);
-    const cachedCover = naturalCovers.get(coverKey);
-    landuse = cachedCover
-      ? structuredClone(cachedCover)
-      : await generateNaturalCoverNative(
-          terrain,
-          biome,
-          new Rng('magna-urbis:' + stepSeed(settings.options.seed, 'cover-climate')),
-          retained.v2NaturalForest,
-          settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined,
-        );
-    if (!cachedCover) {
-      naturalCovers.set(coverKey, structuredClone(landuse));
-      if (naturalCovers.size > 3) naturalCovers.delete(naturalCovers.keys().next().value!);
-    }
+    landuse = await naturalLandCover(terrain, settings, key, configuration, nativeEngine, options.mapSize!, options.biome);
   }
   const world: World = {
     seed: options.seed,
@@ -730,6 +735,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       biome: world.options.biome ?? 'temperate',
       climate: config.climateZone ?? config.climate,
       cropSurplus: effectiveRegion(settings).cropSurplus,
+      farmlandShare: effectiveRegion(settings).farmlandShare,
       rivers: world.terrain.rivers,
       crossings: Object.values(townBridges).flatMap(bridges => bridges.map(bridge => [bridge.a, bridge.b])),
       soil,
@@ -756,7 +762,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       new Rng('magna-urbis:' + world.seed),
       Number(world.stats['v2.regionalRoads'] ?? world.roads?.length ?? 0),
       undefined,
-      (world.terrain as V2TerrainLayer).v2NaturalForest ? { footprint: world.urban.footprintH ?? [], population: world.urban.population, naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest, cropSurplus: effectiveRegion(settings).cropSurplus } : undefined,
+      (world.terrain as V2TerrainLayer).v2NaturalForest ? { footprint: world.urban.footprintH ?? [], population: world.urban.population, naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest, cropSurplus: effectiveRegion(settings).cropSurplus, ...(effectiveRegion(settings).farmlandShare < 1 ? { farmlandShare: effectiveRegion(settings).farmlandShare } : {}) } : undefined,
       soil,
       settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined,
     );
@@ -768,6 +774,20 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
   // Isolated buildings (farms, mills, chapels…) follow the architecture in use, like the towns.
   await activities.planActivityArchitecture(world, settings);
   report(onProgress, 'complete', 'Settlements generated', 1, 1);
+}
+/** The land use, names and isolated buildings around towns built with `includeSurroundings = false`. Mutates `world`.
+ * A terrain generated without its land cover (`includeLandCover = false`) first receives the forest field and natural cover. */
+export async function finishSurroundings(world: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<World> {
+  if (!(world.terrain as V2TerrainLayer).v2ForestField && !world.landuse?.areas.length) {
+    report(onProgress, 'biome', 'Classifying the biome and natural cover…', 0, 1);
+    const nativeEngine = !!settings.runtime && (settings.runtime.backend !== 'typescript' || settings.runtime.source !== 'procedural');
+    const key = typeof world.stats['v2.terrainKey'] === 'string' ? world.stats['v2.terrainKey'] : terrainCacheKey(settings);
+    world.landuse = await naturalLandCover(world.terrain, settings, key, effectiveTerrainSettings(settings, world.mapSize), nativeEngine, world.mapSize, world.options.biome);
+    // The terrain products now match these forest settings (the relief keys are unchanged).
+    recordGenerationValidity(world, settings, 'terrain');
+  }
+  await finishTowns(world, settings, onProgress);
+  return world;
 }
 /** One town with the never-built neighbours it needs first and the built neighbours that follow it. */
 async function buildTownRun(world: World, settings: V2Settings, key: string, onProgress?: ProgressCallback, stage?: V2TownStage): Promise<void> {

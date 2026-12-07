@@ -3,6 +3,7 @@ import type { CoastOpt, Relief, RiverOpt } from '../../gen/options';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import type { FmgShore } from './fmgCoast';
 import type { FmgNetwork } from './fmgNetworkRecipe';
+import type { FmgSettlementForm } from './fmgSettlementForm';
 
 /**
  * A city described by another generator (watabou MFCG / village generator, Azgaar FMG burg),
@@ -46,6 +47,8 @@ export interface ExternalCityHints {
   relief?: Relief;
   /** A Magna Urbis culture id from `cityCodeDefaults.json` `cultures`. */
   culture?: string;
+  /** A forced FMG settlement form (fmgSettlementForm.ts); absent = the population's band. */
+  form?: FmgSettlementForm;
   /** A Magna Urbis toponym language id. */
   language?: string;
 }

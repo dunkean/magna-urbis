@@ -206,6 +206,8 @@ pub(super) struct Surface<'a> {
     pub slope: &'a [f32],
     pub ring: f64,
     pub envelope: usize,
+    /// Share of a full map's fields this map holds (rural.rs `farmland_share`); `envelope` is already scaled.
+    pub farmland_share: f64,
     pub main_pop: f64,
     pub secondary: &'a [&'a Value],
 }
@@ -238,16 +240,20 @@ impl Surface<'_> {
             .round()
             .max(1.0) as usize;
         let labour = (households * holding as f64).ceil() as usize;
-        let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) / ha).ceil() as usize;
+        let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * self.farmland_share / ha).ceil() as usize;
         let cap = self.envelope.min(budget).min(labour);
         stats.insert("field.people".into(), people.round());
         stats.insert("field.cropSurplus".into(), crop_surplus);
+        stats.insert("field.farmlandShare".into(), self.farmland_share);
         stats.insert("field.households".into(), households.round());
         stats.insert("field.holdingHa".into(), holding as f64 * ha);
         stats.insert("field.labourHa".into(), labour as f64 * ha);
         stats.insert("field.budgetHa".into(), budget as f64 * ha);
         stats.insert("field.envelopeHa".into(), self.envelope as f64 * ha);
-        if cap == 0 || !cls.iter().copied().any(cultivated) {
+        // On a map holding part of a full map's fields, the garden and orchard belt round the town stays whole:
+        // only the fields share the reduced ceiling.
+        let fringe_kept = self.farmland_share < 1.0;
+        if (cap == 0 && !fringe_kept) || !cls.iter().copied().any(cultivated) {
             for (i, k) in cls.iter_mut().enumerate() {
                 if cultivated(*k) {
                     *k = self.fallback[i];
@@ -314,6 +320,7 @@ impl Surface<'_> {
         let mut by_village = vec![Vec::new(); residents.len()];
         let mut selected = Vec::new();
         let mut unreachable = 0;
+        let mut fringe = Vec::new();
         // State 1 is accessible, suitable distant land for a new holding; state 2 is claimed.
         let mut state = if may_add {
             vec![0_u8; cls.len()]
@@ -322,6 +329,10 @@ impl Surface<'_> {
         };
         for (i, &k) in cls.iter().enumerate() {
             if !cultivated(k) || self.quality[i] < 0.0 {
+                continue;
+            }
+            if fringe_kept && matches!(k, 5 | 6) {
+                fringe.push(i);
                 continue;
             }
             let village = source_distance(input, &residents, &market, i);
@@ -433,6 +444,7 @@ impl Surface<'_> {
         for i in retained_cells
             .into_iter()
             .chain(selected.into_iter().map(Candidate::index))
+            .chain(fringe)
         {
             retained[i] = true;
         }

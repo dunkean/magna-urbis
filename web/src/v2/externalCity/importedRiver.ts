@@ -11,29 +11,60 @@ export function withImportedRiver(data: TerrainData, trace: ImportedRiver): Terr
   const width = data.width,
     cell = width / data.resolution;
   const ground = { w: data.resolution, h: data.resolution, cell, data: data.height };
-  const points: number[] = [],
-    level: number[] = [],
-    area: number[] = [];
-  let length = 0;
-  const add = (x: number, y: number, distance: number) => {
-    points.push(x, y);
-    level.push(Math.max(0, sampleGrid(ground, x, y) + 0.02));
-    const growth = trace.headwater ? Math.min(1, distance / Math.min(300, width * 0.16)) : 1;
-    area.push(channelArea(2 + (trace.width - 2) * growth, water.widthScale ?? 1));
+  let total = 0;
+  // The main river is stream 1, branch k stream k + 2; a branch joins its host at its last vertex.
+  const course = (river: Pick<ImportedRiver, 'points' | 'width' | 'headwater'>, id: number, joins: number): RiverLine => {
+    const points: number[] = [],
+      level: number[] = [],
+      area: number[] = [];
+    let length = 0;
+    const add = (x: number, y: number, distance: number) => {
+      points.push(x, y);
+      level.push(Math.max(0, sampleGrid(ground, x, y) + 0.02));
+      const growth = river.headwater ? Math.min(1, distance / Math.min(300, width * 0.16)) : 1;
+      area.push(channelArea(2 + (river.width - 2) * growth, water.widthScale ?? 1));
+    };
+    const [sx, sy] = river.points[0];
+    add(sx * width, sy * width, 0);
+    for (let i = 1; i < river.points.length; i++) {
+      const a = river.points[i - 1],
+        b = river.points[i],
+        dx = (b[0] - a[0]) * width,
+        dy = (b[1] - a[1]) * width;
+      const metres = Math.hypot(dx, dy);
+      if (!metres) continue;
+      const count = Math.max(1, Math.ceil(metres / Math.min(cell, 25)));
+      for (let j = 1; j < count; j++) add(a[0] * width + (dx * j) / count, a[1] * width + (dy * j) / count, length + (metres * j) / count);
+      length += metres;
+      add(b[0] * width, b[1] * width, length);
+    }
+    total += length;
+    // The imported course is authoritative: its surface only falls downstream, whatever the generated relief does.
+    for (let i = 1; i < level.length; i++) level[i] = Math.min(level[i], level[i - 1]);
+    const kind = level.map(() => 0);
+    if (joins >= 0) kind[kind.length - 1] = 2;
+    return { id, joins, points, level, area, kind };
   };
-  const [sx, sy] = trace.points[0];
-  add(sx * width, sy * width, 0);
-  for (let i = 1; i < trace.points.length; i++) {
-    const a = trace.points[i - 1],
-      b = trace.points[i],
-      dx = (b[0] - a[0]) * width,
-      dy = (b[1] - a[1]) * width;
-    const metres = Math.hypot(dx, dy);
-    if (!metres) continue;
-    const count = Math.max(1, Math.ceil(metres / Math.min(cell, 25)));
-    for (let j = 1; j <= count; j++) add(a[0] * width + (dx * j) / count, a[1] * width + (dy * j) / count, length + (metres * j) / count);
-    length += metres;
+  const rivers = [course(trace, 1, -1), ...(trace.branches ?? []).map((branch, k) => course(branch, k + 2, branch.host === undefined ? -1 : branch.host + 1))];
+  // A tributary meets its host's surface at the confluence and never falls below it upstream.
+  for (const line of rivers.slice(1)) {
+    const host = rivers[(line.joins ?? 0) - 1];
+    if (!host) continue;
+    const n = line.level.length,
+      x = line.points[2 * n - 2],
+      y = line.points[2 * n - 1];
+    let best = Infinity,
+      surface = line.level[n - 1];
+    for (let i = 0; i < host.level.length; i++) {
+      const d = (host.points[2 * i] - x) ** 2 + (host.points[2 * i + 1] - y) ** 2;
+      if (d < best) {
+        best = d;
+        surface = host.level[i];
+        if (d === 0) break;
+      }
+    }
+    for (let i = 0; i < n; i++) line.level[i] = Math.max(line.level[i], surface);
+    line.level[n - 1] = surface;
   }
-  const line: RiverLine = { id: 1, joins: -1, points, level, area, kind: level.map(() => 0) };
-  return { ...data, water: { ...water, editedNetwork: true, rivers: { rivers: [line], widthScale: water.widthScale, oxbows: [], braids: [], distributaries: [], lengthKm: length / 1000, meanderRuns: 0, meanderKm: 0, braidedKm: 0, avulsions: 0, deltas: 0, ms: 0 } } };
+  return { ...data, water: { ...water, editedNetwork: true, rivers: { rivers, widthScale: water.widthScale, oxbows: [], braids: [], distributaries: [], lengthKm: total / 1000, meanderRuns: 0, meanderKm: 0, braidedKm: 0, avulsions: 0, deltas: 0, ms: 0 } } };
 }

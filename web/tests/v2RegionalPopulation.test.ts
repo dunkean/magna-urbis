@@ -171,6 +171,14 @@ describe('regional population and distribution', () => {
     expect(() => validateRegionSettings({ demography: { counts: { village: 800, hamlet: 800 } } })).toThrow();
     expect(() => validateRegionSettings({ autoBuildPopulation: 5000 })).not.toThrow();
     expect(() => validateRegionSettings({ autoBuildPopulation: 8001 })).toThrow('Automatic small-place population');
+    expect(() => validateRegionSettings({ farmlandShare: 0.16 })).not.toThrow();
+    expect(() => validateRegionSettings({ farmlandShare: 0.01 })).toThrow('Farmland share');
+    expect(() => validateRegionSettings({ farmlandShare: 1.5 })).toThrow('Farmland share');
+    expect(effectiveRegion(s).farmlandShare).toBe(1);
+    s.region.farmlandShare = 0.49;
+    expect(effectiveRegion(s).farmlandShare).toBe(0.49);
+    // A saved project keeps it.
+    expect(effectiveRegion(JSON.parse(JSON.stringify(s))).farmlandShare).toBe(0.49);
   });
   it('keeps a few places on a harsh map, scaled by area, below a temperate one', () => {
     const alpine = (extent: number, culture = 'european-organic', climate = 'alpine', relief = 'high-mountains') => {

@@ -1,4 +1,5 @@
 import { parseAzgaarBurg } from './externalCity/azgaar';
+import { payloadOptions } from './cityEmbedOptions';
 import type { ExternalCityHints } from './externalCity/types';
 import type { Rect4, View } from '../render/view';
 
@@ -41,10 +42,12 @@ export function cityEmbedSource(url: URL): string {
   }
 }
 
+/** The payload's forced culture and settlement form (`magnaUrbis`) replace the automatic picks; the toponym language stays the source's. */
 export function cityEmbedHints(source: string): ExternalCityHints {
   const hints = parseAzgaarBurg(source);
   if (!hints) throw new Error('Invalid city payload.');
-  return hints;
+  const { culture, form } = payloadOptions(source) ?? {};
+  return { ...hints, ...(culture && { culture }), ...(form && { form }) };
 }
 
 export function cityEmbedEditorUrl(url: URL, source = cityEmbedSource(url)): string {
@@ -53,6 +56,29 @@ export function cityEmbedEditorUrl(url: URL, source = cityEmbedSource(url)): str
   if (language) editor.searchParams.set('lang', language);
   editor.hash = new URLSearchParams({ city: source }).toString();
   return editor.href;
+}
+
+/** Zooming out stops once the generated map fills the frame; never above the overview. */
+export function cityEmbedMinZoom(bounds: Rect4, width: number, height: number, mapSize: number): number {
+  return Math.min(1, Math.max(width, height) / (mapSize * cityEmbedView(bounds, width, height).scale));
+}
+
+/** Keep the navigation camera (an offset from the overview, in overview pixels) over the generated map. The overview
+ * itself stays reachable when the town's frame reaches past a map edge. */
+export function cityEmbedClampCamera(camera: View, bounds: Rect4, width: number, height: number, mapSize: number): View {
+  const base = cityEmbedView(bounds, width, height),
+    scale = base.scale * camera.scale;
+  const axis = (offset: number, center: number, px: number): number => {
+    const half = px / (2 * scale),
+      reach = px / (2 * base.scale),
+      low = Math.min(0, center - reach) + half,
+      high = Math.max(mapSize, center + reach) - half;
+    const c = center + offset / base.scale;
+    return ((low <= high ? Math.max(low, Math.min(high, c)) : (low + high) / 2) - center) * base.scale;
+  };
+  const cx = axis(camera.cx, base.cx, width),
+    cy = axis(camera.cy, base.cy, height);
+  return Math.abs(cx - camera.cx) < 1e-6 && Math.abs(cy - camera.cy) < 1e-6 ? camera : { ...camera, cx, cy };
 }
 
 /** Use the dry town's bounds. Water and external approaches can extend beyond the frame. */

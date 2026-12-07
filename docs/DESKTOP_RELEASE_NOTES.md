@@ -3,6 +3,19 @@
 - The public gallery displays its capture date in English and removes internal review links.
 - The web studio downloads smaller WebAssembly files on first use.
 - The web studio supports an optional Rayon thread count in its URL, up to 24.
+- The Azgaar FMG city preview offers two views: the instant colored plan, whose background follows the town's climate and biome and whose roofs take their culture's colors (rivers match the sea), and a detailed Painted map that shows the Satellite ground (Light quality for speed) under the Painted map town with full-detail roofs. They replace the former fast and painted satellite buttons and the architectural houses button; detailed architecture stays in the full Magna Urbis editor.
+- The Azgaar detailed view shows Painted Map trees from the first complete frame, with crowns kept off the town, roads and water. The preview renders and saves the detailed view once.
+- Azgaar FMG burgs no longer all become dense town cores: from 1,000 to 1,499 inhabitants they are villages (a street village at a river crossing), from 1,500 to 3,999 spread-out towns, from 4,000 to 19,999 towns and from 20,000 cities. Below 1,000 inhabitants Magna Urbis' own settlement rules apply.
+- The preview has an options panel: force a Magna Urbis culture (grouped as fantasy, medieval and ancient, modern and futuristic), force a village, spread town or town, widen the map around the town (normal, wide or large), and show fields and orchards in the detailed view. The options are kept in the browser, saved in the Azgaar map when the host supports it, and carried to the full editor.
+- City previews appear faster: the relief is cropped tighter around the town, follows the burg's relief (flat, hills, mountains or a river valley) without erosion, and land use is computed only when Fields and orchards is on. The preview cannot be panned or zoomed out beyond the generated map.
+- The preview's Open in Magna Urbis link opens the studio in the full Satellite look at high display quality, with the same culture and map size, and computes the full land use, including fields, forests and natural cover.
+- Elven FMG burgs always build Elven or gnomish towns (a wizard city is possible for a capital), and FMG Hunting cultures no longer turn burgs into tribal camps. This also applies to Azgaar imports.
+- Azgaar FMG city previews no longer squeeze the whole town's farmland into a small map: the normal and wide sizes, and the studio opened from them, keep the field density of the full-size map while the town's gardens and orchards stay whole.
+- A new **Cultivated land** setting (Placement and regional routes → Farmland) sets the share of the farmland a full map would hold; lower it for maps that crop a larger countryside.
+- Azgaar FMG burgs draw from a wider choice of cultures per language, preferring those suited to the town's climate, relief and coast (a desert Arabic town becomes a ksar or oasis rather than al-Andalus). Tribal villages and camps are drawn only for burgs under 300 inhabitants, and small Nomadic burgs become climate-suited camps without stone walls or citadel.
+- Azgaar FMG burgs that are not ports no longer get a sea shore beside the town when FMG's coastline lies kilometres away: the shore is drawn at its real distance, and towns whose coast lies beyond the generated map are built inland.
+- Azgaar previews retain FMG river bends, names, tributaries and outlets. The burg keeps its riverbank, while other nearby courses retain their mapped positions. Channel widths follow FMG discharge where available.
+- The Azgaar plan and detailed view show FMG's main roads and trails across the visible map, including routes that bypass the burg.
 
 ## Alpha 0.3.16
 

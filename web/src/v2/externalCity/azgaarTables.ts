@@ -5,6 +5,8 @@
  */
 import type { BiomeName } from '../../gen/biomes';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
+import { CULTURE_HABITATS } from '../environmentCultures';
+import { EMBED_DISABLED_CULTURES } from '../fantasyCultures';
 
 /** FMG name bases in FMG index order (index = `culture.base`). */
 export const FMG_NAME_BASES = [
@@ -207,43 +209,47 @@ export const FMG_BASE_TO_MU: Readonly<Record<FmgNameBase, { culture?: string; la
   Levantine: { culture: 'levantine-tell', language: 'levantine' },
 };
 
-/** Magna Urbis cultures that fit a name base; one is drawn per town (see `pickMuCulture`). */
+/**
+ * Magna Urbis cultures that fit a name base: its own and regional cousins of the same language family or area.
+ * One is drawn per town, preferring those whose habitat fits the town's site (see `pickMuCulture`).
+ * Human Generic draws among every human culture once the climate is known; this list is its fallback.
+ */
 export const FMG_BASE_CULTURES: Readonly<Record<FmgNameBase, readonly string[]>> = {
-  German: ['hanseatic', 'european-organic', 'rynek-town', 'flemish-cloth-town'],
+  German: ['hanseatic', 'european-organic', 'rynek-town', 'flemish-cloth-town', 'barbarian'],
   English: ['european-organic', 'bastide', 'hanseatic', 'flemish-cloth-town'],
-  French: ['bastide', 'european-organic', 'flemish-cloth-town'],
-  Italian: ['italian-comune', 'venetian-lagoon', 'european-organic'],
+  French: ['bastide', 'european-organic', 'flemish-cloth-town', 'celtic-oppidum'],
+  Italian: ['italian-comune', 'venetian-lagoon', 'european-organic', 'roman-core'],
   Castillian: ['al-andalus', 'european-organic', 'bastide'],
   Portuguese: ['al-andalus', 'european-organic', 'venetian-lagoon'],
-  Ruthenian: ['russian-kremlin', 'slavic-gord', 'rynek-town'],
+  Ruthenian: ['russian-kremlin', 'slavic-gord', 'rynek-town', 'caucasian-highland'],
   Nordic: ['barbarian-norse', 'norse-ringfort', 'hanseatic'],
-  Finnic: ['barbarian-norse', 'slavic-gord'],
-  Greek: ['byzantine-greek'],
-  Roman: ['roman-core'],
-  Hungarian: ['rynek-town', 'slavic-gord'],
+  Finnic: ['barbarian-norse', 'slavic-gord', 'siberian-camp', 'hanseatic'],
+  Greek: ['byzantine-greek', 'roman-core'],
+  Roman: ['roman-core', 'byzantine-greek', 'italian-comune'],
+  Hungarian: ['rynek-town', 'slavic-gord', 'european-organic', 'nomad-camp'],
   Basque: ['european-organic', 'bastide'],
   Celtic: ['celtic-oppidum', 'barbarian-celtic'],
-  Korean: ['korean'],
-  Chinese: ['chinese'],
-  Cantonese: ['chinese'],
+  Korean: ['korean', 'chinese'],
+  Chinese: ['chinese', 'tibetan-monastery', 'himalayan-terraces'],
+  Cantonese: ['chinese', 'stilt-town', 'vietnamese-citadel'],
   Japanese: ['japanese-jokamachi'],
-  Vietnamese: ['vietnamese-citadel'],
-  Mongolian: ['mongol-ordu', 'nomad-camp'],
-  Karnataka: ['dravidian-temple', 'indian-temple'],
-  Nahuatl: ['aztec', 'maya'],
-  Quechua: ['inca'],
-  Inuit: ['inuit-camp'],
-  Hawaiian: ['maori-pa'],
-  Turkish: ['ottoman'],
-  Arabic: ['medina', 'oasis-caravan', 'ksar-oasis'],
-  Amazigh: ['ksar-oasis', 'medina'],
-  Iranian: ['persian', 'oasis-caravan'],
-  Mesopotamian: ['mesopotamian'],
-  Levantine: ['levantine-tell'],
-  Nigerian: ['yoruba', 'hausa-kano', 'sahel'],
-  Swahili: ['swahili-stone-town'],
+  Vietnamese: ['vietnamese-citadel', 'khmer', 'bagan', 'stilt-town', 'javanese-courts'],
+  Mongolian: ['mongol-ordu', 'nomad-camp', 'siberian-camp', 'tibetan-monastery'],
+  Karnataka: ['dravidian-temple', 'indian-temple', 'rajput-fort', 'newar', 'indus-planned'],
+  Nahuatl: ['aztec', 'maya', 'native-pueblo'],
+  Quechua: ['inca', 'guarani-village', 'stilt-town'],
+  Inuit: ['inuit-camp', 'siberian-camp', 'pnw-plank-village'],
+  Hawaiian: ['maori-pa', 'stilt-town'],
+  Turkish: ['ottoman', 'nomad-camp', 'oasis-caravan', 'caucasian-highland'],
+  Arabic: ['medina', 'oasis-caravan', 'ksar-oasis', 'hadhrami-tower', 'egyptian-planned', 'al-andalus'],
+  Amazigh: ['ksar-oasis', 'medina', 'oasis-caravan', 'sahel'],
+  Iranian: ['persian', 'oasis-caravan', 'caucasian-highland', 'nomad-camp'],
+  Mesopotamian: ['mesopotamian', 'levantine-tell', 'egyptian-planned', 'indus-planned'],
+  Levantine: ['levantine-tell', 'mesopotamian', 'egyptian-planned'],
+  Nigerian: ['yoruba', 'hausa-kano', 'sahel', 'great-zimbabwe', 'nubian-fortified', 'ethiopian-highland', 'kraal', 'stilt-town'],
+  Swahili: ['swahili-stone-town', 'great-zimbabwe', 'hadhrami-tower', 'kraal'],
   'Human Generic': ['european-organic', 'bastide', 'hanseatic', 'rynek-town', 'flemish-cloth-town', 'italian-comune'],
-  Elven: ['elven', 'halfling'],
+  Elven: ['elven', 'gnomish'],
   'Dark Elven': ['drow-enclave'],
   Dwarven: ['dwarven', 'duergar-hold'],
   Goblin: ['goblin-warren'],
@@ -253,17 +259,98 @@ export const FMG_BASE_CULTURES: Readonly<Record<FmgNameBase, readonly string[]>>
   Arachnid: ['drow-enclave', 'myconid-colony'],
   Serpents: ['lizardfolk-swamp'],
 };
-/** Cultures suited to an FMG culture type. Settled types only narrow the name base's list; a
- * nomadic or hunting way of life wins over the language when the list has nothing of the kind. */
+/** Cultures suited to an FMG burg or culture type. Types only narrow the name base's list, except that a human
+ * nomadic burg or culture camps (in the camp fitting its climate) whatever its language. FMG marks many town-building cultures (elves included)
+ * as Hunting: that type narrows nothing, so it never turns a burg into a tribal camp. */
 const TYPE_CULTURES: Readonly<Record<string, readonly string[]>> = {
-  naval: ['hanseatic', 'venetian-lagoon', 'swahili-stone-town', 'norse-ringfort', 'merfolk-tidal', 'al-andalus'],
-  river: ['flemish-cloth-town', 'rynek-town', 'european-organic', 'egyptian-planned', 'khmer', 'russian-kremlin'],
-  lake: ['venetian-lagoon', 'stilt-town', 'aztec', 'lizardfolk-swamp'],
-  highland: ['caucasian-highland', 'tibetan-monastery', 'himalayan-terraces', 'inca', 'dwarven', 'duergar-hold', 'rajput-fort', 'ethiopian-highland', 'slavic-gord', 'celtic-oppidum', 'byzantine-greek'],
-  nomadic: ['nomad-camp', 'mongol-ordu', 'native-plains', 'siberian-camp', 'oasis-caravan'],
-  hunting: ['barbarian', 'native-iroquoian', 'pnw-plank-village', 'guarani-village', 'kraal'],
+  naval: ['hanseatic', 'venetian-lagoon', 'swahili-stone-town', 'norse-ringfort', 'merfolk-tidal', 'al-andalus', 'maori-pa', 'pnw-plank-village'],
+  river: ['flemish-cloth-town', 'rynek-town', 'european-organic', 'egyptian-planned', 'khmer', 'russian-kremlin', 'mesopotamian', 'indus-planned'],
+  lake: ['venetian-lagoon', 'stilt-town', 'khmer', 'aztec', 'lizardfolk-swamp'],
+  highland: ['caucasian-highland', 'tibetan-monastery', 'himalayan-terraces', 'newar', 'inca', 'dwarven', 'duergar-hold', 'rajput-fort', 'ethiopian-highland', 'great-zimbabwe', 'slavic-gord', 'celtic-oppidum', 'byzantine-greek'],
+  nomadic: ['nomad-camp', 'mongol-ordu', 'native-plains', 'siberian-camp', 'kraal'],
 };
-const LIFESTYLE_TYPES = new Set(['nomadic', 'hunting']);
+const LIFESTYLE_TYPES = new Set(['nomadic']);
+/**
+ * Human tribal villages and camps, which the generator builds for bands and clans rather than towns: the barbarian,
+ * kraal, Iroquoian, Plains and steppe camp layouts (gen/urban/cultures_camps.ts) and the Rust "steppe" and "clan"
+ * families (Mongol ordu, Māori pā, Northwest Coast, Inuit, Siberian, Guaraní, Budj Bim: village and hamlet plans
+ * only). The oasis caravan city (walled, with extension and faubourg) and the camp-planned cities (Maya, Khmer,
+ * oppidum, ring fortress, pueblo, stilt town) are settled towns.
+ */
+export const TRIBAL_CULTURES: ReadonlySet<string> = new Set([
+  'barbarian',
+  'barbarian-celtic',
+  'barbarian-norse',
+  'kraal',
+  'native-iroquoian',
+  'native-plains',
+  'nomad-camp',
+  'mongol-ordu',
+  'maori-pa',
+  'pnw-plank-village',
+  'inuit-camp',
+  'siberian-camp',
+  'guarani-village',
+  'budj-bim',
+]);
+/** Tribal cultures are drawn only below this population (people). */
+export const TRIBAL_MAX_POPULATION = 300;
+export const FANTASY_BASES: ReadonlySet<FmgNameBase> = new Set<FmgNameBase>(['Elven', 'Dark Elven', 'Dwarven', 'Goblin', 'Orc', 'Giant', 'Draconic', 'Arachnid', 'Serpents']);
+/** Fantasy peoples among the habitats; the Underdark cultures have none. */
+const FANTASY_CULTURES = new Set(['elven', 'dwarven', 'wizard-city', 'gnomish', 'orcish', 'halfling', 'lizardfolk-swamp', 'merfolk-tidal', 'giant-hold', 'goblin-warren']);
+/** Every human culture with a habitat, for Human Generic and unknown peoples. A necropolis is not a living town. */
+export const humanCultures = (): readonly string[] => Object.keys(CULTURE_HABITATS).filter(id => !FANTASY_CULTURES.has(id) && id !== 'necropolis');
+
+/** Where a town stands, as far as the import knows; unknown fields match any habitat. */
+export interface CultureSite {
+  zone?: ClimateZone;
+  relief?: string;
+  /** On a sea coast or a port. */
+  coast?: boolean;
+  lake?: boolean;
+  capital?: boolean;
+  /** Inhabitants; from TRIBAL_MAX_POPULATION up, no tribal culture is drawn. */
+  population?: number;
+}
+/** Close climates, tried when no culture of the list lives in the town's own zone. */
+const NEAR_ZONES: Readonly<Record<ClimateZone, readonly ClimateZone[]>> = {
+  arctic: ['nordic'],
+  nordic: ['arctic', 'continental', 'temperate'],
+  continental: ['nordic', 'temperate', 'steppe', 'alpine'],
+  temperate: ['continental', 'mediterranean', 'wetland', 'alpine', 'nordic'],
+  mediterranean: ['temperate', 'steppe'],
+  desert: ['steppe', 'savanna'],
+  steppe: ['desert', 'continental', 'savanna'],
+  savanna: ['tropical', 'steppe', 'desert'],
+  tropical: ['savanna', 'wetland'],
+  wetland: ['temperate', 'tropical'],
+  alpine: ['continental', 'temperate'],
+};
+
+/** The cultures of `list` that best fit the site: same zone and relief, same zone, close zone and relief, close
+ * zone; coastal habitats need a coast. Empty when none fits. */
+function fitting(list: readonly string[], site: CultureSite): readonly string[] {
+  const zones = (near: boolean): readonly ClimateZone[] | undefined => (site.zone ? (near ? NEAR_ZONES[site.zone] : [site.zone]) : undefined);
+  const tiers: [boolean, boolean][] = [
+    [false, true],
+    [false, false],
+    [true, true],
+    [true, false],
+  ];
+  for (const [near, relief] of tiers) {
+    const inZones = zones(near);
+    if (near && !inZones) break;
+    const found = list.filter(id => {
+      const h = CULTURE_HABITATS[id];
+      if (!h) return false;
+      if (inZones && !h.climates.some(z => inZones.includes(z))) return false;
+      if (relief && site.relief && !h.reliefs.includes(site.relief)) return false;
+      return !h.coast || site.coast !== false;
+    });
+    if (found.length) return found;
+  }
+  return [];
+}
 
 /** Small deterministic hash: the same town always draws the same culture. */
 function draw<T>(items: readonly T[], seed: string): T {
@@ -272,14 +359,40 @@ function draw<T>(items: readonly T[], seed: string): T {
   return items[(h >>> 0) % items.length];
 }
 
-/** A Magna Urbis culture for an FMG name base and culture type, drawn among the fitting ones by `seed`. */
-export function pickMuCulture(base: FmgNameBase | undefined, cultureType: string | undefined, seed: string): string | undefined {
-  const pool = base ? FMG_BASE_CULTURES[base] : [];
-  const type = cultureType?.trim().toLowerCase() ?? '';
-  const suited = TYPE_CULTURES[type] ?? [];
+/**
+ * A Magna Urbis culture for an FMG name base, burg and culture types and site, drawn by `seed`. The language gives
+ * the list, the types narrow it (a Nomadic one makes a small human town a camp), the site prefers the cultures whose
+ * habitat fits (the type's, else the language's), and the draw falls back on the type-narrowed list when none fits.
+ * Human Generic and unknown peoples draw among every human culture fitting the climate; without a climate, Human
+ * Generic keeps its European list and an unknown people gets no culture. From TRIBAL_MAX_POPULATION inhabitants,
+ * tribal cultures leave every list; a language left with none takes the settled human cultures fitting the site.
+ */
+export function pickMuCulture(base: FmgNameBase | undefined, types: string | readonly (string | undefined)[] | undefined, seed: string, site: CultureSite = {}): string | undefined {
+  const fantasy = !!base && FANTASY_BASES.has(base);
+  const large = (site.population ?? 0) >= TRIBAL_MAX_POPULATION;
+  const settled = (list: readonly string[]): readonly string[] => (large ? list.filter(c => !TRIBAL_CULTURES.has(c)) : list);
+  const known = base ? FMG_BASE_CULTURES[base] : [];
+  let pool: readonly string[] = settled((!base || base === 'Human Generic') && site.zone ? humanCultures() : known);
+  if (!pool.length && known.length && !fantasy) pool = settled(humanCultures());
+  if (base === 'Elven' && site.capital) pool = [...pool, 'wizard-city'];
+  // Large towns do not camp, even when FMG calls them Nomadic.
+  const nomadic = isNomadic(types) && !large;
+  const named = (typeof types === 'string' ? [types] : (types ?? [])).map(t => t?.trim().toLowerCase() ?? '').filter(t => TYPE_CULTURES[t]);
+  if (!named.length && site.lake) named.push('lake');
+  // A nomadic burg or people lives as nomads whatever the other type says.
+  const suited = nomadic ? TYPE_CULTURES.nomadic : [...new Set(named.flatMap(t => TYPE_CULTURES[t]))];
   const both = pool.filter(culture => suited.includes(culture));
-  const choices = both.length ? both : LIFESTYLE_TYPES.has(type) && suited.length ? suited : pool;
+  const narrowed = both.length ? both : nomadic && !fantasy ? suited : pool;
+  const fallback = nomadic ? (fantasy ? [] : suited) : narrowed !== pool ? pool : [];
+  const fits = fitting(narrowed, site);
+  const others = fits.length ? fits : fitting(fallback, site);
+  const choices = (others.length ? others : narrowed).filter(culture => !EMBED_DISABLED_CULTURES.has(culture));
   return choices.length ? draw(choices, `culture:${seed}`) : undefined;
+}
+
+/** Whether a burg type or culture type is Nomadic. */
+export function isNomadic(types: string | readonly (string | undefined)[] | undefined): boolean {
+  return (typeof types === 'string' ? [types] : (types ?? [])).some(t => !!t && LIFESTYLE_TYPES.has(t.trim().toLowerCase()));
 }
 
 const key = (text: string): string =>

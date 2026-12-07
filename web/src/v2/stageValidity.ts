@@ -32,6 +32,7 @@ export function settlementStageValidityKeys(settings: V2Settings, terrainKey?: s
     settings.region?.demography,
     settings.region?.resolution,
     settings.region?.cropSurplus,
+    settings.region?.farmlandShare,
     Object.entries(settings.local).map(([key, local]) => [key, local.population, local.culture, local.center, local.siteType, local.sitePrefs]),
   ]);
   return new Map([

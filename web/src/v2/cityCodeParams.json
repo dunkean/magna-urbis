@@ -335,5 +335,6 @@
  "block.operator",
  "block.role",
  "block.deleted",
- "terrain.underdarkCaverns"
+ "terrain.underdarkCaverns",
+ "region.farmlandShare"
 ]

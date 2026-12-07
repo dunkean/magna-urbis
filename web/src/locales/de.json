@@ -2259,6 +2259,8 @@
   "Build small places automatically up to (inhabitants)": "Kleine Orte automatisch erstellen bis (Einwohner)",
   "Cultivated area = settled population × 0.7 ha per inhabitant × (1 + surplus).": "Anbaufläche = sesshafte Bevölkerung × 0,7 ha pro Einwohner × (1 + Überschuss).",
   "Farmland surplus (0 = subsistence, 2 = export)": "Ackerland-Überschuss (0 = Selbstversorgung, 2 = Export)",
+  "Cultivated land": "Anbaufläche",
+  "Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.": "Anteil des Ackerlands, den eine vollständige Karte hätte. Für Karten, die einen Ausschnitt einer größeren Landschaft zeigen, verringern.",
   "Farmland": "Ackerland",
   "Next execution": "Nächste Ausführung",
   "Processes & engines": "Prozesse & Engines",

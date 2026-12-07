@@ -246,7 +246,8 @@ export class GroundProducts implements Ground {
     // or the paper showed through until the fields landed (fb5 Painted map first display).
     const canReuseFields = held ? held.forest === forestKey : !this.materialInput;
     this.waitingForGroundFields = !canReuseFields;
-    if (canReuseFields) tiles.configure(source, material, light);
+    // The iframe waits for the full detailed view before presenting it; a bare root there would be replaced immediately.
+    if (canReuseFields && (held || !map.planarTown)) tiles.configure(source, material, light);
     const started = performance.now();
     const cancel = (this.materialPatchAbort = new AbortController());
     const forest = needsForest ? v2DisplayForest(world, settings, r) : undefined;

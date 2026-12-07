@@ -115,8 +115,8 @@ function readRecords(source: string): FmgMap {
     const base = sourceCulture?.base;
     const cultureNameBase = fmgNameBase(text(sourceCulture?.name));
     const nameBase = cultureNameBase ?? (typeof base === 'string' || typeof base === 'number' ? fmgBaseOf(base) : undefined);
-    const culture = pickMuCulture(nameBase, text(sourceCulture?.type), `${seed}:${id}`);
     const people = Math.max(1, Math.round(positive(burg.population, 0) * populationScale * urbanization));
+    const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `${seed}:${id}`, { population: people });
     burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture });
   }
 

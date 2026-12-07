@@ -2259,6 +2259,8 @@
   "Build small places automatically up to (inhabitants)": "Costruisci automaticamente i piccoli insediamenti fino a (abitanti)",
   "Cultivated area = settled population × 0.7 ha per inhabitant × (1 + surplus).": "Superficie coltivata = popolazione insediata × 0,7 ha per abitante × (1 + surplus).",
   "Farmland surplus (0 = subsistence, 2 = export)": "Surplus di terreni agricoli (0 = sussistenza, 2 = esportazione)",
+  "Cultivated land": "Terreni coltivati",
+  "Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.": "Quota dei terreni agricoli che una mappa completa conterrebbe. Riducila per le mappe che ritagliano una campagna più ampia.",
   "Farmland": "Terreni agricoli",
   "Next execution": "Prossima esecuzione",
   "Processes & engines": "Processi e motori",

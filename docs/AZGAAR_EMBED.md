@@ -2,8 +2,21 @@
 
 The V2 build includes `embed.html`. The fitted 2D map uses real streets, walls and
 building footprints from the V2 Rust generator. Resizing redraws that geometry at
-a uniform scale. The preview retains the blocks and roads for building generation.
-The current map stays visible while a background or the houses are being prepared.
+a uniform scale. The preview offers two views: the instant **colored plan** (land,
+water, blocks, buildings, walls and roads, on a background that follows the town's
+climate and biome) and the detailed **Painted map**, which shows the Satellite ground
+(at Light quality for speed) with the Painted map town on top, including full-detail
+roofs. Painted map replaces the former fast and painted satellite views. The current
+plan stays visible while the Painted map is being prepared. Detailed architecture is not
+generated in the iframe; it stays in the full editor. The **Open in Magna Urbis** link
+opens the studio in the full Satellite look at high display quality.
+
+To show the town quickly, the iframe generates a relief cropped tightly around it
+(the map is 40 % of the width of a regular single-town import, with a minimum of
+1 km). The preview cannot be panned or zoomed out beyond the generated map. By default
+the iframe does not compute land use (see **Fields and orchards**): opening the town in Magna Urbis from the
+**Open in Magna Urbis** link computes its full land use, including fields, forests
+and natural cover.
 
 The public endpoint is `https://magna-urbis.org/embed.html` after publication.
 For an internal native performance run, start the existing V2 engine and open
@@ -14,7 +27,7 @@ uses browser WASM. A cross-origin-isolated preview can use WASM threads. Add
 runtime. Reopening the same browser preview reuses its packed vector geometry when
 storage is available, so it can redraw at any size without rerunning the engine.
 
-The standalone test page hosts a small cross-origin iframe with external population and randomization controls. Select the plan, one star for fast satellite, or two stars for painted satellite. A separate house control adds architecture to the current view. At 20,000 inhabitants the first plan shows blocks and the house icon is crossed out until unlocked. The camera is saved automatically after navigation settles.
+The standalone test page hosts a small cross-origin iframe with external population and randomization controls. Switch between the colored plan and the Painted map. At 20,000 inhabitants the first plan shows city blocks instead of buildings. The camera is saved automatically after navigation settles.
 
 ### Locale and floating preview
 
@@ -30,6 +43,31 @@ url.searchParams.set('lang', document.documentElement.lang);
 iframe.src = url.href;
 const disposeOverlay = mountCityEmbedOverlay(iframe);
 ```
+
+### Burg options
+
+The rail's options button (gear) opens a small panel:
+
+- **Culture**: "Automatic (culture name)", the importer's own pick from the FMG name base, culture type, biome and relief, then the Magna Urbis cultures in three groups: Fantasy (Underdark cultures included), Medieval and ancient, Modern and futuristic. The toponym language stays the source's.
+- **Settlement form**: "Automatic (village, spread town, town or city)", the FMG band of the burg's population (see [AZGAAR_IMPORT.md](AZGAAR_IMPORT.md)), or a forced `village`, `spread-town` or `town` (below 20,000 inhabitants only; a stored choice is ignored for a city).
+- **Map size**: the space generated around the town, `normal` (default), `wide` or `large`. The FMG shore and road network are traced for that extent, so a town near the sea may become coastal at `large`.
+- **Fields and orchards** (off by default): the detailed view computes the town's land use on demand (fields, orchards, natural cover and woods) and lays the Painted map trees from it. Off, the preview stays on its fast path without land use.
+
+A change regenerates the preview (culture, form and size change its caches; the colored plan comes first) and is carried by the "Open in Magna Urbis" link, so the studio opens the same town at the same extent. The frame resolves the options from, strongest first:
+
+1. the choice just made in the frame (`muOptions=<JSON object>` in the frame's own fragment, `{}` for the defaults);
+2. the payload field `magnaUrbis`, which FMG stores in its `.map`: `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide", "landuse": true } }`;
+3. the frame's local storage, keyed by the burg's seed (FMG map seed and burg id); partitioned or blocked storage is tolerated;
+4. the defaults.
+
+Default values are omitted everywhere (`size: 'normal'`, `landuse: false`, the automatic culture and form), and unknown values are ignored. Once the host has identified itself (the `magna-urbis:frame-state` handshake), a change is also posted to it:
+
+| Direction | Message |
+| --- | --- |
+| frame → host | `{ type: 'magna-urbis:burg-options', burg: <payload i>, options: { culture?, form?, size?, landuse? } \| null }` (`null`: every option back to its default) |
+| host → frame | `{ type: 'magna-urbis:burg-options-saved', burg, options }` once stored in the map |
+
+The frame never waits for the acknowledgement and keeps its local copy after it. A host that stores the options writes them into the burg's next payload as `magnaUrbis` (or removes the field for `null`), unchanged: the frame sends only non-default values.
 
 ## Simple link
 
@@ -103,7 +141,29 @@ Example object:
 ```
 
 Preserve the original seed as text: `burg.MFCG || mapSeed + String(burg.i).padStart(4, '0')`.
-For inland burgs, send `coast: null` and `river: false` explicitly. For rich payloads, an optional
+For inland burgs, send `coast: null` and `river: false` explicitly. An ocean `coast` may carry
+`shore: { distance, points, km, unitKm }`: a sampled arc of the nearest ocean edge, `km` the
+distance from the burg to it and `unitKm` the kilometres of one sample unit (FMG's distance scale
+and unit). The shore is drawn at that real distance on the map actually generated; a burg that is
+not a port and whose shore lies beyond that map is generated inland. Without `km`, only a port
+(`port: true`) is coastal. An optional `network` carries the nearby FMG river, roads and trails
+in the shore sample's local units (`river`, `roads`, `trails`). Newer exports add `unitKm` (the
+kilometres of one local unit), `reachKm` and `rivers`: every FMG river within `reachKm` of the
+burg (the largest map Magna Urbis imports for this population), clipped to that square, each
+`{ id, name, type, widthKm, discharge, points, source, joins }` with `points` the course FMG draws
+(its meandering, at most 64 points) in kilometres east and south of the burg, upstream to
+downstream, `widthKm` FMG's drawn width near the burg (at the confluence for a tributary), and
+`joins` the FMG id of the river it flows into at its last point, and `town: true` on the river of
+the burg's cell. FMG positions are only as precise as its map pixel (`unitKm`), so Magna Urbis
+uses them for topology and orientation: the town's river keeps FMG's course near the burg but runs
+along the town's bank on FMG's side; a river joining it within about one FMG cell (or the river it
+flows into) keeps FMG's angle and meets it beside the town. Other rivers are cropped at their
+measured positions. Widths are
+physical, from `discharge` (FMG's drawn width is cartographic), in FMG's ratios. Rivers are
+labelled with their FMG name and type. Whenever the payload carries rivers, or says the burg has none, the terrain engine adds
+no river, stream or lake of its own. `landRoutes` carries FMG's land roads and trails (including
+those bypassing the burg) in the same kilometre coordinates. The preview clips these paths to its
+selected extent and retains their bends and endpoints. For rich payloads, an optional
 `mfcg` Watabou URL carries the existing size/road/farm hints. In a generator adapter inside
 `Burgs`, obtain it from `createWatabouCityLinks`, **not** `getPreview`, which would recurse after
 Magna Urbis becomes the selected provider. The fragment payload takes precedence over flat fields.

@@ -46,29 +46,16 @@ html, body, #map { width: 100%; height: 100%; margin: 0; overflow: hidden; backg
   background: url("./assets/city-embed-icons.webp") var(--x, 0%) var(--y, 0%) / 400% 400% no-repeat;
 }
 [data-icon="minus"], [data-icon="paint"], [data-icon="apply"], [data-icon="saved"] { --x: 33.333333%; }
-[data-icon="compass"], [data-icon="houses"], [data-icon="expand"], [data-icon="wait"] { --x: 66.666667%; }
+[data-icon="compass"], [data-icon="expand"], [data-icon="wait"] { --x: 66.666667%; }
 [data-icon="save"], [data-icon="shrink"], [data-icon="alert"] { --x: 100%; }
-[data-icon="terrain"], [data-icon="paint"], [data-icon="houses"], [data-icon="save"] { --y: 33.333333%; }
+[data-icon="terrain"], [data-icon="paint"], [data-icon="save"] { --y: 33.333333%; }
 [data-icon="dice"], [data-icon="apply"], [data-icon="expand"], [data-icon="shrink"] { --y: 66.666667%; }
 [data-icon="plan"], [data-icon="saved"], [data-icon="wait"], [data-icon="alert"] { --y: 100%; }
 .icon:disabled { opacity: .46; cursor: default; }
 .icon:hover:not(:disabled), #open:hover { background-color: #e9e5ed; }
 .icon[aria-pressed="true"] { background: #e8e3f1; box-shadow: inset 0 -3px var(--accent); }
 .icon:active:not(:disabled) { background: #dbd6e5; }
-.icon.stars { font: bold 15px/1 Georgia, serif; letter-spacing: -1px; color: #79571c; }
-.stars::before { display: none; }
-#plan::before, #houses::before { background-image: url("./assets/city-embed-plan-house.webp"); background-size: 200% 100%; }
-#plan::before { background-position: left center; }
-#houses::before { background-position: right center; }
-#houses {
-  position: absolute; bottom: var(--inset); left: calc(var(--inset) + 3 * var(--target) + 8px);
-  background: var(--paper); border: 1px solid var(--line); border-radius: 3px;
-}
-#houses:not(.blocks-only)::before { filter: grayscale(.85); }
-#houses.blocks-only::after {
-  content: ""; position: absolute; width: 75%; height: 2px; background: #963d32;
-  box-shadow: 0 0 0 1px var(--paper); transform: rotate(-45deg); pointer-events: none;
-}
+#plan::before { background: url("./assets/city-embed-plan-house.webp") left center / 200% 100% no-repeat; }
 #detail-actions button:is(:hover, :focus-visible)::after {
   content: attr(aria-label); position: absolute; top: calc(100% + 5px); right: 0; z-index: 2;
   width: max-content; max-width: 140px; padding: 3px 6px; border-radius: 2px;
@@ -99,3 +86,13 @@ html.demo-host body { overflow: auto; padding: 16px; background: #f4f1ea; }
   #detail-actions { top: 26px; }
   #open { font-size: 10px; padding-inline: 2px; }
 }
+.icon.glyph { font: 17px/1 Helvetica, Arial, sans-serif; color: #4b4552; }
+.icon.glyph::before { display: none; }
+#options-panel {
+  position: absolute; z-index: 3; top: calc(var(--inset) + var(--target) + 6px); right: var(--inset);
+  display: grid; gap: 6px; width: min(230px, calc(100% - 2 * var(--inset))); padding: 8px 10px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 3px; box-shadow: 0 2px 7px #29203830;
+}
+#options-panel label { display: grid; gap: 2px; font-size: 11px; color: #504b50; }
+#options-panel label.check { display: flex; align-items: center; gap: 6px; }
+#options-panel select { width: 100%; font: 12px Helvetica, Arial, sans-serif; }

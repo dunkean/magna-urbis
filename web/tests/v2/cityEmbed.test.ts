@@ -1,12 +1,17 @@
-import { cityEmbedBounds, cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
+import { cityEmbedBounds, cityEmbedSettings, embedMotifSize } from '../../src/v2/cityEmbedGeneration';
 import { describe, expect, it } from 'vitest';
-import { cityEmbedHints, cityEmbedEditorUrl, cityEmbedSource, cityEmbedView } from '../../src/v2/cityEmbedInput';
+import { cityEmbedClampCamera, cityEmbedHints, cityEmbedEditorUrl, cityEmbedMinZoom, cityEmbedSource, cityEmbedView } from '../../src/v2/cityEmbedInput';
 import type { World } from '../../src/gen/types';
 import { worldToScreen } from '../../src/render/view';
 import { decodeCityCode } from '../../src/v2/cityCode';
 import { cityEmbedPopulationUrl, randomCityEmbedUrl } from '../../src/v2/cityEmbedDemo';
 import { cityEmbedSummary, cityEmbedText, embedLocale, loadEmbedLocale } from '../../src/v2/cityEmbedMessages';
 import { cityEmbedShowsStreet } from '../../src/v2/cityEmbedStreets';
+import { embedStyle } from '../../src/render/style';
+import { minimalFeatures } from '../../src/v2/minimalFeatures';
+import { landHeightRange, planRelief } from '../../src/v2/cityEmbedRelief';
+import { planInk, planPaper } from '../../src/v2/cityEmbedCompact';
+import { embedCultureChoices, embedOptions, payloadBurg, payloadOptions, resolveEmbedOptions, withPayloadOptions } from '../../src/v2/cityEmbedOptions';
 
 const read = (url: URL) => cityEmbedHints(cityEmbedSource(url));
 
@@ -21,7 +26,7 @@ describe('city iframe contract', () => {
     expect(embedLocale('pt-BR')).toBe('pt-BR');
     expect(embedLocale('xx', 'es-ES')).toBe('es');
     await loadEmbedLocale('de');
-    expect(cityEmbedText('Architectural houses', 'de')).toBe('Detaillierte Häuser');
+    expect(cityEmbedText('Painted map', 'de')).toBe('Gemalte Karte');
     const url = new URL('https://example.org/embed.html?preview=1&name=Harbour');
     const initial = read(url);
     url.searchParams.set('lang', 'de');
@@ -50,7 +55,7 @@ describe('city iframe contract', () => {
     expect(read(unseededEdit)).toMatchObject({ seed: read(unseeded).seed, population: 600 });
 
     const rich = new URL(flat.href);
-    const burg = { format: 'fmg-burg-v1', i: 42, name: 'Skarholm', mfcgSeed: '12340042', population: 2500, walls: true, coast: { water: 'ocean', sea: 0.5 } };
+    const burg = { format: 'fmg-burg-v1', i: 42, name: 'Skarholm', mfcgSeed: '12340042', population: 2500, walls: true, port: true, coast: { water: 'ocean', sea: 0.5 } };
     rich.hash = new URLSearchParams({ burg: JSON.stringify(burg), lang: 'fr' }).toString();
     const richEdit = cityEmbedPopulationUrl(rich, 7500);
     expect(read(richEdit)).toMatchObject({ name: 'Skarholm', seed: 'mfcg-12340042', population: 7500, walls: true, coast: 'N' });
@@ -83,7 +88,7 @@ describe('city iframe contract', () => {
   });
 
   it('preserves the source payload and coast direction, including zero east', () => {
-    const data = { format: 'fmg-burg-v1', i: 7, name: 'Skarholm', population: 2500, mfcgSeed: 'map0007', river: false, coast: { water: 'ocean', sea: 0 }, culture: { base: 'Nordic', type: 'Generic' } };
+    const data = { format: 'fmg-burg-v1', i: 7, name: 'Skarholm', population: 2500, mfcgSeed: 'map0007', river: false, port: true, coast: { water: 'ocean', sea: 0 }, culture: { base: 'Nordic', type: 'Generic' } };
     const url = new URL('https://example.org/embed.html?preview=1&population=1');
     url.hash = new URLSearchParams({ burg: JSON.stringify(data) }).toString();
     expect(read(url)).toMatchObject({ population: 2500, river: 'none', coast: 'E', language: 'norse' });
@@ -92,13 +97,105 @@ describe('city iframe contract', () => {
     expect(new URLSearchParams(new URL(cityEmbedEditorUrl(url)).hash.slice(1)).get('city')).toBe(JSON.stringify(data));
   });
 
-  it('starts at blocks from 20,000 inhabitants and lets users request houses', () => {
+  it('starts at blocks from 20,000 inhabitants and resumes silhouette buildings for the detail looks', () => {
     const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));
     expect(cityEmbedSettings({ ...hints, population: 19_999 }, false).urban?.through).toBe('buildings');
     const city = { ...hints, population: 20_000 };
     expect(cityEmbedSettings(city, false).urban?.through).toBe('layout');
-    expect(cityEmbedSettings(city, false, 'detailed').urban?.through).toBe('buildings');
-    expect(cityEmbedSettings(city, false, 'houses').urban).toMatchObject({ through: 'buildings', architecture: 'detailed' });
+    expect(cityEmbedSettings(city, false, 'detailed').urban).toMatchObject({ through: 'buildings', architecture: 'silhouette' });
+    // The burg's relief without erosion; flat when the source gives none.
+    expect(cityEmbedSettings(hints, false).terrain).toMatchObject({ relief: hints.relief ?? 'flat', erosion: 0, resolution: 96 });
+    for (const relief of ['flat', 'hills', 'mountains', 'valley'] as const) expect(cityEmbedSettings({ ...hints, relief }, false).terrain).toMatchObject({ relief, erosion: 0 });
+    // A town-sized landform scale under a relief (twice the extent); a flat town keeps the studio's.
+    expect(cityEmbedSettings({ ...hints, relief: 'flat' }, false).terrain?.motifSize).toBe(10000);
+    const hilly = cityEmbedSettings({ ...hints, relief: 'hills' }, false);
+    expect(hilly.terrain?.motifSize).toBe(embedMotifSize(hilly.extent as number));
+    expect(embedMotifSize(1200)).toBe(5000);
+    expect(embedMotifSize(4600)).toBe(9250);
+    expect(embedMotifSize(30000)).toBe(50000);
+  });
+
+  it('shows one detailed view: the Satellite ground at Light under the Painted map town', () => {
+    expect(embedStyle('painted-map')).toEqual({ button: 'painted', progress: 'Rendering painted map…', ground: 'satellite', quality: 'light', fullTown: true });
+    expect(embedStyle('satellite')).toBeUndefined();
+    expect(embedStyle('minimal')).toMatchObject({ button: 'plan' });
+  });
+
+  it('tints the plan paper by climate and keeps the town inks apart from it', () => {
+    const ground = (zone: string, temperature = 12, precipitation = 800, underdark = false) => ({ zone, temperature, precipitation, underdark });
+    const papers = ['temperate', 'desert', 'arctic', 'tropical', 'steppe'].map(zone => planPaper(ground(zone)));
+    expect(new Set(papers).size).toBe(papers.length);
+    expect(planPaper(ground('temperate', 12, 100))).not.toBe(planPaper(ground('temperate')));
+    expect(planPaper(ground('desert', 25, 100, true))).toBe(planPaper(ground('arctic', -20, 100, true)));
+    for (const zone of ['arctic', 'desert', 'tropical']) {
+      const ink = planInk(ground(zone));
+      expect(ink.block).not.toBe(ink.paper);
+      expect(ink.roof).not.toBe(ink.paper);
+    }
+  });
+  it('resolves the burg options from the frame, the payload or the storage, and carries them to the studio link', () => {
+    const data = { format: 'fmg-burg-v1', i: 7, name: 'Skarholm', population: 2500, mfcgSeed: 'map0007', culture: { base: 'Nordic', type: 'Generic' } };
+    const source = JSON.stringify(data);
+    const automatic = cityEmbedHints(source);
+    expect(payloadOptions(source)).toBeUndefined();
+    const forced = withPayloadOptions(source, { culture: 'hanseatic', size: 'wide' });
+    expect(JSON.parse(forced).magnaUrbis).toEqual({ culture: 'hanseatic', size: 'wide' });
+    expect(cityEmbedHints(forced)).toEqual({ ...automatic, culture: 'hanseatic' });
+    expect(cityEmbedHints(withPayloadOptions(source, { culture: 'not-a-culture' }))).toEqual(automatic);
+    expect(JSON.parse(withPayloadOptions(forced, {}))).toEqual(data);
+    expect(embedOptions({ culture: 'dwarven', size: 'normal', landuse: false })).toEqual({ culture: 'dwarven' });
+    expect(embedOptions({ size: 'large', landuse: true })).toEqual({ size: 'large', landuse: true });
+    expect(payloadBurg(source)).toBe(7);
+    expect(resolveEmbedOptions(forced, automatic.seed, null)).toEqual({ culture: 'hanseatic', size: 'wide' });
+    expect(resolveEmbedOptions(forced, automatic.seed, '{"culture":"dwarven","landuse":true}')).toEqual({ culture: 'dwarven', landuse: true });
+    expect(resolveEmbedOptions(forced, automatic.seed, '{}')).toEqual({});
+    // The map size widens the generated extent; the shore and network are laid for it.
+    const extent = (size?: 'wide' | 'large') => cityEmbedSettings(automatic, false, 'compact', size ? { size } : {}).extent as number;
+    expect(extent()).toBeLessThan(extent('wide'));
+    expect(extent('wide')).toBeLessThan(extent('large'));
+    const { fantasy, historical, modern } = embedCultureChoices(id => (id === 'american-grid' ? 'modern' : undefined));
+    expect(fantasy).toEqual(expect.arrayContaining(['dwarven', 'drow-enclave']));
+    expect(fantasy).not.toContain('elven');
+    expect(embedOptions({ culture: 'elven' })).toEqual({});
+    expect(historical).toContain('hanseatic');
+    expect(modern).toEqual(['american-grid']);
+  });
+  it('puts each plan building in its roof colour layer when a colour is given', () => {
+    const building = { id: 'b1', parcel_id: 'p', footprint: [{ outer: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }], holes: [] }] };
+    const world = { terrain: { coastline: [], lakes: [], rivers: [] }, stats: {} } as unknown as World;
+    const cities = [{ layouts: [], scene: { buildings: [building] }, sites: [] }] as never;
+    expect([...minimalFeatures(world, { cities, cityByKey: {} }, false, undefined, id => (id === 'b1' ? '#a0522d' : undefined))].map(f => f.layer)).toEqual(['building#a0522d']);
+    expect([...minimalFeatures(world, { cities, cityByKey: {} })].map(f => f.layer)).toEqual(['building']);
+  });
+  it('shades the plan only where the generated relief has slopes', () => {
+    const terrain = (height: (x: number, y: number) => number) => ({ mapSize: 1000, terrain: { height: { w: 16, h: 16, data: Float32Array.from({ length: 256 }, (_, i) => height(i % 16, Math.floor(i / 16))) } } }) as unknown as World;
+    expect(planRelief(terrain(() => 12))).toBeUndefined();
+    expect(landHeightRange(terrain((x, y) => x + y))).toEqual([0, 30]);
+    const hill = planRelief(terrain(x => (x < 8 ? x * 8 : (16 - x) * 8)))!;
+    expect(hill.n).toBe(16);
+    // Lit from the north-west: the west-facing slope keeps the plan's colours, the east-facing one darkens.
+    expect(hill.shade[5 * 16 + 3]).toBe(255);
+    expect(hill.shade[5 * 16 + 12]).toBeLessThan(220);
+  });
+  it('crops the relief to the town and its fringe, and stops zooming out near the generated map', () => {
+    const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));
+    const extents = [500, 2500, 12_000, 50_000].map(population => cityEmbedSettings({ ...hints, population }, false).extent);
+    expect(extents).toEqual([1000, 1200, 2400, 4600]);
+    const settings = cityEmbedSettings({ ...hints, population: 2500, network: { roads: [[[-1, 0], [1, 0]]] } } as typeof hints, false);
+    // The FMG network is placed again at the cropped extent: the town stays centred and the routes reach its edges.
+    expect(settings.region?.placement?.list?.[0].position).toEqual({ x: 600, y: 600 });
+    const route = Object.values(settings.roadOverrides?.routes ?? {})[0]?.[0].path ?? [];
+    expect(Math.max(...route.map(p => p.x))).toBeCloseTo(1200);
+    const bounds = { minX: 300, minY: 300, maxX: 900, maxY: 900 };
+    const min = cityEmbedMinZoom(bounds, 400, 300, 1200);
+    expect(min).toBeLessThan(1);
+    expect(400 / (cityEmbedView(bounds, 400, 300).scale * min)).toBeCloseTo(1200);
+    expect(cityEmbedMinZoom({ minX: 100, minY: 100, maxX: 1100, maxY: 1100 }, 400, 300, 1200)).toBe(1);
+    // Panning stops at the map edge, at any zoom; the overview itself is never moved.
+    const base = cityEmbedView(bounds, 400, 300);
+    const far = cityEmbedClampCamera({ cx: 0, cy: -1e6, scale: 2 }, bounds, 400, 300, 1200);
+    expect(base.cy + far.cy / base.scale - 300 / (2 * base.scale * 2)).toBeCloseTo(0);
+    expect(cityEmbedClampCamera({ cx: 0, cy: 0, scale: 1 }, { minX: -50, minY: 300, maxX: 550, maxY: 900 }, 400, 300, 1200)).toEqual({ cx: 0, cy: 0, scale: 1 });
   });
 
   it('shows invalid payload errors rather than generating an unrelated default city', () => {

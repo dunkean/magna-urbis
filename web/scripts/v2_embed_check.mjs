@@ -100,10 +100,8 @@ try {
             } else if (data.mode === 'detailed') {
               window.__townDetailed = data.town;
               window.__detailedGenerations = (window.__detailedGenerations ?? 0) + 1;
-            } else if (data.mode === 'houses') {
-              window.__houseScene = Object.values(data.world.debug.v2RustCities)[0].scene?.generator_version;
-              window.__houseCount = data.town.buildings;
               window.__keptLayout = data.world.stats['fmg.keptLayout'];
+              window.__detailedLanduse = !!data.world.landuse;
             }
           }
         });
@@ -161,8 +159,7 @@ try {
       assert.ok(town.layouts && town.streets);
       assert.equal(town.buildings, 0);
       assert.ok(await frame.evaluate(() => window.__townLayers.includes('block') && !window.__townLayers.includes('building') && !window.__townProgress.some(([stage]) => ['urban-parcels', 'urban-building-sites', 'urban-buildings'].includes(stage))));
-      assert.equal(await frame.locator('#detailed').isEnabled(), true);
-      assert.equal(await frame.locator('#houses').isEnabled(), true);
+      assert.equal(await frame.locator('#painted').isEnabled(), true);
     } else assert.ok(town?.layouts && town.buildings > 0, 'The map must come from the Rust settlement and contain actual building footprints.');
     const pixels = await frame.locator('#map canvas').evaluate(canvas => {
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
@@ -215,23 +212,19 @@ try {
     [cold.image, repeat.image],
   );
   assert.ok(drawingDelta < 0.25, 'The reopened burg must keep the same proportions and visual detail.');
-  const compactMap = await repeat.frame.locator('#map canvas').evaluate(canvas => canvas.toDataURL());
   const compactPixels = await page.screenshot({ clip: { x: 30, y: 70, width: 380, height: 180 } });
+  // Below 20,000 inhabitants the detailed view (Satellite ground, Painted map town) reuses the plan's world: no new generation worker.
   const detailStart = performance.now();
-  const detailStarted = page.waitForEvent('worker');
-  await repeat.frame.locator('#detailed').click();
-  const detailWorker = await detailStarted;
+  const generationsBefore = await repeat.frame.evaluate(() => window.__cityGenerations ?? 0);
+  await repeat.frame.locator('#painted').click();
   await repeat.frame.locator('html[data-detail="loading"]').waitFor();
-  assert.equal(await repeat.frame.locator('#map canvas').evaluate(canvas => canvas.toDataURL()), compactMap, 'Keep the compact map while Detailed runs.');
-  assert.equal(await repeat.frame.locator('#detailed').isDisabled(), true);
+  assert.equal(await repeat.frame.locator('#painted').isDisabled(), true);
   await assertCenteredProgress(repeat.frame);
-  await repeat.frame.locator('html[data-detail="ready"]').waitFor({ timeout: 120000 });
-  assert.equal(workers.has(detailWorker), false, 'Release the detailed generation worker.');
-  const detailTown = await repeat.frame.evaluate(() => window.__townDetailed);
-  assert.ok(detailTown?.buildings > 0, 'Detailed must return real Rust building footprints.');
-  assert.deepEqual(detailTown, result.cases[1].town, 'The two V2 passes must retain the same streets and buildings.');
-  assert.equal(await repeat.frame.locator('#detailed').getAttribute('aria-pressed'), 'true');
-  result.detailedMs = Math.round(performance.now() - detailStart);
+  await repeat.frame.locator('html[data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 120000 });
+  assert.equal(await repeat.frame.evaluate(() => window.__cityGenerations ?? 0), generationsBefore, 'The detailed view must not regenerate a small town.');
+  assert.equal(await repeat.frame.locator('#painted').getAttribute('aria-pressed'), 'true');
+  assert.equal(await repeat.frame.locator('html').getAttribute('data-tier'), 'compact');
+  result.detailMs = Math.round(performance.now() - detailStart);
   result.detailPasses = await repeat.frame.evaluate(() =>
     Object.fromEntries(
       performance
@@ -258,51 +251,27 @@ try {
           }),
         );
         const [a, b] = pixels;
-        let changed = 0,
-          roofPixels = 0;
-        for (let i = 0; i < a.length; i += 4) {
-          if (Math.max(...[0, 1, 2].map(c => Math.abs(a[i + c] - b[i + c]))) >= 16) changed++;
-          // In this English burg the fast satellite roofs are terracotta, distinct from the ochre lots.
-          if (b[i] > b[i + 1] + 25 && b[i + 1] > 1.35 * b[i + 2] && b[i + 1] < 125) roofPixels++;
-        }
-        return { changed: changed / (a.length / 4), roofs: roofPixels / (a.length / 4) };
+        let changed = 0;
+        for (let i = 0; i < a.length; i += 4) if (Math.max(...[0, 1, 2].map(c => Math.abs(a[i + c] - b[i + c]))) >= 16) changed++;
+        return { changed: changed / (a.length / 4) };
       },
       [first, second].map(buffer => buffer.toString('base64')),
     );
   }
-  const fastSatellite = await mapPixels();
-  const fastPixels = await compareMapPixels(compactPixels, fastSatellite);
-  assert.ok(fastPixels.roofs > 0.02, 'The ready Fast Satellite frame must include visible town roofs.');
-  result.fastSatelliteChangedFraction = fastPixels.changed;
-  assert.ok(result.fastSatelliteChangedFraction > 0.2, 'Fast Satellite must visibly repaint the town.');
-  await capture(page, 'town-satellite-fast');
-  const switchStart = performance.now();
-  await repeat.frame.evaluate(() => performance.clearMeasures());
+  const detailPixels = await mapPixels();
+  result.detailChangedFraction = (await compareMapPixels(compactPixels, detailPixels)).changed;
+  assert.ok(result.detailChangedFraction > 0.2, 'The detailed view must visibly repaint the town.');
+  await capture(page, 'town-detailed');
+  // The studio link always opens the full Satellite look at high quality.
+  const studioLink = new URLSearchParams(new URL(await repeat.frame.locator('#open').getAttribute('href')).hash.slice(1));
+  assert.deepEqual([studioLink.get('previewStyle'), studioLink.get('previewQuality')], ['satellite', 'full']);
+  await repeat.frame.locator('#plan').click();
+  await repeat.frame.locator('html[data-tier="compact"][data-detail="idle"]').waitFor({ timeout: 30000 });
+  assert.equal(await repeat.frame.locator('#plan').getAttribute('aria-pressed'), 'true');
+  assert.ok((await compareMapPixels(compactPixels, await mapPixels())).changed < 0.02, 'The plan button restores the colored plan.');
   await repeat.frame.locator('#painted').click();
-  await assertCenteredProgress(repeat.frame);
-  await repeat.frame.locator('html[data-detail-style="satellite-2"][data-detail="ready"]').waitFor({ timeout: 120000 });
-  result.switchMs = Math.round(performance.now() - switchStart);
-  result.backgroundPasses = await repeat.frame.evaluate(() => performance.getEntriesByType('measure').map(e => e.name).filter(name => name.startsWith('v2pass:')));
-  assert.ok(!result.backgroundPasses.includes('v2pass:city'), 'Switching satellite quality must not rebuild the town layer.');
-  const paintedPixels = await mapPixels();
-  result.satelliteChangedFraction = (await compareMapPixels(fastSatellite, paintedPixels)).changed;
-  assert.ok(result.satelliteChangedFraction > 0.2, 'Painted satellite must visibly repaint the town.');
-  assert.equal(await repeat.frame.evaluate(() => window.__detailedGenerations), 1);
-  await capture(page, 'town-painted-satellite');
-  const housesStart = performance.now();
-  await repeat.frame.evaluate(() => { window.__townProgress = []; window.__rendererBeforeHouses = document.querySelector('.viewer-direct'); performance.clearMeasures(); });
-  await repeat.frame.locator('#houses').click();
-  await repeat.frame.locator('html[data-tier="houses"][data-detail="ready"]').waitFor({ timeout: 150000 });
-  assert.match(await repeat.frame.evaluate(() => window.__houseScene), /architectural|houses/);
-  assert.ok(await repeat.frame.evaluate(() => window.__rendererBeforeHouses === document.querySelector('.viewer-direct')));
-  assert.equal(await repeat.frame.evaluate(() => window.__keptLayout), 1, 'The engine reused the existing layout object.');
-  assert.ok(await repeat.frame.evaluate(() => !window.__townProgress.some(([stage]) => ['terrain-cache', 'sites', 'urban-layout'].includes(stage))));
-  result.housePasses = await repeat.frame.evaluate(() => performance.getEntriesByType('measure').map(e => e.name).filter(name => name.startsWith('v2pass:')));
-  assert.ok(!result.housePasses.includes('v2pass:terrainData'), 'Keep the uploaded ground when adding roofs.');
-  result.housesMs = Math.round(performance.now() - housesStart);
-  result.housesChangedFraction = (await compareMapPixels(paintedPixels, await mapPixels())).changed;
-  assert.ok(result.housesChangedFraction > 0.01, 'Architectural roofs should visibly change the painted view.');
-  await capture(page, 'town-houses');
+  await repeat.frame.locator('html[data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 60000 });
+  assert.equal(await repeat.frame.evaluate(() => window.__cityGenerations ?? 0), generationsBefore);
   if (runtime === 'web') {
     await repeat.frame.locator('html[data-saved="yes"]').waitFor({ timeout: 15000 });
     await repeat.frame.locator('#zoom-in').click();
@@ -311,17 +280,17 @@ try {
     await page.reload();
     await page.frameLocator('iframe').locator('html[data-preview-cache="render"]').waitFor({ timeout: 15000 });
     const reopened = page.frames().find(frame => frame.url().startsWith(base));
-    await reopened.locator('html[data-preview-cache="render"][data-tier="houses"]').waitFor({ timeout: 15000 });
-    assert.equal(await reopened.evaluate(() => window.__townResult || window.__houseScene), undefined);
+    await reopened.locator('html[data-preview-cache="render"][data-detail-style="painted-map"]').waitFor({ timeout: 15000 });
+    assert.equal(await reopened.evaluate(() => window.__townResult), undefined);
     assert.equal(await reopened.evaluate(() => window.__cityGenerations ?? 0), 0);
     assert.equal(await reopened.locator('#map').getAttribute('data-zoom'), '1.5');
-    // The reopened bitmap must actually contain the same rendered roofs and ground.
+    // The reopened bitmap must actually contain the same rendered ground and roofs.
     repeat.frame = reopened;
     assert.ok((await compareMapPixels(before, await mapPixels())).changed < 0.02);
-    result.houseReopenMs = Number(await reopened.locator('html').getAttribute('data-ready-ms'));
+    result.detailReopenMs = Number(await reopened.locator('html').getAttribute('data-ready-ms'));
     await reopened.locator('#zoom-in').click();
     await reopened.locator('html[data-detail-ms][data-detail="ready"][data-saved="yes"]').waitFor({ timeout: 120000 });
-    assert.equal(await reopened.evaluate(() => window.__houseScene), undefined, 'Navigation must restore the cached world.');
+    assert.equal(await reopened.evaluate(() => window.__cityGenerations ?? 0), 0, 'Navigation must restore the cached layout.');
     await reopened.locator('#fit-view').click();
   }
 
@@ -382,22 +351,20 @@ try {
   rich.hash = new URLSearchParams({ burg: JSON.stringify(data) }).toString();
   const port = await preview('port-rich', rich.href, true);
   assert.equal(await port.frame.locator('#open').innerText(), 'magna-urbis');
-  assert.ok(await port.frame.locator('#houses').evaluate(el => el.classList.contains('blocks-only')));
+  assert.equal(await port.frame.locator('#plan').getAttribute('aria-label'), 'Plan des îlots');
+  // From 20,000 inhabitants the detailed view resumes the retained blocks through the buildings, without land use.
   await port.frame.evaluate(() => { window.__townProgress = []; });
-  await port.frame.getByRole('button', { name: 'Générer les maisons détaillées' }).click();
-  await port.frame.locator('html[data-tier="houses"][data-detail="ready"]').waitFor({ timeout: 240000 });
-  assert.match(await port.frame.evaluate(() => window.__houseScene), /architectural|houses/);
-  result.largeHouseCount = await port.frame.evaluate(() => window.__houseCount);
-  assert.ok(result.largeHouseCount > 0);
-  assert.equal(await port.frame.locator('#houses').isVisible(), false);
+  await port.frame.getByRole('button', { name: 'Carte peinte' }).click();
+  await port.frame.locator('html[data-tier="detailed"][data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 240000 });
+  result.largeBuildingCount = await port.frame.evaluate(() => window.__townDetailed?.buildings);
+  assert.ok(result.largeBuildingCount > 0);
   assert.equal(await port.frame.evaluate(() => window.__keptLayout), 1);
-  assert.equal(await port.frame.locator('#plan').getAttribute('aria-pressed'), 'true');
-  assert.ok(await port.frame.evaluate(() => !window.__townProgress.some(([stage]) => ['terrain-cache', 'sites', 'urban-layout'].includes(stage))), 'Unlock on the retained city blocks.');
-  await capture(page, 'large-town-houses');
-  const countBeforeBackground = await port.frame.evaluate(() => window.__cityGenerations);
-  await port.frame.locator('#detailed').click();
-  await port.frame.locator('html[data-tier="houses"][data-detail-style="satellite"][data-detail="ready"]').waitFor({ timeout: 120000 });
-  assert.equal(await port.frame.evaluate(() => window.__cityGenerations), countBeforeBackground);
+  assert.equal(await port.frame.evaluate(() => window.__detailedLanduse), false, 'The iframe never computes land use.');
+  assert.equal(await port.frame.locator('#painted').getAttribute('aria-pressed'), 'true');
+  assert.ok(await port.frame.evaluate(() => !window.__townProgress.some(([stage]) => ['terrain-cache', 'sites', 'urban-layout', 'landuse'].includes(stage))), 'Resume on the retained city blocks.');
+  assert.equal(new URLSearchParams(new URL(await port.frame.locator('#open').getAttribute('href')).hash.slice(1)).get('previewMode'), 'detailed');
+  assert.equal(new URLSearchParams(new URL(await port.frame.locator('#open').getAttribute('href')).hash.slice(1)).get('previewStyle'), 'satellite');
+  await capture(page, 'large-town-detailed');
 
   // Verify the iframe can open the actual studio, preserving its source data and locale.
   const opened = page.waitForEvent('popup');
@@ -445,9 +412,43 @@ try {
   await page.goto(flatUrl + '&demo=1&lang=fr');
   await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#randomize').isVisible(), true);
-  assert.equal(await demoFrame.locator('#detailed').isEnabled(), true);
-  assert.equal(await demoFrame.locator('#detailed').innerText(), '★');
-  assert.equal(await demoFrame.locator('#painted').innerText(), '★★');
+  assert.equal(await demoFrame.locator('#painted').isEnabled(), true);
+  // The options panel: a forced culture and a wider map regenerate the town and survive a reload (the demo host only has storage).
+  await demoFrame.locator('#options').click();
+  await demoFrame.locator('#options-panel #culture:not([disabled])').waitFor();
+  assert.equal(await demoFrame.locator('#culture').inputValue(), '');
+  assert.equal(await demoFrame.locator('#map-size').inputValue(), 'normal');
+  assert.equal(await demoFrame.locator('#settlement-form').inputValue(), '');
+  assert.match(await demoFrame.locator('#form-automatic').textContent(), /\(.+\)/);
+  assert.equal(await demoFrame.locator('#landuse').isChecked(), false);
+  await demoFrame.locator('#culture').selectOption('dwarven');
+  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  await demoFrame.locator('#options').click();
+  await demoFrame.locator('#map-size').selectOption('wide');
+  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  await demoFrame.locator('#options').click();
+  await demoFrame.locator('#culture:not([disabled])').waitFor();
+  assert.equal(await demoFrame.locator('#culture').inputValue(), 'dwarven');
+  assert.equal(await demoFrame.locator('#map-size').inputValue(), 'wide');
+  assert.ok(new URLSearchParams(new URL(await demoFrame.locator('#open').getAttribute('href')).hash.slice(1)).get('city').includes('"magnaUrbis":{"culture":"dwarven","size":"wide"}'));
+  // Land use on: the detailed view takes the surroundings pass on demand.
+  await demoFrame.locator('#landuse').check();
+  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  const landuseStart = performance.now();
+  await demoFrame.locator('#painted').click();
+  await demoFrame.locator('html[data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 180000 });
+  result.landuseDetailMs = Math.round(performance.now() - landuseStart);
+  await demoFrame.locator('#options').click();
+  await demoFrame.locator('#culture:not([disabled])').waitFor();
+  await demoFrame.locator('#culture').selectOption('');
+  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  await demoFrame.locator('#options').click();
+  await demoFrame.locator('#map-size').selectOption('normal');
+  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  await demoFrame.locator('#options').click();
+  await demoFrame.locator('#landuse').uncheck();
+  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  assert.deepEqual(await demoFrame.locator('#detail-actions button').evaluateAll(buttons => buttons.map(button => button.id)), ['plan', 'painted', 'options', 'expand-preview']);
   assert.equal(await demoFrame.locator('#save-view').count(), 0);
   assert.equal(await page.locator('#preview-population').inputValue(), '2500');
   assert.notEqual(await demoFrame.locator('html').evaluate(() => location.origin), new URL(page.url()).origin);
@@ -503,7 +504,7 @@ try {
   await page.goto(framed(flatUrl) + '&hostLocale=1');
   const german = page.frameLocator('iframe');
   await german.locator('html[lang="de"][data-state="ready"]').waitFor({ timeout: 40000 });
-  assert.equal(await german.locator('#houses').getAttribute('title'), 'Detaillierte Häuser');
+  assert.equal(await german.locator('#painted').getAttribute('title'), 'Gemalte Karte');
   assert.equal(await german.locator('#open').innerText(), 'magna-urbis');
   assert.equal(new URL(await german.locator('#open').getAttribute('href')).searchParams.get('lang'), 'de');
   assert.deepEqual(result.errors, []);

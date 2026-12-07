@@ -30,6 +30,11 @@ pub(crate) fn ring_scale(pop: f64) -> f64 {
 fn cultivation_scale(pop: f64) -> f64 {
     ring_scale(pop).max((pop.max(1.0) * 1800.0 / PI).sqrt() / 0.42)
 }
+/// Share (0.05–1) of the fields a full map would give the town that this map holds: plan `farmlandShare`, 1 when
+/// absent. A map cropped from a larger countryside lowers it so the window keeps the full map's field density.
+pub(crate) fn farmland_share(plan: &Value) -> f64 {
+    plan["farmlandShare"].as_f64().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(0.05, 1.0))
+}
 pub(crate) struct Soil<'a> {
     input: &'a Input,
     noise: &'a Noise,
@@ -555,6 +560,28 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let scale = if planned { cultivation_scale(pop) } else { ring_scale(pop) };
             (0.42 * scale).powi(2)
         }).sum::<f64>())).floor().min(total as f64) as usize;
+    let farmland_share = farmland_share(pl);
+    // A map cropped from a larger countryside (`farmlandShare` < 1) holds that share of the fields a full map would
+    // give the town: the ceiling is taken from the field rings unclipped by this map, then scaled. The garden and
+    // orchard belts (u1, u2) keep this map's rings.
+    let field_envelope_cells = if farmland_share < 1.0 {
+        let full = if input.options["mapSize"].is_null() {
+            s_map
+        } else if planned {
+            cultivation_scale(num(&pl["population"]))
+        } else {
+            ring_scale(urban["population"].as_f64().unwrap_or(100.0))
+        };
+        ((PI / (cell * cell))
+            * ((0.42 * full).powi(2) + secondary.iter().map(|st| {
+                let pop = num(&st["population"]);
+                let scale = if planned { cultivation_scale(pop) } else { ring_scale(pop) };
+                (0.42 * scale).powi(2)
+            }).sum::<f64>())
+            * farmland_share).floor().min(total as f64) as usize
+    } else {
+        field_envelope_cells
+    };
     let verge = |u: f64| {
         if ["desert", "tundra", "underdark"].contains(&b) {
             8
@@ -1054,6 +1081,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             slope: &slope_l,
             ring: lm,
             envelope: field_envelope_cells,
+            farmland_share,
             main_pop,
             secondary: &secondary,
         }
@@ -1081,7 +1109,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         };
         let people = main_pop + secondary.iter().map(|st| num(&st["population"])).sum::<f64>();
         let budget =
-            (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * 1e4 / (cell * cell)).ceil() as usize;
+            (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * farmland_share * 1e4 / (cell * cell)).ceil() as usize;
         // The places that work fields from their reserve (farmstead places farm from `farm_m`):
         // centre and walking reach by size. The nearest centre sets a cell's reach.
         let places: Vec<(Point, f64)> = arr(&g["settlements"])

@@ -7,7 +7,8 @@ import { minimalWaterPolygons, type MinimalFeature } from '../render/flatMapGeom
 const polygon = (layer: string, shape: Shape): MinimalFeature => ({ layer, points: shape.outer, holes: shape.holes, closed: true });
 
 /** Adapts only retained products. No city renderer, roof builder, naming engine or display worker. */
-export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities' | 'cityByKey'>, parcels = false, showsStreet?: (street: Pick<Street, 'role'>) => boolean): Generator<MinimalFeature> {
+/** `roofOf`: a fill colour per native building id; its buildings then go to the layer `building#rrggbb` (`landmark#…`). */
+export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities' | 'cityByKey'>, parcels = false, showsStreet?: (street: Pick<Street, 'role'>) => boolean, roofOf?: (id: string) => string | undefined): Generator<MinimalFeature> {
   for (const area of world.landuse?.areas ?? []) yield { layer: area.kind, points: area.poly, holes: area.holes, closed: true };
   // These are the projection's retained coast/lake rings, already derived from native water at generation time.
   yield* minimalWaterPolygons([...world.terrain.coastline, ...(world.terrain.islands ?? []), ...world.terrain.lakes]);
@@ -36,7 +37,11 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
     if (parcels) for (const partition of city.partitions ?? []) for (const parcel of partition.parcels) yield polygon('parcel', parcel.shape);
     const landmarkParcels = new Set(city.sites?.filter(site => site.programme?.landmark).map(site => site.parcel_id));
     if (city.scene?.buildings.length) {
-      for (const building of city.scene.buildings) for (const shape of building.footprint) yield polygon(landmarkParcels.has(building.parcel_id) || (building as typeof building & { programme?: { landmark?: boolean } }).programme?.landmark ? 'landmark' : 'building', shape);
+      for (const building of city.scene.buildings) {
+        const layer = landmarkParcels.has(building.parcel_id) || (building as typeof building & { programme?: { landmark?: boolean } }).programme?.landmark ? 'landmark' : 'building',
+          roof = roofOf?.(building.id);
+        for (const shape of building.footprint) yield polygon(roof ? layer + '#' + roof.slice(1) : layer, shape);
+      }
     } else for (const site of city.sites ?? []) if (site.function !== 'open_space') for (const shape of site.surface) yield polygon(site.programme?.landmark ? 'landmark' : 'building', shape);
   }
   function* urbanFeatures(urban: UrbanLayer): Generator<MinimalFeature> {

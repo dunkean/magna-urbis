@@ -2,12 +2,12 @@ import { CULTURE_LABELS, cultureEra } from '../gen/options';
 import { contributorCultureBase } from '../gen/contributorCultures';
 import { registerMessages, setText, translate } from './i18n';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
+import { FANTASY_CULTURES } from './fantasyCultures';
 import './cultureBrowser.css';
 
 export const CULTURE_GROUPS = ['Medieval cultures', 'Ancient cultures', 'Fantasy cultures', 'Modern cultures', 'Futuristic cultures'] as const;
 
 const ancientCultures = new Set(['barbarian', 'celtic-oppidum', 'egyptian-planned', 'indus-planned', 'levantine-tell', 'maya', 'mesopotamian', 'nubian-fortified', 'roman-core']);
-const fantasyCultures = new Set(['drow-enclave', 'duergar-hold', 'dwarven', 'elven', 'giant-hold', 'gnomish', 'goblin-warren', 'halfling', 'lizardfolk-swamp', 'merfolk-tidal', 'myconid-colony', 'necropolis', 'orcish', 'stilt-town', 'wizard-city']);
 
 registerMessages({
   'Choose a culture': { en: 'Choose a culture', fr: 'Choisir une culture' },
@@ -22,7 +22,7 @@ export function cultureGroup(id: string): (typeof CULTURE_GROUPS)[number] | unde
   const era = cultureEra(id);
   if (era) return era === 'modern' ? 'Modern cultures' : 'Futuristic cultures';
   const base = contributorCultureBase(id);
-  if (fantasyCultures.has(base)) return 'Fantasy cultures';
+  if (FANTASY_CULTURES.has(base)) return 'Fantasy cultures';
   if (ancientCultures.has(base)) return 'Ancient cultures';
   return 'Medieval cultures';
 }
