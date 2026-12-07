@@ -21,10 +21,10 @@ export function fmgCityNetwork(
   type Point = [number, number];
   const radius = 1.25 * Math.sqrt(Math.max(1, graph.cells.area?.[cell] || 0));
   const round = (v: number) => Math.round(v * 10000) / 10000;
-  const sample = (path: readonly number[][], reach = radius) => {
+  const sample = (path: readonly number[][], reach = radius, attached = false) => {
     if (path.length < 2) return;
     let nearest = Infinity,
-      along = 0;
+      along = 0, nearX = x, nearY = y;
     const distances = [0];
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
@@ -40,9 +40,13 @@ export function fmgCityNetwork(
       if (gap < nearest) {
         nearest = gap;
         along = start + t * length;
+        nearX = a[0] + t * dx;
+        nearY = a[1] + t * dy;
       }
     }
-    if (nearest > radius * 0.65) return;
+    const far = nearest > radius * 0.65;
+    if (far && !attached) return;
+    const originX = far ? nearX : x, originY = far ? nearY : y;
     const start = Math.max(0, along - reach),
       end = Math.min(distances.at(-1)!, along + reach);
     if (end - start < radius * 0.12) return;
@@ -70,7 +74,7 @@ export function fmgCityNetwork(
         const a = path[i - 1],
           b = path[i],
           t = (offset - distances[i - 1]) / (distances[i] - distances[i - 1] || 1);
-        return [round((a[0] + (b[0] - a[0]) * t - x) / radius), round((a[1] + (b[1] - a[1]) * t - y) / radius)] as Point;
+        return [round((a[0] + (b[0] - a[0]) * t - originX) / radius), round((a[1] + (b[1] - a[1]) * t - originY) / radius)] as Point;
       })
       .filter((point, i, all) => i === 0 || point[0] !== all[i - 1][0] || point[1] !== all[i - 1][1]);
     if (points.length >= 2) return { points, startsHere: start === 0 && along <= radius * 0.65 };
@@ -85,7 +89,7 @@ export function fmgCityNetwork(
       if (!route || route.removed || (route.group !== 'roads' && route.group !== 'trails')) return [];
       const connected = adjacent.has(route.i) || route.points.some(p => p[2] === cell);
       if (!connected) return [];
-      const local = sample(route.points, radius * 1.35);
+      const local = sample(route.points, radius * 1.35, true);
       return local ? [{ points: local.points, route }] : [];
     })
     .sort((a, b) => a.route.i - b.route.i);
@@ -167,21 +171,24 @@ export function fmgCityNetwork(
   };
   // Land routes intersecting the sample, whether or not they touch the burg's cell.
   const landRoutes = real ? (() => {
+    const serving = new Map(land.slice(0, 12).map(({ route, points }) => [route.i, points]));
     const candidates = (graph.routes ?? []).flatMap(route => {
       if (!route || route.removed || (route.group !== 'roads' && route.group !== 'trails')) return [];
-      return curvedPieces(localCourse(route.points, kmPerUnit), reachKm).map(({ points }) => ({
+      const local = serving.get(route.i);
+      const pieces = curvedPieces(localCourse(route.points, kmPerUnit), reachKm);
+      return [...(pieces.length || !local ? pieces : [{ points: [] as Point[] }])].map(({ points }) => ({
         id: route.i, trail: route.group === 'trails', points,
-        gap: gap(points),
+        ...(local ? { local } : {}), gap: gap(points),
       }));
-    }).sort((a, b) => a.gap - b.gap || Number(a.trail) - Number(b.trail) || a.id - b.id);
+    }).sort((a, b) => Number(!!b.local) - Number(!!a.local) || a.gap - b.gap || Number(a.trail) - Number(b.trail) || a.id - b.id);
     let remaining = 512;
-    return candidates.slice(0, 40).flatMap(({ id, trail, points }) => {
+    return candidates.slice(0, 40).flatMap(({ id, trail, points, local }) => {
       const line = measured(points);
-      if (line.length < 2 || remaining < 2) return [];
-      const count = Math.min(line.length, remaining, 128);
+      const count = line.length >= 2 && remaining >= 2 ? Math.min(line.length, remaining, Math.max(2, 128 - (local?.length ?? 0))) : 0;
+      if (!count && !local) return [];
       const kept = count === line.length ? line : Array.from({ length: count }, (_, i) => line[Math.round(i * (line.length - 1) / (count - 1))]);
       remaining -= kept.length;
-      return [{ id, ...(trail && { trail }), points: kept }];
+      return [{ id, ...(trail && { trail }), points: kept, ...(local && { local }) }];
     });
   })() : undefined;
   // FMG's actual river fragments within the same sample.

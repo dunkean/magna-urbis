@@ -68,7 +68,6 @@ const rows = [
   ['The city generator stopped.', 'Le générateur de ville s’est arrêté.'],
   ['City payload is too large.', 'Les données de la ville sont trop volumineuses.'],
   ['No site on this map can hold the FMG burg at its imported population.', 'Aucun site sur cette carte ne peut accueillir toute la population du bourg FMG.'],
-  ['The relocated burg cannot be connected to the FMG roads on this terrain.', 'Le relief empêche de raccorder le bourg déplacé aux routes FMG.'],
   ['Expected an fmg-burg-v1 city payload.', 'Les données de la ville doivent être au format fmg-burg-v1.'],
   ['No city data supplied.', 'Aucune donnée de ville fournie.'],
   ['Invalid city payload.', 'Données de ville invalides.'],

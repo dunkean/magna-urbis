@@ -13,7 +13,9 @@ import { rasterizeCoastTrace } from '../../src/v2/coastTrace';
 import { cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
-import { anchoredFmgBurg, fmgRoadLeavesTown } from '../../src/v2/externalCity/fmgBurgSite';
+import { anchoredFmgBurg, planFmgBurgAccess } from '../../src/v2/externalCity/fmgBurgSite';
+import type { World } from '../../src/gen/types';
+import type { RoadOutput, RoadSite } from '../../../rust/bridge/settlements';
 import { sampleFmgCurve } from '../../src/v2/externalCity/fmgPath';
 import { defaultSettings } from '../../src/v2/settings';
 import { withImportedRiver } from '../../src/v2/externalCity/importedRiver';
@@ -122,11 +124,34 @@ describe('parseAzgaarBurg', () => {
     const curvedExport = fmgCityNetwork(graph, 0, 0, 0, 1, 0.6, undefined, sampleFmgCurve);
     expect(curvedExport.landRoutes?.find(route => route.id === 18)?.points.length).toBeGreaterThan(3);
   });
-  it('distinguishes a bypass from a route out of the walled town', () => {
+  it('connects a serving route beyond the town at a real junction and distinguishes a bypass', async () => {
     const town = { key: 'main', center: { x: 500, y: 500 }, culture: 'european-organic', population: 2500, radius: 150 };
     const road = [{ x: 0, y: 170 }, { x: 500, y: 170 }, { x: 1000, y: 170 }];
-    expect(fmgRoadLeavesTown([road], town, 1000)).toBe(false);
-    expect(fmgRoadLeavesTown([road, [{ x: 500, y: 170 }, town.center]], town, 1000)).toBe(true);
+    const world = { mapSize: 1000, terrain: { water: new Uint8Array(100), height: { cell: 100, w: 10 } } } as World;
+    const run = async ([a, b]: RoadSite[]): Promise<RoadOutput> => ({
+      warnings: [], unreachable: [], routes: 1, lengthByClass: {}, lengthBySurface: {}, ms: 0,
+      junctions: [a, b].map(site => ({ site: site.key, point: site.center, degree: 1 })),
+      segments: [{ a: 0, b: 1, path: [a.center, b.center], class: 'local', width: 4, profile: 'medieval', surface: 'dirt', crossings: [], length: 330, grade: 0, importance: 0 }],
+    });
+    const piece = { path: road, width: 6, cls: 'main' as const };
+    const bypass = await planFmgBurgAccess(world, town, { 'draw:fmg-route-19': [piece] }, 10, false, false, run);
+    expect(bypass).toEqual({ reachesFrame: false, pieces: [] });
+    const access = await planFmgBurgAccess(world, town, { 'draw:fmg-route-19:burg': [piece] }, 10, false, false, run);
+    expect(access.reachesFrame).toBe(true);
+    expect(access.pieces[0].path).toEqual([town.center, { x: 500, y: 170 }]);
+  });
+  it('retains the local approach when the serving route falls outside the measured map window', () => {
+    const graph = {
+      cells: { r: [0], area: [1], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 23 } } },
+      routes: [{ i: 23, group: 'roads', points: [[-5, 1, 1], [0, 1, 0], [5, 1, 1]] }],
+    };
+    const network = fmgCityNetwork(graph, 0, 0, 0, 10, 1.65);
+    expect(network.landRoutes?.[0]).toMatchObject({ id: 23, points: [], local: expect.arrayContaining([[0, 0]]) });
+    const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 1, name: 'Crossing', population: 2500, river: false, network }))!;
+    const preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
+    const points = preview.roadOverrides!.routes!['draw:fmg-route-23:burg'][0].path;
+    expect(points).toContainEqual({ x: 600, y: 600 });
+    expect([points[0].x, points.at(-1)?.x]).toEqual([0, 1200]);
   });
   it('traces a multi-edge ocean shore with a dry port centre at both map sizes', () => {
     const p: [number, number][] = [[-5, -2], [-3, -1], [0, 0], [3, 1.3], [5, 2], [5, 6], [-5, 6]];

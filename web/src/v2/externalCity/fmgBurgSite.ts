@@ -1,7 +1,8 @@
 import type { RoadOutput, RoadSite, SettlementConfig, SettlementOutput, SettlementSpec } from '../../../../rust/bridge/settlements';
 import type { Polyline, Vec2, World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
-import { nearestOnPolyline, replaceRoadPieces } from '../networkEdits';
+import { nearestOnPolyline } from '../networkEdits';
+import type { RoadPiece } from '../roadOverrides';
 
 /** Match only the original FMG pin. Later manual moves in the studio stay fixed. */
 export function anchoredFmgBurg(settings: V2Settings, placement: SettlementConfig): SettlementSpec | undefined {
@@ -14,14 +15,10 @@ export function fmgBurgNeedsRelocation(output: SettlementOutput, burg: Settlemen
   return !placed || output.warnings.some(warning => warning === `${burg.key}: no ${burg.siteType} — unsuitable shore` || warning === `${burg.key}: pinned site kept — terrain constraints`);
 }
 
-/** An imported access can share one or more road junctions on its way out of the map. */
-export function fmgRoadLeavesTown(paths: Polyline[], town: RoadSite, extent: number): boolean {
+function roadComponents(paths: Polyline[]): number[][] {
   const touching = new Map<string, number[]>();
   const keyOf = ({ x, y }: Vec2) => `${x.toFixed(3)},${y.toFixed(3)}`;
-  const edge = (p: Vec2) => Math.min(p.x, p.y, extent - p.x, extent - p.y) < 0.01;
-  const pending: number[] = [];
   for (const [i, path] of paths.entries()) {
-    if (nearestOnPolyline(path, town.center).distance <= town.radius * 0.5) pending.push(i);
     for (const p of path) {
       const key = keyOf(p);
       const linked = touching.get(key);
@@ -29,27 +26,69 @@ export function fmgRoadLeavesTown(paths: Polyline[], town: RoadSite, extent: num
       else touching.set(key, [i]);
     }
   }
-  const seen = new Set(pending);
-  for (const i of pending) {
-    const path = paths[i];
-    if (path.some(edge)) return true;
-    for (const p of path) {
-      const key = keyOf(p);
-      for (const other of touching.get(key) ?? []) {
-        if (seen.has(other)) continue;
-        seen.add(other);
-        pending.push(other);
+  const seen = new Set<number>(), result: number[][] = [];
+  for (const [i] of paths.entries()) {
+    if (seen.has(i)) continue;
+    const component = [i];
+    seen.add(i);
+    for (const next of component) {
+      for (const p of paths[next]) {
+        const key = keyOf(p);
+        for (const other of touching.get(key) ?? []) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+          component.push(other);
+        }
+        touching.delete(key);
       }
-      touching.delete(key);
+    }
+    result.push(component);
+  }
+  return result;
+}
+
+type RouteToTown = (sites: RoadSite[]) => Promise<RoadOutput | null>;
+const onFrame = (p: Vec2, extent: number) => Math.min(p.x, p.y, extent - p.x, extent - p.y) < 0.01;
+const servesBurg = (source: string) => source.endsWith(':burg') || /^draw:fmg-\d+$/.test(source);
+
+/** Use FMG's own road graph where it can serve the town, before requesting a generated exit. */
+export async function planFmgBurgAccess(world: World, town: RoadSite, overrides: Record<string, RoadPiece[]>, resolution: number, walled: boolean, moved: boolean, route: RouteToTown) {
+  const roads = Object.entries(overrides).flatMap(([source, pieces]) => source.startsWith('draw:fmg-') ? pieces.filter(p => p.path.length > 1).map(p => ({ ...p, servesBurg: servesBurg(source) })) : []);
+  const paths = roads.map(road => road.path);
+  const extent = world.mapSize;
+  const components = roadComponents(paths).map(indices => {
+    const lines = indices.map(i => paths[i]);
+    const gap = Math.min(...lines.map(path => nearestOnPolyline(path, town.center).distance));
+    return { lines, gap, boundary: lines.some(path => path.some(p => onFrame(p, extent))), servesBurg: indices.some(i => roads[i].servesBurg), connected: gap <= Math.min(town.radius * 0.5, (2 * extent) / resolution) };
+  }).sort((a, b) => a.gap - b.gap);
+  const pieces: RoadPiece[] = [];
+  const connect = async (component: (typeof components)[number]) => {
+    if (component.connected) return;
+    const access = await routeBurgApproach(world, town, component.lines, resolution, route);
+    if (!access.length) return;
+    pieces.push(...access);
+    component.connected = true;
+  };
+  for (const component of components) if (component.servesBurg) await connect(component);
+  if (walled && !components.some(c => c.boundary && c.connected)) {
+    for (const component of components) {
+      if (!component.boundary || component.servesBurg) continue;
+      await connect(component);
+      if (component.connected) break;
     }
   }
-  return false;
+  if (moved && !components.some(c => c.connected)) {
+    for (const component of components) {
+      if (component.servesBurg) continue;
+      await connect(component);
+      if (component.connected) break;
+    }
+  }
+  return { pieces, reachesFrame: components.some(c => c.boundary && c.connected) };
 }
 
 /** Ask the regional router for an approach to a reachable point on the fixed FMG paths. */
-export async function connectFmgBurg(world: World, main: RoadSite, resolution: number, route: (sites: RoadSite[]) => Promise<RoadOutput | null>): Promise<World> {
-  const roads = (world.roads ?? []).filter(road => road.editorSource?.startsWith('draw:fmg-') && road.path.length > 1);
-  if (!roads.length) return world;
+async function routeBurgApproach(world: World, main: RoadSite, paths: Polyline[], resolution: number, route: RouteToTown): Promise<RoadPiece[]> {
   const { height, water } = world.terrain;
   const width = world.mapSize, cell = width / resolution;
   const gap = (p: Vec2) => Math.hypot(p.x - main.center.x, p.y - main.center.y);
@@ -61,7 +100,7 @@ export async function connectFmgBurg(world: World, main: RoadSite, resolution: n
     const previous = candidates.get(key);
     if (!previous || gap(p) < gap(previous)) candidates.set(key, p);
   };
-  for (const { path } of roads) {
+  for (const path of paths) {
     offer(nearestOnPolyline(path, main.center).point);
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
@@ -70,22 +109,19 @@ export async function connectFmgBurg(world: World, main: RoadSite, resolution: n
     }
   }
   for (const point of [...candidates.values()].sort((a, b) => gap(a) - gap(b)).slice(0, 8)) {
-    if (gap(point) < 1e-3) return world;
     const output = await route([main, { key: 'fmg-road-junction', center: point, culture: main.culture, population: 1, radius: 0 }]);
     if (!output || output.unreachable.length) continue;
-    const source = 'draw:burg-access';
     const segments = output.segments;
     if (segments.length) {
-      return replaceRoadPieces(world, [], segments.map(segment => ({
+      return segments.map(segment => ({
         path: segment.path,
         width: segment.width,
         cls: segment.class,
-        source,
         sites: [output.junctions[segment.a]?.site === main.key ? main.key : null, output.junctions[segment.b]?.site === main.key ? main.key : null],
-      })));
+      }));
     }
     // Both endpoints can already be in the same routing cell.
-    if (gap(point) <= cell) return replaceRoadPieces(world, [], [{ path: [main.center, point], width: 4, cls: 'local', source, sites: [main.key, null] }]);
+    if (gap(point) <= cell) return [{ path: [main.center, point], width: 4, cls: 'local', sites: [main.key, null] }];
   }
-  throw new Error('The relocated burg cannot be connected to the FMG roads on this terrain.');
+  return [];
 }

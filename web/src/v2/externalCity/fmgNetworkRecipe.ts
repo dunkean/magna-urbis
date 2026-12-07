@@ -29,7 +29,7 @@ export interface FmgNetwork {
   /** Kilometres of one local sample unit, about an FMG cell. */
   unitKm?: number;
   /** FMG land routes in kilometres east and south of the burg. Disjoint parts keep the same route id. */
-  landRoutes?: { id: number; trail?: boolean; points: Point[] }[];
+  landRoutes?: { id: number; trail?: boolean; points: Point[]; local?: Point[] }[];
   roads?: Point[][];
   trails?: Point[][];
 }
@@ -76,7 +76,12 @@ export function parseFmgNetwork(value: unknown): FmgNetwork | undefined {
   const land = Array.isArray(roads) && roads.length <= 8 ? roads.filter(r => path(r, 9, -2, 2)) : [];
   const local = Array.isArray(trails) && trails.length <= 4 ? trails.filter(r => path(r, 9, -2, 2)) : [];
   const measured = Array.isArray(landRoutes) && landRoutes.length <= 40
-    ? landRoutes.filter(route => route && Number.isInteger(route.id) && route.id >= 0 && path(route.points, 128, -100, 100))
+    ? landRoutes.flatMap(route => {
+        if (!route || !Number.isInteger(route.id) || route.id < 0) return [];
+        const local = path(route.local, 9, -2, 2) ? route.local : undefined;
+        const points = path(route.points, 128, -100, 100) ? route.points : [];
+        return points.length || local ? [{ id: route.id, ...(route.trail === true && { trail: true }), points, ...(local && { local }) }] : [];
+      })
     : undefined;
   return water || rivers || measured || land.length || local.length
     ? { river: water, ...(rivers ? { rivers, ...cell } : {}), ...(measured ? { landRoutes: measured } : {}), roads: land.length ? land : undefined, ...(local.length ? { trails: local } : {}) }
@@ -398,51 +403,52 @@ export function applyFmgNetwork(settings: V2Settings, network: FmgNetwork, exten
     const river = chaikin(distinct([...upstream, ...line, towardEdge(last, line[line.length - 2])]), 2);
     if (river.length >= 2) settings.terrain = { ...settings.terrain, importedRiver: { points: river.map(({ x, y }) => [x, y]), width, ...(headwater ? { headwater } : {}) }, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
   }
-  if (network.landRoutes && settings.region) {
+  if (settings.region && (network.landRoutes || network.roads?.length || network.trails?.length)) {
     const routes: NonNullable<NonNullable<V2Settings['roadOverrides']>['routes']> = {};
-    for (const route of network.landRoutes) {
-      const key = `draw:fmg-route-${route.id}`;
+    const sea = settings.terrain?.coastTrace && rasterizeCoastTrace(settings.terrain.coastTrace, 96);
+    const atSea = ({ x, y }: Vec2) => !!sea?.[Math.min(95, Math.floor(y * 96)) * 96 + Math.min(95, Math.floor(x * 96))];
+    const center = { x: 0.5, y: 0.5 };
+    const fitLocal = (points: Point[], side: number) => {
+      const line = scalePath(points), first = line[0], last = line[line.length - 1];
+      if (distance(first, center) > 0.15) {
+        const approach = roadApproach(first, towardEdge(first, line[1]), side);
+        if (approach.every(p => !atSea(p))) line.unshift(...approach.reverse());
+      }
+      if (distance(last, center) > 0.15) {
+        const approach = roadApproach(last, towardEdge(last, line[line.length - 2]), side);
+        if (approach.every(p => !atSea(p))) line.push(...approach);
+      }
+      return sampleFmgCurve(distinct(line), Math.min(0.13, 110 / extent), 160).map(p => ({ x: bound(p.x) * extent, y: bound(p.y) * extent }));
+    };
+    const imported = network.landRoutes ?? [];
+    for (const route of imported) {
+      const key = `draw:fmg-route-${route.id}${route.local ? ':burg' : ''}`;
       const line = distinct(route.points.map(([x, y]) => ({ x: 0.5 + (x * 1000) / extent, y: 0.5 + (y * 1000) / extent })));
       const pieces = clipUnit(sampleFmgCurve(line, Math.min(0.13, 110 / extent), 768));
       for (const piece of pieces) {
         const path = distinct(piece.points).map(p => ({ x: p.x * extent, y: p.y * extent }));
         (routes[key] ??= []).push({ path, width: route.trail ? 4 : 6, cls: route.trail ? 'local' : 'main' });
       }
+      if (!pieces.length && route.local && !routes[key]) {
+        const path = fitLocal(route.local, route.id % 2 ? -1 : 1);
+        if (path.length > 1) routes[key] = [{ path, width: route.trail ? 4 : 6, cls: route.trail ? 'local' : 'main' }];
+      }
+    }
+    const land = [...(network.roads ?? []).map(points => ({ points, width: 6, cls: 'main' as const })), ...(network.trails ?? []).map(points => ({ points, width: 4, cls: 'local' as const }))];
+    const measured = Object.entries(routes);
+    if (!measured.length) {
+      for (const [i, { points, width, cls }] of land.entries()) {
+        const path = fitLocal(points, i % 2 === 0 ? 1 : -1);
+        if (path.length > 1) routes[`draw:fmg-${i}`] = [{ path, width, cls }];
+      }
+    } else if (land.length && !imported.some(route => route.local)) {
+      // Older links identify access through their local samples, but do not include the matching route IDs.
+      const town = { x: extent / 2, y: extent / 2 };
+      const nearest = measured.map(([key, pieces]) => ({ key, pieces, gap: Math.min(...pieces.map(piece => nearestOn(piece.path, town).gap)) })).sort((a, b) => a.gap - b.gap)[0];
+      delete routes[nearest.key];
+      routes[`${nearest.key}:burg`] = nearest.pieces;
     }
     settings.region.roads = { ...settings.region.roads, exits: { highway: 0, main: 0, local: 0, track: 0 } };
     if (Object.keys(routes).length) settings.roadOverrides = { ...settings.roadOverrides, routes };
-  } else if ((network.roads?.length || network.trails?.length) && settings.region) {
-    const coast = settings.terrain?.coastTrace;
-    const sea = coast && rasterizeCoastTrace(coast, 96);
-    const atSea = ({ x, y }: Vec2) => !!sea?.[Math.min(95, Math.floor(y * 96)) * 96 + Math.min(95, Math.floor(x * 96))];
-    const land = [...(network.roads ?? []).map(points => ({ points, width: 6, cls: 'main' as const })), ...(network.trails ?? []).map(points => ({ points, width: 4, cls: 'local' as const }))];
-    const routes = Object.fromEntries(
-      land.flatMap(({ points, width, cls }, i) => {
-        const line = scalePath(points),
-          first = line[0],
-          last = line[line.length - 1],
-          side = i % 2 === 0 ? 1 : -1;
-        // Extend through-going routes to the map edge. Retain genuine ends close to town.
-        const center = { x: 0.5, y: 0.5 };
-        if (distance(first, center) > 0.15) {
-          const approach = roadApproach(first, towardEdge(first, line[1]), side);
-          if (approach.every(p => !atSea(p))) line.unshift(...approach.reverse());
-        }
-        if (distance(last, center) > 0.15) {
-          const approach = roadApproach(last, towardEdge(last, line[line.length - 2]), side);
-          if (approach.every(p => !atSea(p))) line.push(...approach);
-        }
-        const pointsWithApproaches = distinct(line);
-        const crossing = pointsWithApproaches.findIndex(p => distance(p, center) < 1e-5);
-        const nodes = crossing > 0 && crossing < pointsWithApproaches.length - 1 ? [...chaikin(pointsWithApproaches.slice(0, crossing + 1), 1), ...chaikin(pointsWithApproaches.slice(crossing), 1).slice(1)] : chaikin(pointsWithApproaches, 1);
-        if (nodes.length < 2) return [];
-        const pieces = [{ path: nodes.map(p => ({ x: p.x * extent, y: p.y * extent })), width, cls }];
-        return [[`draw:fmg-${i}`, pieces] as const];
-      }),
-    );
-    if (Object.keys(routes).length) {
-      settings.region.roads = { ...settings.region.roads, exits: { highway: 0, main: 0, local: 0, track: 0 } };
-      settings.roadOverrides = { ...settings.roadOverrides, routes };
-    }
   }
 }

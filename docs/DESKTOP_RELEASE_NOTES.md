@@ -21,7 +21,7 @@
 - Azgaar ports build next to the shore regardless of the distance measured on the world map. Myconids are excluded from automatic culture selection for Azgaar burgs.
 - Azgaar river villages build close to their riverbank, even when FMG puts the burg marker some distance from its river.
 - Imported Azgaar rivers and land routes follow smooth curves through the exported points, including at the edges of the preview.
-- Walled Azgaar towns get an approach road when the imported network provides no way out of town.
+- Azgaar towns connect to the routes that serve their burg in FMG, including routes that land outside the town after rescaling. Walled towns use an imported route as their way out when available.
 
 ## Alpha 0.3.16
 
