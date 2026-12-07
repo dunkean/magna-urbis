@@ -4,14 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Magna Urbis · City preview</title>
-    <script type="module" crossorigin src="./assets/embed-BEI0lOxh.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/view-GGS33WJX.js">
-    <link rel="modulepreload" crossorigin href="./assets/fmgNetworkRecipe-CnqWAShk.js">
-    <link rel="modulepreload" crossorigin href="./assets/__vite-browser-external-D_FC37jU.js">
+    <script type="module" crossorigin src="./assets/embed-BeekNwM-.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/__vite-browser-external-DML5jldd.js">
+    <link rel="modulepreload" crossorigin href="./assets/browser-zMjs4EuQ.js">
+    <link rel="modulepreload" crossorigin href="./assets/view-CiVGyhHK.js">
+    <link rel="modulepreload" crossorigin href="./assets/options-CGQlgew5.js">
+    <link rel="modulepreload" crossorigin href="./assets/mapLabels-BPDbFvhe.js">
+    <link rel="modulepreload" crossorigin href="./assets/azgaar-DEgV29Yk.js">
     <link rel="modulepreload" crossorigin href="./assets/urbanResultCache-BU-vxeXH.js">
-    <link rel="modulepreload" crossorigin href="./assets/cityEmbedCache-B70P4mEt.js">
+    <link rel="modulepreload" crossorigin href="./assets/cityEmbedCache-BFzCpacq.js">
     <link rel="modulepreload" crossorigin href="./city-embed-host.js">
-    <link rel="stylesheet" crossorigin href="./assets/embed-BDEsD-74.css">
+    <link rel="modulepreload" crossorigin href="./assets/fmgMapFrame-aAr5t0gb.js">
+    <link rel="stylesheet" crossorigin href="./assets/fmgMapFrame-C1PXxXFo.css">
+    <link rel="stylesheet" crossorigin href="./assets/embed-BQljiO-g.css">
   </head>
   <body>
     <div id="map" tabindex="0" aria-label="City map: drag to pan, scroll to zoom"></div>
@@ -31,16 +36,18 @@
     </div>
     <div id="detail-actions" class="rail" role="group" aria-label="Map views">
       <button id="plan" type="button" class="icon" data-icon="plan" aria-label="City plan" aria-pressed="false" disabled></button>
-      <button id="detailed" type="button" class="icon stars" aria-label="Satellite · Fast" aria-pressed="false" disabled>★</button>
-      <button id="painted" type="button" class="icon stars" aria-label="Painted satellite" aria-pressed="false" disabled>★★</button>
+      <button id="painted" type="button" class="icon" data-icon="paint" aria-label="Painted map" aria-pressed="false" disabled></button>
+      <button id="options" type="button" class="icon glyph" aria-label="Options" aria-expanded="false" aria-controls="options-panel">⚙</button>
       <button id="expand-preview" type="button" class="icon" data-icon="expand" aria-label="Enlarge" aria-expanded="false" hidden></button>
+    </div>
+    <div id="options-panel" role="group" aria-label="Options" hidden>
+      <label><span data-embed-text>Culture</span><select id="culture" disabled></select></label>
     </div>
     <div id="map-navigation" class="rail" role="group" aria-label="Navigation">
       <button id="zoom-in" type="button" class="icon navigation-icon" data-icon="plus" disabled aria-label="Zoom in"></button>
       <button id="zoom-out" type="button" class="icon navigation-icon" data-icon="minus" disabled aria-label="Zoom out"></button>
       <button id="fit-view" type="button" class="icon navigation-icon" data-icon="compass" disabled aria-label="Recenter city"></button>
     </div>
-    <button id="houses" type="button" class="icon" data-icon="houses" aria-label="Architectural houses" disabled></button>
     <a id="open" target="_blank" rel="noopener" aria-label="Open in Magna Urbis ↗">magna-urbis</a>
   </body>
 </html>
