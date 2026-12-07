@@ -52,8 +52,9 @@ namesRenamedAfterActions();
 scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, options } }: MessageEvent<CityPreviewRequest>) => {
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);
   try {
-    let settings = cityEmbedSettings(hints, local, mode, options);
-    const detailed = mode === 'detailed';
+    const detailed = mode === 'detailed' || !!studio;
+    const blocksOnly = cityEmbedStartsWithBlocks(hints.population);
+    let settings = cityEmbedSettings(hints, local, detailed ? 'detailed' : 'compact', options);
     // Timings the frame shows in its dataset: each stage, and the engine's own progress stages between them.
     const timing: Record<string, number> = {};
     let current = { stage: '', at: performance.now() };
@@ -94,15 +95,10 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
       send({ type: 'studio-city', world: packed.world, settings }, [...cover.transfer, ...packed.transfer]);
     };
     if (studio && layoutKey) {
-      if (detailed) {
-        const cached = await readCityWorld(layoutKey);
-        if (cached) {
-          settings = cached.settings;
-          return await sendStudio(unpackWorldPartitions(unpackWorldLanduse(cached.world)));
-        }
-      } else {
-        const cached = await readCityLayout(layoutKey);
-        if (cached) return await sendStudio(unpackWorldPartitions(unpackWorldLanduse(cached)));
+      const cached = await readCityWorld(layoutKey);
+      if (cached) {
+        settings = cached.settings;
+        return await sendStudio(unpackWorldPartitions(unpackWorldLanduse(cached.world)));
       }
     }
     if (detailed && !base && layoutKey) {
@@ -117,9 +113,9 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
         return timed('region', () => planRegion(terrain, effective, progress, true));
       }));
     // Replay the iframe's blocks-then-buildings order so the studio receives the same town.
-    if (studio && detailed && !retained && cityEmbedStartsWithBlocks(hints.population)) region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, through: 'layout' } }, progress, undefined, 'layout', false, false));
+    if (studio && !retained && blocksOnly) region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, through: 'layout' } }, progress, undefined, 'layout', false, false));
     // A detailed view below 20,000 inhabitants resumes a layout that already holds its buildings.
-    const world = detailed && retained && !cityEmbedStartsWithBlocks(hints.population) && !studio ? retained : await timed('towns', () => stage(effective => generateTowns(region, effective, progress, undefined, effective.urban?.through, false, false)));
+    const world = detailed && retained && !blocksOnly ? retained : await timed('towns', () => stage(effective => generateTowns(region, effective, progress, undefined, effective.urban?.through, false, false)));
     lap('');
     if (studio) return await sendStudio(world);
     const cities = nativeCitiesOf(world),
@@ -137,7 +133,7 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
       lap('');
       const cover = packWorldLanduse(finished);
       const packed = packWorldPartitions(cover.world);
-      send({ ...common, mode, world: packed.world, bounds, settings, timing }, [...cover.transfer, ...packed.transfer]);
+      send({ ...common, mode: 'detailed', world: packed.world, bounds, settings, timing }, [...cover.transfer, ...packed.transfer]);
       return;
     }
     const recipe = settings.appearance!.composition!;

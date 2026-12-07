@@ -20,7 +20,7 @@ import type { ResourcePayload, ResourceSoilPayload } from '../../../rust/bridge/
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
 import { captureRequest, capturingRequests } from './requestCapture';
-import { anchoredFmgBurg, fmgBurgNeedsRelocation, planFmgBurgAccess } from './externalCity/fmgBurgSite';
+import { anchoredFmgBurg, clipFmgRoadOverrides, fmgBurgNeedsRelocation, planFmgBurgAccess } from './externalCity/fmgBurgSite';
 
 export interface RustRegionSnapshot {
   placement: SettlementOutput;
@@ -129,7 +129,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     { placement, roads: requested, resolution } = effectiveRegion(settings);
   validateRegionSettings({ placement, roads: requested, resolution }, world.mapSize);
   // The recipe already counts drawn/deleted boundary entries. Route the automatic share once.
-  const edits = settings.roadOverrides;
+  const edits = clipFmgRoadOverrides(world.terrain, settings.roadOverrides);
   let roads = requested;
   if (requested && edits?.exits) {
     const exits = { ...requested.exits };

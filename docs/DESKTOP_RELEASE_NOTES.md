@@ -22,6 +22,7 @@
 - Azgaar river villages build close to their riverbank, even when FMG puts the burg marker some distance from its river.
 - Imported Azgaar rivers and land routes follow smooth curves through the exported points, including at the edges of the preview.
 - Azgaar towns connect to the routes that serve their burg in FMG, including routes that land outside the town after rescaling. Walled towns use an imported route as their way out when available.
+- Imported Azgaar roads stay on land at the generated coast. The studio builds individual houses for large burgs opened from the iframe's colored plan.
 
 ## Alpha 0.3.16
 

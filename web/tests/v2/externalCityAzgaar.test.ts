@@ -13,7 +13,7 @@ import { rasterizeCoastTrace } from '../../src/v2/coastTrace';
 import { cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
-import { anchoredFmgBurg, planFmgBurgAccess } from '../../src/v2/externalCity/fmgBurgSite';
+import { anchoredFmgBurg, clipFmgRoadOverrides, planFmgBurgAccess } from '../../src/v2/externalCity/fmgBurgSite';
 import type { World } from '../../src/gen/types';
 import type { RoadOutput, RoadSite } from '../../../rust/bridge/settlements';
 import { sampleFmgCurve } from '../../src/v2/externalCity/fmgPath';
@@ -139,6 +139,15 @@ describe('parseAzgaarBurg', () => {
     const access = await planFmgBurgAccess(world, town, { 'draw:fmg-route-19:burg': [piece] }, 10, false, false, run);
     expect(access.reachesFrame).toBe(true);
     expect(access.pieces[0].path).toEqual([town.center, { x: 500, y: 170 }]);
+  });
+  it('keeps only the dry parts of an imported road crossing open water and an island', () => {
+    const ring = (left: number, right: number) => [{ x: left, y: 0 }, { x: right, y: 0 }, { x: right, y: 100 }, { x: left, y: 100 }];
+    const piece = { path: [{ x: 0, y: 50 }, { x: 100, y: 50 }], width: 6, cls: 'main' as const };
+    const routes = { 'draw:fmg-route-2:burg': [piece], 'draw:user-road': [piece] };
+    const clipped = clipFmgRoadOverrides({ coastline: [ring(25, 75)], islands: [ring(45, 55)] }, { routes })!.routes!;
+    expect(clipped['draw:fmg-route-2:burg'].map(part => part.path.map(point => Math.round(point.x * 1000) / 1000))).toEqual([[0, 25], [45, 55], [75, 100]]);
+    expect(clipped['draw:user-road']).toBe(routes['draw:user-road']);
+    expect(routes['draw:fmg-route-2:burg'][0]).toBe(piece);
   });
   it('retains the local approach when the serving route falls outside the measured map window', () => {
     const graph = {

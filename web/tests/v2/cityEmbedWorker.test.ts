@@ -40,6 +40,14 @@ describe('city iframe worker', () => {
     expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBe(0.49);
     expect((posted.at(-1) as { settings?: (typeof surroundingSettings)[number] }).settings?.region?.farmlandShare).toBe(0.49);
     calls.length = 0;
+    await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'compact', layoutKey: 'cached', studio: {} });
+    expect(calls).toEqual(['layout-cache', 'towns:buildings:false', 'surroundings']);
+    expect(posted.at(-1)).toMatchObject({ type: 'studio-city', settings: { urban: { through: 'buildings' } } });
+    calls.length = 0;
+    await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'compact' });
+    expect(calls).toEqual(['terrain', 'region', 'towns:layout:false']);
+    expect(posted.at(-2)).toMatchObject({ type: 'city-preview', mode: 'compact' });
+    calls.length = 0;
     await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'detailed', layoutKey: 'missing', studio: {} });
     expect(calls).toEqual(['terrain', 'region', 'towns:layout:false', 'towns:buildings:false', 'surroundings']);
     calls.length = 0;

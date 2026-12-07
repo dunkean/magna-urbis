@@ -1,8 +1,9 @@
 import type { RoadOutput, RoadSite, SettlementConfig, SettlementOutput, SettlementSpec } from '../../../../rust/bridge/settlements';
-import type { Polyline, Vec2, World } from '../../gen/types';
+import type { Polyline, TerrainLayer, Vec2, World } from '../../gen/types';
+import { pointInRing, segSegT } from '../../gen/geo/poly';
 import type { V2Settings } from '../contracts';
 import { nearestOnPolyline } from '../networkEdits';
-import type { RoadPiece } from '../roadOverrides';
+import type { RoadOverrides, RoadPiece } from '../roadOverrides';
 
 /** Match only the original FMG pin. Later manual moves in the studio stay fixed. */
 export function anchoredFmgBurg(settings: V2Settings, placement: SettlementConfig): SettlementSpec | undefined {
@@ -13,6 +14,50 @@ export function anchoredFmgBurg(settings: V2Settings, placement: SettlementConfi
 export function fmgBurgNeedsRelocation(output: SettlementOutput, burg: SettlementSpec): boolean {
   const placed = output.settlements.find(s => s.key === burg.key);
   return !placed || output.warnings.some(warning => warning === `${burg.key}: no ${burg.siteType} — unsuitable shore` || warning === `${burg.key}: pinned site kept — terrain constraints`);
+}
+
+/** Fit imported land roads to the generated coastline before the roads can supply a town or an exit. */
+export function clipFmgRoadOverrides(terrain: Pick<TerrainLayer, 'coastline' | 'islands'>, edits?: RoadOverrides): RoadOverrides | undefined {
+  const { coastline, islands = [] } = terrain;
+  if (!edits?.routes || !coastline.length) return edits;
+  const shores = [...coastline, ...islands];
+  const atSea = (point: Vec2) => coastline.some(ring => pointInRing(ring, point)) && !islands.some(ring => pointInRing(ring, point));
+  const landPieces = (road: RoadPiece): RoadPiece[] => {
+    const { path } = road;
+    const parts: Polyline[] = [];
+    let part: Polyline = [];
+    const finish = () => {
+      if (part.length > 1) parts.push(part);
+      part = [];
+    };
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      const pointAt = (t: number) => t === 0 ? a : t === 1 ? b : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      const cuts = [0, 1];
+      for (const ring of shores) {
+        for (let j = 0; j < ring.length; j++) {
+          const hit = segSegT(a, b, ring[j], ring[(j + 1) % ring.length]);
+          if (hit && hit.t > 1e-9 && hit.t < 1 - 1e-9) cuts.push(hit.t);
+        }
+      }
+      cuts.sort((x, y) => x - y);
+      for (let j = 1; j < cuts.length; j++) {
+        const from = cuts[j - 1], to = cuts[j];
+        if (to - from <= 1e-9) continue;
+        if (atSea(pointAt((from + to) / 2))) {
+          finish();
+          continue;
+        }
+        if (!part.length) part.push(pointAt(from));
+        part.push(pointAt(to));
+      }
+    }
+    finish();
+    if (parts.length === 1 && parts[0].length === path.length && parts[0].every((point, i) => point === path[i])) return [road];
+    return parts.map(part => ({ ...road, path: part, controls: undefined }));
+  };
+  const routes = Object.fromEntries(Object.entries(edits.routes).map(([source, pieces]) => [source, source.startsWith('draw:fmg-') ? pieces.flatMap(landPieces) : pieces]));
+  return { ...edits, routes };
 }
 
 function roadComponents(paths: Polyline[]): number[][] {
