@@ -7,7 +7,8 @@ import type { PageActions, PageState } from './contract';
 import { setHTML, insertHTML, setText, getLanguage, registerMessages } from '../i18n';
 import type { World } from '../../gen/types';
 import { readHeightmap } from '../../ui/terrainHeightmap';
-import { acceptHeightmap } from '../heightmapModel';
+import { acceptHeightmap, heightmapPixels } from '../heightmapModel';
+import { mountHeightmapImportOptions } from '../heightmapLibrary';
 import { validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
@@ -216,18 +217,38 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
     }
   };
 
+  const heightInfo = $('#import-height-info');
+  const heightSettings = document.createElement('div');
+  heightInfo.after(heightSettings);
+  const heightOptions = mountHeightmapImportOptions(heightSettings, {
+    getSettings: () => state.settings,
+    disabled: () => state.busy,
+    onChange: () => {
+      actions.touchRecipe();
+      actions.syncControls();
+    },
+  });
+  const syncHeightmap = () => {
+    const pixels = heightmapPixels(state.settings);
+    const name = state.settings.terrain?.heightmap?.name ?? state.settings.options.importedHeight?.name;
+    setText(heightInfo, pixels ? `${name ?? 'Heightmap'} · ${pixels} × ${pixels} px` : 'No heightmap imported.');
+    heightOptions.sync();
+  };
+  new MutationObserver(syncHeightmap).observe($('#import-dialog'), { attributes: true, attributeFilter: ['open'] });
+
   $<HTMLInputElement>('#heightmap-file').onchange = async e => {
     const input = e.target as HTMLInputElement,
       file = input.files?.[0];
-    if (!file) return;
+    if (!file || state.busy) return;
+    const settings = state.settings;
     try {
       const imported = await readHeightmap(file);
-      const { resolution } = imported.terrain;
-      acceptHeightmap(state.settings, imported, file.name);
+      if (settings !== state.settings || state.busy) return;
+      acceptHeightmap(settings, imported, file.name);
       state.terrainControls.sketchHost.dispatchEvent(new CustomEvent('relief-source-changed', { bubbles: true, detail: 'import' }));
-      setText($('#import-height-info'), `${file.name} · ${resolution} × ${resolution} px`);
       actions.touchRecipe();
       actions.syncControls();
+      syncHeightmap();
       actions.toast('Heightmap ready. Set the elevations, then create the topography.');
     } catch (e) {
       actions.toast(String(e), true);
@@ -240,11 +261,12 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
     delete state.settings.options.importedHeight;
     if (state.settings.terrain) {
       delete state.settings.terrain.sketch;
+      delete state.settings.terrain.heightmap;
       delete state.settings.terrain.zones;
       delete state.settings.terrain.modification;
     }
-    state.terrainControls.sync();
-    setText($('#import-height-info'), 'No heightmap imported.');
     actions.touchRecipe();
+    actions.syncControls();
+    syncHeightmap();
   };
 }

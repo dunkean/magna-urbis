@@ -61,7 +61,7 @@ export function materialTerrainSource(t: TerrainData, terrain?: World['terrain']
     height = { ...frame, n: t.field?.n ?? t.resolution, data: t.field?.data ?? t.height };
   const coast = t.globalMinHeight < 0 ? seaDistanceSurface(t) : undefined;
   const lake = t.water
-    ? { data: t.water.lakeField.values, n: t.water.hydro.n }
+    ? { data: t.water.lakeField.values, n: t.water.lakeField.n }
     : t.hydrology
       ? { data: t.hydrology.waterField, n: t.hydrology.resolution }
       : terrain?.water.includes(2)

@@ -2,6 +2,25 @@ import type { TerrainLayer } from '../gen/types';
 
 /** Bump when terrain semantics change: saved worlds remain importable, cached computations expire. */
 export const V2_ENGINE_VERSION = 'mu-v2-physical-terrain-2026-12-01.2';
+const RETAINED_RASTER_BYTES = 48 * 1024 ** 2;
+
+/** Skip extra in-memory copies of large terrain products. Views of a common buffer count once. */
+export function cacheableTerrain(terrain: TerrainLayer): boolean {
+  const visited = new WeakSet<object>();
+  let bytes = 0;
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== 'object' || visited.has(value) || bytes > RETAINED_RASTER_BYTES) return;
+    visited.add(value);
+    if (ArrayBuffer.isView(value)) visit(value.buffer);
+    else if (value instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer)) bytes += value.byteLength;
+    else if (Array.isArray(value)) {
+      bytes += value.length * 8;
+      for (const item of value) visit(item);
+    } else for (const item of Object.values(value)) visit(item);
+  };
+  visit(terrain);
+  return bytes <= RETAINED_RASTER_BYTES;
+}
 export interface TerrainStore {
   get(key: string): Promise<TerrainLayer | undefined>;
   put(key: string, value: TerrainLayer): Promise<void>;
@@ -98,6 +117,10 @@ export class TerrainCache {
   constructor(private store: TerrainStore = new IndexedTerrainStore()) {}
   private retain(key: string, terrain: TerrainLayer): void {
     this.memory.delete(key);
+    if (!cacheableTerrain(terrain)) {
+      this.memory.clear();
+      return;
+    }
     this.memory.set(key, structuredClone(terrain));
     if (this.memory.size > 2) this.memory.delete(this.memory.keys().next().value!);
   }

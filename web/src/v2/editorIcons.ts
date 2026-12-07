@@ -9,8 +9,8 @@ export function editorButtonIcon(button: HTMLButtonElement, icon: IconId, badge?
   if (badge) button.dataset.editorBadge = badge;
 }
 
-export function networkToolIcon(button: HTMLButtonElement, tool: 'roads' | 'draw' | 'rivers'): void {
-  editorButtonIcon(button, tool === 'rivers' ? 'family-water' : 'display-roads', tool === 'draw' ? '+' : tool === 'rivers' ? '×' : undefined);
+export function networkToolIcon(button: HTMLButtonElement, tool: 'roads' | 'draw' | 'rivers' | 'riverDraw'): void {
+  editorButtonIcon(button, tool === 'rivers' || tool === 'riverDraw' ? 'family-water' : 'display-roads', tool === 'draw' || tool === 'riverDraw' ? '+' : tool === 'rivers' ? '×' : undefined);
 }
 
 /** Small line icons for inline row actions (visibility, reset, rename); they follow the text colour. */

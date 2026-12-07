@@ -34,7 +34,7 @@ import { builtCore } from './builtCore';
 import type { Claim } from '../../../rust/bridge/urban';
 import { mainPopulation, applyNameOverrides } from '../gen/pipeline';
 import type { World, TerrainLayer, LandUseLayer } from '../gen/types';
-import { TerrainCache, terrainCache, V2_ENGINE_VERSION } from './cache';
+import { cacheableTerrain, TerrainCache, terrainCache, V2_ENGINE_VERSION } from './cache';
 import type { V2Settings, ProgressCallback, V2TownStage } from './contracts';
 import { validateSettings } from './project';
 import { adaptedExtent } from './settings';
@@ -345,9 +345,11 @@ export async function generateTerrain(settings: V2Settings, onProgress?: Progres
   }
   if (!includeCover) {
     if (previewKey) {
-      stagePreviews.delete(previewKey);
-      stagePreviews.set(previewKey, structuredClone(terrain));
-      if (stagePreviews.size > 4) stagePreviews.delete(stagePreviews.keys().next().value!);
+      if (cacheableTerrain(terrain)) {
+        stagePreviews.delete(previewKey);
+        stagePreviews.set(previewKey, structuredClone(terrain));
+        if (stagePreviews.size > 2) stagePreviews.delete(stagePreviews.keys().next().value!);
+      } else stagePreviews.clear();
     }
     return {
       seed: options.seed,

@@ -231,7 +231,10 @@ export class GroundProducts implements Ground {
     const source = needsOccupation ? (held?.source ?? terrainSource) : terrainSource;
     const patch = occupation && !matching;
     noteDisplayRenderer('ground', 'GPU ground bake + WebGL2 light');
-    if (!stamps) this.clearStamps();
+    if (!stamps) {
+      this.clearStamps();
+      tiles.releaseStampWorker();
+    }
     if (!patch) {
       tiles.configure(source, material, light);
       if (stamps) this.planStamps(tiles, source, world, settings, r, matching ? held.occupation : undefined);

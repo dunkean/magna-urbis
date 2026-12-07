@@ -1,5 +1,11 @@
 ## Alpha 0.3.17
 
+- Heightmap imports keep up to 4096 pixels per side. Map width and metres per pixel update together, starting at 30 m/px for files without a scale.
+- The relief source lists the imported heightmap. Turn off automatic rivers to keep its original elevations and draw rivers in the map editor.
+- The road and river controls can open the editable map directly from a terrain preview.
+- Style changes use less memory on large maps by releasing the inactive brush worker and retaining a single transition image.
+- Automatically placed villages spread into the interior of large regions when the terrain offers enough suitable sites.
+
 - The public gallery displays its capture date in English and removes internal review links.
 - The web studio downloads smaller WebAssembly files on first use.
 - The web studio supports an optional Rayon thread count in its URL, up to 24.

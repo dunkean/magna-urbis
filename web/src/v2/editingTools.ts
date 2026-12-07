@@ -8,6 +8,8 @@ registerMessages({
   Buildings: { en: 'Buildings', fr: 'Bâtiments' },
   'Network editing': { en: 'Road editing', fr: 'Édition des routes' },
   Rivers: { en: 'Rivers', fr: 'Rivières' },
+  'Return to the 2D view to edit roads or rivers.': { en: 'Return to the 2D view to edit roads or rivers.', fr: 'Revenez à la vue 2D pour modifier les routes ou les rivières.' },
+  'Open the editable map and leave the terrain preview.': { en: 'Open the editable map and leave the terrain preview.', fr: 'Ouvrir la carte modifiable et quitter l’aperçu du relief.' },
   'Finish editing': { en: 'Finish editing', fr: 'Terminer l’édition' },
   Cancel: { en: 'Cancel', fr: 'Annuler' },
   'Preferences & documentation': { en: 'Preferences & documentation', fr: 'Préférences et documentation' },
@@ -25,7 +27,7 @@ export function stickySelection(token: string, selecting: boolean): boolean {
 
 /** One place for activation, one contextual dock. Existing tools keep ownership of their edits. `canSelect`: "Select on
  * map" is offered (it picks in a tilted view too, where the editors are not). */
-export function mountEditingTools(api: { canEdit(): boolean; canSelect(): boolean; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void } {
+export function mountEditingTools(api: { canEdit(): boolean; canSelect(): boolean; canEditNetwork(): boolean; networkHint(): string; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void } {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const dock = $('#editor-dock'),
     inspect = $<HTMLInputElement>('#inspect-mode'),
@@ -48,7 +50,11 @@ export function mountEditingTools(api: { canEdit(): boolean; canSelect(): boolea
   function sync(): void {
     const available = api.canEdit(),
       selectable = api.canSelect();
-    for (const selector of ['#labels-open', '#rivers-open', '#move-towns', '#add-settlement', '[data-network-quick]']) document.querySelectorAll<HTMLButtonElement | HTMLInputElement>(selector).forEach(control => (control.disabled = !available));
+    for (const selector of ['#labels-open', '#move-towns', '#add-settlement']) document.querySelectorAll<HTMLButtonElement | HTMLInputElement>(selector).forEach(control => (control.disabled = !available));
+    document.querySelectorAll<HTMLButtonElement>('#rivers-open, [data-network-quick]').forEach(control => {
+      control.disabled = !api.canEditNetwork();
+      control.title = translate(api.networkHint());
+    });
     inspect.disabled = selectTool.disabled = !selectable;
     selectTool.setAttribute('aria-pressed', String(inspect.checked));
     $<HTMLSelectElement>('#inspect-target').disabled = !selectable || !inspect.checked;

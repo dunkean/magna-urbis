@@ -41,8 +41,8 @@ export interface SourceDefinition extends TerrainCapability {
 export function terrainCapability(input: { source?: string; baseModel?: string; sketch?: TerrainSettings['sketch']; backend?: string; sourceNativeResolution?: number }): TerrainCapability {
   if (input.backend === 'typescript') return { kind: 'classic', minWidth: 600, maxWidth: 40000, minSpacing: 1 };
   if (input.sketch?.processing || input.sourceNativeResolution) {
-    const nativeN = input.sketch?.processing === 'surface' ? input.sketch.resolution : input.sourceNativeResolution;
-    return { kind: 'imported', minWidth: 500, maxWidth: nativeN ? Math.min(100000, nativeN * 1000) : 100000, minSpacing: 1 };
+    const nativeN = input.sketch?.processing ? input.sketch.resolution : input.sourceNativeResolution;
+    return { kind: 'imported', minWidth: Math.max(500, nativeN ?? 0), maxWidth: nativeN ? Math.min(200000, nativeN * 1000) : 200000, minSpacing: 1 };
   }
   const neural = ['neural', 'neural-python', 'neural-wasm'].includes(input.source ?? 'procedural');
   if (!neural) return { kind: 'procedural', minWidth: 500, maxWidth: 100000, minSpacing: 1 };

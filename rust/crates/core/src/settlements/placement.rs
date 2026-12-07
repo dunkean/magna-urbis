@@ -249,10 +249,12 @@ fn score(f: &Fields, i: usize, s: &SettlementSpec, prep: &SitePrep, cfg: &Config
     } else {
         0.0
     } * cfg.flood_weight;
-    // Access: a town wants the regional entries within reach (slope-weighted cost-distance).
+    // Access matters on a local map. On large regions, distance to the artificial frame is
+    // a weak proxy for trade access and must not concentrate settlements around the perimeter.
     let reach = land.access[i] as f64;
+    let frame_weight = (20_000.0 / f.r.width).min(1.0);
     let access = if pop >= 150 {
-        -(if pop >= 1000 { 1.2 } else { 0.5 }) * if reach.is_finite() { smooth(reach, 2000.0, 20000.0) } else { 1.0 }
+        -(if pop >= 1000 { 1.2 } else { 0.5 }) * frame_weight * if reach.is_finite() { smooth(reach, 2000.0, 20000.0) } else { 1.0 }
     } else {
         0.0
     };
@@ -843,6 +845,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
     let spacing_scale = cave_spacing * if cfg.mode == "auto" { cfg.spread.max(0.05) } else { 1.0 };
     let mut statics: BTreeMap<String, Vec<Option<f32>>> = BTreeMap::new();
     let mut penalty: Vec<Vec<f32>> = (0..BAND_REPS.len()).map(|_| vec![0.0f32; n * n]).collect();
+    let requested_places = requests.len() as f64;
     let mut dropped_underground = 0usize;
     for (index, mut s) in requests.into_iter().enumerate() {
         if s.key.is_empty() {
@@ -909,7 +912,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                 let need = site_need(&spec);
                 let temperature = 0.22 + 0.9 * rural_flexibility(pop);
                 let dynamic = &penalty[band];
-                let mut weights: Vec<Option<f64>> = crate::urban::par::map(&candidates, |k, &i| {
+                let mut weights: Vec<Option<(f64, f64)>> = crate::urban::par::map(&candidates, |k, &i| {
                     let base = layer[k]?;
                     let repelled = dynamic[i];
                     if !repelled.is_finite() || !land.admits(f, i, &spec, index) {
@@ -927,15 +930,25 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                         return None;
                     }
                     let roomy = if need > 0.0 { 0.5 * smooth(room / need, 1.0, 2.0) } else { 0.0 };
-                    Some((base as f64 + repelled as f64) / temperature + roomy)
+                    Some((base as f64 + repelled as f64, roomy))
                 });
+                // Where the usable candidate area greatly exceeds the spacing needs, sample
+                // more broadly among suitable sites. Keep the land, room and spacing checks.
+                let openness = if f.cave.is_none() && !require_site && f.r.width > 20_000.0 {
+                    let area = weights.iter().filter(|w| w.is_some()).count() as f64 * (f.cell * stride as f64).powi(2);
+                    let spacing_area = requested_places * (pair_spacing(pop, pop) * spacing_scale).powi(2);
+                    smooth(area / spacing_area.max(1.0), 2.0, 10.0) * smooth(f.r.width, 20_000.0, 60_000.0)
+                } else {
+                    0.0
+                };
+                let temperature = temperature * (1.0 + 2.0 * openness);
                 // Gumbel-max: one seeded draw over the whole layer, in candidate order. A drawn
                 // cell closer to a placed footprint than this place's own gap is struck and redrawn.
                 let picked = loop {
                     let mut best: Option<(usize, f64)> = None;
                     for (k, w) in weights.iter().enumerate() {
-                        let Some(w) = *w else { continue };
-                        let value = w - (-draw.float().max(1e-12).ln()).ln();
+                        let Some((base, roomy)) = *w else { continue };
+                        let value = base / temperature + roomy - (-draw.float().max(1e-12).ln()).ln();
                         if best.is_none_or(|b| value > b.1) {
                             best = Some((k, value));
                         }
@@ -1724,5 +1737,22 @@ mod tests {
         let centres = |seed: &str| place(seed, &f, &cfg).settlements.iter().map(|s| (s.spec.key.clone(), s.center.x, s.center.y)).collect::<Vec<_>>();
         assert_eq!(centres("same"), centres("same"));
         assert_ne!(centres("same"), centres("other"));
+    }
+
+    #[test]
+    fn sparse_large_region_places_villages_inland() {
+        let width = 100_000.0;
+        let f = flat(128, width, 30.0);
+        let list = (0..20).map(|k| SettlementSpec { key: format!("village-{k}"), population: 1200, ..Default::default() }).collect();
+        let cfg = Config { mode: "list".into(), list, ..Default::default() };
+        for seed in ["open-region", "wide-plain"] {
+            let out = place(seed, &f, &cfg);
+            assert_eq!(out.settlements.len(), 20, "{:?}", out.warnings);
+            let inland = out.settlements.iter().filter(|s| {
+                let p = s.center;
+                p.x.min(p.y).min(width - p.x).min(width - p.y) >= 15_000.0
+            }).count();
+            assert!(inland >= 6, "{seed}: {inland} of 20 villages inland");
+        }
     }
 }

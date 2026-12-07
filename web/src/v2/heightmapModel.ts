@@ -3,6 +3,7 @@ import { heightFromImage, type ImportedHeight } from '../gen/terrain/import';
 import type { TerrainSketch } from '../../../rust/bridge/terrainSketch';
 import type { V2Settings } from './contracts';
 import { FMG_RIVERS_ONLY } from './externalCity/fmgNetworkRecipe';
+import { DEFAULT_SAMPLE_SPACING, terrainCapability } from '../../../rust/bridge/terrainDefinition';
 
 /** Provenance for the current import; recipes already retain the fitted metre raster. */
 const imports = new WeakMap<TerrainSketch, HeightmapFile & { name: string }>();
@@ -41,7 +42,11 @@ export function acceptHeightmap(settings: V2Settings, imported: HeightmapFile, n
   delete settings.options.heightScale;
   delete settings.options.importSea;
   delete settings.decor;
-  if (imported.width !== undefined) settings.extent = imported.width;
+  if (imported.terrain.processing) {
+    const pixels = imported.terrain.resolution;
+    const { minWidth, maxWidth } = terrainCapability({ sourceNativeResolution: pixels });
+    settings.extent = Math.round(Math.max(minWidth, Math.min(maxWidth, imported.width ?? pixels * DEFAULT_SAMPLE_SPACING)));
+  } else if (imported.width !== undefined) settings.extent = imported.width;
   delete settings.terrain.sampleSpacing;
   rememberHeightmap(imported.terrain, imported, name);
 }
@@ -53,8 +58,11 @@ export function heightmapPixels(settings: V2Settings): number | undefined {
 }
 export function setHeightmapDefinition(settings: V2Settings, metresPerPixel: number): boolean {
   const pixels = heightmapPixels(settings);
-  if (!pixels || !Number.isFinite(metresPerPixel) || metresPerPixel <= 0) return false;
-  settings.extent = metresPerPixel * pixels;
+  if (!pixels || !Number.isFinite(metresPerPixel)) return false;
+  const width = Math.round(metresPerPixel * pixels);
+  const { minWidth, maxWidth } = terrainCapability({ sourceNativeResolution: pixels });
+  if (width < minWidth || width > maxWidth) return false;
+  settings.extent = width;
   // No new recipe field: the native spacing is always extent / pixels.
   return true;
 }

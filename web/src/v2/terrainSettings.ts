@@ -33,7 +33,7 @@ export type V2TerrainSettings = Partial<Omit<TerrainSettings, 'drawing' | 'seed'
   coastTrace?: CoastTrace;
   importedRiver?: ImportedRiver;
   /** Import provenance; elevations themselves remain in the existing sketch raster. */
-  heightmap?: { name: string; width?: number; elevationRange?: [number, number] };
+  heightmap?: { name: string; width?: number; elevationRange?: [number, number]; prepareRivers?: boolean };
 };
 export const TERRAIN_RELIEFS = ['flat', 'hills', 'valley', 'canyon', 'mountains', 'mixed', 'plateau', 'high-mountains', 'volcano', 'caldera'] as const;
 const RESTRICTED_RELIEFS: Record<'neural' | 'compact', readonly string[]> = { neural: ['flat', 'hills', 'valley', 'mountains', 'mixed', 'plateau', 'high-mountains'], compact: ['flat', 'hills', 'valley', 'canyon', 'mountains', 'mixed', 'high-mountains'] };
@@ -140,7 +140,7 @@ export function canUseTracedCoast(settings: V2Settings): boolean {
 /** Defaults merge nested knobs. Runtime selection owns source, endpoints and auto compute. */
 export function effectiveTerrainSettings(settings: V2Settings, width: number): EffectiveTerrainSettings {
   // Trace geometry belongs to V2 recipes; only its encoded coast mode enters the bridge.
-  const { coastTrace, importedRiver: _importedRiver, heightmap: _heightmap, ...t } = settings.terrain ?? {},
+  const { coastTrace, importedRiver: _importedRiver, heightmap, ...t } = settings.terrain ?? {},
     runtime = settings.runtime;
   const source = runtime?.source ?? (settings.generation === 'neural' ? 'neural-wasm' : 'procedural');
   // Hills is the zoned engine's carrier family, shared with zones_probe. The full
@@ -151,6 +151,7 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
   const input = { width, source, baseModel: source === 'neural-python' ? t.baseModel : undefined, sketch: t.sketch, sourceNativeResolution };
   // Imported pixels determine native detail; retained engine grids still obey engine limits.
   const importedSurface = !!(t.sketch?.processing || image);
+  const preserveHeightmap = importedSurface && heightmap?.prepareRivers === false;
   const sampleSpacing = importedSurface ? defaultSourceSpacing(input) : (t.sampleSpacing ?? defaultSourceSpacing(input));
   const zone: ClimateZone = climateZoneOf(t.climate) ?? BIOME_CLIMATE_ZONE[String(settings.options.biome)] ?? 'temperate';
   const masks = { none: 0, N: 1, E: 4, S: 16, W: 64, random: 255 };
@@ -175,6 +176,7 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
     zones: t.zones ? filledSymbolicZones(t.zones) : undefined,
     erosion: t.erosion ?? runtime?.erosion ?? 1,
     ...coast,
+    ...(preserveHeightmap ? { coastMask: 0, refine: false, modification: undefined, sketch: t.sketch && { ...t.sketch, processing: 'surface' as const } } : {}),
     coastProfile: coastProfile(t),
     resolution: t.resolution ?? runtime?.resolution ?? 512,
     climateZone: zone,
@@ -190,6 +192,7 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
       main: importedSurface ? 'auto' : settings.options.river,
       lakes: (settings.options as typeof settings.options & { lakes?: HydrologySettings['lakes'] }).lakes ?? 'auto',
       ...t.hydrology,
+      ...(preserveHeightmap ? { enabled: false } : {}),
     },
     forest: { ...DEFAULT_FOREST_SETTINGS, ...t.forest },
     // Browser and Rust neural servers load one pinned profile; only Python honours checkpoint IDs.
@@ -264,8 +267,9 @@ export function validateTerrainSettings(value: unknown, allowTracedCoast = false
   ];
   if (value.heightmap !== undefined) {
     const info = value.heightmap;
-    if (!record(info) || typeof info.name !== 'string' || info.name.length > 1000 || Object.keys(info).some(key => !['name', 'width', 'elevationRange'].includes(key))) throw new Error('Invalid terrain settings.');
-    numeric(info.width, 'heightmap.width', 500, 100000);
+    if (!record(info) || typeof info.name !== 'string' || info.name.length > 1000 || Object.keys(info).some(key => !['name', 'width', 'elevationRange', 'prepareRivers'].includes(key))) throw new Error('Invalid terrain settings.');
+    numeric(info.width, 'heightmap.width', 500, 200000);
+    if (info.prepareRivers !== undefined && typeof info.prepareRivers !== 'boolean') throw new Error('terrain.heightmap.prepareRivers: expected a boolean.');
     if (info.elevationRange !== undefined) {
       if (!Array.isArray(info.elevationRange) || info.elevationRange.length !== 2 || info.elevationRange.some(h => typeof h !== 'number' || !Number.isFinite(h) || Math.abs(h) > 12000)) throw new Error('Invalid terrain settings.');
     }

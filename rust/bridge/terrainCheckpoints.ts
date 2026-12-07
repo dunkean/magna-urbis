@@ -2,6 +2,7 @@ import { generationStageActive, isCompactProcedural, posteriorSettings, windSett
 import type { TerrainSettings } from './terrain';
 import { coastProfile } from './terrainCoastProfile';
 import { stepSeed } from './generationSeed';
+import { fingerprintNumbers } from '../../web/src/v2/terrainFingerprint';
 
 export const CORE_STAGES = ['initialize', 'regional', 'regionalFinish', 'reconstruct', 'amplitude', 'ridged', 'surface', 'normalize'] as const;
 export const COAST_POSITIONS = ['initialize', 'regionalFinish', 'amplitude', 'ridged', 'surface', 'normalize'] as const;
@@ -48,7 +49,7 @@ export function proceduralSignatures(s: TerrainSettings): Map<GenerationStage, s
       r.biome && climate,
       s.generationCompute,
       s.compute,
-      s.sketch,
+      s.sketch && [s.sketch.resolution, s.sketch.processing, fingerprintNumbers(s.sketch.heights)],
       s.zones,
       s.source?.startsWith('neural') ? [climate, s.fidelity, s.neuralServer, s.neuralTuning, s.neuralFit, s.neuralSlopes, s.coarseModel, s.baseModel, s.decoderModel] : null,
     ],

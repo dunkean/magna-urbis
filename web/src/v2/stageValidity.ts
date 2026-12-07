@@ -89,7 +89,8 @@ export function terrainStageValidityKeys(settings: V2Settings): Map<string, stri
   const terrain = effectiveTerrainSettings(settings, adaptedExtent(settings));
   const keys = new Map<string, string>(),
     backend = stableKey([settings.runtime?.backend, settings.runtime?.compute, settings.runtime?.localServer]);
-  const signatures = proceduralSignatures(terrain);
+  const alternateRelief = !terrain.procedural || !!(settings.options.importedHeight || terrain.sketch || terrain.zones || terrain.modification);
+  const signatures = proceduralSignatures(alternateRelief ? { ...terrain, sketch: undefined, zones: undefined } : terrain);
   for (const [stage, key] of signatures) {
     const row = GENERATION_STAGE_ROWS[stage];
     if (row && !['sampling', 'retain', 'render'].includes(stage)) keys.set(row, `${backend}|${key}`);
@@ -99,7 +100,7 @@ export function terrainStageValidityKeys(settings: V2Settings): Map<string, stri
   keys.set('relief-climate', stableKey([terrain.climate, terrain.climateZone, terrain.climateValues]));
   keys.set('relief-refine', `${backend}|${signatures.get('sampling')}`);
   keys.set('cover-climate', stableKey([backend, signatures.get('hydrology'), terrain.forest, stepSeed(settings.options.seed, 'cover-climate')]));
-  if (!terrain.procedural || settings.options.importedHeight || terrain.sketch || terrain.zones || terrain.modification) {
+  if (alternateRelief) {
     const { forest, hydrology, sketch, zones, modification, coastMask, islandMode, coastProfile, procedural, generalSeed, ...relief } = terrain;
     const image = settings.options.importedHeight;
     const { coastAfter, coastIterations, coastIncision, coastThermal, coastDiffusion, enabled, ...generation } = procedural ?? {};

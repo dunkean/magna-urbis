@@ -25,6 +25,8 @@ import { regionalRoadCorridor } from '../render/forestRoom';
 import { deleteGridRiver, type GridRiverDeletion } from './gridRiverDeletion';
 import { snapRoadCrossings } from '../render/cityBridges';
 import { drawnRiverClearance } from '../ui/vectorWaterRender';
+import { channelArea } from '../ui/riverVectors';
+import type { VectorWater } from '../ui/vectorWater';
 import { roadGeometry, roadPieceGeometry, type RoadGeometry } from './roadControlModel';
 
 export type RegionalRoad = NonNullable<World['roads']>[number];
@@ -992,6 +994,66 @@ function stillWet(terrain: TerrainLayer, cleared: Uint8Array, path: Polyline): b
 export interface RiverDeletionResult {
   world: World;
   plan: RiverDeletionPlan;
+}
+
+export function canDrawRiver(world: World): boolean {
+  const native = (world.terrain as NativeTerrainLayer).v2NativeTerrain;
+  return !!native && !native.hydrology && (!native.water || !!native.water.rivers);
+}
+
+function emptyRiverNetwork(): RiverNetwork {
+  return { rivers: [], oxbows: [], braids: [], distributaries: [], lengthKm: 0, meanderRuns: 0, meanderKm: 0, braidedKm: 0, avulsions: 0, deltas: 0, ms: 0 };
+}
+
+/** An authored channel adds water without changing the source elevations. */
+export function addRiver(world: World, points: Polyline, width: number): World {
+  const source = world.terrain as V2TerrainLayer & NativeTerrainLayer;
+  const native = source.v2NativeTerrain;
+  if (!native || !canDrawRiver(world)) throw new Error('Drawing rivers needs a terrain without automatic rivers or with vector hydrology.');
+  if (!Number.isFinite(width) || width < 1 || width > 200 || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–200 m and draw at least two distinct points.');
+  const { w, h, cell } = source.height;
+  const network = native.water?.rivers ?? emptyRiverNetwork();
+  const path = resample(points, Math.max(2, Math.min(20, cell / 2)));
+  const area = channelArea(width, native.water?.widthScale ?? 1);
+  const id = source.rivers.reduce((max, river) => Math.max(max, river.id ?? 0), 0) + 1;
+  const level = path.map(p => Math.max(0, sampleGrid(source.height, p.x, p.y) + 0.02));
+  for (let i = 1; i < level.length; i++) level[i] = Math.min(level[i], level[i - 1]);
+  const end = path.at(-1)!;
+  const water = source.water.slice();
+  const mouthCell = cellIndex(source.height, end);
+  const mouth = water[mouthCell] === 1 ? 'sea' : water[mouthCell] === 2 ? 'lake' : 'edge';
+  const line: RiverLine = { id, joins: -1, points: path.flatMap(p => [p.x, p.y]), level, area: path.map(() => area), kind: path.map(() => 0) };
+  const river: River = { id, path, width: path.map(() => width), area: line.area, main: width >= 12, cls: width >= 60 ? 'major' : width >= 12 ? 'river' : width >= 3 ? 'stream' : 'brook', mouth };
+  const added = new Uint8Array(water.length);
+  forCellsNearPolyline(path, w, h, cell, Math.max(cell * 0.6, width / 2), i => {
+    if (water[i]) return;
+    water[i] = 3;
+    added[i] = 1;
+  });
+  let vector: VectorWater;
+  if (native.water) vector = native.water;
+  else {
+    const empty = new Uint8Array(water.length);
+    vector = {
+      hydro: { n: w, width: world.mapSize, cellArea: cell * cell, height: source.height.data, filled: source.filled, receiver: source.receiver, accumulation: new Float32Array(water.length), order: new Int32Array(0), basin: new Int32Array(water.length).fill(-1), sea: Uint8Array.from(source.water, kind => Number(kind === 1)), outlets: 0, ms: 0 },
+      lakeField: { n: 1, values: new Float32Array([-4]), distance: new Float32Array([-4]) },
+      lake: empty, lakes: 0, closedLakes: 0, lakeAreaKm2: 0, riverCells: 0,
+      metrics: { order: 1 }, runoff: { r0: 0, e0: 0, aridity: 0 }, hydrologyMs: 0, balanceMs: 0,
+    };
+  }
+  const rivers = { ...network, rivers: [...network.rivers, line], lengthKm: network.lengthKm + polylineLength(path) / 1000 };
+  const { v2CityGround: _ground, v2ForestField: _forest, v2NaturalForest: _cover, ...rest } = source;
+  const terrain = { ...rest, water, rivers: [...source.rivers, river], v2NativeTerrain: { ...native, water: { ...vector, editedNetwork: true, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) } } };
+  const fields = world.site?.fields;
+  let site = world.site;
+  if (site && fields?.riverMask?.length === added.length) {
+    const riverMask = fields.riverMask.slice();
+    for (let i = 0; i < added.length; i++) if (added[i]) riverMask[i] = river.main ? 1 : 2;
+    const distance = chamfer(w, h, cell, i => !!added[i]);
+    const nearest = (previous: Float32Array) => Float32Array.from(previous, (d, i) => Math.min(d, distance[i]));
+    site = { ...site, fields: { ...fields, riverMask, dWater: fields.dWater && nearest(fields.dWater), dMain: river.main && fields.dMain ? nearest(fields.dMain) : fields.dMain } };
+  }
+  return { ...world, terrain, site, stats: { ...world.stats, [WATER_EDIT_REVISION]: Number(world.stats[WATER_EDIT_REVISION] ?? 0) + 1 } };
 }
 /**
  * Delete one river with all of its upstream tributaries (by stream `joins`/`host`, optionally through lakes), its

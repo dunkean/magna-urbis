@@ -80,8 +80,9 @@ function write(): void {
       return;
     }
     const entry = { tag: TAG, settings: recipe.settings, mods: recipe.mods, view: recipe.view, ui: recipe.ui, savedAt: Date.now() };
-    // A heightmap import holds typed arrays: the full entry goes to IndexedDB (structured clone), localStorage keeps a marker.
-    if (recipe.settings.options.importedHeight || recipe.settings.decor) {
+    // Imported rasters can exceed the localStorage quota by hundreds of megabytes.
+    // Store the structured entry directly, without allocating a large JSON string first.
+    if (recipe.settings.options.importedHeight || recipe.settings.terrain?.sketch?.processing || recipe.settings.decor) {
       localStorage.setItem(KEY, JSON.stringify({ tag: TAG, idb: true }));
       void idbPut(entry);
       return;

@@ -34,7 +34,7 @@ describe('heightmap file-size note', () => {
     const events = new Map<string, EventListener>();
     vi.stubGlobal('document', { createElement: () => new FitElement(), addEventListener: (kind: string, listener: EventListener) => events.set(kind, listener) });
     const settings = defaultSettings();
-    const load = () => acceptHeightmap(settings, { width: 20000, terrain: { version: 1, resolution: 8, processing: 'surface', heights: Array(64).fill(100) } }, 'map.png');
+    const load = () => acceptHeightmap(settings, { width: 20000, terrain: { version: 1, resolution: 32, processing: 'surface', heights: Array(32 ** 2).fill(100) } }, 'map.png');
     load();
     const mounted = mountHeightmapFit(new FitElement() as unknown as HTMLElement, { getSettings: () => settings, onChange() {} });
     const note = (mounted.summary as unknown as FitElement).children[1];
@@ -72,7 +72,7 @@ describe('heightmap file-size note', () => {
     load();
     mounted.sync();
     expect(note.hidden).toBe(false);
-    setHeightmapDefinition(settings, 1250);
+    setHeightmapDefinition(settings, 500);
     mounted.sync();
     expect(note.hidden).toBe(true);
   });

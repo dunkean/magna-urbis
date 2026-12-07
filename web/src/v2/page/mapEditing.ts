@@ -19,6 +19,7 @@ import { chooseAction } from '../actionDialog';
 import { validateSettings } from '../project';
 import type { RustTownSnapshot } from '../rustUrban';
 import { atTopView } from './editingToolbar';
+import { restoreTerrainPreviewBase } from './view3d';
 import { translateLand } from '../../render/translateTown';
 import { renameMap } from '../mapNaming';
 import { $ } from './dom';
@@ -199,9 +200,17 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     getSettings: () => state.settings,
     busy: () => state.busy,
     toast: actions.toast,
+    resolvePreview: () => {
+      if (!state.previewBase) return;
+      const editable = state.previewBase.world ? restoreTerrainPreviewBase(state, actions) : actions.generate('terrain');
+      return editable.catch(error => {
+        actions.reportAppearanceError(error);
+        return false;
+      });
+    },
   };
 
-  state.riverEditor = mountNetworkEditor({ ...networkHost, panel: riverEditorHost, tools: ['rivers'] });
+  state.riverEditor = mountNetworkEditor({ ...networkHost, panel: riverEditorHost, tools: ['rivers', 'riverDraw'] });
 
   state.roadEditor = mountNetworkEditor({ ...networkHost, panel: $('#edit-roads'), tools: ['roads', 'draw'], prepareRoadEdit: (before, next) => prepareRoadEdit(state, actions, before, next) });
 

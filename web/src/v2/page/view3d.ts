@@ -60,6 +60,16 @@ function mountTiltButton(state: PageState, actions: PageActions): void {
   };
 }
 
+export async function restoreTerrainPreviewBase(state: PageState, actions: PageActions): Promise<boolean> {
+  if (!state.previewBase?.world || state.busy) return false;
+  state.world = state.previewBase.world;
+  state.pristine = state.previewBase.pristine;
+  state.previewBase = undefined;
+  await state.client.show(state.world, true);
+  actions.updateWorld();
+  return true;
+}
+
 export function mountView3d(state: PageState, actions: PageActions): void {
   insertHTML($('.style-control'), 'beforeend', '<button id="view3d" type="button" aria-pressed="false">3D</button><button id="capture3d" type="button" hidden>PNG</button>');
 
@@ -68,14 +78,7 @@ export function mountView3d(state: PageState, actions: PageActions): void {
   setDynamicText($('#preview-close'), () => 'Close preview');
   mountViewLock(state.client.viewer);
 
-  $('#preview-close').onclick = async () => {
-    if (!state.previewBase?.world || state.busy) return;
-    state.world = state.previewBase.world;
-    state.pristine = state.previewBase.pristine;
-    state.previewBase = undefined;
-    await state.client.show(state.world, true);
-    actions.updateWorld();
-  };
+  $('#preview-close').onclick = () => void restoreTerrainPreviewBase(state, actions).catch(actions.reportAppearanceError);
 
   mountTiltButton(state, actions);
   // The navigation makes the bar the trees' controls join.

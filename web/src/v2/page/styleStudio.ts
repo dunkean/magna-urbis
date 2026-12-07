@@ -217,7 +217,7 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     let style: SavedStyle;
     try {
       style = checkedStyle(candidate);
-      const trial = structuredClone(settings);
+      const trial = { ...settings, appearance: settings.appearance && structuredClone(settings.appearance) };
       applySavedStyle(trial, style, false);
       resolveSettingsAppearance(trial, bindings.getWorld(), 'view2d');
     } catch (error) {

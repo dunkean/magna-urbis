@@ -63,7 +63,9 @@ export function heightmapPng(s: TerrainSketch, width: number): Uint8Array {
 }
 
 export async function readHeightmap(file: File, min = 0, max = 1200): Promise<HeightmapFile> {
-  if (file.size > 32000000) throw new Error('Fichier trop volumineux (32 Mo maximum).');
+  const png = /\.png$/i.test(file.name) || file.type === 'image/png';
+  const maxBytes = png ? 136 * 1024 ** 2 : 32 * 1024 ** 2;
+  if (file.size > maxBytes) throw new Error(`Fichier trop volumineux (${maxBytes / 1024 ** 2} Mio maximum).`);
   if (/\.json$/i.test(file.name) || file.type === 'application/json') {
     const data = JSON.parse(await file.text());
     const legacySketch = data.resolution <= 128 && Object.keys(data).every(k => ['version', 'resolution', 'heights'].includes(k));
@@ -71,7 +73,7 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
     return { terrain, width: validWidth(data.width) };
   }
   const loadImage = async (): Promise<HeightmapFile> => {
-    const image = await readImage(file);
+    const image = await readImage(file, 4096);
     const resolution = Math.min(image.w, image.h);
     const decoded = heightFromImage(image.rgba, image.w, image.h, { mapSize: resolution, gridSize: resolution, minHeight: min, maxHeight: max });
     const terrain = parseTerrainSketch({ version: 1, resolution, heights: Array.from(decoded.data), processing: 'surface' }, false);
@@ -171,10 +173,10 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
       [row, previous] = [previous, row];
     }
   }
-  const n = Math.min(w, h, 1024);
+  const n = Math.min(w, h);
   const heights = Array.from(w === n && h === n ? samples : heightFromElevations(samples, w, h, n, n).data);
   return { terrain: parseTerrainSketch({ version: 1, resolution: n, heights, processing: 'surface' }, false), width, ...(!embeddedElevations ? { elevationRange: [min, max] as [number, number] } : {}) };
 }
 function validWidth(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 500 && value <= 100000 ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 500 && value <= 200000 ? value : undefined;
 }

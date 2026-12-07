@@ -32,7 +32,15 @@ export function mountEditingToolbar(state: PageState): void {
 
   const canSelect = (): boolean => !!state.world && !state.busy && !state.previewBase;
   // A road session is finished (one rebuild of the affected towns) or cancelled from the bar's Finish and Close.
-  state.editingTools = mountEditingTools({ canSelect, canEdit: () => canSelect() && atTopView(state), roadSession: () => state.roadEditor.active() || state.roadEditor.pending(), finishRoads: () => state.roadEditor.validate(), cancelRoads: () => state.roadEditor.cancel() });
+  state.editingTools = mountEditingTools({
+    canSelect,
+    canEdit: () => canSelect() && atTopView(state),
+    canEditNetwork: () => !!state.world && !state.busy && atTopView(state),
+    networkHint: () => !atTopView(state) ? 'Return to the 2D view to edit roads or rivers.' : state.previewBase ? 'Open the editable map and leave the terrain preview.' : '',
+    roadSession: () => state.roadEditor.active() || state.roadEditor.pending(),
+    finishRoads: () => state.roadEditor.validate(),
+    cancelRoads: () => state.roadEditor.cancel(),
+  });
 }
 
 /** The editors work on the top view of the map, not while the camera is tilted or turned (their overlays use the 2D

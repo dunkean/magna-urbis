@@ -714,7 +714,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       nativeEnvironmentMs = result.prepareMs;
     } else if (surfaceInput) {
       progress?.('Preparing the imported heightmap elevations…', { stage: 'terrain-import' });
-      const height = heightmapSurface(parseTerrainSketch(settings.sketch), definition.n);
+      const height = heightmapSurface(parseTerrainSketch(settings.sketch, false), definition.n);
       if (surfaceInput === 'erosion') {
         progress?.('CPU · eroding the imported heightmap…', { stage: 'terrain-generation' });
         engine = TerrainEngine.at_resolution(settings.seed, settings.width, settings.relief, settings.erosion, settings.motifSize, mix, environment, definition.n);
@@ -968,7 +968,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
   // Clearing the layer rebuilds the untouched generation instead of recycling an edited heightmap.
   if (settings.modification && modificationApplied !== key + '|' + coastKey) {
     const n = reliefMeta().source_resolution(),
-      base = surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch), n) : await physicalHeightField();
+      base = surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField();
     modificationBase = { n, height: base.slice() };
     modifiedPhysical = applyTerrainModification(base, n, settings.modification);
     sampler?.dispose();
@@ -1193,7 +1193,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       const n = reliefMeta().source_resolution();
       // Preserve imported/painted metre samples. Re-evaluating height_at applies the
       // renderer's reconstruction filter and would smooth the saved global source again.
-      const height = settings.underdark ? await physicalHeightField() : (modifiedPhysical?.slice() ?? (surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch), n) : await physicalHeightField()));
+      const height = settings.underdark ? await physicalHeightField() : (modifiedPhysical?.slice() ?? (surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField()));
       if (water && showErosion && conditioned?.delta && !settings.underdark) {
         const delta = await sourceDelta(conditioned.delta, conditioned.m, n);
         for (let i = 0; i < height.length; i++) height[i] += height[i] <= 0 ? Math.min(0, delta[i]) : delta[i];

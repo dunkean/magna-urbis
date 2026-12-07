@@ -250,14 +250,13 @@ export function mountStageControls(state: PageState, actions: PageActions): void
       source: host =>
         mountHeightmapSource(host, {
           getSettings: () => state.settings,
-          onLoaded: () => {
+          disabled: () => state.busy,
+          onChange: () => {
             actions.touchRecipe();
             state.terrainControls.sync();
             state.chain.sync();
-            actions.toast('Heightmap loaded. Create the relief to use it.');
           },
           importFile: () => $<HTMLButtonElement>('#terrain-import-heightmap').click(),
-          onError: error => actions.toast(String(error), true),
         }),
     },
     regenerateBiome: () => {

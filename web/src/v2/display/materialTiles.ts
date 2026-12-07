@@ -188,6 +188,10 @@ export class MaterialTiles implements MaterialGroundTiles {
     this.jobs.clear();
   }
 
+  releaseStampWorker(): void {
+    if (this.worker) this.stop(new DOMException('Brush stamps are inactive', 'AbortError'));
+  }
+
   dispose(): void {
     this.disposed = true;
     // The test hook's ground bench must not keep this map's source grids alive.

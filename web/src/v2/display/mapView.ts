@@ -263,22 +263,24 @@ export class MapView implements AppearanceListener, ViewStatus {
     for (const source of sources) if (source.width && source.height) context.drawImage(source, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
-  /** Copies of the canvases on screen in one element above them; the canvases are hidden until `thaw`. */
+  /** One bounded backing store for the previous picture, including its composited overlays. */
   private freeze(sources: readonly HTMLCanvasElement[]): HTMLDivElement {
     const frozen = document.createElement('div');
     frozen.style.cssText = `position:absolute;inset:0;z-index:1;background:${this.map.paper};pointer-events:none`;
+    const width = Math.max(1, ...sources.map(source => source.width));
+    const height = Math.max(1, ...sources.map(source => source.height));
+    const ratio = Math.min(1, Math.sqrt(2_000_000 / (width * height)));
+    const copy = document.createElement('canvas');
+    copy.width = Math.max(1, Math.floor(width * ratio));
+    copy.height = Math.max(1, Math.floor(height * ratio));
+    copy.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    const context = copy.getContext('2d')!;
     for (const source of sources) {
       if (!source.width || !source.height) continue;
-      const copy = document.createElement('canvas');
-      copy.width = source.width;
-      copy.height = source.height;
-      copy.style.cssText = source.style.cssText;
-      copy.style.position = 'absolute';
-      copy.style.visibility = 'visible';
-      copy.getContext('2d')!.drawImage(source, 0, 0);
-      frozen.append(copy);
+      context.drawImage(source, 0, 0, copy.width, copy.height);
       source.style.visibility = 'hidden';
     }
+    frozen.append(copy);
     this.element.append(frozen);
     return frozen;
   }

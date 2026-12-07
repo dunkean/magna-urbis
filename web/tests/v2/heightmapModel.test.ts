@@ -8,6 +8,7 @@ import { terrainCacheKey } from '../../src/v2/engine';
 import { localeMessages } from '../../src/v2/localeMessages';
 import { terrainStageValidityKeys } from '../../src/v2/stageValidity';
 import { readHeightmap, heightmapPng } from '../../src/ui/terrainHeightmap';
+import { sourceDefinition } from '../../../rust/bridge/terrainDefinition';
 
 const fit = { black: 0, white: 1200, scale: 1, datum: 0, crop: 100 };
 const raster = (n = 32) => ({ version: 1 as const, resolution: n, heights: Array.from({ length: n * n }, (_, i): number => (i % 2 ? 1200 : 0)), processing: 'surface' as const });
@@ -37,8 +38,8 @@ describe('imported heightmap footprint and elevations', () => {
     s.terrain!.sampleSpacing = 100;
     const source = raster(512);
     acceptHeightmap(s, { terrain: source }, 'map.png');
-    expect(s.extent).toBe(20000);
-    expect(nativeSpacing(s)).toBe(39.0625);
+    expect(s.extent).toBe(15360);
+    expect(nativeSpacing(s)).toBe(30);
     s.extent = 40000;
     expect(nativeSpacing(s)).toBe(78.125);
     expect(setHeightmapDefinition(s, 25)).toBe(true);
@@ -52,6 +53,24 @@ describe('imported heightmap footprint and elevations', () => {
     const symbolic = defaultSettings();
     symbolic.terrain!.zones = { version: 1, resolution: 128, weights: Array(128 ** 2 * 5).fill(0) };
     expect(setHeightmapDefinition(symbolic, 25)).toBe(false);
+  });
+
+  it('retains the original 4096 samples and an unaltered physical source when river preparation is off', async () => {
+    const n = 4096, stride = n + 1;
+    const raw = new Uint8Array(n * stride);
+    const index = 3100 * n + 1831;
+    raw[3100 * stride + 1832] = 255;
+    const imported = await readHeightmap(png(n, n, 8, 0, raw));
+    const s = defaultSettings();
+    acceptHeightmap(s, imported, 'ridge.png');
+    s.terrain!.heightmap!.prepareRivers = false;
+    const effective = effectiveTerrainSettings(s, adaptedExtent(s));
+    expect(() => validateSettings(s)).not.toThrow();
+    expect(terrainStageValidityKeys(s).get('relief-heightmap-fit')?.length).toBeLessThan(8000);
+    expect(sourceDefinition(effective)).toMatchObject({ n, width: 122880, spacing: 30 });
+    expect(effective).toMatchObject({ coastMask: 0, hydrology: { enabled: false } });
+    expect(effective.sketch!.heights.slice(index - 1, index + 2)).toEqual([0, 1200, 0]);
+    expect(s.terrain!.hydrology).toEqual({ engine: 'vector' });
   });
 
   it('restores embedded width and elevations from an exported PNG', async () => {
@@ -138,7 +157,7 @@ describe('imported heightmap footprint and elevations', () => {
     expect(cropped.heights[0]).toBe(source.heights[16 * 64 + 16]);
     const s = defaultSettings();
     acceptHeightmap(s, { terrain: cropped }, 'crop.png');
-    expect(nativeSpacing(s)).toBe(6000 / 32);
+    expect(nativeSpacing(s)).toBe(30);
     expect(fitHeightmap(source, fit).heights).toEqual(source.heights);
   });
 
