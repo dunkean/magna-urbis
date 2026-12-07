@@ -2,4 +2,5 @@ node_modules/
 site/
 large-assets.json
 publication.json
+browser-verification.json
 .wrangler/

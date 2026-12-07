@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import sys
 import urllib.request
+import urllib.error
+import time
 
 ROOT = Path(__file__).resolve().parent
 BASE = sys.argv[1].rstrip('/')
@@ -23,8 +25,18 @@ def require_headers(path, expected):
 
 
 source = json.loads((ROOT / 'site/version.json').read_text())
-with get('/version.json') as response:
-    assert json.load(response) == source
+for attempt in range(18):
+    try:
+        with get('/version.json') as response:
+            deployed = json.load(response)
+        if deployed == source:
+            break
+    except urllib.error.HTTPError as error:
+        if error.code not in {404, 502, 503, 504}:
+            raise
+    if attempt == 17:
+        raise RuntimeError('The deployed source revision did not become available within 90 seconds')
+    time.sleep(5)
 print(f'PASS source revision {source["revision"]}', flush=True)
 for prefix in ['', '/next', '/test']:
     if not (ROOT / 'site' / prefix.lstrip('/') / 'index.html').is_file():
