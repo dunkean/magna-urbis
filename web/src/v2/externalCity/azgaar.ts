@@ -43,6 +43,7 @@ interface BurgFields {
   /** On a lake shore (export script). */
   lake?: boolean;
   shore?: FmgShore;
+  shoreBearing?: number;
   network?: FmgNetwork;
   elevationM?: number;
   temperatureC?: number;
@@ -342,8 +343,11 @@ function parseFmgExport(d: Json): ExternalCityHints {
     biome = obj(d.biome);
   const coast = d.coast === null ? null : obj(d.coast);
   const sea = num(coast?.sea);
-  let side: CoastOpt | undefined = coast === null ? 'none' : coast.water === 'ocean' ? (sea !== undefined ? coastSide(sea) : 'random') : coast.water === 'lake' ? 'none' : undefined;
-  let shore = coast?.water === 'ocean' ? parseFmgShore(sea, coast.shore) : undefined;
+  const lake = coast?.water === 'lake';
+  const waterfront = coast?.water === 'ocean' || (lake && d.port === true);
+  // A null survey on a port still leaves the Watabou link's shore bearing available.
+  let side: CoastOpt | undefined = waterfront ? (sea !== undefined ? coastSide(sea) : 'random') : lake || (coast === null && d.port !== true) ? 'none' : undefined;
+  let shore = waterfront ? parseFmgShore(sea, coast?.shore) : undefined;
   // FMG marks every land cell beside the ocean as coastal, and its cells are kilometres wide. A town that is not a port
   // is coastal only when FMG measured its shore within the imported map; older exports give no distance.
   if (side && side !== 'none' && d.port !== true && (shore?.km === undefined || fmgShoreOffMap(shore, importExtent(num(d.population) ?? 2500)))) {
@@ -364,10 +368,10 @@ function parseFmgExport(d: Json): ExternalCityHints {
     biomeId: num(biome.id),
     biomeName: str(biome.name),
     river: typeof d.river === 'boolean' ? (d.river ? (d.confluence === true ? 'major' : 'river') : 'none') : undefined,
-    // A lake shore is not a sea coast.
     coast: side,
-    lake: coast?.water === 'lake' || undefined,
+    lake: lake || undefined,
     shore,
+    shoreBearing: waterfront && sea !== undefined && sea >= 0 && sea <= 2 ? sea : undefined,
     network: parseFmgNetwork(d.network),
     capital: bool(d.capital),
     port: bool(d.port),
@@ -508,6 +512,7 @@ function toHints(b: BurgFields): ExternalCityHints {
   if (b.river) hints.river = b.river;
   if (b.coast) hints.coast = b.coast;
   if (b.shore) hints.shore = b.shore;
+  if (b.shoreBearing !== undefined) hints.shoreBearing = b.shoreBearing;
   if (b.network) hints.network = b.network;
   // Culture type (Naval, River, Nomadic, Hunting, Highland) where the geography leaves a choice.
   if (keywords.has('naval')) {

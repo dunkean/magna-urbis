@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Imported Azgaar ports keep a shoreline when the city link supplies only a bearing. The Azgaar exporter also carries surveyed lake shores.
+
 - Heightmap imports keep up to 4096 pixels per side. Map width and metres per pixel update together, starting at 30 m/px for files without a scale.
 - The relief source lists the imported heightmap. Turn off automatic rivers to keep its original elevations and draw rivers in the map editor.
 - The road and river controls can open the editable map directly from a terrain preview.

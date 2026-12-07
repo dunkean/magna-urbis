@@ -21,6 +21,8 @@ export interface ExternalCityHints {
   /** FMG explicitly describes the settlement as a river burg. */
   riverfront?: boolean;
   coast?: CoastOpt;
+  /** Bearing to the water in FMG half turns, when a survey only supplies a direction. */
+  shoreBearing?: number;
   shore?: FmgShore;
   network?: FmgNetwork;
   walls?: boolean;

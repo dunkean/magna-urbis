@@ -16,6 +16,7 @@ describe('watabou URLs', () => {
       population: 5400,
       river: 'river',
       coast: 'N',
+      shoreBearing: 0.5,
       walls: true,
       citadel: true,
       urbanCastle: false,

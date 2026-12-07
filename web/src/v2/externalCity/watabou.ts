@@ -41,6 +41,7 @@ function parseCity(params: URLSearchParams): ExternalCityHints {
   if (coast !== undefined) {
     const sea = params.has('sea') ? Number(params.get('sea')) : NaN;
     hints.coast = !coast ? 'none' : Number.isFinite(sea) ? coastSide(sea) : 'random';
+    if (coast && Number.isFinite(sea)) hints.shoreBearing = ((sea % 2) + 2) % 2;
   }
   const set = <K extends 'walls' | 'citadel' | 'urbanCastle' | 'plaza' | 'temple' | 'shantytown' | 'farms'>(key: K, param: string) => {
     const value = flag(params, param);

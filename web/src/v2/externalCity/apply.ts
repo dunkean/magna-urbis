@@ -8,7 +8,7 @@ import { writeGenerationSeed } from '../../../../rust/bridge/generationSeed';
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateValues } from '../../../../rust/bridge/terrainClimate';
 import { climateZoneBiome, isUnderdarkBiome, type BiomeName } from '../../gen/biomes';
 import type { ExternalCityHints } from './types';
-import { fmgCoastTrace, fmgShoreOffMap } from './fmgCoast';
+import { fmgCoastTrace, fmgPortShore, fmgShoreOffMap } from './fmgCoast';
 import { applyFmgNetwork, FMG_RIVERS_ONLY } from './fmgNetworkRecipe';
 import { FMG_VILLAGE_BELOW, fmgFormSettings } from './fmgSettlementForm';
 
@@ -99,7 +99,8 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   // The shore is laid for the map actually generated. A measured shore beyond it leaves a town that is not a port inland.
   const offMap = !!hints.shore && !hints.port && fmgShoreOffMap(hints.shore, extent);
   if (offMap) o.coast = 'none';
-  const coastTrace = hints.shore && !offMap ? fmgCoastTrace(hints.shore, extent, !!hints.port) : undefined;
+  const shore = hints.shore ?? (hints.source === 'azgaar-burg' && hints.port ? fmgPortShore(o.coast, hints.shoreBearing) : undefined);
+  const coastTrace = shore && !offMap ? fmgCoastTrace(shore, extent, !!hints.port) : undefined;
   if (coastTrace) settings.terrain = { ...settings.terrain, coastTrace, coastMask: 0, coastProfile: { ...settings.terrain?.coastProfile, variability: 0 } };
   const harbor = hints.port && o.coast !== 'none';
   settings.region = {

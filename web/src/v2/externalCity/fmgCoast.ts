@@ -1,4 +1,5 @@
 import { clipRingBox } from '../../gen/geo/bool';
+import type { CoastOpt } from '../../gen/options';
 import type { CoastTrace } from '../coastTrace';
 
 export interface FmgShore {
@@ -28,6 +29,16 @@ export function parseFmgShore(sea: number | undefined, value: unknown): FmgShore
 export function fmgShoreOffMap(shore: FmgShore, extent: number): boolean {
   const km = shore.km ?? (shore.unitKm !== undefined ? shore.distance * shore.unitKm : undefined);
   return km !== undefined && km * 1000 > extent * 0.55;
+}
+
+/** When the sender only knows the bearing, give the port a straight local shore. */
+export function fmgPortShore(side: CoastOpt, bearing?: number): FmgShore | undefined {
+  if (side === 'none') return;
+  const sea = bearing ?? (side === 'E' ? 0 : side === 'N' ? 0.5 : side === 'W' ? 1 : side === 'S' ? 1.5 : undefined);
+  if (sea === undefined) return;
+  const angle = -sea * Math.PI;
+  const x = -Math.sin(angle), y = Math.cos(angle);
+  return { sea, distance: 0, points: [[-x, -y], [0, 0], [x, y]] };
 }
 
 /**

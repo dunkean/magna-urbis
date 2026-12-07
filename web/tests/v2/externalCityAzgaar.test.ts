@@ -7,7 +7,7 @@ import cityCodeDefaults from '../../src/v2/cityCodeDefaults.json';
 const oneOf = (pool: readonly string[]) => expect.stringMatching(new RegExp(`^(${pool.join('|')})$`));
 import { FMG_EXPORT_SCRIPT } from '../../src/v2/externalCity/fmgExport';
 import { decodeCityCode, encodeCityCode, UNRECOGNISED_INPUT } from '../../src/v2/cityCode';
-import { fmgOceanShore } from '../../src/v2/externalCity/fmgShore';
+import { fmgWaterShore } from '../../src/v2/externalCity/fmgShore';
 import { fmgCityNetwork } from '../../src/v2/externalCity/fmgNetwork';
 import { rasterizeCoastTrace } from '../../src/v2/coastTrace';
 import { cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
@@ -169,8 +169,8 @@ describe('parseAzgaarBurg', () => {
       vertices: { p, c: p.map((_, i) => i < 5 ? [0, 1] : [0]) },
       features: [{ type: 'island', vertices: p.map((_, i) => i) }, { type: 'ocean', vertices: [] }],
     };
-    const coast = fmgOceanShore(graph, 0, 0, 0.8)!;
-    expect(coast.shore.points).toHaveLength(7);
+    const coast = fmgWaterShore(graph, 0, 0, 0.8)!;
+    expect(coast.shore?.points).toHaveLength(7);
     expect(coast.sea).toBeGreaterThan(0.35);
     expect(coast.sea).toBeLessThan(0.45);
     const input = { format: 'fmg-burg-v1', i: 6, name: 'Harbour', port: true, population: 2500, coast };
@@ -185,12 +185,33 @@ describe('parseAzgaarBurg', () => {
       expect(mask[35 * 40 + 12]).toBe(0);
     }
     expect(effectiveTerrainSettings(preview, 1200).islandMode).toMatch(/^traced:/);
-    graph.features[1].type = 'lake';
-    expect(fmgOceanShore(graph, 0, 0, 0.8)).toBeUndefined();
-    graph.features[1].type = 'ocean';
-    const measured = fmgOceanShore(graph, 0, 0, 0.8, 2)!.shore;
+    const lakeGraph = { ...graph, features: [{ type: 'island', vertices: [] }, { type: 'lake', vertices: graph.features[0].vertices }] };
+    const lakeshore = fmgWaterShore(lakeGraph, 0, 0, 0.8);
+    expect(lakeshore).toMatchObject({ water: 'lake', shore: { points: coast.shore?.points } });
+    const lakePort = parseAzgaarBurg(JSON.stringify({ ...input, coast: lakeshore }))!;
+    expect(cityEmbedSettings(lakePort, false).terrain?.coastTrace).toBeDefined();
+    expect(cityEmbedSettings(lakePort, false).region?.placement?.list?.[0].siteType).toBe('harbor');
+    const measured = fmgWaterShore(graph, 0, 0, 0.8, 2)!.shore!;
     expect(measured.km).toBeCloseTo(1.6 * Math.cos(Math.atan(1.3 / 3)), 3);
     expect(measured.unitKm).toBe(10);
+  });
+
+  it('keeps a local shore for an FMG port with a bearing and a null shore survey', () => {
+    const input = {
+      format: 'fmg-burg-v1', i: 17, name: 'Port', population: 3000, port: true, river: false, coast: null,
+      mfcg: 'https://watabou.github.io/city-generator/?coast=1&sea=0.57&seed=1230017',
+      network: { unitKm: 70, reachKm: 2, rivers: [], landRoutes: [{ id: 2, trail: true, points: [[1.9, 0.7], [0, 0]] }] },
+    };
+    const hints = parseAzgaarBurg(JSON.stringify(input))!;
+    expect(hints).toMatchObject({ coast: 'N', port: true, river: 'none' });
+    expect(hints.shoreBearing).toBeCloseTo(0.57);
+    for (const settings of [applyExternalCity(hints, defaultSettings()), cityEmbedSettings(hints, false)]) {
+      const mask = rasterizeCoastTrace(settings.terrain!.coastTrace!, 40);
+      expect(settings.region?.placement?.list?.[0].siteType).toBe('harbor');
+      expect([mask[10 * 40 + 20], mask[20 * 40 + 20], mask[30 * 40 + 20]]).toEqual([1, 0, 0]);
+    }
+    const inland = parseAzgaarBurg(JSON.stringify({ ...input, port: false }))!;
+    expect(cityEmbedSettings(inland, false).terrain?.coastTrace).toBeUndefined();
   });
 
   it('lays the town river and its confluence from FMG topology and orientation, on the town bank', () => {

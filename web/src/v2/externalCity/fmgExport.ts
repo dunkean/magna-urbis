@@ -1,4 +1,4 @@
-import { fmgOceanShore } from './fmgShore';
+import { fmgWaterShore } from './fmgShore';
 import { fmgCityNetwork } from './fmgNetwork';
 import { sampleFmgCurve } from './fmgPath';
 
@@ -65,16 +65,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
       return { points: course.map(p => [p[0], p[1]]), widths: widths && widths.every(Number.isFinite) ? widths : undefined };
     } catch (e) { return undefined; }
   } : undefined;
-  // A short arc of the local shore, with the classic haven bearing for maps without that geometry.
-  const haven = c.t[cell] === 1 && c.haven ? c.haven[cell] : undefined;
-  let coast = null;
-  if (haven !== undefined && c.p[haven]) {
-    const [x1, y1] = c.p[cell], [x2, y2] = c.p[haven];
-    const deg = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
-    const feature = P.features[c.f[haven]];
-    coast = (P.vertices && (${fmgOceanShore.toString()})(P, cell, b.x, b.y, km))
-      || { sea: Math.round((deg <= 0 ? -deg / 180 : 2 - deg / 180) * 100) / 100, water: feature ? feature.type : null };
-  }
+  const coast = (${fmgWaterShore.toString()})(P, cell, b.x, b.y, km) ?? null;
   const culture = P.cultures[b.culture || 0] || {};
   const state = P.states && P.states[b.state || 0];
   let mfcg = b.link || null;
