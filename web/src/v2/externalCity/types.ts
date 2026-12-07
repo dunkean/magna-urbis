@@ -18,6 +18,8 @@ export interface ExternalCityHints {
   /** Inhabitants, already scaled to real people. */
   population?: number;
   river?: RiverOpt;
+  /** FMG explicitly describes the settlement as a river burg. */
+  riverfront?: boolean;
   coast?: CoastOpt;
   shore?: FmgShore;
   network?: FmgNetwork;

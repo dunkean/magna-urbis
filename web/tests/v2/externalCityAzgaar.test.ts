@@ -13,7 +13,8 @@ import { rasterizeCoastTrace } from '../../src/v2/coastTrace';
 import { cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
-import { anchoredFmgBurg } from '../../src/v2/externalCity/fmgBurgSite';
+import { anchoredFmgBurg, fmgRoadLeavesTown } from '../../src/v2/externalCity/fmgBurgSite';
+import { sampleFmgCurve } from '../../src/v2/externalCity/fmgPath';
 import { defaultSettings } from '../../src/v2/settings';
 import { withImportedRiver } from '../../src/v2/externalCity/importedRiver';
 import { effectiveRegion } from '../../src/v2/regionSettings';
@@ -24,6 +25,25 @@ const LINK = 'https://watabou.github.io/city-generator/?name=Ulmdorf&population=
 const ROW = `7,Ulmdorf,Ulmia,"Margraviate of Ulmia, North",Shwazenland,Kingdom of Shwazenland,Shwazen,Old Faith,city,River,12345,,0,0,,0,,512.3,300.1,48.2,10.1,1968,70°F,Germany,capital,,citadel,walls,plaza,temple,,"{t1:gules;ordinary:[]}",${LINK},"trade, old"`;
 
 describe('parseAzgaarBurg', () => {
+  it('fits a river village to its nearest recorded river and leaves other courses in place', () => {
+    const hints = parseAzgaarBurg(JSON.stringify({
+      format: 'fmg-burg-v1', i: 36, name: 'Rive', type: 'River', population: 1200, river: false,
+      network: { landRoutes: [], rivers: [
+        { id: 17, name: 'Outlying', widthKm: 0.02, points: [[-2, -0.57], [2, -0.57]] },
+        { id: 18, name: 'Village', widthKm: 0.025, points: [[-2, 0.45], [0, 0.39], [2, 0.45]] },
+      ] },
+    }))!;
+    expect(hints).toMatchObject({ river: 'river', riverfront: true });
+    const settings = cityEmbedSettings(hints, false);
+    expect(settings.region?.placement?.list?.[0].siteType).toBe('meander');
+    const trace = settings.terrain!.importedRiver!, extent = settings.extent as number;
+    const nearest = trace.points.reduce((best, [x, y]) => Math.min(best, Math.hypot(x - 0.5, y - 0.5) * extent), Infinity);
+    expect(nearest - trace.width / 2).toBeLessThan(35);
+    expect(settings.naming?.labels?.['river:1'].text).toBe('Village');
+    expect(trace.branches?.[0].points[0][1]).toBeCloseTo(0.5 - 570 / extent);
+    const withoutTrace = cityEmbedSettings({ ...hints, network: { rivers: [] } }, false);
+    expect(withoutTrace.terrain?.hydrology).toMatchObject({ enabled: true, main: 'river' });
+  });
   it('imports the town-bank river and main land roads in the same local frame', () => {
     const cells = { r: [1], area: [16], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 2, 2: 3 } } };
     const river = { i: 1, source: 4, width: 0.04, cells: [4, 0, 5], points: [[-8, 0.2], [0, 0.15], [8, 0.3]] as [number, number][] };
@@ -92,10 +112,21 @@ describe('parseAzgaarBurg', () => {
     expect(Object.keys(routes).sort()).toEqual(['draw:fmg-route-18', 'draw:fmg-route-19']);
     const points = (id: number) => routes[`draw:fmg-route-${id}`][0].path.map(p => [Math.round(p.x), Math.round(p.y)]);
     expect(routes['draw:fmg-route-18'][0].cls).toBe('main');
-    expect(points(18)).toEqual([[0, 370], [600, 400], [1200, 370]]);
+    expect(points(18).length).toBeGreaterThan(3);
+    expect(points(18)[0][0]).toBe(0);
+    expect(points(18).at(-1)?.[0]).toBe(1200);
+    expect(points(18)).toContainEqual([600, 400]);
     expect(routes['draw:fmg-route-19'][0].cls).toBe('local');
     expect(points(19)).toEqual([[400, 700], [800, 900]]);
     expect(cityEmbedSettings(hints, false, 'compact', { size: 'large' }).roadOverrides?.routes?.['draw:fmg-route-20']).toBeDefined();
+    const curvedExport = fmgCityNetwork(graph, 0, 0, 0, 1, 0.6, undefined, sampleFmgCurve);
+    expect(curvedExport.landRoutes?.find(route => route.id === 18)?.points.length).toBeGreaterThan(3);
+  });
+  it('distinguishes a bypass from a route out of the walled town', () => {
+    const town = { key: 'main', center: { x: 500, y: 500 }, culture: 'european-organic', population: 2500, radius: 150 };
+    const road = [{ x: 0, y: 170 }, { x: 500, y: 170 }, { x: 1000, y: 170 }];
+    expect(fmgRoadLeavesTown([road], town, 1000)).toBe(false);
+    expect(fmgRoadLeavesTown([road, [{ x: 500, y: 170 }, town.center]], town, 1000)).toBe(true);
   });
   it('traces a multi-edge ocean shore with a dry port centre at both map sizes', () => {
     const p: [number, number][] = [[-5, -2], [-3, -1], [0, 0], [3, 1.3], [5, 2], [5, 6], [-5, 6]];

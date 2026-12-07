@@ -10,7 +10,7 @@ import { climateZoneBiome, isUnderdarkBiome, type BiomeName } from '../../gen/bi
 import type { ExternalCityHints } from './types';
 import { fmgCoastTrace, fmgShoreOffMap } from './fmgCoast';
 import { applyFmgNetwork, FMG_RIVERS_ONLY } from './fmgNetworkRecipe';
-import { fmgFormSettings } from './fmgSettlementForm';
+import { FMG_VILLAGE_BELOW, fmgFormSettings } from './fmgSettlementForm';
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Map width for one imported town, kept tight around it: 3 km at 2,500 inhabitants, about 4 km at
@@ -91,6 +91,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   // Only the imported town for now: a one-place list fixes its population (the automatic plan would
   // derive the places from the map area), with no farmsteads or isolated buildings around it.
   const population = o.population > 0 ? o.population : 2500;
+  const riverfront = hints.source === 'azgaar-burg' && !!hints.river && hints.river !== 'none' && (hints.riverfront || population < FMG_VILLAGE_BELOW || hints.form === 'village');
   const full = importExtent(population);
   // A cropped map keeps the extra room a looser form needs (a street village's ribbon, a spread town).
   const room = crop === 1 ? 1 : Math.min(1, crop * (form?.room ?? 1)) / crop;
@@ -100,10 +101,11 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   if (offMap) o.coast = 'none';
   const coastTrace = hints.shore && !offMap ? fmgCoastTrace(hints.shore, extent, !!hints.port) : undefined;
   if (coastTrace) settings.terrain = { ...settings.terrain, coastTrace, coastMask: 0, coastProfile: { ...settings.terrain?.coastProfile, variability: 0 } };
+  const harbor = hints.port && o.coast !== 'none';
   settings.region = {
     ...settings.region,
     placement: { ...settings.region?.placement, mode: 'list', farmDensity: 0, remotePlaces: 0, list: [{
-      key: 'main', name: name ?? '', population, culture: o.culture, siteType: hints.port && o.coast !== 'none' ? 'harbor' : 'auto', sitePrefs: {},
+      key: 'main', name: name ?? '', population, culture: o.culture, siteType: harbor ? 'harbor' : riverfront ? (form?.kind === 'street-village' ? 'bridge' : 'meander') : 'auto', sitePrefs: {},
       ...(coastTrace ? { position: { x: extent / 2, y: extent / 2 } } : {}),
     }] },
     // An imported culture is the source's choice: the environment must not re-pick it.
@@ -111,12 +113,13 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   };
   if (extent < full) settings.region.farmlandShare = croppedFarmlandShare(extent / full);
   else delete settings.region.farmlandShare;
-  if (hints.network) applyFmgNetwork(settings, hints.network, extent);
+  if (hints.network) applyFmgNetwork(settings, hints.network, extent, riverfront && !harbor);
   const fmgPosition = settings.region.placement?.list?.[0]?.position;
   if (hints.source === 'azgaar-burg' && fmgPosition) settings.region.fmgAnchor = { ...fmgPosition };
   else delete settings.region.fmgAnchor;
   // A town the source gives no river keeps none: the terrain engine adds no stream of its own.
   if (hints.river === 'none' && !settings.terrain?.importedRiver) settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
+  if (riverfront && !settings.terrain?.importedRiver) settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY, main: o.river } };
   // The receiver's engine choice is not part of the source: start on Automatic.
   if (settings.runtime) settings.runtime.autoBackend = true;
   validateSettings(settings);

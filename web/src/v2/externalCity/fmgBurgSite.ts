@@ -1,5 +1,5 @@
 import type { RoadOutput, RoadSite, SettlementConfig, SettlementOutput, SettlementSpec } from '../../../../rust/bridge/settlements';
-import type { Vec2, World } from '../../gen/types';
+import type { Polyline, Vec2, World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
 import { nearestOnPolyline, replaceRoadPieces } from '../networkEdits';
 
@@ -11,7 +11,39 @@ export function anchoredFmgBurg(settings: V2Settings, placement: SettlementConfi
 
 export function fmgBurgNeedsRelocation(output: SettlementOutput, burg: SettlementSpec): boolean {
   const placed = output.settlements.find(s => s.key === burg.key);
-  return !placed || (burg.siteType === 'harbor' && placed.archetype !== 'harbor') || output.warnings.includes(`${burg.key}: pinned site kept — terrain constraints`);
+  return !placed || output.warnings.some(warning => warning === `${burg.key}: no ${burg.siteType} — unsuitable shore` || warning === `${burg.key}: pinned site kept — terrain constraints`);
+}
+
+/** An imported access can share one or more road junctions on its way out of the map. */
+export function fmgRoadLeavesTown(paths: Polyline[], town: RoadSite, extent: number): boolean {
+  const touching = new Map<string, number[]>();
+  const keyOf = ({ x, y }: Vec2) => `${x.toFixed(3)},${y.toFixed(3)}`;
+  const edge = (p: Vec2) => Math.min(p.x, p.y, extent - p.x, extent - p.y) < 0.01;
+  const pending: number[] = [];
+  for (const [i, path] of paths.entries()) {
+    if (nearestOnPolyline(path, town.center).distance <= town.radius * 0.5) pending.push(i);
+    for (const p of path) {
+      const key = keyOf(p);
+      const linked = touching.get(key);
+      if (linked) linked.push(i);
+      else touching.set(key, [i]);
+    }
+  }
+  const seen = new Set(pending);
+  for (const i of pending) {
+    const path = paths[i];
+    if (path.some(edge)) return true;
+    for (const p of path) {
+      const key = keyOf(p);
+      for (const other of touching.get(key) ?? []) {
+        if (seen.has(other)) continue;
+        seen.add(other);
+        pending.push(other);
+      }
+      touching.delete(key);
+    }
+  }
+  return false;
 }
 
 /** Ask the regional router for an approach to a reachable point on the fixed FMG paths. */

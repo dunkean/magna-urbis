@@ -19,7 +19,7 @@ import type { ResourcePayload, ResourceSoilPayload } from '../../../rust/bridge/
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
 import { captureRequest, capturingRequests } from './requestCapture';
-import { anchoredFmgBurg, connectFmgBurg, fmgBurgNeedsRelocation } from './externalCity/fmgBurgSite';
+import { anchoredFmgBurg, connectFmgBurg, fmgBurgNeedsRelocation, fmgRoadLeavesTown } from './externalCity/fmgBurgSite';
 
 export interface RustRegionSnapshot {
   placement: SettlementOutput;
@@ -155,6 +155,14 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   }
   const runtime = runtimeOf(settings);
   const fmgBurg = anchoredFmgBurg(settings, placement);
+  const walledFmg = fmgBurg && ['single', 'double', 'yes'].includes(settings.local.main?.walls ?? settings.options.walls);
+  const roadsForSites = (sites: RoadSite[]) => {
+    if (!roads || !walledFmg || edits?.exits || Object.values(roads.exits).some(Boolean)) return roads;
+    const town = sites.find(s => s.key === 'main');
+    if (!town) return roads;
+    const paths = Object.entries(edits?.routes ?? {}).flatMap(([source, pieces]) => source.startsWith('draw:fmg-') ? pieces.map(piece => piece.path) : []);
+    return fmgRoadLeavesTown(paths, town, world.mapSize) ? roads : { ...roads, exits: { ...roads.exits, local: 1 } };
+  };
   onProgress?.({ stage: 'sites', label: roadsOnly ? 'Routing roads between retained sites…' : 'Rust · evaluating regional settlement sites…', completed: 0, total: 3 });
   if (roadsOnly && !world.settlements?.length) throw new Error('Place settlements before routing their roads.');
   const terrainKey = resourceTerrainKey(world, settings),
@@ -175,7 +183,8 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     engine.terrainKey = '';
     return new Error(error);
   };
-  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(roadsOnly ? { sites: retainedSites() } : { place: placement, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: roadsOnly ? roads : null };
+  const sites = roadsOnly ? retainedSites() : undefined;
+  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(sites ? { sites } : { place: placement, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: sites ? roadsForSites(sites) : null };
   const captured = capturingRequests() ? (raster ?? (await regionalRaster(world, resolution, settings))) : undefined;
   captureRequest(roadsOnly ? 'roads' : 'sites', undefined, sent, captured);
   let response = await engine.engine.run({ id: 1, ...sent, ...(raster ? { raster } : {}), runtime });
@@ -196,7 +205,8 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
       placed = alternate.settlements;
     }
     placed.activities = chooseIsolatedSites(placed.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
-    const routes = { seed: roadSeed, sites: roadSitesOf(placed), roads };
+    const roadSites = roadSitesOf(placed);
+    const routes = { seed: roadSeed, sites: roadSites, roads: roadsForSites(roadSites) };
     captureRequest('roads', undefined, routes, captured);
     const routed = await engine.engine.run({ id: 3, ...routes, runtime });
     if ('error' in routed) throw failed(routed.error);

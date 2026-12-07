@@ -16,6 +16,7 @@ export function fmgCityNetwork(
   reachKm?: number,
   /** The course FMG draws for a river (map units, upstream to downstream) and its full width at each point. */
   meander?: (river: { i: number; cells: number[]; points?: [number, number][] }) => { points: [number, number][]; widths?: number[] } | undefined,
+  curve?: (path: { x: number; y: number }[], deviation: number, maxPoints: number) => { x: number; y: number }[],
 ) {
   type Point = [number, number];
   const radius = 1.25 * Math.sqrt(Math.max(1, graph.cells.area?.[cell] || 0));
@@ -144,8 +145,13 @@ export function fmgCityNetwork(
     if (current) out.push({ points: current, first, last: true });
     return out;
   };
-  const within = (raw: number[][], scale: number, reach: number) =>
-    pieces(raw.map(([px, py]) => [(px - x) * scale, (py - y) * scale] as Point), reach);
+  const localCourse = (raw: number[][], scale: number) => raw.map(([px, py]) => [(px - x) * scale, (py - y) * scale] as Point);
+  // Sample before clipping: a route or river may have only two vertices inside the window while its bend starts outside.
+  const curvedPieces = (points: Point[], reach: number) => {
+    if (!curve || !pieces(points, reach + 0.12).length) return pieces(points, reach);
+    const local = points.map(([px, py]) => ({ x: px, y: py }));
+    return pieces(curve(local, 0.11, 6 * local.length).map(p => [p.x, p.y]), reach);
+  };
   const measured = (points: Point[]) => points
     .map(([px, py]) => [metres(px), metres(py)] as Point)
     .filter(([px, py], i, all) => !i || px !== all[i - 1][0] || py !== all[i - 1][1]);
@@ -163,7 +169,7 @@ export function fmgCityNetwork(
   const landRoutes = real ? (() => {
     const candidates = (graph.routes ?? []).flatMap(route => {
       if (!route || route.removed || (route.group !== 'roads' && route.group !== 'trails')) return [];
-      return within(route.points, kmPerUnit, reachKm).map(({ points }) => ({
+      return curvedPieces(localCourse(route.points, kmPerUnit), reachKm).map(({ points }) => ({
         id: route.i, trail: route.group === 'trails', points,
         gap: gap(points),
       }));
@@ -200,8 +206,8 @@ export function fmgCityNetwork(
             // The course FMG draws (its meandering), else the river's cell anchors.
             const drawn = meander?.(river);
             const anchors = drawn?.points.length ? drawn.points : river.points?.length ? river.points : river.cells.map(c => graph.cells.p[c]).filter(Boolean);
-            const course = anchors.map(([px, py]) => [(px - x) * kmPerUnit, (py - y) * kmPerUnit] as Point);
-            const parts = pieces(course, reachKm).filter(p => p.points.length >= 2);
+            const course = localCourse(anchors, kmPerUnit);
+            const parts = curvedPieces(course, reachKm).filter(p => p.points.length >= 2);
             if (!parts.length) return [];
             const gaps = parts.map(p => gap(p.points));
             const nearest = parts[gaps.indexOf(Math.min(...gaps))];

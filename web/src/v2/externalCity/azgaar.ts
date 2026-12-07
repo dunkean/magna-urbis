@@ -6,6 +6,7 @@ import { coastSide, parseWatabouUrl } from './watabou';
 import { fmgShoreOffMap, parseFmgShore, type FmgShore } from './fmgCoast';
 import { importExtent } from './apply';
 import { parseFmgNetwork, type FmgNetwork } from './fmgNetworkRecipe';
+import { FMG_VILLAGE_BELOW } from './fmgSettlementForm';
 import { FMG_BASE_TO_MU, FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, TRIBAL_CULTURES, fmgBaseOf, fmgBiome, fmgNameBase, isNomadic, pickMuCulture } from './azgaarTables';
 
 /**
@@ -514,7 +515,10 @@ function toHints(b: BurgFields): ExternalCityHints {
     else if (hints.coast !== 'none' && hints.port === undefined) hints.port = true;
   }
   if (hints.port && hints.coast === undefined) hints.coast = 'random';
-  if (hints.river === undefined && keywords.has('river')) hints.river = 'river' satisfies RiverOpt;
+  const riverBurg = b.type?.trim().toLowerCase() === 'river' || b.tags.includes('river') || (keywords.has('river') && (hints.population ?? 2500) < FMG_VILLAGE_BELOW);
+  if (riverBurg) hints.riverfront = true;
+  if ((riverBurg || b.network?.rivers?.some(r => r.town)) && (!hints.river || hints.river === 'none')) hints.river = 'river';
+  else if (hints.river === undefined && keywords.has('river')) hints.river = 'river' satisfies RiverOpt;
   if (keywords.has('nomadic') && hints.sprawl === undefined) hints.sprawl = 1.5;
   if (keywords.has('hunting') && hints.sprawl === undefined) hints.sprawl = 1.3;
   const river = hints.river !== undefined && hints.river !== 'none';

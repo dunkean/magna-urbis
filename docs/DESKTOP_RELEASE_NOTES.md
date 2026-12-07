@@ -19,6 +19,9 @@
 - If an imported Azgaar burg lands on unsuitable terrain, Magna Urbis finds another site for the full population and connects its centre to the existing FMG roads.
 - Cold Azgaar burgs open in winter, with snow on the ground and roofs and sea ice where the climate permits it.
 - Azgaar ports build next to the shore regardless of the distance measured on the world map. Myconids are excluded from automatic culture selection for Azgaar burgs.
+- Azgaar river villages build close to their riverbank, even when FMG puts the burg marker some distance from its river.
+- Imported Azgaar rivers and land routes follow smooth curves through the exported points, including at the edges of the preview.
+- Walled Azgaar towns get an approach road when the imported network provides no way out of town.
 
 ## Alpha 0.3.16
 
