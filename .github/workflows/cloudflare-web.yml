@@ -56,6 +56,12 @@ jobs:
       - name: Check the published site and R2 downloads
         working-directory: cloudflare
         run: python3 verify.py https://magna-urbis.magna-urbis-dunkean.workers.dev
+      - name: Install Chromium for the iframe check
+        working-directory: cloudflare
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Verify threaded and ordinary cross-origin iframes
+        working-directory: cloudflare
+        run: node browser-check.mjs https://magna-urbis.magna-urbis-dunkean.workers.dev
       - name: Record published revision
         working-directory: cloudflare
         run: |
@@ -64,3 +70,6 @@ jobs:
           cat publication.json >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           git -C ../published-site rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat browser-verification.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
