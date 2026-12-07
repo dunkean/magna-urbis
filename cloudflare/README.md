@@ -56,11 +56,12 @@ Before changing nameservers, save the existing Namecheap DNS records, check
 DNSSEC/DS, and copy every record to the Cloudflare zone with web records initially
 DNS-only. The registrar and renewal remain with Namecheap. Once the Cloudflare
 zone is active and the workers.dev checks pass, attach `magna-urbis.org` and `www`
-as a custom domain on the Worker. Configure a Cloudflare Single Redirect for
-`www` to the apex preserving the path and query, with a proxied DNS record for
-`www`. Worker Static Assets `_redirects` supports only relative source paths;
-hostname redirects must use the zone redirect rule. Preserve `v1` as DNS-only
-to `dunkean.github.io`.
+as a custom domain on the main Worker. Attach `www.magna-urbis.org` to the separate
+`magna-urbis-www` redirect Worker (`wrangler-www.toml`), which preserves the path
+and query. This uses the existing Workers permissions without requiring zone
+redirect-rule permissions. Only `www` redirects invoke this small Worker; ordinary
+apex static requests remain free and unlimited. Preserve `v1` as DNS-only to
+`dunkean.github.io`.
 
 Keep the GitHub Pages custom domain and HTTPS configuration during migration.
 To roll back hosting, detach the Worker custom domains and restore the saved

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWorker, parseRange } from './worker.mjs';
+import redirect from './redirect.mjs';
 
 const asset = { key: 'digest/model.part0', sha256: 'abc', bytes: 10, contentType: 'application/octet-stream' };
 const worker = createWorker({ '/neural/models/model.part0': asset });
@@ -38,6 +39,9 @@ test('embed fallback permits cross-origin embedding while requiring CORP', async
 test('canonical redirect preserves path and query', async () => {
   const response = await worker.fetch(new Request('https://www.magna-urbis.org/next/embed.html?preview=1'), env);
   assert.equal(response.headers.get('Location'), 'https://magna-urbis.org/next/embed.html?preview=1');
+  const www = redirect.fetch(new Request('https://www.magna-urbis.org/next/embed.html?preview=1'));
+  assert.equal(www.status, 301);
+  assert.equal(www.headers.get('Location'), 'https://magna-urbis.org/next/embed.html?preview=1');
 });
 
 test('R2 responds to GET, HEAD and cache validation with consistent metadata', async () => {
