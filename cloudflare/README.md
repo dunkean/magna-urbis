@@ -27,7 +27,8 @@ large WASM, small weight and large weight files to verify their SHA-256 after de
 Chromium then generates a real city in a cross-origin iframe: the isolated host
 must report `crossOriginIsolated=true` and `data-wasm-mode=threads`; the ordinary
 host must finish with the single-thread fallback. This check runs on the Linux
-Actions runner without using a local GPU.
+Actions runner without using a local GPU. HTTP checks cover the workers.dev address,
+the production domain, the `www` redirect with path/query preservation, and V1.
 Static assets get isolation headers through `_headers`, so ordinary static
 requests do not invoke the Worker. Directory fallbacks and R2 responses are handled
 in the Worker. All existing model paths and manifest hashes stay intact.

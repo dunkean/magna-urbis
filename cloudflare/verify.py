@@ -71,3 +71,20 @@ if models:
         assert len(response.read()) == 64
         assert response.headers['Content-Range'] == f'bytes 0-63/{assets[path]["bytes"]}'
     print(f'PASS R2 byte range {path}', flush=True)
+
+if BASE == 'https://magna-urbis.org':
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, response, code, message, headers, new_url):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        opener.open(urllib.request.Request('https://www.magna-urbis.org/next/embed.html?preview=1', method='HEAD'), timeout=30)
+        raise AssertionError('www must redirect')
+    except urllib.error.HTTPError as error:
+        assert error.code == 301, error.code
+        assert error.headers['Location'] == 'https://magna-urbis.org/next/embed.html?preview=1'
+    print('PASS www redirect preserves path and query', flush=True)
+    with urllib.request.urlopen(urllib.request.Request('https://v1.magna-urbis.org/', method='HEAD'), timeout=30) as response:
+        assert response.status == 200
+    print('PASS separate V1 site', flush=True)

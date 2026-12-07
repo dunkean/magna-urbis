@@ -55,13 +55,15 @@ jobs:
           npx --no-install wrangler deploy --config wrangler-www.toml
       - name: Check the published site and R2 downloads
         working-directory: cloudflare
-        run: python3 verify.py https://magna-urbis.magna-urbis-dunkean.workers.dev
+        run: |
+          python3 verify.py https://magna-urbis.magna-urbis-dunkean.workers.dev
+          python3 verify.py https://magna-urbis.org
       - name: Install Chromium for the iframe check
         working-directory: cloudflare
         run: npx --no-install playwright install --with-deps chromium
       - name: Verify threaded and ordinary cross-origin iframes
         working-directory: cloudflare
-        run: node browser-check.mjs https://magna-urbis.magna-urbis-dunkean.workers.dev
+        run: node browser-check.mjs https://magna-urbis.org
       - name: Record published revision
         working-directory: cloudflare
         run: |
