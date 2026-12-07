@@ -1,6 +1,7 @@
 """Build the static debug grid from the plan and the captured PNGs."""
 
 import argparse
+from datetime import date
 from html import escape
 import json
 from pathlib import Path
@@ -9,6 +10,10 @@ from gallery_doc_links import add_links
 
 
 GRID = Path(__file__).resolve().parents[1] / "out" / "debug-grid"
+MONTHS = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
 CSS = """
 :root { color-scheme: light dark; --page: #f4f0e7; --card: #fffaf0; --text: #282821;
   --muted: #625e51; --border: #dbd3c4; --link: #315a51; }
@@ -134,7 +139,7 @@ def select(name, choices):
     return f'<label>{label(name)}<select name="{name}"><option value="">All</option>{options}</select></label>'
 
 
-def build(grid, out, preview=False):
+def build(grid, out, preview=False, capture_date=None):
     plan = json.loads((grid / "debug-grid-plan.json").read_text(encoding="utf-8"))
     rules = plan["rules"]
     groups = {profile["id"]: {"2d": [], "3d": []} for profile in plan["cultures"]}
@@ -187,6 +192,9 @@ def build(grid, out, preview=False):
         f'Plan preview · {len(sources) - len(missing)} of {len(sources)} captures available.'
         if preview else f'{len(groups)} cultures · {len(sources)} views of villages, tribes and towns.'
     )
+    if capture_date:
+        month = MONTHS[capture_date.month - 1]
+        intro = f'{month} {capture_date.day}, {capture_date.year} · {intro}'
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><style>{CSS}</style></head>
@@ -210,5 +218,6 @@ if __name__ == "__main__":
     parser.add_argument("--grid", type=Path, default=GRID, help="directory with the plan and shots")
     parser.add_argument("--out", type=Path, help="directory for the gallery")
     parser.add_argument("--preview", action="store_true", help="show placeholders where captures are pending")
+    parser.add_argument("--capture-date", type=date.fromisoformat, metavar="YYYY-MM-DD", help="show the capture date in English")
     args = parser.parse_args()
-    build(args.grid, args.out or args.grid / ("gallery-preview" if args.preview else "gallery"), args.preview)
+    build(args.grid, args.out or args.grid / ("gallery-preview" if args.preview else "gallery"), args.preview, args.capture_date)

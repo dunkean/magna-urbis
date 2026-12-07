@@ -53,6 +53,6 @@ Build the gallery from the completed capture directory with Python and Pillow.
 python web/scripts/gallery.py
 ```
 
-The builder writes `web/out/debug-grid/gallery/index.html` and local JPEGs. Use `--grid <path>` for another capture directory and `--preview` to inspect the plan and captions with placeholders for pending captures. The static page groups the five 2D and four 3D views by culture and filters individual images by dimension, style, season, biome and culture.
+The builder writes `web/out/debug-grid/gallery/index.html` and local JPEGs. Use `--grid <path>` for another capture directory, `--preview` to inspect the plan and captions with placeholders for pending captures, and `--capture-date YYYY-MM-DD` to show the capture date in English. The static page groups the five 2D and four 3D views by culture and filters individual images by dimension, style, season, biome and culture.
 
-The supervisor publishes the completed gallery using `web/scripts/deploy_gallery.sh`.
+The supervisor publishes the completed gallery using `web/scripts/deploy_gallery.sh`. The script checks that the gallery links only to its images, the app and public documentation.

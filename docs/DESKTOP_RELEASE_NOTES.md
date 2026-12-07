@@ -1,3 +1,7 @@
+## Alpha 0.3.17
+
+- The public gallery displays its capture date in English and removes internal review links.
+
 ## Alpha 0.3.16
 
 The desktop release packages the V2 rendering, map import, export and generation updates already available in the web alpha. It includes a Windows x64 installer and portable ZIP, Linux x64 DEB and AppImage, and an experimental Apple Silicon DMG.
