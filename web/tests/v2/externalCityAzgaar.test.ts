@@ -32,7 +32,7 @@ describe('parseAzgaarBurg', () => {
     ] }, 0, 0, 0);
     expect(network.roads).toHaveLength(1);
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 1, name: 'Crossing', population: 2500, river: true, network }))!;
-    const preview = cityEmbedSettings(hints, false);
+    const preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     expect(preview.terrain?.importedRiver?.width).toBeGreaterThan(15);
     const riverPath = preview.terrain!.importedRiver!.points;
     expect(riverPath.length).toBeGreaterThan(network.river!.points.length * 2);
@@ -59,7 +59,7 @@ describe('parseAzgaarBurg', () => {
     expect(network.river?.headwater).toBe(true);
     expect(network.trails).toHaveLength(1);
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 18, name: 'Salyreragyrt', population: 7240, river: true, network }))!;
-    const settings = cityEmbedSettings(hints, false);
+    const settings = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     const channel = settings.terrain!.importedRiver!;
     expect(channel.headwater).toBe(true);
     expect(Math.hypot(channel.points[0][0] - 0.5, channel.points[0][1] - 0.5)).toBeLessThan(0.07);
@@ -82,7 +82,7 @@ describe('parseAzgaarBurg', () => {
     expect(network.roads).toBeUndefined();
     expect(network.landRoutes?.map(r => r.id).sort()).toEqual([18, 19, 20]);
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 1, name: 'Crossing', population: 2500, river: false, network }))!;
-    const preview = cityEmbedSettings(hints, false);
+    const preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     const routes = preview.roadOverrides!.routes!;
     expect(Object.keys(routes).sort()).toEqual(['draw:fmg-route-18', 'draw:fmg-route-19']);
     const points = (id: number) => routes[`draw:fmg-route-${id}`][0].path.map(p => [Math.round(p.x), Math.round(p.y)]);
@@ -105,7 +105,7 @@ describe('parseAzgaarBurg', () => {
     expect(coast.sea).toBeLessThan(0.45);
     const input = { format: 'fmg-burg-v1', i: 6, name: 'Harbour', port: true, population: 2500, coast };
     const hints = parseAzgaarBurg(JSON.stringify(input))!;
-    const studio = decodeCityCode(JSON.stringify(input)).settings, preview = cityEmbedSettings(hints, false);
+    const studio = decodeCityCode(JSON.stringify(input)).settings, preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     expect(preview.region?.placement?.list?.[0]).toMatchObject({ population: 2500, position: { x: 600, y: 600 }, siteType: 'harbor' });
     expect(studio.terrain?.coastTrace).toEqual(preview.terrain?.coastTrace);
     const mask = rasterizeCoastTrace(preview.terrain!.coastTrace!, 40);
@@ -144,7 +144,7 @@ describe('parseAzgaarBurg', () => {
       }));
     const width = 2.5 * Math.sqrt(120);
 
-    for (const [settings, extent] of [[applyExternalCity(hints, defaultSettings()), 3000], [cityEmbedSettings(hints, false), 1200]] as const) {
+    for (const [settings, extent] of [[applyExternalCity(hints, defaultSettings()), 3000], [cityEmbedSettings(hints, false, 'compact', { size: 'normal' }), 1200]] as const) {
       expect(settings.extent).toBe(extent);
       const river = settings.terrain!.importedRiver!;
       // The town river keeps FMG's west-east course, along the town's bank on FMG's side (the burg lies north of it).
@@ -176,7 +176,7 @@ describe('parseAzgaarBurg', () => {
     const lone = cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Ford', population: 2500, river: true, network: far }))!, false);
     expect(lone.terrain?.importedRiver?.branches).toBeUndefined();
     // A river crossing the crop without touching the burg's cell keeps its measured position.
-    const elsewhere = cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Ford', population: 2500, river: false, network: { unitKm: 1.25, rivers: [{ id: 2, widthKm: 0.01, points: [[0.5, -3], [0.5, 3]] }] } }))!, false);
+    const elsewhere = cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Ford', population: 2500, river: false, network: { unitKm: 1.25, rivers: [{ id: 2, widthKm: 0.01, points: [[0.5, -3], [0.5, 3]] }] } }))!, false, 'compact', { size: 'normal' });
     expect(elsewhere.terrain?.importedRiver?.points).toEqual([[0.5 + 500 / 1200, 0], [0.5 + 500 / 1200, 1]]);
     expect(elsewhere.terrain?.hydrology).toMatchObject({ density: 0, main: 'none' });
 
@@ -200,7 +200,7 @@ describe('parseAzgaarBurg', () => {
       { id: 7, joins: 6, name: 'Brook', widthKm: 0.008, points: [[-2, -0.25], [-0.08, -0.25]] },
     ];
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 12, population: 2500, river: true, network: { rivers, unitKm: 1.25 } }))!;
-    const settings = cityEmbedSettings(hints, false);
+    const settings = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     const river = settings.terrain!.importedRiver!;
     const courses = [river, ...river.branches!];
     expect(river.branches!.map(r => r.host)).toEqual([0, 1, 2]);
@@ -220,7 +220,7 @@ describe('parseAzgaarBurg', () => {
     const coast = { water: 'ocean', sea: 1.7478, shore: { distance: 0.0159, points: [[0.2732, 0.7211], [-0.0102, 0.5565], [-0.1168, 0.2827], [0, 0], [0.254, 0.0303], [0.5111, 0.2335], [0.8152, 0.1865]], km: 1.4287, unitKm: 89.7218 } };
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 60, name: 'Stanstedley', population: 11112, port: true, river: true, network, coast, elevation: 16, temperature: 18, precipitation: 1500 }))!;
     expect(hints).toMatchObject({ port: true, river: 'river' });
-    const preview = cityEmbedSettings(hints, false);
+    const preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     expect(preview.extent).toBe(2400);
     const river = preview.terrain!.importedRiver!;
     expect(river.branches).toBeUndefined();
@@ -269,7 +269,7 @@ describe('parseAzgaarBurg', () => {
     // 250 m: 1/12 of the 3 km importer map, 5/24 of the 1.2 km iframe map.
     const near = parseAzgaarBurg(payload(0.25))!;
     expect(near).toMatchObject({ coast: 'N', port: false });
-    const studio = applyExternalCity(near, defaultSettings()), preview = cityEmbedSettings(near, false);
+    const studio = applyExternalCity(near, defaultSettings()), preview = cityEmbedSettings(near, false, 'compact', { size: 'normal' });
     expect(studio.extent).toBe(3000);
     expect(preview.extent).toBe(1200);
     expect([sea(studio, 15), sea(studio, 18), sea(studio, 20)]).toEqual([1, 0, 0]);
@@ -280,7 +280,7 @@ describe('parseAzgaarBurg', () => {
     const mid = parseAzgaarBurg(payload(1))!;
     expect(mid.coast).toBe('N');
     expect(applyExternalCity(mid, defaultSettings()).terrain?.coastTrace).toBeDefined();
-    const inlandPreview = cityEmbedSettings(mid, false);
+    const inlandPreview = cityEmbedSettings(mid, false, 'compact', { size: 'normal' });
     expect(inlandPreview.terrain?.coastTrace).toBeUndefined();
     expect(inlandPreview.options.coast).toBe('none');
 
@@ -541,7 +541,7 @@ describe('parseAzgaarBurg', () => {
 
   it('sizes the farmland of a cropped preview for the share of the town it shows', () => {
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Acre', population: 2389, culture: { name: 'Luari', base: 2, type: 'Generic' } }))!;
-    const sized = (['normal', 'wide', 'large'] as const).map(size => cityEmbedSettings(hints, false, 'compact', size === 'normal' ? {} : { size }));
+    const sized = (['normal', 'wide', 'large'] as const).map(size => cityEmbedSettings(hints, false, 'compact', { size }));
     const shares = sized.map(s => effectiveRegion(s).farmlandShare);
     expect(shares[0]).toBeCloseTo((sized[0].extent as number / (sized[2].extent as number)) ** 2, 2);
     expect(shares[0]).toBeLessThan(shares[1]);

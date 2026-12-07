@@ -10,7 +10,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body, #map { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #f4f1ea; }
-#map { position: absolute; inset: 0; cursor: grab; touch-action: none; user-select: none; }
+#map { position: absolute; inset: 0; isolation: isolate; cursor: grab; touch-action: none; user-select: none; }
 #map.dragging { cursor: grabbing; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #status {
@@ -94,5 +94,4 @@ html.demo-host body { overflow: auto; padding: 16px; background: #f4f1ea; }
   background: var(--paper); border: 1px solid var(--line); border-radius: 3px; box-shadow: 0 2px 7px #29203830;
 }
 #options-panel label { display: grid; gap: 2px; font-size: 11px; color: #504b50; }
-#options-panel label.check { display: flex; align-items: center; gap: 6px; }
 #options-panel select { width: 100%; font: 12px Helvetica, Arial, sans-serif; }

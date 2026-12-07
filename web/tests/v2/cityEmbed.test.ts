@@ -143,15 +143,16 @@ describe('city iframe contract', () => {
     expect(cityEmbedHints(forced)).toEqual({ ...automatic, culture: 'hanseatic' });
     expect(cityEmbedHints(withPayloadOptions(source, { culture: 'not-a-culture' }))).toEqual(automatic);
     expect(JSON.parse(withPayloadOptions(forced, {}))).toEqual(data);
-    expect(embedOptions({ culture: 'dwarven', size: 'normal', landuse: false })).toEqual({ culture: 'dwarven' });
-    expect(embedOptions({ size: 'large', landuse: true })).toEqual({ size: 'large', landuse: true });
+    expect(embedOptions({ culture: 'dwarven', size: 'normal', landuse: false })).toEqual({ culture: 'dwarven', size: 'normal' });
+    expect(embedOptions({ size: 'large', landuse: true })).toEqual({ size: 'large' });
     expect(payloadBurg(source)).toBe(7);
     expect(resolveEmbedOptions(forced, automatic.seed, null)).toEqual({ culture: 'hanseatic', size: 'wide' });
-    expect(resolveEmbedOptions(forced, automatic.seed, '{"culture":"dwarven","landuse":true}')).toEqual({ culture: 'dwarven', landuse: true });
+    expect(resolveEmbedOptions(forced, automatic.seed, '{"culture":"dwarven","landuse":true}')).toEqual({ culture: 'dwarven' });
     expect(resolveEmbedOptions(forced, automatic.seed, '{}')).toEqual({});
     // The map size widens the generated extent; the shore and network are laid for it.
-    const extent = (size?: 'wide' | 'large') => cityEmbedSettings(automatic, false, 'compact', size ? { size } : {}).extent as number;
-    expect(extent()).toBeLessThan(extent('wide'));
+    const extent = (size?: 'normal' | 'wide' | 'large') => cityEmbedSettings(automatic, false, 'compact', size ? { size } : {}).extent as number;
+    expect(extent('normal')).toBeLessThan(extent());
+    expect(extent()).toBe(extent('wide'));
     expect(extent('wide')).toBeLessThan(extent('large'));
     const { fantasy, historical, modern } = embedCultureChoices(id => (id === 'american-grid' ? 'modern' : undefined));
     expect(fantasy).toEqual(expect.arrayContaining(['dwarven', 'drow-enclave']));
@@ -179,9 +180,9 @@ describe('city iframe contract', () => {
   });
   it('crops the relief to the town and its fringe, and stops zooming out near the generated map', () => {
     const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));
-    const extents = [500, 2500, 12_000, 50_000].map(population => cityEmbedSettings({ ...hints, population }, false).extent);
+    const extents = [500, 2500, 12_000, 50_000].map(population => cityEmbedSettings({ ...hints, population }, false, 'compact', { size: 'normal' }).extent);
     expect(extents).toEqual([1000, 1200, 2400, 4600]);
-    const settings = cityEmbedSettings({ ...hints, population: 2500, network: { roads: [[[-1, 0], [1, 0]]] } } as typeof hints, false);
+    const settings = cityEmbedSettings({ ...hints, population: 2500, network: { roads: [[[-1, 0], [1, 0]]] } } as typeof hints, false, 'compact', { size: 'normal' });
     // The FMG network is placed again at the cropped extent: the town stays centred and the routes reach its edges.
     expect(settings.region?.placement?.list?.[0].position).toEqual({ x: 600, y: 600 });
     const route = Object.values(settings.roadOverrides?.routes ?? {})[0]?.[0].path ?? [];

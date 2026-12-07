@@ -40,7 +40,7 @@ describe('FMG settlement forms', () => {
   });
 
   it('persists a forced form with the other options and applies it from the payload', () => {
-    expect(embedOptions({ form: 'spread-town', size: 'normal' })).toEqual({ form: 'spread-town' });
+    expect(embedOptions({ form: 'spread-town', size: 'normal' })).toEqual({ form: 'spread-town', size: 'normal' });
     expect(embedOptions({ form: 'hamlet' })).toEqual({});
     const source = JSON.stringify({ format: 'fmg-burg-v1', i: 3, name: 'Holm', population: 1200, mfcgSeed: 'map0003' });
     const forced = withPayloadOptions(source, { form: 'town' });

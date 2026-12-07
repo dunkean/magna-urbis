@@ -1,4 +1,4 @@
-/** Loaded on the first detail click: the studio's renderer over the retained town, without land use. */
+/** Loaded on the first detail click: the studio renderer over the retained town and its surroundings. */
 import { loadRenderGeometry } from '../../../rust/bridge/renderGeometry';
 import { presetComposition, type PresetId } from '../render/composition';
 import { setDisplayQualityOverride } from '../render/displayQuality';
@@ -16,16 +16,13 @@ import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { nativeCitiesOf } from './nativeProducts';
 import type { Polygon } from '../gen/types';
 
-export { cityEmbedSettings } from './cityEmbedGeneration';
-
 /** The town's built outline: its blocks and walled enclosures. */
 const townReserve = (world: World): Polygon[] =>
   nativeCitiesOf(world).flatMap(city => city.layouts.flatMap(layout => [...layout.blocks.filter(block => block.kind !== 'deleted').map(block => block.shape.outer), ...(layout.enclosures ?? []).filter(wall => wall.path.length >= 3).map(wall => wall.path)]));
 
 export function detailedCityMap(packed: World, settings: V2Settings, invalidate: () => void) {
   const world = unpackWorldPartitions(unpackWorldLanduse(packed));
-  // The iframe never computes land use. The town's outline stands in for its reserve, so the forest floor keeps off it
-  // (the forest occupation already clears the roads and streets).
+  // Keep the forest floor clear of the town even if its surroundings contain no land use.
   if (!world.landuse) world.landuse = { areas: [], farmsteads: [], reserve: townReserve(world) };
   const renderer = new MapRenderer(invalidate);
   renderer.usePlanarTown();

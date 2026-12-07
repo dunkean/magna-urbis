@@ -2,15 +2,15 @@
 import { embedStyle } from '../render/style';
 import CityWorker from './cityEmbed.worker?worker';
 import { cityEmbedClampCamera, cityEmbedEditorUrl, cityEmbedHints, cityEmbedMinZoom, cityEmbedSource, cityEmbedView } from './cityEmbedInput';
-import { compactPreviewKey, readCompactPreview, saveCompactPreview, readCityLayout, readCityView, saveCityView, readCityWorld, saveCityWorld, type SavedCityView } from './cityEmbedCache';
+import { compactPreviewKey, readCompactPreview, saveCompactPreview, readCityView, saveCityView, readCityWorld, saveCityWorld, type SavedCityView } from './cityEmbedCache';
 import { mountCityEmbedPopulation, randomCityEmbedUrl } from './cityEmbedDemo';
 import { mountCityEmbedNavigation } from './cityEmbedNavigation';
 import { mountCityEmbedOverlay } from './cityEmbedOverlay';
-import { CITY_FROM, fmgAutomaticForm } from './externalCity/fmgSettlementForm';
 import { embedCultureChoices, embedOptions, payloadBurg, payloadOptions, resolveEmbedOptions, storedView, storeOptions, storeView, withPayloadOptions, type EmbedOptions, type EmbedView } from './cityEmbedOptions';
 import { cityEmbedText, localizeCityEmbed, cityEmbedSummary, embedLocale, loadEmbedLocale } from './cityEmbedMessages';
-import { cityEmbedStartsWithBlocks, unpackMinimalFeatures, type CityDetailStyle, type CityPreviewResult, type DetailedCityResult, type CityPreviewMode, type CityPreviewResponse, type CityPreviewRequest } from './cityPreviewMap';
+import { cityEmbedStartsWithBlocks, fmgRoadInk, unpackMinimalFeatures, type CityDetailStyle, type CityPreviewResult, type DetailedCityResult, type CityPreviewMode, type CityPreviewResponse, type CityPreviewRequest, type FmgRoadInk } from './cityPreviewMap';
 import type { Rect4, View } from '../render/view';
+import { createFmgMapFrame } from './fmgMapFrame';
 import type { ExternalCityHints } from './externalCity/types';
 import type { World } from '../gen/types';
 
@@ -117,16 +117,11 @@ function fail(error: unknown): void {
   progressLabel.textContent = translate(error instanceof Error ? error.message : String(error));
 }
 
-/** The rail's options panel: culture, map size and land use. A change is kept in this frame (hash and storage) and sent
- * to an identified host, then the frame reloads: culture and size change the cache keys, so the town is generated again
- * from its first view; the land use is computed with the detailed view. */
+/** A culture change is kept in the frame and sent to the identified FMG host. */
 function mountOptionsPanel(original: string, automatic: ExternalCityHints, options: EmbedOptions, hostOrigin: () => string | undefined, changed: (next: EmbedOptions) => void): void {
   const button = document.querySelector<HTMLButtonElement>('#options')!,
     panel = document.getElementById('options-panel')!,
-    culture = document.querySelector<HTMLSelectElement>('#culture')!,
-    size = document.querySelector<HTMLSelectElement>('#map-size')!,
-    form = document.querySelector<HTMLSelectElement>('#settlement-form')!,
-    landuse = document.querySelector<HTMLInputElement>('#landuse')!;
+    culture = document.querySelector<HTMLSelectElement>('#culture')!;
   const burg = payloadBurg(original);
   const open = (shown: boolean) => {
     panel.hidden = !shown;
@@ -147,17 +142,8 @@ function mountOptionsPanel(original: string, automatic: ExternalCityHints, optio
     open(false);
     button.focus();
   });
-  size.value = options.size ?? 'normal';
-  // A city keeps its automatic form: the forced forms are offered below 20,000 inhabitants only.
-  const city = (automatic.population ?? 2500) >= CITY_FROM;
-  for (const choice of Array.from(form.options)) if (choice.value) choice.disabled = city;
-  form.value = city ? '' : (options.form ?? '');
-  const automaticForm = fmgAutomaticForm(automatic.population);
-  const formLabel = { village: 'Village', 'spread-town': 'Spread town', town: 'Town', city: 'City' } as const;
-  document.getElementById('form-automatic')!.textContent = automaticForm ? ` ()` : translate('Automatic');
-  landuse.checked = !!options.landuse;
-  const apply = () => {
-    const next = embedOptions({ culture: culture.value || undefined, form: form.value || undefined, size: size.value, landuse: landuse.checked })!;
+  culture.onchange = () => {
+    const next = embedOptions({ ...options, culture: culture.value })!;
     storeOptions(automatic.seed, next);
     const origin = hostOrigin();
     // FMG stores what it receives: defaults are omitted, `null` when every option is back to its default.
@@ -168,7 +154,6 @@ function mountOptionsPanel(original: string, automatic: ExternalCityHints, optio
     history.replaceState(history.state, '', current);
     changed(next);
   };
-  culture.onchange = form.onchange = size.onchange = landuse.onchange = apply;
   const loadCultures = () =>
     Promise.all([import('./urbanLabelNames'), import('../gen/options')])
     .then(([{ urbanCultureNames }, { cultureEra }]) => {
@@ -205,7 +190,7 @@ const afterPaint = () => new Promise<void>(resolve => requestAnimationFrame(() =
 function start(): void {
   const original = cityEmbedSource(current);
   const automatic = cityEmbedHints(withPayloadOptions(original, {}));
-  let options = resolveEmbedOptions(original, automatic.seed, new URLSearchParams(current.hash.slice(1)).get('muOptions'));
+  const options = resolveEmbedOptions(original, automatic.seed, new URLSearchParams(current.hash.slice(1)).get('muOptions'));
   // The view the preview was last left in: an option change or a reload comes back to it.
   const shownView = new URLSearchParams(current.hash.slice(1)).get('muView');
   const lastView: EmbedView | undefined = shownView === 'plan' || shownView === 'detail' ? shownView : storedView(automatic.seed);
@@ -306,11 +291,10 @@ function start(): void {
   /** Back to the detailed view once the town's plan is shown (the view last used, after a reload or an option change). */
   let autoDetail = lastView === 'detail';
   let previewKey: string | undefined;
+  const mapFrame = createFmgMapFrame(host);
   /** The latest plan the worker sent (with its roof colours once they came). */
   let latestPlan: CityPreviewResult | undefined;
   let detailStart: number | undefined;
-  /** The detailed world and overview, apart with the land use. */
-  let detailKey: string | undefined;
   let bounds: Rect4 | undefined;
   let mapSize = 0;
   let style: CityDetailStyle = 'minimal';
@@ -325,7 +309,7 @@ function start(): void {
   let layoutReady: Promise<void> | undefined;
   let compact: { data: CityPreviewResult; renderer: MapRenderer } | undefined;
   let detailModule: Promise<typeof import('./cityEmbedDetail')> | undefined;
-  let detail: (ReturnType<typeof import('./cityEmbedDetail').detailedCityMap> & { bounds: Rect4; tier: CityPreviewMode }) | undefined;
+  let detail: (ReturnType<typeof import('./cityEmbedDetail').detailedCityMap> & { bounds: Rect4; tier: CityPreviewMode; fmgRoads?: FmgRoadInk }) | undefined;
   const loadDetail = () =>
     (detailModule ??= import('./cityEmbedDetail').catch(error => {
       detailModule = undefined;
@@ -337,6 +321,7 @@ function start(): void {
     if (width < 1 || height < 1) return;
     const view = navigation!.view(cityEmbedView(bounds, width, height)),
       dpr = window.devicePixelRatio || 1;
+    mapFrame.draw(view, width, height, mapSize);
     renderer.drawLive(view, width, height, dpr);
     warming?.drawLive(view, width, height, dpr);
     if (cachedFrame && root.dataset.detail === 'ready') {
@@ -395,9 +380,14 @@ function start(): void {
     document.querySelectorAll<HTMLButtonElement>('#map-navigation .navigation-icon').forEach(button => {
       button.disabled = false;
     });
-  const install = (next: MapRenderer, area: Rect4, size: number) => {
+  const install = (next: MapRenderer, area: Rect4, size: number, fmgRoads?: FmgRoadInk) => {
     const { width, height } = host.getBoundingClientRect();
-    if (width && height) next.drawLive(navigation!.view(cityEmbedView(area, width, height)), width, height, window.devicePixelRatio || 1);
+    mapFrame.set(size, fmgRoads);
+    if (width && height) {
+      const view = navigation!.view(cityEmbedView(area, width, height));
+      mapFrame.draw(view, width, height, size);
+      next.drawLive(view, width, height, window.devicePixelRatio || 1);
+    }
     host.append(next.element);
     if (renderer !== next) {
       renderer?.element.remove();
@@ -425,7 +415,7 @@ function start(): void {
     }
     clearTimeout(restoreTimer);
     ++saveSerial;
-    install(compact.renderer, map.bounds, map.size);
+    install(compact.renderer, map.bounds, map.size, map.fmgRoads);
     cachedFrame = undefined;
     style = 'minimal';
     delete root.dataset.trees;
@@ -466,10 +456,10 @@ function start(): void {
     const canvas = detail.renderer.snapshot();
     if (!canvas) return;
     const { width, height } = host.getBoundingClientRect();
-    const metadata = { tier: detail.tier, style, bounds, size: mapSize, width, height, view: cityEmbedView(bounds, width, height) };
+    const metadata = { tier: detail.tier, style, bounds, size: mapSize, fmgRoads: detail.fmgRoads, width, height, view: cityEmbedView(bounds, width, height) };
     const image = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
     if (disposed || serial !== saveSerial) return;
-    const stored = !!image && !!detailKey && (await saveCityView(detailKey, { ...metadata, image }));
+    const stored = !!image && (await saveCityView(previewKey, { ...metadata, image }));
     if (disposed || serial !== saveSerial) return;
     root.dataset.saved = stored ? 'yes' : 'no';
   };
@@ -493,12 +483,12 @@ function start(): void {
     if (restoring) {
       warming = shown.renderer;
       host.prepend(warming.element);
-    } else install(shown.renderer, shown.bounds, shown.world.mapSize);
+    } else install(shown.renderer, shown.bounds, shown.world.mapSize, shown.fmgRoads);
     draw();
     await shown.renderer.settled();
     if (disposed || detail !== shown) return;
     if (warming) {
-      install(warming, shown.bounds, shown.world.mapSize);
+      install(warming, shown.bounds, shown.world.mapSize, shown.fmgRoads);
       warming = undefined;
     }
     await afterPaint();
@@ -518,12 +508,12 @@ function start(): void {
     draw();
     void saveFrame().catch(() => {});
   };
-  const showDetailed = async (data: Pick<DetailedCityResult, 'world' | 'settings'> & { bounds?: Rect4 }, tier: CityPreviewMode, restoring = false) => {
+  const showDetailed = async (data: DetailedCityResult, tier: CityPreviewMode, restoring = false) => {
     const { detailedCityMap } = await loadDetail();
     if (disposed) return;
     const map = detailedCityMap(data.world, data.settings, scheduleDraw);
     owned.add(map.renderer);
-    detail = { ...map, bounds: bounds ?? data.bounds!, tier };
+    detail = { ...map, bounds: data.bounds, tier, fmgRoads: fmgRoadInk(map.world) };
     await paint(restoring);
   };
   /** Below 20,000 inhabitants the plan's own world already holds the buildings: no new generation. */
@@ -538,24 +528,12 @@ function start(): void {
     if (!restoring) showProgress(embedStyle(wanted)!.progress);
     detailStart = performance.now();
     if (detail) return paint(restoring);
-    const module = loadDetail();
-    void module.catch(() => {});
-    // The land use option, and the buildings from 20,000 inhabitants, come from the worker (and its cache).
-    const fromWorker = blocksOnly || !!options.landuse;
-    const saved = fromWorker && detailKey ? await readCityWorld(detailKey) : undefined;
+    void loadDetail().catch(() => {});
+    const saved = previewKey ? await readCityWorld(previewKey) : undefined;
     if (disposed) return;
     if (saved) return showDetailed(saved, blocksOnly ? 'detailed' : 'compact', restoring);
     await layoutReady;
-    if (!fromWorker) {
-      const world = liveLayout ?? (previewKey ? await readCityLayout(previewKey) : undefined);
-      if (disposed) return;
-      if (world) {
-        liveLayout = undefined;
-        const { cityEmbedSettings } = await module;
-        if (disposed) return;
-        return showDetailed({ world, settings: cityEmbedSettings(hints, local, 'compact', options) }, 'compact', restoring);
-      }
-    }
+    if (disposed) return;
     showProgress('Generating the detailed map');
     const world = liveLayout;
     liveLayout = undefined;
@@ -584,29 +562,10 @@ function start(): void {
     rememberView('plan');
     if (style !== 'minimal' || renderer !== compact?.renderer) void showPlan().catch(fail);
   };
-  /** Culture, settlement form and size make another town: the frame reloads into the view it was in. The land use only changes the
-   * detailed world: the plan stays, and a shown detailed view is computed again in place. */
   const applyOptions = (next: EmbedOptions) => {
-    const regenerate = next.culture !== options.culture || next.form !== options.form || next.size !== options.size;
-    options = next;
-    const hash = new URLSearchParams(editor.hash.slice(1));
-    hash.set('city', withPayloadOptions(original, options));
-    editor.hash = hash.toString();
-    linkToPlan((root.dataset.tier as CityPreviewMode | undefined) ?? 'compact');
-    if (regenerate) {
-      rememberView(style === 'minimal' && root.dataset.detail !== 'loading' ? 'plan' : 'detail');
-      location.reload();
-      return;
-    }
-    detailKey = previewKey && previewKey + (options.landuse ? '+landuse' : '');
-    const old = detail;
-    detail = undefined;
-    if (old) {
-      owned.delete(old.renderer);
-      // A shown detailed view stays until its successor is installed (install disposes it).
-      if (renderer !== old.renderer) old.renderer.dispose();
-    }
-    if (style !== 'minimal' || root.dataset.detail === 'loading') void requestDetail().catch(failDetail);
+    if (next.culture === options.culture) return;
+    rememberView(style === 'minimal' && root.dataset.detail !== 'loading' ? 'plan' : 'detail');
+    location.reload();
   };
   const generate = (mode: CityPreviewMode, base?: CityPreviewRequest['base'], transfer: Transferable[] = []) => {
     try {
@@ -658,7 +617,7 @@ function start(): void {
             stopWorker();
             // Unpacking mutates the transport objects. Commit the packed world before handing it to the renderer.
             void (async () => {
-              if (detailKey) await saveCityWorld(detailKey, data);
+              if (previewKey) await saveCityWorld(previewKey, data);
               await showDetailed(data, blocksOnly ? 'detailed' : 'compact');
             })().catch(failDetail);
           }
@@ -673,8 +632,7 @@ function start(): void {
     // A loopback engine can be rebuilt independently of the web app.
     try {
       previewKey = await compactPreviewKey(hints, threaded, local, options);
-      detailKey = previewKey && previewKey + (options.landuse ? '+landuse' : '');
-      const saved = detailKey && lastView !== 'plan' && (await readCityView(detailKey));
+      const saved = previewKey && lastView !== 'plan' && (await readCityView(previewKey));
       if (disposed) return;
       if (saved && saved.style !== 'minimal') {
         const { savedCityRenderer } = await import('./cityEmbedSaved');
@@ -684,7 +642,7 @@ function start(): void {
           return;
         }
         if (next) {
-          install(next, saved.bounds, saved.size);
+          install(next, saved.bounds, saved.size, saved.fmgRoads);
           cachedFrame = saved;
           autoDetail = false;
           style = wanted = saved.style;

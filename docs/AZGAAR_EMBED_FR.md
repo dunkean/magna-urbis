@@ -11,12 +11,7 @@ pendant la préparation de la carte peinte. L’architecture détaillée n’est
 l’iframe : elle reste dans l’éditeur complet. Le lien **Ouvrir dans Magna Urbis** ouvre le studio
 dans l’aspect Satellite complet, en qualité d’affichage élevée.
 
-Pour afficher la ville rapidement, l’iframe génère un relief rogné au plus près de celle-ci
-(la carte mesure 40 % de la largeur d’un import ordinaire d’une seule ville, avec un minimum de
-1 km). L’aperçu ne peut pas être déplacé ni dézoomé au-delà de la carte générée. Par défaut,
-l’iframe ne calcule pas l’occupation du sol (voir **Champs et vergers**) : l’ouverture de la ville dans Magna Urbis depuis le lien
-**Ouvrir dans Magna Urbis** calcule son occupation du sol complète, y compris les champs, les
-forêts et le couvert naturel.
+L’aperçu est en taille large par défaut, soit 70 % de la largeur d’un import complet pour un bourg ordinaire. Le plan coloré s’affiche sans calculer l’occupation du sol. La vue détaillée ajoute les champs, les vergers, les forêts et le couvert naturel. Un cadre marque les limites de la carte. Les routes FMG sont tracées en ocre et les sentiers en pointillés.
 
 Le point d’accès public est `https://magna-urbis.org/embed.html` après publication.
 Pour une mesure de performance native interne, démarrez le moteur V2 existant et ouvrez
@@ -58,22 +53,19 @@ const disposeOverlay = mountCityEmbedOverlay(iframe);
 Le bouton d’options (engrenage) du bandeau ouvre un petit panneau :
 
 - **Culture** : « Automatique (nom de la culture) », le choix propre à l’importeur à partir de la base de noms FMG, du type de culture, du biome et du relief, puis les cultures de Magna Urbis en trois groupes : Fantasy (cultures de l’Outre-noir comprises), Médiéval et antique, Moderne et futuriste. La langue des toponymes reste celle de la source.
-- **Forme** (de l’établissement) : « Automatique (village, bourg étalé, bourg ou ville) », la tranche FMG correspondant à la population du bourg (voir [AZGAAR_IMPORT_FR.md](AZGAAR_IMPORT_FR.md)), ou un `village`, un `spread-town` (bourg étalé) ou un `town` (bourg) forcé.
-- **Taille de la carte** : l’espace généré autour de la ville, `normal` (par défaut), `wide` ou `large`. Le rivage et le réseau routier FMG sont tracés pour cette étendue : une ville proche de la mer peut devenir côtière en `large`.
-- **Champs et vergers** (désactivé par défaut) : la vue détaillée calcule à la demande l’occupation du sol de la ville (champs, vergers, couvert naturel et bois) et pose les arbres de la Carte peinte à partir de celle-ci. Désactivée, l’aperçu reste sur son chemin rapide, sans occupation du sol.
 
-Un changement régénère l’aperçu (la culture, la forme et la taille modifient ses caches ; le plan en couleurs vient en premier) et est transmis par le lien « Ouvrir dans Magna Urbis » : le studio ouvre donc la même ville à la même étendue. L’iframe détermine les options à partir des sources suivantes, de la plus forte à la plus faible :
+Un changement de culture régénère l’aperçu et affiche d’abord le plan en couleurs. Le lien « Ouvrir dans Magna Urbis » garde la même ville et la même étendue. L’iframe détermine les options à partir des sources suivantes, de la plus forte à la plus faible :
 
 1. le choix qui vient d’être fait dans l’iframe (`muOptions=<objet JSON>` dans le fragment propre à l’iframe, `{}` pour les valeurs par défaut) ;
-2. le champ de charge utile `magnaUrbis`, que FMG enregistre dans son `.map` : `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide", "landuse": true } }` ;
+2. le champ de charge utile `magnaUrbis`, que FMG enregistre dans son `.map` : `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide" } }` ;
 3. le stockage local de l’iframe, indexé par la graine du bourg (graine de la carte FMG et identifiant du bourg) ; un stockage partitionné ou bloqué est toléré ;
 4. les valeurs par défaut.
 
-Les valeurs par défaut sont omises partout (`size: 'normal'`, `landuse: false`, la culture et la forme automatiques) et les valeurs inconnues sont ignorées. Une fois l’hôte identifié (la poignée de main `magna-urbis:frame-state`), un changement lui est aussi transmis :
+La forme suit la population du bourg. Les choix explicites de taille ou de forme déjà enregistrés restent appliqués. Une fois l’hôte identifié (la poignée de main `magna-urbis:frame-state`), un changement lui est aussi transmis :
 
 | Direction | Message |
 | --- | --- |
-| iframe → hôte | `{ type: 'magna-urbis:burg-options', burg: <payload i>, options: { culture?, form?, size?, landuse? } \| null }` (`null` : toutes les options reviennent à leur valeur par défaut) |
+| iframe → hôte | `{ type: 'magna-urbis:burg-options', burg: <payload i>, options: { culture?, form?, size? } \| null }` (`null` : toutes les options reviennent à leur valeur par défaut) |
 | hôte → iframe | `{ type: 'magna-urbis:burg-options-saved', burg, options }` une fois enregistré dans la carte |
 
 L’iframe n’attend jamais l’accusé de réception et conserve sa copie locale ensuite. Un hôte qui enregistre les options les écrit dans la prochaine charge utile du bourg sous `magnaUrbis` (ou supprime le champ pour `null`), sans les modifier : l’iframe n’envoie que les valeurs non par défaut.
@@ -177,8 +169,8 @@ la rencontre à côté de la ville ; les autres rivières sont écartées. Les l
 tirées de `discharge` (la largeur dessinée par FMG est cartographique), dans les rapports de FMG.
 Les rivières portent leur nom et leur type FMG. Dès que la charge utile transmet des rivières, ou indique
 que le bourg n'en a pas, le moteur de terrain n'ajoute aucune rivière, aucun ruisseau ni aucun lac. `landRoutes` transmet les routes terrestres et les sentiers FMG dans les
-m�mes coordonn�es kilom�triques, y compris ceux qui contournent le bourg. L�aper�u les d�coupe � la
-taille choisie et conserve leurs virages et leurs extr�mit�s. Pour les charges
+mêmes coordonnées kilométriques, y compris ceux qui contournent le bourg. L’aperçu les découpe à la
+taille choisie et conserve leurs virages et leurs extrémités. Pour les charges
 utiles riches, une URL Watabou `mfcg` facultative transmet les indications existantes de
 taille, de routes et de fermes. Dans un adaptateur de générateur au sein de `Burgs`, obtenez-la
 auprès de `createWatabouCityLinks`, **et non** de `getPreview`, qui bouclerait une fois Magna

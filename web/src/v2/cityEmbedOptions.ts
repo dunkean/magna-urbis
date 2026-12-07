@@ -1,20 +1,20 @@
-/** The options an FMG burg's preview keeps: a forced Magna Urbis culture, the map size around the town and the land use.
+/** The options an FMG burg's preview keeps: a forced Magna Urbis culture, an explicit settlement form and map size.
  * Sources, strongest first: the choice just made in this frame (`muOptions` in the frame's hash, a JSON object), the
  * payload's `magnaUrbis` (stored by FMG in its .map), this frame's storage (keyed by the burg's seed), then the defaults.
- * Defaults are omitted everywhere: `{}` is the automatic culture and form, the normal size and no land use. */
+ * An empty object selects the automatic culture and form and the wide map. */
 import defaults from './cityCodeDefaults.json';
 import { EMBED_DISABLED_CULTURES, FANTASY_CULTURES } from './fantasyCultures';
 import { UNDERDARK_CULTURES } from './underdarkCultures';
 import { FMG_SETTLEMENT_FORMS, type FmgSettlementForm } from './externalCity/fmgSettlementForm';
 
 export const EMBED_SIZES = ['normal', 'wide', 'large'] as const;
+export const DEFAULT_EMBED_SIZE = 'wide';
 export type EmbedSize = (typeof EMBED_SIZES)[number];
 export interface EmbedOptions {
   culture?: string;
   /** A forced settlement form; absent = the FMG population band. */
   form?: FmgSettlementForm;
-  size?: Exclude<EmbedSize, 'normal'>;
-  landuse?: true;
+  size?: EmbedSize;
 }
 /** The share of the importer's extent each size generates. */
 export const EMBED_SIZE_CROP: Readonly<Record<EmbedSize, number>> = { normal: 0.4, wide: 0.7, large: 1 };
@@ -25,15 +25,14 @@ export const isEmbedCulture = (id: unknown): id is string => typeof id === 'stri
 /** Only known values, defaults omitted. Undefined: not an options object. */
 export function embedOptions(value: unknown): EmbedOptions | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const { culture, form, size, landuse } = value as Record<string, unknown>;
+  const { culture, form, size } = value as Record<string, unknown>;
   return {
     ...(isEmbedCulture(culture) ? { culture } : {}),
     ...(FMG_SETTLEMENT_FORMS.includes(form as FmgSettlementForm) ? { form: form as FmgSettlementForm } : {}),
-    ...(size === 'wide' || size === 'large' ? { size } : {}),
-    ...(landuse === true ? { landuse: true as const } : {}),
+    ...(size === 'normal' || size === 'wide' || size === 'large' ? { size } : {}),
   };
 }
-export const embedCrop = (options: EmbedOptions | undefined): number => EMBED_SIZE_CROP[options?.size ?? 'normal'];
+export const embedCrop = (options: EmbedOptions | undefined): number => EMBED_SIZE_CROP[options?.size ?? DEFAULT_EMBED_SIZE];
 
 const payload = (source: string): Record<string, unknown> | undefined => {
   try {

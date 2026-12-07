@@ -7,6 +7,9 @@ import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import type { View } from '../render/view';
+import { isTilted } from '../render/world/camera';
+import { fmgRoadInk } from './cityPreviewMap';
+import { createFmgMapFrame } from './fmgMapFrame';
 import type { WorldRelief } from '../render/world/contract';
 import type { Terrain3dCollisions } from '../render/world/terrain3dCollisions';
 import type { ExportLayers } from '../render/exportLayers';
@@ -49,6 +52,9 @@ export class MapRenderer {
   private readonly view: MapView;
   private readonly miniature: Miniature;
   private lastReadback?: StyleReportInput['readback'];
+  private fmgFrame?: ReturnType<typeof createFmgMapFrame>;
+  private fmgFrameSize?: number;
+  private fmgRoads?: World['roads'];
 
   constructor(invalidate: () => void) {
     // The products tell the view what it retains of them (the events below); the view is built last, from the
@@ -117,6 +123,18 @@ export class MapRenderer {
   // --- the view on screen --------------------------------------------------------------------------------------------
   drawLive(view: View, w: number, h: number, dpr: number): void {
     this.view.draw(view, w, h, dpr);
+    const world = this.map.world;
+    if (this.map.planarTown || !world?.stats['fmg.preview'] || isTilted(view)) {
+      this.fmgFrame?.hide();
+      return;
+    }
+    const frame = (this.fmgFrame ??= createFmgMapFrame(this.element));
+    if (world.mapSize !== this.fmgFrameSize || world.roads !== this.fmgRoads) {
+      frame.set(world.mapSize, fmgRoadInk(world));
+      this.fmgFrameSize = world.mapSize;
+      this.fmgRoads = world.roads;
+    }
+    frame.draw(view, w, h, world.mapSize);
   }
   /** The whole task of a frame of the page, for the journal of slow units (LiveStats.slow). */
   noteFrame(since: number): void {

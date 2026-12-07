@@ -21,17 +21,33 @@ export interface CityPreviewRequest {
   layoutKey?: string;
   /** Open the editable world in a top-level tab, with its land use. Replay the iframe's stages if its storage is partitioned. */
   studio?: { erosion?: boolean };
-  /** The burg's preview options: map size and land use (the culture is already in `hints`). */
+  /** The burg's preview options (the culture is already in `hints`). */
   options?: EmbedOptions;
 }
 interface CityPreviewMap {
   size: number;
   bounds: Rect4;
   geometry: PackedFeatures;
+  fmgRoads?: FmgRoadInk;
   recipe: CompositionRecipe;
   plan: TownPlan;
   /** The climate the plan's land paper follows. */
   ground: CityPlanGround;
+}
+export interface FmgRoadInk {
+  roads: string;
+  trails: string;
+}
+
+/** Reuse the generated road geometry, highlighting only routes whose source is FMG. */
+export function fmgRoadInk(world: Pick<World, 'roads'>): FmgRoadInk | undefined {
+  const ink = { roads: '', trails: '' };
+  for (const road of world.roads ?? []) {
+    if (!road.editorSource?.startsWith('draw:fmg-') || road.path.length < 2) continue;
+    const key = road.kind === 'major' ? 'roads' : 'trails';
+    ink[key] += 'M' + road.path.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L');
+  }
+  return ink.roads || ink.trails ? ink : undefined;
 }
 export interface CityPlanGround {
   zone: string;

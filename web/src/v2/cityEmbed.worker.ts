@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-/** The compact plan transfers drawing vectors. Detailed transfers the retained world for the detailed view. The iframe
- * never computes land use; a studio opening adds it before handing over the editable world. */
+/** The compact plan transfers drawing vectors. Detailed transfers the retained world for the detailed view. The detailed view and
+ * the studio opening compute the surroundings around the retained town. */
 import { finishSurroundings, generateTerrain, generateTowns, namesRenamedAfterActions, planRegion } from './engine';
 import { cityEmbedBounds, cityEmbedSettings } from './cityEmbedGeneration';
 import { defaultSettings } from './settings';
@@ -12,7 +12,7 @@ import { retryNativeStage } from './runtimeChoices';
 import { townPlanOf } from '../render/composition';
 import { minimalFeatures } from './minimalFeatures';
 import { cityEmbedShowsStreet } from './cityEmbedStreets';
-import { cityEmbedStartsWithBlocks, packMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse } from './cityPreviewMap';
+import { cityEmbedStartsWithBlocks, fmgRoadInk, packMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse } from './cityPreviewMap';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { wasmThreadsInfo } from '../../../rust/bridge/wasmThreads';
@@ -89,6 +89,7 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
       settings = studioSettings(settings, !!studio?.erosion);
       if (studio?.erosion) world = await stage(effective => erodeRetainedTerrain(world, effective, progress));
       const finished = await stage(effective => finishSurroundings(world, effective, progress));
+      if (hints.source === 'azgaar-burg') finished.stats['fmg.preview'] = 1;
       const cover = packWorldLanduse(finished);
       const packed = packWorldPartitions(cover.world);
       send({ type: 'studio-city', world: packed.world, settings }, [...cover.transfer, ...packed.transfer]);
@@ -132,8 +133,8 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     const common = { type: 'city-preview', runtime, wasm: runtime === 'wasm' ? wasmThreadsInfo() : undefined, town: { buildings, layouts: layouts.length, streets: layouts.reduce((sum, layout) => sum + layout.streets.length, 0) } } as const;
     const bounds = cityEmbedBounds(world);
     if (detailed) {
-      // The land use option: the studio's surroundings pass (natural cover, default forest, no erosion) on the retained town.
-      const finished = options?.landuse ? await timed('landuse', () => stage(effective => finishSurroundings(world, studioSettings(effective, false), progress))) : world;
+      // Add the surroundings (natural cover, forest, fields and orchards) only to the detailed view.
+      const finished = await timed('landuse', () => stage(effective => finishSurroundings(world, studioSettings(effective, false), progress)));
       lap('');
       const cover = packWorldLanduse(finished);
       const packed = packWorldPartitions(cover.world);
@@ -146,7 +147,7 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     const geometry = await timed('features', () => features());
     const climate = effectiveTerrainSettings(settings, world.mapSize);
     const ground = await timed('hillshade', () => ({ zone: climate.climateZone ?? 'temperate', temperature: climate.climateValues?.temperature ?? 12, precipitation: climate.climateValues?.precipitation ?? 800, underdark: isUnderdarkBiome(world.options.biome), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
-    const map = { bounds, size: world.mapSize, recipe, plan, ground };
+    const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads: fmgRoadInk(world) };
     send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
     // The culture's roof colours come after the first paint: they read the buildings' materials (a separate module).
     if (buildings) {

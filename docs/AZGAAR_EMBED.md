@@ -11,12 +11,7 @@ plan stays visible while the Painted map is being prepared. Detailed architectur
 generated in the iframe; it stays in the full editor. The **Open in Magna Urbis** link
 opens the studio in the full Satellite look at high display quality.
 
-To show the town quickly, the iframe generates a relief cropped tightly around it
-(the map is 40 % of the width of a regular single-town import, with a minimum of
-1 km). The preview cannot be panned or zoomed out beyond the generated map. By default
-the iframe does not compute land use (see **Fields and orchards**): opening the town in Magna Urbis from the
-**Open in Magna Urbis** link computes its full land use, including fields, forests
-and natural cover.
+The preview defaults to wide, 70 percent of the width of a full import for a typical burg. The colored plan skips land use. The detailed view adds fields, orchards, forests and natural cover. The map has a visible frame, with FMG roads in ochre and dashed trails.
 
 The public endpoint is `https://magna-urbis.org/embed.html` after publication.
 For an internal native performance run, start the existing V2 engine and open
@@ -49,22 +44,19 @@ const disposeOverlay = mountCityEmbedOverlay(iframe);
 The rail's options button (gear) opens a small panel:
 
 - **Culture**: "Automatic (culture name)", the importer's own pick from the FMG name base, culture type, biome and relief, then the Magna Urbis cultures in three groups: Fantasy (Underdark cultures included), Medieval and ancient, Modern and futuristic. The toponym language stays the source's.
-- **Settlement form**: "Automatic (village, spread town, town or city)", the FMG band of the burg's population (see [AZGAAR_IMPORT.md](AZGAAR_IMPORT.md)), or a forced `village`, `spread-town` or `town` (below 20,000 inhabitants only; a stored choice is ignored for a city).
-- **Map size**: the space generated around the town, `normal` (default), `wide` or `large`. The FMG shore and road network are traced for that extent, so a town near the sea may become coastal at `large`.
-- **Fields and orchards** (off by default): the detailed view computes the town's land use on demand (fields, orchards, natural cover and woods) and lays the Painted map trees from it. Off, the preview stays on its fast path without land use.
 
-A change regenerates the preview (culture, form and size change its caches; the colored plan comes first) and is carried by the "Open in Magna Urbis" link, so the studio opens the same town at the same extent. The frame resolves the options from, strongest first:
+A culture change regenerates the preview and shows the colored plan first. The Open in Magna Urbis link keeps the same town and extent. The frame resolves its options from, strongest first:
 
 1. the choice just made in the frame (`muOptions=<JSON object>` in the frame's own fragment, `{}` for the defaults);
-2. the payload field `magnaUrbis`, which FMG stores in its `.map`: `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide", "landuse": true } }`;
+2. the payload field `magnaUrbis`, which FMG stores in its `.map`: `{ "format": "fmg-burg-v1", "i": 12, …, "magnaUrbis": { "culture": "hanseatic", "form": "spread-town", "size": "wide" } }`;
 3. the frame's local storage, keyed by the burg's seed (FMG map seed and burg id); partitioned or blocked storage is tolerated;
 4. the defaults.
 
-Default values are omitted everywhere (`size: 'normal'`, `landuse: false`, the automatic culture and form), and unknown values are ignored. Once the host has identified itself (the `magna-urbis:frame-state` handshake), a change is also posted to it:
+Settlement form follows burg population. Explicit saved sizes and forms still apply. Once the host has identified itself (the `magna-urbis:frame-state` handshake), a change is also posted to it:
 
 | Direction | Message |
 | --- | --- |
-| frame → host | `{ type: 'magna-urbis:burg-options', burg: <payload i>, options: { culture?, form?, size?, landuse? } \| null }` (`null`: every option back to its default) |
+| frame → host | `{ type: 'magna-urbis:burg-options', burg: <payload i>, options: { culture?, form?, size? } \| null }` (`null`: every option back to its default) |
 | host → frame | `{ type: 'magna-urbis:burg-options-saved', burg, options }` once stored in the map |
 
 The frame never waits for the acknowledgement and keeps its local copy after it. A host that stores the options writes them into the burg's next payload as `magnaUrbis` (or removes the field for `null`), unchanged: the frame sends only non-default values.

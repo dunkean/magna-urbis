@@ -3,15 +3,15 @@ import type { World } from '../../src/gen/types';
 
 const calls: string[] = [];
 const surroundingSettings: { terrain?: { forest?: { enabled?: boolean }; resolution?: number }; region?: { farmlandShare?: number } }[] = [];
-const world = () => ({ mapSize: 1200, stats: {}, settlements: [] }) as unknown as World;
+const world = () => ({ mapSize: 2100, options: { biome: 'forest' }, stats: {}, settlements: [], terrain: { height: { w: 1, h: 1, data: new Float32Array(1) }, coastline: [], lakes: [], rivers: [] } }) as unknown as World;
 vi.mock('../../src/v2/engine', () => ({
   namesRenamedAfterActions: () => {},
-  generateTerrain: async (settings: { terrain?: { erosion?: number } }) => (calls.push(settings.terrain?.erosion === 0 ? 'terrain' : 'terrain:eroded'), { ...world(), terrain: { eroded: settings.terrain?.erosion !== 0 }, stats: { 'v2.terrainKey': 'eroded' } }),
+  generateTerrain: async (settings: { terrain?: { erosion?: number } }) => (calls.push(settings.terrain?.erosion === 0 ? 'terrain' : 'terrain:eroded'), { ...world(), terrain: { ...world().terrain, eroded: settings.terrain?.erosion !== 0 }, stats: { 'v2.terrainKey': 'eroded' } }),
   planRegion: async (terrain: World) => (calls.push('region'), terrain),
   generateTowns: async (region: World, _settings: unknown, _progress: unknown, _keys: unknown, through: string, _lanes: boolean, surroundings: boolean) => (calls.push(`towns:${through}:${surroundings}`), region),
   finishSurroundings: async (target: World, settings: (typeof surroundingSettings)[number]) => (calls.push('surroundings'), surroundingSettings.push(settings), { ...target, landuse: { areas: [], farmsteads: [], reserve: [] } }),
 }));
-vi.mock('../../src/v2/nativeProducts', () => ({ nativeCitiesOf: () => [{ layouts: [{ streets: [] }], scene: { buildings: [] } }], nativeCityRecords: () => ({}) }));
+vi.mock('../../src/v2/nativeProducts', () => ({ nativeCitiesOf: () => [{ layouts: [{ blocks: [], quarters: [], streets: [] }], scene: { buildings: [] } }], nativeCityRecords: () => ({}) }));
 vi.mock('../../src/v2/cityEmbedCache', () => ({
   readCityLayout: async (key: string) => (key === 'cached' ? (calls.push('layout-cache'), world()) : undefined),
   readCityWorld: async () => undefined,
@@ -22,7 +22,7 @@ describe('city iframe worker', () => {
   beforeEach(() => {
     calls.length = 0;
   });
-  it('adds the land use whenever the studio opens a town, never in the iframe', async () => {
+  it('adds land use to the detailed view and studio while keeping the plan lightweight', async () => {
     const posted: { type: string; world?: World }[] = [];
     (globalThis as { self?: unknown }).self ??= globalThis;
     (globalThis as { postMessage?: unknown }).postMessage = (message: { type: string; world?: World }) => posted.push(message);
@@ -37,22 +37,22 @@ describe('city iframe worker', () => {
     expect(surroundingSettings.at(-1)?.terrain?.resolution).toBe(96);
     expect((posted.at(-1) as { settings?: (typeof surroundingSettings)[number] }).settings?.terrain?.forest?.enabled).not.toBe(false);
     // The normal size crops 0.4 of the import extent: the land use and the studio hold 0.4² of a full map's fields.
-    expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBe(0.16);
-    expect((posted.at(-1) as { settings?: (typeof surroundingSettings)[number] }).settings?.region?.farmlandShare).toBe(0.16);
+    expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBe(0.49);
+    expect((posted.at(-1) as { settings?: (typeof surroundingSettings)[number] }).settings?.region?.farmlandShare).toBe(0.49);
     calls.length = 0;
     await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'detailed', layoutKey: 'missing', studio: {} });
     expect(calls).toEqual(['terrain', 'region', 'towns:layout:false', 'towns:buildings:false', 'surroundings']);
     calls.length = 0;
     await run({ hints, local: false, mode: 'detailed', layoutKey: 'cached' });
-    // Below 20,000 inhabitants the detailed world is the retained layout; the land use only on request.
-    expect(calls).toEqual(['layout-cache']);
-    expect(posted.at(-1)).toMatchObject({ type: 'city-preview', mode: 'detailed' });
-    calls.length = 0;
-    await run({ hints, local: false, mode: 'detailed', layoutKey: 'cached', options: { landuse: true } });
+    // The detailed view adds the surroundings to the retained town.
     expect(calls).toEqual(['layout-cache', 'surroundings']);
     expect(posted.at(-1)).toMatchObject({ type: 'city-preview', mode: 'detailed', world: { landuse: { areas: [] } } });
-    // The iframe's land-use option sizes the fields as the studio does.
-    expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBe(0.16);
+    // The iframe sizes the fields as the studio does.
+    expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBe(0.49);
+    calls.length = 0;
+    await run({ hints, local: false, mode: 'compact' });
+    expect(calls).toEqual(['terrain', 'region', 'towns:buildings:false']);
+    expect(posted.at(-2)).toMatchObject({ type: 'city-preview', mode: 'compact' });
     // The erosion experiment: an eroded terrain under the kept town, before the land use.
     calls.length = 0;
     await run({ hints, local: false, mode: 'compact', layoutKey: 'cached', studio: { erosion: true } });

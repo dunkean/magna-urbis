@@ -213,7 +213,7 @@ try {
   );
   assert.ok(drawingDelta < 0.25, 'The reopened burg must keep the same proportions and visual detail.');
   const compactPixels = await page.screenshot({ clip: { x: 30, y: 70, width: 380, height: 180 } });
-  // Below 20,000 inhabitants the detailed view (Satellite ground, Painted map town) reuses the plan's world: no new generation worker.
+  // Below 20,000 inhabitants the detailed view (Satellite ground, Painted map town) reuses the plan's town and asks the worker for its surroundings.
   const detailStart = performance.now();
   const generationsBefore = await repeat.frame.evaluate(() => window.__cityGenerations ?? 0);
   await repeat.frame.locator('#painted').click();
@@ -221,7 +221,7 @@ try {
   assert.equal(await repeat.frame.locator('#painted').isDisabled(), true);
   await assertCenteredProgress(repeat.frame);
   await repeat.frame.locator('html[data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 120000 });
-  assert.equal(await repeat.frame.evaluate(() => window.__cityGenerations ?? 0), generationsBefore, 'The detailed view must not regenerate a small town.');
+  assert.equal(await repeat.frame.evaluate(() => window.__cityGenerations ?? 0), generationsBefore + 1, 'The detailed view adds the surroundings in a worker.');
   assert.equal(await repeat.frame.locator('#painted').getAttribute('aria-pressed'), 'true');
   assert.equal(await repeat.frame.locator('html').getAttribute('data-tier'), 'compact');
   result.detailMs = Math.round(performance.now() - detailStart);
@@ -271,7 +271,7 @@ try {
   assert.ok((await compareMapPixels(compactPixels, await mapPixels())).changed < 0.02, 'The plan button restores the colored plan.');
   await repeat.frame.locator('#painted').click();
   await repeat.frame.locator('html[data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 60000 });
-  assert.equal(await repeat.frame.evaluate(() => window.__cityGenerations ?? 0), generationsBefore);
+  assert.equal(await repeat.frame.evaluate(() => window.__cityGenerations ?? 0), generationsBefore + 1);
   if (runtime === 'web') {
     await repeat.frame.locator('html[data-saved="yes"]').waitFor({ timeout: 15000 });
     await repeat.frame.locator('#zoom-in').click();
@@ -359,9 +359,9 @@ try {
   result.largeBuildingCount = await port.frame.evaluate(() => window.__townDetailed?.buildings);
   assert.ok(result.largeBuildingCount > 0);
   assert.equal(await port.frame.evaluate(() => window.__keptLayout), 1);
-  assert.equal(await port.frame.evaluate(() => window.__detailedLanduse), false, 'The iframe never computes land use.');
+  assert.equal(await port.frame.evaluate(() => window.__detailedLanduse), true, 'The detailed view includes the surroundings.');
   assert.equal(await port.frame.locator('#painted').getAttribute('aria-pressed'), 'true');
-  assert.ok(await port.frame.evaluate(() => !window.__townProgress.some(([stage]) => ['terrain-cache', 'sites', 'urban-layout', 'landuse'].includes(stage))), 'Resume on the retained city blocks.');
+  assert.ok(await port.frame.evaluate(() => !window.__townProgress.some(([stage]) => ['terrain-cache', 'sites', 'urban-layout'].includes(stage))), 'Resume on the retained city blocks.');
   assert.equal(new URLSearchParams(new URL(await port.frame.locator('#open').getAttribute('href')).hash.slice(1)).get('previewMode'), 'detailed');
   assert.equal(new URLSearchParams(new URL(await port.frame.locator('#open').getAttribute('href')).hash.slice(1)).get('previewStyle'), 'satellite');
   await capture(page, 'large-town-detailed');
@@ -413,41 +413,27 @@ try {
   await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 30000 });
   assert.equal(await page.locator('#randomize').isVisible(), true);
   assert.equal(await demoFrame.locator('#painted').isEnabled(), true);
-  // The options panel: a forced culture and a wider map regenerate the town and survive a reload (the demo host only has storage).
+  // The culture choice regenerates the town and survives a reload.
   await demoFrame.locator('#options').click();
   await demoFrame.locator('#options-panel #culture:not([disabled])').waitFor();
   assert.equal(await demoFrame.locator('#culture').inputValue(), '');
-  assert.equal(await demoFrame.locator('#map-size').inputValue(), 'normal');
-  assert.equal(await demoFrame.locator('#settlement-form').inputValue(), '');
-  assert.match(await demoFrame.locator('#form-automatic').textContent(), /\(.+\)/);
-  assert.equal(await demoFrame.locator('#landuse').isChecked(), false);
+  assert.deepEqual(await demoFrame.locator('#options-panel select, #options-panel input').evaluateAll(inputs => inputs.map(input => input.id)), ['culture']);
   await demoFrame.locator('#culture').selectOption('dwarven');
-  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
-  await demoFrame.locator('#options').click();
-  await demoFrame.locator('#map-size').selectOption('wide');
   await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
   await demoFrame.locator('#options').click();
   await demoFrame.locator('#culture:not([disabled])').waitFor();
   assert.equal(await demoFrame.locator('#culture').inputValue(), 'dwarven');
-  assert.equal(await demoFrame.locator('#map-size').inputValue(), 'wide');
-  assert.ok(new URLSearchParams(new URL(await demoFrame.locator('#open').getAttribute('href')).hash.slice(1)).get('city').includes('"magnaUrbis":{"culture":"dwarven","size":"wide"}'));
-  // Land use on: the detailed view takes the surroundings pass on demand.
-  await demoFrame.locator('#landuse').check();
-  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
+  assert.ok(new URLSearchParams(new URL(await demoFrame.locator('#open').getAttribute('href')).hash.slice(1)).get('city').includes('"magnaUrbis":{"culture":"dwarven"}'));
   const landuseStart = performance.now();
   await demoFrame.locator('#painted').click();
   await demoFrame.locator('html[data-detail-style="painted-map"][data-detail="ready"]').waitFor({ timeout: 180000 });
   result.landuseDetailMs = Math.round(performance.now() - landuseStart);
+  assert.ok(await demoFrame.locator('html').getAttribute('data-ms-landuse'));
   await demoFrame.locator('#options').click();
   await demoFrame.locator('#culture:not([disabled])').waitFor();
   await demoFrame.locator('#culture').selectOption('');
   await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
   await demoFrame.locator('#options').click();
-  await demoFrame.locator('#map-size').selectOption('normal');
-  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
-  await demoFrame.locator('#options').click();
-  await demoFrame.locator('#landuse').uncheck();
-  await demoFrame.locator('html[data-state="ready"]').waitFor({ timeout: 60000 });
   assert.deepEqual(await demoFrame.locator('#detail-actions button').evaluateAll(buttons => buttons.map(button => button.id)), ['plan', 'painted', 'options', 'expand-preview']);
   assert.equal(await demoFrame.locator('#save-view').count(), 0);
   assert.equal(await page.locator('#preview-population').inputValue(), '2500');
