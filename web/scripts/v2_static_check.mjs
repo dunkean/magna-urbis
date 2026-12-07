@@ -54,6 +54,9 @@ try {
     result.missing.push(response.url());
   });
   await page.goto(`${base}index.html?lang=fr`, { waitUntil: 'domcontentloaded' });
+  // Pages serves plain HTTP headers. Wait for the isolation service worker's reload
+  // before requesting generation, so this test exercises the published threaded runtime.
+  await page.waitForFunction(() => crossOriginIsolated, null, { timeout: 30000 });
   await page.locator('#generate-region').waitFor();
   assert.equal(await page.locator('#progress-card').isVisible(), false);
   const reveal = async selector =>
@@ -81,6 +84,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false', null, { timeout: 180000 });
   assert.match(await page.locator('#footer-status').textContent(), /Carte prête/);
   assert.match(await page.locator('#job-log').textContent(), /rust-wasm-cpu/);
+  const wasm = await page.evaluate(() => window.magnaWasmThreads);
+  assert.equal(wasm?.mode, 'threads', wasm?.reason ?? 'The studio did not report threaded WASM.');
   await page.locator('#hardware-open').click();
   await page.locator('.preferences-section summary').click();
   const scienceHref = await page.locator('.science-link').getAttribute('href');
@@ -106,7 +111,7 @@ try {
   }
   await page.screenshot({ path: `${web}/out/v2-production.png`, fullPage: true });
   await science.screenshot({ path: `${web}/out/v2-science-production.png`, fullPage: true });
-  result.checks = { pageSubpath: true, standaloneWorkers: true, topographyGenerated: true, rustWasmCpuGenerated: true, scienceLoaded: true, scienceResources: resources.length, imagesLoaded: true };
+  result.checks = { pageSubpath: true, standaloneWorkers: true, topographyGenerated: true, rustWasmCpuGenerated: true, wasmThreads: wasm.threads, scienceLoaded: true, scienceResources: resources.length, imagesLoaded: true };
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.missing, []);
   result.ok = true;
