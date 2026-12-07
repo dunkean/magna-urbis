@@ -27,7 +27,7 @@ import type { MapPick } from './display/composedView';
 import { screenToWorld } from '../render/view';
 import type { ExportFrame } from '../render/live/readback';
 import { createCameraPose, groundPoint, isTilted, poseCamera } from '../render/world/camera';
-import { publishWasmThreads, wasmWorkerFailed, wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
+import { publishWasmThreads, requestedWasmThreadCount, wasmWorkerFailed, wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
 import { loadRenderGeometry, renderGeometryReady } from '../../../rust/bridge/renderGeometry';
 import { mapPresentation } from './mapPresentation';
 import { ensureDesktopNeuralServer } from './desktopNeural';
@@ -60,11 +60,16 @@ function townlessWorld(world: World): World {
   return { ...world, urban: undefined, settlements: world.settlements?.map(({ urban: _urban, ...place }) => place), ...(world.debug ? { debug } : {}) } as World;
 }
 
+function studioEngineWorker(): Worker {
+  const count = requestedWasmThreadCount(window.location.search);
+  return new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2', count)));
+}
+
 /** Generation and drawing stay on separate workers; a failed job keeps the previous map. */
 export class StudioClient {
   onEngineReset?: () => void;
   // The worker name carries `?threads=`; after a worker death, the single-thread package.
-  private engine = new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2')));
+  private engine = studioEngineWorker();
   private id = 0;
   /** `local`: a local edit of town `key` made from `base` (`internLocalEdit` keeps the unchanged objects of `base`). */
   private pending: { id: number; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string } } | null = null;
@@ -185,7 +190,7 @@ export class StudioClient {
       this.pending = null;
       this.retained = undefined;
       this.engine.terminate();
-      this.engine = new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2')));
+      this.engine = studioEngineWorker();
       this.attachEngine();
       this.onEngineReset?.();
     };
@@ -195,7 +200,7 @@ export class StudioClient {
     this.failResources(new Error('The generation worker was replaced.'));
     this.retained = undefined;
     this.engine.terminate();
-    this.engine = new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2')));
+    this.engine = studioEngineWorker();
     this.attachEngine();
   }
   /** The engine in use changed (native ⇄ browser): Settings shows it; no notice is raised. */
@@ -278,7 +283,7 @@ export class StudioClient {
     this.pending = null;
     this.retained = undefined;
     this.engine.terminate();
-    this.engine = new EngineWorker(runtimeWorkerOptions(wasmWorkerOptions('magna-v2')));
+    this.engine = studioEngineWorker();
     this.attachEngine();
     // Requests of the terminated worker never answer: settle them instead of caching a promise that hangs.
     this.failResources(new DOMException('Computation cancelled.', 'AbortError'));

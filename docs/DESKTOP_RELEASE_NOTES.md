@@ -2,6 +2,7 @@
 
 - The public gallery displays its capture date in English and removes internal review links.
 - The web studio downloads smaller WebAssembly files on first use.
+- The web studio supports an optional Rayon thread count in its URL, up to 24.
 
 ## Alpha 0.3.16
 

@@ -25,6 +25,7 @@ export interface WasmThreadsInfo {
 
 /** Upper bound of rayon threads / pool workers: memory per thread and diminishing returns. */
 export const MAX_WASM_THREADS = 8;
+const MAX_EXPLICIT_WASM_THREADS = 24;
 const SETTINGS: readonly string[] = ['auto', 'on', 'off', 'pool'];
 
 // Lazy and empty when the threads package was not built: auto then falls back.
@@ -99,7 +100,18 @@ export function wasmThreadCount(handheld = handheldDevice()): number {
 
 function workerThreadCount(): number {
   const count = inWorker() ? Number(/(?:^|\s)threadCount=(\d+)\b/.exec(scope.name ?? '')?.[1]) : NaN;
-  return Number.isInteger(count) && count >= 1 && count <= 15 ? count : wasmThreadCount();
+  return validExplicitThreadCount(count) ? count : wasmThreadCount();
+}
+
+function validExplicitThreadCount(count: number): boolean {
+  return Number.isInteger(count) && count >= 1 && count <= MAX_EXPLICIT_WASM_THREADS;
+}
+
+/** Optional studio URL override. Keep the automatic limit for other workers and ordinary visits. */
+export function requestedWasmThreadCount(search: string): number | undefined {
+  const count = Number(new URLSearchParams(search).get('threadCount'));
+  if (!validExplicitThreadCount(count)) return undefined;
+  return Math.min(count, navigator.hardwareConcurrency || count);
 }
 
 /** What the loader would choose here, without loading anything. */

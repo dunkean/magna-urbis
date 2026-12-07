@@ -27,6 +27,8 @@ Pages choose at runtime with `?threads=auto|on|off|pool`: threads when the page 
 cross-origin isolated (Vite sends COOP/COEP; on github.io `coi-serviceworker.js`
 does it), otherwise single thread; `pool` spreads independent urban work over
 several single-thread workers. `window.magnaWasmThreads` shows the mode in use.
+In the web studio, `?threads=on&threadCount=16` requests 16 Rayon threads for
+generation. The override accepts 1–24, capped at the browser's reported logical core count.
 
 Release builds omit the WebAssembly function names to reduce the first download.
 Set `MAGNA_WASM_KEEP_NAMES=1` before building to retain named stacks in the browser profiler.
