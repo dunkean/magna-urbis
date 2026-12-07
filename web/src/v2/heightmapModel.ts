@@ -2,6 +2,7 @@ import type { HeightmapFile } from '../ui/terrainHeightmap';
 import { heightFromImage, type ImportedHeight } from '../gen/terrain/import';
 import type { TerrainSketch } from '../../../rust/bridge/terrainSketch';
 import type { V2Settings } from './contracts';
+import { FMG_RIVERS_ONLY } from './externalCity/fmgNetworkRecipe';
 
 /** Provenance for the current import; recipes already retain the fitted metre raster. */
 const imports = new WeakMap<TerrainSketch, HeightmapFile & { name: string }>();
@@ -18,6 +19,20 @@ export function imageHeightmap(image: ImportedHeight): HeightmapFile {
 
 export function acceptHeightmap(settings: V2Settings, imported: HeightmapFile, name: string): void {
   settings.terrain ??= {};
+  const hydro = settings.terrain.hydrology;
+  const fmgWater = hydro?.density === FMG_RIVERS_ONLY.density && hydro.coastalStreams === FMG_RIVERS_ONLY.coastalStreams && hydro.lakes === FMG_RIVERS_ONLY.lakes;
+  if (settings.terrain.importedRiver || (settings.region?.fmgAnchor && fmgWater)) {
+    // A heightmap replaces the source relief and the river geometry tied to it.
+    delete settings.terrain.importedRiver;
+    if (hydro && fmgWater) {
+      delete hydro.enabled;
+      delete hydro.density;
+      delete hydro.coastalStreams;
+      delete hydro.lakes;
+      delete hydro.main;
+    }
+    if (settings.naming?.labels) for (const id of Object.keys(settings.naming.labels)) if (/^river:\d+$/.test(id)) delete settings.naming.labels[id];
+  }
   settings.terrain.sketch = imported.terrain;
   settings.terrain.heightmap = { name, width: imported.width, elevationRange: imported.elevationRange };
   delete settings.terrain.zones;

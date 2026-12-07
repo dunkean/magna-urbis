@@ -6,8 +6,8 @@ import { protectMachineStyle } from '../machineTier';
 import type { PageActions, PageState } from './contract';
 import { setHTML, insertHTML, setText, getLanguage, registerMessages } from '../i18n';
 import type { World } from '../../gen/types';
-import { readHeightmap } from '../../ui/heightmap';
-import { acceptHeightmap, imageHeightmap } from '../heightmapModel';
+import { readHeightmap } from '../../ui/terrainHeightmap';
+import { acceptHeightmap } from '../heightmapModel';
 import { validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
@@ -221,10 +221,11 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
       file = input.files?.[0];
     if (!file) return;
     try {
-      const image = await readHeightmap(file);
-      acceptHeightmap(state.settings, imageHeightmap(image), file.name);
+      const imported = await readHeightmap(file);
+      const { resolution } = imported.terrain;
+      acceptHeightmap(state.settings, imported, file.name);
       state.terrainControls.sketchHost.dispatchEvent(new CustomEvent('relief-source-changed', { bubbles: true, detail: 'import' }));
-      setText($('#import-height-info'), `${file.name} · ${image.w} × ${image.h} px`);
+      setText($('#import-height-info'), `${file.name} · ${resolution} × ${resolution} px`);
       actions.touchRecipe();
       actions.syncControls();
       actions.toast('Heightmap ready. Set the elevations, then create the topography.');

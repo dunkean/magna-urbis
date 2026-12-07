@@ -215,6 +215,24 @@ interorigine.
 
 [Guide de l’isolation des iframes](https://web.dev/articles/coop-coep#isolation_in_iframes)
 
+### Règles à appliquer devant GitHub Pages
+
+Sur un proxy HTTPS qui sert `magna-urbis.org`, ajouter les deux règles suivantes aux
+**réponses**. Cloudflare les appelle *Response Header Transform Rules*. Chaque règle utilise
+l’action *Set static*. Pour Cloudflare, le DNS du domaine doit passer par son proxy.
+
+| Expression de la règle | En-tête | Valeur |
+| --- | --- | --- |
+| `http.host eq "magna-urbis.org" and (http.request.uri.path eq "/embed.html" or (starts_with(http.request.uri.path, "/assets/") and ends_with(http.request.uri.path, ".js")))` | `Cross-Origin-Embedder-Policy` | `require-corp` |
+| `http.host eq "magna-urbis.org" and http.request.uri.path eq "/embed.html"` | `Cross-Origin-Resource-Policy` | `cross-origin` |
+
+Après activation, contrôler les en-têtes HTTPS de `/embed.html` et du worker de l’aperçu,
+puis générer une ville depuis FMG ordinaire et depuis un hôte d’essai isolé. Le premier doit
+rester utilisable en monothread. Le second doit afficher `crossOriginIsolated === true` et
+`data-wasm-mode="threads"` dans l’iframe.
+
+[Configurer les règles de réponse Cloudflare](https://developers.cloudflare.com/rules/transform/response-header-modification/create-dashboard/)
+
 ## Validation
 
 ```sh

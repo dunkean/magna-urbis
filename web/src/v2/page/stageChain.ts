@@ -257,7 +257,6 @@ export function mountStageControls(state: PageState, actions: PageActions): void
             actions.toast('Heightmap loaded. Create the relief to use it.');
           },
           importFile: () => $<HTMLButtonElement>('#terrain-import-heightmap').click(),
-          importImage: () => $<HTMLInputElement>('#heightmap-file').click(),
           onError: error => actions.toast(String(error), true),
         }),
     },

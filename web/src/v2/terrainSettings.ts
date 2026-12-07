@@ -187,7 +187,7 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
       ...DEFAULT_HYDROLOGY,
       ...(settings.options.biome === 'underdark' ? UNDERDARK_HYDROLOGY : {}),
       ...(zone === 'wetland' ? WETLAND_HYDROLOGY : {}),
-      main: settings.options.river,
+      main: importedSurface ? 'auto' : settings.options.river,
       lakes: (settings.options as typeof settings.options & { lakes?: HydrologySettings['lakes'] }).lakes ?? 'auto',
       ...t.hydrology,
     },

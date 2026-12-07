@@ -12,6 +12,23 @@ import { readHeightmap, heightmapPng } from '../../src/ui/terrainHeightmap';
 const fit = { black: 0, white: 1200, scale: 1, datum: 0, crop: 100 };
 const raster = (n = 32) => ({ version: 1 as const, resolution: n, heights: Array.from({ length: n * n }, (_, i): number => (i % 2 ? 1200 : 0)), processing: 'surface' as const });
 const nativeSpacing = (s: ReturnType<typeof defaultSettings>) => adaptedExtent(s) / heightmapPixels(s)!;
+const png = (width: number, height: number, depth: number, colour: number, raw: Uint8Array, interlaced = false) => {
+  const chunk = (name: string, bytes: Uint8Array) => {
+    const out = new Uint8Array(bytes.length + 12);
+    new DataView(out.buffer).setUint32(0, bytes.length);
+    out.set(strToU8(name), 4);
+    out.set(bytes, 8);
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header[8] = depth;
+  header[9] = colour;
+  header[12] = Number(interlaced);
+  return new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', header), chunk('IDAT', zlibSync(raw)), chunk('IEND', new Uint8Array())], 'heightmap.png');
+};
 
 describe('imported heightmap footprint and elevations', () => {
   it('links Size and editable Definition through the fixed image pixels, independent of procedural spacing', () => {
@@ -51,23 +68,9 @@ describe('imported heightmap footprint and elevations', () => {
   });
 
   it('maps actual 8-bit PNG black and white to explicit signed metre elevations', async () => {
-    // A grayscale PNG without application metadata; filter 0 on every row.
-    const chunk = (name: string, bytes: Uint8Array) => {
-      const out = new Uint8Array(bytes.length + 12);
-      new DataView(out.buffer).setUint32(0, bytes.length);
-      out.set(strToU8(name), 4);
-      out.set(bytes, 8);
-      return out;
-    };
-    const header = new Uint8Array(13);
-    const view = new DataView(header.buffer);
-    view.setUint32(0, 8);
-    view.setUint32(4, 8);
-    header[8] = 8;
     const raw = new Uint8Array(8 * 9);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) raw[y * 9 + x + 1] = x % 2 ? 255 : 0;
-    const file = new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk('IHDR', header), chunk('IDAT', zlibSync(raw)), chunk('IEND', new Uint8Array())], 'ordinary.png');
-    const loaded = await readHeightmap(file, 0, 1200);
+    const loaded = await readHeightmap(png(8, 8, 8, 0, raw));
     expect(loaded.width).toBeUndefined();
     expect(loaded.elevationRange).toEqual([0, 1200]);
     const output = fitHeightmap(loaded.terrain, { ...fit, black: -50, white: 1800 }, loaded.elevationRange);
@@ -76,6 +79,46 @@ describe('imported heightmap footprint and elevations', () => {
     const adjusted = fitHeightmap(loaded.terrain, { ...fit, black: -50, white: 1800, scale: 2, datum: 100 }, loaded.elevationRange);
     expect(adjusted.heights[0]).toBe(-300);
     expect(adjusted.heights[1]).toBe(3400);
+  });
+
+  it('crops and preserves neighbouring 16-bit samples in a filtered RGBA PNG', async () => {
+    const stride = 10 * 8 + 1;
+    const raw = new Uint8Array(8 * stride);
+    for (let y = 0; y < 8; y++) {
+      raw[y * stride] = 1;
+      raw.set([1, 0, 1, 0, 1, 0, 255, 255], y * stride + 1);
+      for (let x = 1; x < 10; x++) raw.set([0, 1, 0, 1, 0, 1, 0, 0], y * stride + 1 + x * 8);
+    }
+    const loaded = await readHeightmap(png(10, 8, 16, 6, raw), -50, 1800);
+    const heightAt = (value: number) => -50 + (1850 * value) / 65535;
+    expect(loaded.terrain.resolution).toBe(8);
+    expect(loaded.terrain.heights[0]).toBeCloseTo(heightAt(257), 5);
+    expect(loaded.terrain.heights[1]).toBeCloseTo(heightAt(258), 5);
+  });
+
+  it('reassembles Adam7 PNG samples in the correct positions', async () => {
+    const raw: number[] = [];
+    for (const [x0, y0, dx, dy] of [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]) {
+      for (let y = y0; y < 8; y += dy) {
+        raw.push(0);
+        for (let x = x0; x < 8; x += dx) raw.push(1, y * 8 + x);
+      }
+    }
+    const loaded = await readHeightmap(png(8, 8, 16, 0, Uint8Array.from(raw), true));
+    expect(loaded.terrain.heights).toEqual(Array.from({ length: 64 }, (_, i) => Math.fround(((256 + i) * 1200) / 65535)));
+  });
+
+  it('drops the previous Azgaar river trace when a heightmap replaces the relief', () => {
+    const settings = defaultSettings();
+    settings.options.river = 'river';
+    settings.terrain!.importedRiver = { points: [[0, 0.5], [1, 0.5]], width: 30 };
+    settings.terrain!.hydrology = { enabled: true, main: 'none', density: 0, coastalStreams: 0, lakes: 'none', widthScale: 2 };
+    settings.naming = { labels: { 'river:1': { text: 'Previous river', mode: 'label' } } };
+    acceptHeightmap(settings, { terrain: raster() }, 'new.png');
+    expect(settings.terrain!.importedRiver).toBeUndefined();
+    expect(settings.terrain!.hydrology).toEqual({ widthScale: 2 });
+    expect(settings.naming.labels).toEqual({});
+    expect(effectiveTerrainSettings(settings, 6000).hydrology?.main).toBe('auto');
   });
 
   it('uses the same black/white mapping for the general image importer', () => {

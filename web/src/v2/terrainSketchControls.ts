@@ -5,7 +5,7 @@ import { paintZones, resampleZones, ZONE_COLORS } from './symbolicMap';
 import type { TerrainSketch } from '../../../rust/bridge/terrainSketch';
 import { applyTerrainModification } from '../../../rust/bridge/terrainModification';
 import { acceptHeightmap } from './heightmapModel';
-import { readHeightmap, heightmapPng } from '../ui/terrainHeightmap';
+import { HEIGHTMAP_FILE_TYPES, readHeightmap, heightmapPng } from '../ui/terrainHeightmap';
 import { nativeTerrainOf, nativeTerrainLayer } from './nativeProducts';
 import { adaptedExtent } from './settings';
 import { onLanguageChange, registerMessages, setHTML, setText } from './i18n';
@@ -128,7 +128,7 @@ export function mountTerrainSketchControls(root: HTMLElement, b: Bindings): { sy
   root.classList.add('relief-paint-host');
   setHTML(
     root,
-    `<button type="button" data-id="edit" hidden>Edit relief</button><input data-id="file" type="file" accept=".json,application/json" hidden><input data-id="heightmap-file" type="file" accept=".json,.png,application/json,image/png" hidden><output data-id="import-error" role="alert" hidden></output>
+    `<button type="button" data-id="edit" hidden>Edit relief</button><input data-id="file" type="file" accept=".json,application/json" hidden><input data-id="heightmap-file" type="file" accept="${HEIGHTMAP_FILE_TYPES}" hidden><output data-id="import-error" role="alert" hidden></output>
     <dialog class="relief-paint" id="relief-paint-dialog" aria-labelledby="relief-paint-title">
       <header class="relief-paint-head"><h2 id="relief-paint-title">Edit relief</h2><button type="button" data-action="help" class="paint-help-button" aria-label="How editing works" aria-expanded="false" aria-controls="relief-paint-help">?</button><button type="button" data-action="close" aria-label="Close">×</button></header>
       <section id="relief-paint-help" class="paint-help" hidden><h3>How editing works</h3><p data-relief-help><strong>Paint the map</strong> — <span>Paint where the sea, plains, hills and mountains are. Unpainted areas are plains.</span></p><p data-relief-help><strong>Modify relief</strong> — <span>Modify the generated terrain. Fine noise is preserved; changes are stored in a separate removable layer.</span></p><p data-symbolic-help hidden>The eraser returns painted areas to plain.</p><p data-reset-help data-relief-help></p><p data-relief-help>Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.</p><p data-coast-help hidden>${coastHelp}</p></section>

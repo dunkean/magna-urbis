@@ -23,6 +23,7 @@
 - Imported Azgaar rivers and land routes follow smooth curves through the exported points, including at the edges of the preview.
 - Azgaar towns connect to the routes that serve their burg in FMG, including routes that land outside the town after rescaling. Walled towns use an imported route as their way out when available.
 - Imported Azgaar roads stay on land at the generated coast. The studio builds individual houses for large burgs opened from the iframe's colored plan.
+- Both heightmap pickers accept 8-bit and 16-bit PNGs and retain their original elevation precision when reading the image. A replacement heightmap uses its own drainage instead of reusing the previous Azgaar river trace.
 
 ## Alpha 0.3.16
 

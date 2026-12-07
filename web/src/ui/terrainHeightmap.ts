@@ -1,5 +1,9 @@
 import { zlibSync, unzlibSync, strToU8, strFromU8 } from 'fflate';
 import { parseTerrainSketch, type TerrainSketch } from '../../../rust/bridge/terrainSketch';
+import { heightFromElevations, heightFromImage } from '../gen/terrain/import';
+import { readHeightmap as readImage } from './heightmap';
+
+export const HEIGHTMAP_FILE_TYPES = '.png,.jpg,.jpeg,.webp,.json,image/png,image/jpeg,image/webp,application/json';
 
 export interface HeightmapFile {
   terrain: TerrainSketch;
@@ -7,6 +11,9 @@ export interface HeightmapFile {
   /** Black/white defaults when no metre elevations were embedded. */ elevationRange?: [number, number];
 }
 const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+const channels: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const adam7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let k = 0; k < 8; k++) i = i & 1 ? 0xedb88320 ^ (i >>> 1) : i >>> 1;
   return i >>> 0;
@@ -55,7 +62,7 @@ export function heightmapPng(s: TerrainSketch, width: number): Uint8Array {
   return out;
 }
 
-export async function readHeightmap(file: File, min: number, max: number): Promise<HeightmapFile> {
+export async function readHeightmap(file: File, min = 0, max = 1200): Promise<HeightmapFile> {
   if (file.size > 32000000) throw new Error('Fichier trop volumineux (32 Mo maximum).');
   if (/\.json$/i.test(file.name) || file.type === 'application/json') {
     const data = JSON.parse(await file.text());
@@ -63,13 +70,26 @@ export async function readHeightmap(file: File, min: number, max: number): Promi
     const terrain = parseTerrainSketch({ ...data, processing: data.processing ?? (data.kind === 'sketch' || legacySketch ? undefined : 'surface') });
     return { terrain, width: validWidth(data.width) };
   }
+  const loadImage = async (): Promise<HeightmapFile> => {
+    const image = await readImage(file);
+    const resolution = Math.min(image.w, image.h);
+    const decoded = heightFromImage(image.rgba, image.w, image.h, { mapSize: resolution, gridSize: resolution, minHeight: min, maxHeight: max });
+    const terrain = parseTerrainSketch({ version: 1, resolution, heights: Array.from(decoded.data), processing: 'surface' }, false);
+    return { terrain, elevationRange: [min, max] };
+  };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (signature.some((v, i) => bytes[i] !== v)) throw new Error('Importez une heightmap JSON ou PNG en niveaux de gris.');
+  if (signature.some((v, i) => bytes[i] !== v)) {
+    if (/\.(jpe?g|webp)$/i.test(file.name) || /^image\/(jpeg|webp)$/.test(file.type)) return loadImage();
+    throw new Error('Importez une heightmap PNG, JPEG, WebP ou JSON.');
+  }
   const view = new DataView(bytes.buffer),
     idat: Uint8Array[] = [];
-  let n = 0,
+  let w = 0,
+    h = 0,
     depth = 0,
     colour = 0,
+    interlaced = false,
+    palette: Uint8Array | undefined,
     width: number | undefined,
     packed = 0,
     embeddedElevations = false;
@@ -80,11 +100,18 @@ export async function readHeightmap(file: File, min: number, max: number): Promi
     if (size > bytes.length - p - 12) throw new Error('PNG tronqué.');
     if (name === 'IHDR') {
       if (size !== 13) throw new Error('En-tête PNG invalide.');
-      n = view.getUint32(start);
+      w = view.getUint32(start);
+      h = view.getUint32(start + 4);
       depth = bytes[start + 8];
       colour = bytes[start + 9];
-      if (n < 8 || n > 1024 || view.getUint32(start + 4) !== n) throw new Error('La heightmap doit être carrée, de 8 à 1024 pixels de côté.');
-      if (![8, 16].includes(depth) || colour !== 0 || bytes[start + 10] || bytes[start + 11] || bytes[start + 12]) throw new Error('Utilisez un PNG en niveaux de gris 8 ou 16 bits, sans entrelacement.');
+      if (!w || !h || !channels[colour] || bytes[start + 10] || bytes[start + 11] || bytes[start + 12] > 1) throw new Error('En-tête PNG invalide.');
+      if (depth < 8 || (depth === 8 && Math.max(w, h) > 4096)) return loadImage();
+      if (![8, 16].includes(depth) || (colour === 3 && depth !== 8)) throw new Error('Utilisez un PNG 8 ou 16 bits.');
+      if (Math.min(w, h) < 8 || Math.max(w, h) > 4096) throw new Error('La heightmap PNG doit mesurer entre 8 et 4096 pixels par côté.');
+      interlaced = bytes[start + 12] === 1;
+    } else if (name === 'PLTE') {
+      if (!size || size > 768 || size % 3) throw new Error('Palette PNG invalide.');
+      palette = bytes.subarray(start, start + size);
     } else if (name === 'tEXt') {
       const text = strFromU8(bytes.subarray(start, start + size));
       if (text.startsWith('magna-urbis\0')) {
@@ -100,36 +127,53 @@ export async function readHeightmap(file: File, min: number, max: number): Promi
     }
     p += size + 12;
   }
-  if (!n || !idat.length || !Number.isFinite(min) || !Number.isFinite(max) || min > max || min < -12000 || max > 12000) throw new Error('Plage d’altitude invalide (−12 000 à 12 000 m).');
+  if (!w || !h || !idat.length || (colour === 3 && !palette)) throw new Error('Données PNG invalides.');
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min > max || min < -12000 || max > 12000) throw new Error('Plage d’altitude invalide (−12 000 à 12 000 m).');
   const compressed = new Uint8Array(packed);
   let offset = 0;
   for (const part of idat) {
     compressed.set(part, offset);
     offset += part.length;
   }
-  const bpp = depth / 8,
-    stride = n * bpp;
-  const raw = unzlibSync(compressed, { out: new Uint8Array(n * (stride + 1) + 1) });
-  if (raw.length !== n * (stride + 1)) throw new Error('Données PNG invalides.');
-  const decoded = new Uint8Array(n * stride);
-  for (let y = 0; y < n; y++) {
-    const filter = raw[y * (stride + 1)];
-    if (filter > 4) throw new Error('Filtre PNG invalide.');
-    for (let x = 0; x < stride; x++) {
-      const i = y * stride + x,
-        a = x >= bpp ? decoded[i - bpp] : 0,
-        b = y ? decoded[i - stride] : 0,
-        c = y && x >= bpp ? decoded[i - stride - bpp] : 0;
-      const p = a + b - c,
-        pa = Math.abs(p - a),
-        pb = Math.abs(p - b),
-        pc = Math.abs(p - c);
-      const predictor = filter === 1 ? a : filter === 2 ? b : filter === 3 ? Math.floor((a + b) / 2) : filter === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
-      decoded[i] = raw[y * (stride + 1) + 1 + x] + predictor;
+  const sampleBytes = depth / 8, bpp = channels[colour] * sampleBytes;
+  const passes = (interlaced ? adam7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => ({
+    x, y, dx, dy, cols: Math.ceil((w - x) / dx), rows: Math.ceil((h - y) / dy),
+  })).filter(pass => pass.cols > 0 && pass.rows > 0);
+  const length = passes.reduce((sum, { cols, rows }) => sum + rows * (cols * bpp + 1), 0);
+  const raw = unzlibSync(compressed, { out: new Uint8Array(length + 1) });
+  if (raw.length !== length) throw new Error('Données PNG invalides.');
+  const samples = new Float32Array(w * h);
+  const limit = depth === 16 ? 65535 : 255;
+  let cursor = 0;
+  for (const { x, y, dx, dy, cols, rows } of passes) {
+    let row = new Uint8Array(cols * bpp), previous = new Uint8Array(row.length);
+    for (let j = 0; j < rows; j++) {
+      const filter = raw[cursor++];
+      if (filter > 4) throw new Error('Filtre PNG invalide.');
+      for (let i = 0; i < row.length; i++) {
+        const a = i >= bpp ? row[i - bpp] : 0, b = previous[i], c = i >= bpp ? previous[i - bpp] : 0;
+        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        const predictor = filter === 1 ? a : filter === 2 ? b : filter === 3 ? Math.floor((a + b) / 2) : filter === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
+        row[i] = raw[cursor++] + predictor;
+      }
+      const sample = (i: number) => sampleBytes === 2 ? row[i] * 256 + row[i + 1] : row[i];
+      for (let i = 0; i < cols; i++) {
+        const base = i * bpp;
+        let value = sample(base);
+        if (colour === 2 || colour === 6) value = luminance(value, sample(base + sampleBytes), sample(base + 2 * sampleBytes));
+        if (colour === 3) {
+          const index = value * 3;
+          if (!palette || index >= palette.length) throw new Error('Indice de palette PNG invalide.');
+          value = luminance(palette[index], palette[index + 1], palette[index + 2]);
+        }
+        samples[(y + j * dy) * w + x + i * dx] = min + (value / limit) * (max - min);
+      }
+      [row, previous] = [previous, row];
     }
   }
-  const heights = Array.from({ length: n * n }, (_, i) => min + ((depth === 16 ? decoded[i * 2] * 256 + decoded[i * 2 + 1] : decoded[i]) / (depth === 16 ? 65535 : 255)) * (max - min));
-  return { terrain: parseTerrainSketch({ version: 1, resolution: n, heights, processing: 'surface' }), width, ...(!embeddedElevations ? { elevationRange: [min, max] as [number, number] } : {}) };
+  const n = Math.min(w, h, 1024);
+  const heights = Array.from(w === n && h === n ? samples : heightFromElevations(samples, w, h, n, n).data);
+  return { terrain: parseTerrainSketch({ version: 1, resolution: n, heights, processing: 'surface' }, false), width, ...(!embeddedElevations ? { elevationRange: [min, max] as [number, number] } : {}) };
 }
 function validWidth(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 500 && value <= 100000 ? value : undefined;

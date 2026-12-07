@@ -28,11 +28,7 @@ export const libraryUrl = (entry: LibraryEntry): string | undefined => urls[`./a
 registerMessages({
   'Test library': { en: 'Test library', fr: 'Bibliothèque de test' },
   'Import a heightmap…': { en: 'Import a heightmap…', fr: 'Importer une heightmap…' },
-  '8-bit image (JPEG, WebP)…': { en: '8-bit image (JPEG, WebP)…', fr: 'Image 8 bits (JPEG, WebP)…' },
-  'Choose a bundled heightmap or import your own (16-bit PNG or JSON keeps metres).': {
-    en: 'Choose a bundled heightmap or import your own (16-bit PNG or JSON keeps metres).',
-    fr: 'Choisissez une heightmap fournie ou importez la vôtre (PNG 16 bits ou JSON : altitudes en mètres).',
-  },
+  'PNG (8 or 16 bits), JPEG, WebP or heightmap JSON.': { en: 'PNG (8 or 16 bits), JPEG, WebP or heightmap JSON.', fr: 'PNG (8 ou 16 bits), JPEG, WebP ou fichier de relief JSON.' },
   'Vertical scale ×': { en: 'Vertical scale ×', fr: 'Échelle verticale ×' },
   'Datum shift (m)': { en: 'Datum shift (m)', fr: 'Décalage du datum (m)' },
   'Central crop (%)': { en: 'Central crop (%)', fr: 'Recadrage central (%)' },
@@ -106,7 +102,6 @@ export interface HeightmapSourceBindings {
   /** A heightmap became the relief input (library pick). */
   onLoaded(): void;
   importFile(): void;
-  importImage(): void;
   onError(error: unknown): void;
 }
 /** Import actions and bundled heightmaps shared by the relief sidebar. */
@@ -122,13 +117,11 @@ export function mountHeightmapSource(host: HTMLElement, bindings: HeightmapSourc
   setText(fileText, 'Import a heightmap…');
   file.append(fileText);
   file.onclick = bindings.importFile;
-  const image = document.createElement('button');
-  image.type = 'button';
-  image.className = 'quiet small';
-  setText(image, '8-bit image (JPEG, WebP)…');
-  image.onclick = bindings.importImage;
-  actions.append(file, image);
-  host.append(actions);
+  const formats = document.createElement('p');
+  formats.className = 'hint';
+  setText(formats, 'PNG (8 or 16 bits), JPEG, WebP or heightmap JSON.');
+  actions.append(file);
+  host.append(actions, formats);
   const libraryHead = document.createElement('div');
   libraryHead.className = 'heightmap-library-head';
   setText(libraryHead, 'Test library');
