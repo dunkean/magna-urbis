@@ -89,16 +89,6 @@ export function samePath(a: Polyline | undefined, b: Polyline | undefined): bool
   for (let i = 0; i < a.length; i++) if (!samePoint(a[i], b[i])) return false;
   return true;
 }
-export function networkLabelIndex(world: World, entry: NameEntry): number {
-  if (!entry.entityKey || (entry.kind !== 'road' && entry.kind !== 'river')) return -1;
-  const features = entry.kind === 'road' ? (world.roads ?? []) : world.terrain.rivers;
-  const index = features.findIndex(feature => feature.nameKey === entry.entityKey);
-  if (index >= 0 || !entry.id.startsWith('osm:')) return index;
-  // Earlier OSM projects saved the labelled path, but omitted the key from the feature.
-  const path = world.names?.osmLabelOriginals?.[entry.id]?.path ?? entry.path;
-  return path ? features.findIndex(feature => samePath(feature.path, path)) : -1;
-}
-
 const pathMid = (path: Polyline): Vec2 => {
   const total = polylineLength(path);
   let acc = 0;
@@ -490,7 +480,6 @@ function writeRoad(d: Draft, index: number, rawPath: Polyline, options: RoadEdit
     width,
     ...((options.editorSource ?? old?.editorSource) ? { editorSource: options.editorSource ?? old?.editorSource } : {}),
     ...(!d.output && cls !== classOfKind(roadKindOf(cls)) ? { editorClass: cls } : {}),
-    ...(old?.nameKey ? { nameKey: old.nameKey } : {}),
     ...(old?.editorId ? { editorId: old.editorId } : {}),
     ...(old?.urban ? { urban: old.urban } : {}),
     ...((options.routingVariant ?? old?.routingVariant) !== undefined ? { routingVariant: options.routingVariant ?? old?.routingVariant } : {}),
@@ -520,7 +509,7 @@ function removeRoad(d: Draft, index: number): void {
   d.changes.push({ old: old.path });
 }
 const NODE_REACH = 40;
-function commit(d: Draft): World {
+function commit(d: Draft, extra: { terrain?: TerrainLayer; site?: World['site'] } = {}): World {
   const world = d.world,
     debug = { ...world.debug };
   let base = d.baseBridges;
@@ -565,7 +554,7 @@ function commit(d: Draft): World {
         .flatMap(key => town[key])
     : [];
   debug.v2BaseBridges = base;
-  const next: World = { ...world, roads: d.roads, bridges: [...base, ...townBridges], debug, stats: { ...world.stats, 'v2.regionalRoads': d.roads.length, 'v2.baseBridges': base.length } };
+  const next: World = { ...world, ...extra, roads: d.roads, bridges: [...base, ...townBridges], debug, stats: { ...world.stats, 'v2.regionalRoads': d.roads.length, 'v2.baseBridges': base.length } };
   if (world.landuse && d.changes.length) {
     // A new land-use object re-derives the forest room from the edited roads; retained corridors follow the edit.
     const corridors = world.landuse.forestCorridors;
@@ -576,23 +565,14 @@ function commit(d: Draft): World {
   }
   if (world.names) {
     let names = false;
-    const originals = world.names.osmLabelOriginals && { ...world.names.osmLabelOriginals };
     const entries = world.names.entries.flatMap((entry): NameEntry[] => {
-      const original = originals?.[entry.id];
-      const path = original?.path ?? entry.path;
-      if (entry.kind !== 'road' || !path) return [entry];
-      const change = d.changes.find(c => c.old && samePath(c.old, path));
+      if (entry.kind !== 'road' || !entry.path) return [entry];
+      const change = d.changes.find(c => c.old && samePath(c.old, entry.path));
       if (!change) return [entry];
       names = true;
-      if (!change.next) {
-        if (originals) delete originals[entry.id];
-        return [];
-      }
-      const placement = { path: change.next.path, anchor: pathMid(change.next.path) };
-      if (original && originals) originals[entry.id] = { ...original, ...placement };
-      return entry.path ? [{ ...entry, ...placement }] : [entry];
+      return change.next ? [{ ...entry, path: change.next.path, anchor: pathMid(change.next.path) }] : [];
     });
-    if (names) next.names = { ...world.names, entries, osmLabelOriginals: originals };
+    if (names) next.names = { ...world.names, entries };
   }
   return next;
 }
