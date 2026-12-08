@@ -67,7 +67,10 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   const form = hints.source === 'azgaar-burg' ? fmgFormSettings(hints, hints.form) : undefined;
   if (form?.sprawl !== undefined) o.sprawl = clamp(form.sprawl, 0.5, 2);
   if (form?.kind) settings.urban = { ...settings.urban, layout: { ...settings.urban?.layout, settlementForm: form.kind } };
-  if (hints.walls !== undefined) o.walls = hints.walls ? 'single' : 'none';
+  if (hints.walls !== undefined || hints.source === 'azgaar-burg') {
+    o.walls = hints.walls ? 'single' : 'none';
+    settings.urban = { ...settings.urban, layout: { ...settings.urban?.layout, fortification: hints.walls ? (hints.palisade ? 'palisade' : 'wall') : 'none' } };
+  }
   if (hints.walls !== false && hints.palisade) o.wallStyle = 'palisade';
   if (hints.citadel || hints.urbanCastle) o.castle = 'yes';
   else if (hints.citadel === false) o.castle = 'no';

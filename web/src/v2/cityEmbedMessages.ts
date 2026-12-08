@@ -101,6 +101,24 @@ export function cityEmbedText(text: string, language: string): string {
   return (language === 'fr' ? french.get(text) : loaded.get(language)?.[text]) ?? text;
 }
 
+/** Engine diagnostics include dynamic English/French text; the preview uses translated stage labels. */
+export function cityEmbedProgress(stage: string, language: string): string {
+  const label = /^(terrain|pipeline|runtime|relief|compute|biome)/.test(stage)
+    ? 'Preparing terrain…'
+    : ['sites', 'roads', 'network'].includes(stage)
+      ? 'Laying out roads…'
+      : ['town', 'urban-layout', 'urban-engine', 'urban-terrain'].includes(stage)
+        ? 'Laying out city blocks…'
+        : stage === 'urban-parcels'
+          ? 'Dividing plots…'
+          : ['urban-programme', 'urban-building-sites', 'urban-built-capacity', 'urban-buildings'].includes(stage)
+            ? 'Placing buildings…'
+            : ['complete', 'urban-complete'].includes(stage)
+              ? 'Drawing the map…'
+              : 'Generating city…';
+  return cityEmbedText(label, language);
+}
+
 export function localizeCityEmbed(root: HTMLElement, language: string): void {
   if (language === 'en') return;
   for (const element of Array.from(root.querySelectorAll<HTMLElement>('[data-embed-text], [aria-label], [title]'))) {

@@ -8,7 +8,7 @@ import type { World } from '../../src/gen/types';
 import { viewRect, worldToScreen } from '../../src/render/view';
 import { decodeCityCode } from '../../src/v2/cityCode';
 import { cityEmbedPopulationUrl, randomCityEmbedUrl } from '../../src/v2/cityEmbedDemo';
-import { cityEmbedSummary, cityEmbedText, embedLocale, loadEmbedLocale } from '../../src/v2/cityEmbedMessages';
+import { cityEmbedSummary, cityEmbedText, cityEmbedProgress, embedLocale, loadEmbedLocale } from '../../src/v2/cityEmbedMessages';
 import { cityEmbedShowsStreet } from '../../src/v2/cityEmbedStreets';
 import { embedStyle } from '../../src/render/style';
 import { minimalFeatures } from '../../src/v2/minimalFeatures';
@@ -19,6 +19,17 @@ import { embedCultureChoices, embedOptions, payloadBurg, payloadOptions, resolve
 const read = (url: URL) => cityEmbedHints(cityEmbedSource(url));
 
 describe('city iframe contract', () => {
+  it('translates generation stages in the FMG locale rather than showing engine diagnostics', async () => {
+    expect(cityEmbedProgress('terrain-projection', 'fr')).toBe('Préparation du terrain…');
+    expect(cityEmbedProgress('roads', 'fr')).toBe('Tracé des routes…');
+    expect(cityEmbedProgress('urban-layout', 'fr')).toBe('Tracé des îlots…');
+    expect(cityEmbedProgress('urban-parcels', 'fr')).toBe('Découpage des parcelles…');
+    expect(cityEmbedProgress('urban-buildings', 'fr')).toBe('Placement des bâtiments…');
+    expect(cityEmbedProgress('unknown-native-stage', 'fr')).toBe('Génération de la ville…');
+    await loadEmbedLocale('de');
+    expect(cityEmbedProgress('urban-buildings', 'de')).toBe('Detaillierte Häuser…');
+    expect(cityEmbedProgress('terrain', 'en')).toBe('Preparing terrain…');
+  });
   it('filters small service ways while keeping public streets and crossings', () => {
     for (const role of ['lane', 'close', 'track', 'wall-lane']) expect(cityEmbedShowsStreet({ role })).toBe(false);
     for (const role of ['street', 'approach', 'gate-street', 'bridge', 'boardwalk', 'quay']) expect(cityEmbedShowsStreet({ role })).toBe(true);

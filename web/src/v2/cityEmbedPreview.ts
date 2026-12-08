@@ -3,7 +3,7 @@ import CityWorker from './cityEmbed.worker?worker';
 import { cityEmbedHints, cityEmbedSource, cityEmbedView, clampCityEmbedView } from './cityEmbedInput';
 import { compactPreviewKey, readCompactPreview, saveCompactPreview } from './cityEmbedCache';
 import { payloadOptions } from './cityEmbedOptions';
-import { embedLocale, loadEmbedLocale, cityEmbedText } from './cityEmbedMessages';
+import { embedLocale, loadEmbedLocale, cityEmbedText, cityEmbedProgress, localizeCityEmbed } from './cityEmbedMessages';
 import { unpackMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse, type CityPreviewResult } from './cityPreviewMap';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
@@ -22,7 +22,9 @@ const url = new URL(location.href),
   language = embedLocale(url.searchParams.get('lang') ?? '', ...navigator.languages);
 await loadEmbedLocale(language);
 root.lang = language;
+localizeCityEmbed(document.body, language);
 const text = (value: string) => cityEmbedText(value, language);
+host.setAttribute('aria-label', text('City preview'));
 const progress = (value: string) => {
   label.textContent = text(value);
 };
@@ -150,11 +152,11 @@ async function start() {
       active.onerror = active.onmessageerror = () => finish(undefined, new Error('The city generator stopped.'));
       active.onmessage = ({ data }: MessageEvent<CityPreviewResponse>) => {
         if (data.type === 'error') finish(undefined, new Error(data.error));
-        else if (data.type === 'progress') progress(data.progress.label);
+        else if (data.type === 'progress') label.textContent = cityEmbedProgress(data.progress.stage, language);
         else if (data.type === 'city-preview' && data.mode === 'compact') finish(data);
       };
-      // The physical plan is unchanged. Stop at its first vectors, before countryside,
-      // roof-material extraction, world packing, trees or textured terrain rendering.
+      // The physical plan is unchanged. Stop at its coloured vectors, before countryside,
+      // world packing, trees or textured terrain rendering.
       active.postMessage({ hints, local, mode: 'compact', quick: true, options } satisfies CityPreviewRequest);
     });
     if (key)

@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- City-preview loading and generation messages follow FMG's interface language. Imported towns only receive an outer defensive wall when FMG marks them as fortified; explicitly requested citadels remain separate.
+
 - Lightweight city previews use the MU model's roof colours and material variation instead of uniform brick roofs, including the Canvas fallback.
 
 - FMG towns opened in the studio regain the ordinary countryside: isolated establishments, their access roads, cultivated land and farm groups where the terrain supports them. Preview and studio share the same seeded regional recipe, retaining the same town plan and reproducible surroundings on reopening.
