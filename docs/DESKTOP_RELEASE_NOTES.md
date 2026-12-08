@@ -1,5 +1,11 @@
 ## Alpha 0.3.17
 
+- Unfortified FMG towns use gentler seeded density multipliers: 0.4–1 below 2,000 inhabitants and 0.8–1 from 2,000; fortified towns retain their usual density.
+
+- Lightweight previews use fine, cached elevation contours instead of hillshade patches. Biome ground and urban ground share a subtle grain and closer colours.
+
+- Overlapping river and tributary polygons stay filled at confluences instead of cutting dry strips through the preview.
+
 - City-preview block fills no longer hide rivers or tributaries. Stilt settlements preserve flowing channels instead of treating shallow imported rivers as construction ground.
 
 - Opening a shared FMG preview in the studio no longer stalls during startup on the production website.

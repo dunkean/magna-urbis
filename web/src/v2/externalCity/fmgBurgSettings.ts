@@ -12,7 +12,8 @@ import mapping from './fmgCultureMapping.json';
 export function fmgBurgDensity(hints: Pick<ExternalCityHints, 'seed' | 'population' | 'walls'>): number | undefined {
   if (hints.walls) return;
   const density = mapping.density;
-  return Math.round(new Rng('fmg-burg-density-v1:' + hints.seed).range(density.minimum, (hints.population ?? 2500) < density.smallTownBelow ? density.smallTownMaximum : density.otherTownMaximum) * 1000) / 1000;
+  const small = (hints.population ?? 2500) < density.smallTownBelow;
+  return Math.round(new Rng('fmg-burg-density-v1:' + hints.seed).range(small ? density.smallTownMinimum : density.otherTownMinimum, small ? density.smallTownMaximum : density.otherTownMaximum) * 1000) / 1000;
 }
 
 /** One physical recipe for a script import, the FMG frame and its Open in Magna Urbis link. */

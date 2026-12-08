@@ -7,10 +7,10 @@ import type { CompositionRecipe, TownPlan } from '../render/composition';
 import type { MinimalFeature, MinimalPoint } from '../render/flatMapGeometry';
 import { city, ground as paintedGround } from '../render/style/styles/painted-map';
 import { mixHex } from '../render/cartography/geometry';
+import { Rng } from '../gen/core/rng';
 import type { View } from '../render/view';
 import { MinimalFallback } from './display/minimalFallback';
 import type { CityPlanGround } from './cityPreviewMap';
-import type { PlanRelief } from './cityEmbedRelief';
 
 // The colored plan borrows the Painted map's town pigments over a land paper of the town's climate: one flat colour per
 // zone, as the satellite ground reads from afar, nudged by the source's own rain and temperature.
@@ -42,7 +42,8 @@ export function planInk(ground: CityPlanGround) {
     sea: mixHex(blue, ice, ground.seaIce ?? 0),
     water,
     river: water,
-    block: pale ? mixHex(paper, '#8c8273', 0.16) : mixHex(paper, '#f1e6c8', 0.62),
+    contour: mixHex(paper, '#625f50', 0.3),
+    block: pale ? mixHex(paper, '#8c8273', 0.12) : mixHex(paper, '#f1e6c8', 0.3),
     parcel: mixHex(painted.inkSoft, '#f1e6c8', 0.35),
     road: city.street.fill,
     roadEdge: pale ? city.street.casing : mixHex(city.street.casing, '#f1e6c8', 0.25),
@@ -57,25 +58,28 @@ export function planInk(ground: CityPlanGround) {
 }
 export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, invalidate: () => void) {
   const PLAN_INK = planInk(ground);
+  const grain = groundGrain(ground.zone);
+  const all: MinimalFeature[] = [...(ground.relief?.contours ?? []).map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })), ...features];
   const element = document.createElement('div');
   element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
   const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
   if (!live) {
     const fallback = new MinimalFallback(element);
-    fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof });
-    fallback.setMap(size, features);
+    fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof, contour: PLAN_INK.contour });
+    fallback.setMap(size, all);
+    fallback.setGroundGrain(grain);
     return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), presented: () => true, dispose: () => fallback.leave() };
   }
   const roads = recipe.networks.roads.visible,
     buildings = recipe.buildings.visible;
-  const all = [...features],
-    colors = [...new Set(all.flatMap(feature => (feature.layer.startsWith('building#') || feature.layer.startsWith('landmark#') ? [feature.layer] : [])))];
+  const colors = [...new Set(all.flatMap(feature => (feature.layer.startsWith('building#') || feature.layer.startsWith('landmark#') ? [feature.layer] : [])))];
   features = all;
   const roofBatches = colors.map(layer => {
     const [kind, hex] = layer.split('#');
     return kind === 'landmark' ? { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.landmarkEdge, width: 1.2 } : { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.roofEdge, width: 0.8 };
   });
   const ink: { layers: string[]; fill?: string; stroke?: string; width?: number }[] = [
+    { layers: ['contour'], stroke: PLAN_INK.contour, width: size / 1600 * 0.45 },
     // Blocks describe neighbourhood land, including stilt plots. Their paper must never cover a channel.
     { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
     { layers: ['river'], fill: PLAN_INK.river },
@@ -106,22 +110,32 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
       if (closed) ctx.closePath();
     };
     for (const style of ink) {
+      // One shared grain across biome and urban ground, before water and city ink.
+      if (style.layers.includes('river')) {
+        const pattern = ctx.createPattern(grain, 'repeat');
+        if (pattern) { pattern.setTransform({ a: size / 2048, d: size / 2048 }); ctx.fillStyle = pattern; ctx.fillRect(0, 0, size, size); }
+      }
       for (const key of style.layers) {
         const batch = byLayer.get(key);
         if (!batch?.length) continue;
-        ctx.beginPath();
-        for (const { points, holes, closed } of batch) {
-          ring(points, !!closed);
-          for (const hole of holes ?? []) ring(hole, true);
-        }
-        if (style.fill) {
-          ctx.fillStyle = style.fill;
-          ctx.fill('evenodd');
-        }
-        if (style.stroke) {
-          ctx.strokeStyle = style.stroke;
-          ctx.lineWidth = style.width!;
-          ctx.stroke();
+        // Separate water polygons overlap at confluences. Even-odd applies only
+        // within one polygon's rings; applying it across rivers cuts dry holes.
+        const groups = ['river', 'water', 'sea'].includes(key) ? batch.map(feature => [feature]) : [batch];
+        for (const group of groups) {
+          ctx.beginPath();
+          for (const { points, holes, closed } of group) {
+            ring(points, !!closed);
+            for (const hole of holes ?? []) ring(hole, true);
+          }
+          if (style.fill) {
+            ctx.fillStyle = style.fill;
+            ctx.fill('evenodd');
+          }
+          if (style.stroke) {
+            ctx.strokeStyle = style.stroke;
+            ctx.lineWidth = style.width!;
+            ctx.stroke();
+          }
         }
       }
     }
@@ -172,36 +186,28 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     dispose: () => raster.dispose(),
   });
   element.append(live.canvas);
-  const shade = ground.relief && reliefImage(ground.relief, size);
-  if (shade) element.append(shade.canvas);
   return {
     element,
     drawLive: (view: View, w: number, h: number, dpr: number) => {
       live.draw(view, w, h, Math.min(dpr, 1.5), false);
-      shade?.place(view, w, h);
     },
     presented: () => ready && !live.layerPending('overlay'),
     dispose: () => live.dispose(),
   };
 }
 
-/** The hillshade as one smoothed image over the whole map, multiplied over the plan: lit slopes keep the plan's colours,
- * the slopes facing away from the light darken. */
-function reliefImage({ n, shade }: PlanRelief, size: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = n;
-  canvas.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;mix-blend-mode:multiply;pointer-events:none';
-  const image = new ImageData(n, n);
-  for (let i = 0; i < shade.length; i++) {
-    image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = shade[i];
-    image.data[i * 4 + 3] = 255;
+/** 16 KiB, created once with the plan. It never uses the generation seed or alters the terrain. */
+function groundGrain(zone: string): HTMLCanvasElement {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 64;
+  const image = new ImageData(64, 64), rng = new Rng('city-preview-grain:' + zone);
+  for (let k = 0; k < image.data.length; k += 4) {
+    const pale = rng.float() > 0.5;
+    image.data[k] = pale ? 255 : 83;
+    image.data[k + 1] = pale ? 255 : 81;
+    image.data[k + 2] = pale ? 255 : 66;
+    image.data[k + 3] = 4 + Math.floor(rng.float() * 9);
   }
-  canvas.getContext('2d')!.putImageData(image, 0, 0);
-  return {
-    canvas,
-    place(view: View, w: number, h: number) {
-      const scale = (size * view.scale) / n;
-      canvas.style.transform = `translate(${w / 2 - view.cx * view.scale}px,${h / 2 - view.cy * view.scale}px) scale(${scale})`;
-    },
-  };
+  tile.getContext('2d')!.putImageData(image, 0, 0);
+  return tile;
 }

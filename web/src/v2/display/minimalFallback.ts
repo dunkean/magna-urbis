@@ -45,7 +45,7 @@ function createFallbackSurface(host: HTMLElement) {
   };
 }
 
-const styles = { sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' } } satisfies Record<string, { fill?: string; stroke?: string }>;
+const styles = { contour: { stroke: '#8f8a73' }, sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' } } satisfies Record<string, { fill?: string; stroke?: string }>;
 type Ink = keyof typeof styles;
 const inks = Object.keys(styles) as Ink[];
 
@@ -62,17 +62,21 @@ export class MinimalFallback {
   private readonly surface: ReturnType<typeof createFallbackSurface>;
   private scene?: RenderScene;
   private ground?: ResolvedAppearance['ground'];
-  private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '' };
-  private paths: Record<Ink, Path2D> = { sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
+  private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '', contour: styles.contour.stroke };
+  private paths: Record<Ink, Path2D> = { contour: new Path2D(), sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
+  private grain?: HTMLCanvasElement;
+  private readonly waters: Record<'river' | 'water' | 'sea', Path2D[]> = { river: [], water: [], sea: [] };
   private readonly roofColors = new Map<string, Path2D>();
 
   constructor(host: HTMLElement) {
     this.surface = createFallbackSurface(host);
   }
 
-  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }, palette?: { paper: string; sea: string; water: string; roof: string }): void {
-    this.colors = { paper: mixHex('#e2e8d6', '#eeefe9', snow), sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce), water: mixHex(styles.water.fill, '#d7e5e6', freshIce), roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '', ...palette };
+  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }, palette?: { paper: string; sea: string; water: string; roof: string; contour?: string }): void {
+    this.colors = { paper: mixHex('#e2e8d6', '#eeefe9', snow), sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce), water: mixHex(styles.water.fill, '#d7e5e6', freshIce), roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '', contour: styles.contour.stroke, ...palette };
   }
+
+  setGroundGrain(grain: HTMLCanvasElement): void { this.grain = grain; }
 
   drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number, settings: V2Settings, ground: ResolvedAppearance['ground']): void {
     if (this.scene !== scene || this.ground !== ground) {
@@ -96,13 +100,17 @@ export class MinimalFallback {
     this.size = size;
     this.places = places;
     this.roofColors.clear();
+    this.waters.river = []; this.waters.water = []; this.waters.sea = [];
     for (const key of inks) this.paths[key] = new Path2D();
     for (const { layer, points, holes, closed } of features) {
       const [base, color] = layer.split('#');
-      const ink = base === 'sea' || base === 'water' || base === 'river' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
+      const ink = base === 'contour' || base === 'sea' || base === 'water' || base === 'river' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
       if (!ink) continue;
-      trace(this.paths[ink], points, !!closed);
-      for (const hole of holes ?? []) trace(this.paths[ink], hole, true);
+      const water = ink === 'river' || ink === 'water' || ink === 'sea';
+      const path = water ? new Path2D() : this.paths[ink];
+      trace(path, points, !!closed);
+      for (const hole of holes ?? []) trace(path, hole, true);
+      if (water) this.waters[ink].push(path);
       if (ink === 'building' && /^[a-f0-9]{6}$/i.test(color ?? '')) {
         const path = this.roofColors.get(color) ?? new Path2D();
         this.roofColors.set(color, path);
@@ -126,11 +134,18 @@ export class MinimalFallback {
       ctx.clip();
       ctx.fillStyle = this.colors.paper;
       ctx.fillRect(0, 0, this.size, this.size);
+      if (this.grain) {
+        const pattern = ctx.createPattern(this.grain, 'repeat');
+        if (pattern) { pattern.setTransform({ a: this.size / 2048, d: this.size / 2048 }); ctx.fillStyle = pattern; ctx.fillRect(0, 0, this.size, this.size); }
+      }
+      ctx.lineWidth = 0.45 / scale;
+      ctx.strokeStyle = this.colors.contour;
+      ctx.stroke(this.paths.contour);
       ctx.fillStyle = this.colors.water;
-      ctx.fill(this.paths.river);
-      ctx.fill(this.paths.water, 'evenodd');
+      for (const path of this.waters.river) ctx.fill(path, 'evenodd');
+      for (const path of this.waters.water) ctx.fill(path, 'evenodd');
       ctx.fillStyle = this.colors.sea;
-      ctx.fill(this.paths.sea, 'evenodd');
+      for (const path of this.waters.sea) ctx.fill(path, 'evenodd');
       ctx.lineWidth = 1.25 / scale;
       ctx.strokeStyle = styles.road.stroke;
       ctx.stroke(this.paths.road);

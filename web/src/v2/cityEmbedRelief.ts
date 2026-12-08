@@ -1,12 +1,12 @@
-/** The colored plan's relief: a multiply hillshade of the retained heights, computed once in the worker (a few thousand
- * cells) and drawn as one low-resolution image under the plan's ink. */
+/** Lightweight elevation contours, computed once from retained ground and cached with the preview. */
 import type { World } from '../gen/types';
+import { marchingSquares, type ContourPath } from '../gen/terrain/contour';
+import { sampleGrid } from '../gen/core/grid';
+import { polylineLength, simplify } from '../gen/core/geom';
 
 export interface PlanRelief {
-  /** Side of the square image covering the whole map. */
-  n: number;
-  /** Multiply value per cell, 255 = unchanged. */
-  shade: Uint8Array;
+  interval: number;
+  contours: ContourPath[];
 }
 
 /** Lowest and highest dry ground (m): what the relief actually generated. */
@@ -21,23 +21,22 @@ export function landHeightRange(world: World): [number, number] {
   return Number.isFinite(min) ? [min, max] : [0, 0];
 }
 
-/** Undefined for a flat map: a range of a few metres would only show noise. `exaggeration` steepens the slopes. */
-export function planRelief(world: World, exaggeration = 4, minRange = 4): PlanRelief | undefined {
-  const { w, h, data } = world.terrain.height;
+/** A bounded coarse grid and at most 24 levels keep the one-off preview work small. Flat ground stays unmarked. */
+export function planRelief(world: World): PlanRelief | undefined {
+  const grid = world.terrain.height, { w, h } = grid;
   const [min, max] = landHeightRange(world);
-  if (w < 3 || h !== w || !(max - min >= minRange)) return undefined;
-  const cell = world.mapSize / w,
-    shade = new Uint8Array(w * w);
-  // Light from the north-west, 45° high; the flat value maps to 255 so only the slopes facing away darken.
-  const light = [-0.5, -0.5, Math.SQRT1_2],
-    at = (x: number, y: number) => Math.max(0, data[Math.min(w - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]);
-  for (let y = 0; y < w; y++)
-    for (let x = 0; x < w; x++) {
-      const dx = ((at(x + 1, y) - at(x - 1, y)) * exaggeration) / (2 * cell),
-        dy = ((at(x, y + 1) - at(x, y - 1)) * exaggeration) / (2 * cell);
-      const length = Math.hypot(dx, dy, 1),
-        lambert = (-dx * light[0] - dy * light[1] + light[2]) / length;
-      shade[y * w + x] = Math.round(255 * Math.min(1, Math.max(0.5, 1 - 1.4 * (light[2] - lambert))));
+  if (w < 3 || h !== w || !(max - min >= 4)) return undefined;
+  const target = Math.max(2, (max - min) / 24), unit = 10 ** Math.floor(Math.log10(target));
+  const interval = [1, 2, 5, 10].find(step => step * unit >= target)! * unit;
+  const n = Math.min(128, w), cell = world.mapSize / n;
+  const source = { ...grid, cell: world.mapSize / w };
+  const heights = Float32Array.from({ length: n * n }, (_, k) => sampleGrid(source, (k % n + 0.5) * cell, (Math.floor(k / n) + 0.5) * cell));
+  const contours: ContourPath[] = [];
+  for (let level = Math.max(interval, Math.ceil(min / interval) * interval); level < max; level += interval) {
+    for (const path of marchingSquares(heights, n, n, level, cell, cell / 2, cell / 2)) {
+      if (polylineLength(path.pts) < cell * 2) continue;
+      contours.push({ pts: simplify(path.pts, cell * 0.05), closed: path.closed });
     }
-  return { n: w, shade };
+  }
+  return contours.length ? { interval, contours } : undefined;
 }

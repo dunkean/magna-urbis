@@ -23,7 +23,8 @@ it('keeps the editable FMG mapping connected to valid source families, MU cultur
       if (Object.keys(weights).length) expect(Object.values(weights).some(weight => weight > 0)).toBe(true);
     }
   }
-  expect(mapping.density.minimum).toBe(0.15);
-  expect(mapping.density.minimum).toBeLessThan(mapping.density.smallTownMaximum);
+  expect(mapping.density.smallTownMinimum).toBe(0.4);
+  expect(mapping.density.otherTownMinimum).toBe(0.8);
+  expect(mapping.density.smallTownMinimum).toBeLessThan(mapping.density.smallTownMaximum);
   expect(mapping.density.smallTownMaximum).toBeLessThanOrEqual(mapping.density.otherTownMaximum);
 });

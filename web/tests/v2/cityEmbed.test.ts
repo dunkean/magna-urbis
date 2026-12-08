@@ -267,15 +267,15 @@ describe('city iframe contract', () => {
     expect([...minimalFeatures(world, { cities, cityByKey: {} }, false, undefined, id => (id === 'b1' ? '#a0522d' : undefined))].map(f => f.layer)).toEqual(['building#a0522d']);
     expect([...minimalFeatures(world, { cities, cityByKey: {} })].map(f => f.layer)).toEqual(['building']);
   });
-  it('shades the plan only where the generated relief has slopes', () => {
+  it('retains sparse elevation contours once and leaves flat ground unmarked', () => {
     const terrain = (height: (x: number, y: number) => number) => ({ mapSize: 1000, terrain: { height: { w: 16, h: 16, data: Float32Array.from({ length: 256 }, (_, i) => height(i % 16, Math.floor(i / 16))) } } }) as unknown as World;
     expect(planRelief(terrain(() => 12))).toBeUndefined();
     expect(landHeightRange(terrain((x, y) => x + y))).toEqual([0, 30]);
     const hill = planRelief(terrain(x => (x < 8 ? x * 8 : (16 - x) * 8)))!;
-    expect(hill.n).toBe(16);
-    // Lit from the north-west: the west-facing slope keeps the plan's colours, the east-facing one darkens.
-    expect(hill.shade[5 * 16 + 3]).toBe(255);
-    expect(hill.shade[5 * 16 + 12]).toBeLessThan(220);
+    expect(hill.interval).toBeGreaterThanOrEqual(2);
+    expect(hill.contours.length).toBeGreaterThan(0);
+    expect(hill.contours.every(path => path.pts.every(p => p.x >= 0 && p.y >= 0 && p.x <= 1000 && p.y <= 1000))).toBe(true);
+    expect(hill.contours.every(path => path.pts.length >= 2)).toBe(true);
   });
   it('crops the relief to the town and its fringe, and stops zooming out near the generated map', () => {
     const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));

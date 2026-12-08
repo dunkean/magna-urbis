@@ -61,7 +61,7 @@ export interface CityPlanGround {
   freshIce?: number;
   /** Lowest and highest dry ground (m) the relief generated. */
   heightRange?: [number, number];
-  /** The hillshade under the plan; absent on a flat map. */
+  /** Cached elevation contours under the plan; absent on a flat map. */
   relief?: PlanRelief;
 }
 export interface CityPreviewResult {

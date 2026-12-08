@@ -28,11 +28,12 @@
     "density": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["minimum", "smallTownBelow", "smallTownMaximum", "otherTownMaximum", "fortified"],
+      "required": ["smallTownBelow", "smallTownMinimum", "smallTownMaximum", "otherTownMinimum", "otherTownMaximum", "fortified"],
       "properties": {
-        "minimum": { "type": "number", "minimum": 0 },
+        "smallTownMinimum": { "type": "number", "minimum": 0 },
         "smallTownBelow": { "type": "number", "exclusiveMinimum": 0 },
         "smallTownMaximum": { "type": "number", "minimum": 0 },
+        "otherTownMinimum": { "type": "number", "minimum": 0 },
         "otherTownMaximum": { "type": "number", "minimum": 0 },
         "fortified": { "const": "unchanged" }
       }
