@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Imported FMG rivers use broad local valley curves between their border bearings and town banks, rather than tracing every source-map bend. Tributaries reconnect to those local curves, with gentler native meandering that avoids exaggerated local loops.
+
 - River editing and imported harbour validation include French and English diagnostics.
 
 - Iframe previews show the first lightweight Painted plan over biome-colored ground, without waiting for textured terrain, trees or countryside. They retain the import's physical terrain and layout recipe, cache live plan geometry, and support wheel zoom and drag panning without buttons.

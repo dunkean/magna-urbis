@@ -167,7 +167,9 @@ pub(in super::super) fn shape_guides(
                 root_rng.fork(&format!("guided:{i}:{reach}")),
                 &valley,
                 &allowed,
-                &|_, _| 1.5,
+                // The imported survey already establishes the valley's broad turn. Adding
+                // a full 1.5 times its length exaggerates small local bends into hairpins.
+                &|_, _| 1.2,
                 resolution,
                 false,
                 Some(&resistance),
@@ -249,6 +251,7 @@ mod tests {
             .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
             .sum();
         assert!(length > 1.05, "native guide sinuosity {length}");
+        assert!(length < 1.4, "imported guide should not grow exaggerated loops: {length}");
         assert!(
             a[0].points
                 .iter()

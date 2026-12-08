@@ -3,9 +3,10 @@ import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { channelArea, type RiverLine } from '../../ui/riverVectors';
 import type { ImportedRiver } from './fmgNetworkRecipe';
 import type { ExecutionRuntime } from '../../ui/executionProfile';
+import { riverValleyGuides } from './riverValleyGuides';
 
-/** Use the procedural engine's physical meander simulation between the imported boundary and confluence guides.
- * The closest point to the fixed burg is an anchor, so its selected riverbank is retained. */
+/** Use the physical meander simulation on broad local valleys. FMG supplies the boundary bearings and topology;
+ * the burg retains its source bank while its contact can follow the local flow. */
 export async function naturalizeImportedRiver(data: TerrainData, trace: ImportedRiver, seed: string, runtime?: ExecutionRuntime): Promise<ImportedRiver> {
   const { shapeRiverGuides } = await import('../../../../rust/bridge/waterNative');
   const courses: (Pick<ImportedRiver, 'points' | 'width' | 'headwater'> & { host?: number })[] = [trace, ...(trace.branches ?? [])];
@@ -39,7 +40,7 @@ export async function naturalizeImportedRiver(data: TerrainData, trace: Imported
     const radius = Math.min(course.width / 2 + Math.min(12, data.width / data.resolution), best * data.width * 0.85);
     return { points, width: course.width, ...(course.host !== undefined ? { host: course.host } : {}), ...(course.headwater ? { headwater: true } : {}), ...(anchors.length ? { anchors, avoid: [{ point: [0.5, 0.5] as [number, number], radius }] } : {}) };
   });
-  const shaped = await shapeRiverGuides(data.height, data.resolution, data.width, guides, seed, runtime);
+  const shaped = await shapeRiverGuides(data.height, data.resolution, data.width, riverValleyGuides(guides, data.width), seed, runtime);
   const [main, ...branches] = shaped;
   return {
     points: main.points,
