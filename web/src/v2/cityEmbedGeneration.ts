@@ -32,7 +32,9 @@ export function cityEmbedBounds(world: World): Rect4 {
   const place = world.settlements?.find(town => town.main || town.key === 'main');
   const urban = place?.urban ?? world.urban;
   const buildings = urban?.buildings ?? [];
-  const enclosure = (urban?.walls ?? []).filter(wall => wall.closed && wall.path.length >= 3).reduce<Vec2[] | undefined>((best, wall) => (!best || Math.abs(polygonArea(wall.path)) > Math.abs(polygonArea(best)) ? wall.path : best), undefined);
+  const enclosure = (urban?.walls ?? [])
+    .filter(wall => wall.closed && wall.path.length >= 3 && wall.role !== 'castle' && wall.role !== 'quarter')
+    .reduce<Vec2[] | undefined>((best, wall) => (!best || Math.abs(polygonArea(wall.path)) > Math.abs(polygonArea(best)) ? wall.path : best), undefined);
   const points: Vec2[] = [];
   if (enclosure) points.push(...enclosure);
   else if (buildings.length) {

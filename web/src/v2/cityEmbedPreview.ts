@@ -157,7 +157,10 @@ async function start() {
       // roof-material extraction, world packing, trees or textured terrain rendering.
       active.postMessage({ hints, local, mode: 'compact', quick: true, options } satisfies CityPreviewRequest);
     });
-    if (key) saveCompactPreview(key, preview);
+    if (key)
+      void saveCompactPreview(key, preview).then(saved => {
+        root.dataset.previewCacheSaved = String(saved);
+      });
   }
   if (disposed) return;
   const { compactEmbedMap } = await import('./cityEmbedCompact');

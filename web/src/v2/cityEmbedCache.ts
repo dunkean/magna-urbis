@@ -1,4 +1,4 @@
-import { digestValue, readUrbanCache, writeUrbanCache, tryWriteUrbanCache } from '../../../rust/bridge/urbanResultCache';
+import { cacheValueBytes, digestValue, readUrbanCache, writeUrbanCache, tryWriteUrbanCache } from '../../../rust/bridge/urbanResultCache';
 import type { ExternalCityHints } from './externalCity/types';
 import { DEFAULT_EMBED_SIZE, type EmbedOptions } from './cityEmbedOptions';
 import type { Rect4, View } from '../render/view';
@@ -7,8 +7,7 @@ import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewR
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
 /** The embed's own generation recipe (cityEmbedGeneration.ts): a change there must not reopen older cached towns. */
-const EMBED_GENERATION = 19;
-const MAX_MAP_BYTES = 2 * 1024 * 1024;
+const EMBED_GENERATION = 20;
 
 export async function compactPreviewKey(hints: ExternalCityHints, threaded: boolean, local = false, options: EmbedOptions = {}): Promise<string | undefined> {
   // The built artifact identifies its renderer, generator and geometry format.
@@ -30,7 +29,7 @@ export async function readCompactPreview(key: string): Promise<CityPreviewResult
     return await Promise.race([
       readUrbanCache<CityPreviewResult>(key),
       new Promise<undefined>(resolve => {
-        timeout = window.setTimeout(resolve, 80);
+        timeout = window.setTimeout(resolve, 1500);
       }),
     ]);
   } finally {
@@ -38,11 +37,8 @@ export async function readCompactPreview(key: string): Promise<CityPreviewResult
   }
 }
 
-export function saveCompactPreview(key: string, view: CityPreviewResult): void {
-  const geometry = view.map.geometry;
-  const ink = view.map.fmgRoads;
-  const bytes = geometry.coords.byteLength + geometry.rings.byteLength + (ink ? 2 * (ink.roads.length + ink.trails.length) : 0) + 2048;
-  if (bytes <= MAX_MAP_BYTES) void writeUrbanCache(key, view, bytes);
+export function saveCompactPreview(key: string, view: CityPreviewResult): Promise<boolean> {
+  return tryWriteUrbanCache(key, view, cacheValueBytes(view));
 }
 export const readCityLayout = (key: string) => readUrbanCache<World>(key + ':layout');
 export const saveCityLayout = (key: string, world: World) => tryWriteUrbanCache(key + ':layout', world);

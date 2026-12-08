@@ -350,4 +350,38 @@ describe('city iframe contract', () => {
     }
     expect(cityEmbedView(bounds, 0, 0).scale).toBeGreaterThan(0);
   });
+
+  it('does not frame an unwalled town by its citadel or a fortified quarter', () => {
+    const city = {
+      mapSize: 5000,
+      urban: {
+        buildings: [
+          {
+            poly: [
+              { x: 1000, y: 1200 },
+              { x: 2400, y: 2600 },
+            ],
+          },
+        ],
+        walls: [],
+      },
+    } as unknown as World;
+    const town = cityEmbedBounds(city);
+    for (const role of ['castle', 'quarter'] as const) {
+      city.urban!.walls = [
+        {
+          closed: true,
+          role,
+          path: [
+            { x: 1600, y: 1700 },
+            { x: 1650, y: 1700 },
+            { x: 1650, y: 1750 },
+          ],
+        },
+      ] as NonNullable<World['urban']>['walls'];
+      expect(cityEmbedBounds(city)).toEqual(town);
+    }
+    city.urban!.walls![0].role = 'town';
+    expect(cityEmbedBounds(city).maxX).toBeLessThan(1700);
+  });
 });
