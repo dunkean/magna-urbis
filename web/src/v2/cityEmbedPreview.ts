@@ -177,7 +177,7 @@ async function start() {
   root.dataset.buildings = String(preview.town.buildings);
   root.dataset.timing = JSON.stringify(preview.timing ?? {});
   progress('Drawing the map…');
-  install(compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, map.ground, schedule), map.bounds, map.size);
+  install(compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, map.ground, schedule, hints.seed), map.bounds, map.size);
 }
 void start().catch(fail);
 window.addEventListener('pagehide', event => {

@@ -7,13 +7,14 @@ import type { CompositionRecipe, TownPlan } from '../render/composition';
 import type { MinimalFeature, MinimalPoint } from '../render/flatMapGeometry';
 import { city, ground as paintedGround } from '../render/style/styles/painted-map';
 import { mixHex } from '../render/cartography/geometry';
+import { groundBiomeTints } from '../render/ground/modules/climate';
+import { Noise2D } from '../gen/core/noise';
 import { Rng } from '../gen/core/rng';
 import type { View } from '../render/view';
 import { MinimalFallback } from './display/minimalFallback';
 import type { CityPlanGround } from './cityPreviewMap';
 
-// The colored plan borrows the Painted map's town pigments over a land paper of the town's climate: one flat colour per
-// zone, as the satellite ground reads from afar, nudged by the source's own rain and temperature.
+// The Painted map's town pigments sit over a climate-specific paper, nudged by rain and temperature.
 const painted = paintedGround.definition.palette;
 const ZONE_PAPER: Record<string, string> = { temperate: '#b3c091', mediterranean: '#c8c193', continental: '#aebb8e', nordic: '#a7b38f', alpine: '#b4b9a0', arctic: '#e2e5e0', steppe: '#cdc394', desert: '#e2cc9c', savanna: '#cdbb82', tropical: '#8daa74', wetland: '#a1b391' };
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
@@ -56,9 +57,9 @@ export function planInk(ground: CityPlanGround) {
     bridgeEdge: painted.bridgeInk,
   };
 }
-export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, invalidate: () => void) {
+export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, invalidate: () => void, seed: string) {
   const PLAN_INK = planInk(ground);
-  const grain = groundGrain(ground.zone);
+  const wash = biomeWash(ground, PLAN_INK.paper, seed);
   const all: MinimalFeature[] = [...(ground.relief?.contours ?? []).map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })), ...features];
   const element = document.createElement('div');
   element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
@@ -67,7 +68,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     const fallback = new MinimalFallback(element);
     fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof, contour: PLAN_INK.contour });
     fallback.setMap(size, all);
-    fallback.setGroundGrain(grain);
+    fallback.setGroundWash(wash);
     return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), presented: () => true, dispose: () => fallback.leave() };
   }
   const roads = recipe.networks.roads.visible,
@@ -110,11 +111,8 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
       if (closed) ctx.closePath();
     };
     for (const style of ink) {
-      // One shared grain across biome and urban ground, before water and city ink.
-      if (style.layers.includes('river')) {
-        const pattern = ctx.createPattern(grain, 'repeat');
-        if (pattern) { pattern.setTransform({ a: size / 2048, d: size / 2048 }); ctx.fillStyle = pattern; ctx.fillRect(0, 0, size, size); }
-      }
+      // Share the ground colours across the town edge. Water and city ink cover the wash.
+      if (style.layers.includes('river')) ctx.drawImage(wash, 0, 0, size, size);
       for (const key of style.layers) {
         const batch = byLayer.get(key);
         if (!batch?.length) continue;
@@ -196,18 +194,29 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   };
 }
 
-/** 16 KiB, created once with the plan. It never uses the generation seed or alters the terrain. */
-function groundGrain(zone: string): HTMLCanvasElement {
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 64;
-  const image = new ImageData(64, 64), rng = new Rng('city-preview-grain:' + zone);
-  for (let k = 0; k < image.data.length; k += 4) {
-    const pale = rng.float() > 0.5;
-    image.data[k] = pale ? 255 : 83;
-    image.data[k + 1] = pale ? 255 : 81;
-    image.data[k + 2] = pale ? 255 : 66;
-    image.data[k + 3] = 4 + Math.floor(rng.float() * 9);
+/** A single 16 KiB image in map coordinates, reused on pan and zoom. */
+function biomeWash(ground: CityPlanGround, paper: string, seed: string): HTMLCanvasElement {
+  const side = 64;
+  const texture = document.createElement('canvas');
+  texture.width = texture.height = side;
+  const image = new ImageData(side, side);
+  const noise = new Noise2D(new Rng('city-preview-wash:' + seed));
+  const { grass, earth } = groundBiomeTints(ground.zone);
+  const dry = clamp01((650 - ground.precipitation) / 550);
+  const base = parseInt(paper.slice(1), 16);
+  const channels = [base >> 16, (base >> 8) & 255, base & 255];
+  const shade = ground.underdark ? [71, 66, 63] : channels.map((_, i) => 255 * (grass[i] + (earth[i] - grass[i]) * dry));
+  const light = channels.map(channel => channel + (255 - channel) * 0.45);
+  const alpha = 105 * (1 - 0.65 * (ground.snow ?? 0));
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      // Large patches read at first fit. The second band breaks up their edges without speckling the map.
+      const tone = clamp01(0.58 + 1.15 * noise.fbm(12 * x / side, 12 * y / side, 2, 2.4, 0.38));
+      const offset = (y * side + x) * 4;
+      for (let i = 0; i < 3; i++) image.data[offset + i] = shade[i] + (light[i] - shade[i]) * tone;
+      image.data[offset + 3] = alpha;
+    }
   }
-  tile.getContext('2d')!.putImageData(image, 0, 0);
-  return tile;
+  texture.getContext('2d')!.putImageData(image, 0, 0);
+  return texture;
 }

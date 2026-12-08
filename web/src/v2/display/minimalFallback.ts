@@ -64,7 +64,7 @@ export class MinimalFallback {
   private ground?: ResolvedAppearance['ground'];
   private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '', contour: styles.contour.stroke };
   private paths: Record<Ink, Path2D> = { contour: new Path2D(), sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
-  private grain?: HTMLCanvasElement;
+  private groundWash?: HTMLCanvasElement;
   private readonly waters: Record<'river' | 'water' | 'sea', Path2D[]> = { river: [], water: [], sea: [] };
   private readonly roofColors = new Map<string, Path2D>();
 
@@ -76,7 +76,9 @@ export class MinimalFallback {
     this.colors = { paper: mixHex('#e2e8d6', '#eeefe9', snow), sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce), water: mixHex(styles.water.fill, '#d7e5e6', freshIce), roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '', contour: styles.contour.stroke, ...palette };
   }
 
-  setGroundGrain(grain: HTMLCanvasElement): void { this.grain = grain; }
+  setGroundWash(wash: HTMLCanvasElement): void {
+    this.groundWash = wash;
+  }
 
   drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number, settings: V2Settings, ground: ResolvedAppearance['ground']): void {
     if (this.scene !== scene || this.ground !== ground) {
@@ -134,10 +136,7 @@ export class MinimalFallback {
       ctx.clip();
       ctx.fillStyle = this.colors.paper;
       ctx.fillRect(0, 0, this.size, this.size);
-      if (this.grain) {
-        const pattern = ctx.createPattern(this.grain, 'repeat');
-        if (pattern) { pattern.setTransform({ a: this.size / 2048, d: this.size / 2048 }); ctx.fillStyle = pattern; ctx.fillRect(0, 0, this.size, this.size); }
-      }
+      if (this.groundWash) ctx.drawImage(this.groundWash, 0, 0, this.size, this.size);
       ctx.lineWidth = 0.45 / scale;
       ctx.strokeStyle = this.colors.contour;
       ctx.stroke(this.paths.contour);

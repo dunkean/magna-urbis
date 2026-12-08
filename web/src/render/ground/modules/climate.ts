@@ -276,6 +276,12 @@ export function ochreHerb([r, g, b]: readonly number[]): [number, number, number
   return [r, green, b + (Math.min(b, green * 0.8) - b) * warm];
 }
 
+/** Base vegetation and exposed earth colours, shared with the lightweight city preview. */
+export function groundBiomeTints(zone: string) {
+  const art = (ZONES.find(([name]) => name === zone) ?? ZONES[0])[1].art;
+  return { grass: art[2], earth: art[3] };
+}
+
 /** climate.rs Season::surface; Season::new when the recipe has no surface terrain (a cavern keeps the temperate year without a zone). */
 export function season(ctx: GroundBakeContext) {
   const { recipe } = ctx;
