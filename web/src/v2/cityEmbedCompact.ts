@@ -62,7 +62,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
   if (!live) {
     const fallback = new MinimalFallback(element);
-    fallback.setWeather(ground);
+    fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof });
     fallback.setMap(
       size,
       (function* () {

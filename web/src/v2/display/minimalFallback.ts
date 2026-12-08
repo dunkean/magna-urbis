@@ -69,8 +69,8 @@ export class MinimalFallback {
     this.surface = createFallbackSurface(host);
   }
 
-  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }): void {
-    this.colors = { paper: mixHex('#e2e8d6', '#eeefe9', snow), sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce), water: mixHex(styles.water.fill, '#d7e5e6', freshIce), roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '' };
+  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }, palette?: { paper: string; sea: string; water: string; roof: string }): void {
+    this.colors = { paper: mixHex('#e2e8d6', '#eeefe9', snow), sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce), water: mixHex(styles.water.fill, '#d7e5e6', freshIce), roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '', ...palette };
   }
 
   drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number, settings: V2Settings, ground: ResolvedAppearance['ground']): void {
