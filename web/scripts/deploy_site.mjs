@@ -88,6 +88,7 @@ try {
     await stageNeuralPublication(join(root, 'rust/pkg/neural-web'), join(source, 'rust/pkg/neural-web'));
     run('npm', ['run', 'build:v2'], web);
     run('npm', ['run', 'test:v2:static'], web);
+    run(process.execPath, ['scripts/v2_embed_check.mjs', '--software'], web);
     // prepare:v2 builds both core packages; the site must ship the threads one (cross-origin
     // isolated browsers) beside the single-thread fallback.
     const coreWasm = readdirSync(join(web, target.output, 'assets')).filter(name => /^magna_urbis_wasm_bg-.+\.wasm$/.test(name));

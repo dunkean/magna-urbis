@@ -18,7 +18,7 @@ const assets = createServer(async (request, response) => {
     const path = resolve(output, decodeURIComponent(url.pathname.slice(prefix.length)));
     if (!path.startsWith(output + sep)) return response.writeHead(404).end();
     const ext = extname(path), zip = request.headers['accept-encoding']?.includes('gzip') && ['.html', '.js', '.css', '.json', '.wasm'].includes(ext);
-    const body = compressed.get(path) ?? (zip ? gzipSync(await readFile(path)) : await readFile(path));
+    const body = (zip ? compressed.get(path) : undefined) ?? (zip ? gzipSync(await readFile(path)) : await readFile(path));
     if (zip) compressed.set(path, body);
     const delay = Number(process.env.MAGNA_EMBED_TEST_LATENCY_MS ?? 0);
     if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
@@ -30,6 +30,7 @@ await new Promise(resolve => assets.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${assets.address().port}${prefix}`;
 const parent = createServer((request, response) => {
   const src = new URL(request.url, 'http://localhost').searchParams.get('src');
+  if (!src) return response.writeHead(204).end();
   const studio = new URL(src); studio.searchParams.delete('preview');
   response.writeHead(200, { 'Content-Type': 'text/html' });
   response.end('<!doctype html><style>body{margin:0}iframe{width:440px;height:320px;border:0}</style><iframe title="City preview" sandbox="allow-scripts allow-same-origin"></iframe><a id="studio" target="_blank">Open city</a><script>document.querySelector("iframe").src=' + JSON.stringify(src).replaceAll('<', '\\u003c') + ';document.querySelector("a").href=' + JSON.stringify(studio.href).replaceAll('<', '\\u003c') + ';</script>');
@@ -45,7 +46,7 @@ const result = { cases: [], errors: [], missing: [], served };
 let browser;
 try {
   await mkdir(artifacts, { recursive: true });
-  browser = await launchV2Chrome({ gpu: process.env.MAGNA_TEST_GPU !== '0', backend: 'default', freshProfile: true, viewport: { width: 1000, height: 800 } });
+  browser = await launchV2Chrome({ gpu: !process.argv.includes('--software') && process.env.MAGNA_TEST_GPU !== '0', backend: 'default', freshProfile: true, viewport: { width: 1000, height: 800 } });
   result.gpu = captureProfile(browser);
   const page = await capturePage(browser), workers = new Set();
   page.on('worker', worker => { workers.add(worker); worker.on('close', () => workers.delete(worker)); });
