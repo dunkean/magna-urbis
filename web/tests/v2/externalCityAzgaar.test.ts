@@ -669,6 +669,27 @@ describe('parseAzgaarBurg', () => {
     expect(Object.values(settings.naming!.labels!).map(label => label.text)).toEqual(['Outlet', 'Town', 'Fork', 'Brook']);
   });
 
+  it('keeps only the measured town river at Colonia Mariana, whose downstream receiver is outside the crop', () => {
+    const data = {
+      format: 'fmg-burg-v1', i: 89, name: 'Colonia Mariana', population: 14781, river: true, confluence: false,
+      network: {
+        unitKm: 69.4622,
+        rivers: [
+          { id: 62, name: 'Flumen Cervorum', widthKm: 2.9888, discharge: 91, points: [[-3.575, -0.301], [-1.488, 1.164], [-1.28, 1.32], [-1.281, 1.479], [-1.369, 3.09], [-1.4, 3.575]], town: true, joins: 32 },
+          { id: 32, name: 'Flumen Orientale', widthKm: 3.3306, discharge: 647, points: [], local: [[-0.5068, 1.2193], [-0.2628, 1.0023], [-0.1183, 0.6943], [0.1117, 0.4532], [0.4092, 0.6036], [1.0496, 0.7632]] },
+        ],
+      },
+    };
+    const settings = (confluence: boolean) => cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ ...data, confluence }))!, false);
+    const plain = settings(false);
+    expect(plain.terrain?.importedRiver?.points.length).toBeGreaterThan(2);
+    expect(plain.terrain?.importedRiver?.branches).toBeUndefined();
+    expect(Object.values(plain.naming!.labels!).map(label => label.text)).toEqual(['Flumen Cervorum']);
+    expect(settings(true).terrain?.importedRiver?.branches).toHaveLength(1);
+    data.network.rivers[1].points = [[-1.4, 3.575], [-0.5, 2.7], [3.575, 3.1]];
+    expect(settings(false).terrain?.importedRiver?.branches).toHaveLength(1);
+  });
+
   it('exports and imports a town confluence outside the measured crop without losing its tributary', () => {
     const graph: Parameters<typeof fmgCityNetwork>[0] = {
       cells: {

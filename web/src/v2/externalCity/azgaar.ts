@@ -372,7 +372,7 @@ function parseFmgExport(d: Json): ExternalCityHints {
     lake: lake || undefined,
     shore,
     shoreBearing: waterfront && sea !== undefined && sea >= 0 && sea <= 2 ? sea : undefined,
-    network: parseFmgNetwork(d.network),
+    network: parseFmgNetwork(d.network, bool(d.confluence)),
     capital: bool(d.capital),
     port: bool(d.port),
     citadel: bool(d.citadel),

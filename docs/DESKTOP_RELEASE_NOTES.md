@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- FMG imports preserve a single town river when an unmeasured downstream guide lies outside the map and FMG marks no town confluence.
+
 - Rust procedural terrain generates steeper hills and gentler mountain slopes by default.
 
 - Unfortified FMG towns use gentler seeded density multipliers: 0.4–1 below 2,000 inhabitants and 0.8–1 from 2,000; fortified towns retain their usual density. Script imports and previews share the draw.

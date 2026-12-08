@@ -85,11 +85,16 @@ function parseFmgRivers(value: unknown): FmgRiver[] | undefined {
   return rivers;
 }
 
-export function parseFmgNetwork(value: unknown): FmgNetwork | undefined {
+export function parseFmgNetwork(value: unknown, townConfluence?: boolean): FmgNetwork | undefined {
   if (!value || typeof value !== 'object') return;
   const { river, roads, trails, landRoutes } = value as Partial<FmgNetwork>;
   const water = river && path(river.points, 9, -2, 2) && Number.isFinite(river.widthKm) && river.widthKm >= 0 && river.widthKm <= 20 ? { points: river.points, widthKm: river.widthKm, ...(river.headwater === true ? { headwater: true } : {}) } : undefined;
-  const rivers = parseFmgRivers((value as Record<string, unknown>).rivers);
+  const parsedRivers = parseFmgRivers((value as Record<string, unknown>).rivers);
+  // FMG may supply the next river's orientation even when its drawn course is outside the crop.
+  // Only a declared town confluence (or an older payload without the flag) can use that guide alone.
+  const rivers = townConfluence === false && parsedRivers?.some(river => river.town)
+    ? parsedRivers.filter(river => river.town || river.points.length > 0)
+    : parsedRivers;
   const unitKm = (value as Record<string, unknown>).unitKm;
   const cell = typeof unitKm === 'number' && Number.isFinite(unitKm) && unitKm > 0 && unitKm <= 1e4 ? { unitKm } : {};
   const land = Array.isArray(roads) && roads.length <= 8 ? roads.filter(r => path(r, 9, -2, 2)) : [];
