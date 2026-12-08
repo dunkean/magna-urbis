@@ -87,7 +87,9 @@ try {
   assert.equal(first.previewMode, 'compact');
   assert.equal(first.quality, 'light');
   assert.equal(first.trees, 'omitted');
-  assert(!Object.keys(JSON.parse(first.timing)).some(key => ['landuse', 'roofs'].includes(key)), 'First preview skips detailed work');
+  const timing = JSON.parse(first.timing);
+  assert(!('landuse' in timing), 'First preview skips detailed surroundings');
+  assert(Number.isFinite(timing.roofs), 'First preview includes MU roof material colours');
   assert.equal(first.buttons, 0);
   assert.equal(first.links, 0);
   assert.equal(await frame.evaluate(() => crossOriginIsolated), false);
