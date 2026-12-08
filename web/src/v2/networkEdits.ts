@@ -1105,7 +1105,7 @@ export function addRiver(world: World, points: Polyline, width: number): World {
   }
   const rivers = { ...network, rivers: [...network.rivers, line], lengthKm: network.lengthKm + polylineLength(path) / 1000 };
   const { v2CityGround: _ground, v2ForestField: _forest, v2NaturalForest: _cover, ...rest } = source;
-  const terrain = { ...rest, water, rivers: [...source.rivers, river], v2NativeTerrain: { ...native, water: { ...vector, editedNetwork: true, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) } } };
+  const terrain = { ...rest, water, rivers: [...source.rivers, river], v2NativeTerrain: { ...native, water: { ...vector, editedNetwork: true, editSource: undefined, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) } } };
   const fields = world.site?.fields;
   let site = world.site;
   if (site && fields?.riverMask?.length === added.length) {

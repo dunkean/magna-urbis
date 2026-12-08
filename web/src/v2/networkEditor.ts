@@ -126,6 +126,7 @@ const T = {
   created: copy('River created.', 'Rivière créée.'),
   riversHint: copy('Select a river to edit its course or remove its tributaries and channels.', 'Sélectionnez une rivière pour modifier son tracé ou supprimer ses affluents et ses bras.'),
   rerouteRiver: copy('Reroute a reach', 'Dévier un tronçon'),
+  riverReshapeUnavailable: copy('Regenerate the terrain to reshape rivers on this map.', 'Régénérez le relief pour remodeler les rivières de cette carte.'),
   riverReach: copy('River reach', 'Tronçon de rivière'),
   waypointsHint: copy(
     'Choose a reach, then click waypoints in order from upstream to downstream. Click an existing waypoint, then its new position. Both anchors stay fixed.',
@@ -2003,6 +2004,11 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
             render();
           }),
         );
+      if (anchors.length < 2) {
+        const unavailable = button(T.rerouteRiver, () => {}, { disabled: true });
+        unavailable.title = translate(T.riverReshapeUnavailable);
+        row.append(unavailable);
+      }
       row.append(
         button(T.deleteRiver, () => void deletePlannedRiver(), { primary: true }),
         button(T.cancel, () => {

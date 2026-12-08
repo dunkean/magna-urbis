@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TerrainData } from '../../rust/bridge/terrain';
 import type { VectorWater } from '../src/ui/vectorWater';
 import { projectEngineTerrain, type V2TerrainLayer } from '../src/v2/terrainProjection';
-import { planRiverDeletion } from '../src/v2/networkEdits';
+import { addRiver, planRiverDeletion } from '../src/v2/networkEdits';
 import { defaultSettings } from '../src/v2/settings';
 import { parseProject, serializeProject } from '../src/v2/project';
 import { createRiverCourse, moveRiverReach, riverReachAnchors, savedRiverWaypoints } from '../src/v2/riverWaypoints';
@@ -111,6 +111,18 @@ describe('V2 river waypoints', () => {
     expect(world.terrain.rivers).toHaveLength(1);
     create.mockRejectedValueOnce(new Error('The new course would enter an existing channel'));
     await expect(createRiverCourse(world, createdIntent, settings)).rejects.toThrow('existing channel');
+    // Manual water is authoritative: a physical replay must never silently discard it.
+    const handDrawn = addRiver(
+      world,
+      [
+        { x: 700, y: 80 },
+        { x: 700, y: 900 },
+      ],
+      4,
+    );
+    expect((handDrawn.terrain as V2TerrainLayer).v2NativeTerrain!.water!.editSource).toBeUndefined();
+    expect(riverReachAnchors(handDrawn, 0)).toEqual([]);
+    expect(water.editSource).toBeDefined();
     const legacy = { ...world, terrain: { ...world.terrain, v2NativeTerrain: { ...base, water: { ...water, editSource: undefined } } } as V2TerrainLayer };
     const calls = create.mock.calls.length;
     await expect(createRiverCourse(legacy, createdIntent, settings)).rejects.toThrow('no editable river source');
