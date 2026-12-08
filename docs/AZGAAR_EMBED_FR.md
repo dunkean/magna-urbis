@@ -100,7 +100,7 @@ exacts.
 
 ## PR recommandée pour Azgaar : charge utile d’export dans le fragment
 
-Envoyez l’objet `fmg-burg-v1` existant décrit dans [AZGAAR_IMPORT_FR.md](AZGAAR_IMPORT_FR.md),
+Envoyez l’objet `fmg-burg-v1` existant décrit dans [AZGAAR_IMPORT_FR.md](archive/studies/AZGAAR_IMPORT_FR.md),
 directement à partir des données de bourg et de cellule de FMG. Aucune invite de console,
 presse-papiers, export de carte complète, point d’accès POST ni accès au DOM cross-origin n’est
 nécessaire. La charge utile d’une seule ville est assez petite pour un JSON ordinaire ;
@@ -249,4 +249,3 @@ sections du journal des modifications intégré. Définissez MAGNA_EMBED_TEST_PR
 moteur natif sur la boucle locale. Par défaut, il exerce le WASM du navigateur. Les rapports et
 captures d’écran sont écrits dans `web/out/city-embed/`. Définissez `MAGNA_EMBED_TEST_LATENCY_MS`
 pour ajouter un délai de réponse HTTP. Ce sont des mesures locales. Les profils archivés de
-génération WASM sont documentés dans [le précédent document de passation](HANDOFF_AZGAAR_EMBED_2026-11-19.md).

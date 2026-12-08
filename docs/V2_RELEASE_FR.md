@@ -1,5 +1,7 @@
 # Préparer la release desktop V2
 
+> Historical preparation checklist. For current packaging, supported neural profiles, Windows/Linux/macOS targets and release validation, follow [Desktop releases](DESKTOP_RELEASE.md).
+
 Périmètre retenu le 2 novembre 2026 : projet loisir open source, Windows x64 et
 Linux x64, moteur Rust inclus et IA facultative. macOS est reporté. Préparer la
 distribution pendant le chantier V2 sans figer les API, les formats de projet ou

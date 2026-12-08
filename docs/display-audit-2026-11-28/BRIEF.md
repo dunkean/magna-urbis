@@ -40,8 +40,8 @@ Then say how to make it coherent, clear, debuggable and, above all, much faster.
   `web/out/vector-gpu-2026-11-12/DESIGN.md`).
 - Owner rule since 2026-11-18: "everything that can be drawn in WebGL goes to WebGL", geometry built once per content, instanced.
 - V2 is the reference; shared render choices live in `web/src/render/cityContract.ts` and shared modules; `web/tests/v2/cityParity.test.ts`.
-- Docs: `docs/RENDERING.md`, `docs/SURFACE_RENDER_LAYERS.md`, `docs/RENDER_SURFACE_DESIGN.md`, `docs/V2_RENDER_REFACTORING_FR.md`,
-  `docs/MAGNA_URBIS_RENDER_COMPOSITION_SPEC.md`, `web/out/render-audit-2026-11-06/HANDOFF.md`.
+- Docs: `docs/RENDERING.md`, `docs/surface/SURFACE_RENDER_LAYERS.md`, `docs/surface/RENDER_SURFACE_DESIGN.md`, `docs/V2_RENDER_REFACTORING_FR.md`,
+  `docs/design/MAGNA_URBIS_RENDER_COMPOSITION_SPEC.md`, `web/out/render-audit-2026-11-06/HANDOFF.md`.
 
 ## What to deliver (one Markdown report)
 1. **Map of the current display pipeline**: for each context x style x 2D/3D, which technologies draw what (WebGPU, WebGL2, Canvas2D, SVG, DOM,

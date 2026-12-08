@@ -1,6 +1,6 @@
 # Planner stability: diagnosis and design
 
-Written by Astra 6.2 on 21 November 2026 from a read-only review of `main` (`2e2eaee4`), after three refused attempts at walls against water. It details step 12 of `docs/STREET_GRAPH_DESIGN_2026-11-20.md` and proposes to bring it forward. Nothing in it is implemented; the owner has not yet decided the two questions of section 6.
+Written by Astra 6.2 on 21 November 2026 from a read-only review of `main` (`2e2eaee4`), after three refused attempts at walls against water. It details step 12 of `docs/design/STREET_GRAPH_DESIGN_2026-11-20.md` and proposes to bring it forward. Nothing in it is implemented; the owner has not yet decided the two questions of section 6.
 
 ## 1. Summary
 
@@ -91,7 +91,7 @@ Suite stage sums were **130.96/10.86/3.35/6.79 s** for quarters/parcels/programm
 
 ## 5. Roadmap
 
-**Every step has the same release gate.** Freeze the runnable parent. Use best of two quiet paired runs, same manifests, eight workers and affinity `0xFF00`. Require per-town candidate/parent ≤1.00 for each affected stage and total chain; repeat any noisy loss. Run `quality.py --compare`, `budget.py` with unchanged caps, and `roads_metrics.py --compare`. Require 26/26 and 7/7 housed, actual residential sites, zero newly unserved occupied lots, all 17+7 originally walled towns still walled, and no additional empty interior block per town (suite zero; EO coast baseline one). Report raw domestic demand alongside rounded quality counts. Compare built share and households/ha, show paired V2 views at about 15% movement. Keep gate skew and bends within parent values, reporting matched crossings and retained links. Water uses the per-case counts above as ceilings. No increased existing overage. Check deterministic results across worker counts. `quality.py:43`, `budget.py:9`, `roads_metrics.py:510`, `docs/STREET_GRAPH_DESIGN_2026-11-20.md:87,144`.
+**Every step has the same release gate.** Freeze the runnable parent. Use best of two quiet paired runs, same manifests, eight workers and affinity `0xFF00`. Require per-town candidate/parent ≤1.00 for each affected stage and total chain; repeat any noisy loss. Run `quality.py --compare`, `budget.py` with unchanged caps, and `roads_metrics.py --compare`. Require 26/26 and 7/7 housed, actual residential sites, zero newly unserved occupied lots, all 17+7 originally walled towns still walled, and no additional empty interior block per town (suite zero; EO coast baseline one). Report raw domestic demand alongside rounded quality counts. Compare built share and households/ha, show paired V2 views at about 15% movement. Keep gate skew and bends within parent values, reporting matched crossings and retained links. Water uses the per-case counts above as ceilings. No increased existing overage. Check deterministic results across worker counts. `quality.py:43`, `budget.py:9`, `roads_metrics.py:510`, `docs/design/STREET_GRAPH_DESIGN_2026-11-20.md:87,144`.
 
 Each numbered change is sized for one or two engineer sessions.
 
