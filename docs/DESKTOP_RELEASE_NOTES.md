@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Imported FMG roads are routed over the local terrain from their original map entries to the actual town foundation, including coastal towns moved onto dry land. Main roads and both arms of through-trails reconnect instead of leaving straight source lines beside the town.
+
 - After generating a map, Editing → Rivers can reshape existing river reaches with waypoints or add a drainage-fed course. Applying an edit updates the riverbed, water, crossings and nearby woodland; undo and redo restore the complete change. Automatic river generation keeps its existing behavior.
 
 - The documentation includes an English getting-started guide and FAQ, with updated export, model and hosting information and an index separating current guides from historical studies.

@@ -21,6 +21,8 @@ import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
 import { captureRequest, capturingRequests } from './requestCapture';
 import { anchoredFmgBurg, clipFmgRoadOverrides, fmgBurgNeedsRelocation, planFmgBurgAccess } from './externalCity/fmgBurgSite';
+import { routeFmgRoadGuides } from './externalCity/fmgRoadRouting';
+import { runRoadWaypoints } from './roadRoute';
 
 export interface RustRegionSnapshot {
   placement: SettlementOutput;
@@ -129,7 +131,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     { placement, roads: requested, resolution } = effectiveRegion(settings);
   validateRegionSettings({ placement, roads: requested, resolution }, world.mapSize);
   // The recipe already counts drawn/deleted boundary entries. Route the automatic share once.
-  const edits = clipFmgRoadOverrides(world.terrain, settings.roadOverrides);
+  let edits = clipFmgRoadOverrides(world.terrain, settings.roadOverrides);
   let roads = requested;
   if (requested && edits?.exits) {
     const exits = { ...requested.exits };
@@ -181,12 +183,22 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(sites ? { sites } : { place: placement, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: sites ? roads : null };
   const captured = capturingRequests() ? (raster ?? (await regionalRaster(world, resolution, settings))) : undefined;
   let access: RoadPiece[] = [];
+  const fmgRoadWarnings: string[] = [];
   const roadsForSites = async (sites: RoadSite[]) => {
     const anchor = fmgBurg?.position;
     const town = anchor && sites.find(s => s.key === 'main');
     if (!roads || !town || !anchor || Object.hasOwn(edits?.routes ?? {}, 'draw:burg-access')) return roads;
     const moved = town.center.x !== anchor.x || town.center.y !== anchor.y;
     const connector = { ...roads, exits: { highway: 0, main: 0, local: 0, track: 0 }, density: 0, activityAccess: false, networkNodes: false };
+    if (Object.keys(edits?.routes ?? {}).some(source => source.startsWith('draw:fmg-'))) {
+      const roadRaster = raster ?? await regionalRaster(world, resolution, settings);
+      const fitted = await routeFmgRoadGuides(world, town, anchor, settings.roadOverrides, resolution, (points, cls) =>
+        runRoadWaypoints(engine.engine, roadRaster, connector, roadSeed, town.culture, points, runtime, cls, false),
+      );
+      edits = fitted.edits;
+      world.stats['fmg.routedRoads'] = fitted.routed;
+      fmgRoadWarnings.push(...fitted.warnings);
+    }
     const plan = await planFmgBurgAccess(world, town, edits?.routes ?? {}, resolution, !!walledFmg, moved, async sites => {
       const request = { seed: roadSeed, sites, roads: connector };
       captureRequest('roads', town.key, request, captured);
@@ -318,7 +330,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     if (tunnels.length) caverns.tunnels = tunnels;
     else delete caverns.tunnels;
   }
-  const warnings = [...output.warnings, ...(response.roads?.warnings ?? [])];
+  const warnings = [...output.warnings, ...(response.roads?.warnings ?? []), ...fmgRoadWarnings];
   Object.assign(world.stats, { 'v2.regionPopulation': world.settlements?.reduce((n, p) => n + p.population, 0) ?? 0, 'v2.requestedRegionPopulation': populationPlan.population, 'v2.requestedIsolatedSites': populationPlan.isolatedCount });
   Object.assign(world.stats, {
     'v2.stage': 'region',
