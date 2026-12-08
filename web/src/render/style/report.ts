@@ -97,8 +97,7 @@ function composedStack(frame: StyleReportInput, inputs: ReturnType<typeof layerI
     if (!state || (!state.drawCalls && !(id === 'ground' && state.ready))) return { ...row, state: stats.pending[id] ? 'pending' : 'inactive' };
     const { ms: cpuMs, drawCalls, triangles, bakeMs, bytes, baked, tiles, tier } = state;
     const cost = { cpuMs, drawCalls, triangles, ...(typeof bytes === 'number' ? { bytes } : {}), ...(typeof bakeMs === 'number' && bakeMs > 0 ? { bakeMs } : {}) };
-    if (id === 'ground')
-      return { ...row, inputs: { ...row.inputs, producer: frame.material?.producer ?? 'GPU ground bake', baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
+    if (id === 'ground') return { ...row, inputs: { ...row.inputs, producer: frame.material?.producer ?? 'GPU ground bake', baked, tiles, tileTier: tier }, state: 'drawn', owner: 'WebGL2 ground tiles', program: tilted ? 'world/terrainShader' : livePrograms.ground, cost };
     return { ...row, state: 'drawn', owner: 'WebGL2 compositor', program: livePrograms[id], cost };
   });
   if (tilted && layers[0]?.state === 'drawn' && stats.drape?.tiles) {

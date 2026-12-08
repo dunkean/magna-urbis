@@ -14,26 +14,33 @@ document.documentElement.lang = language;
 document.title = cityEmbedText('Magna Urbis · City preview', language);
 localizeCityEmbed(document.body, language);
 try {
-  const source = cityEmbedSource(current), hints = cityEmbedHints(source);
+  const source = cityEmbedSource(current),
+    hints = cityEmbedHints(source);
   if (current.searchParams.get('preview') !== '1') {
     const editor = new URL(cityEmbedEditorUrl(current, source));
     editor.searchParams.set('lang', language);
     const hash = new URLSearchParams(editor.hash.slice(1));
-    hash.set('previewMode', 'compact'); hash.set('previewStyle', 'satellite'); hash.set('previewQuality', 'full');
+    hash.set('previewMode', 'compact');
+    hash.set('previewStyle', 'satellite');
+    hash.set('previewQuality', 'full');
     editor.hash = hash.toString();
     location.replace(editor);
   } else {
     document.documentElement.classList.add('demo-host');
-    document.getElementById('map')!.remove(); document.getElementById('status')!.remove();
+    document.getElementById('map')!.remove();
+    document.getElementById('status')!.remove();
     document.getElementById('demo-controls')!.hidden = false;
     mountCityEmbedPopulation(current, hints.population ?? 2500);
     document.getElementById('randomize')!.onclick = () => location.assign(randomCityEmbedUrl(current).href);
     document.getElementById('demo-params')!.textContent = hints.name ?? '';
     const frame = document.createElement('iframe');
-    frame.id = 'test-frame'; frame.title = cityEmbedText('City preview', language);
+    frame.id = 'test-frame';
+    frame.title = cityEmbedText('City preview', language);
     frame.sandbox.add('allow-scripts', 'allow-same-origin');
-    const inner = new URL(current); inner.searchParams.set('lang', language);
-    frame.src = inner.href; document.body.append(frame);
+    const inner = new URL(current);
+    inner.searchParams.set('lang', language);
+    frame.src = inner.href;
+    document.body.append(frame);
   }
 } catch (error) {
   document.documentElement.dataset.state = 'error';

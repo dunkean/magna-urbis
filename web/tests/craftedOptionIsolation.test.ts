@@ -59,7 +59,9 @@ function dwelling(): PlacedBuilding {
 class DeviceProbe extends UrbanBuildingPass {
   prepareAtlas = vi.fn(() => true);
   released = vi.fn();
-  protected override releaseHouseAtlas() { this.released(); }
+  protected override releaseHouseAtlas() {
+    this.released();
+  }
   protected override prepareHouseAtlas() {
     return this.prepareAtlas();
   }

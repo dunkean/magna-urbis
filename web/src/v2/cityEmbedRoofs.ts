@@ -8,7 +8,15 @@ import type { nativeCitiesOf } from './nativeProducts';
  * Quantized so near-equal roofs share a fill batch in the colored plan. */
 export function planRoofColors(cities: ReturnType<typeof nativeCitiesOf>, fallbackCulture = '', snow = 0): Map<string, string> {
   const roofs = new Map<string, string>();
-  const quantize = (hex: string) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) / 6) * 6).toString(16).padStart(2, '0')).join('');
+  const quantize = (hex: string) =>
+    '#' +
+    [1, 3, 5]
+      .map(i =>
+        Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) / 6) * 6)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('');
   for (const city of cities) {
     const buildings = city.scene?.buildings ?? [];
     if (!buildings.length) continue;

@@ -133,7 +133,8 @@ export function mountHeightmapImportOptions(host: HTMLElement, bindings: Heightm
   host.append(panel);
 
   const update = (input: HTMLInputElement, definitionEdited: boolean): void => {
-    const settings = bindings.getSettings(), pixels = heightmapPixels(settings);
+    const settings = bindings.getSettings(),
+      pixels = heightmapPixels(settings);
     if (!pixels || bindings.disabled?.()) return;
     const metres = convertUnits(input.valueAsNumber, displayUnit(definitionEdited ? 'm' : 'km', getDistanceUnit()), 'm');
     const before = adaptedExtent(settings);
@@ -157,12 +158,16 @@ export function mountHeightmapImportOptions(host: HTMLElement, bindings: Heightm
   };
   const dialog = host.closest('dialog');
   function sync(): void {
-    const settings = bindings.getSettings(), pixels = heightmapPixels(settings);
+    const settings = bindings.getSettings(),
+      pixels = heightmapPixels(settings);
     panel.hidden = !pixels;
     if (!pixels || (dialog && !dialog.open)) return;
     const { minWidth, maxWidth } = terrainCapability({ sourceNativeResolution: pixels });
     const metres = adaptedExtent(settings);
-    for (const [input, base, factor] of [[extent, 'km', 1], [definition, 'm', pixels]] as const) {
+    for (const [input, base, factor] of [
+      [extent, 'km', 1],
+      [definition, 'm', pixels],
+    ] as const) {
       const unit = displayUnit(base, getDistanceUnit());
       input.min = String(convertUnits(minWidth / factor, 'm', unit));
       input.max = String(convertUnits(maxWidth / factor, 'm', unit));
@@ -294,7 +299,9 @@ export function mountHeightmapFit(host: HTMLElement, bindings: HeightmapFitBindi
     scale.dispatchEvent(new Event('change'));
   });
   quick.append(quickCaption, quickInput);
-  let rangeSketch: TerrainSketch | undefined, lo = Infinity, hi = -Infinity;
+  let rangeSketch: TerrainSketch | undefined,
+    lo = Infinity,
+    hi = -Infinity;
   function sync(): void {
     const settings = bindings.getSettings();
     capture(settings);

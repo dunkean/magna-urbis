@@ -78,8 +78,7 @@ export function startJournal(build: string): void {
   });
   window.addEventListener('unhandledrejection', event => note('rejection', event.reason instanceof Error ? event.reason.message : event.reason));
   // Context events do not bubble, but they are captured on the way down to a canvas that is in the page.
-  for (const type of ['webglcontextlost', 'webglcontextrestored', 'webglcontextcreationerror'])
-    document.addEventListener(type, event => note(type, `${describe(event.target)}${'statusMessage' in event && event.statusMessage ? ` · ${String(event.statusMessage)}` : ''}`), true);
+  for (const type of ['webglcontextlost', 'webglcontextrestored', 'webglcontextcreationerror']) document.addEventListener(type, event => note(type, `${describe(event.target)}${'statusMessage' in event && event.statusMessage ? ` · ${String(event.statusMessage)}` : ''}`), true);
   for (const type of [MAP_GPU_LIGHTER_EVENT, MAP_GPU_FAILED_EVENT]) window.addEventListener(type, () => note(type));
   onMachineDecision(decision => note('level', `${decision.level} · ${decision.reason} · ${machineSummary()}`));
 

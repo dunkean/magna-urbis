@@ -40,7 +40,15 @@ describe('town moats dug into the 3D ground from their stations', () => {
   });
 
   it('fills the ditch across a causeway and digs it on under a bridge', () => {
-    const across = (x: number, kind: string): MoatCrossing => ({ run: 0, path: [{ x, y: 90 }, { x, y: 113 }], half_width_m: 3, kind }),
+    const across = (x: number, kind: string): MoatCrossing => ({
+        run: 0,
+        path: [
+          { x, y: 90 },
+          { x, y: 113 },
+        ],
+        half_width_m: 3,
+        kind,
+      }),
       cuts = new UrbanGroundCuts([circuit(straight(0, 400, 100, 110, 10, 7), 'earth', [across(200, 'causeway'), across(300, 'bridge')])]);
     expect(cuts.lower(200, 105, 10)).toBe(10);
     expect(cuts.lower(202.5, 105, 10)).toBe(10);

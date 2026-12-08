@@ -23,10 +23,7 @@ function source(): Decor {
       stats: {},
       settlements: [],
       waterSvg: '',
-      waterMaterial: {
-        n: 8, width: 80, referenceWidth: 80, path: 'M20,10H50V40H20Z',
-        field: encodeWaterField(Float32Array.from({ length: 64 }, (_, i) => i % 8 >= 2 && i % 8 < 5 && Math.floor(i / 8) >= 1 && Math.floor(i / 8) < 4 ? 1 : -1)),
-      },
+      waterMaterial: { n: 8, width: 80, referenceWidth: 80, path: 'M20,10H50V40H20Z', field: encodeWaterField(Float32Array.from({ length: 64 }, (_, i) => (i % 8 >= 2 && i % 8 < 5 && Math.floor(i / 8) >= 1 && Math.floor(i / 8) < 4 ? 1 : -1))) },
       regeneration: { query: 'width=80', crops: [] },
     },
     raster: {

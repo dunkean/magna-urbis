@@ -81,7 +81,16 @@ describe('houses on a slope', () => {
         overview,
       );
       // The high side (west) and the two ends, up to the roof.
-      expect(new Set(walls.map(t => t.normal.slice(0, 2).map(n => Math.round(n)).join()))).toEqual(new Set(['-1,0', '0,1', '0,-1']));
+      expect(
+        new Set(
+          walls.map(t =>
+            t.normal
+              .slice(0, 2)
+              .map(n => Math.round(n))
+              .join(),
+          ),
+        ),
+      ).toEqual(new Set(['-1,0', '0,1', '0,-1']));
       expect(Math.max(...walls.flatMap(t => t.points.map(p => p[2])))).toBeGreaterThan(4.8);
     }
   });

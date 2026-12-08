@@ -6,4 +6,10 @@ import pass from './landStand.pass.glsl?raw';
 export const landStandPass = pass;
 
 // land.rs stage 2b, stand stage: stand mean, mosaic and galleries (forest.glsl forestStand). Split from land-cover for FXC.
-export const landStand: GroundModule = { name: 'landStand', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'regional', 'forestCommon', 'paint', 'land', 'forest', 'pack', 'landRead', 'paintRead', 'physicalLook', 'standPack'], inputs: ['forest', 'bank', 'occupation', 'beach'], uniforms: () => ({}) };
+export const landStand: GroundModule = {
+  name: 'landStand',
+  glsl,
+  requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'regional', 'forestCommon', 'paint', 'land', 'forest', 'pack', 'landRead', 'paintRead', 'physicalLook', 'standPack'],
+  inputs: ['forest', 'bank', 'occupation', 'beach'],
+  uniforms: () => ({}),
+};

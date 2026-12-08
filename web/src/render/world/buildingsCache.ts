@@ -610,7 +610,21 @@ export class BuildingBlockCache {
     job.shadow = undefined;
     job.charge?.release();
     job.charge = undefined;
-    job.slot.levels[job.level] = { vao, buffer: job.buffer, indexBuffer: job.indexBuffer, indexBytes: job.indexBytes, vertices: job.vertices, cellFirst: job.cellFirst, bytes, used: tick, groundTiles: job.groundTiles, low: job.low, high: job.high, shadow, charge: this.charge('buildings:levels', bytes) };
+    job.slot.levels[job.level] = {
+      vao,
+      buffer: job.buffer,
+      indexBuffer: job.indexBuffer,
+      indexBytes: job.indexBytes,
+      vertices: job.vertices,
+      cellFirst: job.cellFirst,
+      bytes,
+      used: tick,
+      groundTiles: job.groundTiles,
+      low: job.low,
+      high: job.high,
+      shadow,
+      charge: this.charge('buildings:levels', bytes),
+    };
     this.bytes += bytes;
     if (job.level === job.slot.levels.length - 1) this.coarseBytes += bytes;
     this.weigh(job.slot, job.level, job.vertices);

@@ -747,11 +747,7 @@ describe('live material ground', () => {
 
   it('shows resident ground immediately when alternating between two sharp zoom levels', () => {
     const { frame, layer, work } = fixture();
-    const at = (scale: number): LiveFrame => ({
-      ...frame,
-      view: { cx: 512, cy: 512, scale },
-      worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale],
-    });
+    const at = (scale: number): LiveFrame => ({ ...frame, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });
     const far = at(2.2);
     const near = at(17);
     for (let i = 0; i < 32; i++) work(far);

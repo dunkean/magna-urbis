@@ -26,7 +26,16 @@ export type PaintedPhysicalRecipe = MaterialRecipeJson & { painted: PaintedMapRe
 export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): GroundBakeContext<PaintedPhysicalRecipe> {
   const painted = ctx.recipe.paintedMap;
   // The surface terrain carries the climate zone and calendar: the season's herbs, snow and leaves follow them as on Satellite.
-  const recipe = { schemaVersion: ctx.recipe.schemaVersion, kind: 'physical', seed: painted.seed, climate: painted.climate, water: { ...painted.water, waves: 0, seaInMaterial: false }, ...(painted.terrain && { terrain: painted.terrain }), painted, params: ctx.recipe.params } as PaintedPhysicalRecipe;
+  const recipe = {
+    schemaVersion: ctx.recipe.schemaVersion,
+    kind: 'physical',
+    seed: painted.seed,
+    climate: painted.climate,
+    water: { ...painted.water, waves: 0, seaInMaterial: false },
+    ...(painted.terrain && { terrain: painted.terrain }),
+    painted,
+    params: ctx.recipe.params,
+  } as PaintedPhysicalRecipe;
   return { ...ctx, recipe };
 }
 

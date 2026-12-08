@@ -25,7 +25,16 @@ function input(n = 20, spacingM = 50): SurfaceCompileInput {
 function decor(): Decor {
   return {
     meta: {
-      id: 'source-frame', seed: 'page-frame', created: '2026-10-24', label: 'source', query: 'width=512&climate=temperate', width: 512, tags: {}, stats: {}, settlements: [], waterSvg: '',
+      id: 'source-frame',
+      seed: 'page-frame',
+      created: '2026-10-24',
+      label: 'source',
+      query: 'width=512&climate=temperate',
+      width: 512,
+      tags: {},
+      stats: {},
+      settlements: [],
+      waterSvg: '',
       waterMaterial: { field: encodeWaterField(new Float32Array(16 * 16).fill(-1)), n: 16, width: 512, referenceWidth: 512, path: '' },
       regeneration: { query: 'width=512', crops: [] },
     },

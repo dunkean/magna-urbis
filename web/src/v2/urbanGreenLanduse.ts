@@ -11,9 +11,7 @@ const WORK_SITES = new Set(['forest_sawmill', 'hardrock_mine', 'stone_quarry', '
 /** Physical ground and footprints from accepted activity sites and network nodes. */
 export function activityLandReserve(sites: readonly ActivitySite[]): PolyH[] {
   return sites.flatMap(site => {
-    const rings = site.installations
-      .filter(ground => ground.closed && (WORK_GROUND.has(ground.kind) || WORK_INSTALLATIONS.has(ground.archetype)))
-      .map(ground => ground.points);
+    const rings = site.installations.filter(ground => ground.closed && (WORK_GROUND.has(ground.kind) || WORK_INSTALLATIONS.has(ground.archetype))).map(ground => ground.points);
     if (WORK_SITES.has(site.template)) rings.push(...site.buildings.map(building => building.ring));
     return rings.filter(ring => ring.length >= 3).map(outer => ({ outer, holes: [] }));
   });
@@ -50,20 +48,13 @@ function hasParkWidth(shape: Shape): boolean {
 }
 
 /** Project accepted cadastral green uses into the existing land-use surfaces. */
-export function urbanGreenAreas(
-  layout: Layout,
-  partition: Partition,
-  scene?: Pick<PlacementBatch, 'buildings' | 'open_spaces' | 'refusals'>,
-): LandArea[] {
+export function urbanGreenAreas(layout: Layout, partition: Partition, scene?: Pick<PlacementBatch, 'buildings' | 'open_spaces' | 'refusals'>): LandArea[] {
   const programme = partition.programme ?? layout.programme;
   if (!programme) return [];
   const parcels = new Map(partition.parcels.map(parcel => [parcel.id, parcel]));
   const allocations = new Map(programme.allocations.map(allocation => [allocation.parcelId, allocation]));
   const reservations = new Map(programme.reservations.map(reservation => [reservation.block, reservation]));
-  const rejected = new Set([
-    ...(scene?.refusals.map(refusal => refusal.parcel_id) ?? []),
-    ...(scene?.open_spaces.filter(space => space.deficit).map(space => space.parcel_id) ?? []),
-  ]);
+  const rejected = new Set([...(scene?.refusals.map(refusal => refusal.parcel_id) ?? []), ...(scene?.open_spaces.filter(space => space.deficit).map(space => space.parcel_id) ?? [])]);
   const built = new Set(scene?.buildings.map(building => building.parcel_id));
   const blocks = partition.prepared?.blocks ?? layout.blocks;
   const areas: LandArea[] = [];
@@ -76,9 +67,7 @@ export function urbanGreenAreas(
       const residentialOwner = parcel.parentIds?.some(owner => {
         const parent = parcels.get(owner);
         const programme = allocations.get(owner);
-        return (parent?.use === 'plot' || parent?.use === 'compound')
-          && programme?.unit === 'domesticUnits' && !!programme.role?.startsWith('dwelling')
-          && !rejected.has(owner) && (!scene || built.has(owner));
+        return (parent?.use === 'plot' || parent?.use === 'compound') && programme?.unit === 'domesticUnits' && !!programme.role?.startsWith('dwelling') && !rejected.has(owner) && (!scene || built.has(owner));
       });
       if (residentialOwner) areas.push({ kind: 'garden', poly: shape.outer, holes: shape.holes });
       continue;

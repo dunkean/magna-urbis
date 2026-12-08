@@ -39,7 +39,7 @@ function waitForWindow(pid) {
   const watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, stdio: 'ignore' });
   return new Promise((resolve, reject) => {
     watcher.once('error', reject);
-    watcher.once('exit', code => code === 0 ? resolve() : reject(new Error('Desktop window did not appear')));
+    watcher.once('exit', code => (code === 0 ? resolve() : reject(new Error('Desktop window did not appear'))));
   });
 }
 async function freePort() {
@@ -76,7 +76,9 @@ let processDiagnostics = '';
 const checks = {};
 try {
   child = spawn(binary, [], { cwd: dirname(binary), env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-  child.stderr.setEncoding('utf8').on('data', chunk => { processDiagnostics = (processDiagnostics + chunk).slice(-4000); });
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    processDiagnostics = (processDiagnostics + chunk).slice(-4000);
+  });
   const spawnError = new Promise((_, reject) => child.once('error', reject));
   await Promise.race([spawnError, waitForWindow(child.pid)]);
   const debuggingUrl = new URL('http://127.0.0.1:' + port);
@@ -103,7 +105,10 @@ try {
         browser = await chromium.connectOverCDP(debuggingUrl.href, { timeout: Math.min(timeout, 5000) });
         targetId = target.id;
       }
-      const candidate = browser.contexts().flatMap(context => context.pages()).find(item => localPage(item.url()));
+      const candidate = browser
+        .contexts()
+        .flatMap(context => context.pages())
+        .find(item => localPage(item.url()));
       if (!candidate) return null;
       lastPage = candidate;
       if (!observedPages.has(candidate)) {
@@ -206,7 +211,10 @@ try {
   failure = error;
   if (lastTargets) console.error('Last WebView2 targets:', JSON.stringify(lastTargets));
   if (lastPage && !lastPage.isClosed()) {
-    const body = await lastPage.locator('body').innerText({ timeout: 1000 }).catch(() => undefined);
+    const body = await lastPage
+      .locator('body')
+      .innerText({ timeout: 1000 })
+      .catch(() => undefined);
     if (body) console.error('Last WebView2 page:', body.slice(0, 1000));
   }
   if (processDiagnostics) console.error('Desktop process output:', processDiagnostics.trim());

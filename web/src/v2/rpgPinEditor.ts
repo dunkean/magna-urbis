@@ -25,10 +25,7 @@ const T = {
 const KIND_FR: Record<RpgPinKind, string> = { stable: 'Écuries', cave: 'Entrée de grotte', inn: 'Auberge', quest: 'Quête', label: 'Étiquette' };
 for (const [kind, en] of Object.entries(RPG_PIN_KINDS)) copy(en, KIND_FR[kind as RpgPinKind]);
 
-export function mountRpgPinEditor(
-  host: HTMLElement,
-  api: { getSettings(): V2Settings; onChange(): void; focus?(point: Vec2): void; map?: HTMLElement },
-): { pick(point: Vec2): boolean; cancel(): void; sync(): void } {
+export function mountRpgPinEditor(host: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; focus?(point: Vec2): void; map?: HTMLElement }): { pick(point: Vec2): boolean; cancel(): void; sync(): void } {
   const box = document.createElement('section');
   box.className = 'map-label-rpg';
   const toggleRow = document.createElement('label'),

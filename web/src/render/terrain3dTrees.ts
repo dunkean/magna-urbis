@@ -219,7 +219,16 @@ export function seasonedTree(season: TreeSeason, rgb: readonly number[], flags: 
     bare = [0.31, 0.27, 0.23].map(v => v * (0.85 + 0.3 * tint)),
     blend = (c: number[], to: readonly number[], t: number) => c.map((v, i) => mix(v, to[i], t));
   let c = [...rgb];
-  if (flags & TREE_LARCH) c = blend(blend(c, [0.7, 0.52, 0.17].map(v => v * (0.9 + 0.2 * tint)), gold), bare, 1 - leaf);
+  if (flags & TREE_LARCH)
+    c = blend(
+      blend(
+        c,
+        [0.7, 0.52, 0.17].map(v => v * (0.9 + 0.2 * tint)),
+        gold,
+      ),
+      bare,
+      1 - leaf,
+    );
   if (flags & TREE_DECIDUOUS) {
     if (fall > 0) {
       const pick = (tint * 5.31) % 1,
@@ -228,11 +237,24 @@ export function seasonedTree(season: TreeSeason, rgb: readonly number[], flags: 
         lift = pick < 0.38 ? 1.35 : pick < 0.56 ? 1.08 : pick < 0.86 ? 1.4 : 1,
         lum = (v: readonly number[]) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2],
         scale = (lum(c) * lift) / lum(hue);
-      c = blend(c, hue.map(v => v * scale), fall * (pick < 0.86 ? 0.92 : 0.4) * (0.75 + 0.25 * late));
+      c = blend(
+        c,
+        hue.map(v => v * scale),
+        fall * (pick < 0.86 ? 0.92 : 0.4) * (0.75 + 0.25 * late),
+      );
     }
     c = blend(c, bare, 1 - leaf);
   }
-  if (flags & TREE_FRUIT) c = blend(blend(c.map((v, i) => v * mix(1, [0.88, 1.0882353, 1.0666667][i], summer)), [0.47, 0.34, 0.12], fruitFall), bare, 1 - fruitLeaf);
+  if (flags & TREE_FRUIT)
+    c = blend(
+      blend(
+        c.map((v, i) => v * mix(1, [0.88, 1.0882353, 1.0666667][i], summer)),
+        [0.47, 0.34, 0.12],
+        fruitFall,
+      ),
+      bare,
+      1 - fruitLeaf,
+    );
   const [low, high] = season.snowBand,
     t = clamp((z - low) / (high - low)) * (SNOW_LUT - 1),
     i = Math.min(Math.floor(t), SNOW_LUT - 2),
@@ -484,9 +506,7 @@ class OrchardIndex {
     }
     // The standalone view may span several cells. Keep parcel order for deterministic output and budget cuts.
     const ids = new Set<number>();
-    for (let by = y0; by <= y1; by++)
-      for (let bx = x0; bx <= x1; bx++)
-        for (const id of this.cells.get(by * 65536 + bx) ?? []) ids.add(id);
+    for (let by = y0; by <= y1; by++) for (let bx = x0; bx <= x1; bx++) for (const id of this.cells.get(by * 65536 + bx) ?? []) ids.add(id);
     for (const id of [...ids].sort((a, b) => a - b)) yield this.bounds[id];
   }
 }
@@ -659,11 +679,11 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     if (inputs.paperMap) {
       // The paper ink ramp replaces the crown colours: no seasonal recolouring, only the bare branches and the snow.
       w &= TREE_LEAFLESS | TREE_NEEDLE;
-      const luma = .30 * cr + .59 * cg + .11 * cb;
-      const ink = sstep(.06, .30, luma);
-      cr = mix(.16, .31, ink);
-      cg = mix(.18, .33, ink);
-      cb = mix(.05, .12, ink);
+      const luma = 0.3 * cr + 0.59 * cg + 0.11 * cb;
+      const ink = sstep(0.06, 0.3, luma);
+      cr = mix(0.16, 0.31, ink);
+      cg = mix(0.18, 0.33, ink);
+      cb = mix(0.05, 0.12, ink);
     }
     out[count + 8] = cr;
     out[count + 9] = cg;
@@ -750,15 +770,17 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     unseen = 4 * (TREE_FAR + block) ** 2;
   if (area) {
     const step = Math.max(1, view.areaBlockStep ?? 1);
-    const minX = Math.round(area.minX / block), maxX = Math.round(area.maxX / block);
-    const minY = Math.round(area.minY / block), maxY = Math.round(area.maxY / block);
-    for (let by = minY; by < maxY; by += step) for (let bx = minX; bx < maxX; bx += step) {
-      const dx = step === 1 ? 0 : forestHash(bx, by, 118, seed) % Math.min(step, maxX - bx);
-      const dy = step === 1 ? 0 : forestHash(bx, by, 119, seed) % Math.min(step, maxY - by);
-      blocks.push([0, bx + dx, by + dy]);
-    }
-  }
-  else
+    const minX = Math.round(area.minX / block),
+      maxX = Math.round(area.maxX / block);
+    const minY = Math.round(area.minY / block),
+      maxY = Math.round(area.maxY / block);
+    for (let by = minY; by < maxY; by += step)
+      for (let bx = minX; bx < maxX; bx += step) {
+        const dx = step === 1 ? 0 : forestHash(bx, by, 118, seed) % Math.min(step, maxX - bx);
+        const dy = step === 1 ? 0 : forestHash(bx, by, 119, seed) % Math.min(step, maxY - by);
+        blocks.push([0, bx + dx, by + dy]);
+      }
+  } else
     for (let by = by0; by <= by1; by++)
       for (let bx = bx0; bx <= bx1; bx++) {
         const dx = (bx + 0.5) * block - view.x,
@@ -771,12 +793,14 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   // Divide the finite standalone mesh budget across the visible cone. Short, dense gallery shrubs
   // and firs may fill one block, but cannot spend the triangles of the remaining river or mountainside.
   const distributed = !area && !!view.inView;
-  const weight = (d2: number) => 1 / (1 + (d2 % unseen) / (.12 * far2));
-  let visibleWeight = 0, hiddenWeight = 0;
-  if (distributed) for (const [d2] of blocks) {
-    if (d2 < unseen) visibleWeight += weight(d2);
-    else hiddenWeight += weight(d2);
-  }
+  const weight = (d2: number) => 1 / (1 + (d2 % unseen) / (0.12 * far2));
+  let visibleWeight = 0,
+    hiddenWeight = 0;
+  if (distributed)
+    for (const [d2] of blocks) {
+      if (d2 < unseen) visibleWeight += weight(d2);
+      else hiddenWeight += weight(d2);
+    }
   const blockIds: number[] = [];
   const social: ForestSocial = { share: 1, width: 1, rank: 4 },
     form: TreeForm = { height: 1, crown: 0.5, shape: 0 };
@@ -999,8 +1023,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           }
           if (bankShrub) {
             form.shape = FORM_BROAD;
-            form.crown = .94;
-            tree = clamp(1.35 * width, .6, 2.4);
+            form.crown = 0.94;
+            tree = clamp(1.35 * width, 0.6, 2.4);
           } else tree = Math.max(1.5, tree);
           // Keep the whole modelled forest crown off planted parcels, including sub-texel boundary slivers. A crown that
           // would reach into one narrows to half its width rather than leave a hole where its flat crown stood.
@@ -1018,15 +1042,16 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         }
     }
     if (distributed) {
-      const w = weight(priority), visible = priority < unseen;
+      const w = weight(priority),
+        visible = priority < unseen;
       const remainingWeight = visible ? visibleWeight : hiddenWeight;
       const candidates = (count - blockStart) / TREE_STRIDE;
       const available = (cap - blockStart) / TREE_STRIDE;
-      const quota = Math.min(available, Math.ceil(available * w / Math.max(w, remainingWeight)));
+      const quota = Math.min(available, Math.ceil((available * w) / Math.max(w, remainingWeight)));
       const keep = Math.min(candidates, quota);
       const phase = u8(forestHash(bx, by, 617, crownSeed), 0);
       for (let j = 0; j < keep; j++) {
-        const source = keep === candidates ? j : Math.floor((j + phase) * candidates / keep);
+        const source = keep === candidates ? j : Math.floor(((j + phase) * candidates) / keep);
         if (source !== j) {
           const from = blockStart + source * TREE_STRIDE;
           out.copyWithin(blockStart + j * TREE_STRIDE, from, from + TREE_STRIDE);

@@ -42,10 +42,12 @@ const ownerOf = (owners: Map<string, [string, number]>, id: string): [string, nu
 const QUARTER_LATE_FIELDS = ['buildingCulture', 'houseConfig', 'zone'] as const;
 export type QuarterLate = Record<string, Pick<QuarterOverride, (typeof QUARTER_LATE_FIELDS)[number]>>;
 const pick = <T extends object>(entries: Record<string, T> | undefined, keep: (field: string) => boolean): Record<string, Partial<T>> =>
-  Object.fromEntries(Object.entries(entries ?? {}).flatMap(([id, edit]) => {
-    const kept = Object.fromEntries(Object.entries(edit).filter(([field, value]) => keep(field) && value !== undefined));
-    return Object.keys(kept).length ? [[id, kept as Partial<T>]] : [];
-  }));
+  Object.fromEntries(
+    Object.entries(entries ?? {}).flatMap(([id, edit]) => {
+      const kept = Object.fromEntries(Object.entries(edit).filter(([field, value]) => keep(field) && value !== undefined));
+      return Object.keys(kept).length ? [[id, kept as Partial<T>]] : [];
+    }),
+  );
 const late = (field: string): boolean => (QUARTER_LATE_FIELDS as readonly string[]).includes(field);
 /** The layout config the plan reads (its key), and the quarter fields it does not. A split quarter keeps every field in
  * the plan (its parts inherit them there): `late` is then undefined. */
@@ -257,7 +259,7 @@ export function blockPartitions(partitions: readonly Partition[], blocks: TownBl
     const programme = partition.programme;
     const own = blocks.get(partition.key);
     if (!programme) return { ...partition, parcels: partition.parcels.filter(parcel => own?.has(parcel.block)), diagnostics: undefined };
-    const selected = new Set(partition.parcels.flatMap(parcel => parcel.id && own?.has(parcel.block) ? [parcel.id] : []));
+    const selected = new Set(partition.parcels.flatMap(parcel => (parcel.id && own?.has(parcel.block) ? [parcel.id] : [])));
     const adjacency = programme.adjacency.filter(edge => selected.has(edge.a) || selected.has(edge.b));
     const parcels = new Set(selected);
     for (const edge of adjacency) {

@@ -188,7 +188,14 @@ function compile(gl: WebGL2RenderingContext, name: string, vs: string, fs: strin
 export function createLiveGroundLayer(
   gl: WebGL2RenderingContext,
   options: LiveGroundOptions,
-): LiveLayer & { covers(tilted: boolean): boolean; eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void; overlaysUnderCanopy(frame: LiveFrame): boolean; eraseOverlayCanopy(frame: LiveFrame): void; yieldTopView(requiredBytes?: number): void; work(budgetMs: number, frame: LiveFrame | undefined, directIdle?: boolean): boolean } {
+): LiveLayer & {
+  covers(tilted: boolean): boolean;
+  eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void;
+  overlaysUnderCanopy(frame: LiveFrame): boolean;
+  eraseOverlayCanopy(frame: LiveFrame): void;
+  yieldTopView(requiredBytes?: number): void;
+  work(budgetMs: number, frame: LiveFrame | undefined, directIdle?: boolean): boolean;
+} {
   let state: GlState | undefined;
   // Prewarm warm-ups held back by a running generation resume when it ends.
   const stopIdleWatch = onGenerationIdle(() => options.invalidate());
@@ -287,7 +294,9 @@ export function createLiveGroundLayer(
   let resolveFailed = false;
   let resolveRefused: { used: number; limit: number } | undefined;
   let resolveKey: string | undefined;
-  let overlayCanopy = false, topMaskFailed = false, topDraws = 0;
+  let overlayCanopy = false,
+    topMaskFailed = false,
+    topDraws = 0;
   let topFrame: LiveFrame | undefined;
   let paperCss = '',
     paper: [number, number, number] = [1, 1, 1];
@@ -1136,19 +1145,20 @@ export function createLiveGroundLayer(
         for (let coarse = 1; coarse <= Math.min(wideCover ? WIDE_TIER : PINNED_TIER, finestTier(frame.dpr)); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, frame.view.cx, frame.view.cy, 0)) return 'prefetch';
         // Keep a useful next zoom-out even where the current view had no reason to sample its parents.
         // Use spare slots only so this cannot push out a previously visited view.
-        if (pages.free.length) for (const i of ranks) {
-          if (wanted.priorityAt(i) >= AHEAD_PRIORITY) break;
-          const tier = wanted.tier[i] - 1;
-          const ix = wanted.x[i] >> 1;
-          const iy = wanted.y[i] >> 1;
-          const useBare = wanted.variant[i] === 1;
-          if (useBare ? !bareFits(tier) || !needs(tier, ix, iy, bare) : tier <= PINNED_TIER || !needs(tier, ix, iy)) continue;
-          foundTier = tier;
-          foundX = ix;
-          foundY = iy;
-          foundBare = useBare;
-          return 'prefetch';
-        }
+        if (pages.free.length)
+          for (const i of ranks) {
+            if (wanted.priorityAt(i) >= AHEAD_PRIORITY) break;
+            const tier = wanted.tier[i] - 1;
+            const ix = wanted.x[i] >> 1;
+            const iy = wanted.y[i] >> 1;
+            const useBare = wanted.variant[i] === 1;
+            if (useBare ? !bareFits(tier) || !needs(tier, ix, iy, bare) : tier <= PINNED_TIER || !needs(tier, ix, iy)) continue;
+            foundTier = tier;
+            foundX = ix;
+            foundY = iy;
+            foundBare = useBare;
+            return 'prefetch';
+          }
       }
       return;
     }
@@ -1394,7 +1404,8 @@ export function createLiveGroundLayer(
   const overlaysUnderCanopy = (frame: LiveFrame): boolean => overlayCanopy && !!state?.topMask && !frame.camera.tilted && topDraws > 0;
   /** Reread the displayed plane's crown alpha on the isolated vector layer, using the exact same tile list. */
   function paintTopCanopy(frame: LiveFrame): void {
-    const s = state, mask = s?.topMask;
+    const s = state,
+      mask = s?.topMask;
     if (!s || !mask || !topDraws) return;
     gl.useProgram(mask.program);
     topViewUniforms(mask, frame);
@@ -1416,8 +1427,10 @@ export function createLiveGroundLayer(
 
   function topViewUniforms(s: Pick<GlState, 'uSize' | 'uOrigin' | 'uScale'>, frame: LiveFrame): void {
     const [sx, sy, tx, ty] = frame.worldToPixel;
-    const originX = -tx / sx, originY = -ty / sy;
-    const nearX = Math.fround(originX), nearY = Math.fround(originY);
+    const originX = -tx / sx,
+      originY = -ty / sy;
+    const nearX = Math.fround(originX),
+      nearY = Math.fround(originY);
     gl.uniform2f(s.uSize, frame.width, frame.height);
     gl.uniform4f(s.uOrigin, nearX, nearY, originX - nearX, originY - nearY);
     gl.uniform2f(s.uScale, sx, sy);
@@ -1636,9 +1649,7 @@ export function createLiveGroundLayer(
         iy = sy >> shift;
       const covered = bareTile(tier, squareTier, sx, sy);
       const ahead = !covered && bareSoon(tier, squareTier, sx, sy);
-      const standing = covered
-        ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1))
-        : undefined;
+      const standing = covered ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1)) : undefined;
       const crownFree = covered;
       const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
@@ -1813,13 +1824,7 @@ export function createLiveGroundLayer(
     if (!s.topMask && !topMaskFailed && (options.townCanopy?.() || renderer?.groundBake()?.context.recipe.kind === 'paintedMap')) {
       try {
         const program = compile(gl, 'top-view canopy', GROUND_VS, TOP_CANOPY_FS);
-        s.topMask = {
-          program,
-          uSize: gl.getUniformLocation(program, 'uSize'),
-          uOrigin: gl.getUniformLocation(program, 'uOrigin'),
-          uScale: gl.getUniformLocation(program, 'uScale'),
-          uTiles: gl.getUniformLocation(program, 'uTiles'),
-        };
+        s.topMask = { program, uSize: gl.getUniformLocation(program, 'uSize'), uOrigin: gl.getUniformLocation(program, 'uOrigin'), uScale: gl.getUniformLocation(program, 'uScale'), uTiles: gl.getUniformLocation(program, 'uTiles') };
         options.invalidate();
       } catch (error) {
         topMaskFailed = true;

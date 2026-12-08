@@ -3,9 +3,4 @@ import type { GroundFamily } from '../assemble';
 import { GROUND_MODULES } from '../moduleRegistry';
 import { illustrationPass } from '../modules/illustration/illustration';
 
-export const ILLUSTRATION_FAMILY: GroundFamily = {
-  name: 'illustration',
-  registry: GROUND_MODULES,
-  matches: recipe => recipe.kind === 'illustration',
-  passes: [{ name: 'illustration-wash', kind: 'tile', modules: ['illustrationWash'], main: illustrationPass }],
-};
+export const ILLUSTRATION_FAMILY: GroundFamily = { name: 'illustration', registry: GROUND_MODULES, matches: recipe => recipe.kind === 'illustration', passes: [{ name: 'illustration-wash', kind: 'tile', modules: ['illustrationWash'], main: illustrationPass }] };

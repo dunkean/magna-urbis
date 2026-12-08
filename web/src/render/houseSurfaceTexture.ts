@@ -35,7 +35,18 @@ export const houseSurfaceCount = (): number => tiles.length;
 
 // The four seamless swatches are graded around the atlas's neutral value (.82).
 // An image is requested only when a visible detailed house actually needs one of them.
-const samples: Record<string, [number, number, number]> = { rubble: [0, 0, 0.95], coursedStone: [0, 0, 0.16], sandstone: [0, 1, 0.14], barkSheets: [1, 0, 0.89], bark: [1, 0, 0.82], lime: [0, 1, 0.86], 'lime-terrace': [0, 1, 0.28], whitewash: [0, 1, 0.9], timberInfill: [0, 1, 0.3], felt: [1, 1, 0.84] };
+const samples: Record<string, [number, number, number]> = {
+  rubble: [0, 0, 0.95],
+  coursedStone: [0, 0, 0.16],
+  sandstone: [0, 1, 0.14],
+  barkSheets: [1, 0, 0.89],
+  bark: [1, 0, 0.82],
+  lime: [0, 1, 0.86],
+  'lime-terrace': [0, 1, 0.28],
+  whitewash: [0, 1, 0.9],
+  timberInfill: [0, 1, 0.3],
+  felt: [1, 1, 0.84],
+};
 let materialSheet: HTMLImageElement | undefined;
 function loadMaterialSheet(): HTMLImageElement {
   if (!materialSheet) {

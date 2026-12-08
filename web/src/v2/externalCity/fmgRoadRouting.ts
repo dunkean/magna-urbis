@@ -13,12 +13,13 @@ const onFrame = (p: Vec2, extent: number) => Math.min(p.x, p.y, extent - p.x, ex
 export async function routeFmgRoadGuides(world: World, town: RoadSite, anchor: Vec2, edits: RoadOverrides | undefined, resolution: number, route: Route) {
   const clipped = clipFmgRoadOverrides(world.terrain, edits);
   if (!clipped?.routes) return { edits: clipped, routed: 0, warnings: [] as string[] };
-  const routes = { ...clipped.routes }, warnings: string[] = [];
+  const routes = { ...clipped.routes },
+    warnings: string[] = [];
   let routed = 0;
   for (const [source, originals] of Object.entries(edits?.routes ?? {})) {
     if (!source.startsWith('draw:fmg-') || originals.some(p => p.controls)) continue;
     const dry = clipped.routes[source] ?? [];
-    const serves = source.endsWith(':burg') || /^draw:fmg-\d+$/.test(source) || originals.some(p => p.path.length > 1 && nearestOnPolyline(p.path, anchor).distance <= 2 * world.mapSize / resolution);
+    const serves = source.endsWith(':burg') || /^draw:fmg-\d+$/.test(source) || originals.some(p => p.path.length > 1 && nearestOnPolyline(p.path, anchor).distance <= (2 * world.mapSize) / resolution);
     const tasks: { points: Polyline; piece: RoadPiece }[] = [];
     if (serves) {
       const entries: Vec2[] = [];
@@ -31,11 +32,12 @@ export async function routeFmgRoadGuides(world: World, town: RoadSite, anchor: V
       }
       // Short source routes can finish inside this crop. Keep their dry remote end, rather than a
       // clipped shoreline endpoint, which would leave an approach terminating in the sea.
-      if (!entries.length) for (const piece of dry) {
-        const ends = [piece.path[0], piece.path.at(-1)!].filter(p => originals.some(o => distance(p, o.path[0]) < 0.01 || distance(p, o.path.at(-1)!) < 0.01));
-        const far = ends.sort((a, b) => distance(b, anchor) - distance(a, anchor))[0];
-        if (far && distance(far, anchor) > 2 * world.mapSize / resolution) tasks.push({ points: [town.center, far], piece });
-      }
+      if (!entries.length)
+        for (const piece of dry) {
+          const ends = [piece.path[0], piece.path.at(-1)!].filter(p => originals.some(o => distance(p, o.path[0]) < 0.01 || distance(p, o.path.at(-1)!) < 0.01));
+          const far = ends.sort((a, b) => distance(b, anchor) - distance(a, anchor))[0];
+          if (far && distance(far, anchor) > (2 * world.mapSize) / resolution) tasks.push({ points: [town.center, far], piece });
+        }
     } else for (const piece of dry) if (piece.path.length > 1) tasks.push({ points: [piece.path[0], piece.path.at(-1)!], piece });
     const fitted: RoadPiece[] = [];
     for (const { points, piece } of tasks) {

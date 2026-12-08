@@ -57,12 +57,7 @@ export class DrapedGround {
   private readonly query: PatchQuery = { mapSize: 1, levels: 1, ratio: 3, low: 0, high: 0, tanX: 1, tanY: 1 };
   private readonly tile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   private readonly drapeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
-  private readonly quadrants = Array.from({ length: 4 }, () => ({
-    tile: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile,
-    drape: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile,
-    tier: 0,
-    ink: false,
-  }));
+  private readonly quadrants = Array.from({ length: 4 }, () => ({ tile: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile, drape: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile, tier: 0, ink: false }));
   /** The squares in the buffer name tiles of the map drape. */
   private draped = false;
   /** The squares in selection order with their pages, then grouped by page as the instance buffer holds them. */
@@ -257,14 +252,15 @@ export class DrapedGround {
       }
       const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
       const priority = drapePriority(nearest, camera.distance, list.centreOffset[i]);
-      let childTiers = -1, childCrowns = 0;
+      let childTiers = -1,
+        childCrowns = 0;
       if (!previous.has(key) && previous.size)
         for (let q = 0; q < 4; q++) {
           const child = tileKey(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1));
           childTiers = Math.max(childTiers, previous.get(child) ?? -1);
           childCrowns |= previousCrowns.get(child) ?? 0;
         }
-      const old = previous.get(key) ?? (childTiers >= 0 ? Math.min(childTiers, tier) : previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1);
+      const old = previous.get(key) ?? (childTiers >= 0 ? Math.min(childTiers, tier) : (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1));
       const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
       if (!tiles.resolve(tier, ix, iy, shown, priority, tile) || tile.page >= MAX_PAGES) continue;
@@ -273,27 +269,21 @@ export class DrapedGround {
         crowns = squareCrowns(tile, ink);
       // A merge must not discard the four sharp submissions just because their shared parent is still baking.
       // Keep at most one split level, within the original instance budget, and morph the geometry as the parent.
-      if (
-        childTiers >= 0 &&
-        count + list.count - i + 3 <= MAX_PATCHES &&
-        (tile.span < span || (drape && (!ink || ink.span < span || (frame.moving && childTiers > shown))) || (childCrowns & ~crowns))
-      ) {
+      if (childTiers >= 0 && count + list.count - i + 3 <= MAX_PATCHES && (tile.span < span || (drape && (!ink || ink.span < span || (frame.moving && childTiers > shown))) || childCrowns & ~crowns)) {
         let improved = false;
         for (let q = 0; q < 4; q++) {
-          const x = 2 * ix + (q & 1), y = 2 * iy + (q >> 1),
+          const x = 2 * ix + (q & 1),
+            y = 2 * iy + (q >> 1),
             part = quadrants[q],
             child = tileKey(tier + 1, x, y);
           part.tier = Math.min(finest, Math.max(shown, previous.get(child) ?? shown));
-          if (!tiles.resolve(tier + 1, x, y, part.tier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5)
-            quadrantOf(part.tile, tile, q);
+          if (!tiles.resolve(tier + 1, x, y, part.tier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
           part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape, !!frame.moving);
           if (ink && (!part.ink || part.drape.span < ink.span * 0.5)) {
             quadrantOf(part.drape, ink, q);
             part.ink = true;
           }
-          improved ||= part.tile.span > tile.span * 0.5 ||
-            (part.ink && part.drape.span > (ink?.span ?? 0) * 0.5) ||
-            !!(squareCrowns(part.tile, part.ink ? part.drape : undefined) & ~crowns);
+          improved ||= part.tile.span > tile.span * 0.5 || (part.ink && part.drape.span > (ink?.span ?? 0) * 0.5) || !!(squareCrowns(part.tile, part.ink ? part.drape : undefined) & ~crowns);
         }
         if (improved) {
           for (let q = 0; q < 4; q++) {

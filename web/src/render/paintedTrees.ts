@@ -136,7 +136,8 @@ export function inkedTownTreeBrush(tree: { seed: number; site: TreeSite }, biome
 }
 
 function seasonalTint(tint: Readonly<Rgb>, season: TreeSeason): Rgb {
-  const k = 0.35 * season.autumn, j = 0.15 * season.spring;
+  const k = 0.35 * season.autumn,
+    j = 0.15 * season.spring;
   return tint.map((c, i) => (c + (AUTUMN_LEAF[i] - c) * k) * (1 - j) + SPRING_LEAF[i] * j) as Rgb;
 }
 

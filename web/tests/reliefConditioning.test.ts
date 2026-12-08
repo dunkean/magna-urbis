@@ -52,9 +52,7 @@ describe('relief conditioning', () => {
         else if (x >= 12 && x < 60 && Math.abs(y - 128) <= 1) z = Math.min(plain, 25 - 0.1 * (59 - x));
         lake[y * n + x] = z;
       }
-    const result = await conditionRelief(lake, n, width, {
-      mode: 'breach', strength: 2, maxDepth: 30, maxLength: 5000, ...(banks === 'step' ? { banks } : {}),
-    });
+    const result = await conditionRelief(lake, n, width, { mode: 'breach', strength: 2, maxDepth: 30, maxLength: 5000, ...(banks === 'step' ? { banks } : {}) });
     // Share of the cut inside the lake lying away from the channel.
     let volume = 0,
       far = 0;

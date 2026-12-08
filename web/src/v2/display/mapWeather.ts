@@ -11,7 +11,8 @@ import { displayTerrainSettings } from '../displayBiome';
 /** Snow and water ice at the main town's altitude for the flat renderers. */
 export function mapWeather(world: World, settings: V2Settings, season: number, calendar?: SeasonCalendar) {
   const terrain = displayTerrainSettings(settings, world.mapSize);
-  const climate = climateOf(terrain), zone = terrain.climateZone ?? 'temperate';
+  const climate = climateOf(terrain),
+    zone = terrain.climateZone ?? 'temperate';
   const underdark = isUnderdarkBiome(world.options.biome);
   const center = world.settlements?.[0]?.center;
   const altitude = center ? sampleGrid(world.terrain.height, center.x, center.y) : 0;

@@ -297,12 +297,14 @@ export const TRIBAL_CULTURES: ReadonlySet<string> = new Set([
 export const TRIBAL_MAX_POPULATION = 300;
 /** Unplanned morphology: organic streets, terrain-led terraces and dispersed/ring villages.
  * Kept within each source's regional culture pool and habitat before weighting. */
-export const FMG_ORGANIC_CULTURES: ReadonlySet<string> = new Set((
-  'european-organic flemish-cloth-town barbarian celtic-oppidum italian-comune venetian-lagoon al-andalus russian-kremlin slavic-gord caucasian-highland ' +
-  'barbarian-norse norse-ringfort siberian-camp byzantine-greek nomad-camp barbarian-celtic korean tibetan-monastery himalayan-terraces stilt-town japanese-jokamachi ' +
-  'mongol-ordu rajput-fort newar maya native-pueblo inca guarani-village inuit-camp pnw-plank-village maori-pa ottoman oasis-caravan medina ksar-oasis ' +
-  'hadhrami-tower sahel persian mesopotamian levantine-tell yoruba hausa-kano great-zimbabwe ethiopian-highland kraal swahili-stone-town'
-).split(' '));
+export const FMG_ORGANIC_CULTURES: ReadonlySet<string> = new Set(
+  (
+    'european-organic flemish-cloth-town barbarian celtic-oppidum italian-comune venetian-lagoon al-andalus russian-kremlin slavic-gord caucasian-highland ' +
+    'barbarian-norse norse-ringfort siberian-camp byzantine-greek nomad-camp barbarian-celtic korean tibetan-monastery himalayan-terraces stilt-town japanese-jokamachi ' +
+    'mongol-ordu rajput-fort newar maya native-pueblo inca guarani-village inuit-camp pnw-plank-village maori-pa ottoman oasis-caravan medina ksar-oasis ' +
+    'hadhrami-tower sahel persian mesopotamian levantine-tell yoruba hausa-kano great-zimbabwe ethiopian-highland kraal swahili-stone-town'
+  ).split(' '),
+);
 export const FANTASY_BASES: ReadonlySet<FmgNameBase> = new Set<FmgNameBase>(['Elven', 'Dark Elven', 'Dwarven', 'Goblin', 'Orc', 'Giant', 'Draconic', 'Arachnid', 'Serpents']);
 /** Fantasy peoples among the habitats; the Underdark cultures have none. */
 const FANTASY_CULTURES = new Set(['elven', 'dwarven', 'wizard-city', 'gnomish', 'orcish', 'halfling', 'lizardfolk-swamp', 'merfolk-tidal', 'giant-hold', 'goblin-warren']);
@@ -401,7 +403,7 @@ export function pickMuCulture(base: FmgNameBase | undefined, types: string | rea
   // organic cousins still build a functioning port; the port flag controls its works.
   const ruralPool = organic(narrowed).length ? organic(narrowed) : organic(pool);
   const preferred = fitting(ruralPool, site);
-  const hunting = (typeof types === 'string' ? [types] : types ?? []).some(type => type?.trim().toLowerCase() === 'hunting');
+  const hunting = (typeof types === 'string' ? [types] : (types ?? [])).some(type => type?.trim().toLowerCase() === 'hunting');
   const rural = preferred.length ? preferred : ruralPool;
   if (hunting && (site.population ?? 0) < 2000 && rural.length) return draw(rural, `culture:${seed}`);
   const candidates = [...new Set([...choices, ...preferred])];

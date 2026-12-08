@@ -175,11 +175,15 @@ export class MapDrape {
     if (!tier) return 0; // The pinned root must always carry the full plan.
     const side = this.gridSize / 2 ** tier;
     let mask = 0;
-    const minX = x * side, minY = y * side, maxX = (x + 1) * side, maxY = (y + 1) * side;
+    const minX = x * side,
+      minY = y * side,
+      maxX = (x + 1) * side,
+      maxY = (y + 1) * side;
     for (let i = 0; i < this.queries.length; i++) {
-      const query = this.queries[i], bit = 1 << i;
+      const query = this.queries[i],
+        bit = 1 << i;
       // A prepared upright stand can bridge the end of a gesture without baking its flat marks back in.
-      if (query?.covers(minX, minY, maxX, maxY) || ((held & bit) && query?.soon?.(minX, minY, maxX, maxY))) mask |= bit;
+      if (query?.covers(minX, minY, maxX, maxY) || (held & bit && query?.soon?.(minX, minY, maxX, maxY))) mask |= bit;
     }
     return mask;
   };

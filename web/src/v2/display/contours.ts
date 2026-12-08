@@ -101,7 +101,17 @@ export class ContourInk implements Contours {
       index: (pal.contourIndexW * weight) / 1.6,
     };
     const old = previous?.source;
-    const same = old && old.data === data && old.size === source.size && old.side === source.side && old.survey === source.survey && old.painted === source.painted && old.thin === source.thin && old.index === source.index && old.intervals.every((step, i) => step === source.intervals[i]) && old.rgba.every((c, i) => c === source.rgba[i]);
+    const same =
+      old &&
+      old.data === data &&
+      old.size === source.size &&
+      old.side === source.side &&
+      old.survey === source.survey &&
+      old.painted === source.painted &&
+      old.thin === source.thin &&
+      old.index === source.index &&
+      old.intervals.every((step, i) => step === source.intervals[i]) &&
+      old.rgba.every((c, i) => c === source.rgba[i]);
     this.liveAppearance = { ...appearance, source: same ? old : source };
     return this.liveAppearance.source;
   }

@@ -146,7 +146,9 @@ describe('urban worker retained quarter boundary', () => {
       const latest = await engine.run({ id: 16, kind: 'quarters', seed: 'good', raster: replacement() });
       expect(latest.layouts).toEqual([layout]);
       expect(native.geometry).not.toHaveBeenCalled();
-      native.geometry.mockImplementationOnce(() => { throw new Error('invalid geography'); });
+      native.geometry.mockImplementationOnce(() => {
+        throw new Error('invalid geography');
+      });
       release.get('14')!();
       expect((await bad).error).toContain('invalid geography');
       release.get('15')!({ partitions: [] });

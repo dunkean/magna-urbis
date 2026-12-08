@@ -12,7 +12,15 @@ export interface HeightmapFile {
 }
 const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const channels: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
-const adam7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+const adam7 = [
+  [0, 0, 8, 8],
+  [4, 0, 8, 8],
+  [0, 4, 4, 8],
+  [2, 0, 4, 4],
+  [0, 2, 2, 4],
+  [1, 0, 2, 2],
+  [0, 1, 1, 2],
+];
 const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let k = 0; k < 8; k++) i = i & 1 ? 0xedb88320 ^ (i >>> 1) : i >>> 1;
@@ -137,10 +145,9 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
     compressed.set(part, offset);
     offset += part.length;
   }
-  const sampleBytes = depth / 8, bpp = channels[colour] * sampleBytes;
-  const passes = (interlaced ? adam7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => ({
-    x, y, dx, dy, cols: Math.ceil((w - x) / dx), rows: Math.ceil((h - y) / dy),
-  })).filter(pass => pass.cols > 0 && pass.rows > 0);
+  const sampleBytes = depth / 8,
+    bpp = channels[colour] * sampleBytes;
+  const passes = (interlaced ? adam7 : [[0, 0, 1, 1]]).map(([x, y, dx, dy]) => ({ x, y, dx, dy, cols: Math.ceil((w - x) / dx), rows: Math.ceil((h - y) / dy) })).filter(pass => pass.cols > 0 && pass.rows > 0);
   const length = passes.reduce((sum, { cols, rows }) => sum + rows * (cols * bpp + 1), 0);
   const raw = unzlibSync(compressed, { out: new Uint8Array(length + 1) });
   if (raw.length !== length) throw new Error('Données PNG invalides.');
@@ -148,17 +155,23 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
   const limit = depth === 16 ? 65535 : 255;
   let cursor = 0;
   for (const { x, y, dx, dy, cols, rows } of passes) {
-    let row = new Uint8Array(cols * bpp), previous = new Uint8Array(row.length);
+    let row = new Uint8Array(cols * bpp),
+      previous = new Uint8Array(row.length);
     for (let j = 0; j < rows; j++) {
       const filter = raw[cursor++];
       if (filter > 4) throw new Error('Filtre PNG invalide.');
       for (let i = 0; i < row.length; i++) {
-        const a = i >= bpp ? row[i - bpp] : 0, b = previous[i], c = i >= bpp ? previous[i - bpp] : 0;
-        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        const a = i >= bpp ? row[i - bpp] : 0,
+          b = previous[i],
+          c = i >= bpp ? previous[i - bpp] : 0;
+        const p = a + b - c,
+          pa = Math.abs(p - a),
+          pb = Math.abs(p - b),
+          pc = Math.abs(p - c);
         const predictor = filter === 1 ? a : filter === 2 ? b : filter === 3 ? Math.floor((a + b) / 2) : filter === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
         row[i] = raw[cursor++] + predictor;
       }
-      const sample = (i: number) => sampleBytes === 2 ? row[i] * 256 + row[i + 1] : row[i];
+      const sample = (i: number) => (sampleBytes === 2 ? row[i] * 256 + row[i + 1] : row[i]);
       for (let i = 0; i < cols; i++) {
         const base = i * bpp;
         let value = sample(base);

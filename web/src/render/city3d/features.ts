@@ -39,7 +39,8 @@ export function facadeQuad(roof: RoofBuilder, a: Point, b: Point, outward: numbe
 
 /** Mark the entry face at construction, including doors raised above the street or cut into a hillside. */
 export function facadeDoor(...args: Parameters<typeof facadeQuad>): void {
-  const roof = args[0], before = roof.faces.length;
+  const roof = args[0],
+    before = roof.faces.length;
   facadeQuad(...args);
   if (roof.faces.length > before) roof.faces[before].entrance = true;
 }

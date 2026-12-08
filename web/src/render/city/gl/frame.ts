@@ -468,9 +468,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     };
     configureStreet();
     const street = paletteLook.street;
-    const edgePx = modern
-      ? streetEdgePx(mode, 'near', street, mpp) * ((mode === 'ink' && street?.casingPx !== undefined) ? 1 : local * (0.65 + 0.35 * minor))
-      : lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street, mpp);
+    const edgePx = modern ? streetEdgePx(mode, 'near', street, mpp) * (mode === 'ink' && street?.casingPx !== undefined ? 1 : local * (0.65 + 0.35 * minor)) : lod === 'far' && !(mode === 'ink' && street) ? 0 : streetEdgePx(mode, lod, street, mpp);
     const paint = { edgePx: edgePx * (mode === 'ink' ? Math.max(1, ink) : 1), inner: 1, minPx: 1, maxRank, crossings: true, omitBoardwalks: o.omitBoardwalks };
     // Each pass uses one stencil bit. The river pass already cleared them both on a wet target.
     gl.enable(gl.DEPTH_TEST);

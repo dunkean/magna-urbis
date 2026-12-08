@@ -233,7 +233,17 @@ type PaintedMapMaterial = Readonly<{ seed: number; climate: ClimateRecipe; terra
 
 /** Wire recipe accepted by terrain/src/material/recipe.rs. World height encoding is sent separately. */
 export type MaterialRecipe =
-  | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'physical'; seed: number; climate: ClimateRecipe; water: WaterRecipe; terrain?: PhysicalTerrain | null; appearance?: PhysicalAppearance | null; forest?: ForestAppearance | null; paintedTrees?: Readonly<{ paintedMap: PaintedMapMaterial; params?: GroundParamOverrides | null }> | null }>
+  | Readonly<{
+      schemaVersion: typeof MATERIAL_RECIPE_VERSION;
+      kind: 'physical';
+      seed: number;
+      climate: ClimateRecipe;
+      water: WaterRecipe;
+      terrain?: PhysicalTerrain | null;
+      appearance?: PhysicalAppearance | null;
+      forest?: ForestAppearance | null;
+      paintedTrees?: Readonly<{ paintedMap: PaintedMapMaterial; params?: GroundParamOverrides | null }> | null;
+    }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'flat'; albedo: Rgb; height: number }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'illustration'; seed: number; paper: Rgb; wash?: Readonly<{ atlas: 'color' | 'ink'; climate: Omit<ClimateRecipe, 'date'> }> | null }>
   | Readonly<{ schemaVersion: typeof MATERIAL_RECIPE_VERSION; kind: 'paintedMap'; paintedMap: PaintedMapMaterial; params?: GroundParamOverrides | null }>

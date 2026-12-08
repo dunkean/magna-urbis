@@ -1,10 +1,6 @@
 /** The water body at an FMG burg's haven and, when available, a short arc of its shore. */
 export function fmgWaterShore(
-  graph: {
-    cells: { t: ArrayLike<number>; haven: ArrayLike<number>; f: ArrayLike<number>; area: ArrayLike<number>; p: [number, number][] };
-    vertices?: { p: [number, number][]; c: number[][] };
-    features: { type: string; vertices: number[] }[];
-  },
+  graph: { cells: { t: ArrayLike<number>; haven: ArrayLike<number>; f: ArrayLike<number>; area: ArrayLike<number>; p: [number, number][] }; vertices?: { p: [number, number][]; c: number[][] }; features: { type: string; vertices: number[] }[] },
   cell: number,
   x: number,
   y: number,
@@ -15,7 +11,9 @@ export function fmgWaterShore(
   const { cells, features, vertices } = graph;
   const haven = cells.haven?.[cell];
   if (!haven) return;
-  const feature = cells.f[haven], water = cells.p[haven], land = cells.p[cell];
+  const feature = cells.f[haven],
+    water = cells.p[haven],
+    land = cells.p[cell];
   const type = features[feature]?.type;
   if (!land || !water || (type !== 'ocean' && type !== 'lake')) return;
   const compact = (v: number) => Math.round(v * 10000) / 10000;
@@ -27,13 +25,19 @@ export function fmgWaterShore(
   const count = ring.length;
   const vertex = (i: number) => ring[(i + count) % count];
   const isShoreEdge = (i: number) => {
-    const a = vertex(i), b = vertex(i + 1);
+    const a = vertex(i),
+      b = vertex(i + 1);
     return vertices.c[a]?.some(c => cells.f[c] === feature && vertices.c[b]?.includes(c)) ?? false;
   };
-  let edge = -1, nearest = Infinity, anchor: [number, number] = [0, 0];
+  let edge = -1,
+    nearest = Infinity,
+    anchor: [number, number] = [0, 0];
   for (let i = 0; i < count; i++) {
     if (!isShoreEdge(i)) continue;
-    const a = vertices.p[vertex(i)], b = vertices.p[vertex(i + 1)], dx = b[0] - a[0], dy = b[1] - a[1];
+    const a = vertices.p[vertex(i)],
+      b = vertices.p[vertex(i + 1)],
+      dx = b[0] - a[0],
+      dy = b[1] - a[1];
     const length2 = dx * dx + dy * dy;
     if (!length2) continue;
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / length2));
@@ -51,15 +55,16 @@ export function fmgWaterShore(
   // water body stops the sample. No edge is walked twice on a tiny island.
   const sample = (side: number) => {
     const out: [number, number][] = [];
-    let previous = anchor, walked = 0;
+    let previous = anchor,
+      walked = 0;
     for (let j = 0; j <= Math.floor((count - 1) / 2) && out.length < 3; j++) {
       const i = edge + j * side;
       if (!isShoreEdge(i)) break;
       const next = vertices.p[vertex(i + (side > 0 ? 1 : 0))];
       const length = Math.hypot(next[0] - previous[0], next[1] - previous[1]);
       if (length > 0) {
-        while (out.length < 3 && (out.length + 1) * radius / 3 <= walked + length) {
-          const t = ((out.length + 1) * radius / 3 - walked) / length;
+        while (out.length < 3 && ((out.length + 1) * radius) / 3 <= walked + length) {
+          const t = (((out.length + 1) * radius) / 3 - walked) / length;
           out.push([previous[0] + (next[0] - previous[0]) * t, previous[1] + (next[1] - previous[1]) * t]);
         }
       }
@@ -73,12 +78,16 @@ export function fmgWaterShore(
     return out;
   };
   const arc = [...sample(-1).reverse(), anchor, ...sample(1)];
-  const first = arc[0], last = arc[arc.length - 1];
-  const dx = last[0] - first[0], dy = last[1] - first[1], span = Math.hypot(dx, dy);
+  const first = arc[0],
+    last = arc[arc.length - 1];
+  const dx = last[0] - first[0],
+    dy = last[1] - first[1],
+    span = Math.hypot(dx, dy);
   if (arc.length < 3 || span < radius * 0.35) return bearing;
   // The multi-edge tangent smooths cell corners. The haven locates its water side.
   const side = dy * (water[0] - land[0]) - dx * (water[1] - land[1]) >= 0 ? 1 : -1;
-  const nx = side * dy / span, ny = -side * dx / span;
+  const nx = (side * dy) / span,
+    ny = (-side * dx) / span;
   const sea = (2 - Math.atan2(ny, nx) / Math.PI) % 2;
   const distance = Math.max(0, ((anchor[0] - x) * nx + (anchor[1] - y) * ny) / radius);
   const real = kmPerUnit !== undefined && Number.isFinite(kmPerUnit) && kmPerUnit > 0;

@@ -74,7 +74,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__styleGenerationJobs), []);
   report.checks.push('V2: preset unchanged, lighting/colour/layer stars, exact reset, language and style changes, raw ids retained');
 
-  console.log("V2 settings checks passed");
+  console.log('V2 settings checks passed');
 } finally {
   await writeFile(resolve(output, 'report.json'), JSON.stringify(report, null, 2));
   await browser.close();

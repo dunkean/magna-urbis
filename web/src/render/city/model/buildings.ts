@@ -178,22 +178,23 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     const fungal = byPiece && isMyconidCulture(culture) ? fungalPlans(building.id, byPiece) : undefined;
     if (volumes) {
       if (fungal || volumes.some(v => v.detail?.stilts_m || ['tree', 'mushroom', 'yurt', 'igloo', 'tower'].includes(v.detail?.form ?? '')))
-        surface = volumes.flatMap(v =>
-          fungal?.get(v)?.outline ??
-          (v.detail?.stilts_m
-            ? [
-                { ...v.shape, outer: stiltDeck(v.shape.outer) },
-                ...stiltSupports(v.shape.outer).map(p => ({
-                  outer: [
-                    { x: p.x - 0.16, y: p.y - 0.16 },
-                    { x: p.x + 0.16, y: p.y - 0.16 },
-                    { x: p.x + 0.16, y: p.y + 0.16 },
-                    { x: p.x - 0.16, y: p.y + 0.16 },
-                  ],
-                  holes: [],
-                })),
-              ]
-            : [v.shape]),
+        surface = volumes.flatMap(
+          v =>
+            fungal?.get(v)?.outline ??
+            (v.detail?.stilts_m
+              ? [
+                  { ...v.shape, outer: stiltDeck(v.shape.outer) },
+                  ...stiltSupports(v.shape.outer).map(p => ({
+                    outer: [
+                      { x: p.x - 0.16, y: p.y - 0.16 },
+                      { x: p.x + 0.16, y: p.y - 0.16 },
+                      { x: p.x + 0.16, y: p.y + 0.16 },
+                      { x: p.x - 0.16, y: p.y + 0.16 },
+                    ],
+                    holes: [],
+                  })),
+                ]
+              : [v.shape]),
         );
     }
     byId.set(building.id, items.length);

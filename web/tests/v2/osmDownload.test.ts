@@ -61,10 +61,14 @@ it('allows a download that has already started to run past the first-response de
           stream.enqueue(bytes.encode('[]}'));
           stream.close();
         }, 30_000);
-        options.signal!.addEventListener('abort', () => {
-          clearTimeout(finish);
-          stream.error(options.signal!.reason);
-        }, { once: true });
+        options.signal!.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(finish);
+            stream.error(options.signal!.reason);
+          },
+          { once: true },
+        );
       },
     });
     return Promise.resolve(new Response(response));

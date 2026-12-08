@@ -48,9 +48,7 @@ export async function frameTown({ kind, root }) {
   const viewport = document.querySelector(root);
   const halfWidth = viewport.clientWidth / (2 * view.scale);
   const halfHeight = viewport.clientHeight / (2 * view.scale);
-  const clamp = (value, half) => 2 * half >= world.mapSize
-    ? world.mapSize / 2
-    : Math.max(half, Math.min(world.mapSize - half, value));
+  const clamp = (value, half) => (2 * half >= world.mapSize ? world.mapSize / 2 : Math.max(half, Math.min(world.mapSize - half, value)));
 
   if (kind !== '2d-core') {
     const cx = clamp(view.cx, halfWidth);

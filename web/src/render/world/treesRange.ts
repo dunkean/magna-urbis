@@ -19,8 +19,4 @@ export interface TreeTier {
   floor: number;
   max: number;
 }
-export const TREE_TIERS: Readonly<Record<'minimal' | 'flat' | 'v2', TreeTier>> = {
-  minimal: { budget: 0.3, solid: 0.4, close: 0, floor: 0.5, max: 1 },
-  flat: { budget: 0.6, solid: 0.7, close: 0.6, floor: 0.6, max: 1 },
-  v2: { budget: 1, solid: 1, close: 1, floor: 0.6, max: 1.5 },
-};
+export const TREE_TIERS: Readonly<Record<'minimal' | 'flat' | 'v2', TreeTier>> = { minimal: { budget: 0.3, solid: 0.4, close: 0, floor: 0.5, max: 1 }, flat: { budget: 0.6, solid: 0.7, close: 0.6, floor: 0.6, max: 1 }, v2: { budget: 1, solid: 1, close: 1, floor: 0.6, max: 1.5 } };

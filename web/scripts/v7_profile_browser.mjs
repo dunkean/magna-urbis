@@ -15,11 +15,8 @@ const timeout = 300_000;
 const gpuId = 0x2684;
 const gpuEnvironment = { VK_LOADER_DEVICE_ID_FILTER: '0x2684', MAGNA_GPU_DEVICE_ID: '0x2684' };
 const decorFiles = new Map(config.cases.map(c => [basename(c.decorFile), c.decorFile]));
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp',
-  '.woff2': 'font/woff2', '.txt': 'text/plain' };
-const traceCategories = ['blink.user_timing', 'devtools.timeline', 'v8', 'disabled-by-default-v8.cpu_profiler',
-  'disabled-by-default-devtools.timeline', 'gpu', 'viz'];
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+const traceCategories = ['blink.user_timing', 'devtools.timeline', 'v8', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-devtools.timeline', 'gpu', 'viz'];
 // Use the full-viewport framing shared by capture scripts, with app controls hidden.
 const sheetFrame = `
   html, body, #app { width: 100% !important; height: 100% !important; overflow: hidden !important }
@@ -60,9 +57,10 @@ const server = createServer((req, res) => {
       return;
     }
     const size = statSync(file).size;
-    res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Content-Length': size,
-      'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
-    createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Content-Length': size, 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
+    createReadStream(file)
+      .on('error', () => res.destroy())
+      .pipe(res);
   } catch {
     res.writeHead(404).end();
   }
@@ -71,29 +69,33 @@ const server = createServer((req, res) => {
 function requestKind(request) {
   const data = request.postDataBuffer();
   if (!data?.length) return undefined;
-  return data.subarray(0, 1024).toString('utf8').match(/"kind"\s*:\s*"([^"]+)"/)?.[1];
+  return data
+    .subarray(0, 1024)
+    .toString('utf8')
+    .match(/"kind"\s*:\s*"([^"]+)"/)?.[1];
 }
 
 // Rust uses port zero so the profiling service never replaces the local engine.
 async function startEngine() {
-  const engine = spawn(config.engine, ['--port', '0'], {
-    windowsHide: true,
-    env: { ...process.env, ...gpuEnvironment, MAGNA_LOCAL_ADDR: '127.0.0.1:0', RAYON_NUM_THREADS: '12', URBAN_PROFILE: '1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const engine = spawn(config.engine, ['--port', '0'], { windowsHide: true, env: { ...process.env, ...gpuEnvironment, MAGNA_LOCAL_ADDR: '127.0.0.1:0', RAYON_NUM_THREADS: '12', URBAN_PROFILE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let port;
   const stdout = createInterface({ input: engine.stdout });
   const stderr = createInterface({ input: engine.stderr });
   engine.on('error', error => report.diagnostics.push({ caseId, atMs: now(), kind: 'engine', message: String(error) }));
-  for (const [stream, lines] of [['stdout', stdout], ['stderr', stderr]]) {
+  for (const [stream, lines] of [
+    ['stdout', stdout],
+    ['stderr', stderr],
+  ]) {
     lines.on('line', line => {
       const lap = line.match(/^\s+([\w.\[\]-]+): ([\d.]+) ms$/);
-      engineLog.write(JSON.stringify({
-        receivedMs: now(), caseId, stream, line,
-        ...(lap ? { probe: lap[1], reportedMs: Number(lap[2]) } : {}),
-      }) + '\n');
+      engineLog.write(JSON.stringify({ receivedMs: now(), caseId, stream, line, ...(lap ? { probe: lap[1], reportedMs: Number(lap[2]) } : {}) }) + '\n');
       if (stream === 'stdout' && line.startsWith('{')) {
-        try { const ready = JSON.parse(line); if (ready.ready) port = ready.port; } catch { /* raw line retained */ }
+        try {
+          const ready = JSON.parse(line);
+          if (ready.ready) port = ready.port;
+        } catch {
+          /* raw line retained */
+        }
       }
     });
   }
@@ -114,15 +116,21 @@ async function waitForPaint(page) {
   // Moving the camera alone can reuse the current display request. Its view
   // pending counter still has to drain before recording the screenshot.
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await page.waitForFunction(() => {
-    const marks = performance.getEntriesByType('mark');
-    const started = marks.findLast(m => m.name === 'v2:render:request' && m.detail?.target === '2d');
-    const canvas = document.querySelector('#map canvas[data-render-pending]');
-    return document.querySelector('#app')?.getAttribute('aria-busy') !== 'true'
-      && document.querySelector('#render-status')?.hidden !== false
-      && (!canvas || Number(canvas.dataset.renderPending) === 0)
-      && Boolean(started && marks.some(m => m.name === 'v2:render:visible-complete' && m.detail?.request === started.detail?.request));
-  }, undefined, { timeout });
+  await page.waitForFunction(
+    () => {
+      const marks = performance.getEntriesByType('mark');
+      const started = marks.findLast(m => m.name === 'v2:render:request' && m.detail?.target === '2d');
+      const canvas = document.querySelector('#map canvas[data-render-pending]');
+      return (
+        document.querySelector('#app')?.getAttribute('aria-busy') !== 'true' &&
+        document.querySelector('#render-status')?.hidden !== false &&
+        (!canvas || Number(canvas.dataset.renderPending) === 0) &&
+        Boolean(started && marks.some(m => m.name === 'v2:render:visible-complete' && m.detail?.request === started.detail?.request))
+      );
+    },
+    undefined,
+    { timeout },
+  );
 }
 
 async function captureMap(page, path, stable) {
@@ -153,24 +161,27 @@ async function captureMap(page, path, stable) {
 }
 
 async function applyStyle(page, style, season) {
-  await page.evaluate(({ style, season }) => {
-    const select = document.querySelector('#map-style');
-    const preset = style.replace(/-night$/, '');
-    if (!select || !Array.from(select.options).some(o => o.value === preset && !o.disabled)) throw Error('Unavailable preset ' + preset);
-    const change = (element, value) => {
-      if (!element) throw Error('Missing composition control');
-      if (element.value !== String(value)) {
-        element.value = String(value);
-        element.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    };
-    change(select, preset);
-    change(document.querySelector('input[data-setting-path="appearance.composition.effects.season"]'), season);
-    const ambience = document.querySelector('select[data-setting-path="appearance.composition.effects.ambience"]');
-    if (ambience || style.endsWith('-night')) change(ambience, style.endsWith('-night') ? 'night' : 'day');
-    const labels = document.querySelector('input[data-setting-path="appearance.composition.text.visible"]');
-    if (labels?.checked) labels.click();
-  }, { style, season });
+  await page.evaluate(
+    ({ style, season }) => {
+      const select = document.querySelector('#map-style');
+      const preset = style.replace(/-night$/, '');
+      if (!select || !Array.from(select.options).some(o => o.value === preset && !o.disabled)) throw Error('Unavailable preset ' + preset);
+      const change = (element, value) => {
+        if (!element) throw Error('Missing composition control');
+        if (element.value !== String(value)) {
+          element.value = String(value);
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      };
+      change(select, preset);
+      change(document.querySelector('input[data-setting-path="appearance.composition.effects.season"]'), season);
+      const ambience = document.querySelector('select[data-setting-path="appearance.composition.effects.ambience"]');
+      if (ambience || style.endsWith('-night')) change(ambience, style.endsWith('-night') ? 'night' : 'day');
+      const labels = document.querySelector('input[data-setting-path="appearance.composition.text.visible"]');
+      if (labels?.checked) labels.click();
+    },
+    { style, season },
+  );
 }
 
 // Take the proof after the measured generation and display work. Map keys are
@@ -180,8 +191,7 @@ async function generationProof(page, id) {
     const world = window.__v2Test.world();
     const town = world?.settlements?.[0];
     const snap = world?.debug?.v2RustCities?.[town?.key];
-    if (!snap || snap.backend !== 'rust-native-cpu' || !snap.layouts.length || !snap.partitions?.[0]?.parcels?.length)
-      throw Error('The rendered town has no complete native layout and cadastre');
+    if (!snap || snap.backend !== 'rust-native-cpu' || !snap.layouts.length || !snap.partitions?.[0]?.parcels?.length) throw Error('The rendered town has no complete native layout and cadastre');
     const { placement, roads } = world.debug.v2RustRegion ?? {};
     const products = {
       placed: placement?.settlements,
@@ -194,19 +204,28 @@ async function generationProof(page, id) {
       buildingIds: snap.buildingIds,
       buildings: snap.scene?.buildings,
     };
-    const sorted = (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]))
-      : value;
+    const sorted = (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.keys(value)
+              .sort()
+              .map(k => [k, value[k]]),
+          )
+        : value;
     return Object.fromEntries(Object.entries(products).map(([key, value]) => [key, JSON.stringify(value ?? null, sorted)]));
   });
-  return Object.fromEntries(Object.entries(serialized).map(([key, data]) => {
-    writeFileSync(join(output, id + '-' + key + '.json'), data);
-    return [key, createHash('sha256').update(data).digest('hex')];
-  }));
+  return Object.fromEntries(
+    Object.entries(serialized).map(([key, data]) => {
+      writeFileSync(join(output, id + '-' + key + '.json'), data);
+      return [key, createHash('sha256').update(data).digest('hex')];
+    }),
+  );
 }
 
 const requests = new Map();
-let native, context, tracing = false;
+let native,
+  context,
+  tracing = false;
 try {
   const started = now();
   await new Promise((done, reject) => server.once('error', reject).listen(0, '127.0.0.1', done));
@@ -214,9 +233,7 @@ try {
   report.enginePid = native.engine.pid;
   const web = 'http://127.0.0.1:' + server.address().port;
   const engineOrigin = 'http://127.0.0.1:' + native.port;
-  context = await phase('chrome-start', () => launchV2Chrome({
-    backend: config.adapterLuid ? 'd3d11' : 'vulkan', webgpu: !!config.adapterLuid, viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1, locale: 'en-US', serviceWorkers: 'block',
-  }));
+  context = await phase('chrome-start', () => launchV2Chrome({ backend: config.adapterLuid ? 'd3d11' : 'vulkan', webgpu: !!config.adapterLuid, viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 1, locale: 'en-US', serviceWorkers: 'block' }));
   const browser = context.browser();
   report.startedMs = started;
   const pending = new Set();
@@ -234,10 +251,14 @@ try {
     entry.observedEndMs = now();
     const timing = request.timing();
     Object.assign(entry, { timing, startMs: timing.startTime, endMs: timing.startTime + timing.responseEnd });
-    const detail = Promise.all([request.sizes(), request.response()]).then(([sizes, response]) => {
-      entry.sizes = sizes;
-      entry.status = response?.status();
-    }).catch(error => { entry.metadataError = String(error); });
+    const detail = Promise.all([request.sizes(), request.response()])
+      .then(([sizes, response]) => {
+        entry.sizes = sizes;
+        entry.status = response?.status();
+      })
+      .catch(error => {
+        entry.metadataError = String(error);
+      });
     pending.add(detail);
     void detail.finally(() => pending.delete(detail));
   });
@@ -252,8 +273,7 @@ try {
   tracing = true;
   page.on('pageerror', error => report.diagnostics.push({ caseId, atMs: now(), kind: 'pageerror', message: String(error) }));
   page.on('console', msg => {
-    if (/context lost|swiftshader|^WebGPU map pipeline /i.test(msg.text()) || ['error', 'warning'].includes(msg.type()))
-      report.diagnostics.push({ caseId, atMs: now(), kind: msg.type(), message: msg.text() });
+    if (/context lost|swiftshader|^WebGPU map pipeline /i.test(msg.text()) || ['error', 'warning'].includes(msg.type())) report.diagnostics.push({ caseId, atMs: now(), kind: msg.type(), message: msg.text() });
   });
   await phase('adapter-check', async () => {
     const { gpu } = await cdp.send('SystemInfo.getInfo');
@@ -263,8 +283,7 @@ try {
       return info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
     });
     report.gpu = { renderer, devices: gpu.devices, attributes: gpu.auxAttributes };
-    if (!gpu.devices.some(d => d.deviceId === gpuId) || !/RTX\s+4090/i.test(renderer ?? '') || /5090|swiftshader/i.test(renderer))
-      throw Error('Chrome WebGL did not select the RTX 4090: ' + renderer);
+    if (!gpu.devices.some(d => d.deviceId === gpuId) || !/RTX\s+4090/i.test(renderer ?? '') || /5090|swiftshader/i.test(renderer)) throw Error('Chrome WebGL did not select the RTX 4090: ' + renderer);
     if (config.adapterLuid) report.gpu.webgpu = captureProfile(context).dawnAdapter;
   });
   const url = web + '/v2.html?' + new URLSearchParams({ test: '1', quality: 'full', lang: 'en', profile: 'local', source: 'procedural', localServer: engineOrigin });
@@ -284,13 +303,11 @@ try {
     const recent = report.requests.filter(r => r.caseId === caseId);
     const stages = [['quarters'], ['parcels'], ['programme'], ['buildingSites', 'buildingSiteVisuals', 'buildingSitesPage']];
     for (const kinds of stages) {
-      if (!recent.some(r => r.path === '/urban' && kinds.includes(r.kind) && r.status === 200))
-        throw Error('Missing successful native ' + kinds[0] + ' request for ' + caseId);
+      if (!recent.some(r => r.path === '/urban' && kinds.includes(r.kind) && r.status === 200)) throw Error('Missing successful native ' + kinds[0] + ' request for ' + caseId);
     }
     await phase('read-town-summary', async () => {
       result.summary = await page.evaluate(() => window.__v2Test.summary());
-      if (result.summary.decor !== test.request.decor || !(result.summary.town?.buildings > 0))
-        throw Error('Wrong decor or empty town');
+      if (result.summary.decor !== test.request.decor || !(result.summary.town?.buildings > 0)) throw Error('Wrong decor or empty town');
     });
     await phase('sheet-frame', () => page.addStyleTag({ content: sheetFrame }));
     for (const [view, style] of Object.entries(test.views)) {
@@ -305,20 +322,24 @@ try {
           if (view === '3d') hook.setCamera3d({ x: framed.cx, y: framed.cy, scale: framed.scale * 1.8, pitch: Math.PI / 2 - 0.72, navigation: 'orbit' });
         }, view);
         await waitForPaint(page);
-        if (view === '3d' && !(await page.evaluate(() => window.__v2Test.camera3d().pitch > 0.3)))
-          throw Error('The 3D view did not tilt');
+        if (view === '3d' && !(await page.evaluate(() => window.__v2Test.camera3d().pitch > 0.3))) throw Error('The 3D view did not tilt');
       });
-      if (view === '2d') await phase('2d-capture-ready', async () => {
-        await page.waitForFunction(() => {
-          try {
-            window.__v2Test.prepareCapture();
-            return true;
-          } catch (error) {
-            if (!String(error?.message ?? error).startsWith('HD loading')) throw error;
-            return false;
-          }
-        }, undefined, { timeout });
-      });
+      if (view === '2d')
+        await phase('2d-capture-ready', async () => {
+          await page.waitForFunction(
+            () => {
+              try {
+                window.__v2Test.prepareCapture();
+                return true;
+              } catch (error) {
+                if (!String(error?.message ?? error).startsWith('HD loading')) throw error;
+                return false;
+              }
+            },
+            undefined,
+            { timeout },
+          );
+        });
       const evidence = await phase(view + '-png', () => captureMap(page, join(output, caseId + '-' + view + '.png'), config.stableCaptures));
       if (evidence) (result.captureStability ??= {})[view] = evidence;
     }
@@ -340,10 +361,14 @@ try {
   process.exitCode = 1;
 } finally {
   caseId = null;
-  if (tracing) await context.browser().stopTracing().catch(error => {
-    report.traceError = String(error);
-    process.exitCode = 1;
-  });
+  if (tracing)
+    await context
+      .browser()
+      .stopTracing()
+      .catch(error => {
+        report.traceError = String(error);
+        process.exitCode = 1;
+      });
   await context?.close();
   if (native?.engine && native.engine.exitCode === null && native.engine.signalCode === null) {
     const closed = new Promise(done => native.engine.once('close', done));
@@ -368,9 +393,7 @@ try {
       if (!body?.length) continue;
       const file = String(posts.length).padStart(4, '0') + '.body';
       writeFileSync(join(directory, file), body);
-      posts.push({ caseId: entry.caseId, path: url.pathname + url.search, kind: entry.kind,
-        status: entry.status, file, sha256: createHash('sha256').update(body).digest('hex'),
-        contentType: request.headers()['content-type'] });
+      posts.push({ caseId: entry.caseId, path: url.pathname + url.search, kind: entry.kind, status: entry.status, file, sha256: createHash('sha256').update(body).digest('hex'), contentType: request.headers()['content-type'] });
     }
     writeFileSync(join(directory, 'index.json'), JSON.stringify(posts, null, 2));
   }

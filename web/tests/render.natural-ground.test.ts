@@ -185,7 +185,8 @@ describe('natural cover in unoccupied urban plots', () => {
       ctx = m.canvas.getContext('2d') as Record<string, unknown>;
     type Coverage = (x: number, y: number) => boolean;
     let clips: Coverage[] = [];
-    const stack: Coverage[][] = [], replays: Coverage[] = [];
+    const stack: Coverage[][] = [],
+      replays: Coverage[] = [];
     const fill = ctx.fill as (...args: unknown[]) => void;
     ctx.save = () => {
       stack.push(clips);
@@ -199,7 +200,8 @@ describe('natural cover in unoccupied urban plots', () => {
     const pal = biomePalette('parchment', w.options.biome);
     ctx.fill = (...args: unknown[]) => {
       if (clips.length && ctx.fillStyle === forestLandPaint(pal).color) {
-        const active = clips, [path, rule] = args;
+        const active = clips,
+          [path, rule] = args;
         replays.push((x, y) => active.every(contains => contains(x, y)) && (!(path instanceof RecordingPath) || path.contains(x, y, rule === 'evenodd')));
       }
       fill(...args);

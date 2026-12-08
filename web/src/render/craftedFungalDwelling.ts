@@ -86,7 +86,15 @@ function plainBody(g: HouseFront, ring: XY[], cx: number, cy: number, h: number,
   for (let i = 0; i < points.length; i++) {
     const [ax, ay] = points[i],
       [bx, by] = points[(i + 1) % points.length];
-    g.face([[ax, ay, 0], [bx, by, 0], [bx, by, h], [ax, ay, h]], material);
+    g.face(
+      [
+        [ax, ay, 0],
+        [bx, by, 0],
+        [bx, by, h],
+        [ax, ay, h],
+      ],
+      material,
+    );
   }
 }
 
@@ -123,7 +131,14 @@ export function fungalDwelling(volume: ArchitectureVolume, detail: FungalDetail 
     }
     if (detail === 'low') {
       const radius = stalk?.length ? stalk.reduce((sum, p) => sum + Math.hypot(p.x - cx, p.y - cy), 0) / stalk.length : r * 0.3;
-      plainBody(g, Array.from({ length: 6 }, (_, i) => ({ x: cx + radius * Math.cos((i * Math.PI) / 3), y: cy + radius * Math.sin((i * Math.PI) / 3) })), cx, cy, h, volume.materials.coating);
+      plainBody(
+        g,
+        Array.from({ length: 6 }, (_, i) => ({ x: cx + radius * Math.cos((i * Math.PI) / 3), y: cy + radius * Math.sin((i * Math.PI) / 3) })),
+        cx,
+        cy,
+        h,
+        volume.materials.coating,
+      );
     }
     for (const fan of form.fans) {
       const { rings: shell, kept } = fanShell(form, fan, detail),

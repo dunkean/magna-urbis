@@ -100,10 +100,7 @@ function geometry(w: World, appearance = false): unknown {
       coastline: w.terrain.coastline,
       islands: w.terrain.islands,
       lakes: w.terrain.lakes,
-      rivers: w.terrain.rivers.map((r: LanduseRiver) => ({
-        path: r.path, width: r.width, main: r.main, edgeFed: r.edgeFed,
-        source: r.source, seasonal: r.seasonal, perennial: r.perennial,
-      })),
+      rivers: w.terrain.rivers.map((r: LanduseRiver) => ({ path: r.path, width: r.width, main: r.main, edgeFed: r.edgeFed, source: r.source, seasonal: r.seasonal, perennial: r.perennial })),
       // The drawn water domains: the land use is cut by them (landuse ground::water_regions).
       ...(w.terrain.waterGeometry ? { water: w.terrain.waterGeometry } : {}),
     },

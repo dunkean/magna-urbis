@@ -11,15 +11,7 @@ import { PAINTED_STAMPS } from './painted.params';
 
 const P = PAINTED_STAMPS.members;
 const value = (member: keyof typeof P): number => P[member].value as number;
-export const PAINTED_WOODS = {
-  turn: value('woodsTurn'),
-  jitter: value('woodsJitter'),
-  woodsSalt: value('woodsSalt'),
-  brushSalt: value('brushSalt'),
-  clusterWavelength: value('clusterWavelength'),
-  clusterSalt: value('clusterSalt'),
-  clusterGain: value('clusterGain'),
-} as const;
+export const PAINTED_WOODS = { turn: value('woodsTurn'), jitter: value('woodsJitter'), woodsSalt: value('woodsSalt'), brushSalt: value('brushSalt'), clusterWavelength: value('clusterWavelength'), clusterSalt: value('clusterSalt'), clusterGain: value('clusterGain') } as const;
 
 /** Woods cell width (m) of a crown spacing (the paint's crownSpacing). */
 export const paintedWoodsGap = (spacing: number): number => spacing * 0.6;

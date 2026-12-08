@@ -31,11 +31,7 @@ try {
   const gpuPid = processInfo.find(p => /^gpu$/i.test(p.type))?.id;
   if (!browserPid || !gpuPid) throw new Error('Chrome did not report its browser and GPU processes');
   // Separate process: sampling continues while the renderer's main thread is busy.
-  monitor = execFile('powershell.exe', [
-    '-NoProfile',
-    '-Command',
-    `while ($p = Get-Process -Id ${gpuPid} -ErrorAction SilentlyContinue) { Write-Output "$($p.Id) $($p.PrivateMemorySize64)"; Start-Sleep -Seconds 2 }`,
-  ], { windowsHide: true });
+  monitor = execFile('powershell.exe', ['-NoProfile', '-Command', `while ($p = Get-Process -Id ${gpuPid} -ErrorAction SilentlyContinue) { Write-Output "$($p.Id) $($p.PrivateMemorySize64)"; Start-Sleep -Seconds 2 }`], { windowsHide: true });
   monitor.stdout.on('data', data => {
     for (const line of String(data).trim().split(/\r?\n/)) {
       const [pid, bytes] = line.trim().split(/\s+/).map(Number);

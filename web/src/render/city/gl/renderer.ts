@@ -1128,7 +1128,18 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         walls: wallData?.count ?? 0,
         towers: towers?.count ?? 0,
         gpuBytes:
-          streetBeds.bytes + diagnostics.bytes + drapeDiagnostics.bytes + (buildingMarks?.pack.bytes ?? 0) + (plan?.bytes ?? 0) + (built?.bytes ?? 0) + (streets?.bytes ?? 0) + (streets?.grainBytes ?? 0) + (walls?.bytes ?? 0) + (towers?.bytes ?? 0) + (wallGl?.bytes ?? 0) + (water?.source.byteLength ?? 0),
+          streetBeds.bytes +
+          diagnostics.bytes +
+          drapeDiagnostics.bytes +
+          (buildingMarks?.pack.bytes ?? 0) +
+          (plan?.bytes ?? 0) +
+          (built?.bytes ?? 0) +
+          (streets?.bytes ?? 0) +
+          (streets?.grainBytes ?? 0) +
+          (walls?.bytes ?? 0) +
+          (towers?.bytes ?? 0) +
+          (wallGl?.bytes ?? 0) +
+          (water?.source.byteLength ?? 0),
         build: buildStats,
         buildingsBuild: buildingStats,
         frame: lastFrame,

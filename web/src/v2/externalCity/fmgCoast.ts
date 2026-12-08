@@ -37,8 +37,17 @@ export function fmgPortShore(side: CoastOpt, bearing?: number): FmgShore | undef
   const sea = bearing ?? (side === 'E' ? 0 : side === 'N' ? 0.5 : side === 'W' ? 1 : side === 'S' ? 1.5 : undefined);
   if (sea === undefined) return;
   const angle = -sea * Math.PI;
-  const x = -Math.sin(angle), y = Math.cos(angle);
-  return { sea, distance: 0, points: [[-x, -y], [0, 0], [x, y]] };
+  const x = -Math.sin(angle),
+    y = Math.cos(angle);
+  return {
+    sea,
+    distance: 0,
+    points: [
+      [-x, -y],
+      [0, 0],
+      [x, y],
+    ],
+  };
 }
 
 /**
@@ -47,7 +56,9 @@ export function fmgPortShore(side: CoastOpt, bearing?: number): FmgShore | undef
  * Smooth the cell corners and extend the fitted tangent away from the sampled shore.
  */
 export function fmgCoastTrace(shore: FmgShore, extent?: number, port = false): CoastTrace | undefined {
-  const angle = -shore.sea * Math.PI, nx = Math.cos(angle), ny = Math.sin(angle);
+  const angle = -shore.sea * Math.PI,
+    nx = Math.cos(angle),
+    ny = Math.sin(angle);
   const arc = shore.points.map(([x, y]) => ({ along: -ny * x + nx * y, across: nx * x + ny * y })).sort((a, b) => a.along - b.along);
   if (arc[arc.length - 1].along - arc[0].along < 0.3) return;
   const smooth = (i: number) => ((arc[i - 1]?.across ?? arc[i].across) + 2 * arc[i].across + (arc[i + 1]?.across ?? arc[i].across)) / 4;
@@ -56,7 +67,8 @@ export function fmgCoastTrace(shore: FmgShore, extent?: number, port = false): C
   let line: [number, number][], first: number, last: number;
   if (unit) {
     // Map fractions per sample unit. A thin dry strip remains under a marker set on the shore itself.
-    const gap = shore.distance * unit, at = (across: number) => Math.max(0.04, gap + across * unit);
+    const gap = shore.distance * unit,
+      at = (across: number) => Math.max(0.04, gap + across * unit);
     line = arc.map(({ along }, i) => [along * unit, at(smooth(i))]);
     first = at(arc[0].across);
     last = at(arc[arc.length - 1].across);
@@ -75,15 +87,17 @@ export function fmgCoastTrace(shore: FmgShore, extent?: number, port = false): C
     last = bend(arc[arc.length - 1].across);
   } else {
     // Older exports have no real scale. Use their relative distance from the burg.
-    const gap = 0.12 + Math.min(0.15, shore.distance * 0.30);
+    const gap = 0.12 + Math.min(0.15, shore.distance * 0.3);
     const bend = (offset: number) => Math.max(0.065, gap + Math.max(-0.11, Math.min(0.11, offset * 0.35)));
     line = arc.map(({ along }, i) => [along * 0.4, bend(smooth(i))]);
     first = bend(arc[0].across);
     last = bend(arc[arc.length - 1].across);
   }
-  const a0 = Math.min(-2, line[0][0] - 1), a1 = Math.max(2, line[line.length - 1][0] + 1);
+  const a0 = Math.min(-2, line[0][0] - 1),
+    a1 = Math.max(2, line[line.length - 1][0] + 1);
   const far = Math.max(2, ...line.map(([, across]) => across + 1));
-  const start = point(a0, first), end = point(a1, last);
+  const start = point(a0, first),
+    end = point(a1, last);
   const contour = line.map(([along, across]) => point(along, across));
   const ring = clipRingBox([start, ...contour, end, point(a1, far), point(a0, far), start], { x0: 0, y0: 0, x1: 1, y1: 1 });
   if (ring.length < 3) return;

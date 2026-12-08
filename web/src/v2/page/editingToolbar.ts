@@ -16,7 +16,8 @@ registerMessages({
   },
   Anything: { en: 'Anything', fr: 'Tout' },
 });
-const SELECT_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M5 3.5 18.5 12l-6 1.6L9 19.5z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m13.5 14.5 4 6"/></svg>';
+const SELECT_ICON =
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M5 3.5 18.5 12l-6 1.6L9 19.5z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m13.5 14.5 4 6"/></svg>';
 
 export function mountEditingToolbar(state: PageState): void {
   insertHTML(
@@ -36,7 +37,7 @@ export function mountEditingToolbar(state: PageState): void {
     canSelect,
     canEdit: () => canSelect() && atTopView(state),
     canEditNetwork: () => !!state.world && !state.busy && atTopView(state),
-    networkHint: () => !atTopView(state) ? 'Return to the 2D view to edit roads or rivers.' : state.previewBase ? 'Open the editable map and leave the terrain preview.' : '',
+    networkHint: () => (!atTopView(state) ? 'Return to the 2D view to edit roads or rivers.' : state.previewBase ? 'Open the editable map and leave the terrain preview.' : ''),
     roadSession: () => state.roadEditor.active() || state.roadEditor.pending(),
     finishRoads: () => state.roadEditor.validate(),
     cancelRoads: () => state.roadEditor.cancel(),

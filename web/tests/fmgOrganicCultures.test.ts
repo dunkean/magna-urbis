@@ -5,12 +5,12 @@ describe('organic FMG culture preference', () => {
   it('strongly favors unplanned morphology within the regional culture family, deterministically', () => {
     for (const base of ['English', 'French', 'German', 'Roman'] as const) {
       for (const type of ['Generic', 'Naval']) {
-      const selected = Array.from({ length: 200 }, (_, i) => pickMuCulture(base, type, `organic-${i}`, { population: 3000, zone: 'temperate', relief: 'flat', coast: false })!);
-      expect(selected.filter(c => FMG_ORGANIC_CULTURES.has(c)).length).toBeGreaterThanOrEqual(180);
-      for (let i = 0; i < selected.length; i++) {
-        expect(FMG_BASE_CULTURES[base]).toContain(selected[i]);
-        expect(pickMuCulture(base, type, `organic-${i}`, { population: 3000, zone: 'temperate', relief: 'flat', coast: false })).toBe(selected[i]);
-      }
+        const selected = Array.from({ length: 200 }, (_, i) => pickMuCulture(base, type, `organic-${i}`, { population: 3000, zone: 'temperate', relief: 'flat', coast: false })!);
+        expect(selected.filter(c => FMG_ORGANIC_CULTURES.has(c)).length).toBeGreaterThanOrEqual(180);
+        for (let i = 0; i < selected.length; i++) {
+          expect(FMG_BASE_CULTURES[base]).toContain(selected[i]);
+          expect(pickMuCulture(base, type, `organic-${i}`, { population: 3000, zone: 'temperate', relief: 'flat', coast: false })).toBe(selected[i]);
+        }
       }
     }
   });

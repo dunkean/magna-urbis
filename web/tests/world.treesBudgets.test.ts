@@ -76,10 +76,7 @@ describe('tree budgets and placement cost', () => {
       ...Array.from({ length: 200 }, (_, i) => ({ poly: rotated(5000 + (i % 20) * 120, 5000 + Math.floor(i / 20) * 120, 40, 30, i * 0.1) })),
     ];
     const orchards = areas.map(a => ({ ...a, along: orchardAxis(a) as [number, number] }));
-    const inputs: TreeInputs = {
-      ...stand(),
-      occupation: { x: 0, y: 0, width: 8000, n: 1, rgba: new Uint8Array([128, 128, 4, 255]), key: 'orchards', detail: { x: 0, y: 0, width: 8000, n: 1, rgba: new Uint8Array(4), key: 'detail', orchards } },
-    };
+    const inputs: TreeInputs = { ...stand(), occupation: { x: 0, y: 0, width: 8000, n: 1, rgba: new Uint8Array([128, 128, 4, 255]), key: 'orchards', detail: { x: 0, y: 0, width: 8000, n: 1, rgba: new Uint8Array(4), key: 'detail', orchards } } };
     const placement = new PaintedTreePlacement({ spacing: 6, palette: {} as never, atlas: 'painted', seed: 5, climate: { temperature: 10, rainfall: 900 }, forest: false });
     const seen = new Set<string>();
     let total = 0,

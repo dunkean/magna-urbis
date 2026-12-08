@@ -23,15 +23,15 @@ describe('seeded FMG density', () => {
     expect(normalizeLayoutConfig(imported.urban?.layout).programme.minHousingOccupancy).toBe(6);
     const port = fmgBurgSettings({ ...hints, port: true, coast: 'E', shoreBearing: 0 });
     expect(normalizeLayoutConfig(port.urban?.layout).programme.portPopulation).toBe(2500);
-    const coded = structuredClone(port); coded.options.seed = 'magnas';
+    const coded = structuredClone(port);
+    coded.options.seed = 'magnas';
     const shared = decodeCityCode(encodeCityCode(coded)).settings.urban?.layout?.programme;
     expect(shared?.minHousingOccupancy).toBe(6);
     expect(shared?.portPopulation).toBe(2500);
     expect(fmgBurgSettings({ ...hints, population: 2000, port: true, coast: 'E', shoreBearing: 0 }).urban?.layout?.programme?.portPopulation).toBeUndefined();
     expect(fmgBurgSettings({ ...hints, port: false }).urban?.layout?.programme?.portPopulation).toBeUndefined();
     expect(imported.urban?.layout?.density).toBeGreaterThanOrEqual(0.1);
-    for (const size of ['normal', 'wide', 'large'] as const)
-      expect(cityEmbedSettings(hints, false, 'compact', { size }).urban?.layout?.density).toBe(imported.urban?.layout?.density);
+    for (const size of ['normal', 'wide', 'large'] as const) expect(cityEmbedSettings(hints, false, 'compact', { size }).urban?.layout?.density).toBe(imported.urban?.layout?.density);
     expect(fmgBurgSettings({ ...hints, walls: true }).urban?.layout?.density).toBeUndefined();
     expect(fmgBurgDensity({ ...hints, population: 50000, walls: true })).toBeUndefined();
   });

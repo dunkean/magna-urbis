@@ -71,7 +71,8 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('retains the shown ink through a moving one-tier retreat even when its parent is already baked', () => {
-    const pyramid = new TilePyramid(1), out = tile();
+    const pyramid = new TilePyramid(1),
+      out = tile();
     pyramid.reset(8);
     const parent = pyramid.spare(2, 1, 1);
     pyramid.baked(2, 1, 1, parent);
@@ -239,7 +240,8 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('holds a yard coverage repaint during a gesture while preparing the newly visible road tiles', () => {
-    const p = new TilePyramid(1), out = tile();
+    const p = new TilePyramid(1),
+      out = tile();
     p.reset(8);
     bakeAll(p, 0);
     const yard = p.spare(3, 1, 1);
@@ -290,7 +292,8 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('prepares both tiers crossed by a warm zoom-out', () => {
-    const p = new TilePyramid(2), out = tile();
+    const p = new TilePyramid(2),
+      out = tile();
     p.reset(12);
     bakeAll(p, 1);
     p.baked(5, 10, 4, p.spare(5, 10, 4));

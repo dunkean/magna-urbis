@@ -179,7 +179,9 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
     const s = api.getSettings(),
       plan = regionalPopulation(s),
       d = s.region?.demography ?? {};
-    limitsHint.textContent = translate('Sizes are drawn first, from the largest place down to one household: at most {places} automatic places and {isolated} isolated sites on this map. Suggested settlements stay at or below 20,000 inhabitants; a manual population or density can exceed this size and exact counts override the number of places.')
+    limitsHint.textContent = translate(
+      'Sizes are drawn first, from the largest place down to one household: at most {places} automatic places and {isolated} isolated sites on this map. Suggested settlements stay at or below 20,000 inhabitants; a manual population or density can exceed this size and exact counts override the number of places.',
+    )
       .replace('{places}', String(automaticPlaceLimit(plan.areaKm2, plan.recommendedPopulation)))
       .replace('{isolated}', String(automaticIsolatedLimit(plan.areaKm2)));
     for (const control of controls) {

@@ -74,7 +74,10 @@ describe('defensive forest clearing', () => {
   });
 
   it.each([false, true])('preserves a diagonal crown exclusion through a building merge (covered: %s)', covered => {
-    const path = [{ x: 20, y: 40 }, { x: 380, y: 220 }];
+    const path = [
+      { x: 20, y: 40 },
+      { x: 380, y: 220 },
+    ];
     const occupation = forestOccupation(landuse, 64, 2, [{ path, half: 13, covered }])!;
     const merged = withOccupationShapes(occupation, [{ outer: rect(10, 300, 6), holes: [] }]);
     for (const surface of [occupation, merged])

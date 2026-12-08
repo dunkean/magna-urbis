@@ -43,7 +43,13 @@ function requests(view: View, cssW: number, cssH: number, dpr: number, quality: 
     },
     list = new PatchList();
   selectPatches(list, camera, query);
-  const tiles = Array.from({ length: list.count }, (_, i) => ({ tier: list.tier[i], x: list.ix[i], y: list.iy[i], wanted: drapeTier(camera.focal, drapeFootprintDepth(list.depth[i], lodEyeHeight(camera)), MAP, TILE, list.tier[i], finest), priority: drapePriority(list.depth[i], camera.distance, list.centreOffset[i]) }));
+  const tiles = Array.from({ length: list.count }, (_, i) => ({
+    tier: list.tier[i],
+    x: list.ix[i],
+    y: list.iy[i],
+    wanted: drapeTier(camera.focal, drapeFootprintDepth(list.depth[i], lodEyeHeight(camera)), MAP, TILE, list.tier[i], finest),
+    priority: drapePriority(list.depth[i], camera.distance, list.centreOffset[i]),
+  }));
   return { frame: { camera, width, height, dpr, quality, moving: false, view } as unknown as LiveFrame, tiles };
 }
 function tilesWanted(view: View, cssW: number, cssH: number, dpr: number, quality: 'full' | 'light'): number {

@@ -149,10 +149,7 @@ export const regionControlFields: ParameterField[] = [
     0.05,
     1,
     0.01,
-    copy(
-      'Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.',
-      'Part des terres cultivées qu’une carte complète porterait. Baissez-la pour les cartes qui recadrent une campagne plus vaste.',
-    ),
+    copy('Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.', 'Part des terres cultivées qu’une carte complète porterait. Baissez-la pour les cartes qui recadrent une campagne plus vaste.'),
   ),
 ];
 copy('Placement and regional routes · Rust', 'Implantations et routes régionales · Rust');

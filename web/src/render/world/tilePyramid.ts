@@ -384,7 +384,7 @@ export class TilePyramid {
   private readonly current = (tile: Tile): boolean => this.painted(tile) && (this.coverageDeferred || tile.coverage === tile.wantedCoverage);
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
   private readonly retained = (tile: Tile): boolean => this.painted(tile) && this.recentlyShown(tile) && tile.coverage === tile.wantedCoverage;
-  private readonly drawable = (tile: Tile): boolean => (tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile));
+  private readonly drawable = (tile: Tile): boolean => tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile);
 
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
   read(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): boolean {
@@ -517,12 +517,14 @@ export class TilePyramid {
   /** At rest, warm the two parent levels a zoom-out crosses, into spare layers only. */
   nextParent(): boolean {
     if (this.tiles.size >= this.capacity - 1) return false;
-    const { wanted } = this, ranked = wanted.ranked();
+    const { wanted } = this,
+      ranked = wanted.ranked();
     for (let up = 1; up <= COVER_TIERS; up++)
       for (const i of ranked) {
         const tier = wanted.tier[i] - up;
         if (tier < this.coarseTiers) continue;
-        const ix = wanted.x[i] >> up, iy = wanted.y[i] >> up;
+        const ix = wanted.x[i] >> up,
+          iy = wanted.y[i] >> up;
         if (this.needs(tier, ix, iy) && !this.deferred.has(tileKey(tier, ix, iy))) {
           this.found(tier, ix, iy);
           this.parentKey = tileKey(tier, ix, iy);
@@ -570,7 +572,7 @@ export class TilePyramid {
       if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
       // Speculation yields before an exact view the user has seen. Compare age within the same class.
       const speculative = tile.shown < 0;
-      if (!victim || (speculative === (victim.shown < 0) ? tile.used < victim.used : speculative)) {
+      if (!victim || (speculative === victim.shown < 0 ? tile.used < victim.used : speculative)) {
         victim = tile;
         victimKey = key;
       }

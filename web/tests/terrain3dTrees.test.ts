@@ -74,7 +74,7 @@ it('keeps the painted gallery roots as low 3D shrubs where canopy stature is zer
 it.each(['alpine', 'continental', 'steppe'] as const)('loads %s crowns with the snow at their elevation', zone => {
   const inputs = stand(215, 100, 255, zone);
   inputs.climateZone = zone;
-  inputs.season = .12;
+  inputs.season = 0.12;
   inputs.climate = { temperature: 24, precipitation: 800 };
   const bank = new Uint8Array(inputs.field.rgba.length);
   for (let i = 0; i < bank.length; i += 4) bank.set([128, 128, 48, 180], i);
@@ -88,7 +88,7 @@ it.each(['alpine', 'continental', 'steppe'] as const)('loads %s crowns with the 
     return Array.from({ length: trees.length / TREE_STRIDE }, (_, i) => seasonedTree(season, [0, 0, 0], trees[i * TREE_STRIDE + 11], 0, trees[i * TREE_STRIDE + 2]).snow);
   };
   expect(Math.max(...load(20))).toBe(0);
-  expect(Math.max(...load(4000))).toBeGreaterThan(.1);
+  expect(Math.max(...load(4000))).toBeGreaterThan(0.1);
 });
 
 describe('near trees: stand structure', () => {
@@ -145,7 +145,7 @@ describe('near trees: stand structure', () => {
     };
     // Resolved summer crowns use forestPalette directly. The stand grade only applies at map scale.
     const ratio = meanGreen(buildNearTrees(stand(235, 110, 230), view), 1) / meanGreen(buildNearTrees(stand(235, 110, 20), view), 0);
-    expect(ratio).toBeCloseTo(.25 / .31, 1);
+    expect(ratio).toBeCloseTo(0.25 / 0.31, 1);
   });
 });
 

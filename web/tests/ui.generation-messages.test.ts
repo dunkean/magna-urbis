@@ -8,12 +8,7 @@ import type { WorkerRequest, WorkerResponse } from '../src/ui/worker';
 
 const state = vi.hoisted(() => ({ world: null as World | null, measures: [] as number[], loadCoreWasm: vi.fn(async () => {}) }));
 // Neither the stub generator nor the stub SVG renderer consumes native geometry in this protocol test.
-vi.mock('../../rust/bridge/wasmRuntime', () => ({
-  loadCoreWasm: state.loadCoreWasm,
-  loadSingleWasm: async () => ({}),
-  inWorker: () => false,
-  onCoreWasmReset: () => () => {},
-}));
+vi.mock('../../rust/bridge/wasmRuntime', () => ({ loadCoreWasm: state.loadCoreWasm, loadSingleWasm: async () => ({}), inWorker: () => false, onCoreWasmReset: () => () => {} }));
 vi.mock('../src/gen/pipeline', () => ({ generate: () => state.world, generateSettlementDetail: () => null, createGenerationCache: () => ({}) }));
 vi.mock('../src/render/svg', () => ({
   renderSvg: (_world: World, options: { measure: (text: string, size: number, style: { italic: boolean; bold: boolean }) => number }) => {
@@ -81,7 +76,12 @@ describe('main-render generation worker export messages', () => {
     expect(canWorkerExport('svg', capability)).toBe(true);
     const send = (m: GRequest | WorkerRequest) => scope.onmessage!({ data: m } as MessageEvent<GRequest | WorkerRequest>);
     let ready!: () => void;
-    state.loadCoreWasm.mockImplementationOnce(() => new Promise<void>(resolve => { ready = resolve; }));
+    state.loadCoreWasm.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          ready = resolve;
+        }),
+    );
     const generation = send({ id: 1, options });
     expect(legacy).toHaveLength(0);
     ready();

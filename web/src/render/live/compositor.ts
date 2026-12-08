@@ -337,9 +337,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
 
   // --- work ----------------------------------------------------------------------------------------------------------
   /** The next slice: an animation frame of a visible page; a posted task (its number), or a timer, of a hidden one. */
-  let workFrame: number | undefined,
-    workTask: number | undefined,
-    workTimer: ReturnType<typeof setTimeout> | undefined;
+  let workFrame: number | undefined, workTask: number | undefined, workTimer: ReturnType<typeof setTimeout> | undefined;
   let tasksPosted = 0;
   /** When the current run of background tasks with nothing to do began (-1: the last one worked). */
   let idleSince = -1;

@@ -89,9 +89,13 @@ describe('density producer contracts survive late styling and edge fading', () =
       });
       let world: ReturnType<typeof generate>;
       try {
-        world = generate(makeOptions({ size: 'city', seed: fixture.seed, population: fixture.population }), stage => {
-          if (stage === 'settlements') mainSettlement = false;
-        }, { lazy: true });
+        world = generate(
+          makeOptions({ size: 'city', seed: fixture.seed, population: fixture.population }),
+          stage => {
+            if (stage === 'settlements') mainSettlement = false;
+          },
+          { lazy: true },
+        );
       } finally {
         spy.mockRestore();
       }

@@ -263,21 +263,21 @@ function tracedGridCoast(forms, draw) {
   const phase = draw() * 2 * Math.PI;
   const offshoreOnly = forms.length === 1 && forms[0] === 'archipelago';
   const peninsular = forms.includes('peninsula');
-  const peninsula = forms.length === 1
-    ? { base: 0.19, head: 0.46, neck: 0.12, radius: 0.31 }
-    : { base: 0.08, head: 0.37, neck: 0.075, radius: 0.25 };
+  const peninsula = forms.length === 1 ? { base: 0.19, head: 0.46, neck: 0.12, radius: 0.31 } : { base: 0.08, head: 0.37, neck: 0.075, radius: 0.25 };
   const islandCount = forms.includes('archipelago') ? 3 : Number(forms.includes('island'));
-  const islands = (offshoreOnly
-    ? [
-        { x: 0.43, y: 0.5, radius: 0.34 },
-        { x: 0.85, y: 0.16, radius: 0.09 },
-        { x: 0.85, y: 0.84, radius: 0.08 },
-      ]
-    : [
-        { x: 0.26, y: 0.76, radius: 0.09 },
-        { x: 0.55, y: 0.84, radius: 0.055 },
-        { x: 0.77, y: 0.72, radius: 0.068 },
-      ])
+  const islands = (
+    offshoreOnly
+      ? [
+          { x: 0.43, y: 0.5, radius: 0.34 },
+          { x: 0.85, y: 0.16, radius: 0.09 },
+          { x: 0.85, y: 0.84, radius: 0.08 },
+        ]
+      : [
+          { x: 0.26, y: 0.76, radius: 0.09 },
+          { x: 0.55, y: 0.84, radius: 0.055 },
+          { x: 0.77, y: 0.72, radius: 0.068 },
+        ]
+  )
     .slice(0, islandCount)
     .map(island => ({ ...island, x: island.x + (draw() - 0.5) * 0.06, radius: island.radius * (0.85 + draw() * 0.3) }));
   for (let i = 0; i < n * n; i++) {
@@ -285,11 +285,8 @@ function tracedGridCoast(forms, draw) {
     const v = (Math.floor(i / n) + 0.5) / n - 0.5;
     const x = 0.5 + u * Math.cos(angle) - v * Math.sin(angle);
     const y = 0.5 + u * Math.sin(angle) + v * Math.cos(angle);
-    const mainland = !offshoreOnly && (peninsular
-      ? y < peninsula.base ||
-        (y < peninsula.head + 0.02 && Math.abs(x - 0.5) < peninsula.neck) ||
-        Math.hypot((x - 0.51) * 0.9, y - peninsula.head) < peninsula.radius + 0.02 * Math.sin(14 * x + phase)
-      : y < 0.47 + 0.07 * Math.sin(8 * x + phase));
+    const mainland =
+      !offshoreOnly && (peninsular ? y < peninsula.base || (y < peninsula.head + 0.02 && Math.abs(x - 0.5) < peninsula.neck) || Math.hypot((x - 0.51) * 0.9, y - peninsula.head) < peninsula.radius + 0.02 * Math.sin(14 * x + phase) : y < 0.47 + 0.07 * Math.sin(8 * x + phase));
     if (!mainland && !islands.some(island => Math.hypot(x - island.x, y - island.y) < island.radius)) mask[i >> 3] |= 1 << (i & 7);
   }
   return `traced:${n}:${mask.toString('hex')}`;
@@ -389,10 +386,7 @@ function cityVariation(i, attempt = 0, central = false) {
   // Without a position the site stays in the central 60 % of the map (edge margin 0.2, plus the city's own extent);
   // Later trials accept sites across the map. A late trial for a 50,000-person grid city keeps room to frame the full site.
   const broadSearch = coastal || centred || (attempt >= 3 && !(row?.population >= 50000 && attempt >= STANDARD_CITY_SEEDS));
-  params.set(
-    'settlements',
-    JSON.stringify({ config: { mode: 'list', list: [place], edgeMargin: broadSearch ? 0.03 : 0.2, counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 }, main: { population: size.population, culture } }, enabled: true, showPoints: true }),
-  );
+  params.set('settlements', JSON.stringify({ config: { mode: 'list', list: [place], edgeMargin: broadSearch ? 0.03 : 0.2, counts: { city: 0, town: 0, village: 0, hamlet: 0, farmstead: 0 }, main: { population: size.population, culture } }, enabled: true, showPoints: true }));
   params.set('roads', JSON.stringify({ config: { level: env.level, culture: 'auto', density: 0.6, exits: size.exits }, enabled: true, show: true }));
   params.set('urban', JSON.stringify({ enabled: false, parcelEnabled: false }));
   const n = String((i % ENVS.length) + 1).padStart(2, '0');
@@ -463,10 +457,7 @@ const newPage = async () => {
 };
 async function downloadDecor(page, query, file, variant) {
   const extra = { id: variant.id, label: variant.label, tags: variant.tags, ...(ROWS ? { planning: ROW_PLANNING } : {}) };
-  const [download, entry] = await Promise.all([
-    page.waitForEvent('download', { timeout: 300000 }),
-    page.evaluate(([query, file, extra]) => window.__v2Test.exportDecor(query, file, extra), [query.toString(), file, extra]),
-  ]);
+  const [download, entry] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.evaluate(([query, file, extra]) => window.__v2Test.exportDecor(query, file, extra), [query.toString(), file, extra])]);
   const bytes = readFileSync(await download.path());
   await download.delete();
   return { bytes, entry, header: city && headerOf(bytes) };
@@ -515,7 +506,7 @@ try {
     };
     // City maps use the whole map from seed 3 onwards. Grid rows can search
     // further when the terrain hasn't accommodated the requested settlement.
-    const excluded = new Set(row ? rejectedSeeds[row.key] ?? [] : []);
+    const excluded = new Set(row ? (rejectedSeeds[row.key] ?? []) : []);
     const preferredAttempt = city ? STANDARD_CITY_SEEDS - 1 : 3;
     let lastAttempt = row ? 17 + excluded.size : preferredAttempt;
     while (row && excluded.has(`${row.seed}-${lastAttempt}`)) lastAttempt++;
@@ -535,8 +526,7 @@ try {
         // land search. Evaluate the native candidate at the requested radius
         // before keeping it as an explicitly located settlement.
         const fixedFootprint = row && (row.population >= 50000 || row.coastForms.length);
-        const explicitSite = fixedFootprint &&
-          attempt >= STANDARD_CITY_SEEDS && autoSite?.culture === row.culture && autoSite.population < row.population;
+        const explicitSite = fixedFootprint && attempt >= STANDARD_CITY_SEEDS && autoSite?.culture === row.culture && autoSite.population < row.population;
         if (explicitSite) {
           const settlements = JSON.parse(query.get('settlements'));
           settlements.config.list[0].position = { x: autoSite.center.x, y: autoSite.center.y };

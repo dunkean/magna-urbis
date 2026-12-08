@@ -873,7 +873,8 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
   };
   const runCached = async (request: UrbanRequest): Promise<UrbanResponse> => {
     if (request.raster && request.raster !== pendingRaster?.raster) pendingRaster = { raster: request.raster };
-    const selection = pendingRaster, raster = selection?.raster;
+    const selection = pendingRaster,
+      raster = selection?.raster;
     const runSelected = async (input: UrbanRequest, keepLayouts = false): Promise<UrbanResponse> => {
       // A queued implicit request can finish a cache lookup after its raster upload failed.
       if (!request.raster && selection?.rejected) return { id: request.id, error: '[raster_missing] Generate the terrain before the quarters.' };

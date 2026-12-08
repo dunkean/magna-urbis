@@ -13,7 +13,8 @@ function whare(angle: number, inset: number): PlacedBuilding {
   const footprint = [{ outer: ring, holes: [] }];
   const m = { coating: 'city3d:wall:wood', cladding: 'city3d:cover:thatch', frame: 'wood', roof_frame: 'wood', base: 'stone', infill: 'wood' };
   const roof = new RoofBuilder();
-  const ridge0 = at(3, inset, 4.8), ridge1 = at(3, 10 - inset, 4.8);
+  const ridge0 = at(3, inset, 4.8),
+    ridge1 = at(3, 10 - inset, 4.8);
   roof.face([at(0, 0, 2.2), ridge0, ridge1, at(0, 10, 2.2)], m.cladding);
   roof.face([ridge0, at(6, 0, 2.2), at(6, 10, 2.2), ridge1], m.cladding);
   facadeDoor(roof, ring[0], ring[1], 1, 4.1, 5.05, 0.02, 1.67, 0.04, OPENING);

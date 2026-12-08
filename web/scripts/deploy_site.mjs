@@ -18,7 +18,14 @@ if (!Object.hasOwn(targets, version)) throw new Error(`Usage: node scripts/deplo
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
-const preserved = new Set(['.git', 'gallery', 'scientific', ...Object.values(targets).map(({ folder }) => folder).filter(Boolean)]);
+const preserved = new Set([
+  '.git',
+  'gallery',
+  'scientific',
+  ...Object.values(targets)
+    .map(({ folder }) => folder)
+    .filter(Boolean),
+]);
 /** Days a hashed asset of an earlier build stays published, for pages opened before a publication. Preview folders (test, next) keep none: they are republished many times a day, and retained copies pushed the Pages artifact past its 1 GB limit. */
 const ASSET_RETENTION_DAYS = target.folder ? 0 : 3;
 function run(command, args, cwd = root, capture = false) {

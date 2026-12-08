@@ -13,7 +13,31 @@ export const SQUARE_FLOATS = 12;
 const INDICES = LATTICE * LATTICE * 6;
 export const SQUARE_TRIANGLES = LATTICE * LATTICE * 2;
 
-const UNIFORMS = ['uProjection', 'uAnchor', 'uTarget', 'uEye', 'uLevel', 'uGrid', 'uShore', 'uHeights', 'uTiles', 'uDrape', 'uSurveyContour', 'uSurveyInk', 'uCanopyOverDrape', 'uShape', 'uShapeIndex', 'uShapeSide', 'uSqueeze', 'uSqueezeSide', 'uAir', 'uHaze', 'uCave', 'uCaveLamps', 'uCaveLampCount'] as const;
+const UNIFORMS = [
+  'uProjection',
+  'uAnchor',
+  'uTarget',
+  'uEye',
+  'uLevel',
+  'uGrid',
+  'uShore',
+  'uHeights',
+  'uTiles',
+  'uDrape',
+  'uSurveyContour',
+  'uSurveyInk',
+  'uCanopyOverDrape',
+  'uShape',
+  'uShapeIndex',
+  'uShapeSide',
+  'uSqueeze',
+  'uSqueezeSide',
+  'uAir',
+  'uHaze',
+  'uCave',
+  'uCaveLamps',
+  'uCaveLampCount',
+] as const;
 type UniformName = (typeof UNIFORMS)[number];
 
 export class TerrainMesh {

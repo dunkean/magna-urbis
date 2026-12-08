@@ -75,7 +75,17 @@ describe('physical city ground', () => {
       center: { x: 20, y: 20 },
       quarters: [{ shape, phase: 0 }],
       blocks: [{ shape, kind: 'block', quarter: 0 }],
-      streets: [{ path: [{ x: 10, y: 20 }, { x: 30, y: 20 }], widths: [2, 2], rank: 4, role: 'boardwalk' }],
+      streets: [
+        {
+          path: [
+            { x: 10, y: 20 },
+            { x: 30, y: 20 },
+          ],
+          widths: [2, 2],
+          rank: 4,
+          role: 'boardwalk',
+        },
+      ],
       warnings: [],
     } as unknown as Layout;
     const partition = { key: 'lagoon', parcels: [{ shape, id: 'raised-house', block: 0, use: 'plot' }] } as unknown as Partition;

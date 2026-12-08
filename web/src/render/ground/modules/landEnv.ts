@@ -6,4 +6,10 @@ import pass from './landEnv.pass.glsl?raw';
 export const landEnvPass = pass;
 
 // land.rs stage 1b: environment, snow, landforms.
-export const landEnv: GroundModule = { name: 'landEnv', glsl, requires: ['noise', 'climate', 'world', 'relief', 'snow', 'landUse', 'stand', 'land', 'pack', 'siteRead', 'envPack', 'physicalLook', 'physicalLookDiagnostic'], inputs: ['forest', 'bank', 'occupation', 'beach'], uniforms: () => ({}) };
+export const landEnv: GroundModule = {
+  name: 'landEnv',
+  glsl,
+  requires: ['noise', 'climate', 'world', 'relief', 'snow', 'landUse', 'stand', 'land', 'pack', 'siteRead', 'envPack', 'physicalLook', 'physicalLookDiagnostic'],
+  inputs: ['forest', 'bank', 'occupation', 'beach'],
+  uniforms: () => ({}),
+};

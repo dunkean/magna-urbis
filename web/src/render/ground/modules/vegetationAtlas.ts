@@ -141,7 +141,11 @@ export const VEGETATION_BILLBOARD_SCALE = { min: 0.67, max: 255 / 128 } as const
 
 /** Width, height and area as shares of the sprite cell, using its visible silhouette. */
 function silhouette(data: Uint8Array, width: number, x0: number, y0: number, cell: number): { width: number; height: number; area: number } {
-  let left = cell, top = cell, right = -1, bottom = -1, texels = 0;
+  let left = cell,
+    top = cell,
+    right = -1,
+    bottom = -1,
+    texels = 0;
   for (let y = 0; y < cell; y++)
     for (let x = 0; x < cell; x++) {
       if (data[((y0 + y) * width + x0 + x) * 4 + 3] / 255 <= SILHOUETTE_ALPHA) continue;

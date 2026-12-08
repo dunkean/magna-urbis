@@ -14,7 +14,9 @@
 }
 .pin-marker text {
   fill: #1d1a14;
-  font: 600 10px/1 system-ui, sans-serif;
+  font:
+    600 10px/1 system-ui,
+    sans-serif;
 }
 .map-area .canvas-wrap.pinning canvas {
   cursor: crosshair;

@@ -59,18 +59,21 @@ export function editTarget(before: TownEditState | undefined, after: TownEditSta
   const target: EditTarget = { blocks: new Map(), parcels: new Set(), reshaped: new Set() };
   const editedQuarters = changed(before.quarters, after.quarters);
   for (const id of editedQuarters) for (const group of layouts) addQuarter(target.blocks, group, id);
-  if (editedQuarters.length) for (const layout of layouts.at(-1) ?? []) {
-    const old = layouts[0].find(other => other.key === layout.key);
-    if (!old || old.structure?.districts === layout.structure?.districts) continue;
-    const was = districtAssignments(old), now = districtAssignments(layout);
-    const reassigned = new Set<number>();
-    for (const q of new Set([...was.keys(), ...now.keys()])) if (was.get(q) !== now.get(q)) reassigned.add(q);
-    if (reassigned.size) for (const version of [old, layout]) {
-      version.blocks.forEach((block, i) => {
-        if (reassigned.has(block.quarter)) addBlock(target.blocks, layout.key, i);
-      });
+  if (editedQuarters.length)
+    for (const layout of layouts.at(-1) ?? []) {
+      const old = layouts[0].find(other => other.key === layout.key);
+      if (!old || old.structure?.districts === layout.structure?.districts) continue;
+      const was = districtAssignments(old),
+        now = districtAssignments(layout);
+      const reassigned = new Set<number>();
+      for (const q of new Set([...was.keys(), ...now.keys()])) if (was.get(q) !== now.get(q)) reassigned.add(q);
+      if (reassigned.size)
+        for (const version of [old, layout]) {
+          version.blocks.forEach((block, i) => {
+            if (reassigned.has(block.quarter)) addBlock(target.blocks, layout.key, i);
+          });
+        }
     }
-  }
   for (const id of changed(before.blocks, after.blocks)) {
     if (!/^\d+$/.test(id)) return;
     for (const own of layouts) if (own[0]) addBlock(target.blocks, own[0].key, Number(id));

@@ -10,10 +10,7 @@ it('tints wooded ground without tinting water or open land', () => {
   const palette = { ...PALETTES.parchment, shade: 0, grain: 0, hatch: 0 };
   const options = { pixels: 4, surface: height, heightRange: { min: 0, max: 100 }, exaggeration: 1 };
   const bare = renderTerrainPixels(world, palette, options).rgb;
-  const wooded = renderTerrainPixels(world, palette, {
-    ...options,
-    canopy: { color: '#4d6338', coverageAt: x => (x >= 200 ? 1 : 0) },
-  }).rgb;
+  const wooded = renderTerrainPixels(world, palette, { ...options, canopy: { color: '#4d6338', coverageAt: x => (x >= 200 ? 1 : 0) } }).rgb;
   const pixel = (rgb: Uint8Array, index: number) => [...rgb.slice(index * 3, index * 3 + 3)];
 
   expect(pixel(wooded, 0)).toEqual(pixel(bare, 0));

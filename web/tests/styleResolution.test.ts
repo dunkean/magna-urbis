@@ -361,5 +361,5 @@ it('preserves the drawing choices consumed by town, cartography and water render
   const actual = Object.fromEntries(Array.from(styleConsumerCases(), ([name, value]) => [name, digest(value)]));
   const expected = JSON.parse(readFileSync(new URL('./fixtures/style-drawing.json', import.meta.url), 'utf8')) as Record<string, string>;
   expect(Object.keys(actual)).toEqual(Object.keys(expected));
-    for (const [name, hash] of Object.entries(actual)) expect(hash, name).toBe(expected[name]);
+  for (const [name, hash] of Object.entries(actual)) expect(hash, name).toBe(expected[name]);
 });

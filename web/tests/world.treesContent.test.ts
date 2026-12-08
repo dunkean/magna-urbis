@@ -165,8 +165,7 @@ describe('tree block content', () => {
     layer.draw(frame);
     expect(water).not.toHaveBeenCalled();
     const shape = new GroundShape(heights.width);
-    for (let y = 1152 / SHAPE_STEP; y <= 1248 / SHAPE_STEP; y++)
-      for (let x = 1152 / SHAPE_STEP; x <= 1248 / SHAPE_STEP; x++) shape.level(x, y, 2);
+    for (let y = 1152 / SHAPE_STEP; y <= 1248 / SHAPE_STEP; y++) for (let x = 1152 / SHAPE_STEP; x <= 1248 / SHAPE_STEP; x++) shape.level(x, y, 2);
     const reused = layer.stats!().reused ?? 0;
     heights.shape = shape;
     settle();

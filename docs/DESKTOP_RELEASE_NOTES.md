@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- River editing and imported harbour validation include French and English diagnostics.
+
 - Textured iframe maps support wheel zoom and drag panning without buttons or additional controls.
 - Automatic FMG culture conversion strongly favors organic and terrain-led settlement traditions within the source's regional family. Small hunting burgs prefer those rural forms; explicit culture choices remain available.
 

@@ -1025,17 +1025,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   return {
     name: 'trees',
     coverage: coverageQuery,
-    yardCoverage: {
-      revision: queryRevision,
-      covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y),
-      soon: (x, y, X, Y) => !!yards && !!source?.painted && standingSoon(x, y, X, Y),
-    },
+    yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => !!yards && !!source?.painted && standingSoon(x, y, X, Y) },
     grassCoverage: coverageFor(true),
-    sheetTreeCoverage: {
-      revision: queryRevision,
-      covers: (x, y, X, Y) => source?.painted?.atlas === 'paper' && coverageQuery.covers(x, y, X, Y),
-      soon: (x, y, X, Y) => source?.painted?.atlas === 'paper' && standingSoon(x, y, X, Y),
-    },
+    sheetTreeCoverage: { revision: queryRevision, covers: (x, y, X, Y) => source?.painted?.atlas === 'paper' && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => source?.painted?.atlas === 'paper' && standingSoon(x, y, X, Y) },
     tilts: true,
     tiltOnly: true,
     ready: () => !drawFailure,

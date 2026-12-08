@@ -74,7 +74,14 @@ export function gardenDetails(shape: Shape, house: Point): GardenDetails {
       const corners = [at(x, y), at(x + GARDEN_BED_WIDTH, y), at(x + GARDEN_BED_WIDTH, y + BED_LENGTH), at(x, y + BED_LENGTH)];
       if (corners.every(inside) && inside(at(x + 0.75, y + 1.5))) beds.push([at(x + 0.75, y), at(x + 0.75, y + BED_LENGTH)]);
     }
-  return { entry, paths: [[entry, at(0, across)], [house, entry]], beds };
+  return {
+    entry,
+    paths: [
+      [entry, at(0, across)],
+      [house, entry],
+    ],
+    beds,
+  };
 }
 
 /** The gardens of a town by 512 m cell of their centre: their strokes, and the box those strokes cover (minX, minY,

@@ -137,8 +137,10 @@ export function readExtras(code: string): Extras {
     !optional(value.pins, v => list(v, p => pair(p, natural, string))) ||
     !optional(value.roads, roadEdits) ||
     !optional(value.exits, v => nullable(v, exitCounts)) ||
-    !optional(value.housing, v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation'].includes(k)) &&
-      optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6))
+    !optional(
+      value.housing,
+      v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation'].includes(k)) && optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6),
+    )
   )
     throw new Error('Invalid share code payload');
   return value as Extras;

@@ -245,9 +245,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   }
   const b0 = mesh.layers.blocks.features[0];
   // Parchment's blocks paint the town floor. Keep the same base wash even in a coarse drape tile.
-  const townFloor = lod === 'far' && !footprint && live && s.palette === 'parchment'
-    ? { ...plan, lod: 'mid' as const, layers: { ...plan.layers, planLines: false } }
-    : undefined;
+  const townFloor = lod === 'far' && !footprint && live && s.palette === 'parchment' ? { ...plan, lod: 'mid' as const, layers: { ...plan.layers, planLines: false } } : undefined;
   for (let i = 0; i < scene.blocks.length; i++) {
     if ((i + 1) % COLOR_STEP === 0) yield;
     const b = scene.blocks[i],

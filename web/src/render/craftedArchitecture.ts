@@ -36,13 +36,16 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
     sillZ = door ? 0 : -trim * 0.9;
   // Keep a narrow light through the thickness of a fortified wall. The projected stone
   // meets the actual aperture, including the inward lean of a tower face.
-  if (use === 'gate' && !door && w > .3 && !industrial) {
-    const slit = Math.min(.19, w*.26), left = (w-slit)/2, right = left+slit;
-    const reveal = Math.min(.12, w*.15), ashlar = volume.materials.coating;
-    quad(at(-.012,0,.08),at(left-reveal,0,.08),at(left-reveal,h,.08),at(-.012,h,.08),ashlar);
-    quad(at(left-reveal,0,.08),at(left,0,.008),at(left,h,.008),at(left-reveal,h,.08),ashlar);
-    quad(at(right,0,.008),at(right+reveal,0,.08),at(right+reveal,h,.08),at(right,h,.008),ashlar);
-    quad(at(right+reveal,0,.08),at(w+.012,0,.08),at(w+.012,h,.08),at(right+reveal,h,.08),ashlar);
+  if (use === 'gate' && !door && w > 0.3 && !industrial) {
+    const slit = Math.min(0.19, w * 0.26),
+      left = (w - slit) / 2,
+      right = left + slit;
+    const reveal = Math.min(0.12, w * 0.15),
+      ashlar = volume.materials.coating;
+    quad(at(-0.012, 0, 0.08), at(left - reveal, 0, 0.08), at(left - reveal, h, 0.08), at(-0.012, h, 0.08), ashlar);
+    quad(at(left - reveal, 0, 0.08), at(left, 0, 0.008), at(left, h, 0.008), at(left - reveal, h, 0.08), ashlar);
+    quad(at(right, 0, 0.008), at(right + reveal, 0, 0.08), at(right + reveal, h, 0.08), at(right, h, 0.008), ashlar);
+    quad(at(right + reveal, 0, 0.08), at(w + 0.012, 0, 0.08), at(w + 0.012, h, 0.08), at(right + reveal, h, 0.08), ashlar);
     return;
   }
   // Splayed inner cheeks meet the glass; the lip catches light on its upper edge.
@@ -57,32 +60,55 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
   beam(-trim * 1.55, w + trim * 1.55, h, h + trim * (tibetan ? 1.8 : 1.12), tibetan ? 0.16 : 0.105, head);
   if (!door) beam(-trim * 1.4, w + trim * 1.4, sillZ - 0.025, 0.005, 0.13, jamb);
   if (!door && hoodRoom) {
-    const spring = h + trim * 1.12, thick = Math.min(.125, w * .12);
-    const rise = Math.min(w * (lagoon ? .57 : .42), hoodRoom - trim * 1.12 - thick);
-    if (rise > .05) {
+    const spring = h + trim * 1.12,
+      thick = Math.min(0.125, w * 0.12);
+    const rise = Math.min(w * (lagoon ? 0.57 : 0.42), hoodRoom - trim * 1.12 - thick);
+    if (rise > 0.05) {
       // Istrian ogee or a relieving arch of brick and limestone built on the actual window head.
-      const course = lagoon ? [[0,0],[.09,.30],[.24,.52],[.39,.65],[.5,1],[.61,.65],[.76,.52],[.91,.30],[1,0]]
-                            : [[0,0],[.038,.38],[.146,.71],[.31,.92],[.5,1],[.69,.92],[.854,.71],[.962,.38],[1,0]];
+      const course = lagoon
+        ? [
+            [0, 0],
+            [0.09, 0.3],
+            [0.24, 0.52],
+            [0.39, 0.65],
+            [0.5, 1],
+            [0.61, 0.65],
+            [0.76, 0.52],
+            [0.91, 0.3],
+            [1, 0],
+          ]
+        : [
+            [0, 0],
+            [0.038, 0.38],
+            [0.146, 0.71],
+            [0.31, 0.92],
+            [0.5, 1],
+            [0.69, 0.92],
+            [0.854, 0.71],
+            [0.962, 0.38],
+            [1, 0],
+          ];
       const hood = finish(lagoon ? 'istrian-hood' : 'brick-arch', lagoon ? 'e5d9c4' : 'ae674c');
       const rim = (i: number, outside: boolean, depth: number) => {
         const [u, v] = course[i];
         return at(u * w + (outside ? thick * (u * 2 - 1) : 0), spring + v * (rise + (outside ? thick : 0)), depth);
       };
       for (let i = 1; i < course.length; i++) {
-        const m = lagoon || i % 2 ? hood : head, j = i - 1;
-        quad(rim(j, true, .144), rim(i, true, .144), rim(i, false, .144), rim(j, false, .144), m);
-        quad(rim(j, false, .024), rim(i, false, .024), rim(i, false, .144), rim(j, false, .144), m);
-        quad(rim(j, true, .144), rim(i, true, .144), rim(i, true, .024), rim(j, true, .024), m);
+        const m = lagoon || i % 2 ? hood : head,
+          j = i - 1;
+        quad(rim(j, true, 0.144), rim(i, true, 0.144), rim(i, false, 0.144), rim(j, false, 0.144), m);
+        quad(rim(j, false, 0.024), rim(i, false, 0.024), rim(i, false, 0.144), rim(j, false, 0.144), m);
+        quad(rim(j, true, 0.144), rim(i, true, 0.144), rim(i, true, 0.024), rim(j, true, 0.024), m);
       }
     }
   }
   const bar = (u0: number, u1: number, v0: number, v1: number, mat: string): void => quad(at(u0, v0, 0.023), at(u1, v0, 0.023), at(u1, v1, 0.023), at(u0, v1, 0.023), mat);
   if ((use === 'stores' || use === 'birds') && !door) {
-    const material = industrial ? finish('metal-louvre','697780') : finish('timber-louvre','806b51');
-    const n = Math.max(3,Math.min(7,Math.round(h/.23)));
-    for (let k=0;k<n;k++) {
-      const z = k*h/n;
-      quad(at(.015,z+.01,.085),at(w-.015,z+.01,.085),at(w-.015,z+h/n*.89,.025),at(.015,z+h/n*.89,.025),material);
+    const material = industrial ? finish('metal-louvre', '697780') : finish('timber-louvre', '806b51');
+    const n = Math.max(3, Math.min(7, Math.round(h / 0.23)));
+    for (let k = 0; k < n; k++) {
+      const z = (k * h) / n;
+      quad(at(0.015, z + 0.01, 0.085), at(w - 0.015, z + 0.01, 0.085), at(w - 0.015, z + (h / n) * 0.89, 0.025), at(0.015, z + (h / n) * 0.89, 0.025), material);
     }
     return;
   }
@@ -91,7 +117,7 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
     const leaf = finish('door', industrial ? '546369' : lattice ? '7b4c38' : '70543f');
     bar(0.045, w - 0.045, 0.025, h * 0.83, leaf);
     bar(0.065, w - 0.065, h * 0.83 + 0.015, h * 0.83 + 0.06, pane);
-    const underPorch = porch && Math.hypot((a.x + b.x) / 2 - porch.x, (a.y + b.y) / 2 - porch.y, a.z - porch.z) < .19;
+    const underPorch = porch && Math.hypot((a.x + b.x) / 2 - porch.x, (a.y + b.y) / 2 - porch.y, a.z - porch.z) < 0.19;
     if (industrial && !underPorch) {
       // A folded sheet canopy on two diagonal brackets over the street door.
       const far = 0.56,
@@ -147,24 +173,29 @@ const vertexKey = (p: Vertex3): string => [p.x, p.y, p.z].map(v => Math.round(v 
 
 /** Clearance above the glazing, with room on both sides of the projecting stonework. */
 function windowHoodRoom(pts: Vertex3[], openings: Vertex3[][], volume: OverviewVolume): number {
-  const [a, b, c] = pts, w = Math.hypot(b.x - a.x, b.y - a.y);
-  if (w < .35 || a.z < volume.z_m + .25) return 0;
-  const ux = (b.x - a.x) / w, uy = (b.y - a.y) / w;
+  const [a, b, c] = pts,
+    w = Math.hypot(b.x - a.x, b.y - a.y);
+  if (w < 0.35 || a.z < volume.z_m + 0.25) return 0;
+  const ux = (b.x - a.x) / w,
+    uy = (b.y - a.y) / w;
   const along = (p: Point) => (p.x - a.x) * ux + (p.y - a.y) * uy;
   const across = (p: Point) => (p.x - a.x) * uy - (p.y - a.y) * ux;
   const ring = volume.footprint[0].outer;
-  if (!ring.some((p,i) => {
-    const q = ring[(i + 1) % ring.length];
-    return Math.abs(across(p)) < .13 && Math.abs(across(q)) < .13 &&
-      Math.min(along(p), along(q)) <= -.16 && Math.max(along(p), along(q)) >= w + .16;
-  })) return 0;
-  let room = volume.z_m + volume.wall_height_m - c.z - .025;
+  if (
+    !ring.some((p, i) => {
+      const q = ring[(i + 1) % ring.length];
+      return Math.abs(across(p)) < 0.13 && Math.abs(across(q)) < 0.13 && Math.min(along(p), along(q)) <= -0.16 && Math.max(along(p), along(q)) >= w + 0.16;
+    })
+  )
+    return 0;
+  let room = volume.z_m + volume.wall_height_m - c.z - 0.025;
   for (const other of openings) {
-    if (other === pts || other.some(p => Math.abs(across(p)) > .16) || other[2].z <= c.z) continue;
-    const x0 = along(other[0]), x1 = along(other[1]);
-    if (Math.max(x0, x1) > -.18 && Math.min(x0, x1) < w + .18) room = Math.min(room, other[0].z - c.z - .16);
+    if (other === pts || other.some(p => Math.abs(across(p)) > 0.16) || other[2].z <= c.z) continue;
+    const x0 = along(other[0]),
+      x1 = along(other[1]);
+    if (Math.max(x0, x1) > -0.18 && Math.min(x0, x1) < w + 0.18) room = Math.min(room, other[0].z - c.z - 0.16);
   }
-  return room >= .3 ? room : 0;
+  return room >= 0.3 ? room : 0;
 }
 
 /** Only the boundary of the roof covering receives a fascia. A ridge is shared by two inclined pans. */
@@ -262,11 +293,11 @@ export function craftedArchitecture(volume: OverviewVolume, culture: string, emi
       ? 1
       : -1;
   const regional = culture === 'venetian-lagoon' || culture === 'byzantine-greek';
-  const openings = regional ? mesh.faces.filter(f => (f.material === OPENING || f.material === LIT_WINDOW) && f.vertices.length === 4)
-    .map(f => ({ f, points: f.vertices.map(i => mesh.vertices[i]) })) : [];
+  const openings = regional ? mesh.faces.filter(f => (f.material === OPENING || f.material === LIT_WINDOW) && f.vertices.length === 4).map(f => ({ f, points: f.vertices.map(i => mesh.vertices[i]) })) : [];
   const selected = new Map<OverviewVolume['roof_mesh']['faces'][number], number>();
   if (openings.length) {
-    const all = openings.map(o => o.points), start = hash(volume.id) % all.length;
+    const all = openings.map(o => o.points),
+      start = hash(volume.id) % all.length;
     for (let i = 0; i < all.length && selected.size < 4; i++) {
       const { f, points } = openings[(start + i) % all.length];
       if ((f as { entrance?: boolean }).entrance) continue;

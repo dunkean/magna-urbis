@@ -65,7 +65,12 @@ it('reuses tree sprite geometry with the current seasonal atlas until the look c
   };
   let palette = applySeason(PALETTES.parchment, seasonPaint(0.5, 'nordic'));
   const c = new CartographyContext(canvas(64, 64), world, 'parchment', { vegetation: 'canopy', palette: () => palette, createCanvas: canvas });
-  const poly = [{ x: 0, y: 0 }, { x: 64, y: 0 }, { x: 64, y: 64 }, { x: 0, y: 64 }];
+  const poly = [
+    { x: 0, y: 0 },
+    { x: 64, y: 0 },
+    { x: 64, y: 64 },
+    { x: 0, y: 64 },
+  ];
   const layer: TextureLayer = { kind: 'orchard', areas: [{ kind: 'orchard', poly }], index: new TileIndex(64, 64, boxesOf([poly]), 'overlap') };
   const record = () => {
     const target = createMapRecording(64, 64);
@@ -223,7 +228,8 @@ it('recolours camp mud in a retained map recording and in native Canvas', () => 
         return this;
       }
       scale(a: number) {
-        const c = Math.cos(this.angle) * a, s = Math.sin(this.angle) * a;
+        const c = Math.cos(this.angle) * a,
+          s = Math.sin(this.angle) * a;
         return { a: c, b: s, c: -s, d: c, e: 0, f: 0 };
       }
     },
@@ -235,7 +241,17 @@ it('recolours camp mud in a retained map recording and in native Canvas', () => 
     const urban = world.urban!;
     urban.walls = [];
     urban.renderHints = { towerShape: 'round', openGround: true };
-    urban.landmarks = [{ kind: 'mud', poly: [{ x: 24, y: 24 }, { x: 104, y: 24 }, { x: 104, y: 104 }, { x: 24, y: 104 }] }];
+    urban.landmarks = [
+      {
+        kind: 'mud',
+        poly: [
+          { x: 24, y: 24 },
+          { x: 104, y: 24 },
+          { x: 104, y: 104 },
+          { x: 24, y: 104 },
+        ],
+      },
+    ];
     let pal = { ...PALETTES.engraving, trackFill: '#804020', farmYard: '#c0a080' };
     const traces = new WeakMap<CanvasImageSource, unknown[]>();
     const nativePatterns: { source: CanvasImageSource }[] = [];
@@ -306,7 +322,7 @@ it('recolours camp mud in a retained map recording and in native Canvas', () => 
     expect(changed.paint.transform).toBe(first.paint.transform);
     expect(changed.paint.source).not.toBe(first.paint.source);
     const changedTrace = traces.get(changed.paint.source)!;
-    expect(changedTrace).toEqual(firstTrace.map(op => Array.isArray(op) && (op[0] === 'fill' || op[0] === 'stroke') ? [op[0], '#306090', ...op.slice(2)] : op));
+    expect(changedTrace).toEqual(firstTrace.map(op => (Array.isArray(op) && (op[0] === 'fill' || op[0] === 'stroke') ? [op[0], '#306090', ...op.slice(2)] : op)));
 
     drawVector(c, view, c.canvas, 'map');
     const painted = native.log.fills.find(({ style }) => nativePatterns.includes(style as { source: CanvasImageSource }));

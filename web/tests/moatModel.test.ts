@@ -62,7 +62,26 @@ describe('moat model', () => {
     for (const level of ['far', 'mid', 'detail'] as const) {
       expect(moatPlan(undefined, earth, level)).toEqual([]);
       expect(moatPlan({ form: 'earth' }, earth, level)).toEqual([]);
-      expect(moatPlan(spec([], [{ run: 0, path: [{ x: 0, y: -2 }, { x: 0, y: 15 }], half_width_m: 3, kind: 'causeway' }]), earth, level)).toEqual([]);
+      expect(
+        moatPlan(
+          spec(
+            [],
+            [
+              {
+                run: 0,
+                path: [
+                  { x: 0, y: -2 },
+                  { x: 0, y: 15 },
+                ],
+                half_width_m: 3,
+                kind: 'causeway',
+              },
+            ],
+          ),
+          earth,
+          level,
+        ),
+      ).toEqual([]);
     }
   });
   it('draws the far level as one tinted bed polygon per reach, and nothing else', () => {

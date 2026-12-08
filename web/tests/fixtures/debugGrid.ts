@@ -116,21 +116,25 @@ export async function debugGridFixture() {
       prepare: vi.fn((_request: unknown) => {}),
       run: async () => {},
       summary: () => ({ town: { x: 1, y: 2, buildings: 10 }, decor: row.decorId, mapSize: row.mapSizeM }),
-      world: () => ({ settlements: [{}] }),
+      world: () => ({ mapSize: row.mapSizeM, settlements: [{ center: { x: 1, y: 2 } }] }),
       setShotAppearance: () => 'render-v2',
-      view: vi.fn((framing: string) => {
+      view: vi.fn((framing: string): { cx: number; cy: number; scale: number } | Promise<never> => {
         camera = { x: 1, y: 2, scale: framing === '2d-core' ? 1.4 : 0.5, pitch: 0 };
+        return { cx: camera.x, cy: camera.y, scale: camera.scale };
       }),
+      getView: () => ({ cx: camera.x, cy: camera.y, scale: camera.scale }),
+      setView: (view: { cx: number; cy: number; scale: number }) => (camera = { ...camera, x: view.cx, y: view.cy, scale: view.scale }),
       setCamera3d: vi.fn((view: typeof camera) => (camera = view)),
       camera3d: () => camera,
     };
-    const querySelector = vi.fn((_selector: string) => null);
+    const viewport = { clientWidth: 1, clientHeight: 1, children: [], getBoundingClientRect: () => ({ width: 1, height: 1 }) };
+    const querySelector = vi.fn((_selector: string) => viewport);
     const screenshot = vi.fn(async () => Buffer.from('mock PNG'));
     const page = { on: () => {}, addStyleTag: vi.fn(async () => {}), evaluate: async (callback: (arg?: unknown) => unknown, arg?: unknown) => callback(arg), locator: vi.fn((_selector: string) => ({ screenshot })) };
     const close = vi.fn(async () => {});
     stubs.launch.mockImplementationOnce(async () => {
       vi.stubGlobal('window', { __v2Test: hook });
-      vi.stubGlobal('document', { querySelector });
+      vi.stubGlobal('document', { querySelector, body: { querySelectorAll: () => [] } });
       return { page, close };
     });
     return { hook, page, querySelector, screenshot, close };

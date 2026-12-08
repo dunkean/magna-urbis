@@ -544,14 +544,7 @@ function toHints(b: BurgFields): ExternalCityHints {
   // fits, the town's seed draws one.
   const coastal = hints.port ? true : hints.coast === undefined ? undefined : hints.coast !== 'none';
   const types = [b.type, b.cultureType];
-  const culture = pickMuCulture(nameBase, types, seed, {
-    zone: climate.zone,
-    relief,
-    coast: coastal,
-    lake: b.lake || keywords.has('lake'),
-    capital: hints.capital,
-    population: hints.population,
-  });
+  const culture = pickMuCulture(nameBase, types, seed, { zone: climate.zone, relief, coast: coastal, lake: b.lake || keywords.has('lake'), capital: hints.capital, population: hints.population });
   if (culture) hints.culture = culture;
   if (isNomadic(types) && culture && TRIBAL_CULTURES.has(culture)) {
     // A camp has no stone curtain wall or citadel: at most a palisade where FMG gives walls.

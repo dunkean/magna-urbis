@@ -20,12 +20,7 @@ function deferred() {
 }
 
 function generation() {
-  vi.stubGlobal('document', {
-    hidden: false,
-    querySelector: () => ({ hidden: false, disabled: false }),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  });
+  vi.stubGlobal('document', { hidden: false, querySelector: () => ({ hidden: false, disabled: false }), addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal(
     'setInterval',
     vi.fn(() => 1),

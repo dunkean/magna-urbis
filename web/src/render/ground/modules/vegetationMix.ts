@@ -26,18 +26,225 @@ interface ZoneMix {
 }
 
 const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
-  temperate: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 2], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], winterBare: true },
-  continental: { woods: [['broadleaf', 4], ['conifer', 1]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['broadleaf', 1]], marsh: [['broadleaf', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 2], ['broadleaf', 1]], winterBare: true },
-  nordic: { woods: [['conifer', 2], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1], ['broadleaf', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
-  alpine: { woods: [['conifer', 3], ['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['conifer', 1]], marsh: [['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
-  arctic: { woods: [['conifer', 2], ['shrub', 2], ['dead', 0.3]], needle: [['conifer', 1]], scrub: [['shrub', 3], ['grass', 1]], marsh: [['shrub', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
+  temperate: {
+    woods: [['broadleaf', 1]],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 3],
+      ['broadleaf', 1],
+    ],
+    marsh: [
+      ['broadleaf', 2],
+      ['shrub', 1],
+    ],
+    orchard: [['orchard', 1]],
+    hedge: [
+      ['shrub', 2],
+      ['broadleaf', 1],
+    ],
+    winterBare: true,
+  },
+  continental: {
+    woods: [
+      ['broadleaf', 4],
+      ['conifer', 1],
+    ],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 3],
+      ['broadleaf', 1],
+    ],
+    marsh: [
+      ['broadleaf', 1],
+      ['shrub', 1],
+    ],
+    orchard: [['orchard', 1]],
+    hedge: [
+      ['shrub', 2],
+      ['broadleaf', 1],
+    ],
+    winterBare: true,
+  },
+  nordic: {
+    woods: [
+      ['conifer', 2],
+      ['broadleaf', 1],
+    ],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 2],
+      ['conifer', 1],
+    ],
+    marsh: [
+      ['shrub', 1],
+      ['broadleaf', 1],
+    ],
+    orchard: [['orchard', 1]],
+    hedge: [['shrub', 1]],
+    winterBare: true,
+  },
+  alpine: {
+    woods: [
+      ['conifer', 3],
+      ['broadleaf', 1],
+    ],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 2],
+      ['conifer', 1],
+    ],
+    marsh: [['shrub', 1]],
+    orchard: [['orchard', 1]],
+    hedge: [['shrub', 1]],
+    winterBare: true,
+  },
+  arctic: {
+    woods: [
+      ['conifer', 2],
+      ['shrub', 2],
+      ['dead', 0.3],
+    ],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 3],
+      ['grass', 1],
+    ],
+    marsh: [
+      ['shrub', 1],
+      ['grass', 1],
+    ],
+    orchard: [['orchard', 1]],
+    hedge: [['shrub', 1]],
+    winterBare: true,
+  },
   // Holm oak and stone pine woods with olives, cypress windbreaks and olive groves: no boreal spruce under a southern sun.
-  mediterranean: { woods: [['holmOak', 3], ['stonePine', 2], ['olive', 0.7], ['broadleaf', 0.5]], needle: [['stonePine', 3], ['cypress', 1]], scrub: [['shrub', 3], ['olive', 0.7], ['holmOak', 0.5]], marsh: [['broadleaf', 2], ['cypress', 0.4]], orchard: [['olive', 3], ['orchard', 1]], hedge: [['shrub', 2], ['cypress', 1.2]], winterBare: false },
-  steppe: { woods: [['broadleaf', 2], ['shrub', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
-  savanna: { woods: [['savanna', 6], ['dead', 0.25]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['savanna', 1], ['grass', 1]], marsh: [['palm', 1], ['broadleaf', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], winterBare: false },
-  desert: { woods: [['savanna', 2], ['palm', 1], ['dead', 0.4]], needle: [['savanna', 1]], scrub: [['shrub', 2], ['grass', 1], ['dead', 0.3]], marsh: [['palm', 1]], orchard: [['palm', 3], ['olive', 1]], hedge: [['shrub', 1]], winterBare: false },
-  tropical: { woods: [['broadleaf', 5], ['palm', 1]], needle: [['broadleaf', 1]], scrub: [['shrub', 1], ['palm', 0.5]], marsh: [['broadleaf', 1], ['palm', 1]], orchard: [['palm', 1], ['orchard', 1]], hedge: [['shrub', 1]], winterBare: false },
-  wetland: { woods: [['broadleaf', 1]], needle: [['conifer', 1]], scrub: [['shrub', 2], ['grass', 1]], marsh: [['broadleaf', 1], ['grass', 1], ['shrub', 1]], orchard: [['orchard', 1]], hedge: [['shrub', 1]], winterBare: true },
+  mediterranean: {
+    woods: [
+      ['holmOak', 3],
+      ['stonePine', 2],
+      ['olive', 0.7],
+      ['broadleaf', 0.5],
+    ],
+    needle: [
+      ['stonePine', 3],
+      ['cypress', 1],
+    ],
+    scrub: [
+      ['shrub', 3],
+      ['olive', 0.7],
+      ['holmOak', 0.5],
+    ],
+    marsh: [
+      ['broadleaf', 2],
+      ['cypress', 0.4],
+    ],
+    orchard: [
+      ['olive', 3],
+      ['orchard', 1],
+    ],
+    hedge: [
+      ['shrub', 2],
+      ['cypress', 1.2],
+    ],
+    winterBare: false,
+  },
+  steppe: {
+    woods: [
+      ['broadleaf', 2],
+      ['shrub', 1],
+    ],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 2],
+      ['grass', 1],
+    ],
+    marsh: [
+      ['broadleaf', 1],
+      ['grass', 1],
+    ],
+    orchard: [['orchard', 1]],
+    hedge: [['shrub', 1]],
+    winterBare: true,
+  },
+  savanna: {
+    woods: [
+      ['savanna', 6],
+      ['dead', 0.25],
+    ],
+    needle: [['savanna', 1]],
+    scrub: [
+      ['shrub', 2],
+      ['savanna', 1],
+      ['grass', 1],
+    ],
+    marsh: [
+      ['palm', 1],
+      ['broadleaf', 1],
+    ],
+    orchard: [
+      ['palm', 1],
+      ['orchard', 1],
+    ],
+    hedge: [['shrub', 1]],
+    winterBare: false,
+  },
+  desert: {
+    woods: [
+      ['savanna', 2],
+      ['palm', 1],
+      ['dead', 0.4],
+    ],
+    needle: [['savanna', 1]],
+    scrub: [
+      ['shrub', 2],
+      ['grass', 1],
+      ['dead', 0.3],
+    ],
+    marsh: [['palm', 1]],
+    orchard: [
+      ['palm', 3],
+      ['olive', 1],
+    ],
+    hedge: [['shrub', 1]],
+    winterBare: false,
+  },
+  tropical: {
+    woods: [
+      ['broadleaf', 5],
+      ['palm', 1],
+    ],
+    needle: [['broadleaf', 1]],
+    scrub: [
+      ['shrub', 1],
+      ['palm', 0.5],
+    ],
+    marsh: [
+      ['broadleaf', 1],
+      ['palm', 1],
+    ],
+    orchard: [
+      ['palm', 1],
+      ['orchard', 1],
+    ],
+    hedge: [['shrub', 1]],
+    winterBare: false,
+  },
+  wetland: {
+    woods: [['broadleaf', 1]],
+    needle: [['conifer', 1]],
+    scrub: [
+      ['shrub', 2],
+      ['grass', 1],
+    ],
+    marsh: [
+      ['broadleaf', 1],
+      ['grass', 1],
+      ['shrub', 1],
+    ],
+    orchard: [['orchard', 1]],
+    hedge: [['shrub', 1]],
+    winterBare: true,
+  },
 };
 
 /** Row order of a zone's block in uPaintedFlora: setting 0..4 (woods, scrub, marsh, orchard, hedge), then 5 needle woods. */

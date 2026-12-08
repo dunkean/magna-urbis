@@ -157,11 +157,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     chunkSizeWarningLimit: 6000,
-    rollupOptions: {
-      preserveEntrySignatures: 'exports-only',
-      input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html') },
-      output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' },
-    },
+    rollupOptions: { preserveEntrySignatures: 'exports-only', input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html') }, output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' } },
   },
   worker: { format: 'es', plugins: () => [externalAssets()], rollupOptions: { output: { banner: vendorNotice } } },
 });

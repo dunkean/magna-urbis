@@ -108,16 +108,16 @@ it('shows both ends of an automatic elite-role transfer after a quarter edit and
     const programme = { allocations, reservations: [], environment: [], demands: [], adjacency: [] };
     const sites = allocations.map(a => ({ id: a.parcelId, parcel_id: a.parcelId, programme: { role: a.role } }));
     const buildings = allocations.map((a, i) => ({ ...house(a.parcelId, i * 100), function: a.role }));
-    return {
-      layouts: [{ key: 'main', streets: [], blocks, quarters, structure: { districts } }],
-      partitions: [{ key: 'main', parcels, programme }],
-      sites,
-      scene: { buildings, materials: [], refusals: [], open_spaces: [] },
-    } as unknown as RustTownSnapshot;
+    return { layouts: [{ key: 'main', streets: [], blocks, quarters, structure: { districts } }], partitions: [{ key: 'main', parcels, programme }], sites, scene: { buildings, materials: [], refusals: [], open_spaces: [] } } as unknown as RustTownSnapshot;
   };
-  const previous = makeTown(2), edited = makeTown(1);
-  const before = townEditState('same', {}), after = townEditState('same', { quarters: { 1: { wealth: 0.9 } } });
-  for (const [old, fresh, from, to] of [[previous, edited, before, after], [edited, previous, after, before]] as const) {
+  const previous = makeTown(2),
+    edited = makeTown(1);
+  const before = townEditState('same', {}),
+    after = townEditState('same', { quarters: { 1: { wealth: 0.9 } } });
+  for (const [old, fresh, from, to] of [
+    [previous, edited, before, after],
+    [edited, previous, after, before],
+  ] as const) {
     const target = editTarget(from, to, [old.layouts, fresh.layouts], [old.sites])!;
     expect([...target.blocks.get('main')!].sort()).toEqual([1, 2]);
     const { snapshot, lots } = mergeEditTarget(old, fresh, target);

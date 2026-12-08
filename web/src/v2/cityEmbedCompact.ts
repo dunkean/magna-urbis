@@ -15,19 +15,7 @@ import type { PlanRelief } from './cityEmbedRelief';
 // The colored plan borrows the Painted map's town pigments over a land paper of the town's climate: one flat colour per
 // zone, as the satellite ground reads from afar, nudged by the source's own rain and temperature.
 const painted = paintedGround.definition.palette;
-const ZONE_PAPER: Record<string, string> = {
-  temperate: '#b3c091',
-  mediterranean: '#c8c193',
-  continental: '#aebb8e',
-  nordic: '#a7b38f',
-  alpine: '#b4b9a0',
-  arctic: '#e2e5e0',
-  steppe: '#cdc394',
-  desert: '#e2cc9c',
-  savanna: '#cdbb82',
-  tropical: '#8daa74',
-  wetland: '#a1b391',
-};
+const ZONE_PAPER: Record<string, string> = { temperate: '#b3c091', mediterranean: '#c8c193', continental: '#aebb8e', nordic: '#a7b38f', alpine: '#b4b9a0', arctic: '#e2e5e0', steppe: '#cdc394', desert: '#e2cc9c', savanna: '#cdbb82', tropical: '#8daa74', wetland: '#a1b391' };
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const luminance = (hex: string) => {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -75,9 +63,12 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   if (!live) {
     const fallback = new MinimalFallback(element);
     fallback.setWeather(ground);
-    fallback.setMap(size, (function* () {
-      for (const feature of features) yield { ...feature, layer: feature.layer.split('#')[0] };
-    })());
+    fallback.setMap(
+      size,
+      (function* () {
+        for (const feature of features) yield { ...feature, layer: feature.layer.split('#')[0] };
+      })(),
+    );
     return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), dispose: () => fallback.leave() };
   }
   const roads = recipe.networks.roads.visible,

@@ -44,7 +44,7 @@ export function roofFaceForm(normal: readonly number[], role: string): RoofFaceF
 /** Canonical artwork key. Different cultures share a layer when their construction is identical. */
 export function houseRoofStyle(culture: string, raw: string, form: RoofFaceForm = 'pitch', fallback?: string): string {
   // Only catalogue IDs require a pattern fallback. Massing covers already name their material.
-  if(raw==='cuticle'||raw==='pores')return raw;
+  if (raw === 'cuticle' || raw === 'pores') return raw;
   const declared = catalogueCovers[raw] ?? raw;
   if (indian.has(culture)) {
     if (declared === 'tile') {
@@ -643,12 +643,13 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
           }
         }
       } else if (style === 'cuticle') {
-        const fibre = Math.sin(2*Math.PI*(v*28+clouds(u,v)*1.8+spot*.38));
-        relief = 3.8*fibre + 4*spot;
-        red = 3*spot; blue = -3*spot;
+        const fibre = Math.sin(2 * Math.PI * (v * 28 + clouds(u, v) * 1.8 + spot * 0.38));
+        relief = 3.8 * fibre + 4 * spot;
+        red = 3 * spot;
+        blue = -3 * spot;
       } else if (style === 'pores') {
-        const pore = Math.cos(2*Math.PI*u*53+spot)*Math.cos(2*Math.PI*v*48+.6*fleck);
-        relief = -11*Math.max(0,(pore-.40)/.6);
+        const pore = Math.cos(2 * Math.PI * u * 53 + spot) * Math.cos(2 * Math.PI * v * 48 + 0.6 * fleck);
+        relief = -11 * Math.max(0, (pore - 0.4) / 0.6);
       } else if (turf) {
         // Dry tufts warm to straw while the hollows hold damp moss.
         red = 46 * spot - 6;

@@ -27,7 +27,7 @@ export function ruralSoilField(source: ResourcePayload | ResourceGrid): (x: numb
   return Object.assign(sample, { landuseGrid: { w: nx, h: ny, cell, x0, y0, data: f } });
 }
 
-const ARABLE_DRAINAGE = [0, 0.15, 0.60, 1, 0.85];
+const ARABLE_DRAINAGE = [0, 0.15, 0.6, 1, 0.85];
 const soilGrids = new WeakMap<ResourceSoilPayload, SoilGrid>();
 
 /** Fertility and drainage on the retained resource lattice, in map-frame metres. */
@@ -48,7 +48,9 @@ export function ruralSoilGrid(source: ResourceSoilPayload): SoilGrid | undefined
   const data = new Float32Array(source.nx * source.ny),
     drainage = new Float32Array(data.length);
   for (let i = 0; i < data.length; i++) {
-    const d = depth(i), s = stones(i), c = classes(i);
+    const d = depth(i),
+      s = stones(i),
+      c = classes(i);
     data[i] = d >= 0 && d <= 3 && s >= 0 && s <= 1 ? Math.min(1, d / 1.5) * (1 - s) : NaN;
     // The exported byte range [0, 4] places intermediate classes just off their integers.
     drainage[i] = c >= 0 && c <= 4 ? ARABLE_DRAINAGE[Math.round(c)] : NaN;

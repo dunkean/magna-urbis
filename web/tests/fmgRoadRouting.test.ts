@@ -28,10 +28,16 @@ describe('terrain routing of FMG entry guides', () => {
   });
   it('omits an unreachable guide instead of painting a straight fallback, while propagating engine failures', async () => {
     const settings = decodeCityCode(JSON.stringify(schotig)).settings;
-    const noRoute = async () => { throw new Error('No road route could be found between these points.'); };
+    const noRoute = async () => {
+      throw new Error('No road route could be found between these points.');
+    };
     const result = await routeFmgRoadGuides(world, town, settings.region!.fmgAnchor!, settings.roadOverrides, 256, noRoute);
     expect(Object.values(result.edits!.routes!).flat()).toEqual([]);
     expect(result.warnings).toHaveLength(3);
-    await expect(routeFmgRoadGuides(world, town, settings.region!.fmgAnchor!, settings.roadOverrides, 256, async () => { throw new Error('WASM engine crashed'); })).rejects.toThrow('WASM engine crashed');
+    await expect(
+      routeFmgRoadGuides(world, town, settings.region!.fmgAnchor!, settings.roadOverrides, 256, async () => {
+        throw new Error('WASM engine crashed');
+      }),
+    ).rejects.toThrow('WASM engine crashed');
   });
 });

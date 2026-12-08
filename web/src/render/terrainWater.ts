@@ -65,7 +65,7 @@ export function hasLakeSurface(field: Float32Array): boolean {
   const cached = lakePresence.get(field);
   if (cached !== undefined) return cached;
   let present = false;
-  for (let i = 0; i < field.length && !present; i++) present = field[i] > -.8;
+  for (let i = 0; i < field.length && !present; i++) present = field[i] > -0.8;
   lakePresence.set(field, present);
   return present;
 }
@@ -73,7 +73,8 @@ export function hasLakeSurface(field: Float32Array): boolean {
 /** Shared RG32F upload layout of both GPU backends. Empty lake fields need no texture or shore samples. */
 export function lakeTextureData(field: Float32Array, n: number, width: number): Float32Array | undefined {
   if (!hasLakeSurface(field)) return undefined;
-  const distance = lakeDistances(field, n, width), packed = new Float32Array(n * n * 2);
+  const distance = lakeDistances(field, n, width),
+    packed = new Float32Array(n * n * 2);
   for (let i = 0; i < field.length; i++) {
     packed[2 * i] = field[i];
     packed[2 * i + 1] = distance[i];

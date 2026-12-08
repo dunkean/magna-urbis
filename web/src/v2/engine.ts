@@ -213,7 +213,13 @@ export async function generateTerrain(settings: V2Settings, onProgress?: Progres
   const includeCover = !terrainStage || terrainStage === 'cover-climate';
   const output = terrainStage ? (TERRAIN_STAGE_OUTPUTS[terrainStage] ?? (terrainStage === 'water-hydrology' ? 'hydrology' : 'sampling')) : undefined;
   const previewKey = !includeCover
-    ? stableKey([V2_ENGINE_VERSION, settings.runtime, terrainStage, configuration.resolution, configuration.procedural && !configuration.sketch && !configuration.zones && !configuration.harbourApron && !options.importedHeight ? proceduralSignatures(configuration).get(output!) : key])
+    ? stableKey([
+        V2_ENGINE_VERSION,
+        settings.runtime,
+        terrainStage,
+        configuration.resolution,
+        configuration.procedural && !configuration.sketch && !configuration.zones && !configuration.harbourApron && !options.importedHeight ? proceduralSignatures(configuration).get(output!) : key,
+      ])
     : undefined;
   if (!includeCover) {
     configuration.hydrology = { ...configuration.hydrology!, enabled: terrainStage === 'water-hydrology' && configuration.hydrology?.enabled !== false };

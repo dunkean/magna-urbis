@@ -468,7 +468,23 @@ export function meshFeatureAt(mesh: CityGlFillMesh, layer: string, point: Point)
 /** Stroke instance: ax, ay, bx, by, width (m), min width (CSS px), along (m from the
  * polyline start), feature id (u32), meta (u32), end width (m). Curb triangles reuse the width fields for their third point and centre. */
 export const STROKE_STRIDE = 10;
-export const META = { rank: 0xf, crossing: 1 << 4, buttStart: 1 << 5, buttEnd: 1 << 6, boardwalk: 1 << 7, solidEdge: 1 << 8, stairs: 1 << 11, paved: 1 << 12, ground: 1 << 13, track: 1 << 14, join: 1 << 15, loose: 1 << 16, dashed: 1 << 17, pixelSegment: 1 << 18, regional: 1 << 19 } as const;
+export const META = {
+  rank: 0xf,
+  crossing: 1 << 4,
+  buttStart: 1 << 5,
+  buttEnd: 1 << 6,
+  boardwalk: 1 << 7,
+  solidEdge: 1 << 8,
+  stairs: 1 << 11,
+  paved: 1 << 12,
+  ground: 1 << 13,
+  track: 1 << 14,
+  join: 1 << 15,
+  loose: 1 << 16,
+  dashed: 1 << 17,
+  pixelSegment: 1 << 18,
+  regional: 1 << 19,
+} as const;
 export interface CityGlStrokes {
   /** Independently retained records in draw order (lot boundaries). */
   parts?: readonly ArrayBuffer[];

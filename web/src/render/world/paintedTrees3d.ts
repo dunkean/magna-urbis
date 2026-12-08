@@ -390,7 +390,7 @@ export class PaintedTreePlacement {
         if (x < minX || y < minY || x >= minX + side || y >= minY + side) continue;
         const place = occupationAt(occupation, x, y),
           cls = place.cls;
-        if (place.rootless || (place.open > 0 && place.woods < 0) || cls === 1 || cls === 4 || cls === 5 || (cls === 7 || cls === 8)) continue;
+        if (place.rootless || (place.open > 0 && place.woods < 0) || cls === 1 || cls === 4 || cls === 5 || cls === 7 || cls === 8) continue;
         const [standCover, needle] = this.environment(field, x, y);
         // forestCrown's stand height: no tree above the treeline or outside the forest field, whatever the land use says.
         if (!inside(field, x, y) || byteBilinear(field, x, y, 1) <= 0) continue;

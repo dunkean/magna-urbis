@@ -20,10 +20,6 @@ export const illustrationWash: GroundModule<IllustrationRecipe> = {
   uniforms: ({ recipe }) => {
     const seed = recipe.seed >>> 0;
     const wash = recipe.wash;
-    return {
-      uIllusPaper: recipe.paper,
-      uIllusWash: wash ? [1, wash.atlas === 'ink' ? 1 : 0, wash.climate.temperature, wash.climate.rainfall] : [0, 0, 0, 0],
-      uIllusSeed: [seed & 0xffff, seed >>> 16],
-    };
+    return { uIllusPaper: recipe.paper, uIllusWash: wash ? [1, wash.atlas === 'ink' ? 1 : 0, wash.climate.temperature, wash.climate.rainfall] : [0, 0, 0, 0], uIllusSeed: [seed & 0xffff, seed >>> 16] };
   },
 };

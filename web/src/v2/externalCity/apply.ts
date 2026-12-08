@@ -103,9 +103,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   const coastTrace = shore && !offMap ? fmgCoastTrace(shore, extent, !!hints.port) : undefined;
   if (coastTrace) settings.terrain = { ...settings.terrain, coastTrace, coastMask: 0, coastProfile: { ...settings.terrain?.coastProfile, variability: 0 } };
   const harbor = hints.port && o.coast !== 'none';
-  if (harbor && coastTrace) settings.terrain = { ...settings.terrain, harbourApron: {
-    x: extent / 2, y: extent / 2, radius: clamp(Math.sqrt(population) * 9, 350, 1200),
-  } };
+  if (harbor && coastTrace) settings.terrain = { ...settings.terrain, harbourApron: { x: extent / 2, y: extent / 2, radius: clamp(Math.sqrt(population) * 9, 350, 1200) } };
   settings.region = {
     ...settings.region,
     placement: {

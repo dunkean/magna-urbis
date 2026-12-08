@@ -63,7 +63,7 @@ try {
   report.checks.push('V2: eleven sections, retained colours, material compatibility, reset, mobile bounds, no generation');
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  console.log("V2 settings checks passed");
+  console.log('V2 settings checks passed');
 } finally {
   await writeFile(resolve(output, 'report.json'), JSON.stringify(report, null, 2));
   await browser.close();

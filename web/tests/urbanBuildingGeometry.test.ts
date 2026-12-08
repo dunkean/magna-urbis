@@ -164,22 +164,82 @@ describe('applied building display geometry', () => {
     const ordinates = [-0, 0.25, 0.5, 1, 1 + Number.EPSILON, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     // The outer ring alone exceeds the sweep cutoff. Include a duplicate
     // closing point, horizontal edges, repeated and adjacent ordinates.
-    const outer = [{ x: -0, y: -0 }, ...ordinates.flatMap(y => [{ x: 12, y }, { x: 12, y }]), { x: -0, y: 12 }, { x: -0, y: -0 }];
+    const outer = [
+      { x: -0, y: -0 },
+      ...ordinates.flatMap(y => [
+        { x: 12, y },
+        { x: 12, y },
+      ]),
+      { x: -0, y: 12 },
+      { x: -0, y: -0 },
+    ];
     const holes = [
-      ring([[2, 3], [4, 5], [7, 5], [7, 3]]),
+      ring([
+        [2, 3],
+        [4, 5],
+        [7, 5],
+        [7, 3],
+      ]),
       // This edge starts earlier than the first hole but ties it at x=2.5, y=3.5.
-      ring([[4, 2], [1, 5], [0.25, 5], [0.25, 2]]),
-      ring([[8, 1], [10, 1], [10, 1 + Number.EPSILON], [8, 1 + Number.EPSILON]]),
-      ring([[10, 8], [10, 9], [10, 9], [10, 8]]),
+      ring([
+        [4, 2],
+        [1, 5],
+        [0.25, 5],
+        [0.25, 2],
+      ]),
+      ring([
+        [8, 1],
+        [10, 1],
+        [10, 1 + Number.EPSILON],
+        [8, 1 + Number.EPSILON],
+      ]),
+      ring([
+        [10, 8],
+        [10, 9],
+        [10, 9],
+        [10, 8],
+      ]),
     ];
     const shape = { outer, holes };
     const largest = Number.MAX_VALUE;
     const extreme = {
       outer,
-      holes: [...holes, ring([[-largest, 2], [largest, 5], [largest, 6], [-largest, 3]]), ring([[-largest, -largest], [largest, largest], [2, 8]])],
+      holes: [
+        ...holes,
+        ring([
+          [-largest, 2],
+          [largest, 5],
+          [largest, 6],
+          [-largest, 3],
+        ]),
+        ring([
+          [-largest, -largest],
+          [largest, largest],
+          [2, 8],
+        ]),
+      ],
     };
-    const nonfinite = { outer, holes: [...holes, ring([[1, Number.NaN], [Number.POSITIVE_INFINITY, 3], [3, 6], [1, 6]])] };
-    const thin = { outer: ring([[-0, -0], [1e-9, 0], [1.000000000000001e-9, 2], [-0, 2]]), holes: [] };
+    const nonfinite = {
+      outer,
+      holes: [
+        ...holes,
+        ring([
+          [1, Number.NaN],
+          [Number.POSITIVE_INFINITY, 3],
+          [3, 6],
+          [1, 6],
+        ]),
+      ],
+    };
+    const thin = {
+      outer: ring([
+        [-0, -0],
+        [1e-9, 0],
+        [1.000000000000001e-9, 2],
+        [-0, 2],
+      ]),
+      holes: [],
+    };
     const float = new DataView(new ArrayBuffer(8));
     const bits = (value: number): bigint => {
       float.setFloat64(0, value);
@@ -187,12 +247,7 @@ describe('applied building display geometry', () => {
     };
     const orderedBits = (triangles: [Point, Point, Point][]) => triangles.map(triangle => triangle.map(({ x, y }) => [bits(x), bits(y)]));
 
-    for (const surface of [
-      [shape, thin],
-      [{ outer: [...outer].reverse(), holes: holes.map(hole => [...hole].reverse()) }],
-      [extreme],
-      [nonfinite],
-    ]) {
+    for (const surface of [[shape, thin], [{ outer: [...outer].reverse(), holes: holes.map(hole => [...hole].reverse()) }], [extreme], [nonfinite]]) {
       const reference = referenceSurfaceTriangles(surface);
       expect(reference.length).toBeGreaterThan(0);
       expect(orderedBits(surfaceTriangles(surface))).toEqual(orderedBits(reference));

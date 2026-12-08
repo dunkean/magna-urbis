@@ -35,7 +35,10 @@ describe('ground family selection', () => {
       seen.add(family!.name);
       // Families of equal priority must not both claim a recipe: the order between them would decide.
       const claims = GROUND_FAMILIES.filter(f => f.matches(recipe) && (f.priority ?? 0) === (family!.priority ?? 0));
-      expect(claims.map(f => f.name), label).toEqual([family!.name]);
+      expect(
+        claims.map(f => f.name),
+        label,
+      ).toEqual([family!.name]);
     }
     expect([...seen].sort()).toEqual(['cavern', 'flat', 'illustration', 'painted-map', 'paper', 'physical', 'physical-looks']);
   });

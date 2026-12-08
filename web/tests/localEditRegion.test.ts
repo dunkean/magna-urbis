@@ -34,7 +34,13 @@ describe('local edit regions', () => {
 
   it('rasterises the occupation and merges the buildings again only inside the region, as a whole raster would', () => {
     const landuse: LandUseLayer = { areas: [{ kind: 'field', poly: rect(0, 0, 800, 800) } as LandUseLayer['areas'][number]], reserve: [rect(200, 200, 300, 300)], farmsteads: [] };
-    const way = (x: number) => ({ path: [{ x, y: 210 }, { x, y: 490 }], half: 3 });
+    const way = (x: number) => ({
+      path: [
+        { x, y: 210 },
+        { x, y: 490 },
+      ],
+      half: 3,
+    });
     const previous = forestOccupation(landuse, 512, 2, [way(300)])!,
       edit = [{ x0: 280, y0: 200, x1: 420, y1: 500 }],
       whole = forestOccupation(landuse, 512, 2, [way(400)])!,

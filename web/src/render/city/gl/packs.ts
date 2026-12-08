@@ -368,7 +368,9 @@ export class StrokePack {
   prepareGrain(): void {
     if (this.grain) return;
     const gl = this.gl;
-    const pixels = paintedStreetGrain(), side = Math.sqrt(pixels.length), levels = Math.log2(side) + 1;
+    const pixels = paintedStreetGrain(),
+      side = Math.sqrt(pixels.length),
+      levels = Math.log2(side) + 1;
     const charge = gpuContext(gl).ledger.charge({ owner: 'town:street-grain', priority: 'optional', format: 'R8', width: side, height: side, levels });
     if (!charge) return;
     const texture = gl.createTexture();

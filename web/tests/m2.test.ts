@@ -98,21 +98,30 @@ function drawnWater(w: World): Vec2[][][] {
   // Land use cuts the tapered channel segments and their round inner joins.
   for (const { path, width } of rivers) {
     for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i];
+      const a = path[i - 1],
+        b = path[i];
       const length = dist(a, b);
       if (length < 1e-6) continue;
-      const nx = (a.y - b.y) / length, ny = (b.x - a.x) / length;
-      const ha = Math.max(1, width[i - 1]) / 2, hb = Math.max(1, width[i]) / 2;
-      groups.push([[
-        { x: a.x + nx * ha, y: a.y + ny * ha }, { x: b.x + nx * hb, y: b.y + ny * hb },
-        { x: b.x - nx * hb, y: b.y - ny * hb }, { x: a.x - nx * ha, y: a.y - ny * ha },
-      ]]);
+      const nx = (a.y - b.y) / length,
+        ny = (b.x - a.x) / length;
+      const ha = Math.max(1, width[i - 1]) / 2,
+        hb = Math.max(1, width[i]) / 2;
+      groups.push([
+        [
+          { x: a.x + nx * ha, y: a.y + ny * ha },
+          { x: b.x + nx * hb, y: b.y + ny * hb },
+          { x: b.x - nx * hb, y: b.y - ny * hb },
+          { x: a.x - nx * ha, y: a.y - ny * ha },
+        ],
+      ]);
       if (i + 1 < path.length) {
         const radius = hb / Math.cos(Math.PI / 12);
-        groups.push([Array.from({ length: 12 }, (_, j) => {
-          const angle = j * Math.PI / 6;
-          return { x: b.x + radius * Math.cos(angle), y: b.y + radius * Math.sin(angle) };
-        })]);
+        groups.push([
+          Array.from({ length: 12 }, (_, j) => {
+            const angle = (j * Math.PI) / 6;
+            return { x: b.x + radius * Math.cos(angle), y: b.y + radius * Math.sin(angle) };
+          }),
+        ]);
       }
     }
   }
@@ -223,7 +232,10 @@ describe('rural land use', () => {
           return crossings % 2 === 1 && rings.every(ring => distToRing(ring, p) > 0.001);
         });
         expect(wet, `seed ${w.seed}: water at (${p.x}, ${p.y})`).toBe(false);
-        expect(roads.some(r => distToPolyline(p, r.path) < r.width / 2), `seed ${w.seed}: road at (${p.x}, ${p.y})`).toBe(false);
+        expect(
+          roads.some(r => distToPolyline(p, r.path) < r.width / 2),
+          `seed ${w.seed}: road at (${p.x}, ${p.y})`,
+        ).toBe(false);
       };
       for (const a of w.landuse!.areas) {
         const bb = bbox(a.poly);

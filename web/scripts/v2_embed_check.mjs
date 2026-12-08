@@ -7,38 +7,53 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { capturePage, captureProfile, launchV2Chrome } from './v2_browser_driver.mjs';
 
-const web = fileURLToPath(new URL('..', import.meta.url)), output = resolve(web, 'dist-v2'), artifacts = resolve(web, 'out/city-embed');
+const web = fileURLToPath(new URL('..', import.meta.url)),
+  output = resolve(web, 'dist-v2'),
+  artifacts = resolve(web, 'out/city-embed');
 const prefix = '/magna-urbis/v2/';
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const compressed = new Map(), served = [];
+const compressed = new Map(),
+  served = [];
 const assets = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
     if (!url.pathname.startsWith(prefix)) return response.writeHead(404).end();
     const path = resolve(output, decodeURIComponent(url.pathname.slice(prefix.length)));
     if (!path.startsWith(output + sep)) return response.writeHead(404).end();
-    const ext = extname(path), zip = request.headers['accept-encoding']?.includes('gzip') && ['.html', '.js', '.css', '.json', '.wasm'].includes(ext);
+    const ext = extname(path),
+      zip = request.headers['accept-encoding']?.includes('gzip') && ['.html', '.js', '.css', '.json', '.wasm'].includes(ext);
     const body = (zip ? compressed.get(path) : undefined) ?? (zip ? gzipSync(await readFile(path)) : await readFile(path));
     if (zip) compressed.set(path, body);
     const delay = Number(process.env.MAGNA_EMBED_TEST_LATENCY_MS ?? 0);
     if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
     response.writeHead(200, { 'Content-Type': mime[ext] ?? 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless', 'Cross-Origin-Resource-Policy': 'cross-origin', ...(zip ? { 'Content-Encoding': 'gzip' } : {}) });
-    served.push({ url: url.pathname, bytes: body.length }); response.end(body);
-  } catch { response.writeHead(404).end(); }
+    served.push({ url: url.pathname, bytes: body.length });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
 });
 await new Promise(resolve => assets.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${assets.address().port}${prefix}`;
 const parent = createServer((request, response) => {
   const src = new URL(request.url, 'http://localhost').searchParams.get('src');
   if (!src) return response.writeHead(204).end();
-  const studio = new URL(src); studio.searchParams.delete('preview');
+  const studio = new URL(src);
+  studio.searchParams.delete('preview');
   response.writeHead(200, { 'Content-Type': 'text/html' });
-  response.end('<!doctype html><style>body{margin:0}iframe{width:440px;height:320px;border:0}</style><iframe title="City preview" sandbox="allow-scripts allow-same-origin"></iframe><a id="studio" target="_blank">Open city</a><script>document.querySelector("iframe").src=' + JSON.stringify(src).replaceAll('<', '\\u003c') + ';document.querySelector("a").href=' + JSON.stringify(studio.href).replaceAll('<', '\\u003c') + ';</script>');
+  response.end(
+    '<!doctype html><style>body{margin:0}iframe{width:440px;height:320px;border:0}</style><iframe title="City preview" sandbox="allow-scripts allow-same-origin"></iframe><a id="studio" target="_blank">Open city</a><script>document.querySelector("iframe").src=' +
+      JSON.stringify(src).replaceAll('<', '\\u003c') +
+      ';document.querySelector("a").href=' +
+      JSON.stringify(studio.href).replaceAll('<', '\\u003c') +
+      ';</script>',
+  );
 });
 await new Promise(resolve => parent.listen(0, '127.0.0.1', resolve));
 const host = `http://127.0.0.1:${parent.address().port}/`;
 const burg = { format: 'fmg-burg-v1', i: 7, name: 'Built Plain', population: 300, mfcgSeed: '12340007', river: false, elevation: 100, culture: { base: 'English', type: 'Generic' } };
-const preview = new URL(base + 'embed.html'); preview.search = '?preview=1&lang=fr';
+const preview = new URL(base + 'embed.html');
+preview.search = '?preview=1&lang=fr';
 if (process.env.MAGNA_EMBED_TEST_PROFILE === 'local') preview.searchParams.set('profile', 'local');
 preview.hash = new URLSearchParams({ burg: JSON.stringify(burg) }).toString();
 const framed = url => host + '?' + new URLSearchParams({ src: url });
@@ -48,10 +63,16 @@ try {
   await mkdir(artifacts, { recursive: true });
   browser = await launchV2Chrome({ gpu: !process.argv.includes('--software') && process.env.MAGNA_TEST_GPU !== '0', backend: 'default', freshProfile: true, viewport: { width: 1000, height: 800 } });
   result.gpu = captureProfile(browser);
-  const page = await capturePage(browser), workers = new Set();
-  page.on('worker', worker => { workers.add(worker); worker.on('close', () => workers.delete(worker)); });
+  const page = await capturePage(browser),
+    workers = new Set();
+  page.on('worker', worker => {
+    workers.add(worker);
+    worker.on('close', () => workers.delete(worker));
+  });
   page.on('pageerror', error => result.errors.push(error.message));
-  page.on('response', response => { if (response.status() >= 400) result.missing.push(response.url()); });
+  page.on('response', response => {
+    if (response.status() >= 400) result.missing.push(response.url());
+  });
   const open = async url => {
     await page.goto(framed(url), { waitUntil: 'domcontentloaded' });
     const frame = await (await page.waitForSelector('iframe')).contentFrame();
@@ -61,8 +82,10 @@ try {
   const read = frame => frame.evaluate(() => ({ ...document.documentElement.dataset, buttons: document.querySelectorAll('button').length, links: document.querySelectorAll('a').length, label: document.getElementById('progress-label')?.textContent }));
   let frame = await open(preview.href);
   const first = await read(frame);
-  assert.equal(first.state, 'ready', JSON.stringify(first)); assert.equal(first.detailStyle, 'painted-map');
-  assert.equal(first.buttons, 0); assert.equal(first.links, 0);
+  assert.equal(first.state, 'ready', JSON.stringify(first));
+  assert.equal(first.detailStyle, 'painted-map');
+  assert.equal(first.buttons, 0);
+  assert.equal(first.links, 0);
   assert.equal(await frame.evaluate(() => crossOriginIsolated), false);
   assert.equal(first.wasmMode, process.env.MAGNA_EMBED_TEST_PROFILE === 'local' ? undefined : 'single');
   await page.locator('iframe').screenshot({ path: resolve(artifacts, 'textured.png') });
@@ -72,22 +95,29 @@ try {
   const repeat = await read(frame);
   assert.equal(repeat.state, 'ready', JSON.stringify(repeat));
   assert.ok(['render', 'world'].includes(repeat.previewCache), 'Reopening reuses the saved picture or city');
-  const before = JSON.parse((await read(frame)).view), box = await page.locator('iframe').boundingBox();
+  const before = JSON.parse((await read(frame)).view),
+    box = await page.locator('iframe').boundingBox();
   const pictureBefore = await page.locator('iframe').screenshot();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -350);
   await frame.waitForFunction(scale => JSON.parse(document.documentElement.dataset.view).scale > scale, before.scale);
   const zoomed = JSON.parse((await read(frame)).view);
-  await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 35, { steps: 4 }); await page.mouse.up();
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 35, { steps: 4 });
+  await page.mouse.up();
   await frame.waitForFunction(cx => JSON.parse(document.documentElement.dataset.view).cx !== cx, zoomed.cx);
   await frame.waitForFunction(() => document.documentElement.dataset.previewCache === 'world', null, { timeout: 60000 });
   assert.notDeepEqual(await page.locator('iframe').screenshot({ path: resolve(artifacts, 'gestures.png') }), pictureBefore);
   result.cases.push({ case: 'wheel zoom and pointer pan without controls', before, after: JSON.parse((await read(frame)).view) });
-  await page.locator('iframe').evaluate(element => { element.style.width = '880px'; element.style.height = '640px'; });
+  await page.locator('iframe').evaluate(element => {
+    element.style.width = '880px';
+    element.style.height = '640px';
+  });
   await frame.waitForFunction(() => innerWidth === 880 && innerHeight === 640);
   assert.equal((await read(frame)).state, 'ready');
   result.cases.push({ case: 'cache and resize', ...repeat });
-  const popupPromise = browser.waitForEvent('page'); await page.locator('#studio').click();
+  const popupPromise = browser.waitForEvent('page');
+  await page.locator('#studio').click();
   const studio = await popupPromise;
   await studio.waitForURL(url => url.pathname.endsWith('/v2.html'), { timeout: 30000 });
   const opened = new URL(studio.url());
@@ -97,18 +127,26 @@ try {
   const versions = await studio.locator('.changelog-versions section h3').allTextContents();
   assert.deepEqual(versions, ['Alpha 0.3.17', 'Alpha 0.3.16', 'Alpha 0.3.10', 'Alpha 0.3.8']);
   assert.match(await studio.locator('.changelog-versions').innerText(), /FMG previews show only the textured map/);
-  result.changelog = versions; await studio.close();
-  const bad = new URL(preview); bad.hash = 'burg=%7Bbad';
-  frame = await open(bad.href); assert.equal((await read(frame)).state, 'error');
+  result.changelog = versions;
+  await studio.close();
+  const bad = new URL(preview);
+  bad.hash = 'burg=%7Bbad';
+  frame = await open(bad.href);
+  assert.equal((await read(frame)).state, 'error');
   await page.goto('about:blank');
   const deadline = Date.now() + 10000;
   while (workers.size && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(workers.size, 0, 'Disposed frames stop their workers');
-  assert.deepEqual(result.errors, []); assert.deepEqual(result.missing, []);
-  result.ok = true; console.log(JSON.stringify(result, null, 2));
-} catch (error) { result.failure = error.stack; throw error; }
-finally {
-  await mkdir(artifacts, { recursive: true }); await writeFile(resolve(artifacts, 'report.json'), JSON.stringify(result, null, 2));
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.missing, []);
+  result.ok = true;
+  console.log(JSON.stringify(result, null, 2));
+} catch (error) {
+  result.failure = error.stack;
+  throw error;
+} finally {
+  await mkdir(artifacts, { recursive: true });
+  await writeFile(resolve(artifacts, 'report.json'), JSON.stringify(result, null, 2));
   await browser?.close();
   await Promise.all([new Promise(resolve => parent.close(resolve)), new Promise(resolve => assets.close(resolve))]);
 }

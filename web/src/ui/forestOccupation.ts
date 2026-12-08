@@ -483,7 +483,13 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
     });
   const rootless = [...clearings, ...farms.map(outer => ({ outer }))];
   const cleared = rootless.length ? forestClearingRaster(rootless, x, y, cell, n) : undefined;
-  const lanes = corridorDistance((landuse.ways ?? []).map(path => ({ path, half: 6 })), x, y, cell, n);
+  const lanes = corridorDistance(
+    (landuse.ways ?? []).map(path => ({ path, half: 6 })),
+    x,
+    y,
+    cell,
+    n,
+  );
   const dOpen = signedDistance(open, n),
     dForest = signedDistance(forest, n);
   const groundPolygons = [...landuse.reserve.map(outer => ({ outer })), ...clearings];

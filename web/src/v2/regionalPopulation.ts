@@ -138,12 +138,9 @@ export function rankSizes(law: RankSizeLaw, draw: (rank: number) => number): num
   if (places <= 0 || target <= 0) return [];
   const top = Math.max(FARM_HOUSEHOLD, Math.min(cap, 0.75 * target)),
     ratio = places > 1 ? Math.min(RANK_RATIO_MAX, Math.pow(top / FARM_HOUSEHOLD, 1 / (places - 1))) : 1;
-  const slots: Slot[] = Array.from({ length: places }, (_, index) => ({
-    index,
-    population: Math.max(FARM_HOUSEHOLD, (top / Math.pow(ratio, index * law.steepness)) * (1 + law.jitter * (2 * draw(index) - 1))),
-    min: FARM_HOUSEHOLD,
-    max: cap,
-  })).sort((a, b) => b.population - a.population);
+  const slots: Slot[] = Array.from({ length: places }, (_, index) => ({ index, population: Math.max(FARM_HOUSEHOLD, (top / Math.pow(ratio, index * law.steepness)) * (1 + law.jitter * (2 * draw(index) - 1))), min: FARM_HOUSEHOLD, max: cap })).sort(
+    (a, b) => b.population - a.population,
+  );
   // A household is never split: places are dropped instead.
   while (slots.length > 1 && slots.length * FARM_HOUSEHOLD > target) slots.pop();
   fitSizes(slots, Math.round(target), law.growth);

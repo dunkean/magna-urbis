@@ -223,9 +223,10 @@ describe('continuous vector water', () => {
     expect(mouthMix[5]).toBeGreaterThan(mouthMix[4]);
     expect(mouthMix[8]).toBe(-1);
     const [x, y, endX, endY, width] = mouthMix;
-    const h = water.hydro, cell = h.width / h.n;
+    const h = water.hydro,
+      cell = h.width / h.n;
     const [height, dx, dy] = splineSample({ data: h.height, n: h.n }, h.width, x, y);
-    expect(Math.abs(height + shoreOffset(x, y, height, Math.hypot(dx, dy), cell))).toBeLessThan(.001);
+    expect(Math.abs(height + shoreOffset(x, y, height, Math.hypot(dx, dy), cell))).toBeLessThan(0.001);
     expect(Math.hypot(endX - x, endY - y)).toBeGreaterThan(4 * width);
     const svg = vectorWaterSvg(water, { ...wet, material: false });
     expect(svg).toContain('class="water"');
@@ -247,13 +248,14 @@ describe('continuous vector water', () => {
     const source = await basin();
     const line: RiverLine = { points: [1200, 3250, 2500, 3250, 4000, 3250], area: Array(3).fill(8e6), level: [5, 4, 3], kind: [0, 0, 0], joins: 0 };
     const geometry = (r0: number) => riverGeometry({ ...source, runoff: { ...source.runoff!, r0 } }, line, 0, display.riverArea);
-    const dry = geometry(2), humid = geometry(300);
+    const dry = geometry(2),
+      humid = geometry(300);
     expect(new Set(humid.widths).size).toBe(1);
     expect(dry.widths.length).toBeGreaterThan(line.area.length);
     const bankfull = humid.widths[0];
-    expect(Math.min(...dry.widths)).toBeGreaterThan(.73 * bankfull);
-    expect(Math.max(...dry.widths)).toBeLessThan(1.30 * bankfull);
-    expect(Math.max(...dry.widths) - Math.min(...dry.widths)).toBeGreaterThan(.16 * bankfull);
+    expect(Math.min(...dry.widths)).toBeGreaterThan(0.73 * bankfull);
+    expect(Math.max(...dry.widths)).toBeLessThan(1.3 * bankfull);
+    expect(Math.max(...dry.widths) - Math.min(...dry.widths)).toBeGreaterThan(0.16 * bankfull);
     expect(new Set(dry.bankfullWidths)).toEqual(new Set(humid.widths));
   });
 
@@ -264,17 +266,17 @@ describe('continuous vector water', () => {
     const retention = (zone: 'desert' | 'savanna', season: number) => {
       const segments = riverSegments(water, { ...display, material: true, thread: true, season: { zone, season } });
       const values: number[] = [];
-      for (let i = 0; i < segments.length; i += 9) if (segments[i + 6] === 0) values.push(segments[i + 8] * (segments[i + 4] + segments[i + 5]) / (2 * .45));
+      for (let i = 0; i < segments.length; i += 9) if (segments[i + 6] === 0) values.push((segments[i + 8] * (segments[i + 4] + segments[i + 5])) / (2 * 0.45));
       return values;
     };
-    const svg = vectorWaterSvg(water, { ...display, season: { zone: 'desert', season: .5 } });
+    const svg = vectorWaterSvg(water, { ...display, season: { zone: 'desert', season: 0.5 } });
     // The closed gravel ribbon precedes two separately stroked banks, without a crossbar at either end.
     expect(svg).toMatch(/<path d="M[^"]+Z" fill="#[0-9a-f]{6}" stroke="none"\/><path d="M[^"Z]+M[^"Z]+" fill="none" stroke="#5e6e74"/i);
-    const rains = retention('savanna', .5);
-    expect(Math.min(...rains)).toBeLessThan(.97);
+    const rains = retention('savanna', 0.5);
+    expect(Math.min(...rains)).toBeLessThan(0.97);
     expect(Math.max(...rains)).toBeGreaterThan(1.14);
     expect(Math.max(...rains)).toBeGreaterThan(Math.max(...retention('savanna', 0)));
-    expect(Math.max(...retention('desert', .5))).toBe(0);
+    expect(Math.max(...retention('desert', 0.5))).toBe(0);
   });
 
   it('keeps the full channel on a low-runoff steppe and refills Mediterranean beds in winter', async () => {
@@ -285,7 +287,11 @@ describe('continuous vector water', () => {
       const segments = riverSegments(water, { ...display, material: true, thread: true, season: { zone, season, landIce: true } });
       return segments.filter((_, index) => index % 9 === 6);
     };
-    for (const [zone, season] of [['steppe', 0], ['steppe', 0.5], ['mediterranean', 0]] as const) {
+    for (const [zone, season] of [
+      ['steppe', 0],
+      ['steppe', 0.5],
+      ['mediterranean', 0],
+    ] as const) {
       expect(Math.min(...running(zone, season))).toBe(1);
     }
     expect(Math.min(...running('mediterranean', 0.5))).toBe(0);

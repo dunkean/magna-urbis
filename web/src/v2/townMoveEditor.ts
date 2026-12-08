@@ -27,7 +27,10 @@ registerMessages({
     en: 'Select a place on the map or in Places, then drag it or click its new position. Esc exits.',
     fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Échap pour terminer.',
   },
-  'Select a place on the map or in Places, then drag it or tap its new position.': { en: 'Select a place on the map or in Places, then drag it or tap its new position.', fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou touchez sa nouvelle position.' },
+  'Select a place on the map or in Places, then drag it or tap its new position.': {
+    en: 'Select a place on the map or in Places, then drag it or tap its new position.',
+    fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou touchez sa nouvelle position.',
+  },
 });
 export function mountTownMoveEditor(api: {
   map: HTMLElement;

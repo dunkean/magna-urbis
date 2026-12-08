@@ -496,7 +496,7 @@ function facingGroups(classes: readonly MoatPart[], closed: boolean): FacingGrou
     if (last?.part === classes[k]) last.count++;
     else groups.push({ part: classes[k], from: k, count: 1 });
   }
-  for (let i = 0; i < groups.length && groups.length > 1; ) {
+  for (let i = 0; i < groups.length && groups.length > 1;) {
     if (groups[i].count >= MIN_FACING_QUADS) {
       i++;
       continue;
@@ -525,13 +525,34 @@ function runBanks(run: MoatRun, m: RunMetrics, form: MoatForm, add: AddPart): vo
   for (const side of [0, 1] as const)
     for (const g of facingGroups(facingClasses(run, side), !!run.closed)) {
       const s = Array.from({ length: g.count + 1 }, (_, i) => (g.from + i) % n);
-      add(g.part, side ? band(run, s, k => 1 - m.scarp[k], () => 1) : band(run, s, () => 0, k => m.scarp[k]));
+      add(
+        g.part,
+        side
+          ? band(
+              run,
+              s,
+              k => 1 - m.scarp[k],
+              () => 1,
+            )
+          : band(
+              run,
+              s,
+              () => 0,
+              k => m.scarp[k],
+            ),
+      );
       if (!side || !form.bankM || g.part === 'bank') continue;
       // The outer bank: its inner slope faces the ditch like the counterscarp, its outer slope the country.
       const bank = form.bankM[0],
         crest = (k: number): number => 1 + bank / 2 / m.width[k];
-      add(g.part === 'shade' ? 'ridgeShade' : 'ridgeLit', band(run, s, () => 1, crest));
-      add(g.part === 'shade' ? 'ridgeLit' : 'ridgeShade', band(run, s, crest, k => 1 + bank / m.width[k]));
+      add(
+        g.part === 'shade' ? 'ridgeShade' : 'ridgeLit',
+        band(run, s, () => 1, crest),
+      );
+      add(
+        g.part === 'shade' ? 'ridgeLit' : 'ridgeShade',
+        band(run, s, crest, k => 1 + bank / m.width[k]),
+      );
     }
 }
 /** A low-water channel along the middle of a reach, winding gently by arc length. */
@@ -547,14 +568,35 @@ function reachChannel(run: MoatRun, m: RunMetrics, s: readonly number[], arc: re
       amp = Math.max(0, Math.min(0.12, 0.5 - m.scarp[k] - m.verge[k] - hw));
     return 0.5 + amp * Math.sin((2 * Math.PI * arc[k]) / wave + phase) + sign * hw;
   };
-  return band(run, s, k => edge(k, -1), k => edge(k, 1));
+  return band(
+    run,
+    s,
+    k => edge(k, -1),
+    k => edge(k, 1),
+  );
 }
 /** The near-view detail of a reach: a ragged fringe at the foot of both scarps, sparse reed clumps on the verge, lilies in open
  * water (`wet`: a fed or pool reach), kitchen plots across a dry bed, and two or three pools along the middle. */
 function reachDetail(run: MoatRun, m: RunMetrics, s: readonly number[], wet: boolean, add: AddPart): void {
   const rag = (k: number, side: number): number => m.verge[k] * (0.35 + 1.1 * hash(run.inner[k].x, run.inner[k].y, side));
-  add('fringe', band(run, s, k => m.scarp[k], k => Math.min(0.5, m.scarp[k] + rag(k, 0))));
-  add('fringe', band(run, s, k => Math.max(0.5, 1 - m.scarp[k] - rag(k, 1)), k => 1 - m.scarp[k]));
+  add(
+    'fringe',
+    band(
+      run,
+      s,
+      k => m.scarp[k],
+      k => Math.min(0.5, m.scarp[k] + rag(k, 0)),
+    ),
+  );
+  add(
+    'fringe',
+    band(
+      run,
+      s,
+      k => Math.max(0.5, 1 - m.scarp[k] - rag(k, 1)),
+      k => 1 - m.scarp[k],
+    ),
+  );
   const quad = (i: number): { k: number; w: number; length: number; along: Point; at: (t: number, u: number) => Point } => {
     const k = s[i],
       k1 = s[i + 1],
@@ -653,9 +695,26 @@ export function moatPlan(spec: MoatSpec | undefined, form: MoatForm, level: Moat
       if (s.length < 2) return;
       const { kind, bucket } = reachSupply(reach, ri),
         add: AddPart = (part, shape) => push(part, kind, bucket, shape);
-      if (level === 'far') add('wash', band(run, s, () => 0, () => 1));
+      if (level === 'far')
+        add(
+          'wash',
+          band(
+            run,
+            s,
+            () => 0,
+            () => 1,
+          ),
+        );
       else if (level === 'mid') {
-        add('bed', band(run, s, () => 0, () => 1));
+        add(
+          'bed',
+          band(
+            run,
+            s,
+            () => 0,
+            () => 1,
+          ),
+        );
         add('channel', reachChannel(run, m, s, arc, phase + ri));
       } else reachDetail(run, m, s, kind !== 'dry', add);
     });

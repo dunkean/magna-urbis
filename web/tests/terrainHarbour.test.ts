@@ -7,8 +7,10 @@ import { effectiveTerrainSettings, validateTerrainSettings } from '../src/v2/ter
 
 describe('ground reserved for a declared coastal port', () => {
   it('turns a cliff into an accessible waterfront without changing water or distant hills', () => {
-    const n = 200, width = 1000, cell = width / n;
-    const base = Float32Array.from({ length: n * n }, (_, i) => i % n >= 100 ? -20 : 100);
+    const n = 200,
+      width = 1000,
+      cell = width / n;
+    const base = Float32Array.from({ length: n * n }, (_, i) => (i % n >= 100 ? -20 : 100));
     const port = { x: 400, y: 500, radius: 250 };
     const result = applyHarbourApron(base, n, width, port);
     expect(result).toEqual(applyHarbourApron(base, n, width, port));
@@ -26,9 +28,31 @@ describe('ground reserved for a declared coastal port', () => {
   });
 
   it('keeps the port preparation identical in the script and iframe recipes, including hills', () => {
-    const hints = cityEmbedHints(JSON.stringify({ format: 'fmg-burg-v1', name: 'Wuchang', population: 5991, mfcgSeed: '9453575560319', port: true, river: false,
-      elevation: 961, coast: { water: 'ocean', sea: 1.5503, shore: { distance: 0.0253, points: [[-0.7, 0.3], [0, 0], [0.7, 0.3]] } } }));
-    const imported = fmgBurgSettings(hints), preview = cityEmbedSettings(hints, false, 'compact');
+    const hints = cityEmbedHints(
+      JSON.stringify({
+        format: 'fmg-burg-v1',
+        name: 'Wuchang',
+        population: 5991,
+        mfcgSeed: '9453575560319',
+        port: true,
+        river: false,
+        elevation: 961,
+        coast: {
+          water: 'ocean',
+          sea: 1.5503,
+          shore: {
+            distance: 0.0253,
+            points: [
+              [-0.7, 0.3],
+              [0, 0],
+              [0.7, 0.3],
+            ],
+          },
+        },
+      }),
+    );
+    const imported = fmgBurgSettings(hints),
+      preview = cityEmbedSettings(hints, false, 'compact');
     expect(imported.terrain?.harbourApron).toEqual(preview.terrain?.harbourApron);
     expect(imported.terrain?.harbourApron?.radius).toBeGreaterThan(600);
     expect(effectiveTerrainSettings(imported, imported.extent as number).harbourApron).toEqual(imported.terrain?.harbourApron);

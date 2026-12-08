@@ -492,7 +492,17 @@ describe('live town layer across styles', () => {
     layer.dispose();
   });
   it('lets a tilted zoom-out mature the town tiles of each density in turn, ahead of the top view, and bakes the rest of the map at once', async () => {
-    const block = { layout: 0, shape: { outer: [{ x: 40, y: 40 }, { x: 60, y: 40 }, { x: 60, y: 60 }, { x: 40, y: 60 }] } };
+    const block = {
+      layout: 0,
+      shape: {
+        outer: [
+          { x: 40, y: 40 },
+          { x: 60, y: 40 },
+          { x: 60, y: 60 },
+          { x: 40, y: 60 },
+        ],
+      },
+    };
     const plan = { layouts: [], blocks: [block], parcels: [], streets: [], walls: [], extent: { minX: 40, minY: 40, maxX: 60, maxY: 60 } } as unknown as CityScene;
     const towns: LiveCityTowns = {
       *sceneSteps() {

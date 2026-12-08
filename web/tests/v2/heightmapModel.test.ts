@@ -56,7 +56,8 @@ describe('imported heightmap footprint and elevations', () => {
   });
 
   it('retains the original 4096 samples and an unaltered physical source when river preparation is off', async () => {
-    const n = 4096, stride = n + 1;
+    const n = 4096,
+      stride = n + 1;
     const raw = new Uint8Array(n * stride);
     const index = 3100 * n + 1831;
     raw[3100 * stride + 1832] = 255;
@@ -117,7 +118,15 @@ describe('imported heightmap footprint and elevations', () => {
 
   it('reassembles Adam7 PNG samples in the correct positions', async () => {
     const raw: number[] = [];
-    for (const [x0, y0, dx, dy] of [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]) {
+    for (const [x0, y0, dx, dy] of [
+      [0, 0, 8, 8],
+      [4, 0, 8, 8],
+      [0, 4, 4, 8],
+      [2, 0, 4, 4],
+      [0, 2, 2, 4],
+      [1, 0, 2, 2],
+      [0, 1, 1, 2],
+    ]) {
       for (let y = y0; y < 8; y += dy) {
         raw.push(0);
         for (let x = x0; x < 8; x += dx) raw.push(1, y * 8 + x);
@@ -130,7 +139,13 @@ describe('imported heightmap footprint and elevations', () => {
   it('drops the previous Azgaar river trace when a heightmap replaces the relief', () => {
     const settings = defaultSettings();
     settings.options.river = 'river';
-    settings.terrain!.importedRiver = { points: [[0, 0.5], [1, 0.5]], width: 30 };
+    settings.terrain!.importedRiver = {
+      points: [
+        [0, 0.5],
+        [1, 0.5],
+      ],
+      width: 30,
+    };
     settings.terrain!.hydrology = { enabled: true, main: 'none', density: 0, coastalStreams: 0, lakes: 'none', widthScale: 2 };
     settings.naming = { labels: { 'river:1': { text: 'Previous river', mode: 'label' } } };
     acceptHeightmap(settings, { terrain: raster() }, 'new.png');

@@ -15,7 +15,9 @@ function mapFixture(t, view, buildings, core = { x: 1700, y: 1100 }) {
       view: async () => view,
       world: () => ({ mapSize: 6000, settlements: [place] }),
       getView: () => actual,
-      setView: next => { actual = next; },
+      setView: next => {
+        actual = next;
+      },
     },
   };
   return () => actual;
@@ -25,17 +27,21 @@ function houses(startX, startY, size) {
   return Array.from({ length: size }, (_, i) => {
     const x = startX + (i % 8) * 8;
     const y = startY + Math.floor(i / 8) * 10;
-    return { poly: [{ x, y }, { x: x + 4, y }, { x: x + 4, y: y + 4 }, { x, y: y + 4 }] };
+    return {
+      poly: [
+        { x, y },
+        { x: x + 4, y },
+        { x: x + 4, y: y + 4 },
+        { x, y: y + 4 },
+      ],
+    };
   });
 }
 
 const close = { kind: '2d-core', root: '.map-area' };
 
 test('a close view follows the built town when the layout centre is mostly empty', async t => {
-  const current = mapFixture(t, { cx: 3500, cy: 720, scale: 1.4 }, [
-    ...houses(3400, 750, 9),
-    ...houses(1650, 1100, 100),
-  ]);
+  const current = mapFixture(t, { cx: 3500, cy: 720, scale: 1.4 }, [...houses(3400, 750, 9), ...houses(1650, 1100, 100)]);
   assert.deepEqual(await frameTown(close), { before: 18, after: 200 });
   assert.ok(Math.abs(current().cx - 1700) < 80);
   assert.equal(current().scale, 1.4);

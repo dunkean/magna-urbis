@@ -41,6 +41,11 @@ export const runtimeMessageAllowlist = new Map([
   ['architecture_error', 'Machine-readable error code in an envelope.'],
   ['reason', 'Parcel-pack string-table key.'],
   ['parcels.reason', 'Parcel-pack binary-section key.'],
+  ['({:.0},{:.0}) p{} w{:.1} sq{:.2}', 'Numeric gate-budget console trace; not a presentation message.'],
+  ['after the budget', 'Gate-budget console trace phase; not a presentation message.'],
+  ['after the passages are fitted', 'Gate-budget console trace phase; not a presentation message.'],
+  ['after the other crossings close', 'Gate-budget console trace phase; not a presentation message.'],
+  ['{} {:.0} m, ends ({:.0},{:.0}) ({:.0},{:.0})', 'Numeric fortification reconciliation console trace; not a presentation message.'],
 ]);
 
 function files(directory, extension) {

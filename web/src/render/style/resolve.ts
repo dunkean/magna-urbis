@@ -503,7 +503,10 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     });
   }
 
-  const landusePass: StylePass = { id: 'landuse', inputs: { visible: cartography.landuse, rural: cartography.rural, semantic: c.landuse, forestTone: c.vegetation.forestTone, woods, forestOnly: !!preset.forestWashOnly, simple: !!(spec.mapDrawing?.flatLanduse || detail?.flatLanduse) } };
+  const landusePass: StylePass = {
+    id: 'landuse',
+    inputs: { visible: cartography.landuse, rural: cartography.rural, semantic: c.landuse, forestTone: c.vegetation.forestTone, woods, forestOnly: !!preset.forestWashOnly, simple: !!(spec.mapDrawing?.flatLanduse || detail?.flatLanduse) },
+  };
   const waterPass: StylePass = {
     id: 'water',
     inputs: {

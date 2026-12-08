@@ -78,9 +78,7 @@ export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime
       !status.capabilities.includes(NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY) ||
       (parent && !status.capabilities.includes(NATIVE_PARENT_CAPABILITY))
     )
-      throw new Error(
-        `Moteur ancien : capabilities ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''} requises ; aucun appel d’assemblage effectué.`,
-      );
+      throw new Error(`Moteur ancien : capabilities ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''} requises ; aucun appel d’assemblage effectué.`);
     const pair = await nativeFetch(runtime, '/houses/native-assembly-capability', { cache: 'no-store' }, 4000);
     if (!pair.ok || parseArchitectureResult<string>(await pair.text()) !== NATIVE_ASSEMBLY_CAPABILITY) throw new Error(`Contrat natif incohérent : ${NATIVE_ASSEMBLY_CAPABILITY} attendu ; aucune lecture/assemblage effectué.`);
     return;
@@ -100,9 +98,7 @@ export async function requireNativeAssemblyCapability(runtime?: ExecutionRuntime
     typeof api.realize_assembly_json !== 'function' ||
     parseArchitectureResult<string>(api.native_assembly_capability_json()) !== NATIVE_ASSEMBLY_CAPABILITY
   )
-    throw new Error(
-      `Module maisons ancien : ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''} requis ; aucun appel d’assemblage effectué.`,
-    );
+    throw new Error(`Module maisons ancien : ${NATIVE_ASSEMBLY_RUNTIME_CAPABILITY} et ${NATIVE_ASSEMBLY_TRANSPORT_CAPABILITY}${parent ? ` et ${NATIVE_PARENT_CAPABILITY}` : ''} requis ; aucun appel d’assemblage effectué.`);
 }
 export interface ArchitectureCallOptions {
   signal?: AbortSignal;

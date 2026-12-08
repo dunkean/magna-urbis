@@ -240,7 +240,11 @@ export async function captureGrid(plan, out, values) {
     let failed = 0;
     for (const [i, row] of rows.entries()) {
       const marker = join(out, 'state', `${row.key}.json`);
-      const fingerprint = createHash('sha256').update(captureCode).update(framingCode).update(JSON.stringify({ row, views: plan.rules.views, backend, renderer })).digest('hex');
+      const fingerprint = createHash('sha256')
+        .update(captureCode)
+        .update(framingCode)
+        .update(JSON.stringify({ row, views: plan.rules.views, backend, renderer }))
+        .digest('hex');
       try {
         const previous = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined;
         const done = !values.redo && previous?.fingerprint === fingerprint && !previous.error && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));

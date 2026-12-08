@@ -192,8 +192,8 @@ describe('culture house exteriors', () => {
         textured.add(color);
       }
     }
-    expect([...colors].filter(c=>textured.has(c))).toHaveLength(0);
-    expect([...textured].some(c=>['c6b99e','bdaa87'].includes(c))).toBe(true);
+    expect([...colors].filter(c => textured.has(c))).toHaveLength(0);
+    expect([...textured].some(c => ['c6b99e', 'bdaa87'].includes(c))).toBe(true);
   });
 
   it('keeps a barrel entirely inside its plan and closes both ends', () => {

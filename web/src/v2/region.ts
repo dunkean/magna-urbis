@@ -191,10 +191,8 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     const moved = town.center.x !== anchor.x || town.center.y !== anchor.y;
     const connector = { ...roads, exits: { highway: 0, main: 0, local: 0, track: 0 }, density: 0, activityAccess: false, networkNodes: false };
     if (Object.keys(edits?.routes ?? {}).some(source => source.startsWith('draw:fmg-'))) {
-      const roadRaster = raster ?? await regionalRaster(world, resolution, settings);
-      const fitted = await routeFmgRoadGuides(world, town, anchor, settings.roadOverrides, resolution, (points, cls) =>
-        runRoadWaypoints(engine.engine, roadRaster, connector, roadSeed, town.culture, points, runtime, cls, false),
-      );
+      const roadRaster = raster ?? (await regionalRaster(world, resolution, settings));
+      const fitted = await routeFmgRoadGuides(world, town, anchor, settings.roadOverrides, resolution, (points, cls) => runRoadWaypoints(engine.engine, roadRaster, connector, roadSeed, town.culture, points, runtime, cls, false));
       edits = fitted.edits;
       world.stats['fmg.routedRoads'] = fitted.routed;
       fmgRoadWarnings.push(...fitted.warnings);

@@ -33,13 +33,7 @@ export const waterLook: GroundModule = {
 };
 
 /** RiverWidth as a uniform for the river capsule queries (waterLookWidth.glsl). */
-export const waterLookWidth: GroundModule = {
-  name: 'waterLookWidth',
-  glsl: widthGlsl,
-  requires: [],
-  inputs: [],
-  uniforms: ctx => ({ uWaterLookWidth: ctx.recipe.water.visible && ctx.recipe.water.riverWidth && ctx.recipe.water.riverWidth !== 'physical' ? 1 : 0 }),
-};
+export const waterLookWidth: GroundModule = { name: 'waterLookWidth', glsl: widthGlsl, requires: [], inputs: [], uniforms: ctx => ({ uWaterLookWidth: ctx.recipe.water.visible && ctx.recipe.water.riverWidth && ctx.recipe.water.riverWidth !== 'physical' ? 1 : 0 }) };
 
 /**
  * Physical widths only (Satellite): the identity radius. Even unexecuted, the screen-width code in the capsule loops

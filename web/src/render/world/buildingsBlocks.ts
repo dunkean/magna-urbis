@@ -117,7 +117,27 @@ export class BlockGrouping {
         key = `${origin}/${kind}`;
       let block = this.byKey.get(key);
       if (!block) {
-        this.byKey.set(key, (block = { key, origin, buildings: [], yard, boardwalk: kind === 'boardwalk', width: 0, ground: 0, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, low: Infinity, high: -Infinity, levels: kind === 'boardwalk' ? 1 : 3, cells: new Int32Array(BLOCK_CELLS * BLOCK_CELLS + 1), cellOf: [] }));
+        this.byKey.set(
+          key,
+          (block = {
+            key,
+            origin,
+            buildings: [],
+            yard,
+            boardwalk: kind === 'boardwalk',
+            width: 0,
+            ground: 0,
+            minX: Infinity,
+            minY: Infinity,
+            maxX: -Infinity,
+            maxY: -Infinity,
+            low: Infinity,
+            high: -Infinity,
+            levels: kind === 'boardwalk' ? 1 : 3,
+            cells: new Int32Array(BLOCK_CELLS * BLOCK_CELLS + 1),
+            cellOf: [],
+          }),
+        );
         this.blocks.push(block);
       }
       block.buildings.push(building);
