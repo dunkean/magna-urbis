@@ -24,7 +24,9 @@ export function fmgCityNetwork(
   const sample = (path: readonly number[][], reach = radius, attached = false) => {
     if (path.length < 2) return;
     let nearest = Infinity,
-      along = 0, nearX = x, nearY = y;
+      along = 0,
+      nearX = x,
+      nearY = y;
     const distances = [0];
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
@@ -46,7 +48,8 @@ export function fmgCityNetwork(
     }
     const far = nearest > radius * 0.65;
     if (far && !attached) return;
-    const originX = far ? nearX : x, originY = far ? nearY : y;
+    const originX = far ? nearX : x,
+      originY = far ? nearY : y;
     const start = Math.max(0, along - reach),
       end = Math.min(distances.at(-1)!, along + reach);
     if (end - start < radius * 0.12) return;
@@ -109,7 +112,12 @@ export function fmgCityNetwork(
       dy = b[1] - a[1];
     let t0 = 0,
       t1 = 1;
-    for (const [p, q] of [[-dx, a[0] + r], [dx, r - a[0]], [-dy, a[1] + r], [dy, r - a[1]]]) {
+    for (const [p, q] of [
+      [-dx, a[0] + r],
+      [dx, r - a[0]],
+      [-dy, a[1] + r],
+      [dy, r - a[1]],
+    ]) {
       if (!p) {
         if (q < 0) return;
         continue;
@@ -154,43 +162,47 @@ export function fmgCityNetwork(
   const curvedPieces = (points: Point[], reach: number) => {
     if (!curve || !pieces(points, reach + 0.12).length) return pieces(points, reach);
     const local = points.map(([px, py]) => ({ x: px, y: py }));
-    return pieces(curve(local, 0.11, 6 * local.length).map(p => [p.x, p.y]), reach);
+    return pieces(
+      curve(local, 0.11, 6 * local.length).map(p => [p.x, p.y]),
+      reach,
+    );
   };
-  const measured = (points: Point[]) => points
-    .map(([px, py]) => [metres(px), metres(py)] as Point)
-    .filter(([px, py], i, all) => !i || px !== all[i - 1][0] || py !== all[i - 1][1]);
+  const measured = (points: Point[]) => points.map(([px, py]) => [metres(px), metres(py)] as Point).filter(([px, py], i, all) => !i || px !== all[i - 1][0] || py !== all[i - 1][1]);
   const gap = (points: Point[]) => {
     let best = Infinity;
     for (let i = 1; i < points.length; i++) {
       const [x, y] = points[i - 1];
-      const dx = points[i][0] - x, dy = points[i][1] - y, length = dx * dx + dy * dy;
+      const dx = points[i][0] - x,
+        dy = points[i][1] - y,
+        length = dx * dx + dy * dy;
       const t = length ? Math.max(0, Math.min(1, -(x * dx + y * dy) / length)) : 0;
       best = Math.min(best, (x + t * dx) ** 2 + (y + t * dy) ** 2);
     }
     return best;
   };
   // Land routes intersecting the sample, whether or not they touch the burg's cell.
-  const landRoutes = real ? (() => {
-    const serving = new Map(land.slice(0, 12).map(({ route, points }) => [route.i, points]));
-    const candidates = (graph.routes ?? []).flatMap(route => {
-      if (!route || route.removed || (route.group !== 'roads' && route.group !== 'trails')) return [];
-      const local = serving.get(route.i);
-      const pieces = curvedPieces(localCourse(route.points, kmPerUnit), reachKm);
-      return [...(pieces.length || !local ? pieces : [{ points: [] as Point[] }])].map(({ points }) => ({
-        id: route.i, trail: route.group === 'trails', points,
-        ...(local ? { local } : {}), gap: gap(points),
-      }));
-    }).sort((a, b) => Number(!!b.local) - Number(!!a.local) || a.gap - b.gap || Number(a.trail) - Number(b.trail) || a.id - b.id);
-    let remaining = 512;
-    return candidates.slice(0, 40).flatMap(({ id, trail, points, local }) => {
-      const line = measured(points);
-      const count = line.length >= 2 && remaining >= 2 ? Math.min(line.length, remaining, Math.max(2, 128 - (local?.length ?? 0))) : 0;
-      if (!count && !local) return [];
-      const kept = count === line.length ? line : Array.from({ length: count }, (_, i) => line[Math.round(i * (line.length - 1) / (count - 1))]);
-      remaining -= kept.length;
-      return [{ id, ...(trail && { trail }), points: kept, ...(local && { local }) }];
-    });
-  })() : undefined;
+  const landRoutes = real
+    ? (() => {
+        const serving = new Map(land.slice(0, 12).map(({ route, points }) => [route.i, points]));
+        const candidates = (graph.routes ?? [])
+          .flatMap(route => {
+            if (!route || route.removed || (route.group !== 'roads' && route.group !== 'trails')) return [];
+            const local = serving.get(route.i);
+            const pieces = curvedPieces(localCourse(route.points, kmPerUnit), reachKm);
+            return [...(pieces.length || !local ? pieces : [{ points: [] as Point[] }])].map(({ points }) => ({ id: route.i, trail: route.group === 'trails', points, ...(local ? { local } : {}), gap: gap(points) }));
+          })
+          .sort((a, b) => Number(!!b.local) - Number(!!a.local) || a.gap - b.gap || Number(a.trail) - Number(b.trail) || a.id - b.id);
+        let remaining = 512;
+        return candidates.slice(0, 40).flatMap(({ id, trail, points, local }) => {
+          const line = measured(points);
+          const count = line.length >= 2 && remaining >= 2 ? Math.min(line.length, remaining, Math.max(2, 128 - (local?.length ?? 0))) : 0;
+          if (!count && !local) return [];
+          const kept = count === line.length ? line : Array.from({ length: count }, (_, i) => line[Math.round((i * (line.length - 1)) / (count - 1))]);
+          remaining -= kept.length;
+          return [{ id, ...(trail && { trail }), points: kept, ...(local && { local }) }];
+        });
+      })()
+    : undefined;
   // FMG's actual river fragments within the same sample.
   const rivers = real
     ? (() => {
@@ -207,35 +219,35 @@ export function fmgCityNetwork(
             return at(points[j - 1], points[j], (offset - distances[j - 1]) / (distances[j] - distances[j - 1] || 1));
           });
         };
-        const candidates = (graph.rivers ?? [])
-          .flatMap(river => {
-            if (!river?.i) return [];
-            // The course FMG draws (its meandering), else the river's cell anchors.
-            const drawn = meander?.(river);
-            const anchors = drawn?.points.length ? drawn.points : river.points?.length ? river.points : river.cells.map(c => graph.cells.p[c]).filter(Boolean);
-            const course = localCourse(anchors, kmPerUnit);
-            const parts = curvedPieces(course, reachKm).filter(p => p.points.length >= 2);
-            if (!parts.length) return [];
-            const gaps = parts.map(p => gap(p.points));
-            const nearest = parts[gaps.indexOf(Math.min(...gaps))];
-            // A tributary keeps the piece that reaches its confluence.
-            const tributary = !!river.parent && river.parent !== river.i;
-            const piece = (tributary && parts.find(p => p.last)) || nearest;
-            // FMG's drawn width where the river comes nearest the burg (its confluence for a tributary).
-            let widthKm = river.width || 0;
-            if (drawn?.widths?.length === anchors.length) {
-              let best = Infinity;
-              const target = tributary && piece.last ? course.length - 1 : -1;
-              course.forEach(([px, py], i) => {
-                const d = target >= 0 ? Math.abs(i - target) : Math.hypot(px, py);
-                if (d < best) {
-                  best = d;
-                  widthKm = drawn.widths![i] * kmPerUnit;
-                }
-              });
-            }
-            return [{ river, piece, tributary, widthKm, gap: gap(piece.points) }];
-          });
+        const candidates = (graph.rivers ?? []).flatMap(river => {
+          if (!river?.i) return [];
+          // The course FMG draws (its meandering), else the river's cell anchors.
+          const drawn = meander?.(river);
+          const anchors = drawn?.points.length ? drawn.points : river.points?.length ? river.points : river.cells.map(c => graph.cells.p[c]).filter(Boolean);
+          const course = localCourse(anchors, kmPerUnit);
+          const parts = curvedPieces(course, reachKm).filter(p => p.points.length >= 2);
+          const local = sample(anchors, radius, river.i === home)?.points;
+          if (!parts.length && (river.i !== home || !local)) return [];
+          const gaps = parts.map(p => gap(p.points));
+          const nearest = parts[gaps.indexOf(Math.min(...gaps))] ?? { points: [], first: false, last: false };
+          // A tributary keeps the piece that reaches its confluence.
+          const tributary = !!river.parent && river.parent !== river.i;
+          const piece = (tributary && parts.find(p => p.last)) || nearest;
+          // FMG's drawn width where the river comes nearest the burg (its confluence for a tributary).
+          let widthKm = river.width || 0;
+          if (drawn?.widths?.length === anchors.length) {
+            let best = Infinity;
+            const target = tributary && piece.last ? course.length - 1 : -1;
+            course.forEach(([px, py], i) => {
+              const d = target >= 0 ? Math.abs(i - target) : Math.hypot(px, py);
+              if (d < best) {
+                best = d;
+                widthKm = drawn.widths![i] * kmPerUnit;
+              }
+            });
+          }
+          return [{ river, piece, tributary, widthKm, local, gap: piece.points.length > 1 ? gap(piece.points) : 0 }];
+        });
         const connected = new Set([home]);
         for (let size = 0; size !== connected.size;) {
           size = connected.size;
@@ -246,17 +258,16 @@ export function fmgCityNetwork(
             if (connected.has(parent)) connected.add(river.i);
           }
         }
-        const found = candidates
-          .sort((a, b) => Number(b.river.i === home) - Number(a.river.i === home) || Number(connected.has(b.river.i)) - Number(connected.has(a.river.i)) || a.gap - b.gap)
-          .slice(0, 6);
+        const found = candidates.sort((a, b) => Number(b.river.i === home) - Number(a.river.i === home) || Number(connected.has(b.river.i)) - Number(connected.has(a.river.i)) || a.gap - b.gap).slice(0, 6);
         const ids = new Set(found.map(f => f.river.i));
-        return found.map(({ river, piece, tributary, widthKm }) => ({
+        return found.map(({ river, piece, tributary, widthKm, local }) => ({
           id: river.i,
           ...(river.name ? { name: String(river.name).slice(0, 80) } : {}),
           ...(river.type ? { type: String(river.type).slice(0, 40) } : {}),
           widthKm: round(Math.max(0, Math.min(20, widthKm))),
           ...(river.discharge !== undefined && Number.isFinite(river.discharge) ? { discharge: Math.round(river.discharge) } : {}),
           points: measured(resample(piece.points)),
+          ...(local ? { local } : {}),
           ...(piece.first ? { source: true } : {}),
           ...(river.i === home ? { town: true } : {}),
           ...(tributary && piece.last && ids.has(river.parent!) ? { joins: river.parent } : {}),
