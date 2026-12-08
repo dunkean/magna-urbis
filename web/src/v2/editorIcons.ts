@@ -10,7 +10,7 @@ export function editorButtonIcon(button: HTMLButtonElement, icon: IconId, badge?
 }
 
 export function networkToolIcon(button: HTMLButtonElement, tool: 'roads' | 'draw' | 'rivers' | 'riverDraw' | 'addRiver'): void {
-  editorButtonIcon(button, tool === 'rivers' || tool === 'riverDraw' || tool === 'addRiver' ? 'family-water' : 'display-roads', tool === 'draw' || tool === 'riverDraw' || tool === 'addRiver' ? '+' : tool === 'rivers' ? '×' : undefined);
+  editorButtonIcon(button, tool === 'rivers' || tool === 'riverDraw' || tool === 'addRiver' ? 'family-water' : 'display-roads', tool === 'draw' || tool === 'riverDraw' || tool === 'addRiver' ? '+' : undefined);
 }
 
 /** Small line icons for inline row actions (visibility, reset, rename); they follow the text colour. */
