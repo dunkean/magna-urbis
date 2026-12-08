@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Oversized individual homes are brought back to a scale appropriate to their allocated households, while keeping their courtyards and leaving surplus ground open.
+
 - City previews wait for FMG's selected locale before showing the loading box, avoiding an English message while translations load.
 
 - FMG exports retain tributaries meeting the burg's river even when the coarse source map places their drawn courses outside the local kilometre crop.

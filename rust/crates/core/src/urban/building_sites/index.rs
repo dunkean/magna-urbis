@@ -708,7 +708,7 @@ impl BuildingSiteIndex {
         let wished = composition;
         // Regenerating a display topology must not reduce the requested body
         // budget or change the native source ranking through a smaller preview.
-        let requested_body_area: f64 = parts.iter().map(|(s, _)| super::super::geometry::area(s)).sum();
+        let mut requested_body_area: f64 = parts.iter().map(|(s, _)| super::super::geometry::area(s)).sum();
         // The typology follows the programme: the composition is the one whose
         // first shortlist group draws a source of the programme's own role
         // (Roman shop → dwelling over a shop, house → masonry house, tenement
@@ -734,6 +734,12 @@ impl BuildingSiteIndex {
             let form=if composition=="row" {super::super::parcels::OccupationKind::Row} else {super::super::parcels::OccupationKind::Detached};
             parts=super::super::parcels::occupation_preview_resolved(parcel,o,Some(form)).0;
             super::super::house_mix::scale_home(&mut parts,parcel,home_area);
+        }
+        if domestic && super::super::house_mix::ordinary_home(building_culture, arch, &site_seed) {
+            let levels = if home_area < 1.0 { 1 } else { wish.map_or(floors, |range| range[0]) };
+            if let Some(area) = super::super::house_mix::limit_oversized_home(&mut parts, parcel, allocation, levels) {
+                requested_body_area = area;
+            }
         }
         // Every rural dwelling is a farmstead: its culture's outbuildings around a yard (farmsteads.rs);
         // a ruin keeps only its broken walls.

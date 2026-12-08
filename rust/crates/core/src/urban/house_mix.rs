@@ -24,6 +24,43 @@ pub(super) fn ordinary_home(culture: &str, arch: &serde_json::Value, seed: &str)
         && !matches!(arch["material"].as_str().unwrap_or(""), "hide" | "felt" | "fabric")
 }
 
+/// Correct exceptional footprints after occupation, without changing lot cutting
+/// or the dimensions of homes already near their programme's allowance.
+pub(super) fn limit_oversized_home(
+    parts: &mut [(super::Shape, &'static str)],
+    lot: &super::Parcel,
+    allocation: &super::programme::Allocation,
+    floors: u32,
+) -> Option<f64> {
+    if allocation.landmark
+        || allocation.function != "domestic"
+        || !matches!(
+            allocation.role.as_str(),
+            "dwelling" | "dwelling.house" | "dwelling.row" | "dwelling.townhouse" | "dwelling.courtyard"
+        )
+        || parts.iter().any(|(_, role)| !super::forms::plan::is_house_part(role))
+    {
+        return None;
+    }
+    let need = allocation.housing_floor_need.as_ref()?.requested_m2;
+    if !need.is_finite() || need <= 0.0 {
+        return None;
+    }
+    let built_area = |parts: &[(super::Shape, &'static str)]| {
+        parts.iter().map(|(shape, _)| super::geometry::area(shape)).sum::<f64>()
+    };
+    let before = built_area(parts);
+    // The indicative useful area leaves room for richer forms, thick walls
+    // and approximate storeys. Only obvious outliers are adjusted.
+    let allowance = (2.5 * need / f64::from(floors.max(1))).max(180.0);
+    if before <= allowance + 0.01 {
+        return None;
+    }
+    scale_home(parts, lot, allowance / before);
+    let after = built_area(parts);
+    (after < before).then_some(after)
+}
+
 pub(super) struct HomeContext<'a> {
     pub zone: &'a str,
     pub district: &'a str,
@@ -313,6 +350,45 @@ impl HouseSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_home_limit_preserves_ordinary_sizes_and_mansions() {
+        use super::super::geometry::{area, rectangle};
+        use serde_json::json;
+
+        let lot = serde_json::from_value(json!({
+            "shape": rectangle(0., 0., 48., 56.),
+            "block": 0, "use": "plot", "axis": {"x": 1., "y": 0.}, "rank": 0
+        })).unwrap();
+        let mut allocation: super::super::programme::Allocation = serde_json::from_value(json!({
+            "parcelId": "house", "demandId": "domestic", "function": "domestic",
+            "culture": "persian", "architecturePack": "AS-MIDE", "capacity": 1.,
+            "unit": "domesticUnits", "score": 1., "reasons": [],
+            "role": "dwelling.courtyard", "households": 1.
+        })).unwrap();
+        allocation.housing_floor_need =
+            super::super::roles::indicative_housing_floor_need("persian", 1., 0.49);
+        let mut court = rectangle(7., 4., 29., 26.);
+        court.holes.push(rectangle(14., 11., 22., 19.).outer);
+        let mut large = [(court, "building")];
+        let original = large.clone();
+        let before = area(&large[0].0);
+        assert!(before > 400.);
+
+        let size = limit_oversized_home(&mut large, &lot, &allocation, 1).unwrap();
+        assert!((180.0..200.0).contains(&size), "corrected area: {size}");
+        assert_eq!(large[0].0.holes.len(), 1);
+        assert!(super::super::geometry::difference(&large[0].0, &lot.shape)
+            .iter().map(area).sum::<f64>() < 0.01);
+
+        let corrected = large.clone();
+        assert!(limit_oversized_home(&mut large, &lot, &allocation, 1).is_none());
+        assert_eq!(large, corrected);
+        allocation.role = "dwelling.mansion".into();
+        let mut mansion = original.clone();
+        assert!(limit_oversized_home(&mut mansion, &lot, &allocation, 1).is_none());
+        assert_eq!(mansion, original);
+    }
 
     #[test]
     fn smaller_footprints_keep_courts_wings_and_lot_reserves() {
