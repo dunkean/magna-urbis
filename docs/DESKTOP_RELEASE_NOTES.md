@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Imported FMG ports reserve gently sloping coastal ground before town placement and road routing. Steep generated hills no longer push a declared port inland; the shoreline and surrounding relief remain in place.
+
 - FMG previews show only the textured map, without embedded controls or special host interactions. The FMG integration uses the same preview handling as other generators.
 - Imported FMG plains gain gentle, seed-specific physical undulations and low knolls. Roads, rivers and town layouts respond to that ground; coastlines retain a protected buffer. Script imports and previews use the same terrain recipe.
 

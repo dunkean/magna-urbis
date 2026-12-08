@@ -6,6 +6,7 @@ import { seedRoot, seedSubset, stepSeed } from './generationSeed';
 import { coreOperations, proceduralSignatures, TerrainFieldCheckpoints } from './terrainCheckpoints';
 import { fingerprintBytes, fingerprintNumbers } from '../../web/src/v2/terrainFingerprint';
 import { applyTerrainModification, type TerrainModification } from './terrainModification';
+import { applyHarbourApron, type HarbourApron } from './terrainHarbour';
 import { erodeWindGpu, erodeWindCpu } from './terrainWind';
 import { CLIMATE_VALUES, type ClimateValues, type ClimateZone } from './terrainClimate';
 export { CLIMATE_VALUES, type ClimateValues } from './terrainClimate';
@@ -98,6 +99,7 @@ export type ErosionSetting = (typeof EROSION_SETTINGS)[number];
 /** Overrides of the procedural erosion; a missing setting keeps the relief default. */
 export type ErosionTuning = Partial<Record<ErosionSetting, number>>;
 export interface TerrainSettings {
+  harbourApron?: HarbourApron;
   coastProfile?: Partial<import('./terrainCoastProfile').CoastProfile>;
   /** Underdark: the finished relief is carved into caves and tunnels (`carve_underdark`) before the water. */
   underdark?: boolean;
@@ -614,7 +616,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
   // The carve replaces the relief: other options need the uncarved relief again.
   const underdark: UnderdarkCarve = { tunnels: settings.underdarkTunnels, caverns: settings.underdarkCaverns, lakes: settings.hydrology && lakesOff(settings.hydrology) ? 0 : settings.hydrology?.lakeAbundance };
   const key =
-    JSON.stringify([settings.zones, modificationKey, settings.underdark ? underdark : null, coastSeed, nativeGeneration ? [runtime!.server, coastMask, islandMode, profile] : null, localRelief ? runtime!.server : null]) +
+    JSON.stringify([settings.zones, modificationKey, settings.harbourApron, settings.underdark ? underdark : null, coastSeed, nativeGeneration ? [runtime!.server, coastMask, islandMode, profile] : null, localRelief ? runtime!.server : null]) +
     '|' +
     (neural
       ? JSON.stringify([
@@ -834,7 +836,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       engineRetainedCoasts = true;
     }
     // Sculpting replaces the engine; retain its bare prepared input for later coast edits.
-    if (settings.modification && (neural || surfaceInput)) modificationSource = await samplingBaseField();
+    if ((settings.modification || settings.harbourApron) && (neural || surfaceInput)) modificationSource = await samplingBaseField();
     prepareMs = performance.now() - prepareStarted;
     engineKey = key;
   } else {
@@ -966,11 +968,13 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
   else if (lab) await lab.after('coasts', lab.previews === false ? undefined : coastHeight);
   // Sculpting is an independent offset layer, applied once to a freshly generated source.
   // Clearing the layer rebuilds the untouched generation instead of recycling an edited heightmap.
-  if (settings.modification && modificationApplied !== key + '|' + coastKey) {
+  // A declared port first gets accessible coastal ground; user sculpting stays on top of it.
+  if ((settings.modification || settings.harbourApron) && modificationApplied !== key + '|' + coastKey) {
     const n = reliefMeta().source_resolution(),
       base = surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField();
-    modificationBase = { n, height: base.slice() };
-    modifiedPhysical = applyTerrainModification(base, n, settings.modification);
+    const adapted = settings.harbourApron ? applyHarbourApron(base, n, settings.width, settings.harbourApron) : base;
+    modificationBase = { n, height: adapted.slice() };
+    modifiedPhysical = settings.modification ? applyTerrainModification(adapted, n, settings.modification) : adapted;
     sampler?.dispose();
     sampler = undefined;
     samplerMode = undefined;

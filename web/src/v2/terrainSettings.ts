@@ -12,6 +12,7 @@ import type { ClimateValues } from '../../../rust/bridge/terrainClimate';
 import { parseTerrainSketch } from '../../../rust/bridge/terrainSketch';
 import { parseTerrainZones } from '../../../rust/bridge/terrainZones';
 import { validateTerrainModification } from '../../../rust/bridge/terrainModification';
+import { validateHarbourApron } from '../../../rust/bridge/terrainHarbour';
 import { DEFAULT_COAST_PROFILE, coastProfile } from '../../../rust/bridge/terrainCoastProfile';
 import type { V2Settings } from './contracts';
 import { defaultSourceSpacing } from '../../../rust/bridge/terrainDefinition';
@@ -230,6 +231,7 @@ export function validateTerrainSettings(value: unknown, allowTracedCoast = false
     'coastTrace',
     'importedRiver',
     'modification',
+    'harbourApron',
     'zones',
     'motifSize',
     'relief',
@@ -275,6 +277,7 @@ export function validateTerrainSettings(value: unknown, allowTracedCoast = false
     }
   }
   if (value.modification !== undefined) validateTerrainModification(value.modification);
+  if (value.harbourApron !== undefined) validateHarbourApron(value.harbourApron);
   if (value.procedural !== undefined) validateProceduralRecipe(value.procedural as import('../../../rust/bridge/terrainGenerationRecipe').ProceduralRecipe);
   if (value.phasor !== undefined) {
     if (!record(value.phasor) || Object.keys(value.phasor).some(key => !['quality', 'intensity'].includes(key))) throw new Error('Invalid compact Phasor settings.');

@@ -89,7 +89,7 @@ export function terrainStageValidityKeys(settings: V2Settings): Map<string, stri
   const terrain = effectiveTerrainSettings(settings, adaptedExtent(settings));
   const keys = new Map<string, string>(),
     backend = stableKey([settings.runtime?.backend, settings.runtime?.compute, settings.runtime?.localServer]);
-  const alternateRelief = !terrain.procedural || !!(settings.options.importedHeight || terrain.sketch || terrain.zones || terrain.modification);
+  const alternateRelief = !terrain.procedural || !!(settings.options.importedHeight || terrain.sketch || terrain.zones || terrain.modification || terrain.harbourApron);
   const signatures = proceduralSignatures(alternateRelief ? { ...terrain, sketch: undefined, zones: undefined } : terrain);
   for (const [stage, key] of signatures) {
     const row = GENERATION_STAGE_ROWS[stage];
