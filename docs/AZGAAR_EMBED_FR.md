@@ -20,6 +20,8 @@ relancer la génération ni demander une carte détaillée. À partir de 20 000 
 les premiers îlots ; le studio reprend les bâtiments sur ces mêmes îlots. La résolution physique,
 l’érosion et les paramètres du plan restent identiques à ceux de l’import.
 
+La région conserve le bourg FMG et sa population, avec les destinations rurales habituelles (fermes, moulins, auberges et autres établissements isolés selon le terrain). Le planificateur utilise la même graine et les mêmes destinations dans l’aperçu et le studio, afin de garder les accès et le plan de ville identiques. Le studio ajoute les usages du sol, les fermes et leurs éventuels regroupements en petits hameaux ; l’aperçu léger ne les dessine pas. Une réouverture avec les mêmes données et la même version du moteur reproduit la même région, même sans cache.
+
 ## Intégration standard
 
 Le fichier de réglage actif est [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).

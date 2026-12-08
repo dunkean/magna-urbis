@@ -18,6 +18,8 @@ Reopening, zooming and panning reuse those live vectors without repeating genera
 a detailed world. Towns from 20,000 inhabitants show their first block plan; the studio resumes
 buildings on those same blocks. Physical terrain resolution, erosion and layout inputs are unchanged.
 
+The region retains the FMG town and its population, with ordinary rural destinations (farms, mills, inns and other isolated establishments where terrain permits). Preview and studio use the same seed and destinations, keeping the town approaches and plan consistent. The studio adds land use, farms and any small farm groups; the lightweight preview does not draw them. Reopening the same inputs with the same engine version reproduces the region even without a cache.
+
 ## Standard integration
 
 The active tuning file is [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).

@@ -90,8 +90,10 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
     settings.naming ??= {};
     settings.naming.places = { ...settings.naming.places, main: name };
   }
-  // Only the imported town for now: a one-place list fixes its population (the automatic plan would
-  // derive the places from the map area), with no farmsteads or isolated buildings around it.
+  // Keep the source town and population fixed. FMG uses the ordinary countryside site planner in
+  // both the preview and studio, so the same rural destinations give the town the same road inputs.
+  // The compact preview only skips drawing/building the surroundings; it must not change their recipe.
+  const countryside = hints.source === 'azgaar-burg';
   const population = o.population > 0 ? o.population : 2500;
   const riverfront = hints.source === 'azgaar-burg' && !!hints.river && hints.river !== 'none';
   const full = importExtent(population);
@@ -111,12 +113,12 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
     placement: {
       ...settings.region?.placement,
       mode: 'list',
-      farmDensity: 0,
-      remotePlaces: 0,
+      farmDensity: countryside ? 1 : 0,
+      remotePlaces: countryside ? 1 : 0,
       list: [{ key: 'main', name: name ?? '', population, culture: o.culture, siteType: harbor ? 'harbor' : riverfront ? (form?.kind === 'street-village' ? 'bridge' : 'meander') : 'auto', sitePrefs: {}, ...(coastTrace ? { position: { x: extent / 2, y: extent / 2 } } : {}) }],
     },
     // An imported culture is the source's choice: the environment must not re-pick it.
-    demography: { ...settings.region?.demography, isolatedCount: 0, ...(hints.culture && o.culture === hints.culture ? { followCulture: false } : {}) },
+    demography: { ...settings.region?.demography, isolatedCount: countryside ? undefined : 0, ...(hints.culture && o.culture === hints.culture ? { followCulture: false } : {}) },
   };
   if (extent < full) settings.region.farmlandShare = croppedFarmlandShare(extent / full);
   else delete settings.region.farmlandShare;
