@@ -48,6 +48,8 @@ import { validateSettings } from './project';
 import { adaptedExtent, defaultSettings } from './settings';
 import { readGenerationSeed, writeGenerationSeed } from '../../../rust/bridge/generationSeed';
 import { applyExternalCity, parseExternalCity } from './externalCity';
+import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
+import { payloadOptions } from './cityEmbedOptions';
 import { readSettingPath, writeSettingPath, type ParameterField } from './parameterForm';
 import { codeParameters, CULTURES, type CodeParameter } from './cityCodeParams';
 import { CODE_BASE, CODE_DIGITS, POPULATION_WIDTH, levelPopulation, populationLevel, digit, digitValue, intWidth, isCodeDigit, levelValue, parameterLevels, readInt, readParamId, valueLevel, valueWidth, writeInt, writeParamId } from './cityCodeFormat';
@@ -659,7 +661,7 @@ export function decodeCityCode(text: string): DecodedCityCode {
   if (!CODE_SHAPE.test(input)) {
     // A watabou city / village link or an Azgaar burg becomes a fresh recipe on the default baseline.
     const hints = parseExternalCity(input);
-    if (hints) return { settings: applyExternalCity(hints, codeBaseline()), mods: [] };
+    if (hints) return { settings: hints.source === 'azgaar-burg' ? fmgBurgSettings(hints, payloadOptions(input)) : applyExternalCity(hints, codeBaseline()), mods: [] };
     throw new Error(UNRECOGNISED_INPUT);
   }
   let settings: V2Settings, model: CodeModel;

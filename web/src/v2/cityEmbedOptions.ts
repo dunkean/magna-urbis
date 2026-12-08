@@ -16,8 +16,8 @@ export interface EmbedOptions {
   form?: FmgSettlementForm;
   size?: EmbedSize;
 }
-/** The share of the importer's extent each size generates. */
-export const EMBED_SIZE_CROP: Readonly<Record<EmbedSize, number>> = { normal: 0.4, wide: 0.7, large: 1 };
+/** The shared burg recipe uses the studio's full extent by default. Normal explicitly crops its near fringe. */
+export const EMBED_SIZE_CROP: Readonly<Record<EmbedSize, number>> = { normal: 0.4, wide: 1, large: 10 / 7 };
 
 const known: ReadonlySet<string> = new Set(defaults.cultures.filter(id => !EMBED_DISABLED_CULTURES.has(id)));
 export const isEmbedCulture = (id: unknown): id is string => typeof id === 'string' && known.has(id);
@@ -26,11 +26,7 @@ export const isEmbedCulture = (id: unknown): id is string => typeof id === 'stri
 export function embedOptions(value: unknown): EmbedOptions | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const { culture, form, size } = value as Record<string, unknown>;
-  return {
-    ...(isEmbedCulture(culture) ? { culture } : {}),
-    ...(FMG_SETTLEMENT_FORMS.includes(form as FmgSettlementForm) ? { form: form as FmgSettlementForm } : {}),
-    ...(size === 'normal' || size === 'wide' || size === 'large' ? { size } : {}),
-  };
+  return { ...(isEmbedCulture(culture) ? { culture } : {}), ...(FMG_SETTLEMENT_FORMS.includes(form as FmgSettlementForm) ? { form: form as FmgSettlementForm } : {}), ...(size === 'normal' || size === 'wide' || size === 'large' ? { size } : {}) };
 }
 export const embedCrop = (options: EmbedOptions | undefined): number => EMBED_SIZE_CROP[options?.size ?? DEFAULT_EMBED_SIZE];
 

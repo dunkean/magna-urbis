@@ -7,7 +7,7 @@ import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewR
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
 /** The embed's own generation recipe (cityEmbedGeneration.ts): a change there must not reopen older cached towns. */
-const EMBED_GENERATION = 11;
+const EMBED_GENERATION = 12;
 const MAX_MAP_BYTES = 2 * 1024 * 1024;
 
 export async function compactPreviewKey(hints: ExternalCityHints, threaded: boolean, local = false, options: EmbedOptions = {}): Promise<string | undefined> {

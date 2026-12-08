@@ -13,7 +13,9 @@ export function anchoredFmgBurg(settings: V2Settings, placement: SettlementConfi
 
 export function fmgBurgNeedsRelocation(output: SettlementOutput, burg: SettlementSpec): boolean {
   const placed = output.settlements.find(s => s.key === burg.key);
-  return !placed || output.warnings.some(warning => warning === `${burg.key}: no ${burg.siteType} — unsuitable shore` || warning === `${burg.key}: pinned site kept — terrain constraints`);
+  // A retained pin is authoritative, as it is for a manual foundation. A capacity or archetype warning does not
+  // justify moving the burg away from the FMG river and routes; the urban plan adapts on that ground.
+  return !placed;
 }
 
 /** Fit imported land roads to the generated coastline before the roads can supply a town or an exit. */
@@ -31,8 +33,9 @@ export function clipFmgRoadOverrides(terrain: Pick<TerrainLayer, 'coastline' | '
       part = [];
     };
     for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i];
-      const pointAt = (t: number) => t === 0 ? a : t === 1 ? b : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      const a = path[i - 1],
+        b = path[i];
+      const pointAt = (t: number) => (t === 0 ? a : t === 1 ? b : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
       const cuts = [0, 1];
       for (const ring of shores) {
         for (let j = 0; j < ring.length; j++) {
@@ -42,7 +45,8 @@ export function clipFmgRoadOverrides(terrain: Pick<TerrainLayer, 'coastline' | '
       }
       cuts.sort((x, y) => x - y);
       for (let j = 1; j < cuts.length; j++) {
-        const from = cuts[j - 1], to = cuts[j];
+        const from = cuts[j - 1],
+          to = cuts[j];
         if (to - from <= 1e-9) continue;
         if (atSea(pointAt((from + to) / 2))) {
           finish();
@@ -71,7 +75,8 @@ function roadComponents(paths: Polyline[]): number[][] {
       else touching.set(key, [i]);
     }
   }
-  const seen = new Set<number>(), result: number[][] = [];
+  const seen = new Set<number>(),
+    result: number[][] = [];
   for (const [i] of paths.entries()) {
     if (seen.has(i)) continue;
     const component = [i];
@@ -98,14 +103,16 @@ const servesBurg = (source: string) => source.endsWith(':burg') || /^draw:fmg-\d
 
 /** Use FMG's own road graph where it can serve the town, before requesting a generated exit. */
 export async function planFmgBurgAccess(world: World, town: RoadSite, overrides: Record<string, RoadPiece[]>, resolution: number, walled: boolean, moved: boolean, route: RouteToTown) {
-  const roads = Object.entries(overrides).flatMap(([source, pieces]) => source.startsWith('draw:fmg-') ? pieces.filter(p => p.path.length > 1).map(p => ({ ...p, servesBurg: servesBurg(source) })) : []);
+  const roads = Object.entries(overrides).flatMap(([source, pieces]) => (source.startsWith('draw:fmg-') ? pieces.filter(p => p.path.length > 1).map(p => ({ ...p, servesBurg: servesBurg(source) })) : []));
   const paths = roads.map(road => road.path);
   const extent = world.mapSize;
-  const components = roadComponents(paths).map(indices => {
-    const lines = indices.map(i => paths[i]);
-    const gap = Math.min(...lines.map(path => nearestOnPolyline(path, town.center).distance));
-    return { lines, gap, boundary: lines.some(path => path.some(p => onFrame(p, extent))), servesBurg: indices.some(i => roads[i].servesBurg), connected: gap <= Math.min(town.radius * 0.5, (2 * extent) / resolution) };
-  }).sort((a, b) => a.gap - b.gap);
+  const components = roadComponents(paths)
+    .map(indices => {
+      const lines = indices.map(i => paths[i]);
+      const gap = Math.min(...lines.map(path => nearestOnPolyline(path, town.center).distance));
+      return { lines, gap, boundary: lines.some(path => path.some(p => onFrame(p, extent))), servesBurg: indices.some(i => roads[i].servesBurg), connected: gap <= Math.min(town.radius * 0.5, (2 * extent) / resolution) };
+    })
+    .sort((a, b) => a.gap - b.gap);
   const pieces: RoadPiece[] = [];
   const connect = async (component: (typeof components)[number]) => {
     if (component.connected) return;
@@ -135,7 +142,8 @@ export async function planFmgBurgAccess(world: World, town: RoadSite, overrides:
 /** Ask the regional router for an approach to a reachable point on the fixed FMG paths. */
 async function routeBurgApproach(world: World, main: RoadSite, paths: Polyline[], resolution: number, route: RouteToTown): Promise<RoadPiece[]> {
   const { height, water } = world.terrain;
-  const width = world.mapSize, cell = width / resolution;
+  const width = world.mapSize,
+    cell = width / resolution;
   const gap = (p: Vec2) => Math.hypot(p.x - main.center.x, p.y - main.center.y);
   const candidates = new Map<number, Vec2>();
   const offer = (p: Vec2) => {
@@ -148,7 +156,8 @@ async function routeBurgApproach(world: World, main: RoadSite, paths: Polyline[]
   for (const path of paths) {
     offer(nearestOnPolyline(path, main.center).point);
     for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i];
+      const a = path[i - 1],
+        b = path[i];
       const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (3 * cell)));
       for (let j = 0; j <= steps; j++) offer({ x: a.x + ((b.x - a.x) * j) / steps, y: a.y + ((b.y - a.y) * j) / steps });
     }
@@ -158,12 +167,7 @@ async function routeBurgApproach(world: World, main: RoadSite, paths: Polyline[]
     if (!output || output.unreachable.length) continue;
     const segments = output.segments;
     if (segments.length) {
-      return segments.map(segment => ({
-        path: segment.path,
-        width: segment.width,
-        cls: segment.class,
-        sites: [output.junctions[segment.a]?.site === main.key ? main.key : null, output.junctions[segment.b]?.site === main.key ? main.key : null],
-      }));
+      return segments.map(segment => ({ path: segment.path, width: segment.width, cls: segment.class, sites: [output.junctions[segment.a]?.site === main.key ? main.key : null, output.junctions[segment.b]?.site === main.key ? main.key : null] }));
     }
     // Both endpoints can already be in the same routing cell.
     if (gap(point) <= cell) return [{ path: [main.center, point], width: 4, cls: 'local', sites: [main.key, null] }];

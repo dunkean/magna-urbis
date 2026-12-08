@@ -1,4 +1,7 @@
-import { cityEmbedBounds, cityEmbedSettings, embedMotifSize } from '../../src/v2/cityEmbedGeneration';
+import { cityEmbedBounds, cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
+import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
+import { applyExternalCity } from '../../src/v2/externalCity/apply';
+import { defaultSettings } from '../../src/v2/settings';
 import { describe, expect, it } from 'vitest';
 import { cityEmbedClampCamera, cityEmbedHints, cityEmbedEditorUrl, cityEmbedMinZoom, cityEmbedSource, cityEmbedView } from '../../src/v2/cityEmbedInput';
 import type { World } from '../../src/gen/types';
@@ -103,16 +106,67 @@ describe('city iframe contract', () => {
     const city = { ...hints, population: 20_000 };
     expect(cityEmbedSettings(city, false).urban?.through).toBe('layout');
     expect(cityEmbedSettings(city, false, 'detailed').urban).toMatchObject({ through: 'buildings', architecture: 'silhouette' });
-    // The burg's relief without erosion; flat when the source gives none.
-    expect(cityEmbedSettings(hints, false).terrain).toMatchObject({ relief: hints.relief ?? 'flat', erosion: 0, resolution: 96 });
-    for (const relief of ['flat', 'hills', 'mountains', 'valley'] as const) expect(cityEmbedSettings({ ...hints, relief }, false).terrain).toMatchObject({ relief, erosion: 0 });
-    // A town-sized landform scale under a relief (twice the extent); a flat town keeps the studio's.
-    expect(cityEmbedSettings({ ...hints, relief: 'flat' }, false).terrain?.motifSize).toBe(10000);
-    const hilly = cityEmbedSettings({ ...hints, relief: 'hills' }, false);
-    expect(hilly.terrain?.motifSize).toBe(embedMotifSize(hilly.extent as number));
-    expect(embedMotifSize(1200)).toBe(5000);
-    expect(embedMotifSize(4600)).toBe(9250);
-    expect(embedMotifSize(30000)).toBe(50000);
+    // Physical quality follows the studio import, including resolution, erosion and landform scale.
+    for (const relief of ['flat', 'hills', 'mountains', 'valley'] as const) {
+      const source = { ...hints, relief },
+        preview = cityEmbedSettings(source, false),
+        studio = applyExternalCity(source, defaultSettings());
+      expect(preview.extent).toBe(studio.extent);
+      expect(preview.terrain).toEqual(studio.terrain);
+      const physical = effectiveTerrainSettings(preview, preview.extent as number);
+      expect(physical).toMatchObject({ resolution: 512, erosion: 1, motifSize: 10000 });
+    }
+  });
+
+  it('uses the same physical recipe and city plan options for the export script, iframe and Open link', () => {
+    const data = {
+      format: 'fmg-burg-v1',
+      i: 139,
+      name: 'Fontejano',
+      mfcgSeed: '8478116350139',
+      population: 2498,
+      river: true,
+      port: true,
+      walls: true,
+      citadel: true,
+      culture: { base: 'Italian', type: 'Generic' },
+      network: {
+        river: {
+          points: [
+            [-1, 0.1],
+            [0, 0.1],
+            [1, 0.1],
+          ],
+          widthKm: 0.06,
+        },
+        roads: [
+          [
+            [-1, 0],
+            [1, 0],
+          ],
+        ],
+      },
+    };
+    for (const options of [{}, { size: 'normal', culture: 'hanseatic', form: 'street-village' }, { size: 'large' }] as const) {
+      const source = withPayloadOptions(JSON.stringify(data), options),
+        hints = cityEmbedHints(source);
+      const studio = decodeCityCode(source).settings,
+        preview = cityEmbedSettings(hints, false, 'compact', options),
+        detail = cityEmbedSettings(hints, false, 'detailed', options);
+      for (const frame of [preview, detail]) {
+        expect(frame.options).toEqual(studio.options);
+        expect(frame.extent).toBe(studio.extent);
+        expect(frame.terrain).toEqual(studio.terrain);
+        expect(frame.region).toEqual({ ...studio.region, autoBuildPopulation: 0 });
+        expect(frame.urban?.layout).toEqual(studio.urban?.layout);
+        expect(frame.roadOverrides).toEqual(studio.roadOverrides);
+        expect(frame.runtime?.compute).toBe(studio.runtime?.compute);
+      }
+      const url = new URL('https://example.org/embed.html');
+      url.hash = new URLSearchParams({ burg: source }).toString();
+      expect(decodeCityCode(cityEmbedEditorUrl(url)).settings).toEqual(studio);
+    }
+    expect(decodeCityCode(JSON.stringify(data)).settings.extent).toBe(applyExternalCity(cityEmbedHints(JSON.stringify(data)), defaultSettings()).extent);
   });
 
   it('shows one detailed view: the Satellite ground at Light under the Painted map town', () => {
@@ -168,7 +222,20 @@ describe('city iframe contract', () => {
     expect(modern).toEqual(['american-grid']);
   });
   it('puts each plan building in its roof colour layer when a colour is given', () => {
-    const building = { id: 'b1', parcel_id: 'p', footprint: [{ outer: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }], holes: [] }] };
+    const building = {
+      id: 'b1',
+      parcel_id: 'p',
+      footprint: [
+        {
+          outer: [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 1 },
+          ],
+          holes: [],
+        },
+      ],
+    };
     const world = { terrain: { coastline: [], lakes: [], rivers: [] }, stats: {} } as unknown as World;
     const cities = [{ layouts: [], scene: { buildings: [building] }, sites: [] }] as never;
     expect([...minimalFeatures(world, { cities, cityByKey: {} }, false, undefined, id => (id === 'b1' ? '#a0522d' : undefined))].map(f => f.layer)).toEqual(['building#a0522d']);
@@ -188,7 +255,23 @@ describe('city iframe contract', () => {
     const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));
     const extents = [500, 2500, 12_000, 50_000].map(population => cityEmbedSettings({ ...hints, population }, false, 'compact', { size: 'normal' }).extent);
     expect(extents).toEqual([1000, 1200, 2400, 4600]);
-    const settings = cityEmbedSettings({ ...hints, population: 2500, network: { roads: [[[-1, 0], [1, 0]]] } } as typeof hints, false, 'compact', { size: 'normal' });
+    const settings = cityEmbedSettings(
+      {
+        ...hints,
+        population: 2500,
+        network: {
+          roads: [
+            [
+              [-1, 0],
+              [1, 0],
+            ],
+          ],
+        },
+      } as typeof hints,
+      false,
+      'compact',
+      { size: 'normal' },
+    );
     // The FMG network is placed again at the cropped extent: the town stays centred and the routes reach its edges.
     expect(settings.region?.placement?.list?.[0].position).toEqual({ x: 600, y: 600 });
     const route = Object.values(settings.roadOverrides?.routes ?? {})[0]?.[0].path ?? [];

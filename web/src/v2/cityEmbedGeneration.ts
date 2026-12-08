@@ -7,29 +7,18 @@ import type { V2Settings } from './contracts';
 import type { Vec2, World } from '../gen/types';
 import { cityEmbedStartsWithBlocks, type CityPreviewMode } from './cityPreviewMap';
 import { polygonArea } from '../gen/core/geom';
-import { embedCrop, type EmbedOptions } from './cityEmbedOptions';
-
-/** Twice the generated extent, on the control's 250 m steps, never below 5 km: shorter landforms look unrealistic. */
-export const embedMotifSize = (extent: number): number => Math.min(50000, Math.max(5000, Math.round((2 * extent) / 250) * 250));
+import type { EmbedOptions } from './cityEmbedOptions';
+import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 
 /** `options.size` widens the map around the town (cityEmbedOptions.ts EMBED_SIZE_CROP). */
 export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode: CityPreviewMode = 'compact', options?: EmbedOptions): V2Settings {
-  // The standalone importer leaves room for a region. An FMG preview shows one town and its near fringe: the shore and
-  // network are laid for that smaller map.
-  const settings = applyExternalCity(hints, defaultSettings(), embedCrop(options));
+  // Physical settings and seeds are shared with script imports. The frame only chooses rendering and generation depth.
+  const settings = hints.source === 'azgaar-burg' ? fmgBurgSettings(hints, options) : applyExternalCity(hints, defaultSettings());
   const backend = local ? 'native' : 'rust';
   settings.generation = 'procedural';
   delete settings.decor;
   settings.local = {};
-  // The burg's own relief (FMG elevation and highland culture); flat when the source gives none. Erosion stays off for speed.
-  const relief = (hints.relief ?? 'flat') as NonNullable<V2Settings['terrain']>['relief'];
-  settings.terrain = { ...settings.terrain, resolution: 96, relief, erosion: 0, generationCompute: local ? undefined : 'cpu', forest: { ...settings.terrain?.forest, enabled: false } };
-  // Landform scale: the engine sizes both the landforms (lengths ∝ motif) and their amplitude (∝ motif^0.78–0.85) from it.
-  // The studio's 10 km landforms leave a 1–4.6 km preview on one gentle flank; at twice the extent a hill and its valley
-  // fit in the map. Flat towns keep the default.
-  if (relief !== 'flat' && typeof settings.extent === 'number') settings.terrain.motifSize = embedMotifSize(settings.extent);
-  if (hints.river === 'none' && !settings.terrain.importedRiver) settings.terrain.hydrology = { ...settings.terrain.hydrology, enabled: false };
-  settings.region = { ...settings.region, resolution: 96, autoBuildPopulation: 0 };
+  settings.region = { ...settings.region, autoBuildPopulation: 0 };
   settings.runtime = { backend, autoBackend: false, source: 'procedural', compute: 'cpu' };
   settings.urban = { ...(settings.urban?.layout && { layout: settings.urban.layout }), backend, architecture: 'silhouette', through: mode === 'compact' && cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings' };
   const composition = presetComposition('minimal');

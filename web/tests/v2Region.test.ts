@@ -115,6 +115,22 @@ beforeEach(() => {
   });
 });
 describe('V2 regional Rust forwarding and retained sessions', () => {
+  it('retains the source FMG riverbank when placement reports an unsuitable archetype', async () => {
+    const { settings, world } = setup(),
+      { planRustRegion } = await import('../src/v2/region');
+    const anchor = { x: 1200, y: 1200 };
+    settings.region!.placement = { mode: 'list', list: [{ ...regionSpec('main', 80), position: anchor }] };
+    settings.region!.fmgAnchor = anchor;
+    bridge.run.mockImplementation(async request => ({
+      id: request.id,
+      ...(request.place ? { settlements: { ...output(), settlements: [{ ...output().settlements[0], center: anchor, scores: { manual: true } }], warnings: ['main: No suitable meander at the pinned site.'] } } : {}),
+      roads: request.roads ? roads() : null,
+    }));
+    await planRustRegion(world, settings);
+    expect(bridge.run.mock.calls.filter(([request]) => request.place)).toHaveLength(1);
+    expect(world.settlements![0]).toMatchObject({ center: anchor, fixed: true });
+    expect(world.stats['fmg.burgRelocation']).toBeUndefined();
+  });
   it('keeps a relocated FMG burg fixed for urban generation after connecting its regional roads', async () => {
     const { settings, world } = setup(),
       { planRustRegion } = await import('../src/v2/region');
@@ -124,11 +140,7 @@ describe('V2 regional Rust forwarding and retained sessions', () => {
     const placed = output().settlements[0];
     bridge.run.mockImplementation(async request => ({
       id: request.id,
-      ...(request.place
-        ? {
-            settlements: { ...output(), settlements: [{ ...placed, center: request.place.list[0].position ?? placed.center, scores: { manual: !!request.place.list[0].position } }], warnings: request.place.list[0].position ? ['main: pinned site kept — terrain constraints'] : [] },
-          }
-        : {}),
+      ...(request.place ? { settlements: { ...output(), settlements: request.place.list[0].position ? [] : [{ ...placed, scores: { manual: false } }], warnings: [] } } : {}),
       roads: request.roads ? roads() : null,
     }));
     await planRustRegion(world, settings);

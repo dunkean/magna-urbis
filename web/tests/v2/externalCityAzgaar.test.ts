@@ -28,17 +28,45 @@ const ROW = `7,Ulmdorf,Ulmia,"Margraviate of Ulmia, North",Shwazenland,Kingdom o
 
 describe('parseAzgaarBurg', () => {
   it('fits a river village to its nearest recorded river and leaves other courses in place', () => {
-    const hints = parseAzgaarBurg(JSON.stringify({
-      format: 'fmg-burg-v1', i: 36, name: 'Rive', type: 'River', population: 1200, river: false,
-      network: { landRoutes: [], rivers: [
-        { id: 17, name: 'Outlying', widthKm: 0.02, points: [[-2, -0.57], [2, -0.57]] },
-        { id: 18, name: 'Village', widthKm: 0.025, points: [[-2, 0.45], [0, 0.39], [2, 0.45]] },
-      ] },
-    }))!;
+    const hints = parseAzgaarBurg(
+      JSON.stringify({
+        format: 'fmg-burg-v1',
+        i: 36,
+        name: 'Rive',
+        type: 'River',
+        population: 1200,
+        river: false,
+        network: {
+          landRoutes: [],
+          rivers: [
+            {
+              id: 17,
+              name: 'Outlying',
+              widthKm: 0.02,
+              points: [
+                [-2, -0.57],
+                [2, -0.57],
+              ],
+            },
+            {
+              id: 18,
+              name: 'Village',
+              widthKm: 0.025,
+              points: [
+                [-2, 0.45],
+                [0, 0.39],
+                [2, 0.45],
+              ],
+            },
+          ],
+        },
+      }),
+    )!;
     expect(hints).toMatchObject({ river: 'river', riverfront: true });
     const settings = cityEmbedSettings(hints, false);
     expect(settings.region?.placement?.list?.[0].siteType).toBe('meander');
-    const trace = settings.terrain!.importedRiver!, extent = settings.extent as number;
+    const trace = settings.terrain!.importedRiver!,
+      extent = settings.extent as number;
     const nearest = trace.points.reduce((best, [x, y]) => Math.min(best, Math.hypot(x - 0.5, y - 0.5) * extent), Infinity);
     expect(nearest - trace.width / 2).toBeLessThan(35);
     expect(settings.naming?.labels?.['river:1'].text).toBe('Village');
@@ -48,11 +76,45 @@ describe('parseAzgaarBurg', () => {
   });
   it('imports the town-bank river and main land roads in the same local frame', () => {
     const cells = { r: [1], area: [16], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 2, 2: 3 } } };
-    const river = { i: 1, source: 4, width: 0.04, cells: [4, 0, 5], points: [[-8, 0.2], [0, 0.15], [8, 0.3]] as [number, number][] };
-    const network = fmgCityNetwork({ cells, rivers: [river], routes: [
-      { i: 2, group: 'roads', points: [[0, -4, 1], [0, 0, 0], [0, 4, 4]] },
-      { i: 3, group: 'trails', points: [[-8, -8, 2], [0, 0, 0]] },
-    ] }, 0, 0, 0);
+    const river = {
+      i: 1,
+      source: 4,
+      width: 0.04,
+      cells: [4, 0, 5],
+      points: [
+        [-8, 0.2],
+        [0, 0.15],
+        [8, 0.3],
+      ] as [number, number][],
+    };
+    const network = fmgCityNetwork(
+      {
+        cells,
+        rivers: [river],
+        routes: [
+          {
+            i: 2,
+            group: 'roads',
+            points: [
+              [0, -4, 1],
+              [0, 0, 0],
+              [0, 4, 4],
+            ],
+          },
+          {
+            i: 3,
+            group: 'trails',
+            points: [
+              [-8, -8, 2],
+              [0, 0, 0],
+            ],
+          },
+        ],
+      },
+      0,
+      0,
+      0,
+    );
     expect(network.roads).toHaveLength(1);
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 1, name: 'Crossing', population: 2500, river: true, network }))!;
     const preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
@@ -61,7 +123,9 @@ describe('parseAzgaarBurg', () => {
     expect(riverPath.length).toBeGreaterThan(network.river!.points.length * 2);
     expect(riverPath[0][0]).toBe(0);
     expect(riverPath.at(-1)![0]).toBe(1);
-    expect(riverPath.find(([x]) => Math.abs(x - 0.5) < 0.02)![1]).toBeGreaterThan(0.54);
+    const bank = riverPath.find(([x]) => Math.abs(x - 0.5) < 0.02)![1];
+    expect(bank).toBeGreaterThan(0.51);
+    expect(bank).toBeLessThan(0.54);
     const road = preview.roadOverrides!.routes!['draw:fmg-0'][0];
     expect(preview.region?.fmgAnchor).toEqual({ x: 600, y: 600 });
     expect(road.path).toContainEqual({ x: 600, y: 600 });
@@ -74,15 +138,56 @@ describe('parseAzgaarBurg', () => {
   });
   it('keeps a source near the town centre and a connected eastern trail', () => {
     const cells = { r: [63], area: [103], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 9, 2: 99 } } };
-    const network = fmgCityNetwork({
-      cells,
-      rivers: [{ i: 63, source: 0, width: 0.11, cells: [0, 3], points: [[0, 0], [2, 8], [6, 20]] }],
-      routes: [
-        { i: 9, group: 'roads', points: [[0, 0, 0], [-8, 4, 1], [-30, 10, 4]] },
-        { i: 99, group: 'trails', points: [[0, 0, 0], [14.56, 4.98, 2], [15.52, -0.81, 5], [22.83, -7.75, 6]] },
-        { i: 100, group: 'trails', points: [[10, -8, 7], [7, -1, 8]] },
-      ],
-    }, 0, 0, 0);
+    const network = fmgCityNetwork(
+      {
+        cells,
+        rivers: [
+          {
+            i: 63,
+            source: 0,
+            width: 0.11,
+            cells: [0, 3],
+            points: [
+              [0, 0],
+              [2, 8],
+              [6, 20],
+            ],
+          },
+        ],
+        routes: [
+          {
+            i: 9,
+            group: 'roads',
+            points: [
+              [0, 0, 0],
+              [-8, 4, 1],
+              [-30, 10, 4],
+            ],
+          },
+          {
+            i: 99,
+            group: 'trails',
+            points: [
+              [0, 0, 0],
+              [14.56, 4.98, 2],
+              [15.52, -0.81, 5],
+              [22.83, -7.75, 6],
+            ],
+          },
+          {
+            i: 100,
+            group: 'trails',
+            points: [
+              [10, -8, 7],
+              [7, -1, 8],
+            ],
+          },
+        ],
+      },
+      0,
+      0,
+      0,
+    );
     expect(network.river?.headwater).toBe(true);
     expect(network.trails).toHaveLength(1);
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 18, name: 'Salyreragyrt', population: 7240, river: true, network }))!;
@@ -99,10 +204,39 @@ describe('parseAzgaarBurg', () => {
     const graph = {
       cells: { r: [0], area: [1], p: [[0, 0]] as [number, number][] },
       routes: [
-        { i: 18, group: 'roads', points: [[-2, -0.3, 10], [0, -0.2, 11], [2, -0.3, 12]] },
-        { i: 19, group: 'trails', points: [[-0.2, 0.1, 13], [0.2, 0.3, 14]] },
-        { i: 20, group: 'trails', points: [[-2, 0.85, 15], [2, 0.85, 16]] },
-        { i: 21, group: 'searoutes', points: [[-2, 0.25, 16], [2, 0.25, 17]] },
+        {
+          i: 18,
+          group: 'roads',
+          points: [
+            [-2, -0.3, 10],
+            [0, -0.2, 11],
+            [2, -0.3, 12],
+          ],
+        },
+        {
+          i: 19,
+          group: 'trails',
+          points: [
+            [-0.2, 0.1, 13],
+            [0.2, 0.3, 14],
+          ],
+        },
+        {
+          i: 20,
+          group: 'trails',
+          points: [
+            [-2, 0.85, 15],
+            [2, 0.85, 16],
+          ],
+        },
+        {
+          i: 21,
+          group: 'searoutes',
+          points: [
+            [-2, 0.25, 16],
+            [2, 0.25, 17],
+          ],
+        },
       ],
     };
     const network = fmgCityNetwork(graph, 0, 0, 0, 1, 1.65);
@@ -119,17 +253,29 @@ describe('parseAzgaarBurg', () => {
     expect(points(18).at(-1)?.[0]).toBe(1200);
     expect(points(18)).toContainEqual([600, 400]);
     expect(routes['draw:fmg-route-19'][0].cls).toBe('local');
-    expect(points(19)).toEqual([[400, 700], [800, 900]]);
+    expect(points(19)).toEqual([
+      [400, 700],
+      [800, 900],
+    ]);
     expect(cityEmbedSettings(hints, false, 'compact', { size: 'large' }).roadOverrides?.routes?.['draw:fmg-route-20']).toBeDefined();
     const curvedExport = fmgCityNetwork(graph, 0, 0, 0, 1, 0.6, undefined, sampleFmgCurve);
     expect(curvedExport.landRoutes?.find(route => route.id === 18)?.points.length).toBeGreaterThan(3);
   });
   it('connects a serving route beyond the town at a real junction and distinguishes a bypass', async () => {
     const town = { key: 'main', center: { x: 500, y: 500 }, culture: 'european-organic', population: 2500, radius: 150 };
-    const road = [{ x: 0, y: 170 }, { x: 500, y: 170 }, { x: 1000, y: 170 }];
+    const road = [
+      { x: 0, y: 170 },
+      { x: 500, y: 170 },
+      { x: 1000, y: 170 },
+    ];
     const world = { mapSize: 1000, terrain: { water: new Uint8Array(100), height: { cell: 100, w: 10 } } } as World;
     const run = async ([a, b]: RoadSite[]): Promise<RoadOutput> => ({
-      warnings: [], unreachable: [], routes: 1, lengthByClass: {}, lengthBySurface: {}, ms: 0,
+      warnings: [],
+      unreachable: [],
+      routes: 1,
+      lengthByClass: {},
+      lengthBySurface: {},
+      ms: 0,
       junctions: [a, b].map(site => ({ site: site.key, point: site.center, degree: 1 })),
       segments: [{ a: 0, b: 1, path: [a.center, b.center], class: 'local', width: 4, profile: 'medieval', surface: 'dirt', crossings: [], length: 330, grade: 0, importance: 0 }],
     });
@@ -141,18 +287,44 @@ describe('parseAzgaarBurg', () => {
     expect(access.pieces[0].path).toEqual([town.center, { x: 500, y: 170 }]);
   });
   it('keeps only the dry parts of an imported road crossing open water and an island', () => {
-    const ring = (left: number, right: number) => [{ x: left, y: 0 }, { x: right, y: 0 }, { x: right, y: 100 }, { x: left, y: 100 }];
-    const piece = { path: [{ x: 0, y: 50 }, { x: 100, y: 50 }], width: 6, cls: 'main' as const };
+    const ring = (left: number, right: number) => [
+      { x: left, y: 0 },
+      { x: right, y: 0 },
+      { x: right, y: 100 },
+      { x: left, y: 100 },
+    ];
+    const piece = {
+      path: [
+        { x: 0, y: 50 },
+        { x: 100, y: 50 },
+      ],
+      width: 6,
+      cls: 'main' as const,
+    };
     const routes = { 'draw:fmg-route-2:burg': [piece], 'draw:user-road': [piece] };
     const clipped = clipFmgRoadOverrides({ coastline: [ring(25, 75)], islands: [ring(45, 55)] }, { routes })!.routes!;
-    expect(clipped['draw:fmg-route-2:burg'].map(part => part.path.map(point => Math.round(point.x * 1000) / 1000))).toEqual([[0, 25], [45, 55], [75, 100]]);
+    expect(clipped['draw:fmg-route-2:burg'].map(part => part.path.map(point => Math.round(point.x * 1000) / 1000))).toEqual([
+      [0, 25],
+      [45, 55],
+      [75, 100],
+    ]);
     expect(clipped['draw:user-road']).toBe(routes['draw:user-road']);
     expect(routes['draw:fmg-route-2:burg'][0]).toBe(piece);
   });
   it('retains the local approach when the serving route falls outside the measured map window', () => {
     const graph = {
       cells: { r: [0], area: [1], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 23 } } },
-      routes: [{ i: 23, group: 'roads', points: [[-5, 1, 1], [0, 1, 0], [5, 1, 1]] }],
+      routes: [
+        {
+          i: 23,
+          group: 'roads',
+          points: [
+            [-5, 1, 1],
+            [0, 1, 0],
+            [5, 1, 1],
+          ],
+        },
+      ],
     };
     const network = fmgCityNetwork(graph, 0, 0, 0, 10, 1.65);
     expect(network.landRoutes?.[0]).toMatchObject({ id: 23, points: [], local: expect.arrayContaining([[0, 0]]) });
@@ -163,11 +335,31 @@ describe('parseAzgaarBurg', () => {
     expect([points[0].x, points.at(-1)?.x]).toEqual([0, 1200]);
   });
   it('traces a multi-edge ocean shore with a dry port centre at both map sizes', () => {
-    const p: [number, number][] = [[-5, -2], [-3, -1], [0, 0], [3, 1.3], [5, 2], [5, 6], [-5, 6]];
+    const p: [number, number][] = [
+      [-5, -2],
+      [-3, -1],
+      [0, 0],
+      [3, 1.3],
+      [5, 2],
+      [5, 6],
+      [-5, 6],
+    ];
     const graph = {
-      cells: { t: [1, -1], haven: [1, 0], f: [0, 1], area: [16, 16], p: [[0, 0.8], [1, -2]] as [number, number][] },
-      vertices: { p, c: p.map((_, i) => i < 5 ? [0, 1] : [0]) },
-      features: [{ type: 'island', vertices: p.map((_, i) => i) }, { type: 'ocean', vertices: [] }],
+      cells: {
+        t: [1, -1],
+        haven: [1, 0],
+        f: [0, 1],
+        area: [16, 16],
+        p: [
+          [0, 0.8],
+          [1, -2],
+        ] as [number, number][],
+      },
+      vertices: { p, c: p.map((_, i) => (i < 5 ? [0, 1] : [0])) },
+      features: [
+        { type: 'island', vertices: p.map((_, i) => i) },
+        { type: 'ocean', vertices: [] },
+      ],
     };
     const coast = fmgWaterShore(graph, 0, 0, 0.8)!;
     expect(coast.shore?.points).toHaveLength(7);
@@ -175,7 +367,8 @@ describe('parseAzgaarBurg', () => {
     expect(coast.sea).toBeLessThan(0.45);
     const input = { format: 'fmg-burg-v1', i: 6, name: 'Harbour', port: true, population: 2500, coast };
     const hints = parseAzgaarBurg(JSON.stringify(input))!;
-    const studio = decodeCityCode(JSON.stringify(input)).settings, preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
+    const studio = decodeCityCode(JSON.stringify(input)).settings,
+      preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
     expect(preview.region?.placement?.list?.[0]).toMatchObject({ population: 2500, position: { x: 600, y: 600 }, siteType: 'harbor' });
     for (const settings of [studio, preview]) {
       const mask = rasterizeCoastTrace(settings.terrain!.coastTrace!, 40);
@@ -185,7 +378,13 @@ describe('parseAzgaarBurg', () => {
       expect(mask[35 * 40 + 12]).toBe(0);
     }
     expect(effectiveTerrainSettings(preview, 1200).islandMode).toMatch(/^traced:/);
-    const lakeGraph = { ...graph, features: [{ type: 'island', vertices: [] }, { type: 'lake', vertices: graph.features[0].vertices }] };
+    const lakeGraph = {
+      ...graph,
+      features: [
+        { type: 'island', vertices: [] },
+        { type: 'lake', vertices: graph.features[0].vertices },
+      ],
+    };
     const lakeshore = fmgWaterShore(lakeGraph, 0, 0, 0.8);
     expect(lakeshore).toMatchObject({ water: 'lake', shore: { points: coast.shore?.points } });
     const lakePort = parseAzgaarBurg(JSON.stringify({ ...input, coast: lakeshore }))!;
@@ -198,9 +397,29 @@ describe('parseAzgaarBurg', () => {
 
   it('keeps a local shore for an FMG port with a bearing and a null shore survey', () => {
     const input = {
-      format: 'fmg-burg-v1', i: 17, name: 'Port', population: 3000, port: true, river: false, coast: null,
+      format: 'fmg-burg-v1',
+      i: 17,
+      name: 'Port',
+      population: 3000,
+      port: true,
+      river: false,
+      coast: null,
       mfcg: 'https://watabou.github.io/city-generator/?coast=1&sea=0.57&seed=1230017',
-      network: { unitKm: 70, reachKm: 2, rivers: [], landRoutes: [{ id: 2, trail: true, points: [[1.9, 0.7], [0, 0]] }] },
+      network: {
+        unitKm: 70,
+        reachKm: 2,
+        rivers: [],
+        landRoutes: [
+          {
+            id: 2,
+            trail: true,
+            points: [
+              [1.9, 0.7],
+              [0, 0],
+            ],
+          },
+        ],
+      },
     };
     const hints = parseAzgaarBurg(JSON.stringify(input))!;
     expect(hints).toMatchObject({ coast: 'N', port: true, river: 'none' });
@@ -220,31 +439,88 @@ describe('parseAzgaarBurg', () => {
     const graph = {
       cells: { r: [1], area: [1], p: [[0, 0]] as [number, number][] },
       rivers: [
-        { i: 3, parent: 1, cells: [], points: [[5, -10], [5, 0.1]] as [number, number][], width: 0.01, name: 'Far', type: 'Creek' },
-        { i: 2, parent: 1, cells: [], points: [[0.3, -10], [0.3, 0.1]] as [number, number][], width: 0.01, name: 'Bram', type: 'Creek' },
-        { i: 4, parent: 1, cells: [], points: [[1, -10], [1, 0.1]] as [number, number][], width: 0.008, name: 'Wend', type: 'Fork' },
-        { i: 1, parent: 0, cells: [], points: [[-10, 0.1], [10, 0.1]] as [number, number][], width: 0.05, discharge: 120, name: 'Saltwater', type: 'River' },
+        {
+          i: 3,
+          parent: 1,
+          cells: [],
+          points: [
+            [5, -10],
+            [5, 0.1],
+          ] as [number, number][],
+          width: 0.01,
+          name: 'Far',
+          type: 'Creek',
+        },
+        {
+          i: 2,
+          parent: 1,
+          cells: [],
+          points: [
+            [0.3, -10],
+            [0.3, 0.1],
+          ] as [number, number][],
+          width: 0.01,
+          name: 'Bram',
+          type: 'Creek',
+        },
+        {
+          i: 4,
+          parent: 1,
+          cells: [],
+          points: [
+            [1, -10],
+            [1, 0.1],
+          ] as [number, number][],
+          width: 0.008,
+          name: 'Wend',
+          type: 'Fork',
+        },
+        {
+          i: 1,
+          parent: 0,
+          cells: [],
+          points: [
+            [-10, 0.1],
+            [10, 0.1],
+          ] as [number, number][],
+          width: 0.05,
+          discharge: 120,
+          name: 'Saltwater',
+          type: 'River',
+        },
       ],
     };
     const network = fmgCityNetwork(graph, 0, 0, 0, 1, 3 * 0.55);
     expect(network.unitKm).toBe(1.25);
-    expect(network.rivers?.map(r => [r.id, r.name, r.joins, r.town])).toEqual([[1, 'Saltwater', undefined, true], [2, 'Bram', 1, undefined], [4, 'Wend', 1, undefined]]);
+    expect(network.rivers?.map(r => [r.id, r.name, r.joins, r.town])).toEqual([
+      [1, 'Saltwater', undefined, true],
+      [2, 'Bram', 1, undefined],
+      [4, 'Wend', 1, undefined],
+    ]);
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Ford', population: 2500, river: true, network }))!;
     const onLine = (line: [number, number][], [x, y]: [number, number]) =>
-      Math.min(...line.slice(1).map((b, i) => {
-        const a = line[i], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-        return Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
-      }));
+      Math.min(
+        ...line.slice(1).map((b, i) => {
+          const a = line[i],
+            dx = b[0] - a[0],
+            dy = b[1] - a[1],
+            t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+          return Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y);
+        }),
+      );
     const width = 2.5 * Math.sqrt(120);
 
-    for (const [settings, extent] of [[applyExternalCity(hints, defaultSettings()), 3000], [cityEmbedSettings(hints, false, 'compact', { size: 'normal' }), 1200]] as const) {
+    for (const [settings, extent] of [
+      [applyExternalCity(hints, defaultSettings()), 3000],
+      [cityEmbedSettings(hints, false, 'compact', { size: 'normal' }), 1200],
+    ] as const) {
       expect(settings.extent).toBe(extent);
       const river = settings.terrain!.importedRiver!;
       // The town river keeps FMG's west-east course, along the town's bank on FMG's side (the burg lies north of it).
       expect(river.width).toBeCloseTo(width, 6);
-      expect(river.points.at(0)).toEqual([0, 0.5 + (0.045 * extent + width / 2) / extent]);
+      expect(river.points.at(0)).toEqual([0, 0.5 + (Math.max(12, extent / 64) + width / 2) / extent]);
       expect(river.points.at(-1)![0]).toBe(1);
-      for (const [, y] of river.points) expect(y).toBeCloseTo(0.5 + (0.045 * extent + width / 2) / extent, 9);
+      for (const [, y] of river.points) expect(y).toBeCloseTo(0.5 + (Math.max(12, extent / 64) + width / 2) / extent, 9);
       // Both creeks meet it east of the town, in FMG's order, within the town's surroundings, at FMG's width ratios.
       expect(river.branches).toHaveLength(2);
       const [bram, wend] = river.branches!;
@@ -265,12 +541,65 @@ describe('parseAzgaarBurg', () => {
     }
 
     // A creek whose confluence lies beyond the neighbouring FMG cells is not the town's: one river.
-    const far = { unitKm: 1.25, river: network.river, rivers: [{ id: 1, town: true, widthKm: 0.05, discharge: 120, points: [[-3, 0.1], [3, 0.1]] }, { id: 2, joins: 1, widthKm: 0.01, points: [[2.5, -3], [2.5, 0.1]] }] };
+    const far = {
+      unitKm: 1.25,
+      river: network.river,
+      rivers: [
+        {
+          id: 1,
+          town: true,
+          widthKm: 0.05,
+          discharge: 120,
+          points: [
+            [-3, 0.1],
+            [3, 0.1],
+          ],
+        },
+        {
+          id: 2,
+          joins: 1,
+          widthKm: 0.01,
+          points: [
+            [2.5, -3],
+            [2.5, 0.1],
+          ],
+        },
+      ],
+    };
     const lone = cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Ford', population: 2500, river: true, network: far }))!, false);
     expect(lone.terrain?.importedRiver?.branches).toBeUndefined();
     // A river crossing the crop without touching the burg's cell keeps its measured position.
-    const elsewhere = cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Ford', population: 2500, river: false, network: { unitKm: 1.25, rivers: [{ id: 2, widthKm: 0.01, points: [[0.5, -3], [0.5, 3]] }] } }))!, false, 'compact', { size: 'normal' });
-    expect(elsewhere.terrain?.importedRiver?.points).toEqual([[0.5 + 500 / 1200, 0], [0.5 + 500 / 1200, 1]]);
+    const elsewhere = cityEmbedSettings(
+      parseAzgaarBurg(
+        JSON.stringify({
+          format: 'fmg-burg-v1',
+          i: 5,
+          name: 'Ford',
+          population: 2500,
+          river: false,
+          network: {
+            unitKm: 1.25,
+            rivers: [
+              {
+                id: 2,
+                widthKm: 0.01,
+                points: [
+                  [0.5, -3],
+                  [0.5, 3],
+                ],
+              },
+            ],
+          },
+        }),
+      )!,
+      false,
+      'compact',
+      { size: 'normal' },
+    );
+    expect(elsewhere.terrain?.importedRiver?.points).toEqual([
+      [0.5 + 500 / 1200, 0],
+      [0.5 + 500 / 1200, 1],
+    ]);
     expect(elsewhere.terrain?.hydrology).toMatchObject({ density: 0, main: 'none' });
 
     // An older export without measured rivers keeps the single local river and the generated names, still alone.
@@ -287,10 +616,48 @@ describe('parseAzgaarBurg', () => {
 
   it('keeps the outlet and successive tributaries of the town river', () => {
     const rivers = [
-      { id: 5, town: true, joins: 4, name: 'Town', widthKm: 0.03, points: [[-2, 0.1], [0, 0.1], [0.15, 0.15]] },
-      { id: 4, name: 'Outlet', widthKm: 0.05, points: [[0.15, -2], [0.15, 0.15], [0.3, 2]] },
-      { id: 6, joins: 5, name: 'Fork', widthKm: 0.01, points: [[-0.08, -2], [-0.08, 0.1]] },
-      { id: 7, joins: 6, name: 'Brook', widthKm: 0.008, points: [[-2, -0.25], [-0.08, -0.25]] },
+      {
+        id: 5,
+        town: true,
+        joins: 4,
+        name: 'Town',
+        widthKm: 0.03,
+        points: [
+          [-2, 0.1],
+          [0, 0.1],
+          [0.15, 0.15],
+        ],
+      },
+      {
+        id: 4,
+        name: 'Outlet',
+        widthKm: 0.05,
+        points: [
+          [0.15, -2],
+          [0.15, 0.15],
+          [0.3, 2],
+        ],
+      },
+      {
+        id: 6,
+        joins: 5,
+        name: 'Fork',
+        widthKm: 0.01,
+        points: [
+          [-0.08, -2],
+          [-0.08, 0.1],
+        ],
+      },
+      {
+        id: 7,
+        joins: 6,
+        name: 'Brook',
+        widthKm: 0.008,
+        points: [
+          [-2, -0.25],
+          [-0.08, -0.25],
+        ],
+      },
     ];
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 12, population: 2500, river: true, network: { rivers, unitKm: 1.25 } }))!;
     const settings = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
@@ -301,16 +668,93 @@ describe('parseAzgaarBurg', () => {
     expect(Object.values(settings.naming!.labels!).map(label => label.text)).toEqual(['Outlet', 'Town', 'Fork', 'Brook']);
   });
 
+  it('keeps a local home river outside the measured crop and a rounded tributary mouth', () => {
+    const rivers = [
+      {
+        id: 42,
+        town: true,
+        discharge: 120,
+        widthKm: 2.5,
+        points: [],
+        local: [
+          [-1, 0.1],
+          [0, 0.1],
+          [1, 0.1],
+        ],
+      },
+      {
+        id: 163,
+        joins: 42,
+        discharge: 12,
+        widthKm: 1.05,
+        points: [[0.1, 0.1]],
+        local: [
+          [0.1, -1],
+          [0.1, -0.4],
+          [0.1, 0.1],
+        ],
+      },
+    ];
+    const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 139, population: 2498, river: true, network: { rivers, unitKm: 66.8721 } }))!;
+    expect(hints.network?.rivers).toHaveLength(2);
+    expect(hints.network?.rivers?.[0].points).toEqual([]);
+    expect(hints.network?.rivers?.[1]).toMatchObject({ joins: 42, points: [[0.1, 0.1]], local: rivers[1].local });
+    const river = cityEmbedSettings(hints, false).terrain!.importedRiver!;
+    expect(river.branches).toHaveLength(1);
+    expect(river.branches![0].host).toBe(0);
+    expect(river.points).toContainEqual(river.branches![0].points.at(-1));
+    expect(river.branches![0].points[0][1]).toBe(0);
+    expect(river.width).toBeLessThan(100);
+  });
+
   it('keeps the town river of a coarse FMG map at the town and flowing to its sea (Stanstedley)', () => {
     // An owner's export: one FMG sample unit is 89.7 km, so FMG's drawn river passes 1.75 km from the marker (outside the
     // 2.4 km preview map) although the burg's cell holds it. Its drawn width, 3.76 km, is cartographic.
     const network = {
       unitKm: 89.7218,
       reachKm: 3.3,
-      rivers: [{ id: 25, name: 'Faford', type: 'River', widthKm: 3.7571, discharge: 235, points: [[-0.802, -3.3], [3.3, 0.829]] }],
-      river: { points: [[-0.6696, -0.7409], [-0.4354, -0.5037], [-0.2011, -0.2665], [0.0177, -0.0152], [0.2332, 0.2358]], widthKm: 0.13 },
+      rivers: [
+        {
+          id: 25,
+          name: 'Faford',
+          type: 'River',
+          widthKm: 3.7571,
+          discharge: 235,
+          points: [
+            [-0.802, -3.3],
+            [3.3, 0.829],
+          ],
+        },
+      ],
+      river: {
+        points: [
+          [-0.6696, -0.7409],
+          [-0.4354, -0.5037],
+          [-0.2011, -0.2665],
+          [0.0177, -0.0152],
+          [0.2332, 0.2358],
+        ],
+        widthKm: 0.13,
+      },
     };
-    const coast = { water: 'ocean', sea: 1.7478, shore: { distance: 0.0159, points: [[0.2732, 0.7211], [-0.0102, 0.5565], [-0.1168, 0.2827], [0, 0], [0.254, 0.0303], [0.5111, 0.2335], [0.8152, 0.1865]], km: 1.4287, unitKm: 89.7218 } };
+    const coast = {
+      water: 'ocean',
+      sea: 1.7478,
+      shore: {
+        distance: 0.0159,
+        points: [
+          [0.2732, 0.7211],
+          [-0.0102, 0.5565],
+          [-0.1168, 0.2827],
+          [0, 0],
+          [0.254, 0.0303],
+          [0.5111, 0.2335],
+          [0.8152, 0.1865],
+        ],
+        km: 1.4287,
+        unitKm: 89.7218,
+      },
+    };
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 60, name: 'Stanstedley', population: 11112, port: true, river: true, network, coast, elevation: 16, temperature: 18, precipitation: 1500 }))!;
     expect(hints).toMatchObject({ port: true, river: 'river' });
     const preview = cityEmbedSettings(hints, false, 'compact', { size: 'normal' });
@@ -325,7 +769,7 @@ describe('parseAzgaarBurg', () => {
     const fmg = [3.3 + 0.802, 0.829 + 3.3];
     expect(Math.abs((b[0] - a[0]) * fmg[1] - (b[1] - a[1]) * fmg[0]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(fmg[0], fmg[1]))).toBeLessThan(1e-6);
     const gap = Math.abs((0.5 - a[0]) * (b[1] - a[1]) - (0.5 - a[1]) * (b[0] - a[0])) / Math.hypot(b[0] - a[0], b[1] - a[1]);
-    expect(gap * 2400).toBeCloseTo(0.045 * 2400 + river.width / 2, 3);
+    expect(gap * 2400).toBeCloseTo(2400 / 64 + river.width / 2, 3);
     for (const p of [a, b]) expect(p.some(v => v === 0 || v === 1)).toBe(true);
     // The port keeps its sea, to the south-east where the river flows.
     expect(preview.terrain?.coastTrace).toBeDefined();
@@ -335,9 +779,28 @@ describe('parseAzgaarBurg', () => {
 
   it('adds the imported tributaries to the native river network with their confluence', () => {
     const data = { width: 1200, resolution: 4, height: new Float32Array(16), water: { widthScale: 1 } } as unknown as Parameters<typeof withImportedRiver>[0];
-    const water = withImportedRiver(data, { points: [[0, 0.5], [1, 0.5]], width: 20, branches: [{ points: [[0.7, 0], [0.7, 0.5]], width: 8, host: 0 }] }).water!;
+    const water = withImportedRiver(data, {
+      points: [
+        [0, 0.5],
+        [1, 0.5],
+      ],
+      width: 20,
+      branches: [
+        {
+          points: [
+            [0.7, 0],
+            [0.7, 0.5],
+          ],
+          width: 8,
+          host: 0,
+        },
+      ],
+    }).water!;
     const lines = water.rivers!.rivers;
-    expect(lines.map(l => [l.id, l.joins])).toEqual([[1, -1], [2, 1]]);
+    expect(lines.map(l => [l.id, l.joins])).toEqual([
+      [1, -1],
+      [2, 1],
+    ]);
     expect(lines[1].kind.at(-1)).toBe(2);
   });
 
@@ -345,24 +808,34 @@ describe('parseAzgaarBurg', () => {
     const sea = new Uint8Array(16);
     for (let i = 2; i < sea.length; i += 4) sea[i] = 1;
     const data = { width: 1200, resolution: 4, height: new Float32Array(16), water: { widthScale: 1, hydro: { n: 4, width: 1200, sea } } } as unknown as Parameters<typeof withImportedRiver>[0];
-    const line = withImportedRiver(data, { points: [[0, 0.5], [1, 0.5]], width: 38 }).water!.rivers!.rivers[0];
+    const line = withImportedRiver(data, {
+      points: [
+        [0, 0.5],
+        [1, 0.5],
+      ],
+      width: 38,
+    }).water!.rivers!.rivers[0];
     expect(line.outlet).toBe(10);
     expect(line.points.slice(-2)).toEqual([600, 600]);
   });
 
   it('places a measured FMG shore at its real distance for the map generated', () => {
     // A straight north shore; the burg is `km` south of it. Sample units of 2 km.
-    const points = [[-1, 0], [-0.5, 0], [0, 0], [0.5, 0], [1, 0]];
-    const payload = (km: number, port = false, measured = true) => JSON.stringify({
-      format: 'fmg-burg-v1', i: 9, name: 'Shore', population: 2500, port,
-      coast: { water: 'ocean', sea: 0.5, shore: { distance: km / 2, points, ...(measured ? { km, unitKm: 2 } : {}) } },
-    });
+    const points = [
+      [-1, 0],
+      [-0.5, 0],
+      [0, 0],
+      [0.5, 0],
+      [1, 0],
+    ];
+    const payload = (km: number, port = false, measured = true) => JSON.stringify({ format: 'fmg-burg-v1', i: 9, name: 'Shore', population: 2500, port, coast: { water: 'ocean', sea: 0.5, shore: { distance: km / 2, points, ...(measured ? { km, unitKm: 2 } : {}) } } });
     const sea = (settings: ReturnType<typeof cityEmbedSettings>, row: number) => rasterizeCoastTrace(settings.terrain!.coastTrace!, 40)[row * 40 + 20];
 
     // 250 m: 1/12 of the 3 km importer map, 5/24 of the 1.2 km iframe map.
     const near = parseAzgaarBurg(payload(0.25))!;
     expect(near).toMatchObject({ coast: 'N', port: false });
-    const studio = applyExternalCity(near, defaultSettings()), preview = cityEmbedSettings(near, false, 'compact', { size: 'normal' });
+    const studio = applyExternalCity(near, defaultSettings()),
+      preview = cityEmbedSettings(near, false, 'compact', { size: 'normal' });
     expect(studio.extent).toBe(3000);
     expect(preview.extent).toBe(1200);
     expect([sea(studio, 15), sea(studio, 18), sea(studio, 20)]).toEqual([1, 0, 0]);
@@ -496,8 +969,7 @@ describe('parseAzgaarBurg', () => {
   });
 
   it('prefers the cultures whose habitat fits the site, within the language', () => {
-    const many = (base: Parameters<typeof pickMuCulture>[0], type: string | undefined, site: Parameters<typeof pickMuCulture>[3]) =>
-      new Set(Array.from({ length: 60 }, (_, i) => pickMuCulture(base, type, `s-${i}`, site)));
+    const many = (base: Parameters<typeof pickMuCulture>[0], type: string | undefined, site: Parameters<typeof pickMuCulture>[3]) => new Set(Array.from({ length: 60 }, (_, i) => pickMuCulture(base, type, `s-${i}`, site)));
     const desert = many('Arabic', undefined, { zone: 'desert', relief: 'valley', coast: false });
     expect([...desert].sort()).toEqual(['egyptian-planned', 'hadhrami-tower', 'ksar-oasis', 'medina', 'oasis-caravan']);
     expect([...many('Arabic', undefined, { zone: 'mediterranean', relief: 'flat', coast: true })].sort()).toEqual(['al-andalus', 'medina']);
@@ -526,7 +998,11 @@ describe('parseAzgaarBurg', () => {
   });
 
   it('reaches most human cultures from a language and a site', () => {
-    const named = new Set(Object.entries(FMG_BASE_CULTURES).filter(([base]) => base !== 'Human Generic').flatMap(([, pool]) => pool));
+    const named = new Set(
+      Object.entries(FMG_BASE_CULTURES)
+        .filter(([base]) => base !== 'Human Generic')
+        .flatMap(([, pool]) => pool),
+    );
     const human = humanCultures();
     expect(human.filter(c => named.has(c)).length / human.length).toBeGreaterThan(0.85);
   });
@@ -567,8 +1043,7 @@ describe('parseAzgaarBurg', () => {
 
   it('draws tribal cultures only for burgs under 300 people', () => {
     const savanna = { elevation: 300, temperature: 24, precipitation: 600, biome: { id: 3, name: 'Savanna' }, coast: null, river: false };
-    const nigerian = (population: number, type: string, i: number) =>
-      parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i, name: 'Kano', population, type, citadel: true, walls: true, culture: { name: 'Yoruba', base: 21, type }, ...savanna }))!;
+    const nigerian = (population: number, type: string, i: number) => parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i, name: 'Kano', population, type, citadel: true, walls: true, culture: { name: 'Yoruba', base: 21, type }, ...savanna }))!;
     for (let i = 0; i < 30; i++) {
       // A 2,389-person Nigerian burg, Nomadic or not, is a town: no kraal, no camp, its citadel kept. 300 is already a town.
       for (const population of [2389, 300]) {
@@ -647,7 +1122,7 @@ describe('parseAzgaarBurg', () => {
     const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 5, name: 'Acre', population: 2389, culture: { name: 'Luari', base: 2, type: 'Generic' } }))!;
     const sized = (['normal', 'wide', 'large'] as const).map(size => cityEmbedSettings(hints, false, 'compact', { size }));
     const shares = sized.map(s => effectiveRegion(s).farmlandShare);
-    expect(shares[0]).toBeCloseTo((sized[0].extent as number / (sized[2].extent as number)) ** 2, 2);
+    expect(shares[0]).toBeCloseTo(((sized[0].extent as number) / (sized[1].extent as number)) ** 2, 2);
     expect(shares[0]).toBeLessThan(shares[1]);
     expect(shares[2]).toBe(1);
     expect(sized[2].region?.farmlandShare).toBeUndefined();

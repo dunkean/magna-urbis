@@ -109,7 +109,7 @@ export function terrainCacheKey(settings: V2Settings): string {
   const compactTerrain = native
     ? {
         ...terrain,
-        ...(settings.terrain?.importedRiver ? { importedRiver: settings.terrain.importedRiver, importedRiverVersion: 2 } : {}),
+        ...(settings.terrain?.importedRiver ? { importedRiver: settings.terrain.importedRiver, importedRiverVersion: 3 } : {}),
         ...(terrain.sketch ? { sketch: { ...terrain.sketch, heights: { fingerprint128: fingerprintNumbers(terrain.sketch.heights) } } } : {}),
         ...(terrain.modification ? { modification: { ...terrain.modification, delta: { fingerprint128: fingerprintNumbers(terrain.modification.delta) } } } : {}),
         ...(terrain.zones ? { zones: { ...terrain.zones, weights: { fingerprint128: fingerprintNumbers(terrain.zones.weights) } } } : {}),
@@ -329,7 +329,12 @@ export async function generateTerrain(settings: V2Settings, onProgress?: Progres
       if (!generated.terrain) throw new Error('The Rust adapter did not return the retained terrain and water network.');
       report(onProgress, 'terrain-projection', 'Preparing the map, coastlines and water network…', 0, 0);
       const imported = includeCover && settings.terrain?.importedRiver;
-      const physical = imported ? (await import('./externalCity/importedRiver')).withImportedRiver(generated.terrain, imported) : generated.terrain;
+      let physical = generated.terrain;
+      if (imported) {
+        const { naturalizeImportedRiver, withImportedRiver } = await import('./externalCity/importedRiver');
+        const service = runtime!.backend === 'native' ? { profile: 'local' as const, server: loopbackServer(runtime!.localServer ?? 'http://127.0.0.1:8791') } : { profile: 'web' as const, server: '' };
+        physical = withImportedRiver(physical, await naturalizeImportedRiver(physical, imported, configuration.seed, service));
+      }
       nativeTerrain = projectEngineTerrain(physical);
       // Overlap style-independent display fields with cover, regional and urban generation.
       if (includeCover && prepareDisplay) startTerrainDisplayPreparation(nativeTerrain, options.mapSize!);
@@ -764,7 +769,15 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       new Rng('magna-urbis:' + world.seed),
       Number(world.stats['v2.regionalRoads'] ?? world.roads?.length ?? 0),
       undefined,
-      (world.terrain as V2TerrainLayer).v2NaturalForest ? { footprint: world.urban.footprintH ?? [], population: world.urban.population, naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest, cropSurplus: effectiveRegion(settings).cropSurplus, ...(effectiveRegion(settings).farmlandShare < 1 ? { farmlandShare: effectiveRegion(settings).farmlandShare } : {}) } : undefined,
+      (world.terrain as V2TerrainLayer).v2NaturalForest
+        ? {
+            footprint: world.urban.footprintH ?? [],
+            population: world.urban.population,
+            naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest,
+            cropSurplus: effectiveRegion(settings).cropSurplus,
+            ...(effectiveRegion(settings).farmlandShare < 1 ? { farmlandShare: effectiveRegion(settings).farmlandShare } : {}),
+          }
+        : undefined,
       soil,
       settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined,
     );

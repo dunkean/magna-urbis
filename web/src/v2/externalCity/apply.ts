@@ -10,7 +10,7 @@ import { climateZoneBiome, isUnderdarkBiome, type BiomeName } from '../../gen/bi
 import type { ExternalCityHints } from './types';
 import { fmgCoastTrace, fmgPortShore, fmgShoreOffMap } from './fmgCoast';
 import { applyFmgNetwork, FMG_RIVERS_ONLY } from './fmgNetworkRecipe';
-import { FMG_VILLAGE_BELOW, fmgFormSettings } from './fmgSettlementForm';
+import { fmgFormSettings } from './fmgSettlementForm';
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Map width for one imported town, kept tight around it: 3 km at 2,500 inhabitants, about 4 km at
@@ -91,11 +91,11 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   // Only the imported town for now: a one-place list fixes its population (the automatic plan would
   // derive the places from the map area), with no farmsteads or isolated buildings around it.
   const population = o.population > 0 ? o.population : 2500;
-  const riverfront = hints.source === 'azgaar-burg' && !!hints.river && hints.river !== 'none' && (hints.riverfront || population < FMG_VILLAGE_BELOW || hints.form === 'village');
+  const riverfront = hints.source === 'azgaar-burg' && !!hints.river && hints.river !== 'none';
   const full = importExtent(population);
   // A cropped map keeps the extra room a looser form needs (a street village's ribbon, a spread town).
-  const room = crop === 1 ? 1 : Math.min(1, crop * (form?.room ?? 1)) / crop;
-  const extent = settings.extent = crop === 1 ? full : Math.max(1000, Math.round((full * crop * room) / 100) * 100);
+  const room = crop >= 1 ? 1 : Math.min(1, crop * (form?.room ?? 1)) / crop;
+  const extent = (settings.extent = crop === 1 ? full : Math.max(1000, Math.round((full * crop * room) / 100) * 100));
   // The shore is laid for the map actually generated. A measured shore beyond it leaves a town that is not a port inland.
   const offMap = !!hints.shore && !hints.port && fmgShoreOffMap(hints.shore, extent);
   if (offMap) o.coast = 'none';
@@ -105,10 +105,13 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   const harbor = hints.port && o.coast !== 'none';
   settings.region = {
     ...settings.region,
-    placement: { ...settings.region?.placement, mode: 'list', farmDensity: 0, remotePlaces: 0, list: [{
-      key: 'main', name: name ?? '', population, culture: o.culture, siteType: harbor ? 'harbor' : riverfront ? (form?.kind === 'street-village' ? 'bridge' : 'meander') : 'auto', sitePrefs: {},
-      ...(coastTrace ? { position: { x: extent / 2, y: extent / 2 } } : {}),
-    }] },
+    placement: {
+      ...settings.region?.placement,
+      mode: 'list',
+      farmDensity: 0,
+      remotePlaces: 0,
+      list: [{ key: 'main', name: name ?? '', population, culture: o.culture, siteType: harbor ? 'harbor' : riverfront ? (form?.kind === 'street-village' ? 'bridge' : 'meander') : 'auto', sitePrefs: {}, ...(coastTrace ? { position: { x: extent / 2, y: extent / 2 } } : {}) }],
+    },
     // An imported culture is the source's choice: the environment must not re-pick it.
     demography: { ...settings.region?.demography, isolatedCount: 0, ...(hints.culture && o.culture === hints.culture ? { followCulture: false } : {}) },
   };

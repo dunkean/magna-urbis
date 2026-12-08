@@ -2,6 +2,52 @@ import { sampleGrid } from '../../gen/core/grid';
 import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { channelArea, type RiverLine } from '../../ui/riverVectors';
 import type { ImportedRiver } from './fmgNetworkRecipe';
+import type { ExecutionRuntime } from '../../ui/executionProfile';
+
+/** Use the procedural engine's physical meander simulation between the imported boundary and confluence guides.
+ * The closest point to the fixed burg is an anchor, so its selected riverbank is retained. */
+export async function naturalizeImportedRiver(data: TerrainData, trace: ImportedRiver, seed: string, runtime?: ExecutionRuntime): Promise<ImportedRiver> {
+  const { shapeRiverGuides } = await import('../../../../rust/bridge/waterNative');
+  const courses: (Pick<ImportedRiver, 'points' | 'width' | 'headwater'> & { host?: number })[] = [trace, ...(trace.branches ?? [])];
+  const guides = courses.map(course => {
+    const points = course.points.map(([x, y]): [number, number] => [x, y]);
+    let best = Infinity,
+      at = -1,
+      point: [number, number] | undefined;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1],
+        b = points[i],
+        dx = b[0] - a[0],
+        dy = b[1] - a[1];
+      const length = dx * dx + dy * dy;
+      const t = length ? Math.max(0, Math.min(1, ((0.5 - a[0]) * dx + (0.5 - a[1]) * dy) / length)) : 0;
+      const q: [number, number] = [a[0] + t * dx, a[1] + t * dy];
+      const gap = Math.hypot(q[0] - 0.5, q[1] - 0.5);
+      if (gap < best) {
+        best = gap;
+        at = i;
+        point = q;
+      }
+    }
+    const anchors: number[] = [];
+    if (point && at > 0 && best < 0.2) {
+      const distance = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (distance(points[at - 1], point) < 1e-8) at--;
+      else if (distance(points[at], point) >= 1e-8) points.splice(at, 0, point);
+      if (at > 0 && at + 1 < points.length) anchors.push(at);
+    }
+    const radius = Math.min(course.width / 2 + Math.min(12, data.width / data.resolution), best * data.width * 0.85);
+    return { points, width: course.width, ...(course.host !== undefined ? { host: course.host } : {}), ...(course.headwater ? { headwater: true } : {}), ...(anchors.length ? { anchors, avoid: [{ point: [0.5, 0.5] as [number, number], radius }] } : {}) };
+  });
+  const shaped = await shapeRiverGuides(data.height, data.resolution, data.width, guides, seed, runtime);
+  const [main, ...branches] = shaped;
+  return {
+    points: main.points,
+    width: main.width,
+    ...(main.headwater ? { headwater: true } : {}),
+    ...(branches.length ? { branches: branches.map(({ points, width, host, headwater }) => ({ points, width, ...(host !== undefined ? { host } : {}), ...(headwater ? { headwater: true } : {}) })) } : {}),
+  };
+}
 
 /** Put the imported channel in the native water product before projection, so roads, bridges and town sites
  * see the same river as the renderer. The generated relief, lakes and ocean remain the source of their own layers. */
