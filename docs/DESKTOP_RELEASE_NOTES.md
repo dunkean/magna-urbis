@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Lightweight city previews use the MU model's roof colours and material variation instead of uniform brick roofs, including the Canvas fallback.
+
 - FMG towns opened in the studio regain the ordinary countryside: isolated establishments, their access roads, cultivated land and farm groups where the terrain supports them. Preview and studio share the same seeded regional recipe, retaining the same town plan and reproducible surroundings on reopening.
 
 - City previews frame the town instead of an inner citadel. Larger compact plans can remain cached, and reopening waits for the cached geometry before starting another generation.

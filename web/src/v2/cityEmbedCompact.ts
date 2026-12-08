@@ -63,12 +63,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   if (!live) {
     const fallback = new MinimalFallback(element);
     fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof });
-    fallback.setMap(
-      size,
-      (function* () {
-        for (const feature of features) yield { ...feature, layer: feature.layer.split('#')[0] };
-      })(),
-    );
+    fallback.setMap(size, features);
     return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), presented: () => true, dispose: () => fallback.leave() };
   }
   const roads = recipe.networks.roads.visible,

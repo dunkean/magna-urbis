@@ -64,6 +64,7 @@ export class MinimalFallback {
   private ground?: ResolvedAppearance['ground'];
   private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '' };
   private paths: Record<Ink, Path2D> = { sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
+  private readonly roofColors = new Map<string, Path2D>();
 
   constructor(host: HTMLElement) {
     this.surface = createFallbackSurface(host);
@@ -94,12 +95,20 @@ export class MinimalFallback {
   setMap(size: number, features: Iterable<MinimalFeature>, places: { name: string; point: MinimalPoint }[] = []): void {
     this.size = size;
     this.places = places;
+    this.roofColors.clear();
     for (const key of inks) this.paths[key] = new Path2D();
     for (const { layer, points, holes, closed } of features) {
-      const ink = layer === 'sea' || layer === 'water' || layer === 'river' ? layer : /^(major|minor|path|streetMajor|streetMinor)$/.test(layer) ? 'road' : layer === 'building' || layer === 'landmark' ? 'building' : undefined;
+      const [base, color] = layer.split('#');
+      const ink = base === 'sea' || base === 'water' || base === 'river' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
       if (!ink) continue;
       trace(this.paths[ink], points, !!closed);
       for (const hole of holes ?? []) trace(this.paths[ink], hole, true);
+      if (ink === 'building' && /^[a-f0-9]{6}$/i.test(color ?? '')) {
+        const path = this.roofColors.get(color) ?? new Path2D();
+        this.roofColors.set(color, path);
+        trace(path, points, !!closed);
+        for (const hole of holes ?? []) trace(path, hole, true);
+      }
     }
   }
 
@@ -129,6 +138,10 @@ export class MinimalFallback {
       if (this.colors.roof) {
         ctx.fillStyle = this.colors.roof;
         ctx.fill(this.paths.building, 'evenodd');
+      }
+      for (const [color, path] of this.roofColors) {
+        ctx.fillStyle = '#' + color;
+        ctx.fill(path, 'evenodd');
       }
       ctx.strokeStyle = styles.building.stroke;
       ctx.stroke(this.paths.building);

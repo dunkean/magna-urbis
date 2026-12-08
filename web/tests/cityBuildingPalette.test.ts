@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildCityBuildings, type CityPalette } from '../src/render/cityCanvas';
 import { buildingColors, DEFAULT_LAYERS, roofMaterialTable, type TownStyleState } from '../src/render/city/gl/styleTables';
 import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
+import { planBuildingColors } from '../src/render/cityBuildingPalette';
+import { planRoofColors } from '../src/v2/cityEmbedRoofs';
 
 const shape = {
   outer: [
@@ -20,6 +22,17 @@ function buildings(culture: string, tone: number) {
 const state = (palette: CityPalette): TownStyleState => ({ view: 'buildings', lod: 'close', palette, layers: DEFAULT_LAYERS, buildingsVisible: true, diagnostic: 'none' });
 
 describe('city plan palette', () => {
+  it('uses the same MU building colour in the lightweight preview, with only batching quantization', () => {
+    const model = buildings('medina', 0.73),
+      building = model.items[0].building;
+    const original = JSON.stringify(building);
+    const cities = [{ layouts: [], scene: { buildings: [building] } }] as never;
+    const expected = planBuildingColors(model.items[0], 'painted-map').roof;
+    const actual = planRoofColors(cities).get(building.id)!;
+    for (const channel of [1, 3, 5]) expect(Math.abs(parseInt(actual.slice(channel, channel + 2), 16) - parseInt(expected.slice(channel, channel + 2), 16))).toBeLessThanOrEqual(3);
+    expect(planRoofColors(cities).get(building.id)).toBe(actual);
+    expect(JSON.stringify(building)).toBe(original);
+  });
   it('retains native culture and resolved wall, cover and tone on the plan and roof faces', () => {
     const b = buildings('medina', 0.73);
     expect(b.items[0].material).toEqual({ culture: 'medina', wall: 'plaster', cover: 'earth', tone: 0.73 });

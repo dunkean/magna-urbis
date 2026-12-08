@@ -139,9 +139,10 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     const recipe = settings.appearance!.composition!;
     const plan = townPlanOf(recipe);
     const features = (roofs?: Map<string, string>) => packMinimalFeatures([...minimalFeatures({ ...world, landuse: undefined }, { cities, cityByKey }, plan.parcels, cityEmbedShowsStreet, roofs && (id => roofs.get(id)))]);
-    const geometry = await timed('features', () => features());
     const { season, calendar } = recipe.effects;
     const ground = await timed('hillshade', () => ({ ...mapWeather(world, settings, season, calendar), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
+    const roofs = quick && buildings ? await timed('roofs', async () => (await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, ground.snow)) : undefined;
+    const geometry = await timed('features', () => features(roofs));
     const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads: fmgRoadInk(world) };
     send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
     if (quick) return;
