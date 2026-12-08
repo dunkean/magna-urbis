@@ -12,6 +12,8 @@ struct Input {
     river_edits: Vec<reroute::Edit>,
     #[serde(default)]
     river_creations: Vec<course::Intent>,
+    #[serde(default)]
+    river_guides: Vec<rivers::RiverGuide>,
     n: usize,
     width: f64,
     settings: Option<Settings>,
@@ -279,6 +281,11 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
     }
     let mut out = Output::new();
     match input.operation.as_str() {
+        "shape-rivers" => {
+            let guides = rivers::shape_guides(&height, n, input.width, &input.river_guides,
+                input.seed.as_deref().unwrap_or(""))?;
+            out.meta["riverGuides"] = serde_json::to_value(guides).map_err(|e| e.to_string())?;
+        }
         "condition" | "chain" | "reroute" => {
             let s = input
                 .conditioning
@@ -597,6 +604,22 @@ fn write_water(out: &mut Output, w: &Water, s: &Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guided_river_operation_is_seeded_and_preserves_its_inlet_and_outlet() {
+        let header = serde_json::to_vec(&json!({"operation":"shape-rivers","n":16,"width":2000,
+            "seed":"guided-wire","riverGuides":[{"points":[[0,0.5],[1,0.5]],"width":20}]})).unwrap();
+        let mut body = (header.len() as u32).to_le_bytes().to_vec();
+        body.extend(header);
+        for _ in 0..256 { body.extend(30.0_f32.to_le_bytes()); }
+        let result = request(&body).unwrap();
+        assert_eq!(result, request(&body).unwrap());
+        let len = u32::from_le_bytes(result[..4].try_into().unwrap()) as usize;
+        let meta: Value = serde_json::from_slice(&result[4..4+len]).unwrap();
+        let points = meta["riverGuides"][0]["points"].as_array().unwrap();
+        assert_eq!(points.first().unwrap(), &json!([0.0,0.5]));
+        assert_eq!(points.last().unwrap(), &json!([1.0,0.5]));
+        assert!(points.len() > 10);
+    }
     #[test]
     fn network_planes_preserve_every_f64_and_optional_field() {
         let line = rivers::Line {

@@ -1,6 +1,7 @@
 //! V2 vector channel tracing. Independent meander reaches are parallel;
 //! junctions, bank merges and delta fans retain the serial TS insertion order.
 mod geometry;
+mod guides;
 mod meander;
 mod network;
 mod support;
@@ -8,6 +9,7 @@ use super::*;
 use crate::rng::Rng;
 use geometry::*;
 pub(super) use network::{vector_rivers, vector_rivers_with_controls};
+pub(super) use guides::{RiverGuide, shape_guides};
 use serde::Serialize;
 use support::*;
 // Integer spatial bins and membership sets are queried in geometric order,

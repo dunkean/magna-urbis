@@ -174,6 +174,27 @@ export async function conditionAndWater(height: Float32Array, n: number, width: 
   }
   return { conditioning: { ...reply.meta.conditioning, census: false, height: conditionedHeight, delta: reply.planes.delta as Float32Array } as Omit<ConditioningResult, 'hydrology'> & { census: false }, water: result };
 }
+export interface RiverGuide {
+  /** Fractions of the square map, ordered downstream. */
+  points: [number, number][];
+  /** Physical channel width in metres. */
+  width: number;
+  /** Earlier guide whose course receives this tributary at its last point. */
+  host?: number;
+  headwater?: boolean;
+  /** Interior point indices fixed for a burg bank or another authored constraint. */
+  anchors?: number[];
+  /** Map-relative points with dry exclusion radii in metres (for example a burg's bank). */
+  avoid?: { point: [number, number]; radius: number }[];
+}
+/** Use the procedural river simulation between imported inlets, outlets and confluences. */
+export async function shapeRiverGuides<T extends RiverGuide>(height: Float32Array, n: number, width: number, guides: T[], seed: string, runtime?: ExecutionRuntime): Promise<T[]> {
+  if (!guides.length) return [];
+  const reply = await call({ operation: 'shape-rivers', n, width, riverGuides: guides, seed }, [height], runtime);
+  const shaped = reply.meta.riverGuides as RiverGuide[];
+  if (!Array.isArray(shaped) || shaped.length !== guides.length) throw new Error('The engine returned an incomplete river guide network.');
+  return guides.map((guide, i) => ({ ...guide, points: shaped[i].points, anchors: shaped[i].anchors ?? [] }));
+}
 /** Reconstruct the native network from its original relief, preserving all other authored reaches.
  * A rejected edit leaves every retained product and the saved control list unchanged. */
 export async function rerouteVectorRiver(current: VectorWater, edit: RiverWaypointEdit, runtime?: ExecutionRuntime): Promise<VectorWater> {
