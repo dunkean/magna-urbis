@@ -1,5 +1,9 @@
 ## Alpha 0.3.17
 
+- City previews wait for FMG's selected locale before showing the loading box, avoiding an English message while translations load.
+
+- FMG exports retain tributaries meeting the burg's river even when the coarse source map places their drawn courses outside the local kilometre crop.
+
 - Ordinary courtyard homes keep their usual building size when neighbouring parcels are merged; surplus ground remains open instead of becoming an oversized single house.
 
 - City-preview loading and generation messages follow FMG's interface language. Imported towns only receive an outer defensive wall when FMG marks them as fortified; explicitly requested citadels remain separate.

@@ -19,6 +19,21 @@ import { embedCultureChoices, embedOptions, payloadBurg, payloadOptions, resolve
 const read = (url: URL) => cityEmbedHints(cityEmbedSource(url));
 
 describe('city iframe contract', () => {
+  it('provides localized loading and generation messages for every bundled FMG locale', async () => {
+    const catalogues = import.meta.glob<Record<string, string>>('../../src/v2/embedLocales/*.json', { eager: true, import: 'default' });
+    const stages = ['unknown', 'terrain', 'roads', 'urban-layout', 'urban-parcels', 'urban-buildings', 'complete'];
+    for (const [path, catalogue] of Object.entries(catalogues)) {
+      const language = path.split('/').pop()!.replace('.json', '');
+      expect(embedLocale(language)).toBe(language);
+      await loadEmbedLocale(language);
+      for (const stage of stages) {
+        const key = cityEmbedProgress(stage, 'en');
+        expect(catalogue[key], `${language}: ${key}`).toBeTruthy();
+        expect(cityEmbedProgress(stage, language)).toBe(catalogue[key]);
+        expect(cityEmbedProgress(stage, language)).not.toBe(key);
+      }
+    }
+  });
   it('translates generation stages in the FMG locale rather than showing engine diagnostics', async () => {
     expect(cityEmbedProgress('terrain-projection', 'fr')).toBe('Préparation du terrain…');
     expect(cityEmbedProgress('roads', 'fr')).toBe('Tracé des routes…');

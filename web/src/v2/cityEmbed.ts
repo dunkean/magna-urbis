@@ -44,6 +44,7 @@ try {
   }
 } catch (error) {
   document.documentElement.dataset.state = 'error';
+  document.getElementById('status')!.hidden = false;
   document.getElementById('progress-label')!.textContent = cityEmbedText(error instanceof Error ? error.message : String(error), language);
   document.getElementById('city-progress')!.hidden = true;
 }

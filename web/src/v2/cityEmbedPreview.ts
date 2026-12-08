@@ -23,6 +23,7 @@ const url = new URL(location.href),
 await loadEmbedLocale(language);
 root.lang = language;
 localizeCityEmbed(document.body, language);
+status.hidden = false;
 const text = (value: string) => cityEmbedText(value, language);
 host.setAttribute('aria-label', text('City preview'));
 const progress = (value: string) => {

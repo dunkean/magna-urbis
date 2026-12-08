@@ -669,6 +669,65 @@ describe('parseAzgaarBurg', () => {
     expect(Object.values(settings.naming!.labels!).map(label => label.text)).toEqual(['Outlet', 'Town', 'Fork', 'Brook']);
   });
 
+  it('exports and imports a town confluence outside the measured crop without losing its tributary', () => {
+    const graph: Parameters<typeof fmgCityNetwork>[0] = {
+      cells: {
+        r: [1],
+        area: [1],
+        p: [
+          [0, 0],
+          [-20, -20],
+          [20, 20],
+        ],
+      },
+      rivers: [
+        {
+          i: 1,
+          parent: 0,
+          cells: [1, 0, 2],
+          points: [
+            [10, -10],
+            [10, 10],
+          ],
+          width: 0.06,
+          name: 'Main',
+          discharge: 120,
+        },
+        {
+          i: 2,
+          parent: 1,
+          cells: [1, 0],
+          points: [
+            [12, -2],
+            [10, 0],
+          ],
+          width: 0.02,
+          name: 'Tributary',
+          discharge: 15,
+        },
+        {
+          i: 3,
+          parent: 1,
+          cells: [1, 2],
+          points: [
+            [12, 9],
+            [10, 8],
+          ],
+          width: 0.01,
+        },
+      ],
+    };
+    const network = fmgCityNetwork(graph, 0, 0, 0, 80, 1.925);
+    expect(network.rivers?.map(river => river.id)).toEqual([1, 2]);
+    expect(network.rivers![1]).toMatchObject({ joins: 1, points: [] });
+    const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 586, population: 3184, river: true, confluence: true, network }))!;
+    const river = cityEmbedSettings(hints, false).terrain!.importedRiver!;
+    expect(river.branches).toHaveLength(1);
+    expect(river.branches![0].host).toBe(0);
+    expect(river.points).toContainEqual(river.branches![0].points.at(-1));
+    expect(Object.values(cityEmbedSettings(hints, false).naming!.labels!).map(label => label.text)).toEqual(['Main', 'Tributary']);
+  });
+
   it('keeps a local home river outside the measured crop and a rounded tributary mouth', () => {
     const rivers = [
       {
