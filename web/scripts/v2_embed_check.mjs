@@ -128,6 +128,12 @@ try {
   const opened = new URL(studio.url());
   assert.deepEqual(JSON.parse(new URLSearchParams(opened.hash.slice(1)).get('city')), burg);
   assert.equal(opened.searchParams.get('lang'), 'fr');
+  // Exercise the production entry through generation, not just its HTML: a lazy
+  // studio chunk can otherwise deadlock against the entry's top-level await.
+  opened.searchParams.set('test', '1');
+  await studio.goto(opened.href, { waitUntil: 'domcontentloaded' });
+  await studio.waitForFunction(() => window.__v2Test?.world()?.urban?.buildings?.length > 0 && !window.__v2Test.summary().busy, null, { timeout: 90000 });
+  result.cases.push({ case: 'shared city link finishes production startup', buildings: await studio.evaluate(() => __v2Test.world().urban.buildings.length) });
   await studio.locator('#changelog-open').click();
   const versions = await studio.locator('.changelog-versions section h3').allTextContents();
   assert.deepEqual(versions, ['Alpha 0.3.17', 'Alpha 0.3.16', 'Alpha 0.3.10', 'Alpha 0.3.8']);

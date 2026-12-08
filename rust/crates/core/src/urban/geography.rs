@@ -1088,6 +1088,10 @@ pub(super) fn stilt_ground(
             let next = d+cell*if di!=0 && dj!=0 { std::f64::consts::SQRT_2 } else { 1. };
             if !wet[q] || next>reach || next>=distance[q] { continue; }
             let p = centre(i0+x,j0+y);
+            // A stilt neighbourhood may occupy shallow shore water, but a flowing channel
+            // remains an obstacle. Without this, an unincised imported river looks like
+            // shallow ground and the shore dilation can make its entire width buildable.
+            if surface.classify_water(p) == 3 { continue; }
             if bank_z[k]-surface.height_at(p)>max_depth { continue; }
             distance[q] = next; bank_z[q] = bank_z[k];
             roots[q] = k;

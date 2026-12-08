@@ -43,7 +43,6 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   mountPerformancePolicy();
   const desktop = '__TAURI_INTERNALS__' in globalThis;
   const machineProbe = inspectMachine(desktop && /Windows/i.test(navigator.userAgent) ? 'high-performance' : undefined);
-  await state.cityCodeSharing.restoreFromLocation();
 
   // Explicit links/tests win. Previous-map restoration is opt-in; ordinary openings propose a new landscape, except a
   // phone or tablet without a stored preference, which resumes a map left recently (see `startupPlan`).
@@ -51,6 +50,9 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
   // draws its map. In the build, the lazy renderer chunk imports the entry chunk, so `import('./mapRenderer')` waited
   // for the entry module, which waited for the run.
   void (async () => {
+    // City preview chunks also import the entry's shared exports. Let the entry finish evaluating
+    // before waiting for a shared link, just as for the autosave's lazy renderer below.
+    await state.cityCodeSharing.restoreFromLocation();
     const explicit = new URLSearchParams(location.hash.slice(1)).has('city') || new URLSearchParams(location.search).get('test') === '1';
     const previous = explicit ? undefined : await takeAutosave();
     const plan = startupPlan(state.settings, previous, { explicit, restore: reloadPreviousMapAtStartup(), handheld: handheldDevice(), now: Date.now() });

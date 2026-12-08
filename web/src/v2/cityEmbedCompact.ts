@@ -76,10 +76,11 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     return kind === 'landmark' ? { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.landmarkEdge, width: 1.2 } : { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.roofEdge, width: 0.8 };
   });
   const ink: { layers: string[]; fill?: string; stroke?: string; width?: number }[] = [
+    // Blocks describe neighbourhood land, including stilt plots. Their paper must never cover a channel.
+    { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
     { layers: ['river'], fill: PLAN_INK.river },
     { layers: ['water'], fill: PLAN_INK.water },
     { layers: ['sea'], fill: PLAN_INK.sea },
-    { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
     { layers: plan.parcels ? ['parcel'] : [], stroke: PLAN_INK.parcel, width: 0.6 },
     { layers: roads ? ['major', 'minor', 'path', 'streetMinor'] : [], stroke: PLAN_INK.roadEdge, width: 3.2 },
     { layers: roads ? ['streetMajor'] : [], stroke: PLAN_INK.roadEdge, width: 5.4 },
