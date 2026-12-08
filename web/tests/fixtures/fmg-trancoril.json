@@ -1,0 +1,54 @@
+{
+  "format": "fmg-burg-v1",
+  "i": 827,
+  "name": "Trancoril",
+  "population": 2856,
+  "mfcgSeed": "9201595550827",
+  "mfcg": "https://watabou.github.io/city-generator/?name=Trancoril&population=2856&size=19&seed=9201595550827&river=0&coast=0&farms=1&citadel=1&urban_castle=0&hub=0&plaza=0&greens=0&temple=0&walls=0&shantytown=0&style=natural",
+  "capital": false,
+  "port": false,
+  "river": false,
+  "network": {
+    "unitKm": 31.5238,
+    "reachKm": 1.65,
+    "rivers": [],
+    "landRoutes": [
+      {
+        "id": 24,
+        "trail": true,
+        "points": [
+          [0.359, 1.65],
+          [0, 0]
+        ]
+      },
+      {
+        "id": 35,
+        "trail": true,
+        "points": [
+          [-1.65, 0.28],
+          [0, 0]
+        ]
+      }
+    ],
+    "trails": [
+      [
+        [0.3496, 1.2937],
+        [0.2449, 1.1255],
+        [0.1914, 0.8794],
+        [0.0957, 0.4397],
+        [0, 0]
+      ],
+      [
+        [-0.6719, 0.1142],
+        [-0.4436, 0.0754],
+        [0, 0]
+      ]
+    ]
+  },
+  "coast": null,
+  "elevation": 1156,
+  "temperature": 9,
+  "precipitation": 300,
+  "biome": { "id": 6 },
+  "culture": { "name": "Portuzian", "base": "Portuguese", "type": "Naval" }
+}

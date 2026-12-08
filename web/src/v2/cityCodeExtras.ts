@@ -3,7 +3,7 @@ import { ROAD_CLASSES, type ExitCounts } from '../../../rust/bridge/settlements'
 import type { V2Settings } from './contracts';
 import type { RoadOverrides } from './roadOverrides';
 import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
-import { defaultProgrammeContext, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
+import { defaultProgrammeContext, MAX_ROLE_COUNT, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
 
 interface Extras {
   names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins'>;
@@ -12,6 +12,7 @@ interface Extras {
   roads?: RoadOverrides;
   exits?: Partial<ExitCounts> | null;
   housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation'>;
+  buildingCounts?: Pick<ProgrammeContext, 'counts' | 'countMode'>;
 }
 
 export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>): Extras | undefined {
@@ -28,6 +29,7 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
 
   const extras: Extras = {};
   const programme = settings.urban?.layout?.programme;
+  if (programme?.counts && Object.keys(programme.counts).length) extras.buildingCounts = { counts: programme.counts, ...(programme.countMode ? { countMode: programme.countMode } : {}) };
   if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined)
     extras.housing = { ...(programme.minHousingOccupancy !== undefined ? { minHousingOccupancy: programme.minHousingOccupancy } : {}), ...(programme.portPopulation !== undefined ? { portPopulation: programme.portPopulation } : {}) };
   if (Object.keys(names).length) extras.names = names;
@@ -49,6 +51,10 @@ export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void 
   if (extras.housing) {
     settings.urban ??= {};
     settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.housing } };
+  }
+  if (extras.buildingCounts) {
+    settings.urban ??= {};
+    settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.buildingCounts } };
   }
   if (extras.names) settings.naming = { ...settings.naming, ...extras.names };
   for (const [key, name] of extras.places ?? []) {
@@ -137,6 +143,14 @@ export function readExtras(code: string): Extras {
     !optional(value.pins, v => list(v, p => pair(p, natural, string))) ||
     !optional(value.roads, roadEdits) ||
     !optional(value.exits, v => nullable(v, exitCounts)) ||
+    !optional(
+      value.buildingCounts,
+      v =>
+        record(v) &&
+        Object.keys(v).every(k => ['counts', 'countMode'].includes(k)) &&
+        optional(v.countMode, mode => mode === 'force' || mode === 'suggest') &&
+        optional(v.counts, counts => record(counts) && Object.entries(counts).every(([role, count]) => /^[a-z]+(\.[a-z0-9-]+)+$/.test(role) && natural(count) && Number(count) <= MAX_ROLE_COUNT)),
+    ) ||
     !optional(
       value.housing,
       v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation'].includes(k)) && optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6),

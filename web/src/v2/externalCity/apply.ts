@@ -11,6 +11,7 @@ import type { ExternalCityHints } from './types';
 import { fmgCoastTrace, fmgPortShore, fmgShoreOffMap } from './fmgCoast';
 import { applyFmgNetwork, FMG_RIVERS_ONLY } from './fmgNetworkRecipe';
 import { fmgFormSettings } from './fmgSettlementForm';
+import { applyExternalCastle } from './landmarks';
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 /** Map width for one imported town, kept tight around it: 3 km at 2,500 inhabitants, about 4 km at
@@ -70,6 +71,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   if (hints.walls !== false && hints.palisade) o.wallStyle = 'palisade';
   if (hints.citadel || hints.urbanCastle) o.castle = 'yes';
   else if (hints.citadel === false) o.castle = 'no';
+  applyExternalCastle(settings, hints);
   // Only positive landmark flags force a building; a missing one in the source stays automatic.
   if (hints.temple) o.cathedral = 'yes';
   if (hints.capital) o.palace = 'yes';

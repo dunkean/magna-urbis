@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Explicit FMG citadels and castles, including flags carried only by the Watabou link, become required native fortress buildings with their own enclosure. Imports, iframe previews and shared city codes retain the same request, including in unwalled towns.
+
 - Imported FMG rivers use broad local valley curves between their border bearings and town banks, rather than tracing every source-map bend. Tributaries reconnect to those local curves, with gentler native meandering that avoids exaggerated local loops.
 
 - River editing and imported harbour validation include French and English diagnostics.
