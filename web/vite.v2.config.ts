@@ -159,8 +159,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 6000,
     rollupOptions: {
       preserveEntrySignatures: 'exports-only',
-      input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html'), 'city-embed-host': resolve(web, 'src/v2/cityEmbedOverlay.ts') },
-      output: { banner: vendorNotice, entryFileNames: chunk => (chunk.name === 'city-embed-host' ? 'city-embed-host.js' : 'assets/[name]-[hash].js') },
+      input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html') },
+      output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' },
     },
   },
   worker: { format: 'es', plugins: () => [externalAssets()], rollupOptions: { output: { banner: vendorNotice } } },

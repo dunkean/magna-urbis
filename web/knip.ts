@@ -43,7 +43,7 @@ export default defineConfig({
       ignoreDependencies: ['^tsx$', '^volcanicInitial$'],
     },
     web: {
-      entry: ['src/ui/{v2,index,embed}.html!', 'src/ui/{v2,main,mainLocaleEntry}.ts!', 'src/ui/public/{coi-serviceworker,visitor-counter}.js!', 'src/v2/{cityEmbed,cityEmbedOverlay}.ts!', 'scripts/**/*.{ts,js,mjs,cjs,mts,cts}', 'tests/tools/fields_{bench,crop,dev}.ts'],
+      entry: ['src/ui/{v2,index,embed}.html!', 'src/ui/{v2,main,mainLocaleEntry}.ts!', 'src/ui/public/{coi-serviceworker,visitor-counter}.js!', 'src/v2/cityEmbed.ts!', 'scripts/**/*.{ts,js,mjs,cjs,mts,cts}', 'tests/tools/fields_{bench,crop,dev}.ts'],
       project: ['src/**/*.{ts,tsx,js,mjs}!', 'tests/**/*.ts', 'scripts/**/*.{ts,js,mjs,cjs,mts,cts}', 'vite*.ts'],
       // Vite roots (UI and web) and Playwright's intercepted illustration route.
       paths: {
