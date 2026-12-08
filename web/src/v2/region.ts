@@ -214,7 +214,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     let placed = response.settlements;
     if (!placed) throw new Error('Missing retained settlement placement.');
     if (fmgBurg && fmgBurgNeedsRelocation(placed, fmgBurg)) {
-      const unpinned = { ...placement, list: placement.list.map(place => place === fmgBurg ? { ...place, position: undefined } : place) };
+      const unpinned = { ...placement, list: placement.list.map(place => (place === fmgBurg ? { ...place, position: undefined } : place)) };
       const retry = { seed: placeSeed, place: unpinned, roads: null };
       captureRequest('sites', undefined, retry, captured);
       const alternate = await engine.engine.run({ id: 2, ...retry, runtime });
@@ -255,7 +255,9 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
       radius: s.radius,
       extent: clipConvex(circle(s.center, s.radius), regions[index]),
       region: regions[index],
-      fixed: s.scores.manual,
+      // FMG's roads are connected to the centre selected above. Even when an unsuitable source pin needed
+      // another placement, the urban stage must keep that final foundation instead of moving it a second time.
+      fixed: s.scores.manual || fmgBurg?.key === s.key,
       name: s.name || undefined,
       detail: index === 0 ? 'main' : s.cls === 'farmstead' ? 'farmstead' : 'lazy',
     }));
@@ -294,7 +296,15 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   world.bridges = (response.roads?.segments ?? []).flatMap(s => s.crossings.filter(c => c.kind === 'bridge').map(c => ({ a: c.path[0], b: c.path[c.path.length - 1], width: s.width })));
   world.debug = { ...world.debug, v2RustRegion: { placement: output, roads: response.roads } satisfies RustRegionSnapshot, v2BaseBridges: structuredClone(world.bridges), v2TownBridges: {} };
   if (edits) Object.assign(world, replayRegionalRoads(world, edits));
-  if (access.length) Object.assign(world, replaceRoadPieces(world, [], access.map(piece => ({ ...piece, source: 'draw:burg-access' }))));
+  if (access.length)
+    Object.assign(
+      world,
+      replaceRoadPieces(
+        world,
+        [],
+        access.map(piece => ({ ...piece, source: 'draw:burg-access' })),
+      ),
+    );
   delete world.stats['fmg.burgRelocation'];
   const main = fmgBurg && roadSitesOf(output).find(site => site.key === fmgBurg.key);
   if (fmgBurg?.position && main && (main.center.x !== fmgBurg.position.x || main.center.y !== fmgBurg.position.y)) {

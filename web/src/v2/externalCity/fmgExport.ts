@@ -15,15 +15,17 @@ import { sampleFmgCurve } from './fmgPath';
  * FMG's watabou links (0 = east, 0.5 = north, 1 = west, 1.5 = south).
  */
 export const FMG_EXPORT_SCRIPT = String.raw`(() => {
-  const P = globalThis.pack, G = globalThis.grid;
+  const F = globalThis.FMG;
+  const P = globalThis.pack || F && F.pack, G = globalThis.grid || F && F.grid;
+  const O = globalThis.options || F && F.options;
   if (!P || !P.burgs || !P.cells || !G || !G.cells) return console.warn('Open a map in Azgaar FMG first.');
-  const units = globalThis.options && globalThis.options.map ? globalThis.options.map.units : null;
+  const units = O && O.map ? O.map.units : null;
   const scale = units ? units.population.scale : typeof populationRate !== 'undefined' ? +populationRate : 1000;
   const rate = units ? units.population.urbanization.rate : typeof urbanization !== 'undefined' ? +urbanization : 1;
   const exponentInput = document.getElementById('heightExponentInput');
   const exponent = units ? units.height.exponent : exponentInput ? +exponentInput.value || 2 : 2;
   const bases = typeof nameBases !== 'undefined' ? nameBases : null;
-  const mapSeed = globalThis.options && globalThis.options.map ? globalThis.options.map.seed : typeof seed !== 'undefined' ? seed : '';
+  const mapSeed = O && O.map ? O.map.seed : typeof seed !== 'undefined' ? seed : '';
 
   // Default: the burg open in the Burg editor.
   const burgs = P.burgs.filter(b => b && b.i && !b.removed);
@@ -53,7 +55,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
   const people = Math.round((b.population || 0) * scale * rate);
   const extentKm = Math.min(40, Math.max(1.5, Math.round(6 * (people / 2500) ** 0.45) / 2));
   // Rivers as FMG draws them (its meandered course), when the page exposes FMG's river module.
-  const R = globalThis.Rivers;
+  const R = globalThis.Rivers || F && F.Rivers;
   const meander = R && R.addMeandering ? river => {
     try {
       const course = R.addMeandering(river.cells, river.points && river.points.length === river.cells.length ? river.points : null);
@@ -69,7 +71,16 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
   const culture = P.cultures[b.culture || 0] || {};
   const state = P.states && P.states[b.state || 0];
   let mfcg = b.link || null;
-  try { if (!mfcg && globalThis.Burgs && Burgs.getPreview) mfcg = Burgs.getPreview(b).link || null; } catch (e) { mfcg = null; }
+  const B = globalThis.Burgs || F && F.Burgs;
+  try {
+    if (!mfcg && B && B.getPreview) {
+      mfcg = B.getPreview(b, { localGeometry: true }).link || null;
+      if (mfcg) {
+        const embedded = new URLSearchParams(new URL(mfcg).hash.slice(1)).get('burg');
+        if (embedded) mfcg = JSON.parse(embedded).mfcg || null;
+      }
+    }
+  } catch (e) { mfcg = null; }
 
   const data = {
     format: 'fmg-burg-v1', i: b.i, name: b.name,
@@ -82,7 +93,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
     biome: { id: biomeId, name: biomeName },
     river: !!c.r[cell], confluence: !!(c.conf && c.conf[cell]), coast,
     network: (${fmgCityNetwork.toString()})(P, cell, b.x, b.y, km, extentKm * 0.55, meander, (${sampleFmgCurve.toString()})),
-    culture: { name: culture.name || null, base: bases && bases[culture.base] ? bases[culture.base].name : culture.base, type: culture.type || null },
+    culture: { name: culture.name || null, base: bases && bases[culture.base] ? bases[culture.base].name : F && F.NameBases && Number.isInteger(culture.base) ? F.NameBases.entry(culture.base).name : culture.base, type: culture.type || null },
     state: state && state.i ? state.name : null,
     mfcg, mfcgSeed: String(b.MFCG || mapSeed + String(b.i).padStart(4, '0')),
   };

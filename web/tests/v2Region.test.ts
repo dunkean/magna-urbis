@@ -115,6 +115,28 @@ beforeEach(() => {
   });
 });
 describe('V2 regional Rust forwarding and retained sessions', () => {
+  it('keeps a relocated FMG burg fixed for urban generation after connecting its regional roads', async () => {
+    const { settings, world } = setup(),
+      { planRustRegion } = await import('../src/v2/region');
+    const anchor = { x: 1200, y: 1200 };
+    settings.region!.placement = { mode: 'list', list: [{ ...regionSpec('main', 80), position: anchor }] };
+    settings.region!.fmgAnchor = anchor;
+    const placed = output().settlements[0];
+    bridge.run.mockImplementation(async request => ({
+      id: request.id,
+      ...(request.place
+        ? {
+            settlements: { ...output(), settlements: [{ ...placed, center: request.place.list[0].position ?? placed.center, scores: { manual: !!request.place.list[0].position } }], warnings: request.place.list[0].position ? ['main: pinned site kept — terrain constraints'] : [] },
+          }
+        : {}),
+      roads: request.roads ? roads() : null,
+    }));
+    await planRustRegion(world, settings);
+    expect(bridge.run.mock.calls[1][0].place.list[0].position).toBeUndefined();
+    expect(world.settlements![0]).toMatchObject({ center: placed.center, fixed: true });
+    expect(bridge.run.mock.calls.at(-1)![0].sites[0].center).toEqual(placed.center);
+    expect(world.stats['fmg.burgRelocation']).toBeGreaterThan(0);
+  });
   it('records regional-road variation in the general seed while preserving placed sites and their draw', async () => {
     const { settings, world } = setup(),
       { planRustRegion } = await import('../src/v2/region');

@@ -3,6 +3,7 @@
 - After generating a map, Editing → Rivers can reshape existing river reaches with waypoints or add a drainage-fed course. Applying an edit updates the riverbed, water, crossings and nearby woodland; undo and redo restore the complete change. Automatic river generation keeps its existing behavior.
 
 - The documentation includes an English getting-started guide and FAQ, with updated export, model and hosting information and an index separating current guides from historical studies.
+- Imported FMG towns keep the site selected for their regional roads when their urban plan is built, including towns moved off an unsuitable source pin.
 
 - Imported Azgaar ports keep a shoreline when the city link supplies only a bearing. The Azgaar exporter also carries surveyed lake shores.
 
