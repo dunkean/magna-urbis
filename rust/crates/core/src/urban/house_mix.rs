@@ -56,7 +56,20 @@ pub(super) fn limit_oversized_home(
     if before <= allowance + 0.01 {
         return None;
     }
-    scale_home(parts, lot, allowance / before);
+    let ratio = allowance / before;
+    if !scale_home_at_front(parts, lot, ratio) {
+        // On oblique or indented lots, holding the street wall in place can
+        // push a wing outside its parcel. Try a contraction in place instead.
+        let body = parts.iter().max_by(|a, b| {
+            super::geometry::area(&a.0).total_cmp(&super::geometry::area(&b.0))
+        })?;
+        let centre = super::geometry::centroid(&body.0);
+        let length = ratio.sqrt();
+        try_home_contraction(parts, lot, |p| super::Point {
+            x: centre.x + (p.x - centre.x) * length,
+            y: centre.y + (p.y - centre.y) * length,
+        });
+    }
     let after = built_area(parts);
     (after < before).then_some(after)
 }
@@ -114,10 +127,14 @@ impl HomeContext<'_> {
 /// party walls on an oblique street slides along those walls instead.
 /// A concave lot or reserved hole may prevent a contraction: keep its valid plan.
 pub(super) fn scale_home(parts: &mut [(super::Shape, &'static str)], lot: &super::Parcel, area: f64) {
+    scale_home_at_front(parts, lot, area);
+}
+
+fn scale_home_at_front(parts: &mut [(super::Shape, &'static str)], lot: &super::Parcel, area: f64) -> bool {
     use super::Point;
     // A back-lot dependency (`annex`) is not the house: it stays where it stands.
     let house = |l: &str| l != "annex";
-    if area >= 1.0 || !parts.iter().any(|(_,l)| house(l)) { return; }
+    if area >= 1.0 || !parts.iter().any(|(_,l)| house(l)) { return false; }
     let dot = |a: Point, b: Point| a.x*b.x + a.y*b.y;
     let sub = |a: Point, b: Point| Point { x:a.x-b.x, y:a.y-b.y };
     let turn = |a: Point| Point { x:-a.y, y:a.x };
@@ -127,7 +144,7 @@ pub(super) fn scale_home(parts: &mut [(super::Shape, &'static str)], lot: &super
         .max_by(|a,b| super::geometry::area(&a.0).total_cmp(&super::geometry::area(&b.0)))
         .map(|(s,_)| s.outer.clone()).unwrap_or_default();
     let Some(wall) = (0..main.len()).map(|i| sub(main[(i+1)%main.len()], main[i]))
-        .max_by(|a,b| dot(*a,*a).total_cmp(&dot(*b,*b))).filter(|w| dot(*w,*w) > 1e-9) else { return; };
+        .max_by(|a,b| dot(*a,*a).total_cmp(&dot(*b,*b))).filter(|w| dot(*w,*w) > 1e-9) else { return false; };
     let len = dot(wall,wall).sqrt();
     let mut u = Point { x:wall.x/len, y:wall.y/len };
     if let Some(f) = lot.front {
@@ -176,11 +193,19 @@ pub(super) fn scale_home(parts: &mut [(super::Shape, &'static str)], lot: &super
     let c = match (left,right) { (true,false) => s0, (false,true) => s1, _ => (s0+s1)*0.5 };
     // Without a street the depth shrinks about the middle.
     let base = if lot.front.is_some() { t0 } else { (t0+t1)*0.5 };
-    let ring = |r: &[Point]| r.iter().map(|&p| {
+    try_home_contraction(parts, lot, |p| {
         let (ds,dt) = ((c - dot(u,p))*(1.0-kw), (base - depth(p))*(1.0-kd));
         Point { x:p.x + u.x*ds + n.x*dt, y:p.y + u.y*ds + n.y*dt }
-    }).collect();
-    let scaled: Vec<_> = parts.iter().map(|(s,l)| if house(l) { (super::Shape {
+    })
+}
+
+fn try_home_contraction(
+    parts: &mut [(super::Shape, &'static str)],
+    lot: &super::Parcel,
+    point: impl Fn(super::Point) -> super::Point,
+) -> bool {
+    let ring = |r: &[super::Point]| r.iter().copied().map(&point).collect();
+    let scaled: Vec<_> = parts.iter().map(|(s,l)| if *l != "annex" { (super::Shape {
         outer:ring(&s.outer), holes:s.holes.iter().map(|h| ring(h)).collect(),
     }, *l) } else { (s.clone(), *l) }).collect();
     // A porch or a bay of a composed home is small by nature.
@@ -188,7 +213,9 @@ pub(super) fn scale_home(parts: &mut [(super::Shape, &'static str)], lot: &super
     if scaled.iter().all(|(s,l)| super::geometry::area(s) >= least(l)
         && super::geometry::difference(s, &lot.shape).iter().map(super::geometry::area).sum::<f64>() < 0.01) {
         parts.clone_from_slice(&scaled);
+        return true;
     }
+    false
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -384,6 +411,24 @@ mod tests {
         let corrected = large.clone();
         assert!(limit_oversized_home(&mut large, &lot, &allocation, 1).is_none());
         assert_eq!(large, corrected);
+
+        // One of Jadardeson's oversized homes borders an indented lot. The
+        // street-anchored contraction crosses its boundary on that geometry.
+        let mut indented: super::super::Parcel = lot.clone();
+        let ring = |coords: &[(f64, f64)]| {
+            coords.iter().map(|&(x, y)| super::super::Point { x, y }).collect()
+        };
+        indented.shape.outer = ring(&[
+            (9.952, 49.913), (13.658, -11.688), (25.864, -10.954), (24.213, 16.499),
+            (47.261, 17.885), (45.334, 49.913),
+        ]);
+        indented.front = Some([indented.shape.outer[5], indented.shape.outer[0]]);
+        let mut house = [(rectangle(23.807, 26.231, 45.646, 44.739), "building")];
+        house[0].0.holes.push(rectangle(28.358, 30.783, 41.271, 40.188).outer);
+        assert!(limit_oversized_home(&mut house, &indented, &allocation, 1).is_some());
+        assert!((180.0..200.0).contains(&area(&house[0].0)));
+        assert_eq!(house[0].0.holes.len(), 1);
+
         allocation.role = "dwelling.mansion".into();
         let mut mansion = original.clone();
         assert!(limit_oversized_home(&mut mansion, &lot, &allocation, 1).is_none());
