@@ -438,14 +438,12 @@ fn relief_mountain_parameters(
     let canyon = relief == Relief::Canyon;
     MountainParameters {
         amp: relief.mixed_amplitude(motif, mix)
-            * if canyon {
-                1.7
-            } else if relief == Relief::Valley {
-                0.65
-            } else if gentle {
-                1.05
-            } else {
-                1.2
+            * match relief {
+                Relief::Hills => 2.1,
+                Relief::Mountains => 0.864,
+                Relief::Valley => 0.65,
+                Relief::Canyon => 1.7,
+                _ => 1.2,
             },
         // Reserve the ridge skeleton for mountain chains. Ordinary mountains
         // (including mixed regions) use the smoother TypeScript uplift profile.

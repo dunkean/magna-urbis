@@ -344,7 +344,7 @@ impl TerrainGenerator {
         let source_max = prepared.height.iter().copied().fold(0.0_f32, f32::max) as f64;
         let limit: f64 = match kind {
             Relief::Flat => 80.0,
-            Relief::Hills => 500.0,
+            Relief::Hills => 1000.0,
             Relief::Valley => 1500.0,
             Relief::Canyon => 2500.0,
             Relief::Mountains | Relief::Mixed => 3500.0,

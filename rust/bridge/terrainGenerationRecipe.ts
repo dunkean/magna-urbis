@@ -2,7 +2,7 @@ import { CLIMATE_VALUES, CLIMATE_ZONE_VALUES, type ClimateZone } from './terrain
 import { compactProfile } from './terrainPhasor';
 import { surfaceGrid } from './terrainDefinition';
 import type { TerrainSettings, ErosionTuning } from './terrain';
-export const PROCEDURAL_RECIPE_VERSION = 'procedural-stages-v4-checkpoints';
+export const PROCEDURAL_RECIPE_VERSION = 'procedural-stages-v5-relief-calibration';
 /** Explicit-step stability: a donor keeps at least half its excess, a cell half its height. */
 const SURFACE_THERMAL_LIMIT = 5,
   SURFACE_DIFFUSION_LIMIT = 0.5;

@@ -91,9 +91,10 @@ export function terrainCacheKey(settings: V2Settings): string {
   const o = settings.options,
     image = o.importedHeight;
   const runtime = settings.runtime;
+  const rustProcedural = runtime?.source === 'procedural-phasor' || (runtime?.source === 'procedural' && runtime.backend !== 'typescript');
   const physics = runtime
     ? {
-        ...(settings.terrain?.procedural ? { proceduralVersion: PROCEDURAL_RECIPE_VERSION } : {}),
+        ...(rustProcedural ? { proceduralVersion: PROCEDURAL_RECIPE_VERSION } : {}),
         ...(isCompactProcedural({ source: runtime.source, procedural: settings.terrain?.procedural }) ? { compactVersion: COMPACT_VERSION } : {}),
         backend: runtime.backend,
         compute: runtime.compute,
